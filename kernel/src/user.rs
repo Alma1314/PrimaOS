@@ -1168,9 +1168,8 @@ pub fn prepare(offset: u64) -> Result<(), VspaceError> {
         }
     }
 
-    // S1-X3 / 切片 R：四个区域各自建为真实 Segment 对象（creator = 内核平台 actor，根
-    // Capability 铸在预留槽位）。取帧顺序与数量与切片 Q **逐字节一致**：四个数据帧全部取完、
-    // 内容写好之后，才由 `memseg_map` 取页表帧。
+    // 四个区域由平台 actor 创建，根 Capability 使用预留槽位。
+    // 须先取完并填充数据帧，再由 memseg_map 取页表帧，保持验收所依赖的帧顺序。
     let code_access = Rights::from_rights(&[Right::SegMapR, Right::SegMapX]);
     let stack_access = Rights::from_rights(&[Right::SegMapR, Right::SegMapW]);
     let x_access = Rights::from_rights(&[Right::SegMapR]);
@@ -1185,11 +1184,9 @@ pub fn prepare(offset: u64) -> Result<(), VspaceError> {
     let y = region_frame(&y_frames)?;
     TASK1_STACK_PHYS.store(stack, Ordering::Relaxed);
 
-    // EXO-2D：init 代码按 `kind == KIND_INIT` 从 manifest 中定位；其余服务条目
-    // 不进入 task 1 代码段。
     let (_, init) = boot_entry_by_kind(&layout, prima_abi::boot_image::KIND_INIT)
         .ok_or(VspaceError::NoBootImage)?;
-    // GS-1：受控探针镜像改用写死的 ring3 机器码替换 init 运行时；默认镜像仍装载真实 init ELF。
+    // GS 探针使用专用机器码，其余镜像装载 init ELF。
     #[cfg(not(feature = "gs-probe"))]
     load_runtime_elf(
         init.bytes,
@@ -1287,8 +1284,6 @@ pub fn prepare_task2(offset: u64) -> Result<(), VspaceError> {
         }
     }
 
-    // 切片 R：三个区域建为真实 Segment 对象，经 `memseg_map` 授权中介映射进 task 2 根
-    // （task cap 指向 Task(2)，由内核平台 actor 持有）。帧顺序与切片 Q 一致。
     let code_access = Rights::from_rights(&[Right::SegMapR, Right::SegMapX]);
     let stack_access = Rights::from_rights(&[Right::SegMapR, Right::SegMapW]);
     let y_access = Rights::from_rights(&[Right::SegMapR, Right::SegMapW]);
@@ -1299,7 +1294,6 @@ pub fn prepare_task2(offset: u64) -> Result<(), VspaceError> {
     let stack = region_frame(&stack_frames)?;
     let y = region_frame(&y_frames)?;
 
-    // GS-1：受控探针镜像用写死的 ring3 机器码替换常规 task 2 程序。
     #[cfg(not(feature = "gs-probe"))]
     let code_bytes = task2_code();
     #[cfg(feature = "gs-probe")]
@@ -1964,20 +1958,14 @@ pub fn register_created_task(
     let mut frame = SretFrame::ZERO;
     frame.rip = entry;
     frame.rsp = stack_top;
-    // 切片 V：self Capability 的句柄值写入初始帧 `rdi`——子任务据此才能调用
-    // `SYS_TASK_DESTROY` 自毁。这是细化层自由度（抽象模型不规定寄存器传参），
-    // 不新增槽位、不改句柄分配。
+    // 入口 ABI：rdi 携带自管理句柄，供子任务调用 SYS_TASK_DESTROY。
     frame.rdi = self_cap;
     frame.rsi = initial_caps[0];
     frame.rdx = initial_caps[1];
-    // SPEC-101：服务名的运行期指派——写入初始帧 `rcx`（第 4 个入口参数）。端点在编译期不含
-    // 任何服务名字面量，名字由服务管理器在 `task_create` 时给出，故同一映像可按名重用/改名。
+    // SPEC-101：服务名由创建者在运行期指定，同一端点映像可按名重用。
     frame.rcx = name;
-    // SPEC-104：**对端 id 的运行期指派**——写入初始帧 `r8`（第 5 个入口参数）：`initial_caps[0]`
-    // 所指向的 task id（若它不是 Task cap 则为 0）。`send` 的接收者须等于发送凭据的目标
-    //（`syscall::send_call`），故持有发送凭据的子任务据此才能**寻址**其设计对端——`init` 建
-    // 任务时凭据指向谁，子任务的入口 `r8` 就是谁。SPEC-104 前 `initial_caps[0]` 皆指向 task 1，
-    // 故本片不改变任何行为（事件逐字节冻结）。
+    // SPEC-104：r8 携带 initial_caps[0] 的目标 Task id，非 Task cap 时为 0。
+    // 子任务据此寻址对端；send 要求接收者与发送凭据的目标一致。
     frame.r8 = crate::bootstrap::decode_handle(initial_caps[0])
         .ok()
         .and_then(crate::bootstrap::task_of_cap)

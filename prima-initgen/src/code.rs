@@ -1,5 +1,4 @@
-// Auto-extracted from kernel/src/user.rs during EXO-2C init-loader refactor.
-// The generator is host-side build-tool code; the kernel must not contain it.
+//! Host-side init machine-code generator; kept outside the kernel (EXO-2C).
 
 use crate::Manifest;
 use crate::syscall::*;
@@ -9,10 +8,9 @@ pub const USER_BASE_VA: u64 = 0x0000_0A00_0000_0000;
 
 /// 用户代码页（只读、可执行、user）。
 pub const USER_CODE_VA: u64 = USER_BASE_VA;
-/// SPEC-087：task 1 的第二张代码页（用户代码页 4096→8192 B）。
+/// task 1 的第二张代码页。
 ///
-/// `USER_STACK_VA` 紧贴 `USER_CODE_VA`（+0x1000），故第二页不连续，落在空闲槽 +0x5000；
-/// 尾部追加的代码经 `jmp rel32` 从 `USER_CODE_VA + 4030` 跳到这里执行。
+/// 栈页紧贴首页，故第二页不连续；首页末尾以 `jmp rel32` 跳入。
 pub const USER_CODE2_VA: u64 = USER_BASE_VA + 0x9000;
 /// 用户栈页（可写、user）。
 pub const USER_STACK_VA: u64 = USER_BASE_VA + 0x1000;
@@ -41,7 +39,7 @@ pub const SERVICE_REPLY_OFFSET: u64 = 64;
 pub const SERVICE_ID_TAG: u64 = 0x5EC1_0000_0000_0000;
 /// SPEC-088：服务端点完成协商的消息 tag。
 pub const SERVICE_DONE_TAG: u64 = 0x5EC2_0000_0000_0000;
-/// SPEC-088：broker 给服务端点的**无 cap 唤醒** payload（内核拒绝向 `BlockedRecv` 投递带 cap 消息）。
+/// SPEC-088：broker 给服务端点的无 cap 唤醒 payload。
 pub const SERVICE_PREPARE_TAG: u64 = 0x5EC3_0000_0000_0000;
 /// SPEC-105：向常态阻塞在 `recv` 的服务管理器投递**带 cap** 消息前的**无 cap 唤醒** tag
 /// （与 `prima-runtime::protocol::SERVICE_WAKE_TAG` 一致）。
@@ -1457,22 +1455,16 @@ pub fn generate(manifest: &Manifest) -> [u8; USER_CODE_LEN] {
     put_store_rax(&mut code, at, 736);
     at += 7;
 
-    // SPEC-087：代码页扩到 2 页（`USER_CODE_LEN = 8192`）。页 0 在 `USER_CODE_VA`（与
-    // `USER_STACK_VA` 相邻），页 1 落在空闲槽 `USER_CODE2_VA`（+0x5000），故从页 0 尾部
-    // `jmp rel32` 跳过去执行追加块；两页之间的空隙保持为 0。
+    // 第二代码页与首页不连续，须显式跳到 USER_CODE2_VA。
     let rel = USER_CODE2_VA - (USER_CODE_VA + at as u64 + 5);
     code[at] = 0xE9;
     put(&mut code, at + 1, &(rel as u32).to_le_bytes());
     let mut at = USER_CODE_LEN / 2;
 
-    // ===== SPEC-104：ring3 服务管理器（**最先建**——端点/客户端以它为对端）=====
+    // SPEC-104：先建服务管理器，端点/客户端以它为对端。
     // 决策见设计 `docs/superpowers/specs/2026-10-13-stage4-ring3-service-manager-design.md`。
-    // 管理器的**运行期注册表/按名解析/路由转发**由 `prima-servicemgr` 承载（本块之后的手写块
-    // 不再解析/转发）。init 只负责建它、派生**指向它的发送凭据**（移交端点/客户端作
-    // `initial_cap0`），并在最后收下它交回的共享段只读副本（内核见证据此读回解析结果）。
-    // 请求块在此**自足**写入（code_seg_cap/offset/pages/entry/initial_cap0/initial_cap1/name）。
-    // 本块位于代码页 1 的**最前**，故须自行建立 Y 页基址（`rcx`）——后续各块的 `[rcx+disp]`
-    // 回执依赖它。
+    // prima-servicemgr 负责注册、按名解析与路由；init 收回共享段只读副本供内核读回见证。
+    // 本块位于第二代码页起始，须建立后续回执共用的 Y 页基址 rcx，并完整填写创建请求。
     put_imm64(&mut code, at, 0x48, 0xB9, USER_Y_VA); // rcx = Y（回执页）
     at += 10;
     put_imm64(&mut code, at, 0x48, 0xBA, TASK_REQ_VA); // rdx = 请求块
@@ -1600,7 +1592,7 @@ pub fn generate(manifest: &Manifest) -> [u8; USER_CODE_LEN] {
     put_store_rax(&mut code, at, SERVICEMGR_RECEIPT_HELLO as u32);
     at += 7;
 
-    // ===== SPEC-087：第二个（**存活**）Rust 客户端任务 + init 双向握手 =====
+    // SPEC-087：创建存活的 Rust 客户端，由服务管理器处理握手。
     // rcx = Y（回执页），rdx = 请求块（用户栈页内，可写）。
     put_imm64(&mut code, at, 0x48, 0xB9, USER_Y_VA);
     at += 10;
@@ -1699,22 +1691,15 @@ pub fn generate(manifest: &Manifest) -> [u8; USER_CODE_LEN] {
     at += 2;
     put_store_rax(&mut code, at, CLIENT_RECEIPT_STACK as u32);
     at += 7;
-    // 让出一次：客户端（刚创建、处于 Ready）运行并向 **servicemgr** 发送 Hello（携带共享段 cap
-    // + 自管理凭据），随后阻塞等待 `PONG`——init 不再参与该握手；共享段映射与应答都由管理器
-    // 完成，结果经管理器交回的只读副本在收尾由内核读回。**只让出一次**：此刻只有刚建起的客户端
-    // 必然 Ready，第二次让出会落到「无 Ready 任务」而使内核 panic。
+    // 只让出一次：客户端发送 Hello 后阻塞等待管理器 PONG；再次让出可能无 Ready 任务而 panic。
     put_syscall(&mut code, at, SYS_YIELD);
     at += 5;
     put(&mut code, at, &[0xCD, 0x80]);
     at += 2;
 
-    // ===== SPEC-105：把建端点所需的 cap 与参数移交 ring3 服务管理器 =====
-    // 决策见设计 `docs/superpowers/specs/2026-10-13-stage4-ring3-service-manager-design.md`。
-    // 端点（ALPHA/BETA）不再由 init 手写创建：init 只移交五种 cap——父 Namespace + 每服务的
-    // 「代码段 + 栈段」——由管理器按表 `task_create` + 映射栈、并自解 ELF 入口。移交用三条带 cap
-    // 的消息（≤2 cap/条）；每条**先发一条无 cap 唤醒**（管理器常态阻塞在 `recv`，内核拒绝向
-    // `BlockedRecv` 投递带 cap 消息，见 `syscall.rs::send_call`）。同一 `at` 段内连续发、不让出，
-    // 故唤醒必然先于带 cap 消息。接收者 id 取自管理器存活自报回执的低 8 位（非硬编码字面量）。
+    // SPEC-105/109：向管理器移交父 Namespace；服务映像已随 initial_cap1 移入，栈由管理器自建。
+    // 保留无 cap 唤醒 → 带 cap setup 的协议顺序；内核已支持带 cap 直投（ISSUE-IPC-001）。
+    // 接收者 id 来自管理器存活回执的低 8 位。
     put_load_reg(
         &mut code,
         at,
@@ -1733,9 +1718,7 @@ pub fn generate(manifest: &Manifest) -> [u8; USER_CODE_LEN] {
         SERVICEMGR_RECEIPT_MGR as u32,
     );
     at += 7;
-    // SPEC-109：服务代码段不再由 `init` 逐条移交——**单一服务映像段**随管理器的 `initial_cap1`
-    // 零 IPC 移交，管理器读段首目录按表建端点（见 `prima-servicemgr`）。此处只余父 Namespace。
-    // 4) 父 Namespace（单 cap）——管理器的 `task_create` 前置要求持 `NsResolve|Derive`。
+    // 管理器创建端点所需的父 Namespace 权限为 NsResolve|Derive。
     at = emit_send(&mut code, at, SERVICE_WAKE_TAG, 0, 0, 0);
     // ISSUE-AUTH-004：移交的是 init 结构根的**派生副本**，不是根本身——§9.1 前置 6 禁止发送
     // 活动 Task 的结构性根；内核发送侧守卫已启用。派生紧邻 setup 发送，句柄直接取自 rax。
@@ -1785,11 +1768,8 @@ pub fn generate(manifest: &Manifest) -> [u8; USER_CODE_LEN] {
     put(&mut code, at, &[0xCD, 0x80]);
     at += 2;
 
-    // ===== SPEC-104：收下服务管理器交回的共享段只读副本（内核见证由此读回）=====
-    // 管理器在完成注册表收集、按名解析与两轮转发后，把客户端共享段的只读副本**三段连发**交回：
-    // 先无 cap 唤醒、再带 cap、最后 finish。init 循环 recv：收到带 cap 的消息即映射到
-    // `USER_HELLO2_VA`（内核随后按此 VA 读回协商/解析结果）；收到 finish tag 即退出。三段连发
-    // 中间不让出，故唤醒先于带 cap 消息，宿主的 `BlockedRecv` 约束不会触发（`syscall.rs::send_call`）。
+    // SPEC-104：管理器依次发送唤醒、共享段只读副本、finish。
+    // init 将收到的段映射到 USER_HELLO2_VA 供内核读回见证，收到 finish 后退出接收循环。
     let mgr_loop = at;
     put_imm64(&mut code, at, 0x48, 0xBF, CLIENT_RECV_BUF);
     at += 10;

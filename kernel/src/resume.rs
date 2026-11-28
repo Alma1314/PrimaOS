@@ -60,15 +60,12 @@ extern "C" fn after_resume() -> ! {
 
     // SPEC-082：Timer 见证——采集点必须在抢占阶段**之后**（`t1` 依赖 PIT tick 推进到期）。
     protocol::timer_ready(&kernel::syscall::timer_witness());
-    // SPEC-083：§13.2 `audit(cap)` 纯查询见证（缓存回执 + 内核侧重算比对）。
     protocol::audit_ready(&kernel::syscall::audit_witness());
     protocol::exc_resume_ready(r12, r13, resumed as u32, rsp_ok as u32, flags_ok as u32);
-    // 切片 R：平台 bring-up 区域对象化见证（真实 Segment 对象 + 内核持有的可授权根 Capability）。
     match kernel::bootstrap::platform_segments_record() {
         Ok(record) => protocol::platform_segments_ready(&record),
         Err(_) => protocol::panic_event(),
     }
-    // 切片 P：阶段末见证——初始 Authority 与帧唯一归属守恒（既有 seq 1..21 不变）。
     match kernel::bootstrap::authority_record() {
         Ok(record) => protocol::authority_ready(&record),
         Err(_) => protocol::panic_event(),
@@ -87,17 +84,14 @@ extern "C" fn after_resume() -> ! {
         Some(witness) => protocol::fault_ready(&witness),
         None => protocol::panic_event(),
     }
-    // SPEC-071：§13.1/W13 Task 状态迁移审计汇总。
     match kernel::bootstrap::task_state_audit() {
         Some(audit) => protocol::state_audit_ready(&audit),
         None => protocol::panic_event(),
     }
-    // SPEC-072：§8.2 内核回收路径见证。
     match kernel::bootstrap::reclaim_witness_record() {
         Some(witness) => protocol::reclaim_ready(&witness),
         None => protocol::panic_event(),
     }
-    // SPEC-073：§12.10 `exc_resume` 的 KernelActor 代调见证。
     match kernel::bootstrap::resume_witness_record() {
         Some(witness) => protocol::resume_ready(&witness),
         None => protocol::panic_event(),
@@ -144,37 +138,27 @@ fn user_trap_exit_default() -> ! {
     let err = kernel::cow::user_cow_err().unwrap_or_else(kernel::idt::last_fault_err);
     let witness = kernel::user::witness(err);
     protocol::user_cow_ready(&witness);
-    // 切片 H/I：用户代码在 COW 之后完成 6 次 `int 0x80`（ABI v1 电池）。
     let syscall = kernel::syscall::witness();
     protocol::syscall_ready(&syscall);
-    // 切片 K：随后 3 次 `int 0x80` 能力授权查询。
     let auth = kernel::syscall::auth_witness();
     protocol::syscall_auth_ready(&auth);
-    // 切片 L：随后 6 次 `int 0x80` 异常订阅/取消订阅，以及平台初始化那次 pending 直投。
     let exc = kernel::syscall::exc_witness();
     protocol::exc_ready(&exc);
     let pending = kernel::syscall::pending_witness();
     protocol::exc_pending_ready(&pending);
-    // 切片 J：此后还有一次 `syscall` 指令快路径往返。
     let fast = kernel::syscall::fast_witness();
     protocol::syscall_fast_ready(&fast);
-    // 切片 M：快路径之后是双任务协作往返（task1→task2→task1）。
     let multitask = kernel::syscall::mt_witness();
     protocol::multitask_ready(&multitask);
-    // 切片 N：最后是跨任务阻塞 raise/wait（task1 阻塞在 WAIT，task2 TRAP 唤醒）。
     let exc_wait = kernel::syscall::exc_wait_witness();
     protocol::exc_wait_ready(&exc_wait);
-    // S2-D1/D2：句柄编码与能力生命周期（用户态在唤醒后追加执行，回执读自 Y 页）。
     protocol::handle_ready();
     let caps = kernel::syscall::cap_witness();
     protocol::cap_lifecycle_ready(&caps);
-    // S2-D3：Segment 原语（create/map/unmap/destroy + 清零 + stale）。
     let memseg = kernel::syscall::memseg_witness();
     protocol::memseg_ready(&memseg);
-    // 切片 S：IPC 用户化 + 两任务共享 Segment（S2-D5/S2-X2 主见证）。
     let ipc = kernel::syscall::ipc_witness();
     protocol::ipc_ready(&ipc);
-    // S2-D4：Task create/yield/destroy 用户原语 + 单核调度（S2-D4 主见证）。
     let task = kernel::syscall::task_witness();
     protocol::task_ready(&task);
     // EXO-3M：服务语义事件不再由内核组装。保留原 seq 25–29 的空槽位，使后续事件
@@ -189,27 +173,20 @@ fn user_trap_exit_default() -> ! {
     protocol::trace_live_handles_dump(kernel::user::USER_HELLO2_VA, 1);
     protocol::y_bytes_dump(kernel::user::USER_Y_VA);
     protocol::page_live_handles_dump(kernel::user::USER_Y_VA);
-    // SPEC-081：§11 Namespace 路径操作（七个原语的 ring3 端到端见证 + 环检测）。
     let namespace = kernel::syscall::ns_witness();
     protocol::namespace_ready(&namespace);
-    // SPEC-082：Timer 的 ring3 回执在此**缓存**——`after_resume` 已切回内核根，`USER_Y_VA`
-    // 不再映射，故回执必须在 task 1 的地址空间下读出。
+    // 切回内核根后 USER_Y_VA 不再映射，Timer/audit 回执须在 task 1 根下缓存（SPEC-082/083）。
     kernel::syscall::cache_timer_receipts();
-    // SPEC-083：`audit(cap)` 回执同样必须在 task 1 的地址空间下缓存（上面两条查询）。
     kernel::syscall::cache_audit_receipts();
-    // 切片 O：进入 PIT 时钟抢占阶段（两任务被时钟轮转，永不由用户 `yield` 结束）。
+    // 此后由 PIT 抢占轮转，收尾也由时钟触发。
     kernel::preempt::set_finish_handler(preempt_finish);
     kernel::preempt::run()
 }
 
 /// 切片 O 完成回调：上报时钟抢占见证，再走既有 `exc_resume` 收尾（不返回）。
 fn preempt_finish() -> ! {
-    // SPEC-082 / §10.3：`advance_time` 是 `KernelActor` 的内部迁移。本实现把它放在**抢占收尾点**
-    // 一次推进到已累计的 tick——单调性与「迁移后无 `deadline ≤ now` 的 Pending」都成立。
-    //
-    // **不在 `preempt_tick` 里逐 tick 调用**：那会在中断上下文里做通知投递（投递会唤醒任务、
-    // 改调度状态，而此刻正在保存/切换上下文），且中断处理时长会进入用户任务的执行时序、扰动
-    // `preempt_ready.mark*` 这类时序敏感见证（实测：逐 tick 调用会让 `mark1` 由 0x1 变 0x0）。
+    // SPEC-082 / §10.3：在抢占收尾时一次推进累计 tick，清空 deadline ≤ now 的 Pending。
+    // 逐 tick 投递会在中断上下文中唤醒任务、修改调度状态，并扰动 preempt_ready.mark* 见证。
     let _ = kernel::bootstrap::advance_time(kernel::preempt::ticks());
     let witness = kernel::preempt::witness();
     protocol::preempt_ready(&witness);

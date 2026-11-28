@@ -1,10 +1,9 @@
-//! GDT 装载与最小 TSS 的细化（refine）模块：承载 `lgdt`/`ltr` 与数据段 reload 的
-//! `asm!`；纯布局/字节编码可 host 单测。`no_std` 由 crate 根 (`lib.rs`) 统一设置。
+//! 每 CPU GDT/TSS 的布局与装载；特权指令由 `prima-ostd` 执行，字节编码可 host 单测。
 //!
 //! 布局说明：x86-64 下 GDT 描述符按选择子 index 寻址，字节偏移 = `index * 8`；
 //! 16 字节系统描述符（TSS）占据连续两个 8 字节槽。故本模块把 `Gdt` 存为按
 //! `index * 8` 对齐的字节表：槽 0=null、槽 1=内核 code、槽 2=内核 data、槽 3=TSS
-//! （占偏移 24..39）。`lgdt` 时 limit 覆盖到 TSS 描述符末尾。
+//! （占槽 3..4）、槽 5=用户 data、槽 6=用户 code。`lgdt` limit 覆盖最后一个用户槽。
 
 use prima_ostd::sync::StaticCell;
 
@@ -86,37 +85,30 @@ pub const USER_DS: u16 = (USER_DATA_OFF as u16) | 3;
 /// `lgdt` limit：覆盖到最后一个用户描述符槽末尾减 1。
 const GDT_LIMIT: u16 = (USER_CODE_OFF + 8 - 1) as u16;
 
-/// 装配 GDT 字节表（null/code/data/TSS），不含任何特权指令；供 host 单测。
+/// 装配内核段、TSS 与用户段的 GDT 字节表，供 host 单测。
 #[allow(clippy::result_unit_err)]
 fn build_gdt_bytes(gdt: &mut Gdt, tss: &Tss) {
-    // 槽 0 = null（全 0）；槽 1 = code 低 8 字节；槽 2 = data 低 8 字节。
     gdt.bytes[0..16].copy_from_slice(&Descriptor::null().0);
     gdt.bytes[CODE_OFF..CODE_OFF + 8].copy_from_slice(&Descriptor::kernel_code().0[..8]);
     gdt.bytes[DATA_OFF..DATA_OFF + 8].copy_from_slice(&Descriptor::kernel_data().0[..8]);
     gdt.bytes[USER_DATA_OFF..USER_DATA_OFF + 8].copy_from_slice(&Descriptor::user_data().0[..8]);
     gdt.bytes[USER_CODE_OFF..USER_CODE_OFF + 8].copy_from_slice(&Descriptor::user_code().0[..8]);
-    // install_tss_desc 无 asm，可（也应）在这里调用；其 Result 实际从不 Err，故吞掉。
     let _ = install_tss_desc(gdt, tss);
 }
 
-/// 装载 GDT 的槽 0/1/2（null/code/data），并把 TSS 描述符装进槽 3、`ltr`。
+/// 装载当前 CPU 的 GDT/TSS 与数据段选择子。
 ///
-/// 特权指令（`lgdt`/`ltr`/`mov ds,es`）的 `asm!` 已下沉 [`prima_ostd::arch`]；本函数只做
-/// 字节表装配与调用。**契约（信任调用方，由调用点保证）**：仅可在单核 boot 早期、内核尚未
-/// 允许并发时调用一次；`gdt`/`tss` 必须存活到内核结束。
+/// 契约：每 CPU 初始化时调用一次，装载后不得并发改写同一 GDT/TSS；两者必须存活到内核结束。
 #[allow(clippy::result_unit_err)]
 fn init(gdt: &mut Gdt, tss: &Tss) -> Result<(), ()> {
     build_gdt_bytes(gdt, tss);
 
-    // lgdt：limit 覆盖到最后一个用户描述符槽末尾（含 TSS 与其后的用户段）。
     prima_ostd::arch::lgdt(gdt.bytes.as_ptr() as u64, GDT_LIMIT);
 
-    // ltr: 装载 TSS 段选择子（index 3, RPL 0）为忙态。
+    // ltr 将槽 3 的 available TSS 描述符置为 busy。
     prima_ostd::arch::ltr(3 * 8);
 
-    // reload 数据段选择子（内核数据段 index 2）。
-    // 注意：不复位 `ss`——保留 bootloader 已装载的 ss（其 shadow 描述符仍有效），
-    // 避免在 QEMU 上 `mov ss` 触发 #GP/三故障。仅 reload ds/es。
+    // 保留 bootloader 的 SS shadow，仅重装 DS/ES，避免 QEMU 上 mov ss 触发 #GP/三重故障。
     prima_ostd::arch::reload_data_segments(DATA_OFF as u16);
     Ok(())
 }
@@ -125,7 +117,7 @@ fn init(gdt: &mut Gdt, tss: &Tss) -> Result<(), ()> {
 fn install_tss_desc(gdt: &mut Gdt, tss: &Tss) -> Result<(), ()> {
     let base = tss as *const Tss as u64;
     let limit = (core::mem::size_of::<Tss>() - 1) as u16;
-    let lo = limit; // limit 为 u16，低 16 位即 limit 本身
+    let lo = limit;
     let hi_flags = (((limit as u32) >> 16) & 0x0f) as u8; // TSS 用 byte granularity（无 L），flags=0
 
     let mut d = [0u8; 16];
@@ -137,9 +129,7 @@ fn install_tss_desc(gdt: &mut Gdt, tss: &Tss) -> Result<(), ()> {
     d[5] = 0x89; // present | DPL0 | sys | 64-bit available TSS (type=0x9)
     d[6] = hi_flags;
     d[7] = ((base >> 24) & 0xff) as u8;
-    // 高 8 字节：base [32:40]..[56:64] + reserved
-    // 高 8 字节：base [32:40]..[56:64] + reserved。按 Intel SDM 长模式系统段格式，
-    // 16 字节 TSS 描述符的 [8..12) = base[63:32]，[12..16) = reserved(0)。
+    // TSS 描述符 [8..12) = base[63:32]，[12..16) = reserved(0)。
     d[8] = ((base >> 32) & 0xff) as u8;
     d[9] = ((base >> 40) & 0xff) as u8;
     d[10] = ((base >> 48) & 0xff) as u8;
@@ -150,7 +140,7 @@ fn install_tss_desc(gdt: &mut Gdt, tss: &Tss) -> Result<(), ()> {
 }
 
 /// GDT 容器：按 x86 字节偏移（index*8）排布的原始字节表。
-/// 容量 64 字节，足以容纳到槽 3 的 16 字节 TSS 描述符（偏移 24..39）。
+/// 容量 64 字节，覆盖槽 0..6（含双槽 TSS 与用户段）。
 #[repr(align(8))]
 #[derive(Clone)]
 pub struct Gdt {
@@ -225,15 +215,14 @@ pub fn init_kernel_gdt(rsp0: u64) -> Result<(), ()> {
 
 /// 更新指定 CPU 的 `TSS.rsp0`（CPL3→CPL0 时硬件装载的内核栈顶）。
 ///
-/// 运行期 CPU 身份（GS/CPUID）未定前，调度仍在 BSP 上走 [`set_rsp0`]；AP 侧只在自己的
-/// 入口用 [`init_cpu_gdt`] 设初值。越界索引静默忽略，避免清理路径 panic。
+/// 越界索引静默忽略，避免清理路径 panic。
 pub fn set_rsp0_for(cpu: usize, rsp0: u64) {
     if let Some(tss) = TSSES.get(cpu) {
         tss.with_mut(|tss| tss.set_rsp0(rsp0));
     }
 }
 
-/// 更新 BSP 的 `TSS.rsp0`。任务切换（[`crate::sched::resume`]）当前只在 BSP 发生。
+/// 更新 BSP 的 `TSS.rsp0`；每 CPU 调度路径使用 [`set_rsp0_for`]。
 pub fn set_rsp0(rsp0: u64) {
     set_rsp0_for(crate::cpu::local::BSP, rsp0);
 }
@@ -315,15 +304,12 @@ mod tests {
 
     #[test]
     fn tss_rsp0_offset_is_4() {
-        // rsp0 字段在 offset 4（TSS 标准布局）。
         let t = Tss::new(0x1234_5678);
         let bytes = prima_ostd::mm::bytes_of(&t);
         assert_eq!(&bytes[4..12], &0x1234_5678u64.to_le_bytes());
     }
 
-    // 以下测试钉住 build_gdt_bytes 的字节表布局——即本 task 最大的历史 bug：
-    // brief 曾按 stride=16 排布 code/data/TSS，导致 ltr 命中描述符错误区而 #GP(0x18)。
-    // 回归安全仅靠 QEMU 不够，故在此 pin 编码与槽位。
+    // 回归：GDT 槽步长必须为 8 字节；误用 16 字节会使 ltr 触发 #GP(0x18)。
 
     #[test]
     fn gdt_layout_code_slot() {
@@ -398,20 +384,14 @@ mod tests {
 
     #[test]
     fn tss_desc_upper_base_bytes() {
-        // 钉住 16 字节 TSS 描述符的高 8 字节编码（Intel SDM 长模式系统段格式）：
-        // [8..12) = base[63:32]，[12..16) = reserved(0)。
-        // `Tss` 实例在 host .bss/栈上通常落在高半虚拟地址（含 base<63:32> 非零位），
-        // 能复现并防止此前的 off-by-one 回归（曾把 base>>24/32/40/48 放在 [8..12)）。
+        // 回归：高半基址应从 base >> 32 开始编码，不能从 base >> 24 开始。
         let real = Tss::new(0);
         let mut g = Gdt::new();
         build_gdt_bytes(&mut g, &real);
         let real_base = core::ptr::addr_of!(real) as u64;
-        // 低 8 字节里 base 分布在 d[2..5]（base[0:32]）与 d[7]（base[24:32]）：
-        // d[0]=limit low、d[1]=limit mid、d[5]=access、d[6]=flags。
-        let expected_base = real_base.to_le_bytes(); // [b0..b7] = base[0:8]..[56:64]
+        let expected_base = real_base.to_le_bytes();
         let d = &g.bytes[TSS_OFF..TSS_OFF + 16];
-        // 低 8 字节里 base 分布在 d[2..5]（base[0:32]）与 d[7]（base[24:32]）：
-        // d[0]=limit low、d[1]=limit mid、d[5]=access、d[6]=flags。
+        // 低 32 位基址分散在 d[2..5) 与 d[7]。
         assert_eq!(d[2], expected_base[0]);
         assert_eq!(d[3], expected_base[1]);
         assert_eq!(d[4], expected_base[2]);

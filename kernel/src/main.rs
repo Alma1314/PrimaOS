@@ -1,8 +1,7 @@
 #![no_std]
 #![no_main]
 #![deny(unsafe_op_in_unsafe_fn)]
-// framekernel 边界（SPEC-076/079）：bin 侧同样零 unsafe——全部 asm 触面（含恢复落点）已在
-// `prima-ostd`，由编译器强制。
+// SPEC-076/079：特权操作由 prima-ostd 承担，bin 同样禁止 unsafe。
 #![deny(unsafe_code)]
 
 mod config;
@@ -18,8 +17,7 @@ use kernel::mem;
 /// 切片 C：#PF 捕获闭环的探测地址。
 ///
 /// 选一个 bootloader 不映射的 canonical 低地址（内核镜像与物理直映射都在高地址）。
-/// 触发前用 `translate` 自证该地址未映射（`PageNotMapped`），再触发真实 #PF，
-/// handler 读回的 CR2 应等于该地址。xtask 侧用同一值断言。
+/// handler 读回的 CR2 应等于该地址，错误码应表明页不存在；xtask 使用同一地址断言。
 const PROBE_FAULT_VA: u64 = 0x0000_0000_0004_0000;
 
 entry_point!(kernel_main, config = &config::BOOTLOADER_CONFIG);
@@ -29,8 +27,7 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
     protocol::boot_start();
     protocol::serial_ready();
 
-    // P5-3a：探测结果暂存到 BSP 完成 GDT/TSS/IDT 装载后再启动 AP，
-    // 使 AP 装载的是已初始化的共享 IDT 与 BSP 同布局的 GDT。
+    // BSP 初始化共享 IDT 后才可启动 AP，探测报告须暂存至此。
     #[cfg(feature = "smp-ap")]
     let mut smp_report: Option<kernel::smp_probe::Report> = None;
 
@@ -57,20 +54,16 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
             }
             protocol::memory_ready(&inventory);
 
-            // B1: 启用物理直映射后，读 boot info 的物理内存偏移；若为 None 说明配置未生效。
             match boot_info.physical_memory_offset.into_option() {
                 Some(offset) => {
-                    // 探测一个 bootloader 已映射、属 Usable 的物理帧：取 mem 清单第一个可用帧起始地址。
-                    // 该地址由 build_inventory 保证是 4KB 对齐的 Usable 帧。
+                    // 清单保证该地址为 4 KiB 对齐的 Usable 帧，bootloader 已将其直映射。
                     let probe_phys = mem::first_usable_frame_phys(regions);
                     match probe_phys {
                         Some(phys) => {
                             let (va, _byte) = mem::probe_physical_memory(phys, offset);
                             protocol::physical_map_ready(offset, va);
 
-                            // P5-1（仅 smp-probe）：只读发现 ACPI/MADT 与自身 APIC ID。
-                            // 探测失败只打印 FAIL 并继续正常启动；专用校验器要求完整
-                            // 见证，不能靠继续启动掩盖失败。不启动 AP。
+                            // 探测失败仍继续启动；专用校验器要求完整见证，因此不会误判通过。
                             #[cfg(feature = "smp-probe")]
                             {
                                 protocol::smp_begin();
@@ -92,8 +85,7 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                 serial::flush();
                             }
 
-                            // B2: 读 cr3 得到 PML4 物理地址，经直映射转虚拟，translate 内核镜像
-                            // 虚拟地址到物理，证明 bootloader 页表可读。
+                            // 用内核镜像地址验证 bootloader 页表可读。
                             let pml4_phys = kernel::cpu::cr3().0 & 0x000f_ffff_ffff_f000;
                             let map = |phys: u64| mem::phys_to_virt(phys, offset);
                             if mem::validate_external_page_table_root(regions, pml4_phys).is_err() {
@@ -107,12 +99,11 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                 |_| Ok(()),
                             );
                             let pml4_va = mem::phys_to_virt(pml4_phys, offset);
-                            let target_va = boot_info.kernel_image_offset; // 内核镜像虚拟基址
+                            let target_va = boot_info.kernel_image_offset;
                             match kernel::cpu::translate(pml4_va, target_va, map) {
                                 Ok(translated_phys) => {
                                     protocol::page_table_ready(translated_phys);
 
-                                    // B3: 装载 GDT + 最小 TSS（rsp0 = 内核栈顶）。
                                     let rsp0 =
                                         boot_info.kernel_stack_bottom + boot_info.kernel_stack_len;
                                     match kernel::gdt::init_kernel_gdt(rsp0) {
@@ -129,12 +120,9 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                         }
                                     }
 
-                                    // B4: 装载 IDT，触发 int3，验证 trap → handler → iretq 闭环。
                                     match kernel::idt::init_idt() {
                                         Ok(()) => {
-                                            // P5-3b：先于任何 AP 启动把 syscall/快路径/#PF 回调
-                                            // 换成探针版本，并登记用户探针收尾；镜像在见证后
-                                            // 退出，不恢复。
+                                            // AP 启动前须安装探针回调；探针收尾直接退出镜像。
                                             #[cfg(all(
                                                 feature = "entry-percpu-probe",
                                                 not(feature = "sched-percpu-probe")
@@ -168,8 +156,6 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                                 serial::flush();
                                             }
 
-                                            // P5-3a：BSP 的 GDT/TSS/IDT 已就绪，此时启动 AP；
-                                            // AP 装载每 CPU GDT/TSS 与同一只读 IDT。
                                             #[cfg(feature = "smp-ap")]
                                             if let Some(report) = smp_report {
                                                 // GS-3：BSP 先安装自己的 GS 区，再启动 AP；
@@ -292,10 +278,7 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                         }
                                     }
 
-                                    // C：触发一次真实 #PF。handler 已把 CR2 记入 fault_addr、
-                                    // error code 记入 last_fault_err。分类由 CPU 给的 error code
-                                    // 决定（读一个 absent 页 → P=0,W/R=0 → err=0x0 → not_present），
-                                    // 不再需要软件先 translate 自证。
+                                    // 读取未映射页应得到 P=0、W/R=0 的 #PF；以硬件错误码分类。
                                     kernel::idt::trigger_page_fault(PROBE_FAULT_VA);
                                     let fault_err = kernel::idt::last_fault_err();
                                     let class = kernel::fault::classify(fault_err);
@@ -305,9 +288,7 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                         class.as_str(),
                                     );
 
-                                    // 观测：读 CR0.WP，看 supervisor 写只读页在当前环境是否故障。
-                                    // 仅供日志/未来自建页表证实写保护现场；不硬断言、不加 PRIMA 事件，
-                                    // 也不在 CR3 缺一个 present-只读页时伪造现场。
+                                    // CR0.WP 仅作诊断输出；真实写保护由后续故障探针验证。
                                     let wp = kernel::cpu::read_cr0_wp();
                                     serial::write_bytes(b"[pf] cr0.wp=");
                                     serial::write_bytes(if wp { b"1" } else { b"0" });
@@ -321,7 +302,6 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                     ) {
                                         Ok(state) => {
                                             protocol::bootstrap_ready(&state.snapshot);
-                                            // K：安装授权表，供后续 syscall 授权查询使用。
                                             kernel::bootstrap::install(state);
                                             // EXO-1：bootloader 传入的通用 ramdisk；内核只解析
                                             // 格式头和 ELF program header，不按服务名索引 ELF。
@@ -404,10 +384,6 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                         }
                                     }
 
-                                    // G：最小 ring3 用户任务 —— 进入 CPL3 执行用户代码，
-                                    // 写只读用户页触发真实用户态 #PF，内核 COW 后重试成功，
-                                    // 用户代码以 int3 陷入内核 → user_trap_exit 收尾（随后
-                                    // 继续 D 的帧恢复见证并 boot_complete）。
                                     kernel::idt::set_user_trap_handler(resume::user_trap_exit);
                                     // X（ISSUE-AUTH-001）：构造**自建内核根**——自有 PML4 与全部
                                     // 中间页表，显式复刻内核镜像 / 物理直映射 / 启动栈三段，不再共享
@@ -464,7 +440,6 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                             serial::flush();
                                             qemu::exit(qemu::PANIC)
                                         }
-                                        // M：第二 ring3 任务的用户页面（与 task 1 区域不相交）。
                                         if kernel::user::prepare_task2(offset).is_err() {
                                             protocol::panic_event();
                                             serial::flush();
@@ -484,8 +459,7 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                             serial::flush();
                                             qemu::exit(qemu::PANIC)
                                         }
-                                        // EXO-2D：所有 boot capability 已铸妥，写入 init 的通用
-                                        // entry ABI。
+                                        // boot capability 铸妥后才能写入 init 入口 ABI。
                                         if kernel::user::install_boot_info(offset).is_err() {
                                             protocol::panic_event();
                                             serial::flush();
@@ -499,8 +473,6 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                             qemu::exit(qemu::PANIC)
                                         }
                                     }
-                                    // J：配置 syscall/sysret 快路径 MSR（EFER.SCE/STAR/LSTAR/FMASK），
-                                    // 用户代码随后用 `syscall` 指令再次进入内核。
                                     kernel::syscall::configure_fast_path();
                                     // GS-1：仅在受控探针镜像中开启 `syscall` 路径 `swapgs`；先把两根
                                     // GS MSR 置一致初值（0），进入用户态前由 `resume` 按任务装入。
@@ -545,7 +517,6 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                             serial::flush();
                                             qemu::exit(qemu::PANIC)
                                         }
-                                        // SPEC-061：init 首次被调度——Ready→Running + TaskStateChanged。
                                         if kernel::bootstrap::activate_init().is_err() {
                                             protocol::panic_event();
                                             serial::flush();

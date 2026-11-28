@@ -36,7 +36,6 @@ pub struct Idt {
 
 impl Idt {
     pub const fn new() -> Self {
-        // 用 const 初始化器填零，避免 const 上下文中调用 Entry::default()（E0015）。
         Idt {
             entries: [const {
                 Entry {
@@ -252,8 +251,7 @@ pub fn init_idt() -> Result<(), ()> {
                 idt.set_handler_addr(0x20 + line, address);
             }
         }
-        // P5-3b-1：探针镜像把 #PF / `int 0x80` 换成每 CPU 现场副本（仅 CPL0）；默认镜像
-        // 保持原全局入口，事件与行为不变。
+        // 探针镜像的 CPL0/CPL3 入口使用每 CPU 现场槽。
         #[cfg(feature = "entry-percpu-probe")]
         let (fault_entry, syscall_entry) = (
             prima_ostd::entry::page_fault_entry_percpu_addr(),
@@ -311,8 +309,6 @@ mod tests {
     #[test]
     fn breakpoint_gate_encodes_offsets_and_selector() {
         let mut idt = Idt::new();
-        // 用真实 handler 地址验证编码位。这里不写死具体值，而是与 breakpoint handler
-        // 自身取出的地址对账，从而既测试 gate 编码又验证 offset 分段。
         let handler_addr = prima_ostd::entry::breakpoint_handler_addr();
         idt.set_handler_addr(3, handler_addr);
         let e = idt.entries[3];
@@ -327,7 +323,6 @@ mod tests {
     #[test]
     fn set_handler_addr_encodes_naked_entry_offsets_and_selector() {
         let mut idt = Idt::new();
-        // 裸函数入口同样可经 gate 编码装入 IDT：#PF entry 地址分段写入描述符。
         let entry_addr = prima_ostd::entry::page_fault_entry_addr();
         idt.set_handler_addr(14, entry_addr);
         let e = idt.entries[14];

@@ -67,29 +67,22 @@ pub extern "C" fn _start(
     let mut domains = prima_user::domain_probe::Client::default();
     let peer = TaskId::from_raw(peer_raw as u32);
     if initial_cap1_raw != 0 {
-        // ===== SPEC-088/090：Rust 服务端点 =====
-        // 自报 id → 循环：解析 init 每条路由消息。SPEC-090 的服务管理器把**路由到的行为码**
-        // 编码进无 cap 的 `prepare` payload 低 8 位，故本端按行为码选择自己的 offer
-        // （`ALPHA`→max 2048、`BETA`→max 1024），把协商结果写到 `128 + (behavior-1)*16`。
+        // SPEC-088/090：服务端点自报后，按 prepare 低 8 位行为码选择 offer 并写回协商结果。
         if let (Ok(self_cap), Ok(send_cap), Ok(id)) = (
             Capability::from_raw(self_cap_raw),
             Capability::from_raw(send_cap_raw),
             runtime.task_id(),
         ) {
-            // SPEC-104：向管理器移交**自身自管理凭据的派生副本**（仅 `TaskSend`）——端点自己仍须
-            // 持有原 self cap（随后 `memseg_map` 需要它），故不能直接移交原 cap。
+            // 仅移交 TaskSend 派生副本；后续 memseg_map 仍需原 self cap（SPEC-104）。
             if let Ok(authority) = runtime.cap_derive(self_cap, TASK_SEND_RIGHTS) {
-                // 保留 SPEC-104 的两消息协议：管理器先收无 cap 唤醒，再收带 cap 自报。
-                // 阶段 2 复核已使阻塞接收者支持带 cap 直投；协议精简需双方一起调整。
-                // 引导任务（id 1）的握手块仍按单条消息接收。
+                // 管理器协议保留唤醒 → 带 cap 自报；引导任务握手只接收一条消息。
                 if peer.as_raw() != BOOTSTRAP_TASK {
                     let _ = runtime.send(peer, send_cap, SERVICE_WAKE_TAG, &[]);
                 }
                 let _ = runtime.send(
                     peer,
                     send_cap,
-                    // SPEC-101：自报 payload = tag(48..63) ‖ 运行期指派的注册名(8..47) ‖ task id(0..7)
-                    // ——管理器据此建立 `name → id` 注册表并按名扫描解析。名字来自入口 `rcx`，非字面量。
+                    // SPEC-101：payload = tag(48..63) | 运行期注册名(8..47) | task id(0..7)。
                     SERVICE_ID_TAG
                         | ((name_raw & SERVICE_NAME_MASK) << 8)
                         | (id.as_raw() as u64 & 0xff),
@@ -164,8 +157,7 @@ pub extern "C" fn _start(
             }
         }
     }
-    // ===== 客户端角色（SPEC-085/087 行为逐字节不变）=====
-    // 通过 Runtime 创建共享 Segment、映射到自己的地址空间并写入版本化 PRIM Hello。
+    // 客户端创建并映射共享段，写入 PRIM Hello。
     if let (Ok(id), Ok(self_cap), Ok(send_cap), Ok(_now)) = (
         runtime.task_id(),
         Capability::from_raw(self_cap_raw),
@@ -227,26 +219,20 @@ pub extern "C" fn _start(
                         packed,
                     ],
                 );
-                // SPEC-090：把**请求服务名**写入共享段（众所周知的常量 `"beta"`），供服务管理器
-                // 按名解析端点。客户端是**请求方**，用固定名寻址是常态；运行期指派的是**端点**的
-                // 注册名（见下）。
+                // 客户端按固定名 beta 请求服务；端点注册名由创建者在运行期指定。
                 let _ = runtime.write_user_bytes(
                     USER_HELLO_VA + SERVICE_NAME_OFFSET,
                     &SERVICE_NAME_BETA.to_le_bytes(),
                 );
-                // SPEC-104：把 Hello 随消息移交给**服务管理器**：payload = 客户端 id，cap = 共享段 +
-                // **自管理凭据的派生副本**（仅 `TaskSend`，供管理器回送 `PONG`）。对端 = 入口 `r8`
-                // （发送凭据所指 task id）。对服务管理器保留 SPEC-104 的无 cap 唤醒 + 带 cap
-                // 消息顺序；引导任务的握手块按单条消息接收。
+                // SPEC-104：Hello 移交共享段与 TaskSend 副本，后者供对端回送 PONG。
+                // 管理器先收唤醒；引导任务只收带 cap 消息。
                 if let Ok(authority) = runtime.cap_derive(self_cap, TASK_SEND_RIGHTS) {
                     if peer.as_raw() != BOOTSTRAP_TASK {
                         let _ = runtime.send(peer, send_cap, SERVICE_WAKE_TAG, &[]);
                     }
                     let _ = runtime.send(peer, send_cap, id.as_raw() as u64, &[segment, authority]);
                 }
-                // SPEC-087：只有**存活的**新客户端（非 SPEC-085 的历史见证载体 task 3）等 init
-                // 的应答，并把应答 payload 写回共享段供内核核验。task 3 的行为保持不变，
-                // 以冻结既有证据（它在发完 Hello 后即被 init 销毁）。
+                // SPEC-087：task 3 发完 Hello 后由 init 销毁；其余客户端等待对端应答并写回见证。
                 if id.as_raw() != 3 {
                     if let Ok(reply) = runtime.receive() {
                         let _ = runtime.write_user_bytes(
