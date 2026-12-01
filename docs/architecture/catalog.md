@@ -97,7 +97,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（281）
+## report（282）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -381,6 +381,7 @@
 | [FS-R0 RedoxFS 上游前置验证与裸机编译修补](../superpowers/reports/2026-12-01-redoxfs-preflight.md) | current | `docs/superpowers/reports/2026-12-01-redoxfs-preflight.md` |
 | [STAB-2：exec 后二次 fork 缺页根因（并发 exec 段过早回收）与修复](../superpowers/reports/2026-12-01-stab2-exec-refork-reclaim.md) | current | `docs/superpowers/reports/2026-12-01-stab2-exec-refork-reclaim.md` |
 | [STAB-2：N1 信号丢唤醒与已交付数据取消语义](../superpowers/reports/2026-12-01-stab2-n1-signal-wakeup.md) | current | `docs/superpowers/reports/2026-12-01-stab2-n1-signal-wakeup.md` |
+| [STAB-1a：TLB shootdown 协议基础设施与每 CPU 根快照](../superpowers/reports/2026-12-02-stab1a-tlb-protocol.md) | current | `docs/superpowers/reports/2026-12-02-stab1a-tlb-protocol.md` |
 | [STAB-2：抢占探针收尾等待自旋标记落盘](../superpowers/reports/2026-12-02-stab2-preempt-marker-settle.md) | current | `docs/superpowers/reports/2026-12-02-stab2-preempt-marker-settle.md` |
 
 ## spec（4）
@@ -392,7 +393,7 @@
 | [musl 静态移植：调用边界、fd 控制与可重放构建](../superpowers/specs/2026-10-24-musl-port-boundary-design.md) | current | `docs/superpowers/specs/2026-10-24-musl-port-boundary-design.md` |
 | [原生运行时与服务：握手和分片事务边界](../superpowers/specs/2026-10-24-native-runtime-service-design.md) | current | `docs/superpowers/specs/2026-10-24-native-runtime-service-design.md` |
 
-## specification（113）
+## specification（114）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -509,6 +510,7 @@
 | [原生 Linux LibOS 扩展路线](../superpowers/specs/2026-12-01-native-linux-libos-expansion.md) | current | `docs/superpowers/specs/2026-12-01-native-linux-libos-expansion.md` |
 | [原生 Windows LibOS 扩展路线](../superpowers/specs/2026-12-01-native-windows-libos-expansion.md) | current | `docs/superpowers/specs/2026-12-01-native-windows-libos-expansion.md` |
 | [RedoxFS 替换 PVFS 与长期 Btrfs 路线](../superpowers/specs/2026-12-01-redoxfs-migration.md) | current | `docs/superpowers/specs/2026-12-01-redoxfs-migration.md` |
+| [Impossible OS 工程实践借鉴提案](../superpowers/specs/2026-12-02-impossible-os-engineering-adoption.md) | current | `docs/superpowers/specs/2026-12-02-impossible-os-engineering-adoption.md` |
 
 ## template（4）
 

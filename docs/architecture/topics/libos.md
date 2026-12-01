@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-01
+updated: 2026-12-02
 ---
 
 # LibOS 布局、personality 边界与验证入口
@@ -30,6 +30,10 @@ Windows 已选定原生 LibOS 路线，仍是阶段 7 组合之外的独立扩�
 UNIFICO 用于编译布局参考。该方案尚未实现，既有 Linux/Windows 证据不外推为融合或 ARM SMP 能力。
 
 ## 原生 Linux 扩展路线
+
+[Impossible OS 工程实践借鉴提案](../../superpowers/specs/2026-12-02-impossible-os-engineering-adoption.md)
+建议由首批真实应用固定依赖与任务输入，再推进兼容及 SDK；沿 CLI-0/LIN-N0、WIN-M0 和 DEV-1 实施，
+保留原样二进制、适配程序与自有示例的区别，不解除参考差分门或新增平行兼容台账。
 
 [原生 Linux LibOS 扩展路线](../../superpowers/specs/2026-12-01-native-linux-libos-expansion.md)
 记录作者选择扩展 `prima-linux` 的方向，继续由 Gate、用户态 Linux 语义与授权共同服务承载。

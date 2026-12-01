@@ -11,6 +11,8 @@
 
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
+use crate::tlb::{acked, should_service, ticket_complete};
+
 const VECTOR: u32 = 0x2f; // 与 P5-4-1 相同的固定 DPL0 门；仅本镜像借用 IRQ15。
 const EOI: u64 = 0xb0;
 const POLL_LIMIT: u32 = 10_000_000;
@@ -47,21 +49,6 @@ static RECEIVED: [AtomicU32; crate::cpu::local::MAX_CPUS] =
     [const { AtomicU32::new(0) }; crate::cpu::local::MAX_CPUS];
 static DUPLICATES: [AtomicU32; crate::cpu::local::MAX_CPUS] =
     [const { AtomicU32::new(0) }; crate::cpu::local::MAX_CPUS];
-
-/// 请求代次严格大于已处理代次才执行失效；相等或更旧的重投递只计数。
-pub(crate) fn should_service(request: u64, seen: u64) -> bool {
-    request > seen
-}
-
-/// 单个目标的确认只接受不旧于所发 ticket 的代次。
-pub(crate) fn acked(ticket: u64, ack: u64) -> bool {
-    ack >= ticket
-}
-
-/// 一个 ticket 只有在全部目标都确认后才完成；空目标集不算完成。
-pub(crate) fn ticket_complete(ticket: u64, acks: &[u64]) -> bool {
-    !acks.is_empty() && acks.iter().all(|ack| acked(ticket, *ack))
-}
 
 /// 在 BSP 根上建立共享测试窗口；必须在 [`crate::smp::start_aps`] 复制 AP 根之前调用。
 pub(crate) fn prepare_window(phys_offset: u64) -> Result<(), &'static str> {

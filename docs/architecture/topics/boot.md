@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-01
+updated: 2026-12-02
 ---
 
 # 启动、硬件与可信边界
@@ -88,6 +88,10 @@ get 无等待；set 争用返回原值；递归初始化仍禁止。self_root_re
 [trace 校验](../../../xtask/src/protocol.rs)。该机制未替换所有 boot 标志或证明 SMP。
 
 ## 阶段7工程底座后继
+
+[Impossible OS 工程实践借鉴提案](../../superpowers/specs/2026-12-02-impossible-os-engineering-adoption.md)
+建议沿 7-0/STAB 补齐失败现场和独立环境矩阵，保留既有 TCG 基线；KVM/UEFI 接线与诊断字段待各片冻结，
+不把可选环境未执行计为通过，也不扩大 guest 调试权限。应用与桌面部分见提案对应章节。
 
 [工件互斥](../../superpowers/specs/2026-11-06-stage7-artifact-exclusion.md)、
 [CI分组契约](../../superpowers/specs/2026-11-06-stage7-ci-evidence.md)及

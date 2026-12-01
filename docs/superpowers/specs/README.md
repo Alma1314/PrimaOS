@@ -4,10 +4,14 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-12-01
+updated: 2026-12-02
 ---
 
 # Specs 索引
+
+2026-12-02：[Impossible OS 工程实践借鉴提案](2026-12-02-impossible-os-engineering-adoption.md)；
+建议沿既有 STAB、CLI/LIN、WIN、7-0 与 COSMIC 切片推进稳定性回归、应用输入、失败诊断和环境矩阵。
+保留用户态边界、Windows 参考门与原验收基线；本次不新增运行证据或改变阶段/profile。
 
 2026-12-01：[RedoxFS 替换 PVFS 与长期 Btrfs 路线](2026-12-01-redoxfs-migration.md)；
 作者选定近期迁向 RedoxFS、长期考虑 Btrfs。按上游/宿主前置、接口与权限映照、Prima RAM

@@ -358,6 +358,17 @@ pub fn leaf_phys_or_none(root_phys: u64, va: u64, map: impl Fn(u64) -> u64) -> O
     }
 }
 
+/// STAB-1：`va` 的叶 PTE 物理地址（叶表帧 + 索引 × 8）。沿 4 KiB 表链走查，
+/// 大页或路径缺失返回 `None`（大页不经单页 shootdown 协议）。
+pub(crate) fn leaf_entry_phys(root_phys: u64, va: u64, map: impl Fn(u64) -> u64) -> Option<u64> {
+    if root_phys == 0 {
+        return None;
+    }
+    let idx = indices(va);
+    let table = walk_to_leaf_table(root_phys, va, map).ok()?;
+    Some(table + (idx[3] as u64) * 8)
+}
+
 /// 检查 `va` 所在的 PML4 槽是否空闲（未被 bootloader 占用）。
 pub fn slot_free(root_phys: u64, va: u64, map: impl Fn(u64) -> u64) -> bool {
     let idx = indices(va);

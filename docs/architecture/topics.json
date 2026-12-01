@@ -124,6 +124,7 @@
       "DRV-0"
     ],
     "sources": [
+      "docs/superpowers/specs/2026-12-02-impossible-os-engineering-adoption.md",
       "COSIR 原语规范.md",
       "docs/superpowers/specs/2026-08-04-stage1-boot-slice-design.md",
       "docs/superpowers/plans/2026-08-04-stage1-boot-slice.md",
@@ -956,6 +957,7 @@
       "FS-R0"
     ],
     "sources": [
+      "docs/superpowers/specs/2026-12-02-impossible-os-engineering-adoption.md",
       "AGENTS.md",
       "Prima OS.md",
       "docs/architecture/system-map.md",
