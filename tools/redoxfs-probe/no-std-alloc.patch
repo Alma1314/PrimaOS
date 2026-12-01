@@ -1,0 +1,24 @@
+diff --git a/src/disk/mod.rs b/src/disk/mod.rs
+--- a/src/disk/mod.rs
++++ b/src/disk/mod.rs
+@@ -1 +1,2 @@
++use alloc::boxed::Box;
+ use syscall::error::Result;
+diff --git a/src/filesystem.rs b/src/filesystem.rs
+--- a/src/filesystem.rs
++++ b/src/filesystem.rs
+@@ -2,6 +2,7 @@ use aes::Aes128;
+ use alloc::{
+     collections::{BTreeMap, VecDeque},
+     vec,
++    vec::Vec,
+ };
+ use syscall::error::{EKEYREJECTED, ENOENT, ENOKEY, Error, Result};
+ use xts_mode::{Xts128, get_tweak_default};
+diff --git a/src/record.rs b/src/record.rs
+--- a/src/record.rs
++++ b/src/record.rs
+@@ -1,2 +1,3 @@
++use alloc::vec::Vec;
+ use alloc::vec;
+ use core::ops;

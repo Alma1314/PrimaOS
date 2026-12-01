@@ -1,0 +1,21 @@
+[package]
+name = "prima-redoxfs-probe"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+
+# Independent migration experiment; does not add RedoxFS to any boot image.
+[workspace]
+
+[features]
+host = ["redoxfs/std"]
+
+[dependencies]
+redoxfs = { git = "https://github.com/redox-os/redoxfs.git", rev = "c2d3d048a3dfb873c666f2e22fa0bf2c987b774f", default-features = false }
+syscall = { package = "redox_syscall", version = "=0.9.5", default-features = false }
+
+[[test]]
+name = "migration"
+path = "migration.rs"
+required-features = ["host"]

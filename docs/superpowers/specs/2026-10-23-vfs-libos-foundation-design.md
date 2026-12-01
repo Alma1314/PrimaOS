@@ -4,10 +4,14 @@ kind: spec
 authority: design
 status: implementation-contract
 lifecycle: current
-updated: 2026-11-27
+updated: 2026-12-01
 ---
 
 # VFS 打开对象与 LibOS 适配边界
+
+2026-12-01 后继：[RedoxFS 迁移路线](2026-12-01-redoxfs-migration.md)记录作者选定近期
+替换 PVFS、长期考虑 Btrfs；本文继续约束当前 PVFS 与打开对象，不因选型改变现有语义。
+第二个实际后端接入时再按使用点提炼最小接口，默认后端切换须有对应验收。
 
 ## 问题与范围
 

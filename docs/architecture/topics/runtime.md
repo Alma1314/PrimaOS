@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-11-17
+updated: 2026-12-01
 ---
 
 # 原生运行时、ring3 服务与用户态 I/O
@@ -27,6 +27,9 @@ runtime 原型 → 独立服务/管理器/协议切片 → SPEC-130 原生应用
 
 ## 契约、计划与证据入口
 
+- [系统可用性与命令行任务闭环计划](../../superpowers/plans/2026-12-01-usable-system-roadmap.md)：稳定性、存储、Shell/PTY、真实网络、管理安装更新与后续桌面的任务依赖及跨重启验收；沿用 FS-R/DRV/LIN/WIN/COS 编号。
+- [跨层设计缺口收口计划](../../superpowers/plans/2026-12-01-design-gap-closure.md)：资源生命周期、提交/撤销/回收完成点、配额审计和恢复协议的跨轨依赖；实现偏差与验证缺口分别收口，非运行证据。
+- [用户态驱动补齐计划](../../superpowers/plans/2026-12-01-user-drivers-roadmap.md)：管理器按设备绑定授权，块/网服务与驱动 Task 分责；完整故障恢复依赖 7-D/G。候选设备与接口仍待逐片冻结。
 - [原生握手与分片事务契约](../../superpowers/specs/2026-10-24-native-runtime-service-design.md)
 - [运行时/服务后继验证](../../superpowers/reports/2026-10-24-native-runtime-service-report.md)
 

@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-11-28
+updated: 2026-12-01
 ---
 
 # 启动、硬件与可信边界
@@ -27,6 +27,7 @@ stage1 boot 设计/计划 → SPEC-146 退出复核 → SPEC-150/151 后续整�
 
 ## 契约、计划与证据入口
 
+- [用户态驱动补齐计划](../../superpowers/plans/2026-12-01-user-drivers-roadmap.md)：平台/PCI/MMIO/IRQ/DMA 与隔离→Virtio 传输→块设备、RedoxFS 和网络；显示输入与实机扩展另列。具体 profile 待冻结，不是设备验收证据。
 - [COSIR 原语规范.md](../../../COSIR%20%E5%8E%9F%E8%AF%AD%E8%A7%84%E8%8C%83.md)
 - [2026-08-04-stage1-boot-slice-design.md](../../superpowers/specs/2026-08-04-stage1-boot-slice-design.md)
 - [2026-08-04-stage1-boot-slice.md](../../superpowers/plans/2026-08-04-stage1-boot-slice.md)

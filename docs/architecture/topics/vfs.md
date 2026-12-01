@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-11-27
+updated: 2026-12-01
 ---
 
 # 用户态 VFS、文件描述符与路径
@@ -24,6 +24,16 @@ fd 表与服务句柄如何关联？路径/dirfd/cwd 怎么解释？符号链接
 先确认阶段跟踪与契约，再按下面链读取设计、计划和报告。历史工件中未开始/未实现的表述只属于其当时基线。
 
 M4 单文件 → M7 fd/dup → M8 多级 VFS/rootfs → M9 metadata/cwd → M11 树变更 → M13a links/rename/fchdir → M13b mode/umask/stdio → LibOS 原生打开对象与延迟回收。较早“未实现符号链接”仅描述该切片基线。
+
+## 文件系统后端迁移
+
+[驱动补齐计划](../../superpowers/plans/2026-12-01-user-drivers-roadmap.md)的 DRV-3/4 提供块设备
+与磁盘闭环前置，对接 FS-R3；RAM 接线、块设备读写、文件持久化与从盘启动分别取证。
+
+作者已选定[RedoxFS 替换 PVFS、长期考虑 Btrfs](../../superpowers/specs/2026-12-01-redoxfs-migration.md)。
+Store 的认证、根视图与 OFD 语义继续保留；后端节点、打开引用、内存预算和磁盘提交契约分片改造。
+[FS-R0 前置报告](../../superpowers/reports/2026-12-01-redoxfs-preflight.md)记录固定上游与独立探针，
+不等于默认 Store 已切换；后续 RAM/QEMU、真实磁盘与恢复门仍需完成。
 
 ## 契约、计划与证据入口
 

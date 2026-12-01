@@ -4,10 +4,13 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-11-27
+updated: 2026-12-01
 ---
 
 # Plans 索引
+
+2026-12-01：作者选择原生 Windows LibOS；[既有 Windows 计划](2026-10-31-windows-libos-roadmap.md)
+继续负责 M0–M10，[扩展路线](../specs/2026-12-01-native-windows-libos-expansion.md)补充后续网络、GUI、组件环境与图形方向；M0 门禁和当前阶段不变。
 
 本目录保存任务拆分、依赖和预期验收。计划不是运行证据；旧文中的未开始、候选、工具链和阶段快照按当时基线解释。**当前阶段/阻塞只查[阶段跟踪](../../../Prima%20OS%20实现阶段.md)**，实际结果读[报告索引](../reports/README.md)，按子系统检索用[主题包](../../architecture/topics/README.md)。
 
@@ -19,6 +22,9 @@ VFS 五步短计划已合入[设计的历史执行顺序](../specs/2026-10-23-vf
 
 | 日期 | 文档 |
 |---|---|
+| 2026-12-01 | [系统可用性与命令行任务闭环计划](2026-12-01-usable-system-roadmap.md) |
+| 2026-12-01 | [跨层设计缺口收口计划](2026-12-01-design-gap-closure.md) |
+| 2026-12-01 | [用户态驱动补齐与磁盘网络闭环计划](2026-12-01-user-drivers-roadmap.md) |
 | 2026-11-26 | [P4 Gate/IPC 路径收窄执行切片](2026-11-26-p4-path-narrowing.md) |
 | 2026-11-18 | [P3 有界异步批量切片计划](2026-11-18-p3-async-slices.md) |
 | 2026-11-16 | [P2b 与 holder 模型依赖切片计划](2026-11-16-p2b-holder-model-slices.md) |

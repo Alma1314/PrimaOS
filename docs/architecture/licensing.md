@@ -4,7 +4,7 @@ kind: reference
 authority: license-policy
 status: maintained
 lifecycle: current
-updated: 2026-11-08
+updated: 2026-12-01
 ---
 
 # 许可证：GPLv3 与本仓库的许可分布
@@ -56,6 +56,7 @@ GPLv3 不要求每个源文件带许可头；本仓库以 `LICENSE` + `Cargo.tom
 |---|---|---|---|
 | [musl](https://musl.libc.org/) 1.2.5（构建期快照） | MIT | **不随仓库分发**：快照在 `target/musl-1.2.5`，由 `docs/superpowers/compat/musl-snapshot.lock.toml` 锁定并校验 | 已把 MIT 通知逐字入库为 [`libos/linux/musl/COPYRIGHT`](../../libos/linux/musl/COPYRIGHT)（`sha256=f9bc4423…`，与锁定值一致），覆盖 `libos/linux/musl/patches/` 中源自 musl 的 `clone.s`、`restore.s`、`syscall_arch.h` 等修改文件 |
 | Rust 依赖（`bootloader_api` 等） | 各自许可（MIT/ Apache-2.0 等） | 不 vendored，由 `Cargo.lock` 锁定 | 若将来 `cargo vendor`，必须随之引入各自 NOTICE |
+| RedoxFS（独立前置探针） | 上游 MIT；依赖各自许可 | `tools/redoxfs-probe/Cargo.toml` 固定 `c2d3d048a3dfb873c666f2e22fa0bf2c987b774f`，独立 Cargo.lock 锁图；补丁与证据见 [FS-R0](../superpowers/reports/2026-12-01-redoxfs-preflight.md) | 未进入默认镜像、未 vendored；正式集成或分发时登记对应源码/NOTICE，根工作区旧材料包不覆盖此图 |
 | [busybox](https://busybox.net/) 1.36.1（阶段 6 白名单） | **GPLv2** | **不随仓库分发**：只登记 `sha256` 与 ELF 属性，见[白名单台账](../superpowers/compat/stage6-static-whitelist.md) | 见下节 |
 | Ubuntu 参考内核（差分 guest） | GPLv2 | 不随仓库分发（`target/linux-ref`，仅差分时下载） | 不进入仓库；不要在发行物中打包 |
 

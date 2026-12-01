@@ -4,7 +4,7 @@ kind: reference
 authority: current-status
 status: maintained
 lifecycle: current
-updated: 2026-11-28
+updated: 2026-12-01
 ---
 
 # Prima OS 实现阶段
@@ -224,6 +224,10 @@ POSIX std后继（2026-10-27）见[工作契约](docs/superpowers/specs/2026-10-
 
 | 日期 | 决定与当前影响 | 来源 |
 |---|---|---|
+| 2026-12-01（驱动编排） | 作者要求把驱动缺口写入计划；细化平台/授权隔离、共同传输、候选块设备、RedoxFS 集成和网卡，随机源/显示输入与实机设备另列。设备 profile、ABI 和技术契约仍逐片冻结；本次无运行证据，不改变九轨退出条件 | [用户态驱动补齐计划](docs/superpowers/plans/2026-12-01-user-drivers-roadmap.md) |
+| 2026-12-01（文件系统选型） | 作者指示近期用 RedoxFS 替换 PVFS、长期考虑 Btrfs；按 FS-R0–R4 迁移并保留授权/根视图/OFD。FS-R0 已取得固定上游的 4 项 host 见证，修补 alloc 导入后裸机核心编译通过；无 Prima 接线/磁盘证据，默认后端仍为 PVFS。G2 平台/磁盘与持久化、配额和恢复仍逐片冻结验收 | [迁移路线](docs/superpowers/specs/2026-12-01-redoxfs-migration.md)、[FS-R0 前置](docs/superpowers/reports/2026-12-01-redoxfs-preflight.md) |
+| 2026-12-01（Windows 原生路线） | 作者选择“原生win”：兼容 DLL 与 `prima-windows` 直接使用授权 Prima 服务；沿用 M0–M10，后续网络/GUI/生态设计仍为提案；M0/M4 门禁不变，不新增运行证据或阶段 7 必交付项 | [原生 Windows LibOS 扩展路线](docs/superpowers/specs/2026-12-01-native-windows-libos-expansion.md) |
+| 2026-12-01（Linux 扩展方向） | 作者选择“扩展原生 Linux LibOS”，沿用 Gate、用户态 Linux 语义与授权共同服务；动态 ELF→命令行→开发工具/服务/图形的具体路线仍为提案；不新增运行证据，不修改当前阶段、白名单、profile 或退出勾选 | [原生 Linux LibOS 扩展路线](docs/superpowers/specs/2026-12-01-native-linux-libos-expansion.md) |
 | 2026-11-06（阶段7启动） | 作者指示“启动阶段7”，状态改为进行中；从7-0共享工件互斥和CI/验收工作包开始，G1–G8逐片冻结，九轨退出均未勾选；阶段6签署范围不扩大 | [启动报告](docs/superpowers/reports/2026-11-06-stage7-start.md)、[执行计划](docs/superpowers/plans/2026-11-06-stage7-execution.md) |
 | 2026-11-04（技术退出） | 阶段6全部余项统一验收完成，冻结有界profile v1，D1–D5及X1–X4勾选；保留历史失败；不启动阶段7、不冒称组织级签署 | [统一验收](docs/superpowers/reports/2026-11-02-stage6-process-and-differential.md) |
 | 2026-10-31（阶段7范围） | 作者逐项确认综合交付：Linux + Prima 原生/POSIX、双路径动态链接、x86_64 2/4 vCPU、核心及I/O配额、完整撤销、设备与持久化、冻结端到端协议内的用户态组件透明恢复；AArch64单核机制验证，QEMU正式验收；关键性质须证明，性能先基线后门槛。范围已确认，详细契约待冻结；不启动阶段7，不勾选退出条件 | [16项回答与范围裁决](docs/superpowers/specs/2026-10-31-stage7-scope-decisions.md) |
@@ -495,6 +499,14 @@ D14仅单核双人格桩探索与模型，不冒充7-A完整交付。前序构�
 | 7-H | AArch64 单核机制验证 | P2（后期） | 同一POSIR契约下能力隔离、内存、调度、IPC的对应 `COMPAT-TEST`；不要求完整应用或设备对等 | [ ] |
 
 顺序：`7-0 → 7-A → 7-B → 7-C/D → 7-G → 7-E/F → 7-H`。D14 按启动记录调整为在 S6-M1 正式架构评审前完成一次 7-A 的**有界探索原型**（单核、≤2 人周、不勾选任何条件）；本轮[ring3 人格桩探索](docs/superpowers/reports/2026-10-29-stage6-m1-blocker-closure.md)已双轮通过，未否定该有界假设；仍不构成完整多 LibOS 或 7-A 退出。若后继原型否定，暂停阶段 6 并回到架构假设评审。SMP 不在白皮书成功标准内，但它是可信度门槛（D15）。
+
+[跨层设计收口计划](docs/superpowers/plans/2026-12-01-design-gap-closure.md)补充资源生命周期、
+多核回收/期限、撤销、配额/审计、持久化与恢复的冻结依赖，并单列实现偏差及验证缺口；
+Windows、桌面与产品化仍按各自范围推进。本次只新增计划入口，不新增运行证据或更改退出条件。
+
+[系统可用性计划](docs/superpowers/plans/2026-12-01-usable-system-roadmap.md)进一步细化稳定机制、
+RedoxFS 存储、动态命令行/真实网络、安装管理更新及后续桌面，目标任务为 guest 内安装程序、
+交互运行/联网读写、同步退出、重启后继续使用数据；具体技术与应用输入仍逐片冻结，非当前通过结论。
 
 上述顺序是起步假设，非新确认的严格串行计划：7-A耗尽隔离需最小配额先到位，7-G完整恢复
 验收需对应7-E/F功能。正式验收平台为QEMU，实机不作退出条件；应用范围为命令行与服务白名单。

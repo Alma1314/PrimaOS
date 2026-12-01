@@ -4,10 +4,28 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-11-27
+updated: 2026-12-01
 ---
 
 # Specs 索引
+
+2026-12-01：[RedoxFS 替换 PVFS 与长期 Btrfs 路线](2026-12-01-redoxfs-migration.md)；
+作者选定近期迁向 RedoxFS、长期考虑 Btrfs。按上游/宿主前置、接口与权限映照、Prima RAM
+接线、磁盘提交与默认切换分片；默认后端和持久化声明须等待相应机器验收，G2 等门未整体关闭。
+
+2026-12-01：[原生 Windows LibOS 扩展路线](2026-12-01-native-windows-libos-expansion.md)；
+作者选择原生兼容 DLL、`prima-windows` 与授权共同服务，沿用 M0–M10，并建议后继网络、GUI、
+组件环境、图形与生态切片。具体设计仍为提案，不解除 M0/M4 门禁或增加阶段 7 必交付项。
+
+2026-12-01：[原生 Linux LibOS 扩展路线](2026-12-01-native-linux-libos-expansion.md)；
+作者已选择扩展 `prima-linux`，沿用 Gate 与授权共同服务。具体技术设计仍为提案：
+从原样动态 ELF、命令行闭环推进到开发工具、网络服务、共享桌面及发行版范围；
+LIN-N0 先冻结首片制品与缺口，不扩大阶段 7 白名单或现有 profile。
+
+2026-12-01：[COSMIC 共享桌面与跨 LibOS 图形接入提案](2026-12-01-cosmic-shared-desktop-proposal.md)；
+建议以共同 COSMIC/Wayland 会话接入原生、Linux 及后继 Windows 应用，逐域授权并隔离语义状态。
+包含移植路线、缓冲/输入/数据交换、故障边界与验收门；§3.1–3.4 补充 FlowOS 的统一启动、应用目录、运行环境集成及分层资源测量参考。
+尚未批准或实现，不改变阶段 7，阶段 8/9 仅为建议。
 
 2026-11-27：[失效候选提案清理](../reports/2026-11-27-proposal-cleanup.md)；旧 DOC-002 RuxOS 基座库规格及走查已退役，原路径/身份/版本/哈希由生命周期台账保留；当前依据改查阶段 5 正式裁决与 profile，融合内核等当前工作设计保留。
 

@@ -4,10 +4,16 @@ kind: plan
 authority: execution-plan
 status: active
 lifecycle: current
-updated: 2026-11-27
+updated: 2026-12-01
 ---
 
 # Windows LibOS 计划书：PE64 控制台与服务兼容路径
+
+2026-12-01 路线决定：作者选择“原生win”。应用经原生兼容 DLL 与 `prima-windows`
+访问授权 Prima 服务，方向及控制台/服务之后的扩展见
+[原生 Windows LibOS 扩展路线](../specs/2026-12-01-native-windows-libos-expansion.md)。
+本计划继续负责 WIN-M0–M10；具体 API、程序和预算按原冻结门处理，M0/M4 门禁不变。
+下文早期基线和候选路线保留为历史讨论，不据此将 Linux/Wine 宿主路径作为本次主线。
 
 > 2026-11-27 审计：[Windows LibOS 计划审计](../reports/2026-11-27-windows-plan-audit.md)
 > 记录 3 项阻断与 6 项重大建议；阻断处置见
@@ -100,7 +106,7 @@ Prima 的六参数 syscall 约定用作函数 ABI。[Microsoft x64 calling conve
 例如 `NtCreateFile` 有 11 个形参，足以说明“复制六个寄存器”不是完整的 Windows 原生调用
 适配方案；本文不据此推断其机器 syscall 号或布局。[Microsoft NtCreateFile](https://learn.microsoft.com/en-us/windows/win32/api/winternl/nf-winternl-ntcreatefile)
 
-### 3.2 推荐：兼容 DLL + 私有语义服务 + 通用受保护传输
+### 3.2 选定路线：兼容 DLL + 私有语义服务 + 通用受保护传输
 
 ```mermaid
 flowchart TD

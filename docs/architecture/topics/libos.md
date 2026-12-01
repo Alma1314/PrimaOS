@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-11-27
+updated: 2026-12-01
 ---
 
 # LibOS 布局、personality 边界与验证入口
@@ -15,13 +15,13 @@ updated: 2026-11-27
 
 新增或修改一个 OS personality 应该动哪个 crate？Linux 与 Windows 的源码、探针和构建资产分别在哪？哪些逻辑必须留在中立层，哪些只能留在服务侧？如何用现有 xtask 入口验证？
 
-检索别名：libos, personality, prima-linux, prima-windows, winpe, PE64, musl, C adapter, 多 LibOS, S6-X3。
+检索别名：libos, personality, prima-linux, prima-windows, winpe, PE64, musl, C adapter, 多 LibOS, S6-X3, COSMIC, Wayland, 共享桌面, FlowOS。
 
 ## 权威章节与阅读顺序
 
 白皮书§4.3/§7（LibOS 边界与多 LibOS 模型）、[仓库约束](../../../AGENTS.md)与[系统地图](../system-map.md)。先查[阶段跟踪](../../../Prima%20OS%20实现阶段.md)确认 personality 是否属于当前阶段必交付，再读计划/规格与报告链；计划里的“未实现”属于当时基线。
 
-Windows 是独立候选扩展，不替换阶段 7 的 Linux + Prima 原生/POSIX 组合，也不构成第三个必交付 personality。其 M0 尚未通过。
+Windows 已选定原生 LibOS 路线，仍是阶段 7 组合之外的独立扩展，不替换 Linux + Prima 原生/POSIX，也不构成第三个必交付 personality。其 M0 尚未通过。
 
 [异构 ISA 融合内核方案](../../superpowers/specs/2026-11-24-heterogeneous-isa-hybrid-execution-design.md)
 定义共享内核权威状态与各 ISA 本地硬件状态的分工；personality/guest ABI 留在用户态，
@@ -29,7 +29,32 @@ Windows 是独立候选扩展，不替换阶段 7 的 Linux + Prima 原生/POSIX
 平台准入。方案集中说明 Stramash、Popcorn、Barrelfish、Helios 与 UNIFICO 的借鉴边界；
 UNIFICO 用于编译布局参考。该方案尚未实现，既有 Linux/Windows 证据不外推为融合或 ARM SMP 能力。
 
+## 原生 Linux 扩展路线
+
+[原生 Linux LibOS 扩展路线](../../superpowers/specs/2026-12-01-native-linux-libos-expansion.md)
+记录作者选择扩展 `prima-linux` 的方向，继续由 Gate、用户态 Linux 语义与授权共同服务承载。
+LIN-N0 先固定原样动态 ELF/解释器/libc 和差距，再进入动态装载、命令行、开发工具、网络服务与图形闭环。
+具体设计仍为提案；阶段 7 双路径动态链接与既有白名单不变，后续发行版目标不自动成为当前退出条件。
+
+## 原生 Windows 扩展路线
+
+[原生 Windows LibOS 扩展路线](../../superpowers/specs/2026-12-01-native-windows-libos-expansion.md)
+记录作者选定原生兼容 DLL、`prima-windows` 与授权共同服务，运行不依赖 Linux personality。
+既有 WIN-M0–M10 负责控制台/服务，后继 WIN-X 切片建议扩展网络、GUI、组件环境和图形。
+M0/M4 门禁、D4 与 GS 运行期要求保持；具体设计尚待逐片冻结，不表示完整 NT ABI 或驱动兼容。
+
+## 共享桌面候选
+
+[COSMIC 共享桌面与跨 LibOS 图形接入提案](../../superpowers/specs/2026-12-01-cosmic-shared-desktop-proposal.md)
+建议原生、Linux 及后继 Windows 图形前端经独立认证的 Wayland 连接接入同一用户态桌面。
+缓冲、输入、剪贴板/文件交换、配额和故障边界须分别冻结；Windows 图形和 Xwayland 独立验收。
+提案 §3.1–3.4 说明如何参考 FlowOS 的统一启动、应用目录和运行环境组织；成熟 Linux 组件仍需独立移植/兼容评估。
+该提案尚未批准或实现，不改变阶段 7；阶段 8/9 归属只是建议，现有 PE/Linux 证据不覆盖 GUI。
+
 ## crate 与资产归属
+
+[RedoxFS 迁移路线](../../superpowers/specs/2026-12-01-redoxfs-migration.md)保持文件系统后端与
+Linux/Windows personality 分离，复用授权 Store；格式切换不自动扩展各自兼容范围。
 
 | 位置 | crate / 资产 | 职责 | 不放入 |
 |---|---|---|---|
@@ -65,6 +90,6 @@ UNIFICO 用于编译布局参考。该方案尚未实现，既有 Linux/Windows 
 
 ## 限制与修改注意
 
-- Windows 没有参考 Windows 差分，WIN-D1–D7 未决；WIN-M2 的替代导入是手写桩，不能推出真实应用兼容。
+- Windows 尚无参考 Windows 差分；M2 已有真实 DLL 导出、M3 有多模块原型，不能推出真实应用兼容。WIN-D3b/D4 的方向与 v1 契约已决，运行期 TEB/TLS、完整 M2/M3 及其余冻结项仍按阻断处置和报告处理。
 - Linux 现有限制以 profile v1 和阶段 7 报告为准；未修改动态 ELF 与完整 POSIX 不在本主题承诺内。
 - 本页是布局与路由，不是实现状态或签署证据；新增 personality 先写规格与冻结门，再动 crate，并保留旧 QEMU 事件或逐条登记变化。

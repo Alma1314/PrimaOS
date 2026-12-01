@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-11-26
+updated: 2026-12-01
 ---
 
 # POSIX/Linux 兼容与 Windows LibOS 候选
@@ -29,6 +29,8 @@ crate 归属、personality 边界与构建入口见[LibOS 主题](libos.md)；�
 
 ## 契约、计划与证据入口
 
+- [原生 Windows LibOS 扩展路线](../../superpowers/specs/2026-12-01-native-windows-libos-expansion.md)：原生方向已选定，兼容 DLL 与域内语义服务接入 Prima；具体设计仍为提案，M0–M10 和既有门禁继续有效，GUI/生态另分切片。
+- [原生 Linux LibOS 扩展路线](../../superpowers/specs/2026-12-01-native-linux-libos-expansion.md)：原生方向已由作者选定；具体设计仍为提案。以原样动态 ELF 和应用任务闭环扩展，保留 C/POSIX 与 Linux ELF 证据边界，逐片更新已有台账和 profile。
 - [阶段7范围裁决](../../superpowers/specs/2026-10-31-stage7-scope-decisions.md)：Linux + Prima原生/POSIX及双路径动态链接等范围已确认；具体契约待冻结，不是实现证据。
 - [Windows LibOS 独立候选计划](../../superpowers/plans/2026-10-31-windows-libos-roadmap.md)：控制台与服务优先，PE64/Win32导入路径；2026-11-26 起进入 M1 宿主模型，仍不替换阶段7组合，不承诺完整NT syscall或GUI兼容。计划追溯早期双人格缺口、holder评审与阶段5后继实现。
 - [WIN-M0 有界基线](../../superpowers/specs/2026-11-26-windows-m0-baseline.md)：只冻结 M1 输入；参考 Windows、SDK、白名单与 WIN-D1–D7 仍待定，不是 M0 通过。

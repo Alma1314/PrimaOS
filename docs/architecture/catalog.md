@@ -50,7 +50,7 @@
 |---|---|---|
 | [阶段 6 静态 ELF 白名单（D12 冻结）](../superpowers/compat/stage6-static-whitelist.md) | current | `docs/superpowers/compat/stage6-static-whitelist.md` |
 
-## plan（25）
+## plan（28）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -79,6 +79,9 @@
 | [P2b 与 holder 模型依赖切片计划](../superpowers/plans/2026-11-16-p2b-holder-model-slices.md) | current | `docs/superpowers/plans/2026-11-16-p2b-holder-model-slices.md` |
 | [P3 有界异步批量切片计划](../superpowers/plans/2026-11-18-p3-async-slices.md) | current | `docs/superpowers/plans/2026-11-18-p3-async-slices.md` |
 | [P4 Gate/IPC 路径收窄执行切片](../superpowers/plans/2026-11-26-p4-path-narrowing.md) | current | `docs/superpowers/plans/2026-11-26-p4-path-narrowing.md` |
+| [跨层设计缺口收口计划](../superpowers/plans/2026-12-01-design-gap-closure.md) | current | `docs/superpowers/plans/2026-12-01-design-gap-closure.md` |
+| [系统可用性与命令行任务闭环计划](../superpowers/plans/2026-12-01-usable-system-roadmap.md) | current | `docs/superpowers/plans/2026-12-01-usable-system-roadmap.md` |
+| [用户态驱动补齐与磁盘网络闭环计划](../superpowers/plans/2026-12-01-user-drivers-roadmap.md) | current | `docs/superpowers/plans/2026-12-01-user-drivers-roadmap.md` |
 
 ## reference（9）
 
@@ -94,7 +97,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（276）
+## report（277）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -374,6 +377,7 @@
 | [P5-3b-5：Gate 创建路径放置与反向跨核丢唤醒矩阵](../superpowers/reports/2026-11-28-p5-3b5-gate-placement-reverse-wakeup.md) | current | `docs/superpowers/reports/2026-11-28-p5-3b5-gate-placement-reverse-wakeup.md` |
 | [P5-3b-6：程序级 fork/exec 与 fork/exec 后双向丢唤醒矩阵](../superpowers/reports/2026-11-28-p5-3b6-program-fork-exec-post-wakeup.md) | current | `docs/superpowers/reports/2026-11-28-p5-3b6-program-fork-exec-post-wakeup.md` |
 | [P5-4-1：AP LAPIC 窗口与有界定向 IPI 往返](../superpowers/reports/2026-11-28-p5-4-1-directed-ipi.md) | historical | `docs/superpowers/reports/2026-11-28-p5-4-1-directed-ipi.md` |
+| [FS-R0 RedoxFS 上游前置验证与裸机编译修补](../superpowers/reports/2026-12-01-redoxfs-preflight.md) | current | `docs/superpowers/reports/2026-12-01-redoxfs-preflight.md` |
 
 ## spec（4）
 
@@ -384,7 +388,7 @@
 | [musl 静态移植：调用边界、fd 控制与可重放构建](../superpowers/specs/2026-10-24-musl-port-boundary-design.md) | current | `docs/superpowers/specs/2026-10-24-musl-port-boundary-design.md` |
 | [原生运行时与服务：握手和分片事务边界](../superpowers/specs/2026-10-24-native-runtime-service-design.md) | current | `docs/superpowers/specs/2026-10-24-native-runtime-service-design.md` |
 
-## specification（109）
+## specification（113）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -497,6 +501,10 @@
 | [WIN-M0 有界基线：PE64 宿主模型与未决冻结门](../superpowers/specs/2026-11-26-windows-m0-baseline.md) | current | `docs/superpowers/specs/2026-11-26-windows-m0-baseline.md` |
 | [阶段 7 S7-B.1：SMP 状态所有权与按 CPU 分区设计](../superpowers/specs/2026-11-27-stage7-smp-state-partition.md) | current | `docs/superpowers/specs/2026-11-27-stage7-smp-state-partition.md` |
 | [Windows 计划审计阻断处置：M0 通道、D3b 用户 GS、D4 共享 root](../superpowers/specs/2026-11-27-windows-blocker-decisions.md) | current | `docs/superpowers/specs/2026-11-27-windows-blocker-decisions.md` |
+| [COSMIC 共享桌面与跨 LibOS 图形接入提案](../superpowers/specs/2026-12-01-cosmic-shared-desktop-proposal.md) | current | `docs/superpowers/specs/2026-12-01-cosmic-shared-desktop-proposal.md` |
+| [原生 Linux LibOS 扩展路线](../superpowers/specs/2026-12-01-native-linux-libos-expansion.md) | current | `docs/superpowers/specs/2026-12-01-native-linux-libos-expansion.md` |
+| [原生 Windows LibOS 扩展路线](../superpowers/specs/2026-12-01-native-windows-libos-expansion.md) | current | `docs/superpowers/specs/2026-12-01-native-windows-libos-expansion.md` |
+| [RedoxFS 替换 PVFS 与长期 Btrfs 路线](../superpowers/specs/2026-12-01-redoxfs-migration.md) | current | `docs/superpowers/specs/2026-12-01-redoxfs-migration.md` |
 
 ## template（4）
 

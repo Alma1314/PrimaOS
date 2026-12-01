@@ -115,7 +115,13 @@
       "published_once",
       "CI",
       "artifact lock",
-      "验收身份"
+      "验收身份",
+      "用户态驱动",
+      "virtio-blk",
+      "virtio-net",
+      "DMA",
+      "IOMMU",
+      "DRV-0"
     ],
     "sources": [
       "COSIR 原语规范.md",
@@ -168,7 +174,10 @@
       "docs/superpowers/specs/2026-11-27-windows-blocker-decisions.md",
       "docs/superpowers/reports/2026-11-27-p5-3a-percpu-gdt-tss.md",
       "docs/superpowers/reports/2026-11-27-architecture-isa-re-review.md",
-      "docs/superpowers/specs/2026-11-24-heterogeneous-isa-hybrid-execution-design.md"
+      "docs/superpowers/specs/2026-11-24-heterogeneous-isa-hybrid-execution-design.md",
+      "docs/superpowers/plans/2026-12-01-user-drivers-roadmap.md",
+      "docs/superpowers/plans/2026-12-01-design-gap-closure.md",
+      "docs/superpowers/plans/2026-12-01-usable-system-roadmap.md"
     ],
     "code": [
       "kernel/src/main.rs",
@@ -532,7 +541,13 @@
       "protocol",
       "EXO",
       "driver",
-      "ioport"
+      "ioport",
+      "用户态驱动",
+      "virtio-blk",
+      "virtio-net",
+      "DMA",
+      "IOMMU",
+      "DRV-0"
     ],
     "sources": [
       "docs/superpowers/specs/2026-10-31-stage7-scope-decisions.md",
@@ -568,7 +583,10 @@
       "docs/superpowers/plans/2026-11-16-p2b-holder-model-slices.md",
       "docs/superpowers/reports/2026-11-25-lean-revoke.md",
       "docs/superpowers/reports/2026-11-25-lean-drop.md",
-      "docs/superpowers/reports/2026-11-27-proposal-cleanup.md"
+      "docs/superpowers/reports/2026-11-27-proposal-cleanup.md",
+      "docs/superpowers/plans/2026-12-01-user-drivers-roadmap.md",
+      "docs/superpowers/plans/2026-12-01-design-gap-closure.md",
+      "docs/superpowers/plans/2026-12-01-usable-system-roadmap.md"
     ],
     "code": [
       "prima-runtime/src/lib.rs",
@@ -626,7 +644,17 @@
       "OpenFiles",
       "orphan",
       "稀疏写",
-      "打开对象"
+      "打开对象",
+      "PVFS",
+      "RedoxFS",
+      "Btrfs",
+      "FS-R0",
+      "用户态驱动",
+      "virtio-blk",
+      "virtio-net",
+      "DMA",
+      "IOMMU",
+      "DRV-0"
     ],
     "sources": [
       "docs/superpowers/specs/2026-10-20-stage5-user-vfs-design.md",
@@ -652,7 +680,10 @@
       "docs/superpowers/reports/2026-11-16-stage7-proxy-session.md",
       "docs/superpowers/plans/2026-11-16-p2b-holder-model-slices.md",
       "docs/superpowers/reports/2026-11-25-lean-revoke.md",
-      "docs/superpowers/reports/2026-11-25-lean-drop.md"
+      "docs/superpowers/reports/2026-11-25-lean-drop.md",
+      "docs/superpowers/specs/2026-12-01-redoxfs-migration.md",
+      "docs/superpowers/reports/2026-12-01-redoxfs-preflight.md",
+      "docs/superpowers/plans/2026-12-01-user-drivers-roadmap.md"
     ],
     "code": [
       "prima-runtime/src/vfs.rs",
@@ -677,7 +708,8 @@
       "libos/linux/c/stage5_mut.c",
       "libos/linux/c/stage5_vfs2.c",
       "libos/linux/c/stage5_vfs3.c",
-      "prima-user/src/staging.rs"
+      "prima-user/src/staging.rs",
+      "tools/redoxfs-probe/migration.rs"
     ],
     "guide": "docs/architecture/topics/vfs.md"
   },
@@ -906,7 +938,22 @@
       "Stramash",
       "Popcorn",
       "Barrelfish",
-      "Helios"
+      "Helios",
+      "COSMIC",
+      "Wayland",
+      "共享桌面",
+      "跨 LibOS 图形",
+      "FlowOS",
+      "原生 Linux 扩展",
+      "动态 ELF",
+      "LIN-N0",
+      "原生 Windows",
+      "原生win",
+      "WIN-X",
+      "PVFS",
+      "RedoxFS",
+      "Btrfs",
+      "FS-R0"
     ],
     "sources": [
       "AGENTS.md",
@@ -927,7 +974,13 @@
       "docs/superpowers/reports/2026-11-27-windows-plan-audit.md",
       "docs/superpowers/specs/2026-11-27-windows-blocker-decisions.md",
       "docs/superpowers/reports/2026-11-27-architecture-isa-re-review.md",
-      "docs/superpowers/specs/2026-11-24-heterogeneous-isa-hybrid-execution-design.md"
+      "docs/superpowers/specs/2026-11-24-heterogeneous-isa-hybrid-execution-design.md",
+      "docs/superpowers/specs/2026-12-01-cosmic-shared-desktop-proposal.md",
+      "docs/superpowers/specs/2026-12-01-native-linux-libos-expansion.md",
+      "docs/superpowers/specs/2026-12-01-native-windows-libos-expansion.md",
+      "docs/superpowers/specs/2026-12-01-redoxfs-migration.md",
+      "docs/superpowers/reports/2026-12-01-redoxfs-preflight.md",
+      "docs/superpowers/plans/2026-12-01-usable-system-roadmap.md"
     ],
     "code": [
       "libos/linux/Cargo.toml",
@@ -982,7 +1035,13 @@
       "restricted std",
       "R1",
       "R2",
-      "profile v2"
+      "profile v2",
+      "原生 Linux 扩展",
+      "动态 ELF",
+      "LIN-N0",
+      "原生 Windows",
+      "原生win",
+      "WIN-X"
     ],
     "sources": [
       "docs/superpowers/specs/2026-10-31-stage7-scope-decisions.md",
@@ -1037,7 +1096,9 @@
       "docs/superpowers/reports/2026-11-06-stage0-6-review-remediation.md",
       "docs/superpowers/specs/2026-11-08-stage7-libos-benchmark.md",
       "docs/superpowers/reports/2026-11-08-stage7-libos-benchmark.md",
-      "docs/superpowers/reports/2026-11-27-proposal-cleanup.md"
+      "docs/superpowers/reports/2026-11-27-proposal-cleanup.md",
+      "docs/superpowers/specs/2026-12-01-native-linux-libos-expansion.md",
+      "docs/superpowers/specs/2026-12-01-native-windows-libos-expansion.md"
     ],
     "code": [
       "libos/linux/c/prima_crt.c",
