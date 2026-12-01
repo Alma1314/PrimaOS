@@ -236,8 +236,16 @@ impl Network {
                 };
             };
             if op == SERVICE_NET_OP_CANCEL {
-                if read.data.is_some() {
-                    return Ok(0);
+                if let Some(data) = read.data {
+                    /* STAB-2/N1：数据已交付但客户端尚未读取（信号打断的
+                    接收）。把快照放回队头并取消成功，下一次接收会重新
+                    交付；返回 0 会让客户端把数据当成本次调用结果而丢失
+                    EINTR 语义。 */
+                    let socket = &mut self.sockets[read.handle as usize];
+                    socket.head =
+                        ((socket.head as usize + SERVICE_NET_QUEUE - 1) % SERVICE_NET_QUEUE) as u8;
+                    socket.queue[socket.head as usize] = data;
+                    socket.count += 1;
                 }
                 self.receiving[i] = None;
                 self.reclaim();
@@ -539,7 +547,7 @@ mod tests {
         );
     }
     #[test]
-    fn separate_tasks_keep_send_staging_and_receive_snapshots_and_cancel_without_consuming() {
+    fn separate_tasks_keep_send_staging_and_cancel_rolls_back_unread_delivery() {
         let mut net = Network::new();
         let a = (4 << 32) | 2;
         let b = (5 << 32) | 3;
@@ -584,15 +592,29 @@ mod tests {
         assert_eq!(net.sockets[1].count, 1); // A failed send hasn't consumed it.
         net.delivered(reply);
         assert_eq!(net.sockets[1].count, 0);
+        // 已交付未读：取消成功并把快照放回队头，客户端可在下一次接收重取。
         assert_eq!(
             request(&mut net, b, b, SERVICE_NET_OP_CANCEL, 1, 8) & SERVICE_NET_ARG_MASK,
-            0
+            1
         );
+        assert!(net.receiving[3].is_none());
+        assert_eq!(net.sockets[1].count, 1);
+        net.request(
+            b,
+            b,
+            cap(),
+            SERVICE_NET_REQUEST_TAG
+                | (SERVICE_NET_OP_RECVFROM << SERVICE_NET_OP_SHIFT)
+                | (1 << SERVICE_NET_HANDLE_SHIFT)
+                | (9 << SERVICE_NET_SEQUENCE_SHIFT),
+        );
+        let reply = net.next_delivery().unwrap();
+        net.delivered(reply);
         assert_eq!(
-            request(&mut net, b, b, SERVICE_NET_OP_RECV_CHUNK, 1, 8 << 16) & SERVICE_NET_ARG_MASK,
+            request(&mut net, b, b, SERVICE_NET_OP_RECV_CHUNK, 1, 9 << 16) & SERVICE_NET_ARG_MASK,
             0x636261
         );
-        request(&mut net, b, b, SERVICE_NET_OP_FINISH, 1, 8);
+        request(&mut net, b, b, SERVICE_NET_OP_FINISH, 1, 9);
         assert!(net.receiving[3].is_none());
     }
     #[test]

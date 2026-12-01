@@ -1228,6 +1228,8 @@ pub enum IpcError {
     AuditFull,
     QueueFull,
     QueueEmpty,
+    /// STAB-2/N1：进入阻塞前已有可投递信号；不睡觉，按 `EINTR` 返回。
+    Interrupted,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -8084,6 +8086,14 @@ impl BootstrapState {
                 Ok(message)
             }
             Err(IpcError::QueueEmpty) => {
+                // STAB-2/N1：kill 的 `interrupt_for_upcall` 只在目标已
+                // `BlockedRecv` 时唤醒；若信号在本任务进入阻塞前已 pending
+                // （用户态被抢断后才发起 `recvfrom`），进入阻塞将再无唤醒源。
+                // 在置阻塞前、持本状态锁查信号锁，与该路径「置 pending 后请求
+                // 本锁」串行，不留睡眠窗口。
+                if crate::signal::pending(receiver) != 0 {
+                    return Err(IpcError::Interrupted);
+                }
                 let _ = self.block_recv_task(receiver);
                 Err(IpcError::QueueEmpty)
             }
@@ -15878,6 +15888,30 @@ mod tests {
             state
                 .audit
                 .any(|event| matches!(event, AuditEvent::TaskDestroyed { task_id: 2, .. }))
+        );
+    }
+
+    /// STAB-2/N1：进入阻塞前已有可投递信号时不得置 `BlockedRecv`，返回
+    /// `Interrupted`（等效 `EINTR`）；否则本任务将等到下一条消息才醒。
+    #[test]
+    fn receive_message_does_not_block_when_signal_is_already_pending() {
+        let mut state = fresh_state();
+        state.activate_init().unwrap();
+        state.create_task(17).unwrap();
+        // 用独立 task id，避免与并行测试共享的信号全局状态相撞。
+        crate::signal::set_handler(17, 10, 0x2000);
+        crate::signal::set_pending(17, 10);
+        assert_eq!(state.receive_message(17), Err(IpcError::Interrupted));
+        assert_ne!(
+            state.tasks.find(17).unwrap().status,
+            TaskStatus::BlockedRecv
+        );
+        crate::signal::clear_pending(17, 10);
+        // 清掉信号后恢复原语义：空队列照常置 `BlockedRecv`。
+        assert_eq!(state.receive_message(17), Err(IpcError::QueueEmpty));
+        assert_eq!(
+            state.tasks.find(17).unwrap().status,
+            TaskStatus::BlockedRecv
         );
     }
 

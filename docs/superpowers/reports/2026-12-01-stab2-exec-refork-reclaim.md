@@ -112,6 +112,7 @@ SMP|sched=cpus=2;online=4;...;post_ok=2;refork_ok=2;PASS
 
 不勾选 7-B 或任何阶段退出条件；不改变 profile、默认事件或默认 `-smp 1`。
 本修复关闭 P5-3b-6 登记的“exec 后二次 fork 取指缺页”未决项（在当前探针范围），
-并补上并发 exec 的机器正例。后继：STAB-2 其余已知失败（V2/N1 超时）、
+并补上并发 exec 的机器正例。后继：STAB-2 其余已知失败（N1 信号挂起已另见
+[N1 信号丢唤醒与已交付数据取消语义](2026-12-01-stab2-n1-signal-wakeup.md)）、
 `reclaim_exec_segments` 的 owner/引用计数化、任务中途销毁的 staged 清理。
 当前结论以[阶段跟踪](../../../Prima%20OS%20实现阶段.md)为准。
