@@ -6768,6 +6768,74 @@ pub(crate) fn validate_ipi(output: &str, smp: u8) -> Result<(), String> {
     validate_gs3(&base.join("\n"), smp)
 }
 
+/// P5-4-2：单页 shootdown 在 GS-3 见证上加恰好一条失效协议行。每 AP 必须做
+/// A→B 与 B→A 两轮，`stale_pre`/`fresh_post` 都等于轮数；重复投递只计一次忽略，
+/// 静默确认必须以超时结束。
+pub(crate) fn validate_tlb(output: &str, smp: u8) -> Result<(), String> {
+    if !matches!(smp, 2 | 4) {
+        return Err("TLB shootdown supports only 2/4 vCPUs".to_owned());
+    }
+    let rounds = u64::from(smp - 1) * 2;
+    let mut found = false;
+    let mut base = Vec::new();
+    for line in output.lines().map(str::trim) {
+        if let Some(rest) = line.strip_prefix("SMP|tlb=") {
+            if found
+                || !base
+                    .last()
+                    .is_some_and(|line: &&str| line.starts_with("SMP|gs="))
+            {
+                return Err("TLB requires exactly one witness after the GS line".to_owned());
+            }
+            let (mut cpus, mut got_rounds) = (None, None);
+            let (mut invalidated, mut stale_pre, mut fresh_post) = (None, None, None);
+            let (mut duplicate, mut timeout, mut passed) = (None, None, false);
+            for field in rest.split(';') {
+                if field == "PASS" {
+                    passed = true;
+                    continue;
+                }
+                let (key, value) = field
+                    .split_once('=')
+                    .ok_or_else(|| "malformed TLB field".to_owned())?;
+                let parsed = parse_decimal(value, key)?;
+                match key {
+                    "cpus" => cpus = Some(parsed),
+                    "rounds" => got_rounds = Some(parsed),
+                    "invalidated" => invalidated = Some(parsed),
+                    "stale_pre" => stale_pre = Some(parsed),
+                    "fresh_post" => fresh_post = Some(parsed),
+                    "duplicate_ignored" => duplicate = Some(parsed),
+                    "ack_timeout" => timeout = Some(parsed),
+                    _ => return Err(format!("unknown TLB field: {key}")),
+                }
+            }
+            let want = Some(u64::from(smp));
+            if !passed
+                || cpus != want
+                || got_rounds != Some(rounds)
+                || invalidated != Some(rounds)
+                || stale_pre != Some(rounds)
+                || fresh_post != Some(rounds)
+                || duplicate != Some(1)
+                || timeout != Some(1)
+            {
+                return Err("TLB witness does not match the required counts".to_owned());
+            }
+            found = true;
+        } else {
+            if line == "SMP|PASS" && !found {
+                return Err("TLB witness must precede final PASS".to_owned());
+            }
+            base.push(line);
+        }
+    }
+    if !found {
+        return Err("missing TLB shootdown witness".to_owned());
+    }
+    validate_gs3(&base.join("\n"), smp)
+}
+
 /// GS-1：ring3 用户 GS 探针见证必须逐字段匹配，且恰好一条 `GS|PASS`。
 ///
 /// 期望：两任务各读到自己的魔数（不串扰）、非规范值得到 `EINVAL`、切换与 `syscall`

@@ -14,6 +14,27 @@ pub(crate) fn ipi_ready(cpus: u32) {
     serial::write_bytes(b";directed=1;ack_timeout=1;PASS\r\n");
 }
 
+/// P5-4-2：单页失效协议见证。`rounds`/`invalidated`/`stale_pre`/`fresh_post`
+/// 必须都等于每 AP 两轮，`duplicate_ignored`/`ack_timeout` 各至少一次。
+#[cfg(feature = "tlb-probe")]
+pub(crate) fn tlb_ready(witness: &kernel::tlb_probe::TlbWitness) {
+    serial::write_bytes(b"SMP|tlb=cpus=");
+    write_u32(witness.cpus);
+    serial::write_bytes(b";rounds=");
+    write_u32(witness.rounds);
+    serial::write_bytes(b";invalidated=");
+    write_u32(witness.invalidated);
+    serial::write_bytes(b";stale_pre=");
+    write_u32(witness.stale_pre);
+    serial::write_bytes(b";fresh_post=");
+    write_u32(witness.fresh_post);
+    serial::write_bytes(b";duplicate_ignored=");
+    write_u32(witness.duplicate_ignored);
+    serial::write_bytes(b";ack_timeout=");
+    write_u32(witness.ack_timeout);
+    serial::write_bytes(b";PASS\r\n");
+}
+
 pub(crate) fn boot_start() {
     write_event("boot_start", "ok");
 }

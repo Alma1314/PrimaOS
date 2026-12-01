@@ -22,6 +22,8 @@ pub mod handle;
 pub mod idt;
 #[cfg(feature = "ipi-probe")]
 pub mod ipi_probe;
+#[cfg(all(feature = "ipi-probe", feature = "tlb-probe"))]
+compile_error!("ipi-probe and tlb-probe both borrow IRQ15 and cannot be enabled together");
 pub mod irq;
 pub mod mem;
 pub mod msr;
@@ -42,6 +44,8 @@ pub mod smp_probe;
 pub mod syscall;
 #[cfg(test)]
 pub mod test_support;
+#[cfg(feature = "tlb-probe")]
+pub mod tlb_probe;
 pub mod user;
 pub mod vspace;
 

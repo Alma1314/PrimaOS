@@ -144,6 +144,28 @@ pub(crate) fn run_bios_ipi(image: &Path, smp: u8, round: u32) -> Result<(), Stri
     Ok(())
 }
 
+/// P5-4-2: bounded single-page shootdown with generation/ack and timeout negative.
+pub(crate) fn run_bios_tlb(image: &Path, smp: u8, round: u32) -> Result<(), String> {
+    let output = run_captured_with(qemu_args_smp(image, smp), TEST_TIMEOUT)?;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    std::fs::write(
+        root.join(format!("target/prima-os/TLB-{smp}-{round}.log")),
+        &output.stdout,
+    )
+    .map_err(|error| format!("could not preserve tlb witness: {error}"))?;
+    validate_exit_code(output.status.code(), SUCCESS_EXIT_CODE)
+        .map_err(|error| with_output(error, &output))?;
+    protocol::validate_tlb(&output.stdout, smp).map_err(|error| with_output(error, &output))?;
+    println!(
+        "PASS TLB smp={smp} round={round} invalidated={} stale_pre={} fresh_post={} \
+         duplicate_ignored=1 ack_timeout=1",
+        (smp - 1) * 2,
+        (smp - 1) * 2,
+        (smp - 1) * 2
+    );
+    Ok(())
+}
+
 /// GS-3：`-smp 2/4` 下每 CPU 经 `%gs` 自识别。镜像在见证后立即退出，故只校验
 /// SMP 事件序列与 `SMP|gs=` 行，不跑完整启动/用户-phase 校验器（见报告范围说明）。
 pub(crate) fn run_bios_gs3(image: &Path, smp: u8, round: u32) -> Result<(), String> {

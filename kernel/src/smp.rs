@@ -260,14 +260,24 @@ extern "C" fn ap_entry(index: u32) -> ! {
             prima_ostd::arch::wait_for_interrupt();
         }
     }
+    // P5-4-2：AP 触摸共享测试页以持有旧翻译，发布就绪位后等待失效 IPI。
+    #[cfg(feature = "tlb-probe")]
+    if ready {
+        crate::tlb_probe::enable_local();
+        ONLINE.fetch_or(1u32 << index, Ordering::SeqCst);
+        crate::tlb_probe::ap_arm(index as usize);
+        loop {
+            prima_ostd::arch::wait_for_interrupt();
+        }
+    }
     ONLINE.fetch_or(1u32 << index, Ordering::SeqCst);
     loop {
         prima_ostd::arch::hlt();
     }
 }
 
-/// P5-3b-3：在线 CPU 位图（bit0 = BSP）。
-#[cfg(feature = "sched-percpu-probe")]
+/// P5-3b-3/P5-4-2：在线 CPU 位图（bit0 = BSP）。
+#[cfg(any(feature = "sched-percpu-probe", feature = "tlb-probe"))]
 pub fn online_mask() -> u32 {
     ONLINE.load(Ordering::SeqCst)
 }
@@ -486,6 +496,9 @@ pub fn start_aps(
     }
     #[cfg(feature = "entry-percpu-probe")]
     AP_PHYS_OFFSET.store(phys_offset, Ordering::SeqCst);
+    // P5-4-2：共享测试窗口必须先于 AP 根创建，才能被 AP 根复制到同一张页表。
+    #[cfg(feature = "tlb-probe")]
+    crate::tlb_probe::prepare_window(phys_offset).map_err(|_| ApError::PageTable)?;
     crate::frames::open_segment(SMP_FRAME_SEGMENT, crate::frames::Pool::Cpu)
         .map_err(|_| ApError::SegmentLedger)?;
     note("frame");
@@ -508,6 +521,8 @@ pub fn start_aps(
     }
     #[cfg(feature = "ipi-probe")]
     crate::ipi_probe::prepare(lapic, report.bsp_apic_id);
+    #[cfg(feature = "tlb-probe")]
+    crate::tlb_probe::prepare_lapic(lapic);
     note("lapic-enable");
     enable_lapic(lapic);
     note("lapic-enabled");

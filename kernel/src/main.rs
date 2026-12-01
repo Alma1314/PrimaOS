@@ -195,6 +195,21 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                                                         qemu::exit(qemu::PANIC)
                                                                     }
                                                                 }
+                                                                #[cfg(feature = "tlb-probe")]
+                                                                match kernel::tlb_probe::run(
+                                                                    &report, aps,
+                                                                ) {
+                                                                    Ok(witness) => {
+                                                                        protocol::tlb_ready(
+                                                                            &witness,
+                                                                        )
+                                                                    }
+                                                                    Err(reason) => {
+                                                                        protocol::smp_fail(reason);
+                                                                        serial::flush();
+                                                                        qemu::exit(qemu::PANIC)
+                                                                    }
+                                                                }
                                                                 protocol::smp_pass();
                                                             } else {
                                                                 let (indexes, bases, apics, cpuids) =

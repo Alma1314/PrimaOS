@@ -148,6 +148,28 @@ P5-4 须冻结 active-CPU 集合、generation/ticket、确认与超时失败策�
 这些计数不是 generation/ticket，不用于撤销或回收。active-CPU 集合、迟到/重复确认、
 代次复用、确认前帧不复用和运行期超时 fail-stop 策略继续由后续 P5-4 协议冻结。
 
+### 5.4 P5-4-2 单页 shootdown 协议与探针边界
+
+在 P5-4-1 transport 之上冻结首个可审计的失效协议；仍限于独立 CPL0 探针镜像。
+
+- **活动集合**：发起方只对 `ONLINE` 位图内的 CPU 发布请求；集合与 `-smp` 一致由启动
+  握手保证，离线或未上线 CPU 不在目标集，重新上线须自建根后才可成为目标。
+- **映射与所有权**：测试页位于共享内核窗口（PML4 槽 508），AP 根在 SIPI 前复制同一上级
+  页表项，故发起方改叶 PTE 与目标观察的是同一张页表；仅 BSP 改写，AP 只读并 `invlpg`。
+- **ticket**：每次失效分配全局单调 generation；请求槽保存 ticket 与失效范围，目标只处理
+  `ticket > seen`。相等或更旧的重投递只计重复，不重复失效、不确认新 ticket。
+- **确认**：目标在 handler 内先观测旧翻译、`invlpg`、再观测新翻译，然后 Release 写
+  `ack = ticket`；发起方对每个目标做有界迭代轮询，全部目标 `ack ≥ ticket` 才算 ticket
+  完成。迟到或旧的确认不满足新 ticket。
+- **失败与复用**：任一目标缺确认即超时失败，不静默成功；**ticket 未完成前禁止复用或
+  回收被失效页帧及其页表帧**。探针以受控静默确认反例要求超时，并只在确认后进入下一轮。
+- **锁**：发起方不持地址空间锁等待确认；handler 只读槽位、执行失效并写原子确认，
+  不获取可能被中断上下文持有的锁。
+
+边界：单页、单 ticket 广播、无并发第二个发起方、无 PCID/ASID、无跨 CPU 共享用户 root；
+不接 COW、fork/exec/exit 或运行期撤销。把协议接入所有映射变更与回收路径、地址范围/大页
+失效、运行期超时 fail-stop 接线仍属 P5-4/STAB-1 后续。
+
 ## 6. 锁顺序与禁止项
 
 草案顺序（高 → 低）：CPU 本地（无锁原子）→ 调度/任务域 → 地址空间/页帧域 → 全局
@@ -210,7 +232,11 @@ held-launch、prepared fork 与线程创建接入创建时放置；双核同时 
 **P5-4-1 已取得传输探针证据**（见
 [报告](../reports/2026-11-28-p5-4-1-directed-ipi.md)）：AP 根纳入 LAPIC 窗口，
 独立 CPL0 镜像验证每个 AP 定向往返与丢确认超时；不接调度、TLB 失效或帧回收。
-P5-4 的 generation/ticket 与完整 shootdown 协议仍待做。
+**P5-4-2 已落盘单页 shootdown 协议探针**（见
+[报告](../reports/2026-12-01-p5-4-2-tlb-shootdown.md)）：单调 ticket 广播、目标先观测旧
+翻译再 `invlpg`、有界全目标确认、重复投递只计忽略、静默确认超时失败；`-smp 2/4` 双轮
+逐字节一致。未接入调度、COW、fork/exec/exit 或回收路径，运行期 fail-stop 与地址范围
+失效仍待做，P5-4 未签署。
 
 ## 8. 分期工作包与验收观察
 
@@ -220,7 +246,7 @@ P5-4 的 generation/ticket 与完整 shootdown 协议仍待做。
 | P5-1 | MADT/RSDP 解析、LAPIC MMIO、CPU 索引表（宿主模型 + 只读探测） | 宿主夹具用例；BSP 上读出自身 APIC ID；不改默认启动 | **完成**：解析 + `-smp 2/4` 只读探测（AP 未启动，[报告](../reports/2026-11-27-p5-1-acpi-madt-host.md)）；运行期索引与 AP 属 P5-2 |
 | P5-2 | AP 实模式跳板、每 CPU GDT/TSS/栈、在线握手、AP idle | 专用 QEMU `-smp 2/4` 见证 `online=2/4`；既有事件不改 | **原型完成**：跳板 + INIT-SIPI-SIPI + 在线位，`-smp 2/4` 通过（AP parked，[报告](../reports/2026-11-27-p5-2-ap-bringup.md)）；每 CPU GDT/TSS/IDT 与调度属 P5-3 |
 | P5-3 | 调度分区、可运行队列、锁域拆分、唤醒与阻塞反例 | 受 §5.1 准入限制；并行 fork/exec 无丢唤醒、入口现场无串扰；任务状态与根一致 | 进行中：**P5-3a 完成**（每 CPU GDT/TSS/共享 IDT，AP 仍 IF=0，[报告](../reports/2026-11-27-p5-3a-percpu-gdt-tss.md)）；**P5-3b-1/2 完成**（CPL0 与 CPL3 `int 0x80`/#PF、`USER_FRAME`、`syscall` 快路径与 `resume` 每 CPU 槽，[P5-3b-1 报告](../reports/2026-11-27-p5-3b1-entry-percpu.md)、[P5-3b-2 报告](../reports/2026-11-28-p5-3b2-user-fastpath-percpu.md)）；**P5-3b-3 完成探针范围**（每 CPU 队列/owner/单运行者、AP 真实调度、双核屏障/跨核唤醒/真实 fork/嵌套 #PF，[报告](../reports/2026-11-28-p5-3b3-queue-placement.md)）；**P5-3b-4 完成探针范围**（held-launch/prepared fork/线程创建放置、双核 exec 换根、4 轮跨核丢唤醒矩阵，并修复 `SYS_SEND` 直投判定丢唤醒，[报告](../reports/2026-11-28-p5-3b4-launch-exec-lost-wakeup.md)；Gate 内部创建路径与服务管理器流程未接）；**P5-3b-5 完成放置规则与反向矩阵**（Gate spawn/fork 子任务按客户 owner CPU 发布，host 单测；exec 后 CPU1→CPU0 反向 4 轮跨核阻塞/唤醒，[报告](../reports/2026-11-28-p5-3b5-gate-placement-reverse-wakeup.md)；Gate 端到端、服务管理器流程与程序级 fork/exec 矩阵未做）；**P5-3b-6 完成程序级 fork/exec 探针**（pre-exec fork 子进程并发 exec 第二映像、父进程 exec 后核对，随后双向唤醒；exec 后二次 fork 缺页未采用，[报告](../reports/2026-11-28-p5-3b6-program-fork-exec-post-wakeup.md)；Gate 端到端与服务管理器流程未做）；P5-3c 先冻结统一期限时间域再接 AP 预抢占 |
-| P5-4 | IPI 与 TLB shootdown，跨 CPU 撤销失效 | 旧映射失效、确认前帧不复用、超时不静默成功 | 进行中：P5-4-1 定向 IPI 传输探针（[报告](../reports/2026-11-28-p5-4-1-directed-ipi.md)）；shootdown 协议未实现，允许跨 CPU 活动映射变更前必须交付 |
+| P5-4 | IPI 与 TLB shootdown，跨 CPU 撤销失效 | 旧映射失效、确认前帧不复用、超时不静默成功 | 进行中：P5-4-1 定向 IPI 传输探针（[报告](../reports/2026-11-28-p5-4-1-directed-ipi.md)）；P5-4-2 单页 ticket/确认/超时探针（[报告](../reports/2026-12-01-p5-4-2-tlb-shootdown.md)）；迁移到运行期映射与回收路径前必须继续交付 |
 | P5-5 | 2/4 vCPU 并发 I/O 与扩展曲线 | 1/2/4 vCPU 曲线与门槛登记 | 待做 |
 
 7-B 退出仍要求全部四项：2/4 vCPU 启动、并行 fork/exec 无丢唤醒、TLB shootdown 正确、

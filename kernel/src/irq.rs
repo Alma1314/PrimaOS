@@ -61,6 +61,12 @@ pub extern "C" fn dispatch(raw_line: u64) {
         crate::ipi_probe::interrupt();
         return;
     }
+    // P5-4-2：同一 IRQ15 DPL0 门承载单向失效 IPI；与 ipi-probe 互斥编译。
+    #[cfg(feature = "tlb-probe")]
+    if raw_line == 15 {
+        crate::tlb_probe::interrupt();
+        return;
+    }
     let line = raw_line as u8;
     // Spurious IRQ7 sends no EOI; spurious IRQ15 acknowledges only the cascade.
     if line == 7 || line == 15 {

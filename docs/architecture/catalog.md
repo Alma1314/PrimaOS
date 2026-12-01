@@ -97,7 +97,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（277）
+## report（278）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -377,6 +377,7 @@
 | [P5-3b-5：Gate 创建路径放置与反向跨核丢唤醒矩阵](../superpowers/reports/2026-11-28-p5-3b5-gate-placement-reverse-wakeup.md) | current | `docs/superpowers/reports/2026-11-28-p5-3b5-gate-placement-reverse-wakeup.md` |
 | [P5-3b-6：程序级 fork/exec 与 fork/exec 后双向丢唤醒矩阵](../superpowers/reports/2026-11-28-p5-3b6-program-fork-exec-post-wakeup.md) | current | `docs/superpowers/reports/2026-11-28-p5-3b6-program-fork-exec-post-wakeup.md` |
 | [P5-4-1：AP LAPIC 窗口与有界定向 IPI 往返](../superpowers/reports/2026-11-28-p5-4-1-directed-ipi.md) | historical | `docs/superpowers/reports/2026-11-28-p5-4-1-directed-ipi.md` |
+| [P5-4-2：有界单页 TLB shootdown 协议探针](../superpowers/reports/2026-12-01-p5-4-2-tlb-shootdown.md) | current | `docs/superpowers/reports/2026-12-01-p5-4-2-tlb-shootdown.md` |
 | [FS-R0 RedoxFS 上游前置验证与裸机编译修补](../superpowers/reports/2026-12-01-redoxfs-preflight.md) | current | `docs/superpowers/reports/2026-12-01-redoxfs-preflight.md` |
 
 ## spec（4）
