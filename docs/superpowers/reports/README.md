@@ -15,6 +15,7 @@ updated: 2026-12-01
 
 | 日期 | 报告/链入口 |
 |---|---|
+| 2026-12-01 | [STAB-2 exec 后二次 fork 缺页根因与并发 exec 段回收修复](2026-12-01-stab2-exec-refork-reclaim.md) |
 | 2026-12-01 | [P5-4-2 有界单页 TLB shootdown 协议探针](2026-12-01-p5-4-2-tlb-shootdown.md) |
 | 2026-12-01 | [FS-R0 RedoxFS 前置验证、no_std 导入修补与迁移边界](2026-12-01-redoxfs-preflight.md) |
 | 2026-11-28 | [P5-4-1 AP LAPIC 窗口与有界定向 IPI 往返](2026-11-28-p5-4-1-directed-ipi.md) |

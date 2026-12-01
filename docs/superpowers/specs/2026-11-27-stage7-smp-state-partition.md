@@ -112,7 +112,9 @@ P5-3b 开启 AP 用户态执行前，必须完成 CPU 身份、入口栈/现场�
 2026-11-28 状态：`SYS_TASK_CREATE`/held launch/fork/线程与 Gate spawn/fork 创建路径均已
 接入发布时 owner+入队（Gate 规则仅 host 单测）；服务管理器 held-launch 流程与 Gate
 端到端双核行为仍未验证。2026-11-28：pre-exec fork 子进程已并发 exec 第二映像并在父
-exec 后核对；exec 后二次 fork 触发取指缺页，暂不采用。
+exec 后核对。2026-12-01：exec 后二次 fork 的取指缺页定位为**并发 exec 段过早回收**
+（另一 CPU 的在途 exec 段被全局回收，帧被清零复用），以 staged 位修复后恢复为
+正向探针 `refork_ok=2`，见[报告](../reports/2026-12-01-stab2-exec-refork-reclaim.md)。
 
 TLB shootdown 的最小协议是允许跨 CPU 修改活动页表、共享 root 并行运行或回收其页帧前的
 前置。P5-3 可先在受限配置验证独立 root 固定所有者：每个 root 仅在一个 CPU 执行，映射

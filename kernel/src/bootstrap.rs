@@ -3926,6 +3926,9 @@ static SEGMENT_ARENA: crate::arena::Arena<SegmentObject, MAX_SEGMENT_OBJECTS, SE
     crate::arena::Arena::new();
 static EXTERNAL_FRAME_ARENA: crate::arena::Arena<u64, MAX_EXTERNAL_FRAMES, SEGMENT_REGIONS> =
     crate::arena::Arena::new();
+/// Segments staged by an in-flight exec (indexed like `private_exec_segments`).
+/// Always mutated while the global state lock is held.
+static EXEC_STAGED: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 /// SPEC-081：Namespace 对象上限（init + `ns_create` 创建的）。
 ///
 /// 原为 2（只物化 init）。切片 AJ 把它提到 8 以便 `ns_mount` 有环检测的真实对象可挂；
@@ -10647,34 +10650,59 @@ impl BootstrapState {
             .find(|&i| self.segment_at(i).is_some_and(|s| s.id == id))
             .expect("new exec segment");
         self.private_exec_segments |= 1 << index;
+        EXEC_STAGED.fetch_or(1 << index, core::sync::atomic::Ordering::SeqCst);
         Ok((id, frames))
     }
 
     pub fn reclaim_exec_segments(&mut self) -> Result<(), MemsegError> {
         for index in 0..self.segment_count {
-            if self.private_exec_segments & (1 << index) == 0 {
+            if self.private_exec_segments & (1 << index) == 0
+                || EXEC_STAGED.load(core::sync::atomic::Ordering::SeqCst) & (1 << index) != 0
+            {
                 continue;
             }
             let segment = self.segment_at(index).ok_or(MemsegError::TargetDead)?;
             if self.vspace.references_segment(segment.id) {
                 continue;
             }
-            let cap = (0..MAX_CAPABILITY_SLOTS)
-                .find_map(|slot| {
-                    self.records
-                        .get_index(slot)
-                        .filter(|record| {
-                            record.target == ObjectRef::Segment(segment.id)
-                                && self.holder_of(record.handle) == Some(KERNEL_ACTOR)
-                        })
-                        .map(|record| record.handle)
-                })
-                .ok_or(MemsegError::NoSuchCapability)?;
-            self.memseg_destroy(KERNEL_ACTOR, cap)?;
-            self.drop_capability(KERNEL_ACTOR, cap)
-                .map_err(|_| MemsegError::AuditFull)?;
-            self.private_exec_segments &= !(1 << index);
+            self.destroy_private_exec_segment(index, segment.id)?;
         }
+        Ok(())
+    }
+
+    /// Drop one staged exec Segment after its construction failed. The caller
+    /// must have already released the new root and table reservations.
+    pub fn discard_exec_segment(&mut self, segment: u32) -> Result<(), MemsegError> {
+        let index = (0..self.segment_count)
+            .find(|&i| self.segment_at(i).is_some_and(|s| s.id == segment))
+            .ok_or(MemsegError::TargetDead)?;
+        self.destroy_private_exec_segment(index, segment)
+    }
+
+    fn destroy_private_exec_segment(
+        &mut self,
+        index: usize,
+        segment: u32,
+    ) -> Result<(), MemsegError> {
+        if self.vspace.references_segment(segment) {
+            return Err(MemsegError::StillMapped);
+        }
+        let cap = (0..MAX_CAPABILITY_SLOTS)
+            .find_map(|slot| {
+                self.records
+                    .get_index(slot)
+                    .filter(|record| {
+                        record.target == ObjectRef::Segment(segment)
+                            && self.holder_of(record.handle) == Some(KERNEL_ACTOR)
+                    })
+                    .map(|record| record.handle)
+            })
+            .ok_or(MemsegError::NoSuchCapability)?;
+        self.memseg_destroy(KERNEL_ACTOR, cap)?;
+        self.drop_capability(KERNEL_ACTOR, cap)
+            .map_err(|_| MemsegError::AuditFull)?;
+        self.private_exec_segments &= !(1 << index);
+        EXEC_STAGED.fetch_and(!(1 << index), core::sync::atomic::Ordering::SeqCst);
         Ok(())
     }
 
@@ -10708,6 +10736,7 @@ impl BootstrapState {
         let from = position.location;
         position.location = CapabilityLocation::HeldByKernel;
         self.private_exec_segments |= 1 << index;
+        EXEC_STAGED.fetch_and(!(1 << index), core::sync::atomic::Ordering::SeqCst);
         self.audit.append(AuditEvent::CapabilityMoved {
             cap,
             from,
@@ -10801,6 +10830,13 @@ impl BootstrapState {
             self.vspace
                 .insert(page.entry)
                 .expect("retained capacity preflight");
+        }
+        // The caller's new image is now referenced; allow it (and only other
+        // committed images) to be reclaimed by the unreferenced sweep.
+        if let Some(index) =
+            (0..self.segment_count).find(|&i| self.segment_at(i).is_some_and(|s| s.id == segment))
+        {
+            EXEC_STAGED.fetch_and(!(1 << index), core::sync::atomic::Ordering::SeqCst);
         }
         self.reclaim_exec_segments()
             .map_err(|_| TaskError::NoSuchTask)?;
@@ -11797,6 +11833,14 @@ pub fn reclaim_exec_segments() -> Result<(), MemsegError> {
         slot.as_mut()
             .ok_or(MemsegError::TargetDead)?
             .reclaim_exec_segments()
+    })
+}
+/// Free one staged exec Segment after a failed exec construction.
+pub fn discard_exec_segment(segment: u32) -> Result<(), MemsegError> {
+    BOOTSTRAP_STATE.with_mut(|slot| {
+        slot.as_mut()
+            .ok_or(MemsegError::TargetDead)?
+            .discard_exec_segment(segment)
     })
 }
 pub fn check_exec(caller: u32, pages: usize) -> Result<(), TaskError> {

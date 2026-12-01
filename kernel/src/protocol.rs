@@ -283,6 +283,8 @@ pub(crate) fn sched_ready(witness: &kernel::sched_probe::SchedWitness) {
     write_u32(witness.forkexec_ok);
     serial::write_bytes(b";post_ok=");
     write_u32(witness.post_ok);
+    serial::write_bytes(b";refork_ok=");
+    write_u32(witness.refork_ok);
     serial::write_bytes(b";PASS\r\n");
 }
 

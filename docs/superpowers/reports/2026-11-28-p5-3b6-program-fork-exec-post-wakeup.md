@@ -122,5 +122,7 @@ SMP|PASS
 
 - 前序：[P5-3b-5 Gate 创建路径放置与反向丢唤醒](2026-11-28-p5-3b5-gate-placement-reverse-wakeup.md)。
 - 上位：[S7-B.1 状态分区设计](../specs/2026-11-27-stage7-smp-state-partition.md)。
-- 后继：exec 后 fork 的取指缺页根因定位；Gate spawn/fork 端到端双核探针；服务管理器
-  held-launch 流程；P5-4 IPI/TLB shootdown 与跨核唤醒确认。
+- 后继：exec 后 fork 的取指缺页根因定位（见
+  [STAB-2 根因与修复](2026-12-01-stab2-exec-refork-reclaim.md)：并发 exec 段过早回收，
+  非 fork/TLB 缺陷）；Gate spawn/fork 端到端双核探针；服务管理器 held-launch 流程；
+  P5-4 IPI/TLB shootdown 与跨核唤醒确认。

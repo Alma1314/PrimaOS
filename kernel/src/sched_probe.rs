@@ -80,6 +80,11 @@ const MAGIC_FE_FAIL: u64 = 0x5C0D_2500;
 const MAGIC_POST_ACK: u64 = 0x5C0D_2600;
 const MAGIC_POST_WAIT: u64 = 0x5C0D_2700;
 const MAGIC_POST_DONE: u64 = 0x5C0D_2800;
+// STAB-2：exec 后再次 fork 的父子返回见证。
+const MAGIC_EF_PARENT: u64 = 0x5C0D_2900;
+const MAGIC_EF_CHILD: u64 = 0x5C0D_2A00;
+/// 父进程轮询：本 CPU 的 fork 子进程是否已从换根后的映像返回。
+const MAGIC_EF_WAIT: u64 = 0x5C0D_2B00;
 
 /// 换根后跨核阻塞/唤醒矩阵的轮数。
 const LOST_ROUNDS: u64 = 4;
@@ -161,6 +166,9 @@ static AP_LAST_INDEX: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_
 static SPIN: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
 static FORK_RAW: [AtomicU64; MAX_CPUS] = [const { AtomicU64::new(0) }; MAX_CPUS];
 static RESUMES: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
+/// STAB-2：exec 后再次 fork 的父/子返回计数（每 CPU 各一次）。
+static EF_PARENT: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
+static EF_CHILD: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
 
 pub fn note_stage(cpu: usize, value: u32) {
     if cpu < MAX_CPUS {
@@ -303,6 +311,15 @@ extern "C" fn probe_syscall(frame: AbiFrame) -> u64 {
         MAGIC_POST_ACK => post_ack(frame.arg(0), frame.arg(1)),
         MAGIC_POST_WAIT => post_wait(frame.arg(0)),
         MAGIC_POST_DONE => post_done(cpu),
+        MAGIC_EF_PARENT => {
+            EF_PARENT[cpu].fetch_add(1, Ordering::SeqCst);
+            0
+        }
+        MAGIC_EF_CHILD => {
+            EF_CHILD[cpu].fetch_add(1, Ordering::SeqCst);
+            0
+        }
+        MAGIC_EF_WAIT => u64::from(EF_CHILD[cpu].load(Ordering::SeqCst) > 0),
         _ => crate::syscall::handle(frame),
     }
 }
@@ -1279,6 +1296,41 @@ fn exec_code() -> ([u8; BUF_LEN], usize) {
     a.xor_rdi();
     a.int80();
 
+    // ---- exec 后再次 fork：父与子都必须从换根后的映像返回并报告 ----
+    a.mov_rax(crate::syscall::SYS_FORK);
+    a.xor_rdi();
+    a.int80();
+    a.emit(&[0x48, 0x85, 0xC0]); // test rax, rax
+    let ef_child = a.jz();
+    a.mov_rax(MAGIC_EF_PARENT);
+    a.xor_rdi();
+    a.int80();
+    // 父进程让出并等待本 CPU 的子进程从新映像返回，避免收尾先于子进程调度。
+    a.emit(&[0x4D, 0x31, 0xF6]); // xor r14, r14
+    let wait_loop = a.at;
+    a.mov_rax(crate::syscall::SYS_YIELD);
+    a.xor_rdi();
+    a.int80();
+    a.mov_rax(MAGIC_EF_WAIT);
+    a.xor_rdi();
+    a.int80();
+    a.emit(&[0x48, 0x85, 0xC0]); // test rax, rax
+    let wait_done = a.jne();
+    a.emit(&[0x49, 0xFF, 0xC6]); // inc r14
+    a.emit(&[0x49, 0x81, 0xFE, 0x00, 0x00, 0x10, 0x00]); // cmp r14, 0x100000
+    let wait_back = a.jb();
+    let wait_end = a.at;
+    a.patch(wait_done, wait_end);
+    a.patch(wait_back, wait_loop);
+    let ef_join = a.jmp();
+    let ef_child_at = a.at;
+    a.patch(ef_child, ef_child_at);
+    a.mov_rax(MAGIC_EF_CHILD);
+    a.xor_rdi();
+    a.int80();
+    let ef_join_at = a.at;
+    a.patch(ef_join, ef_join_at);
+
     a.mov_rax(MAGIC_CPU_DONE);
     a.xor_rdi();
     a.int80();
@@ -1588,6 +1640,8 @@ pub struct SchedWitness {
     pub reverse_ok: u32,
     pub forkexec_ok: u32,
     pub post_ok: u32,
+    /// 每个 CPU 上 exec 后再次 fork 的父与子都返回并报告。
+    pub refork_ok: u32,
 }
 
 impl SchedWitness {
@@ -1610,6 +1664,7 @@ impl SchedWitness {
             && self.reverse_ok == self.cpus
             && self.forkexec_ok == self.cpus
             && self.post_ok == self.cpus
+            && self.refork_ok == self.cpus
     }
 }
 
@@ -1635,6 +1690,7 @@ pub fn witness() -> SchedWitness {
         reverse_ok: 0,
         forkexec_ok: 0,
         post_ok: 0,
+        refork_ok: 0,
     };
     for cpu in 0..cpus as usize {
         let task = cpu as u32 + 1;
@@ -1654,6 +1710,9 @@ pub fn witness() -> SchedWitness {
         witness.lost_ok += LOST_OK[cpu].load(Ordering::SeqCst);
         witness.reverse_ok += REV_OK[cpu].load(Ordering::SeqCst);
         witness.forkexec_ok += FORK_EXEC_OK[cpu].load(Ordering::SeqCst);
+        let refork =
+            EF_PARENT[cpu].load(Ordering::SeqCst) > 0 && EF_CHILD[cpu].load(Ordering::SeqCst) > 0;
+        witness.refork_ok += u32::from(refork);
         witness.post_ok += POST_OK[cpu].load(Ordering::SeqCst);
     }
     witness
@@ -1825,8 +1884,16 @@ mod tests {
             reverse_ok: 2,
             forkexec_ok: 2,
             post_ok: 2,
+            refork_ok: 2,
         };
         assert!(base.evidence_ok());
+        assert!(
+            !SchedWitness {
+                refork_ok: 1,
+                ..base
+            }
+            .evidence_ok()
+        );
         assert!(
             !SchedWitness {
                 nested_ok: 1,

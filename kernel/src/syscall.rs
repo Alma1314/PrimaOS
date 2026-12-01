@@ -1538,7 +1538,7 @@ fn prepare_exec_image(
     input: [u64; 5],
     pages: usize,
     retained_count: usize,
-) -> Result<(u64, u32, u64), (Errno, bool)> {
+) -> Result<(u64, u32, u64), (Errno, bool, u32)> {
     let [image, argv_ptr, argv_count, env_ptr, env_count] = input;
     let layout = EXEC_STACK_SCRATCH
         .with_mut(|stack| {
@@ -1552,9 +1552,9 @@ fn prepare_exec_image(
                 stack,
             )
         })
-        .map_err(|error| (error, false))?;
+        .map_err(|error| (error, false, 0))?;
     let Ok(new_root) = crate::frames::allocate_table_frame() else {
-        return Err((Errno::NoSpace, false));
+        return Err((Errno::NoSpace, false, 0));
     };
     let map = |phys| phys_to_virt(phys, offset);
     vspace::clone_supervisor_root(root, new_root, map);
@@ -1562,7 +1562,7 @@ fn prepare_exec_image(
         Ok(value) => value,
         Err(error) => {
             let _ = crate::frames::release_table_frame(new_root);
-            return Err((memseg_errno(error), false));
+            return Err((memseg_errno(error), false, 0));
         }
     };
     // Track every table reservation, including map_4k's unlinked partial batch.
@@ -1688,7 +1688,7 @@ fn prepare_exec_image(
         let _ = crate::frames::release_table_frame(new_root);
         // Reclaim the staged Segment only after this large construction frame
         // has unwound; nested memseg_destroy otherwise crosses the stack guard.
-        return Err((error, true));
+        return Err((error, true, segment));
     }
     Ok((new_root, segment, layout.rsp))
 }
@@ -1804,9 +1804,11 @@ fn exec_call(
         retained_count,
     ) {
         Ok(image) => image,
-        Err((error, reclaim)) => {
+        Err((error, reclaim, segment)) => {
             if reclaim {
-                bootstrap::reclaim_exec_segments().expect("exec rollback audit reserved");
+                // Free only this exec's staged Segment; a sibling CPU may still
+                // be constructing its own image.
+                bootstrap::discard_exec_segment(segment).expect("exec rollback audit reserved");
             }
             return encode_errno(error);
         }
@@ -4104,9 +4106,10 @@ fn load_managed_image(
         0,
     ) {
         Ok(image) => image,
-        Err((error, reclaim)) => {
+        Err((error, reclaim, segment)) => {
             if reclaim {
-                bootstrap::reclaim_exec_segments().expect("held image rollback audit preflight");
+                bootstrap::discard_exec_segment(segment)
+                    .expect("held image rollback audit preflight");
             }
             return Err(error);
         }

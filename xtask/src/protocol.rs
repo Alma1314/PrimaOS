@@ -7120,7 +7120,7 @@ pub(crate) fn validate_sched(output: &str, smp: u8) -> Result<(), String> {
         .strip_prefix("SMP|sched=")
         .ok_or_else(|| "malformed SCHED witness line".to_owned())?;
     let (mut witness_cpus, mut witnessed_online) = (None, None);
-    let mut fields: [Option<u64>; 16] = [None; 16];
+    let mut fields: [Option<u64>; 17] = [None; 17];
     let keys = [
         ("place_ok", 2),
         ("single_ok", 2),
@@ -7138,6 +7138,7 @@ pub(crate) fn validate_sched(output: &str, smp: u8) -> Result<(), String> {
         ("reverse_ok", 2),
         ("forkexec_ok", 2),
         ("post_ok", 2),
+        ("refork_ok", 2),
     ];
     let mut passed = false;
     for field in sched.split(';') {
@@ -7322,7 +7323,7 @@ mod smp_tests {
         }
     }
 
-    const VALID_SCHED: &str = "SMP|begin\nSMP|rsdp=0;xsdt=0;cpus=4;bsp_apic=0;bsp_index=0;lapic=0xfee00000;lapic_id=0;x2apic=0;online=1\nSMP|aps=3;online=4;percpu=3;tss=distinct\nSMP|sched=cpus=2;online=4;place_ok=2;single_ok=2;queues_ok=2;barrier_ok=2;wake_ok=2;fork_ok=2;child_ok=2;nested_ok=2;launch_ok=1;prepared_ok=2;thread_ok=2;exec_ok=2;lost_ok=2;reverse_ok=2;forkexec_ok=2;post_ok=2;PASS\nSMP|PASS\n";
+    const VALID_SCHED: &str = "SMP|begin\nSMP|rsdp=0;xsdt=0;cpus=4;bsp_apic=0;bsp_index=0;lapic=0xfee00000;lapic_id=0;x2apic=0;online=1\nSMP|aps=3;online=4;percpu=3;tss=distinct\nSMP|sched=cpus=2;online=4;place_ok=2;single_ok=2;queues_ok=2;barrier_ok=2;wake_ok=2;fork_ok=2;child_ok=2;nested_ok=2;launch_ok=1;prepared_ok=2;thread_ok=2;exec_ok=2;lost_ok=2;reverse_ok=2;forkexec_ok=2;post_ok=2;refork_ok=2;PASS\nSMP|PASS\n";
 
     #[test]
     fn sched_witness_requires_dual_cpu_queues_and_real_workload() {
@@ -7344,12 +7345,13 @@ mod smp_tests {
             VALID_SCHED.replace("reverse_ok=2", "reverse_ok=1"),
             VALID_SCHED.replace("forkexec_ok=2", "forkexec_ok=1"),
             VALID_SCHED.replace("post_ok=2", "post_ok=1"),
+            VALID_SCHED.replace("refork_ok=2", "refork_ok=1"),
             VALID_SCHED.replace("launch_ok=1", "launch_ok=2"),
             VALID_SCHED.replace("cpus=2", "cpus=1"),
             VALID_SCHED.replace("online=4;place", "online=2;place"),
-            VALID_SCHED.replace("post_ok=2;PASS", "post_ok=2"),
+            VALID_SCHED.replace("refork_ok=2;PASS", "refork_ok=2"),
             VALID_SCHED.replace(
-                "SMP|sched=cpus=2;online=4;place_ok=2;single_ok=2;queues_ok=2;barrier_ok=2;wake_ok=2;fork_ok=2;child_ok=2;nested_ok=2;launch_ok=1;prepared_ok=2;thread_ok=2;exec_ok=2;lost_ok=2;reverse_ok=2;forkexec_ok=2;post_ok=2;PASS\n",
+                "SMP|sched=cpus=2;online=4;place_ok=2;single_ok=2;queues_ok=2;barrier_ok=2;wake_ok=2;fork_ok=2;child_ok=2;nested_ok=2;launch_ok=1;prepared_ok=2;thread_ok=2;exec_ok=2;lost_ok=2;reverse_ok=2;forkexec_ok=2;post_ok=2;refork_ok=2;PASS\n",
                 "",
             ),
             VALID_SCHED.replace("SMP|PASS\n", "SMP|FAIL|sched-timeout\n"),
