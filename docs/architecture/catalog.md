@@ -97,7 +97,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（280）
+## report（281）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -381,6 +381,7 @@
 | [FS-R0 RedoxFS 上游前置验证与裸机编译修补](../superpowers/reports/2026-12-01-redoxfs-preflight.md) | current | `docs/superpowers/reports/2026-12-01-redoxfs-preflight.md` |
 | [STAB-2：exec 后二次 fork 缺页根因（并发 exec 段过早回收）与修复](../superpowers/reports/2026-12-01-stab2-exec-refork-reclaim.md) | current | `docs/superpowers/reports/2026-12-01-stab2-exec-refork-reclaim.md` |
 | [STAB-2：N1 信号丢唤醒与已交付数据取消语义](../superpowers/reports/2026-12-01-stab2-n1-signal-wakeup.md) | current | `docs/superpowers/reports/2026-12-01-stab2-n1-signal-wakeup.md` |
+| [STAB-2：抢占探针收尾等待自旋标记落盘](../superpowers/reports/2026-12-02-stab2-preempt-marker-settle.md) | current | `docs/superpowers/reports/2026-12-02-stab2-preempt-marker-settle.md` |
 
 ## spec（4）
 

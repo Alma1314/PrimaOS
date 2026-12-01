@@ -36,6 +36,10 @@ pub const TIMER_VECTOR: u8 = 0x20;
 const PIT_DIVISOR: u16 = 11932;
 /// 每个任务需累计的「被时钟抢占」次数，达到后收尾。
 const PREEMPT_THRESHOLD: u64 = 2;
+/// 收尾额外等待自旋标记落盘的 tick 上限。宿主饥饿时 PIT 中断可能连续注入，
+/// 任务在写入标记前就被抢占；超过该上限仍收尾（见证失败，由校验器拒绝），
+/// 不让探针无限运行。
+const PREEMPT_SETTLE_LIMIT: u64 = 1000;
 
 static PREEMPT_ENABLE: AtomicBool = AtomicBool::new(false);
 static TICKS: AtomicU64 = AtomicU64::new(0);
@@ -215,10 +219,19 @@ extern "C" fn preempt_tick(frame: SaveBlock, entry_rsp: u64) {
     }
     sched::set_frame(cur, frame_value);
 
-    if PREEMPTS[INIT_TASK_ID as usize].load(Ordering::Relaxed) >= PREEMPT_THRESHOLD
-        && PREEMPTS[TASK2_ID as usize].load(Ordering::Relaxed) >= PREEMPT_THRESHOLD
-    {
-        finish();
+    let preempt1 = PREEMPTS[INIT_TASK_ID as usize].load(Ordering::Relaxed);
+    let preempt2 = PREEMPTS[TASK2_ID as usize].load(Ordering::Relaxed);
+    if preempt1 >= PREEMPT_THRESHOLD && preempt2 >= PREEMPT_THRESHOLD {
+        let (_, _, mark1, mark2) = spin_probe();
+        if finish_ready(
+            preempt1,
+            preempt2,
+            mark1,
+            mark2,
+            TICKS.load(Ordering::Relaxed),
+        ) {
+            finish();
+        }
     }
 
     sched::switch_to(next)
@@ -300,18 +313,49 @@ pub fn ticks() -> u64 {
     TICKS.load(Ordering::Relaxed)
 }
 
-/// 收集抢占见证（在完成回调中调用，单核无并发）。
-pub fn witness() -> PreemptWitness {
+/// 两任务自旋数据帧及其标记（`prepare_spin` 已清零数据帧）。收尾检查与
+/// 见证采集共用这一来源，避免两处翻译逻辑漂移。
+fn spin_probe() -> (u64, u64, u64, u64) {
     let offset = crate::cow::root_and_offset()
         .map(|(_, offset)| offset)
         .unwrap_or(0);
     let root1 = sched::root(INIT_TASK_ID).unwrap_or(0);
     let root2 = sched::root(TASK2_ID).unwrap_or(0);
     let map = |phys: u64| phys_to_virt(phys, offset);
-    let data1 =
-        crate::cpu::translate(root_va(root1, offset), crate::user::SPIN_DATA_VA, map).unwrap_or(0);
-    let data2 =
-        crate::cpu::translate(root_va(root2, offset), crate::user::SPIN_DATA_VA, map).unwrap_or(0);
+    let data = |root: u64| {
+        if root == 0 {
+            0
+        } else {
+            crate::cpu::translate(root_va(root, offset), crate::user::SPIN_DATA_VA, map)
+                .unwrap_or(0)
+        }
+    };
+    let data1 = data(root1);
+    let data2 = data(root2);
+    let mark = |phys: u64| {
+        if phys != 0 {
+            read_phys_qword(phys, offset)
+        } else {
+            0
+        }
+    };
+    (data1, data2, mark(data1), mark(data2))
+}
+
+/// 收尾判定：两任务各被抢占至少阈值次，且自旋标记已落盘；宿主饥饿下超过
+/// `PREEMPT_SETTLE_LIMIT` 仍收尾，让校验器拒绝而不是无限运行。
+fn finish_ready(preempt1: u64, preempt2: u64, mark1: u64, mark2: u64, ticks: u64) -> bool {
+    preempt1 >= PREEMPT_THRESHOLD
+        && preempt2 >= PREEMPT_THRESHOLD
+        && ((mark1 == INIT_TASK_ID as u64 && mark2 == TASK2_ID as u64)
+            || ticks >= PREEMPT_SETTLE_LIMIT)
+}
+
+/// 收集抢占见证（在完成回调中调用，单核无并发）。
+pub fn witness() -> PreemptWitness {
+    let root1 = sched::root(INIT_TASK_ID).unwrap_or(0);
+    let root2 = sched::root(TASK2_ID).unwrap_or(0);
+    let (data1, data2, mark1, mark2) = spin_probe();
     let top1 = sched::kstack_top(INIT_TASK_ID).unwrap_or(0);
     let top2 = sched::kstack_top(TASK2_ID).unwrap_or(0);
     PreemptWitness {
@@ -330,16 +374,8 @@ pub fn witness() -> PreemptWitness {
         kstack2_top: top2,
         data1,
         data2,
-        mark1: if data1 != 0 {
-            read_phys_qword(data1, offset)
-        } else {
-            0
-        },
-        mark2: if data2 != 0 {
-            read_phys_qword(data2, offset)
-        } else {
-            0
-        },
+        mark1,
+        mark2,
     }
 }
 
@@ -373,6 +409,19 @@ pub fn run() -> ! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finish_waits_for_spin_marks_unless_settle_limit_is_reached() {
+        // 抢占达标且标记落盘 → 收尾。
+        assert!(finish_ready(2, 2, 1, 2, 8));
+        // 标记未落盘 → 继续运行；超过上限后照常收尾（由校验器拒绝）。
+        assert!(!finish_ready(2, 2, 0, 0, 8));
+        assert!(!finish_ready(2, 2, 1, 0, PREEMPT_SETTLE_LIMIT - 1));
+        assert!(finish_ready(2, 2, 1, 0, PREEMPT_SETTLE_LIMIT));
+        // 抢占未达标 → 不论标记与 tick 都不收尾。
+        assert!(!finish_ready(1, 2, 1, 2, PREEMPT_SETTLE_LIMIT));
+        assert!(!finish_ready(2, 1, 1, 2, PREEMPT_SETTLE_LIMIT));
+    }
 
     fn valid() -> PreemptWitness {
         PreemptWitness {

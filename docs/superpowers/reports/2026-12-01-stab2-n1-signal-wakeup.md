@@ -30,8 +30,8 @@ updated: 2026-12-01
 （见下），丢消息仍由接收阻塞平衡与 NET 输出兜底。
 
 **不是阶段签署。** 本报告是 QEMU/宿主测试范围证据；完整 `cargo xtask test`
-72 轮未取得，高负载下启动期 `preempt_ready` 标记偶发失败**未定根因**（已复现、
-已做对照，见限制），7-B 不勾选。
+72 轮未取得，高负载下启动期 `preempt_ready` 标记偶发失败已另见
+[收尾等待标记落盘](2026-12-02-stab2-preempt-marker-settle.md)，7-B 不勾选。
 
 ## 基线与输入
 
@@ -111,12 +111,11 @@ NET|pair=1;zero=1;large=1;drop=1;reuse=1;badfam=1;fork=1;interrupt=1;cancel=1;re
 
 ## 失败、反例与限制
 
-1. **`preempt_ready` 高负载偶发失败未定根因**：启动期见证的 `mark1/mark2` 出现
+1. **`preempt_ready` 高负载偶发失败**：启动期见证的 `mark1/mark2` 出现
    `0/0`、`1/0`、`0/2`（期望 `1/2`），QEMU 仍在 120 s 内完成并打印完整 NET 行。
    同负载对照（去掉内核 pending 检查）出现 `0/2` 2 轮和 1 轮收尾超时，说明与本次
-   内核修复**无直接因果**；已复现输入，未定位根因。下一步应在 `preempt_tick` /
-   `preempt::witness` 增加 `PREEMPTS` 与任务写入标记的相对记录，或用 `-d int` 观察
-   中断注入点。
+   内核修复**无直接因果**。机制已定位为探针收尾早于自旋标记写入，修复见
+   [收尾等待标记落盘](2026-12-02-stab2-preempt-marker-settle.md)。
 2. **完整套件未取得**：未运行完整 `cargo xtask test` 72 轮；聚焦 process/tty/
    async/rust 与 net 双轮通过。不以聚焦通过替代套件通过。
 3. **诊断门限**：高负载结论来自临时 120 s 门限；30 s 门限下高负载轮次会启动超时，
