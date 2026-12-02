@@ -36,7 +36,9 @@ const STAGE_DONE: u32 = 2;
 const STAGE_SWITCH: u32 = 3;
 const STAGE_DONE2: u32 = 4;
 const STAGE_ACTIVATE: u32 = 5;
-const STAGE_RELEASE: u32 = 6;
+const STAGE_DESTROY: u32 = 6;
+const STAGE_LEAVE: u32 = 7;
+const STAGE_RELEASE: u32 = 8;
 
 static APS: AtomicU32 = AtomicU32::new(0);
 static ROOT: AtomicU64 = AtomicU64::new(0);
@@ -50,6 +52,7 @@ static AP_SWITCH_RESULT: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; M
 static AP_ACTIVATING: AtomicU32 = AtomicU32::new(0);
 static AP_ACTIVATED: AtomicU32 = AtomicU32::new(0);
 static AP_ACTIVATE_RESULT: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
+static AP_LEFT: AtomicU32 = AtomicU32::new(0);
 
 /// main 在 `start_aps` 成功后记录 AP 数。
 pub fn note_aps(aps: u32) {
@@ -72,6 +75,7 @@ pub struct Witness {
     pub ack_timeout: u32,
     pub switch_safe: u32,
     pub activate_wait: u32,
+    pub retire_safe: u32,
 }
 
 pub fn evidence_ok(w: &Witness) -> bool {
@@ -82,6 +86,7 @@ pub fn evidence_ok(w: &Witness) -> bool {
         && w.ack_timeout == 1
         && w.switch_safe == w.rounds
         && w.activate_wait == w.rounds
+        && w.retire_safe == 1
 }
 
 fn read_shared() -> u64 {
@@ -105,6 +110,7 @@ pub fn ap_run(cpu: usize) -> ! {
     let mut witnessed = false;
     let mut switched = false;
     let mut activated = false;
+    let mut left = false;
     loop {
         crate::tlb::service_pending();
         match STAGE.load(Ordering::Acquire) {
@@ -150,7 +156,14 @@ pub fn ap_run(cpu: usize) -> ! {
                 AP_ACTIVATED.fetch_or(1u32 << cpu, Ordering::SeqCst);
                 activated = true;
             }
-            STAGE_RELEASE if witnessed && switched && activated => break,
+            STAGE_LEAVE if activated && !left => {
+                // STAB-1f：卸载后离开根；根 PML4 只有此时才可回收。
+                crate::cpu::write_cr3(ap_root);
+                crate::tlb::activate_current(cpu, 0, ap_root);
+                AP_LEFT.fetch_or(1u32 << cpu, Ordering::SeqCst);
+                left = true;
+            }
+            STAGE_RELEASE if witnessed && switched && activated && left => break,
             _ => core::hint::spin_loop(),
         }
     }
@@ -314,6 +327,26 @@ pub fn run(offset: u64) -> Result<Witness, &'static str> {
         "shootdown-activate-stale",
         "shootdown-activate-unknown",
     )?;
+
+    // STAB-1f：在 AP 仍激活该根时销毁任务；映射拆除走真实路径，
+    // 根 PML4 必须等 AP 离开后才回收。
+    STAGE.store(STAGE_DESTROY, Ordering::SeqCst);
+    bootstrap::task_destroy(
+        bootstrap::INIT_TASK_ID,
+        made.task_id,
+        Some(made.root_phys),
+        offset,
+    )
+    .map_err(|_| "shootdown-destroy")?;
+    if crate::tlb::retired_root_count() == 0 {
+        return Err("shootdown-root-freed-early");
+    }
+    STAGE.store(STAGE_LEAVE, Ordering::SeqCst);
+    wait_bits(&AP_LEFT, mask, "shootdown-leave-timeout")?;
+    crate::tlb::drain_retired_roots();
+    if crate::tlb::retired_root_count() != 0 {
+        return Err("shootdown-root-leak");
+    }
     STAGE.store(STAGE_RELEASE, Ordering::SeqCst);
 
     let rounds = aps;
@@ -327,6 +360,7 @@ pub fn run(offset: u64) -> Result<Witness, &'static str> {
         ack_timeout: 1,
         switch_safe: rounds,
         activate_wait: rounds,
+        retire_safe: 1,
     })
 }
 

@@ -7526,7 +7526,8 @@ impl BootstrapState {
                 }
                 let _ = self.vspace.remove(caller, entry_va);
             }
-            crate::sched::defer_table_frame(root).map_err(|_| TaskError::NoSuchTask)?;
+            // STAB-1f：根 PML4 可能仍被其它共享 root 的 CPU 使用，等全部离开再回收。
+            crate::tlb::retire_root(root);
         }
         self.destroy_task_body(caller)
     }
@@ -7793,7 +7794,8 @@ impl BootstrapState {
             .map_err(|_| TaskError::NoSuchTask)?;
             let _ = self.vspace.remove(task_id, entry_va);
         }
-        let _ = crate::frames::release_table_frame(root);
+        // STAB-1f：根帧延迟到所有 CPU 离开该根后再回收。
+        crate::tlb::retire_root(root);
         Ok(())
     }
 
@@ -10834,7 +10836,8 @@ impl BootstrapState {
         let task = self.tasks.find_mut(caller).expect("exec caller");
         task.entry = plan.entry;
         task.clear_child_tid = 0;
-        crate::sched::defer_table_frame(old_root).map_err(|_| TaskError::CapacityExceeded)?;
+        // STAB-1f：旧根在本地换根后由 `activate_current` 触发延迟回收。
+        crate::tlb::retire_root(old_root);
         let mut page_index = 0;
         for part in plan.segments.iter().flatten() {
             for page in 0..part.pages() {

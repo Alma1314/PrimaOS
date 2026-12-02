@@ -15,6 +15,7 @@ updated: 2026-12-02
 
 | 日期 | 报告/链入口 |
 |---|---|
+| 2026-12-02 | [STAB-1f 跨 CPU 根 PML4 延迟回收](2026-12-02-stab1f-root-retirement.md) |
 | 2026-12-02 | [STAB-1e 卸载期间的根激活窗口闭合](2026-12-02-stab1e-activation-window.md) |
 | 2026-12-02 | [STAB-1d 受控共享 root 的真实路径 shootdown 矩阵](2026-12-02-stab1d-shared-root-matrix.md) |
 | 2026-12-02 | [STAB-1c fork/exec/exit 与用户输出路径接入 TLB shootdown](2026-12-02-stab1c-fork-exec-exit.md) |

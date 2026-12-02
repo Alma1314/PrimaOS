@@ -52,6 +52,10 @@ static REQ_PAGES: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS
 static SERIAL: AtomicBool = AtomicBool::new(false);
 /// STAB-1e：正在被真实卸载的根（0 = 无）。激活该根的 CPU 等待卸载确认。
 static MUTATION_ROOT: AtomicU64 = AtomicU64::new(0);
+/// STAB-1f：等待所有 CPU 离开后才回收的根 PML4。
+const MAX_RETIRED_ROOTS: usize = 16;
+static RETIRED_ROOTS: [AtomicU64; MAX_RETIRED_ROOTS] =
+    [const { AtomicU64::new(0) }; MAX_RETIRED_ROOTS];
 /// 启动期关闭：GS 区/AP 尚未就绪时不允许读 `%gs` 或发 IPI。
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 /// STAB-1d 探针：抑制这些 CPU 的确认（缺确认反例）。
@@ -90,6 +94,56 @@ pub(crate) fn activate_current(cpu: usize, task: u32, root: u64) {
         core::hint::spin_loop();
         spins += 1;
     }
+    drain_retired_roots();
+}
+
+/// STAB-1f：根 PML4 只有在没有任何在线 CPU 的当前根仍指向它时才回收。
+///
+/// 调用方须保证该根不再被任何 Task 恢复（任务已销毁或已换根）；这里只检查
+/// 每 CPU 快照，避免释放仍被 `CR3` 使用的页表根。
+pub(crate) fn retire_root(frame: u64) {
+    if frame == 0 {
+        return;
+    }
+    for slot in &RETIRED_ROOTS {
+        if slot
+            .compare_exchange(0, frame, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+        {
+            drain_retired_roots();
+            return;
+        }
+    }
+    panic!("tlb retired-root capacity");
+}
+
+/// 回收所有已无 CPU 引用的退休根；可并发调用。
+pub(crate) fn drain_retired_roots() {
+    let online = ONLINE.load(Ordering::SeqCst);
+    for slot in &RETIRED_ROOTS {
+        let frame = slot.load(Ordering::Acquire);
+        if frame == 0 {
+            continue;
+        }
+        let busy =
+            (0..MAX_CPUS).any(|cpu| online & (1u32 << cpu) != 0 && current_root(cpu) == frame);
+        if !busy
+            && slot
+                .compare_exchange(frame, 0, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+        {
+            let _ = crate::frames::release_table_frame(frame);
+        }
+    }
+}
+
+/// STAB-1f 探针：仍在等待回收的根数。
+#[cfg(feature = "shootdown-probe")]
+pub(crate) fn retired_root_count() -> u32 {
+    RETIRED_ROOTS
+        .iter()
+        .filter(|slot| slot.load(Ordering::Acquire) != 0)
+        .count() as u32
 }
 
 /// 本 CPU 当前根快照；未记录返回 0。
