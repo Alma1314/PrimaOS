@@ -15,6 +15,7 @@ updated: 2026-12-02
 
 | 日期 | 报告/链入口 |
 |---|---|
+| 2026-12-02 | [STAB-1e 卸载期间的根激活窗口闭合](2026-12-02-stab1e-activation-window.md) |
 | 2026-12-02 | [STAB-1d 受控共享 root 的真实路径 shootdown 矩阵](2026-12-02-stab1d-shared-root-matrix.md) |
 | 2026-12-02 | [STAB-1c fork/exec/exit 与用户输出路径接入 TLB shootdown](2026-12-02-stab1c-fork-exec-exit.md) |
 | 2026-12-02 | [STAB-1b 真实映射与 COW 路径接入 TLB shootdown](2026-12-02-stab1b-shootdown-integration.md) |

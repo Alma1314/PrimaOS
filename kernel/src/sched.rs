@@ -1071,7 +1071,7 @@ pub fn resume(task_id: u32) -> ! {
     }
     if let Some(root) = root(task_id) {
         crate::cpu::write_cr3(root);
-        crate::tlb::record_current(crate::cpu::local::current_index(), task_id, root);
+        crate::tlb::activate_current(crate::cpu::local::current_index(), task_id, root);
         write_pending_status(task_id);
         crate::syscall::complete_pending_recv(task_id);
     }
@@ -1112,7 +1112,7 @@ pub fn resume(task_id: u32) -> ! {
     }
     if let Some(root) = root(task_id) {
         crate::cpu::write_cr3(root);
-        crate::tlb::record_current(cpu, task_id, root);
+        crate::tlb::activate_current(cpu, task_id, root);
         write_pending_status(task_id);
         crate::syscall::complete_pending_recv(task_id);
     }

@@ -14,7 +14,7 @@
 //! IPI 只由 `smp-ap` 镜像发送；`sched-percpu-probe` 在启动完成后 `activate`
 //! 并安装锁自旋钩子，使关中断自旋的 CPU 也能确认。
 
-use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering, fence};
 
 use crate::cpu::local::MAX_CPUS;
 
@@ -50,6 +50,8 @@ static REQ_BASE: [AtomicU64; MAX_CPUS] = [const { AtomicU64::new(0) }; MAX_CPUS]
 static REQ_PAGES: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
 /// 单批在途串行锁。
 static SERIAL: AtomicBool = AtomicBool::new(false);
+/// STAB-1e：正在被真实卸载的根（0 = 无）。激活该根的 CPU 等待卸载确认。
+static MUTATION_ROOT: AtomicU64 = AtomicU64::new(0);
 /// 启动期关闭：GS 区/AP 尚未就绪时不允许读 `%gs` 或发 IPI。
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 /// STAB-1d 探针：抑制这些 CPU 的确认（缺确认反例）。
@@ -65,6 +67,28 @@ static PROBE_DUP: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS
 pub(crate) fn record_current(cpu: usize, _task: u32, root: u64) {
     if cpu < MAX_CPUS {
         CURRENT_ROOT[cpu].store(root, Ordering::Release);
+    }
+}
+
+/// 调度恢复写 CR3 后调用：发布根，并在该根正被卸载时等到确认完成。
+///
+/// 发布后先用 `SeqCst` 栅栏确保其它 CPU 的目标走查能看到本根，再等待
+/// `MUTATION_ROOT` 清空；等待期间仍服务其它 CPU 的失效请求。这样“目标集计算
+/// 之后、PTE 清除之前”新进入该根的 CPU 不会带着旧翻译继续运行。
+pub(crate) fn activate_current(cpu: usize, task: u32, root: u64) {
+    record_current(cpu, task, root);
+    if root == 0 {
+        return;
+    }
+    fence(Ordering::SeqCst);
+    let mut spins = 0u32;
+    while MUTATION_ROOT.load(Ordering::SeqCst) == root {
+        service_pending();
+        if spins >= POLL_LIMIT {
+            panic!("tlb activation wait timeout root={root:#x}");
+        }
+        core::hint::spin_loop();
+        spins += 1;
     }
 }
 
@@ -265,7 +289,34 @@ pub(crate) fn shootdown_range(
     }
 }
 
-/// 对已取得的目标集发布请求并等待确认（`unmap` 在归还表帧前调用）。
+/// STAB-1e：卸载期间的根保护。`begin` 取得单批串行并发布 `MUTATION_ROOT`；
+/// 计算目标集、清叶与确认都必须在 guard 生命周期内完成，确认后才可归还表帧。
+pub(crate) struct MutationGuard;
+
+impl MutationGuard {
+    /// 用已取得的目标集发布并等待；串行已由 guard 持有。
+    pub(crate) fn confirm_mask(&self, mask: u32, base: u64, pages: usize) {
+        if mask != 0 && !publish_wait(mask, base, pages, POLL_LIMIT).0 {
+            panic!("tlb shootdown timeout targets={mask:#x}");
+        }
+    }
+}
+
+impl Drop for MutationGuard {
+    fn drop(&mut self) {
+        MUTATION_ROOT.store(0, Ordering::SeqCst);
+        SERIAL.store(false, Ordering::Release);
+    }
+}
+
+/// 开始一次需要“计算目标集 → 清叶 → 确认 → 归还”的卸载。
+pub(crate) fn begin_mutation(root: u64) -> MutationGuard {
+    acquire_serial();
+    MUTATION_ROOT.store(root, Ordering::SeqCst);
+    MutationGuard
+}
+
+/// 对已取得的目标集发布请求并等待确认。
 pub(crate) fn issue(mask: u32, base: u64, pages: usize) {
     if mask == 0 {
         return;
@@ -277,11 +328,18 @@ pub(crate) fn issue(mask: u32, base: u64, pages: usize) {
 
 /// 发布并等待；返回 `(是否全部确认, ticket)`。探针用较短上限观察缺确认。
 fn issue_inner(mask: u32, base: u64, pages: usize, limit: u32) -> (bool, u64) {
+    acquire_serial();
+    let result = publish_wait(mask, base, pages, limit);
+    SERIAL.store(false, Ordering::Release);
+    result
+}
+
+/// 调用方已持有串行（`issue_inner` 或 `MutationGuard`）。
+fn publish_wait(mask: u32, base: u64, pages: usize, limit: u32) -> (bool, u64) {
     assert!(
         pages != 0 && pages <= MAX_RANGE_PAGES,
         "tlb shootdown range invalid"
     );
-    acquire_serial();
     let ticket = next_ticket();
     for cpu in 0..MAX_CPUS {
         if mask & (1u32 << cpu) == 0 {
@@ -316,7 +374,6 @@ fn issue_inner(mask: u32, base: u64, pages: usize, limit: u32) -> (bool, u64) {
         core::hint::spin_loop();
         spins += 1;
     };
-    SERIAL.store(false, Ordering::Release);
     (complete, ticket)
 }
 

@@ -35,7 +35,8 @@ const STAGE_GATE: u32 = 1;
 const STAGE_DONE: u32 = 2;
 const STAGE_SWITCH: u32 = 3;
 const STAGE_DONE2: u32 = 4;
-const STAGE_RELEASE: u32 = 5;
+const STAGE_ACTIVATE: u32 = 5;
+const STAGE_RELEASE: u32 = 6;
 
 static APS: AtomicU32 = AtomicU32::new(0);
 static ROOT: AtomicU64 = AtomicU64::new(0);
@@ -46,6 +47,9 @@ static AP_ARMED: AtomicU32 = AtomicU32::new(0);
 static AP_RESULT: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
 static AP_SWITCHED: AtomicU32 = AtomicU32::new(0);
 static AP_SWITCH_RESULT: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
+static AP_ACTIVATING: AtomicU32 = AtomicU32::new(0);
+static AP_ACTIVATED: AtomicU32 = AtomicU32::new(0);
+static AP_ACTIVATE_RESULT: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
 
 /// main 在 `start_aps` 成功后记录 AP 数。
 pub fn note_aps(aps: u32) {
@@ -67,6 +71,7 @@ pub struct Witness {
     pub duplicate_ignored: u32,
     pub ack_timeout: u32,
     pub switch_safe: u32,
+    pub activate_wait: u32,
 }
 
 pub fn evidence_ok(w: &Witness) -> bool {
@@ -76,6 +81,7 @@ pub fn evidence_ok(w: &Witness) -> bool {
         && w.duplicate_ignored == w.rounds
         && w.ack_timeout == 1
         && w.switch_safe == w.rounds
+        && w.activate_wait == w.rounds
 }
 
 fn read_shared() -> u64 {
@@ -98,10 +104,13 @@ pub fn ap_run(cpu: usize) -> ! {
 
     let mut witnessed = false;
     let mut switched = false;
+    let mut activated = false;
     loop {
         crate::tlb::service_pending();
         match STAGE.load(Ordering::Acquire) {
-            STAGE_DONE | STAGE_SWITCH | STAGE_DONE2 | STAGE_RELEASE if !witnessed => {
+            STAGE_DONE | STAGE_SWITCH | STAGE_DONE2 | STAGE_ACTIVATE | STAGE_RELEASE
+                if !witnessed =>
+            {
                 let post = read_shared();
                 AP_RESULT[cpu].store(
                     if post == MARK_B {
@@ -115,7 +124,7 @@ pub fn ap_run(cpu: usize) -> ! {
                 );
                 witnessed = true;
             }
-            STAGE_SWITCH | STAGE_DONE2 | STAGE_RELEASE if !switched => {
+            STAGE_SWITCH | STAGE_DONE2 | STAGE_ACTIVATE | STAGE_RELEASE if !switched => {
                 // 并发换根：离开 R（CR3 写刷新本 CPU 翻译），目标集不再包含本 CPU。
                 crate::cpu::write_cr3(ap_root);
                 crate::tlb::record_current(cpu, 0, ap_root);
@@ -130,7 +139,18 @@ pub fn ap_run(cpu: usize) -> ! {
                 AP_SWITCH_RESULT[cpu].store(if post == MARK_A { 1 } else { 2 }, Ordering::SeqCst);
                 switched = true;
             }
-            STAGE_RELEASE if witnessed && switched => break,
+            STAGE_ACTIVATE | STAGE_RELEASE if switched && !activated => {
+                // STAB-1e：BSP 持有该根的卸载 guard；重新进入必须等待确认完成。
+                AP_ACTIVATING.fetch_or(1u32 << cpu, Ordering::SeqCst);
+                crate::cpu::write_cr3(ap_root);
+                crate::cpu::write_cr3(root);
+                crate::tlb::activate_current(cpu, task, root);
+                let post = read_shared();
+                AP_ACTIVATE_RESULT[cpu].store(if post == MARK_A { 1 } else { 2 }, Ordering::SeqCst);
+                AP_ACTIVATED.fetch_or(1u32 << cpu, Ordering::SeqCst);
+                activated = true;
+            }
+            STAGE_RELEASE if witnessed && switched && activated => break,
             _ => core::hint::spin_loop(),
         }
     }
@@ -271,6 +291,29 @@ pub fn run(offset: u64) -> Result<Witness, &'static str> {
         "shootdown-switch-stale",
         "shootdown-switch-unknown",
     )?;
+
+    // STAB-1e：BSP 持有该根的卸载 guard，AP 重新进入必须在 `activate_current`
+    // 中等待；确认完成前任何 AP 都不得返回执行。
+    let guard = crate::tlb::begin_mutation(made.root_phys);
+    STAGE.store(STAGE_ACTIVATE, Ordering::SeqCst);
+    wait_bits(&AP_ACTIVATING, mask, "shootdown-activate-arm-timeout")?;
+    // 给“未等待的实现”足够时间暴露；有等待时 ACTIVATED 必为 0。
+    for _ in 0..50_000 {
+        core::hint::spin_loop();
+    }
+    if AP_ACTIVATED.load(Ordering::SeqCst) != 0 {
+        return Err("shootdown-activate-no-wait");
+    }
+    drop(guard);
+    wait_bits(&AP_ACTIVATED, mask, "shootdown-activate-timeout")?;
+    wait_results(
+        aps,
+        &AP_ACTIVATE_RESULT,
+        1,
+        "shootdown-activate-timeout",
+        "shootdown-activate-stale",
+        "shootdown-activate-unknown",
+    )?;
     STAGE.store(STAGE_RELEASE, Ordering::SeqCst);
 
     let rounds = aps;
@@ -283,6 +326,7 @@ pub fn run(offset: u64) -> Result<Witness, &'static str> {
         duplicate_ignored: rounds,
         ack_timeout: 1,
         switch_safe: rounds,
+        activate_wait: rounds,
     })
 }
 

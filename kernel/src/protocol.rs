@@ -54,6 +54,8 @@ pub(crate) fn shootdown_ready(witness: &kernel::shootdown_probe::Witness) {
     write_u32(witness.ack_timeout);
     serial::write_bytes(b";switch_safe=");
     write_u32(witness.switch_safe);
+    serial::write_bytes(b";activate_wait=");
+    write_u32(witness.activate_wait);
     serial::write_bytes(b";PASS\r\n");
 }
 

@@ -181,7 +181,8 @@ pub(crate) fn run_bios_shootdown(image: &Path, smp: u8, round: u32) -> Result<()
         .map_err(|error| with_output(error, &output))?;
     println!(
         "PASS SHOOTDOWN smp={smp} round={round} stale_pre={} fresh_post={} late_ack={} \
-         duplicate_ignored={} ack_timeout=1 switch_safe={}",
+         duplicate_ignored={} ack_timeout=1 switch_safe={} activate_wait={}",
+        smp - 1,
         smp - 1,
         smp - 1,
         smp - 1,

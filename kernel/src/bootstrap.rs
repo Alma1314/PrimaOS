@@ -8140,6 +8140,9 @@ fn unmap_leaf_confirmed(
     map: impl Fn(u64) -> u64 + Copy,
     mut release: impl FnMut(u64),
 ) -> Result<(), crate::vspace::VspaceError> {
+    // STAB-1e：guard 覆盖“计算目标集 → 清叶 → 确认”；期间激活该根的 CPU
+    // 在 `activate_current` 等待，不会带着旧翻译继续运行。
+    let guard = crate::tlb::begin_mutation(root);
     let targets = crate::tlb::targets_range(root, va, 1, map, crate::cpu::local::current_index());
     let mut freed = [0u64; 3];
     let mut count = 0;
@@ -8150,12 +8153,11 @@ fn unmap_leaf_confirmed(
         }
         Ok(())
     })?;
-    if targets != 0 {
-        crate::tlb::issue(targets, va, 1);
-    }
+    guard.confirm_mask(targets, va, 1);
     for frame in &freed[..count] {
         release(*frame);
     }
+    drop(guard);
     Ok(())
 }
 
