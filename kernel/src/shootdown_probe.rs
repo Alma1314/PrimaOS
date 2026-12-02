@@ -28,6 +28,11 @@ const STACK_VA: u64 = CODE_VA + FRAME_SIZE;
 /// 停核阶段使用的第二个任务根（PML4 槽 24/25）。
 const CODE2_VA: u64 = 24u64 << 39;
 const STACK2_VA: u64 = CODE2_VA + FRAME_SIZE;
+/// STAB-1l：输出 COW 页（槽 27 内，共享页之后）。
+const OUTPUT_VA: u64 = SHARED_VA + 2 * FRAME_SIZE;
+/// 输出前后内容：AP 先读到旧值（建立只读翻译），输出准备后必须读到新值。
+const OUTPUT_OLD: u64 = 0x4f55_5450_5554_4f4c; // "OUTPUTOL"
+const OUTPUT_NEW: u64 = 0x4f55_5450_5554_4e45; // "OUTPUTNE"
 /// 用户代码写入的“已进入 CPL3”标记页（低地址便于绝对寻址）。
 const MARKER_VA: u64 = 0x40_0000;
 const MARKER_VALUE: u32 = 0x1234_5678;
@@ -47,6 +52,8 @@ const STAGE_LEAVE: u32 = 7;
 const STAGE_KERNEL_STOP: u32 = 8;
 const STAGE_RELEASE: u32 = 9;
 const STAGE_STOP_USER: u32 = 10;
+const STAGE_OUTPUT_READ: u32 = 11;
+const STAGE_OUTPUT: u32 = 12;
 
 static APS: AtomicU32 = AtomicU32::new(0);
 static ROOT: AtomicU64 = AtomicU64::new(0);
@@ -66,6 +73,10 @@ static ROOT2: AtomicU64 = AtomicU64::new(0);
 static TASK2: AtomicU32 = AtomicU32::new(0);
 static AP_USER: AtomicU32 = AtomicU32::new(0);
 static AP_SVR: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
+/// STAB-1l：输出 COW 的 AP 侧观测。
+static AP_OUTPUT_PRE: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
+static AP_OUTPUT_READY: AtomicU32 = AtomicU32::new(0);
+static AP_OUTPUT: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
 
 /// main 在 `start_aps` 成功后记录 AP 数。
 pub fn note_aps(aps: u32) {
@@ -91,6 +102,7 @@ pub struct Witness {
     pub retire_safe: u32,
     pub stop_safe: u32,
     pub cs_gate: u32,
+    pub output_cow: u32,
 }
 
 pub fn evidence_ok(w: &Witness) -> bool {
@@ -104,6 +116,7 @@ pub fn evidence_ok(w: &Witness) -> bool {
         && w.retire_safe == 1
         && w.stop_safe == w.rounds
         && w.cs_gate == w.rounds
+        && w.output_cow == w.rounds
 }
 
 fn read_shared() -> u64 {
@@ -129,6 +142,8 @@ pub fn ap_run(cpu: usize) -> ! {
     let mut activated = false;
     let mut left = false;
     let mut kernel_gate_done = false;
+    let mut output_pre = false;
+    let mut output_done = false;
     loop {
         crate::tlb::service_pending();
         match STAGE.load(Ordering::Acquire) {
@@ -173,6 +188,20 @@ pub fn ap_run(cpu: usize) -> ! {
                 AP_ACTIVATE_RESULT[cpu].store(if post == MARK_A { 1 } else { 2 }, Ordering::SeqCst);
                 AP_ACTIVATED.fetch_or(1u32 << cpu, Ordering::SeqCst);
                 activated = true;
+            }
+            STAGE_OUTPUT_READ if activated && !output_pre => {
+                // 先读一次，把只读 COW 翻译装入本 CPU TLB。
+                let value = prima_ostd::mm::read_u64(OUTPUT_VA);
+                AP_OUTPUT_PRE[cpu].store(if value == OUTPUT_OLD { 1 } else { 2 }, Ordering::SeqCst);
+                AP_OUTPUT_READY.fetch_or(1u32 << cpu, Ordering::SeqCst);
+                output_pre = true;
+            }
+            STAGE_OUTPUT if output_pre && !output_done => {
+                // 输出准备替换叶后，本 CPU 必须看到新帧；stale 翻译会读回旧值。
+                crate::tlb::service_pending();
+                let value = prima_ostd::mm::read_u64(OUTPUT_VA);
+                AP_OUTPUT[cpu].store(if value == OUTPUT_NEW { 1 } else { 2 }, Ordering::SeqCst);
+                output_done = true;
             }
             STAGE_LEAVE if activated && !left => {
                 // STAB-1f：卸载后离开根；根 PML4 只有此时才可回收。
@@ -273,6 +302,9 @@ pub fn run(offset: u64) -> Result<Witness, &'static str> {
     .map_err(|_| "shootdown-first-map")?;
     write_marker(made.root_phys, SHARED_VA, MARK_A, map)?;
 
+    // STAB-1l：输出辅助按 `sched::root(task)` 取目标根；该任务不被调度，
+    // 仅登记根以便复用真实 `prepare_task_output`。
+    crate::sched::set_root(made.task_id, made.root_phys);
     ROOT.store(made.root_phys, Ordering::Release);
     TASK.store(made.task_id, Ordering::SeqCst);
     STAGE.store(STAGE_GATE, Ordering::SeqCst);
@@ -383,6 +415,56 @@ pub fn run(offset: u64) -> Result<Witness, &'static str> {
         "shootdown-activate-timeout",
         "shootdown-activate-stale",
         "shootdown-activate-unknown",
+    )?;
+
+    // STAB-1l：跨 CPU 输出 COW。AP 仍以 R 为当前根；输出页先改成 COW 只读，
+    // AP 读取后把旧翻译装入 TLB，BSP 再走真实 `prepare_task_output` 换叶。
+    let out_seg = bootstrap::memseg_create(1, 2, rw, offset).map_err(|_| "shootdown-output-seg")?;
+    bootstrap::memseg_map(
+        1,
+        out_seg,
+        made.manager_cap,
+        0,
+        OUTPUT_VA,
+        1,
+        rw,
+        made.root_phys,
+        offset,
+    )
+    .map_err(|_| "shootdown-output-map")?;
+    write_marker(made.root_phys, OUTPUT_VA, OUTPUT_OLD, map)?;
+    let leaf =
+        vspace::read_leaf(made.root_phys, OUTPUT_VA, map).map_err(|_| "shootdown-output-leaf")?;
+    vspace::write_leaf_raw(
+        made.root_phys,
+        OUTPUT_VA,
+        (leaf & !vspace::PT_WRITABLE) | vspace::PT_COW,
+        map,
+    )
+    .map_err(|_| "shootdown-output-cow")?;
+    STAGE.store(STAGE_OUTPUT_READ, Ordering::SeqCst);
+    wait_bits(&AP_OUTPUT_READY, mask, "shootdown-output-arm-timeout")?;
+    for cpu in 1..=aps as usize {
+        if AP_OUTPUT_PRE[cpu].load(Ordering::SeqCst) != 1 {
+            return Err("shootdown-output-stale-pre");
+        }
+    }
+    let output = crate::syscall::prepare_task_output(TASK.load(Ordering::SeqCst), OUTPUT_VA, 8)
+        .map_err(|_| "shootdown-output-prepare")?;
+    output.write(&OUTPUT_NEW.to_le_bytes(), map);
+    let leaf = vspace::read_leaf(made.root_phys, OUTPUT_VA, map)
+        .map_err(|_| "shootdown-output-newleaf")?;
+    if leaf & vspace::PT_WRITABLE == 0 {
+        return Err("shootdown-output-not-writable");
+    }
+    STAGE.store(STAGE_OUTPUT, Ordering::SeqCst);
+    wait_results(
+        aps,
+        &AP_OUTPUT,
+        1,
+        "shootdown-output-timeout",
+        "shootdown-output-stale",
+        "shootdown-output-unknown",
     )?;
 
     // STAB-1f：在 AP 仍激活该根时销毁任务；映射拆除走真实路径，
@@ -573,6 +655,7 @@ pub fn run(offset: u64) -> Result<Witness, &'static str> {
         retire_safe: 1,
         stop_safe: rounds,
         cs_gate: rounds,
+        output_cow: rounds,
     })
 }
 

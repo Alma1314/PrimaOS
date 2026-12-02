@@ -97,7 +97,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（292）
+## report（293）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -393,6 +393,7 @@
 | [STAB-1j：跨 CPU 进程组成员的退出与停核](../superpowers/reports/2026-12-02-stab1j-cross-cpu-group-exit.md) | current | `docs/superpowers/reports/2026-12-02-stab1j-cross-cpu-group-exit.md` |
 | [STAB-1k：内核长路径成员的屏障超时与 EAGAIN 重试](../superpowers/reports/2026-12-02-stab1k-quiesce-timeout-eagain.md) | current | `docs/superpowers/reports/2026-12-02-stab1k-quiesce-timeout-eagain.md` |
 | [STAB-2：抢占探针收尾等待自旋标记落盘](../superpowers/reports/2026-12-02-stab2-preempt-marker-settle.md) | current | `docs/superpowers/reports/2026-12-02-stab2-preempt-marker-settle.md` |
+| [STAB-1l：跨任务输出 COW 的远程失效](../superpowers/reports/2026-12-03-stab1l-output-cow-shootdown.md) | current | `docs/superpowers/reports/2026-12-03-stab1l-output-cow-shootdown.md` |
 
 ## spec（4）
 

@@ -15,6 +15,7 @@ updated: 2026-12-02
 
 | 日期 | 报告/链入口 |
 |---|---|
+| 2026-12-03 | [STAB-1l 跨任务输出 COW 的远程失效](2026-12-03-stab1l-output-cow-shootdown.md) |
 | 2026-12-02 | [STAB-1k 内核长路径成员的屏障超时与 EAGAIN 重试](2026-12-02-stab1k-quiesce-timeout-eagain.md) |
 | 2026-12-02 | [STAB-1j 跨 CPU 进程组成员的退出与停核](2026-12-02-stab1j-cross-cpu-group-exit.md) |
 | 2026-12-02 | [STAB-1i 进程组退出的终止标志与停核屏障](2026-12-02-stab1i-termination-quiesce.md) |

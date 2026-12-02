@@ -1359,9 +1359,11 @@ pub(crate) fn prepare_task_output(
         |page| {
             if active {
                 prima_ostd::arch::invlpg(page);
-                // STAB-1c：同进程线程可能在本核之外的 CPU 上共享该 root。
-                crate::tlb::shootdown_range(root, page, 1, map);
             }
+            // STAB-1l：输出目标根可能不在本 CPU 活动，但仍在其它 CPU 上活动
+            // （跨任务输出/共享 root）；叶替换后必须按 root 做远程失效，不能
+            // 只在“本 CPU 是当前根”时发送。单核目标集为空，默认路径不变。
+            crate::tlb::shootdown_range(root, page, 1, map);
         },
     )
     .map_err(user_copy_errno)
