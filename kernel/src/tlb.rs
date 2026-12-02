@@ -146,6 +146,15 @@ pub(crate) fn retired_root_count() -> u32 {
         .count() as u32
 }
 
+/// STAB-1m 探针：`frame` 是否仍在退休队列中。
+#[cfg(feature = "shootdown-probe")]
+pub(crate) fn is_retired(frame: u64) -> bool {
+    frame != 0
+        && RETIRED_ROOTS
+            .iter()
+            .any(|slot| slot.load(Ordering::Acquire) == frame)
+}
+
 /// 本 CPU 当前根快照；未记录返回 0。
 pub(crate) fn current_root(cpu: usize) -> u64 {
     CURRENT_ROOT

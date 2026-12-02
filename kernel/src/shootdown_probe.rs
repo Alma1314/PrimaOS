@@ -103,6 +103,7 @@ pub struct Witness {
     pub stop_safe: u32,
     pub cs_gate: u32,
     pub output_cow: u32,
+    pub retire_hold: u32,
 }
 
 pub fn evidence_ok(w: &Witness) -> bool {
@@ -117,6 +118,7 @@ pub fn evidence_ok(w: &Witness) -> bool {
         && w.stop_safe == w.rounds
         && w.cs_gate == w.rounds
         && w.output_cow == w.rounds
+        && w.retire_hold == 1
 }
 
 fn read_shared() -> u64 {
@@ -480,10 +482,21 @@ pub fn run(offset: u64) -> Result<Witness, &'static str> {
     if crate::tlb::retired_root_count() == 0 {
         return Err("shootdown-root-freed-early");
     }
+    if !crate::tlb::is_retired(made.root_phys) {
+        return Err("shootdown-root-not-retired");
+    }
+    // STAB-1m：AP 仍在根上时反复驱动回收，根必须继续滞留——释放只允许在
+    // 最后一个 CPU 离开之后发生。
+    for _ in 0..4 {
+        crate::tlb::drain_retired_roots();
+        if !crate::tlb::is_retired(made.root_phys) {
+            return Err("shootdown-root-freed-while-active");
+        }
+    }
     STAGE.store(STAGE_LEAVE, Ordering::SeqCst);
     wait_bits(&AP_LEFT, mask, "shootdown-leave-timeout")?;
     crate::tlb::drain_retired_roots();
-    if crate::tlb::retired_root_count() != 0 {
+    if crate::tlb::retired_root_count() != 0 || crate::tlb::is_retired(made.root_phys) {
         return Err("shootdown-root-leak");
     }
 
@@ -656,6 +669,7 @@ pub fn run(offset: u64) -> Result<Witness, &'static str> {
         stop_safe: rounds,
         cs_gate: rounds,
         output_cow: rounds,
+        retire_hold: 1,
     })
 }
 
