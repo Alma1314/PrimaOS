@@ -7152,14 +7152,16 @@ pub(crate) fn validate_sched(output: &str, smp: u8) -> Result<(), String> {
         .map(str::trim)
         .filter(|line| line.starts_with("SMP|") && !line.starts_with("SMP|stage="))
         .collect();
-    if records.len() != 6
+    if records.len() != 7
         || records[0] != "SMP|begin"
-        || records[5] != "SMP|PASS"
+        || records[6] != "SMP|PASS"
         || !records[3].starts_with("SMP|stopexit=")
         || !records[4].starts_with("SMP|sched=")
+        || !records[5].starts_with("SMP|stopperr=")
     {
         return Err(
-            "SCHED requires begin, discovery, AP, stopexit, sched lines and one PASS".to_owned(),
+            "SCHED requires begin, discovery, AP, stopexit, sched, stopperr lines and one PASS"
+                .to_owned(),
         );
     }
     let discovery = records[1]
@@ -7330,6 +7332,70 @@ pub(crate) fn validate_sched(output: &str, smp: u8) -> Result<(), String> {
                 .to_owned(),
         );
     }
+    // STAB-1k：内核长路径成员——进程退出先返回 EAGAIN（屏障超时并撤回停核请求），
+    // 成员回到 CPL3 后重试才停放与拆除。
+    let stopperr = records[5]
+        .strip_prefix("SMP|stopperr=")
+        .ok_or_else(|| "malformed SCHED stopperr line".to_owned())?;
+    let (mut er_cpus, mut er_online, mut er_victim_cpu) = (None, None, None);
+    let mut er_fields: [Option<u64>; 8] = [None; 8];
+    let er_keys = [
+        ("eagain", 1),
+        ("held", 1),
+        ("back", 1),
+        ("stopped", 1),
+        ("teardown", 1),
+        ("cleared", 1),
+        ("victim_idle", 1),
+        ("failed", 0),
+    ];
+    let mut er_passed = false;
+    for field in stopperr.split(';') {
+        if field == "PASS" {
+            er_passed = true;
+            continue;
+        }
+        let (key, value) = field
+            .split_once('=')
+            .ok_or_else(|| "malformed SCHED stopperr field".to_owned())?;
+        match key {
+            "cpus" => er_cpus = Some(parse_decimal(value, key)?),
+            "online" => er_online = Some(parse_decimal(value, key)?),
+            "victim_cpu" => er_victim_cpu = Some(parse_decimal(value, key)?),
+            "code" => {
+                parse_decimal(value, key)?;
+            }
+            _ => match er_keys.iter().position(|(name, _)| *name == key) {
+                Some(index) => er_fields[index] = Some(parse_decimal(value, key)?),
+                None => return Err(format!("unknown SCHED stopperr field: {key}")),
+            },
+        }
+    }
+    if !er_passed
+        || er_cpus != Some(2)
+        || er_online != Some(u64::from(smp))
+        || er_victim_cpu != Some(1)
+        || er_fields
+            .iter()
+            .zip(er_keys.iter())
+            .any(|(value, (name, allowed))| {
+                let Some(value) = *value else {
+                    return true;
+                };
+                if *name == "stopped" {
+                    value < *allowed
+                } else {
+                    value != *allowed
+                }
+            })
+    {
+        return Err(
+            "SCHED must return EAGAIN while a member holds a kernel-long path, let the member \
+             return to CPL3 after withdrawing the stop request, then stop it on retry and tear the \
+             group down"
+                .to_owned(),
+        );
+    }
     Ok(())
 }
 
@@ -7478,7 +7544,7 @@ mod smp_tests {
         }
     }
 
-    const VALID_SCHED: &str = "SMP|begin\nSMP|rsdp=0;xsdt=0;cpus=4;bsp_apic=0;bsp_index=0;lapic=0xfee00000;lapic_id=0;x2apic=0;online=1\nSMP|aps=3;online=4;percpu=3;tss=distinct\nSMP|stopexit=cpus=2;online=4;victim_cpu=1;stopped=1;victim_ran=1;teardown=1;cleared=1;victim_idle=1;failed=0;code=0;PASS\nSMP|sched=cpus=2;online=4;place_ok=2;single_ok=2;queues_ok=2;barrier_ok=2;wake_ok=2;fork_ok=2;child_ok=2;nested_ok=2;launch_ok=1;prepared_ok=2;thread_ok=2;exec_ok=2;lost_ok=2;reverse_ok=2;forkexec_ok=2;post_ok=2;refork_ok=2;PASS\nSMP|PASS\n";
+    const VALID_SCHED: &str = "SMP|begin\nSMP|rsdp=0;xsdt=0;cpus=4;bsp_apic=0;bsp_index=0;lapic=0xfee00000;lapic_id=0;x2apic=0;online=1\nSMP|aps=3;online=4;percpu=3;tss=distinct\nSMP|stopexit=cpus=2;online=4;victim_cpu=1;stopped=1;victim_ran=1;teardown=1;cleared=1;victim_idle=1;failed=0;code=0;PASS\nSMP|sched=cpus=2;online=4;place_ok=2;single_ok=2;queues_ok=2;barrier_ok=2;wake_ok=2;fork_ok=2;child_ok=2;nested_ok=2;launch_ok=1;prepared_ok=2;thread_ok=2;exec_ok=2;lost_ok=2;reverse_ok=2;forkexec_ok=2;post_ok=2;refork_ok=2;PASS\nSMP|stopperr=cpus=2;online=4;victim_cpu=1;eagain=1;held=1;back=1;stopped=1;teardown=1;cleared=1;victim_idle=1;failed=0;code=4294967285;PASS\nSMP|PASS\n";
 
     #[test]
     fn sched_witness_requires_dual_cpu_queues_and_real_workload() {
@@ -7511,6 +7577,15 @@ mod smp_tests {
             VALID_SCHED.replace(";failed=0", ";failed=1"),
             VALID_SCHED.replace(";code=0", ";code=7"),
             VALID_SCHED.replace(";PASS\nSMP|sched", ";FAIL\nSMP|sched"),
+            VALID_SCHED.replace("eagain=1", "eagain=0"),
+            VALID_SCHED.replace("held=1", "held=0"),
+            VALID_SCHED.replace("back=1", "back=0"),
+            VALID_SCHED.replace("stopped=1;teardown", "stopped=0;teardown"),
+            VALID_SCHED.replace("teardown=1;cleared=1;victim_idle=1;failed=0;code=4294967285", "teardown=0;cleared=1;victim_idle=1;failed=0;code=4294967285"),
+            VALID_SCHED.replace("cleared=1;victim_idle=1;failed=0;code=4294967285", "cleared=0;victim_idle=1;failed=0;code=4294967285"),
+            VALID_SCHED.replace("victim_idle=1;failed=0;code=4294967285", "victim_idle=0;failed=0;code=4294967285"),
+            VALID_SCHED.replace("failed=0;code=4294967285", "failed=1;code=4294967285"),
+            VALID_SCHED.replace(";PASS\nSMP|PASS", ";FAIL\nSMP|PASS"),
             VALID_SCHED.replace("cpus=2", "cpus=1"),
             VALID_SCHED.replace("online=4;place", "online=2;place"),
             VALID_SCHED.replace("refork_ok=2;PASS", "refork_ok=2"),

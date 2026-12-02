@@ -957,9 +957,10 @@ pub fn idle_for(cpu: usize) -> ! {
     loop {
         crate::tlb::service_pending();
         if cpu == crate::cpu::local::BSP && crate::sched_probe::complete() {
-            // STAB-1j：全部原有阶段完成后跑跨 CPU 进程组退出，再收尾。
+            // STAB-1j/1k：全部原有阶段完成后跑跨 CPU 组退出的正例与超时负例，再收尾。
             crate::sched_probe::advance_exit();
-            if crate::sched_probe::exit_ready() {
+            crate::sched_probe::advance_stopperr();
+            if crate::sched_probe::exit_ready() && crate::sched_probe::stopperr_ready() {
                 crate::sched_probe::finalize();
             }
         }

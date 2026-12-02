@@ -1,8 +1,9 @@
 //! STAB-1g：CS 感知的远程停核。
 //!
 //! BSP 对目标 CPU 发布停核 ticket 并定向 IPI。IPI handler 只在被中断来源为
-//! CPL3 时停放该 CPU；内核来源不处理，由发送方重试。停放前 EOI、切到内核根、
-//! 撤出 shootdown 目标集并回收退休根；被中断的用户现场不再恢复。
+//! CPL3 时停放该 CPU；内核来源只 EOI/返回，由发送方重试。生产镜像的停放是终态、
+//! 不再 EOI；sched 镜像落点是空闲循环，必须先 EOI 再停放、切到内核根、撤出
+//! shootdown 目标集并回收退休根；被中断的用户现场不再恢复。
 
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
@@ -106,9 +107,9 @@ pub(crate) fn seen_ticket(cpu: usize) -> u64 {
 
 /// IPI handler：仅 CPL3 来源执行停放。
 ///
-/// 停核是终态（CPU 不再返回用户或内核循环），因此不写 LAPIC EOI；用户根未必
-/// 映射 LAPIC 窗口，EOI 会在错误地址上故障。发送方只在目标已确认进入 CPL3 后
-/// 投递一次，故不会依赖同向量再次进入。
+/// 生产停核是终态（CPU 不再返回用户或内核循环），故停放前不写 LAPIC EOI。
+/// sched 镜像的落点是空闲循环——CPU 仍可被重新调度，必须 EOI；否则该向量留在
+/// ISR 中，同一向量的后续停核 IPI 永远不投递。
 pub(crate) fn interrupt(cs: u64) {
     let cpu = crate::cpu::local::current_index();
     if cpu >= MAX_CPUS {
@@ -137,6 +138,8 @@ pub(crate) fn interrupt(cs: u64) {
     MEMBER_STOPS[cpu].fetch_add(1, Ordering::Relaxed);
     SEEN[cpu].store(ticket, Ordering::Release);
     STOPPED[cpu].store(ticket, Ordering::Release);
+    #[cfg(feature = "sched-percpu-probe")]
+    eoi();
     park(cpu)
 }
 
@@ -167,15 +170,34 @@ fn park(cpu: usize) -> ! {
     }
 }
 
+/// STAB-1k：撤回尚未被目标处理的停核 ticket。目标在内核长路径期间中断关闭，
+/// IPI 会滞留；屏障超时（或已确认）后必须让迟到投递只 EOI/返回，否则目标回到
+/// CPL3 时会被一个已放弃的退出请求停放。
+#[cfg(feature = "sched-percpu-probe")]
+fn withdraw(ticket: u64, mask: u32) {
+    for (cpu, slot) in SEEN.iter().enumerate() {
+        if mask & (1u32 << cpu) != 0 && REQUEST[cpu].load(Ordering::Acquire) == ticket {
+            slot.store(ticket, Ordering::Release);
+        }
+    }
+}
+
+/// 屏障的自旋上限。必须足以覆盖一次 IPI 往返，又不能让内核长路径成员把退出
+/// 拖到秒级；取约一秒的探针墙钟上限（旧值 20M 在 MTTCG 下超出 30s 运行窗口）。
+#[cfg(feature = "sched-percpu-probe")]
+pub(crate) const QUIESCE_SPINS: u32 = 2_000_000;
+
 /// STAB-1i：组退出前的停核屏障。成功表示没有在线 CPU 仍把成员 Task 作为
 /// 当前任务（用户来源由 IPI 停放；内核来源在 `resume` 的终止检查处离开）。
 #[cfg(feature = "sched-percpu-probe")]
 pub(crate) fn quiesce(members: u32, limit: u32) -> bool {
+    /// 重发停核 IPI 的间隔（自旋次数）。首次立即发送；正路径第一发即停放。
+    const IPI_EVERY: u32 = 4096;
     let self_cpu = crate::cpu::local::current_index();
     let cpus = crate::tlb::online_mask() & !(1u32 << self_cpu);
-    let _ticket = request_members(cpus, members);
+    let ticket = request_members(cpus, members);
     let mut spins = 0u32;
-    loop {
+    let result = loop {
         let mut busy = 0u32;
         for cpu in 0..MAX_CPUS {
             if cpu == self_cpu {
@@ -187,9 +209,9 @@ pub(crate) fn quiesce(members: u32, limit: u32) -> bool {
             }
         }
         if busy == 0 {
-            return true;
+            break true;
         }
-        if spins % 64 == 0 {
+        if spins % IPI_EVERY == 0 {
             for cpu in 0..MAX_CPUS {
                 if busy & (1u32 << cpu) != 0 {
                     let _ = crate::smp::stop_cpu(cpu);
@@ -197,9 +219,11 @@ pub(crate) fn quiesce(members: u32, limit: u32) -> bool {
             }
         }
         if spins >= limit {
-            return false;
+            break false;
         }
         core::hint::spin_loop();
         spins += 1;
-    }
+    };
+    withdraw(ticket, cpus);
+    result
 }

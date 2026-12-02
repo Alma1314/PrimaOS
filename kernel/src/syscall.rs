@@ -2274,7 +2274,10 @@ fn finish_process(leader: u32, status: bootstrap::ProcessExit) -> u64 {
     #[cfg(feature = "sched-percpu-probe")]
     let quiesced = bootstrap::process_members(leader).map(|members| {
         sched::mark_terminating(members);
-        (members, crate::stop::quiesce(members, 20_000_000))
+        (
+            members,
+            crate::stop::quiesce(members, crate::stop::QUIESCE_SPINS),
+        )
     });
     #[cfg(feature = "sched-percpu-probe")]
     if let Some((members, false)) = quiesced {

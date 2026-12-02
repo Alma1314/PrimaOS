@@ -356,6 +356,40 @@ pub(crate) fn stop_exit_ready(witness: &kernel::sched_probe::ExitWitness) {
     }
 }
 
+/// STAB-1k：内核长路径成员的屏障超时负例见证（独立于既有 sched 行）。
+#[cfg(feature = "sched-percpu-probe")]
+pub(crate) fn stopperr_ready(witness: &kernel::sched_probe::StopperrWitness) {
+    serial::write_bytes(b"SMP|stopperr=cpus=");
+    write_u32(witness.cpus);
+    serial::write_bytes(b";online=");
+    write_u32(witness.online);
+    serial::write_bytes(b";victim_cpu=");
+    write_u32(witness.victim_cpu);
+    serial::write_bytes(b";eagain=");
+    write_u32(witness.eagain);
+    serial::write_bytes(b";held=");
+    write_u32(witness.held);
+    serial::write_bytes(b";back=");
+    write_u32(witness.back);
+    serial::write_bytes(b";stopped=");
+    write_u32(witness.stopped);
+    serial::write_bytes(b";teardown=");
+    write_u32(witness.teardown);
+    serial::write_bytes(b";cleared=");
+    write_u32(witness.cleared);
+    serial::write_bytes(b";victim_idle=");
+    write_u32(witness.victim_idle);
+    serial::write_bytes(b";failed=");
+    write_u32(witness.failed);
+    serial::write_bytes(b";code=");
+    write_u32(witness.code);
+    if witness.evidence_ok() {
+        serial::write_bytes(b";PASS\r\n");
+    } else {
+        serial::write_bytes(b";FAIL\r\n");
+    }
+}
+
 /// P5-3b-3：sched 探针失败原因。
 #[cfg(feature = "sched-percpu-probe")]
 pub(crate) fn sched_fail(reason: &str) {

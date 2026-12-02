@@ -244,7 +244,7 @@ pub(crate) fn run_bios_sched(image: &Path, smp: u8, round: u32) -> Result<(), St
         .map_err(|error| with_output(error, &output))?;
     protocol::validate_sched(&output.stdout, smp).map_err(|error| with_output(error, &output))?;
     println!(
-        "PASS SCHED smp={smp} round={round} active=2 online={smp} queue=percpu fork=parent-cpu wake=target-cpu stopexit=cross-cpu"
+        "PASS SCHED smp={smp} round={round} active=2 online={smp} queue=percpu fork=parent-cpu wake=target-cpu stopexit=cross-cpu eagain=1"
     );
     Ok(())
 }

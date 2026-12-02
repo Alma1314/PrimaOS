@@ -97,7 +97,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（291）
+## report（292）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -391,6 +391,7 @@
 | [STAB-1h：停核 CS 门控负例与内核来源重试](../superpowers/reports/2026-12-02-stab1h-cs-gate-negative.md) | current | `docs/superpowers/reports/2026-12-02-stab1h-cs-gate-negative.md` |
 | [STAB-1i：进程组退出的终止标志与停核屏障](../superpowers/reports/2026-12-02-stab1i-termination-quiesce.md) | current | `docs/superpowers/reports/2026-12-02-stab1i-termination-quiesce.md` |
 | [STAB-1j：跨 CPU 进程组成员的退出与停核](../superpowers/reports/2026-12-02-stab1j-cross-cpu-group-exit.md) | current | `docs/superpowers/reports/2026-12-02-stab1j-cross-cpu-group-exit.md` |
+| [STAB-1k：内核长路径成员的屏障超时与 EAGAIN 重试](../superpowers/reports/2026-12-02-stab1k-quiesce-timeout-eagain.md) | current | `docs/superpowers/reports/2026-12-02-stab1k-quiesce-timeout-eagain.md` |
 | [STAB-2：抢占探针收尾等待自旋标记落盘](../superpowers/reports/2026-12-02-stab2-preempt-marker-settle.md) | current | `docs/superpowers/reports/2026-12-02-stab2-preempt-marker-settle.md` |
 
 ## spec（4）
