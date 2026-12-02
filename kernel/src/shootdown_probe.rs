@@ -54,6 +54,8 @@ const STAGE_RELEASE: u32 = 9;
 const STAGE_STOP_USER: u32 = 10;
 const STAGE_OUTPUT_READ: u32 = 11;
 const STAGE_OUTPUT: u32 = 12;
+const STAGE_REPLACE_LEFT: u32 = 13;
+const STAGE_REPLACE: u32 = 14;
 
 static APS: AtomicU32 = AtomicU32::new(0);
 static ROOT: AtomicU64 = AtomicU64::new(0);
@@ -77,6 +79,10 @@ static AP_SVR: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
 static AP_OUTPUT_PRE: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
 static AP_OUTPUT_READY: AtomicU32 = AtomicU32::new(0);
 static AP_OUTPUT: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
+/// STAB-1p：写后取目标集顺序的 AP 侧观测。
+static AP_REPLACE_LEFT: AtomicU32 = AtomicU32::new(0);
+static AP_REPLACE_WINDOW: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
+static AP_REPLACE_RESULT: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
 
 /// main 在 `start_aps` 成功后记录 AP 数。
 pub fn note_aps(aps: u32) {
@@ -104,6 +110,7 @@ pub struct Witness {
     pub cs_gate: u32,
     pub output_cow: u32,
     pub retire_hold: u32,
+    pub replace_order: u32,
 }
 
 pub fn evidence_ok(w: &Witness) -> bool {
@@ -119,6 +126,7 @@ pub fn evidence_ok(w: &Witness) -> bool {
         && w.cs_gate == w.rounds
         && w.output_cow == w.rounds
         && w.retire_hold == 1
+        && w.replace_order == w.rounds
 }
 
 fn read_shared() -> u64 {
@@ -146,6 +154,9 @@ pub fn ap_run(cpu: usize) -> ! {
     let mut kernel_gate_done = false;
     let mut output_pre = false;
     let mut output_done = false;
+    let mut replace_left = false;
+    let mut replace_activated = false;
+    let mut replace_done = false;
     loop {
         crate::tlb::service_pending();
         match STAGE.load(Ordering::Acquire) {
@@ -204,6 +215,42 @@ pub fn ap_run(cpu: usize) -> ! {
                 let value = prima_ostd::mm::read_u64(OUTPUT_VA);
                 AP_OUTPUT[cpu].store(if value == OUTPUT_NEW { 1 } else { 2 }, Ordering::SeqCst);
                 output_done = true;
+            }
+            STAGE_REPLACE_LEFT if !replace_left => {
+                // STAB-1p：先离开根，使本 CPU 不在替换前的目标集里。
+                crate::cpu::write_cr3(ap_root);
+                crate::tlb::record_current(cpu, 0, ap_root);
+                AP_REPLACE_LEFT.fetch_or(1u32 << cpu, Ordering::SeqCst);
+                replace_left = true;
+            }
+            STAGE_REPLACE_LEFT if replace_left && !replace_activated => {
+                // 叶已替换、目标集已取：后激活不得依赖远程失效，必须见新叶。
+                crate::tlb::service_pending();
+                if crate::tlb::probe_replace_reached() {
+                    crate::cpu::write_cr3(root);
+                    crate::tlb::activate_current(cpu, task, root);
+                    let value = prima_ostd::mm::read_u64(OUTPUT_VA);
+                    AP_REPLACE_WINDOW[cpu]
+                        .store(if value == OUTPUT_NEW { 1 } else { 2 }, Ordering::SeqCst);
+                    crate::tlb::probe_replace_arrive();
+                    replace_activated = true;
+                }
+            }
+            STAGE_REPLACE if replace_activated && !replace_done => {
+                // 操作返回后写入区分值；旧翻译会读回上一阶段的新值。
+                crate::tlb::service_pending();
+                let value = prima_ostd::mm::read_u64(OUTPUT_VA);
+                AP_REPLACE_RESULT[cpu].store(
+                    if value == OUTPUT_OLD {
+                        1
+                    } else if value == OUTPUT_NEW {
+                        2
+                    } else {
+                        3
+                    },
+                    Ordering::SeqCst,
+                );
+                replace_done = true;
             }
             STAGE_LEAVE if activated && !left => {
                 // STAB-1f：卸载后离开根；根 PML4 只有此时才可回收。
@@ -469,6 +516,40 @@ pub fn run(offset: u64) -> Result<Witness, &'static str> {
         "shootdown-output-unknown",
     )?;
 
+    // STAB-1p：写后取目标集顺序。输出叶重新标为 COW 只读，AP 先离开根；
+    // `prepare_task_output` 分配新帧、替换叶，之后才进入 `shootdown_range`。
+    // 探针在该处开窗：AP 此时激活必须看到新叶；若实现先取目标集后写叶，
+    // 窗口会开在旧叶上，AP 缓存旧帧后不会被后续目标集覆盖。
+    let leaf =
+        vspace::read_leaf(made.root_phys, OUTPUT_VA, map).map_err(|_| "shootdown-replace-leaf")?;
+    vspace::write_leaf_raw(
+        made.root_phys,
+        OUTPUT_VA,
+        (leaf & !vspace::PT_WRITABLE) | vspace::PT_COW,
+        map,
+    )
+    .map_err(|_| "shootdown-replace-cow")?;
+    STAGE.store(STAGE_REPLACE_LEFT, Ordering::SeqCst);
+    wait_bits(&AP_REPLACE_LEFT, mask, "shootdown-replace-left-timeout")?;
+    crate::tlb::probe_arm_replace(aps);
+    let output = crate::syscall::prepare_task_output(TASK.load(Ordering::SeqCst), OUTPUT_VA, 8)
+        .map_err(|_| "shootdown-replace-prepare")?;
+    output.write(&OUTPUT_OLD.to_le_bytes(), map);
+    STAGE.store(STAGE_REPLACE, Ordering::SeqCst);
+    wait_results(
+        aps,
+        &AP_REPLACE_RESULT,
+        1,
+        "shootdown-replace-timeout",
+        "shootdown-replace-stale",
+        "shootdown-replace-unknown",
+    )?;
+    for cpu in 1..=aps as usize {
+        if AP_REPLACE_WINDOW[cpu].load(Ordering::SeqCst) != 1 {
+            return Err("shootdown-replace-window");
+        }
+    }
+
     // STAB-1f：在 AP 仍激活该根时销毁任务；映射拆除走真实路径，
     // 根 PML4 必须等 AP 离开后才回收。
     STAGE.store(STAGE_DESTROY, Ordering::SeqCst);
@@ -670,6 +751,7 @@ pub fn run(offset: u64) -> Result<Witness, &'static str> {
         cs_gate: rounds,
         output_cow: rounds,
         retire_hold: 1,
+        replace_order: rounds,
     })
 }
 

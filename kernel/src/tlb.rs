@@ -66,6 +66,15 @@ static PROBE_SUPPRESS: AtomicU32 = AtomicU32::new(0);
 static PROBE_DUP_ARM: AtomicU32 = AtomicU32::new(0);
 #[cfg(feature = "shootdown-probe")]
 static PROBE_DUP: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
+/// STAB-1p：在目标集走查之后、发布确认之前让 AP 并发激活的窗口。
+#[cfg(feature = "shootdown-probe")]
+static PROBE_REPLACE_ARM: AtomicBool = AtomicBool::new(false);
+#[cfg(feature = "shootdown-probe")]
+static PROBE_REPLACE_REACHED: AtomicBool = AtomicBool::new(false);
+#[cfg(feature = "shootdown-probe")]
+static PROBE_REPLACE_ARRIVED: AtomicU32 = AtomicU32::new(0);
+#[cfg(feature = "shootdown-probe")]
+static PROBE_REPLACE_EXPECT: AtomicU32 = AtomicU32::new(0);
 
 /// 写 CR3 后记录本 CPU 的根（单核与每 CPU 调度路径共用）。
 pub(crate) fn record_current(cpu: usize, _task: u32, root: u64) {
@@ -346,6 +355,10 @@ pub(crate) fn shootdown_range(
     while pages > 0 {
         let chunk = pages.min(MAX_RANGE_PAGES);
         let mask = targets_range(root, base, chunk, map, self_cpu);
+        // STAB-1p：目标集已取；在发布前留出并发激活窗口。此时叶已替换，
+        // 后激活的 CPU 必须见新叶（不依赖被列入目标集）。
+        #[cfg(feature = "shootdown-probe")]
+        probe_replace_gate();
         issue(mask, base, chunk);
         base += (chunk as u64) * crate::mem::FRAME_SIZE;
         pages -= chunk;
@@ -538,6 +551,48 @@ pub(crate) fn probe_wait_ack(cpu: usize, ticket: u64, limit: u32) -> bool {
 #[cfg(feature = "shootdown-probe")]
 pub(crate) fn probe_redeliver(cpu: usize) -> bool {
     send_one(cpu)
+}
+
+/// STAB-1p：武装一次“目标集已取、发布确认前”的激活窗口。
+#[cfg(feature = "shootdown-probe")]
+pub(crate) fn probe_arm_replace(expect: u32) {
+    PROBE_REPLACE_ARRIVED.store(0, Ordering::Relaxed);
+    PROBE_REPLACE_REACHED.store(false, Ordering::Relaxed);
+    PROBE_REPLACE_EXPECT.store(expect, Ordering::Relaxed);
+    PROBE_REPLACE_ARM.store(true, Ordering::Release);
+}
+
+/// STAB-1p：窗口是否已到达（叶已替换、目标集已取）。
+#[cfg(feature = "shootdown-probe")]
+pub(crate) fn probe_replace_reached() -> bool {
+    PROBE_REPLACE_REACHED.load(Ordering::Acquire)
+}
+
+/// STAB-1p：一个 AP 已在窗口内完成激活与读取。
+#[cfg(feature = "shootdown-probe")]
+pub(crate) fn probe_replace_arrive() {
+    PROBE_REPLACE_ARRIVED.fetch_add(1, Ordering::AcqRel);
+}
+
+/// STAB-1p：在有界窗口内等待全部 AP 激活。正确顺序下窗口在叶替换之后打开，
+/// 激活会重装翻译并读取新叶；若实现把取目标集/发布提前到写叶之前，窗口会
+/// 开在旧叶上，AP 缓存旧帧且不再被后续确认覆盖。
+#[cfg(feature = "shootdown-probe")]
+fn probe_replace_gate() {
+    if !PROBE_REPLACE_ARM.swap(false, Ordering::AcqRel) {
+        return;
+    }
+    PROBE_REPLACE_REACHED.store(true, Ordering::Release);
+    let expect = PROBE_REPLACE_EXPECT.load(Ordering::Acquire);
+    let mut spins = 0u32;
+    while PROBE_REPLACE_ARRIVED.load(Ordering::Acquire) < expect {
+        service_pending();
+        if spins >= POLL_LIMIT {
+            panic!("tlb replace window timeout");
+        }
+        core::hint::spin_loop();
+        spins += 1;
+    }
 }
 
 #[cfg(test)]

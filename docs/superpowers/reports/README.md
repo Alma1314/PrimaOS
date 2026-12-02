@@ -15,6 +15,7 @@ updated: 2026-12-02
 
 | 日期 | 报告/链入口 |
 |---|---|
+| 2026-12-03 | [STAB-1p 叶替换与目标集之间的并发激活](2026-12-03-stab1p-replace-order.md) |
 | 2026-12-03 | [STAB-1o 阻塞在内核等待的成员与组退出](2026-12-03-stab1o-blocked-member-exit.md) |
 | 2026-12-03 | [STAB-1n 终止位对发布与唤醒的门控](2026-12-03-stab1n-termination-gate.md) |
 | 2026-12-03 | [STAB-1m 退休根在 CPU 仍持有时的滞留负例](2026-12-03-stab1m-retired-root-hold.md) |

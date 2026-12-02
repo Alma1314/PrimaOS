@@ -6874,7 +6874,8 @@ pub(crate) fn validate_shootdown(output: &str, smp: u8) -> Result<(), String> {
                 mut cs_gate,
                 mut output_cow,
                 mut retire_hold,
-            ) = (None, None, None, None, None, None, None, None, None);
+                mut replace_order,
+            ) = (None, None, None, None, None, None, None, None, None, None);
             let mut passed = false;
             for field in rest.split(';') {
                 if field == "PASS" {
@@ -6900,6 +6901,7 @@ pub(crate) fn validate_shootdown(output: &str, smp: u8) -> Result<(), String> {
                     "cs_gate" => cs_gate = Some(parsed),
                     "output_cow" => output_cow = Some(parsed),
                     "retire_hold" => retire_hold = Some(parsed),
+                    "replace_order" => replace_order = Some(parsed),
                     _ => return Err(format!("unknown shootdown field: {key}")),
                 }
             }
@@ -6918,6 +6920,7 @@ pub(crate) fn validate_shootdown(output: &str, smp: u8) -> Result<(), String> {
                 || cs_gate != Some(rounds)
                 || output_cow != Some(rounds)
                 || retire_hold != Some(1)
+                || replace_order != Some(rounds)
             {
                 return Err("shootdown witness does not match the required counts".to_owned());
             }
