@@ -1359,6 +1359,8 @@ pub(crate) fn prepare_task_output(
         |page| {
             if active {
                 prima_ostd::arch::invlpg(page);
+                // STAB-1c：同进程线程可能在本核之外的 CPU 上共享该 root。
+                crate::tlb::shootdown_range(root, page, 1, map);
             }
         },
     )

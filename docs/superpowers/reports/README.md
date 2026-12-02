@@ -15,6 +15,7 @@ updated: 2026-12-02
 
 | 日期 | 报告/链入口 |
 |---|---|
+| 2026-12-02 | [STAB-1c fork/exec/exit 与用户输出路径接入 TLB shootdown](2026-12-02-stab1c-fork-exec-exit.md) |
 | 2026-12-02 | [STAB-1b 真实映射与 COW 路径接入 TLB shootdown](2026-12-02-stab1b-shootdown-integration.md) |
 | 2026-12-02 | [STAB-1a TLB shootdown 协议基础设施与每 CPU 根快照](2026-12-02-stab1a-tlb-protocol.md) |
 | 2026-12-02 | [STAB-2 抢占探针收尾等待自旋标记落盘](2026-12-02-stab2-preempt-marker-settle.md) |

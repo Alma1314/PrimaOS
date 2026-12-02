@@ -419,7 +419,13 @@ pub fn write_user_word(task: u32, ptr: u64, bytes: [u8; 4]) -> Result<(), crate:
         |phys| crate::mem::phys_to_virt(phys, offset),
         || None,
         |_| unreachable!("preflight leaves no COW allocation"),
-        prima_ostd::arch::invlpg,
+        |page| {
+            prima_ostd::arch::invlpg(page);
+            // STAB-1c：目标 root 可能正由共享它的兄弟线程在其它 CPU 上使用。
+            crate::tlb::shootdown_range(root, page, 1, |phys| {
+                crate::mem::phys_to_virt(phys, offset)
+            });
+        },
     )
     .map_err(|_| crate::syscall::Errno::Fault)
 }

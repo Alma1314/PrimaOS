@@ -155,12 +155,23 @@ pub(crate) fn targets_range(
     map: impl Fn(u64) -> u64 + Copy,
     self_cpu: usize,
 ) -> u32 {
-    if root == 0 || pages == 0 {
-        return 0;
-    }
     let online = ONLINE.load(Ordering::SeqCst);
     // 单核：不逐页走查，保持默认镜像路径与开销不变。
     if online & !(1u32 << self_cpu) == 0 {
+        return 0;
+    }
+    targets_range_with(online, root, base, pages, map, self_cpu)
+}
+
+fn targets_range_with(
+    online: u32,
+    root: u64,
+    base: u64,
+    pages: usize,
+    map: impl Fn(u64) -> u64 + Copy,
+    self_cpu: usize,
+) -> u32 {
+    if root == 0 || pages == 0 {
         return 0;
     }
     let mut mask = 0u32;
@@ -362,9 +373,8 @@ mod tests {
         record_current(0, 1, root);
         record_current(1, 2, shared);
         record_current(2, 3, private);
-        mark_online(1);
-        mark_online(2);
-        let mask = targets_range(root, va, 1, identity, 0);
+        // 使用显式在线集，避免并行测试看到被本测试修改的全局位图。
+        let mask = targets_range_with(0b111, root, va, 1, identity, 0);
         assert_ne!(mask & (1 << 1), 0, "shared leaf entry is a target");
         assert_eq!(mask & (1 << 2), 0, "independent tables are not targets");
         record_current(0, 0, 0);

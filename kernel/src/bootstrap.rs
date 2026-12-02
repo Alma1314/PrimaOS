@@ -7515,9 +7515,9 @@ impl BootstrapState {
             // ponytail: bounded O(n²) scan on destroy; indexed mappings if this
             // becomes a bottleneck with larger address spaces.
             while let Some(entry_va) = self.vspace.first_mapping(caller) {
-                match crate::vspace::unmap_4k(root, entry_va, map, |frame| {
-                    crate::sched::defer_table_frame(frame)
-                        .map_err(|_| crate::vspace::VspaceError::NoFrame)
+                // STAB-1c：兄弟线程可能仍在其它 CPU 上运行同一 root；确认后才延迟归还。
+                match unmap_leaf_confirmed(root, entry_va, map, |frame| {
+                    let _ = crate::sched::defer_table_frame(frame);
                 }) {
                     Ok(()) => {}
                     // M17b：子根中可能没有该模型条目（共享/大页/已拆除），视为已拆除。
@@ -7786,9 +7786,9 @@ impl BootstrapState {
         let map = |phys: u64| crate::mem::phys_to_virt(phys, phys_offset);
         // SPEC-107：同 [`Self::task_destroy_self`]——滚动拆除，无栈上 VA 快照。
         while let Some(entry_va) = self.vspace.first_mapping(task_id) {
-            crate::vspace::unmap_4k(root, entry_va, map, |frame| {
-                crate::frames::release_table_frame(frame)
-                    .map_err(|_| crate::vspace::VspaceError::NoFrame)
+            // STAB-1c：进程组内其它 CPU 可能仍持有该 root 的翻译。
+            unmap_leaf_confirmed(root, entry_va, map, |frame| {
+                let _ = crate::frames::release_table_frame(frame);
             })
             .map_err(|_| TaskError::NoSuchTask)?;
             let _ = self.vspace.remove(task_id, entry_va);
@@ -8130,6 +8130,33 @@ impl BootstrapState {
 /// 非当前根在下一次 `sched::resume` 写 CR3 时自然失效。
 fn needs_local_tlb_flush(target_root: u64, current_root: Option<u64>) -> bool {
     current_root == Some(target_root)
+}
+
+/// STAB-1c：清除 `va` 的叶，取得远程目标集，确认后才把变空的表帧交给
+/// `release`（立即归还或延迟队列）。与 `memseg_unmap` 共享同一协议。
+fn unmap_leaf_confirmed(
+    root: u64,
+    va: u64,
+    map: impl Fn(u64) -> u64 + Copy,
+    mut release: impl FnMut(u64),
+) -> Result<(), crate::vspace::VspaceError> {
+    let targets = crate::tlb::targets_range(root, va, 1, map, crate::cpu::local::current_index());
+    let mut freed = [0u64; 3];
+    let mut count = 0;
+    crate::vspace::unmap_4k(root, va, map, |frame| {
+        if count < freed.len() {
+            freed[count] = frame;
+            count += 1;
+        }
+        Ok(())
+    })?;
+    if targets != 0 {
+        crate::tlb::issue(targets, va, 1);
+    }
+    for frame in &freed[..count] {
+        release(*frame);
+    }
+    Ok(())
 }
 
 impl BootstrapState {
@@ -8909,31 +8936,11 @@ impl BootstrapState {
         let flush_local = needs_local_tlb_flush(root_phys, crate::sched::current_root());
         for index in 0..page_count {
             let va = target_base + (index as u64) * crate::mem::FRAME_SIZE;
-            // STAB-1b：目标集必须在清叶/回收表帧前取得；确认后才归还。
-            let targets = crate::tlb::targets_range(
-                root_phys,
-                va,
-                1,
-                map,
-                crate::cpu::local::current_index(),
-            );
-            let mut freed = [0u64; 3];
-            let mut freed_count = 0;
-            crate::vspace::unmap_4k(root_phys, va, map, |frame| {
-                if freed_count < freed.len() {
-                    freed[freed_count] = frame;
-                    freed_count += 1;
-                }
-                Ok(())
+            // STAB-1b/1c：确认后才归还表帧；归还失败不改变卸载结果。
+            unmap_leaf_confirmed(root_phys, va, map, |frame| {
+                let _ = crate::frames::release_table_frame(frame);
             })
             .map_err(|_| MemsegError::NotMapped)?;
-            if targets != 0 {
-                crate::tlb::issue(targets, va, 1);
-            }
-            // 确认后才归还表帧；与既有路径一致，归还失败不改变卸载结果。
-            for frame in &freed[..freed_count] {
-                let _ = crate::frames::release_table_frame(*frame);
-            }
             if flush_local {
                 prima_ostd::arch::invlpg(va);
             }
@@ -10612,9 +10619,10 @@ impl BootstrapState {
     ) -> Result<(), TaskError> {
         let map = |phys: u64| crate::mem::phys_to_virt(phys, phys_offset);
         while let Some(entry_va) = self.vspace.first_mapping(caller) {
-            match crate::vspace::unmap_4k(root, entry_va, map, |frame| {
-                crate::sched::defer_table_frame(frame)
-                    .map_err(|_| crate::vspace::VspaceError::NoFrame)
+            // STAB-1c：旧 root 的帧只在本 CPU 换根后归还，但兄弟 CPU 的翻译
+            // 必须先确认失效。
+            match unmap_leaf_confirmed(root, entry_va, map, |frame| {
+                let _ = crate::sched::defer_table_frame(frame);
             }) {
                 Ok(()) | Err(crate::vspace::VspaceError::BadRoot) => {}
                 Err(_) => return Err(TaskError::NoSuchTask),
