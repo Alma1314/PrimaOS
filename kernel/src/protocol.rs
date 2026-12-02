@@ -422,6 +422,36 @@ pub(crate) fn termgate_ready(witness: &kernel::sched_probe::TermGateWitness) {
     }
 }
 
+/// STAB-1o：阻塞在内核等待的成员退出见证（独立行）。
+#[cfg(feature = "sched-percpu-probe")]
+pub(crate) fn blkexit_ready(witness: &kernel::sched_probe::BlkExitWitness) {
+    serial::write_bytes(b"SMP|blkexit=cpus=");
+    write_u32(witness.cpus);
+    serial::write_bytes(b";online=");
+    write_u32(witness.online);
+    serial::write_bytes(b";victim_cpu=");
+    write_u32(witness.victim_cpu);
+    serial::write_bytes(b";blocked=");
+    write_u32(witness.blocked);
+    serial::write_bytes(b";teardown=");
+    write_u32(witness.teardown);
+    serial::write_bytes(b";cleared=");
+    write_u32(witness.cleared);
+    serial::write_bytes(b";victim_idle=");
+    write_u32(witness.victim_idle);
+    serial::write_bytes(b";not_resumed=");
+    write_u32(witness.not_resumed);
+    serial::write_bytes(b";failed=");
+    write_u32(witness.failed);
+    serial::write_bytes(b";code=");
+    write_u32(witness.code);
+    if witness.evidence_ok() {
+        serial::write_bytes(b";PASS\r\n");
+    } else {
+        serial::write_bytes(b";FAIL\r\n");
+    }
+}
+
 /// P5-3b-3：sched 探针失败原因。
 #[cfg(feature = "sched-percpu-probe")]
 pub(crate) fn sched_fail(reason: &str) {

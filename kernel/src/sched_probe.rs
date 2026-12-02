@@ -93,6 +93,9 @@ const MAGIC_HOLD_KERNEL: u64 = 0x5C0D_2E00;
 const MAGIC_HOLD_BACK: u64 = 0x5C0D_2F00;
 const MAGIC_EXIT_AGAIN: u64 = 0x5C0D_3000;
 const MAGIC_ERR_FAIL: u64 = 0x5C0D_3100;
+/// STAB-1o：阻塞在内核等待的成员在组退出时被拆除，且不得恢复执行。
+const MAGIC_BLOCK_BACK: u64 = 0x5C0D_3200;
+const MAGIC_BLK_FAIL: u64 = 0x5C0D_3300;
 
 /// 组退出的代码/两栈（独立 root 的 PML4 槽 24；同页内 victim 在 0、exiter 在 0x60）。
 const STOP_CODE_VA: u64 = 24u64 << 39;
@@ -229,6 +232,18 @@ static TERM_PLACE_REJECTED: AtomicU32 = AtomicU32::new(0);
 static TERM_NOT_RUN: AtomicU32 = AtomicU32::new(0);
 static TERM_CONTROL: AtomicU32 = AtomicU32::new(0);
 static TERM_WAKE_SKIP: AtomicU32 = AtomicU32::new(0);
+/// STAB-1o：阻塞在内核等待的成员的组退出。
+static BLK_STARTED: AtomicBool = AtomicBool::new(false);
+static BLK_DONE: AtomicBool = AtomicBool::new(false);
+static BLK_FAIL: AtomicU32 = AtomicU32::new(0);
+static BLK_CODE: AtomicU32 = AtomicU32::new(0);
+static BLK_LEADER: AtomicU32 = AtomicU32::new(0);
+static BLK_EXITER: AtomicU32 = AtomicU32::new(0);
+static BLK_VICTIM_CPU: AtomicU32 = AtomicU32::new(u32::MAX);
+static BLK_BLOCKED: AtomicU32 = AtomicU32::new(0);
+static BLK_RESUMED: AtomicU32 = AtomicU32::new(0);
+static BLK_IDLE: AtomicU32 = AtomicU32::new(0);
+static BLK_START: AtomicU64 = AtomicU64::new(0);
 
 pub fn note_stage(cpu: usize, value: u32) {
     if cpu < MAX_CPUS {
@@ -386,6 +401,11 @@ extern "C" fn probe_syscall(frame: AbiFrame) -> u64 {
         MAGIC_HOLD_BACK => hold_back(cpu),
         MAGIC_EXIT_AGAIN => exit_again(frame.arg(0)),
         MAGIC_ERR_FAIL => err_fail(frame.arg(0)),
+        MAGIC_BLOCK_BACK => {
+            BLK_RESUMED.store(1, Ordering::SeqCst);
+            0
+        }
+        MAGIC_BLK_FAIL => blk_fail(frame.arg(0)),
         _ => crate::syscall::handle(frame),
     }
 }
@@ -800,6 +820,9 @@ fn stop_run(cpu: usize) -> u64 {
     }
     if task == TERM_LEADER.load(Ordering::SeqCst) {
         TERM_VICTIM_CPU.store(cpu as u32, Ordering::SeqCst);
+    }
+    if task == BLK_LEADER.load(Ordering::SeqCst) {
+        BLK_VICTIM_CPU.store(cpu as u32, Ordering::SeqCst);
     }
     0
 }
@@ -1691,21 +1714,41 @@ fn create_held(offset: u64) -> Result<(), u32> {
     Ok(())
 }
 
-/// STAB-1j/1k：victim 报告进入 CPL3 后自旋（或先进入内核长路径）；exiter 调用
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ExitMode {
+    Stop,
+    Hold,
+    Block,
+}
+
+/// STAB-1j/1k/1o：victim 报告进入 CPL3 后自旋（或先进入内核长路径）；exiter 调用
 /// `SYS_PROCESS_EXIT`，若返回则上报 errno（负例先核对 EAGAIN、释放成员再重试一次）。
-fn exit_code_bytes(hold: bool) -> [u8; 256] {
+fn exit_code_bytes(mode: ExitMode) -> [u8; 256] {
     let mut out = [0u8; 256];
     let mut victim = Asm::new();
     victim.mov_rax(MAGIC_STOP_RUN);
     victim.xor_rdi();
     victim.int80();
-    if hold {
-        victim.mov_rax(MAGIC_HOLD_KERNEL);
-        victim.xor_rdi();
-        victim.int80();
-        victim.mov_rax(MAGIC_HOLD_BACK);
-        victim.xor_rdi();
-        victim.int80();
+    match mode {
+        ExitMode::Stop => {}
+        ExitMode::Hold => {
+            victim.mov_rax(MAGIC_HOLD_KERNEL);
+            victim.xor_rdi();
+            victim.int80();
+            victim.mov_rax(MAGIC_HOLD_BACK);
+            victim.xor_rdi();
+            victim.int80();
+        }
+        ExitMode::Block => {
+            // 阻塞在 SYS_RECV：内核等待期间成员不在任何 CPU 上。
+            victim.mov_rax(crate::syscall::SYS_RECV);
+            victim.mov_rdi(STOP_STACK0_VA + FRAME_SIZE - 64);
+            victim.xor_rsi();
+            victim.int80();
+            victim.mov_rax(MAGIC_BLOCK_BACK);
+            victim.xor_rdi();
+            victim.int80();
+        }
     }
     victim.emit(&[0xEB, 0xFE]); // jmp $
     out[..victim.at].copy_from_slice(&victim.buf[..victim.at]);
@@ -1714,26 +1757,40 @@ fn exit_code_bytes(hold: bool) -> [u8; 256] {
     exiter.mov_rax(crate::syscall::SYS_PROCESS_EXIT);
     exiter.xor_rdi();
     exiter.int80();
-    if hold {
-        // 第一次调用应返回 EAGAIN：上报并等 victim 回到 CPL3，成功则重试退出。
-        exiter.emit(&[0x48, 0x89, 0xC7]); // mov rdi, rax（保留 errno）
-        exiter.mov_rax(MAGIC_EXIT_AGAIN);
-        exiter.int80();
-        exiter.emit(&[0x48, 0x85, 0xC0]); // test rax, rax
-        let to_fail = exiter.jne();
-        exiter.mov_rax(crate::syscall::SYS_PROCESS_EXIT);
-        exiter.xor_rdi();
-        exiter.int80();
-        let fail = exiter.at;
-        exiter.patch(to_fail, fail);
-        exiter.emit(&[0x48, 0x89, 0xC7]); // mov rdi, rax
-        exiter.mov_rax(MAGIC_ERR_FAIL);
-        exiter.int80();
-    } else {
-        exiter.emit(&[0x48, 0x89, 0xC7]); // mov rdi, rax（保留 errno）
-        exiter.mov_rax(MAGIC_EXIT_FAIL);
-        exiter.int80();
+    match mode {
+        ExitMode::Hold => {
+            // 第一次调用应返回 EAGAIN：上报并等 victim 回到 CPL3，成功则重试退出。
+            exiter.emit(&[0x48, 0x89, 0xC7]); // mov rdi, rax（保留 errno）
+            exiter.mov_rax(MAGIC_EXIT_AGAIN);
+            exiter.int80();
+            exiter.emit(&[0x48, 0x85, 0xC0]); // test rax, rax
+            let to_fail = exiter.jne();
+            exiter.mov_rax(crate::syscall::SYS_PROCESS_EXIT);
+            exiter.xor_rdi();
+            exiter.int80();
+            let fail = exiter.at;
+            exiter.patch(to_fail, fail);
+            exiter.emit(&[0x48, 0x89, 0xC7]); // mov rdi, rax
+            exiter.mov_rax(MAGIC_ERR_FAIL);
+            exiter.int80();
+        }
+        ExitMode::Block => {
+            exiter.emit(&[0x48, 0x89, 0xC7]); // mov rdi, rax（保留 errno）
+            exiter.mov_rax(MAGIC_BLK_FAIL);
+            exiter.int80();
+        }
+        ExitMode::Stop => {
+            exiter.emit(&[0x48, 0x89, 0xC7]); // mov rdi, rax（保留 errno）
+            exiter.mov_rax(MAGIC_EXIT_FAIL);
+            exiter.int80();
+        }
     }
+    // 失败上报后阻塞自己，使 BSP 空闲循环能打印见证并收尾；yield 会把本任务
+    // 重新选回同一 CPU，仍占住执行权。
+    exiter.mov_rax(crate::syscall::SYS_RECV);
+    exiter.mov_rdi(STOP_STACK1_VA + FRAME_SIZE - 64);
+    exiter.xor_rsi();
+    exiter.int80();
     exiter.emit(&[0xEB, 0xFE]); // jmp $
     let at = STOP_EXITER_OFF as usize;
     out[at..at + exiter.at].copy_from_slice(&exiter.buf[..exiter.at]);
@@ -1741,7 +1798,7 @@ fn exit_code_bytes(hold: bool) -> [u8; 256] {
 }
 
 /// STAB-1j/1k：建独立 root，leader（victim）与第二线程（exiter）共享之。
-fn build_exit_group(offset: u64, hold: bool) -> Result<(u32, u32), u32> {
+fn build_exit_group(offset: u64, mode: ExitMode) -> Result<(u32, u32), u32> {
     let source = crate::user::kernel_root().ok_or(40u32)?;
     let root = frames::allocate_table_frame().map_err(|_| 41u32)?;
     let map = |phys: u64| phys_to_virt(phys, offset);
@@ -1750,7 +1807,7 @@ fn build_exit_group(offset: u64, hold: bool) -> Result<(u32, u32), u32> {
 
     let code = frames::allocate_table_frame().map_err(|_| 42u32)?;
     crate::mem::zero_frame(code, offset);
-    prima_ostd::mm::write_bytes(phys_to_virt(code, offset), &exit_code_bytes(hold));
+    prima_ostd::mm::write_bytes(phys_to_virt(code, offset), &exit_code_bytes(mode));
     vspace::map_4k(
         root,
         STOP_CODE_VA,
@@ -1785,6 +1842,14 @@ fn build_exit_group(offset: u64, hold: bool) -> Result<(u32, u32), u32> {
     Ok((leader, exiter))
 }
 
+/// 新阶段复用已销毁的 Task id 时，清掉上一代的执行观察，避免静默期/唯一运行者
+/// 误判。
+fn reset_observation(task: u32) {
+    if (task as usize) < MAX_TASKS {
+        EXEC_CPU[task as usize].store(u32::MAX, Ordering::SeqCst);
+    }
+}
+
 /// STAB-1j：发布 victim 到 CPU1，确认它已进入 CPL3，再把 exiter 发布到 CPU0。
 fn start_exit() {
     EXIT_STARTED.store(true, Ordering::SeqCst);
@@ -1794,12 +1859,14 @@ fn start_exit() {
         EXIT_FAIL.store(0x8000_0000 | code, Ordering::SeqCst);
         EXIT_DONE.store(true, Ordering::SeqCst);
     };
-    let (leader, exiter) = match build_exit_group(PHYS.load(Ordering::SeqCst), false) {
+    let (leader, exiter) = match build_exit_group(PHYS.load(Ordering::SeqCst), ExitMode::Stop) {
         Ok(pair) => pair,
         Err(step) => return fail(step),
     };
     EXIT_LEADER.store(leader, Ordering::SeqCst);
     EXIT_EXITER.store(exiter, Ordering::SeqCst);
+    reset_observation(leader);
+    reset_observation(exiter);
     if sched::publish_placed(leader, 1).is_err() {
         return fail(0x100);
     }
@@ -1929,12 +1996,14 @@ fn start_err() {
         ERR_FAIL.store(0x8000_0000 | code, Ordering::SeqCst);
         ERR_DONE.store(true, Ordering::SeqCst);
     };
-    let (leader, exiter) = match build_exit_group(PHYS.load(Ordering::SeqCst), true) {
+    let (leader, exiter) = match build_exit_group(PHYS.load(Ordering::SeqCst), ExitMode::Hold) {
         Ok(pair) => pair,
         Err(step) => return fail(step),
     };
     ERR_LEADER.store(leader, Ordering::SeqCst);
     ERR_EXITER.store(exiter, Ordering::SeqCst);
+    reset_observation(leader);
+    reset_observation(exiter);
     if sched::publish_placed(leader, 1).is_err() {
         return fail(0x200);
     }
@@ -2077,11 +2146,13 @@ fn start_termgate() {
         TERM_FAIL.store(0x8000_0000 | code, Ordering::SeqCst);
         TERM_DONE.store(true, Ordering::SeqCst);
     };
-    let (leader, exiter) = match build_exit_group(PHYS.load(Ordering::SeqCst), false) {
+    let (leader, exiter) = match build_exit_group(PHYS.load(Ordering::SeqCst), ExitMode::Stop) {
         Ok(pair) => pair,
         Err(step) => return fail(step),
     };
     TERM_LEADER.store(leader, Ordering::SeqCst);
+    reset_observation(leader);
+    reset_observation(exiter);
     let mask = (1u32 << leader) | (1u32 << exiter);
     sched::mark_terminating(mask);
     if sched::publish_placed(leader, 1).is_ok() {
@@ -2128,9 +2199,10 @@ fn start_termgate() {
 
 /// STAB-1n：在前两阶段收敛后推进终止门控（任一前阶段失败则跳过）。
 pub fn advance_termgate() {
-    if !stopperr_ready()
+    if !blkexit_ready()
         || EXIT_FAIL.load(Ordering::SeqCst) != 0
         || ERR_FAIL.load(Ordering::SeqCst) != 0
+        || BLK_FAIL.load(Ordering::SeqCst) != 0
     {
         return;
     }
@@ -2143,6 +2215,7 @@ pub fn advance_termgate() {
 pub fn termgate_ready() -> bool {
     EXIT_FAIL.load(Ordering::SeqCst) != 0
         || ERR_FAIL.load(Ordering::SeqCst) != 0
+        || BLK_FAIL.load(Ordering::SeqCst) != 0
         || TERM_DONE.load(Ordering::SeqCst)
 }
 
@@ -2184,6 +2257,149 @@ pub fn termgate_witness() -> TermGateWitness {
         wake_skip: TERM_WAKE_SKIP.load(Ordering::SeqCst),
         failed: TERM_FAIL.load(Ordering::SeqCst),
         code: TERM_CODE.load(Ordering::SeqCst),
+    }
+}
+
+/// STAB-1o：exiter 收到意外返回时记录。
+fn blk_fail(errno: u64) -> u64 {
+    BLK_CODE.store(errno as u32, Ordering::SeqCst);
+    BLK_FAIL.store(1, Ordering::SeqCst);
+    0
+}
+
+/// STAB-1o：发布阻塞在内核等待的 leader，确认其进入 BlockedRecv 后再发布 exiter。
+fn start_blkexit() {
+    BLK_STARTED.store(true, Ordering::SeqCst);
+    BLK_START.store(tsc(), Ordering::SeqCst);
+    let fail = |code: u32| {
+        BLK_CODE.store(code, Ordering::SeqCst);
+        BLK_FAIL.store(0x8000_0000 | code, Ordering::SeqCst);
+        BLK_DONE.store(true, Ordering::SeqCst);
+    };
+    let (leader, exiter) = match build_exit_group(PHYS.load(Ordering::SeqCst), ExitMode::Block) {
+        Ok(pair) => pair,
+        Err(step) => return fail(step),
+    };
+    BLK_LEADER.store(leader, Ordering::SeqCst);
+    BLK_EXITER.store(exiter, Ordering::SeqCst);
+    reset_observation(leader);
+    reset_observation(exiter);
+    if sched::publish_placed(leader, 1).is_err() {
+        return fail(0x300);
+    }
+    let start = tsc();
+    while BLK_VICTIM_CPU.load(Ordering::SeqCst) == u32::MAX
+        || bootstrap::task_status(leader) != Some(bootstrap::TaskStatus::BlockedRecv)
+    {
+        if elapsed(start) > BLOCKED_LIMIT {
+            return fail(0x301);
+        }
+        core::hint::spin_loop();
+    }
+    BLK_BLOCKED.store(1, Ordering::SeqCst);
+    if sched::publish_placed(exiter, 0).is_err() {
+        fail(0x302);
+    }
+}
+
+/// STAB-1o：成员已在 CPU1 阻塞；退出必须拆除它且不得恢复执行。
+fn check_blkexit() {
+    if BLK_FAIL.load(Ordering::SeqCst) != 0 {
+        BLK_DONE.store(true, Ordering::SeqCst);
+        return;
+    }
+    let leader = BLK_LEADER.load(Ordering::SeqCst);
+    let exiter = BLK_EXITER.load(Ordering::SeqCst);
+    let gone = leader != 0 && bootstrap::process_members(leader).is_none();
+    let cleared = exiter != 0 && !sched::is_terminating(leader) && !sched::is_terminating(exiter);
+    if gone
+        && cleared
+        && BLK_RESUMED.load(Ordering::SeqCst) == 0
+        && sched::owner(leader).is_none()
+        && sched::owner(exiter).is_none()
+    {
+        BLK_IDLE.store(
+            u32::from(crate::cpu::local::task_on(1) == 0),
+            Ordering::SeqCst,
+        );
+        BLK_DONE.store(true, Ordering::SeqCst);
+        return;
+    }
+    if elapsed(BLK_START.load(Ordering::SeqCst)) > EXIT_LIMIT {
+        BLK_CODE.store(0x303, Ordering::SeqCst);
+        BLK_FAIL.store(0x8000_0303, Ordering::SeqCst);
+        BLK_DONE.store(true, Ordering::SeqCst);
+    }
+}
+
+/// STAB-1o：在超时负例收敛后推进阻塞成员退出（任一前阶段失败则跳过）。
+pub fn advance_blkexit() {
+    if !stopperr_ready()
+        || EXIT_FAIL.load(Ordering::SeqCst) != 0
+        || ERR_FAIL.load(Ordering::SeqCst) != 0
+    {
+        return;
+    }
+    if !BLK_STARTED.load(Ordering::SeqCst) {
+        start_blkexit();
+    } else if !BLK_DONE.load(Ordering::SeqCst) {
+        check_blkexit();
+    }
+}
+
+/// STAB-1o：阻塞成员退出是否已收敛；前阶段失败时视为跳过。
+pub fn blkexit_ready() -> bool {
+    EXIT_FAIL.load(Ordering::SeqCst) != 0
+        || ERR_FAIL.load(Ordering::SeqCst) != 0
+        || BLK_DONE.load(Ordering::SeqCst)
+}
+
+/// STAB-1o：阻塞成员退出的见证。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BlkExitWitness {
+    pub cpus: u32,
+    pub online: u32,
+    pub victim_cpu: u32,
+    pub blocked: u32,
+    pub teardown: u32,
+    pub cleared: u32,
+    pub victim_idle: u32,
+    pub not_resumed: u32,
+    pub failed: u32,
+    pub code: u32,
+}
+
+impl BlkExitWitness {
+    pub fn evidence_ok(&self) -> bool {
+        self.cpus == 2
+            && self.online >= 2
+            && self.victim_cpu == 1
+            && self.blocked == 1
+            && self.teardown == 1
+            && self.cleared == 1
+            && self.victim_idle == 1
+            && self.not_resumed == 1
+            && self.failed == 0
+    }
+}
+
+pub fn blkexit_witness() -> BlkExitWitness {
+    let leader = BLK_LEADER.load(Ordering::SeqCst);
+    let exiter = BLK_EXITER.load(Ordering::SeqCst);
+    let victim_cpu = BLK_VICTIM_CPU.load(Ordering::SeqCst);
+    BlkExitWitness {
+        cpus: active(),
+        online: crate::smp::online_mask().count_ones(),
+        victim_cpu,
+        blocked: BLK_BLOCKED.load(Ordering::SeqCst),
+        teardown: u32::from(leader != 0 && bootstrap::process_members(leader).is_none()),
+        cleared: u32::from(
+            exiter != 0 && !sched::is_terminating(leader) && !sched::is_terminating(exiter),
+        ),
+        victim_idle: BLK_IDLE.load(Ordering::SeqCst),
+        not_resumed: u32::from(BLK_RESUMED.load(Ordering::SeqCst) == 0),
+        failed: BLK_FAIL.load(Ordering::SeqCst),
+        code: BLK_CODE.load(Ordering::SeqCst),
     }
 }
 
@@ -2509,8 +2725,12 @@ mod tests {
     #[test]
     fn exit_code_keeps_victim_and_exiter_apart() {
         let off = STOP_EXITER_OFF as usize;
-        for (hold, victim_ints, exiter_ints) in [(false, 1, 2), (true, 3, 4)] {
-            let code = exit_code_bytes(hold);
+        for (mode, victim_ints, exiter_ints) in [
+            (ExitMode::Stop, 1, 2),
+            (ExitMode::Hold, 3, 4),
+            (ExitMode::Block, 3, 2),
+        ] {
+            let code = exit_code_bytes(mode);
             assert_eq!(
                 code[..off].iter().filter(|byte| **byte == 0xCD).count(),
                 victim_ints

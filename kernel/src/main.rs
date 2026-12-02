@@ -700,11 +700,18 @@ extern "C" fn sched_probe_finish(cpu: usize) -> ! {
     let exit = kernel::sched_probe::exit_witness();
     let err = kernel::sched_probe::stopperr_witness();
     let term = kernel::sched_probe::termgate_witness();
-    if witness.evidence_ok() && exit.evidence_ok() && err.evidence_ok() && term.evidence_ok() {
+    let blk = kernel::sched_probe::blkexit_witness();
+    if witness.evidence_ok()
+        && exit.evidence_ok()
+        && err.evidence_ok()
+        && term.evidence_ok()
+        && blk.evidence_ok()
+    {
         protocol::stop_exit_ready(&exit);
         protocol::sched_ready(&witness);
         protocol::stopperr_ready(&err);
         protocol::termgate_ready(&term);
+        protocol::blkexit_ready(&blk);
         protocol::smp_pass();
         serial::flush();
         qemu::exit(qemu::SUCCESS)
@@ -713,6 +720,7 @@ extern "C" fn sched_probe_finish(cpu: usize) -> ! {
         protocol::sched_progress(&kernel::sched_probe::progress());
         protocol::stopperr_ready(&err);
         protocol::termgate_ready(&term);
+        protocol::blkexit_ready(&blk);
         let reason = if kernel::sched_probe::timed_out() {
             "timeout"
         } else if kernel::sched_probe::setup_step() != 0 {
@@ -721,6 +729,8 @@ extern "C" fn sched_probe_finish(cpu: usize) -> ! {
             "exit"
         } else if !err.evidence_ok() {
             "exit-eagain"
+        } else if !blk.evidence_ok() {
+            "blkexit"
         } else if !term.evidence_ok() {
             "termgate"
         } else {

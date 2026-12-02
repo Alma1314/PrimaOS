@@ -7158,16 +7158,17 @@ pub(crate) fn validate_sched(output: &str, smp: u8) -> Result<(), String> {
         .map(str::trim)
         .filter(|line| line.starts_with("SMP|") && !line.starts_with("SMP|stage="))
         .collect();
-    if records.len() != 8
+    if records.len() != 9
         || records[0] != "SMP|begin"
-        || records[7] != "SMP|PASS"
+        || records[8] != "SMP|PASS"
         || !records[3].starts_with("SMP|stopexit=")
         || !records[4].starts_with("SMP|sched=")
         || !records[5].starts_with("SMP|stopperr=")
         || !records[6].starts_with("SMP|termgate=")
+        || !records[7].starts_with("SMP|blkexit=")
     {
         return Err(
-            "SCHED requires begin, discovery, AP, stopexit, sched, stopperr, termgate lines and one PASS"
+            "SCHED requires begin, discovery, AP, stopexit, sched, stopperr, termgate, blkexit lines and one PASS"
                 .to_owned(),
         );
     }
@@ -7452,6 +7453,55 @@ pub(crate) fn validate_sched(output: &str, smp: u8) -> Result<(), String> {
                 .to_owned(),
         );
     }
+    // STAB-1o：成员在 CPU1 阻塞于内核等待；组退出必须拆除它且不得恢复执行。
+    let blkexit = records[7]
+        .strip_prefix("SMP|blkexit=")
+        .ok_or_else(|| "malformed SCHED blkexit line".to_owned())?;
+    let (mut blk_cpus, mut blk_online, mut blk_victim_cpu) = (None, None, None);
+    let mut blk_fields: [Option<u64>; 7] = [None; 7];
+    let blk_keys = [
+        ("blocked", 1),
+        ("teardown", 1),
+        ("cleared", 1),
+        ("victim_idle", 1),
+        ("not_resumed", 1),
+        ("failed", 0),
+        ("code", 0),
+    ];
+    let mut blk_passed = false;
+    for field in blkexit.split(';') {
+        if field == "PASS" {
+            blk_passed = true;
+            continue;
+        }
+        let (key, value) = field
+            .split_once('=')
+            .ok_or_else(|| "malformed SCHED blkexit field".to_owned())?;
+        match key {
+            "cpus" => blk_cpus = Some(parse_decimal(value, key)?),
+            "online" => blk_online = Some(parse_decimal(value, key)?),
+            "victim_cpu" => blk_victim_cpu = Some(parse_decimal(value, key)?),
+            _ => match blk_keys.iter().position(|(name, _)| *name == key) {
+                Some(index) => blk_fields[index] = Some(parse_decimal(value, key)?),
+                None => return Err(format!("unknown SCHED blkexit field: {key}")),
+            },
+        }
+    }
+    if !blk_passed
+        || blk_cpus != Some(2)
+        || blk_online != Some(u64::from(smp))
+        || blk_victim_cpu != Some(1)
+        || blk_fields
+            .iter()
+            .zip(blk_keys.iter())
+            .any(|(value, (_, expected))| *value != Some(*expected))
+    {
+        return Err(
+            "SCHED must tear down a process member blocked in a kernel wait without resuming \
+             it or leaving the termination mask set"
+                .to_owned(),
+        );
+    }
     Ok(())
 }
 
@@ -7600,7 +7650,7 @@ mod smp_tests {
         }
     }
 
-    const VALID_SCHED: &str = "SMP|begin\nSMP|rsdp=0;xsdt=0;cpus=4;bsp_apic=0;bsp_index=0;lapic=0xfee00000;lapic_id=0;x2apic=0;online=1\nSMP|aps=3;online=4;percpu=3;tss=distinct\nSMP|stopexit=cpus=2;online=4;victim_cpu=1;stopped=1;victim_ran=1;teardown=1;cleared=1;victim_idle=1;failed=0;code=0;PASS\nSMP|sched=cpus=2;online=4;place_ok=2;single_ok=2;queues_ok=2;barrier_ok=2;wake_ok=2;fork_ok=2;child_ok=2;nested_ok=2;launch_ok=1;prepared_ok=2;thread_ok=2;exec_ok=2;lost_ok=2;reverse_ok=2;forkexec_ok=2;post_ok=2;refork_ok=2;PASS\nSMP|stopperr=cpus=2;online=4;victim_cpu=1;eagain=1;held=1;back=1;stopped=1;teardown=1;cleared=1;victim_idle=1;failed=0;code=4294967285;PASS\nSMP|termgate=cpus=2;online=4;victim_cpu=1;place_rejected=1;not_run=1;control=1;wake_skip=1;failed=0;code=0;PASS\nSMP|PASS\n";
+    const VALID_SCHED: &str = "SMP|begin\nSMP|rsdp=0;xsdt=0;cpus=4;bsp_apic=0;bsp_index=0;lapic=0xfee00000;lapic_id=0;x2apic=0;online=1\nSMP|aps=3;online=4;percpu=3;tss=distinct\nSMP|stopexit=cpus=2;online=4;victim_cpu=1;stopped=1;victim_ran=1;teardown=1;cleared=1;victim_idle=1;failed=0;code=0;PASS\nSMP|sched=cpus=2;online=4;place_ok=2;single_ok=2;queues_ok=2;barrier_ok=2;wake_ok=2;fork_ok=2;child_ok=2;nested_ok=2;launch_ok=1;prepared_ok=2;thread_ok=2;exec_ok=2;lost_ok=2;reverse_ok=2;forkexec_ok=2;post_ok=2;refork_ok=2;PASS\nSMP|stopperr=cpus=2;online=4;victim_cpu=1;eagain=1;held=1;back=1;stopped=1;teardown=1;cleared=1;victim_idle=1;failed=0;code=4294967285;PASS\nSMP|termgate=cpus=2;online=4;victim_cpu=1;place_rejected=1;not_run=1;control=1;wake_skip=1;failed=0;code=0;PASS\nSMP|blkexit=cpus=2;online=4;victim_cpu=1;blocked=1;teardown=1;cleared=1;victim_idle=1;not_resumed=1;failed=0;code=0;PASS\nSMP|PASS\n";
 
     #[test]
     fn sched_witness_requires_dual_cpu_queues_and_real_workload() {
@@ -7647,6 +7697,9 @@ mod smp_tests {
             VALID_SCHED.replace("control=1", "control=0"),
             VALID_SCHED.replace("wake_skip=1", "wake_skip=0"),
             VALID_SCHED.replace("termgate=cpus=2;online=4;victim_cpu=1;place_rejected=1;not_run=1;control=1;wake_skip=1;failed=0", "termgate=cpus=2;online=4;victim_cpu=1;place_rejected=1;not_run=1;control=1;wake_skip=1;failed=1"),
+            VALID_SCHED.replace("blocked=1", "blocked=0"),
+            VALID_SCHED.replace("not_resumed=1", "not_resumed=0"),
+            VALID_SCHED.replace("blkexit=cpus=2;online=4;victim_cpu=1;blocked=1;teardown=1;cleared=1;victim_idle=1;not_resumed=1;failed=0", "blkexit=cpus=2;online=4;victim_cpu=1;blocked=1;teardown=1;cleared=1;victim_idle=1;not_resumed=1;failed=1"),
             VALID_SCHED.replace("cpus=2", "cpus=1"),
             VALID_SCHED.replace("online=4;place", "online=2;place"),
             VALID_SCHED.replace("refork_ok=2;PASS", "refork_ok=2"),

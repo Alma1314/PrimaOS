@@ -951,6 +951,9 @@ fn idle_until_ready() -> ! {
 /// 这是探针范围的取舍，报告已登记。
 #[cfg(feature = "sched-percpu-probe")]
 pub fn idle_for(cpu: usize) -> ! {
+    // 进入空闲表明本 CPU 不再运行任何任务：清掉当前任务快照。否则阻塞/退出后
+    // 残留的任务 id 会被停核屏障误判为“该 CPU 仍在运行成员”。
+    crate::cpu::local::set_current_task(0);
     // 空闲 CPU 不再使用任何用户根：撤出 shootdown 目标集；仍服务已投递的请求。
     crate::tlb::record_current(cpu, 0, 0);
     crate::tlb::drain_retired_roots();
@@ -960,9 +963,11 @@ pub fn idle_for(cpu: usize) -> ! {
             // STAB-1j/1k：全部原有阶段完成后跑跨 CPU 组退出的正例与超时负例，再收尾。
             crate::sched_probe::advance_exit();
             crate::sched_probe::advance_stopperr();
+            crate::sched_probe::advance_blkexit();
             crate::sched_probe::advance_termgate();
             if crate::sched_probe::exit_ready()
                 && crate::sched_probe::stopperr_ready()
+                && crate::sched_probe::blkexit_ready()
                 && crate::sched_probe::termgate_ready()
             {
                 crate::sched_probe::finalize();
