@@ -25,6 +25,12 @@ use crate::vspace;
 const SHARED_VA: u64 = 27u64 << 39;
 const CODE_VA: u64 = 26u64 << 39;
 const STACK_VA: u64 = CODE_VA + FRAME_SIZE;
+/// 停核阶段使用的第二个任务根（PML4 槽 24/25）。
+const CODE2_VA: u64 = 24u64 << 39;
+const STACK2_VA: u64 = CODE2_VA + FRAME_SIZE;
+/// 用户代码写入的“已进入 CPL3”标记页（低地址便于绝对寻址）。
+const MARKER_VA: u64 = 0x40_0000;
+const MARKER_VALUE: u32 = 0x1234_5678;
 const MARK_A: u64 = 0x5348_4f54_5f41_4d41; // "SHOT_AMA"
 const MARK_B: u64 = 0x5348_4f54_5f42_4d42; // "SHOT_BMB"
 /// 缺确认反例的短上限（真实路径用 `POLL_LIMIT`）。
@@ -39,6 +45,7 @@ const STAGE_ACTIVATE: u32 = 5;
 const STAGE_DESTROY: u32 = 6;
 const STAGE_LEAVE: u32 = 7;
 const STAGE_RELEASE: u32 = 8;
+const STAGE_STOP_USER: u32 = 9;
 
 static APS: AtomicU32 = AtomicU32::new(0);
 static ROOT: AtomicU64 = AtomicU64::new(0);
@@ -53,6 +60,10 @@ static AP_ACTIVATING: AtomicU32 = AtomicU32::new(0);
 static AP_ACTIVATED: AtomicU32 = AtomicU32::new(0);
 static AP_ACTIVATE_RESULT: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
 static AP_LEFT: AtomicU32 = AtomicU32::new(0);
+static ROOT2: AtomicU64 = AtomicU64::new(0);
+static TASK2: AtomicU32 = AtomicU32::new(0);
+static AP_USER: AtomicU32 = AtomicU32::new(0);
+static AP_SVR: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
 
 /// main 在 `start_aps` 成功后记录 AP 数。
 pub fn note_aps(aps: u32) {
@@ -76,6 +87,7 @@ pub struct Witness {
     pub switch_safe: u32,
     pub activate_wait: u32,
     pub retire_safe: u32,
+    pub stop_safe: u32,
 }
 
 pub fn evidence_ok(w: &Witness) -> bool {
@@ -87,6 +99,7 @@ pub fn evidence_ok(w: &Witness) -> bool {
         && w.switch_safe == w.rounds
         && w.activate_wait == w.rounds
         && w.retire_safe == 1
+        && w.stop_safe == w.rounds
 }
 
 fn read_shared() -> u64 {
@@ -162,6 +175,35 @@ pub fn ap_run(cpu: usize) -> ! {
                 crate::tlb::activate_current(cpu, 0, ap_root);
                 AP_LEFT.fetch_or(1u32 << cpu, Ordering::SeqCst);
                 left = true;
+            }
+            STAGE_STOP_USER if left => {
+                // 停核阶段：进入第二个真实用户根并以 CPL3 自旋，等待停核 IPI。
+                let root2 = ROOT2.load(Ordering::Acquire);
+                let task2 = TASK2.load(Ordering::Acquire);
+                // 在 AP 根下短暂开中断，排空 shootdown 阶段积压的 pending IPI
+                // （handler 负责 EOI；否则 ISR 优先级会阻塞停核向量）。
+                prima_ostd::arch::sti();
+                for _ in 0..10_000 {
+                    core::hint::spin_loop();
+                }
+                prima_ostd::arch::cli();
+                // LAPIC 窗口只在 AP 根/引导根中；切到任务根前读取 SVR。
+                AP_SVR[cpu].store(
+                    prima_ostd::mm::read_u32(crate::smp::lapic_base() + 0xf0),
+                    Ordering::SeqCst,
+                );
+                crate::cpu::write_cr3(root2);
+                crate::tlb::activate_current(cpu, task2, root2);
+                AP_USER.fetch_or(1u32 << cpu, Ordering::SeqCst);
+                let frame = crate::exc::SretFrame {
+                    rip: CODE2_VA,
+                    rsp: STACK2_VA + FRAME_SIZE - 16,
+                    cs: u64::from(crate::gdt::USER_CS),
+                    ss: u64::from(crate::gdt::USER_DS),
+                    rflags: 0x202,
+                    ..crate::exc::SretFrame::ZERO
+                };
+                crate::exc::resume(&frame);
             }
             STAGE_RELEASE if witnessed && switched && activated && left => break,
             _ => core::hint::spin_loop(),
@@ -347,7 +389,133 @@ pub fn run(offset: u64) -> Result<Witness, &'static str> {
     if crate::tlb::retired_root_count() != 0 {
         return Err("shootdown-root-leak");
     }
-    STAGE.store(STAGE_RELEASE, Ordering::SeqCst);
+
+    // STAB-1g：第二个根；AP 进入 CPL3 后由 CS 感知的停核 IPI 停放。
+    let code2 = bootstrap::memseg_create(1, 1, rx, offset).map_err(|_| "shootdown-stop-code")?;
+    let req2 = bootstrap::TaskCreateRequest {
+        code_seg_cap: code2,
+        code_offset: 0,
+        code_pages: 1,
+        load_base: CODE2_VA,
+        entry: CODE2_VA,
+        stack_top: STACK2_VA + FRAME_SIZE,
+        parent_ns_cap: bootstrap::NAMESPACE_CAP_HANDLE,
+        root_rights: Rights::from_rights(&[Right::NsResolve]),
+        initial_caps: [crate::handle::Handle::ZERO; 2],
+        name: 0,
+    };
+    let made2 = bootstrap::task_create_held(bootstrap::INIT_TASK_ID, &req2, parent_root, offset)
+        .map_err(|_| "shootdown-stop-held")?;
+    let stack2 = bootstrap::memseg_create(1, 1, rw, offset).map_err(|_| "shootdown-stop-stack")?;
+    bootstrap::memseg_map(
+        1,
+        stack2,
+        made2.manager_cap,
+        0,
+        STACK2_VA,
+        1,
+        rw,
+        made2.root_phys,
+        offset,
+    )
+    .map_err(|_| "shootdown-stop-stack-map")?;
+    let marker_seg =
+        bootstrap::memseg_create(1, 1, rw, offset).map_err(|_| "shootdown-stop-marker")?;
+    bootstrap::memseg_map(
+        1,
+        marker_seg,
+        made2.manager_cap,
+        0,
+        MARKER_VA,
+        1,
+        rw,
+        made2.root_phys,
+        offset,
+    )
+    .map_err(|_| "shootdown-stop-marker-map")?;
+    let marker = vspace::read_user_leaf(made2.root_phys, MARKER_VA, map)
+        .map_err(|_| "shootdown-stop-marker-leaf")?;
+    let marker_frame = map(marker & vspace::PT_ADDR_MASK);
+    prima_ostd::mm::write_u64(marker_frame, 0);
+    let pte = vspace::read_user_leaf(made2.root_phys, CODE2_VA, map)
+        .map_err(|_| "shootdown-stop-leaf")?;
+    // pushfq; pop eax; mov [MARKER_VA+4], eax;
+    // mov eax, imm32; mov [MARKER_VA], eax; jmp $
+    prima_ostd::mm::write_bytes(
+        map(pte & vspace::PT_ADDR_MASK),
+        &[
+            0x9c, 0x58, 0x89, 0x04, 0x25, 0x04, 0x00, 0x40, 0x00, 0xb8, 0x78, 0x56, 0x34, 0x12,
+            0x89, 0x04, 0x25, 0x00, 0x00, 0x40, 0x00, 0xeb, 0xfe,
+        ],
+    );
+    ROOT2.store(made2.root_phys, Ordering::Release);
+    TASK2.store(made2.task_id, Ordering::SeqCst);
+    STAGE.store(STAGE_STOP_USER, Ordering::SeqCst);
+    wait_bits(&AP_USER, mask, "shootdown-stop-user-timeout")?;
+    let mut user_spins = 0u32;
+    while prima_ostd::mm::read_u32(marker_frame) != MARKER_VALUE {
+        if user_spins >= PROBE_LIMIT {
+            return Err("shootdown-stop-nouser");
+        }
+        core::hint::spin_loop();
+        user_spins += 1;
+    }
+    if prima_ostd::mm::read_u32(marker_frame.wrapping_add(4)) & 0x200 == 0 {
+        return Err("shootdown-stop-if");
+    }
+
+    let ticket = crate::stop::request(mask);
+    let mut spins = 0u32;
+    let mut sent_any = false;
+    loop {
+        let mut pending = 0u32;
+        for cpu in 1..=aps as usize {
+            if !crate::stop::stopped(cpu, ticket) {
+                pending |= 1u32 << cpu;
+            }
+        }
+        if pending == 0 {
+            break;
+        }
+        if spins % 64 == 0 {
+            for cpu in 1..=aps as usize {
+                sent_any |= crate::smp::stop_cpu(cpu);
+            }
+        }
+        if spins >= PROBE_LIMIT {
+            return Err(if !sent_any {
+                "shootdown-stop-send"
+            } else if (1..=aps as usize).any(|cpu| AP_SVR[cpu].load(Ordering::SeqCst) & 0x100 == 0)
+            {
+                "shootdown-stop-svr"
+            } else if crate::stop::irq_count() == 0 {
+                "shootdown-stop-nodeliver"
+            } else if crate::stop::cpl3_count() == 0 {
+                "shootdown-stop-nocpl3"
+            } else if (0..MAX_CPUS)
+                .any(|cpu| crate::stop::cpl3_on(cpu) > 0 && mask & (1u32 << cpu) == 0)
+            {
+                "shootdown-stop-wrongcpu"
+            } else if (1..=aps as usize)
+                .any(|cpu| crate::stop::cpl3_on(cpu) > 0 && crate::stop::request_ticket(cpu) == 0)
+            {
+                "shootdown-stop-req0"
+            } else if (1..=aps as usize).any(|cpu| {
+                crate::stop::cpl3_on(cpu) > 0
+                    && crate::stop::seen_ticket(cpu) >= crate::stop::request_ticket(cpu)
+            }) {
+                "shootdown-stop-seen"
+            } else if (1..=aps as usize)
+                .any(|cpu| crate::stop::cpl3_on(cpu) > 0 && crate::stop::passed_on(cpu) > 0)
+            {
+                "shootdown-stop-store"
+            } else {
+                "shootdown-stop-late"
+            });
+        }
+        core::hint::spin_loop();
+        spins += 1;
+    }
 
     let rounds = aps;
     Ok(Witness {
@@ -361,6 +529,7 @@ pub fn run(offset: u64) -> Result<Witness, &'static str> {
         switch_safe: rounds,
         activate_wait: rounds,
         retire_safe: 1,
+        stop_safe: rounds,
     })
 }
 

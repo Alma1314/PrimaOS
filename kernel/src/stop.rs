@@ -1,0 +1,106 @@
+//! STAB-1g：CS 感知的远程停核。
+//!
+//! BSP 对目标 CPU 发布停核 ticket 并定向 IPI。IPI handler 只在被中断来源为
+//! CPL3 时停放该 CPU；内核来源不处理，由发送方重试。停放前 EOI、切到内核根、
+//! 撤出 shootdown 目标集并回收退休根；被中断的用户现场不再恢复。
+
+use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+
+use crate::cpu::local::MAX_CPUS;
+
+pub(crate) const VECTOR: u32 = 0x2e; // 与 shootdown 的 IRQ15 分离。
+
+static NEXT: AtomicU64 = AtomicU64::new(0);
+static REQUEST: [AtomicU64; MAX_CPUS] = [const { AtomicU64::new(0) }; MAX_CPUS];
+static SEEN: [AtomicU64; MAX_CPUS] = [const { AtomicU64::new(0) }; MAX_CPUS];
+static STOPPED: [AtomicU64; MAX_CPUS] = [const { AtomicU64::new(0) }; MAX_CPUS];
+static IRQS: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
+static CPL3S: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
+static PASSED: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
+
+/// 向 `mask` 中的 CPU 发布停核请求，返回 ticket。
+pub(crate) fn request(mask: u32) -> u64 {
+    let ticket = NEXT.fetch_add(1, Ordering::SeqCst) + 1;
+    for (cpu, slot) in REQUEST.iter().enumerate() {
+        if mask & (1u32 << cpu) != 0 {
+            slot.store(ticket, Ordering::Release);
+        }
+    }
+    ticket
+}
+
+pub(crate) fn stopped(cpu: usize, ticket: u64) -> bool {
+    STOPPED
+        .get(cpu)
+        .is_some_and(|slot| slot.load(Ordering::Acquire) >= ticket)
+}
+
+pub(crate) fn irq_count() -> u32 {
+    IRQS.iter().map(|slot| slot.load(Ordering::Relaxed)).sum()
+}
+
+pub(crate) fn cpl3_count() -> u32 {
+    CPL3S.iter().map(|slot| slot.load(Ordering::Relaxed)).sum()
+}
+
+pub(crate) fn cpl3_on(cpu: usize) -> u32 {
+    CPL3S
+        .get(cpu)
+        .map_or(0, |slot| slot.load(Ordering::Relaxed))
+}
+
+pub(crate) fn passed_on(cpu: usize) -> u32 {
+    PASSED
+        .get(cpu)
+        .map_or(0, |slot| slot.load(Ordering::Relaxed))
+}
+
+pub(crate) fn request_ticket(cpu: usize) -> u64 {
+    REQUEST
+        .get(cpu)
+        .map_or(0, |slot| slot.load(Ordering::Acquire))
+}
+
+pub(crate) fn seen_ticket(cpu: usize) -> u64 {
+    SEEN.get(cpu).map_or(0, |slot| slot.load(Ordering::Acquire))
+}
+
+/// IPI handler：仅 CPL3 来源执行停放。
+///
+/// 停核是终态（CPU 不再返回用户或内核循环），因此不写 LAPIC EOI；用户根未必
+/// 映射 LAPIC 窗口，EOI 会在错误地址上故障。发送方只在目标已确认进入 CPL3 后
+/// 投递一次，故不会依赖同向量再次进入。
+pub(crate) fn interrupt(cs: u64) {
+    let cpu = crate::cpu::local::current_index();
+    if cpu >= MAX_CPUS {
+        return;
+    }
+    IRQS[cpu].fetch_add(1, Ordering::Relaxed);
+    if cs & 3 != 3 {
+        return;
+    }
+    CPL3S[cpu].fetch_add(1, Ordering::Relaxed);
+    let ticket = REQUEST[cpu].load(Ordering::Acquire);
+    if ticket == 0 || ticket <= SEEN[cpu].load(Ordering::Acquire) {
+        return;
+    }
+    PASSED[cpu].fetch_add(1, Ordering::Relaxed);
+    SEEN[cpu].store(ticket, Ordering::Release);
+    STOPPED[cpu].store(ticket, Ordering::Release);
+    park(cpu)
+}
+
+/// 停核落点：离开共享用户根后停在本 CPU 上；被中断现场不再恢复。
+fn park(cpu: usize) -> ! {
+    if let Some(root) = crate::user::kernel_root()
+        && crate::cpu::cr3_phys() != root
+    {
+        crate::cpu::write_cr3(root);
+    }
+    crate::tlb::record_current(cpu, 0, 0);
+    crate::tlb::drain_retired_roots();
+    crate::cpu::local::set_current_task(0);
+    loop {
+        prima_ostd::arch::hlt();
+    }
+}

@@ -460,6 +460,16 @@ fn send_one(cpu: usize) -> bool {
     }
 }
 
+/// STAB-1g：排空 pending shootdown IPI（EOI + 复查请求）。
+#[cfg(feature = "shootdown-probe")]
+pub(crate) fn irq_ack() {
+    let lapic = crate::smp::lapic_base();
+    if lapic != 0 {
+        prima_ostd::mm::write_u32(lapic + 0xb0, 0);
+    }
+    service_pending();
+}
+
 /// STAB-1d：抑制/恢复目标 CPU 的确认。
 #[cfg(feature = "shootdown-probe")]
 pub(crate) fn probe_suppress(enable: bool, mask: u32) {

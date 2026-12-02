@@ -43,6 +43,8 @@ pub mod signal;
 pub mod smp;
 #[cfg(feature = "smp-probe")]
 pub mod smp_probe;
+#[cfg(feature = "shootdown-probe")]
+pub mod stop;
 pub mod syscall;
 #[cfg(test)]
 pub mod test_support;

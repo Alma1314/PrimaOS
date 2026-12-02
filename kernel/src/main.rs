@@ -455,6 +455,10 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                             qemu::exit(qemu::PANIC)
                                         }
                                     };
+                                    // 自建根默认只复刻镜像/直映射/栈；补上引导根已建立的
+                                    // LAPIC 窗口，任务根才能在 IRQ handler 中 EOI。
+                                    #[cfg(feature = "smp-ap")]
+                                    kernel::smp::inherit_lapic_window(self_root, pml4_phys, offset);
                                     // 让后续 `SYS_TASK_CREATE` 也从自建根克隆地址空间。
                                     kernel::cow::rebase_root(self_root);
                                     // P5-3b-3：探针镜像自带最小用户根与真实任务，不装载默认 init

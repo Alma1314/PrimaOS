@@ -53,7 +53,19 @@ pub fn disable(line: u8) {
     set_mask(line, true);
     PENDING.fetch_and(!(1 << line), Ordering::Relaxed);
 }
-pub extern "C" fn dispatch(raw_line: u64) {
+pub extern "C" fn dispatch(raw_line: u64, _cs: u64) {
+    // STAB-1g：CS 感知的停核 IPI；只有被中断来源为 CPL3 才停放。
+    #[cfg(feature = "shootdown-probe")]
+    if raw_line == 15 {
+        // 排空此前 shootdown 阶段留下的 pending IPI（仅 EOI + 已服务检查）。
+        crate::tlb::irq_ack();
+        return;
+    }
+    #[cfg(feature = "shootdown-probe")]
+    if raw_line == 14 {
+        crate::stop::interrupt(_cs);
+        return;
+    }
     // Isolated IPI image reserves IRQ15's existing DPL0 entry; physical PIC
     // lines remain masked and this image exits before any device/user workload.
     #[cfg(feature = "ipi-probe")]

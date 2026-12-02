@@ -314,6 +314,24 @@ pub(crate) fn shootdown_cpu(cpu: usize) -> bool {
     lapic != 0 && apic != 0 && send_ipi(lapic, apic, crate::tlb::SHOOTDOWN_VECTOR).is_ok()
 }
 
+/// 把引导根中已建立的 LAPIC 窗口 PML4 项复制进自建内核根，使后续任务根
+/// 在 CPL0 IRQ handler 中也能 EOI（否则任务根只含镜像/直映射/栈）。
+pub fn inherit_lapic_window(dst_root: u64, src_root: u64, phys_offset: u64) {
+    let slot = (LAPIC_WINDOW_VA >> 39) & 0x1ff;
+    let entry = read_u64(phys_to_virt(src_root + slot * 8, phys_offset));
+    if entry & 1 != 0 {
+        write_u64(phys_to_virt(dst_root + slot * 8, phys_offset), entry);
+    }
+}
+
+/// STAB-1g：向 `cpu` 发送停核 IPI。
+#[cfg(feature = "shootdown-probe")]
+pub(crate) fn stop_cpu(cpu: usize) -> bool {
+    let lapic = lapic_base();
+    let apic = APIC_IDS.get(cpu).map_or(0, |id| id.load(Ordering::Relaxed));
+    lapic != 0 && apic != 0 && send_ipi(lapic, apic, crate::stop::VECTOR).is_ok()
+}
+
 /// P5-3b-2：AP 用户页构建用的物理直映射偏移（由 [`start_aps`] 写入）。
 #[cfg(feature = "entry-percpu-probe")]
 static AP_PHYS_OFFSET: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);

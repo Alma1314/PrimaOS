@@ -635,7 +635,8 @@ pub fn seen_rflags() -> u64 {
 // 入口地址 getter（供 IDT/GDT/MSR 装载方把裸入口装进硬件）
 // ---------------------------------------------------------------------------
 
-pub type ExternalIrqHandler = extern "C" fn(u64);
+/// `(line, interrupted_cs)`；CS 低位可区分 CPL0/CPL3 来源。
+pub type ExternalIrqHandler = extern "C" fn(u64, u64);
 static EXTERNAL_IRQ_HANDLER: AtomicU64 = AtomicU64::new(0);
 pub fn set_external_irq_handler(handler: ExternalIrqHandler) {
     EXTERNAL_IRQ_HANDLER.store(handler as usize as u64, Ordering::Relaxed);
@@ -651,6 +652,8 @@ macro_rules! external_irq_entry {
                 "push r15", "push r14", "push r13", "push r12", "push r11", "push r10",
                 "push r9", "push r8", "push rbp", "push rdi", "push rsi", "push rdx",
                 "push rcx", "push rbx", "push rax", "cld", "mov rbp, rsp", "and rsp, -16",
+                // 15 个 GPR 之后是硬件帧 RIP(+120)/CS(+128)；把 CS 作为第二参数传入。
+                "mov rsi, qword ptr [rbp + 128]",
                 "mov rdi, {line}", "call qword ptr [rip + {handler}]", "mov rsp, rbp",
                 "pop rax", "pop rbx", "pop rcx", "pop rdx", "pop rsi", "pop rdi", "pop rbp",
                 "pop r8", "pop r9", "pop r10", "pop r11", "pop r12", "pop r13", "pop r14", "pop r15",
