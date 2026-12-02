@@ -44,8 +44,9 @@ const STAGE_DONE2: u32 = 4;
 const STAGE_ACTIVATE: u32 = 5;
 const STAGE_DESTROY: u32 = 6;
 const STAGE_LEAVE: u32 = 7;
-const STAGE_RELEASE: u32 = 8;
-const STAGE_STOP_USER: u32 = 9;
+const STAGE_KERNEL_STOP: u32 = 8;
+const STAGE_RELEASE: u32 = 9;
+const STAGE_STOP_USER: u32 = 10;
 
 static APS: AtomicU32 = AtomicU32::new(0);
 static ROOT: AtomicU64 = AtomicU64::new(0);
@@ -60,6 +61,7 @@ static AP_ACTIVATING: AtomicU32 = AtomicU32::new(0);
 static AP_ACTIVATED: AtomicU32 = AtomicU32::new(0);
 static AP_ACTIVATE_RESULT: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
 static AP_LEFT: AtomicU32 = AtomicU32::new(0);
+static AP_KERNEL_READY: AtomicU32 = AtomicU32::new(0);
 static ROOT2: AtomicU64 = AtomicU64::new(0);
 static TASK2: AtomicU32 = AtomicU32::new(0);
 static AP_USER: AtomicU32 = AtomicU32::new(0);
@@ -88,6 +90,7 @@ pub struct Witness {
     pub activate_wait: u32,
     pub retire_safe: u32,
     pub stop_safe: u32,
+    pub cs_gate: u32,
 }
 
 pub fn evidence_ok(w: &Witness) -> bool {
@@ -100,6 +103,7 @@ pub fn evidence_ok(w: &Witness) -> bool {
         && w.activate_wait == w.rounds
         && w.retire_safe == 1
         && w.stop_safe == w.rounds
+        && w.cs_gate == w.rounds
 }
 
 fn read_shared() -> u64 {
@@ -124,6 +128,7 @@ pub fn ap_run(cpu: usize) -> ! {
     let mut switched = false;
     let mut activated = false;
     let mut left = false;
+    let mut kernel_gate_done = false;
     loop {
         crate::tlb::service_pending();
         match STAGE.load(Ordering::Acquire) {
@@ -175,6 +180,16 @@ pub fn ap_run(cpu: usize) -> ! {
                 crate::tlb::activate_current(cpu, 0, ap_root);
                 AP_LEFT.fetch_or(1u32 << cpu, Ordering::SeqCst);
                 left = true;
+            }
+            STAGE_KERNEL_STOP if left && !kernel_gate_done => {
+                // CS 门控负例：内核来源开中断接收停核 IPI，但不得停放。
+                prima_ostd::arch::sti();
+                AP_KERNEL_READY.fetch_or(1u32 << cpu, Ordering::SeqCst);
+                while STAGE.load(Ordering::Acquire) == STAGE_KERNEL_STOP {
+                    core::hint::spin_loop();
+                }
+                prima_ostd::arch::cli();
+                kernel_gate_done = true;
             }
             STAGE_STOP_USER if left => {
                 // 停核阶段：进入第二个真实用户根并以 CPL3 自旋，等待停核 IPI。
@@ -390,6 +405,33 @@ pub fn run(offset: u64) -> Result<Witness, &'static str> {
         return Err("shootdown-root-leak");
     }
 
+    // CS 门控负例：AP 在内核态开中断接收停核 IPI，但必须不停放。
+    STAGE.store(STAGE_KERNEL_STOP, Ordering::SeqCst);
+    wait_bits(&AP_KERNEL_READY, mask, "shootdown-kernelstop-arm")?;
+    let gate_ticket = crate::stop::request(mask);
+    let mut gate_irq = false;
+    for _ in 0..100 {
+        for cpu in 1..=aps as usize {
+            let _ = crate::smp::stop_cpu(cpu);
+        }
+        for _ in 0..1000 {
+            core::hint::spin_loop();
+        }
+        if crate::stop::irq_count() > 0 {
+            gate_irq = true;
+            break;
+        }
+    }
+    if !gate_irq {
+        return Err("shootdown-cs-noirq");
+    }
+    if (1..=aps as usize).any(|cpu| crate::stop::stopped(cpu, gate_ticket)) {
+        return Err("shootdown-cs-stopped");
+    }
+    if crate::stop::cpl3_count() != 0 {
+        return Err("shootdown-cs-cpl3");
+    }
+
     // STAB-1g：第二个根；AP 进入 CPL3 后由 CS 感知的停核 IPI 停放。
     let code2 = bootstrap::memseg_create(1, 1, rx, offset).map_err(|_| "shootdown-stop-code")?;
     let req2 = bootstrap::TaskCreateRequest {
@@ -530,6 +572,7 @@ pub fn run(offset: u64) -> Result<Witness, &'static str> {
         activate_wait: rounds,
         retire_safe: 1,
         stop_safe: rounds,
+        cs_gate: rounds,
     })
 }
 

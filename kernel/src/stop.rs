@@ -77,6 +77,12 @@ pub(crate) fn interrupt(cs: u64) {
     }
     IRQS[cpu].fetch_add(1, Ordering::Relaxed);
     if cs & 3 != 3 {
+        // 内核来源不停放；EOI 以便发送方重试。任务根现已继承 LAPIC 窗口，
+        // 该 EOI 在用户根下同样安全。
+        let lapic = crate::smp::lapic_base();
+        if lapic != 0 {
+            prima_ostd::mm::write_u32(lapic + 0xb0, 0);
+        }
         return;
     }
     CPL3S[cpu].fetch_add(1, Ordering::Relaxed);
