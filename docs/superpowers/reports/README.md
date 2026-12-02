@@ -15,6 +15,7 @@ updated: 2026-12-02
 
 | 日期 | 报告/链入口 |
 |---|---|
+| 2026-12-02 | [STAB-1i 进程组退出的终止标志与停核屏障](2026-12-02-stab1i-termination-quiesce.md) |
 | 2026-12-02 | [STAB-1h 停核 CS 门控负例与内核来源重试](2026-12-02-stab1h-cs-gate-negative.md) |
 | 2026-12-02 | [STAB-1g CS 感知的远程停核](2026-12-02-stab1g-cs-aware-stop.md) |
 | 2026-12-02 | [STAB-1f 跨 CPU 根 PML4 延迟回收](2026-12-02-stab1f-root-retirement.md) |

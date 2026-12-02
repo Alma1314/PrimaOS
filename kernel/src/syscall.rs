@@ -2270,10 +2270,27 @@ fn finish_process(leader: u32, status: bootstrap::ProcessExit) -> u64 {
     let Some((_, offset)) = crate::cow::root_and_offset() else {
         return encode_errno(Errno::Fault);
     };
+    // STAB-1i：先标记成员并将仍在其它 CPU 上运行的成员停到安全点，再持锁拆除。
+    #[cfg(feature = "sched-percpu-probe")]
+    let quiesced = bootstrap::process_members(leader).map(|members| {
+        sched::mark_terminating(members);
+        (members, crate::stop::quiesce(members, 20_000_000))
+    });
+    #[cfg(feature = "sched-percpu-probe")]
+    if let Some((members, false)) = quiesced {
+        sched::clear_terminating(members);
+        return encode_errno(Errno::Again);
+    }
     let outcome =
         match bootstrap::terminate_process(leader, status, sched::root(leader), offset, active) {
             Ok(outcome) => outcome,
-            Err(error) => return encode_errno(task_destroy_errno(error)),
+            Err(error) => {
+                #[cfg(feature = "sched-percpu-probe")]
+                if let Some((members, _)) = quiesced {
+                    sched::clear_terminating(members);
+                }
+                return encode_errno(task_destroy_errno(error));
+            }
         };
     for (task, _) in outcome.wakes.tasks[..outcome.wakes.count].iter().flatten() {
         let ptr = bootstrap::wait_status_ptr(*task);
@@ -2284,6 +2301,10 @@ fn finish_process(leader: u32, status: bootstrap::ProcessExit) -> u64 {
         if outcome.members & (1 << id) != 0 {
             sched::clear_task(id);
         }
+    }
+    #[cfg(feature = "sched-percpu-probe")]
+    if let Some((members, _)) = quiesced {
+        sched::clear_terminating(members);
     }
     if let Some(parent) = outcome.parent {
         notify_child_exit(parent, outcome.cookie, status);

@@ -63,7 +63,7 @@ mod queues {
 
     /// 发布：一次置 owner（只允许一次）并在需要时入队。失败不留下半发布状态。
     pub fn place(task: u32, cpu: usize, enqueue_task: bool) -> Result<(), ()> {
-        if !valid(task, cpu) {
+        if !valid(task, cpu) || crate::sched::is_terminating(task) {
             return Err(());
         }
         STATE.with_mut(|state| {
@@ -91,6 +91,9 @@ mod queues {
 
     /// 把一个已 Ready 的任务追加到其 owner 队列（唤醒路由）。
     pub fn wake(task: u32) -> bool {
+        if crate::sched::is_terminating(task) {
+            return false;
+        }
         STATE.with_mut(|state| {
             let slot = task as usize;
             if slot >= MAX_TASKS || state.owner[slot] == NO_CPU || state.queued[slot] {
@@ -252,6 +255,26 @@ mod queues {
             DEQ[cpu].load(Ordering::Relaxed),
         )
     }
+}
+
+/// STAB-1i：正在被进程组退出停止的 Task 位图；置位后不得再次进入用户态。
+static TERMINATING: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
+/// 标记一组 Task 进入停止/退出流程；之后的调度与唤醒都拒绝它们。
+#[cfg(feature = "sched-percpu-probe")]
+pub(crate) fn mark_terminating(mask: u32) {
+    TERMINATING.fetch_or(mask, core::sync::atomic::Ordering::SeqCst);
+}
+
+pub(crate) fn clear_terminating(mask: u32) {
+    TERMINATING.fetch_and(!mask, core::sync::atomic::Ordering::SeqCst);
+}
+
+#[cfg(feature = "sched-percpu-probe")]
+pub(crate) fn is_terminating(task: u32) -> bool {
+    task != 0
+        && (task as usize) < MAX_TASKS
+        && TERMINATING.load(core::sync::atomic::Ordering::SeqCst) & (1u32 << task) != 0
 }
 
 /// 每个 Task 的用户上下文；索引即 Task id。
@@ -679,6 +702,9 @@ fn activate_fs(task_id: u32) {
 ///
 /// 清理 root、内核栈、FS base、保存帧及阻塞接收缓冲指针。
 pub fn clear_task(task_id: u32) {
+    if (task_id as usize) < MAX_TASKS {
+        clear_terminating(1u32 << task_id);
+    }
     crate::signal::clear_task(task_id);
     crate::syscall::clear_blocked_call(task_id);
     if (task_id as usize) < MAX_TASKS {
@@ -711,7 +737,9 @@ pub fn pick_next(cur: u32) -> Option<u32> {
     let cpu = crate::cpu::local::current_index();
     loop {
         let task = queues::peek(cpu, cur)?;
-        if bootstrap::task_status(task) == Some(bootstrap::TaskStatus::Ready) {
+        if bootstrap::task_status(task) == Some(bootstrap::TaskStatus::Ready)
+            && !is_terminating(task)
+        {
             return Some(task);
         }
         queues::discard(task);
@@ -778,6 +806,23 @@ pub fn queue_cpu_stats(cpu: usize) -> (u32, u32) {
 #[cfg(feature = "sched-percpu-probe")]
 pub fn park_current(cpu: usize) -> ! {
     queues::release(current());
+    idle_for(cpu)
+}
+
+/// STAB-1i：把一个已置 terminating 的当前任务撤出本 CPU 后进入空闲循环。
+/// 被放弃的内核现场属于正在退出的任务，不再恢复。
+#[cfg(feature = "sched-percpu-probe")]
+pub fn park_terminating(cpu: usize) -> ! {
+    let cur = current();
+    queues::release(cur);
+    if let Some(root) = crate::user::kernel_root()
+        && crate::cpu::cr3_phys() != root
+    {
+        crate::cpu::write_cr3(root);
+    }
+    crate::tlb::record_current(cpu, 0, 0);
+    crate::tlb::drain_retired_roots();
+    crate::cpu::local::set_current_task(0);
     idle_for(cpu)
 }
 
@@ -918,7 +963,8 @@ pub fn idle_for(cpu: usize) -> ! {
         if let Some(next) = queues::peek(cpu, 0) {
             crate::sched_probe::note_stage(cpu, 21);
             crate::sched_probe::note_task(cpu, next);
-            let ready = bootstrap::task_status(next) == Some(bootstrap::TaskStatus::Ready);
+            let ready = bootstrap::task_status(next) == Some(bootstrap::TaskStatus::Ready)
+                && !is_terminating(next);
             crate::sched_probe::note_stage(cpu, 22);
             if ready && queues::take(next, cpu) {
                 crate::sched_probe::note_stage(cpu, 23);
@@ -1108,6 +1154,10 @@ pub fn resume(task_id: u32) -> ! {
     crate::sched_probe::note_resume(cpu);
     crate::sched_probe::note_stage(cpu, 6);
     assert_eq!(current(), task_id, "resume target must be the current task");
+    if is_terminating(task_id) {
+        // STAB-1i：组退出已置位；即使此前的内核路径仍尝试恢复，也不得再进用户态。
+        park_terminating(cpu);
+    }
     if let Some(top) = kstack_top(task_id) {
         crate::gdt::set_rsp0_for(cpu, top);
     }
@@ -1135,6 +1185,18 @@ mod tests {
 
     // Both tests mutate the same global deferred-frame queue.
     static DEFERRED_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// STAB-1i：成员位图置位后拒绝调度/唤醒，清除后恢复正常。
+    #[cfg(feature = "sched-percpu-probe")]
+    #[test]
+    fn terminating_mask_marks_only_the_requested_tasks_and_clears() {
+        mark_terminating(1 << 3);
+        assert!(is_terminating(3));
+        assert!(!is_terminating(4));
+        assert!(!is_terminating(0));
+        clear_terminating(1 << 3);
+        assert!(!is_terminating(3));
+    }
 
     #[test]
     fn wait_status_has_exact_int_width_and_clear_task_discards_pending_output() {

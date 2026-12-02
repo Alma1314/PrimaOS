@@ -97,7 +97,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（289）
+## report（290）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -389,6 +389,7 @@
 | [STAB-1f：跨 CPU 根 PML4 延迟回收](../superpowers/reports/2026-12-02-stab1f-root-retirement.md) | current | `docs/superpowers/reports/2026-12-02-stab1f-root-retirement.md` |
 | [STAB-1g：CS 感知的远程停核](../superpowers/reports/2026-12-02-stab1g-cs-aware-stop.md) | current | `docs/superpowers/reports/2026-12-02-stab1g-cs-aware-stop.md` |
 | [STAB-1h：停核 CS 门控负例与内核来源重试](../superpowers/reports/2026-12-02-stab1h-cs-gate-negative.md) | current | `docs/superpowers/reports/2026-12-02-stab1h-cs-gate-negative.md` |
+| [STAB-1i：进程组退出的终止标志与停核屏障](../superpowers/reports/2026-12-02-stab1i-termination-quiesce.md) | current | `docs/superpowers/reports/2026-12-02-stab1i-termination-quiesce.md` |
 | [STAB-2：抢占探针收尾等待自旋标记落盘](../superpowers/reports/2026-12-02-stab2-preempt-marker-settle.md) | current | `docs/superpowers/reports/2026-12-02-stab2-preempt-marker-settle.md` |
 
 ## spec（4）

@@ -325,7 +325,7 @@ pub fn inherit_lapic_window(dst_root: u64, src_root: u64, phys_offset: u64) {
 }
 
 /// STAB-1g：向 `cpu` 发送停核 IPI。
-#[cfg(feature = "shootdown-probe")]
+#[cfg(any(feature = "shootdown-probe", feature = "sched-percpu-probe"))]
 pub(crate) fn stop_cpu(cpu: usize) -> bool {
     let lapic = lapic_base();
     let apic = APIC_IDS.get(cpu).map_or(0, |id| id.load(Ordering::Relaxed));

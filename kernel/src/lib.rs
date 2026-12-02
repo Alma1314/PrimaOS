@@ -43,7 +43,7 @@ pub mod signal;
 pub mod smp;
 #[cfg(feature = "smp-probe")]
 pub mod smp_probe;
-#[cfg(feature = "shootdown-probe")]
+#[cfg(any(feature = "shootdown-probe", feature = "sched-percpu-probe"))]
 pub mod stop;
 pub mod syscall;
 #[cfg(test)]

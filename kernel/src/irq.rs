@@ -61,7 +61,7 @@ pub extern "C" fn dispatch(raw_line: u64, _cs: u64) {
         crate::tlb::irq_ack();
         return;
     }
-    #[cfg(feature = "shootdown-probe")]
+    #[cfg(any(feature = "shootdown-probe", feature = "sched-percpu-probe"))]
     if raw_line == 14 {
         crate::stop::interrupt(_cs);
         return;

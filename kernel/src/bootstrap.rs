@@ -9965,6 +9965,23 @@ pub fn thread_exit_unmap(
     })
 }
 
+/// STAB-1i：进程组退出前的成员位图（leader 位 + 线程成员）。
+pub fn process_members(leader: u32) -> Option<u32> {
+    BOOTSTRAP_STATE.with(|slot| {
+        let state = slot.as_ref()?;
+        if !state.tasks.is_live(leader) {
+            return None;
+        }
+        match state.process_of(leader) {
+            Some(process) => {
+                let process = state.processes.find(process)?;
+                (process.leader == leader).then_some(process.threads)
+            }
+            None => Some(1u32 << leader),
+        }
+    })
+}
+
 pub fn terminate_process(
     leader: u32,
     status: ProcessExit,
