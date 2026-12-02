@@ -276,6 +276,13 @@ extern "C" fn ap_entry(index: u32) -> ! {
             prima_ostd::arch::wait_for_interrupt();
         }
     }
+    // STAB-1d：受控共享 root 矩阵；AP 在自旋内确认 shootdown。
+    #[cfg(feature = "shootdown-probe")]
+    if ready {
+        enable_lapic(LAPIC_BASE.load(Ordering::Relaxed));
+        crate::tlb::mark_online(index as usize);
+        crate::shootdown_probe::ap_run(index as usize);
+    }
     crate::tlb::mark_online(index as usize);
     loop {
         prima_ostd::arch::hlt();

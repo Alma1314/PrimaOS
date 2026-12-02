@@ -166,6 +166,31 @@ pub(crate) fn run_bios_tlb(image: &Path, smp: u8, round: u32) -> Result<(), Stri
     Ok(())
 }
 
+/// STAB-1d: controlled shared-root real-path shootdown matrix.
+pub(crate) fn run_bios_shootdown(image: &Path, smp: u8, round: u32) -> Result<(), String> {
+    let output = run_captured_with(qemu_args_shootdown(image, smp), TEST_TIMEOUT)?;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    std::fs::write(
+        root.join(format!("target/prima-os/SHOOTDOWN-{smp}-{round}.log")),
+        &output.stdout,
+    )
+    .map_err(|error| format!("could not preserve shootdown witness: {error}"))?;
+    validate_exit_code(output.status.code(), SUCCESS_EXIT_CODE)
+        .map_err(|error| with_output(error, &output))?;
+    protocol::validate_shootdown(&output.stdout, smp)
+        .map_err(|error| with_output(error, &output))?;
+    println!(
+        "PASS SHOOTDOWN smp={smp} round={round} stale_pre={} fresh_post={} late_ack={} \
+         duplicate_ignored={} ack_timeout=1 switch_safe={}",
+        smp - 1,
+        smp - 1,
+        smp - 1,
+        smp - 1,
+        smp - 1
+    );
+    Ok(())
+}
+
 /// GS-3：`-smp 2/4` 下每 CPU 经 `%gs` 自识别。镜像在见证后立即退出，故只校验
 /// SMP 事件序列与 `SMP|gs=` 行，不跑完整启动/用户-phase 校验器（见报告范围说明）。
 pub(crate) fn run_bios_gs3(image: &Path, smp: u8, round: u32) -> Result<(), String> {
@@ -269,6 +294,12 @@ fn qemu_args_sched(image: &Path, smp: u8) -> Vec<OsString> {
         args[index + 1] = OsString::from("tcg,thread=multi");
     }
     args
+}
+
+/// STAB-1d：目标 AP 自旋确认 shootdown，需每 vCPU 一个宿主线程，
+/// 否则单线程 TCG 会饿死发起方或目标。
+fn qemu_args_shootdown(image: &Path, smp: u8) -> Vec<OsString> {
+    qemu_args_sched(image, smp)
 }
 
 /// WIN-M2 bounded ring3 prototype: the supervisor exits through the debug port

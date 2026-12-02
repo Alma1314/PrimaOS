@@ -174,7 +174,8 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                                         protocol::smp_aps(aps, aps + 1);
                                                         #[cfg(all(
                                                             feature = "gs3-probe",
-                                                            not(feature = "entry-percpu-probe")
+                                                            not(feature = "entry-percpu-probe"),
+                                                            not(feature = "shootdown-probe")
                                                         ))]
                                                         {
                                                             let witness = kernel::smp::gs_witness(
@@ -237,6 +238,8 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                                                 kernel::tlb::service_pending,
                                                             );
                                                         }
+                                                        #[cfg(feature = "shootdown-probe")]
+                                                        kernel::shootdown_probe::note_aps(aps);
                                                         #[cfg(all(
                                                             feature = "entry-percpu-probe",
                                                             not(feature = "sched-percpu-probe")
@@ -561,9 +564,44 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                                 kernel::preempt::timestamp_hz().unwrap(),
                                             );
                                         }
-                                        #[cfg(feature = "sched-percpu-probe")]
+                                        #[cfg(feature = "shootdown-probe")]
+                                        {
+                                            kernel::tlb::activate();
+                                            prima_ostd::sync::set_spin_hook(
+                                                kernel::tlb::service_pending,
+                                            );
+                                            match kernel::shootdown_probe::run(offset) {
+                                                Ok(witness)
+                                                    if kernel::shootdown_probe::evidence_ok(
+                                                        &witness,
+                                                    ) =>
+                                                {
+                                                    protocol::shootdown_ready(&witness);
+                                                    protocol::smp_pass();
+                                                    serial::flush();
+                                                    qemu::exit(qemu::SUCCESS)
+                                                }
+                                                Ok(_) => {
+                                                    protocol::smp_fail("shootdown-mismatch");
+                                                    serial::flush();
+                                                    qemu::exit(qemu::PANIC)
+                                                }
+                                                Err(reason) => {
+                                                    protocol::smp_fail(reason);
+                                                    serial::flush();
+                                                    qemu::exit(qemu::PANIC)
+                                                }
+                                            }
+                                        }
+                                        #[cfg(all(
+                                            not(feature = "shootdown-probe"),
+                                            feature = "sched-percpu-probe"
+                                        ))]
                                         kernel::sched_probe::setup_and_enter(offset);
-                                        #[cfg(not(feature = "sched-percpu-probe"))]
+                                        #[cfg(all(
+                                            not(feature = "shootdown-probe"),
+                                            not(feature = "sched-percpu-probe")
+                                        ))]
                                         kernel::user::enter();
                                     }
                                 }

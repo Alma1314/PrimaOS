@@ -97,7 +97,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（284）
+## report（285）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -384,6 +384,7 @@
 | [STAB-1a：TLB shootdown 协议基础设施与每 CPU 根快照](../superpowers/reports/2026-12-02-stab1a-tlb-protocol.md) | current | `docs/superpowers/reports/2026-12-02-stab1a-tlb-protocol.md` |
 | [STAB-1b：真实映射与 COW 路径接入 TLB shootdown](../superpowers/reports/2026-12-02-stab1b-shootdown-integration.md) | current | `docs/superpowers/reports/2026-12-02-stab1b-shootdown-integration.md` |
 | [STAB-1c：fork/exec/exit 与用户输出路径接入 TLB shootdown](../superpowers/reports/2026-12-02-stab1c-fork-exec-exit.md) | current | `docs/superpowers/reports/2026-12-02-stab1c-fork-exec-exit.md` |
+| [STAB-1d：受控共享 root 的真实路径 shootdown 矩阵](../superpowers/reports/2026-12-02-stab1d-shared-root-matrix.md) | current | `docs/superpowers/reports/2026-12-02-stab1d-shared-root-matrix.md` |
 | [STAB-2：抢占探针收尾等待自旋标记落盘](../superpowers/reports/2026-12-02-stab2-preempt-marker-settle.md) | current | `docs/superpowers/reports/2026-12-02-stab2-preempt-marker-settle.md` |
 
 ## spec（4）

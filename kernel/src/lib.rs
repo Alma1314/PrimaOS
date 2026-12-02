@@ -35,6 +35,8 @@ pub mod rights;
 pub mod sched;
 #[cfg(feature = "sched-percpu-probe")]
 pub mod sched_probe;
+#[cfg(feature = "shootdown-probe")]
+pub mod shootdown_probe;
 #[doc(hidden)]
 pub mod signal;
 #[cfg(feature = "smp-ap")]

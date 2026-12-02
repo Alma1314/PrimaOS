@@ -52,6 +52,14 @@ static REQ_PAGES: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS
 static SERIAL: AtomicBool = AtomicBool::new(false);
 /// 启动期关闭：GS 区/AP 尚未就绪时不允许读 `%gs` 或发 IPI。
 static ACTIVE: AtomicBool = AtomicBool::new(false);
+/// STAB-1d 探针：抑制这些 CPU 的确认（缺确认反例）。
+#[cfg(feature = "shootdown-probe")]
+static PROBE_SUPPRESS: AtomicU32 = AtomicU32::new(0);
+/// STAB-1d 探针：对这些 CPU 的下一份重复投递计数一次。
+#[cfg(feature = "shootdown-probe")]
+static PROBE_DUP_ARM: AtomicU32 = AtomicU32::new(0);
+#[cfg(feature = "shootdown-probe")]
+static PROBE_DUP: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
 
 /// 写 CR3 后记录本 CPU 的根（单核与每 CPU 调度路径共用）。
 pub(crate) fn record_current(cpu: usize, _task: u32, root: u64) {
@@ -196,13 +204,30 @@ pub fn service_pending() {
         return;
     }
     let request = REQUEST[cpu].load(Ordering::Acquire);
-    if !should_service(request, SEEN[cpu].load(Ordering::Acquire)) {
+    let seen = SEEN[cpu].load(Ordering::Acquire);
+    #[cfg(feature = "shootdown-probe")]
+    {
+        let bit = 1u32 << cpu;
+        if request != 0
+            && !should_service(request, seen)
+            && PROBE_DUP_ARM.load(Ordering::Acquire) & bit != 0
+        {
+            PROBE_DUP[cpu].fetch_add(1, Ordering::SeqCst);
+            PROBE_DUP_ARM.fetch_and(!bit, Ordering::AcqRel);
+        }
+    }
+    if !should_service(request, seen) {
         return;
     }
     let base = REQ_BASE[cpu].load(Ordering::Relaxed);
     let pages = REQ_PAGES[cpu].load(Ordering::Relaxed) as usize;
     for page in 0..pages.min(MAX_RANGE_PAGES) {
         prima_ostd::arch::invlpg(base + page as u64 * crate::mem::FRAME_SIZE);
+    }
+    #[cfg(feature = "shootdown-probe")]
+    if PROBE_SUPPRESS.load(Ordering::Acquire) & (1u32 << cpu) != 0 {
+        // 缺确认反例：执行失效但不推进 SEEN/ACK；解除后可补确认。
+        return;
     }
     SEEN[cpu].store(request, Ordering::Release);
     ACK[cpu].store(request, Ordering::Release);
@@ -245,6 +270,13 @@ pub(crate) fn issue(mask: u32, base: u64, pages: usize) {
     if mask == 0 {
         return;
     }
+    if !issue_inner(mask, base, pages, POLL_LIMIT).0 {
+        panic!("tlb shootdown timeout targets={mask:#x}");
+    }
+}
+
+/// 发布并等待；返回 `(是否全部确认, ticket)`。探针用较短上限观察缺确认。
+fn issue_inner(mask: u32, base: u64, pages: usize, limit: u32) -> (bool, u64) {
     assert!(
         pages != 0 && pages <= MAX_RANGE_PAGES,
         "tlb shootdown range invalid"
@@ -265,7 +297,7 @@ pub(crate) fn issue(mask: u32, base: u64, pages: usize) {
         }
     }
     let mut spins = 0u32;
-    loop {
+    let complete = loop {
         let mut acks = [0u64; MAX_CPUS];
         let mut count = 0;
         for (cpu, ack) in ACK.iter().enumerate() {
@@ -275,16 +307,17 @@ pub(crate) fn issue(mask: u32, base: u64, pages: usize) {
             }
         }
         if ticket_complete(ticket, &acks[..count]) {
-            break;
+            break true;
         }
-        if spins >= POLL_LIMIT {
-            panic!("tlb shootdown timeout targets={mask:#x} ticket={ticket}");
+        if spins >= limit {
+            break false;
         }
         service_pending();
         core::hint::spin_loop();
         spins += 1;
-    }
+    };
     SERIAL.store(false, Ordering::Release);
+    (complete, ticket)
 }
 
 fn acquire_serial() {
@@ -314,6 +347,67 @@ fn send_one(cpu: usize) -> bool {
         let _ = cpu;
         false
     }
+}
+
+/// STAB-1d：抑制/恢复目标 CPU 的确认。
+#[cfg(feature = "shootdown-probe")]
+pub(crate) fn probe_suppress(enable: bool, mask: u32) {
+    let mut current = PROBE_SUPPRESS.load(Ordering::Acquire);
+    loop {
+        let next = if enable {
+            current | mask
+        } else {
+            current & !mask
+        };
+        match PROBE_SUPPRESS.compare_exchange(current, next, Ordering::AcqRel, Ordering::Acquire) {
+            Ok(_) => return,
+            Err(actual) => current = actual,
+        }
+    }
+}
+
+/// STAB-1d：对目标 CPU 的下一次“无新 ticket”投递计数一次。
+#[cfg(feature = "shootdown-probe")]
+pub(crate) fn probe_arm_duplicate(mask: u32) {
+    PROBE_DUP_ARM.fetch_or(mask, Ordering::AcqRel);
+}
+
+#[cfg(feature = "shootdown-probe")]
+pub(crate) fn probe_duplicates(cpu: usize) -> u32 {
+    PROBE_DUP.get(cpu).map_or(0, |n| n.load(Ordering::SeqCst))
+}
+
+/// STAB-1d：有界发布；返回 `(是否确认, ticket)`。
+#[cfg(feature = "shootdown-probe")]
+pub(crate) fn probe_issue(mask: u32, base: u64, pages: usize, limit: u32) -> (bool, u64) {
+    if mask == 0 {
+        return (true, 0);
+    }
+    issue_inner(mask, base, pages, limit)
+}
+
+/// STAB-1d：等待被延迟的确认到达。
+#[cfg(feature = "shootdown-probe")]
+pub(crate) fn probe_wait_ack(cpu: usize, ticket: u64, limit: u32) -> bool {
+    let mut spins = 0u32;
+    while spins < limit {
+        if acked(
+            ticket,
+            ACK.get(cpu).map_or(0, |a| a.load(Ordering::Acquire)),
+        ) {
+            return true;
+        }
+        service_pending();
+        core::hint::spin_loop();
+        spins += 1;
+    }
+    false
+}
+
+/// STAB-1d：不改变 ticket，只重投一次 IPI（重复投递反例）。
+#[cfg(feature = "shootdown-probe")]
+pub(crate) fn probe_redeliver(cpu: usize) -> bool {
+    send_one(cpu)
 }
 
 #[cfg(test)]

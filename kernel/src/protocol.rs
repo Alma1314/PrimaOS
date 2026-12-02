@@ -35,6 +35,28 @@ pub(crate) fn tlb_ready(witness: &kernel::tlb_probe::TlbWitness) {
     serial::write_bytes(b";PASS\r\n");
 }
 
+/// STAB-1d：受控共享 root 的真实路径矩阵见证。
+#[cfg(feature = "shootdown-probe")]
+pub(crate) fn shootdown_ready(witness: &kernel::shootdown_probe::Witness) {
+    serial::write_bytes(b"SMP|shootdown=cpus=");
+    write_u32(witness.cpus);
+    serial::write_bytes(b";rounds=");
+    write_u32(witness.rounds);
+    serial::write_bytes(b";stale_pre=");
+    write_u32(witness.stale_pre);
+    serial::write_bytes(b";fresh_post=");
+    write_u32(witness.fresh_post);
+    serial::write_bytes(b";late_ack=");
+    write_u32(witness.late_ack);
+    serial::write_bytes(b";duplicate_ignored=");
+    write_u32(witness.duplicate_ignored);
+    serial::write_bytes(b";ack_timeout=");
+    write_u32(witness.ack_timeout);
+    serial::write_bytes(b";switch_safe=");
+    write_u32(witness.switch_safe);
+    serial::write_bytes(b";PASS\r\n");
+}
+
 pub(crate) fn boot_start() {
     write_event("boot_start", "ok");
 }
@@ -100,7 +122,11 @@ pub(crate) fn smp_pass() {
 }
 
 /// GS-3：每 CPU GS 区的 `-smp` 见证（四个计数 + PASS）。
-#[cfg(all(feature = "gs3-probe", not(feature = "entry-percpu-probe")))]
+#[cfg(all(
+    feature = "gs3-probe",
+    not(feature = "entry-percpu-probe"),
+    not(feature = "shootdown-probe")
+))]
 pub(crate) fn gs3_ready(witness: &kernel::smp::GsWitness) {
     serial::write_bytes(b"SMP|gs=cpus=");
     write_u32(witness.cpus);
@@ -124,7 +150,11 @@ pub(crate) fn gs3_fail(reason: &str) {
 }
 
 /// GS-3 诊断行：每 CPU 实际测到的 `(索引, GS 基址, %gs APIC ID, CPUID APIC ID)`。
-#[cfg(all(feature = "gs3-probe", not(feature = "entry-percpu-probe")))]
+#[cfg(all(
+    feature = "gs3-probe",
+    not(feature = "entry-percpu-probe"),
+    not(feature = "shootdown-probe")
+))]
 pub(crate) fn gs3_progress(
     indexes: &[u32; 4],
     bases: &[u64; 4],

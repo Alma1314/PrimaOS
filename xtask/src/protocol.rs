@@ -6848,6 +6848,71 @@ pub(crate) fn validate_tlb(output: &str, smp: u8) -> Result<(), String> {
     validate_gs3(&base.join("\n"), smp)
 }
 
+/// STAB-1d：受控共享 root 的真实路径矩阵。每个 AP 必须从旧翻译观察到新映射；
+/// 缺确认一次、延迟确认、重复投递忽略与换根安全各等于 AP 数。
+pub(crate) fn validate_shootdown(output: &str, smp: u8) -> Result<(), String> {
+    if !matches!(smp, 2 | 4) {
+        return Err("shootdown matrix supports only 2/4 vCPUs".to_owned());
+    }
+    let rounds = u64::from(smp - 1);
+    let mut found = false;
+    let mut final_pass = false;
+    for line in output.lines().map(str::trim) {
+        if let Some(rest) = line.strip_prefix("SMP|shootdown=") {
+            if found {
+                return Err("shootdown requires exactly one witness".to_owned());
+            }
+            let (mut cpus, mut got_rounds) = (None, None);
+            let (mut stale, mut fresh, mut late) = (None, None, None);
+            let (mut duplicate, mut timeout, mut switched) = (None, None, None);
+            let mut passed = false;
+            for field in rest.split(';') {
+                if field == "PASS" {
+                    passed = true;
+                    continue;
+                }
+                let (key, value) = field
+                    .split_once('=')
+                    .ok_or_else(|| "malformed shootdown field".to_owned())?;
+                let parsed = parse_decimal(value, key)?;
+                match key {
+                    "cpus" => cpus = Some(parsed),
+                    "rounds" => got_rounds = Some(parsed),
+                    "stale_pre" => stale = Some(parsed),
+                    "fresh_post" => fresh = Some(parsed),
+                    "late_ack" => late = Some(parsed),
+                    "duplicate_ignored" => duplicate = Some(parsed),
+                    "ack_timeout" => timeout = Some(parsed),
+                    "switch_safe" => switched = Some(parsed),
+                    _ => return Err(format!("unknown shootdown field: {key}")),
+                }
+            }
+            if !passed
+                || cpus != Some(u64::from(smp))
+                || got_rounds != Some(rounds)
+                || stale != Some(rounds)
+                || fresh != Some(rounds)
+                || late != Some(rounds)
+                || duplicate != Some(rounds)
+                || timeout != Some(1)
+                || switched != Some(rounds)
+            {
+                return Err("shootdown witness does not match the required counts".to_owned());
+            }
+            found = true;
+        } else if line == "SMP|PASS" {
+            if !found {
+                return Err("shootdown witness must precede final PASS".to_owned());
+            }
+            final_pass = true;
+        }
+    }
+    if !found || !final_pass {
+        return Err("missing shootdown witness or final PASS".to_owned());
+    }
+    Ok(())
+}
+
 /// GS-1：ring3 用户 GS 探针见证必须逐字段匹配，且恰好一条 `GS|PASS`。
 ///
 /// 期望：两任务各读到自己的魔数（不串扰）、非规范值得到 `EINVAL`、切换与 `syscall`

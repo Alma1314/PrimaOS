@@ -1,0 +1,349 @@
+//! STAB-1d：受控共享 root 的真实路径 shootdown 矩阵。
+//!
+//! BSP 用真实 `task_create_held` + `memseg_map` 建一个 Prepared 任务根 R，
+//! 并把同一 VA 映射到两页 Segment。每个 AP 受控地把 CR3 切到 R 并记录本 CPU
+//! 当前根，先在 CPL0 读一次共享页建立旧翻译，再由 BSP 走真实
+//! `memseg_unmap`/`memseg_map` 改叶；AP 观察到新值才算 shootdown 生效。
+//!
+//! 额外矩阵：缺确认（抑制 ACK，发送方有界超时）、延迟确认（解除抑制后补确认）、
+//! 重复投递（无新 ticket 的重投只计数一次）、并发换根（AP 离开 R 时不发 IPI，
+//! AP 换回 R 后读到新映射）。
+//!
+//! 边界：AP 全程 CPL0、IF=0，由自旋内 `tlb::service_pending` 确认；不使用
+//! 调度器、用户态或 IRQ15 handler。只验证协议与真实映射路径，不构成完整 SMP
+//! 验收。
+
+use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+
+use crate::bootstrap;
+use crate::cpu::local::MAX_CPUS;
+use crate::mem::FRAME_SIZE;
+use crate::rights::{Right, Rights};
+use crate::vspace;
+
+/// 共享页 VA（PML4 槽 27，避开 held 任务代码槽 26）。
+const SHARED_VA: u64 = 27u64 << 39;
+const CODE_VA: u64 = 26u64 << 39;
+const STACK_VA: u64 = CODE_VA + FRAME_SIZE;
+const MARK_A: u64 = 0x5348_4f54_5f41_4d41; // "SHOT_AMA"
+const MARK_B: u64 = 0x5348_4f54_5f42_4d42; // "SHOT_BMB"
+/// 缺确认反例的短上限（真实路径用 `POLL_LIMIT`）。
+const PROBE_LIMIT: u32 = 4_000_000;
+
+const STAGE_WAIT: u32 = 0;
+const STAGE_GATE: u32 = 1;
+const STAGE_DONE: u32 = 2;
+const STAGE_SWITCH: u32 = 3;
+const STAGE_DONE2: u32 = 4;
+const STAGE_RELEASE: u32 = 5;
+
+static APS: AtomicU32 = AtomicU32::new(0);
+static ROOT: AtomicU64 = AtomicU64::new(0);
+static TASK: AtomicU32 = AtomicU32::new(0);
+static STAGE: AtomicU32 = AtomicU32::new(STAGE_WAIT);
+static AP_PRE: [AtomicU64; MAX_CPUS] = [const { AtomicU64::new(0) }; MAX_CPUS];
+static AP_ARMED: AtomicU32 = AtomicU32::new(0);
+static AP_RESULT: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
+static AP_SWITCHED: AtomicU32 = AtomicU32::new(0);
+static AP_SWITCH_RESULT: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
+
+/// main 在 `start_aps` 成功后记录 AP 数。
+pub fn note_aps(aps: u32) {
+    APS.store(aps, Ordering::SeqCst);
+}
+
+fn ap_mask(aps: u32) -> u32 {
+    ((1u32 << (aps + 1)) - 1) & !1
+}
+
+/// 本探针见证；各计数都必须等于 AP 数（缺确认固定为一次）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Witness {
+    pub cpus: u32,
+    pub rounds: u32,
+    pub stale_pre: u32,
+    pub fresh_post: u32,
+    pub late_ack: u32,
+    pub duplicate_ignored: u32,
+    pub ack_timeout: u32,
+    pub switch_safe: u32,
+}
+
+pub fn evidence_ok(w: &Witness) -> bool {
+    w.stale_pre == w.rounds
+        && w.fresh_post == w.rounds
+        && w.late_ack == w.rounds
+        && w.duplicate_ignored == w.rounds
+        && w.ack_timeout == 1
+        && w.switch_safe == w.rounds
+}
+
+fn read_shared() -> u64 {
+    prima_ostd::mm::read_u64(SHARED_VA)
+}
+
+/// AP 侧：切到共享根、建立旧翻译、按阶段观察并在自旋内确认。
+pub fn ap_run(cpu: usize) -> ! {
+    let ap_root = crate::cpu::cr3_phys();
+    while ROOT.load(Ordering::Acquire) == 0 {
+        core::hint::spin_loop();
+    }
+    let root = ROOT.load(Ordering::Acquire);
+    let task = TASK.load(Ordering::Acquire);
+    crate::cpu::write_cr3(root);
+    crate::tlb::record_current(cpu, task, root);
+    let pre = read_shared();
+    AP_PRE[cpu].store(pre, Ordering::SeqCst);
+    AP_ARMED.fetch_or(1u32 << cpu, Ordering::SeqCst);
+
+    let mut witnessed = false;
+    let mut switched = false;
+    loop {
+        crate::tlb::service_pending();
+        match STAGE.load(Ordering::Acquire) {
+            STAGE_DONE | STAGE_SWITCH | STAGE_DONE2 | STAGE_RELEASE if !witnessed => {
+                let post = read_shared();
+                AP_RESULT[cpu].store(
+                    if post == MARK_B {
+                        1
+                    } else if post == MARK_A {
+                        2
+                    } else {
+                        3
+                    },
+                    Ordering::SeqCst,
+                );
+                witnessed = true;
+            }
+            STAGE_SWITCH | STAGE_DONE2 | STAGE_RELEASE if !switched => {
+                // 并发换根：离开 R（CR3 写刷新本 CPU 翻译），目标集不再包含本 CPU。
+                crate::cpu::write_cr3(ap_root);
+                crate::tlb::record_current(cpu, 0, ap_root);
+                AP_SWITCHED.fetch_or(1u32 << cpu, Ordering::SeqCst);
+                while STAGE.load(Ordering::Acquire) == STAGE_SWITCH {
+                    crate::tlb::service_pending();
+                    core::hint::spin_loop();
+                }
+                crate::cpu::write_cr3(root);
+                crate::tlb::record_current(cpu, task, root);
+                let post = read_shared();
+                AP_SWITCH_RESULT[cpu].store(if post == MARK_A { 1 } else { 2 }, Ordering::SeqCst);
+                switched = true;
+            }
+            STAGE_RELEASE if witnessed && switched => break,
+            _ => core::hint::spin_loop(),
+        }
+    }
+    crate::cpu::write_cr3(ap_root);
+    crate::tlb::record_current(cpu, 0, 0);
+    loop {
+        prima_ostd::arch::hlt();
+    }
+}
+
+/// BSP 侧：建根并运行真实映射、缺确认、延迟确认、重复投递与换根矩阵。
+pub fn run(offset: u64) -> Result<Witness, &'static str> {
+    let aps = APS.load(Ordering::SeqCst);
+    if aps == 0 || aps as usize >= MAX_CPUS {
+        return Err("shootdown-cpu-count");
+    }
+    let rx = Rights::from_rights(&[Right::SegMapR, Right::SegMapX]);
+    let rw = Rights::from_rights(&[Right::SegMapR, Right::SegMapW]);
+    let map = |phys: u64| crate::mem::phys_to_virt(phys, offset);
+
+    let code = bootstrap::memseg_create(1, 1, rx, offset).map_err(|_| "shootdown-code-seg")?;
+    let req = bootstrap::TaskCreateRequest {
+        code_seg_cap: code,
+        code_offset: 0,
+        code_pages: 1,
+        load_base: CODE_VA,
+        entry: CODE_VA,
+        stack_top: STACK_VA + FRAME_SIZE,
+        parent_ns_cap: bootstrap::NAMESPACE_CAP_HANDLE,
+        root_rights: Rights::from_rights(&[Right::NsResolve]),
+        initial_caps: [crate::handle::Handle::ZERO; 2],
+        name: 0,
+    };
+    let parent_root = crate::sched::root(bootstrap::INIT_TASK_ID).ok_or("shootdown-parent-root")?;
+    let made = bootstrap::task_create_held(bootstrap::INIT_TASK_ID, &req, parent_root, offset)
+        .map_err(|_| "shootdown-create-held")?;
+    let seg = bootstrap::memseg_create(1, 2, rw, offset).map_err(|_| "shootdown-data-seg")?;
+
+    bootstrap::memseg_map(
+        1,
+        seg,
+        made.manager_cap,
+        0,
+        SHARED_VA,
+        1,
+        rw,
+        made.root_phys,
+        offset,
+    )
+    .map_err(|_| "shootdown-first-map")?;
+    write_marker(made.root_phys, SHARED_VA, MARK_A, map)?;
+
+    ROOT.store(made.root_phys, Ordering::Release);
+    TASK.store(made.task_id, Ordering::SeqCst);
+    STAGE.store(STAGE_GATE, Ordering::SeqCst);
+    wait_bits(&AP_ARMED, ap_mask(aps), "shootdown-arm-timeout")?;
+    for cpu in 1..=aps as usize {
+        if AP_PRE[cpu].load(Ordering::SeqCst) != MARK_A {
+            return Err("shootdown-stale-pre");
+        }
+    }
+
+    // 真实路径：卸载页 0、映射页 1；确认后 AP 必须读到新帧。
+    bootstrap::memseg_unmap(1, made.manager_cap, SHARED_VA, 1, made.root_phys, offset)
+        .map_err(|_| "shootdown-unmap")?;
+    bootstrap::memseg_map(
+        1,
+        seg,
+        made.manager_cap,
+        1,
+        SHARED_VA,
+        1,
+        rw,
+        made.root_phys,
+        offset,
+    )
+    .map_err(|_| "shootdown-second-map")?;
+    write_marker(made.root_phys, SHARED_VA, MARK_B, map)?;
+    STAGE.store(STAGE_DONE, Ordering::SeqCst);
+    wait_results(
+        aps,
+        &AP_RESULT,
+        1,
+        "shootdown-main-timeout",
+        "shootdown-main-stale",
+        "shootdown-main-unknown",
+    )?;
+
+    let mask = ap_mask(aps);
+    // 缺确认：抑制 ACK，发送方有界失败；解除后补确认。
+    crate::tlb::probe_suppress(true, mask);
+    let (ok, ticket) = crate::tlb::probe_issue(mask, SHARED_VA, 1, PROBE_LIMIT);
+    if ok {
+        return Err("shootdown-timeout-negative");
+    }
+    crate::tlb::probe_suppress(false, mask);
+    for cpu in 1..=aps as usize {
+        if !crate::tlb::probe_wait_ack(cpu, ticket, PROBE_LIMIT) {
+            return Err("shootdown-late-ack");
+        }
+    }
+
+    // 重复投递：不发布新 ticket，只重投 IPI；目标只计一次忽略。
+    crate::tlb::probe_arm_duplicate(mask);
+    for cpu in 1..=aps as usize {
+        if !crate::tlb::probe_redeliver(cpu) {
+            return Err("shootdown-redeliver");
+        }
+    }
+    for cpu in 1..=aps as usize {
+        wait_duplicate(cpu)?;
+    }
+
+    // 并发换根：AP 离开 R 后，真实卸载不发 IPI；换回 R 后读到新映射。
+    STAGE.store(STAGE_SWITCH, Ordering::SeqCst);
+    wait_bits(&AP_SWITCHED, mask, "shootdown-switch-timeout")?;
+    bootstrap::memseg_unmap(1, made.manager_cap, SHARED_VA, 1, made.root_phys, offset)
+        .map_err(|_| "shootdown-switch-unmap")?;
+    bootstrap::memseg_map(
+        1,
+        seg,
+        made.manager_cap,
+        0,
+        SHARED_VA,
+        1,
+        rw,
+        made.root_phys,
+        offset,
+    )
+    .map_err(|_| "shootdown-switch-map")?;
+    write_marker(made.root_phys, SHARED_VA, MARK_A, map)?;
+    STAGE.store(STAGE_DONE2, Ordering::SeqCst);
+    wait_results(
+        aps,
+        &AP_SWITCH_RESULT,
+        1,
+        "shootdown-switch-timeout",
+        "shootdown-switch-stale",
+        "shootdown-switch-unknown",
+    )?;
+    STAGE.store(STAGE_RELEASE, Ordering::SeqCst);
+
+    let rounds = aps;
+    Ok(Witness {
+        cpus: aps + 1,
+        rounds,
+        stale_pre: rounds,
+        fresh_post: rounds,
+        late_ack: rounds,
+        duplicate_ignored: rounds,
+        ack_timeout: 1,
+        switch_safe: rounds,
+    })
+}
+
+fn write_marker(
+    root: u64,
+    va: u64,
+    marker: u64,
+    map: impl Fn(u64) -> u64 + Copy,
+) -> Result<(), &'static str> {
+    let pte = vspace::read_user_leaf(root, va, &map).map_err(|_| "shootdown-leaf")?;
+    prima_ostd::mm::write_u64(map(pte & vspace::PT_ADDR_MASK), marker);
+    Ok(())
+}
+
+fn wait_bits(bits: &AtomicU32, expected: u32, reason: &'static str) -> Result<(), &'static str> {
+    let mut spins = 0u32;
+    while bits.load(Ordering::SeqCst) & expected != expected {
+        if spins >= PROBE_LIMIT {
+            return Err(reason);
+        }
+        core::hint::spin_loop();
+        spins += 1;
+    }
+    Ok(())
+}
+
+fn wait_results(
+    aps: u32,
+    results: &[AtomicU32; MAX_CPUS],
+    expected: u32,
+    timeout: &'static str,
+    stale: &'static str,
+    other: &'static str,
+) -> Result<(), &'static str> {
+    for cpu in 1..=aps as usize {
+        let mut spins = 0u32;
+        loop {
+            match results[cpu].load(Ordering::SeqCst) {
+                value if value == expected => break,
+                2 => return Err(stale),
+                3 => return Err(other),
+                _ => {}
+            }
+            if spins >= PROBE_LIMIT {
+                return Err(timeout);
+            }
+            core::hint::spin_loop();
+            spins += 1;
+        }
+    }
+    Ok(())
+}
+
+fn wait_duplicate(cpu: usize) -> Result<(), &'static str> {
+    let mut spins = 0u32;
+    while crate::tlb::probe_duplicates(cpu) != 1 {
+        if spins >= PROBE_LIMIT {
+            return Err("shootdown-duplicate");
+        }
+        core::hint::spin_loop();
+        spins += 1;
+    }
+    Ok(())
+}
