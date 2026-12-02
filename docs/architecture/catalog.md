@@ -97,7 +97,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（294）
+## report（295）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -395,6 +395,7 @@
 | [STAB-2：抢占探针收尾等待自旋标记落盘](../superpowers/reports/2026-12-02-stab2-preempt-marker-settle.md) | current | `docs/superpowers/reports/2026-12-02-stab2-preempt-marker-settle.md` |
 | [STAB-1l：跨任务输出 COW 的远程失效](../superpowers/reports/2026-12-03-stab1l-output-cow-shootdown.md) | current | `docs/superpowers/reports/2026-12-03-stab1l-output-cow-shootdown.md` |
 | [STAB-1m：退休根在 CPU 仍持有时的滞留负例](../superpowers/reports/2026-12-03-stab1m-retired-root-hold.md) | current | `docs/superpowers/reports/2026-12-03-stab1m-retired-root-hold.md` |
+| [STAB-1n：终止位对发布与唤醒的门控](../superpowers/reports/2026-12-03-stab1n-termination-gate.md) | current | `docs/superpowers/reports/2026-12-03-stab1n-termination-gate.md` |
 
 ## spec（4）
 

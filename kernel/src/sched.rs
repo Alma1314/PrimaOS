@@ -960,7 +960,11 @@ pub fn idle_for(cpu: usize) -> ! {
             // STAB-1j/1k：全部原有阶段完成后跑跨 CPU 组退出的正例与超时负例，再收尾。
             crate::sched_probe::advance_exit();
             crate::sched_probe::advance_stopperr();
-            if crate::sched_probe::exit_ready() && crate::sched_probe::stopperr_ready() {
+            crate::sched_probe::advance_termgate();
+            if crate::sched_probe::exit_ready()
+                && crate::sched_probe::stopperr_ready()
+                && crate::sched_probe::termgate_ready()
+            {
                 crate::sched_probe::finalize();
             }
         }

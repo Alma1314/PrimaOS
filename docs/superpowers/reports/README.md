@@ -15,6 +15,7 @@ updated: 2026-12-02
 
 | 日期 | 报告/链入口 |
 |---|---|
+| 2026-12-03 | [STAB-1n 终止位对发布与唤醒的门控](2026-12-03-stab1n-termination-gate.md) |
 | 2026-12-03 | [STAB-1m 退休根在 CPU 仍持有时的滞留负例](2026-12-03-stab1m-retired-root-hold.md) |
 | 2026-12-03 | [STAB-1l 跨任务输出 COW 的远程失效](2026-12-03-stab1l-output-cow-shootdown.md) |
 | 2026-12-02 | [STAB-1k 内核长路径成员的屏障超时与 EAGAIN 重试](2026-12-02-stab1k-quiesce-timeout-eagain.md) |

@@ -215,6 +215,20 @@ static EAGAIN_CODE: AtomicU32 = AtomicU32::new(0);
 /// 每阶段结束时该 CPU 的成员停核计数快照（见证用）。
 static EXIT_STOPS: AtomicU32 = AtomicU32::new(0);
 static ERR_STOPS: AtomicU32 = AtomicU32::new(0);
+/// 每阶段收敛时 CPU1 已无该阶段成员运行（后续阶段会复用 CPU1，必须快照）。
+static EXIT_IDLE: AtomicU32 = AtomicU32::new(0);
+static ERR_IDLE: AtomicU32 = AtomicU32::new(0);
+/// STAB-1n：终止位门控——发布/唤醒拒绝，且放行前目标绝不执行。
+static TERM_STARTED: AtomicBool = AtomicBool::new(false);
+static TERM_DONE: AtomicBool = AtomicBool::new(false);
+static TERM_FAIL: AtomicU32 = AtomicU32::new(0);
+static TERM_CODE: AtomicU32 = AtomicU32::new(0);
+static TERM_LEADER: AtomicU32 = AtomicU32::new(0);
+static TERM_VICTIM_CPU: AtomicU32 = AtomicU32::new(u32::MAX);
+static TERM_PLACE_REJECTED: AtomicU32 = AtomicU32::new(0);
+static TERM_NOT_RUN: AtomicU32 = AtomicU32::new(0);
+static TERM_CONTROL: AtomicU32 = AtomicU32::new(0);
+static TERM_WAKE_SKIP: AtomicU32 = AtomicU32::new(0);
 
 pub fn note_stage(cpu: usize, value: u32) {
     if cpu < MAX_CPUS {
@@ -783,6 +797,9 @@ fn stop_run(cpu: usize) -> u64 {
     }
     if task == ERR_LEADER.load(Ordering::SeqCst) {
         ERR_VICTIM_CPU.store(cpu as u32, Ordering::SeqCst);
+    }
+    if task == TERM_LEADER.load(Ordering::SeqCst) {
+        TERM_VICTIM_CPU.store(cpu as u32, Ordering::SeqCst);
     }
     0
 }
@@ -1823,6 +1840,7 @@ fn check_exit() {
             crate::stop::member_stops(victim_cpu as usize),
             Ordering::SeqCst,
         );
+        EXIT_IDLE.store(u32::from(parked), Ordering::SeqCst);
         EXIT_DONE.store(true, Ordering::SeqCst);
         return;
     }
@@ -1896,7 +1914,7 @@ pub fn exit_witness() -> ExitWitness {
         cleared: u32::from(
             exiter != 0 && !sched::is_terminating(leader) && !sched::is_terminating(exiter),
         ),
-        victim_idle: u32::from(ran && crate::cpu::local::task_on(victim_cpu as usize) == 0),
+        victim_idle: EXIT_IDLE.load(Ordering::SeqCst),
         failed: EXIT_FAIL.load(Ordering::SeqCst),
         code: EXIT_CODE.load(Ordering::SeqCst),
     }
@@ -1962,6 +1980,7 @@ fn check_err() {
             total.saturating_sub(EXIT_STOPS.load(Ordering::SeqCst)),
             Ordering::SeqCst,
         );
+        ERR_IDLE.store(u32::from(parked), Ordering::SeqCst);
         ERR_DONE.store(true, Ordering::SeqCst);
         return;
     }
@@ -2043,9 +2062,128 @@ pub fn stopperr_witness() -> StopperrWitness {
         cleared: u32::from(
             exiter != 0 && !sched::is_terminating(leader) && !sched::is_terminating(exiter),
         ),
-        victim_idle: u32::from(ran && crate::cpu::local::task_on(victim_cpu as usize) == 0),
+        victim_idle: ERR_IDLE.load(Ordering::SeqCst),
         failed: ERR_FAIL.load(Ordering::SeqCst),
         code: ERR_CODE.load(Ordering::SeqCst),
+    }
+}
+
+/// STAB-1n：终止位门控。标记后发布必须失败、目标不得执行；清位后同一目标
+/// 正常跑起来（控制组）。随后对运行中的目标置位并尝试唤醒，队列不得增长。
+fn start_termgate() {
+    TERM_STARTED.store(true, Ordering::SeqCst);
+    let fail = |code: u32| {
+        TERM_CODE.store(code, Ordering::SeqCst);
+        TERM_FAIL.store(0x8000_0000 | code, Ordering::SeqCst);
+        TERM_DONE.store(true, Ordering::SeqCst);
+    };
+    let (leader, exiter) = match build_exit_group(PHYS.load(Ordering::SeqCst), false) {
+        Ok(pair) => pair,
+        Err(step) => return fail(step),
+    };
+    TERM_LEADER.store(leader, Ordering::SeqCst);
+    let mask = (1u32 << leader) | (1u32 << exiter);
+    sched::mark_terminating(mask);
+    if sched::publish_placed(leader, 1).is_ok() {
+        return fail(1);
+    }
+    TERM_PLACE_REJECTED.store(1, Ordering::SeqCst);
+    let mut quiet = true;
+    for _ in 0..1_000_000 {
+        if crate::cpu::local::task_on(1) != 0
+            || EXEC_CPU[leader as usize].load(Ordering::SeqCst) != u32::MAX
+        {
+            quiet = false;
+        }
+        core::hint::spin_loop();
+    }
+    if !quiet {
+        return fail(2);
+    }
+    TERM_NOT_RUN.store(1, Ordering::SeqCst);
+    sched::clear_terminating(mask);
+    if sched::publish_placed(leader, 1).is_err() {
+        return fail(3);
+    }
+    let start = tsc();
+    while EXEC_CPU[leader as usize].load(Ordering::SeqCst) == u32::MAX {
+        if elapsed(start) > BLOCKED_LIMIT {
+            return fail(4);
+        }
+        core::hint::spin_loop();
+    }
+    TERM_CONTROL.store(1, Ordering::SeqCst);
+    // 目标此刻在 CPU1 运行（owner 已置、不在队列）；置位后唤醒不得入队。
+    sched::mark_terminating(mask);
+    let before = sched::queue_lengths()[1];
+    sched::wake_enqueue(leader);
+    let after = sched::queue_lengths()[1];
+    if before != after {
+        return fail(5);
+    }
+    TERM_WAKE_SKIP.store(1, Ordering::SeqCst);
+    sched::clear_terminating(mask);
+    TERM_DONE.store(true, Ordering::SeqCst);
+}
+
+/// STAB-1n：在前两阶段收敛后推进终止门控（任一前阶段失败则跳过）。
+pub fn advance_termgate() {
+    if !stopperr_ready()
+        || EXIT_FAIL.load(Ordering::SeqCst) != 0
+        || ERR_FAIL.load(Ordering::SeqCst) != 0
+    {
+        return;
+    }
+    if !TERM_STARTED.load(Ordering::SeqCst) {
+        start_termgate();
+    }
+}
+
+/// STAB-1n：终止门控是否已收敛；前阶段失败时视为跳过。
+pub fn termgate_ready() -> bool {
+    EXIT_FAIL.load(Ordering::SeqCst) != 0
+        || ERR_FAIL.load(Ordering::SeqCst) != 0
+        || TERM_DONE.load(Ordering::SeqCst)
+}
+
+/// STAB-1n：终止位门控的见证。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TermGateWitness {
+    pub cpus: u32,
+    pub online: u32,
+    pub victim_cpu: u32,
+    pub place_rejected: u32,
+    pub not_run: u32,
+    pub control: u32,
+    pub wake_skip: u32,
+    pub failed: u32,
+    pub code: u32,
+}
+
+impl TermGateWitness {
+    pub fn evidence_ok(&self) -> bool {
+        self.cpus == 2
+            && self.online >= 2
+            && self.victim_cpu == 1
+            && self.place_rejected == 1
+            && self.not_run == 1
+            && self.control == 1
+            && self.wake_skip == 1
+            && self.failed == 0
+    }
+}
+
+pub fn termgate_witness() -> TermGateWitness {
+    TermGateWitness {
+        cpus: active(),
+        online: crate::smp::online_mask().count_ones(),
+        victim_cpu: TERM_VICTIM_CPU.load(Ordering::SeqCst),
+        place_rejected: TERM_PLACE_REJECTED.load(Ordering::SeqCst),
+        not_run: TERM_NOT_RUN.load(Ordering::SeqCst),
+        control: TERM_CONTROL.load(Ordering::SeqCst),
+        wake_skip: TERM_WAKE_SKIP.load(Ordering::SeqCst),
+        failed: TERM_FAIL.load(Ordering::SeqCst),
+        code: TERM_CODE.load(Ordering::SeqCst),
     }
 }
 

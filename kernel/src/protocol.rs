@@ -394,6 +394,34 @@ pub(crate) fn stopperr_ready(witness: &kernel::sched_probe::StopperrWitness) {
     }
 }
 
+/// STAB-1n：终止位门控见证（独立行）。
+#[cfg(feature = "sched-percpu-probe")]
+pub(crate) fn termgate_ready(witness: &kernel::sched_probe::TermGateWitness) {
+    serial::write_bytes(b"SMP|termgate=cpus=");
+    write_u32(witness.cpus);
+    serial::write_bytes(b";online=");
+    write_u32(witness.online);
+    serial::write_bytes(b";victim_cpu=");
+    write_u32(witness.victim_cpu);
+    serial::write_bytes(b";place_rejected=");
+    write_u32(witness.place_rejected);
+    serial::write_bytes(b";not_run=");
+    write_u32(witness.not_run);
+    serial::write_bytes(b";control=");
+    write_u32(witness.control);
+    serial::write_bytes(b";wake_skip=");
+    write_u32(witness.wake_skip);
+    serial::write_bytes(b";failed=");
+    write_u32(witness.failed);
+    serial::write_bytes(b";code=");
+    write_u32(witness.code);
+    if witness.evidence_ok() {
+        serial::write_bytes(b";PASS\r\n");
+    } else {
+        serial::write_bytes(b";FAIL\r\n");
+    }
+}
+
 /// P5-3b-3：sched 探针失败原因。
 #[cfg(feature = "sched-percpu-probe")]
 pub(crate) fn sched_fail(reason: &str) {
