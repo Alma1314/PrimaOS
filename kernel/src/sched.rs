@@ -957,7 +957,11 @@ pub fn idle_for(cpu: usize) -> ! {
     loop {
         crate::tlb::service_pending();
         if cpu == crate::cpu::local::BSP && crate::sched_probe::complete() {
-            crate::sched_probe::finalize();
+            // STAB-1j：全部原有阶段完成后跑跨 CPU 进程组退出，再收尾。
+            crate::sched_probe::advance_exit();
+            if crate::sched_probe::exit_ready() {
+                crate::sched_probe::finalize();
+            }
         }
         crate::sched_probe::note_stage(cpu, 20);
         if let Some(next) = queues::peek(cpu, 0) {

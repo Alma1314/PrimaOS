@@ -326,6 +326,36 @@ pub(crate) fn sched_ready(witness: &kernel::sched_probe::SchedWitness) {
     serial::write_bytes(b";PASS\r\n");
 }
 
+/// STAB-1j：跨 CPU 进程组退出见证。该行独立于既有 `SMP|sched=` 行（后者保持不变）。
+#[cfg(feature = "sched-percpu-probe")]
+pub(crate) fn stop_exit_ready(witness: &kernel::sched_probe::ExitWitness) {
+    serial::write_bytes(b"SMP|stopexit=cpus=");
+    write_u32(witness.cpus);
+    serial::write_bytes(b";online=");
+    write_u32(witness.online);
+    serial::write_bytes(b";victim_cpu=");
+    write_u32(witness.victim_cpu);
+    serial::write_bytes(b";stopped=");
+    write_u32(witness.stopped);
+    serial::write_bytes(b";victim_ran=");
+    write_u32(witness.victim_ran);
+    serial::write_bytes(b";teardown=");
+    write_u32(witness.teardown);
+    serial::write_bytes(b";cleared=");
+    write_u32(witness.cleared);
+    serial::write_bytes(b";victim_idle=");
+    write_u32(witness.victim_idle);
+    serial::write_bytes(b";failed=");
+    write_u32(witness.failed);
+    serial::write_bytes(b";code=");
+    write_u32(witness.code);
+    if witness.evidence_ok() {
+        serial::write_bytes(b";PASS\r\n");
+    } else {
+        serial::write_bytes(b";FAIL\r\n");
+    }
+}
+
 /// P5-3b-3：sched 探针失败原因。
 #[cfg(feature = "sched-percpu-probe")]
 pub(crate) fn sched_fail(reason: &str) {

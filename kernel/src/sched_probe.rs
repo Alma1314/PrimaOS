@@ -85,6 +85,17 @@ const MAGIC_EF_PARENT: u64 = 0x5C0D_2900;
 const MAGIC_EF_CHILD: u64 = 0x5C0D_2A00;
 /// 父进程轮询：本 CPU 的 fork 子进程是否已从换根后的映像返回。
 const MAGIC_EF_WAIT: u64 = 0x5C0D_2B00;
+/// STAB-1j：跨 CPU 进程组成员退出的见证调用。
+const MAGIC_STOP_RUN: u64 = 0x5C0D_2C00;
+const MAGIC_EXIT_FAIL: u64 = 0x5C0D_2D00;
+
+/// 组退出的代码/两栈（独立 root 的 PML4 槽 24；同页内 victim 在 0、exiter 在 0x80）。
+const STOP_CODE_VA: u64 = 24u64 << 39;
+const STOP_STACK0_VA: u64 = STOP_CODE_VA + FRAME_SIZE;
+const STOP_STACK1_VA: u64 = STOP_CODE_VA + 2 * FRAME_SIZE;
+const STOP_EXITER_OFF: u64 = 0x40;
+/// 组退出场景的总超时（TSC 周期）。
+const EXIT_LIMIT: u64 = 2_000_000_000;
 
 /// 换根后跨核阻塞/唤醒矩阵的轮数。
 const LOST_ROUNDS: u64 = 4;
@@ -169,6 +180,16 @@ static RESUMES: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
 /// STAB-2：exec 后再次 fork 的父/子返回计数（每 CPU 各一次）。
 static EF_PARENT: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
 static EF_CHILD: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
+/// STAB-1j：跨 CPU 进程组退出。leader（victim）在 CPU1、非 leader 成员（exiter）在
+/// CPU0 调用 `SYS_PROCESS_EXIT`，`finish_process` 的停核屏障必须把 CPU1 的成员停住。
+static EXIT_STARTED: AtomicBool = AtomicBool::new(false);
+static EXIT_DONE: AtomicBool = AtomicBool::new(false);
+static EXIT_FAIL: AtomicU32 = AtomicU32::new(0);
+static EXIT_CODE: AtomicU32 = AtomicU32::new(0);
+static EXIT_START: AtomicU64 = AtomicU64::new(0);
+static EXIT_LEADER: AtomicU32 = AtomicU32::new(0);
+static EXIT_EXITER: AtomicU32 = AtomicU32::new(0);
+static EXIT_VICTIM_CPU: AtomicU32 = AtomicU32::new(u32::MAX);
 
 pub fn note_stage(cpu: usize, value: u32) {
     if cpu < MAX_CPUS {
@@ -320,6 +341,8 @@ extern "C" fn probe_syscall(frame: AbiFrame) -> u64 {
             0
         }
         MAGIC_EF_WAIT => u64::from(EF_CHILD[cpu].load(Ordering::SeqCst) > 0),
+        MAGIC_STOP_RUN => stop_run(cpu),
+        MAGIC_EXIT_FAIL => exit_fail(cpu, frame.arg(0)),
         _ => crate::syscall::handle(frame),
     }
 }
@@ -720,6 +743,23 @@ fn post_done(cpu: usize) -> u64 {
         && POST_ACK.iter().all(|slot| slot.load(Ordering::SeqCst) == 1);
     POST_OK[cpu].store(u32::from(ok), Ordering::SeqCst);
     u64::from(!ok)
+}
+
+/// STAB-1j：victim 首次进入 CPL3 后记录其 CPU，随后在用户态自旋等待停核 IPI。
+fn stop_run(cpu: usize) -> u64 {
+    let task = sched::current();
+    observe(task, cpu);
+    if task == EXIT_LEADER.load(Ordering::SeqCst) {
+        EXIT_VICTIM_CPU.store(cpu as u32, Ordering::SeqCst);
+    }
+    0
+}
+
+/// STAB-1j：`SYS_PROCESS_EXIT` 返回即失败（成功路径不再返回用户态）；记录 errno。
+fn exit_fail(cpu: usize, errno: u64) -> u64 {
+    EXIT_CODE.store(u32::try_from(errno).unwrap_or(u32::MAX), Ordering::SeqCst);
+    EXIT_FAIL.store(cpu as u32 + 1, Ordering::SeqCst);
+    0
 }
 
 fn cpu_done(cpu: usize) -> ! {
@@ -1545,6 +1585,204 @@ fn create_held(offset: u64) -> Result<(), u32> {
     Ok(())
 }
 
+/// STAB-1j：victim 报告进入 CPL3 后自旋；exiter 调用 `SYS_PROCESS_EXIT`，若返回则上报 errno。
+fn exit_code_bytes() -> [u8; 128] {
+    let mut out = [0u8; 128];
+    let mut victim = Asm::new();
+    victim.mov_rax(MAGIC_STOP_RUN);
+    victim.xor_rdi();
+    victim.int80();
+    victim.emit(&[0xEB, 0xFE]); // jmp $
+    out[..victim.at].copy_from_slice(&victim.buf[..victim.at]);
+
+    let mut exiter = Asm::new();
+    exiter.mov_rax(crate::syscall::SYS_PROCESS_EXIT);
+    exiter.xor_rdi();
+    exiter.int80();
+    exiter.emit(&[0x48, 0x89, 0xC7]); // mov rdi, rax（保留 errno）
+    exiter.mov_rax(MAGIC_EXIT_FAIL);
+    exiter.int80();
+    exiter.emit(&[0xEB, 0xFE]); // jmp $
+    let at = STOP_EXITER_OFF as usize;
+    out[at..at + exiter.at].copy_from_slice(&exiter.buf[..exiter.at]);
+    out
+}
+
+/// STAB-1j：建独立 root，leader（victim）与第二线程（exiter）共享之。
+fn build_exit_group(offset: u64) -> Result<(u32, u32), u32> {
+    let source = crate::user::kernel_root().ok_or(40u32)?;
+    let root = frames::allocate_table_frame().map_err(|_| 41u32)?;
+    let map = |phys: u64| phys_to_virt(phys, offset);
+    vspace::clone_root(source, root, map);
+    vspace::zero_slot(root, 24, map);
+
+    let code = frames::allocate_table_frame().map_err(|_| 42u32)?;
+    crate::mem::zero_frame(code, offset);
+    prima_ostd::mm::write_bytes(phys_to_virt(code, offset), &exit_code_bytes());
+    vspace::map_4k(
+        root,
+        STOP_CODE_VA,
+        map,
+        alloc_frame,
+        code,
+        false,
+        true,
+        |_| {},
+    )
+    .map_err(|_| 43u32)?;
+
+    for (va, step) in [(STOP_STACK0_VA, 44u32), (STOP_STACK1_VA, 45)] {
+        let frame = frames::allocate_table_frame().map_err(|_| step)?;
+        crate::mem::zero_frame(frame, offset);
+        vspace::map_4k(root, va, map, alloc_frame, frame, true, true, |_| {}).map_err(|_| step)?;
+        vspace::set_executable(root, va, false, map).map_err(|_| step)?;
+    }
+
+    let victim_top = STOP_STACK0_VA + FRAME_SIZE - 8;
+    let exiter_top = STOP_STACK1_VA + FRAME_SIZE - 8;
+    let exiter_entry = STOP_CODE_VA + STOP_EXITER_OFF;
+    // `thread_create` 只把线程挂到调用者 Process；先建 leader，再改挂为独立 Process，
+    // 第二个线程随 leader 发布——两个成员最终分处 CPU1/CPU0。
+    let leader = bootstrap::thread_create(1, STOP_CODE_VA, victim_top).map_err(|_| 46u32)?;
+    bootstrap::probe_rehome_as_leader(leader).map_err(|_| 47u32)?;
+    crate::user::register_thread_task(leader, root, STOP_CODE_VA, victim_top, 0, 0)
+        .map_err(|_| 48u32)?;
+    let exiter = bootstrap::thread_create(leader, exiter_entry, exiter_top).map_err(|_| 49u32)?;
+    crate::user::register_thread_task(exiter, root, exiter_entry, exiter_top, 0, 0)
+        .map_err(|_| 50u32)?;
+    Ok((leader, exiter))
+}
+
+/// STAB-1j：发布 victim 到 CPU1，确认它已进入 CPL3，再把 exiter 发布到 CPU0。
+fn start_exit() {
+    EXIT_STARTED.store(true, Ordering::SeqCst);
+    EXIT_START.store(tsc(), Ordering::SeqCst);
+    let fail = |code: u32| {
+        EXIT_CODE.store(code, Ordering::SeqCst);
+        EXIT_FAIL.store(0x8000_0000 | code, Ordering::SeqCst);
+        EXIT_DONE.store(true, Ordering::SeqCst);
+    };
+    let (leader, exiter) = match build_exit_group(PHYS.load(Ordering::SeqCst)) {
+        Ok(pair) => pair,
+        Err(step) => return fail(step),
+    };
+    EXIT_LEADER.store(leader, Ordering::SeqCst);
+    EXIT_EXITER.store(exiter, Ordering::SeqCst);
+    if sched::publish_placed(leader, 1).is_err() {
+        return fail(0x100);
+    }
+    let start = tsc();
+    while EXIT_VICTIM_CPU.load(Ordering::SeqCst) == u32::MAX {
+        if elapsed(start) > BLOCKED_LIMIT {
+            return fail(0x101);
+        }
+        core::hint::spin_loop();
+    }
+    if sched::publish_placed(exiter, 0).is_err() {
+        fail(0x102);
+    }
+}
+
+/// STAB-1j：CPU0 空闲循环推进组退出；完成条件为成员进程已拆除、CPU1 成员已停放且
+/// 终止位已清。
+fn check_exit() {
+    if EXIT_FAIL.load(Ordering::SeqCst) != 0 {
+        EXIT_DONE.store(true, Ordering::SeqCst);
+        return;
+    }
+    let leader = EXIT_LEADER.load(Ordering::SeqCst);
+    let exiter = EXIT_EXITER.load(Ordering::SeqCst);
+    let victim_cpu = EXIT_VICTIM_CPU.load(Ordering::SeqCst);
+    let stopped = victim_cpu != u32::MAX && crate::stop::member_stops(victim_cpu as usize) > 0;
+    let gone = leader != 0 && bootstrap::process_members(leader).is_none();
+    let parked = victim_cpu != u32::MAX && crate::cpu::local::task_on(victim_cpu as usize) == 0;
+    let cleared = exiter != 0 && !sched::is_terminating(leader) && !sched::is_terminating(exiter);
+    if gone
+        && stopped
+        && parked
+        && cleared
+        && sched::owner(leader).is_none()
+        && sched::owner(exiter).is_none()
+    {
+        EXIT_DONE.store(true, Ordering::SeqCst);
+        return;
+    }
+    if elapsed(EXIT_START.load(Ordering::SeqCst)) > EXIT_LIMIT {
+        EXIT_CODE.store(0x103, Ordering::SeqCst);
+        EXIT_FAIL.store(0x8000_0103, Ordering::SeqCst);
+        EXIT_DONE.store(true, Ordering::SeqCst);
+    }
+}
+
+/// STAB-1j：BSP 空闲循环入口——推进一次（启动或检查）。
+pub fn advance_exit() {
+    if !EXIT_STARTED.load(Ordering::SeqCst) {
+        start_exit();
+    } else if !EXIT_DONE.load(Ordering::SeqCst) {
+        check_exit();
+    }
+}
+
+/// STAB-1j：场景是否已收敛（成功或失败），BSP 据此决定收尾。
+pub fn exit_ready() -> bool {
+    EXIT_DONE.load(Ordering::SeqCst)
+}
+
+/// STAB-1j：跨 CPU 进程组退出的见证。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExitWitness {
+    pub cpus: u32,
+    pub online: u32,
+    pub victim_cpu: u32,
+    pub stopped: u32,
+    pub victim_ran: u32,
+    pub teardown: u32,
+    pub cleared: u32,
+    pub victim_idle: u32,
+    pub failed: u32,
+    pub code: u32,
+}
+
+impl ExitWitness {
+    pub fn evidence_ok(&self) -> bool {
+        self.cpus == 2
+            && self.online >= 2
+            && self.victim_cpu == 1
+            && self.stopped >= 1
+            && self.victim_ran == 1
+            && self.teardown == 1
+            && self.cleared == 1
+            && self.victim_idle == 1
+            && self.failed == 0
+            && self.code == 0
+    }
+}
+
+pub fn exit_witness() -> ExitWitness {
+    let victim_cpu = EXIT_VICTIM_CPU.load(Ordering::SeqCst);
+    let leader = EXIT_LEADER.load(Ordering::SeqCst);
+    let exiter = EXIT_EXITER.load(Ordering::SeqCst);
+    let ran = victim_cpu != u32::MAX;
+    ExitWitness {
+        cpus: active(),
+        online: crate::smp::online_mask().count_ones(),
+        victim_cpu,
+        stopped: if ran {
+            crate::stop::member_stops(victim_cpu as usize)
+        } else {
+            0
+        },
+        victim_ran: u32::from(ran),
+        teardown: u32::from(leader != 0 && bootstrap::process_members(leader).is_none()),
+        cleared: u32::from(
+            exiter != 0 && !sched::is_terminating(leader) && !sched::is_terminating(exiter),
+        ),
+        victim_idle: u32::from(ran && crate::cpu::local::task_on(victim_cpu as usize) == 0),
+        failed: EXIT_FAIL.load(Ordering::SeqCst),
+        code: EXIT_CODE.load(Ordering::SeqCst),
+    }
+}
+
 /// 记录已上线的 AP 数（main 在 `start_aps` 成功后调用）。
 pub fn note_aps(aps: u32) {
     APS.store(aps, Ordering::SeqCst);
@@ -1861,6 +2099,15 @@ mod tests {
         let (_, child_len) = child_exec_elf();
         assert!(ELF_IMAGE_OFF + len as u64 <= CHILD_ELF_DATA_OFF as u64);
         assert!(CHILD_ELF_DATA_OFF as u64 + child_len as u64 <= FRAME_SIZE);
+    }
+
+    /// STAB-1j：victim 与 exiter 的机器码必须完整落在各自槽位（各含 `int 0x80`）。
+    #[test]
+    fn exit_code_keeps_victim_and_exiter_apart() {
+        let code = exit_code_bytes();
+        let off = STOP_EXITER_OFF as usize;
+        assert_eq!(code[..off].iter().filter(|byte| **byte == 0xCD).count(), 1);
+        assert_eq!(code[off..].iter().filter(|byte| **byte == 0xCD).count(), 2);
     }
 
     #[test]

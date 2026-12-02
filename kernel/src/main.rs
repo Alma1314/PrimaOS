@@ -697,17 +697,22 @@ extern "C" fn sched_probe_finish(cpu: usize) -> ! {
         }
     }
     let witness = kernel::sched_probe::witness();
-    if witness.evidence_ok() {
+    let exit = kernel::sched_probe::exit_witness();
+    if witness.evidence_ok() && exit.evidence_ok() {
+        protocol::stop_exit_ready(&exit);
         protocol::sched_ready(&witness);
         protocol::smp_pass();
         serial::flush();
         qemu::exit(qemu::SUCCESS)
     } else {
+        protocol::stop_exit_ready(&exit);
         protocol::sched_progress(&kernel::sched_probe::progress());
         let reason = if kernel::sched_probe::timed_out() {
             "timeout"
         } else if kernel::sched_probe::setup_step() != 0 {
             "root"
+        } else if !exit.evidence_ok() {
+            "exit"
         } else {
             "mismatch"
         };

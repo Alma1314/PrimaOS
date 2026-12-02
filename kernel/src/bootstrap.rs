@@ -12722,6 +12722,25 @@ pub fn probe_ensure_process(task: u32) -> Result<(), TaskError> {
     })
 }
 
+/// STAB-1j：把 `thread` 从所在 Process 摘出，建立以它为 leader 的新 Process。
+///
+/// 探针用：`thread_create` 只能把线程挂到调用者 Process；跨 CPU 进程组退出用例
+/// 需要 leader 与另一成员分处两个 CPU，故先建独立 Process 再挂第二线程。
+#[cfg(feature = "sched-percpu-probe")]
+pub fn probe_rehome_as_leader(thread: u32) -> Result<(), TaskError> {
+    BOOTSTRAP_STATE.with_mut(|slot| {
+        let state = slot.as_mut().ok_or(TaskError::NoSuchTask)?;
+        state.detach_thread(thread);
+        let process = state
+            .create_process(thread)
+            .ok_or(TaskError::CapacityExceeded)?;
+        if !state.attach_thread(process, thread) {
+            return Err(TaskError::CapacityExceeded);
+        }
+        Ok(())
+    })
+}
+
 /// P5-3b-3：把当前 Running 任务置 `BlockedRecv`（探针停放语义）。
 ///
 /// 仅 `sched-percpu-probe` 镜像使用：探针任务以真实阻塞状态退出 CPU，而不是留下

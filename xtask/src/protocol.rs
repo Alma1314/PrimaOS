@@ -7152,12 +7152,15 @@ pub(crate) fn validate_sched(output: &str, smp: u8) -> Result<(), String> {
         .map(str::trim)
         .filter(|line| line.starts_with("SMP|") && !line.starts_with("SMP|stage="))
         .collect();
-    if records.len() != 5
+    if records.len() != 6
         || records[0] != "SMP|begin"
-        || records[4] != "SMP|PASS"
-        || !records[3].starts_with("SMP|sched=")
+        || records[5] != "SMP|PASS"
+        || !records[3].starts_with("SMP|stopexit=")
+        || !records[4].starts_with("SMP|sched=")
     {
-        return Err("SCHED requires begin, discovery, AP, sched lines and one PASS".to_owned());
+        return Err(
+            "SCHED requires begin, discovery, AP, stopexit, sched lines and one PASS".to_owned(),
+        );
     }
     let discovery = records[1]
         .strip_prefix("SMP|")
@@ -7209,7 +7212,66 @@ pub(crate) fn validate_sched(output: &str, smp: u8) -> Result<(), String> {
     {
         return Err("SCHED AP line must report every AP online with distinct TSS".to_owned());
     }
-    let sched = records[3]
+    // STAB-1j：跨 CPU 进程组退出——victim 必须在 CPU1 实跑、被成员停核停放，
+    // 随后进程拆除且终止位清；该行与既有 sched 行分开，后者字节不变。
+    let stopexit = records[3]
+        .strip_prefix("SMP|stopexit=")
+        .ok_or_else(|| "malformed SCHED stopexit line".to_owned())?;
+    let (mut ex_cpus, mut ex_online, mut ex_victim_cpu) = (None, None, None);
+    let mut ex_fields: [Option<u64>; 7] = [None; 7];
+    let ex_keys = [
+        ("stopped", 1),
+        ("victim_ran", 1),
+        ("teardown", 1),
+        ("cleared", 1),
+        ("victim_idle", 1),
+        ("failed", 0),
+        ("code", 0),
+    ];
+    let mut ex_passed = false;
+    for field in stopexit.split(';') {
+        if field == "PASS" {
+            ex_passed = true;
+            continue;
+        }
+        let (key, value) = field
+            .split_once('=')
+            .ok_or_else(|| "malformed SCHED stopexit field".to_owned())?;
+        match key {
+            "cpus" => ex_cpus = Some(parse_decimal(value, key)?),
+            "online" => ex_online = Some(parse_decimal(value, key)?),
+            "victim_cpu" => ex_victim_cpu = Some(parse_decimal(value, key)?),
+            _ => match ex_keys.iter().position(|(name, _)| *name == key) {
+                Some(index) => ex_fields[index] = Some(parse_decimal(value, key)?),
+                None => return Err(format!("unknown SCHED stopexit field: {key}")),
+            },
+        }
+    }
+    if !ex_passed
+        || ex_cpus != Some(2)
+        || ex_online != Some(u64::from(smp))
+        || ex_victim_cpu != Some(1)
+        || ex_fields
+            .iter()
+            .zip(ex_keys.iter())
+            .any(|(value, (name, allowed))| {
+                let Some(value) = *value else {
+                    return true;
+                };
+                if *name == "stopped" {
+                    value < *allowed
+                } else {
+                    value != *allowed
+                }
+            })
+    {
+        return Err(
+            "SCHED must stop a process member running in CPL3 on the other CPU, then tear the \
+             group down and clear the termination mask"
+                .to_owned(),
+        );
+    }
+    let sched = records[4]
         .strip_prefix("SMP|sched=")
         .ok_or_else(|| "malformed SCHED witness line".to_owned())?;
     let (mut witness_cpus, mut witnessed_online) = (None, None);
@@ -7416,7 +7478,7 @@ mod smp_tests {
         }
     }
 
-    const VALID_SCHED: &str = "SMP|begin\nSMP|rsdp=0;xsdt=0;cpus=4;bsp_apic=0;bsp_index=0;lapic=0xfee00000;lapic_id=0;x2apic=0;online=1\nSMP|aps=3;online=4;percpu=3;tss=distinct\nSMP|sched=cpus=2;online=4;place_ok=2;single_ok=2;queues_ok=2;barrier_ok=2;wake_ok=2;fork_ok=2;child_ok=2;nested_ok=2;launch_ok=1;prepared_ok=2;thread_ok=2;exec_ok=2;lost_ok=2;reverse_ok=2;forkexec_ok=2;post_ok=2;refork_ok=2;PASS\nSMP|PASS\n";
+    const VALID_SCHED: &str = "SMP|begin\nSMP|rsdp=0;xsdt=0;cpus=4;bsp_apic=0;bsp_index=0;lapic=0xfee00000;lapic_id=0;x2apic=0;online=1\nSMP|aps=3;online=4;percpu=3;tss=distinct\nSMP|stopexit=cpus=2;online=4;victim_cpu=1;stopped=1;victim_ran=1;teardown=1;cleared=1;victim_idle=1;failed=0;code=0;PASS\nSMP|sched=cpus=2;online=4;place_ok=2;single_ok=2;queues_ok=2;barrier_ok=2;wake_ok=2;fork_ok=2;child_ok=2;nested_ok=2;launch_ok=1;prepared_ok=2;thread_ok=2;exec_ok=2;lost_ok=2;reverse_ok=2;forkexec_ok=2;post_ok=2;refork_ok=2;PASS\nSMP|PASS\n";
 
     #[test]
     fn sched_witness_requires_dual_cpu_queues_and_real_workload() {
@@ -7440,6 +7502,15 @@ mod smp_tests {
             VALID_SCHED.replace("post_ok=2", "post_ok=1"),
             VALID_SCHED.replace("refork_ok=2", "refork_ok=1"),
             VALID_SCHED.replace("launch_ok=1", "launch_ok=2"),
+            VALID_SCHED.replace("stopped=1", "stopped=0"),
+            VALID_SCHED.replace("victim_cpu=1", "victim_cpu=0"),
+            VALID_SCHED.replace("victim_ran=1", "victim_ran=0"),
+            VALID_SCHED.replace("teardown=1", "teardown=0"),
+            VALID_SCHED.replace("cleared=1", "cleared=0"),
+            VALID_SCHED.replace("victim_idle=1", "victim_idle=0"),
+            VALID_SCHED.replace(";failed=0", ";failed=1"),
+            VALID_SCHED.replace(";code=0", ";code=7"),
+            VALID_SCHED.replace(";PASS\nSMP|sched", ";FAIL\nSMP|sched"),
             VALID_SCHED.replace("cpus=2", "cpus=1"),
             VALID_SCHED.replace("online=4;place", "online=2;place"),
             VALID_SCHED.replace("refork_ok=2;PASS", "refork_ok=2"),
@@ -7460,6 +7531,7 @@ mod smp_tests {
         let two = VALID_SCHED
             .replace("cpus=4", "cpus=2")
             .replace("aps=3;online=4;percpu=3", "aps=1;online=2;percpu=1")
+            .replace("online=4;victim_cpu", "online=2;victim_cpu")
             .replace("online=4;place", "online=2;place");
         assert_eq!(validate_sched(&two, 2), Ok(()));
         assert!(validate_sched(&two, 4).is_err());

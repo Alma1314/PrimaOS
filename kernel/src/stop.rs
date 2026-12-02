@@ -24,6 +24,9 @@ static IRQS: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
 static CPL3S: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
 #[cfg(feature = "shootdown-probe")]
 static PASSED: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
+/// STAB-1j：sched 镜像中按成员位图停放的次数（见证用）。
+#[cfg(feature = "sched-percpu-probe")]
+static MEMBER_STOPS: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
 
 /// 向 `mask` 中的 CPU 发布停核请求，返回 ticket（探针：任何 CPL3 目标）。
 #[cfg(feature = "shootdown-probe")]
@@ -48,6 +51,14 @@ fn publish(mask: u32) -> u64 {
         }
     }
     ticket
+}
+
+/// STAB-1j：`cpu` 上因成员位图命中而停放的次数。
+#[cfg(feature = "sched-percpu-probe")]
+pub(crate) fn member_stops(cpu: usize) -> u32 {
+    MEMBER_STOPS
+        .get(cpu)
+        .map_or(0, |slot| slot.load(Ordering::Relaxed))
 }
 
 #[cfg(feature = "shootdown-probe")]
@@ -122,6 +133,8 @@ pub(crate) fn interrupt(cs: u64) {
     }
     #[cfg(feature = "shootdown-probe")]
     PASSED[cpu].fetch_add(1, Ordering::Relaxed);
+    #[cfg(feature = "sched-percpu-probe")]
+    MEMBER_STOPS[cpu].fetch_add(1, Ordering::Relaxed);
     SEEN[cpu].store(ticket, Ordering::Release);
     STOPPED[cpu].store(ticket, Ordering::Release);
     park(cpu)

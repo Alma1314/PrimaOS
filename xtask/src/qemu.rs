@@ -230,7 +230,8 @@ pub(crate) fn run_bios_entry(image: &Path, smp: u8, round: u32) -> Result<(), St
 }
 
 /// P5-3b-3：`-smp 2/4` 下两个真实任务在各自 CPU 上经队列运行，完成屏障、跨核唤醒、
-/// `SYS_FORK`、嵌套故障与收尾。镜像在见证后立即退出，只校验 SMP 事件与 `SMP|sched=`。
+/// `SYS_FORK`、嵌套故障与收尾。镜像在见证后立即退出，校验 SMP 事件、`SMP|stopexit=`
+/// 与 `SMP|sched=`。
 pub(crate) fn run_bios_sched(image: &Path, smp: u8, round: u32) -> Result<(), String> {
     let output = run_captured_with(qemu_args_sched(image, smp), TEST_TIMEOUT)?;
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
@@ -243,7 +244,7 @@ pub(crate) fn run_bios_sched(image: &Path, smp: u8, round: u32) -> Result<(), St
         .map_err(|error| with_output(error, &output))?;
     protocol::validate_sched(&output.stdout, smp).map_err(|error| with_output(error, &output))?;
     println!(
-        "PASS SCHED smp={smp} round={round} active=2 online={smp} queue=percpu fork=parent-cpu wake=target-cpu"
+        "PASS SCHED smp={smp} round={round} active=2 online={smp} queue=percpu fork=parent-cpu wake=target-cpu stopexit=cross-cpu"
     );
     Ok(())
 }
