@@ -228,7 +228,15 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                                             })
                                                         }
                                                         #[cfg(feature = "sched-percpu-probe")]
-                                                        kernel::sched_probe::note_aps(aps);
+                                                        {
+                                                            kernel::sched_probe::note_aps(aps);
+                                                            // STAB-1b：AP 已上线并启用 LAPIC；真实路径的
+                                                            // shootdown 从此生效，锁自旋也参与确认。
+                                                            kernel::tlb::activate();
+                                                            prima_ostd::sync::set_spin_hook(
+                                                                kernel::tlb::service_pending,
+                                                            );
+                                                        }
                                                         #[cfg(all(
                                                             feature = "entry-percpu-probe",
                                                             not(feature = "sched-percpu-probe")

@@ -8889,6 +8889,8 @@ impl BootstrapState {
                 access,
             })?;
         }
+        // STAB-1b：共享 root 的其它 CPU 必须看到新叶；单核目标集为空。
+        crate::tlb::shootdown_range(root_phys, target_base, page_count, map);
         Ok(())
     }
 
@@ -8907,11 +8909,31 @@ impl BootstrapState {
         let flush_local = needs_local_tlb_flush(root_phys, crate::sched::current_root());
         for index in 0..page_count {
             let va = target_base + (index as u64) * crate::mem::FRAME_SIZE;
+            // STAB-1b：目标集必须在清叶/回收表帧前取得；确认后才归还。
+            let targets = crate::tlb::targets_range(
+                root_phys,
+                va,
+                1,
+                map,
+                crate::cpu::local::current_index(),
+            );
+            let mut freed = [0u64; 3];
+            let mut freed_count = 0;
             crate::vspace::unmap_4k(root_phys, va, map, |frame| {
-                crate::frames::release_table_frame(frame)
-                    .map_err(|_| crate::vspace::VspaceError::NoFrame)
+                if freed_count < freed.len() {
+                    freed[freed_count] = frame;
+                    freed_count += 1;
+                }
+                Ok(())
             })
             .map_err(|_| MemsegError::NotMapped)?;
+            if targets != 0 {
+                crate::tlb::issue(targets, va, 1);
+            }
+            // 确认后才归还表帧；与既有路径一致，归还失败不改变卸载结果。
+            for frame in &freed[..freed_count] {
+                let _ = crate::frames::release_table_frame(*frame);
+            }
             if flush_local {
                 prima_ostd::arch::invlpg(va);
             }
@@ -9132,6 +9154,8 @@ impl BootstrapState {
             }
             va += crate::mem::FRAME_SIZE;
         }
+        // STAB-1b：保护变化必须在共享该叶的其它 CPU 上生效后才返回。
+        crate::tlb::shootdown_range(root_phys, target_base, page_count, map);
         self.audit.append(AuditEvent::VspaceProtChanged {
             task_id,
             base: target_base,
@@ -9183,6 +9207,8 @@ impl BootstrapState {
                 prima_ostd::arch::invlpg(va);
             }
         }
+        // STAB-1b：可访问性变化同样要覆盖共享 root 的其它 CPU。
+        crate::tlb::shootdown_range(root, base, pages, map);
         self.audit.append(AuditEvent::VspaceAccessEnabled {
             task_id: task,
             base,

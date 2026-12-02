@@ -67,6 +67,16 @@ pub extern "C" fn dispatch(raw_line: u64) {
         crate::tlb_probe::interrupt();
         return;
     }
+    // STAB-1b：真实路径的跨 CPU 失效 IPI；与上述两个专用探针互斥编译。
+    #[cfg(all(
+        feature = "sched-percpu-probe",
+        not(feature = "tlb-probe"),
+        not(feature = "ipi-probe")
+    ))]
+    if raw_line == 15 {
+        crate::tlb::interrupt();
+        return;
+    }
     let line = raw_line as u8;
     // Spurious IRQ7 sends no EOI; spurious IRQ15 acknowledges only the cascade.
     if line == 7 || line == 15 {

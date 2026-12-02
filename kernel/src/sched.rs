@@ -900,7 +900,10 @@ fn idle_until_ready() -> ! {
 /// 这是探针范围的取舍，报告已登记。
 #[cfg(feature = "sched-percpu-probe")]
 pub fn idle_for(cpu: usize) -> ! {
+    // 空闲 CPU 不再使用任何用户根：撤出 shootdown 目标集；仍服务已投递的请求。
+    crate::tlb::record_current(cpu, 0, 0);
     loop {
+        crate::tlb::service_pending();
         if cpu == crate::cpu::local::BSP && crate::sched_probe::complete() {
             crate::sched_probe::finalize();
         }

@@ -8,8 +8,29 @@
 
 use core::{
     marker::PhantomData,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
 };
+
+/// Optional safe callback run once per contended spin. The kernel installs a
+/// bounded progress hook (e.g. servicing a pending TLB shootdown) so a CPU that
+/// is spinning with IRQs disabled can still acknowledge a remote request.
+static SPIN_HOOK: AtomicUsize = AtomicUsize::new(0);
+
+/// Install the spin hook (0 clears it). The callback must not take this lock,
+/// block or switch tasks.
+pub fn set_spin_hook(hook: fn()) {
+    SPIN_HOOK.store(hook as usize, Ordering::Release);
+}
+
+#[inline(always)]
+fn run_spin_hook() {
+    let raw = SPIN_HOOK.load(Ordering::Acquire);
+    if raw != 0 {
+        // SAFETY: only `set_spin_hook` stores values produced by `fn() as usize`.
+        let hook: fn() = unsafe { core::mem::transmute::<usize, fn()>(raw) };
+        hook();
+    }
+}
 
 pub(super) struct Lock(AtomicBool);
 
@@ -41,6 +62,7 @@ impl Lock {
             .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
             .is_err()
         {
+            run_spin_hook();
             core::hint::spin_loop();
         }
         Guard {

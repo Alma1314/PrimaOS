@@ -7,6 +7,8 @@
 
 mod lock;
 
+pub use lock::set_spin_hook;
+
 use core::{
     cell::UnsafeCell,
     mem::MaybeUninit,

@@ -1,31 +1,61 @@
-//! STAB-1：跨 CPU TLB 失效（shootdown）协议基础设施。
+//! STAB-1：跨 CPU TLB 失效（shootdown）协议。
 //!
-//! 默认镜像编译但不发 IPI：本模块维护每 CPU 当前根快照，给出“哪些 CPU 的
-//! 页表树会看到同一叶 PTE”的目标集，以及单调 ticket 与确认判定。IPI 发送
-//! 与接收由接入切片（1b/1c）按 feature 挂接。
+//! 维护每 CPU 当前根快照、目标集（按叶 PTE 物理地址判定）、单调 ticket、
+//! 定向 IPI 与有界确认。STAB-1b 起接入 `memseg_map/unmap/protect`、
+//! `vspace_access_enable` 与 COW 换叶路径；单核镜像 ONLINE 只有 BSP，目标集
+//! 为空，不发 IPI、不改变默认事件。
 //!
 //! 目标集按**叶 PTE 物理地址**判定而不是只比较 CR3：共享上级页表（BSP 根
 //! 与 AP 根共享的槽）或共享 root 的线程都因此被覆盖。
 //!
-//! STAB-1a：协议接口在 1b/1c 接入调用点之前只由 host 测试使用；接入后移除
-//! 本模块的 `dead_code` 豁免。
-#![allow(dead_code)]
+//! 确认前不回收：`unmap` 先取得目标集并暂缓表帧归还，确认后才释放。
+//! 超时是内核不变量失败（fail-stop），不静默成功。
+//!
+//! IPI 只由 `smp-ap` 镜像发送；`sched-percpu-probe` 在启动完成后 `activate`
+//! 并安装锁自旋钩子，使关中断自旋的 CPU 也能确认。
 
-use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use crate::cpu::local::MAX_CPUS;
 
-/// 本 CPU 当前激活的页根（CR3 物理地址）；0 表示尚未记录。
+/// 与 P5-4-1/P5-4-2 共用的固定 DPL0 门（IRQ15）；只在这些镜像借用。
+#[cfg(feature = "smp-ap")]
+pub(crate) const SHOOTDOWN_VECTOR: u32 = 0x2f;
+/// LAPIC EOI 寄存器偏移。
+#[cfg(all(
+    feature = "sched-percpu-probe",
+    not(feature = "tlb-probe"),
+    not(feature = "ipi-probe")
+))]
+const LAPIC_EOI: u64 = 0xb0;
+/// 单次 IPI 携带的区间上限；更长的映射按此分块确认。
+const MAX_RANGE_PAGES: usize = 256;
+/// 有界自旋上限（迭代数，独立于 TSC）。
+const POLL_LIMIT: u32 = 50_000_000;
+
+/// 本 CPU 当前激活的页根（CR3 物理地址）；0 表示尚未记录/空闲。
 static CURRENT_ROOT: [AtomicU64; MAX_CPUS] = [const { AtomicU64::new(0) }; MAX_CPUS];
-/// 本 CPU 当前任务 id；0 表示空闲。
-static CURRENT_TASK: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
 /// 单调 ticket；0 保留为“无请求”。
 static NEXT_TICKET: AtomicU64 = AtomicU64::new(0);
+/// 在线 CPU 位图；bit0 = BSP（上电即在线）。
+static ONLINE: AtomicU32 = AtomicU32::new(1);
+/// 每 CPU 待处理请求 ticket；目标在此发布后由 IPI 或自旋钩子服务。
+static REQUEST: [AtomicU64; MAX_CPUS] = [const { AtomicU64::new(0) }; MAX_CPUS];
+/// 已服务到的 ticket。
+static SEEN: [AtomicU64; MAX_CPUS] = [const { AtomicU64::new(0) }; MAX_CPUS];
+/// 已确认的 ticket。
+static ACK: [AtomicU64; MAX_CPUS] = [const { AtomicU64::new(0) }; MAX_CPUS];
+/// 待失效区间起点与页数（单批在途，由 SERIAL 串行）。
+static REQ_BASE: [AtomicU64; MAX_CPUS] = [const { AtomicU64::new(0) }; MAX_CPUS];
+static REQ_PAGES: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
+/// 单批在途串行锁。
+static SERIAL: AtomicBool = AtomicBool::new(false);
+/// 启动期关闭：GS 区/AP 尚未就绪时不允许读 `%gs` 或发 IPI。
+static ACTIVE: AtomicBool = AtomicBool::new(false);
 
-/// 写 CR3 后记录本 CPU 的根与任务（单核与每 CPU 调度路径共用）。
-pub(crate) fn record_current(cpu: usize, task: u32, root: u64) {
+/// 写 CR3 后记录本 CPU 的根（单核与每 CPU 调度路径共用）。
+pub(crate) fn record_current(cpu: usize, _task: u32, root: u64) {
     if cpu < MAX_CPUS {
-        CURRENT_TASK[cpu].store(task, Ordering::Release);
         CURRENT_ROOT[cpu].store(root, Ordering::Release);
     }
 }
@@ -37,11 +67,21 @@ pub(crate) fn current_root(cpu: usize) -> u64 {
         .map_or(0, |root| root.load(Ordering::Acquire))
 }
 
-/// 本 CPU 当前任务快照；未记录返回 0。
-pub(crate) fn current_task(cpu: usize) -> u32 {
-    CURRENT_TASK
-        .get(cpu)
-        .map_or(0, |task| task.load(Ordering::Acquire))
+/// 标记 CPU 在线（BSP 上电已置位）。
+pub fn mark_online(cpu: usize) {
+    if cpu < MAX_CPUS {
+        ONLINE.fetch_or(1u32 << cpu, Ordering::SeqCst);
+    }
+}
+
+/// 在线 CPU 位图。
+pub fn online_mask() -> u32 {
+    ONLINE.load(Ordering::SeqCst)
+}
+
+/// 启动完成后允许远程确认（`sched-percpu-probe` 专用）。
+pub fn activate() {
+    ACTIVE.store(true, Ordering::Release);
 }
 
 /// 纯目标集：在线且非自身、叶 PTE 物理地址与 `entry` 相同的 CPU 位图。
@@ -106,6 +146,165 @@ pub(crate) fn ticket_complete(ticket: u64, acks: &[u64]) -> bool {
     !acks.is_empty() && acks.iter().all(|ack| acked(ticket, *ack))
 }
 
+/// `root` 下 `[base, base + pages*4096)` 的远程目标集：逐页比较每个在线 CPU
+/// 当前根看到的**叶 PTE 槽物理地址**。区间目标集是各页的并集。
+pub(crate) fn targets_range(
+    root: u64,
+    base: u64,
+    pages: usize,
+    map: impl Fn(u64) -> u64 + Copy,
+    self_cpu: usize,
+) -> u32 {
+    if root == 0 || pages == 0 {
+        return 0;
+    }
+    let online = ONLINE.load(Ordering::SeqCst);
+    // 单核：不逐页走查，保持默认镜像路径与开销不变。
+    if online & !(1u32 << self_cpu) == 0 {
+        return 0;
+    }
+    let mut mask = 0u32;
+    for page in 0..pages {
+        let va = base + page as u64 * crate::mem::FRAME_SIZE;
+        if let Some(entry) = crate::vspace::leaf_entry_phys(root, va, map) {
+            mask |= targets(va, entry, online, self_cpu, map);
+        }
+    }
+    mask
+}
+
+/// 服务本 CPU 的待处理请求：失效整个区间并发布确认。
+///
+/// 由 IPI handler、锁自旋钩子与空闲循环调用；只读原子量与 `invlpg`，不取任何锁。
+pub fn service_pending() {
+    if !ACTIVE.load(Ordering::Acquire) {
+        return;
+    }
+    let cpu = crate::cpu::local::current_index();
+    if cpu >= MAX_CPUS {
+        return;
+    }
+    let request = REQUEST[cpu].load(Ordering::Acquire);
+    if !should_service(request, SEEN[cpu].load(Ordering::Acquire)) {
+        return;
+    }
+    let base = REQ_BASE[cpu].load(Ordering::Relaxed);
+    let pages = REQ_PAGES[cpu].load(Ordering::Relaxed) as usize;
+    for page in 0..pages.min(MAX_RANGE_PAGES) {
+        prima_ostd::arch::invlpg(base + page as u64 * crate::mem::FRAME_SIZE);
+    }
+    SEEN[cpu].store(request, Ordering::Release);
+    ACK[cpu].store(request, Ordering::Release);
+}
+
+/// IPI handler：先 EOI，再按 ticket 服务；重复投递只重读 ticket。
+#[cfg(all(
+    feature = "sched-percpu-probe",
+    not(feature = "tlb-probe"),
+    not(feature = "ipi-probe")
+))]
+pub(crate) fn interrupt() {
+    let lapic = crate::smp::lapic_base();
+    if lapic != 0 {
+        prima_ostd::mm::write_u32(lapic + LAPIC_EOI, 0);
+    }
+    service_pending();
+}
+
+/// 立即失效 `[base, pages)` 在所有共享该叶 PTE 的远程 CPU 上的翻译，并等待
+/// 全部确认。空目标集直接返回；发送/确认失败是内核不变量违例，fail-stop。
+pub(crate) fn shootdown_range(
+    root: u64,
+    mut base: u64,
+    mut pages: usize,
+    map: impl Fn(u64) -> u64 + Copy,
+) {
+    let self_cpu = crate::cpu::local::current_index();
+    while pages > 0 {
+        let chunk = pages.min(MAX_RANGE_PAGES);
+        let mask = targets_range(root, base, chunk, map, self_cpu);
+        issue(mask, base, chunk);
+        base += (chunk as u64) * crate::mem::FRAME_SIZE;
+        pages -= chunk;
+    }
+}
+
+/// 对已取得的目标集发布请求并等待确认（`unmap` 在归还表帧前调用）。
+pub(crate) fn issue(mask: u32, base: u64, pages: usize) {
+    if mask == 0 {
+        return;
+    }
+    assert!(
+        pages != 0 && pages <= MAX_RANGE_PAGES,
+        "tlb shootdown range invalid"
+    );
+    acquire_serial();
+    let ticket = next_ticket();
+    for cpu in 0..MAX_CPUS {
+        if mask & (1u32 << cpu) == 0 {
+            continue;
+        }
+        REQ_BASE[cpu].store(base, Ordering::Relaxed);
+        REQ_PAGES[cpu].store(pages as u32, Ordering::Relaxed);
+        REQUEST[cpu].store(ticket, Ordering::Release);
+        // An idle or IRQ-disabled target may observe the request before the IPI
+        // arrives; both paths use the same ticket check.
+        if !send_one(cpu) {
+            panic!("tlb shootdown send failed cpu={cpu} ticket={ticket}");
+        }
+    }
+    let mut spins = 0u32;
+    loop {
+        let mut acks = [0u64; MAX_CPUS];
+        let mut count = 0;
+        for (cpu, ack) in ACK.iter().enumerate() {
+            if mask & (1u32 << cpu) != 0 {
+                acks[count] = ack.load(Ordering::Acquire);
+                count += 1;
+            }
+        }
+        if ticket_complete(ticket, &acks[..count]) {
+            break;
+        }
+        if spins >= POLL_LIMIT {
+            panic!("tlb shootdown timeout targets={mask:#x} ticket={ticket}");
+        }
+        service_pending();
+        core::hint::spin_loop();
+        spins += 1;
+    }
+    SERIAL.store(false, Ordering::Release);
+}
+
+fn acquire_serial() {
+    let mut spins = 0u32;
+    while SERIAL
+        .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+        .is_err()
+    {
+        // The current holder may be waiting for this CPU; service it so the
+        // outstanding batch can finish and release the serial.
+        service_pending();
+        if spins >= POLL_LIMIT {
+            panic!("tlb shootdown serial timeout");
+        }
+        core::hint::spin_loop();
+        spins += 1;
+    }
+}
+
+fn send_one(cpu: usize) -> bool {
+    #[cfg(feature = "smp-ap")]
+    {
+        crate::smp::shootdown_cpu(cpu)
+    }
+    #[cfg(not(feature = "smp-ap"))]
+    {
+        let _ = cpu;
+        false
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -123,6 +322,60 @@ mod tests {
         assert_eq!(targets_from(&entries, 0x1000, 0b0011, 0), 0b0010);
         // 未走查（None）不会命中。
         assert_eq!(targets_from(&entries, 0x3000, 0b1111, 0), 0);
+    }
+
+    #[test]
+    fn range_targets_include_only_cpus_sharing_the_leaf_entry() {
+        use crate::test_support::PagePool;
+        let mut pool = PagePool::new();
+        let root = pool.alloc().unwrap();
+        let shared = pool.alloc().unwrap();
+        let private = pool.alloc().unwrap();
+        let data = pool.alloc().unwrap();
+        let va = crate::vspace::VSPACE_VA;
+        let identity = |phys| phys;
+        crate::vspace::map_4k(
+            root,
+            va,
+            identity,
+            || pool.alloc(),
+            data,
+            true,
+            true,
+            |_| {},
+        )
+        .unwrap();
+        // clone_root 复制 PML4 项、共享下级页表，故叶槽地址相同。
+        crate::vspace::clone_root(root, shared, identity);
+        // 独立页表的叶槽不同，即使映射同一物理帧也不是目标。
+        crate::vspace::map_4k(
+            private,
+            va,
+            identity,
+            || pool.alloc(),
+            data,
+            true,
+            true,
+            |_| {},
+        )
+        .unwrap();
+        record_current(0, 1, root);
+        record_current(1, 2, shared);
+        record_current(2, 3, private);
+        mark_online(1);
+        mark_online(2);
+        let mask = targets_range(root, va, 1, identity, 0);
+        assert_ne!(mask & (1 << 1), 0, "shared leaf entry is a target");
+        assert_eq!(mask & (1 << 2), 0, "independent tables are not targets");
+        record_current(0, 0, 0);
+        record_current(1, 0, 0);
+        record_current(2, 0, 0);
+    }
+
+    #[test]
+    fn empty_target_set_issues_nothing() {
+        // 单核/无共享叶的路径不得触碰 SERIAL、ticket 或硬件。
+        issue(0, crate::vspace::VSPACE_VA, 1);
     }
 
     #[test]

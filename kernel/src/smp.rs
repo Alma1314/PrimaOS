@@ -45,8 +45,11 @@ const ICR_SIPI: u32 = 0x0000_0600;
 const IA32_APIC_BASE: u32 = 0x1b;
 const APIC_BASE_ENABLE: u64 = 1 << 11;
 
-/// 在线位图：bit 0 = BSP（固定），bit n = AP 索引 n。
-static ONLINE: AtomicU32 = AtomicU32::new(0);
+/// LAPIC MMIO 窗口基址（`start_aps` 映射后发布，AP 与 shootdown 发送共用）。
+static LAPIC_BASE: AtomicU64 = AtomicU64::new(0);
+/// 每 CPU APIC ID（MADT/BSP 来源），定向 IPI 的目标。
+static APIC_IDS: [AtomicU32; crate::cpu::local::MAX_CPUS] =
+    [const { AtomicU32::new(0) }; crate::cpu::local::MAX_CPUS];
 /// 诊断：最近一次触碰的地址（panic 时由 panic handler 打印）。
 static LAST_ADDR: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 
@@ -248,14 +251,17 @@ extern "C" fn ap_entry(index: u32) -> ! {
     // 队列（`idle_for` 不返回）。
     #[cfg(feature = "sched-percpu-probe")]
     if ready {
-        ONLINE.fetch_or(1u32 << index, Ordering::SeqCst);
+        // Enable this CPU's LAPIC before publishing online: the BSP may issue a
+        // real shootdown as soon as start_aps returns.
+        enable_lapic(LAPIC_BASE.load(Ordering::Relaxed));
+        crate::tlb::mark_online(index as usize);
         prima_ostd::entry::enable_gs_swap();
         crate::sched_probe::ap_enter(index as usize);
     }
     #[cfg(feature = "ipi-probe")]
     if ready {
         crate::ipi_probe::enable_local();
-        ONLINE.fetch_or(1u32 << index, Ordering::SeqCst);
+        crate::tlb::mark_online(index as usize);
         loop {
             prima_ostd::arch::wait_for_interrupt();
         }
@@ -264,13 +270,13 @@ extern "C" fn ap_entry(index: u32) -> ! {
     #[cfg(feature = "tlb-probe")]
     if ready {
         crate::tlb_probe::enable_local();
-        ONLINE.fetch_or(1u32 << index, Ordering::SeqCst);
+        crate::tlb::mark_online(index as usize);
         crate::tlb_probe::ap_arm(index as usize);
         loop {
             prima_ostd::arch::wait_for_interrupt();
         }
     }
-    ONLINE.fetch_or(1u32 << index, Ordering::SeqCst);
+    crate::tlb::mark_online(index as usize);
     loop {
         prima_ostd::arch::hlt();
     }
@@ -279,13 +285,26 @@ extern "C" fn ap_entry(index: u32) -> ! {
 /// P5-3b-3/P5-4-2：在线 CPU 位图（bit0 = BSP）。
 #[cfg(any(feature = "sched-percpu-probe", feature = "tlb-probe"))]
 pub fn online_mask() -> u32 {
-    ONLINE.load(Ordering::SeqCst)
+    crate::tlb::online_mask()
 }
 
 /// P5-3b-2：AP 用户探针收尾时置在线位（由 `entry_probe::finish` 调用）。
 #[cfg(feature = "entry-percpu-probe")]
 pub fn mark_online(index: u32) {
-    ONLINE.fetch_or(1u32 << index, Ordering::SeqCst);
+    crate::tlb::mark_online(index as usize);
+}
+
+/// LAPIC 窗口基址（0 = 尚未映射）。
+pub(crate) fn lapic_base() -> u64 {
+    LAPIC_BASE.load(Ordering::Relaxed)
+}
+
+/// 向 `cpu` 发送一次 shootdown IPI；未注册 APIC ID 或 ICR 超时返回 false。
+#[cfg(feature = "smp-ap")]
+pub(crate) fn shootdown_cpu(cpu: usize) -> bool {
+    let lapic = lapic_base();
+    let apic = APIC_IDS.get(cpu).map_or(0, |id| id.load(Ordering::Relaxed));
+    lapic != 0 && apic != 0 && send_ipi(lapic, apic, crate::tlb::SHOOTDOWN_VECTOR).is_ok()
 }
 
 /// P5-3b-2：AP 用户页构建用的物理直映射偏移（由 [`start_aps`] 写入）。
@@ -467,7 +486,7 @@ pub(crate) fn send_ipi(lapic: u64, apic_id: u32, command: u32) -> Result<(), ApE
 fn wait_online(index: u32) -> Result<(), ApError> {
     let start = cycles();
     while cycles().wrapping_sub(start) < 2_000_000_000 {
-        if ONLINE.load(Ordering::SeqCst) & (1 << index) != 0 {
+        if crate::tlb::online_mask() & (1 << index) != 0 {
             return Ok(());
         }
         core::hint::spin_loop();
@@ -488,7 +507,6 @@ pub fn start_aps(
         return Err(ApError::TooManyCpus);
     }
     if topology.count() <= 1 {
-        ONLINE.store(1, Ordering::SeqCst);
         return Ok(0);
     }
     if report.x2apic {
@@ -526,7 +544,9 @@ pub fn start_aps(
     note("lapic-enable");
     enable_lapic(lapic);
     note("lapic-enabled");
-    ONLINE.store(1, Ordering::SeqCst);
+    LAPIC_BASE.store(lapic, Ordering::Release);
+    APIC_IDS[crate::cpu::local::BSP].store(report.bsp_apic_id, Ordering::Relaxed);
+    crate::tlb::mark_online(crate::cpu::local::BSP);
 
     let vector = (tramp_phys >> 12) as u8;
     let mut aps = 0u32;
@@ -539,6 +559,7 @@ pub fn start_aps(
         if index as usize >= crate::cpu::local::MAX_CPUS {
             return Err(ApError::TooManyCpus);
         }
+        APIC_IDS[index as usize].store(apic_id, Ordering::Relaxed);
         #[cfg(feature = "gs3-probe")]
         EXPECTED_APIC[index as usize].store(apic_id, Ordering::Relaxed);
         note("tramp");
