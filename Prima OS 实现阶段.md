@@ -34,6 +34,12 @@ updated: 2026-12-04
 
 ## 证据索引
 
+2026-12-04 [DG-5-2b WAL 追加写入器](docs/superpowers/reports/2026-12-04-dg5-wal-writer.md)：
+`WalWriter` 支持格式化、重开与追加；`Full` 不写部分记录，重开时尾部不完整
+记录整体清零并续接序号，中部损坏不修改缓冲。4 项 host 测试覆盖格式化/重开续接、
+精确容量满、尾部截断丢弃与内部损坏不变；workspace 1307、lint 通过。仍未接线
+服务、无压实/保留窗口，未跑 QEMU。
+
 2026-12-04 [DG-5-2a WAL 段/记录编解码与损坏处理](docs/superpowers/reports/2026-12-04-dg5-wal-codec.md)：
 `prima-runtime::recovery` 落地 DG-5-1 冻结的 `PWLG`/`PWLR` 编解码与 CRC32C；
 扫描严格递增 `seq`，尾部不完整记录整体丢弃并报告，中部 magic/版本/校验/序号

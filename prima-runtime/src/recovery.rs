@@ -44,6 +44,8 @@ pub enum WalError {
     BadKind,
     BadSequence,
     TooLarge,
+    /// 段剩余空间不足以容纳记录。
+    Full,
     Checksum,
     Incomplete,
     CorruptTail,
@@ -109,7 +111,8 @@ impl WalPayload<'_> {
         }
     }
 
-    fn payload_len(&self) -> usize {
+    /// 负载字节数（不含 40 B 记录头）。
+    pub fn payload_len(&self) -> usize {
         match self {
             Self::Instance { .. } => 12,
             Self::Admit { .. } => 16,
@@ -132,6 +135,8 @@ pub struct RecordRef<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScanInfo {
     pub records: usize,
+    /// 有效记录消耗的字节数（相对扫描起点）。
+    pub used: usize,
     pub tail_truncated: bool,
     pub last_seq: Option<u64>,
 }
@@ -470,6 +475,7 @@ pub fn scan<'a>(
     }
     Ok(ScanInfo {
         records,
+        used: offset,
         tail_truncated,
         last_seq,
     })
@@ -486,6 +492,107 @@ pub fn scan_segment<'a>(
     }
     let info = scan(&bytes[SEGMENT_HEADER_BYTES..], visit)?;
     Ok((header, info))
+}
+
+/// 追加写入器：在调用方提供的段缓冲上格式化、重开与追加记录。
+///
+/// 只修改 `segment_bytes` 范围内的字节；追加在剩余空间不足时返回 [`WalError::Full`]
+/// 且不写部分记录。`open` 对尾部不完整记录执行“整体丢弃并清零”，中部损坏则
+/// 返回错误且不修改缓冲。
+pub struct WalWriter<'a> {
+    bytes: &'a mut [u8],
+    capacity: usize,
+    used: usize,
+    next_seq: u64,
+    tail_truncated: bool,
+}
+
+impl<'a> WalWriter<'a> {
+    /// 初始化空段：清零记录区并写段头；首条记录序号为 1。
+    pub fn format(bytes: &'a mut [u8], header: SegmentHeader) -> Result<Self, WalError> {
+        let capacity = header.segment_bytes as usize;
+        if capacity < SEGMENT_HEADER_BYTES || capacity > bytes.len() {
+            return Err(WalError::BadHeader);
+        }
+        bytes[..capacity].fill(0);
+        let mut segment = [0u8; SEGMENT_HEADER_BYTES];
+        encode_segment_header(&header, &mut segment)?;
+        bytes[..SEGMENT_HEADER_BYTES].copy_from_slice(&segment);
+        Ok(Self {
+            bytes,
+            capacity,
+            used: SEGMENT_HEADER_BYTES,
+            next_seq: 1,
+            tail_truncated: false,
+        })
+    }
+
+    /// 重开已有段：校验段头并扫描；尾部不完整记录清零丢弃，中部损坏拒绝。
+    pub fn open(bytes: &'a mut [u8]) -> Result<Self, WalError> {
+        let header = parse_segment_header(bytes)?;
+        let capacity = header.segment_bytes as usize;
+        if capacity > bytes.len() {
+            return Err(WalError::BadHeader);
+        }
+        let (_, info) = scan_segment(&bytes[..capacity], |_| Ok(()))?;
+        let used = SEGMENT_HEADER_BYTES + info.used;
+        let next_seq = match info.last_seq {
+            Some(seq) => seq.checked_add(1).ok_or(WalError::BadHeader)?,
+            None => 1,
+        };
+        if info.tail_truncated {
+            bytes[used..capacity].fill(0);
+        }
+        Ok(Self {
+            bytes,
+            capacity,
+            used,
+            next_seq,
+            tail_truncated: info.tail_truncated,
+        })
+    }
+
+    /// 追加一条记录并返回其段内序号；空间不足不写部分记录。
+    pub fn append(
+        &mut self,
+        instance_epoch: u32,
+        flags: u8,
+        payload: WalPayload<'_>,
+    ) -> Result<u64, WalError> {
+        if payload.payload_len() > MAX_PAYLOAD_BYTES {
+            return Err(WalError::TooLarge);
+        }
+        let needed = RECORD_HEADER_BYTES + payload.payload_len();
+        if self.used + needed > self.capacity {
+            return Err(WalError::Full);
+        }
+        let seq = self.next_seq;
+        let start = self.used;
+        let capacity = self.capacity;
+        let total = encode_record(
+            seq,
+            instance_epoch,
+            flags,
+            payload,
+            &mut self.bytes[start..capacity],
+        )?;
+        self.used += total;
+        self.next_seq = seq.checked_add(1).ok_or(WalError::BadHeader)?;
+        Ok(seq)
+    }
+
+    pub fn used(&self) -> usize {
+        self.used
+    }
+
+    pub fn next_seq(&self) -> u64 {
+        self.next_seq
+    }
+
+    /// 本次重开是否丢弃了尾部不完整记录。
+    pub fn tail_truncated(&self) -> bool {
+        self.tail_truncated
+    }
 }
 
 #[cfg(test)]
@@ -814,5 +921,112 @@ mod tests {
             ),
             Err(WalError::BadHeader)
         );
+    }
+
+    fn header(capacity: usize) -> SegmentHeader {
+        SegmentHeader {
+            service_name: 0x11,
+            instance_epoch: 1,
+            segment_bytes: capacity as u32,
+        }
+    }
+
+    fn admit(seq: u64) -> WalPayload<'static> {
+        WalPayload::Admit {
+            request: request(seq),
+            op: 1,
+            flags: 0,
+            arg_hash: 0,
+        }
+    }
+
+    #[test]
+    fn writer_formats_appends_and_reopens_with_the_next_sequence() {
+        let mut buffer = vec![0u8; 512];
+        {
+            let mut writer = WalWriter::format(&mut buffer, header(512)).unwrap();
+            assert_eq!(writer.append(1, 0, admit(1)).unwrap(), 1);
+            assert_eq!(writer.append(1, 0, admit(2)).unwrap(), 2);
+            assert_eq!(writer.used(), SEGMENT_HEADER_BYTES + 2 * 56);
+        }
+        {
+            let mut writer = WalWriter::open(&mut buffer).unwrap();
+            assert_eq!(writer.next_seq(), 3);
+            assert!(!writer.tail_truncated());
+            assert_eq!(writer.append(2, 0, admit(3)).unwrap(), 3);
+        }
+        let parsed = records(&buffer);
+        assert_eq!(parsed.len(), 3);
+        assert_eq!(parsed[2].seq, 3);
+        assert_eq!(parsed[2].instance_epoch, 2);
+    }
+
+    #[test]
+    fn writer_full_leaves_no_partial_record() {
+        let capacity = SEGMENT_HEADER_BYTES + 2 * 56;
+        let mut buffer = vec![0u8; capacity];
+        {
+            let mut writer = WalWriter::format(&mut buffer, header(capacity)).unwrap();
+            assert_eq!(writer.append(1, 0, admit(1)).unwrap(), 1);
+            assert_eq!(writer.append(1, 0, admit(2)).unwrap(), 2);
+            assert_eq!(writer.used(), capacity);
+            assert_eq!(writer.append(1, 0, admit(3)), Err(WalError::Full));
+            assert_eq!(writer.used(), capacity);
+        }
+        assert_eq!(records(&buffer).len(), 2);
+    }
+
+    #[test]
+    fn writer_discards_an_incomplete_tail_on_reopen() {
+        let capacity = SEGMENT_HEADER_BYTES + 2 * 56;
+        let mut buffer = vec![0u8; capacity];
+        {
+            let mut writer = WalWriter::format(&mut buffer, header(capacity)).unwrap();
+            assert_eq!(writer.append(1, 0, admit(1)).unwrap(), 1);
+        }
+        // 尾记录声明 60 B（Result 空数据），但段在 56 B 处结束 → 不完整。
+        let mut scratch = [0u8; RECORD_HEADER_BYTES + MAX_PAYLOAD_BYTES];
+        let len = encode_record(
+            2,
+            1,
+            0,
+            WalPayload::Result {
+                request: request(1),
+                status: 0,
+                result_hash: 0,
+                bytes: b"",
+            },
+            &mut scratch,
+        )
+        .unwrap();
+        let start = SEGMENT_HEADER_BYTES + 56;
+        buffer[start..].copy_from_slice(&scratch[..56]);
+        assert_eq!(len, 60);
+
+        {
+            let mut writer = WalWriter::open(&mut buffer).unwrap();
+            assert!(writer.tail_truncated());
+            assert_eq!(writer.used(), start);
+            assert_eq!(writer.next_seq(), 2);
+            assert_eq!(writer.append(1, 0, admit(2)).unwrap(), 2);
+        }
+        let parsed = records(&buffer);
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[1].seq, 2);
+    }
+
+    #[test]
+    fn writer_rejects_interior_corruption_without_modifying_the_segment() {
+        let mut buffer = vec![0u8; 512];
+        {
+            let mut writer = WalWriter::format(&mut buffer, header(512)).unwrap();
+            writer.append(1, 0, admit(1)).unwrap();
+            writer.append(1, 0, admit(2)).unwrap();
+        }
+        buffer[SEGMENT_HEADER_BYTES + RECORD_HEADER_BYTES] ^= 0x40;
+        let snapshot = buffer.clone();
+        let result = WalWriter::open(&mut buffer);
+        assert!(matches!(result, Err(WalError::Checksum)));
+        assert_eq!(buffer, snapshot);
     }
 }
