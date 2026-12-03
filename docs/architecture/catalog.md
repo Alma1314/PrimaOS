@@ -97,7 +97,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（321）
+## report（322）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -417,6 +417,7 @@
 | [DG-3-2：会话/OFD 按内核能力空间配额](../superpowers/reports/2026-12-04-dg3-session-ofd.md) | current | `docs/superpowers/reports/2026-12-04-dg3-session-ofd.md` |
 | [DG-4-1：文件对象身份与实例代次（FS-R1 host 片）](../superpowers/reports/2026-12-04-dg4-file-object-identity.md) | current | `docs/superpowers/reports/2026-12-04-dg4-file-object-identity.md` |
 | [DG-5-2d-1：bulk v2 批恢复包装（host 片）](../superpowers/reports/2026-12-04-dg5-batch-recovery.md) | current | `docs/superpowers/reports/2026-12-04-dg5-batch-recovery.md` |
+| [DG-5-2d-3a：客户端查询决策（host 片）](../superpowers/reports/2026-12-04-dg5-client-query.md) | current | `docs/superpowers/reports/2026-12-04-dg5-client-query.md` |
 | [DG-5-3a：副作用对账首规则（host 片）](../superpowers/reports/2026-12-04-dg5-reconcile.md) | current | `docs/superpowers/reports/2026-12-04-dg5-reconcile.md` |
 | [DG-5-2c：请求表重建与去重（host 片）](../superpowers/reports/2026-12-04-dg5-request-table.md) | current | `docs/superpowers/reports/2026-12-04-dg5-request-table.md` |
 | [DG-5-4a：监督者重启预算状态机（host 片）](../superpowers/reports/2026-12-04-dg5-restart-budget.md) | current | `docs/superpowers/reports/2026-12-04-dg5-restart-budget.md` |

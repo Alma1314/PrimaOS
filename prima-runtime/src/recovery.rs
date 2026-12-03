@@ -10,10 +10,12 @@
 //! 不格式化。记录停止后允许全零的未写区；出现非零尾随字节视为损坏。
 
 mod batch;
+mod client;
 mod reconcile;
 mod requests;
 mod supervisor;
 pub use batch::{BULK_BATCH_OP, BatchError, RecoveredBatch, execute_version_2};
+pub use client::{ClientAction, decide};
 pub use reconcile::{Reconcile, reconcile_version_2};
 pub use requests::{
     AdmitOutcome, MAX_TRACKED_REQUESTS, QueryResult, RequestError, RequestLog, RequestState,

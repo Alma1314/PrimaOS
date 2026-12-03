@@ -204,6 +204,10 @@ updated: 2026-12-04
   的冻结期限。
 - `InProgress` 必须有界等待或返回给客户端，不得让客户端误以为未受理而并发
   重放同一 id。
+- **客户端决策（2026-12-04 冻结）**：`Complete` → 返回既有结果；`InProgress` →
+  有界等待后查询；`Unknown` → 仅幂等操作允许以同一 id 重试，否则交上层裁决；
+  `NotFound` → 仅**从未发送过**该请求时允许重试，已发送过的 `NotFound` 表示保留
+  窗口被越过，按协议错误放弃。查询失败不得自动转化为重放。
 
 ### 记录格式与消息接线（未决项）
 
@@ -290,6 +294,7 @@ updated: 2026-12-04
 | DG-5-2b WAL 追加写入（已交付 host） | `format`/`open`/`append`、`Full`、尾部清零丢弃与序号续接；不接线服务 | DG-5-2a |
 | DG-5-2c 请求表重建与去重（已交付 host） | 固定容量请求表、Admit/Effect/Result 状态机、重开重建、`QUERY` 出口与 `Unknown`；尾部校验失败按尾部丢弃 | DG-5-2b |
 | DG-5-2d-1 bulk v2 批恢复包装（已交付 host） | 以 `(client_cookie, sequence)` 去重；Effect/Result 记录请求/完成页；Result 落段失败不回复成功；旧实例 OPEN 返回 `StaleHandle` | DG-5-2c |
+| DG-5-2d-3a 客户端查询决策（已交付 host） | Complete/InProgress/Unknown/NotFound 对应的返回、有界等待、同 id 重试与放弃规则 | DG-5-2d-1 |
 | DG-5-3a 对账首规则（已交付 host） | 单操作独占创建按存在性判定 Applied/NotApplied；其余 Unknown；不伪造完成页 | DG-5-2d-1 |
 | DG-5-4a 重启预算状态机（已交付 host） | 连续失败计数、指数退避/上限、总期限、成功重置、epoch 耗尽 fail-closed；不创建 Task | DG-5-1 |
 | DG-5-2 单服务透明恢复 | 一个共享服务（优先 Store）的受理/结果查询/去重，客户端重连续执行；段分配、`QUERY` 协议与 Gate 投递 id 另片 | DG-5-2d-1、DG-5-2d-2、DG-5-2d-3、DG-4-2 |
