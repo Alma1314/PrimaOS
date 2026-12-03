@@ -378,6 +378,7 @@ fn status(error: VfsError) -> u32 {
         VfsError::Loop => 40,
         VfsError::BadHandle => 9,
         VfsError::TooManyOpen => 24,
+        VfsError::Stale => 116,
     }
 }
 

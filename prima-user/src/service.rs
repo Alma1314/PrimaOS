@@ -907,6 +907,8 @@ pub fn run(
     let manager_cookie = runtime.task_cookie(peer).unwrap_or(0);
     // M8：rootfs 是否已在该段内成功格式化/挂载。
     let mut vfs_ready = false;
+    // DG-4-1：每次成功挂载发布新的实例代次；旧代次的 OFD 一律 Stale。
+    let mut instance_epoch: u32 = 0;
     // M8：一次 `openat` 的分阶段路径暂存（OPEN / PATH* / COMMIT）。
     let mut staged = OpenStaging::EMPTY;
     // M13a：双路径/双字符串操作（rename/symlink/readlink）的暂存与最近一次链接目标。
@@ -1742,11 +1744,10 @@ pub fn run(
                     let mut storage = SegmentStorage { runtime: &runtime };
                     vfs_ready = vfs::mount(&mut storage)
                         .and_then(|()| {
-                            if files.is_empty() {
-                                vfs::recover_open_files(&mut storage)
-                            } else {
-                                Ok(())
-                            }
+                            // 挂载建立新实例：旧代次的表项全部失效，打开引用从镜像回收。
+                            instance_epoch = instance_epoch.wrapping_add(1);
+                            files.bind_instance(vfs::InstanceEpoch(instance_epoch));
+                            vfs::recover_open_files(&mut storage)
                         })
                         .is_ok();
                 }
@@ -1959,6 +1960,7 @@ fn vfs_status(error: vfs::VfsError) -> u64 {
         vfs::VfsError::Loop => SERVICE_FILE_ELOOP,
         vfs::VfsError::BadHandle => SERVICE_FILE_EBADF,
         vfs::VfsError::TooManyOpen => SERVICE_FILE_EAGAIN,
+        vfs::VfsError::Stale => SERVICE_FILE_ESTALE,
     }
 }
 

@@ -2,7 +2,7 @@
 id: design-dg4-file-objects
 kind: specification
 authority: scoped-design-contract
-status: proposal
+status: implemented-with-limits
 lifecycle: current
 updated: 2026-12-04
 ---
@@ -16,9 +16,10 @@ updated: 2026-12-04
 并列出块提交、持久化顺序、flush/FUA、`fsync` 与提交失败实例状态在 FS-R3/DRV-4
 才冻结的矩阵。
 
-本契约是**提案**，与
+本契约与
 [RedoxFS 迁移](2026-12-01-redoxfs-migration.md) 配套：PVFS 保留为测试后端，
-默认后端不切换，不实现 RedoxFS 接线、块设备或持久化。不勾选 7-F/7-A。
+默认后端不切换，不实现 RedoxFS 接线、块设备或持久化。DG-4-1 已交付身份与
+OFD 分离的 host 实现；块提交与持久化仍待 FS-R3/DRV-4。不勾选 7-F/7-A。
 
 ## 现状审计
 
@@ -45,6 +46,20 @@ updated: 2026-12-04
   `unlink`/`rename` 替换后旧对象继续存在到最后引用释放；孤儿在最后 close 后回收。
 - **跨域**：不同能力空间/客户端以相同数值引用同一对象，不因此获得授权；
   授权仍由路径解析、受限根、会话与 OFD owner 决定。
+
+### R1 实现口径（DG-4-1）
+
+- `FileObjectId { instance: InstanceEpoch, node: NodeId }` 与 `InstanceEpoch(u32)`
+  已加入 `prima-runtime`；每个 OFD 记录 `FileObjectId`，句柄操作先校验 owner
+  再校验实例代次。
+- `OpenFiles::bind_instance` 发布新代次；既有表项全部视为旧实例引用，对象操作
+  返回 `VfsError::Stale`（服务映射 `ESTALE`），`close` 只释放槽位、不触碰存储。
+- Store 在每次成功挂载时递增并发布代次，随后 `recover_open_files` 回收镜像内
+  旧引用；重新挂载不得把旧 `FileObjectId` 当作跨实例句柄。
+- `unlink`/`rename` 的延迟回收、dup/fork 共享 OFD 与 owner 位沿用既有实现，
+  新增 host 负例覆盖旧代次失效、同号不命中与旧 close 不误减新实例引用。
+- **未实现**：独立后端 trait（当前仅 PVFS，直接调用已成型的 `vfs` 函数）；
+  `NodeId` 仍为 `u8`；跨重启持久化、在途请求携带身份与队列化提交未接线。
 
 ## 实例寿命与重新挂载
 
@@ -122,21 +137,24 @@ updated: 2026-12-04
 | 切片 | 交付 | 依赖 |
 |---|---|---|
 | DG-4-0 本契约 | 身份、实例寿命、OFD、最小后端接口与提交矩阵 | 设计输入 |
-| DG-4-1 FS-R1 身份/OFD 分离 | `FileObjectId`、实例 epoch、后端接口与跨实例负例 | R0 |
+| DG-4-1 FS-R1 身份/OFD 分离 | `FileObjectId`、实例 epoch、跨实例负例（host 已交付）；后端接口推迟到 R2 | R0 |
 | DG-4-2 FS-R2 RAM 接线 | 用户态堆与 RedoxFS Disk 适配、原生/Linux 文件回归 | R1 |
 | DG-4-3 FS-R3 块提交 | 设备、写排序、flush/fsync、故障矩阵 | R2 + DRV-4 |
 | DG-4-4 报告 | 命令、结果、失败与限制 | 各实现片 |
 
 ## 偏差与未决
 
-1. `NodeId = u8` / `MAX_NODES = 32` 截断上游对象号；新身份类型与线协议版本须在
-   R1 冻结，不能沿用数值索引。
+1. `NodeId = u8` / `MAX_NODES = 32` 截断上游对象号；R1 已冻结 `FileObjectId`
+   身份类型，但 PVFS 后端对象号仍是 `u8`，宽化与线协议版本推迟到 RedoxFS 接线
+   （R2）。
 2. `Storage` 只支持“全写或不变”，不支持部分完成；后端接口须改为显式长度。
 3. `open_refs: u8` 上限 255；新模型容量与配额随 R1 重定。
 4. DG-3-2 已接入每客户端 8/全局 9 与局部句柄；跨 Process 能力域聚合仍未实现。
 5. 无磁盘、块设备、flush/FUA 或掉电模型；FS-R3 前不声明持久化或断电一致性。
 6. RedoxFS 未接线；PVFS 仍是当前实现，host 语义不自动外推。
 7. 跨 personality 共享打开/锁/删除语义未冻结；不得只在一个前端检查。
+8. 后端 trait 未引入：仅有 PVFS 一个后端时直接复用 `vfs` 函数；RedoxFS 接线时
+   再按最小操作表提炼，避免单实现抽象。
 
 ## 非目标
 

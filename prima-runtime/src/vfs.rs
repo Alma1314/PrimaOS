@@ -96,8 +96,21 @@ fn is_free(node: &Node) -> bool {
     node.parent == FREE_PARENT
 }
 
-/// 节点编号（0..MAX_NODES）。
+/// 节点编号（0..MAX_NODES）。这是 PVFS 的后端对象号，只在同一实例代次内有意义。
 pub type NodeId = u8;
+
+/// 文件系统实例代次。每次挂载/重开由服务单调发布，跨重启不保证可比较；
+/// 旧代次的引用不得按数值相同命中新实例对象。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InstanceEpoch(pub u32);
+
+/// 文件对象身份：后端对象号只有与该对象所属实例代次配对后才是一个可核对的引用。
+/// 它不是授权凭据；路径、受限视图、会话与 OFD owner 仍是授权来源。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FileObjectId {
+    pub instance: InstanceEpoch,
+    pub node: NodeId,
+}
 
 /// 节点类型。数值是线上/镜像编码，不直接等于 Linux `d_type`。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -154,6 +167,8 @@ pub enum VfsError {
     BadHandle,
     /// 打开文件表已满（由 personality 选择 errno/status 映射）。
     TooManyOpen,
+    /// `ESTALE`：引用属于已失效的实例代次；不得回落到新实例的同号对象。
+    Stale,
 }
 
 /// 字节存储抽象。所有偏移都相对镜像起点（不含 SPEC-112 的状态字）。

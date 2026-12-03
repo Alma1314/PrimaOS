@@ -97,7 +97,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（311）
+## report（312）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -412,6 +412,7 @@
 | [STAB-4e：按能力空间的 IPC 队列配额](../superpowers/reports/2026-12-03-stab4e-ipc-queue-quota.md) | current | `docs/superpowers/reports/2026-12-03-stab4e-ipc-queue-quota.md` |
 | [STAB-4f：按能力空间的共享 Segment 物理帧配额](../superpowers/reports/2026-12-03-stab4f-segment-frames.md) | current | `docs/superpowers/reports/2026-12-03-stab4f-segment-frames.md` |
 | [DG-3：会话/OFD、页表帧与审计准入后继](../superpowers/reports/2026-12-04-dg3-remaining-quotas.md) | historical | `docs/superpowers/reports/2026-12-04-dg3-remaining-quotas.md` |
+| [DG-4-1：文件对象身份与实例代次（FS-R1 host 片）](../superpowers/reports/2026-12-04-dg4-file-object-identity.md) | current | `docs/superpowers/reports/2026-12-04-dg4-file-object-identity.md` |
 
 ## spec（4）
 

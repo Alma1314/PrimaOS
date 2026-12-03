@@ -44,6 +44,15 @@ DG-3-3 页表帧按目标域快照，128/域、256 全局，接入 Task/map/fork
 CPU/设备计量、跨 Process 能力域聚合、
 可信导出与无限期进展未完成；DG-3 不整体关闭，7-A/7-C 不勾选。
 
+2026-12-04 [DG-4-1 文件对象身份与实例代次（FS-R1 host 片）](docs/superpowers/reports/2026-12-04-dg4-file-object-identity.md)：
+新增 `InstanceEpoch`/`FileObjectId`，每个 OFD 记录实例代次；`bind_instance` 使旧
+表项全部 `Stale`，对象操作返回 `ESTALE`，旧代次 `close` 只释放槽位、不按同号对象
+减引用；Store 每次成功挂载递增代次并回收镜像内旧引用。2 项 host 负例覆盖同号不
+命中与旧 close 不误减；workspace 1287、lint、完整 `36 programs, 72 runs`、
+`test-linux-proxy` 与 `test-linux` 两轮通过。首次全量套件 W7 run=2 出现一次 30 s
+超时，单独重跑与二次全量通过（已登记抖动）。后端 trait、`NodeId` 宽化、RedoxFS
+接线与持久化未做，DG-4 不整体关闭、7-F 不勾选。
+
 2026-12-03 [DG-4-0 文件对象身份、实例寿命、打开引用与最小后端接口](docs/superpowers/specs/2026-12-03-dg4-file-objects.md)：
 提案冻结 `FileObjectId=(instance_epoch, backend_object_id)`、旧 epoch 引用失效、
 unlink/rename 保留到最后 close、OFD 与节点引用分离、最小后端操作与显式长度/
@@ -302,7 +311,9 @@ CPU/设备、共享域聚合、可信导出与多域公平未做，不勾选 7-A
 冻结 `FileObjectId=(instance_epoch, backend_object_id)`、实例寿命与旧 epoch 失效、
 OFD 与节点引用分离、最小后端操作与显式长度/部分完成语义；块单位、数据→提交头
 顺序、flush/FUA、`fsync`、提交失败实例状态与断电一致性列为 FS-R3/DRV-4 待冻结。
-当前 `NodeId=u8`、`Storage` 全写或不变、无磁盘为空缺；本提案不接线、不勾选 7-F。
+身份/OFD 分离已由 [DG-4-1](docs/superpowers/reports/2026-12-04-dg4-file-object-identity.md)
+在 host/PVFS 落地；后端 trait、`NodeId` 宽化、RedoxFS 接线与持久化仍为空缺，
+不勾选 7-F。
 
 2026-11-01 装载后继：[RAM复制、四段/BSS与八页栈](docs/superpowers/reports/2026-11-01-stage6-loader-geometry.md)。前序W7时限失败保留，本轮最终结果不外推为一般性能保证。
 
