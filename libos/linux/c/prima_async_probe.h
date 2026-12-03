@@ -407,7 +407,7 @@ static void prima_async_probe_recovery_page(const char *path, unsigned len) {
     __asm__ volatile("" ::: "memory");
 }
 
-static int prima_async_probe_query(uint64_t seq) {
+static int prima_async_probe_query_status(uint64_t seq, uint64_t expected) {
     struct prima_session *session = prima_session_current();
     if (!session || !session->async_cap) return 1;
     uint64_t payload = PRIMA_ASYNC_QUERY |
@@ -418,9 +418,11 @@ static int prima_async_probe_query(uint64_t seq) {
     if (prima_session_send(payload) < 0) return 2;
     long raw = prima_session_receive(PRIMA_ASYNC_ACK);
     if (raw < 0) return 3;
-    if (((uint64_t)raw & 0xff) != PRIMA_QUERY_COMPLETE) return 4;
-    volatile unsigned char *page = prima_async_probe_page(0);
-    if (prima_bulk_get(page + 56) != 0) return 5;
+    if (((uint64_t)raw & 0xff) != expected) return 4;
+    if (expected == PRIMA_QUERY_COMPLETE) {
+        volatile unsigned char *page = prima_async_probe_page(0);
+        if (prima_bulk_get(page + 56) != 0) return 5;
+    }
     return 0;
 }
 
@@ -448,8 +450,10 @@ int prima_async_probe_recovery(void) {
     page = prima_async_probe_page(0);
     if (prima_bulk_get(page + 56) != 0) return 11; /* duplicate must not re-run */
     if (prima_bulk_get(page + 60) != first_fd) return 12;
-    int query = prima_async_probe_query(1);
+    int query = prima_async_probe_query_status(1, PRIMA_QUERY_COMPLETE);
     if (query) return 20 + query;
+    query = prima_async_probe_query_status(2, PRIMA_QUERY_NOT_FOUND);
+    if (query) return 30 + query;
     if (prima_async_close_owned() < 0) return 13;
     return 0;
 }

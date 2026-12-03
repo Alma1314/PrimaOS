@@ -23,7 +23,8 @@ updated: 2026-12-04
   `WAL 不可用` → `ENOSYS`，页长不符/日志错误 → `EINVAL`。
 
 V5 `recovery` 用例在重连重发之后发送 `QUERY(seq=1)`，断言 `COMPLETE` 且记录页
-status=0。`test-async` 两轮 `cases=11` 通过。
+status=0；随后查询从未受理的 `seq=2`，断言 `NOT_FOUND`。`test-async` 两轮
+`cases=11` 通过；完整 BIOS 套件 36/72 无回归。
 
 **不覆盖**：服务进程重启后无会话的查询、多批/保留窗口、结果页负载上限与非空闲
 查询。DG-5 不关闭、不勾选 7-G。
@@ -42,7 +43,8 @@ status=0。`test-async` 两轮 `cases=11` 通过。
 
 | 命令 | 结果 | 范围 |
 |---|---|---|
-| `cargo xtask test-async` | PASS：`P3ASYNC cases=11 runs=2`（recovery 含 QUERY） | QEMU BIOS（V5） |
+| `cargo xtask test-async` | PASS：`P3ASYNC cases=11 runs=2`（recovery 含 QUERY 的 COMPLETE 与 NOT_FOUND） | QEMU BIOS（V5） |
+| `PRIMA_LINUX_ELF=/usr/bin/busybox cargo run -q -p xtask --features linux-probe -- test` | PASS：`full BIOS suite: 36 programs, 72 runs`；exit=0 | QEMU BIOS |
 | `cargo test --workspace` | PASS：1343 passed / 0 failed / 1 ignored | host |
 | `cargo xtask lint` | PASS：fmt、clippy `-D warnings`、裸机构建、零 `unsafe`（56 文件）、S6-X3 | host + 构建 |
 
@@ -54,6 +56,8 @@ status=0。`test-async` 两轮 `cases=11` 通过。
 4. **负载上限**：结果页固定 4096 B；更大的结果需分段或新协议。
 5. **无重启证据**：探针是会话重连，不是 Store 进程重启。
 6. **状态码是过渡语义**：`0..3` 不是 POSIX errno；客户端决策层另行映射。
+7. **未覆盖 IN_PROGRESS/UNKNOWN**：机器只验证 `COMPLETE` 与 `NOT_FOUND`；其余由
+   host 状态机覆盖。
 
 ## 阶段/profile 影响
 

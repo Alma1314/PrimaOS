@@ -2477,7 +2477,7 @@
       "status_class": "maintained",
       "abstract": "文档整理更新：2026-10-23。当前阶段结论依据已有报告；本次文档/Rust回归见整理报告，不改变组织级签署。 架构见白皮书，抽象语义见原语规范。 文档中心 · 主题地图 · 证据规则",
       "date": "2026-12-04",
-      "sha256": "245e562efe51a1e091be34e0cce301c11475bf696ff195ad23d9bd01c786576b",
+      "sha256": "316f9e973570bac85aa38f300b84abc987618434a97188fdfd116d2b2924784a",
       "topic_ids": [
         "compatibility"
       ],
@@ -47807,58 +47807,58 @@
       "status_class": "verified",
       "abstract": "冻结恢复会话上的客户端查询： tag ASYNC_QUERY（0x5f38…），payload slot<<32 | generation_low8<<40 | sequence_low32；代理会话加 ASYNC_PROXY_OFFSET。 服务校验活动会话、cookie、slot 与 generation 低 8 位；要求会话无未完成批， 否则返回 QUERY_IN_PROGRESS 且不写页。 结果状态（低 8 位，不是 errno）：COMPLETE=0、IN_PROGRESS=1、 UNKNOWN=2、NOT_FOUND=3。 Complet…",
       "date": "2026-12-04",
-      "sha256": "56ae9e3b25510a7f1e9e17e7dda5834ab2c5e6b7c41be0ff57bae762f4b03a49",
+      "sha256": "1def9a183020ca16d9877bb7f31404d6cf913e67a350402ca6ab3f756f32eb16",
       "topic_ids": [],
-      "lines": 67,
+      "lines": 71,
       "sections": [
         {
           "level": 1,
           "title": "DG-5-2d-3e：QUERY 线协议与机器探针",
           "line": 10,
           "anchor": "dg-5-2d-3equery-线协议与机器探针",
-          "end_line": 67
+          "end_line": 71
         },
         {
           "level": 2,
           "title": "结论与范围",
           "line": 12,
           "anchor": "结论与范围",
-          "end_line": 30
+          "end_line": 31
         },
         {
           "level": 2,
           "title": "实现",
-          "line": 31,
+          "line": 32,
           "anchor": "实现",
-          "end_line": 38
+          "end_line": 39
         },
         {
           "level": 2,
           "title": "命令与结果",
-          "line": 39,
+          "line": 40,
           "anchor": "命令与结果",
-          "end_line": 48
+          "end_line": 50
         },
         {
           "level": 2,
           "title": "限制",
-          "line": 49,
+          "line": 51,
           "anchor": "限制",
-          "end_line": 57
+          "end_line": 61
         },
         {
           "level": 2,
           "title": "阶段/profile 影响",
-          "line": 58,
+          "line": 62,
           "anchor": "阶段profile-影响",
-          "end_line": 62
+          "end_line": 66
         },
         {
           "level": 2,
           "title": "后继关系",
-          "line": 63,
+          "line": 67,
           "anchor": "后继关系",
-          "end_line": 67
+          "end_line": 71
         }
       ],
       "mentioned_ids": [
