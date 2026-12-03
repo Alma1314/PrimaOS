@@ -9,6 +9,10 @@ updated: 2026-12-04
 
 # Specs 索引
 
+2026-12-04：[DG-5-2d-2a Store WAL 段访问与布局](2026-12-04-dg5-wal-segment-access.md)；
+冻结 Store 6 页段的 WAL 区域（offset 4096、20480 B）与“审计过的 unsafe 切片”方案
+（备选字节 trait/服务堆未选），列安全不变量与 QEMU/host 证据边界。未实现接线。
+
 2026-12-04：[DRV-0 设备测试平台与协议输入冻结](2026-12-04-drv0-platform.md)；
 固定 QEMU 8.2.2、`pc-i440fx-8.2`/qemu64/128M/SeaBIOS、`-smp 1` 默认、IDE 启动盘、
 virtio-blk/net/rng 的插槽/队列/IRQ 模式与测试数据盘；IOMMU 的 q35 候选需单独启动
