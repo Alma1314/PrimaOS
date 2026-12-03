@@ -34,6 +34,13 @@ updated: 2026-12-03
 
 ## 证据索引
 
+2026-12-03 [DG-4-0 文件对象身份、实例寿命、打开引用与最小后端接口](docs/superpowers/specs/2026-12-03-dg4-file-objects.md)：
+提案冻结 `FileObjectId=(instance_epoch, backend_object_id)`、旧 epoch 引用失效、
+unlink/rename 保留到最后 close、OFD 与节点引用分离、最小后端操作与显式长度/
+部分完成错误语义；块单位、数据→提交头顺序、flush/FUA、`fsync`、提交失败实例状态
+与断电一致性列为 FS-R3/DRV-4 待冻结。当前 `NodeId=u8`、`Storage` 全写或不变、
+无磁盘；本片无代码变更、不勾选 7-F。
+
 2026-12-03 [DG-3-1 审计域预算与内核保留](docs/superpowers/reports/2026-12-03-dg3-audit-domain-budget.md)：
 审计按来源能力空间记账；用户域最多用 15360（全局 16384 减内核保留 1024），内核域
 可用到全局上限；全部 append/预检改走当前域，销毁/取消/prepared fork 撤销等回收事务
@@ -279,6 +286,12 @@ DG-1-1/2 落地，硬件级注入、tick↔ns 统一与形式化仍缺（见证�
 作者已选定 A，首片 DG-3-1 落地按域记账与内核保留（用户域上限 15360、内核 1024），
 回收/取消事务豁免域预算，全局 fail-stop 不变；多域公平、会话/页表帧与设备计量未做，
 不勾选 7-A/7-C。
+
+2026-12-03 DG-4-0 文件对象契约：[契约](docs/superpowers/specs/2026-12-03-dg4-file-objects.md)。
+冻结 `FileObjectId=(instance_epoch, backend_object_id)`、实例寿命与旧 epoch 失效、
+OFD 与节点引用分离、最小后端操作与显式长度/部分完成语义；块单位、数据→提交头
+顺序、flush/FUA、`fsync`、提交失败实例状态与断电一致性列为 FS-R3/DRV-4 待冻结。
+当前 `NodeId=u8`、`Storage` 全写或不变、无磁盘为空缺；本提案不接线、不勾选 7-F。
 
 2026-11-01 装载后继：[RAM复制、四段/BSS与八页栈](docs/superpowers/reports/2026-11-01-stage6-loader-geometry.md)。前序W7时限失败保留，本轮最终结果不外推为一般性能保证。
 

@@ -421,7 +421,7 @@
 | [musl 静态移植：调用边界、fd 控制与可重放构建](../superpowers/specs/2026-10-24-musl-port-boundary-design.md) | current | `docs/superpowers/specs/2026-10-24-musl-port-boundary-design.md` |
 | [原生运行时与服务：握手和分片事务边界](../superpowers/specs/2026-10-24-native-runtime-service-design.md) | current | `docs/superpowers/specs/2026-10-24-native-runtime-service-design.md` |
 
-## specification（123）
+## specification（124）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -543,6 +543,7 @@
 | [DG-1：统一单调物理时间域与期限约定](../superpowers/specs/2026-12-03-dg1-time-domain.md) | current | `docs/superpowers/specs/2026-12-03-dg1-time-domain.md` |
 | [DG-2：完整撤销——撤销域、完成点与重启重新授权](../superpowers/specs/2026-12-03-dg2-complete-revocation.md) | current | `docs/superpowers/specs/2026-12-03-dg2-complete-revocation.md` |
 | [DG-3：配额维度与审计可用性](../superpowers/specs/2026-12-03-dg3-quota-audit.md) | current | `docs/superpowers/specs/2026-12-03-dg3-quota-audit.md` |
+| [DG-4-0：文件对象身份、实例寿命、打开引用与最小后端接口](../superpowers/specs/2026-12-03-dg4-file-objects.md) | current | `docs/superpowers/specs/2026-12-03-dg4-file-objects.md` |
 | [容器内退休 Capability 身份的统一映照](../superpowers/specs/2026-12-03-stab3-retired-container-token.md) | current | `docs/superpowers/specs/2026-12-03-stab3-retired-container-token.md` |
 | [按能力空间的 IPC 队列配额](../superpowers/specs/2026-12-03-stab4-ipc-queue-quota.md) | current | `docs/superpowers/specs/2026-12-03-stab4-ipc-queue-quota.md` |
 | [按能力空间的映射页准入](../superpowers/specs/2026-12-03-stab4-mapped-pages.md) | current | `docs/superpowers/specs/2026-12-03-stab4-mapped-pages.md` |
