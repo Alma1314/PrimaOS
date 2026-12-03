@@ -13985,6 +13985,104 @@ mod tests {
         state.receive_message(2).expect("unrelated receive");
     }
 
+    /// DG-2：撤销的审计容量预检先于任何记录/位置/事件改动。
+    #[test]
+    fn revoke_audit_full_preserves_the_subtree_positions_and_events() {
+        let mut state = fresh_state();
+        let parent = state
+            .derive_capability(INIT_TASK_ID, IMAGE_CAP_HANDLE, rights("Derive,SegMapR"))
+            .expect("derive parent");
+        let child = state
+            .derive_capability(INIT_TASK_ID, parent, rights("SegMapR"))
+            .expect("derive child");
+        let parent_position = state.positions.find(parent).map(|entry| entry.location);
+        let child_position = state.positions.find(child).map(|entry| entry.location);
+        let before = state.audit.count;
+        // 子树含 parent + child：需要两条撤销事件，容量差一条即失败。
+        state.audit.count = super::MAX_AUDIT_EVENTS - 1;
+        assert_eq!(
+            state.revoke_capability(parent, INIT_TASK_ID),
+            Err(CapabilityPositionError::AuditFull)
+        );
+        assert!(state.records.find(parent).is_some());
+        assert!(state.records.find(child).is_some());
+        assert_eq!(
+            state.positions.find(parent).map(|entry| entry.location),
+            parent_position
+        );
+        assert_eq!(
+            state.positions.find(child).map(|entry| entry.location),
+            child_position
+        );
+        assert_eq!(state.slots.check(parent), super::SlotState::Live);
+        assert_eq!(state.slots.check(child), super::SlotState::Live);
+        assert!(!state.audit.any(|event| matches!(
+            event,
+            AuditEvent::CapabilityRevoked { cap } if *cap == parent || *cap == child
+        )));
+        assert_eq!(state.audit.count, before.max(super::MAX_AUDIT_EVENTS - 1));
+        state.audit.count = before;
+        assert_eq!(state.validate_authority(), Ok(()));
+    }
+
+    /// DG-2：撤销后容器中的退休身份在任务退出时只随消息丢弃一次，
+    /// 不重复追加 `CapabilityDropped`，也不重建授权。
+    #[test]
+    fn task_exit_after_revocation_drops_retired_message_tokens_once() {
+        let mut state = fresh_state();
+        state.create_task(2).expect("create receiver");
+        state.prepare_user_ipc_caps().expect("ipc caps");
+        let parent = state
+            .derive_capability(INIT_TASK_ID, IMAGE_CAP_HANDLE, rights("Derive,SegMapR"))
+            .expect("derive parent");
+        let child = state
+            .derive_capability(INIT_TASK_ID, parent, rights("SegMapR"))
+            .expect("derive child");
+        state
+            .send_message_with_capabilities(INIT_TASK_ID, 2, TASK2_SEND_CAP_HANDLE, 77, &[child])
+            .expect("queue message");
+        state
+            .revoke_capability(parent, INIT_TASK_ID)
+            .expect("revoke subtree");
+        assert!(state.retired_capability(child));
+        state.destroy_task(2).expect("destroy receiver");
+        assert!(state.retired_capability(child));
+        assert!(!state.audit.any(|event| matches!(
+            event,
+            AuditEvent::CapabilityDropped { cap } if *cap == child
+        )));
+        assert!(
+            state
+                .audit
+                .any(|event| matches!(event, AuditEvent::MessageDropped { .. }))
+        );
+        assert_eq!(state.ipc.count, 0);
+        assert_eq!(state.validate_authority(), Ok(()));
+    }
+
+    /// DG-2：Task id 复用分配新 generation；旧 cookie 不匹配任何活动 Task，
+    /// 因此旧会话/旧授权不能在重启（新 incarnation）后复活。
+    #[test]
+    fn reused_task_id_gets_a_new_incarnation_cookie() {
+        let mut state = fresh_state();
+        state.create_task(2).expect("create");
+        let old = state.task_cookie(2).expect("live cookie");
+        state.destroy_task(2).expect("destroy");
+        assert_eq!(state.task_cookie(2), None);
+        // Dead 槽回收路径（`ensure_thread_slot` 对无 cap 引用的 Dead 记录
+        // 先 `remove` 再重建）——此处直接走同一表操作。
+        assert!(state.tasks.remove(2));
+        state.create_task(2).expect("reuse id");
+        let new = state.task_cookie(2).expect("new cookie");
+        assert_eq!(new & 0xffff_ffff, 2);
+        assert_ne!(new >> 32, old >> 32);
+        assert_ne!(new, old);
+        assert!(
+            (0..=super::MAX_TASKS as u32).all(|id| state.task_cookie(id) != Some(old)),
+            "old incarnation cookie must not match any live task"
+        );
+    }
+
     #[test]
     fn ns_mount_links_namespaces_and_rejects_cycles() {
         let mut state = fresh_state();

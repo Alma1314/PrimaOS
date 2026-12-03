@@ -97,7 +97,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（308）
+## report（309）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -395,6 +395,7 @@
 | [STAB-2：抢占探针收尾等待自旋标记落盘](../superpowers/reports/2026-12-02-stab2-preempt-marker-settle.md) | current | `docs/superpowers/reports/2026-12-02-stab2-preempt-marker-settle.md` |
 | [DG-0：消除 COW↔State 锁序反转](../superpowers/reports/2026-12-03-dg0-lock-order.md) | current | `docs/superpowers/reports/2026-12-03-dg0-lock-order.md` |
 | [DG-1：统一时间基座、TLB 期限与注入模型](../superpowers/reports/2026-12-03-dg1-time-base.md) | current | `docs/superpowers/reports/2026-12-03-dg1-time-base.md` |
+| [DG-2：完整撤销的完成点、结算与重启重新授权](../superpowers/reports/2026-12-03-dg2-complete-revocation.md) | current | `docs/superpowers/reports/2026-12-03-dg2-complete-revocation.md` |
 | [STAB-1l：跨任务输出 COW 的远程失效](../superpowers/reports/2026-12-03-stab1l-output-cow-shootdown.md) | current | `docs/superpowers/reports/2026-12-03-stab1l-output-cow-shootdown.md` |
 | [STAB-1m：退休根在 CPU 仍持有时的滞留负例](../superpowers/reports/2026-12-03-stab1m-retired-root-hold.md) | current | `docs/superpowers/reports/2026-12-03-stab1m-retired-root-hold.md` |
 | [STAB-1n：终止位对发布与唤醒的门控](../superpowers/reports/2026-12-03-stab1n-termination-gate.md) | current | `docs/superpowers/reports/2026-12-03-stab1n-termination-gate.md` |
@@ -419,7 +420,7 @@
 | [musl 静态移植：调用边界、fd 控制与可重放构建](../superpowers/specs/2026-10-24-musl-port-boundary-design.md) | current | `docs/superpowers/specs/2026-10-24-musl-port-boundary-design.md` |
 | [原生运行时与服务：握手和分片事务边界](../superpowers/specs/2026-10-24-native-runtime-service-design.md) | current | `docs/superpowers/specs/2026-10-24-native-runtime-service-design.md` |
 
-## specification（121）
+## specification（122）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -539,6 +540,7 @@
 | [Impossible OS 工程实践借鉴提案](../superpowers/specs/2026-12-02-impossible-os-engineering-adoption.md) | current | `docs/superpowers/specs/2026-12-02-impossible-os-engineering-adoption.md` |
 | [DG-0：资源生命周期总表与一条文件请求的责任链](../superpowers/specs/2026-12-03-dg0-resource-lifecycle.md) | current | `docs/superpowers/specs/2026-12-03-dg0-resource-lifecycle.md` |
 | [DG-1：统一单调物理时间域与期限约定](../superpowers/specs/2026-12-03-dg1-time-domain.md) | current | `docs/superpowers/specs/2026-12-03-dg1-time-domain.md` |
+| [DG-2：完整撤销——撤销域、完成点与重启重新授权](../superpowers/specs/2026-12-03-dg2-complete-revocation.md) | current | `docs/superpowers/specs/2026-12-03-dg2-complete-revocation.md` |
 | [容器内退休 Capability 身份的统一映照](../superpowers/specs/2026-12-03-stab3-retired-container-token.md) | current | `docs/superpowers/specs/2026-12-03-stab3-retired-container-token.md` |
 | [按能力空间的 IPC 队列配额](../superpowers/specs/2026-12-03-stab4-ipc-queue-quota.md) | current | `docs/superpowers/specs/2026-12-03-stab4-ipc-queue-quota.md` |
 | [按能力空间的映射页准入](../superpowers/specs/2026-12-03-stab4-mapped-pages.md) | current | `docs/superpowers/specs/2026-12-03-stab4-mapped-pages.md` |

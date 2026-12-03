@@ -4,7 +4,7 @@ kind: reference
 authority: model-mapping
 status: maintained
 lifecycle: current
-updated: 2026-11-27
+updated: 2026-12-03
 ---
 
 # 形式化模型与内核映照（Lean）
@@ -402,6 +402,28 @@ Bootstrap `revoke_capability` 的 Rust 证据（SPEC-022/023）与 host 测试�
 `Checks/Revoke.lean` 现覆盖全部 36 条命名定理，仅标准 `propext`/`Quot.sound` 或无公理；
 含撤销后不满足旧 `WellFormed` 的反例与连续撤销回归。上述 25 条计数属于 11-25 基线。
 本补强不解决 `ISSUE-REVOKE-CONTAINER-001`，不扩大内核/并发证明范围。
+
+### 2026-12-03 DG-2 撤销完成点的映照边界
+
+[DG-2 契约](../docs/superpowers/specs/2026-12-03-dg2-complete-revocation.md)冻结了
+能力/容器、IPC 请求、Gate、会话、CPU 映射与 DMA 的撤销完成点。`Formal.Revoke`
+只覆盖其中的**能力子树失效**，其余以实现测试独立举证；下表登记映射与缺口，
+不把 host 负例当作模型对拍。
+
+| 撤销完成点 | Lean 覆盖 | 实现证据 | 缺口 |
+|---|---|---|---|
+| 子树失效、HeldBy 删除、记录/parent 保留 | `Formal.Revoke`（36 条定理） | `revoke_capability` host 测试 | — |
+| 消息/Namespace 位置保留 | `revoked_loc_message`/`_namespace` | STAB-3 退休身份 | 模型保留原位置，实现改不可变历史 `(slot, generation)` 识别；无等价性证明 |
+| 退休身份释放（`ns_unbind`/接收/销毁） | 无 | STAB-3 host 反例 | 未建模容器消费、审计预检与事件 |
+| IPC 已提交/已交付结算 | 无 | `revoked_message_token_*` | 未建模消息所有权与接收 |
+| Gate 请求终止与帧不恢复 | 无 | `last_gate_authority_loss_*` | 未建模 Gate 状态机、等待与审计预算 |
+| 任务退出丢弃容器引用 | 无（`Formal.Drop` 仅单位置） | DG-2-1 新增反例 | 未建模多消息/多容器清理 |
+| 会话 cookie / 重启 generation | 无 | `sessions.rs`、DG-2-1 cookie 反例 | 未建模 |
+| TLB 确认前不回收 | 无 | DG-1/STAB-1 QEMU | 未建模 |
+| DMA 撤销 | 无 | 未实现 | 未建模；依赖 DRV-1 |
+
+因此 DG-2 的“模型到实现映照”是**有界登记**：能力子树有 Lean 参考模型，容器退休
+身份、请求、会话与重启只有实现证据。不声称并发撤销、跨节点或完整内核细化已证明。
 
 ## 2026-11-25 Drop 切片
 

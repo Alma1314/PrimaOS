@@ -34,6 +34,14 @@ updated: 2026-12-03
 
 ## 证据索引
 
+2026-12-03 [DG-2 完整撤销的完成点、结算与重启重新授权](docs/superpowers/reports/2026-12-03-dg2-complete-revocation.md)：
+冻结能力/别名、Namespace、IPC 排队/已交付、Gate 请求、会话/OFD、bulk 批与 CPU/TLB
+映射的撤销完成点，规定已提交副作用不回滚与“重启后旧 cookie/句柄不复活”的身份规则；
+新增 3 项 host 负例（撤销审计满原子性、撤销后任务退出不重复丢弃容器身份、Task id
+复用生成新 cookie）；`lean/README.md` 登记 `Formal.Revoke` 仅覆盖能力子树、容器释放/
+Gate/会话/DMA 无模型。DMA、死会话槽回收机证、组件重启与并发撤销未完成，DG-2 不整体
+关闭、7-D 不勾选。
+
 2026-12-03 [DG-1 统一时间基座、TLB 期限与注入模型](docs/superpowers/reports/2026-12-03-dg1-time-base.md)：
 新增 `kernel/src/time.rs`（TSC→ns、单调投影、回退/溢出计数）；TLB `publish_wait` 在
 已校准镜像叠加 1 s 物理截止、迭代上限保留，`shootdown-probe` 启动校准并新增
@@ -239,7 +247,14 @@ Namespace、Task/root/页帧、会话/OFD、共享缓冲、设备/DMA、请求�
 审计无域预算、页表帧不计费、请求撤销完成点不完整、DMA 与统一时间域未实现等偏差。
 本片不勾选阶段。随后[DG-1 时间域契约](docs/superpowers/specs/2026-12-03-dg1-time-domain.md)
 审计 TLB/停核（自旋迭代）与 idle（TSC/PIT）三处等待缺少统一物理期限，冻结单一 TSC
-时间域、回退计数、跨核偏移与注入矩阵，切片 DG-1-0..4；时间基座与期限接入尚未实现。
+时间域、回退计数、跨核偏移与注入矩阵，切片 DG-1-0..4；时间基座与 TLB/停核期限已按
+DG-1-1/2 落地，硬件级注入、tick↔ns 统一与形式化仍缺（见证据索引）。
+
+2026-12-03 DG-2 完整撤销契约：[契约](docs/superpowers/specs/2026-12-03-dg2-complete-revocation.md)。
+冻结能力/别名、Namespace、IPC 排队/已交付、Gate 请求、会话/OFD、bulk 批与 CPU/TLB
+映射的撤销完成点，规定已提交副作用不回滚、重启后旧 cookie/句柄不复活；新增撤销审计满、
+撤销后任务退出与 Task id 复用 3 项 host 负例，并登记 Lean 只覆盖能力子树的映照边界。
+DMA（DRV-1）、死会话槽回收机证、组件重启（DG-5）与并发撤销未完成；本片不勾选阶段。
 
 2026-11-01 装载后继：[RAM复制、四段/BSS与八页栈](docs/superpowers/reports/2026-11-01-stage6-loader-geometry.md)。前序W7时限失败保留，本轮最终结果不外推为一般性能保证。
 
