@@ -10131,6 +10131,62 @@ pub fn probe_capability_quota(caller: u32, domain: u32) -> Result<(u32, u32, u32
     })
 }
 
+/// STAB-4c：在 guest 内验证单域 Task 配额、跨域隔离与线程退出后恢复。
+///
+/// 新建一个独立 Task 域并用 `thread_create` 填满；只由 `shootdown-probe`
+/// 镜像调用，普通镜像不编译。
+#[cfg(feature = "shootdown-probe")]
+pub fn probe_task_quota(caller: u32) -> Result<(u32, u32, u32), &'static str> {
+    BOOTSTRAP_STATE.with_mut(|slot| {
+        let state = slot.as_mut().ok_or("task-quota-state")?;
+        let domain = (2..MAX_TASKS as u32)
+            .find(|id| state.tasks.find(*id).is_none())
+            .ok_or("task-quota-id")?;
+        state.create_task(domain).map_err(|_| "task-quota-domain")?;
+        let mut threads = [0u32; MAX_TASKS];
+        let mut count = 0usize;
+        loop {
+            if count >= MAX_TASKS {
+                return Err("task-quota-fill");
+            }
+            match state.thread_create(domain, 0x1000, 0x2000) {
+                Ok(thread) => {
+                    threads[count] = thread;
+                    count += 1;
+                }
+                Err(ThreadError::CapacityExceeded) => break,
+                Err(_) => return Err("task-quota-create"),
+            }
+        }
+        if count + 1 != MAX_TASKS_PER_SPACE
+            || state.space_task_count(state.space_of(domain)) != MAX_TASKS_PER_SPACE
+        {
+            return Err("task-quota-fill");
+        }
+        if state.thread_create(domain, 0x1000, 0x2000).is_ok() {
+            return Err("task-quota-full-accepted");
+        }
+        // 另一域（init）仍可创建线程。
+        let other = state
+            .thread_create(caller, 0x1000, 0x2000)
+            .map_err(|_| "task-quota-isolation")?;
+        state
+            .destroy_task(other)
+            .map_err(|_| "task-quota-cleanup")?;
+        // 一个线程退出后同域恢复准入。
+        state
+            .destroy_task(threads[0])
+            .map_err(|_| "task-quota-drop")?;
+        if state.space_task_count(state.space_of(domain)) != MAX_TASKS_PER_SPACE - 1 {
+            return Err("task-quota-reconcile");
+        }
+        state
+            .thread_create(domain, 0x1000, 0x2000)
+            .map_err(|_| "task-quota-recover")?;
+        Ok((1, 1, 1))
+    })
+}
+
 /// S2-D4：见证用——活动 Capability 槽位数。
 pub fn live_cap_count() -> usize {
     BOOTSTRAP_STATE.with(|slot| {

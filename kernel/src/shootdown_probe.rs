@@ -112,6 +112,7 @@ pub struct Witness {
     pub retire_hold: u32,
     pub replace_order: u32,
     pub cap_quota: u32,
+    pub task_quota: u32,
 }
 
 pub fn evidence_ok(w: &Witness) -> bool {
@@ -129,6 +130,7 @@ pub fn evidence_ok(w: &Witness) -> bool {
         && w.retire_hold == 1
         && w.replace_order == w.rounds
         && w.cap_quota == 1
+        && w.task_quota == 1
 }
 
 fn read_shared() -> u64 {
@@ -741,6 +743,10 @@ pub fn run(offset: u64) -> Result<Witness, &'static str> {
     let (filled, isolated, recovered) =
         bootstrap::probe_capability_quota(bootstrap::INIT_TASK_ID, made2.task_id)?;
     let cap_quota = filled & isolated & recovered;
+    // STAB-4c：guest 内 Task 域配额/隔离/线程退出后恢复。
+    let (task_filled, task_isolated, task_recovered) =
+        bootstrap::probe_task_quota(bootstrap::INIT_TASK_ID)?;
+    let task_quota = task_filled & task_isolated & task_recovered;
 
     let rounds = aps;
     Ok(Witness {
@@ -760,6 +766,7 @@ pub fn run(offset: u64) -> Result<Witness, &'static str> {
         retire_hold: 1,
         replace_order: rounds,
         cap_quota,
+        task_quota,
     })
 }
 
