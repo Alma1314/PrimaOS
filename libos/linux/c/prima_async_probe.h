@@ -387,4 +387,52 @@ int prima_async_probe_death(int fd) {
     return prima_async_probe_peer_result;
 }
 
+/* DG-5: open an opt-in recovery session, run an exclusive create, close and
+ * reopen (new generation, same Task cookie), then resubmit the same page with
+ * the same ordinal. The Store must return the recorded completion page; an
+ * actual second execution would fail with EEXIST. */
+static void prima_async_probe_recovery_page(const char *path, unsigned len) {
+    volatile unsigned char *page = prima_async_probe_page(0);
+    for (unsigned i = 0; i < 4096; i++) page[i] = 0;
+    page[0] = 'P'; page[1] = 'B'; page[2] = 'I'; page[3] = 'O'; page[4] = 1;
+    prima_bulk_put(page + 8, 1, 8);
+    prima_bulk_put(page + 16, 1, 4);
+    page[32] = 3; /* bulk Request::OPEN */
+    page[33] = 0xff; /* DIRFD_ROOT */
+    prima_bulk_put(page + 40, 1 | 4 | 8, 8); /* write|create|exclusive */
+    prima_bulk_put(page + 48, len, 4);
+    prima_bulk_put(page + 52, PRIMA_BULK_DATA, 4);
+    for (unsigned i = 0; i < len; i++)
+        page[PRIMA_BULK_DATA + i] = (unsigned char)path[i];
+    __asm__ volatile("" ::: "memory");
+}
+
+int prima_async_probe_recovery(void) {
+    const char *path = "/tmp/recdedup";
+    unsigned len = 13;
+    if (prima_async_close_owned() < 0) return 1;
+    if (prima_async_open_recovery() < 0) return 2;
+    prima_async_probe_recovery_page(path, len);
+    prima_async_probe_set_tail(1);
+    if (prima_async_probe_doorbell(1) < 0) return 3;
+    int ack = -1;
+    if (prima_async_probe_wait(0, &ack) != 2) return 4;
+    volatile unsigned char *page = prima_async_probe_page(0);
+    if (prima_bulk_get(page + 56) != 0) return 5;
+    uint64_t first_fd = prima_bulk_get(page + 60);
+    if (first_fd < PRIMA_FILE_FIRST_FD) return 6;
+
+    if (prima_async_close_owned() < 0) return 7;
+    if (prima_async_open_recovery() < 0) return 8;
+    prima_async_probe_recovery_page(path, len);
+    prima_async_probe_set_tail(1);
+    if (prima_async_probe_doorbell(1) < 0) return 9;
+    if (prima_async_probe_wait(0, &ack) != 2) return 10;
+    page = prima_async_probe_page(0);
+    if (prima_bulk_get(page + 56) != 0) return 11; /* duplicate must not re-run */
+    if (prima_bulk_get(page + 60) != first_fd) return 12;
+    if (prima_async_close_owned() < 0) return 13;
+    return 0;
+}
+
 #endif

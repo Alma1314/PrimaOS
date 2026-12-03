@@ -19,6 +19,7 @@ extern int prima_async_probe_reserved(int fd);
 extern int prima_async_probe_cancel(int fd);
 extern int prima_async_probe_fair(int fd);
 extern int prima_async_probe_death(int fd);
+extern int prima_async_probe_recovery(void);
 extern int prima_async_probe_close(void);
 #endif
 
@@ -49,6 +50,7 @@ int main(void) {
     CASE("cancel", prima_async_probe_cancel(fd));
     CASE("fair", prima_async_probe_fair(fd));
     CASE("death", prima_async_probe_death(fd));
+    CASE("recovery", prima_async_probe_recovery());
     CASE("close", prima_async_probe_close());
 #else
     puts("S9ASYNC|case=build;status=1");

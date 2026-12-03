@@ -334,6 +334,7 @@ updated: 2026-12-04
 | DG-5-2d-2b Store 段扩容与 WAL 初始化（已交付） | 26 页 Store 段、WAL offset 24576/81920 B、审计 unsafe 切片、启动格式化/重开；不记录请求 | DG-5-2d-2a |
 | DG-5-2d-2c 服务 WAL 句柄与确认消息（已交付） | `run` 长期持有 `RequestLog`；`ASYNC_CONFIRM` 编解码、会话/slot/generation 校验与 `acknowledge` 接线；默认客户端不发 | DG-5-2d-2b、DG-5-2d-3c |
 | DG-5-2d-2d 恢复会话 opt-in 接入（已交付） | `ASYNC_OPEN_RECOVERY` 会话的批经 `execute_version_2`；Unknown/Stale/错误映射为确定状态；普通会话不变 | DG-5-2d-2c |
+| DG-5-2d-2e 恢复去重探针（已交付 QEMU） | V5 `recovery` 用例：关闭/重开会话后同序号重发命中记录页；证明同实例不二次执行；不覆盖进程重启 | DG-5-2d-2d |
 | DG-5-2d-3c 确认水位与表项回收（已交付 host） | 按 cookie 单调确认、只回收已结算表项、`Retired` 拒绝复用；水位不持久 | DG-5-2d-3b-1 |
 | DG-5-2d-3d 段压实（已交付 host） | `compact_into` 把仍跟踪的记录重建到独立目标段；丢弃已回收记录；容量不足显式失败；不含段切换/崩溃安全 | DG-5-2d-3c |
 | DG-5-3a 对账首规则（已交付 host） | 单操作独占创建按存在性判定 Applied/NotApplied；其余 Unknown；不伪造完成页 | DG-5-2d-1 |

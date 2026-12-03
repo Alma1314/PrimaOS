@@ -139,7 +139,7 @@ static void prima_async_abandon(struct prima_session *session) {
     session->async_desync = 0;
 }
 
-static long prima_async_open(void) {
+static long prima_async_open_tag(uint64_t tag) {
     long ready = prima_session_register(0);
     if (ready < 0) return ready;
     struct prima_session *session = prima_session_current();
@@ -147,7 +147,7 @@ static long prima_async_open(void) {
     if (session->async_desync) return -PRIMA_ERRNO_EIO;
     if (session->async_cap) return 0;
     uint64_t slot = prima_async_slot(session);
-    long sent = prima_session_send(PRIMA_ASYNC_OPEN | (slot << PRIMA_ASYNC_SLOT_SHIFT));
+    long sent = prima_session_send(tag | (slot << PRIMA_ASYNC_SLOT_SHIFT));
     if (sent < 0) return sent;
     for (;;) {
         uint64_t out[5] = {0};
@@ -187,6 +187,11 @@ static long prima_async_open(void) {
         session->async_tail = 0;
         return 0;
     }
+}
+
+static long prima_async_open(void) { return prima_async_open_tag(PRIMA_ASYNC_OPEN); }
+static inline long prima_async_open_recovery(void) {
+    return prima_async_open_tag(PRIMA_ASYNC_OPEN_RECOVERY);
 }
 
 static long prima_async_close_owned(void) {

@@ -613,6 +613,48 @@ mod tests {
     }
 
     #[test]
+    fn manually_encoded_open_descriptor_matches_the_encoder() {
+        let mut page = [0u8; PAGE_BYTES];
+        bulk_put(&mut page, 0, b"PBIO\x01\0\0\0");
+        bulk_put_u64(&mut page, 8, 1);
+        bulk_put_u32(&mut page, 16, 1);
+        page[HEADER_BYTES] = Request::OPEN;
+        page[HEADER_BYTES + 1] = DIRFD_ROOT;
+        bulk_put_u64(&mut page, HEADER_BYTES + 8, 13);
+        bulk_put_u32(&mut page, HEADER_BYTES + 16, 9);
+        bulk_put_u32(&mut page, HEADER_BYTES + 20, DATA_OFFSET as u32);
+        page[DATA_OFFSET..DATA_OFFSET + 9].copy_from_slice(b"/recdedup");
+        let mut expected = [0u8; PAGE_BYTES];
+        initialize(&mut expected, 1, 1);
+        encode_request(
+            &mut expected,
+            0,
+            Request {
+                op: Request::OPEN,
+                fd: DIRFD_ROOT,
+                offset: 13,
+                length: 9,
+                data: DATA_OFFSET,
+            },
+        );
+        expected[DATA_OFFSET..DATA_OFFSET + 9].copy_from_slice(b"/recdedup");
+        assert_eq!(page, expected);
+        assert!(validate_version_2(&page, 1).is_ok());
+    }
+
+    fn bulk_put(page: &mut [u8], at: usize, bytes: &[u8]) {
+        page[at..at + bytes.len()].copy_from_slice(bytes);
+    }
+
+    fn bulk_put_u32(page: &mut [u8], at: usize, value: u32) {
+        bulk_put(page, at, &value.to_le_bytes());
+    }
+
+    fn bulk_put_u64(page: &mut [u8], at: usize, value: u64) {
+        bulk_put(page, at, &value.to_le_bytes());
+    }
+
+    #[test]
     fn async_confirm_roundtrips_and_rejects_foreign_tags() {
         let payload = encode_async_confirm(17, 0x1ff, 0x1234_5678);
         assert_eq!(
