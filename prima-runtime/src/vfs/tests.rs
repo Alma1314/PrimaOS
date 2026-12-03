@@ -1365,6 +1365,68 @@ fn instance_epoch_invalidates_old_ofds_without_hitting_same_numbered_objects() {
 }
 
 #[test]
+fn capability_space_open_limit_groups_owners_and_exempts_unbound_control() {
+    let mut storage = mounted();
+    let mut files = OpenFiles::<8>::new();
+    files.set_space_limit(2);
+    for owner in [0u8, 1] {
+        files.set_owner_space(owner, 10).unwrap();
+    }
+    files.set_owner_space(2, 20).unwrap();
+
+    files.set_owner(0).unwrap();
+    let (a, _) = files
+        .open(&mut storage, ROOT, b"/tmp/space_a", create_flags())
+        .unwrap();
+    files
+        .open(&mut storage, ROOT, b"/tmp/space_b", create_flags())
+        .unwrap();
+    // fork/dup 共享同一 OFD：同一空间的计数仍是 2，不是 4。
+    files.fork_owner(0, 1).unwrap();
+    assert_eq!(files.count_for_owners(files.space_mask(1)), 2);
+
+    files.set_owner(1).unwrap();
+    assert_eq!(
+        files.open(&mut storage, ROOT, b"/tmp/space_c", create_flags()),
+        Err(VfsError::TooManyOpen)
+    );
+    // 另一内核空间仍可进展。
+    files.set_owner(2).unwrap();
+    files
+        .open(&mut storage, ROOT, b"/tmp/space_d", create_flags())
+        .unwrap();
+    // 未绑定空间的 owner（内核控制路径）不受每空间上限。
+    files.set_owner_space(3, 0).unwrap();
+    files.set_owner(3).unwrap();
+    files
+        .open(&mut storage, ROOT, b"/tmp/space_e", create_flags())
+        .unwrap();
+    files
+        .open(&mut storage, ROOT, b"/tmp/space_f", create_flags())
+        .unwrap();
+
+    // 仅最后一个共享 owner 关闭后才释放空间名额。
+    files.set_owner(0).unwrap();
+    files.close(&mut storage, a).unwrap();
+    files.set_owner(1).unwrap();
+    assert_eq!(files.count_for_owners(files.space_mask(1)), 2);
+    assert_eq!(
+        files.open(&mut storage, ROOT, b"/tmp/space_g", create_flags()),
+        Err(VfsError::TooManyOpen)
+    );
+    files.close(&mut storage, a).unwrap();
+    assert_eq!(files.count_for_owners(files.space_mask(1)), 1);
+    files
+        .open(&mut storage, ROOT, b"/tmp/space_g", create_flags())
+        .unwrap();
+
+    for owner in [1u8, 0, 2, 3] {
+        files.close_owner(&mut storage, owner).unwrap();
+    }
+    assert!(files.is_empty());
+}
+
+#[test]
 fn stale_handle_close_releases_slot_without_decrementing_new_instance_references() {
     let mut storage = mounted();
     let mut files = OpenFiles::<2>::new();

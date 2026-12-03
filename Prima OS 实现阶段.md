@@ -34,6 +34,15 @@ updated: 2026-12-03
 
 ## 证据索引
 
+2026-12-04 [DG-3-2 会话/OFD 按内核能力空间配额](docs/superpowers/reports/2026-12-04-dg3-session-ofd.md)：
+内核 `SYS_TASK_INFO` selector 9 返回 `task_domain`；Store 在会话/代理注册时把
+owner 绑定到该空间，`OpenFiles` 在表项预留与后端副作用前按空间准入，共享 OFD
+在同一空间只计一次。每空间上限 8、全局 8→12——旧协议 fd 4 位上限 15 且 F1
+冻结探针要求单进程同时持有 8 个；控制 owner 0 豁免。host 1 项测试覆盖同空间
+分组/dup 共享去重/另一空间进展；workspace 1291、lint、完整 `36 programs, 72 runs`、
+`test-linux-proxy` 与两轮 `test-linux` 通过。无 guest 内单空间耗尽探针；
+DG-3 不整体关闭、7-A/7-C 不勾选。
+
 2026-12-04 [DG-3-3 页表帧按 VSpace 根归属与每域上限](docs/superpowers/reports/2026-12-04-dg3-page-table-frames.md)：
 页表帧记录所属 VSpace 根，根帧登记所有者域、子表继承根槽位；每域上限 128
 （全局 256 的一半），内核域 0 只受全局上限；fork 子根在子 Task 建立后由父域转入
@@ -304,7 +313,8 @@ DG-1-1/2 落地，硬件级注入、tick↔ns 统一与形式化仍缺（见证�
 作者已选定 A，首片 DG-3-1 落地按域记账与内核保留（用户域上限 15360、内核 1024），
 回收/取消事务豁免域预算，全局 fail-stop 不变；DG-3-3 按作者 2026-12-04 选择落地
 页表帧按 VSpace 根归属与每域 128 上限，fork 根转入子域、共享根只计一次，
-内核域 0 豁免。多域公平、会话/OFD 与设备计量未做，不勾选 7-A/7-C。
+内核域 0 豁免；DG-3-2 同按作者选择落地会话/OFD 按内核能力空间配额（每空间 8、
+全局 12，F1 冻结的 8 句柄见证不变）。多域公平与设备计量未做，不勾选 7-A/7-C。
 
 2026-12-03 DG-4-0 文件对象契约：[契约](docs/superpowers/specs/2026-12-03-dg4-file-objects.md)。
 冻结 `FileObjectId=(instance_epoch, backend_object_id)`、实例寿命与旧 epoch 失效、

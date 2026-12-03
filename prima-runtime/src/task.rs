@@ -87,6 +87,13 @@ impl<T: SyscallTransport> Runtime<T> {
     pub fn task_parent_cookie(&self, task: TaskId) -> Result<u64> {
         self.call(syscall::TASK_INFO, [3, task.as_raw() as u64, 0, 0, 0, 0])
     }
+    /// 内核能力空间（资源域）id；同一 Process 的线程返回同一值。
+    /// 仅用于服务侧配额归属，不是授权凭据。
+    pub fn task_space(&self, task: TaskId) -> Result<u32> {
+        u32::try_from(self.call(syscall::TASK_INFO, [9, task.as_raw() as u64, 0, 0, 0, 0])?)
+            .map_err(|_| crate::Error::InvalidResponse)
+    }
+
     pub fn task_prepared(&self, task: TaskId) -> Result<bool> {
         match self.call(syscall::TASK_INFO, [6, task.as_raw() as u64, 0, 0, 0, 0])? {
             0 => Ok(false),

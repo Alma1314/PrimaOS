@@ -1888,7 +1888,7 @@ fn task_info_call(selector: u64, argument: u64) -> u64 {
     }
     let target = match selector {
         0 => caller,
-        1..=3 | 6 => match u32::try_from(argument) {
+        1..=3 | 6 | 9 => match u32::try_from(argument) {
             Ok(task) => task,
             Err(_) => return encode_errno(Errno::Invalid),
         },
@@ -1911,6 +1911,10 @@ fn task_info_call(selector: u64, argument: u64) -> u64 {
     }
     if selector == 6 {
         return u64::from(bootstrap::task_status(target) == Some(bootstrap::TaskStatus::Prepared));
+    }
+    if selector == 9 {
+        // DG-3-2：内核能力空间 id（同一 Process 的线程共享）；仅供会话配额归属。
+        return u64::from(bootstrap::task_domain(target));
     }
     let task = match selector {
         2 => bootstrap::process_identity(target, 0).unwrap_or(target),

@@ -525,8 +525,11 @@ pub const fn pack_net_reply(op: u64, handle: u64, status: u64, data: u64) -> u64
         | (data & SERVICE_NET_ARG_MASK)
 }
 
-/// M4/M8：同时打开的文件/目录服务端句柄上限（服务端 fd 3..10）。
-pub const SERVICE_FILE_HANDLES: usize = 8;
+/// M4/M8：同时打开的文件/目录服务端句柄上限（服务端 fd 3..14）。
+///
+/// DG-3-2：8 → 12。旧协议把 fd 编码在 4 位（最大 15），故上限不能超过 12；
+/// F1 冻结探针要求单进程同时持有 8 个句柄，每能力空间上限取 8 才与之相容。
+pub const SERVICE_FILE_HANDLES: usize = 12;
 
 /// M10：C 任务向服务管理器申请 arena Segment 的派生映射授权。
 ///

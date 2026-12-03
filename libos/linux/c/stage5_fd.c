@@ -263,8 +263,9 @@ int main(void) {
     }
 #endif
 
-    /* M12b：占满 8 个服务端句柄后直接退出，由适配层自动 CLOSE；
-     * 管理器在退出后查询存储服务，期望 open_handles == 0。 */
+    /* M12b：同时打开 8 个服务端句柄后直接退出，由适配层自动 CLOSE；
+     * 管理器在退出后查询存储服务，期望 open_handles == 0。
+     * DG-3-2 起全局上限 12、每能力空间 8，此处仍是单空间 8 句柄的冻结见证。 */
     int held = 0;
     for (int index = 0; index < 8; index++) {
         long handle = open("f", O_RDONLY);

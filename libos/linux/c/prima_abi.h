@@ -409,7 +409,7 @@
 #define PRIMA_MSG_NOSIGNAL 0x4000
 
 /* M8：本地 fd 表（0..18）。fd 0 预置 `/dev/null` 语义（读 EOF、写丢弃），1/2 预置
- * tty；文件/目录项指向服务端句柄（3..10），dup 出的多项共享同一句柄与 offset。
+ * tty；文件/目录项指向服务端句柄（3..14），dup 出的多项共享同一句柄与 offset。
  * 表满返回 EAGAIN，沿用服务端的容量错误，不引入未冻结的 EMFILE。 */
 #define PRIMA_LOCAL_FD_FIRST 0
 #define PRIMA_LOCAL_FD_COUNT 19

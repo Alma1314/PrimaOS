@@ -887,8 +887,10 @@ pub fn run(
     // SPEC-112：管理器**运行期移交**的持久化段（仅日志/存储服务会收到）。收到后映射进自身根，
     // 此后状态**落盘于该内核 MemorySegment**——日志服务据此落日志、存储服务据此落数据。
     let mut data_seg: Option<Capability> = None;
-    // M4/M8：存储服务的文件/目录句柄表。服务端 fd 3..10 对应下标 0..7；close 立即释放并可复用。
+    // M4/M8：存储服务的文件/目录句柄表。服务端 fd 3..14 对应下标 0..11；close 立即释放并可复用。
     let mut files = OpenFiles::<SERVICE_FILE_HANDLES>::new();
+    // DG-3-2：每个内核能力空间最多 8 个 OFD，单域不能独占全局 12；控制路径 owner 0 豁免。
+    files.set_space_limit(8);
     let mut sessions = Sessions::new();
     let mut bulk_channels = [BulkChannel::EMPTY; prima_user::sessions::MAX_CLIENTS];
     let mut proxies = ProxyTable::new();
@@ -956,6 +958,7 @@ pub fn run(
                     let mut storage = SegmentStorage { runtime: &runtime };
                     if files.close_owner(&mut storage, i as u8).is_ok() {
                         sessions.owners[i] = None;
+                        let _ = files.set_owner_space(i as u8, 0);
                     }
                 }
             }
@@ -1028,6 +1031,7 @@ pub fn run(
                 let mut storage = SegmentStorage { runtime: &runtime };
                 if files.close_owner(&mut storage, entry.owner).is_ok() {
                     sessions.release_external(entry.owner);
+                    let _ = files.set_owner_space(entry.owner, 0);
                     proxies.remove(index);
                     if proxy_current.is_some_and(|(_, current, _)| current == index) {
                         proxy_current = None;
@@ -1055,10 +1059,19 @@ pub fn run(
                     && parent_client.is_some()
                     && runtime.task_prepared(task).ok() == Some(true);
             let old = sessions.client(cookie);
-            let accepted = valid
-                && sessions
-                    .register(cookie, process, parent, reply, message.payload as u32)
-                    .is_some();
+            // DG-3-2：会话 owner 绑定内核能力空间，配额按空间（而非仅按 owner）计。
+            let accepted_owner = valid
+                .then(|| runtime.task_space(task).ok())
+                .flatten()
+                .and_then(|space| {
+                    sessions
+                        .register(cookie, process, parent, reply, message.payload as u32)
+                        .map(|owner| (owner, space))
+                });
+            let accepted = accepted_owner.is_some();
+            if let Some((owner, space)) = accepted_owner {
+                let _ = files.set_owner_space(owner, space);
+            }
             let status = if accepted {
                 if let Some(old) = old {
                     let _ = runtime.cap_drop(old.reply);
@@ -1119,6 +1132,7 @@ pub fn run(
             let app_cookie = runtime.task_cookie(app_task).unwrap_or(0);
             let process = runtime.task_process_cookie(app_task).unwrap_or(0);
             let parent = runtime.task_parent_cookie(app_task).unwrap_or(0);
+            let app_space = runtime.task_space(app_task).unwrap_or(u32::MAX);
             // P2b-5：受管 gate fork 没有内核 Process 父系。主体绑定改为管理器
             // 转交的 TaskSend 能力：目标必须等于命名的活 Task，能力本身由内核
             // 保证只出现在其持有者手里。
@@ -1139,16 +1153,19 @@ pub fn run(
                 if prepare_policy(&runtime, policy).is_err() {
                     if !reused {
                         sessions.release_external(owner);
+                        let _ = files.set_owner_space(owner, 0);
                     }
                     SERVICE_FILE_ENOSPC
                 } else if let Some(slot) =
                     proxies.register(proxy_cookie, app_cookie, process, owner, policy)
                 {
+                    let _ = files.set_owner_space(owner, app_space);
                     index = Some(slot);
                     0
                 } else {
                     if !reused {
                         sessions.release_external(owner);
+                        let _ = files.set_owner_space(owner, 0);
                     }
                     SERVICE_FILE_EAGAIN
                 }
@@ -1171,6 +1188,7 @@ pub fn run(
                     let mut storage = SegmentStorage { runtime: &runtime };
                     let _ = files.close_owner(&mut storage, entry.owner);
                     sessions.release_external(entry.owner);
+                    let _ = files.set_owner_space(entry.owner, 0);
                 }
                 let _ = runtime.cap_drop(reply);
             }
@@ -1267,6 +1285,7 @@ pub fn run(
                                 u64::from(key)
                             } else {
                                 sessions.owners[owner as usize] = None;
+                                let _ = files.set_owner_space(owner, 0);
                                 0
                             }
                         } else {
@@ -1291,6 +1310,11 @@ pub fn run(
                         let valid = bound
                             && sessions.publish(entry.process, message.payload as u32, cookie);
                         if valid {
+                            // DG-3-2：子任务的内核能力空间在发布后才有任务身份。
+                            let space = runtime.task_space(child).unwrap_or(u32::MAX);
+                            if let Some(owner) = sessions.owner(cookie) {
+                                let _ = files.set_owner_space(owner, space);
+                            }
                             // The client needs the published owner to key its
                             // child session; reply bits 8..15 carry it.
                             published = u64::from(sessions.owner(cookie).unwrap_or(entry.owner));
@@ -1304,6 +1328,7 @@ pub fn run(
                                 let mut storage = SegmentStorage { runtime: &runtime };
                                 if files.close_owner(&mut storage, owner).is_ok() {
                                     sessions.owners[owner as usize] = None;
+                                    let _ = files.set_owner_space(owner, 0);
                                     true
                                 } else {
                                     false
@@ -1583,6 +1608,7 @@ pub fn run(
                             let mut storage = SegmentStorage { runtime: &runtime };
                             let closed = files.close_owner(&mut storage, entry.owner);
                             sessions.release_external(entry.owner);
+                            let _ = files.set_owner_space(entry.owner, 0);
                             closed.map_or_else(vfs_status, |_| 0)
                         } else {
                             0
@@ -1633,6 +1659,7 @@ pub fn run(
                         key
                     } else {
                         sessions.owners[owner as usize] = None;
+                        let _ = files.set_owner_space(owner, 0);
                         0
                     }
                 } else {
@@ -1651,6 +1678,12 @@ pub fn run(
                 let cookie = runtime.task_cookie(child).unwrap_or(0);
                 let valid = runtime.task_parent_cookie(child).ok() == Some(client.process)
                     && sessions.publish(client.process, message.payload as u32, cookie);
+                if valid {
+                    let space = runtime.task_space(child).unwrap_or(u32::MAX);
+                    if let Some(owner) = sessions.owner(cookie) {
+                        let _ = files.set_owner_space(owner, space);
+                    }
+                }
                 let _ = runtime.send(
                     reply_peer,
                     reply_send,
@@ -1676,6 +1709,7 @@ pub fn run(
                         let mut storage = SegmentStorage { runtime: &runtime };
                         if files.close_owner(&mut storage, owner).is_ok() {
                             sessions.owners[owner as usize] = None;
+                            let _ = files.set_owner_space(owner, 0);
                             true
                         } else {
                             false

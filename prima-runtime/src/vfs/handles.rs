@@ -56,6 +56,10 @@ pub struct OpenFiles<const N: usize> {
     files: [Option<OpenFile>; N],
     owner: u8,
     instance: InstanceEpoch,
+    /// 每个 owner 槽位的内核能力空间 id；0 表示未绑定/内核控制路径（不受限）。
+    owner_space: [u32; 32],
+    /// 每个能力空间的 OFD 上限；0 表示不启用。
+    space_limit: usize,
 }
 
 impl<const N: usize> Default for OpenFiles<N> {
@@ -70,7 +74,57 @@ impl<const N: usize> OpenFiles<N> {
             files: [None; N],
             owner: 0,
             instance: InstanceEpoch(0),
+            owner_space: [0; 32],
+            space_limit: 0,
         }
+    }
+
+    /// 绑定 owner 槽位的内核能力空间；0 解除绑定（控制路径不受每空间上限）。
+    pub fn set_owner_space(&mut self, owner: u8, space: u32) -> Result<(), VfsError> {
+        let Some(slot) = self.owner_space.get_mut(owner as usize) else {
+            return Err(VfsError::Invalid);
+        };
+        *slot = space;
+        Ok(())
+    }
+
+    /// 启用每能力空间的 OFD 上限；0 关闭。
+    pub fn set_space_limit(&mut self, limit: usize) {
+        self.space_limit = limit;
+    }
+
+    /// 与 `owner` 同属一个能力空间的所有 owner 位；未绑定/内核路径返回 0。
+    pub fn space_mask(&self, owner: u8) -> u32 {
+        let Some(space) = self.owner_space.get(owner as usize) else {
+            return 0;
+        };
+        if *space == 0 {
+            return 0;
+        }
+        let mut mask = 0u32;
+        for (slot, mapped) in self.owner_space.iter().enumerate() {
+            if *mapped == *space {
+                mask |= 1 << slot;
+            }
+        }
+        mask
+    }
+
+    /// `mask` 中任一 owner 可访问的 OFD 数（共享 OFD 只计一次）。
+    pub fn count_for_owners(&self, mask: u32) -> usize {
+        self.files
+            .iter()
+            .flatten()
+            .filter(|file| file.owners & mask != 0)
+            .count()
+    }
+
+    fn space_headroom(&self) -> bool {
+        if self.space_limit == 0 {
+            return true;
+        }
+        let mask = self.space_mask(self.owner);
+        mask == 0 || self.count_for_owners(mask) < self.space_limit
     }
 
     /// 当前表绑定的实例代次。
@@ -175,6 +229,10 @@ impl<const N: usize> OpenFiles<N> {
         path: &[u8],
         flags: OpenFlags,
     ) -> Result<(HandleId, FileInfo), VfsError> {
+        // 每能力空间准入先于表项预留与后端副作用；控制路径（space 0）不受限。
+        if !self.space_headroom() {
+            return Err(VfsError::TooManyOpen);
+        }
         let index = self
             .files
             .iter()
