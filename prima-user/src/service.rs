@@ -213,6 +213,8 @@ struct AsyncChannel {
     reply: Option<Capability>,
     owner: u8,
     view: vfs::View,
+    /// DG-5 opt-in：该会话的批经请求表记录/去重。
+    recover: bool,
 }
 
 impl AsyncChannel {
@@ -226,6 +228,7 @@ impl AsyncChannel {
         reply: None,
         owner: 0,
         view: vfs::View::ROOT,
+        recover: false,
     };
 
     fn proxy_address(index: usize) -> u64 {
@@ -351,7 +354,7 @@ fn async_request<const N: usize, T: SyscallTransport, F: Fn(usize) -> u64 + Copy
         return false;
     }
     let channel = &mut channels[index];
-    if tag != bulk::ASYNC_OPEN && channel.cookie != cookie {
+    if tag != bulk::ASYNC_OPEN && tag != bulk::ASYNC_OPEN_RECOVERY && channel.cookie != cookie {
         let _ = ack(SERVICE_FILE_EACCES, &[]);
         return false;
     }
@@ -388,7 +391,7 @@ fn async_request<const N: usize, T: SyscallTransport, F: Fn(usize) -> u64 + Copy
         }
         return false;
     }
-    if tag == bulk::ASYNC_OPEN {
+    if tag == bulk::ASYNC_OPEN || tag == bulk::ASYNC_OPEN_RECOVERY {
         if payload != wire_tag | ((index as u64) << bulk::PROXY_SLOT_SHIFT) {
             let _ = ack(SERVICE_FILE_EINVAL, &[]);
             return false;
@@ -460,6 +463,7 @@ fn async_request<const N: usize, T: SyscallTransport, F: Fn(usize) -> u64 + Copy
         channel.reply = Some(reply);
         channel.owner = owner;
         channel.view = view;
+        channel.recover = tag == bulk::ASYNC_OPEN_RECOVERY;
         if !ack(0, &[view_cap]) {
             let _ = rt.cap_drop(view_cap);
             let _ = store.remove(index);
@@ -574,6 +578,7 @@ fn async_drain<const N: usize, T: SyscallTransport, F: Fn(usize) -> u64 + Copy>(
     files: &mut OpenFiles<SERVICE_FILE_HANDLES>,
     store: &mut async_batch::Store<N>,
     channels: &mut [AsyncChannel; N],
+    wal: &mut Option<prima_runtime::recovery::RequestLog<'static>>,
     address: F,
     offset: u64,
 ) {
@@ -596,7 +601,33 @@ fn async_drain<const N: usize, T: SyscallTransport, F: Fn(usize) -> u64 + Copy>(
             } else {
                 let _ = files.set_owner(channel.owner);
                 let mut storage = SegmentStorage { runtime: rt };
-                if prima_runtime::bulk_exec::execute_version_2(
+                let mut failure = None;
+                if channel.recover {
+                    if let Some(log) = wal.as_mut() {
+                        use prima_runtime::recovery::RecoveredBatch;
+                        match prima_runtime::recovery::execute_version_2(
+                            log,
+                            files,
+                            &mut storage,
+                            channel.view,
+                            channel.cookie,
+                            ordinal.wrapping_add(1),
+                            &mut page,
+                            |error| proxy_status(error) as u32,
+                        ) {
+                            Ok(RecoveredBatch::Executed | RecoveredBatch::Duplicate { .. }) => {}
+                            Ok(RecoveredBatch::Unknown { .. }) => {
+                                failure = Some(SERVICE_FILE_EAGAIN as u32);
+                            }
+                            Ok(RecoveredBatch::StaleHandle { .. }) => {
+                                failure = Some(SERVICE_FILE_ESTALE as u32);
+                            }
+                            Err(_) => failure = Some(SERVICE_FILE_EINVAL as u32),
+                        }
+                    } else {
+                        failure = Some(SERVICE_FILE_ENOSYS as u32);
+                    }
+                } else if prima_runtime::bulk_exec::execute_version_2(
                     files,
                     &mut storage,
                     channel.view,
@@ -608,7 +639,10 @@ fn async_drain<const N: usize, T: SyscallTransport, F: Fn(usize) -> u64 + Copy>(
                 {
                     // The protocol is batch-atomic: nothing executed and no
                     // per-op status exists, so report EINVAL on every slot.
-                    async_fail_page(&mut page, SERVICE_FILE_EINVAL as u32);
+                    failure = Some(SERVICE_FILE_EINVAL as u32);
+                }
+                if let Some(status) = failure {
+                    async_fail_page(&mut page, status);
                 }
             }
             // Consume before output: a lost completion is terminal, never a
@@ -1298,6 +1332,7 @@ pub fn run(
             if matches!(
                 message.payload & 0xffff_0000_0000_0000,
                 bulk::ASYNC_OPEN
+                    | bulk::ASYNC_OPEN_RECOVERY
                     | bulk::ASYNC_DOORBELL
                     | bulk::ASYNC_CANCEL
                     | bulk::ASYNC_CLOSE
@@ -1328,6 +1363,7 @@ pub fn run(
                         &mut files,
                         &mut async_direct_store,
                         &mut async_direct_channels,
+                        &mut wal,
                         AsyncChannel::direct_address,
                         0,
                     );
@@ -1579,6 +1615,7 @@ pub fn run(
             if matches!(
                 proxy_async,
                 tag if tag == bulk::ASYNC_OPEN + bulk::ASYNC_PROXY_OFFSET
+                    || tag == bulk::ASYNC_OPEN_RECOVERY + bulk::ASYNC_PROXY_OFFSET
                     || tag == bulk::ASYNC_DOORBELL + bulk::ASYNC_PROXY_OFFSET
                     || tag == bulk::ASYNC_CANCEL + bulk::ASYNC_PROXY_OFFSET
                     || tag == bulk::ASYNC_CLOSE + bulk::ASYNC_PROXY_OFFSET
@@ -1622,7 +1659,7 @@ pub fn run(
                 // The policy view is fixed at proxy registration; cache it for
                 // the OPEN that binds it to this session.
                 let mut view = vfs::View::ROOT;
-                if async_tag == bulk::ASYNC_OPEN {
+                if async_tag == bulk::ASYNC_OPEN || async_tag == bulk::ASYNC_OPEN_RECOVERY {
                     view = match policy_views.get(entry.policy as usize).copied().flatten() {
                         Some(view) => view,
                         None => match prepare_policy(&runtime, entry.policy) {
@@ -1674,6 +1711,7 @@ pub fn run(
                         &mut files,
                         &mut async_store,
                         &mut async_channels,
+                        &mut wal,
                         AsyncChannel::proxy_address,
                         bulk::ASYNC_PROXY_OFFSET,
                     );

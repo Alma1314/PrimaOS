@@ -45,6 +45,10 @@ pub const ASYNC_CLOSE: u64 = 0x5f35_0000_0000_0000;
 /// [`ASYNC_PROXY_OFFSET`]. The watermark is the next `client_seq` the client
 /// promises never to query or retry.
 pub const ASYNC_CONFIRM: u64 = 0x5f36_0000_0000_0000;
+/// Opt-in recovery session: same open payload as [`ASYNC_OPEN`], but the service
+/// logs batches through the DG-5 request table. Transitional until default
+/// clients send request ids and confirmation.
+pub const ASYNC_OPEN_RECOVERY: u64 = 0x5f37_0000_0000_0000;
 pub const ASYNC_CONFIRM_SLOT_MASK: u64 = 0xff;
 pub const ASYNC_CONFIRM_GENERATION_MASK: u64 = 0xff;
 
