@@ -34,6 +34,13 @@ updated: 2026-12-03
 
 ## 证据索引
 
+2026-12-04 [DG-5-2a WAL 段/记录编解码与损坏处理](docs/superpowers/reports/2026-12-04-dg5-wal-codec.md)：
+`prima-runtime::recovery` 落地 DG-5-1 冻结的 `PWLG`/`PWLR` 编解码与 CRC32C；
+扫描严格递增 `seq`，尾部不完整记录整体丢弃并报告，中部 magic/版本/校验/序号
+错误 fail-closed，全零尾视为未写区。7 项 host 测试覆盖往返、截断、内部损坏、
+版本、零尾/垃圾尾、序号与超限。**未接线服务**：无段分配、请求表重建、
+`QUERY`/重放或监督者；默认镜像无变化、未跑 QEMU。
+
 2026-12-04 [DG-5-0 用户态组件恢复协议契约](docs/superpowers/specs/2026-12-04-dg5-recovery-protocol.md)：
 冻结 `ClientRequestId=(client_cookie, client_seq)` 与 `ComponentInstance=
 (service_name, instance_epoch)`；明确受理前/执行中/副作用后/结果记录前后/回复

@@ -24,6 +24,7 @@ pub mod ipc;
 pub mod memory;
 pub mod namespace;
 pub mod protocol;
+pub mod recovery;
 pub mod task;
 pub mod transport;
 pub mod vfs;
