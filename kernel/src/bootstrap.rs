@@ -143,6 +143,12 @@ pub(crate) const MAX_TASKS: usize = 18;
 /// 的 Capability 与消息/Namespace 容器不计入用户域，保持既有 bring-up 路径不变。
 pub const MAX_TASKS_PER_SPACE: usize = 8;
 pub const MAX_CAPABILITIES_PER_SPACE: usize = 64;
+/// STAB-4d：单个能力空间的映射页上限。
+///
+/// 按 `TaskVspace` 条目计：每个 Task 在其根中的每页映射各计一页；fork/COW
+/// 复制到子根的映射再次计入同一域（地址空间/页表压力按根计，共享物理帧不
+/// 折抵）。上限允许一个 526 页的静态 Linux 映像与其 fork 子同时存在。
+pub const MAX_MAPPED_PAGES_PER_SPACE: usize = 1536;
 /// Audit 容量。
 ///
 /// SPEC-071（`ISSUE-TASK-003`）：§13.1/W13 要求**每次** Task 状态迁移都追加 `TaskStateChanged`。
@@ -7315,7 +7321,9 @@ impl BootstrapState {
             initial_count += 1;
         }
         // ---- 前置 7：任务表 / 三条新能力及其完整提交预算 ----
-        if !self.space_task_headroom(self.space_of(caller)) {
+        if !self.space_task_headroom(self.space_of(caller))
+            || !self.mapped_page_headroom(self.space_of(caller), req.code_pages as usize)
+        {
             return Err(TaskCreateError::CapacityExceeded);
         }
         let new_id = self
@@ -8920,6 +8928,10 @@ impl BootstrapState {
         if !target_base.is_multiple_of(crate::mem::FRAME_SIZE) {
             return Err(MemsegError::OutOfBounds);
         }
+        // STAB-4d：域映射页配额在改叶/分配表帧之前检查。
+        if !self.mapped_page_headroom(self.task_domain(task_id), page_count) {
+            return Err(MemsegError::CapacityExceeded);
+        }
         // 重叠：逻辑视图与目标根的真实 PTE 都要为空（W7）。
         let map = |phys: u64| crate::mem::phys_to_virt(phys, phys_offset);
         for index in 0..page_count {
@@ -10380,6 +10392,40 @@ impl BootstrapState {
         self.space_capability_count(space) < MAX_CAPABILITIES_PER_SPACE
     }
 
+    /// STAB-4d：Task 的资源域。有 Process 时取 `cap_space`；没有 Process 的
+    /// 用户创建 Task 记到创建者域；内核创建路径以自身 id 成域。
+    pub fn task_domain(&self, task_id: u32) -> u32 {
+        if let Some(process) = self
+            .process_of(task_id)
+            .and_then(|id| self.processes.find(id))
+        {
+            return process.cap_space;
+        }
+        match self.tasks.find(task_id) {
+            Some(task)
+                if task.creator != KERNEL_ACTOR && self.tasks.find(task.creator).is_some() =>
+            {
+                self.space_of(task.creator)
+            }
+            _ => task_id,
+        }
+    }
+
+    /// STAB-4d：该域的 `TaskVspace` 条目总数（每 Task 每页一条）。
+    pub fn space_mapped_pages(&self, space: u32) -> usize {
+        let mut pages = 0;
+        self.vspace.for_each_entry(|entry| {
+            if self.task_domain(entry.task_id.get()) == space {
+                pages += 1;
+            }
+        });
+        pages
+    }
+
+    fn mapped_page_headroom(&self, space: u32, pages: usize) -> bool {
+        self.space_mapped_pages(space).saturating_add(pages) <= MAX_MAPPED_PAGES_PER_SPACE
+    }
+
     fn space_task_headroom(&self, space: u32) -> bool {
         self.space_task_count(space) < MAX_TASKS_PER_SPACE
     }
@@ -11055,6 +11101,10 @@ impl BootstrapState {
         let mut old = 0;
         self.vspace
             .for_each_entry(|e| old += usize::from(e.task_id.get() == caller));
+        let domain_pages = self.space_mapped_pages(self.task_domain(caller));
+        if domain_pages.saturating_sub(old).saturating_add(pages) > MAX_MAPPED_PAGES_PER_SPACE {
+            return Err(TaskError::CapacityExceeded);
+        }
         if pages > MAX_VSPACE_ENTRIES - (self.vspace.count - old)
             || !crate::sched::can_defer_frames(1 + 3 * old)
         {
@@ -11209,6 +11259,9 @@ impl BootstrapState {
         let mut mappings = 0;
         self.vspace
             .for_each_entry(|entry| mappings += usize::from(entry.task_id.get() == caller));
+        if !self.mapped_page_headroom(self.task_domain(caller), mappings) {
+            return Err(ThreadError::CapacityExceeded);
+        }
         if self.processes.count == MAX_PROCESSES
             || mappings > MAX_VSPACE_ENTRIES - self.vspace.count
             || (self.tasks.next_free_id().is_none()
@@ -13083,9 +13136,9 @@ mod tests {
         ExcResumeError, Handle, IMAGE_CAP_HANDLE, IMAGE_CAP_SLOT, IMAGE_RIGHTS, IMAGE_SEGMENT_ID,
         INIT_NAMESPACE_ID, INIT_TASK_ID, INITIAL_CAP_GENERATION, INITIAL_CAPABILITY_COUNT,
         InitialObject, IpcError, IpcQueue, KERNEL_ACTOR, LOCAL_NODE, MAX_CAPABILITIES_PER_SPACE,
-        MAX_CAPABILITY_SLOTS, MAX_DEVICES, MAX_NAMESPACE_OBJECTS, MAX_SEGMENT_FRAMES,
-        MAX_TASKS_PER_SPACE, MemsegError, NAMESPACE_CAP_HANDLE, NAMESPACE_RIGHTS,
-        NS_ROOT_CAP_SLOT_BASE, NsError, ObjectRef, PAGE_FAULT_SOURCE_ID,
+        MAX_CAPABILITY_SLOTS, MAX_DEVICES, MAX_MAPPED_PAGES_PER_SPACE, MAX_NAMESPACE_OBJECTS,
+        MAX_SEGMENT_FRAMES, MAX_TASKS_PER_SPACE, MemsegError, NAMESPACE_CAP_HANDLE,
+        NAMESPACE_RIGHTS, NS_ROOT_CAP_SLOT_BASE, NsError, ObjectRef, PAGE_FAULT_SOURCE_ID,
         PLATFORM_SEGMENT_CAP_SLOT_BASE, PLATFORM_SEGMENT_COUNT, PLATFORM_SEGMENT_ID_FIRST,
         PLATFORM_SEGMENT_ID_LAST, PLATFORM_TASK_RIGHTS, PLATFORM_TASK1_CAP_HANDLE,
         PLATFORM_TASK2_CAP_HANDLE, Path, PendingExc, ProcessExit, RECLAIM_NEGATIVE_TASK_ID,
@@ -15797,6 +15850,57 @@ mod tests {
             .thread_create(2, 0x1000, 0x2000)
             .expect("domain 2 regains a slot");
         assert_eq!(state.space_task_count(2), MAX_TASKS_PER_SPACE);
+    }
+
+    /// STAB-4d：同一能力空间内其它 Task 的映射计入域配额；满额时
+    /// `check_exec` 拒绝，另一域不受影响；解除一页后恢复准入。
+    #[test]
+    fn mapped_page_quota_isolates_domains_and_reconciles_after_unmap() {
+        let mut state = fresh_state();
+        state.create_task(2).expect("leader 2");
+        state.create_task(4).expect("sibling 4");
+        state.create_task(3).expect("other domain");
+        // 2 与 4 分属两个单线程 Process，但共享 cap_space = 2（模拟 fork 族）。
+        let p2 = state.create_process(2).expect("process 2");
+        state.attach_thread(p2, 2);
+        let p4 = state.create_process(4).expect("process 4");
+        state.processes.find_mut(p4).expect("process 4").cap_space = 2;
+        state.attach_thread(p4, 4);
+        assert_eq!(state.space_of(2), 2);
+        assert_eq!(state.space_of(4), 2);
+        for index in 0..MAX_MAPPED_PAGES_PER_SPACE {
+            state
+                .vspace
+                .insert(VspaceEntry {
+                    task_id: core::num::NonZeroU32::new(4).expect("task id"),
+                    va: 0x1000_0000 + index as u64 * 4096,
+                    seg_id: 40,
+                    seg_offset: index as u64,
+                    access: rights("SegMapR"),
+                })
+                .expect("fill domain mapping");
+        }
+        assert_eq!(
+            state.space_mapped_pages(state.task_domain(2)),
+            MAX_MAPPED_PAGES_PER_SPACE
+        );
+        assert!(!state.mapped_page_headroom(2, 1));
+        assert!(state.mapped_page_headroom(3, 1));
+        assert_eq!(state.check_exec(2, 1), Err(TaskError::CapacityExceeded));
+        assert_eq!(state.check_exec(3, 1), Ok(()));
+        // 解除一页后同一域恢复准入。
+        state
+            .vspace
+            .remove(
+                4,
+                0x1000_0000 + (MAX_MAPPED_PAGES_PER_SPACE as u64 - 1) * 4096,
+            )
+            .expect("remove one mapping");
+        assert_eq!(
+            state.space_mapped_pages(state.task_domain(2)),
+            MAX_MAPPED_PAGES_PER_SPACE - 1
+        );
+        assert_eq!(state.check_exec(2, 1), Ok(()));
     }
 
     #[test]
