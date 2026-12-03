@@ -97,7 +97,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（329）
+## report（330）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -425,6 +425,7 @@
 | [DG-5-3a：副作用对账首规则（host 片）](../superpowers/reports/2026-12-04-dg5-reconcile.md) | current | `docs/superpowers/reports/2026-12-04-dg5-reconcile.md` |
 | [DG-5-2c：请求表重建与去重（host 片）](../superpowers/reports/2026-12-04-dg5-request-table.md) | current | `docs/superpowers/reports/2026-12-04-dg5-request-table.md` |
 | [DG-5-4a：监督者重启预算状态机（host 片）](../superpowers/reports/2026-12-04-dg5-restart-budget.md) | current | `docs/superpowers/reports/2026-12-04-dg5-restart-budget.md` |
+| [DG-5-2d-2c：服务持有 WAL 句柄与客户端确认消息](../superpowers/reports/2026-12-04-dg5-service-wal-handle.md) | current | `docs/superpowers/reports/2026-12-04-dg5-service-wal-handle.md` |
 | [DG-5-2d-2b：Store 段扩容与 WAL 初始化](../superpowers/reports/2026-12-04-dg5-store-wal-init.md) | current | `docs/superpowers/reports/2026-12-04-dg5-store-wal-init.md` |
 | [DG-5-2a：WAL 段/记录编解码与损坏处理（host 片）](../superpowers/reports/2026-12-04-dg5-wal-codec.md) | current | `docs/superpowers/reports/2026-12-04-dg5-wal-codec.md` |
 | [DG-5-2c-2：段头实例代次发布（host 片）](../superpowers/reports/2026-12-04-dg5-wal-header-epoch.md) | current | `docs/superpowers/reports/2026-12-04-dg5-wal-header-epoch.md` |

@@ -129,16 +129,20 @@ unsafe fn wal_region() -> &'static mut [u8] {
     }
 }
 
-/// 初始化 Store 的 WAL 段：全零段格式化，已有段按当前实例代次重开。
+/// 打开 Store 的 WAL 段：全零段格式化，已有段按当前实例代次重开。
 ///
-/// 映射失败或段损坏时不构造切片；当前没有可恢复操作依赖它，接线时再把失败
-/// 变成确定错误而不是静默降级。
+/// 返回的日志持有到服务进程结束；映射失败或段损坏返回 `None`。调用方必须把
+/// `None` 当作“无可恢复能力”，不得静默当作成功恢复。
 #[allow(unsafe_code)]
-fn store_wal_init(name: u64, instance_epoch: u32) {
-    // SAFETY: 调用点位于 Store 26 页段映射成功之后，服务单线程。
+fn store_wal_open(
+    name: u64,
+    instance_epoch: u32,
+) -> Option<prima_runtime::recovery::RequestLog<'static>> {
+    // SAFETY: 调用点位于 Store 26 页段映射成功之后，服务单线程；日志持有到
+    // 进程结束，期间不卸载段、不另建指向该区域的引用。
     let region = unsafe { wal_region() };
     if region.iter().all(|byte| *byte == 0) {
-        let _ = prima_runtime::recovery::RequestLog::create(
+        prima_runtime::recovery::RequestLog::create(
             region,
             prima_runtime::recovery::SegmentHeader {
                 service_name: name,
@@ -146,9 +150,10 @@ fn store_wal_init(name: u64, instance_epoch: u32) {
                 segment_bytes: SERVICE_WAL_BYTES as u32,
             },
             instance_epoch,
-        );
+        )
+        .ok()
     } else {
-        let _ = prima_runtime::recovery::RequestLog::open(region, instance_epoch);
+        prima_runtime::recovery::RequestLog::open(region, instance_epoch).ok()
     }
 }
 
@@ -315,6 +320,7 @@ fn async_request<const N: usize, T: SyscallTransport, F: Fn(usize) -> u64 + Copy
     self_cap: Capability,
     store: &mut async_batch::Store<N>,
     channels: &mut [AsyncChannel; N],
+    wal: &mut Option<prima_runtime::recovery::RequestLog<'static>>,
     address: F,
     tag: u64,
     wire_tag: u64,
@@ -353,6 +359,33 @@ fn async_request<const N: usize, T: SyscallTransport, F: Fn(usize) -> u64 + Copy
         && ((payload >> bulk::PROXY_SLOT_SHIFT) & bulk::PROXY_SLOT_MASK) as usize != index
     {
         let _ = ack(SERVICE_FILE_EINVAL, &[]);
+        return false;
+    }
+    if tag == bulk::ASYNC_CONFIRM {
+        // 代理会话的 payload 高 16 位含 proxy 偏移；归一化后再解析低 48 位。
+        let normalized = (payload & 0x0000_ffff_ffff_ffff) | bulk::ASYNC_CONFIRM;
+        let Some(confirm) = bulk::decode_async_confirm(normalized) else {
+            let _ = ack(SERVICE_FILE_EINVAL, &[]);
+            return false;
+        };
+        if confirm.slot != index
+            || confirm.generation != channel.generation & bulk::ASYNC_GENERATION_MASK
+        {
+            let _ = ack(SERVICE_FILE_ESTALE, &[]);
+            return false;
+        }
+        let Some(log) = wal.as_mut() else {
+            let _ = ack(SERVICE_FILE_ENOSYS, &[]);
+            return false;
+        };
+        match log.acknowledge(channel.cookie, u64::from(confirm.watermark)) {
+            Ok(_) => {
+                let _ = ack(0, &[]);
+            }
+            Err(_) => {
+                let _ = ack(SERVICE_FILE_EINVAL, &[]);
+            }
+        }
         return false;
     }
     if tag == bulk::ASYNC_OPEN {
@@ -963,6 +996,8 @@ pub fn run(
     let mut vfs_ready = false;
     // DG-4-1：每次成功挂载发布新的实例代次；旧代次的 OFD 一律 Stale。
     let mut instance_epoch: u32 = 0;
+    // DG-5：Store 的 WAL 句柄；段映射成功后持有到进程结束。
+    let mut wal: Option<prima_runtime::recovery::RequestLog<'static>> = None;
     // M8：一次 `openat` 的分阶段路径暂存（OPEN / PATH* / COMMIT）。
     let mut staged = OpenStaging::EMPTY;
     // M13a：双路径/双字符串操作（rename/symlink/readlink）的暂存与最近一次链接目标。
@@ -1262,13 +1297,18 @@ pub fn run(
             let _ = files.set_owner(client.owner);
             if matches!(
                 message.payload & 0xffff_0000_0000_0000,
-                bulk::ASYNC_OPEN | bulk::ASYNC_DOORBELL | bulk::ASYNC_CANCEL | bulk::ASYNC_CLOSE
+                bulk::ASYNC_OPEN
+                    | bulk::ASYNC_DOORBELL
+                    | bulk::ASYNC_CANCEL
+                    | bulk::ASYNC_CLOSE
+                    | bulk::ASYNC_CONFIRM
             ) {
                 let drain = async_request(
                     &runtime,
                     self_cap,
                     &mut async_direct_store,
                     &mut async_direct_channels,
+                    &mut wal,
                     AsyncChannel::direct_address,
                     message.payload & 0xffff_0000_0000_0000,
                     message.payload & 0xffff_0000_0000_0000,
@@ -1542,6 +1582,7 @@ pub fn run(
                     || tag == bulk::ASYNC_DOORBELL + bulk::ASYNC_PROXY_OFFSET
                     || tag == bulk::ASYNC_CANCEL + bulk::ASYNC_PROXY_OFFSET
                     || tag == bulk::ASYNC_CLOSE + bulk::ASYNC_PROXY_OFFSET
+                    || tag == bulk::ASYNC_CONFIRM + bulk::ASYNC_PROXY_OFFSET
             ) {
                 let async_tag = proxy_async - bulk::ASYNC_PROXY_OFFSET;
                 let index =
@@ -1613,6 +1654,7 @@ pub fn run(
                     self_cap,
                     &mut async_store,
                     &mut async_channels,
+                    &mut wal,
                     AsyncChannel::proxy_address,
                     async_tag,
                     proxy_async,
@@ -1845,7 +1887,7 @@ pub fn run(
                         .is_ok();
                     // WAL 段在 VFS 就绪后初始化；会话 staging 与 WAL 不重叠。
                     if vfs_ready {
-                        store_wal_init(name, instance_epoch);
+                        wal = store_wal_open(name, instance_epoch);
                     }
                 }
             }

@@ -229,6 +229,10 @@ updated: 2026-12-04
     段切换/崩溃安全提交点与自动触发尚未实现。
   - 服务返回的“已受理水位”（`max(seq)+1`）与客户端确认水位是两个不同值：前者
     决定从哪继续发送，后者决定哪些历史结果可以丢弃。
+  - **线协议（2026-12-04 冻结）**：客户端→服务 tag `ASYNC_CONFIRM`
+    （`0x5f36…`），payload 为 `slot<<32 | generation_low8<<40 | watermark_low32`；
+    代理会话加 `ASYNC_PROXY_OFFSET`。服务校验活动会话、cookie、slot 与 generation
+    低 8 位；WAL 不可用返回 `ENOSYS`，水位内未结算返回 `EINVAL`。
 
 - **客户端决策（2026-12-04 冻结）**：`Complete` → 返回既有结果；`InProgress` →
   有界等待后查询；`Unknown` → 仅幂等操作允许以同一 id 重试，否则交上层裁决；
@@ -323,6 +327,7 @@ updated: 2026-12-04
 | DG-5-2d-3a 客户端查询决策（已交付 host） | Complete/InProgress/Unknown/NotFound 对应的返回、有界等待、同 id 重试与放弃规则 | DG-5-2d-1 |
 | DG-5-2d-3b 会话重连身份续接 | 请求身份只含 Task cookie + 序号；服务从 WAL 恢复水位并在 OPEN 回复中返回；禁止重置序号复用 | DG-5-2d-3a、DG-5-2d-2 |
 | DG-5-2d-2b Store 段扩容与 WAL 初始化（已交付） | 26 页 Store 段、WAL offset 24576/81920 B、审计 unsafe 切片、启动格式化/重开；不记录请求 | DG-5-2d-2a |
+| DG-5-2d-2c 服务 WAL 句柄与确认消息（已交付） | `run` 长期持有 `RequestLog`；`ASYNC_CONFIRM` 编解码、会话/slot/generation 校验与 `acknowledge` 接线；默认客户端不发 | DG-5-2d-2b、DG-5-2d-3c |
 | DG-5-2d-3c 确认水位与表项回收（已交付 host） | 按 cookie 单调确认、只回收已结算表项、`Retired` 拒绝复用；水位不持久 | DG-5-2d-3b-1 |
 | DG-5-2d-3d 段压实（已交付 host） | `compact_into` 把仍跟踪的记录重建到独立目标段；丢弃已回收记录；容量不足显式失败；不含段切换/崩溃安全 | DG-5-2d-3c |
 | DG-5-3a 对账首规则（已交付 host） | 单操作独占创建按存在性判定 Applied/NotApplied；其余 Unknown；不伪造完成页 | DG-5-2d-1 |

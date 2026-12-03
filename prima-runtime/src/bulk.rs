@@ -40,6 +40,38 @@ pub const ASYNC_DOORBELL: u64 = 0x5f32_0000_0000_0000;
 pub const ASYNC_COMPLETE: u64 = 0x5f33_0000_0000_0000;
 pub const ASYNC_CANCEL: u64 = 0x5f34_0000_0000_0000;
 pub const ASYNC_CLOSE: u64 = 0x5f35_0000_0000_0000;
+/// Client→service confirmation watermark (DG-5): `tag | slot<<32 |
+/// generation_low8<<40 | watermark_low32`. Proxy sessions add
+/// [`ASYNC_PROXY_OFFSET`]. The watermark is the next `client_seq` the client
+/// promises never to query or retry.
+pub const ASYNC_CONFIRM: u64 = 0x5f36_0000_0000_0000;
+pub const ASYNC_CONFIRM_SLOT_MASK: u64 = 0xff;
+pub const ASYNC_CONFIRM_GENERATION_MASK: u64 = 0xff;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AsyncConfirm {
+    pub slot: usize,
+    pub generation: u64,
+    pub watermark: u32,
+}
+
+pub fn encode_async_confirm(slot: usize, generation: u64, watermark: u32) -> u64 {
+    ASYNC_CONFIRM
+        | (((slot as u64) & ASYNC_CONFIRM_SLOT_MASK) << PROXY_SLOT_SHIFT)
+        | ((generation & ASYNC_CONFIRM_GENERATION_MASK) << ASYNC_GENERATION_SHIFT)
+        | u64::from(watermark)
+}
+
+pub fn decode_async_confirm(payload: u64) -> Option<AsyncConfirm> {
+    if payload >> 48 != ASYNC_CONFIRM >> 48 {
+        return None;
+    }
+    Some(AsyncConfirm {
+        slot: ((payload >> PROXY_SLOT_SHIFT) & ASYNC_CONFIRM_SLOT_MASK) as usize,
+        generation: (payload >> ASYNC_GENERATION_SHIFT) & ASYNC_CONFIRM_GENERATION_MASK,
+        watermark: payload as u32,
+    })
+}
 /// Proxy-scoped v2 sessions use the next six tags, so a direct client's
 /// Task-slot encoding can never be mistaken for a proxy index. The offset is
 /// applied to the 16-bit tag field, not the payload bits.
@@ -574,5 +606,27 @@ mod tests {
             },
         );
         assert_eq!(validate(&page, 1), Err(Invalid::Descriptor));
+    }
+
+    #[test]
+    fn async_confirm_roundtrips_and_rejects_foreign_tags() {
+        let payload = encode_async_confirm(17, 0x1ff, 0x1234_5678);
+        assert_eq!(
+            decode_async_confirm(payload),
+            Some(AsyncConfirm {
+                slot: 17,
+                generation: 0xff,
+                watermark: 0x1234_5678
+            })
+        );
+        assert_eq!(decode_async_confirm(ASYNC_DOORBELL), None);
+        assert_eq!(
+            decode_async_confirm(ASYNC_CONFIRM | (0xff << 32) | u32::MAX as u64),
+            Some(AsyncConfirm {
+                slot: 0xff,
+                generation: 0,
+                watermark: u32::MAX
+            })
+        );
     }
 }
