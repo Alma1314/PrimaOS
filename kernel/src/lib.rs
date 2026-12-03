@@ -18,6 +18,7 @@ pub mod exec;
 pub mod fault;
 pub mod frames;
 pub mod gdt;
+pub mod group;
 pub mod handle;
 pub mod idt;
 #[cfg(feature = "ipi-probe")]
