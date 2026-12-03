@@ -39,8 +39,9 @@ updated: 2026-12-03
 映射的撤销完成点，规定已提交副作用不回滚与“重启后旧 cookie/句柄不复活”的身份规则；
 新增 3 项 host 负例（撤销审计满原子性、撤销后任务退出不重复丢弃容器身份、Task id
 复用生成新 cookie）；`lean/README.md` 登记 `Formal.Revoke` 仅覆盖能力子树、容器释放/
-Gate/会话/DMA 无模型。DMA、死会话槽回收机证、组件重启与并发撤销未完成，DG-2 不整体
-关闭、7-D 不勾选。
+Gate/会话/DMA 无模型。死会话槽回收的多轮死亡探针在临时移除 Store 退休扫描后仍通过，
+敏感性未复现（已回退，需 Store 侧计数/耗尽探针）。DMA、组件重启与并发撤销未完成，
+DG-2 不整体关闭、7-D 不勾选。
 
 2026-12-03 [DG-1 统一时间基座、TLB 期限与注入模型](docs/superpowers/reports/2026-12-03-dg1-time-base.md)：
 新增 `kernel/src/time.rs`（TSC→ns、单调投影、回退/溢出计数）；TLB `publish_wait` 在

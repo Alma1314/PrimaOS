@@ -96,7 +96,7 @@ Namespace、IPC 请求、Gate 请求、服务会话/OFD、bulk 批与 CPU 映射
 | Task id 复用 | host | generation 递增、旧 cookie 不匹配活动 Task | DG-2-1 新增 |
 | Gate 授权丢失 | host | 全部请求终止、等待释放、审计失败保持原状 | `last_gate_authority_loss_*` |
 | 会话 id/cookie 复用 | host（prima-user） | 旧 cookie 不能选取新会话 | `sessions.rs` 测试 |
-| 死会话槽回收 | QEMU | 未取得独立机证（见限制） | 未决 |
+| 死会话槽回收 | QEMU | 多轮死亡探针在临时移除退休扫描后仍通过，不能单独证明槽回收 | 未决（需 Store 侧计数/耗尽探针） |
 | TLB 确认前不回收 | QEMU `-smp 2/4` | 确认后归还、缺确认有界超时 | DG-1/STAB-1 |
 | DMA 撤销 | — | 未实现 | 未决（DRV-1） |
 
@@ -122,8 +122,9 @@ Namespace、IPC 请求、Gate 请求、服务会话/OFD、bulk 批与 CPU 映射
 
 1. **`ns_destroy` 活动 Capability 不收槽**：条目删除只删位置、不释放槽位（STAB-3
    非目标）。授权不复活，但槽位占用至任务销毁；属已登记细化偏差。
-2. **死会话槽回收缺独立机证**：Store 在下一次轮询按 cookie 退休 channel；P3 `death`
-   只证明存活会话继续，不直接观察槽回收。QEMU 增强未做。
+2. **死会话槽回收未取得敏感机证**：Store 在下一次轮询按 cookie 退休 channel；P3
+   `death` 只证明存活会话继续，不直接观察槽回收。多轮死亡探针在临时移除退休扫描后
+   仍通过，说明该探针不敏感；需要 Store 侧槽计数或耗尽型探针。
 3. **认领后取消不可达**：单线程 Store 在一条 doorbell 内认领并完成；`cancel` 是
    预提交操作，不作为已提交批的回滚。
 4. **已交付 IPC 不可撤回**：交付即将消息所有权转移给接收者；撤销只使其中句柄失效。

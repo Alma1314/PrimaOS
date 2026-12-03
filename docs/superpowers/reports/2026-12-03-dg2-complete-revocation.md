@@ -73,15 +73,21 @@ updated: 2026-12-03
 |---|---|---|
 | `cargo test --workspace` | PASS：1283 passed / 0 failed / 1 ignored（kernel 606，含 3 项新负例） | host |
 | `cargo xtask lint` | PASS：fmt、clippy `-D warnings`、裸机构建、零 `unsafe`（56 文件）、S6-X3 | host + 构建 |
+| `cargo run -q -p xtask -- test-async`（实验探针，未采用） | 多轮 death 两轮 PASS；临时移除直连退休扫描后仍两轮 PASS，敏感性未复现；已 `git restore` 回退 | QEMU BIOS |
+| `cargo run -q -p xtask -- test-async`（恢复后基线） | PASS：`cases=10 runs=2` | QEMU BIOS |
 | `python3 scripts/docs.py self-test` / `build` / `check` | PASS：self-test；505 文档；`check --base bda77fa` 通过 | 文档 |
 
 ## 失败与限制
 
-1. **无新 QEMU 机证**：本片只新增 host 负例；Gate/TLB 的机器证据引用既有报告，
-   不在本轮重跑。
+1. **无新增通过的 QEMU 机证**：本片只新增 host 负例；Gate/TLB 的机器证据引用
+   既有报告。死会话多轮探针的敏感性实验未采用（见第 3 条），恢复后
+   `test-async` 两轮基线通过。
 2. **DMA 未实现**：映射与在途传输的撤销完成点未定义（DG-7/DRV-1）。
-3. **死会话槽回收缺独立机证**：P3 `death` 只证明存活会话继续，不观察 Store 槽
-   回收；QEMU 增强未做。
+3. **死会话槽回收未取得敏感机证**：P3 `death` 只证明存活会话继续，不观察 Store
+   槽回收。本片尝试把探针扩为 16 轮“死亡→新 incarnation→存活批”，并临时移除
+   Store 的直连会话退休扫描后重跑 `test-async`，两轮仍通过——该探针不能单独
+   敏感地证明槽回收（Task slot 未形成可观察冲突）。实验已回退，代码未改；
+   需要 Store 侧槽计数或耗尽型探针。
 4. **无并发负例**：内核撤销与提交在单锁内串行；跨 CPU 用户可调撤销不开放。
 5. **`ns_destroy` 活动 cap 不收槽**：STAB-3 已登记的细化偏差保留，本片只冻结语义。
 6. **重启只有身份规则**：Task/会话 cookie 不复活由 host 测试与 `sessions.rs` 覆盖；
