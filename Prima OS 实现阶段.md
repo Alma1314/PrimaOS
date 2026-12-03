@@ -38,9 +38,10 @@ updated: 2026-12-03
 冻结 `ClientRequestId=(client_cookie, client_seq)` 与 `ComponentInstance=
 (service_name, instance_epoch)`；明确受理前/执行中/副作用后/结果记录前后/回复
 丢失各窗口的结局，无法判定副作用时走显式 `Unknown` 而非盲重放；结果查询只按
-请求身份、旧句柄与旧 epoch 不复活；监督者列最小外部监督/自监督/不自动恢复三个
-候选，状态保存列 WAL+结果缓存（推荐）/检查点/混合三个候选。旧同步文件协议无
-请求 id，暂排除在保证外；本片为提案，无代码变更、不选机制、不勾选 7-G。
+请求身份、旧句柄与旧 epoch 不复活；作者选定 WAL+结果缓存与最小外部监督任务，
+DG-5-1 冻结 `PWLG/PWLR` 段与记录布局、CRC32C 校验、尾部丢弃/中部 fail-closed
+与重启重放规则，并规定持久段由监督者持有。旧同步文件协议无请求 id，暂排除在
+保证外；无代码变更、不勾选 7-G。
 
 2026-12-04 [DG-3-2 会话/OFD 按内核能力空间配额](docs/superpowers/reports/2026-12-04-dg3-session-ofd.md)：
 内核 `SYS_TASK_INFO` selector 9 返回 `task_domain`；Store 在会话/代理注册时把
