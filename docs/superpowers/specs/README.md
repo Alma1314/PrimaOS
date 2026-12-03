@@ -9,6 +9,11 @@ updated: 2026-12-04
 
 # Specs 索引
 
+2026-12-04：[DRV-0 设备测试平台与协议输入冻结](2026-12-04-drv0-platform.md)；
+固定 QEMU 8.2.2、`pc-i440fx-8.2`/qemu64/128M/SeaBIOS、`-smp 1` 默认、IDE 启动盘、
+virtio-blk/net/rng 的插槽/队列/IRQ 模式与测试数据盘；IOMMU 的 q35 候选需单独启动
+验证。无驱动实现，不改默认镜像。
+
 2026-12-04：[DG-7-0 设备公共契约](2026-12-04-dg7-device-contract.md)；
 冻结设备实例 epoch、单一所有者、PCI/BAR 与 MMIO 授权、IRQ 通知、DMA/IOMMU
 归属、队列所有权与内存顺序、背压、重置与“停止设备→DMA 静默→解除映射/释放”
