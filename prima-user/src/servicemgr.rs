@@ -1608,7 +1608,7 @@ pub extern "C" fn _start(
                 if slot != NS_SLOT
                     && let Some(endpoint) = registry[slot]
                     && let Ok(storage) =
-                        runtime.memseg_create(if slot == STORE_SLOT { 6 } else { 1 }, RW)
+                        runtime.memseg_create(if slot == STORE_SLOT { 26 } else { 1 }, RW)
                 {
                     if let Some(seg) = segment {
                         let _ = runtime.write_user_bytes(

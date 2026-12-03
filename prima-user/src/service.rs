@@ -93,12 +93,63 @@ const RW: Rights = Rights::from_bits((1 << 1) | (1 << 2));
 const BOOTSTRAP_TASK: u32 = 1;
 /// M8：VFS 镜像在持久化段内的起点。偏移 0..8 留给 SPEC-112 的状态字。
 const SERVICE_VFS_BASE: u64 = SERVICE_FILE_SIZE_OFFSET;
+/// Store 持久段页数：1 页状态/VFS + 会话 staging + WAL。
+const SERVICE_STORE_PAGES: u64 = 26;
+/// Store 会话 staging 起点（`MAX_CLIENTS × SESSION_WIRE_BYTES` 从这里开始）。
+const SERVICE_STAGING_BASE: u64 = 4096;
+/// WAL 段起点：会话 staging（4096 + 18×1088 = 23680）之后对齐到 24576。
+const SERVICE_WAL_OFFSET: u64 = 24576;
+/// WAL 段容量：20 页。
+const SERVICE_WAL_BYTES: usize = 20 * 4096;
+/// staging 与 WAL 不得重叠；WAL 必须落在 26 页段内。
+const _: () = assert!(SERVICE_STAGING_BASE + 18 * SESSION_WIRE_BYTES as u64 <= SERVICE_WAL_OFFSET);
+const _: () = assert!(SERVICE_WAL_OFFSET + SERVICE_WAL_BYTES as u64 <= SERVICE_STORE_PAGES * 4096);
 /// M8：文件/目录服务端句柄的编号起点。
 const SERVICE_FILE_FIRST_FD: u64 = 3;
 
 /// M8：把持久化段实现为 [`Storage`]。偏移相对 VFS 镜像起点，不包含状态字。
 struct SegmentStorage<'a, T: SyscallTransport> {
     runtime: &'a Runtime<T>,
+}
+
+/// 返回 Store WAL 区域的可写切片。
+///
+/// # Safety
+/// 仅可在 Store 的 26 页持久段已成功映射到 [`SERVICE_DATA_VA`]、且本服务单线程
+/// 独占该区域时调用；切片不覆盖 VFS（0..4096）或会话 staging（4096..23680），
+/// 生命周期不超过段映射。
+#[allow(unsafe_code)]
+unsafe fn wal_region() -> &'static mut [u8] {
+    // SAFETY: 由调用方保证映射与独占；地址/长度是编译期常量。
+    unsafe {
+        core::slice::from_raw_parts_mut(
+            (SERVICE_DATA_VA + SERVICE_WAL_OFFSET) as *mut u8,
+            SERVICE_WAL_BYTES,
+        )
+    }
+}
+
+/// 初始化 Store 的 WAL 段：全零段格式化，已有段按当前实例代次重开。
+///
+/// 映射失败或段损坏时不构造切片；当前没有可恢复操作依赖它，接线时再把失败
+/// 变成确定错误而不是静默降级。
+#[allow(unsafe_code)]
+fn store_wal_init(name: u64, instance_epoch: u32) {
+    // SAFETY: 调用点位于 Store 26 页段映射成功之后，服务单线程。
+    let region = unsafe { wal_region() };
+    if region.iter().all(|byte| *byte == 0) {
+        let _ = prima_runtime::recovery::RequestLog::create(
+            region,
+            prima_runtime::recovery::SegmentHeader {
+                service_name: name,
+                instance_epoch,
+                segment_bytes: SERVICE_WAL_BYTES as u32,
+            },
+            instance_epoch,
+        );
+    } else {
+        let _ = prima_runtime::recovery::RequestLog::open(region, instance_epoch);
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -1079,8 +1130,9 @@ pub fn run(
                 if let Some(old) = old {
                     let _ = runtime.cap_drop(old.reply);
                 }
-                let address =
-                    SERVICE_DATA_VA + 4096 + task.as_raw() as u64 * SESSION_WIRE_BYTES as u64;
+                let address = SERVICE_DATA_VA
+                    + SERVICE_STAGING_BASE
+                    + task.as_raw() as u64 * SESSION_WIRE_BYTES as u64;
                 let _ = runtime.write_user_bytes(address, &[0; SESSION_WIRE_BYTES]);
                 if runtime
                     .send(task, reply, SERVICE_SESSION_ACK_TAG, &[store_send])
@@ -1749,7 +1801,9 @@ pub fn run(
         }
         if kind == SERVICE_BEHAVIOR_STORE && vfs_ready {
             let mut wire = [0; SESSION_WIRE_BYTES];
-            let address = SERVICE_DATA_VA + 4096 + staging_slot as u64 * SESSION_WIRE_BYTES as u64;
+            let address = SERVICE_DATA_VA
+                + SERVICE_STAGING_BASE
+                + staging_slot as u64 * SESSION_WIRE_BYTES as u64;
             let _ = runtime.read_user_bytes(address, &mut wire);
             decode_session(&wire, &mut staged, &mut pair, &mut link);
         }
@@ -1768,7 +1822,11 @@ pub fn run(
                         self_cap,
                         0,
                         SERVICE_DATA_VA,
-                        if kind == SERVICE_BEHAVIOR_STORE { 6 } else { 1 },
+                        if kind == SERVICE_BEHAVIOR_STORE {
+                            SERVICE_STORE_PAGES
+                        } else {
+                            1
+                        },
                         RW,
                     )
                     .is_ok()
@@ -1785,6 +1843,10 @@ pub fn run(
                             vfs::recover_open_files(&mut storage)
                         })
                         .is_ok();
+                    // WAL 段在 VFS 就绪后初始化；会话 staging 与 WAL 不重叠。
+                    if vfs_ready {
+                        store_wal_init(name, instance_epoch);
+                    }
                 }
             }
         } else if tag == SERVICE_SERVE_TAG >> 48 {
@@ -1948,7 +2010,9 @@ pub fn run(
             let _ = runtime.send(reply_peer, reply_send, response, &[]);
         }
         if kind == SERVICE_BEHAVIOR_STORE && vfs_ready {
-            let address = SERVICE_DATA_VA + 4096 + staging_slot as u64 * SESSION_WIRE_BYTES as u64;
+            let address = SERVICE_DATA_VA
+                + SERVICE_STAGING_BASE
+                + staging_slot as u64 * SESSION_WIRE_BYTES as u64;
             let _ = runtime.write_user_bytes(address, &encode_session(&staged, &pair, &link));
         }
     }

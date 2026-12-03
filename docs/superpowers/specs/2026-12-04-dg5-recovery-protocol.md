@@ -309,6 +309,7 @@ updated: 2026-12-04
 | DG-5-2d-1 bulk v2 批恢复包装（已交付 host） | 以 `(client_cookie, sequence)` 去重；Effect/Result 记录请求/完成页；Result 落段失败不回复成功；旧实例 OPEN 返回 `StaleHandle` | DG-5-2c |
 | DG-5-2d-3a 客户端查询决策（已交付 host） | Complete/InProgress/Unknown/NotFound 对应的返回、有界等待、同 id 重试与放弃规则 | DG-5-2d-1 |
 | DG-5-2d-3b 会话重连身份续接 | 请求身份只含 Task cookie + 序号；服务从 WAL 恢复水位并在 OPEN 回复中返回；禁止重置序号复用 | DG-5-2d-3a、DG-5-2d-2 |
+| DG-5-2d-2b Store 段扩容与 WAL 初始化（已交付） | 26 页 Store 段、WAL offset 24576/81920 B、审计 unsafe 切片、启动格式化/重开；不记录请求 | DG-5-2d-2a |
 | DG-5-3a 对账首规则（已交付 host） | 单操作独占创建按存在性判定 Applied/NotApplied；其余 Unknown；不伪造完成页 | DG-5-2d-1 |
 | DG-5-4a 重启预算状态机（已交付 host） | 连续失败计数、指数退避/上限、总期限、成功重置、epoch 耗尽 fail-closed；不创建 Task | DG-5-1 |
 | DG-5-2 单服务透明恢复 | 一个共享服务（优先 Store）的受理/结果查询/去重，客户端重连续执行；段分配、`QUERY` 协议与 Gate 投递 id 另片 | DG-5-2d-1、DG-5-2d-2、DG-5-2d-3、DG-4-2 |
