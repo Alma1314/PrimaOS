@@ -1218,6 +1218,18 @@ impl TaskTable {
 const MAX_MESSAGES: usize = 32;
 pub const MAX_MESSAGE_CAPABILITIES: usize = 2;
 
+/// STAB-4e：单个能力空间的排队 IPC 消息上限。
+///
+/// 单位是「一条排队中的 IPC 消息占用全局队列的一个槽位」，归属取**发送方**能力空间
+/// （入队时快照）。全局槽位总数 [`MAX_MESSAGES`] 不变，仍是真正全局故障的界限；
+/// 本限额只保证**单域耗尽不拖垮其它域**。
+///
+/// 取值 **16**：SPEC-106 记载 `init` 进入 ring3 后**连续不让出**地发 12 条建端点移交
+/// 消息（6 条无 cap 唤醒 + 6 条带 cap），且历史上 8 槽曾因此丢尾——父 Namespace 恰在其列，
+/// 使服务表里五条端点全部建不出来。故下限必须高于 12，取 16 留出余量。
+/// 上限取全局槽位的一半：单域最多占用一半槽位，其余域始终保有另一半的余量。
+pub const MAX_QUEUED_MESSAGES_PER_SPACE: usize = 16;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct IpcMessage {
     pub id: u32,
@@ -1226,7 +1238,17 @@ pub struct IpcMessage {
     pub receiver: u32,
     pub payload: u64,
     pub capabilities: [Handle; MAX_MESSAGE_CAPABILITIES],
-    pub capability_count: usize,
+    /// STAB-4e：由 `usize` 收窄为 `u32`，使本结构体在新增 `sender_space` 后尺寸不变。
+    ///
+    /// `BootstrapState` 恰好顶在 13 KiB 守卫上限（`IpcQueue` 内联 32 份本结构体），
+    /// 故归属快照必须零成本落位：上界为 `MAX_MESSAGE_CAPABILITIES`（2）的计数用 `u32` 足够，
+    /// 省下的 4 字节正好容纳 `sender_space`。
+    pub capability_count: u32,
+    /// STAB-4e：入队时快照的发送方能力空间（`space_of(sender)`）。
+    ///
+    /// 归属在**入队时**固定：发送方之后被销毁或换域，不改变已排队消息的归属。
+    /// 内核 actor 发送的事件归内核域 `0`，不占用任何用户域的额度。
+    pub sender_space: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -4234,7 +4256,7 @@ impl BootstrapState {
                             .flatten()
                             .any(|message| {
                                 message.id == message_id
-                                    && message.capabilities[..message.capability_count]
+                                    && message.capabilities[..message.capability_count as usize]
                                         .contains(&position.handle)
                             });
                     if !queued {
@@ -5391,6 +5413,8 @@ impl BootstrapState {
                 payload,
                 capabilities: [Handle::ZERO; MAX_MESSAGE_CAPABILITIES],
                 capability_count: 0,
+                // STAB-4e：内核 actor 归内核域 0，不占用任何用户域的额度。
+                sender_space: KERNEL_ACTOR,
             };
             // §6.3: all delivery capacity was preflighted; send precedes wake/receive.
             self.audit.append(AuditEvent::MessageSent {
@@ -6644,6 +6668,8 @@ impl BootstrapState {
             payload: timer_fired_payload(timer_id),
             capabilities: [Handle::ZERO; MAX_MESSAGE_CAPABILITIES],
             capability_count: 0,
+            // STAB-4e：内核 actor 归内核域 0，不占用任何用户域的额度。
+            sender_space: KERNEL_ACTOR,
         };
         let message_id = message.id;
         // timer_set/advance_time preflight the complete delivery before mutation.
@@ -7709,7 +7735,7 @@ impl BootstrapState {
         for message in self.ipc.entries[..self.ipc.count].iter().flatten() {
             if message.receiver == task_id {
                 dropped += 1;
-                dropped_caps += message.capability_count;
+                dropped_caps += message.capability_count as usize;
             }
         }
         let held = self
@@ -7888,7 +7914,7 @@ impl BootstrapState {
                 dropped_message_ids[dropped_count] = message.id;
                 dropped_count += 1;
             }
-            for cap in message.capabilities[..message.capability_count]
+            for cap in message.capabilities[..message.capability_count as usize]
                 .iter()
                 .copied()
             {
@@ -8039,6 +8065,11 @@ impl BootstrapState {
         if !direct_delivery && self.ipc.count == MAX_MESSAGES {
             return Err(IpcError::QueueFull);
         }
+        // STAB-4e：排队路径占用全局队列槽位，先检查发送方域的余额。
+        // 直投不占队列槽位，故不受本域限额约束。
+        if !direct_delivery && !self.queued_message_headroom(sender) {
+            return Err(IpcError::QueueFull);
+        }
         // §13.1：每个携带的 Capability 都发生一次位置变化（→ `InMessage` 或 `HeldBy(receiver)`），
         // 各追加一条 `CapabilityMoved`。
         let audit_events = (if direct_delivery { 3 } else { 1 }) + capability_ids.len();
@@ -8061,7 +8092,10 @@ impl BootstrapState {
             receiver,
             payload,
             capabilities,
-            capability_count: capability_ids.len(),
+            capability_count: capability_ids.len() as u32,
+            // STAB-4e：入队时快照发送方能力空间；发送方之后被销毁或换域，
+            // 不改变已排队消息的归属。
+            sender_space: self.space_of(sender),
         };
         // §6.3: the send linearization event precedes cap moves and receiver wake.
         // Authorization, positions, IDs, queue and the full audit budget are checked above.
@@ -8125,7 +8159,7 @@ impl BootstrapState {
         }
         // STAB-3：在出队前验证所有活动 token 的位置；失败不得丢掉消息。
         if let Some(message) = self.ipc.peek(receiver) {
-            for cap in message.capabilities[..message.capability_count]
+            for cap in message.capabilities[..message.capability_count as usize]
                 .iter()
                 .copied()
             {
@@ -8140,7 +8174,7 @@ impl BootstrapState {
         }
         match self.ipc.receive(receiver) {
             Ok(message) => {
-                for cap in message.capabilities[..message.capability_count]
+                for cap in message.capabilities[..message.capability_count as usize]
                     .iter()
                     .copied()
                 {
@@ -10199,6 +10233,81 @@ pub fn probe_task_quota(caller: u32) -> Result<(u32, u32, u32), &'static str> {
     })
 }
 
+/// STAB-4e：在 guest 内验证单域 IPC 队列配额、跨域隔离与出队后恢复。
+///
+/// 只由 `shootdown-probe` 镜像调用；用两个独立能力空间（`init` 域与一个自建的新
+/// Task 域），不改变普通镜像。
+#[cfg(feature = "shootdown-probe")]
+pub fn probe_queue_quota(caller: u32) -> Result<(u32, u32, u32), &'static str> {
+    BOOTSTRAP_STATE.with_mut(|slot| {
+        let state = slot.as_mut().ok_or("queue-quota-state")?;
+        // 接收方取自已存在的、自成一域的 Task：`task_create` 路径建的 Task 其
+        // Process 的 `cap_space` 为自身 id，故 `space_of` 取自身 id 而与 `init` 域不同。
+        // 该域不持有其它能力，余额充足。
+        let receiver = (2..MAX_TASKS as u32)
+            .find(|id| state.tasks.find(*id).is_some() && state.space_of(*id) == *id)
+            .ok_or("queue-quota-id")?;
+        let sender = caller;
+        if state.space_of(sender) == state.space_of(receiver) {
+            return Err("queue-quota-same-space");
+        }
+        // 发送方域持有一条指向接收方的 `TaskSend` 能力。
+        let send_cap = state
+            .mint_root_capability(sender, Rights::from_rights(&[Right::TaskSend]), {
+                ObjectRef::Task(receiver)
+            })
+            .map_err(|_| "queue-quota-cap")?;
+        // 填满本域额度。
+        for index in 0..MAX_QUEUED_MESSAGES_PER_SPACE {
+            if state
+                .send_message(sender, receiver, send_cap, index as u64)
+                .is_err()
+            {
+                return Err("queue-quota-fill");
+            }
+        }
+        if state.space_queued_messages(state.space_of(sender)) != MAX_QUEUED_MESSAGES_PER_SPACE {
+            return Err("queue-quota-count");
+        }
+        // 本域额度已满：拒绝，且不写入任何状态。
+        let before = state.ipc.count;
+        if state
+            .send_message(sender, receiver, send_cap, 0xffff)
+            .is_ok()
+        {
+            return Err("queue-quota-full-accepted");
+        }
+        if state.ipc.count != before {
+            return Err("queue-quota-mutated");
+        }
+        // 另一域（接收方所在域）仍可发送：单域耗尽不拖垮其它域。
+        // 接收方域铸造一条指向发送方的 `TaskSend`（该域余额充足）。
+        let other_cap = state
+            .mint_root_capability(receiver, Rights::from_rights(&[Right::TaskSend]), {
+                ObjectRef::Task(sender)
+            })
+            .map_err(|_| "queue-quota-other-cap")?;
+        if state.send_message(receiver, sender, other_cap, 1).is_err() {
+            return Err("queue-quota-isolation");
+        }
+        // 接收方取走一条后，本域恢复准入（占用按发送方归属对账）。
+        state
+            .receive_message(receiver)
+            .map_err(|_| "queue-quota-receive")?;
+        if state.space_queued_messages(state.space_of(sender)) != MAX_QUEUED_MESSAGES_PER_SPACE - 1
+        {
+            return Err("queue-quota-reconcile");
+        }
+        if state
+            .send_message(sender, receiver, send_cap, 0xfffe)
+            .is_err()
+        {
+            return Err("queue-quota-recover");
+        }
+        Ok((1, 1, 1))
+    })
+}
+
 /// S2-D4：见证用——活动 Capability 槽位数。
 pub fn live_cap_count() -> usize {
     BOOTSTRAP_STATE.with(|slot| {
@@ -10390,6 +10499,31 @@ impl BootstrapState {
     fn space_capability_headroom(&self, holder: u32) -> bool {
         let space = self.space_of(holder);
         self.space_capability_count(space) < MAX_CAPABILITIES_PER_SPACE
+    }
+
+    /// STAB-4e：该能力空间当前占用的全局 IPC 队列槽位数。
+    ///
+    /// 由队列条目**现算**，不维护独立计数器：归属快照写在每条消息上，消息被接收
+    /// 或随接收方销毁被清理后计数立即下降，故不会与实际队列状态漂移。
+    ///
+    /// 只数**排队**消息：直投（接收者已阻塞于 `recv`）不占队列槽位。
+    pub fn space_queued_messages(&self, space: u32) -> usize {
+        self.ipc.entries[..self.ipc.count]
+            .iter()
+            .flatten()
+            .filter(|message| message.sender_space == space)
+            .count()
+    }
+
+    /// STAB-4e：发送方域的队列余额是否够再排一条。
+    ///
+    /// 内核域（`KERNEL_ACTOR` 发送的事件）不受每域上限约束，只受全局槽位限制——
+    /// 否则用户域的额度决策会阻断内核事件投递。
+    fn queued_message_headroom(&self, sender: u32) -> bool {
+        if sender == KERNEL_ACTOR {
+            return true;
+        }
+        self.space_queued_messages(self.space_of(sender)) < MAX_QUEUED_MESSAGES_PER_SPACE
     }
 
     /// STAB-4d：Task 的资源域。有 Process 时取 `cap_space`；没有 Process 的
@@ -13137,18 +13271,19 @@ mod tests {
         INIT_NAMESPACE_ID, INIT_TASK_ID, INITIAL_CAP_GENERATION, INITIAL_CAPABILITY_COUNT,
         InitialObject, IpcError, IpcQueue, KERNEL_ACTOR, LOCAL_NODE, MAX_CAPABILITIES_PER_SPACE,
         MAX_CAPABILITY_SLOTS, MAX_DEVICES, MAX_MAPPED_PAGES_PER_SPACE, MAX_NAMESPACE_OBJECTS,
-        MAX_SEGMENT_FRAMES, MAX_TASKS_PER_SPACE, MemsegError, NAMESPACE_CAP_HANDLE,
-        NAMESPACE_RIGHTS, NS_ROOT_CAP_SLOT_BASE, NsError, ObjectRef, PAGE_FAULT_SOURCE_ID,
-        PLATFORM_SEGMENT_CAP_SLOT_BASE, PLATFORM_SEGMENT_COUNT, PLATFORM_SEGMENT_ID_FIRST,
-        PLATFORM_SEGMENT_ID_LAST, PLATFORM_TASK_RIGHTS, PLATFORM_TASK1_CAP_HANDLE,
-        PLATFORM_TASK2_CAP_HANDLE, Path, PendingExc, ProcessExit, RECLAIM_NEGATIVE_TASK_ID,
-        RECLAIM_WITNESS_TASK_ID, SEGMENT_ROOT_RIGHTS, SERVICE_STACK_CAP_SLOT,
-        SYSCALL_TRAP_SOURCE_ID, SegmentFrames, SegmentObject, TASK_CAP_HANDLE, TASK_RIGHTS,
-        TASK2_SELF_CAP_HANDLE, TASK2_SEND_CAP_HANDLE, TIMER_RIGHTS, TaskError, TaskKind,
-        TaskStatus, ThreadError, TimerCancelOutcome, TimerCancelReason, TimerError, TimerState,
-        USER_IPC_CAP_SLOT_BASE, USER_SEGMENT_ID_FIRST, VspaceEntry, Wait4Error, Wait4Outcome,
-        WaitError, WaitOutcome, WaitResultCode, create_snapshot, create_state, entry_in_image,
-        platform_segment_cap_handle, platform_segment_cap_slot, platform_segment_is_direct,
+        MAX_QUEUED_MESSAGES_PER_SPACE, MAX_SEGMENT_FRAMES, MAX_TASKS_PER_SPACE, MemsegError,
+        NAMESPACE_CAP_HANDLE, NAMESPACE_RIGHTS, NS_ROOT_CAP_SLOT_BASE, NsError, ObjectRef,
+        PAGE_FAULT_SOURCE_ID, PLATFORM_SEGMENT_CAP_SLOT_BASE, PLATFORM_SEGMENT_COUNT,
+        PLATFORM_SEGMENT_ID_FIRST, PLATFORM_SEGMENT_ID_LAST, PLATFORM_TASK_RIGHTS,
+        PLATFORM_TASK1_CAP_HANDLE, PLATFORM_TASK2_CAP_HANDLE, Path, PendingExc, ProcessExit,
+        RECLAIM_NEGATIVE_TASK_ID, RECLAIM_WITNESS_TASK_ID, SEGMENT_ROOT_RIGHTS,
+        SERVICE_STACK_CAP_SLOT, SYSCALL_TRAP_SOURCE_ID, SegmentFrames, SegmentObject,
+        TASK_CAP_HANDLE, TASK_RIGHTS, TASK2_SELF_CAP_HANDLE, TASK2_SEND_CAP_HANDLE, TIMER_RIGHTS,
+        TaskError, TaskKind, TaskStatus, ThreadError, TimerCancelOutcome, TimerCancelReason,
+        TimerError, TimerState, USER_IPC_CAP_SLOT_BASE, USER_SEGMENT_ID_FIRST, VspaceEntry,
+        Wait4Error, Wait4Outcome, WaitError, WaitOutcome, WaitResultCode, create_snapshot,
+        create_state, entry_in_image, platform_segment_cap_handle, platform_segment_cap_slot,
+        platform_segment_is_direct,
     };
     use super::{MANAGER_TASK_RIGHTS, WAIT_RIGHTS};
     use crate::mem::FrameInventory;
@@ -13778,7 +13913,10 @@ mod tests {
         }
         let reused = reused.expect("child slot reused");
         let message = state.receive_message(2).expect("receive retired token");
-        assert_eq!(&message.capabilities[..message.capability_count], &[child]);
+        assert_eq!(
+            &message.capabilities[..message.capability_count as usize],
+            &[child]
+        );
         assert_eq!(state.ipc.count, 0);
         assert!(state.retired_capability(child));
         assert_eq!(
@@ -14285,7 +14423,7 @@ mod tests {
                 };
                 assert_eq!(
                     (message.id, message.payload, message.capability_count),
-                    (id, 55, cap_count)
+                    (id, 55, cap_count as u32)
                 );
                 assert_eq!(&message.capabilities[..cap_count], &caps[..cap_count]);
             }
@@ -15901,6 +16039,101 @@ mod tests {
             MAX_MAPPED_PAGES_PER_SPACE - 1
         );
         assert_eq!(state.check_exec(2, 1), Ok(()));
+    }
+
+    /// STAB-4e：单个能力空间的排队 IPC 消息上限。
+    ///
+    /// 覆盖：域耗尽只拒绝该域（另一域继续进展）、消息被接收后本域恢复准入、
+    /// 全局槽位界限不变、归属快照在发送方换域后不变。
+    #[test]
+    fn queue_quota_isolates_domains_and_reconciles_after_receive() {
+        let mut state = fresh_state();
+        state.activate_init().unwrap();
+        state.create_task(2).unwrap();
+        state.create_task(3).unwrap();
+        // 两个 Process 分属不同能力空间：域 2 与域 3。
+        let p2 = state.create_process(2).unwrap();
+        state.attach_thread(p2, 2);
+        let p3 = state.create_process(3).unwrap();
+        state.attach_thread(p3, 3);
+        assert_eq!(state.space_of(2), 2);
+        assert_eq!(state.space_of(3), 3);
+        // 域 2 与域 3 各自持有一条指向对方 Task 的 `TaskSend` 能力（持有者按域记录）。
+        let cap_2_to_3 = state
+            .mint_root_capability(2, rights("TaskSend"), ObjectRef::Task(3))
+            .expect("domain 2 send capability");
+        let cap_3_to_2 = state
+            .mint_root_capability(3, rights("TaskSend"), ObjectRef::Task(2))
+            .expect("domain 3 send capability");
+
+        // 域 2 排满自身额度。
+        for index in 0..MAX_QUEUED_MESSAGES_PER_SPACE {
+            state
+                .send_message(2, 3, cap_2_to_3, index as u64)
+                .expect("domain 2 fills its own quota");
+        }
+        assert_eq!(
+            state.space_queued_messages(state.space_of(2)),
+            MAX_QUEUED_MESSAGES_PER_SPACE
+        );
+        // 域 2 自身额度已满：拒绝，且不写入任何状态。
+        let before = state.ipc.count;
+        assert_eq!(
+            state.send_message(2, 3, cap_2_to_3, 99),
+            Err(IpcError::QueueFull)
+        );
+        assert_eq!(state.ipc.count, before);
+        // 另一域继续进展：域 3 不受域 2 耗尽影响。
+        state
+            .send_message(3, 2, cap_3_to_2, 7)
+            .expect("other domain progresses");
+        // 域 3 的消息归属域 3，不计入域 2。
+        assert_eq!(
+            state.space_queued_messages(state.space_of(2)),
+            MAX_QUEUED_MESSAGES_PER_SPACE
+        );
+        assert_eq!(state.space_queued_messages(state.space_of(3)), 1);
+
+        // 任务 3 取走一条域 2 发给它的消息：占用的是**发送方**域 2 的槽位，
+        // 故域 2 计数下降 1，域 3 的消息仍在队列中（它的接收者是任务 2）。
+        state.receive_message(3).expect("receive");
+        assert_eq!(
+            state.space_queued_messages(state.space_of(2)),
+            MAX_QUEUED_MESSAGES_PER_SPACE - 1
+        );
+        assert_eq!(state.space_queued_messages(state.space_of(3)), 1);
+        // 域 2 恢复准入。
+        state
+            .send_message(2, 3, cap_2_to_3, 100)
+            .expect("domain 2 regains a slot");
+        assert_eq!(
+            state.space_queued_messages(state.space_of(2)),
+            MAX_QUEUED_MESSAGES_PER_SPACE
+        );
+        // 任务 2 取走域 3 发给它的消息后，域 3 的计数下降。
+        state.receive_message(2).expect("receive");
+        assert_eq!(state.space_queued_messages(state.space_of(3)), 0);
+    }
+
+    /// STAB-4e：归属在入队时快照——发送方之后换域，已排队消息的归属不变。
+    #[test]
+    fn queue_ownership_is_snapshotted_at_enqueue() {
+        let mut state = fresh_state();
+        state.activate_init().unwrap();
+        state.create_task(2).unwrap();
+        state.create_task(3).unwrap();
+        let p2 = state.create_process(2).unwrap();
+        state.attach_thread(p2, 2);
+        let cap_2_to_3 = state
+            .mint_root_capability(2, rights("TaskSend"), ObjectRef::Task(3))
+            .expect("domain 2 send capability");
+        state.send_message(2, 3, cap_2_to_3, 1).expect("queue");
+        assert_eq!(state.space_queued_messages(state.space_of(2)), 1);
+        // 发送方换域（cap_space 改写）后，已排队消息仍归属原域。
+        state.processes.find_mut(p2).expect("process 2").cap_space = 7;
+        assert_eq!(state.space_of(2), 7);
+        assert_eq!(state.space_queued_messages(7), 0);
+        assert_eq!(state.space_queued_messages(2), 1);
     }
 
     #[test]
@@ -17532,6 +17765,7 @@ mod tests {
             payload: 0,
             capabilities: [Handle::ZERO; super::MAX_MESSAGE_CAPABILITIES],
             capability_count: 0,
+            sender_space: super::INIT_TASK_ID,
         };
         for _ in 0..super::MAX_MESSAGES {
             queue.send(message).unwrap();

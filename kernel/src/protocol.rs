@@ -72,6 +72,8 @@ pub(crate) fn shootdown_ready(witness: &kernel::shootdown_probe::Witness) {
     write_u32(witness.cap_quota);
     serial::write_bytes(b";task_quota=");
     write_u32(witness.task_quota);
+    serial::write_bytes(b";queue_quota=");
+    write_u32(witness.queue_quota);
     serial::write_bytes(b";PASS\r\n");
 }
 

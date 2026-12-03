@@ -2870,6 +2870,7 @@ mod tests {
                             payload: 0x1234,
                             capabilities: [Handle::ZERO; MAX_MESSAGE_CAPABILITIES],
                             capability_count: 0,
+                            sender_space: 2,
                         });
                     }
                     1 => {

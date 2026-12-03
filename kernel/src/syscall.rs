@@ -3368,7 +3368,7 @@ fn recv_out_phys_from_pte(ptr: u64, pte: u64, offset: u64) -> Result<u64, Errno>
 fn write_recv_out(receiver: u32, out: &RecvOutPhys, message: Option<&bootstrap::IpcMessage>) {
     let mut values = [0u64; 5];
     if let Some(message) = message {
-        for (index, cap) in message.capabilities[..message.capability_count]
+        for (index, cap) in message.capabilities[..message.capability_count as usize]
             .iter()
             .enumerate()
         {
