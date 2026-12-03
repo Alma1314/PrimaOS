@@ -102,6 +102,7 @@ impl<'a> RequestLog<'a> {
                 next_seq,
             },
         )?;
+        writer.set_instance_epoch(instance_epoch)?;
         Ok(Self {
             writer,
             entries: [None; MAX_TRACKED_REQUESTS],
@@ -148,6 +149,7 @@ impl<'a> RequestLog<'a> {
                 next_seq,
             },
         )?;
+        writer.set_instance_epoch(instance_epoch)?;
         Ok(Self {
             writer,
             entries,
@@ -478,6 +480,13 @@ mod tests {
             RequestError::Conflict
         );
         assert_eq!(log.instance_epoch(), 2);
+        assert_eq!(
+            super::super::parse_segment_header(log.writer.bytes())
+                .unwrap()
+                .instance_epoch,
+            2,
+            "成功重开必须把段头代次推进到当前实例"
+        );
     }
 
     #[test]

@@ -633,6 +633,16 @@ impl<'a> WalWriter<'a> {
         self.bytes
     }
 
+    /// 原地更新段头的实例代次；成功启动后在追加 `Instance` 后调用。
+    pub fn set_instance_epoch(&mut self, epoch: u32) -> Result<(), WalError> {
+        let mut header = parse_segment_header(self.bytes)?;
+        header.instance_epoch = epoch;
+        let mut encoded = [0u8; SEGMENT_HEADER_BYTES];
+        encode_segment_header(&header, &mut encoded)?;
+        self.bytes[..SEGMENT_HEADER_BYTES].copy_from_slice(&encoded);
+        Ok(())
+    }
+
     /// 本次重开是否丢弃了尾部不完整记录。
     pub fn tail_truncated(&self) -> bool {
         self.tail_truncated
