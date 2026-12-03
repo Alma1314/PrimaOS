@@ -1272,6 +1272,15 @@ impl IpcQueue {
         Ok(())
     }
 
+    /// Preflight view of the next queued message for `receiver` without dequeuing it.
+    fn peek(&self, receiver: u32) -> Option<IpcMessage> {
+        self.entries[..self.count]
+            .iter()
+            .flatten()
+            .find(|message| message.receiver == receiver)
+            .copied()
+    }
+
     fn receive(&mut self, receiver: u32) -> Result<IpcMessage, IpcError> {
         let index = self.entries[..self.count]
             .iter()
@@ -5910,19 +5919,29 @@ impl BootstrapState {
         if !self.audit.can_append(2) {
             return Err(NsError::AuditFull);
         }
+        // STAB-3：失败不得改变状态。活动 token 必须先在位置表中确认，才清除条目。
+        let holder = self.space_of(caller);
+        let retired = self.retired_capability(entry.cap);
+        if !retired
+            && !self
+                .positions
+                .find(entry.cap)
+                .is_some_and(|position| position.location == CapabilityLocation::InNamespace(ns))
+        {
+            return Err(NsError::NotFound);
+        }
         self.ns_entries.clear(slot);
         let entries = self.ns_entries.count_in(ns);
         self.set_namespace_entry_count(ns, entries);
-        // Gate termination may revoke a request token while its container persists.
-        // Return the original invalid identity without recreating authority or position.
-        if !self.retired_gate_request_cap(entry.cap) {
+        // 撤销后容器保留失效身份；释放只返回该身份，不重建位置或授权。
+        if !retired {
             self.positions
-                .move_from_namespace(entry.cap, ns, self.space_of(caller))
-                .map_err(|_| NsError::NotFound)?;
+                .move_from_namespace(entry.cap, ns, holder)
+                .expect("preflighted namespace position");
             self.audit.append(AuditEvent::CapabilityMoved {
                 cap: entry.cap,
                 from: CapabilityLocation::InNamespace(ns),
-                to: CapabilityLocation::HeldByTask(self.space_of(caller)),
+                to: CapabilityLocation::HeldByTask(holder),
             });
         }
         self.audit.append(AuditEvent::NsUnbound {
@@ -6030,9 +6049,12 @@ impl BootstrapState {
         let entries = self.ns_entries.count_in(ns);
         self.set_namespace_entry_count(ns, entries);
         // §11.6 / §4.6：**只删除位置**（`CapRecord` 不变）；已经解析出去的子 Capability 不受影响。
-        self.positions.remove(entry.cap);
-        self.audit
-            .append(AuditEvent::CapabilityDropped { cap: entry.cap });
+        // STAB-3：已撤销的失效身份没有活动位置，也不重复产生 drop 事件。
+        if !self.retired_capability(entry.cap) {
+            self.positions.remove(entry.cap);
+            self.audit
+                .append(AuditEvent::CapabilityDropped { cap: entry.cap });
+        }
         self.audit.append(AuditEvent::NsUnmounted {
             ns,
             path,
@@ -6162,8 +6184,11 @@ impl BootstrapState {
             let cap = entry.cap;
             // 成功动作 2 / §4.6：删除这些 Bound/Mount Capability 的**位置**（`CapRecord`
             // 不变）——细化层因此不回收其槽位（无位置 Capability 不可表示），登记见设计 §5。
-            self.positions.remove(cap);
-            self.audit.append(AuditEvent::CapabilityDropped { cap });
+            // STAB-3：已被撤销的失效身份没有活动位置，也不重复产生 drop 事件。
+            if !self.retired_capability(cap) {
+                self.positions.remove(cap);
+                self.audit.append(AuditEvent::CapabilityDropped { cap });
+            }
             match entry.kind {
                 NsEntryKind::Bound => self.audit.append(AuditEvent::NsUnbound {
                     ns,
@@ -6915,6 +6940,15 @@ impl BootstrapState {
         }
         audit.exactly_once_ok = exactly_once as u32;
         audit
+    }
+
+    /// STAB-3：容器内退休身份的统一判定。
+    ///
+    /// 撤销只删除**活动位置**并释放槽位；消息/Namespace 结构仍保存原句柄。该句柄
+    /// 的历史记录不可变且以 generation 唯一，因此可区分“曾经铸造后被撤销”与伪造句柄，
+    /// 且槽位复用后的新句柄 generation 不同，不会借旧容器条目获得授权。
+    pub(crate) fn retired_capability(&self, cap: Handle) -> bool {
+        self.slots.check(cap) != SlotState::Live && self.capability_history_record(cap).is_some()
     }
 
     /// 撤销以 `cap` 为根的派生子树（内部模型能力；§4.7 第一版不提供用户可调 `cap_revoke`）。
@@ -7875,7 +7909,7 @@ impl BootstrapState {
         self.drop_task_capabilities(task_id)
             .map_err(|_| TaskError::NoSuchTask)?;
         for cap in dropped_caps[..dropped_cap_count].iter().copied() {
-            if !cap.is_zero() {
+            if !cap.is_zero() && !self.retired_capability(cap) {
                 self.retire_capability(cap);
                 // §8.2 步骤 3/9：消息内 Capability 的位置被删除 → 追加丢弃事件。
                 self.audit.append(AuditEvent::CapabilityDropped { cap });
@@ -8058,6 +8092,21 @@ impl BootstrapState {
         if !self.audit.can_append(1 + MAX_MESSAGE_CAPABILITIES) {
             return Err(IpcError::AuditFull);
         }
+        // STAB-3：在出队前验证所有活动 token 的位置；失败不得丢掉消息。
+        if let Some(message) = self.ipc.peek(receiver) {
+            for cap in message.capabilities[..message.capability_count]
+                .iter()
+                .copied()
+            {
+                if !self.retired_capability(cap)
+                    && !self.positions.find(cap).is_some_and(|position| {
+                        position.location == CapabilityLocation::InMessage(message.id)
+                    })
+                {
+                    return Err(IpcError::InvalidCapability);
+                }
+            }
+        }
         match self.ipc.receive(receiver) {
             Ok(message) => {
                 for cap in message.capabilities[..message.capability_count]
@@ -8065,11 +8114,11 @@ impl BootstrapState {
                     .copied()
                 {
                     let from = self.positions.find(cap).map(|position| position.location);
-                    // Revocation does not discard the enclosing message or revive its token.
-                    if !self.retired_gate_request_cap(cap) {
+                    // 撤销后消息保留失效身份；接收只交付该身份，不重建位置。
+                    if !self.retired_capability(cap) {
                         self.positions
                             .move_from_message(cap, message.id, self.space_of(receiver))
-                            .map_err(|_| IpcError::InvalidCapability)?;
+                            .expect("preflighted message position");
                     }
                     // §13.1：位置变化必须追加 `CapabilityMoved`（接收：`InMessage` → `HeldBy(receiver)`）。
                     if let Some(from) = from {
@@ -13358,6 +13407,164 @@ mod tests {
             state.ns_unbind(INIT_TASK_ID, NAMESPACE_CAP_HANDLE, path("mnt")),
             Err(NsError::NotFound)
         );
+    }
+
+    /// STAB-3：撤销后 Namespace 保留失效身份；槽位可被复用，但旧条目不得借新句柄
+    /// 获得授权，释放时也不得移动新句柄的位置。
+    #[test]
+    fn revoked_namespace_token_survives_slot_reuse_without_resurrecting_authority() {
+        let mut state = fresh_state();
+        let parent = state
+            .derive_capability(INIT_TASK_ID, IMAGE_CAP_HANDLE, rights("Derive,SegMapR"))
+            .expect("derive parent");
+        let child = state
+            .derive_capability(INIT_TASK_ID, parent, rights("SegMapR"))
+            .expect("derive child");
+        state
+            .ns_bind(INIT_TASK_ID, NAMESPACE_CAP_HANDLE, path("lib"), child)
+            .expect("bind child");
+        state
+            .revoke_capability(parent, INIT_TASK_ID)
+            .expect("revoke subtree");
+        assert!(state.retired_capability(child));
+        assert!(state.positions.find(child).is_none());
+        // 失效条目不能被 resolve 成新授权。
+        assert_eq!(
+            state.ns_resolve(
+                INIT_TASK_ID,
+                NAMESPACE_CAP_HANDLE,
+                path("lib"),
+                rights("SegMapR")
+            ),
+            Err(NsError::TargetDead)
+        );
+        // 复用被释放的槽位；新句柄与旧身份 generation 不同。
+        let mut reused = None;
+        for _ in 0..16 {
+            let cap = state
+                .derive_capability(INIT_TASK_ID, IMAGE_CAP_HANDLE, rights("Derive,SegMapR"))
+                .expect("reuse slot");
+            if cap.index() == child.index() {
+                reused = Some(cap);
+                break;
+            }
+        }
+        let reused = reused.expect("child slot reused");
+        assert_ne!(reused.generation(), child.generation());
+        assert_eq!(state.holder_of(reused), Some(INIT_TASK_ID));
+        // 释放失效条目：返回旧身份、清条目、不动新句柄。
+        assert_eq!(
+            state.ns_unbind(INIT_TASK_ID, NAMESPACE_CAP_HANDLE, path("lib")),
+            Ok(child)
+        );
+        assert_eq!(state.ns_entries.count_in(1), 0);
+        assert_eq!(state.holder_of(reused), Some(INIT_TASK_ID));
+        assert_eq!(
+            state.authorize(INIT_TASK_ID, reused, Right::Derive),
+            Ok(reused)
+        );
+        assert_eq!(
+            state.authorize(INIT_TASK_ID, child, Right::SegMapR),
+            Err(AuthError::StaleHandle)
+        );
+        assert!(!state.audit.any(|event| matches!(
+            event,
+            AuditEvent::CapabilityMoved {
+                cap,
+                to: CapabilityLocation::HeldByTask(INIT_TASK_ID),
+                ..
+            } if *cap == child
+        )));
+        assert!(
+            state
+                .audit
+                .any(|event| matches!(event, AuditEvent::NsUnbound { cap, .. } if *cap == child))
+        );
+    }
+
+    /// STAB-3：审计容量不足时 ns_unbind 失败且不改变条目/位置。
+    #[test]
+    fn ns_unbind_audit_full_preserves_the_namespace_entry() {
+        let mut state = fresh_state();
+        let cap = state.ns_create(INIT_TASK_ID).expect("create");
+        state
+            .ns_bind(INIT_TASK_ID, NAMESPACE_CAP_HANDLE, path("lib"), cap)
+            .expect("bind");
+        let position = state.positions.find(cap).map(|entry| entry.location);
+        state.audit.count = super::MAX_AUDIT_EVENTS - 1;
+        assert_eq!(
+            state.ns_unbind(INIT_TASK_ID, NAMESPACE_CAP_HANDLE, path("lib")),
+            Err(NsError::AuditFull)
+        );
+        assert_eq!(state.ns_entries.count_in(1), 1);
+        assert_eq!(
+            state.positions.find(cap).map(|entry| entry.location),
+            position
+        );
+    }
+
+    /// STAB-3：消息中的失效身份在接收时照常交付，不重建位置、不复活授权；
+    /// 无关消息继续进展。
+    #[test]
+    fn revoked_message_token_is_delivered_without_resurrecting_authority() {
+        let mut state = fresh_state();
+        state.create_task(2).expect("create receiver");
+        state.prepare_user_ipc_caps().expect("ipc caps");
+        let parent = state
+            .derive_capability(INIT_TASK_ID, IMAGE_CAP_HANDLE, rights("Derive,SegMapR"))
+            .expect("derive parent");
+        let child = state
+            .derive_capability(INIT_TASK_ID, parent, rights("SegMapR"))
+            .expect("derive child");
+        state
+            .send_message_with_capabilities(INIT_TASK_ID, 2, TASK2_SEND_CAP_HANDLE, 55, &[child])
+            .expect("queue message");
+        assert_eq!(state.ipc.count, 1);
+        assert_eq!(
+            state.positions.find(child).map(|entry| entry.location),
+            Some(CapabilityLocation::InMessage(1))
+        );
+        state
+            .revoke_capability(parent, INIT_TASK_ID)
+            .expect("revoke subtree");
+        assert!(state.retired_capability(child));
+        let mut reused = None;
+        for _ in 0..16 {
+            let cap = state
+                .derive_capability(INIT_TASK_ID, IMAGE_CAP_HANDLE, rights("Derive,SegMapR"))
+                .expect("reuse slot");
+            if cap.index() == child.index() {
+                reused = Some(cap);
+                break;
+            }
+        }
+        let reused = reused.expect("child slot reused");
+        let message = state.receive_message(2).expect("receive retired token");
+        assert_eq!(&message.capabilities[..message.capability_count], &[child]);
+        assert_eq!(state.ipc.count, 0);
+        assert!(state.retired_capability(child));
+        assert_eq!(
+            state.authorize(2, child, Right::SegMapR),
+            Err(AuthError::StaleHandle)
+        );
+        assert_eq!(state.holder_of(reused), Some(INIT_TASK_ID));
+        assert_eq!(
+            state.authorize(INIT_TASK_ID, reused, Right::Derive),
+            Ok(reused)
+        );
+        assert!(!state.audit.any(|event| matches!(
+            event,
+            AuditEvent::CapabilityMoved {
+                cap,
+                to: CapabilityLocation::HeldByTask(2),
+                ..
+            } if *cap == child
+        )));
+        // 无关消息继续进展。
+        state
+            .send_message(INIT_TASK_ID, 2, TASK2_SEND_CAP_HANDLE, 56)
+            .expect("unrelated send");
+        state.receive_message(2).expect("unrelated receive");
     }
 
     #[test]

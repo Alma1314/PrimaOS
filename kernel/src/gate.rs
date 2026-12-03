@@ -1697,14 +1697,6 @@ impl BootstrapState {
         self.save_gate_tables(tables);
     }
 
-    /// Only the Gate request lifecycle may leave retired identities in containers.
-    pub(super) fn retired_gate_request_cap(&self, cap: Handle) -> bool {
-        self.slots.check(cap) != SlotState::Live
-            && self
-                .capability_history_record(cap)
-                .is_some_and(|record| matches!(record.target, ObjectRef::GateRequest(_)))
-    }
-
     /// 请求根可以先被 drop；按对象身份回收所有活动别名，不依赖仍存在的父链。
     fn gate_request_caps(&self, request: u32) -> ([Handle; MAX_CAPABILITY_SLOTS], usize) {
         let mut caps = [Handle::ZERO; MAX_CAPABILITY_SLOTS];
@@ -3270,7 +3262,7 @@ mod tests {
         assert_eq!(state.cap_history_count, general);
         assert_eq!(state.capability_history_len(), history + 1300);
         assert_eq!(state.capability_history_record(first.handle), Some(first));
-        assert!(state.retired_gate_request_cap(first.handle));
+        assert!(state.retired_capability(first.handle));
         assert_eq!(
             state.gate_reply(2, first.handle, 0, false),
             Err(Error::Stale)
@@ -3334,7 +3326,7 @@ mod tests {
         state.gate_reply(2, child, 11, false).unwrap();
         assert_eq!(state.capability_history_record(root), Some(original));
         for cap in [root, alias, child] {
-            assert!(state.retired_gate_request_cap(cap));
+            assert!(state.retired_capability(cap));
             assert_eq!(state.gate_reply(2, cap, 22, false), Err(Error::Stale));
         }
         state.validate_authority().unwrap();

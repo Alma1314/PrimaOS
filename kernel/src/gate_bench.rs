@@ -277,7 +277,7 @@ pub fn verify() {
         assert_eq!(s.capability_history_len(), s.cap_history_count + count);
         for root in [first.unwrap(), last.unwrap()] {
             assert_eq!(s.capability_history_record(root.handle), Some(root));
-            assert!(s.retired_gate_request_cap(root.handle));
+            assert!(s.retired_capability(root.handle));
         }
     });
 }

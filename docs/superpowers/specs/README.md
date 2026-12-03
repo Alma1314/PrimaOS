@@ -9,6 +9,11 @@ updated: 2026-12-02
 
 # Specs 索引
 
+2026-12-03：[容器内退休 Capability 身份的统一映照](2026-12-03-stab3-retired-container-token.md)；
+冻结 `ISSUE-REVOKE-CONTAINER-001` 的实现口径：撤销只删活动位置/记录并释放槽位，
+消息/Namespace 保留退休句柄并按不可变历史识别；释放预检、槽位复用不复活授权。
+不新增用户可调撤销，不签署 7-D。
+
 2026-12-02：[Impossible OS 工程实践借鉴提案](2026-12-02-impossible-os-engineering-adoption.md)；
 建议沿既有 STAB、CLI/LIN、WIN、7-0 与 COSMIC 切片推进稳定性回归、应用输入、失败诊断和环境矩阵。
 保留用户态边界、Windows 参考门与原验收基线；本次不新增运行证据或改变阶段/profile。
