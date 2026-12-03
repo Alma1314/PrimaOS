@@ -418,7 +418,7 @@
 | [musl 静态移植：调用边界、fd 控制与可重放构建](../superpowers/specs/2026-10-24-musl-port-boundary-design.md) | current | `docs/superpowers/specs/2026-10-24-musl-port-boundary-design.md` |
 | [原生运行时与服务：握手和分片事务边界](../superpowers/specs/2026-10-24-native-runtime-service-design.md) | current | `docs/superpowers/specs/2026-10-24-native-runtime-service-design.md` |
 
-## specification（120）
+## specification（121）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -537,6 +537,7 @@
 | [RedoxFS 替换 PVFS 与长期 Btrfs 路线](../superpowers/specs/2026-12-01-redoxfs-migration.md) | current | `docs/superpowers/specs/2026-12-01-redoxfs-migration.md` |
 | [Impossible OS 工程实践借鉴提案](../superpowers/specs/2026-12-02-impossible-os-engineering-adoption.md) | current | `docs/superpowers/specs/2026-12-02-impossible-os-engineering-adoption.md` |
 | [DG-0：资源生命周期总表与一条文件请求的责任链](../superpowers/specs/2026-12-03-dg0-resource-lifecycle.md) | current | `docs/superpowers/specs/2026-12-03-dg0-resource-lifecycle.md` |
+| [DG-1：统一单调物理时间域与期限约定](../superpowers/specs/2026-12-03-dg1-time-domain.md) | current | `docs/superpowers/specs/2026-12-03-dg1-time-domain.md` |
 | [容器内退休 Capability 身份的统一映照](../superpowers/specs/2026-12-03-stab3-retired-container-token.md) | current | `docs/superpowers/specs/2026-12-03-stab3-retired-container-token.md` |
 | [按能力空间的 IPC 队列配额](../superpowers/specs/2026-12-03-stab4-ipc-queue-quota.md) | current | `docs/superpowers/specs/2026-12-03-stab4-ipc-queue-quota.md` |
 | [按能力空间的映射页准入](../superpowers/specs/2026-12-03-stab4-mapped-pages.md) | current | `docs/superpowers/specs/2026-12-03-stab4-mapped-pages.md` |

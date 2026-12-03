@@ -228,7 +228,9 @@ Namespace、Task/root/页帧、会话/OFD、共享缓冲、设备/DMA、请求�
 `cow::offset_cached()`，锁序现为单向 COW→State→{Frames,Arena,Audit}。仍需补双核并发
 负例与形式化锁序证据，不以单机通过替代。另有 OFD 无按域配额、bulk 会话帧归 Store 域、
 审计无域预算、页表帧不计费、请求撤销完成点不完整、DMA 与统一时间域未实现等偏差。
-本片不勾选阶段。
+本片不勾选阶段。随后[DG-1 时间域契约](docs/superpowers/specs/2026-12-03-dg1-time-domain.md)
+审计 TLB/停核（自旋迭代）与 idle（TSC/PIT）三处等待缺少统一物理期限，冻结单一 TSC
+时间域、回退计数、跨核偏移与注入矩阵，切片 DG-1-0..4；时间基座与期限接入尚未实现。
 
 2026-11-01 装载后继：[RAM复制、四段/BSS与八页栈](docs/superpowers/reports/2026-11-01-stage6-loader-geometry.md)。前序W7时限失败保留，本轮最终结果不外推为一般性能保证。
 
