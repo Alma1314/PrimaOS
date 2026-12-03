@@ -4,10 +4,16 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-12-02
+updated: 2026-12-03
 ---
 
 # Specs 索引
+
+2026-12-03：[DG-3 配额维度与审计可用性](2026-12-03-dg3-quota-audit.md)；
+汇总 Task/Capability/映射页/段帧/队列/会话/审计等维度的单位、归属、准入与
+局部/全局耗尽判据；登记页表帧、会话/OFD、审计域预算与设备计量的缺口；
+审计方案列出“域预算+全局保留（推荐）/可信导出/维持 fail-stop”待评审。
+提案，不修改现有配额与 fail-stop，不勾选 7-A/7-C。
 
 2026-12-03：[DG-2 完整撤销——撤销域、完成点与重启重新授权](2026-12-03-dg2-complete-revocation.md)；
 冻结能力/别名、Namespace、IPC 排队/已交付、Gate 请求、会话/OFD、bulk 批与
