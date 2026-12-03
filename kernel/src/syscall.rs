@@ -1119,7 +1119,7 @@ fn prepare_fork_root(parent: u32, offset: u64) -> Result<u64, Errno> {
     let space =
         bootstrap::gate::with_state(|state| Ok(state.task_domain(parent))).map_err(gate_errno)?;
     crate::fork_tx::capture(parent, parent_root, offset).map_err(|_| Errno::NoSpace)?;
-    let root = match crate::frames::allocate_table_frame_for(space) {
+    let root = match crate::frames::allocate_root_frame(space) {
         Ok(root) => root,
         Err(_) => {
             crate::fork_tx::forget(parent);
@@ -1134,7 +1134,7 @@ fn prepare_fork_root(parent: u32, offset: u64) -> Result<u64, Errno> {
         parent_root,
         root,
         map,
-        || crate::frames::allocate_table_frame_for(space).ok(),
+        || crate::frames::allocate_table_frame_for(root).ok(),
         |frame| {
             let _ = crate::frames::release_table_frame(frame);
         },
@@ -1197,6 +1197,8 @@ fn fork_call(prepared: bool) -> u64 {
             });
         }
     };
+    // DG-3-3：子 Task 已建立，把根及其页表帧从父域转给子域；子域满时保留父域归属。
+    let _ = crate::frames::adopt_table_root(new_root, bootstrap::task_domain(child));
     let fs_base = sched::fs_base(caller).unwrap_or(0);
     if crate::user::register_clone_task(child, new_root, frame, frame.rsp, fs_base).is_err() {
         if prepared {
@@ -1539,9 +1541,9 @@ fn prepare_exec_stack(
 // The latter may destroy several private Segments during consecutive execs.
 #[inline(never)]
 fn prepare_exec_image(
-    target: u32,
     root: u64,
     offset: u64,
+    domain: u32,
     plan: &crate::exec::ExecPlan,
     input: [u64; 5],
     pages: usize,
@@ -1561,9 +1563,7 @@ fn prepare_exec_image(
             )
         })
         .map_err(|error| (error, false, 0))?;
-    let space = bootstrap::gate::with_state(|state| Ok(state.task_domain(target)))
-        .map_err(|error| (gate_errno(error), false, 0))?;
-    let Ok(new_root) = crate::frames::allocate_table_frame_for(space) else {
+    let Ok(new_root) = crate::frames::allocate_root_frame(domain) else {
         return Err((Errno::NoSpace, false, 0));
     };
     let map = |phys| phys_to_virt(phys, offset);
@@ -1603,7 +1603,7 @@ fn prepare_exec_image(
                         if table_count == tables.len() {
                             return None;
                         }
-                        let frame = crate::frames::allocate_table_frame_for(space).ok()?;
+                        let frame = crate::frames::allocate_table_frame_for(new_root).ok()?;
                         tables[table_count] = frame;
                         table_count += 1;
                         Some(frame)
@@ -1645,7 +1645,7 @@ fn prepare_exec_image(
                     if table_count == tables.len() {
                         return None;
                     }
-                    let frame = crate::frames::allocate_table_frame_for(space).ok()?;
+                    let frame = crate::frames::allocate_table_frame_for(new_root).ok()?;
                     tables[table_count] = frame;
                     table_count += 1;
                     Some(frame)
@@ -1675,7 +1675,7 @@ fn prepare_exec_image(
                     if table_count == tables.len() {
                         return None;
                     }
-                    let frame = crate::frames::allocate_table_frame_for(space).ok()?;
+                    let frame = crate::frames::allocate_table_frame_for(new_root).ok()?;
                     tables[table_count] = frame;
                     table_count += 1;
                     Some(frame)
@@ -1806,9 +1806,9 @@ fn exec_call(
         return encode_errno(task_destroy_errno(error));
     }
     let (new_root, segment, rsp) = match prepare_exec_image(
-        cur,
         root,
         offset,
+        bootstrap::task_domain(cur),
         &plan,
         [image, argv_ptr, argv_count, env_ptr, env_count],
         pages,
@@ -4133,9 +4133,9 @@ fn load_managed_image(
     let (_, offset) = crate::cow::root_and_offset().ok_or(Errno::Fault)?;
     EXEC_RETAINED.with_mut(|rows| rows.fill(None));
     let (root, segment, rsp) = match prepare_exec_image(
-        target,
         source_root,
         offset,
+        bootstrap::task_domain(target),
         &plan,
         [image, argv, argc, env, envc],
         pages,

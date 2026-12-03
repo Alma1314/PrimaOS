@@ -671,7 +671,7 @@ Audit 现 21 条、AuditQuery 现 23 条，前述 19/20 条为 11-25 基线。
 ## 2026-12-04 DG-3 配额映照边界
 
 [DG-3 后继](../docs/superpowers/reports/2026-12-04-dg3-remaining-quotas.md)新增的
-`FrameRegistry.table_spaces`/每域 128 表帧、`OpenFiles.owner_limit`/owner 局部句柄
+`FrameRegistry.table_root/root_domains`（前序为 `table_spaces`）/每域 128 表帧、`OpenFiles.owner_limit`/owner 局部句柄
 映射、会话与 pending fork 预留上限、审计域累积预算均**没有 Lean 对应字段或定理**。
 `Formal.Memseg` 的 `Owner.table` 只表达表帧的 W6 类别与抽象释放，不包含费用域、
 多级页表分配/回滚、TLB 确认或全局/局部配额判据；`Formal.Audit` 也不因此证明

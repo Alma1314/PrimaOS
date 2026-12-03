@@ -1136,7 +1136,7 @@ fn build_task_root(task: u32, offset: u64) -> Result<u64, VspaceError> {
     let map = |phys: u64| phys_to_virt(phys, offset);
     let source = kernel_root().ok_or(VspaceError::BadRoot)?;
     // S1-X3：任务根页表帧是**保留页表帧**，不是任何 Segment 的数据帧。
-    let task_root = frames::allocate_table_frame_for(task).map_err(|_| VspaceError::NoFrame)?;
+    let task_root = frames::allocate_root_frame(task).map_err(|_| VspaceError::NoFrame)?;
     // clone_root 覆写全部 512 项，故无需先清零。
     vspace::clone_root(source, task_root, map);
     vspace::zero_slot(task_root, USER_SLOT, map);

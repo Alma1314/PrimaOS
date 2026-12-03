@@ -135,3 +135,27 @@ owner 的全局槽位，再核对代次；旧代次 close 只释放该全局槽�
 合并后 `cargo test --workspace`：1292 passed / 0 failed / 1 ignored；
 `cargo xtask lint` 通过；完整 BIOS `36 programs, 72 runs` 单次通过。
 文档 self-test、build、check 与 `check --base 4c69f1f` 通过（510 文档）。
+
+## 保留主分支根计费接口的整合
+
+`f44d870` 已独立提交主分支的 DG-3-3，合并保留其根槽位/子表继承、每域 128 与
+原生 fork 归属转移规则；不同时维护另一套按帧域账。`user.rs` 初始 Task 根的登记
+保留；本片的真实页表部分分配回滚测试和 guest 耗尽探针改用根接口，释放临时子表
+后再释放临时根，并核对根槽位不泄漏。根先释放时残留子表转内核域的口径以该提交
+为准，与前序按帧域账的差异已在契约登记；不改写两条前序报告的原始证据。
+
+此整合源码的 `cargo test --workspace` 为 1295 passed / 0 failed / 1 ignored；
+`cargo xtask lint` 通过。`test-shootdown`（含 `table_quota=1`）及 `test-sched`
+各在 2/4 vCPU 两轮通过，完整 BIOS 为 `36 programs, 72 runs`，代理双轮七条负例通过。
+普通 Linux 首轮 11 项通过，第二轮首个 QEMU 启动 30 秒超时且无输出（exit=1）；
+此时另有宿主编译和 QEMU 进程运行，争用只是待验证的原因，不能将该轮记为通过。
+待串行重跑普通 Linux 与审计 dispatch。
+
+整合时 exec 准备函数一度同时保留 target 与 domain 参数，lint 因 domain 未使用及
+8 参数超限失败；随后恢复主分支只传 domain 的 7 参数接口，未添加 lint 豁免。
+该清理不改变已取得的 domain 值或分配行为；SMP 两项及 BIOS 起始部分在清理前运行，
+BIOS 后续 fork/exec、代理和 Linux 在清理后构建，最终 host/lint 在清理后通过。
+这是一轮整合回归，不将其表述为全部命令在同一冻结源码哈希上的复验。
+
+主工作树此后新增的 Task 元数据/能力域 OFD、12 槽协议与 C 注释改动仍属用户
+未提交工作，按要求不混入本次合并提交；其保存与冲突整合不扩展本报告的配额完成主张。

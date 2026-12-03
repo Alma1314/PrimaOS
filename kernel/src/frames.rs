@@ -41,6 +41,15 @@ pub const SEG_SPIN1_DATA: u32 = 12;
 pub const SEG_SPIN2_CODE: u32 = 13;
 pub const SEG_SPIN2_DATA: u32 = 14;
 
+/// 页表帧归属的根槽位上限（每个活动 VSpace 根占一槽，根释放后复用）。
+pub const MAX_TABLE_ROOTS: usize = 64;
+/// 每个能力空间的页表帧上限。内核域 0 只受全局上限。
+///
+/// 取全局 256 的一半：单个用户域不能独占全局页表帧，另一域始终保有可测余量。
+pub const MAX_TABLE_FRAMES_PER_SPACE: usize = 128;
+/// 内核/平台域：启动自建根、内核见证与未登记根只受全局上限。
+const KERNEL_DOMAIN: u32 = 0;
+
 /// 保留页表帧的容量上限（自建页表规模远小于此）。
 ///
 /// SPEC-106：从 128 提到 **256**——S4-D3 的服务表扩到 5 项后，每个任务根各有一套页表结点，
@@ -48,9 +57,6 @@ pub const SEG_SPIN2_DATA: u32 = 14;
 /// 以 `NoMemory` 失败，协商与 `done` 均不产出。该表是全局帧注册表的一块静态数组，不占
 /// `BootstrapState` 空间。
 pub const MAX_TABLE_FRAMES: usize = 256;
-/// DG-3: actual root + intermediate table frames per capability space.
-/// Shared supervisor tables stay in domain 0; a private COW root pays again.
-pub const MAX_TABLE_FRAMES_PER_SPACE: usize = MAX_TABLE_FRAMES / 2;
 /// 活动 Segment 的容量上限（image + 平台 bring-up 各区域 + 用户创建 Segment）。
 ///
 /// SPEC-106：从 32 提到 **48**，与 `bootstrap::MAX_SEGMENT_OBJECTS` 对齐——S4-D3 的三个基础
@@ -152,8 +158,12 @@ pub struct FrameRegistry {
     image_count: usize,
     segment_frames: usize,
     table_frames: [u64; MAX_TABLE_FRAMES],
-    table_spaces: [u32; MAX_TABLE_FRAMES],
+    /// 每帧所属根槽位 + 1；0 表示未登记根（内核/平台域）。
+    table_root: [u8; MAX_TABLE_FRAMES],
     table_count: usize,
+    root_frames: [u64; MAX_TABLE_ROOTS],
+    root_domains: [u32; MAX_TABLE_ROOTS],
+    root_used: [bool; MAX_TABLE_ROOTS],
     /// 非 image 数据帧的 `(frame, segment_label)` 归属表（逐帧 owner 查询与不交性判定）。
     ///
     /// 存储移出结构体（与 vspace/audit 同一 arena 模式）：256 项内联会把
@@ -196,8 +206,11 @@ impl FrameRegistry {
             image_count: 0,
             segment_frames: 0,
             table_frames: [0; MAX_TABLE_FRAMES],
-            table_spaces: [0; MAX_TABLE_FRAMES],
+            table_root: [0; MAX_TABLE_FRAMES],
             table_count: 0,
+            root_frames: [0; MAX_TABLE_ROOTS],
+            root_domains: [0; MAX_TABLE_ROOTS],
+            root_used: [false; MAX_TABLE_ROOTS],
             owner_slice: None,
             owner_count: 0,
             segments: [None; MAX_SEGMENTS],
@@ -237,6 +250,7 @@ impl FrameRegistry {
         });
         self.segment_frames = 0;
         self.table_count = 0;
+        self.root_used = [false; MAX_TABLE_ROOTS];
         self.owner_count = 0;
         self.segment_count = 0;
         Ok(())
@@ -309,31 +323,89 @@ impl FrameRegistry {
         Ok(frame)
     }
 
+    /// 根帧对应的根槽位（未登记或已释放返回 `None`）。
+    fn root_slot(&self, frame: u64) -> Option<usize> {
+        (0..MAX_TABLE_ROOTS).find(|&slot| self.root_used[slot] && self.root_frames[slot] == frame)
+    }
+
+    /// 已计入 `domain` 的页表帧数（含根帧本身）；按根槽位现算，不维护独立计数器。
+    pub fn table_frames_in_space(&self, domain: u32) -> usize {
+        let mut count = 0;
+        for index in 0..self.table_count {
+            let slot = self.table_root[index] as usize;
+            if slot != 0 && self.root_used[slot - 1] && self.root_domains[slot - 1] == domain {
+                count += 1;
+            }
+        }
+        count
+    }
+
+    fn space_headroom(&self, domain: u32) -> bool {
+        domain == KERNEL_DOMAIN || self.table_frames_in_space(domain) < MAX_TABLE_FRAMES_PER_SPACE
+    }
+
+    fn register_root(&mut self, slot: usize, frame: u64, domain: u32) {
+        self.root_used[slot] = true;
+        self.root_frames[slot] = frame;
+        self.root_domains[slot] = domain;
+        self.table_root[self.table_count - 1] = (slot + 1) as u8;
+    }
+
     /// 取一帧作为**保留页表帧**（W6：未映射进活动 Segment 的页表帧）。
+    /// 不带根归属，只受全局上限；用于启动自建根、内核见证与探针。
     pub fn allocate_table_frame(&mut self) -> Result<u64, FrameError> {
-        self.allocate_table_frame_for(0)
-    }
-
-    pub fn space_table_frames(&self, space: u32) -> usize {
-        self.table_spaces[..self.table_count]
-            .iter()
-            .filter(|owner| **owner == space)
-            .count()
-    }
-
-    /// Admission and the ownership snapshot share the registry lock. No frame
-    /// is taken on rejection; rollback/reclamation removes the same record.
-    pub fn allocate_table_frame_for(&mut self, space: u32) -> Result<u64, FrameError> {
-        if self.table_count == MAX_TABLE_FRAMES
-            || (space != 0 && self.space_table_frames(space) >= MAX_TABLE_FRAMES_PER_SPACE)
-        {
+        if self.table_count == MAX_TABLE_FRAMES {
             return Err(FrameError::CapacityExceeded);
         }
         let frame = self.alloc.allocate().map_err(|_| FrameError::NoFrame)?;
         self.table_frames[self.table_count] = frame;
-        self.table_spaces[self.table_count] = space;
+        self.table_root[self.table_count] = 0;
         self.table_count += 1;
         Ok(frame)
+    }
+
+    /// 为一个已登记的 VSpace 根取页表帧，计入该根所有者域；未登记根归内核域。
+    pub fn allocate_table_frame_for(&mut self, root: u64) -> Result<u64, FrameError> {
+        let Some(slot) = self.root_slot(root) else {
+            return self.allocate_table_frame();
+        };
+        if !self.space_headroom(self.root_domains[slot]) {
+            return Err(FrameError::CapacityExceeded);
+        }
+        let frame = self.allocate_table_frame()?;
+        self.table_root[self.table_count - 1] = (slot + 1) as u8;
+        Ok(frame)
+    }
+
+    /// 取一帧作为 VSpace 根并登记其所有者域；域无余量时在取帧前拒绝。
+    pub fn allocate_root_frame(&mut self, domain: u32) -> Result<u64, FrameError> {
+        let slot = (0..MAX_TABLE_ROOTS)
+            .find(|&slot| !self.root_used[slot])
+            .ok_or(FrameError::CapacityExceeded)?;
+        if !self.space_headroom(domain) {
+            return Err(FrameError::CapacityExceeded);
+        }
+        let frame = self.allocate_table_frame()?;
+        self.register_root(slot, frame, domain);
+        Ok(frame)
+    }
+
+    /// 把已登记根的所有权转给 `domain`（fork 子任务建立后由父域转给子域）。
+    /// 根下所有页表帧随槽位一起转移，不重复计数。
+    pub fn adopt_table_root(&mut self, frame: u64, domain: u32) -> Result<(), FrameError> {
+        let slot = self.root_slot(frame).ok_or(FrameError::NotOwned)?;
+        let tag = (slot + 1) as u8;
+        let incoming = self.table_root[..self.table_count]
+            .iter()
+            .filter(|entry| **entry == tag)
+            .count();
+        if domain != KERNEL_DOMAIN
+            && self.table_frames_in_space(domain) + incoming > MAX_TABLE_FRAMES_PER_SPACE
+        {
+            return Err(FrameError::CapacityExceeded);
+        }
+        self.root_domains[slot] = domain;
+        Ok(())
     }
 
     /// `Segment` 销毁时归还一帧：撤销 owner 登记并放回空闲池（W6 守恒仍成立）。
@@ -360,7 +432,7 @@ impl FrameRegistry {
         Ok(())
     }
 
-    /// `memseg_unmap` 回收变空的页表结点时归还一帧。
+    /// `memseg_unmap` 回收变空的页表结点时归还一帧；根帧释放同时回收其根槽位。
     pub fn release_table_frame(&mut self, frame: u64) -> Result<(), FrameError> {
         let Some(index) = self.table_frames[..self.table_count]
             .iter()
@@ -371,11 +443,22 @@ impl FrameRegistry {
         self.alloc
             .release(frame)
             .map_err(|_| FrameError::NotOwned)?;
+        let slot = self.root_slot(frame);
         for shift in index..self.table_count - 1 {
             self.table_frames[shift] = self.table_frames[shift + 1];
-            self.table_spaces[shift] = self.table_spaces[shift + 1];
+            self.table_root[shift] = self.table_root[shift + 1];
         }
         self.table_count -= 1;
+        if let Some(slot) = slot {
+            self.root_used[slot] = false;
+            // 根释放后仍残留的页表帧不再归属于任何域（保守记入内核域）。
+            let tag = (slot + 1) as u8;
+            for entry in &mut self.table_root[..self.table_count] {
+                if *entry == tag {
+                    *entry = 0;
+                }
+            }
+        }
         Ok(())
     }
 
@@ -553,8 +636,24 @@ pub fn allocate_table_frame() -> Result<u64, FrameError> {
     with_registry(|registry| registry.allocate_table_frame())
 }
 
-pub fn allocate_table_frame_for(space: u32) -> Result<u64, FrameError> {
-    with_registry(|registry| registry.allocate_table_frame_for(space))
+/// 为一个已登记的 VSpace 根分配页表帧，计入根所有者的能力空间。
+pub fn allocate_table_frame_for(root: u64) -> Result<u64, FrameError> {
+    with_registry(|registry| registry.allocate_table_frame_for(root))
+}
+
+/// 分配一帧 VSpace 根并登记其所有者域。
+pub fn allocate_root_frame(domain: u32) -> Result<u64, FrameError> {
+    with_registry(|registry| registry.allocate_root_frame(domain))
+}
+
+/// 把已登记根及其全部页表帧的所有权转给 `domain`。
+pub fn adopt_table_root(frame: u64, domain: u32) -> Result<(), FrameError> {
+    with_registry(|registry| registry.adopt_table_root(frame, domain))
+}
+
+/// 某一能力空间当前占用的页表帧数。
+pub fn table_frames_for_space(domain: u32) -> Result<usize, FrameError> {
+    with_registry(|registry| Ok(registry.table_frames_in_space(domain)))
 }
 
 /// 关闭某 Segment 的归属标签（帧须已全部归还）。
@@ -606,31 +705,42 @@ pub fn witness() -> Result<FrameWitness, FrameError> {
     with_registry(|registry| Ok(registry.witness()))
 }
 
-/// Guest-only allocation pressure. Reservations are never linked into a page
-/// table, so they can be returned immediately without a TLB retirement ticket.
+/// Guest-only allocation pressure; every reservation stays unlinked, so no
+/// TLB retirement ticket is needed before returning these frames.
 #[cfg(feature = "shootdown-probe")]
 pub fn probe_table_quota(space: u32, other_space: u32) -> Result<u32, &'static str> {
     with_registry(|registry| {
+        if space == other_space || space == 0 || other_space == 0 {
+            return Err(FrameError::ConservationViolation);
+        }
         let before = registry.witness();
+        let roots_before = registry.root_used;
+        let count = MAX_TABLE_FRAMES_PER_SPACE - registry.table_frames_in_space(space);
+        if count == 0 {
+            return Err(FrameError::ConservationViolation);
+        }
         let mut frames = [0; MAX_TABLE_FRAMES_PER_SPACE];
-        let count = MAX_TABLE_FRAMES_PER_SPACE - registry.space_table_frames(space);
-        if count == 0 || space == other_space || space == 0 || other_space == 0 {
+        let root = registry.allocate_root_frame(space)?;
+        frames[0] = root;
+        for frame in &mut frames[1..count] {
+            *frame = registry.allocate_table_frame_for(root)?;
+        }
+        if registry.allocate_table_frame_for(root) != Err(FrameError::CapacityExceeded) {
             return Err(FrameError::ConservationViolation);
         }
-        for frame in &mut frames[..count] {
-            *frame = registry.allocate_table_frame_for(space)?;
-        }
-        if registry.allocate_table_frame_for(space) != Err(FrameError::CapacityExceeded) {
-            return Err(FrameError::ConservationViolation);
-        }
-        let other = registry.allocate_table_frame_for(other_space)?;
+        let other = registry.allocate_root_frame(other_space)?;
         registry.release_table_frame(other)?;
-        registry.release_table_frame(frames[0])?;
-        frames[0] = registry.allocate_table_frame_for(space)?;
-        for frame in &frames[..count] {
+        let last = count - 1;
+        registry.release_table_frame(frames[last])?;
+        frames[last] = if last == 0 {
+            registry.allocate_root_frame(space)?
+        } else {
+            registry.allocate_table_frame_for(root)?
+        };
+        for frame in frames[..count].iter().rev() {
             registry.release_table_frame(*frame)?;
         }
-        if registry.witness() != before {
+        if registry.witness() != before || registry.root_used != roots_before {
             return Err(FrameError::ConservationViolation);
         }
         Ok(1)
@@ -668,17 +778,22 @@ mod tests {
         };
         let alloc = FreeFrameAllocator::from_regions(&regions, image, image + 4096).unwrap();
         let registry = RefCell::new(FrameRegistry::new(&inventory, alloc).unwrap());
-        let root = registry.borrow_mut().allocate_table_frame_for(2).unwrap();
+        let root = registry.borrow_mut().allocate_root_frame(2).unwrap();
         let fillers: Vec<_> = (1..MAX_TABLE_FRAMES_PER_SPACE - 1)
-            .map(|_| registry.borrow_mut().allocate_table_frame_for(2).unwrap())
+            .map(|_| {
+                registry
+                    .borrow_mut()
+                    .allocate_table_frame_for(root)
+                    .unwrap()
+            })
             .collect();
         let before = registry.borrow().witness();
-        let map_page = |root, space| {
+        let map_page = |root| {
             vspace::map_4k(
                 root,
                 vspace::VSPACE_VA,
                 |p| p,
-                || registry.borrow_mut().allocate_table_frame_for(space).ok(),
+                || registry.borrow_mut().allocate_table_frame_for(root).ok(),
                 image,
                 false,
                 true,
@@ -687,16 +802,16 @@ mod tests {
         };
         // One slot remains in domain 2, but a fresh path needs three: no PTE
         // or frame ownership change survives the partially allocated batch.
-        assert_eq!(map_page(root, 2), Err(vspace::VspaceError::NoFrame));
+        assert_eq!(map_page(root), Err(vspace::VspaceError::NoFrame));
         assert_eq!(registry.borrow().witness(), before);
         assert!(vspace::leaf_phys_or_none(root, vspace::VSPACE_VA, |p| p).is_none());
-        let other = registry.borrow_mut().allocate_table_frame_for(3).unwrap();
-        map_page(other, 3).unwrap();
-        assert_eq!(registry.borrow().space_table_frames(3), 4);
+        let other = registry.borrow_mut().allocate_root_frame(3).unwrap();
+        map_page(other).unwrap();
+        assert_eq!(registry.borrow().table_frames_in_space(3), 4);
         for frame in fillers {
             registry.borrow_mut().release_table_frame(frame).unwrap();
         }
-        map_page(root, 2).unwrap();
+        map_page(root).unwrap();
         for (root, space) in [(root, 2), (other, 3)] {
             vspace::unmap_4k(
                 root,
@@ -708,9 +823,9 @@ mod tests {
                 },
             )
             .unwrap();
-            assert_eq!(registry.borrow().space_table_frames(space), 1);
+            assert_eq!(registry.borrow().table_frames_in_space(space), 1);
             registry.borrow_mut().release_table_frame(root).unwrap();
-            assert_eq!(registry.borrow().space_table_frames(space), 0);
+            assert_eq!(registry.borrow().table_frames_in_space(space), 0);
         }
         assert_eq!(registry.borrow().witness().free, count as u64);
         assert!(registry.borrow().check_conservation().is_ok());
@@ -1122,6 +1237,97 @@ mod tests {
             Err(FrameError::UniverseMismatch)
         );
         assert_eq!(registry.witness(), before);
+    }
+
+    fn registry_with_frames(usable: usize) -> FrameRegistry {
+        let regions = [MemoryRegion {
+            start: 0x10_0000,
+            end: 0x10_0000 + usable as u64 * crate::mem::FRAME_SIZE,
+            kind: MemoryRegionKind::Usable,
+        }];
+        let inventory = FrameInventory {
+            usable_frames: usable,
+            image_frames: 1,
+            free_frames: usable,
+            usable_regions: 1,
+            kernel_phys_start: 0x1000_0000,
+            kernel_phys_end: 0x1000_1000,
+        };
+        let alloc = FreeFrameAllocator::from_regions(&regions, 0x1000_0000, 0x1000_1000).unwrap();
+        FrameRegistry::new(&inventory, alloc).unwrap()
+    }
+
+    #[test]
+    fn table_frame_space_quota_stops_one_domain_before_global_exhaustion() {
+        let mut registry = registry_with_frames(MAX_TABLE_FRAMES);
+        let root_a = registry.allocate_root_frame(1).unwrap();
+        for _ in 1..MAX_TABLE_FRAMES_PER_SPACE {
+            registry.allocate_table_frame_for(root_a).unwrap();
+        }
+        assert_eq!(
+            registry.table_frames_in_space(1),
+            MAX_TABLE_FRAMES_PER_SPACE
+        );
+        assert_eq!(
+            registry.allocate_table_frame_for(root_a),
+            Err(FrameError::CapacityExceeded)
+        );
+        // 全局仍有空帧：另一域可继续分配。
+        let root_b = registry.allocate_root_frame(2).unwrap();
+        registry.allocate_table_frame_for(root_b).unwrap();
+        assert_eq!(registry.table_frames_in_space(2), 2);
+        assert!(registry.witness().free > 0);
+        // 域 2 用满后，把域 1 的整根转入会超限：拒绝且归属不变。
+        for _ in 2..MAX_TABLE_FRAMES_PER_SPACE {
+            registry.allocate_table_frame_for(root_b).unwrap();
+        }
+        assert_eq!(
+            registry.adopt_table_root(root_a, 2),
+            Err(FrameError::CapacityExceeded)
+        );
+        assert_eq!(
+            registry.table_frames_in_space(1),
+            MAX_TABLE_FRAMES_PER_SPACE
+        );
+        assert!(registry.check_conservation().is_ok());
+    }
+
+    #[test]
+    fn kernel_unattributed_table_frames_are_not_space_capped() {
+        let mut registry = registry_with_frames(MAX_TABLE_FRAMES);
+        for _ in 0..200 {
+            registry.allocate_table_frame().unwrap();
+        }
+        assert_eq!(registry.table_frames_in_space(KERNEL_DOMAIN), 0);
+        assert!(
+            registry.allocate_table_frame().is_ok(),
+            "内核域只受全局上限"
+        );
+        assert!(registry.check_conservation().is_ok());
+    }
+
+    #[test]
+    fn root_adoption_moves_attribution_and_release_reclaims_the_slot() {
+        let mut registry = registry_with_frames(MAX_TABLE_FRAMES);
+        let root = registry.allocate_root_frame(1).unwrap();
+        let first = registry.allocate_table_frame_for(root).unwrap();
+        let second = registry.allocate_table_frame_for(root).unwrap();
+        assert_eq!(registry.table_frames_in_space(1), 3);
+
+        registry.adopt_table_root(root, 2).unwrap();
+        assert_eq!(registry.table_frames_in_space(1), 0);
+        assert_eq!(registry.table_frames_in_space(2), 3);
+
+        registry.release_table_frame(first).unwrap();
+        assert_eq!(registry.table_frames_in_space(2), 2);
+        // 根先于子表释放：残留子表脱离归属（记内核域），不误计新根。
+        registry.release_table_frame(root).unwrap();
+        assert_eq!(registry.table_frames_in_space(2), 0);
+        let reused = registry.allocate_root_frame(3).unwrap();
+        assert_eq!(registry.table_frames_in_space(3), 1);
+        registry.release_table_frame(reused).unwrap();
+        registry.release_table_frame(second).unwrap();
+        assert!(registry.check_conservation().is_ok());
     }
 
     /// SPEC-068：注册表按值大小上界。image 向量把注册表推到 ~27 KiB；再增长就必须

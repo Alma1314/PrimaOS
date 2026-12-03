@@ -30,7 +30,7 @@ CPU、内存、Task、句柄、队列、审计、磁盘空间、I/O 请求与带
 | Capability | 一个活动槽 | 持有者能力空间 | 每域同时存活 | 铸造/派生前预检 | drop/撤销释放现算 | `MAX_CAPABILITY_SLOTS=192` | STAB-4a/4b：每域 64 |
 | 映射页 | 一条 `TaskVspace` 条目 | 任务能力空间 | fork/COW 按子根重复计入 | `memseg_map`/exec/fork 前预检 | unmap/销毁下降 | 全局帧表 | STAB-4d：每域 1536 |
 | 共享 Segment 物理帧 | 一帧 | 创建者域快照 `owner_space`，内核段豁免 | 段内帧归创建者 | `create_segment_object` 取帧前 | 段销毁归还 | 全局帧表 | STAB-4f：每域 1536 |
-| 页表帧 | 一帧（根及中间表） | 分配时目标能力空间快照 | 私有根重复计，共享 supervisor 表归 0 | 取帧前每域 128 | 回滚/unmap/确认后根回收下降 | 256 | DG-3-3；含 guest 配额见证 |
+| 页表帧 | 一帧（根及中间表） | 已登记 VSpace 根的所有者域 | 私有根重复计，共享 supervisor 表归 0 | 根/子表取帧前每域 128 | 随根归属、回滚与确认后回收对账 | 256 帧/64 根槽 | DG-3-3，保留主分支根计费；含 guest 见证 |
 | IPC 队列 | 一条排队消息 | 发送方域（入队快照） | 发送方承担 | 入队前预检 | 接收/销毁下降 | `MAX_MESSAGES=32` | STAB-4e：每域 16 |
 | Gate 请求 | 一个请求槽/队列项 | Gate 服务者与客户端 Task | 全局 | 绑定/入队前预检 | 回复/终止下降 | `MAX_BINDINGS=64`、`QUEUE_DEPTH=8` | 无域配额；DG-2 完成点已冻结 |
 | 会话/OFD | 一个认证 Task 会话 / 一个 OFD holder | 完整 Process cookie / Store `owners` 位图 | 每持有者各计一次；fd 别名不重计 | 每 Process 8 会话、每 parent 8 pending fork、每 owner 8 OFD；先于副作用 | 会话退休/取消/关闭现算下降；最后 owner 关闭释放 OFD | 18 会话、32 owner、9 OFD、Linux fd 16/进程 | DG-3-2；按客户端，尚无跨 Process 能力域聚合 |
@@ -110,6 +110,8 @@ CPU、内存、Task、句柄、队列、审计、磁盘空间、I/O 请求与带
 | 异常退出后计费对账 | host | 域计数随销毁下降，不泄漏、不重复收费 | STAB-4 已有释放恢复 |
 | 审计域预算耗尽 | host | 本域拒绝（`AuditFull`），另一域与内核域继续；全局满仍 fail-stop | DG-3-1 host 测试 |
 | 审计全局耗尽 | host | 既有 fail-stop 不变 | 阶段 6 证据 |
+| 单域页表帧耗尽 | host | 该域根/子表取帧被拒；另一域仍可取；内核域不受每域上限 | DG-3-3 host 测试 |
+| fork 根归属转移 | host | 子根及其表帧从父域移到子域；释放后槽位复用、不误计 | DG-3-3 host 测试 |
 | 磁盘满/短写/IO 错误 | — | 未实现 | DG-4/DRV |
 
 ## 实现切片
@@ -119,7 +121,7 @@ CPU、内存、Task、句柄、队列、审计、磁盘空间、I/O 请求与带
 | DG-3-0 本契约 | 维度表、局部/全局判据、审计方案选项 | 设计输入 |
 | DG-3-1 审计域标签与预算 | 方案 A 或裁决方案；调用点、事件与 fail-stop 边界 | 组织级评审 |
 | DG-3-2 会话/OFD 配额 | 每客户端/域的打开对象准入与对账 | ABI/服务层裁决 |
-| DG-3-3 页表帧计费 | 页表帧归属与每域上限 | 帧表/销毁路径 |
+| DG-3-3 页表帧计费 | 页表帧归属与每域上限（已交付 host 片） | 帧表/销毁路径 |
 | DG-3-4 设备计量 | 磁盘空间、I/O 请求、带宽 | DRV-1/3 |
 | DG-3-5 报告 | 命令、结果、失败与限制 | 各实现片 |
 
@@ -132,7 +134,7 @@ CPU、内存、Task、句柄、队列、审计、磁盘空间、I/O 请求与带
   全局上限（15360），单域不能耗尽全局；未实现独立公平配额或额度转移。
 - **DG-3-2**：Store 每 owner 8/全局 9 OFD；每 Process 8 会话、每 parent 8 未发布
   fork 预留。全部服务路径复用同一 `OpenFiles`，不在 Linux/Windows 前端单独执法。
-- **DG-3-3**：实际页表根/中间帧按目标域快照，上限 128/全局 256；boot Task、
+- **DG-3-3**：整合主分支 `f44d870` 的根登记/子表继承接口，上限 128/域、256 全局；boot Task、
   task_create、memseg_map、fork、普通/held/Gate exec 全部接入。回收在既有 TLB
   确认/根退休完成后撤销原账；host 覆盖部分分配回滚与另一域映射。
 - **DG-3-1 补强**：独立单域上限改为 14336（小于用户区 15360），为其它用户留下
@@ -162,12 +164,19 @@ CPU、内存、Task、句柄、队列、审计、磁盘空间、I/O 请求与带
 - 会话归完整 Process cookie；重登记不多收费，不能改绑另一个 Process。未发布的
   fork 预留归 parent cookie，publish 后转为存活 owner；取消/死亡由现有清理路径释放。
   此身份**不是内核 cap_space**，本片不声称 fork 家族合计的能力域配额。
-- 页表帧取帧与域标签在同一注册表锁内完成。新 Task 根归新 Task 的能力空间；
-  fork 新根仍归共享父域；exec 按目标域（包括服务替客户构造 held image）。
-  用户共享数据叶仍按 Segment/映射页口径计，页表仅计实际私有根与中间节点。
-- `MAX_TABLE_FRAMES_PER_SPACE=128`；内核域 0 豁免域限。旧、新 exec 根同时存在时
-  两套表都收费，不用预先减旧账透支容量。失败回滚与延迟回收保留原域标签；只有
-  实际 `release_table_frame` 成功才降账。域限错误沿既有 NoMemory/NoSpace 映射。
+- 页表帧保留主分支 `f44d870` 的根归属：`allocate_root_frame(domain)` 登记根，
+  `allocate_table_frame_for(root)` 使子表继承该根的所有者；计数按根槽位现算。
+  新 Task 根归新 Task 的能力空间；原生 fork 构建期归父域、子 Task 建立后调用
+  `adopt_table_root`，目标域超限则保留父域归属；用户预算借用/转移 API 仍不提供。
+- `MAX_TABLE_FRAMES_PER_SPACE=128`、`MAX_TABLE_ROOTS=64`；内核域 0 豁免域限。
+  旧、新 exec 根并存时两套表都计费；普通与 held/Gate exec 按目标 Task 域登记。
+  共享内核上级表不重复收费；用户数据叶仍按 Segment/映射页口径计。
+- 失败回滚与确认后回收沿既有路径。若根先于子表释放，按主分支既有规则，残留
+  子表转为内核未归属表帧，仅受全局上限；正常路径先确认/拆除子表，再退休根。
+  该规则局部取代前序按帧标签一直收费到该帧释放的口径，不把旧证据套用成新证明。
+- 合并保留本片初始 Task 根的登记（`user.rs`），并把部分分配回滚与 guest 耗尽
+  探针适配到根接口；guest 回收未链接子表后再释放临时根，检查根槽位也恢复。
+  域限错误仍沿既有 NoMemory/NoSpace 映射。
 
 ### 审计的追加边界
 

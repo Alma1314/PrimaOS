@@ -36,13 +36,23 @@ updated: 2026-12-04
 
 2026-12-04 [DG-3 会话/OFD、页表帧与审计准入后继](docs/superpowers/reports/2026-12-04-dg3-remaining-quotas.md)：
 DG-3-2 每 Process 客户端 8/全局 9 OFD、8 Task 会话与 8 pending fork 预留；
-DG-3-3 页表帧按目标域快照，128/域、256 全局，接入 Task/map/fork/普通及 held/Gate exec，
+DG-3-3 合并主分支按 VSpace 根归属的实现，128/域、256 全局，接入 Task/map/fork/普通及 held/Gate exec，
 沿既有确认后回收降账。审计单域改为 14336、用户合计 15360、内核保留 1024；
 修复 Gate 及多行预检/追加漏接，域拒绝无停止诊断，必要调度/结算/退出仍可完成。
 新增四项 host 反例，workspace 1289、lint 与 shootdown 2/4 vCPU 各两轮通过（`table_quota=1`）；
 完整 `36 programs, 72 runs`、普通 Linux 22 轮、F1/W4 定向、代理与审计 dispatch 双轮、文档检查通过。
 CPU/设备计量、跨 Process 能力域聚合、
 可信导出与无限期进展未完成；DG-3 不整体关闭，7-A/7-C 不勾选。
+与 DG-4-1 及根计费提交整合后的 host 为 1295、lint 通过；合并回归详见报告末节。
+
+2026-12-04 [DG-3-3 页表帧按 VSpace 根归属与每域上限](docs/superpowers/reports/2026-12-04-dg3-page-table-frames.md)：
+页表帧记录所属 VSpace 根，根帧登记所有者域、子表继承根槽位；每域上限 128
+（全局 256 的一半），内核域 0 只受全局上限；fork 子根在子 Task 建立后由父域转入
+子域，共享内核上级页表只计一次；取帧前预检、根释放回收槽位。host 3 项测试覆盖
+每域拒绝、内核豁免与归属转移；workspace 1290、lint、完整 `36 programs, 72 runs`、
+`test-sched`/`test-shootdown` `-smp 2/4` 各两轮、`test-linux-proxy` 与两轮
+`test-linux` 通过。未登记根归内核域、无 guest 内耗尽探针；DG-3 不整体关闭、
+7-A/7-C 不勾选。
 
 2026-12-04 [DG-4-1 文件对象身份与实例代次（FS-R1 host 片）](docs/superpowers/reports/2026-12-04-dg4-file-object-identity.md)：
 新增 `InstanceEpoch`/`FileObjectId`，每个 OFD 记录实例代次；`bind_instance` 使旧
@@ -306,6 +316,11 @@ DG-1-1/2 落地，硬件级注入、tick↔ns 统一与形式化仍缺（见证�
 回收/取消事务豁免域预算，全局 fail-stop 不变。2026-12-04 后继完成会话/OFD、页表帧与
 审计漏接整改（独立单域 14336）；详见[后继报告](docs/superpowers/reports/2026-12-04-dg3-remaining-quotas.md)。
 CPU/设备、共享域聚合、可信导出与多域公平未做，不勾选 7-A/7-C。
+
+DG-3-3 同日按作者选择落地页表帧按 VSpace 根归属与每域 128 上限，
+fork 根转入子域、共享根只计一次，内核域 0 豁免；合并保留该接口并补初始根登记及
+真实帧耗尽探针。会话/OFD 的每 Process 配额已由上述后继片实现；跨 Process 共享域
+聚合、多域公平与设备计量仍未做，不勾选 7-A/7-C。
 
 2026-12-03 DG-4-0 文件对象契约：[契约](docs/superpowers/specs/2026-12-03-dg4-file-objects.md)。
 冻结 `FileObjectId=(instance_epoch, backend_object_id)`、实例寿命与旧 epoch 失效、
