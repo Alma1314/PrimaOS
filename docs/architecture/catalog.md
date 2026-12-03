@@ -97,7 +97,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（304）
+## report（307）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -393,18 +393,21 @@
 | [STAB-1j：跨 CPU 进程组成员的退出与停核](../superpowers/reports/2026-12-02-stab1j-cross-cpu-group-exit.md) | current | `docs/superpowers/reports/2026-12-02-stab1j-cross-cpu-group-exit.md` |
 | [STAB-1k：内核长路径成员的屏障超时与 EAGAIN 重试](../superpowers/reports/2026-12-02-stab1k-quiesce-timeout-eagain.md) | current | `docs/superpowers/reports/2026-12-02-stab1k-quiesce-timeout-eagain.md` |
 | [STAB-2：抢占探针收尾等待自旋标记落盘](../superpowers/reports/2026-12-02-stab2-preempt-marker-settle.md) | current | `docs/superpowers/reports/2026-12-02-stab2-preempt-marker-settle.md` |
+| [DG-0：消除 COW↔State 锁序反转](../superpowers/reports/2026-12-03-dg0-lock-order.md) | current | `docs/superpowers/reports/2026-12-03-dg0-lock-order.md` |
 | [STAB-1l：跨任务输出 COW 的远程失效](../superpowers/reports/2026-12-03-stab1l-output-cow-shootdown.md) | current | `docs/superpowers/reports/2026-12-03-stab1l-output-cow-shootdown.md` |
 | [STAB-1m：退休根在 CPU 仍持有时的滞留负例](../superpowers/reports/2026-12-03-stab1m-retired-root-hold.md) | current | `docs/superpowers/reports/2026-12-03-stab1m-retired-root-hold.md` |
 | [STAB-1n：终止位对发布与唤醒的门控](../superpowers/reports/2026-12-03-stab1n-termination-gate.md) | current | `docs/superpowers/reports/2026-12-03-stab1n-termination-gate.md` |
 | [STAB-1o：阻塞在内核等待的成员与组退出](../superpowers/reports/2026-12-03-stab1o-blocked-member-exit.md) | current | `docs/superpowers/reports/2026-12-03-stab1o-blocked-member-exit.md` |
 | [STAB-1p：叶替换与目标集之间的并发激活](../superpowers/reports/2026-12-03-stab1p-replace-order.md) | current | `docs/superpowers/reports/2026-12-03-stab1p-replace-order.md` |
 | [STAB-1q：根快照、回收槽 ABA 与空闲换根整改](../superpowers/reports/2026-12-03-stab1q-root-snapshot-lifetime.md) | current | `docs/superpowers/reports/2026-12-03-stab1q-root-snapshot-lifetime.md` |
+| [STAB-2 收口：已知机器失败的修复与完整回归输入](../superpowers/reports/2026-12-03-stab2-closeout.md) | current | `docs/superpowers/reports/2026-12-03-stab2-closeout.md` |
 | [STAB-3：容器内退休 Capability 的统一映照与释放原子性](../superpowers/reports/2026-12-03-stab3-retired-container-token.md) | current | `docs/superpowers/reports/2026-12-03-stab3-retired-container-token.md` |
 | [STAB-4a：按能力空间的 Task/Capability 准入与耗尽隔离](../superpowers/reports/2026-12-03-stab4-space-quota.md) | current | `docs/superpowers/reports/2026-12-03-stab4-space-quota.md` |
 | [STAB-4b：guest 内 Capability 域配额、隔离与恢复](../superpowers/reports/2026-12-03-stab4b-guest-cap-quota.md) | current | `docs/superpowers/reports/2026-12-03-stab4b-guest-cap-quota.md` |
 | [STAB-4c：guest 内 Task 域配额、隔离与线程退出后恢复](../superpowers/reports/2026-12-03-stab4c-guest-task-quota.md) | current | `docs/superpowers/reports/2026-12-03-stab4c-guest-task-quota.md` |
 | [STAB-4d：按能力空间的映射页配额](../superpowers/reports/2026-12-03-stab4d-mapped-pages.md) | current | `docs/superpowers/reports/2026-12-03-stab4d-mapped-pages.md` |
 | [STAB-4e：按能力空间的 IPC 队列配额](../superpowers/reports/2026-12-03-stab4e-ipc-queue-quota.md) | current | `docs/superpowers/reports/2026-12-03-stab4e-ipc-queue-quota.md` |
+| [STAB-4f：按能力空间的共享 Segment 物理帧配额](../superpowers/reports/2026-12-03-stab4f-segment-frames.md) | current | `docs/superpowers/reports/2026-12-03-stab4f-segment-frames.md` |
 
 ## spec（4）
 
@@ -415,7 +418,7 @@
 | [musl 静态移植：调用边界、fd 控制与可重放构建](../superpowers/specs/2026-10-24-musl-port-boundary-design.md) | current | `docs/superpowers/specs/2026-10-24-musl-port-boundary-design.md` |
 | [原生运行时与服务：握手和分片事务边界](../superpowers/specs/2026-10-24-native-runtime-service-design.md) | current | `docs/superpowers/specs/2026-10-24-native-runtime-service-design.md` |
 
-## specification（118）
+## specification（120）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -533,9 +536,11 @@
 | [原生 Windows LibOS 扩展路线](../superpowers/specs/2026-12-01-native-windows-libos-expansion.md) | current | `docs/superpowers/specs/2026-12-01-native-windows-libos-expansion.md` |
 | [RedoxFS 替换 PVFS 与长期 Btrfs 路线](../superpowers/specs/2026-12-01-redoxfs-migration.md) | current | `docs/superpowers/specs/2026-12-01-redoxfs-migration.md` |
 | [Impossible OS 工程实践借鉴提案](../superpowers/specs/2026-12-02-impossible-os-engineering-adoption.md) | current | `docs/superpowers/specs/2026-12-02-impossible-os-engineering-adoption.md` |
+| [DG-0：资源生命周期总表与一条文件请求的责任链](../superpowers/specs/2026-12-03-dg0-resource-lifecycle.md) | current | `docs/superpowers/specs/2026-12-03-dg0-resource-lifecycle.md` |
 | [容器内退休 Capability 身份的统一映照](../superpowers/specs/2026-12-03-stab3-retired-container-token.md) | current | `docs/superpowers/specs/2026-12-03-stab3-retired-container-token.md` |
 | [按能力空间的 IPC 队列配额](../superpowers/specs/2026-12-03-stab4-ipc-queue-quota.md) | current | `docs/superpowers/specs/2026-12-03-stab4-ipc-queue-quota.md` |
 | [按能力空间的映射页准入](../superpowers/specs/2026-12-03-stab4-mapped-pages.md) | current | `docs/superpowers/specs/2026-12-03-stab4-mapped-pages.md` |
+| [按能力空间的 Segment 物理帧配额](../superpowers/specs/2026-12-03-stab4-segment-frames.md) | current | `docs/superpowers/specs/2026-12-03-stab4-segment-frames.md` |
 | [按能力空间的 Task 与 Capability 准入](../superpowers/specs/2026-12-03-stab4-space-quota.md) | current | `docs/superpowers/specs/2026-12-03-stab4-space-quota.md` |
 
 ## template（4）

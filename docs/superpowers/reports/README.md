@@ -15,6 +15,9 @@ updated: 2026-12-03
 
 | 日期 | 报告/链入口 |
 |---|---|
+| 2026-12-03 | [DG-0 消除 COW↔State 锁序反转](2026-12-03-dg0-lock-order.md) |
+| 2026-12-03 | [STAB-2 收口：已知机器失败的修复与完整回归输入](2026-12-03-stab2-closeout.md) |
+| 2026-12-03 | [STAB-4f 按能力空间的共享 Segment 物理帧配额](2026-12-03-stab4f-segment-frames.md) |
 | 2026-12-03 | [STAB-4e 按能力空间的 IPC 队列配额](2026-12-03-stab4e-ipc-queue-quota.md) |
 | 2026-12-03 | [STAB-1q 根快照、回收槽 ABA 与空闲换根整改](2026-12-03-stab1q-root-snapshot-lifetime.md) |
 | 2026-12-03 | [STAB-4d 按能力空间的映射页配额](2026-12-03-stab4d-mapped-pages.md) |

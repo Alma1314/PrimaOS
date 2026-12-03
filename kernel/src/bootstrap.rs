@@ -149,6 +149,20 @@ pub const MAX_CAPABILITIES_PER_SPACE: usize = 64;
 /// 复制到子根的映射再次计入同一域（地址空间/页表压力按根计，共享物理帧不
 /// 折抵）。上限允许一个 526 页的静态 Linux 映像与其 fork 子同时存在。
 pub const MAX_MAPPED_PAGES_PER_SPACE: usize = 1536;
+/// STAB-4f：单个能力空间可创建的共享 Segment 物理帧上限。
+///
+/// 与 [`MAX_MAPPED_PAGES_PER_SPACE`] 的地址空间页不同，这里计的是**物理帧
+/// 所有者**：每个活跃 Segment 的全部帧归属其创建者域（`SegmentObject::owner_space`
+/// 在创建时快照），因此一个共享段映射进多个 Task 只计一次物理内存。用户可见的
+/// `memseg_create` 受此限；内核创建路径（平台段、boot 服务映像、exec 私有段）
+/// 归内核域，不受每域上限约束。
+///
+/// 取值 **1536** 与 [`MAX_MAPPED_PAGES_PER_SPACE`] 对齐，并容纳既有 W7 exec
+/// 探针的冻结用法：同一 fork 族在一个域内先建 526 页大映像（4 段）、再建 6 个
+/// 149 页压力段（894 页）以触发**全局**帧耗尽；上限必须高于 1420，否则域限会
+/// 提前拒绝、把全局 `ENOSPC` 变成 `ENOENT`。全局可用帧约 29695，单域 1536 页
+/// 远小于全局，隔离仍成立。
+pub const MAX_SEGMENT_FRAMES_PER_SPACE: usize = 1536;
 /// Audit 容量。
 ///
 /// SPEC-071（`ISSUE-TASK-003`）：§13.1/W13 要求**每次** Task 状态迁移都追加 `TaskStateChanged`。
@@ -2813,6 +2827,8 @@ pub struct SegmentObject {
     /// 槽位复用计数（`memseg_destroy` 后递增，使旧句柄不可用）。
     pub generation: u32,
     pub creator: u32,
+    /// STAB-4f：创建时快照的资源域（`creator` 的能力空间；内核创建为 `KERNEL_ACTOR`）。
+    pub owner_space: u32,
     pub pool: crate::frames::Pool,
     pub frames: SegmentFrames,
     pub allowed_access: Rights,
@@ -4928,7 +4944,7 @@ impl BootstrapState {
                 .get(self.prepared_forks, *id)
                 .is_some_and(|tx| tx.ticket == cap)
         }) {
-            let offset = crate::cow::root_and_offset().map_or(0, |(_, offset)| offset);
+            let offset = crate::cow::offset_cached();
             self.cancel_prepared(child as u32, offset)
                 .expect("reserved fork cancellation");
         }
@@ -8379,6 +8395,12 @@ impl BootstrapState {
         if !self.audit.can_append(1) {
             return Err(MemsegError::AuditFull);
         }
+        // STAB-4f：物理帧归属在创建时快照。用户可见 Segment 计入创建者域，
+        // 内核创建路径归内核域并豁免每域上限；准入在任何帧分配/状态修改前。
+        let owner_space = self.task_domain(creator);
+        if !self.segment_frame_headroom(owner_space, page_count) {
+            return Err(MemsegError::CapacityExceeded);
+        }
         if crate::frames::open_segment(id, crate::frames::Pool::Cpu).is_err() {
             return Err(MemsegError::NoMemory);
         }
@@ -8451,6 +8473,7 @@ impl BootstrapState {
                 id,
                 generation: INITIAL_CAP_GENERATION,
                 creator,
+                owner_space,
                 pool: crate::frames::Pool::Cpu,
                 frames: segment_frames,
                 allowed_access,
@@ -9556,6 +9579,7 @@ pub fn create_state(
             generation: INITIAL_CAP_GENERATION,
             // §14 步骤 2：image Segment 由 KernelActor 在 bootstrap 中创建。
             creator: KERNEL_ACTOR,
+            owner_space: KERNEL_ACTOR,
             pool: crate::frames::Pool::Cpu,
             frames: SegmentFrames::Image {
                 count: inventory.image_frames,
@@ -10560,6 +10584,24 @@ impl BootstrapState {
         self.space_mapped_pages(space).saturating_add(pages) <= MAX_MAPPED_PAGES_PER_SPACE
     }
 
+    /// STAB-4f：该域拥有的活跃 Segment 物理帧总数。
+    ///
+    /// 由段表**现算**，归属取创建时快照的 `owner_space`；段销毁后立即下降，
+    /// 不维护独立计数器。内核域（`KERNEL_ACTOR`）的段不参与每域上限。
+    pub fn space_segment_frames(&self, space: u32) -> usize {
+        (0..self.segment_count)
+            .filter_map(|index| self.segment_at(index))
+            .filter(|segment| segment.active && segment.owner_space == space)
+            .map(|segment| segment.frame_count())
+            .sum()
+    }
+
+    fn segment_frame_headroom(&self, space: u32, pages: usize) -> bool {
+        space == KERNEL_ACTOR
+            || self.space_segment_frames(space).saturating_add(pages)
+                <= MAX_SEGMENT_FRAMES_PER_SPACE
+    }
+
     fn space_task_headroom(&self, space: u32) -> bool {
         self.space_task_count(space) < MAX_TASKS_PER_SPACE
     }
@@ -11514,7 +11556,7 @@ impl BootstrapState {
         self.cancel_prepared(child, offset)
     }
     fn cancel_prepared_children(&mut self, parent: u32) -> Result<(), TaskError> {
-        let offset = crate::cow::root_and_offset().map_or(0, |(_, offset)| offset);
+        let offset = crate::cow::offset_cached();
         for child in 1..MAX_TASKS {
             if PREPARED_FORKS
                 .get(self.prepared_forks, child)
@@ -13271,19 +13313,19 @@ mod tests {
         INIT_NAMESPACE_ID, INIT_TASK_ID, INITIAL_CAP_GENERATION, INITIAL_CAPABILITY_COUNT,
         InitialObject, IpcError, IpcQueue, KERNEL_ACTOR, LOCAL_NODE, MAX_CAPABILITIES_PER_SPACE,
         MAX_CAPABILITY_SLOTS, MAX_DEVICES, MAX_MAPPED_PAGES_PER_SPACE, MAX_NAMESPACE_OBJECTS,
-        MAX_QUEUED_MESSAGES_PER_SPACE, MAX_SEGMENT_FRAMES, MAX_TASKS_PER_SPACE, MemsegError,
-        NAMESPACE_CAP_HANDLE, NAMESPACE_RIGHTS, NS_ROOT_CAP_SLOT_BASE, NsError, ObjectRef,
-        PAGE_FAULT_SOURCE_ID, PLATFORM_SEGMENT_CAP_SLOT_BASE, PLATFORM_SEGMENT_COUNT,
-        PLATFORM_SEGMENT_ID_FIRST, PLATFORM_SEGMENT_ID_LAST, PLATFORM_TASK_RIGHTS,
-        PLATFORM_TASK1_CAP_HANDLE, PLATFORM_TASK2_CAP_HANDLE, Path, PendingExc, ProcessExit,
-        RECLAIM_NEGATIVE_TASK_ID, RECLAIM_WITNESS_TASK_ID, SEGMENT_ROOT_RIGHTS,
-        SERVICE_STACK_CAP_SLOT, SYSCALL_TRAP_SOURCE_ID, SegmentFrames, SegmentObject,
-        TASK_CAP_HANDLE, TASK_RIGHTS, TASK2_SELF_CAP_HANDLE, TASK2_SEND_CAP_HANDLE, TIMER_RIGHTS,
-        TaskError, TaskKind, TaskStatus, ThreadError, TimerCancelOutcome, TimerCancelReason,
-        TimerError, TimerState, USER_IPC_CAP_SLOT_BASE, USER_SEGMENT_ID_FIRST, VspaceEntry,
-        Wait4Error, Wait4Outcome, WaitError, WaitOutcome, WaitResultCode, create_snapshot,
-        create_state, entry_in_image, platform_segment_cap_handle, platform_segment_cap_slot,
-        platform_segment_is_direct,
+        MAX_QUEUED_MESSAGES_PER_SPACE, MAX_SEGMENT_FRAMES, MAX_SEGMENT_FRAMES_PER_SPACE,
+        MAX_TASKS_PER_SPACE, MemsegError, NAMESPACE_CAP_HANDLE, NAMESPACE_RIGHTS,
+        NS_ROOT_CAP_SLOT_BASE, NsError, ObjectRef, PAGE_FAULT_SOURCE_ID,
+        PLATFORM_SEGMENT_CAP_SLOT_BASE, PLATFORM_SEGMENT_COUNT, PLATFORM_SEGMENT_ID_FIRST,
+        PLATFORM_SEGMENT_ID_LAST, PLATFORM_TASK_RIGHTS, PLATFORM_TASK1_CAP_HANDLE,
+        PLATFORM_TASK2_CAP_HANDLE, Path, PendingExc, ProcessExit, RECLAIM_NEGATIVE_TASK_ID,
+        RECLAIM_WITNESS_TASK_ID, SEGMENT_ROOT_RIGHTS, SERVICE_STACK_CAP_SLOT,
+        SYSCALL_TRAP_SOURCE_ID, SegmentFrames, SegmentObject, TASK_CAP_HANDLE, TASK_RIGHTS,
+        TASK2_SELF_CAP_HANDLE, TASK2_SEND_CAP_HANDLE, TIMER_RIGHTS, TaskError, TaskKind,
+        TaskStatus, ThreadError, TimerCancelOutcome, TimerCancelReason, TimerError, TimerState,
+        USER_IPC_CAP_SLOT_BASE, USER_SEGMENT_ID_FIRST, VspaceEntry, Wait4Error, Wait4Outcome,
+        WaitError, WaitOutcome, WaitResultCode, create_snapshot, create_state, entry_in_image,
+        platform_segment_cap_handle, platform_segment_cap_slot, platform_segment_is_direct,
     };
     use super::{MANAGER_TASK_RIGHTS, WAIT_RIGHTS};
     use crate::mem::FrameInventory;
@@ -16115,6 +16157,80 @@ mod tests {
         assert_eq!(state.space_queued_messages(state.space_of(3)), 0);
     }
 
+    /// STAB-4f：单个能力空间拥有的共享 Segment 物理帧上限。
+    ///
+    /// 覆盖：域耗尽后 `create_segment_object` 在取帧前拒绝、另一域通过、
+    /// 内核域豁免、段销毁后同域立即恢复准入。
+    #[test]
+    fn segment_frame_quota_isolates_domains_and_reconciles_after_destroy() {
+        let mut state = fresh_state();
+        state.create_task(2).unwrap();
+        state.create_task(3).unwrap();
+        let p2 = state.create_process(2).unwrap();
+        state.attach_thread(p2, 2);
+        let p3 = state.create_process(3).unwrap();
+        state.attach_thread(p3, 3);
+        assert_eq!(state.space_of(2), 2);
+        assert_eq!(state.space_of(3), 3);
+
+        // 以单段上限 149 帧为单位填满该域，最后一个段可小于 149。
+        let space = state.space_of(2);
+        let mut total = 0;
+        let mut slots = 0;
+        let mut last = 0;
+        while total < MAX_SEGMENT_FRAMES_PER_SPACE {
+            last = (MAX_SEGMENT_FRAMES_PER_SPACE - total).min(MAX_SEGMENT_FRAMES);
+            state.set_segment_at(
+                slots,
+                Some(SegmentObject {
+                    id: USER_SEGMENT_ID_FIRST + slots as u32,
+                    generation: INITIAL_CAP_GENERATION,
+                    creator: 2,
+                    owner_space: space,
+                    pool: crate::frames::Pool::Cpu,
+                    frames: SegmentFrames::Vector {
+                        frames: [0; MAX_SEGMENT_FRAMES],
+                        count: last,
+                    },
+                    allowed_access: rights("SegMapR"),
+                    active: true,
+                }),
+            );
+            total += last;
+            slots += 1;
+        }
+        state.segment_count = slots;
+        assert_eq!(
+            state.space_segment_frames(space),
+            MAX_SEGMENT_FRAMES_PER_SPACE
+        );
+        assert!(!state.segment_frame_headroom(space, 1));
+        assert!(state.segment_frame_headroom(state.space_of(3), 1));
+        assert!(state.segment_frame_headroom(KERNEL_ACTOR, usize::MAX));
+
+        // 用户路径的创建入口在取帧前按域拒绝。
+        assert_eq!(
+            state.create_segment_object(
+                USER_SEGMENT_ID_FIRST + slots as u32,
+                2,
+                1,
+                rights("SegMapR"),
+                0,
+                None,
+            ),
+            Err(MemsegError::CapacityExceeded)
+        );
+
+        // 销毁最后一个段后同域立即恢复相应额度。
+        state.set_segment_at(slots - 1, None);
+        assert_eq!(
+            state.space_segment_frames(space),
+            MAX_SEGMENT_FRAMES_PER_SPACE - last
+        );
+        assert!(state.segment_frame_headroom(space, last));
+        assert!(!state.segment_frame_headroom(space, last + 1));
+    }
+
     /// STAB-4e：归属在入队时快照——发送方之后换域，已排队消息的归属不变。
     #[test]
     fn queue_ownership_is_snapshotted_at_enqueue() {
@@ -17335,6 +17451,7 @@ mod tests {
                 id: crate::frames::SEG_VSPACE,
                 generation: INITIAL_CAP_GENERATION,
                 creator: KERNEL_ACTOR,
+                owner_space: KERNEL_ACTOR,
                 pool: crate::frames::Pool::Cpu,
                 frames: SegmentFrames::Vector { frames, count: 2 },
                 allowed_access: Rights::EMPTY,
@@ -17410,6 +17527,7 @@ mod tests {
                     id,
                     generation: INITIAL_CAP_GENERATION,
                     creator: KERNEL_ACTOR,
+                    owner_space: KERNEL_ACTOR,
                     pool: crate::frames::Pool::Cpu,
                     frames: SegmentFrames::Vector { frames, count },
                     allowed_access: allowed,
@@ -17481,6 +17599,7 @@ mod tests {
                     id,
                     generation: INITIAL_CAP_GENERATION,
                     creator: KERNEL_ACTOR,
+                    owner_space: KERNEL_ACTOR,
                     pool: crate::frames::Pool::Cpu,
                     frames: SegmentFrames::Vector { frames, count: 1 },
                     allowed_access: SEGMENT_ROOT_RIGHTS,
@@ -17571,6 +17690,7 @@ mod tests {
                     id,
                     generation: INITIAL_CAP_GENERATION,
                     creator: KERNEL_ACTOR,
+                    owner_space: KERNEL_ACTOR,
                     pool: crate::frames::Pool::Cpu,
                     frames: SegmentFrames::Vector {
                         frames: [0; MAX_SEGMENT_FRAMES],
@@ -17612,6 +17732,7 @@ mod tests {
             id: USER_SEGMENT_ID_FIRST,
             generation: INITIAL_CAP_GENERATION,
             creator: INIT_TASK_ID,
+            owner_space: INIT_TASK_ID,
             pool: crate::frames::Pool::Cpu,
             frames: SegmentFrames::Vector {
                 frames: [0; MAX_SEGMENT_FRAMES],
@@ -17822,6 +17943,7 @@ mod tests {
                 id: crate::frames::SEG_TASK1_CODE,
                 generation: INITIAL_CAP_GENERATION,
                 creator: KERNEL_ACTOR,
+                owner_space: KERNEL_ACTOR,
                 pool: crate::frames::Pool::Cpu,
                 frames: SegmentFrames::Vector {
                     frames: [0x1000; MAX_SEGMENT_FRAMES],
@@ -18813,6 +18935,7 @@ mod tests {
                 id: 40,
                 generation: INITIAL_CAP_GENERATION,
                 creator: KERNEL_ACTOR,
+                owner_space: KERNEL_ACTOR,
                 pool: crate::frames::Pool::Cpu,
                 frames: SegmentFrames::Vector {
                     frames: [0; MAX_SEGMENT_FRAMES],
@@ -18937,6 +19060,7 @@ mod tests {
                 id: 40,
                 generation: INITIAL_CAP_GENERATION,
                 creator: KERNEL_ACTOR,
+                owner_space: KERNEL_ACTOR,
                 pool: crate::frames::Pool::Cpu,
                 frames: SegmentFrames::Vector {
                     frames: [0; MAX_SEGMENT_FRAMES],
@@ -19000,6 +19124,7 @@ mod tests {
                 id: 40,
                 generation: INITIAL_CAP_GENERATION,
                 creator: KERNEL_ACTOR,
+                owner_space: KERNEL_ACTOR,
                 pool: crate::frames::Pool::Cpu,
                 frames: SegmentFrames::Vector {
                     frames: [0; MAX_SEGMENT_FRAMES],

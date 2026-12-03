@@ -16,6 +16,7 @@ use crate::exc::SretFrame;
 use crate::frames;
 use crate::mem::{FRAME_SIZE, phys_to_virt};
 use crate::vspace::{self, VspaceError};
+use core::sync::atomic::{AtomicU64, Ordering};
 use prima_ostd::sync::StaticCell;
 
 /// COW 见证使用的虚拟地址：i4 槽 16。
@@ -87,6 +88,9 @@ struct CowContext {
 }
 
 static COW_CTX: StaticCell<Option<CowContext>> = StaticCell::new(None);
+/// DG-0：直映射偏移的无锁快照（运行期恒定），供已持 State 锁的路径读取。
+/// 避免 State→COW 的反向锁序；COW 路径本身仍取 State（COW→State）。
+static COW_OFFSET: AtomicU64 = AtomicU64::new(0);
 static USER_COW_ERR: StaticCell<Option<u64>> = StaticCell::new(None);
 
 #[derive(Clone, Copy)]
@@ -119,6 +123,14 @@ fn cow_frame() -> Result<u64, VspaceError> {
 /// 供 syscall 层在同一用户地址空间（bootloader CR3）上校验用户缓冲指针。
 pub fn root_and_offset() -> Option<(u64, u64)> {
     COW_CTX.with(|slot| slot.as_ref().map(|ctx| (ctx.root_phys, ctx.offset)))
+}
+
+/// 直映射偏移的无锁快照；未 `prepare` 前为 0（与 `root_and_offset` 的缺省一致）。
+///
+/// 供内核 State 锁内路径使用：这些路径只需偏移、不需要 COW 上下文本身，读
+/// 原子快照可避免 State→COW 锁序，防止与 COW 故障路径的 COW→State 形成 ABBA。
+pub fn offset_cached() -> u64 {
+    COW_OFFSET.load(Ordering::Acquire)
 }
 
 /// 切片 X：把 COW 上下文的 `root_phys` 改指**自建内核根**。
@@ -206,6 +218,7 @@ pub fn prepare(root_phys: u64, offset: u64) -> Result<(), VspaceError> {
             user_copied: false,
         });
     });
+    COW_OFFSET.store(offset, Ordering::Release);
     Ok(())
 }
 
