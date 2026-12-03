@@ -60,6 +60,9 @@ OFD 分离的 host 实现；块提交与持久化仍待 FS-R3/DRV-4。不勾选 
   新增 host 负例覆盖旧代次失效、同号不命中与旧 close 不误减新实例引用。
 - **未实现**：独立后端 trait（当前仅 PVFS，直接调用已成型的 `vfs` 函数）；
   `NodeId` 仍为 `u8`；跨重启持久化、在途请求携带身份与队列化提交未接线。
+- **R2 前置（2026-12-04）**：独立探针已有 RedoxFS Disk 经 Prima `Storage` 的 host
+  见证（创建/写入/重开、写失败 `EIO` 不发布），但未接 Store、无用户态堆或对象号
+  宽化；见[适配报告](../reports/2026-12-04-dg4-redoxfs-adapter.md)。
 
 ## 实例寿命与重新挂载
 
@@ -138,7 +141,8 @@ OFD 分离的 host 实现；块提交与持久化仍待 FS-R3/DRV-4。不勾选 
 |---|---|---|
 | DG-4-0 本契约 | 身份、实例寿命、OFD、最小后端接口与提交矩阵 | 设计输入 |
 | DG-4-1 FS-R1 身份/OFD 分离 | `FileObjectId`、实例 epoch、跨实例负例（host 已交付）；后端接口推迟到 R2 | R0 |
-| DG-4-2 FS-R2 RAM 接线 | 用户态堆与 RedoxFS Disk 适配、原生/Linux 文件回归 | R1 |
+| DG-4-2a FS-R2 Disk 适配见证（已交付 host） | 独立探针中 `redoxfs::Disk` 落在 Prima `Storage` 上；创建/写入/重开/写失败 `EIO` 不发布 | R1 |
+| DG-4-2 FS-R2 RAM 接线 | 用户态堆、Store 后端切换与 RedoxFS 对象号宽化、原生/Linux 文件回归 | R1、DG-4-2a |
 | DG-4-3 FS-R3 块提交 | 设备、写排序、flush/fsync、故障矩阵 | R2 + DRV-4 |
 | DG-4-4 报告 | 命令、结果、失败与限制 | 各实现片 |
 

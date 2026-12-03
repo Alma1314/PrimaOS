@@ -43,7 +43,14 @@ def main():
         )
         harness = work / "probe"
         harness.mkdir()
-        for name in ("Cargo.toml", "Cargo.lock", "migration.rs"):
+        # The probe manifest references prima-runtime by a repo-relative path;
+        # the temporary harness lives under target/, so rewrite it to absolute.
+        manifest = (PROBE / "Cargo.toml").read_text().replace(
+            'path = "../../prima-runtime"',
+            f'path = "{ROOT / "prima-runtime"}"',
+        )
+        (harness / "Cargo.toml").write_text(manifest)
+        for name in ("Cargo.lock", "migration.rs"):
             shutil.copyfile(PROBE / name, harness / name)
         # The temporary lock may change only the RedoxFS source to this patched
         # path; all registry/git dependency versions must remain pinned.

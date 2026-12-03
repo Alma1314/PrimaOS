@@ -291,11 +291,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
+name = "prima-abi"
+version = "0.1.0"
+
+[[package]]
+name = "prima-ostd"
+version = "0.1.0"
+
+[[package]]
 name = "prima-redoxfs-probe"
 version = "0.1.0"
 dependencies = [
+ "prima-runtime",
  "redox_syscall 0.9.5",
  "redoxfs",
+]
+
+[[package]]
+name = "prima-runtime"
+version = "0.1.0"
+dependencies = [
+ "prima-abi",
+ "prima-ostd",
 ]
 
 [[package]]
