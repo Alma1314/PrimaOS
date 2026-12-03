@@ -565,6 +565,12 @@ pub enum AuditEvent {
     },
 }
 
+/// DG-3：单用户域的审计预算——用户可用的全局上限，即全局环区减去内核保留。
+/// 单域因此最多用到 `MAX - 保留`，始终不能耗尽留给内核的最后保留。
+const AUDIT_DOMAIN_LIMIT: usize = MAX_AUDIT_EVENTS - AUDIT_KERNEL_RESERVE;
+/// DG-3：留给内核域与必要事件的全局余量；用户域合计最多使用 `MAX - 保留`。
+const AUDIT_KERNEL_RESERVE: usize = MAX_AUDIT_EVENTS / 16;
+
 #[derive(Clone, Copy)]
 pub struct AuditLog {
     /// 本实例在 [`AUDIT_ARENA`] 中的区段起点（按段划分，实例之间不重叠）。
@@ -609,6 +615,63 @@ static AUDIT_ARENA: StaticCell<[AuditEvent; MAX_AUDIT_EVENTS * AUDIT_REGIONS]> =
         receiver: 0,
     }; MAX_AUDIT_EVENTS * AUDIT_REGIONS],
 );
+
+/// DG-3：每实例、每审计域的追加条数，与 [`AUDIT_ARENA`] 按同区段索引。
+///
+/// 放在外置静态区而非 `AuditLog` 内，避免撑大 `BootstrapState` 的尺寸断言。
+/// 域 id 是 Task id（`< MAX_TASKS`）；内核域 `KERNEL_ACTOR` 不受域预算限制。
+static AUDIT_DOMAIN_ARENA: StaticCell<[u16; MAX_TASKS * AUDIT_REGIONS]> =
+    StaticCell::new([0; MAX_TASKS * AUDIT_REGIONS]);
+
+/// DG-3：host 测试的审计域覆盖（`u32::MAX` = 跟随当前任务）。
+#[cfg(test)]
+static TEST_AUDIT_DOMAIN: core::sync::atomic::AtomicU32 =
+    core::sync::atomic::AtomicU32::new(u32::MAX);
+
+/// 串行化修改域覆盖的测试，避免并行 host 测试互相影响。
+#[cfg(test)]
+static AUDIT_DOMAIN_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(test)]
+pub(crate) fn audit_domain_test_lock() -> std::sync::MutexGuard<'static, ()> {
+    AUDIT_DOMAIN_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+}
+
+#[cfg(test)]
+fn test_audit_domain() -> Option<u32> {
+    let value = TEST_AUDIT_DOMAIN.load(core::sync::atomic::Ordering::Relaxed);
+    (value != u32::MAX).then_some(value)
+}
+
+#[cfg(test)]
+pub(crate) fn set_test_audit_domain(domain: Option<u32>) {
+    TEST_AUDIT_DOMAIN.store(
+        domain.unwrap_or(u32::MAX),
+        core::sync::atomic::Ordering::Relaxed,
+    );
+}
+
+/// 测试守卫：在作用域内把审计域固定为内核域 0（只受全局 fail-stop 上限），
+/// 用于验证“精确全局容量”或超出单域预算的既有工作负载。
+#[cfg(test)]
+pub(crate) struct KernelAuditDomain;
+
+#[cfg(test)]
+impl KernelAuditDomain {
+    pub(crate) fn enter() -> Self {
+        set_test_audit_domain(Some(KERNEL_ACTOR));
+        Self
+    }
+}
+
+#[cfg(test)]
+impl Drop for KernelAuditDomain {
+    fn drop(&mut self) {
+        set_test_audit_domain(None);
+    }
+}
 static AUDIT_CURSOR: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
 
 impl AuditLog {
@@ -629,11 +692,56 @@ impl AuditLog {
         }
     }
 
+    /// 本实例的域计数槽下标。`base` 总是 [`MAX_AUDIT_EVENTS`] 的整数倍。
+    fn domain_index(&self, domain: u32) -> usize {
+        (self.base / MAX_AUDIT_EVENTS) * MAX_TASKS + domain as usize
+    }
+
+    fn domain_used(&self, domain: u32) -> usize {
+        let index = self.domain_index(domain);
+        AUDIT_DOMAIN_ARENA.with(|arena| usize::from(arena[index]))
+    }
+
     fn can_append(&self, count: usize) -> bool {
         self.count
             .saturating_add(count)
             .saturating_add(self.reserved)
             <= MAX_AUDIT_EVENTS
+    }
+
+    /// DG-3：该域可用的全局上限。内核域可用全部；用户域让出内核保留。
+    fn domain_cap(domain: u32) -> usize {
+        if domain == KERNEL_ACTOR {
+            MAX_AUDIT_EVENTS
+        } else {
+            MAX_AUDIT_EVENTS - AUDIT_KERNEL_RESERVE
+        }
+    }
+
+    /// DG-3：域预算与全局保留的组合准入。用户域同时受每域上限与全局
+    /// `MAX - 内核保留` 约束；域 `KERNEL_ACTOR` 只受全局上限（fail-stop）。
+    fn can_append_for(&self, domain: u32, count: usize) -> bool {
+        debug_assert!((domain as usize) < MAX_TASKS, "audit domain out of range");
+        if domain != KERNEL_ACTOR
+            && self.domain_used(domain).saturating_add(count) > AUDIT_DOMAIN_LIMIT
+        {
+            return false;
+        }
+        self.count
+            .saturating_add(count)
+            .saturating_add(self.reserved)
+            <= Self::domain_cap(domain)
+    }
+
+    /// DG-3：追加并计入域用量。域预算由调用方经 [`Self::can_append_for`] 预检；
+    /// 这里的断言只守全局硬上限（与 [`Self::append`] 相同）。
+    fn append_for(&mut self, domain: u32, event: AuditEvent) {
+        debug_assert!((domain as usize) < MAX_TASKS, "audit domain out of range");
+        self.append(event);
+        let index = self.domain_index(domain);
+        AUDIT_DOMAIN_ARENA.with_mut(|arena| {
+            arena[index] = arena[index].saturating_add(1);
+        });
     }
 
     fn reserve(&mut self, count: usize) -> bool {
@@ -4724,7 +4832,7 @@ impl BootstrapState {
     /// `status == Faulted ⇔ pending_exc != None`（W9 双向）、Faulted 任务不可被 `schedule`
     /// 选中（它不在 Ready 集合内，调度器不会隐式恢复它）。
     pub fn fault_witness(&mut self) -> Result<FaultWitness, TaskError> {
-        if !self.audit.can_append(1) {
+        if !self.audit_can_append(1) {
             return Err(TaskError::AuditFull);
         }
         let task_id = FAULT_WITNESS_TASK_ID;
@@ -4749,7 +4857,7 @@ impl BootstrapState {
             .fault(task_id, PAGE_FAULT_SOURCE_ID, ExcKind::PageFault)
             .is_ok();
         if raised {
-            self.audit.append(AuditEvent::TaskStateChanged {
+            self.audit_append(AuditEvent::TaskStateChanged {
                 task_id,
                 status: TaskStatus::Faulted,
             });
@@ -4785,7 +4893,7 @@ impl BootstrapState {
     pub fn reclaim_witness(&mut self) -> Result<ReclaimWitness, TaskError> {
         // 本见证会直接追加两条 `TaskStateChanged`（正/反例各一）；`kernel_reclaim_task`
         // 自身再按实际销毁事件预检。这里先保证前两条不会越界。
-        if !self.audit.can_append(4) {
+        if !self.audit_can_append(4) {
             return Err(TaskError::AuditFull);
         }
         // 反例：可恢复的 Faulted。
@@ -4796,7 +4904,7 @@ impl BootstrapState {
             PAGE_FAULT_SOURCE_ID,
             ExcKind::PageFault,
         )?;
-        self.audit.append(AuditEvent::TaskStateChanged {
+        self.audit_append(AuditEvent::TaskStateChanged {
             task_id: RECLAIM_NEGATIVE_TASK_ID,
             status: TaskStatus::Faulted,
         });
@@ -4816,7 +4924,7 @@ impl BootstrapState {
             PAGE_FAULT_SOURCE_ID,
             ExcKind::DoubleFault,
         )?;
-        self.audit.append(AuditEvent::TaskStateChanged {
+        self.audit_append(AuditEvent::TaskStateChanged {
             task_id: RECLAIM_WITNESS_TASK_ID,
             status: TaskStatus::Faulted,
         });
@@ -4852,17 +4960,21 @@ impl BootstrapState {
 
     /// §14 步骤 8 + W13：首次调度 init——`Ready → Running` 并追加 `TaskStateChanged`。
     pub fn activate_init(&mut self) -> Result<(), BootstrapError> {
+        if !self
+            .tasks
+            .find(INIT_TASK_ID)
+            .is_some_and(|task| task.status == TaskStatus::Ready)
+        {
+            return Err(BootstrapError::InvalidAuthority);
+        }
+        if !self.audit_can_append(1) {
+            return Err(BootstrapError::AuditFull);
+        }
         let Some(task) = self.tasks.find_mut(INIT_TASK_ID) else {
             return Err(BootstrapError::InvalidAuthority);
         };
-        if task.status != TaskStatus::Ready {
-            return Err(BootstrapError::InvalidAuthority);
-        }
-        if !self.audit.can_append(1) {
-            return Err(BootstrapError::AuditFull);
-        }
         task.status = TaskStatus::Running;
-        self.audit.append(AuditEvent::TaskStateChanged {
+        self.audit_append(AuditEvent::TaskStateChanged {
             task_id: INIT_TASK_ID,
             status: TaskStatus::Running,
         });
@@ -4910,6 +5022,16 @@ impl BootstrapState {
 
     /// S2-D2：`cap_drop`（§4.5）。目标对象已销毁不构成失败；结构性根被保护。
     pub fn drop_capability(&mut self, caller: u32, cap: Handle) -> Result<(), DropError> {
+        self.drop_capability_inner(caller, cap, false)
+    }
+
+    /// `kernel=true` 只用于销毁/取消事务内部的 token 退休：其审计只受全局上限。
+    fn drop_capability_inner(
+        &mut self,
+        caller: u32,
+        cap: Handle,
+        kernel: bool,
+    ) -> Result<(), DropError> {
         match self.slots.check(cap) {
             SlotState::Free => return Err(DropError::NoSuchCapability),
             SlotState::Stale => return Err(DropError::StaleHandle),
@@ -4927,11 +5049,15 @@ impl BootstrapState {
                 .is_some_and(|tx| tx.ticket == cap)
         });
         let gate_loss = self.gate_cap_loss_plan(&[cap], None);
-        if !prepared_ticket && !self.preflight_gate_cap_loss(gate_loss, 1, caller) {
+        if !prepared_ticket && !self.preflight_gate_cap_loss(gate_loss, 1, caller, kernel) {
             return Err(DropError::AuditFull);
         }
         if self.retire_capability(cap) {
-            self.audit.append(AuditEvent::CapabilityDropped { cap });
+            if kernel {
+                self.audit_append_kernel(AuditEvent::CapabilityDropped { cap });
+            } else {
+                self.audit_append(AuditEvent::CapabilityDropped { cap });
+            }
         }
         self.commit_gate_cap_loss(gate_loss);
         Ok(())
@@ -4965,7 +5091,7 @@ impl BootstrapState {
         if holder != KERNEL_ACTOR && !self.space_capability_headroom(holder) {
             return Err(DeriveError::CapacityExceeded);
         }
-        if !self.audit.can_append(1) {
+        if !self.audit_can_append(1) {
             return Err(DeriveError::AuditFull);
         }
         if !rights.well_typed(target.kind()) || self.is_completion_target(target) {
@@ -5027,7 +5153,7 @@ impl BootstrapState {
         if !self.slots.slot_free(slot) {
             return Err(DeriveError::CapacityExceeded);
         }
-        if !self.audit.can_append(1) {
+        if !self.audit_can_append(1) {
             return Err(DeriveError::AuditFull);
         }
         if !rights.well_typed(target.kind()) || self.is_completion_target(target) {
@@ -5062,7 +5188,7 @@ impl BootstrapState {
     ///
     /// 返回 `(source_id, cap_handle)`。追加 `ExcSourceCreated` Audit（§12.6）。
     pub fn exc_source_create(&mut self, kind: ExcKind) -> Result<(u32, Handle), ExcError> {
-        if !self.audit.can_append(1) {
+        if !self.audit_can_append(1) {
             return Err(ExcError::AuditFull);
         }
         if self.exc_sources.count == MAX_EXC_SOURCES {
@@ -5084,7 +5210,7 @@ impl BootstrapState {
             count: 0,
         });
         self.exc_sources.count += 1;
-        self.audit.append(AuditEvent::ExcSourceCreated {
+        self.audit_append(AuditEvent::ExcSourceCreated {
             source_id,
             cap,
             kind,
@@ -5117,7 +5243,7 @@ impl BootstrapState {
         if !record.rights.contains(Right::ExcSourceDestroy) {
             return Err(ExcError::MissingRight);
         }
-        if !self.audit.can_append(1) {
+        if !self.audit_can_append(1) {
             return Err(ExcError::AuditFull);
         }
         // 成功动作 1/2/3：订阅集合随源对象一同消失；源从活动表移除（`count` 不减，
@@ -5129,7 +5255,7 @@ impl BootstrapState {
             self.exc_sources.entries[index] = None;
         }
         // 成功动作 4：追加带对象类型的销毁事件。
-        self.audit.append(AuditEvent::ObjectDestroyed {
+        self.audit_append(AuditEvent::ObjectDestroyed {
             object_id: source_id,
             kind: ObjectKind::ExcSource,
         });
@@ -5155,7 +5281,7 @@ impl BootstrapState {
         if !self.tasks.is_live(caller) {
             return Err(ExcError::NoSuchTask);
         }
-        if !self.audit.can_append(1) {
+        if !self.audit_can_append(1) {
             return Err(ExcError::AuditFull);
         }
         if self.slots.check(cap) != SlotState::Live {
@@ -5189,7 +5315,7 @@ impl BootstrapState {
         }
         source.subscribers[source.count] = Some(caller);
         source.count += 1;
-        self.audit.append(AuditEvent::ExcSubscribed {
+        self.audit_append(AuditEvent::ExcSubscribed {
             source_id,
             task: caller,
             kind,
@@ -5202,7 +5328,7 @@ impl BootstrapState {
         if !self.tasks.is_live(caller) {
             return Err(ExcError::NoSuchTask);
         }
-        if !self.audit.can_append(1) {
+        if !self.audit_can_append(1) {
             return Err(ExcError::AuditFull);
         }
         if self.slots.check(cap) != SlotState::Live {
@@ -5232,7 +5358,7 @@ impl BootstrapState {
         }
         source.subscribers[source.count - 1] = None;
         source.count -= 1;
-        self.audit.append(AuditEvent::ExcUnsubscribed {
+        self.audit_append(AuditEvent::ExcUnsubscribed {
             source_id,
             task: caller,
         });
@@ -5277,7 +5403,7 @@ impl BootstrapState {
         if !self.tasks.is_live(task) {
             return Err(ExcError::NoSuchTask);
         }
-        if !self.audit.can_append(1) {
+        if !self.audit_can_append(1) {
             return Err(ExcError::AuditFull);
         }
         let kind = self
@@ -5301,7 +5427,7 @@ impl BootstrapState {
         }
         source.subscribers[source.count] = Some(task);
         source.count += 1;
-        self.audit.append(AuditEvent::ExcSubscribed {
+        self.audit_append(AuditEvent::ExcSubscribed {
             source_id,
             task,
             kind,
@@ -5340,7 +5466,7 @@ impl BootstrapState {
             .filter(|&&task| self.tasks.is_blocked_recv(task))
             .count();
         let queued = source.count - direct;
-        if !self.audit.can_append(extra_audit + 1 + 3 * direct + queued) {
+        if !self.audit_can_append(extra_audit + 1 + 3 * direct + queued) {
             return Err(ExcError::AuditFull);
         }
         if self.ipc.count + queued > MAX_MESSAGES || !self.ipc.can_allocate_ids(source.count) {
@@ -5370,7 +5496,7 @@ impl BootstrapState {
         self.tasks
             .fault(faulting_task, source_id, kind)
             .map_err(|_| ExcError::NotRunning)?;
-        self.audit.append(AuditEvent::TaskStateChanged {
+        self.audit_append(AuditEvent::TaskStateChanged {
             task_id: faulting_task,
             status: TaskStatus::Faulted,
         });
@@ -5399,7 +5525,7 @@ impl BootstrapState {
             .count();
         let queued = count - direct;
         let audit_events = 1 + direct * 3 + queued;
-        if !self.audit.can_append(audit_events) {
+        if !self.audit_can_append(audit_events) {
             return Err(ExcError::AuditFull);
         }
         if queued > 0 && self.ipc.count + queued > MAX_MESSAGES {
@@ -5433,7 +5559,7 @@ impl BootstrapState {
                 sender_space: KERNEL_ACTOR,
             };
             // §6.3: all delivery capacity was preflighted; send precedes wake/receive.
-            self.audit.append(AuditEvent::MessageSent {
+            self.audit_append(AuditEvent::MessageSent {
                 message_id,
                 sender: KERNEL_ACTOR,
                 receiver: task,
@@ -5441,7 +5567,7 @@ impl BootstrapState {
             if self.tasks.is_blocked_recv(task) {
                 self.set_pending_task(task, message)
                     .map_err(|_| ExcError::NoSuchTask)?;
-                self.audit.append(AuditEvent::MessageReceived {
+                self.audit_append(AuditEvent::MessageReceived {
                     message_id,
                     receiver: task,
                 });
@@ -5544,7 +5670,7 @@ impl BootstrapState {
         if !rights.well_typed(target.kind()) || self.is_completion_target(target) {
             return Err(DeriveError::WrongRightType);
         }
-        if !self.audit.can_append(1) {
+        if !self.audit_can_append(1) {
             return Err(DeriveError::AuditFull);
         }
         if !self.can_record_capability() || !self.space_capability_headroom(caller) {
@@ -5568,7 +5694,7 @@ impl BootstrapState {
             .register(handle, caller)
             .map_err(|_| DeriveError::CapacityExceeded)?;
         self.append_capability_history(record);
-        self.audit.append(AuditEvent::CapabilityDerived {
+        self.audit_append(AuditEvent::CapabilityDerived {
             cap: handle,
             parent,
             holder: caller,
@@ -5636,7 +5762,7 @@ impl BootstrapState {
         if !rights.well_typed(target.kind()) || self.is_completion_target(target) {
             return Err(DeriveError::WrongRightType);
         }
-        if !self.audit.can_append(1) {
+        if !self.audit_can_append(1) {
             return Err(DeriveError::AuditFull);
         }
         if !self.can_record_capability() || !self.space_capability_headroom(holder) {
@@ -5665,7 +5791,7 @@ impl BootstrapState {
             .register(handle, holder)
             .map_err(|_| DeriveError::CapacityExceeded)?;
         self.append_capability_history(record);
-        self.audit.append(AuditEvent::CapabilityDerived {
+        self.audit_append(AuditEvent::CapabilityDerived {
             cap: handle,
             parent,
             holder,
@@ -5807,7 +5933,7 @@ impl BootstrapState {
         if !rights.well_typed(target.kind()) {
             return Err(NsError::WrongRightType);
         }
-        if !self.audit.can_append(1) {
+        if !self.audit_can_append(1) {
             return Err(NsError::AuditFull);
         }
         if !self.can_record_capability() {
@@ -5839,7 +5965,7 @@ impl BootstrapState {
             .register_location(handle, location)
             .map_err(|_| NsError::CapacityExceeded)?;
         self.append_capability_history(record);
-        self.audit.append(AuditEvent::CapabilityDerived {
+        self.audit_append(AuditEvent::CapabilityDerived {
             cap: handle,
             parent,
             holder,
@@ -5866,7 +5992,7 @@ impl BootstrapState {
             ..NS_ROOT_CAP_SLOT_BASE + MAX_NAMESPACE_OBJECTS as u32)
             .find(|slot| self.slots.slot_free(*slot))
             .ok_or(NsError::CapacityExceeded)?;
-        if !self.audit.can_append(2) {
+        if !self.audit_can_append(2) {
             return Err(NsError::AuditFull);
         }
         let ns_id = self.next_namespace_id();
@@ -5885,11 +6011,11 @@ impl BootstrapState {
             entries: 0,
         });
         self.namespace_count += 1;
-        self.audit.append(AuditEvent::ObjectCreated {
+        self.audit_append(AuditEvent::ObjectCreated {
             object_id: ns_id,
             kind: ObjectKind::Namespace,
         });
-        self.audit.append(AuditEvent::CapabilityMinted {
+        self.audit_append(AuditEvent::CapabilityMinted {
             cap: handle,
             holder: self.space_of(caller),
         });
@@ -5931,7 +6057,7 @@ impl BootstrapState {
             .free_slot()
             .ok_or(NsError::CapacityExceeded)?;
         let gate_loss = self.gate_cap_loss_plan(&[cap], None);
-        if !self.preflight_gate_cap_loss(gate_loss, 2, caller) {
+        if !self.preflight_gate_cap_loss(gate_loss, 2, caller, false) {
             return Err(NsError::AuditFull);
         }
         let from = self
@@ -5955,12 +6081,12 @@ impl BootstrapState {
         );
         let entries = self.ns_entries.count_in(ns);
         self.set_namespace_entry_count(ns, entries);
-        self.audit.append(AuditEvent::CapabilityMoved {
+        self.audit_append(AuditEvent::CapabilityMoved {
             cap,
             from,
             to: CapabilityLocation::InNamespace(ns),
         });
-        self.audit.append(AuditEvent::NsBound { ns, path, cap });
+        self.audit_append(AuditEvent::NsBound { ns, path, cap });
         self.commit_gate_cap_loss(gate_loss);
         Ok(())
     }
@@ -5982,7 +6108,7 @@ impl BootstrapState {
         if entry.kind != NsEntryKind::Bound {
             return Err(NsError::NotFound);
         }
-        if !self.audit.can_append(2) {
+        if !self.audit_can_append(2) {
             return Err(NsError::AuditFull);
         }
         // STAB-3：失败不得改变状态。活动 token 必须先在位置表中确认，才清除条目。
@@ -6004,13 +6130,13 @@ impl BootstrapState {
             self.positions
                 .move_from_namespace(entry.cap, ns, holder)
                 .expect("preflighted namespace position");
-            self.audit.append(AuditEvent::CapabilityMoved {
+            self.audit_append(AuditEvent::CapabilityMoved {
                 cap: entry.cap,
                 from: CapabilityLocation::InNamespace(ns),
                 to: CapabilityLocation::HeldByTask(holder),
             });
         }
-        self.audit.append(AuditEvent::NsUnbound {
+        self.audit_append(AuditEvent::NsUnbound {
             ns,
             path,
             cap: entry.cap,
@@ -6062,7 +6188,7 @@ impl BootstrapState {
             .ns_entries
             .free_slot()
             .ok_or(NsError::CapacityExceeded)?;
-        if !self.audit.can_append(2) {
+        if !self.audit_can_append(2) {
             return Err(NsError::AuditFull);
         }
         // 成功动作 1/2：派生权限恰为 `{NsResolve, Derive}` 的子 Capability，直接放入
@@ -6087,7 +6213,7 @@ impl BootstrapState {
         );
         let entries = self.ns_entries.count_in(destination);
         self.set_namespace_entry_count(destination, entries);
-        self.audit.append(AuditEvent::NsMounted {
+        self.audit_append(AuditEvent::NsMounted {
             ns: destination,
             path,
             source_ns: source,
@@ -6108,7 +6234,7 @@ impl BootstrapState {
         if entry.kind != NsEntryKind::Mount {
             return Err(NsError::NotFound);
         }
-        if !self.audit.can_append(2) {
+        if !self.audit_can_append(2) {
             return Err(NsError::AuditFull);
         }
         self.ns_entries.clear(slot);
@@ -6121,7 +6247,7 @@ impl BootstrapState {
             self.audit
                 .append(AuditEvent::CapabilityDropped { cap: entry.cap });
         }
-        self.audit.append(AuditEvent::NsUnmounted {
+        self.audit_append(AuditEvent::NsUnmounted {
             ns,
             path,
             cap: entry.cap,
@@ -6196,7 +6322,7 @@ impl BootstrapState {
         if !requested_rights.subset_of(parent_rights) {
             return Err(NsError::RightsExceeded);
         }
-        if !self.audit.can_append(2) {
+        if !self.audit_can_append(2) {
             return Err(NsError::AuditFull);
         }
         // 算法 7：派生新 Capability 放到 `HeldBy(caller)`；父项保持在 Namespace 中不变。
@@ -6212,7 +6338,7 @@ impl BootstrapState {
             mount_list[i] = mounts[i];
             i += 1;
         }
-        self.audit.append(AuditEvent::NsResolved {
+        self.audit_append(AuditEvent::NsResolved {
             start_cap: ns_cap,
             path,
             mount_count: mount_count as u8,
@@ -6231,7 +6357,7 @@ impl BootstrapState {
         }
         // 每个条目同时记录位置删除及对应的 Namespace 操作。
         let entry_count = self.ns_entries.count_in(ns);
-        if !self.audit.can_append(entry_count * 2 + 1) {
+        if !self.audit_can_append(entry_count * 2 + 1) {
             return Err(NsError::AuditFull);
         }
         // 收集待删条目（先取值再改，避免闭包借用冲突）。
@@ -6253,15 +6379,15 @@ impl BootstrapState {
             // STAB-3：已被撤销的失效身份没有活动位置，也不重复产生 drop 事件。
             if !self.retired_capability(cap) {
                 self.positions.remove(cap);
-                self.audit.append(AuditEvent::CapabilityDropped { cap });
+                self.audit_append(AuditEvent::CapabilityDropped { cap });
             }
             match entry.kind {
-                NsEntryKind::Bound => self.audit.append(AuditEvent::NsUnbound {
+                NsEntryKind::Bound => self.audit_append(AuditEvent::NsUnbound {
                     ns,
                     path: entry.path,
                     cap,
                 }),
-                NsEntryKind::Mount => self.audit.append(AuditEvent::NsUnmounted {
+                NsEntryKind::Mount => self.audit_append(AuditEvent::NsUnmounted {
                     ns,
                     path: entry.path,
                     cap,
@@ -6271,7 +6397,7 @@ impl BootstrapState {
         }
         // 成功动作 3：从活动 Namespace 表删除。
         self.remove_namespace_object(ns);
-        self.audit.append(AuditEvent::ObjectDestroyed {
+        self.audit_append(AuditEvent::ObjectDestroyed {
             object_id: ns,
             kind: ObjectKind::Namespace,
         });
@@ -6390,7 +6516,7 @@ impl BootstrapState {
         if self.devices.count == MAX_DEVICES {
             return Err(DeviceError::CapacityExceeded);
         }
-        if !self.audit.can_append(2) {
+        if !self.audit_can_append(2) {
             return Err(DeviceError::AuditFull);
         }
         let id = self
@@ -6413,11 +6539,11 @@ impl BootstrapState {
         }) {
             return Err(DeviceError::CapacityExceeded);
         }
-        self.audit.append(AuditEvent::ObjectCreated {
+        self.audit_append(AuditEvent::ObjectCreated {
             object_id: id,
             kind: ObjectKind::Device(DeviceKind::IoPortRange),
         });
-        self.audit.append(AuditEvent::CapabilityMinted {
+        self.audit_append(AuditEvent::CapabilityMinted {
             cap: handle,
             holder: self.space_of(caller),
         });
@@ -6463,7 +6589,7 @@ impl BootstrapState {
         if slots < 2 {
             return Err(DeviceError::CapacityExceeded);
         }
-        if !self.audit.can_append(4) {
+        if !self.audit_can_append(4) {
             return Err(DeviceError::AuditFull);
         }
         let source = self.exc_sources.count as u32 + 1;
@@ -6500,17 +6626,17 @@ impl BootstrapState {
             port_count: 0,
             irq: Some((line, source))
         }));
-        self.audit.append(AuditEvent::ExcSourceCreated {
+        self.audit_append(AuditEvent::ExcSourceCreated {
             source_id: source,
             cap: notification,
             kind: ExcKind::ExternalInterrupt,
         });
-        self.audit.append(AuditEvent::ObjectCreated {
+        self.audit_append(AuditEvent::ObjectCreated {
             object_id: device,
             kind: ObjectKind::Device(DeviceKind::InterruptLine),
         });
         for cap in [dev, notification] {
-            self.audit.append(AuditEvent::CapabilityMinted {
+            self.audit_append(AuditEvent::CapabilityMinted {
                 cap,
                 holder: self.space_of(caller),
             });
@@ -6606,7 +6732,7 @@ impl BootstrapState {
             return Err(DeviceError::DeadDevice);
         }
         let irq = self.devices.find(id).and_then(|d| d.irq);
-        if !self.audit.can_append(1 + usize::from(irq.is_some())) {
+        if !self.audit_can_append(1 + usize::from(irq.is_some())) {
             return Err(DeviceError::AuditFull);
         }
         if !self.devices.remove(id) {
@@ -6619,12 +6745,12 @@ impl BootstrapState {
             {
                 self.exc_sources.entries[index] = None;
             }
-            self.audit.append(AuditEvent::ObjectDestroyed {
+            self.audit_append(AuditEvent::ObjectDestroyed {
                 object_id: source,
                 kind: ObjectKind::ExcSource,
             });
         }
-        self.audit.append(AuditEvent::ObjectDestroyed {
+        self.audit_append(AuditEvent::ObjectDestroyed {
             object_id: id,
             kind: ObjectKind::Device(if irq.is_some() {
                 DeviceKind::InterruptLine
@@ -6689,7 +6815,7 @@ impl BootstrapState {
         };
         let message_id = message.id;
         // timer_set/advance_time preflight the complete delivery before mutation.
-        self.audit.append(AuditEvent::MessageSent {
+        self.audit_append(AuditEvent::MessageSent {
             message_id,
             sender: KERNEL_ACTOR,
             receiver,
@@ -6697,7 +6823,7 @@ impl BootstrapState {
         if self.tasks.is_blocked_recv(receiver) {
             // 直投：写 pending 并把接收者从 `BlockedRecv` 迁到 `Ready`（§6.3 步骤 3）。
             let _ = self.set_pending_task(receiver, message);
-            self.audit.append(AuditEvent::MessageReceived {
+            self.audit_append(AuditEvent::MessageReceived {
                 message_id,
                 receiver,
             });
@@ -6721,7 +6847,7 @@ impl BootstrapState {
         let immediate = deadline <= self.now;
         // 审计预算：TimerSet + CapabilityMinted（+ 立即触发时的 TimerFired 与通知最多 3 条）。
         let audit_needed = 2 + if immediate { 4 } else { 0 };
-        if !self.audit.can_append(audit_needed) {
+        if !self.audit_can_append(audit_needed) {
             return Err(TimerError::AuditFull);
         }
         if immediate && !self.tasks.is_blocked_recv(caller) && self.ipc.count == MAX_MESSAGES {
@@ -6755,19 +6881,19 @@ impl BootstrapState {
             return Err(TimerError::CapacityExceeded);
         }
         // §10.2 成功动作 3：`TimerSet` 先于任何 `TimerFired`。
-        self.audit.append(AuditEvent::TimerSet {
+        self.audit_append(AuditEvent::TimerSet {
             timer_id: id,
             creator: caller,
             deadline,
         });
-        self.audit.append(AuditEvent::CapabilityMinted {
+        self.audit_append(AuditEvent::CapabilityMinted {
             cap: handle,
             holder: self.space_of(caller),
         });
         if immediate {
             // §10.2 成功动作 5：同一原子操作内追 `TimerFired` → 投递通知 → 以该 `MsgId` 进入 `Fired`。
             self.timer_stats.immediate_fired += 1;
-            self.audit.append(AuditEvent::TimerFired {
+            self.audit_append(AuditEvent::TimerFired {
                 timer_id: id,
                 deadline,
                 fired_at: self.now,
@@ -6802,7 +6928,7 @@ impl BootstrapState {
                 deadline,
                 recipient,
             } => {
-                if !self.audit.can_append(1) {
+                if !self.audit_can_append(1) {
                     return Err(TimerError::AuditFull);
                 }
                 let reason = TimerCancelReason::ByTask(caller);
@@ -6813,7 +6939,7 @@ impl BootstrapState {
                         reason,
                     };
                 }
-                self.audit.append(AuditEvent::TimerCancelled {
+                self.audit_append(AuditEvent::TimerCancelled {
                     timer_id: id,
                     reason,
                 });
@@ -6837,18 +6963,18 @@ impl BootstrapState {
             return Err(TimerError::InvalidTimer);
         };
         let pending = timer.state.is_pending();
-        if !self.audit.can_append(if pending { 2 } else { 1 }) {
+        if !self.audit_can_append(if pending { 2 } else { 1 }) {
             return Err(TimerError::AuditFull);
         }
         self.timers.remove(id);
         if pending {
             // §10.5：仍为 `Pending` 时先追 `TimerCancelled`，**不产生通知**。
-            self.audit.append(AuditEvent::TimerCancelled {
+            self.audit_append(AuditEvent::TimerCancelled {
                 timer_id: id,
                 reason: TimerCancelReason::ByTask(caller),
             });
         }
-        self.audit.append(AuditEvent::ObjectDestroyed {
+        self.audit_append(AuditEvent::ObjectDestroyed {
             object_id: id,
             kind: ObjectKind::Timer,
         });
@@ -6886,7 +7012,7 @@ impl BootstrapState {
         }
         let queued = due_count - direct;
         // Direct: TimerFired + MessageSent + state transition + MessageReceived.
-        if !self.audit.can_append(direct * 4 + queued * 2) {
+        if !self.audit_can_append(direct * 4 + queued * 2) {
             return Err(TimerError::AuditFull);
         }
         if self.ipc.count + queued > MAX_MESSAGES || !self.ipc.can_allocate_ids(due_count) {
@@ -6904,7 +7030,7 @@ impl BootstrapState {
             let recipient = timer.state.recipient();
             // §10.3 步骤 4/5：先追 `TimerFired`，再投递通知并取得 `MsgId`，Timer 以该 `MsgId`
             // 进入 `Fired`。（§6.3 保证同一消息的 `MessageSent` 先于 `MessageReceived`。）
-            self.audit.append(AuditEvent::TimerFired {
+            self.audit_append(AuditEvent::TimerFired {
                 timer_id: id,
                 deadline,
                 fired_at: new_now,
@@ -6942,12 +7068,12 @@ impl BootstrapState {
             if let Some(timer) = self.timers.find(id).copied() {
                 self.timers.remove(id);
                 if timer.state.is_pending() {
-                    self.audit.append(AuditEvent::TimerCancelled {
+                    self.audit_append_kernel(AuditEvent::TimerCancelled {
                         timer_id: id,
                         reason: TimerCancelReason::RecipientDestroyed,
                     });
                 }
-                self.audit.append(AuditEvent::ObjectDestroyed {
+                self.audit_append_kernel(AuditEvent::ObjectDestroyed {
                     object_id: id,
                     kind: ObjectKind::Timer,
                 });
@@ -7039,7 +7165,7 @@ impl BootstrapState {
         }
         let (revoked, revoked_count) = self.records.revoke_subtree(cap);
         let gate_loss = self.gate_cap_loss_plan(&revoked[..revoked_count], None);
-        if !self.preflight_gate_cap_loss(gate_loss, revoked_count, holder) {
+        if !self.preflight_gate_cap_loss(gate_loss, revoked_count, holder, false) {
             return Err(CapabilityPositionError::AuditFull);
         }
         for revoked_cap in revoked[..revoked_count].iter().copied() {
@@ -7083,7 +7209,7 @@ impl BootstrapState {
             return Err(CapabilityPositionError::HolderMismatch);
         }
         let gate_loss = self.gate_cap_loss_plan(&[cap], Some(to_task));
-        if !self.preflight_gate_cap_loss(gate_loss, 1, from_task) {
+        if !self.preflight_gate_cap_loss(gate_loss, 1, from_task, false) {
             return Err(CapabilityPositionError::AuditFull);
         }
         // 审计记录**实际**的源位置（内核持有的 cap 移交时 `from` 是 `HeldByKernel`）。
@@ -7093,7 +7219,7 @@ impl BootstrapState {
             .map(|position| position.location)
             .ok_or(CapabilityPositionError::NoSuchCapability)?;
         self.positions.move_to_task(cap, from_task, to_task)?;
-        self.audit.append(AuditEvent::CapabilityMoved {
+        self.audit_append(AuditEvent::CapabilityMoved {
             cap,
             from,
             to: CapabilityLocation::HeldByTask(to_task),
@@ -7128,12 +7254,12 @@ impl BootstrapState {
             return Err(CapabilityPositionError::StructuralCap);
         }
         let gate_loss = self.gate_cap_loss_plan(&handles[..count], None);
-        if !self.preflight_gate_cap_loss(gate_loss, count, task_id) {
+        if !self.preflight_gate_cap_loss(gate_loss, count, task_id, true) {
             return Err(CapabilityPositionError::AuditFull);
         }
         for cap in handles[..count].iter().copied() {
             self.retire_capability(cap);
-            self.audit.append(AuditEvent::CapabilityDropped { cap });
+            self.audit_append(AuditEvent::CapabilityDropped { cap });
         }
         self.commit_gate_cap_loss(gate_loss);
         Ok(count)
@@ -7148,7 +7274,7 @@ impl BootstrapState {
             ..INTERNAL_TASK_ROOT_SLOT_BASE + INTERNAL_TASK_ROOT_SLOT_COUNT)
             .find(|slot| self.slots.slot_free(*slot))
             .ok_or(TaskError::CapacityExceeded)?;
-        if !self.audit.can_append(1) {
+        if !self.audit_can_append(1) {
             return Err(TaskError::AuditFull);
         }
         self.tasks.create(task_id)?;
@@ -7190,7 +7316,7 @@ impl BootstrapState {
 
     /// §8.4 步骤 3 + §13.1：`Ready → Running` 并追加 `TaskStateChanged`。
     pub fn schedule_task(&mut self, task_id: u32) -> Result<(), TaskError> {
-        if self.gate_audit_diagnostic().is_some() || !self.audit.can_append(1) {
+        if self.gate_audit_diagnostic().is_some() || !self.audit_can_append(1) {
             return Err(TaskError::AuditFull);
         }
         self.tasks.schedule(task_id)?;
@@ -7200,7 +7326,7 @@ impl BootstrapState {
 
     /// §8.4 + §13.1：`Running → Ready`（协作让出）并追加 `TaskStateChanged`。
     pub fn yield_task(&mut self, task_id: u32) -> Result<(), TaskError> {
-        if self.gate_audit_diagnostic().is_some() || !self.audit.can_append(1) {
+        if self.gate_audit_diagnostic().is_some() || !self.audit_can_append(1) {
             return Err(TaskError::AuditFull);
         }
         self.tasks.yield_task(task_id)?;
@@ -7210,7 +7336,7 @@ impl BootstrapState {
 
     /// §8.2/§12.9 + §13.1：`Running|Ready → BlockedRecv` 并追加 `TaskStateChanged`。
     pub fn block_recv_task(&mut self, task_id: u32) -> Result<(), TaskError> {
-        if !self.audit.can_append(1) {
+        if !self.audit_can_append(1) {
             return Err(TaskError::AuditFull);
         }
         self.tasks.block_recv(task_id)?;
@@ -7223,7 +7349,7 @@ impl BootstrapState {
         if !self.tasks.is_blocked_recv(task_id) {
             return Ok(());
         }
-        if !self.audit.can_append(1) {
+        if !self.audit_can_append(1) {
             return Err(TaskError::AuditFull);
         }
         self.tasks.wake_recv(task_id)?;
@@ -7234,7 +7360,7 @@ impl BootstrapState {
     /// §12.9 pending 直投：写 pending 并在 `BlockedRecv` 时唤醒（§13.1 记 `→ Ready`）。
     pub fn set_pending_task(&mut self, task_id: u32, message: IpcMessage) -> Result<(), TaskError> {
         let wakes = self.tasks.is_blocked_recv(task_id);
-        if wakes && !self.audit.can_append(1) {
+        if wakes && !self.audit_can_append(1) {
             return Err(TaskError::AuditFull);
         }
         self.tasks.set_pending(task_id, message)?;
@@ -7381,7 +7507,7 @@ impl BootstrapState {
         let gate_loss = self.gate_cap_loss_plan(&req.initial_caps, Some(new_id));
         // Manager mint, self/root derivations, TaskCreated, transfers and any
         // resulting Gate orphaning must all fit before allocating page tables.
-        if !self.preflight_gate_cap_loss(gate_loss, 4 + initial_count, caller) {
+        if !self.preflight_gate_cap_loss(gate_loss, 4 + initial_count, caller, false) {
             return Err(TaskCreateError::AuditFull);
         }
         if self.processes.count == MAX_PROCESSES {
@@ -7483,7 +7609,7 @@ impl BootstrapState {
         };
         // §8.1 动作 8 + §13.1：铸造即追加 `CapabilityMinted`（`mint_root_capability` 只
         // `can_append(1)` 预留额度、由调用者补发——与 `ns_create` 同模式）。
-        self.audit.append(AuditEvent::CapabilityMinted {
+        self.audit_append(AuditEvent::CapabilityMinted {
             cap: manager_cap,
             holder: self.space_of(caller),
         });
@@ -7525,7 +7651,7 @@ impl BootstrapState {
             self.positions
                 .move_to_task(cap, self.space_of(caller), new_id)
                 .expect("initial capabilities validated before Task creation");
-            self.audit.append(AuditEvent::CapabilityMoved {
+            self.audit_append(AuditEvent::CapabilityMoved {
                 cap,
                 from,
                 to: CapabilityLocation::HeldByTask(new_id),
@@ -7535,7 +7661,7 @@ impl BootstrapState {
         if let Some(process) = self.create_process(new_id) {
             self.attach_thread(process, new_id);
         }
-        self.audit.append(AuditEvent::TaskCreated {
+        self.audit_append(AuditEvent::TaskCreated {
             task_id: new_id,
             generation: self.tasks.find(new_id).expect("created task").generation,
         });
@@ -7699,7 +7825,7 @@ impl BootstrapState {
                         gate_audit::Operation::Destroy,
                     )
                     .is_err())
-            || !self.audit.can_append(cost)
+            || !self.audit_can_append(cost)
         {
             return Err(TaskError::AuditFull);
         }
@@ -7819,7 +7945,7 @@ impl BootstrapState {
         if crate::sched::kernel_resume_frame(task_id).is_some() {
             return Err(ExcResumeError::FramePending);
         }
-        if !self.audit.can_append(1) {
+        if !self.audit_can_append(1) {
             return Err(ExcResumeError::AuditFull);
         }
         // 预检已全部通过，此后不再有失败点。
@@ -7827,7 +7953,7 @@ impl BootstrapState {
             .resume_faulted(task_id)
             .map_err(|_| ExcResumeError::NoSuchTask)?;
         crate::sched::set_kernel_resume_frame(task_id, frame);
-        self.audit.append(AuditEvent::TaskResumed { task_id });
+        self.audit_append(AuditEvent::TaskResumed { task_id });
         Ok(())
     }
 
@@ -7951,7 +8077,7 @@ impl BootstrapState {
         if self.space_of(task_id) != task_id {
             let cap = self.tasks.find(task_id).expect("task exists").self_cap;
             if !cap.is_zero() && self.holder_of(cap) == Some(self.space_of(task_id)) {
-                self.drop_capability(task_id, cap)
+                self.drop_capability_inner(task_id, cap, true)
                     .map_err(|_| TaskError::NoSuchTask)?;
             }
         }
@@ -7970,7 +8096,7 @@ impl BootstrapState {
         }
         self.exc_sources.remove_subscriber(task_id);
         for source_id in sources[..source_count].iter().copied() {
-            self.audit.append(AuditEvent::ExcUnsubscribed {
+            self.audit_append_kernel(AuditEvent::ExcUnsubscribed {
                 source_id,
                 task: task_id,
             });
@@ -7985,7 +8111,7 @@ impl BootstrapState {
             if !cap.is_zero() && !self.retired_capability(cap) {
                 self.retire_capability(cap);
                 // §8.2 步骤 3/9：消息内 Capability 的位置被删除 → 追加丢弃事件。
-                self.audit.append(AuditEvent::CapabilityDropped { cap });
+                self.audit_append_kernel(AuditEvent::CapabilityDropped { cap });
             }
         }
         // §8.2 步骤 5：清理以该 Task 为 recipient 的全部 Timer（`Pending` 先记
@@ -8001,14 +8127,14 @@ impl BootstrapState {
         // M15a-2：把该 Task 从所有 WaitObject 的等待队列移除。
         self.detach_waiter(task_id);
         for message_id in dropped_message_ids[..dropped_count].iter().copied() {
-            self.audit.append(AuditEvent::MessageDropped { message_id });
+            self.audit_append_kernel(AuditEvent::MessageDropped { message_id });
         }
         if let Some(message) = pending_message {
-            self.audit.append(AuditEvent::MessageDropped {
+            self.audit_append_kernel(AuditEvent::MessageDropped {
                 message_id: message.id,
             });
         }
-        self.audit.append(AuditEvent::TaskDestroyed {
+        self.audit_append_kernel(AuditEvent::TaskDestroyed {
             task_id,
             generation: self
                 .tasks
@@ -8098,7 +8224,7 @@ impl BootstrapState {
             None
         };
         let gate_loss = self.gate_cap_loss_plan(capability_ids, destination);
-        if !self.preflight_gate_cap_loss(gate_loss, audit_events, sender) {
+        if !self.preflight_gate_cap_loss(gate_loss, audit_events, sender, false) {
             return Err(IpcError::AuditFull);
         }
         let message = IpcMessage {
@@ -8115,7 +8241,7 @@ impl BootstrapState {
         };
         // §6.3: the send linearization event precedes cap moves and receiver wake.
         // Authorization, positions, IDs, queue and the full audit budget are checked above.
-        self.audit.append(AuditEvent::MessageSent {
+        self.audit_append(AuditEvent::MessageSent {
             message_id: message.id,
             sender,
             receiver,
@@ -8128,7 +8254,7 @@ impl BootstrapState {
                     .map_err(|_| IpcError::CapabilityHolderMismatch)?;
                 // §13.1：位置变化必须追加 `CapabilityMoved`（直投：`HeldBy(sender)` → `HeldBy(receiver)`）。
                 if let Some(from) = from {
-                    self.audit.append(AuditEvent::CapabilityMoved {
+                    self.audit_append(AuditEvent::CapabilityMoved {
                         cap,
                         from,
                         to: CapabilityLocation::HeldByTask(self.space_of(receiver)),
@@ -8137,7 +8263,7 @@ impl BootstrapState {
             }
             self.set_pending_task(receiver, message)
                 .map_err(|_| IpcError::NoSuchTask)?;
-            self.audit.append(AuditEvent::MessageReceived {
+            self.audit_append(AuditEvent::MessageReceived {
                 message_id: message.id,
                 receiver,
             });
@@ -8149,7 +8275,7 @@ impl BootstrapState {
                     .map_err(|_| IpcError::CapabilityHolderMismatch)?;
                 // §13.1：位置变化必须追加 `CapabilityMoved`（排队：`HeldBy(sender)` → `InMessage`）。
                 if let Some(from) = from {
-                    self.audit.append(AuditEvent::CapabilityMoved {
+                    self.audit_append(AuditEvent::CapabilityMoved {
                         cap,
                         from,
                         to: CapabilityLocation::InMessage(message.id),
@@ -8170,7 +8296,7 @@ impl BootstrapState {
         if let Some(message) = self.tasks.take_pending(receiver) {
             return Ok(message);
         }
-        if !self.audit.can_append(1 + MAX_MESSAGE_CAPABILITIES) {
+        if !self.audit_can_append(1 + MAX_MESSAGE_CAPABILITIES) {
             return Err(IpcError::AuditFull);
         }
         // STAB-3：在出队前验证所有活动 token 的位置；失败不得丢掉消息。
@@ -8203,14 +8329,14 @@ impl BootstrapState {
                     }
                     // §13.1：位置变化必须追加 `CapabilityMoved`（接收：`InMessage` → `HeldBy(receiver)`）。
                     if let Some(from) = from {
-                        self.audit.append(AuditEvent::CapabilityMoved {
+                        self.audit_append(AuditEvent::CapabilityMoved {
                             cap,
                             from,
                             to: CapabilityLocation::HeldByTask(self.space_of(receiver)),
                         });
                     }
                 }
-                self.audit.append(AuditEvent::MessageReceived {
+                self.audit_append(AuditEvent::MessageReceived {
                     message_id: message.id,
                     receiver,
                 });
@@ -8392,7 +8518,7 @@ impl BootstrapState {
         let index = self
             .reusable_segment_index()
             .ok_or(MemsegError::CapacityExceeded)?;
-        if !self.audit.can_append(1) {
+        if !self.audit_can_append(1) {
             return Err(MemsegError::AuditFull);
         }
         // STAB-4f：物理帧归属在创建时快照。用户可见 Segment 计入创建者域，
@@ -8482,7 +8608,7 @@ impl BootstrapState {
         );
         self.segment_count = self.segment_count.max(index + 1);
         self.private_exec_segments &= !(1 << index);
-        self.audit.append(AuditEvent::ObjectCreated {
+        self.audit_append(AuditEvent::ObjectCreated {
             object_id: id,
             kind: ObjectKind::Segment,
         });
@@ -8515,7 +8641,7 @@ impl BootstrapState {
         if !crate::frames::free_frames().is_ok_and(|free| free >= page_count) {
             return Err(MemsegError::NoMemory);
         }
-        if !self.audit.can_append(2) {
+        if !self.audit_can_append(2) {
             return Err(MemsegError::AuditFull);
         }
         let slot = self
@@ -9272,7 +9398,7 @@ impl BootstrapState {
             }
             va += crate::mem::FRAME_SIZE;
         }
-        if !self.audit.can_append(1) {
+        if !self.audit_can_append(1) {
             return Err(MemsegError::AuditFull);
         }
         // 第二遍：原子提交——逻辑访问集与叶 PTE 同步改写。
@@ -9308,7 +9434,7 @@ impl BootstrapState {
         }
         // STAB-1b：保护变化必须在共享该叶的其它 CPU 上生效后才返回。
         crate::tlb::shootdown_range(root_phys, target_base, page_count);
-        self.audit.append(AuditEvent::VspaceProtChanged {
+        self.audit_append(AuditEvent::VspaceProtChanged {
             task_id,
             base: target_base,
             page_count: page_count as u32,
@@ -9332,7 +9458,7 @@ impl BootstrapState {
         offset: u64,
     ) -> Result<(), MemsegError> {
         let task = self.check_unmap(caller, cap, base, pages)?;
-        if !self.audit.can_append(1) {
+        if !self.audit_can_append(1) {
             return Err(MemsegError::AuditFull);
         }
         let map = |phys| crate::mem::phys_to_virt(phys, offset);
@@ -9361,7 +9487,7 @@ impl BootstrapState {
         }
         // STAB-1b：可访问性变化同样要覆盖共享 root 的其它 CPU。
         crate::tlb::shootdown_range(root, base, pages);
-        self.audit.append(AuditEvent::VspaceAccessEnabled {
+        self.audit_append(AuditEvent::VspaceAccessEnabled {
             task_id: task,
             base,
             page_count: pages as u32,
@@ -9414,7 +9540,7 @@ impl BootstrapState {
         if self.vspace.references_segment(seg_id) {
             return Err(MemsegError::StillMapped);
         }
-        if !self.audit.can_append(1) {
+        if !self.audit_can_append(1) {
             return Err(MemsegError::AuditFull);
         }
         let mut found = None;
@@ -9444,7 +9570,7 @@ impl BootstrapState {
             }),
         );
         self.private_exec_segments &= !(1 << index);
-        self.audit.append(AuditEvent::ObjectDestroyed {
+        self.audit_append(AuditEvent::ObjectDestroyed {
             object_id: seg_id,
             kind: ObjectKind::Segment,
         });
@@ -10469,6 +10595,55 @@ pub fn time_now() -> Option<Instant> {
 }
 
 impl BootstrapState {
+    /// DG-3：当前上下文的审计域——本 CPU 正在服务/被中断的 Task 的能力空间。
+    ///
+    /// 内核上下文与越界/未知 id 归 `KERNEL_ACTOR`（域 0，不受域预算限制）。
+    /// 中断发生在用户 syscall 内时沿用被中断任务的域；该简化在 DG-3 契约登记。
+    fn audit_domain(&self) -> u32 {
+        #[cfg(test)]
+        if let Some(domain) = test_audit_domain() {
+            return domain;
+        }
+        let task = crate::cpu::local::current_task();
+        if task == 0 {
+            return KERNEL_ACTOR;
+        }
+        let space = self.space_of(task);
+        if (space as usize) < MAX_TASKS {
+            space
+        } else {
+            KERNEL_ACTOR
+        }
+    }
+
+    /// DG-3：按当前审计域做容量预检（域预算 + 全局保留）。
+    ///
+    /// 存在内核预留（prepared fork 事务）时只按全局上限预检：预留已覆盖该事务
+    /// 的追加，取消/回收路径不得被用户域预算或内核保留拒绝。
+    fn audit_can_append(&self, count: usize) -> bool {
+        if self.audit.reserved != 0 {
+            return self.audit.can_append(count);
+        }
+        self.audit.can_append_for(self.audit_domain(), count)
+    }
+
+    /// DG-3：按当前审计域追加并记账。
+    fn audit_append(&mut self, event: AuditEvent) {
+        let domain = self.audit_domain();
+        self.audit.append_for(domain, event);
+    }
+
+    /// DG-3：内核回收/取消事务的审计预检——只受全局 fail-stop 上限。
+    /// 这些事件由预留或内核清理产生，不得被用户域预算/内核保留阻塞。
+    fn audit_can_append_kernel(&self, count: usize) -> bool {
+        self.audit.can_append(count)
+    }
+
+    /// DG-3：内核回收/取消事务的追加，记入内核域 0。
+    fn audit_append_kernel(&mut self, event: AuditEvent) {
+        self.audit.append_for(KERNEL_ACTOR, event);
+    }
+
     /// M15b-2：Task 的能力空间代表（同 Process 的线程共享 leader 的 holder）。
     pub fn space_of(&self, task_id: u32) -> u32 {
         self.tasks
@@ -10770,7 +10945,7 @@ impl BootstrapState {
             .register(handle, child)
             .map_err(|_| ThreadError::CapacityExceeded)?;
         self.append_capability_history(record);
-        self.audit.append(AuditEvent::CapabilityForkInherited {
+        self.audit_append(AuditEvent::CapabilityForkInherited {
             cap: handle,
             source,
             child,
@@ -10879,7 +11054,7 @@ impl BootstrapState {
         if stack_top < 0x1000 || stack_top & 0x7 != 0 || stack_top >> 47 != 0 {
             return Err(ThreadError::InvalidStack);
         }
-        if !self.audit.can_append(4) {
+        if !self.audit_can_append(4) {
             return Err(ThreadError::AuditFull);
         }
         if !self.space_task_headroom(self.space_of(caller)) {
@@ -10914,7 +11089,7 @@ impl BootstrapState {
             let _ = self.tasks.remove(new_id);
             return Err(ThreadError::CapacityExceeded);
         }
-        self.audit.append(AuditEvent::TaskCreated {
+        self.audit_append(AuditEvent::TaskCreated {
             task_id: new_id,
             generation: self.tasks.find(new_id).expect("created task").generation,
         });
@@ -10930,7 +11105,7 @@ impl BootstrapState {
             .find_mut(thread)
             .ok_or(ThreadError::InvalidCaller)?
             .self_cap = cap;
-        self.audit.append(AuditEvent::CapabilityMinted {
+        self.audit_append(AuditEvent::CapabilityMinted {
             cap,
             holder: self.space_of(thread),
         });
@@ -10949,7 +11124,7 @@ impl BootstrapState {
                 .expect("thread rollback audit preflight");
         }
         self.detach_thread(thread);
-        self.audit.append(AuditEvent::TaskDestroyed {
+        self.audit_append(AuditEvent::TaskDestroyed {
             task_id: thread,
             generation: task.generation,
         });
@@ -11251,7 +11426,7 @@ impl BootstrapState {
         position.location = CapabilityLocation::HeldByKernel;
         self.private_exec_segments |= 1 << index;
         EXEC_STAGED.fetch_and(!(1 << index), core::sync::atomic::Ordering::SeqCst);
-        self.audit.append(AuditEvent::CapabilityMoved {
+        self.audit_append(AuditEvent::CapabilityMoved {
             cap,
             from,
             to: CapabilityLocation::HeldByKernel,
@@ -11484,11 +11659,11 @@ impl BootstrapState {
             .mint_root_capability(parent, MANAGER_TASK_RIGHTS, ObjectRef::Task(child))
             .expect("prepared fork authority preflight");
         self.tasks.find_mut(child).expect("created child").status = TaskStatus::Prepared;
-        self.audit.append(AuditEvent::CapabilityMinted {
+        self.audit_append(AuditEvent::CapabilityMinted {
             cap: ticket,
             holder: parent,
         });
-        self.audit.append(AuditEvent::ForkPrepared {
+        self.audit_append(AuditEvent::ForkPrepared {
             parent,
             child,
             ticket,
@@ -11542,7 +11717,7 @@ impl BootstrapState {
         self.audit.release_reservation(tx.audit_budget);
         PREPARED_FORKS.set(self.prepared_forks, child as usize, None);
         self.tasks.find_mut(child).expect("prepared child").status = TaskStatus::Ready;
-        self.audit.append(AuditEvent::ForkPublished { child });
+        self.audit_append(AuditEvent::ForkPublished { child });
         crate::fork_tx::forget(parent);
         Ok(child)
     }
@@ -11594,14 +11769,14 @@ impl BootstrapState {
         }
         self.tasks.remove(child);
         if self.holder_of(tx.ticket) == Some(self.space_of(tx.parent)) {
-            self.drop_capability(tx.parent, tx.ticket)
+            self.drop_capability_inner(tx.parent, tx.ticket, true)
                 .map_err(|_| TaskError::NoSuchTask)?;
         }
         if tx.root != 0 {
             crate::sched::clear_task(child);
         }
         crate::fork_tx::restore(tx.parent, offset);
-        self.audit.append(AuditEvent::ForkAborted { child });
+        self.audit_append_kernel(AuditEvent::ForkAborted { child });
         Ok(())
     }
 
@@ -11673,7 +11848,7 @@ impl BootstrapState {
         let self_root = self
             .mint_root_capability(new_id, MANAGER_TASK_RIGHTS, ObjectRef::Task(new_id))
             .expect("fork admission reserved root token");
-        self.audit.append(AuditEvent::CapabilityMinted {
+        self.audit_append(AuditEvent::CapabilityMinted {
             cap: self_root,
             holder: new_id,
         });
@@ -11693,7 +11868,7 @@ impl BootstrapState {
                 let token = self
                     .derive_capability_to_holder(new_id, self_root, rights, new_id)
                     .expect("fork admission reserved self token");
-                self.audit.append(AuditEvent::CapabilityForkRebound {
+                self.audit_append(AuditEvent::CapabilityForkRebound {
                     cap: token,
                     source,
                     child: new_id,
@@ -11719,7 +11894,7 @@ impl BootstrapState {
         self.retire_capability(self_root);
         self.audit
             .append(AuditEvent::CapabilityDropped { cap: self_root });
-        self.audit.append(AuditEvent::TaskCreated {
+        self.audit_append(AuditEvent::TaskCreated {
             task_id: new_id,
             generation: self.tasks.find(new_id).expect("created task").generation,
         });
@@ -11742,9 +11917,9 @@ impl BootstrapState {
         }
         for cap in held[..count].iter().copied() {
             self.retire_capability(cap);
-            self.audit.append(AuditEvent::CapabilityDropped { cap });
+            self.audit_append(AuditEvent::CapabilityDropped { cap });
         }
-        self.audit.append(AuditEvent::TaskDestroyed {
+        self.audit_append(AuditEvent::TaskDestroyed {
             task_id: child,
             generation: self
                 .tasks
@@ -11790,7 +11965,7 @@ impl BootstrapState {
             .flatten()
             .filter(|t| process.waiters & (1 << t.id) != 0 && t.status == TaskStatus::BlockedWait)
             .count();
-        if !self.audit.can_append(count) {
+        if !self.audit_can_append(count) {
             return Err(TaskError::AuditFull);
         }
         let mut wakes = WaitWake::empty();
@@ -11810,7 +11985,7 @@ impl BootstrapState {
                     task.status = TaskStatus::Ready;
                     task.waiting_process = None;
                     wakes.push(task_id, WaitResultCode::Satisfied);
-                    self.audit.append(AuditEvent::TaskStateChanged {
+                    self.audit_append(AuditEvent::TaskStateChanged {
                         task_id,
                         status: TaskStatus::Ready,
                     });
@@ -11930,7 +12105,7 @@ impl BootstrapState {
         {
             return Err(WaitError::CapacityExceeded);
         }
-        if !self.audit.can_append(3) {
+        if !self.audit_can_append(3) {
             return Err(WaitError::AuditFull);
         }
         let id = self
@@ -11950,11 +12125,11 @@ impl BootstrapState {
         }) {
             return Err(WaitError::CapacityExceeded);
         }
-        self.audit.append(AuditEvent::ObjectCreated {
+        self.audit_append(AuditEvent::ObjectCreated {
             object_id: id,
             kind: ObjectKind::WaitObject,
         });
-        self.audit.append(AuditEvent::CapabilityMinted {
+        self.audit_append(AuditEvent::CapabilityMinted {
             cap: handle,
             holder: self.space_of(caller),
         });
@@ -11990,7 +12165,7 @@ impl BootstrapState {
             .ok_or(WaitError::InvalidGeneration)?;
         let generation = object.generation;
         self.wait_objects.write(object);
-        self.audit.append(AuditEvent::WaitSignaled {
+        self.audit_append(AuditEvent::WaitSignaled {
             object_id: id,
             generation,
         });
@@ -12038,7 +12213,7 @@ impl BootstrapState {
 
     /// 把一个等待者从所有等待队列移除、清空请求、改 Ready 并记录结果。
     fn wake_waiter(&mut self, task_id: u32, result: WaitResultCode) -> bool {
-        if !self.audit.can_append(1) {
+        if !self.audit_can_append(1) {
             return false;
         }
         let Some(task) = self.tasks.find_mut(task_id) else {
@@ -12091,7 +12266,7 @@ impl BootstrapState {
         if self.tasks.status_of(task_id) != Some(TaskStatus::Running) {
             return Err(TaskError::NotRunning);
         }
-        if !self.audit.can_append(1) {
+        if !self.audit_can_append(1) {
             return Err(TaskError::AuditFull);
         }
         self.tasks.find_mut(task_id).expect("running task").status = TaskStatus::BlockedWait;
@@ -12108,7 +12283,7 @@ impl BootstrapState {
         {
             return Ok(false);
         }
-        if !self.audit.can_append(1) {
+        if !self.audit_can_append(1) {
             return Err(TaskError::AuditFull);
         }
         let waiting = task.waiting_process;
@@ -12174,7 +12349,7 @@ impl BootstrapState {
         if deadline <= now {
             return Ok(WaitOutcome::TimedOut);
         }
-        if !self.audit.can_append(1) {
+        if !self.audit_can_append(1) {
             return Err(WaitError::AuditFull);
         }
         let task = self
@@ -12272,7 +12447,7 @@ impl BootstrapState {
                 return Err(WaitError::CapacityExceeded);
             }
         }
-        if !self.audit.can_append(1) {
+        if !self.audit_can_append(1) {
             return Err(WaitError::AuditFull);
         }
         let entries = [
@@ -12337,7 +12512,7 @@ impl BootstrapState {
             }
         }
         self.wait_objects.remove(id).ok_or(WaitError::TargetDead)?;
-        self.audit.append(AuditEvent::ObjectDestroyed {
+        self.audit_append(AuditEvent::ObjectDestroyed {
             object_id: id,
             kind: ObjectKind::WaitObject,
         });
@@ -13471,6 +13646,60 @@ mod tests {
         }
     }
 
+    /// DG-3：域预算只拒绝耗尽的域；全局保留保证内核域用户域满后仍能追加。
+    #[test]
+    fn audit_domain_budget_and_kernel_reserve_isolate_domains() {
+        let mut state = fresh_state();
+        let event = AuditEvent::MessageSent {
+            message_id: 1,
+            sender: 0,
+            receiver: 0,
+        };
+        let index = state.audit.domain_index(2);
+        super::AUDIT_DOMAIN_ARENA.with_mut(|arena| {
+            arena[index] = (super::AUDIT_DOMAIN_LIMIT - 1) as u16;
+        });
+        assert!(state.audit.can_append_for(2, 1));
+        assert!(!state.audit.can_append_for(2, 2));
+        assert!(state.audit.can_append_for(3, 1));
+        state.audit.append_for(2, event);
+        assert_eq!(state.audit.domain_used(2), super::AUDIT_DOMAIN_LIMIT);
+        assert!(!state.audit.can_append_for(2, 1));
+        // 域 3 与内核域不受域 2 耗尽影响。
+        state.audit.append_for(3, event);
+        assert_eq!(state.audit.domain_used(3), 1);
+
+        // 用户域合计到达全局保留线：只拒绝用户域，内核域仍有保留余量。
+        state.audit.count = super::MAX_AUDIT_EVENTS - super::AUDIT_KERNEL_RESERVE;
+        assert!(!state.audit.can_append_for(3, 1));
+        assert!(state.audit.can_append_for(super::KERNEL_ACTOR, 1));
+        state.audit.append_for(super::KERNEL_ACTOR, event);
+        assert_eq!(
+            state.audit.count,
+            super::MAX_AUDIT_EVENTS - super::AUDIT_KERNEL_RESERVE + 1
+        );
+    }
+
+    /// DG-3：审计域取本 CPU 当前任务的能力空间；无任务/越界归内核域 0。
+    #[test]
+    fn audit_domain_tracks_the_current_task_space() {
+        let _serial = super::audit_domain_test_lock();
+        super::set_test_audit_domain(None);
+        let state = fresh_state();
+        let current = crate::cpu::local::current_task();
+        let expected = if current == 0 {
+            super::KERNEL_ACTOR
+        } else {
+            let space = state.space_of(current);
+            if (space as usize) < super::MAX_TASKS {
+                space
+            } else {
+                super::KERNEL_ACTOR
+            }
+        };
+        assert_eq!(state.audit_domain(), expected);
+    }
+
     #[test]
     fn audit_trace_reconstructs_parent_and_position_without_mutating() {
         let mut state = fresh_state();
@@ -14474,6 +14703,8 @@ mod tests {
 
     #[test]
     fn ipc_audit_order_matches_send_move_wake_receive_at_exact_capacity() {
+        let _serial = super::audit_domain_test_lock();
+        let _domain = super::KernelAuditDomain::enter();
         for direct in [false, true] {
             for cap_count in 0..=super::MAX_MESSAGE_CAPABILITIES {
                 let mut state = fresh_state();
@@ -14590,6 +14821,8 @@ mod tests {
 
     #[test]
     fn exception_audit_order_and_capacity_cover_direct_and_queued_delivery() {
+        let _serial = super::audit_domain_test_lock();
+        let _domain = super::KernelAuditDomain::enter();
         for direct in [false, true] {
             let mut state = exc_state();
             state.create_task(2).unwrap();
@@ -14644,6 +14877,8 @@ mod tests {
 
     #[test]
     fn timer_audit_order_and_capacity_cover_immediate_and_deferred_delivery() {
+        let _serial = super::audit_domain_test_lock();
+        let _domain = super::KernelAuditDomain::enter();
         for immediate in [false, true] {
             for direct in [false, true] {
                 let mut state = fresh_state();

@@ -80,7 +80,7 @@ impl BootstrapState {
     }
 
     fn audit_completion(&mut self, object: WaitObject, action: Action) {
-        self.audit.append(AuditEvent::Completion {
+        self.audit_append(AuditEvent::Completion {
             object: object.id,
             owner: object.completion_owner.expect("private completion"),
             generation: object.generation,

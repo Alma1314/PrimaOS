@@ -97,7 +97,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（309）
+## report（310）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -396,6 +396,7 @@
 | [DG-0：消除 COW↔State 锁序反转](../superpowers/reports/2026-12-03-dg0-lock-order.md) | current | `docs/superpowers/reports/2026-12-03-dg0-lock-order.md` |
 | [DG-1：统一时间基座、TLB 期限与注入模型](../superpowers/reports/2026-12-03-dg1-time-base.md) | current | `docs/superpowers/reports/2026-12-03-dg1-time-base.md` |
 | [DG-2：完整撤销的完成点、结算与重启重新授权](../superpowers/reports/2026-12-03-dg2-complete-revocation.md) | current | `docs/superpowers/reports/2026-12-03-dg2-complete-revocation.md` |
+| [DG-3-1：审计域预算与内核保留（方案 A 首片）](../superpowers/reports/2026-12-03-dg3-audit-domain-budget.md) | current | `docs/superpowers/reports/2026-12-03-dg3-audit-domain-budget.md` |
 | [STAB-1l：跨任务输出 COW 的远程失效](../superpowers/reports/2026-12-03-stab1l-output-cow-shootdown.md) | current | `docs/superpowers/reports/2026-12-03-stab1l-output-cow-shootdown.md` |
 | [STAB-1m：退休根在 CPU 仍持有时的滞留负例](../superpowers/reports/2026-12-03-stab1m-retired-root-hold.md) | current | `docs/superpowers/reports/2026-12-03-stab1m-retired-root-hold.md` |
 | [STAB-1n：终止位对发布与唤醒的门控](../superpowers/reports/2026-12-03-stab1n-termination-gate.md) | current | `docs/superpowers/reports/2026-12-03-stab1n-termination-gate.md` |

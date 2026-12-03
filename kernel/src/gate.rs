@@ -420,7 +420,7 @@ impl BootstrapState {
         result: u64,
     ) -> Result<(), Error> {
         self.preflight_gate_control(caller)?;
-        self.audit.append(AuditEvent::GateControlRejected {
+        self.audit_append(AuditEvent::GateControlRejected {
             caller,
             caller_cookie: self.task_cookie(caller).unwrap_or(0),
             number,
@@ -628,7 +628,7 @@ impl BootstrapState {
                     ObjectRef::Task(child),
                 )
                 .map_err(|_| Error::Capacity)?;
-            self.audit.append(AuditEvent::CapabilityMinted {
+            self.audit_append(AuditEvent::CapabilityMinted {
                 cap: manager,
                 holder: self.space_of(service),
             });
@@ -639,7 +639,7 @@ impl BootstrapState {
                     .expect("spawn rollback budget");
                 return Err(error);
             }
-            self.audit.append(AuditEvent::GateThreadSpawned {
+            self.audit_append(AuditEvent::GateThreadSpawned {
                 gate: gate.id,
                 request: request.id,
                 service_cookie: gate.service_cookie,
@@ -741,7 +741,7 @@ impl BootstrapState {
                     ObjectRef::Task(child),
                 )
                 .map_err(|_| Error::Capacity)?;
-            self.audit.append(AuditEvent::CapabilityMinted {
+            self.audit_append(AuditEvent::CapabilityMinted {
                 cap: manager,
                 holder: self.space_of(service),
             });
@@ -750,7 +750,7 @@ impl BootstrapState {
                     .expect("fork rollback budget");
                 return Err(error);
             }
-            self.audit.append(AuditEvent::GateTaskForked {
+            self.audit_append(AuditEvent::GateTaskForked {
                 request: request.id,
                 service_cookie: self.task_cookie(service).unwrap(),
                 parent_cookie: request.client_cookie,
@@ -802,7 +802,7 @@ impl BootstrapState {
         let mut binding = tables.binding(request.binding).unwrap();
         binding.root = crate::sched::root_identity(request.client);
         tables.set_binding(request.binding, Some(binding));
-        self.audit.append(AuditEvent::GateImageReplaced {
+        self.audit_append(AuditEvent::GateImageReplaced {
             request: request.id,
             service_cookie: self.task_cookie(service).unwrap(),
             task_cookie: request.client_cookie,
@@ -850,11 +850,11 @@ impl BootstrapState {
                 ObjectRef::Task(target),
             )
             .expect("context authority capacity preflighted");
-        self.audit.append(AuditEvent::CapabilityMinted {
+        self.audit_append(AuditEvent::CapabilityMinted {
             cap: context,
             holder: self.space_of(caller),
         });
-        self.audit.append(AuditEvent::TaskContextGranted {
+        self.audit_append(AuditEvent::TaskContextGranted {
             caller,
             manager,
             context,
@@ -984,7 +984,7 @@ impl BootstrapState {
             let cap = self
                 .mint_root_capability(caller, GATE_ROOT_RIGHTS, ObjectRef::Gate(gate))
                 .expect("attach preflighted capability capacity");
-            self.audit.append(AuditEvent::CapabilityMinted {
+            self.audit_append(AuditEvent::CapabilityMinted {
                 cap,
                 holder: self.space_of(caller),
             });
@@ -1008,7 +1008,7 @@ impl BootstrapState {
             });
             tables.next_gate += 1;
             tables.gate_count += 1;
-            self.audit.append(AuditEvent::GateCreated {
+            self.audit_append(AuditEvent::GateCreated {
                 gate,
                 service: caller,
                 service_cookie: caller_cookie,
@@ -1037,7 +1037,7 @@ impl BootstrapState {
         record.shared_root |= shared;
         tables.write(record);
         self.save_gate_tables(tables);
-        self.audit.append(AuditEvent::GateAttached {
+        self.audit_append(AuditEvent::GateAttached {
             gate,
             client,
             client_cookie,
@@ -1081,7 +1081,7 @@ impl BootstrapState {
             // request. Preserve its caller and raw arguments before the result.
             self.preflight_gate_audit(2, binding.cookie, gate_audit::Operation::Trap)
                 .map_err(|_| Error::AuditFull)?;
-            self.audit.append(AuditEvent::GateTrapped {
+            self.audit_append(AuditEvent::GateTrapped {
                 gate: gate.id,
                 request: 0,
                 client_cookie: binding.cookie,
@@ -1089,7 +1089,7 @@ impl BootstrapState {
                 args,
                 flags,
             });
-            self.audit.append(AuditEvent::GateTerminated {
+            self.audit_append(AuditEvent::GateTerminated {
                 gate: gate.id,
                 request: 0,
                 value: binding.orphan,
@@ -1148,7 +1148,7 @@ impl BootstrapState {
         tables.write(gate);
         tables.set_request(slot, record);
         self.save_gate_tables(tables);
-        self.audit.append(AuditEvent::GateTrapped {
+        self.audit_append(AuditEvent::GateTrapped {
             gate: gate.id,
             request: id,
             client_cookie: binding.cookie,
@@ -1261,7 +1261,7 @@ impl BootstrapState {
             )
             .expect("wait preflighted capability capacity");
         let request_cap = root.handle;
-        self.audit.append(AuditEvent::CapabilityMinted {
+        self.audit_append(AuditEvent::CapabilityMinted {
             cap: request_cap,
             holder: self.space_of(service),
         });
@@ -1281,7 +1281,7 @@ impl BootstrapState {
                 promoted_request.phase = Phase::Queued;
                 tables.set_request(promoted_slot, promoted_request);
             }
-            self.audit.append(AuditEvent::GatePromoted {
+            self.audit_append(AuditEvent::GatePromoted {
                 gate: gate.id,
                 request: promoted,
             });
@@ -1292,7 +1292,7 @@ impl BootstrapState {
         tables.set_request(slot, delivered);
         tables.write(gate);
         self.save_gate_tables(tables);
-        self.audit.append(AuditEvent::GateDelivered {
+        self.audit_append(AuditEvent::GateDelivered {
             gate: gate.id,
             request: id,
             service,
@@ -1383,7 +1383,7 @@ impl BootstrapState {
         len: u64,
         out: bool,
     ) {
-        self.audit.append(AuditEvent::GateCopied {
+        self.audit_append(AuditEvent::GateCopied {
             gate: request.gate,
             request: request.id,
             client_cookie: request.client_cookie,
@@ -1419,7 +1419,7 @@ impl BootstrapState {
         fpu: bool,
         write: bool,
     ) {
-        self.audit.append(AuditEvent::GateContextAccessed {
+        self.audit_append(AuditEvent::GateContextAccessed {
             gate: request.gate,
             request: request.id,
             client_cookie: request.client_cookie,
@@ -1503,7 +1503,7 @@ impl BootstrapState {
             // v1 still changes only rax.
             crate::sched::set_frame_rax(request.client, value);
         }
-        self.audit.append(AuditEvent::GateTerminated {
+        self.audit_append(AuditEvent::GateTerminated {
             gate: gate.id,
             request: id,
             value,
@@ -1515,7 +1515,7 @@ impl BootstrapState {
         });
         for cap in revoked[..revoked_count].iter().copied() {
             self.retire_capability(cap);
-            self.audit.append(AuditEvent::CapabilityRevoked { cap });
+            self.audit_append(AuditEvent::CapabilityRevoked { cap });
         }
         let mut request = request;
         request.phase = Phase::Idle;
@@ -1639,10 +1639,10 @@ impl BootstrapState {
                         let (revoked, count) = self.gate_request_caps(request.id);
                         for cap in revoked[..count].iter().copied() {
                             self.retire_capability(cap);
-                            self.audit.append(AuditEvent::CapabilityRevoked { cap });
+                            self.audit_append_kernel(AuditEvent::CapabilityRevoked { cap });
                         }
                     }
-                    self.audit.append(AuditEvent::GateCancelled {
+                    self.audit_append_kernel(AuditEvent::GateCancelled {
                         gate: binding.gate,
                         request: request.id,
                     });
@@ -1672,14 +1672,14 @@ impl BootstrapState {
                         request.phase = Phase::Queued;
                         tables.set_request(slot, request);
                     }
-                    self.audit.append(AuditEvent::GatePromoted {
+                    self.audit_append_kernel(AuditEvent::GatePromoted {
                         gate: gate.id,
                         request: promoted,
                     });
                 }
                 tables.write(gate);
             }
-            self.audit.append(AuditEvent::GateDetached {
+            self.audit_append_kernel(AuditEvent::GateDetached {
                 gate: binding.gate,
                 client: task,
             });
@@ -1763,9 +1763,25 @@ impl BootstrapState {
     }
 
     /// 包含原操作和孤儿化的总预算，在任何 token/位置/队列变更之前检查。
-    pub(super) fn preflight_gate_cap_loss(&mut self, mask: u32, base: usize, owner: u32) -> bool {
+    ///
+    /// `kernel=true` 用于销毁/取消事务：只受全局上限，不受用户域预算/保留限制。
+    pub(super) fn preflight_gate_cap_loss(
+        &mut self,
+        mask: u32,
+        base: usize,
+        owner: u32,
+        kernel: bool,
+    ) -> bool {
+        let domain_ok = if kernel {
+            self.audit_can_append_kernel(base)
+        } else {
+            self.audit_can_append(base)
+        };
+        if !domain_ok {
+            return false;
+        }
         if mask == 0 {
-            return self.audit.can_append(base);
+            return true;
         }
         let tables = self.gate_tables();
         let mut events = base;
@@ -1838,10 +1854,10 @@ impl BootstrapState {
                 let (revoked, count) = self.gate_request_caps(request.id);
                 for cap in revoked[..count].iter().copied() {
                     self.retire_capability(cap);
-                    self.audit.append(AuditEvent::CapabilityRevoked { cap });
+                    self.audit_append(AuditEvent::CapabilityRevoked { cap });
                 }
             }
-            self.audit.append(AuditEvent::GateTerminated {
+            self.audit_append(AuditEvent::GateTerminated {
                 gate: gate.id,
                 request: request.id,
                 value: orphan,
@@ -1871,7 +1887,7 @@ impl BootstrapState {
         gate.capacity_head = 0;
         gate.capacity_len = 0;
         tables.write(gate);
-        self.audit.append(AuditEvent::GateOrphaned {
+        self.audit_append(AuditEvent::GateOrphaned {
             gate: gate.id,
             requests: terminated,
         });
@@ -3236,6 +3252,8 @@ mod tests {
     #[test]
     fn repeated_deliveries_exceed_the_general_history_limit_without_losing_roots() {
         let _serial = serial();
+        let _domain_serial = crate::bootstrap::audit_domain_test_lock();
+        let _domain = crate::bootstrap::KernelAuditDomain::enter();
         let mut state = pair();
         let out = attach(&mut state, 3, 0xdead);
         let general = state.cap_history_count;

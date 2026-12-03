@@ -125,7 +125,7 @@ impl BootstrapState {
         )
         .map_err(|_| Error::AuditFull)?;
         crate::sched::set_fs_base(task, base);
-        self.audit.append(AuditEvent::TaskTlsSet {
+        self.audit_append(AuditEvent::TaskTlsSet {
             caller,
             task_cookie: self.task_cookie(task).unwrap(),
             base,
@@ -141,7 +141,7 @@ impl BootstrapState {
     }
 
     pub(crate) fn record_held_image(&mut self, caller: u32, task: u32, entry: u64) {
-        self.audit.append(AuditEvent::TaskImageLoaded {
+        self.audit_append(AuditEvent::TaskImageLoaded {
             caller,
             task_cookie: self.task_cookie(task).unwrap(),
             entry,
