@@ -6,6 +6,9 @@
 
 use crate::{Capability, Result, SyscallTransport, syscall, transport::Runtime};
 
+mod pci;
+pub use pci::{BAR_COUNT, CONFIG_BYTES, PciBar, PciConfig, PciError, PciFunction};
+
 impl<T: SyscallTransport> Runtime<T> {
     /// Notify a Task using a held TaskDestroy authority (or a permitted Process
     /// relationship). Slots and payloads are interpreted by the target runtime.

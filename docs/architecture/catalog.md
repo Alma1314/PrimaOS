@@ -97,7 +97,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（328）
+## report（329）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -429,6 +429,7 @@
 | [DG-5-2a：WAL 段/记录编解码与损坏处理（host 片）](../superpowers/reports/2026-12-04-dg5-wal-codec.md) | current | `docs/superpowers/reports/2026-12-04-dg5-wal-codec.md` |
 | [DG-5-2c-2：段头实例代次发布（host 片）](../superpowers/reports/2026-12-04-dg5-wal-header-epoch.md) | current | `docs/superpowers/reports/2026-12-04-dg5-wal-header-epoch.md` |
 | [DG-5-2b：WAL 追加写入器（host 片）](../superpowers/reports/2026-12-04-dg5-wal-writer.md) | current | `docs/superpowers/reports/2026-12-04-dg5-wal-writer.md` |
+| [DG-7-1a：PCI 配置空间与 BAR 中立解析（host 模型）](../superpowers/reports/2026-12-04-dg7-pci-parser.md) | current | `docs/superpowers/reports/2026-12-04-dg7-pci-parser.md` |
 
 ## spec（4）
 
