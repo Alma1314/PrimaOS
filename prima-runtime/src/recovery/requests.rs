@@ -18,6 +18,8 @@ use super::{
 /// `ponytail:` 固定线性表，满即拒绝新请求；结果缓存/保留窗口与压实接入时再按
 /// 段容量重定，不提前做索引结构。
 pub const MAX_TRACKED_REQUESTS: usize = 16;
+/// 同时保留确认水位的客户端上限。
+pub const MAX_ACKNOWLEDGED_CLIENTS: usize = 16;
 
 /// 单个请求的可观察状态。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,6 +59,8 @@ pub enum RequestError {
     Conflict,
     /// 当前状态不允许该操作（例如未受理就写副作用）。
     BadState,
+    /// 客户端已确认该序号，禁止再复用同一身份。
+    Retired,
     /// 重开时日志内部不一致（Effect/Result 无对应 Admit）。
     Corrupt,
 }
@@ -82,6 +86,8 @@ struct Entry {
 pub struct RequestLog<'a> {
     writer: WalWriter<'a>,
     entries: [Option<Entry>; MAX_TRACKED_REQUESTS],
+    /// 每个客户端的确认水位（下一未确认序号）；cookie 0 表示空槽。
+    acknowledged: [(u64, u64); MAX_ACKNOWLEDGED_CLIENTS],
     instance_epoch: u32,
 }
 
@@ -106,6 +112,7 @@ impl<'a> RequestLog<'a> {
         Ok(Self {
             writer,
             entries: [None; MAX_TRACKED_REQUESTS],
+            acknowledged: [(0, 0); MAX_ACKNOWLEDGED_CLIENTS],
             instance_epoch,
         })
     }
@@ -129,6 +136,7 @@ impl<'a> RequestLog<'a> {
         Ok(Self {
             writer,
             entries,
+            acknowledged: [(0, 0); MAX_ACKNOWLEDGED_CLIENTS],
             instance_epoch,
         })
     }
@@ -142,6 +150,7 @@ impl<'a> RequestLog<'a> {
         Ok(Self {
             writer,
             entries,
+            acknowledged: [(0, 0); MAX_ACKNOWLEDGED_CLIENTS],
             instance_epoch,
         })
     }
@@ -199,6 +208,78 @@ impl<'a> RequestLog<'a> {
         }
     }
 
+    /// 客户端确认序号 `< next_seq` 的请求已完成且不再查询/重试。
+    ///
+    /// 只回收该 cookie 下已 `Complete`/`Unknown` 的表项；若水位内仍有未结算
+    /// 请求则整体拒绝（`BadState`），不部分回收。水位单调、按 cookie 独立，
+    /// 仅存于本实例内存；重开后由客户端重新确认。
+    pub fn acknowledge(
+        &mut self,
+        client_cookie: u64,
+        next_seq: u64,
+    ) -> Result<usize, RequestError> {
+        if client_cookie == 0 {
+            return Err(RequestError::BadState);
+        }
+        let current = self.acknowledged_for(client_cookie);
+        if next_seq < current {
+            return Err(RequestError::Conflict);
+        }
+        if next_seq == current {
+            return Ok(0);
+        }
+        for entry in self.entries.iter().flatten() {
+            if entry.id.client_cookie == client_cookie
+                && entry.id.client_seq < next_seq
+                && !matches!(
+                    entry.state,
+                    RequestState::Complete { .. } | RequestState::Unknown { .. }
+                )
+            {
+                return Err(RequestError::BadState);
+            }
+        }
+        let slot = match self
+            .acknowledged
+            .iter()
+            .position(|(cookie, _)| *cookie == client_cookie)
+        {
+            Some(slot) => slot,
+            None => self
+                .acknowledged
+                .iter()
+                .position(|(cookie, _)| *cookie == 0)
+                .ok_or(RequestError::TableFull)?,
+        };
+        self.acknowledged[slot] = (client_cookie, next_seq);
+        let mut removed = 0;
+        for entry in &mut self.entries {
+            if entry.as_ref().is_some_and(|entry| {
+                entry.id.client_cookie == client_cookie && entry.id.client_seq < next_seq
+            }) {
+                *entry = None;
+                removed += 1;
+            }
+        }
+        Ok(removed)
+    }
+
+    /// 客户端已确认的下一序号；未确认时为 1。
+    pub fn acknowledged(&self, client_cookie: u64) -> u64 {
+        self.acknowledged_for(client_cookie)
+    }
+
+    fn acknowledged_for(&self, client_cookie: u64) -> u64 {
+        if client_cookie == 0 {
+            return 1;
+        }
+        self.acknowledged
+            .iter()
+            .find(|(cookie, _)| *cookie == client_cookie)
+            .map(|(_, next)| *next)
+            .unwrap_or(1)
+    }
+
     pub fn used(&self) -> usize {
         self.writer.used()
     }
@@ -212,6 +293,9 @@ impl<'a> RequestLog<'a> {
         flags: u16,
         arg_hash: u32,
     ) -> Result<AdmitOutcome, RequestError> {
+        if id.client_seq < self.acknowledged_for(id.client_cookie) {
+            return Err(RequestError::Retired);
+        }
         if let Some(entry) = self.find(id) {
             if entry.op != op || entry.arg_hash != arg_hash {
                 return Err(RequestError::Conflict);
@@ -690,6 +774,78 @@ mod tests {
         let log = RequestLog::attach(&mut bytes).unwrap();
         assert_eq!(log.watermark(0xaa), 4, "重开必须恢复水位");
         assert_eq!(log.watermark(0xbb), 3);
+    }
+
+    #[test]
+    fn acknowledge_retires_completed_entries_and_rejects_reuse() {
+        let mut bytes = vec![0u8; 4096];
+        let mut log = RequestLog::create(&mut bytes, header(), 1).unwrap();
+        let cookie = id(1).client_cookie;
+        log.admit(id(1), 7, 0, 1).unwrap();
+        log.complete(id(1), 0, b"a").unwrap();
+        log.admit(id(2), 7, 0, 2).unwrap();
+        log.complete(id(2), 0, b"b").unwrap();
+        assert_eq!(log.acknowledge(cookie, 3).unwrap(), 2);
+        assert_eq!(log.acknowledged(cookie), 3);
+        assert_eq!(log.state(id(1)), None);
+        assert_eq!(log.state(id(2)), None);
+        assert_eq!(
+            log.admit(id(1), 7, 0, 1).unwrap_err(),
+            RequestError::Retired
+        );
+        assert_eq!(log.admit(id(3), 7, 0, 3).unwrap(), AdmitOutcome::New);
+    }
+
+    #[test]
+    fn acknowledge_refuses_to_retire_unresolved_requests_atomically() {
+        let mut bytes = vec![0u8; 4096];
+        let mut log = RequestLog::create(&mut bytes, header(), 1).unwrap();
+        let cookie = id(1).client_cookie;
+        log.admit(id(1), 7, 0, 1).unwrap();
+        log.complete(id(1), 0, b"a").unwrap();
+        log.admit(id(2), 7, 0, 2).unwrap();
+        let used = log.used();
+        assert_eq!(
+            log.acknowledge(cookie, 3).unwrap_err(),
+            RequestError::BadState
+        );
+        assert_eq!(log.acknowledged(cookie), 1);
+        assert_eq!(
+            log.state(id(1)),
+            Some(RequestState::Complete { status: 0 }),
+            "失败不得部分回收"
+        );
+        assert_eq!(log.state(id(2)), Some(RequestState::Admitted));
+        assert_eq!(log.used(), used);
+    }
+
+    #[test]
+    fn acknowledge_is_monotonic_and_scoped_per_cookie() {
+        let mut bytes = vec![0u8; 4096];
+        let mut log = RequestLog::create(&mut bytes, header(), 1).unwrap();
+        let cookie = id(1).client_cookie;
+        log.admit(id(1), 7, 0, 1).unwrap();
+        log.complete(id(1), 0, b"a").unwrap();
+        assert_eq!(log.acknowledge(cookie, 2).unwrap(), 1);
+        assert_eq!(
+            log.acknowledge(cookie, 1).unwrap_err(),
+            RequestError::Conflict
+        );
+        let other = ClientRequestId {
+            client_cookie: cookie + 1,
+            client_seq: 1,
+        };
+        assert_eq!(log.acknowledge(other.client_cookie, 5).unwrap(), 0);
+        assert_eq!(log.acknowledged(other.client_cookie), 5);
+        assert_eq!(
+            log.admit(other, 7, 0, 9).unwrap_err(),
+            RequestError::Retired
+        );
+        let fresh = ClientRequestId {
+            client_cookie: cookie + 2,
+            client_seq: 1,
+        };
+        assert_eq!(log.admit(fresh, 7, 0, 9).unwrap(), AdmitOutcome::New);
     }
 
     #[test]

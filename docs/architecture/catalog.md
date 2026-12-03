@@ -97,7 +97,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（326）
+## report（327）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -417,6 +417,7 @@
 | [DG-3-2：会话/OFD 按内核能力空间配额](../superpowers/reports/2026-12-04-dg3-session-ofd.md) | current | `docs/superpowers/reports/2026-12-04-dg3-session-ofd.md` |
 | [DG-4-1：文件对象身份与实例代次（FS-R1 host 片）](../superpowers/reports/2026-12-04-dg4-file-object-identity.md) | current | `docs/superpowers/reports/2026-12-04-dg4-file-object-identity.md` |
 | [DG-4-2b：RedoxFS Disk 适配的 Prima Storage 见证（host 片）](../superpowers/reports/2026-12-04-dg4-redoxfs-adapter.md) | current | `docs/superpowers/reports/2026-12-04-dg4-redoxfs-adapter.md` |
+| [DG-5-2d-3c：确认水位与请求表项回收（host 片）](../superpowers/reports/2026-12-04-dg5-ack-retention.md) | current | `docs/superpowers/reports/2026-12-04-dg5-ack-retention.md` |
 | [DG-5-2d-3b-1：非发布挂载与序号水位（host 片）](../superpowers/reports/2026-12-04-dg5-attach-watermark.md) | current | `docs/superpowers/reports/2026-12-04-dg5-attach-watermark.md` |
 | [DG-5-2d-1：bulk v2 批恢复包装（host 片）](../superpowers/reports/2026-12-04-dg5-batch-recovery.md) | current | `docs/superpowers/reports/2026-12-04-dg5-batch-recovery.md` |
 | [DG-5-2d-3a：客户端查询决策（host 片）](../superpowers/reports/2026-12-04-dg5-client-query.md) | current | `docs/superpowers/reports/2026-12-04-dg5-client-query.md` |
