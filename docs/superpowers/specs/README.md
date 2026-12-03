@@ -13,7 +13,8 @@ updated: 2026-12-03
 以 `FileObjectId =(instance_epoch, backend_object_id)` 冻结对象身份与实例失效规则，
 分离 OFD 与节点引用，列出最小后端操作与错误语义；块单位、数据→提交头顺序、
 flush/FUA、`fsync`、提交失败实例状态与断电一致性列为 FS-R3/DRV-4 待冻结。
-提案，不实现 RedoxFS 接线或持久化，不勾选 7-F。
+R1 身份/OFD 分离已落地（host + QEMU）；后端 trait、RedoxFS 接线与持久化未实现，
+不勾选 7-F。
 
 2026-12-03：[DG-3 配额维度与审计可用性](2026-12-03-dg3-quota-audit.md)；
 汇总 Task/Capability/映射页/段帧/队列/会话/审计等维度的单位、归属、准入与

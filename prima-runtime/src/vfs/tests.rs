@@ -1317,3 +1317,78 @@ fn rooted_views_clamp_dotdot_scope_symlinks_and_dirfd_starts() {
         resolve(&mut storage, ROOT, b"/view/moved").unwrap()
     );
 }
+
+#[test]
+fn instance_epoch_invalidates_old_ofds_without_hitting_same_numbered_objects() {
+    let mut storage = mounted();
+    let mut files = OpenFiles::<3>::new();
+    files.bind_instance(InstanceEpoch(1));
+    let (old, _) = files
+        .open(&mut storage, ROOT, b"/tmp/f", create_flags())
+        .unwrap();
+    files.write(&mut storage, old, b"first").unwrap();
+    let object = files.object(old).unwrap();
+    assert_eq!(object.instance, InstanceEpoch(1));
+
+    // 重开同一存储：发布新代次，旧 OFD 全部失效。
+    files.bind_instance(InstanceEpoch(2));
+    assert_eq!(files.object(old), Err(VfsError::Stale));
+
+    // 新实例重新解析路径，PVFS 可能给出同一数值节点；旧句柄不得命中。
+    let (new, info) = files
+        .open(&mut storage, ROOT, b"/tmp/f", OpenFlags::default())
+        .unwrap();
+    assert_eq!(info.id, object.node);
+    let mut out = [0u8; 5];
+    for result in [
+        files.info(&mut storage, old).map(|_| ()),
+        files.read(&mut storage, old, &mut out).map(|_| ()),
+        files
+            .seek(&mut storage, old, SeekFrom::Start(0))
+            .map(|_| ()),
+        files.resize(&mut storage, old, 0),
+        files.read_at(&mut storage, old, 0, &mut out).map(|_| ()),
+        files.write_at(&mut storage, old, 0, b"x").map(|_| ()),
+        files
+            .read_directory_bytes(&mut storage, old, &mut out)
+            .map(|_| ()),
+    ] {
+        assert_eq!(result, Err(VfsError::Stale));
+    }
+
+    // 新代次句柄仍按新身份工作。
+    files.seek(&mut storage, new, SeekFrom::Start(0)).unwrap();
+    assert_eq!(files.read(&mut storage, new, &mut out), Ok(5));
+    assert_eq!(&out, b"first");
+    files.close_all(&mut storage).unwrap();
+    assert!(files.is_empty());
+}
+
+#[test]
+fn stale_handle_close_releases_slot_without_decrementing_new_instance_references() {
+    let mut storage = mounted();
+    let mut files = OpenFiles::<2>::new();
+    files.bind_instance(InstanceEpoch(1));
+    let (old, info) = files
+        .open(&mut storage, ROOT, b"/tmp/f", create_flags())
+        .unwrap();
+    files.write(&mut storage, old, b"v1").unwrap();
+
+    // 重开实例：镜像内旧打开引用由 recover 清零，再用新 OFD 重新引用同号对象。
+    files.bind_instance(InstanceEpoch(2));
+    recover_open_files(&mut storage).unwrap();
+    let (new, _) = files
+        .open(&mut storage, ROOT, b"/tmp/f", OpenFlags::default())
+        .unwrap();
+    assert_eq!(read_node(&mut storage, info.id).unwrap().open_refs, 1);
+
+    // 旧代次 close 只释放槽位，不得按同号对象减掉新实例的引用。
+    files.close(&mut storage, old).unwrap();
+    assert_eq!(read_node(&mut storage, info.id).unwrap().open_refs, 1);
+    assert_eq!(files.object(old), Err(VfsError::BadHandle));
+
+    // 新实例最后一次 close 正常减引用。
+    files.close(&mut storage, new).unwrap();
+    assert_eq!(read_node(&mut storage, info.id).unwrap().open_refs, 0);
+    assert!(files.is_empty());
+}
