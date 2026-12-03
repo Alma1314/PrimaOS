@@ -125,6 +125,16 @@ updated: 2026-12-04
    若未来一个空间出现多个 owner，计数已按空间并集去重，但 fork 继承与发布
    时序仍需复核。
 
+## 合并后继
+
+2026-12-04 与 `codex/dg3-remaining-quotas` 合并：该分支把 `HandleId` 改为 owner
+局部号并映射全局 OFD 槽，全局 8→9、每 owner 8，线 fd 仍 3..10；本片的内核能力
+空间归属作为 owner 之上的聚合保留（每空间 8、selector 9 绑定）。因此本报告正文的
+“全局 12、无局部句柄”是合并前基线证据；最终口径以
+[DG-3 契约](../specs/2026-12-03-dg3-quota-audit.md)、
+[codex 后继报告](2026-12-04-dg3-remaining-quotas.md) 与
+[合并说明](2026-12-04-codex-dg3-merge.md) 为准。
+
 ## 阶段/profile 影响
 
 DG-3 的会话/OFD 维度落地：单内核能力空间不能独占全局打开表，共享 OFD 按空间

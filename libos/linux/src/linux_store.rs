@@ -12,9 +12,10 @@ use prima_runtime::{
     async_batch::Producer,
     bulk::{self, MAX_PATH, NEUTRAL_STAT_BYTES, PAGE_BYTES, Request, WIRE_FD_BASE},
     protocol::{
-        SERVICE_FILE_HANDLES, SERVICE_SESSION_ACK_TAG, SERVICE_SESSION_FORK_ACK_TAG,
-        SERVICE_SESSION_PROXY_CLOSE_TAG, SERVICE_SESSION_PROXY_REGISTER_TAG,
-        SERVICE_SESSION_REGISTER_TAG, SERVICE_SESSION_ROUTE_TAG,
+        SERVICE_FILE_HANDLES, SERVICE_FILE_HANDLES_PER_OWNER, SERVICE_SESSION_ACK_TAG,
+        SERVICE_SESSION_FORK_ACK_TAG, SERVICE_SESSION_PROXY_CLOSE_TAG,
+        SERVICE_SESSION_PROXY_REGISTER_TAG, SERVICE_SESSION_REGISTER_TAG,
+        SERVICE_SESSION_ROUTE_TAG,
     },
     vfs::{self, OpenFiles, Storage, VfsError, View},
 };
@@ -202,7 +203,7 @@ impl Session {
         )?;
         let wire = u8::try_from(fd).map_err(|_| -5)?;
         if wire < WIRE_FD_BASE
-            || usize::from(wire) >= usize::from(WIRE_FD_BASE) + SERVICE_FILE_HANDLES
+            || usize::from(wire) >= usize::from(WIRE_FD_BASE) + SERVICE_FILE_HANDLES_PER_OWNER
         {
             return Err(-5);
         }
@@ -438,7 +439,7 @@ impl Local {
         });
         Ok(Self {
             ram,
-            files: OpenFiles::new(),
+            files: OpenFiles::with_owner_limit(SERVICE_FILE_HANDLES_PER_OWNER),
             slots,
             next_key: 1,
         })

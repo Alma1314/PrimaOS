@@ -705,10 +705,132 @@ pub fn witness() -> Result<FrameWitness, FrameError> {
     with_registry(|registry| Ok(registry.witness()))
 }
 
+/// Guest-only allocation pressure; every reservation stays unlinked, so no
+/// TLB retirement ticket is needed before returning these frames.
+#[cfg(feature = "shootdown-probe")]
+pub fn probe_table_quota(space: u32, other_space: u32) -> Result<u32, &'static str> {
+    with_registry(|registry| {
+        if space == other_space || space == 0 || other_space == 0 {
+            return Err(FrameError::ConservationViolation);
+        }
+        let before = registry.witness();
+        let roots_before = registry.root_used;
+        let count = MAX_TABLE_FRAMES_PER_SPACE - registry.table_frames_in_space(space);
+        if count == 0 {
+            return Err(FrameError::ConservationViolation);
+        }
+        let mut frames = [0; MAX_TABLE_FRAMES_PER_SPACE];
+        let root = registry.allocate_root_frame(space)?;
+        frames[0] = root;
+        for frame in &mut frames[1..count] {
+            *frame = registry.allocate_table_frame_for(root)?;
+        }
+        if registry.allocate_table_frame_for(root) != Err(FrameError::CapacityExceeded) {
+            return Err(FrameError::ConservationViolation);
+        }
+        let other = registry.allocate_root_frame(other_space)?;
+        registry.release_table_frame(other)?;
+        let last = count - 1;
+        registry.release_table_frame(frames[last])?;
+        frames[last] = if last == 0 {
+            registry.allocate_root_frame(space)?
+        } else {
+            registry.allocate_table_frame_for(root)?
+        };
+        for frame in frames[..count].iter().rev() {
+            registry.release_table_frame(*frame)?;
+        }
+        if registry.witness() != before || registry.root_used != roots_before {
+            return Err(FrameError::ConservationViolation);
+        }
+        Ok(1)
+    })
+    .map_err(|_| "table-quota")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use bootloader_api::info::{MemoryRegion, MemoryRegionKind};
+
+    #[test]
+    fn table_quota_rolls_back_partial_mapping_and_reconciles_after_unmap() {
+        use crate::test_support::{Page, PagePool};
+        use crate::vspace;
+        use std::cell::RefCell;
+        let count = MAX_TABLE_FRAMES + 4;
+        let pages: Vec<Page> = (0..count).map(|_| Page::zeroed()).collect();
+        let start = pages[0].addr();
+        let mut image = PagePool::new();
+        let image = image.alloc().unwrap();
+        let regions = [MemoryRegion {
+            start,
+            end: start + count as u64 * 4096,
+            kind: MemoryRegionKind::Usable,
+        }];
+        let inventory = FrameInventory {
+            usable_frames: count,
+            image_frames: 1,
+            free_frames: count,
+            usable_regions: 1,
+            kernel_phys_start: image,
+            kernel_phys_end: image + 4096,
+        };
+        let alloc = FreeFrameAllocator::from_regions(&regions, image, image + 4096).unwrap();
+        let registry = RefCell::new(FrameRegistry::new(&inventory, alloc).unwrap());
+        let root = registry.borrow_mut().allocate_root_frame(2).unwrap();
+        let fillers: Vec<_> = (1..MAX_TABLE_FRAMES_PER_SPACE - 1)
+            .map(|_| {
+                registry
+                    .borrow_mut()
+                    .allocate_table_frame_for(root)
+                    .unwrap()
+            })
+            .collect();
+        let before = registry.borrow().witness();
+        let map_page = |root| {
+            vspace::map_4k(
+                root,
+                vspace::VSPACE_VA,
+                |p| p,
+                || registry.borrow_mut().allocate_table_frame_for(root).ok(),
+                image,
+                false,
+                true,
+                |frame| registry.borrow_mut().release_table_frame(frame).unwrap(),
+            )
+        };
+        // One slot remains in domain 2, but a fresh path needs three: no PTE
+        // or frame ownership change survives the partially allocated batch.
+        assert_eq!(map_page(root), Err(vspace::VspaceError::NoFrame));
+        assert_eq!(registry.borrow().witness(), before);
+        assert!(vspace::leaf_phys_or_none(root, vspace::VSPACE_VA, |p| p).is_none());
+        let other = registry.borrow_mut().allocate_root_frame(3).unwrap();
+        map_page(other).unwrap();
+        assert_eq!(registry.borrow().table_frames_in_space(3), 4);
+        for frame in fillers {
+            registry.borrow_mut().release_table_frame(frame).unwrap();
+        }
+        map_page(root).unwrap();
+        for (root, space) in [(root, 2), (other, 3)] {
+            vspace::unmap_4k(
+                root,
+                vspace::VSPACE_VA,
+                |p| p,
+                |frame| {
+                    registry.borrow_mut().release_table_frame(frame).unwrap();
+                    Ok(())
+                },
+            )
+            .unwrap();
+            assert_eq!(registry.borrow().table_frames_in_space(space), 1);
+            registry.borrow_mut().release_table_frame(root).unwrap();
+            assert_eq!(registry.borrow().table_frames_in_space(space), 0);
+        }
+        assert_eq!(registry.borrow().witness().free, count as u64);
+        assert!(registry.borrow().check_conservation().is_ok());
+        assert!(registry.borrow().check_disjoint().is_ok());
+    }
 
     /// 两块 Usable（共 6 帧）+ 镜像 2 帧：universe = 8。
     fn regions() -> [MemoryRegion; 3] {

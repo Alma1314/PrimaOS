@@ -4,7 +4,7 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-12-03
+updated: 2026-12-04
 ---
 
 # Reports 索引
@@ -15,7 +15,9 @@ updated: 2026-12-03
 
 | 日期 | 报告/链入口 |
 |---|---|
+| 2026-12-04 | [codex/dg3-remaining-quotas 合并与 DG-3 口径复核](2026-12-04-codex-dg3-merge.md) |
 | 2026-12-04 | [DG-5-2a WAL 段/记录编解码与损坏处理（host 片）](2026-12-04-dg5-wal-codec.md) |
+| 2026-12-04 | [DG-3 会话/OFD、页表帧与审计准入后继](2026-12-04-dg3-remaining-quotas.md) |
 | 2026-12-04 | [DG-3-2 会话/OFD 按内核能力空间配额](2026-12-04-dg3-session-ofd.md) |
 | 2026-12-04 | [DG-3-3 页表帧按 VSpace 根归属与每域上限](2026-12-04-dg3-page-table-frames.md) |
 | 2026-12-04 | [DG-4-1 文件对象身份与实例代次（FS-R1 host 片）](2026-12-04-dg4-file-object-identity.md) |

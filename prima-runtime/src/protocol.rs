@@ -525,11 +525,14 @@ pub const fn pack_net_reply(op: u64, handle: u64, status: u64, data: u64) -> u64
         | (data & SERVICE_NET_ARG_MASK)
 }
 
-/// M4/M8：同时打开的文件/目录服务端句柄上限（服务端 fd 3..14）。
+/// DG-3：全局 OFD 槽位；线句柄仍是客户端局部 fd 3..10。
 ///
-/// DG-3-2：8 → 12。旧协议把 fd 编码在 4 位（最大 15），故上限不能超过 12；
-/// F1 冻结探针要求单进程同时持有 8 个句柄，每能力空间上限取 8 才与之相容。
-pub const SERVICE_FILE_HANDLES: usize = 12;
+/// 8→9：保留 F1 冻结的单进程 8 句柄压力，同时给另一 owner 留一个全局槽。
+/// DG-3-2 在 owner 之上再按内核能力空间聚合（每空间 8）。
+pub const SERVICE_FILE_HANDLES: usize = 9;
+/// 每个认证 owner 的 OFD 上限；句柄为 owner 局部号，不暴露全局槽位。
+pub const SERVICE_FILE_HANDLES_PER_OWNER: usize = 8;
+const _: () = assert!(SERVICE_FILE_HANDLES_PER_OWNER < SERVICE_FILE_HANDLES);
 
 /// M10：C 任务向服务管理器申请 arena Segment 的派生映射授权。
 ///

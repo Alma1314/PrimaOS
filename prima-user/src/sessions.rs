@@ -4,6 +4,10 @@ use prima_runtime::Capability;
 
 pub const MAX_CLIENTS: usize = 18;
 pub const MAX_OWNERS: usize = 32;
+/// One Process cannot fill the global authenticated Task session table.
+pub const MAX_SESSIONS_PER_PROCESS: usize = 8;
+/// Pending fork reservations belong to the authenticated parent incarnation.
+pub const MAX_RESERVATIONS_PER_PARENT: usize = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Client {
@@ -76,6 +80,18 @@ impl Sessions {
         if self.clients[id].is_some_and(|old| old.cookie != cookie) {
             return None;
         }
+        if self.clients[id].is_some_and(|old| old.process != process)
+            || (self.clients[id].is_none()
+                && self
+                    .clients
+                    .iter()
+                    .flatten()
+                    .filter(|c| c.process == process)
+                    .count()
+                    >= MAX_SESSIONS_PER_PROCESS)
+        {
+            return None;
+        }
         let owner = if let Some(owner) = self.owner(process) {
             owner
         } else if key != 0 {
@@ -104,6 +120,16 @@ impl Sessions {
     }
     pub fn reserve(&mut self, parent: u64) -> Option<(u8, u32)> {
         self.owner(parent)?;
+        if self
+            .owners
+            .iter()
+            .flatten()
+            .filter(|owner| owner.parent == parent && owner.cookie == 0)
+            .count()
+            >= MAX_RESERVATIONS_PER_PARENT
+        {
+            return None;
+        }
         let slot = self.vacant_owner()?;
         let key = self.next_key;
         self.next_key = key.checked_add(1)?;
@@ -175,9 +201,42 @@ impl Sessions {
 
 #[cfg(test)]
 mod tests {
+    extern crate std;
     use super::*;
     fn cap() -> Capability {
         Capability::from_raw((1 << 32) | 3).unwrap()
+    }
+    #[test]
+    fn process_sessions_and_pending_reservations_are_isolated_and_reusable() {
+        let mut sessions = Sessions::new();
+        let process = (4 << 32) | 1;
+        for id in 1..=MAX_SESSIONS_PER_PROCESS {
+            let cookie = (4 << 32) | id as u64;
+            assert!(sessions.register(cookie, process, 0, cap(), 0).is_some());
+        }
+        let extra = (4 << 32) | 9;
+        assert_eq!(sessions.register(extra, process, 0, cap(), 0), None);
+        // Refreshing a session is idempotent and cannot change its Process.
+        assert!(sessions.register(process, process, 0, cap(), 0).is_some());
+        assert_eq!(sessions.register(process, extra, 0, cap(), 0), None);
+        assert!(sessions.register(extra, extra, 0, cap(), 0).is_some());
+        let mut reservations = std::vec::Vec::new();
+        for _ in 0..MAX_RESERVATIONS_PER_PARENT {
+            reservations.push(sessions.reserve(process).unwrap());
+        }
+        assert_eq!(sessions.reserve(process), None);
+        assert!(sessions.reserve(extra).is_some());
+        let (slot, _) = reservations[0];
+        assert!(sessions.release_external(slot));
+        assert!(sessions.reserve(process).is_some());
+        sessions.clients[2] = None;
+        let replacement = (5 << 32) | 2;
+        assert!(
+            sessions
+                .register(replacement, process, 0, cap(), 0)
+                .is_some()
+        );
+        assert!(sessions.client((4 << 32) | 2).is_none());
     }
     #[test]
     fn reservations_bind_to_parent_cookie_and_reused_task_ids_cannot_select_old_sessions() {

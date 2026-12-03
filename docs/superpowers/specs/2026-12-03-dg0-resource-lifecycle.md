@@ -4,7 +4,7 @@ kind: specification
 authority: scoped-design-contract
 status: proposal
 lifecycle: current
-updated: 2026-12-03
+updated: 2026-12-04
 ---
 
 # DG-0：资源生命周期总表与一条文件请求的责任链
@@ -115,3 +115,12 @@ updated: 2026-12-03
 - DG-4：文件对象身份与提交点以 Store 为权威，沿用第 6 条共性。
 
 本文件不改变阶段勾选；偏差在对应 DG 修复后才可关闭。
+
+## 2026-12-04 配额后继
+
+[DG-3 后继契约](2026-12-03-dg3-quota-audit.md)与
+[实现报告](../reports/2026-12-04-dg3-remaining-quotas.md)局部补强偏差 2/4/5：
+认证 Process owner 的 OFD 配额与会话准入、页表帧目标域快照和审计域预算已接线。
+OFD 采用全局九槽/每 owner 八槽及局部句柄映射；旧 manager owner 0 仍共享一个额度。
+跨 Process 能力域聚合、bulk 共享费用转移、
+CPU 时间与设备计量、审计可信导出仍未解决；不将原列表整体关闭。

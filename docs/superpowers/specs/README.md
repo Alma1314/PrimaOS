@@ -4,7 +4,7 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-12-03
+updated: 2026-12-04
 ---
 
 # Specs 索引
@@ -21,11 +21,12 @@ flush/FUA、`fsync`、提交失败实例状态与断电一致性列为 FS-R3/DRV
 R1 身份/OFD 分离已落地（host + QEMU）；后端 trait、RedoxFS 接线与持久化未实现，
 不勾选 7-F。
 
-2026-12-03：[DG-3 配额维度与审计可用性](2026-12-03-dg3-quota-audit.md)；
-汇总 Task/Capability/映射页/段帧/队列/会话/审计等维度的单位、归属、准入与
-局部/全局耗尽判据；登记页表帧、会话/OFD、审计域预算与设备计量的缺口；
-审计方案列出“域预算+全局保留（推荐）/可信导出/维持 fail-stop”待评审。
-提案，不修改现有配额与 fail-stop，不勾选 7-A/7-C。
+2026-12-04 后继：[DG-3 配额维度与审计可用性](2026-12-03-dg3-quota-audit.md)；
+补每客户端会话/OFD（owner 局部句柄、全局 9、每 owner 8）、每域页表帧与独立
+审计预算，并保留主分支的内核能力空间 OFD 聚合（每空间 8）；区分局部拒绝与
+真正全局 fail-stop；固定 CPU/设备后继的单位、归属与完成点依赖，未实现相应
+时间/设备计量。[实现与限制](../reports/2026-12-04-dg3-remaining-quotas.md)
+与[合并说明](../reports/2026-12-04-codex-dg3-merge.md)不替代 7-A/7-C 签署。
 
 2026-12-03：[DG-2 完整撤销——撤销域、完成点与重启重新授权](2026-12-03-dg2-complete-revocation.md)；
 冻结能力/别名、Namespace、IPC 排队/已交付、Gate 请求、会话/OFD、bulk 批与

@@ -4,7 +4,7 @@ kind: reference
 authority: model-mapping
 status: maintained
 lifecycle: current
-updated: 2026-12-03
+updated: 2026-12-04
 ---
 
 # 形式化模型与内核映照（Lean）
@@ -667,3 +667,13 @@ Audit 现 21 条、AuditQuery 现 23 条，前述 19/20 条为 11-25 基线。
 `Checks/AuditQuery.lean` 含七个回归，覆盖同编号异类对象、同类异编号、无匹配、
 无关事件排除、跨类型销毁，以及两个 bootstrap 根 Cap 的查询；保留原 EventId 与信封。
 只覆盖当前 `Formal.Object` 枚举，Device、完整载荷及联合不变量仍不覆盖。
+
+## 2026-12-04 DG-3 配额映照边界
+
+[DG-3 后继](../docs/superpowers/reports/2026-12-04-dg3-remaining-quotas.md)新增的
+`FrameRegistry.table_root/root_domains`（前序为 `table_spaces`）/每域 128 表帧、`OpenFiles.owner_limit`/owner 局部句柄
+映射、会话与 pending fork 预留上限、审计域累积预算均**没有 Lean 对应字段或定理**。
+`Formal.Memseg` 的 `Owner.table` 只表达表帧的 W6 类别与抽象释放，不包含费用域、
+多级页表分配/回滚、TLB 确认或全局/局部配额判据；`Formal.Audit` 也不因此证明
+域预算、内核保留或进展公平性。OFD holder 位与句柄复用不是能力模型的自动推论。
+本次证据只来自报告所列 host/QEMU 检查；G7 的配额守恒和生产映照证明继续开放。

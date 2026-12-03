@@ -72,6 +72,95 @@ fn create_flags() -> OpenFlags {
 }
 
 #[test]
+fn ofd_owner_quota_rejects_before_side_effects_and_shared_holders_reconcile() {
+    let mut storage = mounted();
+    use crate::protocol::{SERVICE_FILE_HANDLES, SERVICE_FILE_HANDLES_PER_OWNER};
+    let limit = SERVICE_FILE_HANDLES_PER_OWNER;
+    let mut files = OpenFiles::<SERVICE_FILE_HANDLES>::with_owner_limit(limit);
+    files.set_owner(1).unwrap();
+    let mut ids = Vec::new();
+    for _ in 0..limit {
+        ids.push(
+            files
+                .open(&mut storage, ROOT, b"/tmp/quota", create_flags())
+                .unwrap()
+                .0,
+        );
+    }
+    files.write(&mut storage, ids[0], b"kept").unwrap();
+    let before = storage.bytes.clone();
+    for path in [b"/tmp/new".as_slice(), b"/tmp/quota".as_slice()] {
+        let flags = OpenFlags {
+            truncate: true,
+            ..create_flags()
+        };
+        assert_eq!(
+            files.open(&mut storage, ROOT, path, flags),
+            Err(VfsError::TooManyOpen)
+        );
+        assert_eq!(storage.bytes, before);
+    }
+    files.fork_owner(1, 2).unwrap();
+    assert_eq!(files.owner_len(2), limit);
+    files.set_owner(3).unwrap();
+    let (other, _) = files
+        .open(&mut storage, ROOT, b"/tmp/other", create_flags())
+        .unwrap();
+    assert_eq!(files.len(), limit + 1);
+    assert_eq!(other, ids[0]); // Same number, distinct owner-local object.
+    assert_ne!(
+        files.info(&mut storage, other).unwrap().id,
+        resolve(&mut storage, ROOT, b"/tmp/quota").unwrap()
+    );
+    // This is genuine global exhaustion, even for an owner below its quota.
+    assert_eq!(
+        files.open(&mut storage, ROOT, b"/tmp/global", create_flags()),
+        Err(VfsError::TooManyOpen)
+    );
+    files.close(&mut storage, other).unwrap();
+    files.close_owner(&mut storage, 1).unwrap();
+    assert_eq!(files.owner_len(1), 0);
+    assert_eq!(files.owner_len(2), limit);
+    files.set_owner(1).unwrap();
+    let (reused, _) = files
+        .open(&mut storage, ROOT, b"/tmp/split", create_flags())
+        .unwrap();
+    assert_eq!(reused, ids[0]);
+    files.write(&mut storage, reused, b"parent").unwrap();
+    files.close_all(&mut storage).unwrap();
+    files.set_owner(2).unwrap();
+    let mut inherited = [0; 4];
+    assert_eq!(
+        files.read_at(&mut storage, ids[0], 0, &mut inherited),
+        Ok(4)
+    );
+    assert_eq!(&inherited, b"kept");
+    storage.fail_write = true;
+    assert_eq!(files.close(&mut storage, ids[0]), Err(VfsError::Io));
+    assert_eq!(files.owner_len(2), limit);
+    storage.fail_write = false;
+    files.close(&mut storage, ids[0]).unwrap();
+    files
+        .open(&mut storage, ROOT, b"/tmp/reuse", create_flags())
+        .unwrap();
+    files.close_all(&mut storage).unwrap();
+    assert!(files.is_empty());
+    assert_eq!(read_file(&mut storage, b"/tmp/quota"), b"kept");
+    // The legacy manager context retains the frozen F1 eight-handle behavior.
+    files.set_owner(0).unwrap();
+    for _ in 0..8 {
+        files
+            .open(&mut storage, ROOT, b"/tmp/quota", create_flags())
+            .unwrap();
+    }
+    assert_eq!(files.owner_len(0), 8);
+    files.fork_owner(0, 4).unwrap();
+    assert_eq!(files.owner_len(4), limit);
+    files.close_owner(&mut storage, 4).unwrap();
+    files.close_all(&mut storage).unwrap();
+}
+
+#[test]
 fn full_open_table_does_not_create_or_truncate() {
     let mut storage = mounted();
     let mut files = OpenFiles::<1>::new();
@@ -1423,6 +1512,38 @@ fn capability_space_open_limit_groups_owners_and_exempts_unbound_control() {
     for owner in [1u8, 0, 2, 3] {
         files.close_owner(&mut storage, owner).unwrap();
     }
+    assert!(files.is_empty());
+}
+
+#[test]
+fn stale_owner_local_close_releases_only_its_global_slot() {
+    let mut storage = mounted();
+    let mut files = OpenFiles::<3>::with_owner_limit(2);
+    files.bind_instance(InstanceEpoch(1));
+    files.set_owner(1).unwrap();
+    let (first, _) = files
+        .open(&mut storage, ROOT, b"/tmp/a", create_flags())
+        .unwrap();
+    files
+        .open(&mut storage, ROOT, b"/tmp/a", create_flags())
+        .unwrap();
+    files.set_owner(2).unwrap();
+    let (old, _) = files
+        .open(&mut storage, ROOT, b"/tmp/b", create_flags())
+        .unwrap();
+    assert_eq!(old, first);
+    files.bind_instance(InstanceEpoch(2));
+    recover_open_files(&mut storage).unwrap();
+    files.close(&mut storage, old).unwrap();
+    assert_eq!(files.owner_len(1), 2);
+    assert_eq!(files.len(), 2);
+    let (new, info) = files
+        .open(&mut storage, ROOT, b"/tmp/b", create_flags())
+        .unwrap();
+    files.close_owner(&mut storage, 1).unwrap();
+    assert_eq!(read_node(&mut storage, info.id).unwrap().open_refs, 1);
+    files.write(&mut storage, new, b"new").unwrap();
+    files.close_all(&mut storage).unwrap();
     assert!(files.is_empty());
 }
 

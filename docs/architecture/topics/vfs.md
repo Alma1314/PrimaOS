@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-01
+updated: 2026-12-04
 ---
 
 # 用户态 VFS、文件描述符与路径
@@ -90,3 +90,11 @@ Store 的认证、根视图与 OFD 语义继续保留；后端节点、打开引
 普通文件 unlink/rename 替换后，旧打开对象保留到最后 close；打开目录仍拒绝删除/替换。v3 镜像只对全零头自动格式化，旧版本须显式处理。
 
 节点、路径、句柄和内容区都有固定容量；硬链接、跨启动持久化等能力按具体契约判断。P2a 的代理会话/受限根视图及 P2b 的 Linux 数据面、fork 生命周期、镜像与代理矩阵须连读至 [P2b 收口证据](../../superpowers/reports/2026-11-18-p2b-closeout.md)，再读 [P3 收口证据](../../superpowers/reports/2026-11-25-p3-closeout.md)确认 v2 后继及未覆盖项；旧 P2a 报告中的待办不是当前状态。子任务 rootfs 授权与 fd/cap 继承另见 process 主题；profile 发布及签署以阶段跟踪和正式裁决为准。
+
+## DG-3 现有资源配额后继
+
+[契约](../../superpowers/specs/2026-12-03-dg3-quota-audit.md)与
+[本次报告](../../superpowers/reports/2026-12-04-dg3-remaining-quotas.md)补会话/OFD
+客户端配额、按域页表帧及审计准入漏接；OFD 为每 Process 客户端 8/全局 9，
+页表帧为每域 128/全局 256，审计单域 14336/用户合计 15360/全局 16384。
+未实现 CPU 时间与设备计量、跨 Process 共享域聚合或审计可信导出；不签署 7-C。

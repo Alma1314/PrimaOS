@@ -1116,9 +1116,10 @@ fn gate_admission_detects_native_restart_and_interruption_without_consuming_them
 /// Snapshot and clone one inactive or current private root. Caller owns rollback.
 fn prepare_fork_root(parent: u32, offset: u64) -> Result<u64, Errno> {
     let parent_root = sched::root(parent).ok_or(Errno::Fault)?;
+    let space =
+        bootstrap::gate::with_state(|state| Ok(state.task_domain(parent))).map_err(gate_errno)?;
     crate::fork_tx::capture(parent, parent_root, offset).map_err(|_| Errno::NoSpace)?;
-    // DG-3-3：子 Task 尚未建立，根暂记父域；发布成功后转给子域。
-    let root = match crate::frames::allocate_root_frame(crate::bootstrap::task_domain(parent)) {
+    let root = match crate::frames::allocate_root_frame(space) {
         Ok(root) => root,
         Err(_) => {
             crate::fork_tx::forget(parent);
@@ -1562,7 +1563,6 @@ fn prepare_exec_image(
             )
         })
         .map_err(|error| (error, false, 0))?;
-    // DG-3-3：新根归目标 Task 的资源域。
     let Ok(new_root) = crate::frames::allocate_root_frame(domain) else {
         return Err((Errno::NoSpace, false, 0));
     };
@@ -4193,7 +4193,15 @@ fn load_managed_image(
 fn gate_control_call(num: u64, args: &[u64; MAX_ARGS]) -> u64 {
     use bootstrap::gate;
     let task = sched::current();
-    let budget = gate::with_state(|state| state.preflight_gate_control(task));
+    let budget = gate::with_state(|state| {
+        state
+            .preflight_gate_audit_global(
+                1,
+                state.task_cookie(task).unwrap_or(0),
+                bootstrap::gate_audit::Operation::Control,
+            )
+            .map_err(|_| gate::Error::AuditFull)
+    });
     bootstrap::gate_audit::enforce_stop("gate-control-entry");
     budget.expect("native Gate control has an active bootstrap state");
     // Loader allocation is deep. Do not keep the other controls' output
@@ -4209,7 +4217,9 @@ fn gate_control_call(num: u64, args: &[u64; MAX_ARGS]) -> u64 {
             state.gate_control_rejected(task, num, *args, encode_errno(error))
         });
         bootstrap::gate_audit::enforce_stop("gate-control-rejected");
-        recorded.expect("preflighted native Gate rejection audit");
+        if let Err(error) = recorded {
+            return encode_errno(gate_errno(error));
+        }
     }
     result.unwrap_or_else(encode_errno)
 }

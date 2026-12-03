@@ -1132,11 +1132,11 @@ pub fn build_kernel_root(
 
 /// 切片 O / X：为一任务构造独立 PML4——克隆**自建内核根**（本内核自有的内核高半区）后，
 /// 清空两个用户槽，随后由调用方把自己的用户页映射进来。同 VA 在不同任务根下指向不同帧。
-fn build_task_root(offset: u64) -> Result<u64, VspaceError> {
+fn build_task_root(task: u32, offset: u64) -> Result<u64, VspaceError> {
     let map = |phys: u64| phys_to_virt(phys, offset);
     let source = kernel_root().ok_or(VspaceError::BadRoot)?;
     // S1-X3：任务根页表帧是**保留页表帧**，不是任何 Segment 的数据帧。
-    let task_root = frames::allocate_table_frame().map_err(|_| VspaceError::NoFrame)?;
+    let task_root = frames::allocate_root_frame(task).map_err(|_| VspaceError::NoFrame)?;
     // clone_root 覆写全部 512 项，故无需先清零。
     vspace::clone_root(source, task_root, map);
     vspace::zero_slot(task_root, USER_SLOT, map);
@@ -1154,7 +1154,7 @@ fn build_task_root(offset: u64) -> Result<u64, VspaceError> {
 pub fn prepare(offset: u64) -> Result<(), VspaceError> {
     let layout = boot_layout().ok_or(VspaceError::NoBootImage)?;
     let map = |phys: u64| phys_to_virt(phys, offset);
-    let task_root = build_task_root(offset)?;
+    let task_root = build_task_root(INIT_TASK_ID, offset)?;
     for va in [
         USER_CODE_VA,
         USER_CODE2_VA,
@@ -1277,7 +1277,7 @@ pub fn prepare(offset: u64) -> Result<(), VspaceError> {
 /// 根下不可见 Y2 VA 时按物理读回执。
 pub fn prepare_task2(offset: u64) -> Result<(), VspaceError> {
     let map = |phys: u64| phys_to_virt(phys, offset);
-    let task_root = build_task_root(offset)?;
+    let task_root = build_task_root(2, offset)?;
     for va in [USER2_CODE_VA, USER2_STACK_VA, USER2_Y_VA] {
         if !vspace::slot_free(task_root, va, map) {
             return Err(VspaceError::SlotOccupied);

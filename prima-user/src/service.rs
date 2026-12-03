@@ -887,10 +887,13 @@ pub fn run(
     // SPEC-112：管理器**运行期移交**的持久化段（仅日志/存储服务会收到）。收到后映射进自身根，
     // 此后状态**落盘于该内核 MemorySegment**——日志服务据此落日志、存储服务据此落数据。
     let mut data_seg: Option<Capability> = None;
-    // M4/M8：存储服务的文件/目录句柄表。服务端 fd 3..14 对应下标 0..11；close 立即释放并可复用。
-    let mut files = OpenFiles::<SERVICE_FILE_HANDLES>::new();
-    // DG-3-2：每个内核能力空间最多 8 个 OFD，单域不能独占全局 12；控制路径 owner 0 豁免。
-    files.set_space_limit(8);
+    // DG-3：全局九个 OFD；每 owner 的局部 fd 3..10 不暴露全局槽位。
+    let mut files = OpenFiles::<SERVICE_FILE_HANDLES>::with_owner_limit(
+        prima_runtime::protocol::SERVICE_FILE_HANDLES_PER_OWNER,
+    );
+    // DG-3-2：owner 之上再按内核能力空间聚合，每空间同样最多 8 个 OFD；
+    // 控制路径 owner 0 未绑定空间，不受每空间上限。
+    files.set_space_limit(prima_runtime::protocol::SERVICE_FILE_HANDLES_PER_OWNER);
     let mut sessions = Sessions::new();
     let mut bulk_channels = [BulkChannel::EMPTY; prima_user::sessions::MAX_CLIENTS];
     let mut proxies = ProxyTable::new();
