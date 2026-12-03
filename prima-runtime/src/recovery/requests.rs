@@ -73,6 +73,8 @@ struct Entry {
     op: u16,
     arg_hash: u32,
     effect_hash: Option<u32>,
+    /// 结果记录写入的实例代次；用于区分同实例重试与跨重启查询。
+    result_epoch: Option<u32>,
     state: RequestState,
 }
 
@@ -196,6 +198,7 @@ impl<'a> RequestLog<'a> {
             op,
             arg_hash,
             effect_hash: None,
+            result_epoch: None,
             state: RequestState::Admitted,
         });
         Ok(AdmitOutcome::New)
@@ -266,6 +269,7 @@ impl<'a> RequestLog<'a> {
         )?;
         let entry = self.entries[slot].as_mut().ok_or(RequestError::BadState)?;
         entry.state = RequestState::Complete { status };
+        entry.result_epoch = Some(self.instance_epoch);
         Ok(())
     }
 
@@ -293,11 +297,18 @@ impl<'a> RequestLog<'a> {
         )?;
         let entry = self.entries[slot].as_mut().ok_or(RequestError::BadState)?;
         entry.state = RequestState::Unknown { status };
+        entry.result_epoch = Some(self.instance_epoch);
         Ok(())
     }
 
     pub fn state(&self, id: ClientRequestId) -> Option<RequestState> {
         self.find(id).map(|entry| entry.state)
+    }
+
+    /// 结果记录所属的实例代次；只有与 [`Self::instance_epoch`] 相同才说明该
+    /// 完成页来自当前实例、其服务内句柄仍可能有效。
+    pub fn completed_epoch(&self, id: ClientRequestId) -> Option<u32> {
+        self.find(id).and_then(|entry| entry.result_epoch)
     }
 
     /// 查询既有请求；结果负载直接从段中借用，不复制到请求表。
@@ -377,6 +388,7 @@ fn apply_record(
                 op,
                 arg_hash,
                 effect_hash: None,
+                result_epoch: None,
                 state: RequestState::Admitted,
             });
             Ok(())
@@ -413,6 +425,7 @@ fn apply_record(
             } else {
                 RequestState::Complete { status }
             };
+            entry.result_epoch = Some(record.instance_epoch);
             Ok(())
         }
     }

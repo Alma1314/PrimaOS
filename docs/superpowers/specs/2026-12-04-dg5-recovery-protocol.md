@@ -196,6 +196,25 @@ updated: 2026-12-04
   现有文件 op 编号而不登记。
 - CRC32C 实现、段压实与保留窗口在 DG-5-2 落地；本文件只冻结字段与顺序。
 
+### DG-5-2d 批请求接线（2026-12-04 冻结）
+
+首个服务接入单位是 **bulk v2 批**：一个批是一个逻辑请求，
+`ClientRequestId = (client_cookie, batch sequence)`（`client_seq` 取批序号）。
+
+- **验证先于受理**：协议验证失败的批不写 `Admit`、不执行，仍按原路径返回
+  `EINVAL`；不得用无效输入消耗请求身份。
+- **Effect/Result 内容**：`Effect` 记录验证后的 4096 B 请求页，`Result` 记录执行后的
+  完成页；回复只在 `Result` 落段后发出。`Result` 落段失败时副作用已可能发生，
+  服务不得回复成功，重试按 `Unknown` 结算。
+- **重试**：同 id 且请求页一致的重复提交不执行第二次；仅 `Admit` 的请求可执行
+  一次；`Effect` 无 `Result` 为 `Unknown`，不自动重放多操作批。
+- **句柄边界**：同一实例内 `Complete` 返回既有完成页；结果来自旧实例
+  （`result_epoch != instance_epoch`）且批内含 `OPEN` 时返回 `StaleHandle`，服务映射
+  `ESTALE`，旧 fd 不复活。不含 `OPEN` 的历史完成结果仍可查询。
+- **Gate 请求排除**：当前 Gate 投递线只有 client cookie、没有稳定请求 id；不得用
+  数值或参数哈希推断身份。Gate 纳入保证须先扩展投递 wire 并另行登记，本切片不
+  声称覆盖。
+
 ## 去重与结果查询
 
 - **记录内容**：`ClientRequestId`、目标 `ComponentInstance`、受理/副作用/结果
@@ -238,7 +257,8 @@ updated: 2026-12-04
 | DG-5-2a WAL 编解码（已交付 host） | `PWLG`/`PWLR` 编解码、CRC32C、尾部丢弃/中部 fail-closed 扫描 | DG-5-1 |
 | DG-5-2b WAL 追加写入（已交付 host） | `format`/`open`/`append`、`Full`、尾部清零丢弃与序号续接；不接线服务 | DG-5-2a |
 | DG-5-2c 请求表重建与去重（已交付 host） | 固定容量请求表、Admit/Effect/Result 状态机、重开重建、`QUERY` 出口与 `Unknown`；尾部校验失败按尾部丢弃 | DG-5-2b |
-| DG-5-2 单服务透明恢复 | 一个共享服务（优先 Store）的受理/结果查询/去重，客户端重连续执行 | DG-5-2c、DG-4-2 |
+| DG-5-2d-1 bulk v2 批恢复包装（已交付 host） | 以 `(client_cookie, sequence)` 去重；Effect/Result 记录请求/完成页；Result 落段失败不回复成功；旧实例 OPEN 返回 `StaleHandle` | DG-5-2c |
+| DG-5-2 单服务透明恢复 | 一个共享服务（优先 Store）的受理/结果查询/去重，客户端重连续执行；段分配、`QUERY` 协议与 Gate 投递 id 另片 | DG-5-2d-1、DG-5-2d-2、DG-5-2d-3、DG-4-2 |
 | DG-5-3 副作用对账 | 存储实际状态与结果日志的对账规则与 `Unknown` 出口 | DG-5-2 |
 | DG-5-4 监督者与重复崩溃 | 重启预算、退避、管理器/监督者故障矩阵 | DG-5-1 |
 | DG-5-5 报告 | 命令、结果、失败与限制 | 各实现片 |
@@ -258,6 +278,7 @@ updated: 2026-12-04
 6. Linux/Windows LibOS 进程内状态不跨组件重启；只保证应用可观察结果的端到端
    协议，不保证进程镜像/堆自动迁移。
 7. 网络/控制台等外部副作用只有对端参与协议时才能保证；普通对端明确排除。
+   Gate 投递 wire 尚无稳定请求 id；首批保证只覆盖 bulk v2 批，Gate 请求显式排除。
 8. 并发故障度、恢复期限数值与审计事件顺序待实现片测量后冻结。
 
 ## 非目标

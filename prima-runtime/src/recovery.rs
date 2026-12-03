@@ -9,7 +9,9 @@
 //! 中部校验/magic/版本/序号错误一律 `Err`，由调用方保留段并 fail-closed，不截断、
 //! 不格式化。记录停止后允许全零的未写区；出现非零尾随字节视为损坏。
 
+mod batch;
 mod requests;
+pub use batch::{BULK_BATCH_OP, BatchError, RecoveredBatch, execute_version_2};
 pub use requests::{
     AdmitOutcome, MAX_TRACKED_REQUESTS, QueryResult, RequestError, RequestLog, RequestState,
 };

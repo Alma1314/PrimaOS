@@ -15,6 +15,7 @@ updated: 2026-12-04
 
 | 日期 | 报告/链入口 |
 |---|---|
+| 2026-12-04 | [DG-5-2d-1 bulk v2 批恢复包装（host 片）](2026-12-04-dg5-batch-recovery.md) |
 | 2026-12-04 | [DG-5-2c 请求表重建与去重（host 片）](2026-12-04-dg5-request-table.md) |
 | 2026-12-04 | [DG-5-2b WAL 追加写入器（host 片）](2026-12-04-dg5-wal-writer.md) |
 | 2026-12-04 | [codex/dg3-remaining-quotas 合并与 DG-3 口径复核](2026-12-04-codex-dg3-merge.md) |
