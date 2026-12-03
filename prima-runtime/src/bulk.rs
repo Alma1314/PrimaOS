@@ -49,6 +49,39 @@ pub const ASYNC_CONFIRM: u64 = 0x5f36_0000_0000_0000;
 /// logs batches through the DG-5 request table. Transitional until default
 /// clients send request ids and confirmation.
 pub const ASYNC_OPEN_RECOVERY: u64 = 0x5f37_0000_0000_0000;
+/// Client query for a recorded request on an idle recovery session. Payload:
+/// `tag | slot<<32 | generation_low8<<40 | sequence_low32`.
+pub const ASYNC_QUERY: u64 = 0x5f38_0000_0000_0000;
+/// Query ACK statuses (not errno): the result page is written to data page 0.
+pub const QUERY_COMPLETE: u64 = 0;
+pub const QUERY_IN_PROGRESS: u64 = 1;
+pub const QUERY_UNKNOWN: u64 = 2;
+pub const QUERY_NOT_FOUND: u64 = 3;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AsyncQuery {
+    pub slot: usize,
+    pub generation: u64,
+    pub sequence: u32,
+}
+
+pub fn encode_async_query(slot: usize, generation: u64, sequence: u32) -> u64 {
+    ASYNC_QUERY
+        | (((slot as u64) & ASYNC_CONFIRM_SLOT_MASK) << PROXY_SLOT_SHIFT)
+        | ((generation & ASYNC_CONFIRM_GENERATION_MASK) << ASYNC_GENERATION_SHIFT)
+        | u64::from(sequence)
+}
+
+pub fn decode_async_query(payload: u64) -> Option<AsyncQuery> {
+    if payload >> 48 != ASYNC_QUERY >> 48 {
+        return None;
+    }
+    Some(AsyncQuery {
+        slot: ((payload >> PROXY_SLOT_SHIFT) & ASYNC_CONFIRM_SLOT_MASK) as usize,
+        generation: (payload >> ASYNC_GENERATION_SHIFT) & ASYNC_CONFIRM_GENERATION_MASK,
+        sequence: payload as u32,
+    })
+}
 pub const ASYNC_CONFIRM_SLOT_MASK: u64 = 0xff;
 pub const ASYNC_CONFIRM_GENERATION_MASK: u64 = 0xff;
 
@@ -652,6 +685,20 @@ mod tests {
 
     fn bulk_put_u64(page: &mut [u8], at: usize, value: u64) {
         bulk_put(page, at, &value.to_le_bytes());
+    }
+
+    #[test]
+    fn async_query_roundtrips_and_rejects_foreign_tags() {
+        let payload = encode_async_query(5, 0x1ff, 0xdead_beef);
+        assert_eq!(
+            decode_async_query(payload),
+            Some(AsyncQuery {
+                slot: 5,
+                generation: 0xff,
+                sequence: 0xdead_beef
+            })
+        );
+        assert_eq!(decode_async_query(ASYNC_CONFIRM), None);
     }
 
     #[test]

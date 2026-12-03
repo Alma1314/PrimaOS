@@ -238,6 +238,11 @@ updated: 2026-12-04
     批量结果：`Executed`/`Duplicate` 返回完成页；`Unknown`→`EAGAIN`；
     `StaleHandle`→`ESTALE`；协议/日志错误→`EINVAL`；WAL 不可用→`ENOSYS`。
     默认客户端不发送该 tag；这是过渡开关，不是长期 ABI。
+  - **QUERY 线协议（2026-12-04 冻结）**：`ASYNC_QUERY`（`0x5f38…`），payload
+    `slot<<32 | generation_low8<<40 | sequence_low32`；服务要求会话无未完成批，
+    否则只回 `IN_PROGRESS`。ACK 低 8 位状态为 `COMPLETE=0`/`IN_PROGRESS=1`/
+    `UNKNOWN=2`/`NOT_FOUND=3`（不是 errno）。`Complete` 把记录的 4096 B 完成页写到
+    会话数据页 0；客户端从该页读逐操作状态。
 
 - **客户端决策（2026-12-04 冻结）**：`Complete` → 返回既有结果；`InProgress` →
   有界等待后查询；`Unknown` → 仅幂等操作允许以同一 id 重试，否则交上层裁决；
@@ -335,6 +340,7 @@ updated: 2026-12-04
 | DG-5-2d-2c 服务 WAL 句柄与确认消息（已交付） | `run` 长期持有 `RequestLog`；`ASYNC_CONFIRM` 编解码、会话/slot/generation 校验与 `acknowledge` 接线；默认客户端不发 | DG-5-2d-2b、DG-5-2d-3c |
 | DG-5-2d-2d 恢复会话 opt-in 接入（已交付） | `ASYNC_OPEN_RECOVERY` 会话的批经 `execute_version_2`；Unknown/Stale/错误映射为确定状态；普通会话不变 | DG-5-2d-2c |
 | DG-5-2d-2e 恢复去重探针（已交付 QEMU） | V5 `recovery` 用例：关闭/重开会话后同序号重发命中记录页；证明同实例不二次执行；不覆盖进程重启 | DG-5-2d-2d |
+| DG-5-2d-3e QUERY 线协议与探针（已交付 QEMU） | `ASYNC_QUERY` 编解码、空闲会话要求、结果页写数据页 0、`0..3` 状态；探针查询 seq=1 得记录页 | DG-5-2d-2e、DG-5-2d-3a |
 | DG-5-2d-3c 确认水位与表项回收（已交付 host） | 按 cookie 单调确认、只回收已结算表项、`Retired` 拒绝复用；水位不持久 | DG-5-2d-3b-1 |
 | DG-5-2d-3d 段压实（已交付 host） | `compact_into` 把仍跟踪的记录重建到独立目标段；丢弃已回收记录；容量不足显式失败；不含段切换/崩溃安全 | DG-5-2d-3c |
 | DG-5-3a 对账首规则（已交付 host） | 单操作独占创建按存在性判定 Applied/NotApplied；其余 Unknown；不伪造完成页 | DG-5-2d-1 |

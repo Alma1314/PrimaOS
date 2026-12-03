@@ -391,6 +391,61 @@ fn async_request<const N: usize, T: SyscallTransport, F: Fn(usize) -> u64 + Copy
         }
         return false;
     }
+    if tag == bulk::ASYNC_QUERY {
+        let normalized = (payload & 0x0000_ffff_ffff_ffff) | bulk::ASYNC_QUERY;
+        let Some(query) = bulk::decode_async_query(normalized) else {
+            let _ = ack(SERVICE_FILE_EINVAL, &[]);
+            return false;
+        };
+        if query.slot != index
+            || query.generation != channel.generation & bulk::ASYNC_GENERATION_MASK
+        {
+            let _ = ack(SERVICE_FILE_ESTALE, &[]);
+            return false;
+        }
+        if store
+            .session_mut(index)
+            .is_some_and(|session| session.outstanding() != 0)
+        {
+            let _ = ack(bulk::QUERY_IN_PROGRESS, &[]);
+            return false;
+        }
+        let Some(log) = wal.as_mut() else {
+            let _ = ack(SERVICE_FILE_ENOSYS, &[]);
+            return false;
+        };
+        let id = prima_runtime::recovery::ClientRequestId {
+            client_cookie: channel.cookie,
+            client_seq: u64::from(query.sequence),
+        };
+        match log.query(id) {
+            Ok(prima_runtime::recovery::QueryResult::Complete { payload, .. }) => {
+                if payload.len() != bulk::PAGE_BYTES {
+                    let _ = ack(SERVICE_FILE_EINVAL, &[]);
+                } else if rt
+                    .write_user_bytes(address(index) + bulk::PAGE_BYTES as u64, payload)
+                    .is_err()
+                {
+                    let _ = ack(SERVICE_FILE_EFAULT, &[]);
+                } else {
+                    let _ = ack(bulk::QUERY_COMPLETE, &[]);
+                }
+            }
+            Ok(prima_runtime::recovery::QueryResult::InProgress) => {
+                let _ = ack(bulk::QUERY_IN_PROGRESS, &[]);
+            }
+            Ok(prima_runtime::recovery::QueryResult::Unknown { .. }) => {
+                let _ = ack(bulk::QUERY_UNKNOWN, &[]);
+            }
+            Ok(prima_runtime::recovery::QueryResult::NotFound) => {
+                let _ = ack(bulk::QUERY_NOT_FOUND, &[]);
+            }
+            Err(_) => {
+                let _ = ack(SERVICE_FILE_EINVAL, &[]);
+            }
+        }
+        return false;
+    }
     if tag == bulk::ASYNC_OPEN || tag == bulk::ASYNC_OPEN_RECOVERY {
         if payload != wire_tag | ((index as u64) << bulk::PROXY_SLOT_SHIFT) {
             let _ = ack(SERVICE_FILE_EINVAL, &[]);
@@ -1337,6 +1392,7 @@ pub fn run(
                     | bulk::ASYNC_CANCEL
                     | bulk::ASYNC_CLOSE
                     | bulk::ASYNC_CONFIRM
+                    | bulk::ASYNC_QUERY
             ) {
                 let drain = async_request(
                     &runtime,
@@ -1620,6 +1676,7 @@ pub fn run(
                     || tag == bulk::ASYNC_CANCEL + bulk::ASYNC_PROXY_OFFSET
                     || tag == bulk::ASYNC_CLOSE + bulk::ASYNC_PROXY_OFFSET
                     || tag == bulk::ASYNC_CONFIRM + bulk::ASYNC_PROXY_OFFSET
+                    || tag == bulk::ASYNC_QUERY + bulk::ASYNC_PROXY_OFFSET
             ) {
                 let async_tag = proxy_async - bulk::ASYNC_PROXY_OFFSET;
                 let index =
