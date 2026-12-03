@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-10-31
+updated: 2026-12-03
 ---
 
 # 页帧、映射、TLB 与 COW
@@ -34,6 +34,8 @@ S6-M2 的[大映像帧契约](../../superpowers/specs/2026-10-31-stage6-exec-fra
 
 ## 契约、计划与证据入口
 
+- [SMP 状态分区与 STAB-1q 生命周期约束](../../superpowers/specs/2026-11-27-stage7-smp-state-partition.md#55-stab-1q运行期目标选择与退休槽独占)
+- [STAB-1q 根快照、回收槽 ABA 与空闲换根整改](../../superpowers/reports/2026-12-03-stab1q-root-snapshot-lifetime.md)
 - [COSIR 原语规范.md](../../../COSIR%20%E5%8E%9F%E8%AF%AD%E8%A7%84%E8%8C%83.md)
 - [2026-08-12-memseg-pagewalk-refinement-design.md](../../superpowers/specs/2026-08-12-memseg-pagewalk-refinement-design.md)
 - [2026-08-12-memseg-pagewalk-refinement-slice.md](../../superpowers/plans/2026-08-12-memseg-pagewalk-refinement-slice.md)
@@ -57,6 +59,7 @@ OSTD 后继补强：[Asterinas 移植契约](../../superpowers/specs/2026-10-24-
 ## 源码定位
 
 - [frames.rs](../../../kernel/src/frames.rs)
+- [tlb.rs](../../../kernel/src/tlb.rs)
 - [mem.rs](../../../kernel/src/mem.rs)
 - [vspace.rs](../../../kernel/src/vspace.rs)
 - [cow.rs](../../../kernel/src/cow.rs)

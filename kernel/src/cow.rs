@@ -230,7 +230,7 @@ fn cow_region(root_phys: u64, offset: u64, va: u64, shared: u64, user: bool) -> 
     vspace::set_leaf(root_phys, va, map, private, true, user).ok()?;
     prima_ostd::arch::invlpg(va);
     // STAB-1b：共享该叶的其它 CPU 可能仍持有只读翻译。
-    crate::tlb::shootdown_range(root_phys, va, 1, map);
+    crate::tlb::shootdown_range(root_phys, va, 1);
     Some(private)
 }
 
@@ -275,7 +275,7 @@ pub extern "C" fn dispatch(frame: &SretFrame) -> u64 {
                 });
                 if resolved.is_ok() {
                     prima_ostd::arch::invlpg(va);
-                    crate::tlb::shootdown_range(user_root, va, 1, map);
+                    crate::tlb::shootdown_range(user_root, va, 1);
                     return Some(frame.rip);
                 }
             }

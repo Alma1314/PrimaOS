@@ -445,9 +445,7 @@ pub fn write_user_word(task: u32, ptr: u64, bytes: [u8; 4]) -> Result<(), crate:
         |page| {
             prima_ostd::arch::invlpg(page);
             // STAB-1c：目标 root 可能正由共享它的兄弟线程在其它 CPU 上使用。
-            crate::tlb::shootdown_range(root, page, 1, |phys| {
-                crate::mem::phys_to_virt(phys, offset)
-            });
+            crate::tlb::shootdown_range(root, page, 1);
         },
     )
     .map_err(|_| crate::syscall::Errno::Fault)
@@ -815,14 +813,6 @@ pub fn park_current(cpu: usize) -> ! {
 pub fn park_terminating(cpu: usize) -> ! {
     let cur = current();
     queues::release(cur);
-    if let Some(root) = crate::user::kernel_root()
-        && crate::cpu::cr3_phys() != root
-    {
-        crate::cpu::write_cr3(root);
-    }
-    crate::tlb::record_current(cpu, 0, 0);
-    crate::tlb::drain_retired_roots();
-    crate::cpu::local::set_current_task(0);
     idle_for(cpu)
 }
 
@@ -951,6 +941,16 @@ fn idle_until_ready() -> ! {
 /// 这是探针范围的取舍，报告已登记。
 #[cfg(feature = "sched-percpu-probe")]
 pub fn idle_for(cpu: usize) -> ! {
+    // 根快照为零会允许远端回收用户根；必须先让硬件 CR3 真正离开它。
+    let kernel_root = crate::user::kernel_root().expect("idle requires kernel root");
+    if crate::cpu::cr3_phys() != kernel_root {
+        crate::cpu::write_cr3(kernel_root);
+    }
+    assert_eq!(
+        crate::cpu::cr3_phys(),
+        kernel_root,
+        "idle must leave task root"
+    );
     // 进入空闲表明本 CPU 不再运行任何任务：清掉当前任务快照。否则阻塞/退出后
     // 残留的任务 id 会被停核屏障误判为“该 CPU 仍在运行成员”。
     crate::cpu::local::set_current_task(0);

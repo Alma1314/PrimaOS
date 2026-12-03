@@ -8225,7 +8225,7 @@ fn unmap_leaf_confirmed(
     // STAB-1e：guard 覆盖“计算目标集 → 清叶 → 确认”；期间激活该根的 CPU
     // 在 `activate_current` 等待，不会带着旧翻译继续运行。
     let guard = crate::tlb::begin_mutation(root);
-    let targets = crate::tlb::targets_range(root, va, 1, map, crate::cpu::local::current_index());
+    let targets = crate::tlb::targets_range(root, 1, crate::cpu::local::current_index());
     let mut freed = [0u64; 3];
     let mut count = 0;
     crate::vspace::unmap_4k(root, va, map, |frame| {
@@ -9005,7 +9005,7 @@ impl BootstrapState {
             })?;
         }
         // STAB-1b：共享 root 的其它 CPU 必须看到新叶；单核目标集为空。
-        crate::tlb::shootdown_range(root_phys, target_base, page_count, map);
+        crate::tlb::shootdown_range(root_phys, target_base, page_count);
         Ok(())
     }
 
@@ -9250,7 +9250,7 @@ impl BootstrapState {
             va += crate::mem::FRAME_SIZE;
         }
         // STAB-1b：保护变化必须在共享该叶的其它 CPU 上生效后才返回。
-        crate::tlb::shootdown_range(root_phys, target_base, page_count, map);
+        crate::tlb::shootdown_range(root_phys, target_base, page_count);
         self.audit.append(AuditEvent::VspaceProtChanged {
             task_id,
             base: target_base,
@@ -9303,7 +9303,7 @@ impl BootstrapState {
             }
         }
         // STAB-1b：可访问性变化同样要覆盖共享 root 的其它 CPU。
-        crate::tlb::shootdown_range(root, base, pages, map);
+        crate::tlb::shootdown_range(root, base, pages);
         self.audit.append(AuditEvent::VspaceAccessEnabled {
             task_id: task,
             base,

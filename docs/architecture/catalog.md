@@ -97,7 +97,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（302）
+## report（303）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -398,6 +398,7 @@
 | [STAB-1n：终止位对发布与唤醒的门控](../superpowers/reports/2026-12-03-stab1n-termination-gate.md) | current | `docs/superpowers/reports/2026-12-03-stab1n-termination-gate.md` |
 | [STAB-1o：阻塞在内核等待的成员与组退出](../superpowers/reports/2026-12-03-stab1o-blocked-member-exit.md) | current | `docs/superpowers/reports/2026-12-03-stab1o-blocked-member-exit.md` |
 | [STAB-1p：叶替换与目标集之间的并发激活](../superpowers/reports/2026-12-03-stab1p-replace-order.md) | current | `docs/superpowers/reports/2026-12-03-stab1p-replace-order.md` |
+| [STAB-1q：根快照、回收槽 ABA 与空闲换根整改](../superpowers/reports/2026-12-03-stab1q-root-snapshot-lifetime.md) | current | `docs/superpowers/reports/2026-12-03-stab1q-root-snapshot-lifetime.md` |
 | [STAB-3：容器内退休 Capability 的统一映照与释放原子性](../superpowers/reports/2026-12-03-stab3-retired-container-token.md) | current | `docs/superpowers/reports/2026-12-03-stab3-retired-container-token.md` |
 | [STAB-4a：按能力空间的 Task/Capability 准入与耗尽隔离](../superpowers/reports/2026-12-03-stab4-space-quota.md) | current | `docs/superpowers/reports/2026-12-03-stab4-space-quota.md` |
 | [STAB-4b：guest 内 Capability 域配额、隔离与恢复](../superpowers/reports/2026-12-03-stab4b-guest-cap-quota.md) | current | `docs/superpowers/reports/2026-12-03-stab4b-guest-cap-quota.md` |

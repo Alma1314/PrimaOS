@@ -4,7 +4,7 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-12-02
+updated: 2026-12-03
 ---
 
 # Reports 索引
@@ -15,6 +15,7 @@ updated: 2026-12-02
 
 | 日期 | 报告/链入口 |
 |---|---|
+| 2026-12-03 | [STAB-1q 根快照、回收槽 ABA 与空闲换根整改](2026-12-03-stab1q-root-snapshot-lifetime.md) |
 | 2026-12-03 | [STAB-4d 按能力空间的映射页配额](2026-12-03-stab4d-mapped-pages.md) |
 | 2026-12-03 | [STAB-4c guest 内 Task 域配额、隔离与线程退出后恢复](2026-12-03-stab4c-guest-task-quota.md) |
 | 2026-12-03 | [STAB-4b guest 内 Capability 域配额、隔离与恢复](2026-12-03-stab4b-guest-cap-quota.md) |

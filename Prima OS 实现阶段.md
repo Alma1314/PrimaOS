@@ -4,7 +4,7 @@ kind: reference
 authority: current-status
 status: maintained
 lifecycle: current
-updated: 2026-12-01
+updated: 2026-12-03
 ---
 
 # Prima OS 实现阶段
@@ -33,6 +33,13 @@ updated: 2026-12-01
 | TCB/容量 | 以对应版本测量为准 | 当前值运行 `cargo xtask tcb`；内核零 unsafe 规则不变 |
 
 ## 证据索引
+
+2026-12-03 [STAB-1q 根快照与回收生命周期整改](docs/superpowers/reports/2026-12-03-stab1q-root-snapshot-lifetime.md)：
+运行期 shootdown 不再走查未保活的远端页表，保守覆盖在线且已登记根的远端 CPU；
+退休槽先独占再检查存活，避免同帧地址/同槽复用的 ABA；空闲入口先切离硬件 CR3，
+再清快照与驱动回收。host/lint、2/4 vCPU 调度/shootdown/TLB 各双轮、完整 BIOS
+72 轮通过；首批四核超时未定位，宿主 UDP 沙箱限制与重跑范围见报告。统一期限/AP 预抢占、扩展曲线
+及用户可达共享根放置仍待后继，7-B 不勾选。
 
 2026-11-27 [Lean 审计对象身份修复](docs/superpowers/reports/2026-11-27-lean-audit-object-identity.md)：
 事件、存活表和查询保留完整对象类型，修复 Segment/Namespace 同编号时的历史与存活位混淆；

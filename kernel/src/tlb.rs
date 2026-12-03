@@ -1,12 +1,12 @@
 //! STAB-1：跨 CPU TLB 失效（shootdown）协议。
 //!
-//! 维护每 CPU 当前根快照、目标集（按叶 PTE 物理地址判定）、单调 ticket、
+//! 维护每 CPU 当前根快照、保守远程目标集、单调 ticket、
 //! 定向 IPI 与有界确认。STAB-1b 起接入 `memseg_map/unmap/protect`、
 //! `vspace_access_enable` 与 COW 换叶路径；单核镜像 ONLINE 只有 BSP，目标集
 //! 为空，不发 IPI、不改变默认事件。
 //!
-//! 目标集按**叶 PTE 物理地址**判定而不是只比较 CR3：共享上级页表（BSP 根
-//! 与 AP 根共享的槽）或共享 root 的线程都因此被覆盖。
+//! 目标集覆盖所有在线且根快照非零的远端 CPU，不沿快照走查页表：
+//! 快照不保活表帧，远端换根/回收可能与目标选择并发。
 //!
 //! 确认前不回收：`unmap` 先取得目标集并暂缓表帧归还，确认后才释放。
 //! 超时是内核不变量失败（fail-stop），不静默成功。
@@ -54,6 +54,8 @@ static SERIAL: AtomicBool = AtomicBool::new(false);
 static MUTATION_ROOT: AtomicU64 = AtomicU64::new(0);
 /// STAB-1f：等待所有 CPU 离开后才回收的根 PML4。
 const MAX_RETIRED_ROOTS: usize = 16;
+/// 页根地址低位空闲，用于标记正在独占检查/释放的槽并保留根身份。
+const ROOT_CLAIMED: u64 = 1;
 static RETIRED_ROOTS: [AtomicU64; MAX_RETIRED_ROOTS] =
     [const { AtomicU64::new(0) }; MAX_RETIRED_ROOTS];
 /// 启动期关闭：GS 区/AP 尚未就绪时不允许读 `%gs` 或发 IPI。
@@ -130,19 +132,41 @@ pub(crate) fn retire_root(frame: u64) {
 pub(crate) fn drain_retired_roots() {
     let online = ONLINE.load(Ordering::SeqCst);
     for slot in &RETIRED_ROOTS {
-        let frame = slot.load(Ordering::Acquire);
-        if frame == 0 {
-            continue;
-        }
-        let busy =
-            (0..MAX_CPUS).any(|cpu| online & (1u32 << cpu) != 0 && current_root(cpu) == frame);
-        if !busy
-            && slot
-                .compare_exchange(frame, 0, Ordering::AcqRel, Ordering::Acquire)
-                .is_ok()
-        {
-            let _ = crate::frames::release_table_frame(frame);
-        }
+        drain_retired_slot(
+            slot,
+            |frame| {
+                (0..MAX_CPUS).any(|cpu| online & (1u32 << cpu) != 0 && current_root(cpu) == frame)
+            },
+            |frame| {
+                let _ = crate::frames::release_table_frame(frame);
+            },
+        );
+    }
+}
+
+fn drain_retired_slot(slot: &AtomicU64, busy: impl FnOnce(u64) -> bool, release: impl FnOnce(u64)) {
+    let frame = slot.load(Ordering::Acquire);
+    if frame == 0
+        || frame & ROOT_CLAIMED != 0
+        || slot
+            .compare_exchange(
+                frame,
+                frame | ROOT_CLAIMED,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
+            .is_err()
+    {
+        return;
+    }
+    // Claim before checking: a stale scan followed by CAS(frame, 0) can free a
+    // different incarnation of the same physical frame after slot reuse (ABA).
+    if busy(frame) {
+        slot.store(frame, Ordering::Release);
+    } else {
+        release(frame);
+        // Keep the slot claimed until the allocator has finished releasing it.
+        slot.store(0, Ordering::Release);
     }
 }
 
@@ -161,7 +185,7 @@ pub(crate) fn is_retired(frame: u64) -> bool {
     frame != 0
         && RETIRED_ROOTS
             .iter()
-            .any(|slot| slot.load(Ordering::Acquire) == frame)
+            .any(|slot| slot.load(Ordering::Acquire) & !ROOT_CLAIMED == frame)
 }
 
 /// 本 CPU 当前根快照；未记录返回 0。
@@ -188,46 +212,16 @@ pub fn activate() {
     ACTIVE.store(true, Ordering::Release);
 }
 
-/// 纯目标集：在线且非自身、叶 PTE 物理地址与 `entry` 相同的 CPU 位图。
-pub(crate) fn targets_from(
-    entries: &[Option<u64>; MAX_CPUS],
-    entry: u64,
-    online: u32,
-    self_cpu: usize,
-) -> u32 {
+/// 在线且根快照非零的远端 CPU；快照只用于判零，绝不解引用。
+fn targets_from(roots: &[u64; MAX_CPUS], online: u32, self_cpu: usize) -> u32 {
     let mut mask = 0u32;
-    for (cpu, found) in entries.iter().enumerate() {
+    for (cpu, root) in roots.iter().enumerate() {
         let bit = 1u32 << cpu;
-        if cpu == self_cpu || online & bit == 0 {
-            continue;
-        }
-        if *found == Some(entry) {
+        if cpu != self_cpu && online & bit != 0 && *root != 0 {
             mask |= bit;
         }
     }
     mask
-}
-
-/// 计算目标集：对每个在线 CPU 用其当前根走查 `va`，比较叶 PTE 物理地址。
-/// 走查失败（未映射/大页/无根）的 CPU 不计入目标。
-pub(crate) fn targets(
-    va: u64,
-    entry: u64,
-    online: u32,
-    self_cpu: usize,
-    map: impl Fn(u64) -> u64,
-) -> u32 {
-    let mut entries = [None; MAX_CPUS];
-    for (cpu, slot) in entries.iter_mut().enumerate() {
-        if online & (1u32 << cpu) == 0 || cpu == self_cpu {
-            continue;
-        }
-        let root = current_root(cpu);
-        if root != 0 {
-            *slot = crate::vspace::leaf_entry_phys(root, va, &map);
-        }
-    }
-    targets_from(&entries, entry, online, self_cpu)
 }
 
 /// 新 ticket；从 1 开始，0 保留。
@@ -250,42 +244,18 @@ pub(crate) fn ticket_complete(ticket: u64, acks: &[u64]) -> bool {
     !acks.is_empty() && acks.iter().all(|ack| acked(ticket, *ack))
 }
 
-/// `root` 下 `[base, base + pages*4096)` 的远程目标集：逐页比较每个在线 CPU
-/// 当前根看到的**叶 PTE 槽物理地址**。区间目标集是各页的并集。
-pub(crate) fn targets_range(
-    root: u64,
-    base: u64,
-    pages: usize,
-    map: impl Fn(u64) -> u64 + Copy,
-    self_cpu: usize,
-) -> u32 {
-    let online = ONLINE.load(Ordering::SeqCst);
-    // 单核：不逐页走查，保持默认镜像路径与开销不变。
-    if online & !(1u32 << self_cpu) == 0 {
-        return 0;
-    }
-    targets_range_with(online, root, base, pages, map, self_cpu)
+/// `root` 的映射变化保守通知全部已登记根的远端 CPU。
+///
+/// ponytail: 最多 4 CPU，以额外 IPI 避免走查未保活的远端页表；精确筛选须先提供表帧读侧保活。
+pub(crate) fn targets_range(root: u64, pages: usize, self_cpu: usize) -> u32 {
+    targets_range_with(ONLINE.load(Ordering::SeqCst), root, pages, self_cpu)
 }
 
-fn targets_range_with(
-    online: u32,
-    root: u64,
-    base: u64,
-    pages: usize,
-    map: impl Fn(u64) -> u64 + Copy,
-    self_cpu: usize,
-) -> u32 {
-    if root == 0 || pages == 0 {
+fn targets_range_with(online: u32, root: u64, pages: usize, self_cpu: usize) -> u32 {
+    if root == 0 || pages == 0 || online & !(1u32 << self_cpu) == 0 {
         return 0;
     }
-    let mut mask = 0u32;
-    for page in 0..pages {
-        let va = base + page as u64 * crate::mem::FRAME_SIZE;
-        if let Some(entry) = crate::vspace::leaf_entry_phys(root, va, map) {
-            mask |= targets(va, entry, online, self_cpu, map);
-        }
-    }
-    mask
+    targets_from(&core::array::from_fn(current_root), online, self_cpu)
 }
 
 /// 服务本 CPU 的待处理请求：失效整个区间并发布确认。
@@ -343,18 +313,13 @@ pub(crate) fn interrupt() {
     service_pending();
 }
 
-/// 立即失效 `[base, pages)` 在所有共享该叶 PTE 的远程 CPU 上的翻译，并等待
+/// 立即失效 `[base, pages)` 在所有已登记根的远程 CPU 上的翻译，并等待
 /// 全部确认。空目标集直接返回；发送/确认失败是内核不变量违例，fail-stop。
-pub(crate) fn shootdown_range(
-    root: u64,
-    mut base: u64,
-    mut pages: usize,
-    map: impl Fn(u64) -> u64 + Copy,
-) {
+pub(crate) fn shootdown_range(root: u64, mut base: u64, mut pages: usize) {
     let self_cpu = crate::cpu::local::current_index();
     while pages > 0 {
         let chunk = pages.min(MAX_RANGE_PAGES);
-        let mask = targets_range(root, base, chunk, map, self_cpu);
+        let mask = targets_range(root, chunk, self_cpu);
         // STAB-1p：目标集已取；在发布前留出并发激活窗口。此时叶已替换，
         // 后激活的 CPU 必须见新叶（不依赖被列入目标集）。
         #[cfg(feature = "shootdown-probe")]
@@ -576,7 +541,7 @@ pub(crate) fn probe_replace_arrive() {
 
 /// STAB-1p：在有界窗口内等待全部 AP 激活。正确顺序下窗口在叶替换之后打开，
 /// 激活会重装翻译并读取新叶；若实现把取目标集/发布提前到写叶之前，窗口会
-/// 开在旧叶上，AP 缓存旧帧且不再被后续确认覆盖。
+/// 开在旧叶上，AP 的首次读取会在请求发布前暴露陈旧值。
 #[cfg(feature = "shootdown-probe")]
 fn probe_replace_gate() {
     if !PROBE_REPLACE_ARM.swap(false, Ordering::AcqRel) {
@@ -600,70 +565,92 @@ mod tests {
     use super::*;
 
     #[test]
-    fn targets_select_only_cpus_sharing_the_same_leaf_entry() {
-        let mut entries = [None; MAX_CPUS];
-        entries[0] = Some(0x1000);
-        entries[1] = Some(0x1000);
-        entries[2] = Some(0x2000);
-        entries[3] = Some(0x1000);
-        // 自身与不同叶不计入；离线位忽略。
-        assert_eq!(targets_from(&entries, 0x1000, 0b1111, 0), 0b1010);
-        assert_eq!(targets_from(&entries, 0x2000, 0b1111, 0), 0b0100);
-        assert_eq!(targets_from(&entries, 0x1000, 0b0011, 0), 0b0010);
-        // 未走查（None）不会命中。
-        assert_eq!(targets_from(&entries, 0x3000, 0b1111, 0), 0);
+    fn targets_include_distinct_roots_but_exclude_self_idle_and_offline() {
+        let roots = [0x1000, 0x1000, 0x2000, 0];
+        assert_eq!(targets_from(&roots, 0b1111, 0), 0b0110);
+        assert_eq!(targets_from(&roots, 0b1011, 0), 0b0010);
+        assert_eq!(targets_from(&roots, 0b1111, 1), 0b0101);
+        assert_eq!(targets_from(&roots, 0, 0), 0);
+        assert_eq!(targets_range_with(0b1111, 0, 1, 0), 0);
+        assert_eq!(targets_range_with(0b1111, 0x1000, 0, 0), 0);
+        assert_eq!(targets_range_with(1, 0x1000, 1, 0), 0);
     }
 
     #[test]
-    fn range_targets_include_only_cpus_sharing_the_leaf_entry() {
-        use crate::test_support::PagePool;
-        let mut pool = PagePool::new();
-        let root = pool.alloc().unwrap();
-        let shared = pool.alloc().unwrap();
-        let private = pool.alloc().unwrap();
-        let data = pool.alloc().unwrap();
-        let va = crate::vspace::VSPACE_VA;
-        let identity = |phys| phys;
-        crate::vspace::map_4k(
-            root,
-            va,
-            identity,
-            || pool.alloc(),
-            data,
-            true,
-            true,
-            |_| {},
-        )
-        .unwrap();
-        // clone_root 复制 PML4 项、共享下级页表，故叶槽地址相同。
-        crate::vspace::clone_root(root, shared, identity);
-        // 独立页表的叶槽不同，即使映射同一物理帧也不是目标。
-        crate::vspace::map_4k(
-            private,
-            va,
-            identity,
-            || pool.alloc(),
-            data,
-            true,
-            true,
-            |_| {},
-        )
-        .unwrap();
-        record_current(0, 1, root);
-        record_current(1, 2, shared);
-        record_current(2, 3, private);
-        // 使用显式在线集，避免并行测试看到被本测试修改的全局位图。
-        let mask = targets_range_with(0b111, root, va, 1, identity, 0);
-        assert_ne!(mask & (1 << 1), 0, "shared leaf entry is a target");
-        assert_eq!(mask & (1 << 2), 0, "independent tables are not targets");
-        record_current(0, 0, 0);
+    fn retired_slot_reuse_cannot_release_a_new_active_root() {
+        use core::cell::Cell;
+        let frame = 0x1234_0000;
+        let slot = AtomicU64::new(frame);
+        let active = Cell::new(false);
+        let releases = Cell::new(0);
+        drain_retired_slot(
+            &slot,
+            |_| {
+                let was_busy = active.get();
+                // Another drainer frees the frame, then it is allocated to a
+                // new root, activated and retired in the same queue slot.
+                drain_retired_slot(
+                    &slot,
+                    |_| false,
+                    |_| {
+                        releases.set(releases.get() + 1);
+                        active.set(true);
+                        slot.store(frame, Ordering::Release);
+                    },
+                );
+                was_busy
+            },
+            |_| {
+                assert!(
+                    !active.get(),
+                    "stale liveness check freed a reused active root"
+                );
+                releases.set(releases.get() + 1);
+            },
+        );
+        assert_eq!(releases.get(), 1);
+    }
+
+    #[test]
+    fn retired_slot_stays_claimed_through_release_and_restores_busy_roots() {
+        let frame = 0x1234_0000;
+        let slot = AtomicU64::new(frame);
+        drain_retired_slot(&slot, |_| true, |_| panic!("active root released"));
+        assert_eq!(slot.load(Ordering::Acquire), frame);
+        drain_retired_slot(
+            &slot,
+            |_| false,
+            |released| {
+                assert_eq!(released, frame);
+                assert_eq!(slot.load(Ordering::Acquire), frame | ROOT_CLAIMED);
+                assert!(
+                    slot.compare_exchange(0, frame, Ordering::AcqRel, Ordering::Acquire)
+                        .is_err()
+                );
+                drain_retired_slot(
+                    &slot,
+                    |_| panic!("claimed slot scanned"),
+                    |_| panic!("double release"),
+                );
+            },
+        );
+        assert_eq!(slot.load(Ordering::Acquire), 0);
+    }
+
+    #[test]
+    fn target_selection_does_not_walk_a_remote_root_that_can_be_retired() {
+        // Neither address is dereferenceable: snapshots do not pin table
+        // lifetimes, and no local or remote table walk is allowed here.
+        let root = 0xbeef_0000;
+        record_current(1, 2, 0xdead_0000);
+        let mask = targets_range_with(0b11, root, 1, 0);
         record_current(1, 0, 0);
-        record_current(2, 0, 0);
+        assert_eq!(mask, 0b10);
     }
 
     #[test]
     fn empty_target_set_issues_nothing() {
-        // 单核/无共享叶的路径不得触碰 SERIAL、ticket 或硬件。
+        // 单核/空目标集的路径不得触碰 SERIAL、ticket 或硬件。
         issue(0, crate::vspace::VSPACE_VA, 1);
     }
 

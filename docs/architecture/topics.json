@@ -296,7 +296,9 @@
       "docs/superpowers/reports/2026-11-25-lean-cow-refine.md",
       "docs/superpowers/reports/2026-11-25-lean-revoke.md",
       "docs/superpowers/reports/2026-11-25-lean-drop.md",
-      "docs/superpowers/reports/2026-11-27-architecture-isa-re-review.md"
+      "docs/superpowers/reports/2026-11-27-architecture-isa-re-review.md",
+      "docs/superpowers/specs/2026-11-27-stage7-smp-state-partition.md",
+      "docs/superpowers/reports/2026-12-03-stab1q-root-snapshot-lifetime.md"
     ],
     "code": [
       "kernel/src/frames.rs",
@@ -318,7 +320,8 @@
       "prima-ostd/src/pod.rs",
       "kernel/src/user.rs",
       "kernel/src/sched.rs",
-      "kernel/src/cow_bench.rs"
+      "kernel/src/cow_bench.rs",
+      "kernel/src/tlb.rs"
     ],
     "tests": [
       "cosir/src/memseg_refine_tests.rs",

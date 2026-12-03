@@ -181,7 +181,7 @@ pub fn ap_run(cpu: usize) -> ! {
                 witnessed = true;
             }
             STAGE_SWITCH | STAGE_DONE2 | STAGE_ACTIVATE | STAGE_RELEASE if !switched => {
-                // 并发换根：离开 R（CR3 写刷新本 CPU 翻译），目标集不再包含本 CPU。
+                // 并发换根：离开 R（CR3 写刷新本 CPU 翻译）；保守目标集仍可包含本 CPU。
                 crate::cpu::write_cr3(ap_root);
                 crate::tlb::record_current(cpu, 0, ap_root);
                 AP_SWITCHED.fetch_or(1u32 << cpu, Ordering::SeqCst);
@@ -221,14 +221,14 @@ pub fn ap_run(cpu: usize) -> ! {
                 output_done = true;
             }
             STAGE_REPLACE_LEFT if !replace_left => {
-                // STAB-1p：先离开根，使本 CPU 不在替换前的目标集里。
+                // STAB-1p：先离开根，替换窗口内重新激活；保守目标集仍包含本 CPU。
                 crate::cpu::write_cr3(ap_root);
                 crate::tlb::record_current(cpu, 0, ap_root);
                 AP_REPLACE_LEFT.fetch_or(1u32 << cpu, Ordering::SeqCst);
                 replace_left = true;
             }
             STAGE_REPLACE_LEFT if replace_left && !replace_activated => {
-                // 叶已替换、目标集已取：后激活不得依赖远程失效，必须见新叶。
+                // 叶已替换、请求尚未发布：激活后的首次读取必须见新叶。
                 crate::tlb::service_pending();
                 if crate::tlb::probe_replace_reached() {
                     crate::cpu::write_cr3(root);
@@ -419,7 +419,7 @@ pub fn run(offset: u64) -> Result<Witness, &'static str> {
         wait_duplicate(cpu)?;
     }
 
-    // 并发换根：AP 离开 R 后，真实卸载不发 IPI；换回 R 后读到新映射。
+    // 并发换根：AP 离开 R 后仍接收保守失效；换回 R 后读到新映射。
     STAGE.store(STAGE_SWITCH, Ordering::SeqCst);
     wait_bits(&AP_SWITCHED, mask, "shootdown-switch-timeout")?;
     bootstrap::memseg_unmap(1, made.manager_cap, SHARED_VA, 1, made.root_phys, offset)
@@ -523,7 +523,7 @@ pub fn run(offset: u64) -> Result<Witness, &'static str> {
     // STAB-1p：写后取目标集顺序。输出叶重新标为 COW 只读，AP 先离开根；
     // `prepare_task_output` 分配新帧、替换叶，之后才进入 `shootdown_range`。
     // 探针在该处开窗：AP 此时激活必须看到新叶；若实现先取目标集后写叶，
-    // 窗口会开在旧叶上，AP 缓存旧帧后不会被后续目标集覆盖。
+    // 窗口会开在旧叶上，AP 的首次读取在失效请求发布前就会暴露陈旧值。
     let leaf =
         vspace::read_leaf(made.root_phys, OUTPUT_VA, map).map_err(|_| "shootdown-replace-leaf")?;
     vspace::write_leaf_raw(
