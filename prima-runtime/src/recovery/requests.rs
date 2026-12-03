@@ -1,0 +1,593 @@
+//! DG-5-2：按 `ClientRequestId` 重建的请求表与去重/查询状态机。
+//!
+//! 在 [`WalWriter`] 之上落实 DG-5-1 的重启恢复算法：受理（Admit）→ 副作用
+//! （Effect）→ 结果（Result）的完成点写入段后，重开时按同一 `ClientRequestId`
+//! 重建状态；重复受理只命中既有状态，不产生第二次副作用。查询返回
+//! `Complete`/`InProgress`/`Unknown`/`NotFound`（DG-5 契约的 `QUERY` 出口）。
+//!
+//! 本模块仍不接线服务：没有段分配、持久介质或客户端协议。请求表为固定容量，
+//! 满即拒绝新的可恢复请求（保留策略/压实属 DG-5-2 后续片）。
+
+use super::{
+    ClientRequestId, FLAG_UNKNOWN, RecordRef, SegmentHeader, WalError, WalPayload, WalWriter,
+    crc32c, scan_segment,
+};
+
+/// 同时跟踪的请求上限。
+///
+/// `ponytail:` 固定线性表，满即拒绝新请求；结果缓存/保留窗口与压实接入时再按
+/// 段容量重定，不提前做索引结构。
+pub const MAX_TRACKED_REQUESTS: usize = 16;
+
+/// 单个请求的可观察状态。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RequestState {
+    /// 已受理、无副作用记录：重启后可安全重放一次。
+    Admitted,
+    /// 副作用已记录、无结果：可幂等重放，或按 `Unknown` 结算。
+    EffectPending,
+    /// 结果已记录：只服务查询，不再执行。
+    Complete { status: i32 },
+    /// 显式记录的“状态未知”。
+    Unknown { status: i32 },
+}
+
+/// 受理结果：新请求返回 `New`，重复 `ClientRequestId` 返回既有状态。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AdmitOutcome {
+    New,
+    Existing(RequestState),
+}
+
+/// `QUERY` 出口；`payload` 直接借用日志段。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QueryResult<'a> {
+    Complete { status: i32, payload: &'a [u8] },
+    InProgress,
+    Unknown { status: Option<i32> },
+    NotFound,
+}
+
+/// 请求表操作错误；格式错误与状态错误分开。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RequestError {
+    Wal(WalError),
+    TableFull,
+    /// 同一 `ClientRequestId` 的 op/参数与已登记请求不符。
+    Conflict,
+    /// 当前状态不允许该操作（例如未受理就写副作用）。
+    BadState,
+    /// 重开时日志内部不一致（Effect/Result 无对应 Admit）。
+    Corrupt,
+}
+
+impl From<WalError> for RequestError {
+    fn from(error: WalError) -> Self {
+        Self::Wal(error)
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Entry {
+    id: ClientRequestId,
+    op: u16,
+    arg_hash: u32,
+    effect_hash: Option<u32>,
+    state: RequestState,
+}
+
+/// 日志段 + 由该段重建的请求表。
+pub struct RequestLog<'a> {
+    writer: WalWriter<'a>,
+    entries: [Option<Entry>; MAX_TRACKED_REQUESTS],
+    instance_epoch: u32,
+}
+
+impl<'a> RequestLog<'a> {
+    /// 格式化新段并发布首个实例代次（追加一条 `Instance` 记录）。
+    pub fn create(
+        bytes: &'a mut [u8],
+        header: SegmentHeader,
+        instance_epoch: u32,
+    ) -> Result<Self, RequestError> {
+        let mut writer = WalWriter::format(bytes, header)?;
+        let next_seq = writer.next_seq();
+        writer.append(
+            instance_epoch,
+            0,
+            WalPayload::Instance {
+                previous_epoch: 0,
+                next_seq,
+            },
+        )?;
+        Ok(Self {
+            writer,
+            entries: [None; MAX_TRACKED_REQUESTS],
+            instance_epoch,
+        })
+    }
+
+    /// 重开已有段：重建请求表，并发布新实例代次后再接受请求。
+    ///
+    /// 尾部落下的不完整记录由 [`WalWriter::open`] 整体清零丢弃；中部损坏返回
+    /// 错误且不修改缓冲。
+    pub fn open(bytes: &'a mut [u8], instance_epoch: u32) -> Result<Self, RequestError> {
+        let mut entries = [None; MAX_TRACKED_REQUESTS];
+        let mut last_epoch = 0u32;
+        let mut failure: Option<RequestError> = None;
+        let scan = scan_segment(bytes, |record| {
+            if matches!(record.payload, WalPayload::Instance { .. }) {
+                last_epoch = last_epoch.max(record.instance_epoch);
+            }
+            match apply_record(&mut entries, &record) {
+                Ok(()) => Ok(()),
+                Err(error) => {
+                    failure = Some(error);
+                    Err(WalError::CorruptTail)
+                }
+            }
+        });
+        if let Some(error) = failure {
+            return Err(error);
+        }
+        let (header, _) = scan?;
+        let mut writer = WalWriter::open(bytes)?;
+        let previous_epoch = if last_epoch == 0 {
+            header.instance_epoch
+        } else {
+            last_epoch
+        };
+        let next_seq = writer.next_seq();
+        writer.append(
+            instance_epoch,
+            0,
+            WalPayload::Instance {
+                previous_epoch,
+                next_seq,
+            },
+        )?;
+        Ok(Self {
+            writer,
+            entries,
+            instance_epoch,
+        })
+    }
+
+    pub fn instance_epoch(&self) -> u32 {
+        self.instance_epoch
+    }
+
+    pub fn used(&self) -> usize {
+        self.writer.used()
+    }
+
+    /// 登记一次请求。重复身份不写第二条 `Admit`，返回既有状态供调用方决定
+    /// 回复既有结果、继续查询或拒绝第二次副作用。
+    pub fn admit(
+        &mut self,
+        id: ClientRequestId,
+        op: u16,
+        flags: u16,
+        arg_hash: u32,
+    ) -> Result<AdmitOutcome, RequestError> {
+        if let Some(entry) = self.find(id) {
+            if entry.op != op || entry.arg_hash != arg_hash {
+                return Err(RequestError::Conflict);
+            }
+            return Ok(AdmitOutcome::Existing(entry.state));
+        }
+        let slot = self
+            .entries
+            .iter()
+            .position(|entry| entry.is_none())
+            .ok_or(RequestError::TableFull)?;
+        self.writer.append(
+            self.instance_epoch,
+            0,
+            WalPayload::Admit {
+                request: id,
+                op,
+                flags,
+                arg_hash,
+            },
+        )?;
+        self.entries[slot] = Some(Entry {
+            id,
+            op,
+            arg_hash,
+            effect_hash: None,
+            state: RequestState::Admitted,
+        });
+        Ok(AdmitOutcome::New)
+    }
+
+    /// 先写 `Effect` 再执行副作用。同 id 同内容的重放幂等成功；不同内容或
+    /// 已完成请求拒绝。
+    pub fn effect(&mut self, id: ClientRequestId, bytes: &[u8]) -> Result<(), RequestError> {
+        let effect_hash = crc32c(bytes);
+        let slot = self.slot(id).ok_or(RequestError::BadState)?;
+        let entry = self.entries[slot].as_ref().ok_or(RequestError::BadState)?;
+        match entry.state {
+            RequestState::Admitted => {}
+            RequestState::EffectPending => {
+                return if entry.effect_hash == Some(effect_hash) {
+                    Ok(())
+                } else {
+                    Err(RequestError::Conflict)
+                };
+            }
+            RequestState::Complete { .. } | RequestState::Unknown { .. } => {
+                return Err(RequestError::Conflict);
+            }
+        }
+        self.writer.append(
+            self.instance_epoch,
+            0,
+            WalPayload::Effect {
+                request: id,
+                effect_hash,
+                bytes,
+            },
+        )?;
+        let entry = self.entries[slot].as_mut().ok_or(RequestError::BadState)?;
+        entry.effect_hash = Some(effect_hash);
+        entry.state = RequestState::EffectPending;
+        Ok(())
+    }
+
+    /// 副作用完成后记录结果；重复提交只允许在既有状态一致时命中。
+    ///
+    /// 回复丢失后的客户端重试应先经 [`Self::admit`]/[`Self::query`] 取回既有
+    /// 结果，而不是再次调用本方法。
+    pub fn complete(
+        &mut self,
+        id: ClientRequestId,
+        status: i32,
+        bytes: &[u8],
+    ) -> Result<(), RequestError> {
+        let result_hash = crc32c(bytes);
+        let slot = self.slot(id).ok_or(RequestError::BadState)?;
+        let entry = self.entries[slot].as_ref().ok_or(RequestError::BadState)?;
+        match entry.state {
+            RequestState::Admitted | RequestState::EffectPending => {}
+            RequestState::Complete { .. } | RequestState::Unknown { .. } => {
+                return Err(RequestError::Conflict);
+            }
+        }
+        self.writer.append(
+            self.instance_epoch,
+            0,
+            WalPayload::Result {
+                request: id,
+                status,
+                result_hash,
+                bytes,
+            },
+        )?;
+        let entry = self.entries[slot].as_mut().ok_or(RequestError::BadState)?;
+        entry.state = RequestState::Complete { status };
+        Ok(())
+    }
+
+    /// 副作用是否发生无法证明时显式记录 `Unknown`，不得静默重放。
+    pub fn unknown(&mut self, id: ClientRequestId, status: i32) -> Result<(), RequestError> {
+        let slot = self.slot(id).ok_or(RequestError::BadState)?;
+        let entry = self.entries[slot].as_ref().ok_or(RequestError::BadState)?;
+        match entry.state {
+            // 副作用记录之前崩溃的请求可以安全重放，不进入 Unknown。
+            RequestState::EffectPending => {}
+            RequestState::Admitted => return Err(RequestError::BadState),
+            RequestState::Complete { .. } | RequestState::Unknown { .. } => {
+                return Err(RequestError::Conflict);
+            }
+        }
+        self.writer.append(
+            self.instance_epoch,
+            FLAG_UNKNOWN,
+            WalPayload::Result {
+                request: id,
+                status,
+                result_hash: 0,
+                bytes: &[],
+            },
+        )?;
+        let entry = self.entries[slot].as_mut().ok_or(RequestError::BadState)?;
+        entry.state = RequestState::Unknown { status };
+        Ok(())
+    }
+
+    pub fn state(&self, id: ClientRequestId) -> Option<RequestState> {
+        self.find(id).map(|entry| entry.state)
+    }
+
+    /// 查询既有请求；结果负载直接从段中借用，不复制到请求表。
+    pub fn query(&self, id: ClientRequestId) -> Result<QueryResult<'_>, WalError> {
+        let Some(state) = self.state(id) else {
+            return Ok(QueryResult::NotFound);
+        };
+        match state {
+            RequestState::Admitted => Ok(QueryResult::InProgress),
+            RequestState::EffectPending => Ok(QueryResult::Unknown { status: None }),
+            RequestState::Unknown { status } => Ok(QueryResult::Unknown {
+                status: Some(status),
+            }),
+            RequestState::Complete {
+                status: expected_status,
+            } => {
+                let mut found = None;
+                scan_segment(self.writer.bytes(), |record| {
+                    if record.flags & FLAG_UNKNOWN == 0
+                        && let WalPayload::Result {
+                            request,
+                            status,
+                            bytes: payload,
+                            ..
+                        } = record.payload
+                        && request == id
+                        && status == expected_status
+                    {
+                        found = Some((status, payload));
+                    }
+                    Ok(())
+                })?;
+                match found {
+                    Some((status, payload)) => Ok(QueryResult::Complete { status, payload }),
+                    None => Err(WalError::CorruptTail),
+                }
+            }
+        }
+    }
+
+    fn find(&self, id: ClientRequestId) -> Option<&Entry> {
+        self.entries.iter().flatten().find(|entry| entry.id == id)
+    }
+
+    fn slot(&self, id: ClientRequestId) -> Option<usize> {
+        self.entries
+            .iter()
+            .position(|entry| entry.as_ref().is_some_and(|entry| entry.id == id))
+    }
+}
+
+fn apply_record(
+    entries: &mut [Option<Entry>; MAX_TRACKED_REQUESTS],
+    record: &RecordRef<'_>,
+) -> Result<(), RequestError> {
+    match record.payload {
+        WalPayload::Instance { .. } => Ok(()),
+        WalPayload::Admit {
+            request,
+            op,
+            arg_hash,
+            ..
+        } => {
+            if let Some(entry) = entries.iter().flatten().find(|entry| entry.id == request) {
+                return if entry.op == op && entry.arg_hash == arg_hash {
+                    Ok(())
+                } else {
+                    Err(RequestError::Conflict)
+                };
+            }
+            let slot = entries
+                .iter()
+                .position(|entry| entry.is_none())
+                .ok_or(RequestError::TableFull)?;
+            entries[slot] = Some(Entry {
+                id: request,
+                op,
+                arg_hash,
+                effect_hash: None,
+                state: RequestState::Admitted,
+            });
+            Ok(())
+        }
+        WalPayload::Effect {
+            request,
+            effect_hash,
+            ..
+        } => {
+            let entry = entries
+                .iter_mut()
+                .flatten()
+                .find(|entry| entry.id == request)
+                .ok_or(RequestError::Corrupt)?;
+            match entry.state {
+                RequestState::Admitted | RequestState::EffectPending => {
+                    entry.effect_hash = Some(effect_hash);
+                    entry.state = RequestState::EffectPending;
+                }
+                RequestState::Complete { .. } | RequestState::Unknown { .. } => {}
+            }
+            Ok(())
+        }
+        WalPayload::Result {
+            request, status, ..
+        } => {
+            let entry = entries
+                .iter_mut()
+                .flatten()
+                .find(|entry| entry.id == request)
+                .ok_or(RequestError::Corrupt)?;
+            entry.state = if record.flags & FLAG_UNKNOWN != 0 {
+                RequestState::Unknown { status }
+            } else {
+                RequestState::Complete { status }
+            };
+            Ok(())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use super::*;
+    use std::vec;
+
+    fn id(seq: u64) -> ClientRequestId {
+        ClientRequestId {
+            client_cookie: (9u64 << 32) | 2,
+            client_seq: seq,
+        }
+    }
+
+    fn header() -> SegmentHeader {
+        SegmentHeader {
+            service_name: 0x5150,
+            instance_epoch: 1,
+            segment_bytes: 4096,
+        }
+    }
+
+    #[test]
+    fn reopened_log_dedupes_and_returns_the_recorded_result() {
+        let mut bytes = vec![0u8; 4096];
+        {
+            let mut log = RequestLog::create(&mut bytes, header(), 1).unwrap();
+            assert_eq!(log.admit(id(1), 7, 0, 0xaa).unwrap(), AdmitOutcome::New);
+            log.effect(id(1), b"write").unwrap();
+            log.complete(id(1), 0, b"done").unwrap();
+        }
+        let mut log = RequestLog::open(&mut bytes, 2).unwrap();
+        assert_eq!(
+            log.admit(id(1), 7, 0, 0xaa).unwrap(),
+            AdmitOutcome::Existing(RequestState::Complete { status: 0 })
+        );
+        assert_eq!(
+            log.query(id(1)).unwrap(),
+            QueryResult::Complete {
+                status: 0,
+                payload: b"done"
+            }
+        );
+        assert_eq!(
+            log.admit(id(1), 8, 0, 0xaa).unwrap_err(),
+            RequestError::Conflict
+        );
+        assert_eq!(log.instance_epoch(), 2);
+    }
+
+    #[test]
+    fn effect_without_result_reopens_as_unknown_and_can_be_settled() {
+        let mut bytes = vec![0u8; 4096];
+        {
+            let mut log = RequestLog::create(&mut bytes, header(), 1).unwrap();
+            log.admit(id(2), 7, 0, 1).unwrap();
+            log.effect(id(2), b"payload").unwrap();
+        }
+        let mut log = RequestLog::open(&mut bytes, 2).unwrap();
+        assert_eq!(
+            log.query(id(2)).unwrap(),
+            QueryResult::Unknown { status: None }
+        );
+        // 同一副作用幂等重放，然后结算结果。
+        log.effect(id(2), b"payload").unwrap();
+        log.complete(id(2), 5, b"ok").unwrap();
+        assert_eq!(
+            log.query(id(2)).unwrap(),
+            QueryResult::Complete {
+                status: 5,
+                payload: b"ok"
+            }
+        );
+    }
+
+    #[test]
+    fn corrupted_result_tail_reverts_to_the_last_committed_state() {
+        let mut bytes = vec![0u8; 4096];
+        let result_end;
+        {
+            let mut log = RequestLog::create(&mut bytes, header(), 1).unwrap();
+            log.admit(id(3), 7, 0, 2).unwrap();
+            log.effect(id(3), b"data").unwrap();
+            log.complete(id(3), 0, b"result-payload").unwrap();
+            result_end = log.used();
+        }
+        // 令尾部 Result 记录的校验失败；其后未写区为零，按尾部丢弃。
+        bytes[result_end - 1] ^= 0xff;
+        let log = RequestLog::open(&mut bytes, 2).unwrap();
+        assert_eq!(
+            log.state(id(3)),
+            Some(RequestState::EffectPending),
+            "尾部未提交的 Result 必须整体丢弃"
+        );
+        assert_eq!(
+            log.query(id(3)).unwrap(),
+            QueryResult::Unknown { status: None }
+        );
+    }
+
+    #[test]
+    fn duplicate_admit_and_full_table_do_not_append_records() {
+        let mut bytes = vec![0u8; 4096];
+        let mut log = RequestLog::create(&mut bytes, header(), 1).unwrap();
+        assert_eq!(log.admit(id(5), 1, 0, 0).unwrap(), AdmitOutcome::New);
+        let used = log.used();
+        assert_eq!(
+            log.admit(id(5), 1, 0, 0).unwrap(),
+            AdmitOutcome::Existing(RequestState::Admitted)
+        );
+        assert_eq!(log.used(), used, "重复受理不得追加记录");
+        for seq in 0..MAX_TRACKED_REQUESTS as u64 - 1 {
+            assert_eq!(
+                log.admit(id(100 + seq), 1, 0, 0).unwrap(),
+                AdmitOutcome::New
+            );
+        }
+        let used = log.used();
+        assert_eq!(
+            log.admit(id(999), 1, 0, 0).unwrap_err(),
+            RequestError::TableFull
+        );
+        assert_eq!(log.used(), used, "表满不得留下部分记录");
+        assert_eq!(log.state(id(999)), None);
+    }
+
+    #[test]
+    fn unknown_requires_an_effect_record() {
+        let mut bytes = vec![0u8; 4096];
+        let mut log = RequestLog::create(&mut bytes, header(), 1).unwrap();
+        log.admit(id(6), 1, 0, 0).unwrap();
+        let used = log.used();
+        assert_eq!(log.unknown(id(6), 5).unwrap_err(), RequestError::BadState);
+        assert_eq!(log.used(), used);
+        log.effect(id(6), b"x").unwrap();
+        log.unknown(id(6), 5).unwrap();
+        assert_eq!(
+            log.query(id(6)).unwrap(),
+            QueryResult::Unknown { status: Some(5) }
+        );
+    }
+
+    #[test]
+    fn unadmitted_effect_is_reported_as_corruption() {
+        let mut bytes = vec![0u8; 512];
+        {
+            let mut writer = WalWriter::format(
+                &mut bytes,
+                SegmentHeader {
+                    service_name: 0x5150,
+                    instance_epoch: 1,
+                    segment_bytes: 512,
+                },
+            )
+            .unwrap();
+            writer
+                .append(
+                    1,
+                    0,
+                    WalPayload::Effect {
+                        request: id(4),
+                        effect_hash: crc32c(b"x"),
+                        bytes: b"x",
+                    },
+                )
+                .unwrap();
+        }
+        let error = match RequestLog::open(&mut bytes, 2) {
+            Ok(_) => panic!("unadmitted Effect must fail closed"),
+            Err(error) => error,
+        };
+        assert_eq!(error, RequestError::Corrupt);
+    }
+}

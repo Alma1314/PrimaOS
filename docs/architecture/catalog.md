@@ -97,7 +97,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（317）
+## report（318）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -416,6 +416,7 @@
 | [DG-3：会话/OFD、页表帧与审计准入后继](../superpowers/reports/2026-12-04-dg3-remaining-quotas.md) | historical | `docs/superpowers/reports/2026-12-04-dg3-remaining-quotas.md` |
 | [DG-3-2：会话/OFD 按内核能力空间配额](../superpowers/reports/2026-12-04-dg3-session-ofd.md) | current | `docs/superpowers/reports/2026-12-04-dg3-session-ofd.md` |
 | [DG-4-1：文件对象身份与实例代次（FS-R1 host 片）](../superpowers/reports/2026-12-04-dg4-file-object-identity.md) | current | `docs/superpowers/reports/2026-12-04-dg4-file-object-identity.md` |
+| [DG-5-2c：请求表重建与去重（host 片）](../superpowers/reports/2026-12-04-dg5-request-table.md) | current | `docs/superpowers/reports/2026-12-04-dg5-request-table.md` |
 | [DG-5-2a：WAL 段/记录编解码与损坏处理（host 片）](../superpowers/reports/2026-12-04-dg5-wal-codec.md) | current | `docs/superpowers/reports/2026-12-04-dg5-wal-codec.md` |
 | [DG-5-2b：WAL 追加写入器（host 片）](../superpowers/reports/2026-12-04-dg5-wal-writer.md) | current | `docs/superpowers/reports/2026-12-04-dg5-wal-writer.md` |
 

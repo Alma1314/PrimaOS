@@ -3,11 +3,16 @@
 //! 格式由 [DG-5 契约](../../docs/superpowers/specs/2026-12-04-dg5-recovery-protocol.md)
 //! 冻结：段头 32 B、记录头 40 B + 变长负载，所有整数小端，CRC32C（Castagnoli）
 //! 覆盖段头或“记录头（校验字段置零）+ 负载”。本模块只做编解码与扫描，不分配、
-//! 不接触存储或服务策略；请求表重建与重放由后续恢复切片负责。
+//! 不接触存储或服务策略；按 `ClientRequestId` 重建的请求表见 [`requests`]。
 //!
-//! 扫描规则：尾部不完整记录整体丢弃并报告 `tail_truncated`；中部校验/ magic/
-//! 版本/序号错误一律 `Err`，由调用方保留段并 fail-closed，不截断、不格式化。
-//! 记录停止后允许全零的未写区；出现非零尾随字节视为损坏。
+//! 扫描规则：尾部不完整或尾部校验失败的记录整体丢弃并报告 `tail_truncated`；
+//! 中部校验/magic/版本/序号错误一律 `Err`，由调用方保留段并 fail-closed，不截断、
+//! 不格式化。记录停止后允许全零的未写区；出现非零尾随字节视为损坏。
+
+mod requests;
+pub use requests::{
+    AdmitOutcome, MAX_TRACKED_REQUESTS, QueryResult, RequestError, RequestLog, RequestState,
+};
 
 /// 段头字节数。
 pub const SEGMENT_HEADER_BYTES: usize = 32;
@@ -431,8 +436,23 @@ pub fn parse_record(bytes: &[u8]) -> Result<(RecordRef<'_>, usize), WalError> {
     ))
 }
 
-/// 顺序扫描日志。尾部不完整记录被丢弃并置 `tail_truncated`；中部损坏或
-/// 序号不递增即返回错误，调用方不得截断或格式化。
+/// 读取一条记录的声明总长；只在 magic/版本/负载长度可解释时返回。
+fn declared_record_len(bytes: &[u8]) -> Option<usize> {
+    if bytes.len() < RECORD_HEADER_BYTES
+        || get_u32(bytes, 0) != RECORD_MAGIC
+        || get_u16(bytes, 4) != VERSION
+    {
+        return None;
+    }
+    let payload_len = get_u32(bytes, 8) as usize;
+    if payload_len > MAX_PAYLOAD_BYTES {
+        return None;
+    }
+    RECORD_HEADER_BYTES.checked_add(payload_len)
+}
+
+/// 顺序扫描日志。尾部不完整或尾部校验失败的记录被丢弃并置 `tail_truncated`；
+/// 中部损坏或序号不递增即返回错误，调用方不得截断或格式化。
 pub fn scan<'a>(
     bytes: &'a [u8],
     mut visit: impl FnMut(RecordRef<'a>) -> Result<(), WalError>,
@@ -469,6 +489,17 @@ pub fn scan<'a>(
             Err(WalError::Incomplete) => {
                 tail_truncated = true;
                 break;
+            }
+            Err(WalError::Checksum) => {
+                // 尾部撕裂写入可能留下完整长度但校验失败的记录；只有其后的
+                // 未写区全零时才按尾部丢弃，否则是中部损坏。
+                let total = declared_record_len(rest).ok_or(WalError::Checksum)?;
+                let end = offset.checked_add(total).ok_or(WalError::BadHeader)?;
+                if end <= bytes.len() && bytes[end..].iter().all(|byte| *byte == 0) {
+                    tail_truncated = true;
+                    break;
+                }
+                return Err(WalError::Checksum);
             }
             Err(error) => return Err(error),
         }
@@ -587,6 +618,11 @@ impl<'a> WalWriter<'a> {
 
     pub fn next_seq(&self) -> u64 {
         self.next_seq
+    }
+
+    /// 只读访问段缓冲，供请求表按 `ClientRequestId` 查询既有结果。
+    pub fn bytes(&self) -> &[u8] {
+        self.bytes
     }
 
     /// 本次重开是否丢弃了尾部不完整记录。
