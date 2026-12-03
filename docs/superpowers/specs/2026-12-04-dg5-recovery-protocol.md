@@ -232,6 +232,21 @@ updated: 2026-12-04
   数值或参数哈希推断身份。Gate 纳入保证须先扩展投递 wire 并另行登记，本切片不
   声称覆盖。
 
+### DG-5-3a 对账首规则（2026-12-04 冻结）
+
+`Effect` 已记录、`Result` 缺失时，只有能从存储实际状态证明的窄集合可对账：
+
+| 条件 | 结论 |
+|---|---|
+| 单操作批；`OPEN` 带 `CREATE|EXCLUSIVE`、无 `TRUNCATE`；起始目录为服务根 | 目标存在 → `Applied`；`NoEnt` → `NotApplied`；其他错误 → `Unknown` |
+| 其他任何批（含多操作、按 fd 寻址、非独占创建、截断、读写、close/lseek/stat） | `Unknown` |
+
+- `NotApplied` 依赖服务是路径的唯一写入者；并发外部修改不在保证内。
+- **对账不是协议结果**：即使 `Applied`，缺失的完成页（如 OPEN 分配的 fd）无法可靠
+  重建，`Effect` 无 `Result` 的请求仍以 `Unknown` 回复；不得伪造成功页。
+- **已知缺口**：Effect 未记录按 fd 操作的 `FileObjectId`/路径，服务重启后无法定位
+  读写目标。补记录需扩展 Effect 负载或批描述符并提升格式版本，另片冻结。
+
 ## 去重与结果查询
 
 - **记录内容**：`ClientRequestId`、目标 `ComponentInstance`、受理/副作用/结果
@@ -275,6 +290,7 @@ updated: 2026-12-04
 | DG-5-2b WAL 追加写入（已交付 host） | `format`/`open`/`append`、`Full`、尾部清零丢弃与序号续接；不接线服务 | DG-5-2a |
 | DG-5-2c 请求表重建与去重（已交付 host） | 固定容量请求表、Admit/Effect/Result 状态机、重开重建、`QUERY` 出口与 `Unknown`；尾部校验失败按尾部丢弃 | DG-5-2b |
 | DG-5-2d-1 bulk v2 批恢复包装（已交付 host） | 以 `(client_cookie, sequence)` 去重；Effect/Result 记录请求/完成页；Result 落段失败不回复成功；旧实例 OPEN 返回 `StaleHandle` | DG-5-2c |
+| DG-5-3a 对账首规则（已交付 host） | 单操作独占创建按存在性判定 Applied/NotApplied；其余 Unknown；不伪造完成页 | DG-5-2d-1 |
 | DG-5-4a 重启预算状态机（已交付 host） | 连续失败计数、指数退避/上限、总期限、成功重置、epoch 耗尽 fail-closed；不创建 Task | DG-5-1 |
 | DG-5-2 单服务透明恢复 | 一个共享服务（优先 Store）的受理/结果查询/去重，客户端重连续执行；段分配、`QUERY` 协议与 Gate 投递 id 另片 | DG-5-2d-1、DG-5-2d-2、DG-5-2d-3、DG-4-2 |
 | DG-5-3 副作用对账 | 存储实际状态与结果日志的对账规则与 `Unknown` 出口 | DG-5-2 |

@@ -15,6 +15,7 @@ updated: 2026-12-04
 
 | 日期 | 报告/链入口 |
 |---|---|
+| 2026-12-04 | [DG-5-3a 副作用对账首规则（host 片）](2026-12-04-dg5-reconcile.md) |
 | 2026-12-04 | [DG-5-4a 监督者重启预算状态机（host 片）](2026-12-04-dg5-restart-budget.md) |
 | 2026-12-04 | [DG-5-2d-1 bulk v2 批恢复包装（host 片）](2026-12-04-dg5-batch-recovery.md) |
 | 2026-12-04 | [DG-5-2c 请求表重建与去重（host 片）](2026-12-04-dg5-request-table.md) |
