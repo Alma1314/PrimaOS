@@ -136,6 +136,13 @@ pub const INTERNAL_TASK_ROOT_SLOT_COUNT: u32 = 8;
 /// （`user::USER_TASK_KSTACK_COUNT = 16`，覆盖 id 3..18）仍足用。
 /// `sched` 复用此常量。
 pub(crate) const MAX_TASKS: usize = 18;
+/// STAB-4a：单个能力空间的准入上限。
+///
+/// 单位是 `Process.cap_space`（线程与 fork 子共享）。Task 上限按 live Task 计；
+/// Capability 上限按 `HeldByTask` 位置计。内核内部 `create_task`、平台/内核持有
+/// 的 Capability 与消息/Namespace 容器不计入用户域，保持既有 bring-up 路径不变。
+pub const MAX_TASKS_PER_SPACE: usize = 8;
+pub const MAX_CAPABILITIES_PER_SPACE: usize = 64;
 /// Audit 容量。
 ///
 /// SPEC-071（`ISSUE-TASK-003`）：§13.1/W13 要求**每次** Task 状态迁移都追加 `TaskStateChanged`。
@@ -4911,6 +4918,9 @@ impl BootstrapState {
         target: ObjectRef,
     ) -> Result<Handle, DeriveError> {
         let holder = self.space_of(holder);
+        if holder != KERNEL_ACTOR && !self.space_capability_headroom(holder) {
+            return Err(DeriveError::CapacityExceeded);
+        }
         if !self.audit.can_append(1) {
             return Err(DeriveError::AuditFull);
         }
@@ -4965,6 +4975,11 @@ impl BootstrapState {
         rights: Rights,
         target: ObjectRef,
     ) -> Result<Handle, DeriveError> {
+        if let Some(holder) = holder.holder_id().filter(|id| *id != KERNEL_ACTOR)
+            && !self.space_capability_headroom(holder)
+        {
+            return Err(DeriveError::CapacityExceeded);
+        }
         if !self.slots.slot_free(slot) {
             return Err(DeriveError::CapacityExceeded);
         }
@@ -5486,7 +5501,7 @@ impl BootstrapState {
         if !self.audit.can_append(1) {
             return Err(DeriveError::AuditFull);
         }
-        if !self.can_record_capability() {
+        if !self.can_record_capability() || !self.space_capability_headroom(caller) {
             return Err(DeriveError::CapacityExceeded);
         }
         let (cap_id, handle) = self
@@ -5578,7 +5593,7 @@ impl BootstrapState {
         if !self.audit.can_append(1) {
             return Err(DeriveError::AuditFull);
         }
-        if !self.can_record_capability() {
+        if !self.can_record_capability() || !self.space_capability_headroom(holder) {
             return Err(DeriveError::CapacityExceeded);
         }
         if let Some(slot) = slot
@@ -5750,6 +5765,11 @@ impl BootstrapState {
             return Err(NsError::AuditFull);
         }
         if !self.can_record_capability() {
+            return Err(NsError::CapacityExceeded);
+        }
+        if let CapabilityLocation::HeldByTask(holder) = location
+            && !self.space_capability_headroom(holder)
+        {
             return Err(NsError::CapacityExceeded);
         }
         let (cap_id, handle) = self
@@ -7295,6 +7315,9 @@ impl BootstrapState {
             initial_count += 1;
         }
         // ---- 前置 7：任务表 / 三条新能力及其完整提交预算 ----
+        if !self.space_task_headroom(self.space_of(caller)) {
+            return Err(TaskCreateError::CapacityExceeded);
+        }
         let new_id = self
             .tasks
             .next_free_id()
@@ -10209,6 +10232,56 @@ impl BootstrapState {
             .unwrap_or(task_id)
     }
 
+    /// STAB-4a：该能力空间的 live Task 数。含 leader、线程与共享 `cap_space` 的
+    /// fork 子；尚无 Process 的用户创建 Task 记到创建者所在域。用于准入与退出后
+    /// 对账，不维护独立计数器，避免漂移。
+    pub fn space_task_count(&self, space: u32) -> usize {
+        self.tasks
+            .entries
+            .iter()
+            .flatten()
+            .filter(|task| self.tasks.is_live(task.id) && self.task_in_space(task, space))
+            .count()
+    }
+
+    fn task_in_space(&self, task: &TaskRecord, space: u32) -> bool {
+        if let Some(process) = task.process.and_then(|id| self.processes.find(id)) {
+            return process.cap_space == space;
+        }
+        task.creator != KERNEL_ACTOR
+            && self
+                .tasks
+                .find(task.creator)
+                .is_some_and(|creator| self.space_of(creator.id) == space)
+    }
+
+    /// STAB-4a：该能力空间持有的活动 Capability 位置数（只看 `HeldBy*`）。
+    ///
+    /// 消息与 Namespace 容器、内核 actor 持有项不计入用户域；跨域共享的容器
+    /// 归属留给后续 DG-3 切片。
+    pub fn space_capability_count(&self, space: u32) -> usize {
+        self.positions
+            .entries
+            .iter()
+            .flatten()
+            .filter(|position| {
+                position
+                    .location
+                    .holder_id()
+                    .is_some_and(|holder| self.space_of(holder) == space)
+            })
+            .count()
+    }
+
+    fn space_capability_headroom(&self, holder: u32) -> bool {
+        let space = self.space_of(holder);
+        self.space_capability_count(space) < MAX_CAPABILITIES_PER_SPACE
+    }
+
+    fn space_task_headroom(&self, space: u32) -> bool {
+        self.space_task_count(space) < MAX_TASKS_PER_SPACE
+    }
+
     pub fn resolve_user_handle(&self, task: u32, local: Handle) -> Handle {
         self.fork_views.resolve(self.space_of(task), local)
     }
@@ -10484,6 +10557,9 @@ impl BootstrapState {
         }
         if !self.audit.can_append(4) {
             return Err(ThreadError::AuditFull);
+        }
+        if !self.space_task_headroom(self.space_of(caller)) {
+            return Err(ThreadError::CapacityExceeded);
         }
         let new_id = self
             .ensure_thread_slot()
@@ -11007,7 +11083,14 @@ impl BootstrapState {
         {
             return Err(ThreadError::AuditFull);
         }
+        let space = self.space_of(caller);
+        if !self.space_task_headroom(space) {
+            return Err(ThreadError::CapacityExceeded);
+        }
         let tokens = caps + 1 + usize::from(managed);
+        if self.space_capability_count(space) + tokens > MAX_CAPABILITIES_PER_SPACE {
+            return Err(ThreadError::CapacityExceeded);
+        }
         if tokens > self.slots.normal_free_count()
             || tokens > MAX_CAPABILITY_HISTORY - self.cap_history_count
             || self.next_cap_id.checked_add(tokens as u32).is_none()
@@ -12897,20 +12980,20 @@ mod tests {
         EXC_PAGE_FAULT_HANDLE, EXC_SOURCE_RIGHTS, EXC_SYSCALL_TRAP_HANDLE, ExcError, ExcKind,
         ExcResumeError, Handle, IMAGE_CAP_HANDLE, IMAGE_CAP_SLOT, IMAGE_RIGHTS, IMAGE_SEGMENT_ID,
         INIT_NAMESPACE_ID, INIT_TASK_ID, INITIAL_CAP_GENERATION, INITIAL_CAPABILITY_COUNT,
-        INTERNAL_TASK_ROOT_SLOT_COUNT, InitialObject, IpcError, IpcQueue, KERNEL_ACTOR, LOCAL_NODE,
-        MAX_CAPABILITY_SLOTS, MAX_DEVICES, MAX_NAMESPACE_OBJECTS, MAX_SEGMENT_FRAMES, MemsegError,
-        NAMESPACE_CAP_HANDLE, NAMESPACE_RIGHTS, NS_ROOT_CAP_SLOT_BASE, NsError, ObjectRef,
-        PAGE_FAULT_SOURCE_ID, PLATFORM_SEGMENT_CAP_SLOT_BASE, PLATFORM_SEGMENT_COUNT,
-        PLATFORM_SEGMENT_ID_FIRST, PLATFORM_SEGMENT_ID_LAST, PLATFORM_TASK_RIGHTS,
-        PLATFORM_TASK1_CAP_HANDLE, PLATFORM_TASK2_CAP_HANDLE, Path, PendingExc, ProcessExit,
-        RECLAIM_NEGATIVE_TASK_ID, RECLAIM_WITNESS_TASK_ID, SEGMENT_ROOT_RIGHTS,
-        SERVICE_STACK_CAP_SLOT, SYSCALL_TRAP_SOURCE_ID, SegmentFrames, SegmentObject,
-        TASK_CAP_HANDLE, TASK_RIGHTS, TASK2_SELF_CAP_HANDLE, TASK2_SEND_CAP_HANDLE, TIMER_RIGHTS,
-        TaskError, TaskKind, TaskStatus, ThreadError, TimerCancelOutcome, TimerCancelReason,
-        TimerError, TimerState, USER_IPC_CAP_SLOT_BASE, USER_SEGMENT_ID_FIRST, VspaceEntry,
-        Wait4Error, Wait4Outcome, WaitError, WaitOutcome, WaitResultCode, create_snapshot,
-        create_state, entry_in_image, platform_segment_cap_handle, platform_segment_cap_slot,
-        platform_segment_is_direct,
+        InitialObject, IpcError, IpcQueue, KERNEL_ACTOR, LOCAL_NODE, MAX_CAPABILITIES_PER_SPACE,
+        MAX_CAPABILITY_SLOTS, MAX_DEVICES, MAX_NAMESPACE_OBJECTS, MAX_SEGMENT_FRAMES,
+        MAX_TASKS_PER_SPACE, MemsegError, NAMESPACE_CAP_HANDLE, NAMESPACE_RIGHTS,
+        NS_ROOT_CAP_SLOT_BASE, NsError, ObjectRef, PAGE_FAULT_SOURCE_ID,
+        PLATFORM_SEGMENT_CAP_SLOT_BASE, PLATFORM_SEGMENT_COUNT, PLATFORM_SEGMENT_ID_FIRST,
+        PLATFORM_SEGMENT_ID_LAST, PLATFORM_TASK_RIGHTS, PLATFORM_TASK1_CAP_HANDLE,
+        PLATFORM_TASK2_CAP_HANDLE, Path, PendingExc, ProcessExit, RECLAIM_NEGATIVE_TASK_ID,
+        RECLAIM_WITNESS_TASK_ID, SEGMENT_ROOT_RIGHTS, SERVICE_STACK_CAP_SLOT,
+        SYSCALL_TRAP_SOURCE_ID, SegmentFrames, SegmentObject, TASK_CAP_HANDLE, TASK_RIGHTS,
+        TASK2_SELF_CAP_HANDLE, TASK2_SEND_CAP_HANDLE, TIMER_RIGHTS, TaskError, TaskKind,
+        TaskStatus, ThreadError, TimerCancelOutcome, TimerCancelReason, TimerError, TimerState,
+        USER_IPC_CAP_SLOT_BASE, USER_SEGMENT_ID_FIRST, VspaceEntry, Wait4Error, Wait4Outcome,
+        WaitError, WaitOutcome, WaitResultCode, create_snapshot, create_state, entry_in_image,
+        platform_segment_cap_handle, platform_segment_cap_slot, platform_segment_is_direct,
     };
     use super::{MANAGER_TASK_RIGHTS, WAIT_RIGHTS};
     use crate::mem::FrameInventory;
@@ -15490,31 +15573,128 @@ mod tests {
     }
 
     #[test]
-    fn capability_slot_capacity_is_enforced() {
+    fn capability_slot_capacity_is_enforced_across_domains() {
         let mut state = fresh_state();
+        // STAB-4a：单域上限先于全局槽位生效；用多个 holder 域共同填满全局槽表。
+        // 内部 Task 根槽只有 8 个，故用 leader 1..=9 共 9 个域。
+        for id in 2..=9 {
+            state.create_task(id).expect("create holder task");
+        }
         let mut granted = 0;
-        loop {
-            match state.derive_capability(INIT_TASK_ID, IMAGE_CAP_HANDLE, rights("Derive")) {
-                Ok(_) => granted += 1,
-                Err(error) => {
-                    assert_eq!(error, DeriveError::CapacityExceeded);
-                    break;
+        'holders: for holder in 1..=9u32 {
+            loop {
+                match state.derive_capability_to_holder(
+                    INIT_TASK_ID,
+                    IMAGE_CAP_HANDLE,
+                    rights("Derive"),
+                    holder,
+                ) {
+                    Ok(_) => {
+                        granted += 1;
+                        assert!(
+                            state.space_capability_count(state.space_of(holder))
+                                <= MAX_CAPABILITIES_PER_SPACE
+                        );
+                    }
+                    Err(DeriveError::CapacityExceeded) => break,
+                    Err(error) => panic!("unexpected derive error: {error:?}"),
                 }
             }
+            if state.slots.normal_free_count() == 0 {
+                break 'holders;
+            }
         }
-        // 槽 0 保留不用，内部 Task 根预留区间不被动态分配：可分配槽 = MAX-1-预留，再扣 3 条初始根。
-        assert_eq!(
-            granted,
-            MAX_CAPABILITY_SLOTS
-                - 1
-                - INTERNAL_TASK_ROOT_SLOT_COUNT as usize
-                - INITIAL_CAPABILITY_COUNT as usize
-        );
-        assert_eq!(
-            state.slots.live_count(),
-            MAX_CAPABILITY_SLOTS - 1 - INTERNAL_TASK_ROOT_SLOT_COUNT as usize
-        );
+        assert!(granted > MAX_CAPABILITIES_PER_SPACE);
+        // 槽 0 不用；8 个内部 Task 根槽已由 holder 创建占用，其余全部填满。
+        assert_eq!(state.slots.live_count(), MAX_CAPABILITY_SLOTS - 1);
         assert_eq!(state.slots.peak_live, state.slots.live_count());
+    }
+
+    /// STAB-4a：单个能力空间的 Capability 配额耗尽只影响该域；释放一个位置后
+    /// 计数立即对平，另一个域始终可以继续派生。
+    #[test]
+    fn capability_quota_isolates_domains_and_reconciles_after_drop() {
+        let mut state = fresh_state();
+        state.create_task(2).expect("domain 2");
+        state.create_task(3).expect("domain 3");
+        let mut caps = [Handle::ZERO; MAX_CAPABILITIES_PER_SPACE];
+        let mut count = 0;
+        loop {
+            match state.derive_capability_to_holder(
+                INIT_TASK_ID,
+                IMAGE_CAP_HANDLE,
+                rights("SegMapR"),
+                2,
+            ) {
+                Ok(cap) => {
+                    caps[count] = cap;
+                    count += 1;
+                }
+                Err(DeriveError::CapacityExceeded) => break,
+                Err(error) => panic!("unexpected derive error: {error:?}"),
+            }
+        }
+        assert_eq!(
+            state.space_capability_count(state.space_of(2)),
+            MAX_CAPABILITIES_PER_SPACE
+        );
+        assert_eq!(
+            state.derive_capability_to_holder(INIT_TASK_ID, IMAGE_CAP_HANDLE, rights("SegMapR"), 2),
+            Err(DeriveError::CapacityExceeded)
+        );
+        // 另一域不受影响。
+        state
+            .derive_capability(INIT_TASK_ID, IMAGE_CAP_HANDLE, rights("Derive"))
+            .expect("init domain has headroom");
+        // 释放一个位置后恢复准入，计数对平。
+        state.drop_capability(2, caps[0]).expect("drop one");
+        assert_eq!(
+            state.space_capability_count(state.space_of(2)),
+            MAX_CAPABILITIES_PER_SPACE - 1
+        );
+        state
+            .derive_capability_to_holder(INIT_TASK_ID, IMAGE_CAP_HANDLE, rights("SegMapR"), 2)
+            .expect("slot returned to domain quota");
+        assert_eq!(
+            state.space_capability_count(state.space_of(2)),
+            MAX_CAPABILITIES_PER_SPACE
+        );
+    }
+
+    /// STAB-4a：Task 配额按能力空间计；耗尽只阻止该域创建线程，另一域可继续。
+    /// 线程退出释放配额后同一域恢复准入。
+    #[test]
+    fn task_quota_isolates_domains_and_reconciles_after_thread_exit() {
+        let mut state = fresh_state();
+        state.create_task(2).expect("domain 2");
+        state.create_task(3).expect("domain 3");
+        let mut threads = [0u32; MAX_TASKS_PER_SPACE];
+        let mut count = 0;
+        loop {
+            match state.thread_create(2, 0x1000, 0x2000) {
+                Ok(thread) => {
+                    threads[count] = thread;
+                    count += 1;
+                }
+                Err(ThreadError::CapacityExceeded) => break,
+                Err(error) => panic!("unexpected thread error: {error:?}"),
+            }
+        }
+        // leader + 7 个线程后触顶。
+        assert_eq!(count, MAX_TASKS_PER_SPACE - 1);
+        assert_eq!(state.space_task_count(2), MAX_TASKS_PER_SPACE);
+        // 另一域继续进展。
+        state
+            .thread_create(3, 0x1000, 0x2000)
+            .expect("other domain progresses");
+        assert_eq!(state.space_task_count(3), 2);
+        // 一个线程退出后配额归还。
+        state.destroy_task(threads[0]).expect("destroy thread");
+        assert_eq!(state.space_task_count(2), MAX_TASKS_PER_SPACE - 1);
+        state
+            .thread_create(2, 0x1000, 0x2000)
+            .expect("domain 2 regains a slot");
+        assert_eq!(state.space_task_count(2), MAX_TASKS_PER_SPACE);
     }
 
     #[test]

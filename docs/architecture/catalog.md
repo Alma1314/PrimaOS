@@ -97,7 +97,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（298）
+## report（299）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -399,6 +399,7 @@
 | [STAB-1o：阻塞在内核等待的成员与组退出](../superpowers/reports/2026-12-03-stab1o-blocked-member-exit.md) | current | `docs/superpowers/reports/2026-12-03-stab1o-blocked-member-exit.md` |
 | [STAB-1p：叶替换与目标集之间的并发激活](../superpowers/reports/2026-12-03-stab1p-replace-order.md) | current | `docs/superpowers/reports/2026-12-03-stab1p-replace-order.md` |
 | [STAB-3：容器内退休 Capability 的统一映照与释放原子性](../superpowers/reports/2026-12-03-stab3-retired-container-token.md) | current | `docs/superpowers/reports/2026-12-03-stab3-retired-container-token.md` |
+| [STAB-4a：按能力空间的 Task/Capability 准入与耗尽隔离](../superpowers/reports/2026-12-03-stab4-space-quota.md) | current | `docs/superpowers/reports/2026-12-03-stab4-space-quota.md` |
 
 ## spec（4）
 
@@ -409,7 +410,7 @@
 | [musl 静态移植：调用边界、fd 控制与可重放构建](../superpowers/specs/2026-10-24-musl-port-boundary-design.md) | current | `docs/superpowers/specs/2026-10-24-musl-port-boundary-design.md` |
 | [原生运行时与服务：握手和分片事务边界](../superpowers/specs/2026-10-24-native-runtime-service-design.md) | current | `docs/superpowers/specs/2026-10-24-native-runtime-service-design.md` |
 
-## specification（115）
+## specification（116）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -528,6 +529,7 @@
 | [RedoxFS 替换 PVFS 与长期 Btrfs 路线](../superpowers/specs/2026-12-01-redoxfs-migration.md) | current | `docs/superpowers/specs/2026-12-01-redoxfs-migration.md` |
 | [Impossible OS 工程实践借鉴提案](../superpowers/specs/2026-12-02-impossible-os-engineering-adoption.md) | current | `docs/superpowers/specs/2026-12-02-impossible-os-engineering-adoption.md` |
 | [容器内退休 Capability 身份的统一映照](../superpowers/specs/2026-12-03-stab3-retired-container-token.md) | current | `docs/superpowers/specs/2026-12-03-stab3-retired-container-token.md` |
+| [按能力空间的 Task 与 Capability 准入](../superpowers/specs/2026-12-03-stab4-space-quota.md) | current | `docs/superpowers/specs/2026-12-03-stab4-space-quota.md` |
 
 ## template（4）
 

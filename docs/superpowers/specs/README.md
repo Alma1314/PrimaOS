@@ -9,6 +9,11 @@ updated: 2026-12-02
 
 # Specs 索引
 
+2026-12-03：[按能力空间的 Task 与 Capability 准入](2026-12-03-stab4-space-quota.md)；
+冻结 DG-3 首片的单位/归属/准入/对账：域为 `Process.cap_space`，Task 上限 8、
+Capability 上限 64，计数现算；耗尽只影响该域，释放后恢复。不覆盖页帧/队列/
+审计/磁盘-I-O-网络，不签署 7-C。
+
 2026-12-03：[容器内退休 Capability 身份的统一映照](2026-12-03-stab3-retired-container-token.md)；
 冻结 `ISSUE-REVOKE-CONTAINER-001` 的实现口径：撤销只删活动位置/记录并释放槽位，
 消息/Namespace 保留退休句柄并按不可变历史识别；释放预检、槽位复用不复活授权。
