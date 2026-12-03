@@ -9,9 +9,14 @@ updated: 2026-12-04
 
 # Specs 索引
 
+2026-12-04：[DG-5-4b/4c 外部监督、管理器重启与持久段再移交](2026-12-04-dg5-supervisor-restart.md)；
+选定监督者的启动来源与最小能力、Store 段归监督者所有并派生移交、重启前的受管组件
+终止（G1 组所有权推荐/G2 逐个枚举未决）、重启顺序与客户端水位续发；不实现监督
+任务或内核接线，不勾选 7-G。
+
 2026-12-04：[DG-5-2d-2a Store WAL 段访问与布局](2026-12-04-dg5-wal-segment-access.md)；
-冻结 Store 6 页段的 WAL 区域（offset 4096、20480 B）与“审计过的 unsafe 切片”方案
-（备选字节 trait/服务堆未选），列安全不变量与 QEMU/host 证据边界。未实现接线。
+冻结 Store 26 页段的 WAL 区域（offset 24576、81920 B）与“审计过的 unsafe 切片”
+方案（备选字节 trait/服务堆未选），列安全不变量与 QEMU/host 证据边界。未实现接线。
 
 2026-12-04：[DRV-0 设备测试平台与协议输入冻结](2026-12-04-drv0-platform.md)；
 固定 QEMU 8.2.2、`pc-i440fx-8.2`/qemu64/128M/SeaBIOS、`-smp 1` 默认、IDE 启动盘、

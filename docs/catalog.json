@@ -2477,18 +2477,18 @@
       "status_class": "maintained",
       "abstract": "文档整理更新：2026-10-23。当前阶段结论依据已有报告；本次文档/Rust回归见整理报告，不改变组织级签署。 架构见白皮书，抽象语义见原语规范。 文档中心 · 主题地图 · 证据规则",
       "date": "2026-12-04",
-      "sha256": "51500468025fdf53abf2cdc0fdd61ee808c8a62aedfa4c92d61b5b14359ef9db",
+      "sha256": "245e562efe51a1e091be34e0cce301c11475bf696ff195ad23d9bd01c786576b",
       "topic_ids": [
         "compatibility"
       ],
-      "lines": 851,
+      "lines": 856,
       "sections": [
         {
           "level": 1,
           "title": "Prima OS 实现阶段",
           "line": 10,
           "anchor": "prima-os-实现阶段",
-          "end_line": 851
+          "end_line": 856
         },
         {
           "level": 2,
@@ -2509,203 +2509,203 @@
           "title": "证据索引",
           "line": 35,
           "anchor": "证据索引",
-          "end_line": 428
+          "end_line": 433
         },
         {
           "level": 2,
           "title": "已知问题与当前阻塞",
-          "line": 429,
+          "line": 434,
           "anchor": "已知问题与当前阻塞",
-          "end_line": 518
+          "end_line": 523
         },
         {
           "level": 3,
           "title": "已收口问题的后继入口",
-          "line": 506,
+          "line": 511,
           "anchor": "已收口问题的后继入口",
-          "end_line": 518
+          "end_line": 523
         },
         {
           "level": 2,
           "title": "决策日志",
-          "line": 519,
+          "line": 524,
           "anchor": "决策日志",
-          "end_line": 556
+          "end_line": 561
         },
         {
           "level": 2,
           "title": "阶段 0 — 语义基线",
-          "line": 557,
+          "line": 562,
           "anchor": "阶段-0--语义基线",
-          "end_line": 579
+          "end_line": 584
         },
         {
           "level": 3,
           "title": "交付检查",
-          "line": 561,
+          "line": 566,
           "anchor": "交付检查",
-          "end_line": 569
+          "end_line": 574
         },
         {
           "level": 3,
           "title": "退出条件",
-          "line": 570,
+          "line": 575,
           "anchor": "退出条件",
-          "end_line": 579
+          "end_line": 584
         },
         {
           "level": 2,
           "title": "阶段 1 — 启动与最小平台层",
-          "line": 580,
+          "line": 585,
           "anchor": "阶段-1--启动与最小平台层",
-          "end_line": 601
+          "end_line": 606
         },
         {
           "level": 3,
           "title": "交付检查",
-          "line": 584,
+          "line": 589,
           "anchor": "交付检查-1",
-          "end_line": 591
+          "end_line": 596
         },
         {
           "level": 3,
           "title": "退出条件",
-          "line": 592,
+          "line": 597,
           "anchor": "退出条件-1",
-          "end_line": 601
+          "end_line": 606
         },
         {
           "level": 2,
           "title": "阶段 2 — Capability、Segment、Task 与 IPC",
-          "line": 602,
+          "line": 607,
           "anchor": "阶段-2--capabilitysegmenttask-与-ipc",
-          "end_line": 623
+          "end_line": 628
         },
         {
           "level": 3,
           "title": "交付检查",
-          "line": 609,
+          "line": 614,
           "anchor": "交付检查-2",
-          "end_line": 616
+          "end_line": 621
         },
         {
           "level": 3,
           "title": "退出条件",
-          "line": 617,
+          "line": 622,
           "anchor": "退出条件-2",
-          "end_line": 623
+          "end_line": 628
         },
         {
           "level": 2,
           "title": "阶段 3 — Namespace、Timer 与 Audit",
-          "line": 624,
+          "line": 629,
           "anchor": "阶段-3--namespacetimer-与-audit",
-          "end_line": 644
+          "end_line": 649
         },
         {
           "level": 3,
           "title": "交付检查",
-          "line": 630,
+          "line": 635,
           "anchor": "交付检查-3",
-          "end_line": 637
+          "end_line": 642
         },
         {
           "level": 3,
           "title": "退出条件",
-          "line": 638,
+          "line": 643,
           "anchor": "退出条件-3",
-          "end_line": 644
+          "end_line": 649
         },
         {
           "level": 2,
           "title": "阶段 4 — Prima 原生运行时与服务",
-          "line": 645,
+          "line": 650,
           "anchor": "阶段-4--prima-原生运行时与服务",
-          "end_line": 667
+          "end_line": 672
         },
         {
           "level": 3,
           "title": "交付检查",
-          "line": 652,
+          "line": 657,
           "anchor": "交付检查-4",
-          "end_line": 659
+          "end_line": 664
         },
         {
           "level": 3,
           "title": "退出条件",
-          "line": 660,
+          "line": 665,
           "anchor": "退出条件-4",
-          "end_line": 667
+          "end_line": 672
         },
         {
           "level": 2,
           "title": "阶段 5 — POSIX 源码兼容",
-          "line": 668,
+          "line": 673,
           "anchor": "阶段-5--posix-源码兼容",
-          "end_line": 721
+          "end_line": 726
         },
         {
           "level": 3,
           "title": "里程碑证据与边界",
-          "line": 672,
+          "line": 677,
           "anchor": "里程碑证据与边界",
-          "end_line": 688
+          "end_line": 693
         },
         {
           "level": 3,
           "title": "交付检查",
-          "line": 689,
+          "line": 694,
           "anchor": "交付检查-5",
-          "end_line": 704
+          "end_line": 709
         },
         {
           "level": 3,
           "title": "上游 ABI 与候选规格归属",
-          "line": 705,
+          "line": 710,
           "anchor": "上游-abi-与候选规格归属",
-          "end_line": 713
+          "end_line": 718
         },
         {
           "level": 3,
           "title": "退出条件",
-          "line": 714,
+          "line": 719,
           "anchor": "退出条件-5",
-          "end_line": 721
+          "end_line": 726
         },
         {
           "level": 2,
           "title": "阶段 6 — Linux x86_64 静态 ELF",
-          "line": 722,
+          "line": 727,
           "anchor": "阶段-6--linux-x86_64-静态-elf",
-          "end_line": 755
+          "end_line": 760
         },
         {
           "level": 3,
           "title": "交付检查",
-          "line": 739,
+          "line": 744,
           "anchor": "交付检查-6",
-          "end_line": 746
+          "end_line": 751
         },
         {
           "level": 3,
           "title": "退出条件",
-          "line": 747,
+          "line": 752,
           "anchor": "退出条件-6",
-          "end_line": 755
+          "end_line": 760
         },
         {
           "level": 2,
           "title": "阶段 7 — 扩展与硬化",
-          "line": 756,
+          "line": 761,
           "anchor": "阶段-7--扩展与硬化",
-          "end_line": 844
+          "end_line": 849
         },
         {
           "level": 2,
           "title": "阶段晋级规则",
-          "line": 845,
+          "line": 850,
           "anchor": "阶段晋级规则",
-          "end_line": 851
+          "end_line": 856
         }
       ],
       "mentioned_ids": [
@@ -2951,1554 +2951,1558 @@
         },
         {
           "line": 37,
-          "target": "docs/superpowers/reports/2026-12-04-dg5-query-probe.md"
+          "target": "docs/superpowers/specs/2026-12-04-dg5-supervisor-restart.md"
         },
         {
           "line": 42,
-          "target": "docs/superpowers/reports/2026-12-04-dg5-recovery-probe.md"
+          "target": "docs/superpowers/reports/2026-12-04-dg5-query-probe.md"
         },
         {
           "line": 47,
+          "target": "docs/superpowers/reports/2026-12-04-dg5-recovery-probe.md"
+        },
+        {
+          "line": 52,
           "target": "docs/superpowers/reports/2026-12-04-dg5-optin-drain.md"
         },
         {
-          "line": 53,
+          "line": 58,
           "target": "docs/superpowers/reports/2026-12-04-dg5-service-wal-handle.md"
         },
         {
-          "line": 59,
+          "line": 64,
           "target": "docs/superpowers/reports/2026-12-04-dg7-pci-parser.md"
         },
         {
-          "line": 65,
+          "line": 70,
           "target": "docs/superpowers/reports/2026-12-04-dg5-compaction.md"
         },
         {
-          "line": 71,
+          "line": 76,
           "target": "docs/superpowers/reports/2026-12-04-dg5-ack-retention.md"
         },
         {
-          "line": 76,
+          "line": 81,
           "target": "docs/superpowers/reports/2026-12-04-dg4-redoxfs-adapter.md"
         },
         {
-          "line": 81,
+          "line": 86,
           "target": "docs/superpowers/reports/2026-12-04-dg5-store-wal-init.md"
         },
         {
-          "line": 86,
+          "line": 91,
           "target": "docs/superpowers/reports/2026-12-04-dg5-attach-watermark.md"
         },
         {
-          "line": 91,
+          "line": 96,
           "target": "docs/superpowers/specs/2026-12-04-dg5-recovery-protocol.md"
-        },
-        {
-          "line": 97,
-          "target": "docs/superpowers/specs/2026-12-04-dg5-wal-segment-access.md"
         },
         {
           "line": 102,
+          "target": "docs/superpowers/specs/2026-12-04-dg5-wal-segment-access.md"
+        },
+        {
+          "line": 107,
           "target": "docs/superpowers/reports/2026-12-04-dg5-wal-header-epoch.md"
         },
         {
-          "line": 106,
+          "line": 111,
           "target": "docs/superpowers/reports/2026-12-04-dg5-client-query.md"
         },
         {
-          "line": 111,
+          "line": 116,
           "target": "docs/superpowers/specs/2026-12-04-drv0-platform.md"
         },
         {
-          "line": 117,
+          "line": 122,
           "target": "docs/superpowers/specs/2026-12-04-dg7-device-contract.md"
         },
         {
-          "line": 122,
+          "line": 127,
           "target": "docs/superpowers/specs/2026-12-04-dg6-process-transactions.md"
         },
         {
-          "line": 128,
+          "line": 133,
           "target": "docs/superpowers/reports/2026-12-04-dg5-reconcile.md"
         },
         {
-          "line": 133,
+          "line": 138,
           "target": "docs/superpowers/reports/2026-12-04-dg5-restart-budget.md"
         },
         {
-          "line": 138,
+          "line": 143,
           "target": "docs/superpowers/reports/2026-12-04-dg5-batch-recovery.md"
         },
         {
-          "line": 144,
+          "line": 149,
           "target": "docs/superpowers/reports/2026-12-04-dg5-request-table.md"
         },
         {
-          "line": 151,
+          "line": 156,
           "target": "docs/superpowers/reports/2026-12-04-dg5-wal-writer.md"
         },
         {
-          "line": 157,
+          "line": 162,
           "target": "docs/superpowers/reports/2026-12-04-dg5-wal-codec.md"
         },
         {
-          "line": 164,
+          "line": 169,
           "target": "docs/superpowers/specs/2026-12-04-dg5-recovery-protocol.md"
         },
         {
-          "line": 173,
+          "line": 178,
           "target": "docs/superpowers/reports/2026-12-04-dg3-session-ofd.md"
         },
         {
-          "line": 183,
+          "line": 188,
           "target": "docs/superpowers/reports/2026-12-04-dg3-remaining-quotas.md"
         },
         {
-          "line": 194,
+          "line": 199,
           "target": "docs/superpowers/reports/2026-12-04-dg3-page-table-frames.md"
         },
         {
-          "line": 203,
+          "line": 208,
           "target": "docs/superpowers/reports/2026-12-04-dg4-file-object-identity.md"
         },
         {
-          "line": 212,
+          "line": 217,
           "target": "docs/superpowers/specs/2026-12-03-dg4-file-objects.md"
         },
         {
-          "line": 219,
+          "line": 224,
           "target": "docs/superpowers/reports/2026-12-03-dg3-audit-domain-budget.md"
         },
         {
-          "line": 226,
+          "line": 231,
           "target": "docs/superpowers/specs/2026-12-03-dg3-quota-audit.md"
         },
         {
-          "line": 233,
+          "line": 238,
           "target": "docs/superpowers/reports/2026-12-03-dg2-complete-revocation.md"
         },
         {
-          "line": 242,
+          "line": 247,
           "target": "docs/superpowers/reports/2026-12-03-dg1-time-base.md"
         },
         {
-          "line": 251,
+          "line": 256,
           "target": "docs/superpowers/reports/2026-12-03-dg0-lock-order.md"
         },
         {
-          "line": 258,
+          "line": 263,
           "target": "docs/superpowers/reports/2026-12-03-stab2-closeout.md"
         },
         {
-          "line": 267,
+          "line": 272,
           "target": "docs/superpowers/reports/2026-12-03-stab4f-segment-frames.md"
         },
         {
-          "line": 276,
+          "line": 281,
           "target": "docs/superpowers/reports/2026-12-03-stab4e-ipc-queue-quota.md"
         },
         {
-          "line": 286,
+          "line": 291,
           "target": "docs/superpowers/reports/2026-12-03-stab1q-root-snapshot-lifetime.md"
         },
         {
-          "line": 293,
+          "line": 298,
           "target": "docs/superpowers/reports/2026-11-27-lean-audit-object-identity.md"
         },
         {
-          "line": 297,
+          "line": 302,
           "target": "docs/superpowers/reports/2026-11-27-lean-revoke-composition.md"
         },
         {
-          "line": 303,
+          "line": 308,
           "target": "docs/superpowers/reports/2026-11-27-proposal-cleanup.md"
         },
         {
-          "line": 307,
+          "line": 312,
           "target": "docs/superpowers/reports/2026-11-27-architecture-isa-re-review.md"
-        },
-        {
-          "line": 314,
-          "target": "docs/superpowers/plans/2026-11-10-libos-data-path.md"
-        },
-        {
-          "line": 314,
-          "target": "docs/superpowers/reports/2026-11-10-libos-data-path.md"
-        },
-        {
-          "line": 315,
-          "target": "docs/superpowers/reports/2026-11-16-stage7-proxy-session.md"
-        },
-        {
-          "line": 316,
-          "target": "docs/superpowers/reports/2026-11-17-p2b-store-batch-ops.md"
-        },
-        {
-          "line": 317,
-          "target": "docs/superpowers/reports/2026-11-17-p2b-linux-frontend.md"
-        },
-        {
-          "line": 318,
-          "target": "docs/superpowers/reports/2026-11-17-p2b-fork-exit.md"
         },
         {
           "line": 319,
-          "target": "docs/superpowers/reports/2026-11-18-p2b-proxy-wiring.md"
+          "target": "docs/superpowers/plans/2026-11-10-libos-data-path.md"
+        },
+        {
+          "line": 319,
+          "target": "docs/superpowers/reports/2026-11-10-libos-data-path.md"
         },
         {
           "line": 320,
-          "target": "docs/superpowers/reports/2026-11-18-p2b-proxy-matrix.md"
-        },
-        {
-          "line": 321,
-          "target": "docs/superpowers/reports/2026-11-18-p2b-closeout.md"
-        },
-        {
-          "line": 322,
-          "target": "docs/superpowers/reports/2026-11-24-p3-frontend-v2-data-plane.md"
-        },
-        {
-          "line": 323,
-          "target": "docs/superpowers/reports/2026-11-25-p3-adapter-control-lock.md"
-        },
-        {
-          "line": 324,
-          "target": "docs/superpowers/reports/2026-11-25-p3-async-matrix.md"
-        },
-        {
-          "line": 325,
-          "target": "docs/superpowers/reports/2026-11-25-p3-closeout.md"
-        },
-        {
-          "line": 326,
-          "target": "docs/superpowers/reports/2026-11-26-p4-baseline.md"
-        },
-        {
-          "line": 327,
-          "target": "docs/superpowers/reports/2026-11-26-p4-segmentation.md"
-        },
-        {
-          "line": 328,
-          "target": "docs/superpowers/reports/2026-11-27-windows-m2-real-dll.md"
-        },
-        {
-          "line": 329,
-          "target": "docs/superpowers/reports/2026-11-27-windows-m3-loader-runtime.md"
-        },
-        {
-          "line": 331,
-          "target": "docs/superpowers/reports/2026-11-27-p5-0-state-partition.md"
-        },
-        {
-          "line": 331,
-          "target": "docs/superpowers/specs/2026-11-27-stage7-smp-state-partition.md"
-        },
-        {
-          "line": 332,
-          "target": "docs/superpowers/reports/2026-11-27-p5-1-acpi-madt-host.md"
-        },
-        {
-          "line": 333,
-          "target": "docs/superpowers/reports/2026-11-27-p5-2-ap-bringup.md"
-        },
-        {
-          "line": 334,
-          "target": "docs/superpowers/reports/2026-11-27-p5-3a-percpu-gdt-tss.md"
-        },
-        {
-          "line": 335,
-          "target": "docs/superpowers/reports/2026-11-27-p5-3b1-entry-percpu.md"
-        },
-        {
-          "line": 336,
-          "target": "docs/superpowers/reports/2026-11-28-p5-3b2-user-fastpath-percpu.md"
-        },
-        {
-          "line": 337,
-          "target": "docs/superpowers/reports/2026-11-28-p5-3b3-queue-placement.md"
-        },
-        {
-          "line": 338,
-          "target": "docs/superpowers/reports/2026-11-28-p5-3b4-launch-exec-lost-wakeup.md"
-        },
-        {
-          "line": 339,
-          "target": "docs/superpowers/reports/2026-11-28-p5-3b5-gate-placement-reverse-wakeup.md"
-        },
-        {
-          "line": 340,
-          "target": "docs/superpowers/reports/2026-11-28-p5-3b6-program-fork-exec-post-wakeup.md"
-        },
-        {
-          "line": 341,
-          "target": "docs/superpowers/reports/2026-11-28-p5-4-1-directed-ipi.md"
-        },
-        {
-          "line": 343,
-          "target": "docs/superpowers/reports/2026-11-08-stage7-cargo-materials.md"
-        },
-        {
-          "line": 344,
-          "target": "docs/superpowers/reports/2026-11-08-stage7-evidence-package.md"
-        },
-        {
-          "line": 345,
-          "target": "docs/superpowers/reports/2026-11-08-stage7-libos-benchmark.md"
-        },
-        {
-          "line": 346,
-          "target": "docs/superpowers/reports/2026-11-07-stage7-cow-benchmark.md"
-        },
-        {
-          "line": 347,
-          "target": "docs/superpowers/reports/2026-11-07-stage7-ipc-audit-order.md"
-        },
-        {
-          "line": 348,
-          "target": "docs/superpowers/reports/2026-11-07-stage7-ipc-benchmark.md"
-        },
-        {
-          "line": 349,
-          "target": "docs/superpowers/reports/2026-11-07-stage7-native-syscall-benchmark.md"
-        },
-        {
-          "line": 350,
-          "target": "docs/superpowers/reports/2026-11-07-stage7-gate-user-benchmark.md"
-        },
-        {
-          "line": 351,
-          "target": "docs/superpowers/reports/2026-11-07-stage7-ci-green-gate-baseline.md"
-        },
-        {
-          "line": 352,
-          "target": "docs/superpowers/reports/2026-11-07-stage7-ci-remediation.md"
-        },
-        {
-          "line": 353,
-          "target": "docs/superpowers/reports/2026-11-06-stage7-ci-evidence.md"
-        },
-        {
-          "line": 354,
-          "target": "docs/superpowers/reports/2026-11-06-stage7-start.md"
-        },
-        {
-          "line": 354,
-          "target": "docs/superpowers/plans/2026-11-06-stage7-execution.md"
-        },
-        {
-          "line": 358,
-          "target": "COSIR%20原语规范.md"
-        },
-        {
-          "line": 358,
-          "target": "Prima%20OS.md"
-        },
-        {
-          "line": 360,
-          "target": "docs/superpowers/reports/2026-10-27-stage5-exit-signoff.md"
-        },
-        {
-          "line": 361,
-          "target": "docs/superpowers/reports/2026-10-17-stage1-review-remediation-spec150.md"
-        },
-        {
-          "line": 361,
-          "target": "docs/superpowers/reports/2026-10-18-stage1-open-issues-spec151.md"
-        },
-        {
-          "line": 361,
-          "target": "docs/superpowers/reports/2026-10-18-stage2-ipc-review-remediation.md"
-        },
-        {
-          "line": 361,
-          "target": "docs/superpowers/reports/2026-10-18-stage3-review-remediation.md"
-        },
-        {
-          "line": 361,
-          "target": "docs/superpowers/reports/2026-10-18-stage1-4-implementation-review.md"
-        },
-        {
-          "line": 362,
-          "target": "docs/superpowers/reports/2026-11-06-stage6-implementation-review.md"
-        },
-        {
-          "line": 362,
-          "target": "docs/superpowers/reports/2026-11-06-stage6-review-remediation.md"
-        },
-        {
-          "line": 363,
-          "target": "docs/superpowers/reports/2026-11-06-stage0-6-review-remediation.md"
-        },
-        {
-          "line": 364,
-          "target": "docs/superpowers/specs/2026-11-06-gate-request-audit-history.md"
-        },
-        {
-          "line": 364,
-          "target": "docs/superpowers/reports/2026-11-06-gate-request-audit-history.md"
-        },
-        {
-          "line": 365,
-          "target": "docs/superpowers/specs/2026-10-24-asterinas-reuse-design.md"
-        },
-        {
-          "line": 365,
-          "target": "docs/superpowers/reports/2026-10-24-asterinas-reuse-report.md"
-        },
-        {
-          "line": 365,
-          "target": "docs/architecture/asterinas-provenance.md"
-        },
-        {
-          "line": 365,
-          "target": "docs/superpowers/specs/2026-10-24-asterinas-pod-buffer-design.md"
-        },
-        {
-          "line": 365,
-          "target": "docs/superpowers/specs/2026-10-24-asterinas-once-publication-design.md"
-        },
-        {
-          "line": 366,
-          "target": "docs/superpowers/reports/2026-10-16-stage4-closure-report.md"
-        },
-        {
-          "line": 366,
-          "target": "docs/superpowers/reports/2026-10-24-native-runtime-service-report.md"
-        },
-        {
-          "line": 366,
-          "target": "docs/architecture/topics/runtime.md"
-        },
-        {
-          "line": 367,
-          "target": "docs/superpowers/reports/2026-10-23-stage5-m20-compat-final.md"
-        },
-        {
-          "line": 367,
-          "target": "docs/superpowers/reports/2026-10-23-stage5-m21-exit-review.md"
-        },
-        {
-          "line": 368,
-          "target": "docs/superpowers/plans/2026-10-22-stage5-completion-roadmap.md"
-        },
-        {
-          "line": 369,
-          "target": "docs/superpowers/reports/2026-11-02-stage6-process-and-differential.md"
-        },
-        {
-          "line": 370,
-          "target": "docs/superpowers/reports/2026-11-06-stage6-implementation-review.md"
-        },
-        {
-          "line": 371,
-          "target": "docs/superpowers/reports/2026-11-01-stage6-context-signals-threads.md"
-        },
-        {
-          "line": 372,
-          "target": "docs/superpowers/reports/2026-11-01-stage6-managed-linux-loader.md"
-        },
-        {
-          "line": 373,
-          "target": "docs/superpowers/reports/2026-10-31-stage6-exec-frame-capacity.md"
-        },
-        {
-          "line": 374,
-          "target": "docs/superpowers/reports/2026-10-31-stage6-streamed-elf-input.md"
-        },
-        {
-          "line": 375,
-          "target": "docs/superpowers/reports/2026-10-30-stage6-audit-stop-qemu.md"
-        },
-        {
-          "line": 376,
-          "target": "docs/superpowers/reports/2026-10-30-stage6-audit-fail-stop.md"
-        },
-        {
-          "line": 377,
-          "target": "docs/superpowers/reports/2026-10-31-stage6-gate-control-rejections.md"
-        },
-        {
-          "line": 378,
-          "target": "docs/superpowers/reports/2026-10-31-stage6-gate-admission.md"
-        },
-        {
-          "line": 379,
-          "target": "docs/superpowers/reports/2026-10-31-stage6-gate-dispatch.md"
-        },
-        {
-          "line": 380,
-          "target": "docs/superpowers/reports/2026-10-31-stage6-gate-lifecycle.md"
-        },
-        {
-          "line": 381,
-          "target": "docs/superpowers/reports/2026-10-30-stage6-private-completion-waits.md"
-        },
-        {
-          "line": 382,
-          "target": "docs/superpowers/reports/2026-10-30-stage6-user-copy-transactions.md"
-        },
-        {
-          "line": 383,
-          "target": "docs/superpowers/reports/2026-10-29-stage6-m1-blocker-closure.md"
-        },
-        {
-          "line": 384,
-          "target": "docs/superpowers/reports/2026-10-29-stage6-m1-decision-review.md"
-        },
-        {
-          "line": 385,
-          "target": "docs/superpowers/specs/2026-10-28-stage6-7-release-decisions.md"
-        },
-        {
-          "line": 386,
-          "target": "docs/superpowers/reports/2026-10-28-stage6-loader-slice.md"
-        },
-        {
-          "line": 387,
-          "target": "docs/superpowers/reports/2026-10-30-stage6-freeze-ledgers.md"
-        },
-        {
-          "line": 388,
-          "target": "docs/architecture/catalog.md"
-        },
-        {
-          "line": 388,
-          "target": "docs/architecture/topics/README.md"
-        },
-        {
-          "line": 390,
-          "target": "https://github.com/Alma1314/PrimaOS/blob/a434a2f0c515ac3421e999be3c436b7d7c6c5313/Prima%20OS%20%E5%AE%9E%E7%8E%B0%E9%98%B6%E6%AE%B5.md"
-        },
-        {
-          "line": 390,
-          "target": "docs/superpowers/reports/2026-10-23-documentation-restructure-report.md"
-        },
-        {
-          "line": 392,
-          "target": "docs/superpowers/reports/2026-10-23-vfs-libos-foundation-report.md"
-        },
-        {
-          "line": 394,
-          "target": "docs/superpowers/reports/2026-10-24-musl-port-boundary-report.md"
-        },
-        {
-          "line": 396,
-          "target": "docs/superpowers/reports/2026-10-24-kernel-handle-model-report.md"
-        },
-        {
-          "line": 398,
-          "target": "docs/superpowers/reports/2026-10-31-kernel-handle-table-proof.md"
-        },
-        {
-          "line": 400,
-          "target": "docs/superpowers/reports/2026-10-31-rust-handle-source-refinement.md"
-        },
-        {
-          "line": 402,
-          "target": "docs/superpowers/reports/2026-10-24-native-runtime-service-report.md"
-        },
-        {
-          "line": 404,
-          "target": "docs/superpowers/reports/2026-10-24-asterinas-reuse-report.md"
-        },
-        {
-          "line": 407,
-          "target": "docs/superpowers/reports/2026-10-24-asterinas-pod-buffer-report.md"
-        },
-        {
-          "line": 410,
-          "target": "docs/superpowers/reports/2026-10-24-asterinas-once-publication-report.md"
-        },
-        {
-          "line": 412,
-          "target": "docs/superpowers/reports/2026-10-24-fork-continuation-report.md"
-        },
-        {
-          "line": 415,
-          "target": "docs/superpowers/reports/2026-10-25-stage5-gap-closure-report.md"
-        },
-        {
-          "line": 416,
-          "target": "docs/superpowers/specs/2026-10-25-stage5-profile-v2.md"
-        },
-        {
-          "line": 418,
-          "target": "docs/superpowers/reports/2026-10-25-stage0-5-gap-followup.md"
-        },
-        {
-          "line": 420,
-          "target": "docs/superpowers/reports/2026-10-27-stage5-exit-signoff.md"
-        },
-        {
-          "line": 422,
-          "target": "docs/superpowers/specs/2026-10-27-posix-std-backend-design.md"
-        },
-        {
-          "line": 423,
-          "target": "docs/superpowers/reports/2026-10-27-posix-std-backend-report.md"
-        },
-        {
-          "line": 425,
-          "target": "docs/superpowers/reports/2026-10-27-posix-std-file-io-report.md"
-        },
-        {
-          "line": 427,
-          "target": "docs/superpowers/reports/2026-10-31-stage1-5-regression-remediation.md"
-        },
-        {
-          "line": 431,
-          "target": "docs/superpowers/reports/2026-11-06-stage6-review-remediation.md"
-        },
-        {
-          "line": 432,
-          "target": "docs/superpowers/reports/2026-11-06-gate-request-audit-history.md"
-        },
-        {
-          "line": 434,
-          "target": "docs/superpowers/reports/2026-12-03-stab4e-ipc-queue-quota.md"
-        },
-        {
-          "line": 434,
-          "target": "docs/superpowers/reports/2026-12-03-stab4f-segment-frames.md"
-        },
-        {
-          "line": 436,
-          "target": "docs/superpowers/specs/2026-12-03-dg0-resource-lifecycle.md"
-        },
-        {
-          "line": 445,
-          "target": "docs/superpowers/specs/2026-12-03-dg1-time-domain.md"
-        },
-        {
-          "line": 450,
-          "target": "docs/superpowers/specs/2026-12-03-dg2-complete-revocation.md"
-        },
-        {
-          "line": 457,
-          "target": "docs/superpowers/specs/2026-12-03-dg3-quota-audit.md"
-        },
-        {
-          "line": 465,
-          "target": "docs/superpowers/reports/2026-12-04-dg3-remaining-quotas.md"
-        },
-        {
-          "line": 468,
-          "target": "docs/superpowers/specs/2026-12-03-dg4-file-objects.md"
-        },
-        {
-          "line": 472,
-          "target": "docs/superpowers/reports/2026-12-04-dg4-file-object-identity.md"
-        },
-        {
-          "line": 476,
-          "target": "docs/superpowers/reports/2026-11-01-stage6-loader-geometry.md"
-        },
-        {
-          "line": 480,
-          "target": "docs/superpowers/specs/2026-12-03-stab3-retired-container-token.md"
-        },
-        {
-          "line": 480,
-          "target": "docs/superpowers/reports/2026-12-03-stab3-retired-container-token.md"
-        },
-        {
-          "line": 480,
-          "target": "docs/superpowers/reports/2026-11-27-architecture-isa-re-review.md"
-        },
-        {
-          "line": 481,
-          "target": "docs/superpowers/reports/2026-11-02-stage6-process-and-differential.md"
-        },
-        {
-          "line": 482,
-          "target": "docs/superpowers/reports/2026-11-01-stage6-w7-timing-diagnosis.md"
-        },
-        {
-          "line": 482,
-          "target": "docs/superpowers/reports/2026-11-01-stage6-gate-copy-lifecycle.md"
-        },
-        {
-          "line": 482,
-          "target": "docs/superpowers/reports/2026-11-01-stage6-loader-geometry.md"
-        },
-        {
-          "line": 483,
-          "target": "docs/superpowers/reports/2026-10-31-stage6-gate-control-rejections.md"
-        },
-        {
-          "line": 484,
-          "target": "docs/superpowers/reports/2026-11-02-stage6-process-and-differential.md"
-        },
-        {
-          "line": 485,
-          "target": "docs/superpowers/reports/2026-11-02-stage6-process-and-differential.md"
-        },
-        {
-          "line": 486,
-          "target": "docs/superpowers/reports/2026-11-07-stage7-cow-benchmark.md"
-        },
-        {
-          "line": 487,
-          "target": "docs/superpowers/reports/2026-11-08-stage7-cargo-materials.md"
-        },
-        {
-          "line": 488,
           "target": "docs/superpowers/reports/2026-11-16-stage7-proxy-session.md"
         },
         {
-          "line": 488,
-          "target": "docs/superpowers/plans/2026-11-16-p2b-holder-model-slices.md"
+          "line": 321,
+          "target": "docs/superpowers/reports/2026-11-17-p2b-store-batch-ops.md"
         },
         {
-          "line": 489,
+          "line": 322,
+          "target": "docs/superpowers/reports/2026-11-17-p2b-linux-frontend.md"
+        },
+        {
+          "line": 323,
+          "target": "docs/superpowers/reports/2026-11-17-p2b-fork-exit.md"
+        },
+        {
+          "line": 324,
+          "target": "docs/superpowers/reports/2026-11-18-p2b-proxy-wiring.md"
+        },
+        {
+          "line": 325,
+          "target": "docs/superpowers/reports/2026-11-18-p2b-proxy-matrix.md"
+        },
+        {
+          "line": 326,
+          "target": "docs/superpowers/reports/2026-11-18-p2b-closeout.md"
+        },
+        {
+          "line": 327,
+          "target": "docs/superpowers/reports/2026-11-24-p3-frontend-v2-data-plane.md"
+        },
+        {
+          "line": 328,
+          "target": "docs/superpowers/reports/2026-11-25-p3-adapter-control-lock.md"
+        },
+        {
+          "line": 329,
+          "target": "docs/superpowers/reports/2026-11-25-p3-async-matrix.md"
+        },
+        {
+          "line": 330,
+          "target": "docs/superpowers/reports/2026-11-25-p3-closeout.md"
+        },
+        {
+          "line": 331,
+          "target": "docs/superpowers/reports/2026-11-26-p4-baseline.md"
+        },
+        {
+          "line": 332,
+          "target": "docs/superpowers/reports/2026-11-26-p4-segmentation.md"
+        },
+        {
+          "line": 333,
+          "target": "docs/superpowers/reports/2026-11-27-windows-m2-real-dll.md"
+        },
+        {
+          "line": 334,
+          "target": "docs/superpowers/reports/2026-11-27-windows-m3-loader-runtime.md"
+        },
+        {
+          "line": 336,
+          "target": "docs/superpowers/reports/2026-11-27-p5-0-state-partition.md"
+        },
+        {
+          "line": 336,
+          "target": "docs/superpowers/specs/2026-11-27-stage7-smp-state-partition.md"
+        },
+        {
+          "line": 337,
+          "target": "docs/superpowers/reports/2026-11-27-p5-1-acpi-madt-host.md"
+        },
+        {
+          "line": 338,
+          "target": "docs/superpowers/reports/2026-11-27-p5-2-ap-bringup.md"
+        },
+        {
+          "line": 339,
+          "target": "docs/superpowers/reports/2026-11-27-p5-3a-percpu-gdt-tss.md"
+        },
+        {
+          "line": 340,
+          "target": "docs/superpowers/reports/2026-11-27-p5-3b1-entry-percpu.md"
+        },
+        {
+          "line": 341,
+          "target": "docs/superpowers/reports/2026-11-28-p5-3b2-user-fastpath-percpu.md"
+        },
+        {
+          "line": 342,
+          "target": "docs/superpowers/reports/2026-11-28-p5-3b3-queue-placement.md"
+        },
+        {
+          "line": 343,
+          "target": "docs/superpowers/reports/2026-11-28-p5-3b4-launch-exec-lost-wakeup.md"
+        },
+        {
+          "line": 344,
+          "target": "docs/superpowers/reports/2026-11-28-p5-3b5-gate-placement-reverse-wakeup.md"
+        },
+        {
+          "line": 345,
+          "target": "docs/superpowers/reports/2026-11-28-p5-3b6-program-fork-exec-post-wakeup.md"
+        },
+        {
+          "line": 346,
+          "target": "docs/superpowers/reports/2026-11-28-p5-4-1-directed-ipi.md"
+        },
+        {
+          "line": 348,
+          "target": "docs/superpowers/reports/2026-11-08-stage7-cargo-materials.md"
+        },
+        {
+          "line": 349,
+          "target": "docs/superpowers/reports/2026-11-08-stage7-evidence-package.md"
+        },
+        {
+          "line": 350,
           "target": "docs/superpowers/reports/2026-11-08-stage7-libos-benchmark.md"
         },
         {
-          "line": 490,
-          "target": "docs/superpowers/reports/2026-10-24-asterinas-once-publication-report.md"
-        },
-        {
-          "line": 490,
-          "target": "docs/superpowers/reports/2026-10-24-asterinas-reuse-report.md"
-        },
-        {
-          "line": 490,
-          "target": "docs/superpowers/reports/2026-10-24-native-runtime-service-report.md"
-        },
-        {
-          "line": 490,
-          "target": "docs/superpowers/reports/2026-10-23-vfs-libos-foundation-report.md"
-        },
-        {
-          "line": 490,
-          "target": "docs/superpowers/reports/2026-10-24-musl-port-boundary-report.md"
-        },
-        {
-          "line": 490,
-          "target": "docs/superpowers/reports/2026-10-25-stage5-gap-closure-report.md"
-        },
-        {
-          "line": 491,
-          "target": "docs/superpowers/reports/2026-11-01-stage6-gate-copy-lifecycle.md"
-        },
-        {
-          "line": 491,
-          "target": "docs/superpowers/reports/2026-10-27-posix-std-file-io-report.md"
-        },
-        {
-          "line": 492,
-          "target": "docs/superpowers/reports/2026-10-25-stage0-5-gap-followup.md"
-        },
-        {
-          "line": 493,
-          "target": "docs/superpowers/reports/2026-10-27-stage5-exit-signoff.md"
-        },
-        {
-          "line": 493,
-          "target": "docs/superpowers/specs/2026-10-26-stage5-release-decisions.md"
-        },
-        {
-          "line": 494,
-          "target": "docs/superpowers/reports/2026-10-27-stage5-exit-signoff.md"
-        },
-        {
-          "line": 494,
-          "target": "docs/superpowers/specs/2026-10-26-rust-d6-scope-decision.md"
-        },
-        {
-          "line": 495,
-          "target": "docs/superpowers/reports/2026-10-25-stage0-5-gap-followup.md"
-        },
-        {
-          "line": 496,
-          "target": "docs/superpowers/reports/2026-10-25-stage0-5-gap-followup.md"
-        },
-        {
-          "line": 497,
-          "target": "docs/superpowers/specs/2026-10-23-stage5-m15-process-thread-wait-design.md"
-        },
-        {
-          "line": 497,
-          "target": "docs/superpowers/reports/2026-10-23-stage5-m15b2a-thread-create.md"
-        },
-        {
-          "line": 498,
-          "target": "docs/superpowers/reports/2026-10-25-stage0-5-gap-followup.md"
-        },
-        {
-          "line": 499,
-          "target": "docs/superpowers/reports/2026-10-25-stage0-5-gap-followup.md"
-        },
-        {
-          "line": 500,
-          "target": "docs/superpowers/reports/2026-10-25-stage5-gap-closure-report.md"
-        },
-        {
-          "line": 501,
-          "target": "docs/superpowers/reports/2026-10-25-stage0-5-gap-followup.md"
-        },
-        {
-          "line": 501,
-          "target": "lean/README.md"
-        },
-        {
-          "line": 503,
-          "target": "docs/superpowers/reports/2026-11-07-stage7-ipc-audit-order.md"
-        },
-        {
-          "line": 503,
-          "target": "docs/superpowers/reports/2026-11-07-stage7-ipc-benchmark.md"
-        },
-        {
-          "line": 503,
+          "line": 351,
           "target": "docs/superpowers/reports/2026-11-07-stage7-cow-benchmark.md"
         },
         {
-          "line": 504,
-          "target": "docs/superpowers/specs/2026-08-14-cow-refinement-design.md"
+          "line": 352,
+          "target": "docs/superpowers/reports/2026-11-07-stage7-ipc-audit-order.md"
         },
         {
-          "line": 508,
-          "target": "docs/superpowers/reports/2026-10-25-stage5-gap-closure-report.md"
+          "line": 353,
+          "target": "docs/superpowers/reports/2026-11-07-stage7-ipc-benchmark.md"
         },
         {
-          "line": 510,
-          "target": "docs/superpowers/reports/2026-10-24-fork-continuation-report.md"
+          "line": 354,
+          "target": "docs/superpowers/reports/2026-11-07-stage7-native-syscall-benchmark.md"
         },
         {
-          "line": 510,
-          "target": "docs/superpowers/reports/2026-10-25-stage0-5-gap-followup.md"
+          "line": 355,
+          "target": "docs/superpowers/reports/2026-11-07-stage7-gate-user-benchmark.md"
         },
         {
-          "line": 513,
-          "target": "docs/superpowers/reports/2026-10-18-stage5-c-elf-qemu.md"
+          "line": 356,
+          "target": "docs/superpowers/reports/2026-11-07-stage7-ci-green-gate-baseline.md"
         },
         {
-          "line": 514,
-          "target": "docs/superpowers/reports/2026-10-18-stage2-ipc-review-remediation.md"
+          "line": 357,
+          "target": "docs/superpowers/reports/2026-11-07-stage7-ci-remediation.md"
         },
         {
-          "line": 515,
-          "target": "docs/superpowers/reports/2026-10-23-stage5-m15b2b-thread-slots.md"
+          "line": 358,
+          "target": "docs/superpowers/reports/2026-11-06-stage7-ci-evidence.md"
         },
         {
-          "line": 516,
-          "target": "docs/superpowers/reports/2026-10-23-stage5-m16b3-pthread-join.md"
-        },
-        {
-          "line": 517,
-          "target": "docs/superpowers/reports/2026-10-23-stage5-m17b4-fork-wait.md"
-        },
-        {
-          "line": 523,
-          "target": "docs/superpowers/plans/2026-12-01-user-drivers-roadmap.md"
-        },
-        {
-          "line": 524,
-          "target": "docs/superpowers/specs/2026-12-01-redoxfs-migration.md"
-        },
-        {
-          "line": 524,
-          "target": "docs/superpowers/reports/2026-12-01-redoxfs-preflight.md"
-        },
-        {
-          "line": 525,
-          "target": "docs/superpowers/specs/2026-12-01-native-windows-libos-expansion.md"
-        },
-        {
-          "line": 526,
-          "target": "docs/superpowers/specs/2026-12-01-native-linux-libos-expansion.md"
-        },
-        {
-          "line": 527,
+          "line": 359,
           "target": "docs/superpowers/reports/2026-11-06-stage7-start.md"
         },
         {
-          "line": 527,
+          "line": 359,
           "target": "docs/superpowers/plans/2026-11-06-stage7-execution.md"
         },
         {
-          "line": 528,
-          "target": "docs/superpowers/reports/2026-11-02-stage6-process-and-differential.md"
-        },
-        {
-          "line": 529,
-          "target": "docs/superpowers/specs/2026-10-31-stage7-scope-decisions.md"
-        },
-        {
-          "line": 530,
-          "target": "docs/superpowers/reports/2026-10-23-stage5-m21-exit-review.md"
-        },
-        {
-          "line": 531,
-          "target": "docs/superpowers/reports/2026-10-27-stage5-exit-signoff.md"
-        },
-        {
-          "line": 532,
-          "target": "docs/superpowers/specs/2026-10-31-stage6-exec-frame-capacity.md"
-        },
-        {
-          "line": 532,
-          "target": "docs/superpowers/reports/2026-10-31-stage6-exec-frame-capacity.md"
-        },
-        {
-          "line": 533,
-          "target": "docs/superpowers/reports/2026-11-01-stage6-gate-copy-lifecycle.md"
-        },
-        {
-          "line": 533,
-          "target": "docs/superpowers/reports/2026-11-01-stage6-w7-timing-diagnosis.md"
-        },
-        {
-          "line": 534,
-          "target": "docs/superpowers/reports/2026-10-31-stage6-gate-control-rejections.md"
-        },
-        {
-          "line": 535,
-          "target": "docs/superpowers/reports/2026-10-31-stage6-gate-admission.md"
-        },
-        {
-          "line": 536,
-          "target": "docs/superpowers/reports/2026-10-31-stage6-gate-dispatch.md"
-        },
-        {
-          "line": 537,
-          "target": "docs/superpowers/reports/2026-10-31-stage6-gate-authority-loss.md"
-        },
-        {
-          "line": 538,
-          "target": "docs/superpowers/reports/2026-10-31-stage6-gate-lifecycle.md"
-        },
-        {
-          "line": 539,
-          "target": "docs/superpowers/specs/2026-10-31-stage6-streamed-elf-input.md"
-        },
-        {
-          "line": 539,
-          "target": "docs/superpowers/reports/2026-10-31-stage6-streamed-elf-input.md"
-        },
-        {
-          "line": 540,
-          "target": "docs/superpowers/reports/2026-10-30-stage6-audit-stop-qemu.md"
-        },
-        {
-          "line": 541,
-          "target": "docs/superpowers/reports/2026-10-30-stage6-audit-fail-stop.md"
-        },
-        {
-          "line": 542,
-          "target": "docs/superpowers/reports/2026-10-30-stage6-private-completion-waits.md"
-        },
-        {
-          "line": 543,
-          "target": "docs/superpowers/reports/2026-10-30-stage6-user-copy-transactions.md"
-        },
-        {
-          "line": 544,
-          "target": "docs/superpowers/reports/2026-10-29-stage6-m1-blocker-closure.md"
-        },
-        {
-          "line": 544,
-          "target": "docs/superpowers/specs/2026-10-29-stage6-m1-protocol.md"
-        },
-        {
-          "line": 545,
-          "target": "docs/superpowers/reports/2026-10-29-stage6-m1-decision-review.md"
-        },
-        {
-          "line": 546,
-          "target": "docs/superpowers/specs/2026-10-29-stage6-m1-mechanism-decisions.md"
-        },
-        {
-          "line": 547,
-          "target": "docs/superpowers/reports/2026-10-29-stage6-start.md"
-        },
-        {
-          "line": 548,
-          "target": "docs/superpowers/specs/2026-10-28-stage6-7-release-decisions.md"
-        },
-        {
-          "line": 549,
-          "target": "docs/superpowers/reports/2026-10-28-stage6-loader-slice.md"
-        },
-        {
-          "line": 550,
-          "target": "docs/superpowers/reports/2026-10-25-stage0-5-gap-followup.md"
-        },
-        {
-          "line": 550,
-          "target": "docs/superpowers/specs/2026-10-26-stage5-release-decisions.md"
-        },
-        {
-          "line": 551,
-          "target": "docs/superpowers/specs/2026-10-26-rust-d6-scope-decision.md"
-        },
-        {
-          "line": 552,
-          "target": "docs/superpowers/plans/2026-10-22-stage5-completion-roadmap.md"
-        },
-        {
-          "line": 553,
-          "target": "docs/superpowers/plans/2026-10-18-stage5-revised-plan.md"
-        },
-        {
-          "line": 555,
-          "target": "docs/superpowers/reports/2026-10-23-documentation-restructure-report.md"
-        },
-        {
-          "line": 565,
+          "line": 363,
           "target": "COSIR%20原语规范.md"
         },
         {
-          "line": 567,
+          "line": 363,
           "target": "Prima%20OS.md"
         },
         {
-          "line": 568,
-          "target": "docs/superpowers/specs/2026-08-07-blk002-refinement-design.md"
+          "line": 365,
+          "target": "docs/superpowers/reports/2026-10-27-stage5-exit-signoff.md"
         },
         {
-          "line": 574,
-          "target": "docs/superpowers/reports/2026-10-17-stage0-review-remediation-spec143.md"
-        },
-        {
-          "line": 574,
-          "target": "docs/superpowers/reports/2026-10-17-stage0-re-review-spec144.md"
-        },
-        {
-          "line": 574,
-          "target": "docs/superpowers/reports/2026-10-17-stage0-frozen-re-review-spec145.md"
-        },
-        {
-          "line": 576,
-          "target": "docs/superpowers/specs/2026-08-18-blk001-lean-formal-model-design.md"
-        },
-        {
-          "line": 576,
-          "target": "lean/README.md"
-        },
-        {
-          "line": 578,
-          "target": "docs/architecture/topics/semantics.md"
-        },
-        {
-          "line": 600,
+          "line": 366,
           "target": "docs/superpowers/reports/2026-10-17-stage1-review-remediation-spec150.md"
         },
         {
-          "line": 600,
+          "line": 366,
           "target": "docs/superpowers/reports/2026-10-18-stage1-open-issues-spec151.md"
         },
         {
-          "line": 607,
-          "target": "docs/superpowers/reports/2026-10-17-stage2-exit-review-spec147.md"
-        },
-        {
-          "line": 607,
+          "line": 366,
           "target": "docs/superpowers/reports/2026-10-18-stage2-ipc-review-remediation.md"
         },
         {
-          "line": 615,
-          "target": "docs/superpowers/reports/2026-10-18-stage2-ipc-review-remediation.md"
-        },
-        {
-          "line": 628,
+          "line": 366,
           "target": "docs/superpowers/reports/2026-10-18-stage3-review-remediation.md"
         },
         {
-          "line": 647,
-          "target": "docs/superpowers/reports/2026-10-16-stage4-closure-report.md"
-        },
-        {
-          "line": 650,
-          "target": "docs/superpowers/reports/2026-10-17-stage4-exit-review-spec149.md"
-        },
-        {
-          "line": 650,
+          "line": 366,
           "target": "docs/superpowers/reports/2026-10-18-stage1-4-implementation-review.md"
         },
         {
-          "line": 658,
-          "target": "docs/superpowers/reports/2026-10-16-stage4-native-shared-segment-app-report.md"
+          "line": 367,
+          "target": "docs/superpowers/reports/2026-11-06-stage6-implementation-review.md"
         },
         {
-          "line": 658,
+          "line": 367,
+          "target": "docs/superpowers/reports/2026-11-06-stage6-review-remediation.md"
+        },
+        {
+          "line": 368,
+          "target": "docs/superpowers/reports/2026-11-06-stage0-6-review-remediation.md"
+        },
+        {
+          "line": 369,
+          "target": "docs/superpowers/specs/2026-11-06-gate-request-audit-history.md"
+        },
+        {
+          "line": 369,
+          "target": "docs/superpowers/reports/2026-11-06-gate-request-audit-history.md"
+        },
+        {
+          "line": 370,
+          "target": "docs/superpowers/specs/2026-10-24-asterinas-reuse-design.md"
+        },
+        {
+          "line": 370,
+          "target": "docs/superpowers/reports/2026-10-24-asterinas-reuse-report.md"
+        },
+        {
+          "line": 370,
+          "target": "docs/architecture/asterinas-provenance.md"
+        },
+        {
+          "line": 370,
+          "target": "docs/superpowers/specs/2026-10-24-asterinas-pod-buffer-design.md"
+        },
+        {
+          "line": 370,
+          "target": "docs/superpowers/specs/2026-10-24-asterinas-once-publication-design.md"
+        },
+        {
+          "line": 371,
           "target": "docs/superpowers/reports/2026-10-16-stage4-closure-report.md"
+        },
+        {
+          "line": 371,
+          "target": "docs/superpowers/reports/2026-10-24-native-runtime-service-report.md"
+        },
+        {
+          "line": 371,
+          "target": "docs/architecture/topics/runtime.md"
+        },
+        {
+          "line": 372,
+          "target": "docs/superpowers/reports/2026-10-23-stage5-m20-compat-final.md"
+        },
+        {
+          "line": 372,
+          "target": "docs/superpowers/reports/2026-10-23-stage5-m21-exit-review.md"
+        },
+        {
+          "line": 373,
+          "target": "docs/superpowers/plans/2026-10-22-stage5-completion-roadmap.md"
+        },
+        {
+          "line": 374,
+          "target": "docs/superpowers/reports/2026-11-02-stage6-process-and-differential.md"
+        },
+        {
+          "line": 375,
+          "target": "docs/superpowers/reports/2026-11-06-stage6-implementation-review.md"
+        },
+        {
+          "line": 376,
+          "target": "docs/superpowers/reports/2026-11-01-stage6-context-signals-threads.md"
+        },
+        {
+          "line": 377,
+          "target": "docs/superpowers/reports/2026-11-01-stage6-managed-linux-loader.md"
+        },
+        {
+          "line": 378,
+          "target": "docs/superpowers/reports/2026-10-31-stage6-exec-frame-capacity.md"
+        },
+        {
+          "line": 379,
+          "target": "docs/superpowers/reports/2026-10-31-stage6-streamed-elf-input.md"
+        },
+        {
+          "line": 380,
+          "target": "docs/superpowers/reports/2026-10-30-stage6-audit-stop-qemu.md"
+        },
+        {
+          "line": 381,
+          "target": "docs/superpowers/reports/2026-10-30-stage6-audit-fail-stop.md"
+        },
+        {
+          "line": 382,
+          "target": "docs/superpowers/reports/2026-10-31-stage6-gate-control-rejections.md"
+        },
+        {
+          "line": 383,
+          "target": "docs/superpowers/reports/2026-10-31-stage6-gate-admission.md"
+        },
+        {
+          "line": 384,
+          "target": "docs/superpowers/reports/2026-10-31-stage6-gate-dispatch.md"
+        },
+        {
+          "line": 385,
+          "target": "docs/superpowers/reports/2026-10-31-stage6-gate-lifecycle.md"
+        },
+        {
+          "line": 386,
+          "target": "docs/superpowers/reports/2026-10-30-stage6-private-completion-waits.md"
+        },
+        {
+          "line": 387,
+          "target": "docs/superpowers/reports/2026-10-30-stage6-user-copy-transactions.md"
+        },
+        {
+          "line": 388,
+          "target": "docs/superpowers/reports/2026-10-29-stage6-m1-blocker-closure.md"
+        },
+        {
+          "line": 389,
+          "target": "docs/superpowers/reports/2026-10-29-stage6-m1-decision-review.md"
+        },
+        {
+          "line": 390,
+          "target": "docs/superpowers/specs/2026-10-28-stage6-7-release-decisions.md"
+        },
+        {
+          "line": 391,
+          "target": "docs/superpowers/reports/2026-10-28-stage6-loader-slice.md"
+        },
+        {
+          "line": 392,
+          "target": "docs/superpowers/reports/2026-10-30-stage6-freeze-ledgers.md"
+        },
+        {
+          "line": 393,
+          "target": "docs/architecture/catalog.md"
+        },
+        {
+          "line": 393,
+          "target": "docs/architecture/topics/README.md"
+        },
+        {
+          "line": 395,
+          "target": "https://github.com/Alma1314/PrimaOS/blob/a434a2f0c515ac3421e999be3c436b7d7c6c5313/Prima%20OS%20%E5%AE%9E%E7%8E%B0%E9%98%B6%E6%AE%B5.md"
+        },
+        {
+          "line": 395,
+          "target": "docs/superpowers/reports/2026-10-23-documentation-restructure-report.md"
+        },
+        {
+          "line": 397,
+          "target": "docs/superpowers/reports/2026-10-23-vfs-libos-foundation-report.md"
+        },
+        {
+          "line": 399,
+          "target": "docs/superpowers/reports/2026-10-24-musl-port-boundary-report.md"
+        },
+        {
+          "line": 401,
+          "target": "docs/superpowers/reports/2026-10-24-kernel-handle-model-report.md"
+        },
+        {
+          "line": 403,
+          "target": "docs/superpowers/reports/2026-10-31-kernel-handle-table-proof.md"
+        },
+        {
+          "line": 405,
+          "target": "docs/superpowers/reports/2026-10-31-rust-handle-source-refinement.md"
+        },
+        {
+          "line": 407,
+          "target": "docs/superpowers/reports/2026-10-24-native-runtime-service-report.md"
+        },
+        {
+          "line": 409,
+          "target": "docs/superpowers/reports/2026-10-24-asterinas-reuse-report.md"
+        },
+        {
+          "line": 412,
+          "target": "docs/superpowers/reports/2026-10-24-asterinas-pod-buffer-report.md"
+        },
+        {
+          "line": 415,
+          "target": "docs/superpowers/reports/2026-10-24-asterinas-once-publication-report.md"
+        },
+        {
+          "line": 417,
+          "target": "docs/superpowers/reports/2026-10-24-fork-continuation-report.md"
+        },
+        {
+          "line": 420,
+          "target": "docs/superpowers/reports/2026-10-25-stage5-gap-closure-report.md"
+        },
+        {
+          "line": 421,
+          "target": "docs/superpowers/specs/2026-10-25-stage5-profile-v2.md"
+        },
+        {
+          "line": 423,
+          "target": "docs/superpowers/reports/2026-10-25-stage0-5-gap-followup.md"
+        },
+        {
+          "line": 425,
+          "target": "docs/superpowers/reports/2026-10-27-stage5-exit-signoff.md"
+        },
+        {
+          "line": 427,
+          "target": "docs/superpowers/specs/2026-10-27-posix-std-backend-design.md"
+        },
+        {
+          "line": 428,
+          "target": "docs/superpowers/reports/2026-10-27-posix-std-backend-report.md"
+        },
+        {
+          "line": 430,
+          "target": "docs/superpowers/reports/2026-10-27-posix-std-file-io-report.md"
+        },
+        {
+          "line": 432,
+          "target": "docs/superpowers/reports/2026-10-31-stage1-5-regression-remediation.md"
+        },
+        {
+          "line": 436,
+          "target": "docs/superpowers/reports/2026-11-06-stage6-review-remediation.md"
+        },
+        {
+          "line": 437,
+          "target": "docs/superpowers/reports/2026-11-06-gate-request-audit-history.md"
+        },
+        {
+          "line": 439,
+          "target": "docs/superpowers/reports/2026-12-03-stab4e-ipc-queue-quota.md"
+        },
+        {
+          "line": 439,
+          "target": "docs/superpowers/reports/2026-12-03-stab4f-segment-frames.md"
+        },
+        {
+          "line": 441,
+          "target": "docs/superpowers/specs/2026-12-03-dg0-resource-lifecycle.md"
+        },
+        {
+          "line": 450,
+          "target": "docs/superpowers/specs/2026-12-03-dg1-time-domain.md"
+        },
+        {
+          "line": 455,
+          "target": "docs/superpowers/specs/2026-12-03-dg2-complete-revocation.md"
+        },
+        {
+          "line": 462,
+          "target": "docs/superpowers/specs/2026-12-03-dg3-quota-audit.md"
+        },
+        {
+          "line": 470,
+          "target": "docs/superpowers/reports/2026-12-04-dg3-remaining-quotas.md"
+        },
+        {
+          "line": 473,
+          "target": "docs/superpowers/specs/2026-12-03-dg4-file-objects.md"
+        },
+        {
+          "line": 477,
+          "target": "docs/superpowers/reports/2026-12-04-dg4-file-object-identity.md"
+        },
+        {
+          "line": 481,
+          "target": "docs/superpowers/reports/2026-11-01-stage6-loader-geometry.md"
+        },
+        {
+          "line": 485,
+          "target": "docs/superpowers/specs/2026-12-03-stab3-retired-container-token.md"
+        },
+        {
+          "line": 485,
+          "target": "docs/superpowers/reports/2026-12-03-stab3-retired-container-token.md"
+        },
+        {
+          "line": 485,
+          "target": "docs/superpowers/reports/2026-11-27-architecture-isa-re-review.md"
+        },
+        {
+          "line": 486,
+          "target": "docs/superpowers/reports/2026-11-02-stage6-process-and-differential.md"
+        },
+        {
+          "line": 487,
+          "target": "docs/superpowers/reports/2026-11-01-stage6-w7-timing-diagnosis.md"
+        },
+        {
+          "line": 487,
+          "target": "docs/superpowers/reports/2026-11-01-stage6-gate-copy-lifecycle.md"
+        },
+        {
+          "line": 487,
+          "target": "docs/superpowers/reports/2026-11-01-stage6-loader-geometry.md"
+        },
+        {
+          "line": 488,
+          "target": "docs/superpowers/reports/2026-10-31-stage6-gate-control-rejections.md"
+        },
+        {
+          "line": 489,
+          "target": "docs/superpowers/reports/2026-11-02-stage6-process-and-differential.md"
+        },
+        {
+          "line": 490,
+          "target": "docs/superpowers/reports/2026-11-02-stage6-process-and-differential.md"
+        },
+        {
+          "line": 491,
+          "target": "docs/superpowers/reports/2026-11-07-stage7-cow-benchmark.md"
+        },
+        {
+          "line": 492,
+          "target": "docs/superpowers/reports/2026-11-08-stage7-cargo-materials.md"
+        },
+        {
+          "line": 493,
+          "target": "docs/superpowers/reports/2026-11-16-stage7-proxy-session.md"
+        },
+        {
+          "line": 493,
+          "target": "docs/superpowers/plans/2026-11-16-p2b-holder-model-slices.md"
+        },
+        {
+          "line": 494,
+          "target": "docs/superpowers/reports/2026-11-08-stage7-libos-benchmark.md"
+        },
+        {
+          "line": 495,
+          "target": "docs/superpowers/reports/2026-10-24-asterinas-once-publication-report.md"
+        },
+        {
+          "line": 495,
+          "target": "docs/superpowers/reports/2026-10-24-asterinas-reuse-report.md"
+        },
+        {
+          "line": 495,
+          "target": "docs/superpowers/reports/2026-10-24-native-runtime-service-report.md"
+        },
+        {
+          "line": 495,
+          "target": "docs/superpowers/reports/2026-10-23-vfs-libos-foundation-report.md"
+        },
+        {
+          "line": 495,
+          "target": "docs/superpowers/reports/2026-10-24-musl-port-boundary-report.md"
+        },
+        {
+          "line": 495,
+          "target": "docs/superpowers/reports/2026-10-25-stage5-gap-closure-report.md"
+        },
+        {
+          "line": 496,
+          "target": "docs/superpowers/reports/2026-11-01-stage6-gate-copy-lifecycle.md"
+        },
+        {
+          "line": 496,
+          "target": "docs/superpowers/reports/2026-10-27-posix-std-file-io-report.md"
+        },
+        {
+          "line": 497,
+          "target": "docs/superpowers/reports/2026-10-25-stage0-5-gap-followup.md"
+        },
+        {
+          "line": 498,
+          "target": "docs/superpowers/reports/2026-10-27-stage5-exit-signoff.md"
+        },
+        {
+          "line": 498,
+          "target": "docs/superpowers/specs/2026-10-26-stage5-release-decisions.md"
+        },
+        {
+          "line": 499,
+          "target": "docs/superpowers/reports/2026-10-27-stage5-exit-signoff.md"
+        },
+        {
+          "line": 499,
+          "target": "docs/superpowers/specs/2026-10-26-rust-d6-scope-decision.md"
+        },
+        {
+          "line": 500,
+          "target": "docs/superpowers/reports/2026-10-25-stage0-5-gap-followup.md"
+        },
+        {
+          "line": 501,
+          "target": "docs/superpowers/reports/2026-10-25-stage0-5-gap-followup.md"
+        },
+        {
+          "line": 502,
+          "target": "docs/superpowers/specs/2026-10-23-stage5-m15-process-thread-wait-design.md"
+        },
+        {
+          "line": 502,
+          "target": "docs/superpowers/reports/2026-10-23-stage5-m15b2a-thread-create.md"
+        },
+        {
+          "line": 503,
+          "target": "docs/superpowers/reports/2026-10-25-stage0-5-gap-followup.md"
+        },
+        {
+          "line": 504,
+          "target": "docs/superpowers/reports/2026-10-25-stage0-5-gap-followup.md"
+        },
+        {
+          "line": 505,
+          "target": "docs/superpowers/reports/2026-10-25-stage5-gap-closure-report.md"
+        },
+        {
+          "line": 506,
+          "target": "docs/superpowers/reports/2026-10-25-stage0-5-gap-followup.md"
+        },
+        {
+          "line": 506,
+          "target": "lean/README.md"
+        },
+        {
+          "line": 508,
+          "target": "docs/superpowers/reports/2026-11-07-stage7-ipc-audit-order.md"
+        },
+        {
+          "line": 508,
+          "target": "docs/superpowers/reports/2026-11-07-stage7-ipc-benchmark.md"
+        },
+        {
+          "line": 508,
+          "target": "docs/superpowers/reports/2026-11-07-stage7-cow-benchmark.md"
+        },
+        {
+          "line": 509,
+          "target": "docs/superpowers/specs/2026-08-14-cow-refinement-design.md"
+        },
+        {
+          "line": 513,
+          "target": "docs/superpowers/reports/2026-10-25-stage5-gap-closure-report.md"
+        },
+        {
+          "line": 515,
+          "target": "docs/superpowers/reports/2026-10-24-fork-continuation-report.md"
+        },
+        {
+          "line": 515,
+          "target": "docs/superpowers/reports/2026-10-25-stage0-5-gap-followup.md"
+        },
+        {
+          "line": 518,
+          "target": "docs/superpowers/reports/2026-10-18-stage5-c-elf-qemu.md"
+        },
+        {
+          "line": 519,
+          "target": "docs/superpowers/reports/2026-10-18-stage2-ipc-review-remediation.md"
+        },
+        {
+          "line": 520,
+          "target": "docs/superpowers/reports/2026-10-23-stage5-m15b2b-thread-slots.md"
+        },
+        {
+          "line": 521,
+          "target": "docs/superpowers/reports/2026-10-23-stage5-m16b3-pthread-join.md"
+        },
+        {
+          "line": 522,
+          "target": "docs/superpowers/reports/2026-10-23-stage5-m17b4-fork-wait.md"
+        },
+        {
+          "line": 528,
+          "target": "docs/superpowers/plans/2026-12-01-user-drivers-roadmap.md"
+        },
+        {
+          "line": 529,
+          "target": "docs/superpowers/specs/2026-12-01-redoxfs-migration.md"
+        },
+        {
+          "line": 529,
+          "target": "docs/superpowers/reports/2026-12-01-redoxfs-preflight.md"
+        },
+        {
+          "line": 530,
+          "target": "docs/superpowers/specs/2026-12-01-native-windows-libos-expansion.md"
+        },
+        {
+          "line": 531,
+          "target": "docs/superpowers/specs/2026-12-01-native-linux-libos-expansion.md"
+        },
+        {
+          "line": 532,
+          "target": "docs/superpowers/reports/2026-11-06-stage7-start.md"
+        },
+        {
+          "line": 532,
+          "target": "docs/superpowers/plans/2026-11-06-stage7-execution.md"
+        },
+        {
+          "line": 533,
+          "target": "docs/superpowers/reports/2026-11-02-stage6-process-and-differential.md"
+        },
+        {
+          "line": 534,
+          "target": "docs/superpowers/specs/2026-10-31-stage7-scope-decisions.md"
+        },
+        {
+          "line": 535,
+          "target": "docs/superpowers/reports/2026-10-23-stage5-m21-exit-review.md"
+        },
+        {
+          "line": 536,
+          "target": "docs/superpowers/reports/2026-10-27-stage5-exit-signoff.md"
+        },
+        {
+          "line": 537,
+          "target": "docs/superpowers/specs/2026-10-31-stage6-exec-frame-capacity.md"
+        },
+        {
+          "line": 537,
+          "target": "docs/superpowers/reports/2026-10-31-stage6-exec-frame-capacity.md"
+        },
+        {
+          "line": 538,
+          "target": "docs/superpowers/reports/2026-11-01-stage6-gate-copy-lifecycle.md"
+        },
+        {
+          "line": 538,
+          "target": "docs/superpowers/reports/2026-11-01-stage6-w7-timing-diagnosis.md"
+        },
+        {
+          "line": 539,
+          "target": "docs/superpowers/reports/2026-10-31-stage6-gate-control-rejections.md"
+        },
+        {
+          "line": 540,
+          "target": "docs/superpowers/reports/2026-10-31-stage6-gate-admission.md"
+        },
+        {
+          "line": 541,
+          "target": "docs/superpowers/reports/2026-10-31-stage6-gate-dispatch.md"
+        },
+        {
+          "line": 542,
+          "target": "docs/superpowers/reports/2026-10-31-stage6-gate-authority-loss.md"
+        },
+        {
+          "line": 543,
+          "target": "docs/superpowers/reports/2026-10-31-stage6-gate-lifecycle.md"
+        },
+        {
+          "line": 544,
+          "target": "docs/superpowers/specs/2026-10-31-stage6-streamed-elf-input.md"
+        },
+        {
+          "line": 544,
+          "target": "docs/superpowers/reports/2026-10-31-stage6-streamed-elf-input.md"
+        },
+        {
+          "line": 545,
+          "target": "docs/superpowers/reports/2026-10-30-stage6-audit-stop-qemu.md"
+        },
+        {
+          "line": 546,
+          "target": "docs/superpowers/reports/2026-10-30-stage6-audit-fail-stop.md"
+        },
+        {
+          "line": 547,
+          "target": "docs/superpowers/reports/2026-10-30-stage6-private-completion-waits.md"
+        },
+        {
+          "line": 548,
+          "target": "docs/superpowers/reports/2026-10-30-stage6-user-copy-transactions.md"
+        },
+        {
+          "line": 549,
+          "target": "docs/superpowers/reports/2026-10-29-stage6-m1-blocker-closure.md"
+        },
+        {
+          "line": 549,
+          "target": "docs/superpowers/specs/2026-10-29-stage6-m1-protocol.md"
+        },
+        {
+          "line": 550,
+          "target": "docs/superpowers/reports/2026-10-29-stage6-m1-decision-review.md"
+        },
+        {
+          "line": 551,
+          "target": "docs/superpowers/specs/2026-10-29-stage6-m1-mechanism-decisions.md"
+        },
+        {
+          "line": 552,
+          "target": "docs/superpowers/reports/2026-10-29-stage6-start.md"
+        },
+        {
+          "line": 553,
+          "target": "docs/superpowers/specs/2026-10-28-stage6-7-release-decisions.md"
+        },
+        {
+          "line": 554,
+          "target": "docs/superpowers/reports/2026-10-28-stage6-loader-slice.md"
+        },
+        {
+          "line": 555,
+          "target": "docs/superpowers/reports/2026-10-25-stage0-5-gap-followup.md"
+        },
+        {
+          "line": 555,
+          "target": "docs/superpowers/specs/2026-10-26-stage5-release-decisions.md"
+        },
+        {
+          "line": 556,
+          "target": "docs/superpowers/specs/2026-10-26-rust-d6-scope-decision.md"
+        },
+        {
+          "line": 557,
+          "target": "docs/superpowers/plans/2026-10-22-stage5-completion-roadmap.md"
+        },
+        {
+          "line": 558,
+          "target": "docs/superpowers/plans/2026-10-18-stage5-revised-plan.md"
+        },
+        {
+          "line": 560,
+          "target": "docs/superpowers/reports/2026-10-23-documentation-restructure-report.md"
+        },
+        {
+          "line": 570,
+          "target": "COSIR%20原语规范.md"
+        },
+        {
+          "line": 572,
+          "target": "Prima%20OS.md"
+        },
+        {
+          "line": 573,
+          "target": "docs/superpowers/specs/2026-08-07-blk002-refinement-design.md"
+        },
+        {
+          "line": 579,
+          "target": "docs/superpowers/reports/2026-10-17-stage0-review-remediation-spec143.md"
+        },
+        {
+          "line": 579,
+          "target": "docs/superpowers/reports/2026-10-17-stage0-re-review-spec144.md"
+        },
+        {
+          "line": 579,
+          "target": "docs/superpowers/reports/2026-10-17-stage0-frozen-re-review-spec145.md"
+        },
+        {
+          "line": 581,
+          "target": "docs/superpowers/specs/2026-08-18-blk001-lean-formal-model-design.md"
+        },
+        {
+          "line": 581,
+          "target": "lean/README.md"
+        },
+        {
+          "line": 583,
+          "target": "docs/architecture/topics/semantics.md"
+        },
+        {
+          "line": 605,
+          "target": "docs/superpowers/reports/2026-10-17-stage1-review-remediation-spec150.md"
+        },
+        {
+          "line": 605,
+          "target": "docs/superpowers/reports/2026-10-18-stage1-open-issues-spec151.md"
+        },
+        {
+          "line": 612,
+          "target": "docs/superpowers/reports/2026-10-17-stage2-exit-review-spec147.md"
+        },
+        {
+          "line": 612,
+          "target": "docs/superpowers/reports/2026-10-18-stage2-ipc-review-remediation.md"
+        },
+        {
+          "line": 620,
+          "target": "docs/superpowers/reports/2026-10-18-stage2-ipc-review-remediation.md"
+        },
+        {
+          "line": 633,
+          "target": "docs/superpowers/reports/2026-10-18-stage3-review-remediation.md"
+        },
+        {
+          "line": 652,
+          "target": "docs/superpowers/reports/2026-10-16-stage4-closure-report.md"
+        },
+        {
+          "line": 655,
+          "target": "docs/superpowers/reports/2026-10-17-stage4-exit-review-spec149.md"
+        },
+        {
+          "line": 655,
+          "target": "docs/superpowers/reports/2026-10-18-stage1-4-implementation-review.md"
+        },
+        {
+          "line": 663,
+          "target": "docs/superpowers/reports/2026-10-16-stage4-native-shared-segment-app-report.md"
         },
         {
           "line": 663,
           "target": "docs/superpowers/reports/2026-10-16-stage4-closure-report.md"
         },
         {
-          "line": 670,
+          "line": 668,
+          "target": "docs/superpowers/reports/2026-10-16-stage4-closure-report.md"
+        },
+        {
+          "line": 675,
           "target": "docs/superpowers/reports/2026-10-27-stage5-exit-signoff.md"
         },
         {
-          "line": 670,
+          "line": 675,
           "target": "docs/superpowers/reports/2026-10-23-stage5-m20-compat-final.md"
         },
         {
-          "line": 670,
+          "line": 675,
           "target": "docs/superpowers/reports/2026-10-23-stage5-m21-exit-review.md"
         },
         {
-          "line": 676,
+          "line": 681,
           "target": "docs/superpowers/reports/2026-10-18-stage5-musl-m0-inventory.md"
         },
         {
-          "line": 676,
+          "line": 681,
           "target": "docs/superpowers/reports/2026-10-18-stage5-musl-m2-boundary.md"
         },
         {
-          "line": 676,
+          "line": 681,
           "target": "docs/superpowers/reports/2026-10-18-stage5-musl-m3-base.md"
         },
         {
-          "line": 676,
+          "line": 681,
           "target": "docs/superpowers/reports/2026-10-18-stage5-musl-m4-file.md"
         },
         {
-          "line": 677,
+          "line": 682,
           "target": "docs/superpowers/reports/2026-10-19-stage5-m5-sbase-echo.md"
         },
         {
-          "line": 677,
+          "line": 682,
           "target": "docs/superpowers/reports/2026-10-19-stage5-m6-time.md"
         },
         {
-          "line": 677,
+          "line": 682,
           "target": "docs/superpowers/reports/2026-10-19-stage5-m7-fd-table.md"
         },
         {
-          "line": 678,
+          "line": 683,
           "target": "docs/superpowers/reports/2026-10-20-stage5-m8-user-vfs.md"
         },
         {
-          "line": 678,
+          "line": 683,
           "target": "docs/superpowers/reports/2026-10-21-stage5-m9-metadata-cwd.md"
         },
         {
-          "line": 678,
+          "line": 683,
           "target": "docs/superpowers/reports/2026-10-21-stage5-m10-anon-memory.md"
         },
         {
-          "line": 678,
+          "line": 683,
           "target": "docs/superpowers/reports/2026-10-22-stage5-m11-file-mutation.md"
         },
         {
-          "line": 679,
+          "line": 684,
           "target": "docs/superpowers/reports/2026-10-22-stage5-m12-c-startup.md"
         },
         {
-          "line": 679,
+          "line": 684,
           "target": "docs/superpowers/reports/2026-10-22-stage5-m13a-vfs-links.md"
         },
         {
-          "line": 679,
+          "line": 684,
           "target": "docs/superpowers/reports/2026-10-22-stage5-m13b-permissions-stdio.md"
         },
         {
-          "line": 680,
+          "line": 685,
           "target": "docs/superpowers/reports/2026-10-23-stage5-m14-tty-input.md"
         },
         {
-          "line": 680,
+          "line": 685,
           "target": "docs/superpowers/reports/2026-10-25-stage0-5-gap-followup.md"
         },
         {
-          "line": 681,
+          "line": 686,
           "target": "docs/superpowers/reports/2026-10-23-stage5-m16b3-pthread-join.md"
         },
         {
-          "line": 681,
+          "line": 686,
           "target": "docs/superpowers/reports/2026-10-25-stage0-5-gap-followup.md"
         },
         {
-          "line": 682,
+          "line": 687,
           "target": "docs/superpowers/reports/2026-10-23-stage5-m17b4-fork-wait.md"
         },
         {
-          "line": 682,
+          "line": 687,
           "target": "docs/superpowers/reports/2026-10-25-stage0-5-gap-followup.md"
         },
         {
-          "line": 683,
+          "line": 688,
           "target": "docs/superpowers/reports/2026-10-23-stage5-m18b-sigaction.md"
         },
         {
-          "line": 683,
+          "line": 688,
           "target": "docs/superpowers/reports/2026-10-25-stage0-5-gap-followup.md"
         },
         {
-          "line": 684,
+          "line": 689,
           "target": "docs/superpowers/reports/2026-10-23-stage5-m19-loopback-udp.md"
         },
         {
-          "line": 685,
+          "line": 690,
           "target": "docs/superpowers/reports/2026-10-23-vfs-libos-foundation-report.md"
         },
         {
-          "line": 685,
+          "line": 690,
           "target": "docs/superpowers/reports/2026-10-25-stage0-5-gap-followup.md"
         },
         {
-          "line": 686,
+          "line": 691,
           "target": "docs/superpowers/reports/2026-10-24-musl-port-boundary-report.md"
         },
         {
-          "line": 686,
+          "line": 691,
           "target": "docs/superpowers/reports/2026-10-25-stage0-5-gap-followup.md"
         },
         {
-          "line": 687,
+          "line": 692,
           "target": "docs/superpowers/reports/2026-10-23-stage5-m21-exit-review.md"
         },
         {
-          "line": 687,
+          "line": 692,
           "target": "docs/superpowers/reports/2026-10-25-stage0-5-gap-followup.md"
         },
         {
-          "line": 695,
+          "line": 700,
           "target": "docs/superpowers/specs/2026-10-25-stage5-profile-v2.md"
         },
         {
-          "line": 698,
+          "line": 703,
           "target": "docs/superpowers/compat/stage5-working-api.md"
         },
         {
-          "line": 700,
+          "line": 705,
           "target": "docs/superpowers/specs/2026-10-26-rust-d6-scope-decision.md"
         },
         {
-          "line": 703,
+          "line": 708,
           "target": "docs/superpowers/reports/2026-10-27-stage5-exit-signoff.md"
         },
         {
-          "line": 703,
+          "line": 708,
           "target": "docs/superpowers/specs/2026-10-26-stage5-release-decisions.md"
         },
         {
-          "line": 707,
+          "line": 712,
           "target": "prima-abi/src/lib.rs"
         },
         {
-          "line": 707,
+          "line": 712,
           "target": "docs/superpowers/compat/compat-state.md"
         },
         {
-          "line": 707,
+          "line": 712,
           "target": "docs/architecture/interfaces.md"
         },
         {
-          "line": 709,
+          "line": 714,
           "target": "docs/superpowers/plans/2026-10-22-stage5-completion-roadmap.md"
         },
         {
-          "line": 711,
+          "line": 716,
           "target": "docs/superpowers/reports/2026-11-27-proposal-cleanup.md"
         },
         {
-          "line": 725,
+          "line": 730,
           "target": "docs/superpowers/reports/2026-11-02-stage6-process-and-differential.md"
         },
         {
-          "line": 729,
+          "line": 734,
           "target": "docs/superpowers/compat/stage6-static-whitelist.md"
         },
         {
-          "line": 729,
+          "line": 734,
           "target": "docs/superpowers/compat/stage6-linux-profile-v1.md"
         },
         {
-          "line": 735,
+          "line": 740,
           "target": "docs/superpowers/reports/2026-11-06-stage6-review-remediation.md"
         },
         {
-          "line": 751,
+          "line": 756,
           "target": "docs/superpowers/reports/2026-11-06-stage6-review-remediation.md#审查纠偏与门禁边界"
         },
         {
-          "line": 758,
+          "line": 763,
           "target": "docs/superpowers/reports/2026-12-01-p5-4-2-tlb-shootdown.md"
         },
         {
-          "line": 758,
+          "line": 763,
           "target": "docs/superpowers/reports/2026-12-01-stab2-exec-refork-reclaim.md"
         },
         {
-          "line": 758,
+          "line": 763,
           "target": "docs/superpowers/reports/2026-12-01-stab2-n1-signal-wakeup.md"
         },
         {
-          "line": 758,
+          "line": 763,
           "target": "docs/superpowers/reports/2026-12-02-stab2-preempt-marker-settle.md"
         },
         {
-          "line": 758,
+          "line": 763,
           "target": "docs/superpowers/reports/2026-12-03-stab2-closeout.md"
         },
         {
-          "line": 758,
+          "line": 763,
           "target": "docs/superpowers/reports/2026-12-02-stab1a-tlb-protocol.md"
         },
         {
-          "line": 758,
+          "line": 763,
           "target": "docs/superpowers/reports/2026-12-02-stab1b-shootdown-integration.md"
         },
         {
-          "line": 758,
+          "line": 763,
           "target": "docs/superpowers/reports/2026-12-02-stab1c-fork-exec-exit.md"
         },
         {
-          "line": 758,
+          "line": 763,
           "target": "docs/superpowers/reports/2026-12-02-stab1d-shared-root-matrix.md"
         },
         {
-          "line": 758,
+          "line": 763,
           "target": "docs/superpowers/reports/2026-12-02-stab1e-activation-window.md"
         },
         {
-          "line": 758,
+          "line": 763,
           "target": "docs/superpowers/reports/2026-12-02-stab1f-root-retirement.md"
         },
         {
-          "line": 758,
+          "line": 763,
           "target": "docs/superpowers/reports/2026-12-02-stab1g-cs-aware-stop.md"
         },
         {
-          "line": 758,
+          "line": 763,
           "target": "docs/superpowers/reports/2026-12-02-stab1h-cs-gate-negative.md"
         },
         {
-          "line": 758,
+          "line": 763,
           "target": "docs/superpowers/reports/2026-12-02-stab1i-termination-quiesce.md"
         },
         {
-          "line": 758,
+          "line": 763,
           "target": "docs/superpowers/reports/2026-12-02-stab1j-cross-cpu-group-exit.md"
         },
         {
-          "line": 758,
+          "line": 763,
           "target": "docs/superpowers/reports/2026-12-02-stab1k-quiesce-timeout-eagain.md"
         },
         {
-          "line": 758,
+          "line": 763,
           "target": "docs/superpowers/reports/2026-12-03-stab1l-output-cow-shootdown.md"
         },
         {
-          "line": 758,
+          "line": 763,
           "target": "docs/superpowers/reports/2026-12-03-stab1m-retired-root-hold.md"
         },
         {
-          "line": 758,
+          "line": 763,
           "target": "docs/superpowers/reports/2026-12-03-stab1n-termination-gate.md"
         },
         {
-          "line": 758,
+          "line": 763,
           "target": "docs/superpowers/reports/2026-12-03-stab1o-blocked-member-exit.md"
         },
         {
-          "line": 758,
+          "line": 763,
           "target": "docs/superpowers/reports/2026-12-03-stab1p-replace-order.md"
         },
         {
-          "line": 758,
+          "line": 763,
           "target": "docs/superpowers/specs/2026-12-03-stab3-retired-container-token.md"
         },
         {
-          "line": 758,
+          "line": 763,
           "target": "docs/superpowers/reports/2026-12-03-stab3-retired-container-token.md"
         },
         {
-          "line": 758,
+          "line": 763,
           "target": "docs/superpowers/specs/2026-12-03-stab4-space-quota.md"
         },
         {
-          "line": 758,
+          "line": 763,
           "target": "docs/superpowers/reports/2026-12-03-stab4-space-quota.md"
         },
         {
-          "line": 758,
+          "line": 763,
           "target": "docs/superpowers/reports/2026-12-03-stab4b-guest-cap-quota.md"
         },
         {
-          "line": 758,
+          "line": 763,
           "target": "docs/superpowers/reports/2026-12-03-stab4c-guest-task-quota.md"
         },
         {
-          "line": 758,
+          "line": 763,
           "target": "docs/superpowers/specs/2026-12-03-stab4-mapped-pages.md"
         },
         {
-          "line": 758,
+          "line": 763,
           "target": "docs/superpowers/reports/2026-12-03-stab4d-mapped-pages.md"
         },
         {
-          "line": 758,
+          "line": 763,
           "target": "docs/superpowers/specs/2026-12-03-stab4-ipc-queue-quota.md"
         },
         {
-          "line": 758,
+          "line": 763,
           "target": "docs/superpowers/reports/2026-12-03-stab4e-ipc-queue-quota.md"
         },
         {
-          "line": 759,
+          "line": 764,
           "target": "docs/superpowers/reports/2026-11-06-stage7-start.md"
         },
         {
-          "line": 760,
+          "line": 765,
           "target": "docs/superpowers/reports/2026-11-06-stage7-ci-evidence.md"
         },
         {
-          "line": 761,
+          "line": 766,
           "target": "docs/superpowers/reports/2026-11-07-stage7-ci-remediation.md"
         },
         {
-          "line": 762,
+          "line": 767,
           "target": "docs/superpowers/reports/2026-11-07-stage7-ci-green-gate-baseline.md"
         },
         {
-          "line": 763,
+          "line": 768,
           "target": "docs/superpowers/reports/2026-11-07-stage7-gate-user-benchmark.md"
         },
         {
-          "line": 764,
+          "line": 769,
           "target": "docs/superpowers/reports/2026-11-07-stage7-ipc-benchmark.md"
         },
         {
-          "line": 765,
+          "line": 770,
           "target": "docs/superpowers/reports/2026-11-07-stage7-cow-benchmark.md"
         },
         {
-          "line": 766,
+          "line": 771,
           "target": "docs/superpowers/reports/2026-11-08-stage7-libos-benchmark.md"
         },
         {
-          "line": 767,
+          "line": 772,
           "target": "docs/superpowers/reports/2026-11-08-stage7-evidence-package.md"
         },
         {
-          "line": 768,
+          "line": 773,
           "target": "docs/superpowers/reports/2026-11-08-stage7-cargo-materials.md"
         },
         {
-          "line": 769,
+          "line": 774,
           "target": "docs/superpowers/plans/2026-11-06-stage7-execution.md"
         },
         {
-          "line": 770,
+          "line": 775,
           "target": "docs/superpowers/specs/2026-11-06-stage7-artifact-exclusion.md"
         },
         {
-          "line": 771,
+          "line": 776,
           "target": "docs/superpowers/reports/2026-11-27-p5-gs1-syscall-swapgs.md"
         },
         {
-          "line": 772,
+          "line": 777,
           "target": "docs/superpowers/reports/2026-11-27-p5-gs2-trap-swapgs-nmi.md"
         },
         {
-          "line": 773,
+          "line": 778,
           "target": "docs/superpowers/reports/2026-11-27-p5-gs3-percpu-gs-area.md"
         },
         {
-          "line": 774,
+          "line": 779,
           "target": "docs/superpowers/reports/2026-11-27-p5-3b1-entry-percpu.md"
         },
         {
-          "line": 775,
+          "line": 780,
           "target": "docs/superpowers/reports/2026-11-28-p5-3b2-user-fastpath-percpu.md"
         },
         {
-          "line": 776,
+          "line": 781,
           "target": "docs/superpowers/reports/2026-11-28-p5-3b4-launch-exec-lost-wakeup.md"
         },
         {
-          "line": 777,
+          "line": 782,
           "target": "docs/superpowers/reports/2026-11-28-p5-3b5-gate-placement-reverse-wakeup.md"
         },
         {
-          "line": 778,
+          "line": 783,
           "target": "docs/superpowers/reports/2026-11-28-p5-3b6-program-fork-exec-post-wakeup.md"
         },
         {
-          "line": 779,
+          "line": 784,
           "target": "docs/superpowers/reports/2026-11-28-p5-4-1-directed-ipi.md"
         },
         {
-          "line": 780,
+          "line": 785,
           "target": "docs/superpowers/reports/2026-11-28-p5-3b3-queue-placement.md"
         },
         {
-          "line": 782,
+          "line": 787,
           "target": "docs/superpowers/specs/2026-10-31-stage7-scope-decisions.md"
         },
         {
-          "line": 797,
+          "line": 802,
           "target": "docs/superpowers/reports/2026-10-29-stage6-m1-blocker-closure.md"
         },
         {
-          "line": 799,
+          "line": 804,
           "target": "docs/superpowers/plans/2026-12-01-design-gap-closure.md"
         },
         {
-          "line": 803,
+          "line": 808,
           "target": "docs/superpowers/plans/2026-12-01-usable-system-roadmap.md"
         },
         {
-          "line": 810,
+          "line": 815,
           "target": "docs/superpowers/specs/2026-10-31-stage7-scope-decisions.md#8-实现前和签署前的冻结门"
         },
         {
-          "line": 815,
+          "line": 820,
           "target": "docs/superpowers/plans/2026-10-31-windows-libos-roadmap.md"
         },
         {
-          "line": 818,
+          "line": 823,
           "target": "docs/superpowers/specs/2026-11-26-windows-m0-baseline.md"
         },
         {
-          "line": 819,
+          "line": 824,
           "target": "docs/superpowers/reports/2026-11-26-windows-m1-pe-model.md"
         },
         {
-          "line": 820,
+          "line": 825,
           "target": "docs/superpowers/reports/2026-11-26-windows-m2-preflight.md"
         },
         {
-          "line": 821,
+          "line": 826,
           "target": "docs/superpowers/reports/2026-11-26-windows-m2-ring3.md"
         },
         {
-          "line": 822,
+          "line": 827,
           "target": "docs/superpowers/reports/2026-11-27-windows-m2-real-dll.md"
         },
         {
-          "line": 823,
+          "line": 828,
           "target": "docs/superpowers/reports/2026-11-27-windows-m3-loader-runtime.md"
         },
         {
-          "line": 827,
+          "line": 832,
           "target": "docs/superpowers/reports/2026-11-27-windows-plan-audit.md"
         },
         {
-          "line": 828,
+          "line": 833,
           "target": "docs/superpowers/specs/2026-11-27-windows-blocker-decisions.md"
         },
         {
-          "line": 833,
+          "line": 838,
           "target": "docs/superpowers/reports/2026-10-24-documentation-lifecycle-report.md"
         },
         {
-          "line": 835,
+          "line": 840,
           "target": "docs/superpowers/specs/2026-11-24-heterogeneous-isa-hybrid-execution-design.md"
         },
         {
-          "line": 841,
+          "line": 846,
           "target": "docs/superpowers/reports/2026-11-27-architecture-isa-re-review.md"
         },
         {
-          "line": 843,
+          "line": 848,
           "target": "docs/superpowers/reports/2026-10-31-documentation-log-inline.md"
         }
       ]
@@ -65602,6 +65606,116 @@
       ]
     },
     {
+      "path": "docs/superpowers/specs/2026-12-04-dg5-supervisor-restart.md",
+      "id": "design-dg5-supervisor-restart",
+      "title": "DG-5-4b/4c：外部监督、管理器重启与持久段再移交",
+      "kind": "specification",
+      "lifecycle": "current",
+      "lifecycle_reason": null,
+      "replacements": [],
+      "authority": "scoped-design-contract",
+      "status": "accepted-scoped",
+      "status_class": "contract",
+      "abstract": "DG-5 恢复契约 已选定最小外部监督任务 （方案 A）与重启预算；本文件冻结其启动、能力、持久段所有权、管理器/服务重启顺序、 旧受管组件的终止方式与客户端重连。不实现监督任务或内核启动接线，不改变现有默认 镜像，不勾选 7-G。",
+      "date": "2026-12-04",
+      "sha256": "105a19b739fc09d980a8ace7fe632dc69a2042d55f43c8b980ff97c9d70d00e0",
+      "topic_ids": [],
+      "lines": 122,
+      "sections": [
+        {
+          "level": 1,
+          "title": "DG-5-4b/4c：外部监督、管理器重启与持久段再移交",
+          "line": 10,
+          "anchor": "dg-5-4b4c外部监督管理器重启与持久段再移交",
+          "end_line": 122
+        },
+        {
+          "level": 2,
+          "title": "范围",
+          "line": 12,
+          "anchor": "范围",
+          "end_line": 18
+        },
+        {
+          "level": 2,
+          "title": "为什么仍是方案 A",
+          "line": 19,
+          "anchor": "为什么仍是方案-a",
+          "end_line": 26
+        },
+        {
+          "level": 2,
+          "title": "启动与能力",
+          "line": 27,
+          "anchor": "启动与能力",
+          "end_line": 39
+        },
+        {
+          "level": 2,
+          "title": "持久段所有权",
+          "line": 40,
+          "anchor": "持久段所有权",
+          "end_line": 51
+        },
+        {
+          "level": 2,
+          "title": "受管组件的终止",
+          "line": 52,
+          "anchor": "受管组件的终止",
+          "end_line": 64
+        },
+        {
+          "level": 2,
+          "title": "重启顺序",
+          "line": 65,
+          "anchor": "重启顺序",
+          "end_line": 76
+        },
+        {
+          "level": 2,
+          "title": "客户端重连",
+          "line": 77,
+          "anchor": "客户端重连",
+          "end_line": 85
+        },
+        {
+          "level": 2,
+          "title": "注入与验收",
+          "line": 86,
+          "anchor": "注入与验收",
+          "end_line": 96
+        },
+        {
+          "level": 2,
+          "title": "实现切片",
+          "line": 97,
+          "anchor": "实现切片",
+          "end_line": 108
+        },
+        {
+          "level": 2,
+          "title": "偏差与未决",
+          "line": 109,
+          "anchor": "偏差与未决",
+          "end_line": 117
+        },
+        {
+          "level": 2,
+          "title": "非目标",
+          "line": 118,
+          "anchor": "非目标",
+          "end_line": 122
+        }
+      ],
+      "mentioned_ids": [],
+      "links": [
+        {
+          "line": 14,
+          "target": "2026-12-04-dg5-recovery-protocol.md"
+        }
+      ]
+    },
+    {
       "path": "docs/superpowers/specs/2026-12-04-dg5-wal-segment-access.md",
       "id": "design-dg5-wal-segment-access",
       "title": "DG-5-2d-2a：Store WAL 段访问与布局",
@@ -66022,102 +66136,102 @@
       "authority": "navigation",
       "status": "maintained",
       "status_class": "maintained",
-      "abstract": "2026-12-04：DG-5-2d-2a Store WAL 段访问与布局； 冻结 Store 6 页段的 WAL 区域（offset 4096、20480 B）与“审计过的 unsafe 切片”方案 （备选字节 trait/服务堆未选），列安全不变量与 QEMU/host 证据边界。未实现接线。 2026-12-04：DRV-0 设备测试平台与协议输入冻结； 固定 QEMU 8.2.2、pc-i440fx-8.2/qemu64/128M/SeaBIOS、-smp 1 默认、IDE 启动盘、 virtio-blk/net/rng 的插槽/队列/IRQ…",
+      "abstract": "2026-12-04：DG-5-4b/4c 外部监督、管理器重启与持久段再移交； 选定监督者的启动来源与最小能力、Store 段归监督者所有并派生移交、重启前的受管组件 终止（G1 组所有权推荐/G2 逐个枚举未决）、重启顺序与客户端水位续发；不实现监督 任务或内核接线，不勾选 7-G。 2026-12-04：DG-5-2d-2a Store WAL 段访问与布局； 冻结 Store 26 页段的 WAL 区域（offset 24576、81920 B）与“审计过的 unsafe 切片” 方案（备选字节 trait/服务堆未选），列安全不变量与 QEM…",
       "date": "2026-12-04",
-      "sha256": "4ee9f7b20d40b223f7497ea4cce70475426b2446e6de8e44a8dfe36cdab46bec",
+      "sha256": "050b9fcd3fb3817769e2b95d5c1d5fa73608b6f8effb39679ebebffff586c50e",
       "topic_ids": [],
-      "lines": 342,
+      "lines": 347,
       "sections": [
         {
           "level": 1,
           "title": "Specs 索引",
           "line": 10,
           "anchor": "specs-索引",
-          "end_line": 342
+          "end_line": 347
         },
         {
           "level": 2,
           "title": "OSTD / 跨项目代码复用",
-          "line": 148,
+          "line": 153,
           "anchor": "ostd--跨项目代码复用",
-          "end_line": 155
+          "end_line": 160
         },
         {
           "level": 2,
           "title": "跨阶段 / 文档体系",
-          "line": 156,
+          "line": 161,
           "anchor": "跨阶段--文档体系",
-          "end_line": 161
+          "end_line": 166
         },
         {
           "level": 2,
           "title": "阶段 6–7（阶段6有界技术退出，阶段7启动）",
-          "line": 162,
+          "line": 167,
           "anchor": "阶段-67阶段6有界技术退出阶段7启动",
-          "end_line": 220
+          "end_line": 225
         },
         {
           "level": 2,
           "title": "阶段 5",
-          "line": 221,
+          "line": 226,
           "anchor": "阶段-5",
-          "end_line": 242
+          "end_line": 247
         },
         {
           "level": 2,
           "title": "阶段 4",
-          "line": 243,
+          "line": 248,
           "anchor": "阶段-4",
-          "end_line": 260
+          "end_line": 265
         },
         {
           "level": 2,
           "title": "阶段 3",
-          "line": 261,
+          "line": 266,
           "anchor": "阶段-3",
-          "end_line": 268
+          "end_line": 273
         },
         {
           "level": 2,
           "title": "阶段 2 / Framekernel",
-          "line": 269,
+          "line": 274,
           "anchor": "阶段-2--framekernel",
-          "end_line": 293
+          "end_line": 298
         },
         {
           "level": 2,
           "title": "阶段 1",
-          "line": 294,
+          "line": 299,
           "anchor": "阶段-1",
-          "end_line": 303
+          "end_line": 308
         },
         {
           "level": 2,
           "title": "阶段 0–2 / 形式化与细化",
-          "line": 304,
+          "line": 309,
           "anchor": "阶段-02--形式化与细化",
-          "end_line": 316
+          "end_line": 321
         },
         {
           "level": 2,
           "title": "跨阶段 / 兼容性验证",
-          "line": 317,
+          "line": 322,
           "anchor": "跨阶段--兼容性验证",
-          "end_line": 322
+          "end_line": 327
         },
         {
           "level": 2,
           "title": "跨阶段 / 架构专题",
-          "line": 323,
+          "line": 328,
           "anchor": "跨阶段--架构专题",
-          "end_line": 331
+          "end_line": 336
         },
         {
           "level": 2,
           "title": "2026-10-26 未验收工作增量",
-          "line": 332,
+          "line": 337,
           "anchor": "2026-10-26-未验收工作增量",
-          "end_line": 342
+          "end_line": 347
         }
       ],
       "mentioned_ids": [
@@ -66159,614 +66273,618 @@
       "links": [
         {
           "line": 12,
+          "target": "2026-12-04-dg5-supervisor-restart.md"
+        },
+        {
+          "line": 17,
           "target": "2026-12-04-dg5-wal-segment-access.md"
         },
         {
-          "line": 16,
+          "line": 21,
           "target": "2026-12-04-drv0-platform.md"
         },
         {
-          "line": 21,
+          "line": 26,
           "target": "2026-12-04-dg7-device-contract.md"
         },
         {
-          "line": 26,
+          "line": 31,
           "target": "2026-12-04-dg6-process-transactions.md"
         },
         {
-          "line": 31,
+          "line": 36,
           "target": "2026-12-04-dg5-recovery-protocol.md"
         },
         {
-          "line": 36,
+          "line": 41,
           "target": "2026-12-03-dg4-file-objects.md"
         },
         {
-          "line": 43,
+          "line": 48,
           "target": "2026-12-03-dg3-quota-audit.md"
         },
         {
-          "line": 47,
+          "line": 52,
           "target": "../reports/2026-12-04-dg3-remaining-quotas.md"
         },
         {
-          "line": 48,
+          "line": 53,
           "target": "../reports/2026-12-04-codex-dg3-merge.md"
         },
         {
-          "line": 50,
+          "line": 55,
           "target": "2026-12-03-dg2-complete-revocation.md"
         },
         {
-          "line": 55,
+          "line": 60,
           "target": "2026-12-03-dg1-time-domain.md"
         },
         {
-          "line": 61,
+          "line": 66,
           "target": "2026-12-03-dg0-resource-lifecycle.md"
         },
         {
-          "line": 69,
+          "line": 74,
           "target": "2026-12-03-stab4-segment-frames.md"
         },
         {
-          "line": 75,
+          "line": 80,
           "target": "2026-12-03-stab4-ipc-queue-quota.md"
         },
         {
-          "line": 82,
+          "line": 87,
           "target": "2026-12-03-stab4-mapped-pages.md"
         },
         {
-          "line": 87,
+          "line": 92,
           "target": "2026-12-03-stab4-space-quota.md"
         },
         {
-          "line": 92,
+          "line": 97,
           "target": "2026-12-03-stab3-retired-container-token.md"
         },
         {
-          "line": 97,
+          "line": 102,
           "target": "2026-12-02-impossible-os-engineering-adoption.md"
         },
         {
-          "line": 101,
+          "line": 106,
           "target": "2026-12-01-redoxfs-migration.md"
         },
         {
-          "line": 105,
+          "line": 110,
           "target": "2026-12-01-native-windows-libos-expansion.md"
         },
         {
-          "line": 109,
+          "line": 114,
           "target": "2026-12-01-native-linux-libos-expansion.md"
         },
         {
-          "line": 114,
+          "line": 119,
           "target": "2026-12-01-cosmic-shared-desktop-proposal.md"
         },
         {
-          "line": 119,
+          "line": 124,
           "target": "../reports/2026-11-27-proposal-cleanup.md"
         },
         {
-          "line": 121,
+          "line": 126,
           "target": "2026-11-24-heterogeneous-isa-hybrid-execution-design.md"
         },
         {
-          "line": 123,
+          "line": 128,
           "target": "2026-11-27-windows-blocker-decisions.md"
         },
         {
-          "line": 125,
+          "line": 130,
           "target": "2026-11-27-stage7-smp-state-partition.md"
         },
         {
-          "line": 127,
+          "line": 132,
           "target": "2026-11-10-libos-data-path.md"
         },
         {
-          "line": 134,
+          "line": 139,
           "target": "2026-11-26-windows-m0-baseline.md"
         },
         {
-          "line": 136,
+          "line": 141,
           "target": "2026-10-26-static-program-contract-design.md"
         },
         {
-          "line": 136,
+          "line": 141,
           "target": "2026-10-26-stage5-release-decisions.md"
         },
         {
-          "line": 138,
+          "line": 143,
           "target": "2026-10-25-fork-authority-decision.md"
         },
         {
-          "line": 140,
+          "line": 145,
           "target": "2026-10-25-capability-location-model-design.md"
         },
         {
-          "line": 140,
+          "line": 145,
           "target": "2026-10-25-process-boundary-followup-design.md"
         },
         {
-          "line": 140,
+          "line": 145,
           "target": "../reports/2026-10-25-stage0-5-gap-followup.md"
         },
         {
-          "line": 142,
+          "line": 147,
           "target": "2026-10-25-stage5-gap-closure-design.md"
         },
         {
-          "line": 142,
+          "line": 147,
           "target": "2026-10-25-stage5-profile-v2.md"
         },
         {
-          "line": 144,
+          "line": 149,
           "target": "../../../Prima%20OS%20实现阶段.md"
         },
         {
-          "line": 146,
+          "line": 151,
           "target": "../../README.md"
         },
         {
-          "line": 152,
+          "line": 157,
           "target": "2026-10-24-asterinas-once-publication-design.md"
         },
         {
-          "line": 153,
+          "line": 158,
           "target": "2026-10-24-asterinas-pod-buffer-design.md"
         },
         {
-          "line": 154,
+          "line": 159,
           "target": "2026-10-24-asterinas-reuse-design.md"
         },
         {
-          "line": 160,
+          "line": 165,
           "target": "2026-10-23-documentation-system-design.md"
         },
         {
-          "line": 164,
+          "line": 169,
           "target": "2026-11-06-stage7-artifact-exclusion.md"
         },
         {
-          "line": 165,
+          "line": 170,
           "target": "../reports/2026-11-06-stage7-start.md"
         },
         {
-          "line": 166,
+          "line": 171,
           "target": "2026-11-06-stage7-ci-evidence.md"
         },
         {
-          "line": 166,
+          "line": 171,
           "target": "../reports/2026-11-06-stage7-ci-evidence.md"
         },
         {
-          "line": 168,
+          "line": 173,
           "target": "../reports/2026-11-07-stage7-ci-remediation.md"
         },
         {
-          "line": 169,
+          "line": 174,
           "target": "2026-10-31-stage7-scope-decisions.md#72-先基线后门槛"
         },
         {
-          "line": 171,
+          "line": 176,
           "target": "2026-11-07-stage7-gate-baseline.md"
         },
         {
-          "line": 172,
+          "line": 177,
           "target": "../reports/2026-11-07-stage7-ci-green-gate-baseline.md"
         },
         {
-          "line": 174,
+          "line": 179,
           "target": "2026-11-08-stage7-cargo-materials.md"
         },
         {
-          "line": 176,
+          "line": 181,
           "target": "../reports/2026-11-08-stage7-cargo-materials.md"
         },
         {
-          "line": 178,
+          "line": 183,
           "target": "2026-11-08-stage7-evidence-package.md"
         },
         {
-          "line": 180,
+          "line": 185,
           "target": "../reports/2026-11-08-stage7-evidence-package.md"
         },
         {
-          "line": 182,
+          "line": 187,
           "target": "2026-11-08-stage7-libos-benchmark.md"
         },
         {
-          "line": 183,
+          "line": 188,
           "target": "../reports/2026-11-08-stage7-libos-benchmark.md"
         },
         {
-          "line": 185,
+          "line": 190,
           "target": "2026-11-07-stage7-cow-benchmark.md"
         },
         {
-          "line": 186,
+          "line": 191,
           "target": "../reports/2026-11-07-stage7-cow-benchmark.md"
         },
         {
-          "line": 188,
+          "line": 193,
           "target": "2026-11-07-stage7-ipc-benchmark.md"
         },
         {
-          "line": 189,
+          "line": 194,
           "target": "../reports/2026-11-07-stage7-ipc-benchmark.md"
         },
         {
-          "line": 191,
+          "line": 196,
           "target": "2026-11-07-stage7-native-syscall-benchmark.md"
         },
         {
-          "line": 192,
+          "line": 197,
           "target": "../reports/2026-11-07-stage7-native-syscall-benchmark.md"
         },
         {
-          "line": 194,
+          "line": 199,
           "target": "2026-11-07-stage7-gate-user-benchmark.md"
         },
         {
-          "line": 195,
+          "line": 200,
           "target": "../reports/2026-11-07-stage7-gate-user-benchmark.md"
         },
         {
-          "line": 198,
+          "line": 203,
           "target": "2026-11-06-gate-request-audit-history.md"
         },
         {
-          "line": 200,
+          "line": 205,
           "target": "2026-11-02-stage6-gate-process.md"
         },
         {
-          "line": 202,
+          "line": 207,
           "target": "2026-11-01-stage6-gate-context.md"
         },
         {
-          "line": 203,
+          "line": 208,
           "target": "2026-11-01-stage6-linux-signals.md"
         },
         {
-          "line": 203,
+          "line": 208,
           "target": "2026-11-01-stage6-gate-threads.md"
         },
         {
-          "line": 204,
+          "line": 209,
           "target": "2026-11-01-stage6-linux-futex.md"
         },
         {
-          "line": 206,
+          "line": 211,
           "target": "2026-11-01-stage6-managed-launch.md"
         },
         {
-          "line": 209,
+          "line": 214,
           "target": "2026-10-31-stage7-scope-decisions.md"
         },
         {
-          "line": 211,
+          "line": 216,
           "target": "2026-10-31-stage6-exec-frame-capacity.md"
         },
         {
-          "line": 213,
+          "line": 218,
           "target": "2026-10-31-stage6-streamed-elf-input.md"
         },
         {
-          "line": 215,
+          "line": 220,
           "target": "2026-10-28-stage6-7-release-decisions.md"
         },
         {
-          "line": 217,
+          "line": 222,
           "target": "2026-10-29-stage6-m1-delivery-design.md"
         },
         {
-          "line": 219,
+          "line": 224,
           "target": "2026-10-29-stage6-m1-mechanism-decisions.md"
         },
         {
-          "line": 219,
+          "line": 224,
           "target": "../reports/2026-10-29-stage6-m1-decision-review.md"
         },
         {
-          "line": 223,
+          "line": 228,
           "target": "2026-10-24-fork-continuation-design.md"
         },
         {
-          "line": 227,
+          "line": 232,
           "target": "2026-10-24-musl-port-boundary-design.md"
         },
         {
-          "line": 228,
+          "line": 233,
           "target": "2026-10-23-vfs-libos-foundation-design.md"
         },
         {
-          "line": 229,
+          "line": 234,
           "target": "2026-10-22-stage5-m11-file-mutation-design.md"
         },
         {
-          "line": 230,
+          "line": 235,
           "target": "2026-10-22-stage5-m12-c-startup-exit-design.md"
         },
         {
-          "line": 231,
+          "line": 236,
           "target": "2026-10-22-stage5-m13a-vfs-links-design.md"
         },
         {
-          "line": 232,
+          "line": 237,
           "target": "2026-10-22-stage5-m13b-permissions-stdio-design.md"
         },
         {
-          "line": 233,
+          "line": 238,
           "target": "2026-10-23-stage5-m19-loopback-udp-design.md"
         },
         {
-          "line": 234,
+          "line": 239,
           "target": "2026-10-23-stage5-m14-tty-input-design.md"
         },
         {
-          "line": 235,
+          "line": 240,
           "target": "2026-10-23-stage5-m15-process-thread-wait-design.md"
         },
         {
-          "line": 236,
+          "line": 241,
           "target": "2026-10-23-stage5-m17-fork-exec-design.md"
         },
         {
-          "line": 237,
+          "line": 242,
           "target": "2026-10-23-stage5-m17c2-exec-syscall.md"
         },
         {
-          "line": 238,
+          "line": 243,
           "target": "2026-10-21-stage5-m10-anon-memory-design.md"
         },
         {
-          "line": 239,
+          "line": 244,
           "target": "2026-10-20-stage5-user-vfs-design.md"
         },
         {
-          "line": 240,
+          "line": 245,
           "target": "2026-10-20-stage5-profile-v1.md"
         },
         {
-          "line": 241,
+          "line": 246,
           "target": "2026-10-18-stage5-profile-v0.md"
         },
         {
-          "line": 247,
+          "line": 252,
           "target": "2026-10-24-native-runtime-service-design.md"
         },
         {
-          "line": 248,
+          "line": 253,
           "target": "2026-10-13-stage4-string-service-names-design.md"
         },
         {
-          "line": 249,
+          "line": 254,
           "target": "2026-10-13-stage4-ring3-service-manager-design.md"
         },
         {
-          "line": 250,
+          "line": 255,
           "target": "2026-10-12-stage4-runtime-service-registry-design.md"
         },
         {
-          "line": 251,
+          "line": 256,
           "target": "2026-10-12-stage4-alpha-independent-stack-design.md"
         },
         {
-          "line": 252,
+          "line": 257,
           "target": "2026-10-11-stage4-vspace-arena-design.md"
         },
         {
-          "line": 253,
+          "line": 258,
           "target": "2026-10-11-stage4-service-manager-design.md"
         },
         {
-          "line": 254,
+          "line": 259,
           "target": "2026-10-11-stage4-multi-endpoint-service-design.md"
         },
         {
-          "line": 255,
+          "line": 260,
           "target": "2026-10-11-stage4-independent-service-images-design.md"
         },
         {
-          "line": 256,
+          "line": 261,
           "target": "2026-10-10-stage4-service-negotiation-design.md"
         },
         {
-          "line": 257,
+          "line": 262,
           "target": "2026-10-10-stage4-ring3-runtime-hello-design.md"
         },
         {
-          "line": 258,
+          "line": 263,
           "target": "2026-10-10-stage4-init-client-handshake-design.md"
         },
         {
-          "line": 259,
+          "line": 264,
           "target": "2026-09-25-stage4-runtime-api-design.md"
         },
         {
-          "line": 265,
+          "line": 270,
           "target": "2026-09-25-stage3-timer-design.md"
         },
         {
-          "line": 266,
+          "line": 271,
           "target": "2026-09-25-stage3-namespace-design.md"
         },
         {
-          "line": 267,
+          "line": 272,
           "target": "2026-09-25-stage3-audit-trace-design.md"
         },
         {
-          "line": 273,
+          "line": 278,
           "target": "2026-10-24-kernel-handle-model-design.md"
         },
         {
-          "line": 274,
+          "line": 279,
           "target": "2026-09-25-framekernel-skeleton-design.md"
         },
         {
-          "line": 275,
+          "line": 280,
           "target": "2026-09-25-framekernel-mm-pod-design.md"
         },
         {
-          "line": 276,
+          "line": 281,
           "target": "2026-09-25-framekernel-global-state-design.md"
         },
         {
-          "line": 277,
+          "line": 282,
           "target": "2026-09-25-framekernel-entry-inversion-design.md"
         },
         {
-          "line": 278,
+          "line": 283,
           "target": "2026-09-25-framekernel-closure-design.md"
         },
         {
-          "line": 279,
+          "line": 284,
           "target": "2026-09-24-stage2-self-built-cr3-design.md"
         },
         {
-          "line": 280,
+          "line": 285,
           "target": "2026-09-24-stage2-scheduler-state-audit-design.md"
         },
         {
-          "line": 281,
+          "line": 286,
           "target": "2026-09-24-stage2-reclaim-predicate-tightening-design.md"
         },
         {
-          "line": 282,
+          "line": 287,
           "target": "2026-09-24-stage2-kernel-reclaim-design.md"
         },
         {
-          "line": 283,
+          "line": 288,
           "target": "2026-09-24-stage2-faulted-state-machine-design.md"
         },
         {
-          "line": 284,
+          "line": 289,
           "target": "2026-09-24-stage2-exc-resume-design.md"
         },
         {
-          "line": 285,
+          "line": 290,
           "target": "2026-09-24-stage2-audit-storage-refactor-design.md"
         },
         {
-          "line": 286,
+          "line": 291,
           "target": "2026-09-23-stage2-image-frame-vector-design.md"
         },
         {
-          "line": 287,
+          "line": 292,
           "target": "2026-09-17-stage2-task-self-destroy-design.md"
         },
         {
-          "line": 288,
+          "line": 293,
           "target": "2026-09-17-stage2-task-lifecycle-design.md"
         },
         {
-          "line": 289,
+          "line": 294,
           "target": "2026-09-17-stage2-platform-cap-handover-design.md"
         },
         {
-          "line": 290,
+          "line": 295,
           "target": "2026-09-16-stage2-ipc-user-surface-design.md"
         },
         {
-          "line": 291,
+          "line": 296,
           "target": "2026-09-16-stage2-handles-caps-segments-design.md"
         },
         {
-          "line": 292,
+          "line": 297,
           "target": "2026-09-16-stage2-bringup-segment-migration-design.md"
         },
         {
-          "line": 298,
+          "line": 303,
           "target": "2026-09-16-stage1-closure-design.md"
         },
         {
-          "line": 299,
+          "line": 304,
           "target": "2026-09-05-pf-error-code-semantics-design.md"
         },
         {
-          "line": 300,
+          "line": 305,
           "target": "2026-08-17-physmem-discovery-design.md"
         },
         {
-          "line": 301,
+          "line": 306,
           "target": "2026-08-17-page-gdt-idt-trap-design.md"
         },
         {
-          "line": 302,
+          "line": 307,
           "target": "2026-08-04-stage1-boot-slice-design.md"
         },
         {
-          "line": 308,
+          "line": 313,
           "target": "2026-08-18-blk001-lean-formal-model-design.md"
         },
         {
-          "line": 309,
+          "line": 314,
           "target": "2026-08-16-primaos-audit-remediation-design.md"
         },
         {
-          "line": 310,
+          "line": 315,
           "target": "2026-08-15-tlb-refine-design.md"
         },
         {
-          "line": 311,
+          "line": 316,
           "target": "2026-08-14-cow-refinement-design.md"
         },
         {
-          "line": 312,
+          "line": 317,
           "target": "2026-08-12-refinement-audit-remediation-design.md"
         },
         {
-          "line": 313,
+          "line": 318,
           "target": "2026-08-12-memseg-pagewalk-refinement-design.md"
         },
         {
-          "line": 314,
+          "line": 319,
           "target": "2026-08-07-exc-resume-design.md"
         },
         {
-          "line": 315,
+          "line": 320,
           "target": "2026-08-07-blk002-refinement-design.md"
         },
         {
-          "line": 321,
+          "line": 326,
           "target": "2026-09-15-linux-trace-compat-design.md"
         },
         {
-          "line": 327,
+          "line": 332,
           "target": "2026-11-24-heterogeneous-isa-hybrid-execution-design.md"
         },
         {
-          "line": 328,
+          "line": 333,
           "target": "2026-10-15-exokernel-alignment-design.md"
         },
         {
-          "line": 329,
+          "line": 334,
           "target": "2026-10-14-dual-personality-holder-model-design.md"
         },
         {
-          "line": 334,
+          "line": 339,
           "target": "2026-10-26-rust-d6-scope-decision.md"
         },
         {
-          "line": 335,
+          "line": 340,
           "target": "2026-10-26-event-authority-model-design.md"
         },
         {
-          "line": 337,
+          "line": 342,
           "target": "2026-10-27-posix-std-backend-design.md"
         },
         {
-          "line": 339,
+          "line": 344,
           "target": "2026-10-29-stage6-m1-protocol.md"
         },
         {
-          "line": 339,
+          "line": 344,
           "target": "../reports/2026-10-29-stage6-m1-blocker-closure.md"
         },
         {
-          "line": 342,
+          "line": 347,
           "target": "2026-10-31-rust-handle-refinement-design.md"
         }
       ]
