@@ -9,6 +9,11 @@ updated: 2026-12-04
 
 # Specs 索引
 
+2026-12-04：[DG-6-0 进程、线程与装载事务契约](2026-12-04-dg6-process-transactions.md)；
+冻结真实参考 profile 门、装载“准备/提交/发布”事务、TLS/TEB、最后线程/进程退出、
+句柄继承/伪句柄、APC 递送点与共享 root 唯一修改者；列出 DG-6-1…7 切片。
+不实现装载器/线程/APC/`swapgs`，不改 WIN-M0–M10 门禁，不勾选 7-A/7-B/7-C。
+
 2026-12-04：[DG-5-0 用户态组件恢复的请求身份、故障窗口与协议框架](2026-12-04-dg5-recovery-protocol.md)；
 冻结 `ClientRequestId=(client_cookie, client_seq)`、组件实例 epoch、故障窗口与
 `Unknown` 出口、去重/结果查询；作者已选定 WAL+结果缓存与最小外部监督任务，
