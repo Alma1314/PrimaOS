@@ -4,7 +4,7 @@ kind: compatibility
 authority: frozen-bounded-syscall-profile
 status: frozen-with-partial-coverage
 lifecycle: current
-updated: 2026-11-06
+updated: 2026-12-04
 ---
 
 # Linux LibOS profile v1（有界冻结）
@@ -29,7 +29,8 @@ v1冻结范围以上表边界与命名差分观察为准。当前阶段与退出
 因此当前生产交付不再消耗通用历史槽，原1279次累计上限已解除；历史仍永久保留，不在完成时清空。
 并发上限仍是每家族4进程×8线程；新Gate/其它能力及请求派生别名仍共享1280项通用历史预算，
 其普通容量失败规则保持。通用历史已满不会单独阻止既有Gate交付新请求。
-16384项审计池仍跨Gate/家族累计，陷入、调度、复制和终结均消耗事件，满额前按原规则全局fail-stop；
+16384项审计池仍跨Gate/家族累计；[DG-3 后继](../specs/2026-12-03-dg3-quota-audit.md)
+将新工作单域限制为14336、用户合计15360，必要结算/调度仍可使用内核保留；真正全局不足仍fail-stop；
 实际可运行次数取决于事件成本，不能改写为固定的新调用数上限。
 命名差分每案例独立启动，仍不提供无限运行、审计回收或耗尽后继续服务保证；
 同一有界profile不因存储细化新增Linux号或变体。验证范围见[后继报告](../reports/2026-11-06-gate-request-audit-history.md)。
@@ -41,7 +42,7 @@ v1冻结范围以上表边界与命名差分观察为准。当前阶段与退出
 | Linux x86_64号 | 接线 | 状态与当前边界 |
 |---|---|---|
 | 0/1/20 | read/write/writev | `partial`；stdin为固定有限非终端流；stdout/stderr为串口编码输出；单次代理≤4096，writev≤16项 |
-| 2/257/3 | open/openat/close | `partial`；复用现有VFS和OpenFiles；只读、DIRECTORY、CLOEXEC、LARGEFILE及NONBLOCK；有限RAM文件/目录不阻塞，OFD保留查询flags；最多16 fd；关闭标准流后再open的变体ENOSYS |
+| 2/257/3 | open/openat/close | `partial`；复用现有VFS和OpenFiles；只读、DIRECTORY、CLOEXEC、LARGEFILE及NONBLOCK；有限RAM文件/目录不阻塞，OFD保留查询flags；最多16 fd；Store每认证Process客户端至多8个独立OFD（全局9，线fd仍3..10，按owner解析局部句柄；dup/fork共享游标，按holder计费）；关闭标准流后再open的变体ENOSYS |
 | 5/262 | fstat/newfstatat | `partial`；x86_64 144字节布局；EMPTY_PATH、SYMLINK_NOFOLLOW；合成inode/时间与有限RAM VFS元数据；不是全字段Linux对等 |
 | 8/217 | lseek/getdents64 | `partial`；有界VFS游标；dirent64以8字节对齐，保留整条记录与NUL；只在代理输出成功后推进目录游标 |
 | 9/11 | mmap/munmap | `partial`；仅无提示地址的PRIVATE+ANONYMOUS（可加MAP_STACK）、NONE/R/RW、offset=0；每段≤149页、至多32个映射；munmap仅完整已登记段 |

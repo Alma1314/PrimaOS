@@ -1116,8 +1116,10 @@ fn gate_admission_detects_native_restart_and_interruption_without_consuming_them
 /// Snapshot and clone one inactive or current private root. Caller owns rollback.
 fn prepare_fork_root(parent: u32, offset: u64) -> Result<u64, Errno> {
     let parent_root = sched::root(parent).ok_or(Errno::Fault)?;
+    let space =
+        bootstrap::gate::with_state(|state| Ok(state.task_domain(parent))).map_err(gate_errno)?;
     crate::fork_tx::capture(parent, parent_root, offset).map_err(|_| Errno::NoSpace)?;
-    let root = match crate::frames::allocate_table_frame() {
+    let root = match crate::frames::allocate_table_frame_for(space) {
         Ok(root) => root,
         Err(_) => {
             crate::fork_tx::forget(parent);
@@ -1132,7 +1134,7 @@ fn prepare_fork_root(parent: u32, offset: u64) -> Result<u64, Errno> {
         parent_root,
         root,
         map,
-        || crate::frames::allocate_table_frame().ok(),
+        || crate::frames::allocate_table_frame_for(space).ok(),
         |frame| {
             let _ = crate::frames::release_table_frame(frame);
         },
@@ -1537,6 +1539,7 @@ fn prepare_exec_stack(
 // The latter may destroy several private Segments during consecutive execs.
 #[inline(never)]
 fn prepare_exec_image(
+    target: u32,
     root: u64,
     offset: u64,
     plan: &crate::exec::ExecPlan,
@@ -1558,7 +1561,9 @@ fn prepare_exec_image(
             )
         })
         .map_err(|error| (error, false, 0))?;
-    let Ok(new_root) = crate::frames::allocate_table_frame() else {
+    let space = bootstrap::gate::with_state(|state| Ok(state.task_domain(target)))
+        .map_err(|error| (gate_errno(error), false, 0))?;
+    let Ok(new_root) = crate::frames::allocate_table_frame_for(space) else {
         return Err((Errno::NoSpace, false, 0));
     };
     let map = |phys| phys_to_virt(phys, offset);
@@ -1598,7 +1603,7 @@ fn prepare_exec_image(
                         if table_count == tables.len() {
                             return None;
                         }
-                        let frame = crate::frames::allocate_table_frame().ok()?;
+                        let frame = crate::frames::allocate_table_frame_for(space).ok()?;
                         tables[table_count] = frame;
                         table_count += 1;
                         Some(frame)
@@ -1640,7 +1645,7 @@ fn prepare_exec_image(
                     if table_count == tables.len() {
                         return None;
                     }
-                    let frame = crate::frames::allocate_table_frame().ok()?;
+                    let frame = crate::frames::allocate_table_frame_for(space).ok()?;
                     tables[table_count] = frame;
                     table_count += 1;
                     Some(frame)
@@ -1670,7 +1675,7 @@ fn prepare_exec_image(
                     if table_count == tables.len() {
                         return None;
                     }
-                    let frame = crate::frames::allocate_table_frame().ok()?;
+                    let frame = crate::frames::allocate_table_frame_for(space).ok()?;
                     tables[table_count] = frame;
                     table_count += 1;
                     Some(frame)
@@ -1801,6 +1806,7 @@ fn exec_call(
         return encode_errno(task_destroy_errno(error));
     }
     let (new_root, segment, rsp) = match prepare_exec_image(
+        cur,
         root,
         offset,
         &plan,
@@ -4127,6 +4133,7 @@ fn load_managed_image(
     let (_, offset) = crate::cow::root_and_offset().ok_or(Errno::Fault)?;
     EXEC_RETAINED.with_mut(|rows| rows.fill(None));
     let (root, segment, rsp) = match prepare_exec_image(
+        target,
         source_root,
         offset,
         &plan,
@@ -4182,7 +4189,15 @@ fn load_managed_image(
 fn gate_control_call(num: u64, args: &[u64; MAX_ARGS]) -> u64 {
     use bootstrap::gate;
     let task = sched::current();
-    let budget = gate::with_state(|state| state.preflight_gate_control(task));
+    let budget = gate::with_state(|state| {
+        state
+            .preflight_gate_audit_global(
+                1,
+                state.task_cookie(task).unwrap_or(0),
+                bootstrap::gate_audit::Operation::Control,
+            )
+            .map_err(|_| gate::Error::AuditFull)
+    });
     bootstrap::gate_audit::enforce_stop("gate-control-entry");
     budget.expect("native Gate control has an active bootstrap state");
     // Loader allocation is deep. Do not keep the other controls' output
@@ -4198,7 +4213,9 @@ fn gate_control_call(num: u64, args: &[u64; MAX_ARGS]) -> u64 {
             state.gate_control_rejected(task, num, *args, encode_errno(error))
         });
         bootstrap::gate_audit::enforce_stop("gate-control-rejected");
-        recorded.expect("preflighted native Gate rejection audit");
+        if let Err(error) = recorded {
+            return encode_errno(gate_errno(error));
+        }
     }
     result.unwrap_or_else(encode_errno)
 }

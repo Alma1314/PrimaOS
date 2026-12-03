@@ -565,9 +565,8 @@ pub enum AuditEvent {
     },
 }
 
-/// DG-3：单用户域的审计预算——用户可用的全局上限，即全局环区减去内核保留。
-/// 单域因此最多用到 `MAX - 保留`，始终不能耗尽留给内核的最后保留。
-const AUDIT_DOMAIN_LIMIT: usize = MAX_AUDIT_EVENTS - AUDIT_KERNEL_RESERVE;
+/// DG-3：单域上限另让出 1024 条给其它用户域；内核另有 1024 条保留。
+const AUDIT_DOMAIN_LIMIT: usize = MAX_AUDIT_EVENTS - 2 * AUDIT_KERNEL_RESERVE;
 /// DG-3：留给内核域与必要事件的全局余量；用户域合计最多使用 `MAX - 保留`。
 const AUDIT_KERNEL_RESERVE: usize = MAX_AUDIT_EVENTS / 16;
 
@@ -623,10 +622,12 @@ static AUDIT_ARENA: StaticCell<[AuditEvent; MAX_AUDIT_EVENTS * AUDIT_REGIONS]> =
 static AUDIT_DOMAIN_ARENA: StaticCell<[u16; MAX_TASKS * AUDIT_REGIONS]> =
     StaticCell::new([0; MAX_TASKS * AUDIT_REGIONS]);
 
-/// DG-3：host 测试的审计域覆盖（`u32::MAX` = 跟随当前任务）。
+// Test overrides are local to the host test thread; one capacity test must
+// not change another test's production admission domain.
 #[cfg(test)]
-static TEST_AUDIT_DOMAIN: core::sync::atomic::AtomicU32 =
-    core::sync::atomic::AtomicU32::new(u32::MAX);
+std::thread_local! {
+    static TEST_AUDIT_DOMAIN: core::cell::Cell<Option<u32>> = const { core::cell::Cell::new(None) };
+}
 
 /// 串行化修改域覆盖的测试，避免并行 host 测试互相影响。
 #[cfg(test)]
@@ -641,16 +642,12 @@ pub(crate) fn audit_domain_test_lock() -> std::sync::MutexGuard<'static, ()> {
 
 #[cfg(test)]
 fn test_audit_domain() -> Option<u32> {
-    let value = TEST_AUDIT_DOMAIN.load(core::sync::atomic::Ordering::Relaxed);
-    (value != u32::MAX).then_some(value)
+    TEST_AUDIT_DOMAIN.get()
 }
 
 #[cfg(test)]
 pub(crate) fn set_test_audit_domain(domain: Option<u32>) {
-    TEST_AUDIT_DOMAIN.store(
-        domain.unwrap_or(u32::MAX),
-        core::sync::atomic::Ordering::Relaxed,
-    );
+    TEST_AUDIT_DOMAIN.set(domain);
 }
 
 /// 测试守卫：在作用域内把审计域固定为内核域 0（只受全局 fail-stop 上限），
@@ -5535,8 +5532,7 @@ impl BootstrapState {
             return Err(ExcError::Full);
         }
         let payload = exc_notification_payload(source_id, kind);
-        self.audit
-            .append(AuditEvent::ExceptionRaised { source_id, kind });
+        self.audit_append(AuditEvent::ExceptionRaised { source_id, kind });
         let mut delivered = 0;
         let mut pending = 0;
         let mut first_message_id = 0;
@@ -6244,8 +6240,7 @@ impl BootstrapState {
         // STAB-3：已撤销的失效身份没有活动位置，也不重复产生 drop 事件。
         if !self.retired_capability(entry.cap) {
             self.positions.remove(entry.cap);
-            self.audit
-                .append(AuditEvent::CapabilityDropped { cap: entry.cap });
+            self.audit_append(AuditEvent::CapabilityDropped { cap: entry.cap });
         }
         self.audit_append(AuditEvent::NsUnmounted {
             ns,
@@ -7170,8 +7165,7 @@ impl BootstrapState {
         }
         for revoked_cap in revoked[..revoked_count].iter().copied() {
             self.retire_capability(revoked_cap);
-            self.audit
-                .append(AuditEvent::CapabilityRevoked { cap: revoked_cap });
+            self.audit_append(AuditEvent::CapabilityRevoked { cap: revoked_cap });
         }
         self.commit_gate_cap_loss(gate_loss);
         Ok(())
@@ -7310,27 +7304,32 @@ impl BootstrapState {
     /// `AuditFull` 且状态不变（§6.5 先验证后原子提交）。容量不足时调度会显式失败，
     /// 不静默丢弃事件。
     fn audit_transition(&mut self, task_id: u32, status: TaskStatus) {
-        self.audit
-            .append(AuditEvent::TaskStateChanged { task_id, status });
+        self.audit_append(AuditEvent::TaskStateChanged { task_id, status });
     }
 
     /// §8.4 步骤 3 + §13.1：`Ready → Running` 并追加 `TaskStateChanged`。
     pub fn schedule_task(&mut self, task_id: u32) -> Result<(), TaskError> {
-        if self.gate_audit_diagnostic().is_some() || !self.audit_can_append(1) {
+        if self.gate_audit_diagnostic().is_some() || !self.audit_can_append_kernel(1) {
             return Err(TaskError::AuditFull);
         }
         self.tasks.schedule(task_id)?;
-        self.audit_transition(task_id, TaskStatus::Running);
+        self.audit_append_kernel(AuditEvent::TaskStateChanged {
+            task_id,
+            status: TaskStatus::Running,
+        });
         Ok(())
     }
 
     /// §8.4 + §13.1：`Running → Ready`（协作让出）并追加 `TaskStateChanged`。
     pub fn yield_task(&mut self, task_id: u32) -> Result<(), TaskError> {
-        if self.gate_audit_diagnostic().is_some() || !self.audit_can_append(1) {
+        if self.gate_audit_diagnostic().is_some() || !self.audit_can_append_kernel(1) {
             return Err(TaskError::AuditFull);
         }
         self.tasks.yield_task(task_id)?;
-        self.audit_transition(task_id, TaskStatus::Ready);
+        self.audit_append_kernel(AuditEvent::TaskStateChanged {
+            task_id,
+            status: TaskStatus::Ready,
+        });
         Ok(())
     }
 
@@ -7515,7 +7514,8 @@ impl BootstrapState {
         }
         let map = |phys: u64| crate::mem::phys_to_virt(phys, phys_offset);
         // ---- 成功动作 2：新地址空间 + 代码页 ----
-        let root = crate::frames::allocate_table_frame().map_err(|_| TaskCreateError::NoMemory)?;
+        let root = crate::frames::allocate_table_frame_for(new_id)
+            .map_err(|_| TaskCreateError::NoMemory)?;
         let mut fresh_tables = [0u64; 4];
         let mut fresh_count = 0usize;
         let rollback = |fresh_tables: &[u64; 4], fresh_count: usize| {
@@ -7545,7 +7545,7 @@ impl BootstrapState {
                 root,
                 va,
                 map,
-                || match crate::frames::allocate_table_frame() {
+                || match crate::frames::allocate_table_frame_for(new_id) {
                     Ok(table) => {
                         if alloc_count < fresh_tables.len() {
                             fresh_tables[alloc_count] = table;
@@ -7825,7 +7825,7 @@ impl BootstrapState {
                         gate_audit::Operation::Destroy,
                     )
                     .is_err())
-            || !self.audit_can_append(cost)
+            || !self.audit_can_append_kernel(cost)
         {
             return Err(TaskError::AuditFull);
         }
@@ -9141,7 +9141,7 @@ impl BootstrapState {
         }
         let mut tables = [0u64; crate::frames::MAX_TABLE_FRAMES];
         for index in 0..needed {
-            match crate::frames::allocate_table_frame() {
+            match crate::frames::allocate_table_frame_for(self.task_domain(task_id)) {
                 Ok(frame) => tables[index] = frame,
                 Err(_) => {
                     for frame in &tables[..index] {
@@ -11310,10 +11310,7 @@ impl BootstrapState {
         if pages == 0 || pages > MAX_EXEC_IMAGE_FRAMES {
             return Err(MemsegError::CapacityExceeded);
         }
-        if !self
-            .audit
-            .can_append(4 + 2 * self.private_exec_segments.count_ones() as usize)
-        {
+        if !self.audit_can_append(4 + 2 * self.private_exec_segments.count_ones() as usize) {
             return Err(MemsegError::AuditFull);
         }
         let id = self
@@ -11404,10 +11401,7 @@ impl BootstrapState {
         if self.segment_property(id, |s| s.creator) != Some(caller) {
             return Err(MemsegError::InvalidTask);
         }
-        if !self
-            .audit
-            .can_append(4 + 2 * self.private_exec_segments.count_ones() as usize)
-        {
+        if !self.audit_can_append(4 + 2 * self.private_exec_segments.count_ones() as usize) {
             return Err(MemsegError::AuditFull);
         }
         Ok(())
@@ -11580,10 +11574,7 @@ impl BootstrapState {
             return Err(ThreadError::Busy);
         }
         let (caps, self_caps) = self.fork_cap_count(caller);
-        if !self
-            .audit
-            .can_append(2 * caps + self_caps + if managed { 40 } else { 4 })
-        {
+        if !self.audit_can_append(2 * caps + self_caps + if managed { 40 } else { 4 }) {
             return Err(ThreadError::AuditFull);
         }
         let space = self.space_of(caller);
@@ -11641,9 +11632,7 @@ impl BootstrapState {
     pub fn check_prepared_fork(&self, parent: u32) -> Result<(), ThreadError> {
         self.check_fork(parent)?;
         let (caps, self_caps) = self.fork_cap_count(parent);
-        if !self
-            .audit
-            .can_append(2 * caps + self_caps + 6 + FORK_ABORT_AUDIT_BUDGET)
+        if !self.audit_can_append(2 * caps + self_caps + 6 + FORK_ABORT_AUDIT_BUDGET)
             || caps + 2 > self.slots.normal_free_count()
             || self.cap_history_count + caps + 2 > MAX_CAPABILITY_HISTORY
             || self.next_cap_id.checked_add((caps + 2) as u32).is_none()
@@ -11892,8 +11881,7 @@ impl BootstrapState {
             }
         }
         self.retire_capability(self_root);
-        self.audit
-            .append(AuditEvent::CapabilityDropped { cap: self_root });
+        self.audit_append(AuditEvent::CapabilityDropped { cap: self_root });
         self.audit_append(AuditEvent::TaskCreated {
             task_id: new_id,
             generation: self.tasks.find(new_id).expect("created task").generation,
@@ -12152,10 +12140,7 @@ impl BootstrapState {
         cap: Handle,
     ) -> Result<SignalOutcome, WaitError> {
         let id = self.wait_cap(caller, cap, Right::WaitSignal)?;
-        if !self
-            .audit
-            .can_append(1 + self.wait_objects.find(id).map_or(0, |o| o.waiter_count))
-        {
+        if !self.audit_can_append(1 + self.wait_objects.find(id).map_or(0, |o| o.waiter_count)) {
             return Err(WaitError::AuditFull);
         }
         let mut object = self.wait_objects.find(id).ok_or(WaitError::TargetDead)?;
@@ -12495,8 +12480,7 @@ impl BootstrapState {
     pub fn wait_object_destroy(&mut self, caller: u32, cap: Handle) -> Result<WaitWake, WaitError> {
         let id = self.wait_cap(caller, cap, Right::WaitDestroy)?;
         if !self
-            .audit
-            .can_append(1 + self.wait_objects.find(id).map_or(0, |o| o.waiter_count))
+            .audit_can_append_kernel(1 + self.wait_objects.find(id).map_or(0, |o| o.waiter_count))
         {
             return Err(WaitError::AuditFull);
         }
@@ -16488,6 +16472,23 @@ mod tests {
         // 任务 2 取走域 3 发给它的消息后，域 3 的计数下降。
         state.receive_message(2).expect("receive");
         assert_eq!(state.space_queued_messages(state.space_of(3)), 0);
+        // Two domains can genuinely fill the shared table. A third domain's
+        // remaining quota cannot make space: this is a global failure, not an
+        // isolation success. Releasing a global slot restores its admission.
+        for index in 0..MAX_QUEUED_MESSAGES_PER_SPACE {
+            state.send_message(3, 2, cap_3_to_2, index as u64).unwrap();
+        }
+        state.create_task(4).unwrap();
+        let third = state
+            .mint_root_capability(4, rights("TaskSend"), ObjectRef::Task(2))
+            .unwrap();
+        assert_eq!(state.ipc.count, super::MAX_MESSAGES);
+        assert_eq!(state.space_queued_messages(4), 0);
+        assert_eq!(state.send_message(4, 2, third, 0), Err(IpcError::QueueFull));
+        assert_eq!(state.ipc.count, super::MAX_MESSAGES);
+        state.receive_message(2).unwrap();
+        state.send_message(4, 2, third, 0).unwrap();
+        assert_eq!(state.space_queued_messages(4), 1);
     }
 
     /// STAB-4f：单个能力空间拥有的共享 Segment 物理帧上限。

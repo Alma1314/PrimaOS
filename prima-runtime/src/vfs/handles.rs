@@ -3,7 +3,7 @@
 
 use super::{self as fs, AccessMode, NodeId, NodeKind, OpenFlags, Storage, VfsError};
 
-/// 表内句柄；仅是服务内部索引，不是 Capability，也不提供跨客户端授权。
+/// 客户端局部句柄；服务按认证 owner 解析，不是 Capability 或全局表索引。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HandleId(pub usize);
 
@@ -42,6 +42,7 @@ struct OpenFile {
     access: AccessMode,
     append: bool,
     owners: u32,
+    handles: [usize; 32],
 }
 
 /// 固定容量、无分配的打开文件表。一个表项对应一个打开对象；dup 的 fd 别名由
@@ -49,6 +50,7 @@ struct OpenFile {
 pub struct OpenFiles<const N: usize> {
     files: [Option<OpenFile>; N],
     owner: u8,
+    owner_limit: usize,
 }
 
 impl<const N: usize> Default for OpenFiles<N> {
@@ -59,9 +61,16 @@ impl<const N: usize> Default for OpenFiles<N> {
 
 impl<const N: usize> OpenFiles<N> {
     pub const fn new() -> Self {
+        Self::with_owner_limit(N)
+    }
+
+    /// Service policy, applied before any create/truncate side effect. Shared
+    /// OFDs count once for each holder, independently of fd aliases.
+    pub const fn with_owner_limit(owner_limit: usize) -> Self {
         Self {
             files: [None; N],
             owner: 0,
+            owner_limit,
         }
     }
 
@@ -88,8 +97,12 @@ impl<const N: usize> OpenFiles<N> {
         {
             return Err(VfsError::Invalid);
         }
+        if self.owner_len(from) > self.owner_limit {
+            return Err(VfsError::TooManyOpen);
+        }
         for file in self.files.iter_mut().flatten() {
             if file.owners & (1 << from) != 0 {
+                file.handles[to as usize] = file.handles[from as usize];
                 file.owners |= 1 << to;
             }
         }
@@ -108,17 +121,39 @@ impl<const N: usize> OpenFiles<N> {
         self.files.iter().flatten().count()
     }
 
+    pub fn owner_len(&self, owner: u8) -> usize {
+        self.files
+            .iter()
+            .flatten()
+            .filter(|file| owner < 32 && file.owners & (1 << owner) != 0)
+            .count()
+    }
+
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
-    fn get(&self, id: HandleId) -> Result<OpenFile, VfsError> {
+    // ponytail: the live service has nine entries; add an index only if larger
+    // tables make this per-operation scan significant.
+    fn slot(&self, id: HandleId) -> Result<usize, VfsError> {
         self.files
-            .get(id.0)
-            .copied()
-            .flatten()
-            .filter(|file| file.owners & (1 << self.owner) != 0)
+            .iter()
+            .position(|file| {
+                file.as_ref().is_some_and(|file| {
+                    file.owners & (1 << self.owner) != 0
+                        && file.handles[self.owner as usize] == id.0
+                })
+            })
             .ok_or(VfsError::BadHandle)
+    }
+
+    fn get(&self, id: HandleId) -> Result<&OpenFile, VfsError> {
+        Ok(self.files[self.slot(id)?].as_ref().unwrap())
+    }
+
+    fn get_mut(&mut self, id: HandleId) -> Result<&mut OpenFile, VfsError> {
+        let slot = self.slot(id)?;
+        Ok(self.files[slot].as_mut().unwrap())
     }
 
     /// 先预留表容量，再调用可能 create/truncate 的后端；表满无文件系统副作用。
@@ -141,6 +176,12 @@ impl<const N: usize> OpenFiles<N> {
         path: &[u8],
         flags: OpenFlags,
     ) -> Result<(HandleId, FileInfo), VfsError> {
+        if self.owner_len(self.owner) >= self.owner_limit {
+            return Err(VfsError::TooManyOpen);
+        }
+        let handle = (0..self.owner_limit.min(N))
+            .find(|id| self.slot(HandleId(*id)).is_err())
+            .ok_or(VfsError::TooManyOpen)?;
         let index = self
             .files
             .iter()
@@ -150,14 +191,17 @@ impl<const N: usize> OpenFiles<N> {
         let mut node = opened.node;
         node.open_refs = node.open_refs.checked_add(1).ok_or(VfsError::TooManyOpen)?;
         fs::write_node(storage, opened.id, &node)?;
+        let mut handles = [0; 32];
+        handles[self.owner as usize] = handle;
         self.files[index] = Some(OpenFile {
             node: opened.id,
             offset: 0,
             access: flags.access,
             append: flags.append,
             owners: 1 << self.owner,
+            handles,
         });
-        Ok((HandleId(index), FileInfo::new(opened.id, &node)))
+        Ok((HandleId(handle), FileInfo::new(opened.id, &node)))
     }
 
     pub fn info<S: Storage>(&self, storage: &mut S, id: HandleId) -> Result<FileInfo, VfsError> {
@@ -177,7 +221,7 @@ impl<const N: usize> OpenFiles<N> {
             return Err(VfsError::BadHandle);
         }
         let count = fs::read(storage, &node, file.offset, out)?;
-        self.files[id.0].as_mut().unwrap().offset += count as u64;
+        self.get_mut(id)?.offset += count as u64;
         Ok(count)
     }
 
@@ -193,7 +237,7 @@ impl<const N: usize> OpenFiles<N> {
             return Err(VfsError::BadHandle);
         }
         let count = fs::dir_bytes(storage, file.node, file.offset, out)?;
-        self.files[id.0].as_mut().unwrap().offset += count as u64;
+        self.get_mut(id)?.offset += count as u64;
         Ok(count)
     }
 
@@ -218,7 +262,7 @@ impl<const N: usize> OpenFiles<N> {
         };
         let count = fs::write(storage, file.node, &mut node, offset, bytes)?;
         if count != 0 {
-            self.files[id.0].as_mut().unwrap().offset = offset + count as u64;
+            self.get_mut(id)?.offset = offset + count as u64;
         }
         Ok(count)
     }
@@ -249,7 +293,7 @@ impl<const N: usize> OpenFiles<N> {
             .checked_add_signed(offset)
             .filter(|next| *next <= limit)
             .ok_or(VfsError::Invalid)?;
-        self.files[id.0].as_mut().unwrap().offset = next;
+        self.get_mut(id)?.offset = next;
         Ok(next)
     }
 
@@ -308,10 +352,11 @@ impl<const N: usize> OpenFiles<N> {
 
     /// 更新镜像成功后才释放表项；I/O 失败可重试，不让槽位提前复用。
     pub fn close<S: Storage>(&mut self, storage: &mut S, id: HandleId) -> Result<(), VfsError> {
-        let file = self.get(id)?;
+        let index = self.slot(id)?;
+        let file = self.files[index].as_ref().unwrap();
         let remaining = file.owners & !(1 << self.owner);
         if remaining != 0 {
-            self.files[id.0].as_mut().unwrap().owners = remaining;
+            self.files[index].as_mut().unwrap().owners = remaining;
             return Ok(());
         }
         let mut node = fs::read_node(storage, file.node)?;
@@ -322,15 +367,18 @@ impl<const N: usize> OpenFiles<N> {
             node.data = 0;
         }
         fs::write_node(storage, file.node, &node)?;
-        self.files[id.0] = None;
+        self.files[index] = None;
         Ok(())
     }
 
     /// 显式会话清理；首个 I/O 错误后保留剩余表项供重试。
     pub fn close_all<S: Storage>(&mut self, storage: &mut S) -> Result<(), VfsError> {
         for index in 0..N {
-            if self.files[index].is_some_and(|file| file.owners & (1 << self.owner) != 0) {
-                self.close(storage, HandleId(index))?;
+            if let Some(file) = self.files[index]
+                .as_ref()
+                .filter(|file| file.owners & (1 << self.owner) != 0)
+            {
+                self.close(storage, HandleId(file.handles[self.owner as usize]))?;
             }
         }
         Ok(())

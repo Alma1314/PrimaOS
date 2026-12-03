@@ -48,6 +48,9 @@ pub const SEG_SPIN2_DATA: u32 = 14;
 /// 以 `NoMemory` 失败，协商与 `done` 均不产出。该表是全局帧注册表的一块静态数组，不占
 /// `BootstrapState` 空间。
 pub const MAX_TABLE_FRAMES: usize = 256;
+/// DG-3: actual root + intermediate table frames per capability space.
+/// Shared supervisor tables stay in domain 0; a private COW root pays again.
+pub const MAX_TABLE_FRAMES_PER_SPACE: usize = MAX_TABLE_FRAMES / 2;
 /// 活动 Segment 的容量上限（image + 平台 bring-up 各区域 + 用户创建 Segment）。
 ///
 /// SPEC-106：从 32 提到 **48**，与 `bootstrap::MAX_SEGMENT_OBJECTS` 对齐——S4-D3 的三个基础
@@ -149,6 +152,7 @@ pub struct FrameRegistry {
     image_count: usize,
     segment_frames: usize,
     table_frames: [u64; MAX_TABLE_FRAMES],
+    table_spaces: [u32; MAX_TABLE_FRAMES],
     table_count: usize,
     /// 非 image 数据帧的 `(frame, segment_label)` 归属表（逐帧 owner 查询与不交性判定）。
     ///
@@ -192,6 +196,7 @@ impl FrameRegistry {
             image_count: 0,
             segment_frames: 0,
             table_frames: [0; MAX_TABLE_FRAMES],
+            table_spaces: [0; MAX_TABLE_FRAMES],
             table_count: 0,
             owner_slice: None,
             owner_count: 0,
@@ -306,11 +311,27 @@ impl FrameRegistry {
 
     /// 取一帧作为**保留页表帧**（W6：未映射进活动 Segment 的页表帧）。
     pub fn allocate_table_frame(&mut self) -> Result<u64, FrameError> {
-        if self.table_count == MAX_TABLE_FRAMES {
+        self.allocate_table_frame_for(0)
+    }
+
+    pub fn space_table_frames(&self, space: u32) -> usize {
+        self.table_spaces[..self.table_count]
+            .iter()
+            .filter(|owner| **owner == space)
+            .count()
+    }
+
+    /// Admission and the ownership snapshot share the registry lock. No frame
+    /// is taken on rejection; rollback/reclamation removes the same record.
+    pub fn allocate_table_frame_for(&mut self, space: u32) -> Result<u64, FrameError> {
+        if self.table_count == MAX_TABLE_FRAMES
+            || (space != 0 && self.space_table_frames(space) >= MAX_TABLE_FRAMES_PER_SPACE)
+        {
             return Err(FrameError::CapacityExceeded);
         }
         let frame = self.alloc.allocate().map_err(|_| FrameError::NoFrame)?;
         self.table_frames[self.table_count] = frame;
+        self.table_spaces[self.table_count] = space;
         self.table_count += 1;
         Ok(frame)
     }
@@ -352,6 +373,7 @@ impl FrameRegistry {
             .map_err(|_| FrameError::NotOwned)?;
         for shift in index..self.table_count - 1 {
             self.table_frames[shift] = self.table_frames[shift + 1];
+            self.table_spaces[shift] = self.table_spaces[shift + 1];
         }
         self.table_count -= 1;
         Ok(())
@@ -531,6 +553,10 @@ pub fn allocate_table_frame() -> Result<u64, FrameError> {
     with_registry(|registry| registry.allocate_table_frame())
 }
 
+pub fn allocate_table_frame_for(space: u32) -> Result<u64, FrameError> {
+    with_registry(|registry| registry.allocate_table_frame_for(space))
+}
+
 /// 关闭某 Segment 的归属标签（帧须已全部归还）。
 pub fn close_segment(id: u32) -> Result<(), FrameError> {
     with_registry(|registry| registry.close_segment(id))
@@ -580,10 +606,116 @@ pub fn witness() -> Result<FrameWitness, FrameError> {
     with_registry(|registry| Ok(registry.witness()))
 }
 
+/// Guest-only allocation pressure. Reservations are never linked into a page
+/// table, so they can be returned immediately without a TLB retirement ticket.
+#[cfg(feature = "shootdown-probe")]
+pub fn probe_table_quota(space: u32, other_space: u32) -> Result<u32, &'static str> {
+    with_registry(|registry| {
+        let before = registry.witness();
+        let mut frames = [0; MAX_TABLE_FRAMES_PER_SPACE];
+        let count = MAX_TABLE_FRAMES_PER_SPACE - registry.space_table_frames(space);
+        if count == 0 || space == other_space || space == 0 || other_space == 0 {
+            return Err(FrameError::ConservationViolation);
+        }
+        for frame in &mut frames[..count] {
+            *frame = registry.allocate_table_frame_for(space)?;
+        }
+        if registry.allocate_table_frame_for(space) != Err(FrameError::CapacityExceeded) {
+            return Err(FrameError::ConservationViolation);
+        }
+        let other = registry.allocate_table_frame_for(other_space)?;
+        registry.release_table_frame(other)?;
+        registry.release_table_frame(frames[0])?;
+        frames[0] = registry.allocate_table_frame_for(space)?;
+        for frame in &frames[..count] {
+            registry.release_table_frame(*frame)?;
+        }
+        if registry.witness() != before {
+            return Err(FrameError::ConservationViolation);
+        }
+        Ok(1)
+    })
+    .map_err(|_| "table-quota")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use bootloader_api::info::{MemoryRegion, MemoryRegionKind};
+
+    #[test]
+    fn table_quota_rolls_back_partial_mapping_and_reconciles_after_unmap() {
+        use crate::test_support::{Page, PagePool};
+        use crate::vspace;
+        use std::cell::RefCell;
+        let count = MAX_TABLE_FRAMES + 4;
+        let pages: Vec<Page> = (0..count).map(|_| Page::zeroed()).collect();
+        let start = pages[0].addr();
+        let mut image = PagePool::new();
+        let image = image.alloc().unwrap();
+        let regions = [MemoryRegion {
+            start,
+            end: start + count as u64 * 4096,
+            kind: MemoryRegionKind::Usable,
+        }];
+        let inventory = FrameInventory {
+            usable_frames: count,
+            image_frames: 1,
+            free_frames: count,
+            usable_regions: 1,
+            kernel_phys_start: image,
+            kernel_phys_end: image + 4096,
+        };
+        let alloc = FreeFrameAllocator::from_regions(&regions, image, image + 4096).unwrap();
+        let registry = RefCell::new(FrameRegistry::new(&inventory, alloc).unwrap());
+        let root = registry.borrow_mut().allocate_table_frame_for(2).unwrap();
+        let fillers: Vec<_> = (1..MAX_TABLE_FRAMES_PER_SPACE - 1)
+            .map(|_| registry.borrow_mut().allocate_table_frame_for(2).unwrap())
+            .collect();
+        let before = registry.borrow().witness();
+        let map_page = |root, space| {
+            vspace::map_4k(
+                root,
+                vspace::VSPACE_VA,
+                |p| p,
+                || registry.borrow_mut().allocate_table_frame_for(space).ok(),
+                image,
+                false,
+                true,
+                |frame| registry.borrow_mut().release_table_frame(frame).unwrap(),
+            )
+        };
+        // One slot remains in domain 2, but a fresh path needs three: no PTE
+        // or frame ownership change survives the partially allocated batch.
+        assert_eq!(map_page(root, 2), Err(vspace::VspaceError::NoFrame));
+        assert_eq!(registry.borrow().witness(), before);
+        assert!(vspace::leaf_phys_or_none(root, vspace::VSPACE_VA, |p| p).is_none());
+        let other = registry.borrow_mut().allocate_table_frame_for(3).unwrap();
+        map_page(other, 3).unwrap();
+        assert_eq!(registry.borrow().space_table_frames(3), 4);
+        for frame in fillers {
+            registry.borrow_mut().release_table_frame(frame).unwrap();
+        }
+        map_page(root, 2).unwrap();
+        for (root, space) in [(root, 2), (other, 3)] {
+            vspace::unmap_4k(
+                root,
+                vspace::VSPACE_VA,
+                |p| p,
+                |frame| {
+                    registry.borrow_mut().release_table_frame(frame).unwrap();
+                    Ok(())
+                },
+            )
+            .unwrap();
+            assert_eq!(registry.borrow().space_table_frames(space), 1);
+            registry.borrow_mut().release_table_frame(root).unwrap();
+            assert_eq!(registry.borrow().space_table_frames(space), 0);
+        }
+        assert_eq!(registry.borrow().witness().free, count as u64);
+        assert!(registry.borrow().check_conservation().is_ok());
+        assert!(registry.borrow().check_disjoint().is_ok());
+    }
 
     /// 两块 Usable（共 6 帧）+ 镜像 2 帧：universe = 8。
     fn regions() -> [MemoryRegion; 3] {

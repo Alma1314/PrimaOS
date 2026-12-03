@@ -4,7 +4,7 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-12-03
+updated: 2026-12-04
 ---
 
 # Reports 索引
@@ -15,6 +15,7 @@ updated: 2026-12-03
 
 | 日期 | 报告/链入口 |
 |---|---|
+| 2026-12-04 | [DG-3 会话/OFD、页表帧与审计准入后继](2026-12-04-dg3-remaining-quotas.md) |
 | 2026-12-03 | [DG-3-1 审计域预算与内核保留（方案 A 首片）](2026-12-03-dg3-audit-domain-budget.md) |
 | 2026-12-03 | [DG-2 完整撤销的完成点、结算与重启重新授权](2026-12-03-dg2-complete-revocation.md) |
 | 2026-12-03 | [DG-1 统一时间基座、TLB 期限与注入模型](2026-12-03-dg1-time-base.md) |

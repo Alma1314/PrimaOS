@@ -69,6 +69,33 @@ impl BootstrapState {
         owner: u64,
         operation: Operation,
     ) -> Result<(), completion::Error> {
+        self.preflight_gate_audit_global(required, owner, operation)?;
+        // Existing requests must still be delivered, completed and reclaimed.
+        // New work cannot consume either the other-user margin or kernel reserve.
+        if matches!(
+            operation,
+            Operation::Complete
+                | Operation::Release
+                | Operation::Destroy
+                | Operation::Deliver
+                | Operation::Terminate
+        ) || self.audit_can_append(required)
+        {
+            Ok(())
+        } else {
+            Err(completion::Error::AuditFull)
+        }
+    }
+
+    /// Also used at native adapter entry, before decoding whether the call
+    /// admits new work or settles an existing request. Only global exhaustion
+    /// latches the terminal diagnostic.
+    pub(crate) fn preflight_gate_audit_global(
+        &mut self,
+        required: usize,
+        owner: u64,
+        operation: Operation,
+    ) -> Result<(), completion::Error> {
         if self.gate_audit_diagnostic().is_some() {
             return Err(completion::Error::AuditFull);
         }
@@ -112,6 +139,43 @@ fn enforce_diagnostic(diagnostic: Option<Diagnostic>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn real_domain_exhaustion_preserves_other_user_progress_and_pending_completion() {
+        let _domain = KernelAuditDomain::enter();
+        set_test_audit_domain(Some(2));
+        let mut state = super::super::completion::tests::state();
+        let wait = state.reserve_completion_wait(2).unwrap();
+        let ticket = state.block_completion_wait(wait).unwrap();
+        // Use the live rejection path, with genuine events and matching totals.
+        while state.gate_control_rejected(2, 0, [0; 6], 0).is_ok() {}
+        assert_eq!(state.audit.domain_used(2), AUDIT_DOMAIN_LIMIT);
+        assert_eq!(
+            state.preflight_gate_audit(1, 0, Operation::Trap),
+            Err(completion::Error::AuditFull)
+        );
+        assert!(state.gate_audit_diagnostic().is_none());
+        let before = state.audit.count;
+        set_test_audit_domain(Some(3));
+        state.gate_control_rejected(3, 0, [0; 6], 0).unwrap();
+        assert_eq!(state.audit.count, before + 1);
+        while state.gate_control_rejected(3, 0, [0; 6], 0).is_ok() {}
+        assert_eq!(state.audit.count, MAX_AUDIT_EVENTS - AUDIT_KERNEL_RESERVE);
+        assert!(state.gate_audit_diagnostic().is_none());
+        // Work accepted before the quota boundary can still settle and release.
+        set_test_audit_domain(Some(2));
+        state.complete_completion_wait(ticket).unwrap();
+        state.release_completion_wait(wait).unwrap();
+        state.destroy_task(2).unwrap();
+        assert!(state.completion_waits_well_formed());
+        assert!(state.gate_audit_diagnostic().is_none());
+        let remaining = MAX_AUDIT_EVENTS - state.audit.count;
+        assert_eq!(
+            state.preflight_gate_audit_global(remaining + 1, 0, Operation::Control),
+            Err(completion::Error::AuditFull)
+        );
+        assert!(state.gate_audit_diagnostic().is_some());
+    }
 
     #[test]
     fn stop_controller_takes_the_terminal_path_and_instances_are_isolated() {

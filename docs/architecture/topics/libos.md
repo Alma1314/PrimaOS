@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-02
+updated: 2026-12-04
 ---
 
 # LibOS 布局、personality 边界与验证入口
@@ -97,3 +97,11 @@ Linux/Windows personality 分离，复用授权 Store；格式切换不自动扩
 - Windows 尚无参考 Windows 差分；M2 已有真实 DLL 导出、M3 有多模块原型，不能推出真实应用兼容。WIN-D3b/D4 的方向与 v1 契约已决，运行期 TEB/TLS、完整 M2/M3 及其余冻结项仍按阻断处置和报告处理。
 - Linux 现有限制以 profile v1 和阶段 7 报告为准；未修改动态 ELF 与完整 POSIX 不在本主题承诺内。
 - 本页是布局与路由，不是实现状态或签署证据；新增 personality 先写规格与冻结门，再动 crate，并保留旧 QEMU 事件或逐条登记变化。
+
+## DG-3 现有资源配额后继
+
+[契约](../../superpowers/specs/2026-12-03-dg3-quota-audit.md)与
+[本次报告](../../superpowers/reports/2026-12-04-dg3-remaining-quotas.md)补会话/OFD
+客户端配额、按域页表帧及审计准入漏接；OFD 为每 Process 客户端 8/全局 9，
+页表帧为每域 128/全局 256，审计单域 14336/用户合计 15360/全局 16384。
+未实现 CPU 时间与设备计量、跨 Process 共享域聚合或审计可信导出；不签署 7-C。

@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-03
+updated: 2026-12-04
 ---
 
 # 页帧、映射、TLB 与 COW
@@ -129,3 +129,11 @@ clone_root_cow 的构造/写保护/同步刷新顺序，分配失败回收、NX 
 内存原语不承担 Gate 请求授权/Task 代次检查，G1–G3 与服务接线仍待完成。
 测试见 [vspace.rs](../../../kernel/src/vspace.rs) 与
 [W9 跨页 COW 探针](../../../libos/linux/c/stage5_sigaction.c)。
+
+## DG-3 现有资源配额后继
+
+[契约](../../superpowers/specs/2026-12-03-dg3-quota-audit.md)与
+[本次报告](../../superpowers/reports/2026-12-04-dg3-remaining-quotas.md)补会话/OFD
+客户端配额、按域页表帧及审计准入漏接；OFD 为每 Process 客户端 8/全局 9，
+页表帧为每域 128/全局 256，审计单域 14336/用户合计 15360/全局 16384。
+未实现 CPU 时间与设备计量、跨 Process 共享域聚合或审计可信导出；不签署 7-C。

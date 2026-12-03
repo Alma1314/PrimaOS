@@ -525,8 +525,12 @@ pub const fn pack_net_reply(op: u64, handle: u64, status: u64, data: u64) -> u64
         | (data & SERVICE_NET_ARG_MASK)
 }
 
-/// M4/M8：同时打开的文件/目录服务端句柄上限（服务端 fd 3..10）。
-pub const SERVICE_FILE_HANDLES: usize = 8;
+/// DG-3: global OFD slots. Wire handles remain client-local fd 3..10.
+pub const SERVICE_FILE_HANDLES: usize = 9;
+/// Preserve the frozen eight-handle client contract and leave a global slot
+/// for another owner. This also bounds the C adapter EXE1 handle arrays.
+pub const SERVICE_FILE_HANDLES_PER_OWNER: usize = 8;
+const _: () = assert!(SERVICE_FILE_HANDLES_PER_OWNER < SERVICE_FILE_HANDLES);
 
 /// M10：C 任务向服务管理器申请 arena Segment 的派生映射授权。
 ///

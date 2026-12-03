@@ -116,6 +116,7 @@ pub struct Witness {
     pub cap_quota: u32,
     pub task_quota: u32,
     pub queue_quota: u32,
+    pub table_quota: u32,
     /// DG-1：时间源已校准，等待由物理截止而非迭代上限返回未确认。
     pub ack_deadline: u32,
 }
@@ -137,6 +138,7 @@ pub fn evidence_ok(w: &Witness) -> bool {
         && w.cap_quota == 1
         && w.task_quota == 1
         && w.queue_quota == 1
+        && w.table_quota == 1
         && w.ack_deadline == 1
 }
 
@@ -770,6 +772,14 @@ pub fn run(offset: u64) -> Result<Witness, &'static str> {
     let (queue_filled, queue_isolated, queue_recovered) =
         bootstrap::probe_queue_quota(bootstrap::INIT_TASK_ID)?;
     let queue_quota = queue_filled & queue_isolated & queue_recovered;
+    let (space, other_space) = bootstrap::gate::with_state(|state| {
+        Ok((
+            state.task_domain(bootstrap::INIT_TASK_ID),
+            state.task_domain(made2.task_id),
+        ))
+    })
+    .map_err(|_| "table-quota-domain")?;
+    let table_quota = crate::frames::probe_table_quota(space, other_space)?;
 
     let rounds = aps;
     Ok(Witness {
@@ -791,6 +801,7 @@ pub fn run(offset: u64) -> Result<Witness, &'static str> {
         cap_quota,
         task_quota,
         queue_quota,
+        table_quota,
         ack_deadline,
     })
 }
