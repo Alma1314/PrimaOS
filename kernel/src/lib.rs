@@ -48,6 +48,7 @@ pub mod stop;
 pub mod syscall;
 #[cfg(test)]
 pub mod test_support;
+pub mod time;
 pub mod tlb;
 #[cfg(feature = "tlb-probe")]
 pub mod tlb_probe;

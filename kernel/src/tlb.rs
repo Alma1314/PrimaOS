@@ -395,6 +395,8 @@ fn publish_wait(mask: u32, base: u64, pages: usize, limit: u32) -> (bool, u64) {
             panic!("tlb shootdown send failed cpu={cpu} ticket={ticket}");
         }
     }
+    // DG-1：时间源已校准时叠加物理截止；未校准时退化为纯迭代 backstop。
+    let mut clock = crate::time::Clock::start();
     let mut spins = 0u32;
     let complete = loop {
         let mut acks = [0u64; MAX_CPUS];
@@ -409,6 +411,11 @@ fn publish_wait(mask: u32, base: u64, pages: usize, limit: u32) -> (bool, u64) {
             break true;
         }
         if spins >= limit {
+            break false;
+        }
+        if let Some(clock) = clock.as_mut()
+            && clock.elapsed_ns() >= crate::time::ACK_DEADLINE_NS
+        {
             break false;
         }
         service_pending();
@@ -510,6 +517,17 @@ pub(crate) fn probe_wait_ack(cpu: usize, ticket: u64, limit: u32) -> bool {
         spins += 1;
     }
     false
+}
+
+/// DG-1：时间源已校准时，以极大迭代上限发布，期望由物理截止返回未确认；
+/// 返回被截断的 ticket。未校准时返回 `None`（调用方不得依赖无限等待）。
+#[cfg(feature = "shootdown-probe")]
+pub(crate) fn probe_deadline(mask: u32, base: u64, pages: usize) -> Option<u64> {
+    if !crate::time::calibrated() || crate::time::Clock::start().is_none() {
+        return None;
+    }
+    let (complete, ticket) = issue_inner(mask, base, pages, u32::MAX);
+    (!complete).then_some(ticket)
 }
 
 /// STAB-1d：不改变 ticket，只重投一次 IPI（重复投递反例）。

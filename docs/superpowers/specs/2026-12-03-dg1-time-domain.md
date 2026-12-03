@@ -2,7 +2,7 @@
 id: design-dg1-time-domain
 kind: specification
 authority: scoped-design-contract
-status: proposal
+status: implemented-with-limits
 lifecycle: current
 updated: 2026-12-03
 ---
@@ -35,8 +35,9 @@ shootdown 协议，而在时间域与期限口径。
 
 ## 时间域定义
 
-- **源**：单个单调计数器（当前为 TSC），经 boot 校准得到 `hz`；不使用 PIT 计数
-  作为期限源（PIT 只用于校准/唤醒）。
+- **源**：TLB 与停核期限使用单个单调计数器（当前为 TSC），经 boot 校准得到
+  `hz`。既有**物理等待**（`expire_physical_waits`）仍以 PIT tick 为期限单位，
+  tick↔ns 映射尚未冻结，属未决项，不得与 TSC 期限混算。
 - **转换**：`mono_now_ns = saturating((cycles - epoch) * 10^9 / hz)`，以 `u128`
   中间量避免溢出；`hz == 0` 或未校准 → `None`（调用方退化为迭代 backstop，
   不得假定时间可用）。
@@ -86,6 +87,22 @@ shootdown 协议，而在时间域与期限口径。
 | DG-1-2 期限接入 | TLB/停核等待改为“确认/物理截止/迭代 backstop”；探针追加期限见证 | `-smp 2/4` 探针证据 |
 | DG-1-3 注入矩阵 | 启动偏移、回退、频率差、idle 唤醒与并发回收矩阵 | QEMU 证据 |
 | DG-1-4 报告 | 命令、结果、失败、限制与阶段输入 | 阶段/报告更新 |
+
+## 实现进度（2026-12-03）
+
+- **DG-1-1**：`kernel/src/time.rs` 落地——`ns_from_cycles` 纯转换（`u128` 中间量；
+  回退/溢出/零频返回 `None`）、`Clock` 单调投影与回退计数、`calibrated`；host
+  4 项模型测试（频率差、启动偏移等价、回退/零频、溢出）通过。
+- **DG-1-2**：TLB `publish_wait` 在已校准镜像叠加 `ACK_DEADLINE_NS` 物理截止，
+  迭代上限保留为 backstop；`shootdown-probe` 启动校准并新增“截止先于确认”用例
+  （迭代上限取 `u32::MAX`，见证 `ack_deadline=1`，`-smp 2/4` 各两轮）。停核
+  `quiesce` 按同口径接入，sched 镜像校准后见证 `deadline=1`、超时负例仍返回
+  EAGAIN（`-smp 2/4` 各两轮；未单独证明由截止而非迭代触发）。
+- **DG-1-3**：宿主模型覆盖回退/溢出/零频/频率差/启动偏移等价；真实 TSC 回退、
+  频率差与每核偏移无法在本机 TCG 注入，保留为未决；idle 唤醒仍走 PIT 物理等待。
+- **DG-1-4**：报告与回归见[实现报告](../reports/2026-12-03-dg1-time-base.md)。
+
+仍开放：tick↔ns 统一、每核偏移校准、真实硬件注入与形式化锁序/期限。
 
 ## 非目标
 

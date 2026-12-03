@@ -2092,6 +2092,8 @@ pub struct StopperrWitness {
     pub victim_idle: u32,
     pub failed: u32,
     pub code: u32,
+    /// DG-1：停核等待在已校准时间源下运行（物理截止已启用）。
+    pub deadline: u32,
 }
 
 impl StopperrWitness {
@@ -2100,6 +2102,7 @@ impl StopperrWitness {
             && self.online >= 2
             && self.victim_cpu == 1
             && self.eagain == 1
+            && self.deadline == 1
             && self.held == 1
             && self.back == 1
             && self.stopped >= 1
@@ -2134,6 +2137,7 @@ pub fn stopperr_witness() -> StopperrWitness {
         victim_idle: ERR_IDLE.load(Ordering::SeqCst),
         failed: ERR_FAIL.load(Ordering::SeqCst),
         code: ERR_CODE.load(Ordering::SeqCst),
+        deadline: u32::from(crate::time::calibrated()),
     }
 }
 

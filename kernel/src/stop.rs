@@ -196,6 +196,8 @@ pub(crate) fn quiesce(members: u32, limit: u32) -> bool {
     let self_cpu = crate::cpu::local::current_index();
     let cpus = crate::tlb::online_mask() & !(1u32 << self_cpu);
     let ticket = request_members(cpus, members);
+    // DG-1：时间源可用时叠加物理截止；未校准退化为纯迭代 backstop。
+    let mut clock = crate::time::Clock::start();
     let mut spins = 0u32;
     let result = loop {
         let mut busy = 0u32;
@@ -219,6 +221,11 @@ pub(crate) fn quiesce(members: u32, limit: u32) -> bool {
             }
         }
         if spins >= limit {
+            break false;
+        }
+        if let Some(clock) = clock.as_mut()
+            && clock.elapsed_ns() >= crate::time::QUIESCE_DEADLINE_NS
+        {
             break false;
         }
         core::hint::spin_loop();

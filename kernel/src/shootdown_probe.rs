@@ -40,6 +40,8 @@ const MARK_A: u64 = 0x5348_4f54_5f41_4d41; // "SHOT_AMA"
 const MARK_B: u64 = 0x5348_4f54_5f42_4d42; // "SHOT_BMB"
 /// 缺确认反例的短上限（真实路径用 `POLL_LIMIT`）。
 const PROBE_LIMIT: u32 = 4_000_000;
+/// DG-1：物理截止触发时，补确认仍须在短上限内完成。
+const DEADLINE_LATE_LIMIT: u32 = PROBE_LIMIT;
 
 const STAGE_WAIT: u32 = 0;
 const STAGE_GATE: u32 = 1;
@@ -114,6 +116,8 @@ pub struct Witness {
     pub cap_quota: u32,
     pub task_quota: u32,
     pub queue_quota: u32,
+    /// DG-1：时间源已校准，等待由物理截止而非迭代上限返回未确认。
+    pub ack_deadline: u32,
 }
 
 pub fn evidence_ok(w: &Witness) -> bool {
@@ -133,6 +137,7 @@ pub fn evidence_ok(w: &Witness) -> bool {
         && w.cap_quota == 1
         && w.task_quota == 1
         && w.queue_quota == 1
+        && w.ack_deadline == 1
 }
 
 fn read_shared() -> u64 {
@@ -409,6 +414,18 @@ pub fn run(offset: u64) -> Result<Witness, &'static str> {
             return Err("shootdown-late-ack");
         }
     }
+
+    // DG-1：时间源已校准，缺确认等待由**物理截止**返回（迭代上限取 MAX）。
+    crate::tlb::probe_suppress(true, mask);
+    let deadline_ticket =
+        crate::tlb::probe_deadline(mask, SHARED_VA, 1).ok_or("shootdown-deadline-negative")?;
+    crate::tlb::probe_suppress(false, mask);
+    for cpu in 1..=aps as usize {
+        if !crate::tlb::probe_wait_ack(cpu, deadline_ticket, DEADLINE_LATE_LIMIT) {
+            return Err("shootdown-deadline-late-ack");
+        }
+    }
+    let ack_deadline = 1;
 
     // 重复投递：不发布新 ticket，只重投 IPI；目标只计一次忽略。
     crate::tlb::probe_arm_duplicate(mask);
@@ -774,6 +791,7 @@ pub fn run(offset: u64) -> Result<Witness, &'static str> {
         cap_quota,
         task_quota,
         queue_quota,
+        ack_deadline,
     })
 }
 

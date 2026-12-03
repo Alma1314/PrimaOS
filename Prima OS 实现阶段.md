@@ -34,6 +34,15 @@ updated: 2026-12-03
 
 ## 证据索引
 
+2026-12-03 [DG-1 统一时间基座、TLB 期限与注入模型](docs/superpowers/reports/2026-12-03-dg1-time-base.md)：
+新增 `kernel/src/time.rs`（TSC→ns、单调投影、回退/溢出计数）；TLB `publish_wait` 在
+已校准镜像叠加 1 s 物理截止、迭代上限保留，`shootdown-probe` 启动校准并新增
+“截止先于确认”用例（迭代上限 `u32::MAX`，见证 `ack_deadline=1`，2/4 vCPU 各两轮）；
+停核 `quiesce` 同口径接入，sched 镜像校准后见证 `deadline=1`、超时负例仍返回 EAGAIN
+（2/4 vCPU 各两轮；未单独证明由截止而非迭代触发）；host 4 项模型测试覆盖频率差、
+启动偏移等价、回退/零频与溢出。真实 TSC 回退/频率差/每核偏移无法在 TCG 注入，
+tick↔ns 统一、硬件级注入与形式化仍未完成，DG-1 不整体关闭、7-B 不勾选。
+
 2026-12-03 [DG-0 消除 COW↔State 锁序反转](docs/superpowers/reports/2026-12-03-dg0-lock-order.md)：
 DG-0 总表登记的最高优先级锁序偏差落地修复——State 锁内原调用 `cow::root_and_offset`
 取 COW 锁的两处（`retire_capability`、`cancel_prepared_children`）改为读无锁原子

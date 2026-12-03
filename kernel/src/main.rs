@@ -574,6 +574,13 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                             prima_ostd::sync::set_spin_hook(
                                                 kernel::tlb::service_pending,
                                             );
+                                            // DG-1：为期限等待建立统一时间源；失败即
+                                            // 无法验证物理截止，直接拒绝。
+                                            if !kernel::preempt::start_time_counter() {
+                                                protocol::smp_fail("shootdown-time-domain");
+                                                serial::flush();
+                                                qemu::exit(qemu::PANIC)
+                                            }
                                             match kernel::shootdown_probe::run(offset) {
                                                 Ok(witness)
                                                     if kernel::shootdown_probe::evidence_ok(
@@ -601,7 +608,15 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                             not(feature = "shootdown-probe"),
                                             feature = "sched-percpu-probe"
                                         ))]
-                                        kernel::sched_probe::setup_and_enter(offset);
+                                        {
+                                            // DG-1：停核期限同样需要统一时间源。
+                                            if !kernel::preempt::start_time_counter() {
+                                                protocol::smp_fail("sched-time-domain");
+                                                serial::flush();
+                                                qemu::exit(qemu::PANIC)
+                                            }
+                                            kernel::sched_probe::setup_and_enter(offset);
+                                        }
                                         #[cfg(all(
                                             not(feature = "shootdown-probe"),
                                             not(feature = "sched-percpu-probe")

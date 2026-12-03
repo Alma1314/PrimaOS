@@ -6878,8 +6878,9 @@ pub(crate) fn validate_shootdown(output: &str, smp: u8) -> Result<(), String> {
                 mut cap_quota,
                 mut task_quota,
                 mut queue_quota,
+                mut ack_deadline,
             ) = (
-                None, None, None, None, None, None, None, None, None, None, None, None, None,
+                None, None, None, None, None, None, None, None, None, None, None, None, None, None,
             );
             let mut passed = false;
             for field in rest.split(';') {
@@ -6910,6 +6911,7 @@ pub(crate) fn validate_shootdown(output: &str, smp: u8) -> Result<(), String> {
                     "cap_quota" => cap_quota = Some(parsed),
                     "task_quota" => task_quota = Some(parsed),
                     "queue_quota" => queue_quota = Some(parsed),
+                    "ack_deadline" => ack_deadline = Some(parsed),
                     _ => return Err(format!("unknown shootdown field: {key}")),
                 }
             }
@@ -6932,6 +6934,7 @@ pub(crate) fn validate_shootdown(output: &str, smp: u8) -> Result<(), String> {
                 || cap_quota != Some(1)
                 || task_quota != Some(1)
                 || queue_quota != Some(1)
+                || ack_deadline != Some(1)
             {
                 return Err("shootdown witness does not match the required counts".to_owned());
             }
@@ -7360,7 +7363,7 @@ pub(crate) fn validate_sched(output: &str, smp: u8) -> Result<(), String> {
         .strip_prefix("SMP|stopperr=")
         .ok_or_else(|| "malformed SCHED stopperr line".to_owned())?;
     let (mut er_cpus, mut er_online, mut er_victim_cpu) = (None, None, None);
-    let mut er_fields: [Option<u64>; 8] = [None; 8];
+    let mut er_fields: [Option<u64>; 9] = [None; 9];
     let er_keys = [
         ("eagain", 1),
         ("held", 1),
@@ -7370,6 +7373,7 @@ pub(crate) fn validate_sched(output: &str, smp: u8) -> Result<(), String> {
         ("cleared", 1),
         ("victim_idle", 1),
         ("failed", 0),
+        ("deadline", 1),
     ];
     let mut er_passed = false;
     for field in stopperr.split(';') {
@@ -7664,7 +7668,7 @@ mod smp_tests {
         }
     }
 
-    const VALID_SCHED: &str = "SMP|begin\nSMP|rsdp=0;xsdt=0;cpus=4;bsp_apic=0;bsp_index=0;lapic=0xfee00000;lapic_id=0;x2apic=0;online=1\nSMP|aps=3;online=4;percpu=3;tss=distinct\nSMP|stopexit=cpus=2;online=4;victim_cpu=1;stopped=1;victim_ran=1;teardown=1;cleared=1;victim_idle=1;failed=0;code=0;PASS\nSMP|sched=cpus=2;online=4;place_ok=2;single_ok=2;queues_ok=2;barrier_ok=2;wake_ok=2;fork_ok=2;child_ok=2;nested_ok=2;launch_ok=1;prepared_ok=2;thread_ok=2;exec_ok=2;lost_ok=2;reverse_ok=2;forkexec_ok=2;post_ok=2;refork_ok=2;PASS\nSMP|stopperr=cpus=2;online=4;victim_cpu=1;eagain=1;held=1;back=1;stopped=1;teardown=1;cleared=1;victim_idle=1;failed=0;code=4294967285;PASS\nSMP|termgate=cpus=2;online=4;victim_cpu=1;place_rejected=1;not_run=1;control=1;wake_skip=1;failed=0;code=0;PASS\nSMP|blkexit=cpus=2;online=4;victim_cpu=1;blocked=1;teardown=1;cleared=1;victim_idle=1;not_resumed=1;failed=0;code=0;PASS\nSMP|PASS\n";
+    const VALID_SCHED: &str = "SMP|begin\nSMP|rsdp=0;xsdt=0;cpus=4;bsp_apic=0;bsp_index=0;lapic=0xfee00000;lapic_id=0;x2apic=0;online=1\nSMP|aps=3;online=4;percpu=3;tss=distinct\nSMP|stopexit=cpus=2;online=4;victim_cpu=1;stopped=1;victim_ran=1;teardown=1;cleared=1;victim_idle=1;failed=0;code=0;PASS\nSMP|sched=cpus=2;online=4;place_ok=2;single_ok=2;queues_ok=2;barrier_ok=2;wake_ok=2;fork_ok=2;child_ok=2;nested_ok=2;launch_ok=1;prepared_ok=2;thread_ok=2;exec_ok=2;lost_ok=2;reverse_ok=2;forkexec_ok=2;post_ok=2;refork_ok=2;PASS\nSMP|stopperr=cpus=2;online=4;victim_cpu=1;eagain=1;held=1;back=1;stopped=1;teardown=1;cleared=1;victim_idle=1;failed=0;code=4294967285;deadline=1;PASS\nSMP|termgate=cpus=2;online=4;victim_cpu=1;place_rejected=1;not_run=1;control=1;wake_skip=1;failed=0;code=0;PASS\nSMP|blkexit=cpus=2;online=4;victim_cpu=1;blocked=1;teardown=1;cleared=1;victim_idle=1;not_resumed=1;failed=0;code=0;PASS\nSMP|PASS\n";
 
     #[test]
     fn sched_witness_requires_dual_cpu_queues_and_real_workload() {

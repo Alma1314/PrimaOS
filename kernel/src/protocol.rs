@@ -74,6 +74,8 @@ pub(crate) fn shootdown_ready(witness: &kernel::shootdown_probe::Witness) {
     write_u32(witness.task_quota);
     serial::write_bytes(b";queue_quota=");
     write_u32(witness.queue_quota);
+    serial::write_bytes(b";ack_deadline=");
+    write_u32(witness.ack_deadline);
     serial::write_bytes(b";PASS\r\n");
 }
 
@@ -395,6 +397,8 @@ pub(crate) fn stopperr_ready(witness: &kernel::sched_probe::StopperrWitness) {
     write_u32(witness.failed);
     serial::write_bytes(b";code=");
     write_u32(witness.code);
+    serial::write_bytes(b";deadline=");
+    write_u32(witness.deadline);
     if witness.evidence_ok() {
         serial::write_bytes(b";PASS\r\n");
     } else {

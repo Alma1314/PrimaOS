@@ -183,7 +183,7 @@ pub(crate) fn run_bios_shootdown(image: &Path, smp: u8, round: u32) -> Result<()
         "PASS SHOOTDOWN smp={smp} round={round} stale_pre={} fresh_post={} late_ack={} \
          duplicate_ignored={} ack_timeout=1 switch_safe={} activate_wait={} retire_safe=1 \
          stop_safe={} cs_gate={} output_cow={} retire_hold=1 replace_order={} cap_quota=1 task_quota=1 \
-         queue_quota=1",
+         queue_quota=1 ack_deadline=1",
         smp - 1,
         smp - 1,
         smp - 1,
@@ -247,7 +247,7 @@ pub(crate) fn run_bios_sched(image: &Path, smp: u8, round: u32) -> Result<(), St
         .map_err(|error| with_output(error, &output))?;
     protocol::validate_sched(&output.stdout, smp).map_err(|error| with_output(error, &output))?;
     println!(
-        "PASS SCHED smp={smp} round={round} active=2 online={smp} queue=percpu fork=parent-cpu wake=target-cpu stopexit=cross-cpu eagain=1"
+        "PASS SCHED smp={smp} round={round} active=2 online={smp} queue=percpu fork=parent-cpu wake=target-cpu stopexit=cross-cpu eagain=1 deadline=1"
     );
     Ok(())
 }
