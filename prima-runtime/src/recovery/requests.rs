@@ -269,6 +269,64 @@ impl<'a> RequestLog<'a> {
         self.acknowledged_for(client_cookie)
     }
 
+    /// 把当前仍在表中的请求压缩到 `target` 新段；已回收（不在表中）的记录丢弃。
+    ///
+    /// `target` 是独立缓冲，源段不变；容量不足时返回错误，`target` 可能只写了部分，
+    /// 调用方不得把它当作有效段。成功返回的新日志沿用当前实例代次。
+    pub fn compact_into<'b>(&self, target: &'b mut [u8]) -> Result<RequestLog<'b>, RequestError> {
+        let source_header = super::parse_segment_header(self.writer.bytes())?;
+        let header = SegmentHeader {
+            service_name: source_header.service_name,
+            instance_epoch: self.instance_epoch,
+            segment_bytes: target.len() as u32,
+        };
+        let mut new = RequestLog::create(target, header, self.instance_epoch)?;
+        let mut failure: Option<RequestError> = None;
+        let scan = scan_segment(self.writer.bytes(), |record| {
+            let result = match record.payload {
+                WalPayload::Instance { .. } => Ok(()),
+                WalPayload::Admit {
+                    request,
+                    op,
+                    flags,
+                    arg_hash,
+                } if self.tracks(request) => new.admit(request, op, flags, arg_hash).map(|_| ()),
+                WalPayload::Effect { request, bytes, .. } if self.tracks(request) => {
+                    new.effect(request, bytes)
+                }
+                WalPayload::Result {
+                    request,
+                    status,
+                    bytes,
+                    ..
+                } if self.tracks(request) => {
+                    if record.flags & FLAG_UNKNOWN != 0 {
+                        new.unknown(request, status)
+                    } else {
+                        new.complete(request, status, bytes)
+                    }
+                }
+                _ => Ok(()),
+            };
+            match result {
+                Ok(()) => Ok(()),
+                Err(error) => {
+                    failure = Some(error);
+                    Err(WalError::CorruptTail)
+                }
+            }
+        });
+        if let Some(error) = failure {
+            return Err(error);
+        }
+        scan?;
+        Ok(new)
+    }
+
+    fn tracks(&self, id: ClientRequestId) -> bool {
+        self.find(id).is_some()
+    }
+
     fn acknowledged_for(&self, client_cookie: u64) -> u64 {
         if client_cookie == 0 {
             return 1;
@@ -846,6 +904,83 @@ mod tests {
             client_seq: 1,
         };
         assert_eq!(log.admit(fresh, 7, 0, 9).unwrap(), AdmitOutcome::New);
+    }
+
+    #[test]
+    fn compaction_drops_acknowledged_records_and_keeps_the_rest() {
+        let mut source = vec![0u8; 16384];
+        let mut log = RequestLog::create(&mut source, header(), 1).unwrap();
+        let cookie = id(1).client_cookie;
+        log.admit(id(1), 7, 0, 1).unwrap();
+        log.complete(id(1), 0, b"one").unwrap();
+        log.admit(id(2), 7, 0, 2).unwrap();
+        log.complete(id(2), 0, b"two").unwrap();
+        log.admit(id(3), 7, 0, 3).unwrap();
+        log.acknowledge(cookie, 2).unwrap();
+
+        let mut target = vec![0u8; 16384];
+        let compacted = log.compact_into(&mut target).unwrap();
+        assert_eq!(compacted.state(id(1)), None, "已确认记录被丢弃");
+        assert_eq!(
+            compacted.state(id(2)),
+            Some(RequestState::Complete { status: 0 })
+        );
+        assert_eq!(
+            compacted.query(id(2)).unwrap(),
+            QueryResult::Complete {
+                status: 0,
+                payload: b"two"
+            }
+        );
+        assert_eq!(compacted.state(id(3)), Some(RequestState::Admitted));
+        assert!(compacted.used() < log.used());
+    }
+
+    #[test]
+    fn compaction_preserves_effect_pending_and_allows_settlement() {
+        let mut source = vec![0u8; 16384];
+        let mut log = RequestLog::create(&mut source, header(), 1).unwrap();
+        log.admit(id(4), 7, 0, 4).unwrap();
+        log.effect(id(4), b"effect").unwrap();
+        let mut target = vec![0u8; 16384];
+        let mut compacted = log.compact_into(&mut target).unwrap();
+        assert_eq!(compacted.state(id(4)), Some(RequestState::EffectPending));
+        assert_eq!(
+            compacted.query(id(4)).unwrap(),
+            QueryResult::Unknown { status: None }
+        );
+        compacted.effect(id(4), b"effect").unwrap();
+        compacted.complete(id(4), 0, b"ok").unwrap();
+        assert_eq!(
+            compacted.query(id(4)).unwrap(),
+            QueryResult::Complete {
+                status: 0,
+                payload: b"ok"
+            }
+        );
+    }
+
+    #[test]
+    fn compaction_to_a_small_target_fails_without_touching_the_source() {
+        let mut source = vec![0u8; 16384];
+        let mut log = RequestLog::create(&mut source, header(), 1).unwrap();
+        log.admit(id(5), 7, 0, 5).unwrap();
+        log.complete(id(5), 0, b"value").unwrap();
+        let used = log.used();
+        let mut target = vec![0u8; 150];
+        let error = match log.compact_into(&mut target) {
+            Ok(_) => panic!("small target must fail"),
+            Err(error) => error,
+        };
+        assert_eq!(error, RequestError::Wal(WalError::Full));
+        assert_eq!(log.used(), used);
+        assert_eq!(
+            log.query(id(5)).unwrap(),
+            QueryResult::Complete {
+                status: 0,
+                payload: b"value"
+            }
+        );
     }
 
     #[test]

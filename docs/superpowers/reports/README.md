@@ -15,6 +15,7 @@ updated: 2026-12-04
 
 | 日期 | 报告/链入口 |
 |---|---|
+| 2026-12-04 | [DG-5-2d-3d WAL 段压实（host 片）](2026-12-04-dg5-compaction.md) |
 | 2026-12-04 | [DG-5-2d-3c 确认水位与请求表项回收（host 片）](2026-12-04-dg5-ack-retention.md) |
 | 2026-12-04 | [DG-4-2b RedoxFS Disk 适配的 Prima Storage 见证（host 片）](2026-12-04-dg4-redoxfs-adapter.md) |
 | 2026-12-04 | [DG-5-2d-2b Store 段扩容与 WAL 初始化](2026-12-04-dg5-store-wal-init.md) |

@@ -526,10 +526,10 @@ pub fn scan_segment<'a>(
     visit: impl FnMut(RecordRef<'a>) -> Result<(), WalError>,
 ) -> Result<(SegmentHeader, ScanInfo), WalError> {
     let header = parse_segment_header(bytes)?;
-    if (header.segment_bytes as usize) < bytes.len() {
-        return Err(WalError::BadHeader);
-    }
-    let info = scan(&bytes[SEGMENT_HEADER_BYTES..], visit)?;
+    // 段只占前 `segment_bytes` 字节；缓冲可比声明容量大（调用方提供整块内存），
+    // 也可比声明容量小（流式/测试缓冲），此时只扫描实际存在的字节。
+    let end = (header.segment_bytes as usize).min(bytes.len());
+    let info = scan(&bytes[SEGMENT_HEADER_BYTES..end], visit)?;
     Ok((header, info))
 }
 
