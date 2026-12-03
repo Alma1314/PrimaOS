@@ -432,7 +432,7 @@
 | [musl 静态移植：调用边界、fd 控制与可重放构建](../superpowers/specs/2026-10-24-musl-port-boundary-design.md) | current | `docs/superpowers/specs/2026-10-24-musl-port-boundary-design.md` |
 | [原生运行时与服务：握手和分片事务边界](../superpowers/specs/2026-10-24-native-runtime-service-design.md) | current | `docs/superpowers/specs/2026-10-24-native-runtime-service-design.md` |
 
-## specification（126）
+## specification（127）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -562,6 +562,7 @@
 | [按能力空间的 Task 与 Capability 准入](../superpowers/specs/2026-12-03-stab4-space-quota.md) | current | `docs/superpowers/specs/2026-12-03-stab4-space-quota.md` |
 | [DG-5-0：用户态组件恢复的请求身份、故障窗口与协议框架](../superpowers/specs/2026-12-04-dg5-recovery-protocol.md) | current | `docs/superpowers/specs/2026-12-04-dg5-recovery-protocol.md` |
 | [DG-6-0：进程、线程与装载事务契约](../superpowers/specs/2026-12-04-dg6-process-transactions.md) | current | `docs/superpowers/specs/2026-12-04-dg6-process-transactions.md` |
+| [DG-7-0：设备公共契约](../superpowers/specs/2026-12-04-dg7-device-contract.md) | current | `docs/superpowers/specs/2026-12-04-dg7-device-contract.md` |
 
 ## template（4）
 
