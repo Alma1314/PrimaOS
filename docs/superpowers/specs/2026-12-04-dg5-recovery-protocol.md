@@ -204,6 +204,19 @@ updated: 2026-12-04
   的冻结期限。
 - `InProgress` 必须有界等待或返回给客户端，不得让客户端误以为未受理而并发
   重放同一 id。
+- **会话重连与请求身份（2026-12-04 冻结）**：
+  - 只有客户端 **Task 实例 cookie** 跨服务重启稳定；会话 generation、channel 槽位
+    与 wire fd 都是服务侧状态，不得进入 `ClientRequestId`。
+  - bulk 请求身份为 `(client_task_cookie, client_seq)`；服务重开会话时必须从 WAL
+    恢复该 cookie 的序号水位，并在 OPEN/重连回复中返回下一可用序号。客户端从该
+    水位续发；**不得**把序号重置为 1 后复用同一 cookie，否则旧 `Complete` 会被
+    错误命中。
+  - 客户端必须保留未确认请求页以便按原身份重发；服务返回的序号水位是“该 cookie
+    已受理的最大序号 + 1”，不是客户端可自由跳过的编号。
+  - 若段丢失/无法读出水位，服务必须发布新的实例身份并要求客户端建立新 cookie
+    （新 Task），不得在没有水位的旧 cookie 上复用身份。
+  - 会话 generation 变化不等于请求身份变化；重连后旧句柄仍按 DG-2 重新授权，
+    与请求去重分离。
 - **客户端决策（2026-12-04 冻结）**：`Complete` → 返回既有结果；`InProgress` →
   有界等待后查询；`Unknown` → 仅幂等操作允许以同一 id 重试，否则交上层裁决；
   `NotFound` → 仅**从未发送过**该请求时允许重试，已发送过的 `NotFound` 表示保留
@@ -295,6 +308,7 @@ updated: 2026-12-04
 | DG-5-2c 请求表重建与去重（已交付 host） | 固定容量请求表、Admit/Effect/Result 状态机、重开重建、`QUERY` 出口与 `Unknown`；尾部校验失败按尾部丢弃 | DG-5-2b |
 | DG-5-2d-1 bulk v2 批恢复包装（已交付 host） | 以 `(client_cookie, sequence)` 去重；Effect/Result 记录请求/完成页；Result 落段失败不回复成功；旧实例 OPEN 返回 `StaleHandle` | DG-5-2c |
 | DG-5-2d-3a 客户端查询决策（已交付 host） | Complete/InProgress/Unknown/NotFound 对应的返回、有界等待、同 id 重试与放弃规则 | DG-5-2d-1 |
+| DG-5-2d-3b 会话重连身份续接 | 请求身份只含 Task cookie + 序号；服务从 WAL 恢复水位并在 OPEN 回复中返回；禁止重置序号复用 | DG-5-2d-3a、DG-5-2d-2 |
 | DG-5-3a 对账首规则（已交付 host） | 单操作独占创建按存在性判定 Applied/NotApplied；其余 Unknown；不伪造完成页 | DG-5-2d-1 |
 | DG-5-4a 重启预算状态机（已交付 host） | 连续失败计数、指数退避/上限、总期限、成功重置、epoch 耗尽 fail-closed；不创建 Task | DG-5-1 |
 | DG-5-2 单服务透明恢复 | 一个共享服务（优先 Store）的受理/结果查询/去重，客户端重连续执行；段分配、`QUERY` 协议与 Gate 投递 id 另片 | DG-5-2d-1、DG-5-2d-2、DG-5-2d-3、DG-4-2 |
