@@ -9,6 +9,11 @@ updated: 2026-12-03
 
 # Specs 索引
 
+2026-12-04：[DG-5-0 用户态组件恢复的请求身份、故障窗口与协议框架](2026-12-04-dg5-recovery-protocol.md)；
+冻结 `ClientRequestId=(client_cookie, client_seq)`、组件实例 epoch、故障窗口与
+`Unknown` 出口、去重/结果查询、监督者候选与日志/检查点机制候选；不实现恢复，
+不选机制，不勾选 7-G。
+
 2026-12-03：[DG-4-0 文件对象身份、实例寿命、打开引用与最小后端接口](2026-12-03-dg4-file-objects.md)；
 以 `FileObjectId =(instance_epoch, backend_object_id)` 冻结对象身份与实例失效规则，
 分离 OFD 与节点引用，列出最小后端操作与错误语义；块单位、数据→提交头顺序、
