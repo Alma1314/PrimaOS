@@ -15,6 +15,7 @@ updated: 2026-12-02
 
 | 日期 | 报告/链入口 |
 |---|---|
+| 2026-12-03 | [STAB-4b guest 内 Capability 域配额、隔离与恢复](2026-12-03-stab4b-guest-cap-quota.md) |
 | 2026-12-03 | [STAB-4a 按能力空间的 Task/Capability 准入与耗尽隔离](2026-12-03-stab4-space-quota.md) |
 | 2026-12-03 | [STAB-3 容器内退休 Capability 的统一映照与释放原子性](2026-12-03-stab3-retired-container-token.md) |
 | 2026-12-03 | [STAB-1p 叶替换与目标集之间的并发激活](2026-12-03-stab1p-replace-order.md) |

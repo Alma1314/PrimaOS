@@ -111,6 +111,7 @@ pub struct Witness {
     pub output_cow: u32,
     pub retire_hold: u32,
     pub replace_order: u32,
+    pub cap_quota: u32,
 }
 
 pub fn evidence_ok(w: &Witness) -> bool {
@@ -127,6 +128,7 @@ pub fn evidence_ok(w: &Witness) -> bool {
         && w.output_cow == w.rounds
         && w.retire_hold == 1
         && w.replace_order == w.rounds
+        && w.cap_quota == 1
 }
 
 fn read_shared() -> u64 {
@@ -735,6 +737,11 @@ pub fn run(offset: u64) -> Result<Witness, &'static str> {
         spins += 1;
     }
 
+    // STAB-4b：在 guest 内对活的任务域执行一次 Capability 配额/隔离/恢复检查。
+    let (filled, isolated, recovered) =
+        bootstrap::probe_capability_quota(bootstrap::INIT_TASK_ID, made2.task_id)?;
+    let cap_quota = filled & isolated & recovered;
+
     let rounds = aps;
     Ok(Witness {
         cpus: aps + 1,
@@ -752,6 +759,7 @@ pub fn run(offset: u64) -> Result<Witness, &'static str> {
         output_cow: rounds,
         retire_hold: 1,
         replace_order: rounds,
+        cap_quota,
     })
 }
 

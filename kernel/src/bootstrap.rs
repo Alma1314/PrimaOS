@@ -10085,6 +10085,52 @@ pub fn live_task_count() -> usize {
     })
 }
 
+/// STAB-4b：在 guest 内验证单域 Capability 配额、跨域隔离与释放后恢复。
+///
+/// 只由 `shootdown-probe` 镜像调用；用活的 Task 作为域持有者，不改变普通镜像。
+#[cfg(feature = "shootdown-probe")]
+pub fn probe_capability_quota(caller: u32, domain: u32) -> Result<(u32, u32, u32), &'static str> {
+    let rights = Rights::from_rights(&[Right::SegMapR]);
+    BOOTSTRAP_STATE.with_mut(|slot| {
+        let state = slot.as_mut().ok_or("quota-state")?;
+        let mut grants = 0u32;
+        let mut last = Handle::ZERO;
+        loop {
+            match state.derive_capability_to_holder(caller, IMAGE_CAP_HANDLE, rights, domain) {
+                Ok(cap) => {
+                    grants += 1;
+                    last = cap;
+                }
+                Err(DeriveError::CapacityExceeded) => break,
+                Err(_) => return Err("quota-derive"),
+            }
+        }
+        let space = state.space_of(domain);
+        if grants == 0 || state.space_capability_count(space) != MAX_CAPABILITIES_PER_SPACE {
+            return Err("quota-fill");
+        }
+        if state
+            .derive_capability_to_holder(caller, IMAGE_CAP_HANDLE, rights, domain)
+            .is_ok()
+        {
+            return Err("quota-full-accepted");
+        }
+        let extra = state
+            .derive_capability(caller, IMAGE_CAP_HANDLE, rights)
+            .map_err(|_| "quota-isolation")?;
+        state
+            .drop_capability(caller, extra)
+            .map_err(|_| "quota-cleanup")?;
+        state
+            .drop_capability(domain, last)
+            .map_err(|_| "quota-drop")?;
+        state
+            .derive_capability_to_holder(caller, IMAGE_CAP_HANDLE, rights, domain)
+            .map_err(|_| "quota-recover")?;
+        Ok((1, 1, 1))
+    })
+}
+
 /// S2-D4：见证用——活动 Capability 槽位数。
 pub fn live_cap_count() -> usize {
     BOOTSTRAP_STATE.with(|slot| {
