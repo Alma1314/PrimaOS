@@ -65443,158 +65443,158 @@
       "authority": "scoped-design-contract",
       "status": "accepted-scoped",
       "status_class": "contract",
-      "abstract": "DG-5 与 G5/S7-G/P6 的恢复协议部分： 冻结用户态组件崩溃后的请求身份、故障窗口、结局判定、重新授权与恢复期限， 并把状态保存机制（日志/检查点）列为候选。故障范围限用户态 LibOS、共享服务与 驱动组件崩溃；内核与 QEMU 保持运行；整机断电后的应用续执行不在范围（7-F 的 跨重启文件持久化是独立义务）。 本文件冻结与机制无关的协议义务与身份规则；作者于 2026-12-04 选定 WAL + 结果缓存与最小外部监督任务，DG-5-1 的记录格式在本文件后续章节 冻结。实现（重启、监督者、日志、结果查询）尚未开始，不勾选 7-G。",
+      "abstract": "DG-5 与 G5/S7-G/P6 的恢复协议部分： 冻结用户态组件崩溃后的请求身份、故障窗口、结局判定、重新授权与恢复期限， 并把状态保存机制（日志/检查点）列为候选。故障范围限用户态 LibOS、共享服务与 驱动组件崩溃；内核与 QEMU 保持运行；整机断电后的应用续执行不在范围（7-F 的 跨重启文件持久化是独立义务）。 本文件冻结与机制无关的协议义务与身份规则；作者于 2026-12-04 选定 WAL + 结果缓存与最小外部监督任务，DG-5-1 的记录格式在本文件后续章节 冻结。DG-5-2a…2e 已交付 WAL 编解码/写入器、请求表、…",
       "date": "2026-12-04",
-      "sha256": "788ae8e1e52e9e40322870fe5a8d572154fd7a34397b8b8c6d093d077d3c1b50",
+      "sha256": "ed83a65beb4ffbfe5ab17945379d4ced218e8862b1863597910a8f841924a58a",
       "topic_ids": [],
-      "lines": 377,
+      "lines": 383,
       "sections": [
         {
           "level": 1,
           "title": "DG-5-0：用户态组件恢复的请求身份、故障窗口与协议框架",
           "line": 10,
           "anchor": "dg-5-0用户态组件恢复的请求身份故障窗口与协议框架",
-          "end_line": 377
+          "end_line": 383
         },
         {
           "level": 2,
           "title": "范围",
           "line": 12,
           "anchor": "范围",
-          "end_line": 23
+          "end_line": 26
         },
         {
           "level": 2,
           "title": "现状审计",
-          "line": 24,
+          "line": 27,
           "anchor": "现状审计",
-          "end_line": 37
+          "end_line": 40
         },
         {
           "level": 2,
           "title": "请求身份与实例代次",
-          "line": 38,
+          "line": 41,
           "anchor": "请求身份与实例代次",
-          "end_line": 55
+          "end_line": 58
         },
         {
           "level": 2,
           "title": "故障窗口与结局",
-          "line": 56,
+          "line": 59,
           "anchor": "故障窗口与结局",
-          "end_line": 74
+          "end_line": 77
         },
         {
           "level": 2,
           "title": "组件与监督者",
-          "line": 75,
+          "line": 78,
           "anchor": "组件与监督者",
-          "end_line": 93
+          "end_line": 96
         },
         {
           "level": 2,
           "title": "状态保存机制（作者选定 A）",
-          "line": 94,
+          "line": 97,
           "anchor": "状态保存机制作者选定-a",
-          "end_line": 165
+          "end_line": 168
         },
         {
           "level": 3,
           "title": "DG-5-1 日志记录格式",
-          "line": 102,
+          "line": 105,
           "anchor": "dg-5-1-日志记录格式",
-          "end_line": 155
+          "end_line": 158
         },
         {
           "level": 3,
           "title": "DG-5-1 重启恢复算法",
-          "line": 156,
+          "line": 159,
           "anchor": "dg-5-1-重启恢复算法",
-          "end_line": 165
+          "end_line": 168
         },
         {
           "level": 2,
           "title": "DG-5-1 监督者协议（已选定 A）",
-          "line": 166,
+          "line": 169,
           "anchor": "dg-5-1-监督者协议已选定-a",
-          "end_line": 293
+          "end_line": 296
         },
         {
           "level": 3,
           "title": "DG-5-4 重启预算（2026-12-04 冻结，默认值待测量）",
-          "line": 181,
+          "line": 184,
           "anchor": "dg-5-4-重启预算2026-12-04-冻结默认值待测量",
-          "end_line": 197
+          "end_line": 200
         },
         {
           "level": 3,
           "title": "客户端与结果查询",
-          "line": 198,
+          "line": 201,
           "anchor": "客户端与结果查询",
-          "end_line": 251
+          "end_line": 254
         },
         {
           "level": 3,
           "title": "记录格式与消息接线（未决项）",
-          "line": 252,
+          "line": 255,
           "anchor": "记录格式与消息接线未决项",
-          "end_line": 259
+          "end_line": 262
         },
         {
           "level": 3,
           "title": "DG-5-2d 批请求接线（2026-12-04 冻结）",
-          "line": 260,
+          "line": 263,
           "anchor": "dg-5-2d-批请求接线2026-12-04-冻结",
-          "end_line": 278
+          "end_line": 281
         },
         {
           "level": 3,
           "title": "DG-5-3a 对账首规则（2026-12-04 冻结）",
-          "line": 279,
+          "line": 282,
           "anchor": "dg-5-3a-对账首规则2026-12-04-冻结",
-          "end_line": 293
+          "end_line": 296
         },
         {
           "level": 2,
           "title": "去重与结果查询",
-          "line": 294,
+          "line": 297,
           "anchor": "去重与结果查询",
-          "end_line": 304
+          "end_line": 307
         },
         {
           "level": 2,
           "title": "恢复期限与失败出口",
-          "line": 305,
+          "line": 308,
           "anchor": "恢复期限与失败出口",
-          "end_line": 312
+          "end_line": 315
         },
         {
           "level": 2,
           "title": "注入矩阵",
-          "line": 313,
+          "line": 316,
           "anchor": "注入矩阵",
-          "end_line": 326
+          "end_line": 329
         },
         {
           "level": 2,
           "title": "实现切片",
-          "line": 327,
+          "line": 330,
           "anchor": "实现切片",
-          "end_line": 352
+          "end_line": 355
         },
         {
           "level": 2,
           "title": "偏差与未决",
-          "line": 353,
+          "line": 356,
           "anchor": "偏差与未决",
-          "end_line": 370
+          "end_line": 376
         },
         {
           "level": 2,
           "title": "非目标",
-          "line": 371,
+          "line": 377,
           "anchor": "非目标",
-          "end_line": 377
+          "end_line": 383
         }
       ],
       "mentioned_ids": [],
