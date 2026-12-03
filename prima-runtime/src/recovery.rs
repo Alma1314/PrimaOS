@@ -11,10 +11,12 @@
 
 mod batch;
 mod requests;
+mod supervisor;
 pub use batch::{BULK_BATCH_OP, BatchError, RecoveredBatch, execute_version_2};
 pub use requests::{
     AdmitOutcome, MAX_TRACKED_REQUESTS, QueryResult, RequestError, RequestLog, RequestState,
 };
+pub use supervisor::{GiveUpReason, RestartDecision, RestartPolicy, Supervisor};
 
 /// 段头字节数。
 pub const SEGMENT_HEADER_BYTES: usize = 32;
