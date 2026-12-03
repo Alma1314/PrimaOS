@@ -115,6 +115,40 @@ impl<'a> RequestLog<'a> {
     /// 尾部落下的不完整记录由 [`WalWriter::open`] 整体清零丢弃；中部损坏返回
     /// 错误且不修改缓冲。
     pub fn open(bytes: &'a mut [u8], instance_epoch: u32) -> Result<Self, RequestError> {
+        let (entries, mut writer, previous_epoch) = Self::restore(bytes)?;
+        let next_seq = writer.next_seq();
+        writer.append(
+            instance_epoch,
+            0,
+            WalPayload::Instance {
+                previous_epoch,
+                next_seq,
+            },
+        )?;
+        writer.set_instance_epoch(instance_epoch)?;
+        Ok(Self {
+            writer,
+            entries,
+            instance_epoch,
+        })
+    }
+
+    /// 不发布新实例：按段头代次重建请求表，供同一实例内逐请求挂载。
+    ///
+    /// 与 [`Self::open`] 共用扫描与尾部丢弃；不追加 `Instance`、不修改段头。
+    /// `ponytail:` 每次调用重扫整段；服务接线时若成为热点再保留长生命周期实例。
+    pub fn attach(bytes: &'a mut [u8]) -> Result<Self, RequestError> {
+        let (entries, writer, instance_epoch) = Self::restore(bytes)?;
+        Ok(Self {
+            writer,
+            entries,
+            instance_epoch,
+        })
+    }
+
+    fn restore(
+        bytes: &'a mut [u8],
+    ) -> Result<([Option<Entry>; MAX_TRACKED_REQUESTS], WalWriter<'a>, u32), RequestError> {
         let mut entries = [None; MAX_TRACKED_REQUESTS];
         let mut last_epoch = 0u32;
         let mut failure: Option<RequestError> = None;
@@ -134,31 +168,35 @@ impl<'a> RequestLog<'a> {
             return Err(error);
         }
         let (header, _) = scan?;
-        let mut writer = WalWriter::open(bytes)?;
+        let writer = WalWriter::open(bytes)?;
         let previous_epoch = if last_epoch == 0 {
             header.instance_epoch
         } else {
             last_epoch
         };
-        let next_seq = writer.next_seq();
-        writer.append(
-            instance_epoch,
-            0,
-            WalPayload::Instance {
-                previous_epoch,
-                next_seq,
-            },
-        )?;
-        writer.set_instance_epoch(instance_epoch)?;
-        Ok(Self {
-            writer,
-            entries,
-            instance_epoch,
-        })
+        Ok((entries, writer, previous_epoch))
     }
 
     pub fn instance_epoch(&self) -> u32 {
         self.instance_epoch
+    }
+
+    /// 某客户端 cookie 的下一可用序号（已受理最大序号 + 1，饱和于 `u64::MAX`）。
+    ///
+    /// 重连时服务把该水位返回给客户端，客户端从水位续发，禁止把序号重置为 1
+    /// 复用同一 cookie。`u64::MAX` 表示序号耗尽，必须换新客户端实例。
+    pub fn watermark(&self, client_cookie: u64) -> u64 {
+        match self
+            .entries
+            .iter()
+            .flatten()
+            .filter(|entry| entry.id.client_cookie == client_cookie)
+            .map(|entry| entry.id.client_seq)
+            .max()
+        {
+            Some(seq) => seq.saturating_add(1),
+            None => 1,
+        }
     }
 
     pub fn used(&self) -> usize {
@@ -579,6 +617,79 @@ mod tests {
             log.query(id(6)).unwrap(),
             QueryResult::Unknown { status: Some(5) }
         );
+    }
+
+    #[test]
+    fn attach_rebuilds_without_publishing_or_moving_the_header() {
+        let mut bytes = vec![0u8; 4096];
+        {
+            let mut log = RequestLog::create(&mut bytes, header(), 4).unwrap();
+            log.admit(id(1), 7, 0, 1).unwrap();
+            log.complete(id(1), 0, b"ok").unwrap();
+        }
+        let used;
+        {
+            let mut log = RequestLog::attach(&mut bytes).unwrap();
+            assert_eq!(log.instance_epoch(), 4);
+            assert_eq!(
+                super::super::parse_segment_header(log.writer.bytes())
+                    .unwrap()
+                    .instance_epoch,
+                4
+            );
+            assert_eq!(log.state(id(1)), Some(RequestState::Complete { status: 0 }));
+            used = log.used();
+            log.admit(id(2), 7, 0, 2).unwrap();
+        }
+
+        let log = RequestLog::attach(&mut bytes).unwrap();
+        assert_eq!(log.used(), used + 56, "attach 本身不得写记录");
+        assert_eq!(
+            super::super::parse_segment_header(log.writer.bytes())
+                .unwrap()
+                .instance_epoch,
+            4,
+            "attach 不得发布新实例"
+        );
+        let mut epoch = None;
+        super::super::scan_segment(&bytes, |record| {
+            if let super::WalPayload::Admit { request, .. } = record.payload
+                && request == id(2)
+            {
+                epoch = Some(record.instance_epoch);
+            }
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(epoch, Some(4), "attach 写出的记录沿用段头实例代次");
+    }
+
+    #[test]
+    fn watermark_tracks_the_highest_sequence_per_client_cookie() {
+        let mut bytes = vec![0u8; 4096];
+        let request = |cookie: u64, seq: u64| ClientRequestId {
+            client_cookie: cookie,
+            client_seq: seq,
+        };
+        {
+            let mut log = RequestLog::create(&mut bytes, header(), 1).unwrap();
+            log.admit(request(0xaa, 1), 1, 0, 0).unwrap();
+            log.admit(request(0xaa, 3), 1, 0, 0).unwrap();
+            log.admit(request(0xbb, 2), 1, 0, 0).unwrap();
+            log.admit(request(0xcc, u64::MAX), 1, 0, 0).unwrap();
+            assert_eq!(log.watermark(0xaa), 4);
+            assert_eq!(log.watermark(0xbb), 3);
+            assert_eq!(log.watermark(0xdd), 1, "未知客户端从 1 开始");
+            assert_eq!(
+                log.watermark(0xcc),
+                u64::MAX,
+                "序号耗尽必须饱和，不得回绕到 1"
+            );
+        }
+
+        let log = RequestLog::attach(&mut bytes).unwrap();
+        assert_eq!(log.watermark(0xaa), 4, "重开必须恢复水位");
+        assert_eq!(log.watermark(0xbb), 3);
     }
 
     #[test]
