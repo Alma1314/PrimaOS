@@ -34,6 +34,15 @@ updated: 2026-12-03
 
 ## 证据索引
 
+2026-12-04 [DG-3-3 页表帧按 VSpace 根归属与每域上限](docs/superpowers/reports/2026-12-04-dg3-page-table-frames.md)：
+页表帧记录所属 VSpace 根，根帧登记所有者域、子表继承根槽位；每域上限 128
+（全局 256 的一半），内核域 0 只受全局上限；fork 子根在子 Task 建立后由父域转入
+子域，共享内核上级页表只计一次；取帧前预检、根释放回收槽位。host 3 项测试覆盖
+每域拒绝、内核豁免与归属转移；workspace 1290、lint、完整 `36 programs, 72 runs`、
+`test-sched`/`test-shootdown` `-smp 2/4` 各两轮、`test-linux-proxy` 与两轮
+`test-linux` 通过。未登记根归内核域、无 guest 内耗尽探针；DG-3 不整体关闭、
+7-A/7-C 不勾选。
+
 2026-12-04 [DG-4-1 文件对象身份与实例代次（FS-R1 host 片）](docs/superpowers/reports/2026-12-04-dg4-file-object-identity.md)：
 新增 `InstanceEpoch`/`FileObjectId`，每个 OFD 记录实例代次；`bind_instance` 使旧
 表项全部 `Stale`，对象操作返回 `ESTALE`，旧代次 `close` 只释放槽位、不按同号对象
@@ -293,8 +302,9 @@ DG-1-1/2 落地，硬件级注入、tick↔ns 统一与形式化仍缺（见证�
 复用 STAB-4a..4f 证据；登记页表帧无域归属、会话/OFD 无按域配额、审计无域预算与
 设备计量未实现的缺口。审计方案列“域预算+全局保留（推荐）/可信导出/维持 fail-stop”；
 作者已选定 A，首片 DG-3-1 落地按域记账与内核保留（用户域上限 15360、内核 1024），
-回收/取消事务豁免域预算，全局 fail-stop 不变；多域公平、会话/页表帧与设备计量未做，
-不勾选 7-A/7-C。
+回收/取消事务豁免域预算，全局 fail-stop 不变；DG-3-3 按作者 2026-12-04 选择落地
+页表帧按 VSpace 根归属与每域 128 上限，fork 根转入子域、共享根只计一次，
+内核域 0 豁免。多域公平、会话/OFD 与设备计量未做，不勾选 7-A/7-C。
 
 2026-12-03 DG-4-0 文件对象契约：[契约](docs/superpowers/specs/2026-12-03-dg4-file-objects.md)。
 冻结 `FileObjectId=(instance_epoch, backend_object_id)`、实例寿命与旧 epoch 失效、

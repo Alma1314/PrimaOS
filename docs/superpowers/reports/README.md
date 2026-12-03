@@ -15,6 +15,7 @@ updated: 2026-12-03
 
 | 日期 | 报告/链入口 |
 |---|---|
+| 2026-12-04 | [DG-3-3 页表帧按 VSpace 根归属与每域上限](2026-12-04-dg3-page-table-frames.md) |
 | 2026-12-04 | [DG-4-1 文件对象身份与实例代次（FS-R1 host 片）](2026-12-04-dg4-file-object-identity.md) |
 | 2026-12-03 | [DG-3-1 审计域预算与内核保留（方案 A 首片）](2026-12-03-dg3-audit-domain-budget.md) |
 | 2026-12-03 | [DG-2 完整撤销的完成点、结算与重启重新授权](2026-12-03-dg2-complete-revocation.md) |

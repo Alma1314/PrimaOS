@@ -7515,7 +7515,9 @@ impl BootstrapState {
         }
         let map = |phys: u64| crate::mem::phys_to_virt(phys, phys_offset);
         // ---- 成功动作 2：新地址空间 + 代码页 ----
-        let root = crate::frames::allocate_table_frame().map_err(|_| TaskCreateError::NoMemory)?;
+        // DG-3-3：根归新 Task 自身的资源域（其 Process 的 `cap_space` 即 `new_id`）。
+        let root =
+            crate::frames::allocate_root_frame(new_id).map_err(|_| TaskCreateError::NoMemory)?;
         let mut fresh_tables = [0u64; 4];
         let mut fresh_count = 0usize;
         let rollback = |fresh_tables: &[u64; 4], fresh_count: usize| {
@@ -7545,7 +7547,7 @@ impl BootstrapState {
                 root,
                 va,
                 map,
-                || match crate::frames::allocate_table_frame() {
+                || match crate::frames::allocate_table_frame_for(root) {
                     Ok(table) => {
                         if alloc_count < fresh_tables.len() {
                             fresh_tables[alloc_count] = table;
@@ -9141,7 +9143,7 @@ impl BootstrapState {
         }
         let mut tables = [0u64; crate::frames::MAX_TABLE_FRAMES];
         for index in 0..needed {
-            match crate::frames::allocate_table_frame() {
+            match crate::frames::allocate_table_frame_for(root_phys) {
                 Ok(frame) => tables[index] = frame,
                 Err(_) => {
                     for frame in &tables[..index] {
@@ -12595,6 +12597,14 @@ pub fn task_segment_id(task_id: u32) -> Option<u32> {
 
 pub fn process_of(task_id: u32) -> Option<u32> {
     BOOTSTRAP_STATE.with(|slot| slot.as_ref().and_then(|state| state.process_of(task_id)))
+}
+
+/// DG-3-3：任务资源域（有 Process 取 `cap_space`；状态未安装时按任务自身）。
+pub fn task_domain(task_id: u32) -> u32 {
+    BOOTSTRAP_STATE.with(|slot| {
+        slot.as_ref()
+            .map_or(task_id, |state| state.task_domain(task_id))
+    })
 }
 
 pub fn process_threads(process: u32) -> usize {
