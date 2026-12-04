@@ -35,6 +35,8 @@ updated: 2026-12-04
 | 失败决策 | [客户端查询决策](../../superpowers/reports/2026-12-04-dg5-client-query.md)、[副作用对账](../../superpowers/reports/2026-12-04-dg5-reconcile.md) | Unknown 不能盲目重放，查询状态不自动证明外部副作用 |
 | 监督与旧组件清理 | [重启预算模型](../../superpowers/reports/2026-12-04-dg5-restart-budget.md) → [服务组 host 模型](../../superpowers/reports/2026-12-04-dg5-group-model.md) | 预算/成员模型不等于已接 Task 终止、组能力或监督者启动 |
 
+[阶段 7 审查后继](../../superpowers/reports/2026-12-04-stage7-implementation-review.md)修复恢复控制面准入、压实结果代次/内存确认表和回收后的续发水位；V5 `recovery_controls` 验证关闭、普通与重置会话的 QUERY/CONFIRM 拒绝。压实修复仍为 host 范围，确认表不因本片成为持久记录。
+
 ## 源码与测试定位
 
 - [recovery.rs](../../../prima-runtime/src/recovery.rs)：WAL 编解码与扫描；[requests.rs](../../../prima-runtime/src/recovery/requests.rs)：请求表、查询与保留。

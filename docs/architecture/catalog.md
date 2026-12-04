@@ -97,7 +97,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（335）
+## report（336）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -436,6 +436,7 @@
 | [DG-5-2b：WAL 追加写入器（host 片）](../superpowers/reports/2026-12-04-dg5-wal-writer.md) | current | `docs/superpowers/reports/2026-12-04-dg5-wal-writer.md` |
 | [DG-7-1a：PCI 配置空间与 BAR 中立解析（host 模型）](../superpowers/reports/2026-12-04-dg7-pci-parser.md) | current | `docs/superpowers/reports/2026-12-04-dg7-pci-parser.md` |
 | [文档索引去重与跨层主题补齐](../superpowers/reports/2026-12-04-documentation-routing-cleanup.md) | historical | `docs/superpowers/reports/2026-12-04-documentation-routing-cleanup.md` |
+| [阶段 7 实现审查：恢复会话准入、WAL 身份与 PCI 失败清理](../superpowers/reports/2026-12-04-stage7-implementation-review.md) | historical | `docs/superpowers/reports/2026-12-04-stage7-implementation-review.md` |
 
 ## spec（4）
 

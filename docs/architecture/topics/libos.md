@@ -71,6 +71,8 @@ Linux/Windows personality 分离，复用授权 Store；格式切换不自动扩
 
 共享逻辑的放置判据：能被多个 personality 复用、且不含 personality 词与根策略的代码放 `prima-runtime`（如批量执行器、容量常量）；服务侧会话与策略留在 `prima-user`。把含 Linux fixture 的代理表移入中立层会触发 `cargo xtask lint` 的 S6-X3 检查。
 
+[阶段 7 实现审查](../../superpowers/reports/2026-12-04-stage7-implementation-review.md)修复共同 Store 恢复控制面准入、WAL 身份/水位和 PCI 解析失败路径。C 侧只增加已冻结的 CONFIRM 常量与 V5 探针；未扩大 Linux/Windows profile，普通 async 数据面协议保持原范围。
+
 ## 源码定位
 
 - [prima-linux manifest](../../../libos/linux/Cargo.toml)、[linux.rs](../../../libos/linux/src/linux.rs)、[linux_store.rs](../../../libos/linux/src/linux_store.rs)、[C 适配层](../../../libos/linux/c/prima_syscall.c)、[musl 构建](../../../libos/linux/musl/build.sh)

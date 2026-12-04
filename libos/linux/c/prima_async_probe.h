@@ -407,6 +407,13 @@ static void prima_async_probe_recovery_page(const char *path, unsigned len) {
     __asm__ volatile("" ::: "memory");
 }
 
+static int prima_async_probe_control_status(uint64_t payload, uint64_t expected) {
+    if (prima_session_send(payload) < 0) return 2;
+    long raw = prima_session_receive(PRIMA_ASYNC_ACK);
+    if (raw < 0) return 3;
+    return ((uint64_t)raw & 0xff) == expected ? 0 : 4;
+}
+
 static int prima_async_probe_query_status(uint64_t seq, uint64_t expected) {
     struct prima_session *session = prima_session_current();
     if (!session || !session->async_cap) return 1;
@@ -415,10 +422,8 @@ static int prima_async_probe_query_status(uint64_t seq, uint64_t expected) {
          << PRIMA_ASYNC_GENERATION_SHIFT) |
         (prima_async_slot(session) << PRIMA_ASYNC_SLOT_SHIFT) |
         (uint64_t)(uint32_t)seq;
-    if (prima_session_send(payload) < 0) return 2;
-    long raw = prima_session_receive(PRIMA_ASYNC_ACK);
-    if (raw < 0) return 3;
-    if (((uint64_t)raw & 0xff) != expected) return 4;
+    int status = prima_async_probe_control_status(payload, expected);
+    if (status) return status;
     if (expected == PRIMA_QUERY_COMPLETE) {
         volatile unsigned char *page = prima_async_probe_page(0);
         if (prima_bulk_get(page + 56) != 0) return 5;
@@ -455,6 +460,48 @@ int prima_async_probe_recovery(void) {
     query = prima_async_probe_query_status(2, PRIMA_QUERY_NOT_FOUND);
     if (query) return 30 + query;
     if (prima_async_close_owned() < 0) return 13;
+    return 0;
+}
+
+int prima_async_probe_recovery_controls(void) {
+    if (prima_async_open_recovery() < 0) return 1;
+    struct prima_session *session = prima_session_current();
+    uint64_t route =
+        ((session->async_generation & PRIMA_ASYNC_GENERATION_MASK)
+         << PRIMA_ASYNC_GENERATION_SHIFT) |
+        (prima_async_slot(session) << PRIMA_ASYNC_SLOT_SHIFT);
+    if (prima_async_close_owned() < 0) return 2;
+    /* A closed session must not query the retired mapping or retire results. */
+    if (prima_async_probe_control_status(PRIMA_ASYNC_QUERY | route | 1,
+                                         PRIMA_ERRNO_EACCES)) return 41;
+    if (prima_async_probe_control_status(PRIMA_ASYNC_CONFIRM | route | 2,
+                                         PRIMA_ERRNO_EACCES)) return 42;
+    if (prima_async_open() < 0) return 43;
+    /* An ordinary session cannot use the opt-in recovery control plane. */
+    int query = prima_async_probe_query_status(1, PRIMA_ERRNO_EACCES);
+    if (query) return 44;
+    route = ((session->async_generation & PRIMA_ASYNC_GENERATION_MASK)
+             << PRIMA_ASYNC_GENERATION_SHIFT) |
+            (prima_async_slot(session) << PRIMA_ASYNC_SLOT_SHIFT);
+    if (prima_async_probe_control_status(PRIMA_ASYNC_CONFIRM | route | 2,
+                                         PRIMA_ERRNO_EACCES)) return 45;
+    if (prima_async_close_owned() < 0) return 46;
+    if (prima_async_open_recovery() < 0) return 47;
+    /* Even the reset generation cannot revive recovery access. */
+    prima_async_probe_control()[6] = 1;
+    if (prima_async_probe_doorbell(0) < 0) return 48;
+    int ack = -1;
+    if (prima_async_probe_wait(0, &ack) != 1 || ack != PRIMA_ERRNO_EACCES)
+        return 49;
+    route = ((prima_bulk_get64(prima_async_probe_control() +
+                PRIMA_ASYNC_GENERATION_OFFSET) & PRIMA_ASYNC_GENERATION_MASK)
+             << PRIMA_ASYNC_GENERATION_SHIFT) |
+            (prima_async_slot(session) << PRIMA_ASYNC_SLOT_SHIFT);
+    if (prima_async_probe_control_status(PRIMA_ASYNC_QUERY | route | 1,
+                                         PRIMA_ERRNO_EACCES)) return 50;
+    if (prima_async_probe_control_status(PRIMA_ASYNC_CONFIRM | route | 2,
+                                         PRIMA_ERRNO_EACCES)) return 51;
+    if (prima_async_close_owned() < 0) return 52;
     return 0;
 }
 

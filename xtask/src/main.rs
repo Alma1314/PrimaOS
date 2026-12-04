@@ -454,6 +454,7 @@ fn test_async_slice() -> Result<(), String> {
         "S9ASYNC|case=fair;status=0",
         "S9ASYNC|case=death;status=0",
         "S9ASYNC|case=recovery;status=0",
+        "S9ASYNC|case=recovery_controls;status=0",
         "S9ASYNC|case=close;status=0",
         "S9ASYNCDONE|fail=0",
     ];
@@ -488,7 +489,7 @@ fn test_async_slice() -> Result<(), String> {
         }
         println!("PASS qemu bios V5 run={run}");
     }
-    println!("PASS P3ASYNC cases=11 runs=2");
+    println!("PASS P3ASYNC cases=12 runs=2");
     Ok(())
 }
 

@@ -296,6 +296,65 @@ mod tests {
     }
 
     #[test]
+    fn compaction_does_not_make_an_old_open_result_current() {
+        let mut source = segment(16384);
+        let mut ram = store();
+        let mut files = OpenFiles::<8>::new();
+        let request = create_page(1, b"/x");
+        {
+            let mut log = create_log(&mut source, 1);
+            let mut page = request;
+            execute_version_2(
+                &mut log,
+                &mut files,
+                &mut ram,
+                View::ROOT,
+                7,
+                1,
+                &mut page,
+                |_| 5,
+            )
+            .unwrap();
+        }
+        let log = RequestLog::open(&mut source, 2).unwrap();
+        let mut target = segment(16384);
+        {
+            let mut compacted = log.compact_into(&mut target).unwrap();
+            let mut files = OpenFiles::<8>::new();
+            let mut page = request;
+            assert_eq!(
+                execute_version_2(
+                    &mut compacted,
+                    &mut files,
+                    &mut ram,
+                    View::ROOT,
+                    7,
+                    1,
+                    &mut page,
+                    |_| 5,
+                ),
+                Ok(RecoveredBatch::StaleHandle { status: 0 })
+            );
+            assert_eq!(
+                compacted.completed_epoch(ClientRequestId {
+                    client_cookie: 7,
+                    client_seq: 1
+                }),
+                Some(1)
+            );
+        }
+        let attached = RequestLog::attach(&mut target).unwrap();
+        assert_eq!(attached.instance_epoch(), 2);
+        assert_eq!(
+            attached.completed_epoch(ClientRequestId {
+                client_cookie: 7,
+                client_seq: 1
+            }),
+            Some(1)
+        );
+    }
+
+    #[test]
     fn admitted_only_batch_is_executed_once_but_effect_pending_is_unknown() {
         let mut bytes = segment(16384);
         let mut ram = store();

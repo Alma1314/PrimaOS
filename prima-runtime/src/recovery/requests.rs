@@ -190,22 +190,19 @@ impl<'a> RequestLog<'a> {
         self.instance_epoch
     }
 
-    /// 某客户端 cookie 的下一可用序号（已受理最大序号 + 1，饱和于 `u64::MAX`）。
+    /// 某客户端 cookie 的下一可用序号（已受理最大序号 + 1，至少为确认水位）。
     ///
     /// 重连时服务把该水位返回给客户端，客户端从水位续发，禁止把序号重置为 1
     /// 复用同一 cookie。`u64::MAX` 表示序号耗尽，必须换新客户端实例。
     pub fn watermark(&self, client_cookie: u64) -> u64 {
-        match self
-            .entries
+        self.entries
             .iter()
             .flatten()
             .filter(|entry| entry.id.client_cookie == client_cookie)
             .map(|entry| entry.id.client_seq)
             .max()
-        {
-            Some(seq) => seq.saturating_add(1),
-            None => 1,
-        }
+            .map_or(1, |seq| seq.saturating_add(1))
+            .max(self.acknowledged_for(client_cookie))
     }
 
     /// 客户端确认序号 `< next_seq` 的请求已完成且不再查询/重试。
@@ -272,7 +269,8 @@ impl<'a> RequestLog<'a> {
     /// 把当前仍在表中的请求压缩到 `target` 新段；已回收（不在表中）的记录丢弃。
     ///
     /// `target` 是独立缓冲，源段不变；容量不足时返回错误，`target` 可能只写了部分，
-    /// 调用方不得把它当作有效段。成功返回的新日志沿用当前实例代次。
+    /// 调用方不得把它当作有效段。成功返回的新日志沿用当前实例代次，并保留各条
+    /// 结果原有的写入代次；当前内存确认水位随返回值迁移，仍不持久化到目标段。
     pub fn compact_into<'b>(&self, target: &'b mut [u8]) -> Result<RequestLog<'b>, RequestError> {
         let source_header = super::parse_segment_header(self.writer.bytes())?;
         let header = SegmentHeader {
@@ -285,26 +283,16 @@ impl<'a> RequestLog<'a> {
         let scan = scan_segment(self.writer.bytes(), |record| {
             let result = match record.payload {
                 WalPayload::Instance { .. } => Ok(()),
-                WalPayload::Admit {
-                    request,
-                    op,
-                    flags,
-                    arg_hash,
-                } if self.tracks(request) => new.admit(request, op, flags, arg_hash).map(|_| ()),
-                WalPayload::Effect { request, bytes, .. } if self.tracks(request) => {
-                    new.effect(request, bytes)
-                }
-                WalPayload::Result {
-                    request,
-                    status,
-                    bytes,
-                    ..
-                } if self.tracks(request) => {
-                    if record.flags & FLAG_UNKNOWN != 0 {
-                        new.unknown(request, status)
-                    } else {
-                        new.complete(request, status, bytes)
-                    }
+                WalPayload::Admit { request, .. }
+                | WalPayload::Effect { request, .. }
+                | WalPayload::Result { request, .. }
+                    if self.tracks(request) =>
+                {
+                    // 压实只重排段内序号，不把旧结果改记为当前实例。
+                    new.writer
+                        .append(record.instance_epoch, record.flags, record.payload)
+                        .map_err(RequestError::Wal)
+                        .and_then(|_| apply_record(&mut new.entries, &record))
                 }
                 _ => Ok(()),
             };
@@ -320,6 +308,8 @@ impl<'a> RequestLog<'a> {
             return Err(error);
         }
         scan?;
+        // 压实仍在同一服务实例内，已确认身份不能重新变成新请求。
+        new.acknowledged = self.acknowledged;
         Ok(new)
     }
 
@@ -832,6 +822,33 @@ mod tests {
         let log = RequestLog::attach(&mut bytes).unwrap();
         assert_eq!(log.watermark(0xaa), 4, "重开必须恢复水位");
         assert_eq!(log.watermark(0xbb), 3);
+    }
+
+    #[test]
+    fn watermark_does_not_rewind_after_acknowledging_every_request() {
+        let mut bytes = vec![0u8; 4096];
+        let mut log = RequestLog::create(&mut bytes, header(), 1).unwrap();
+        log.admit(id(10), 7, 0, 10).unwrap();
+        log.complete(id(10), 0, b"done").unwrap();
+        log.acknowledge(id(10).client_cookie, 11).unwrap();
+        assert_eq!(log.watermark(id(10).client_cookie), 11);
+        assert_eq!(log.watermark(42), 1);
+    }
+
+    #[test]
+    fn compaction_keeps_same_instance_acknowledgements_and_rejects_replay() {
+        let mut source = vec![0u8; 4096];
+        let mut log = RequestLog::create(&mut source, header(), 1).unwrap();
+        log.admit(id(1), 7, 0, 1).unwrap();
+        log.complete(id(1), 0, b"done").unwrap();
+        log.acknowledge(id(1).client_cookie, 2).unwrap();
+        log.acknowledge(42, 5).unwrap();
+        let mut target = vec![0u8; 4096];
+        let mut compacted = log.compact_into(&mut target).unwrap();
+        assert_eq!(compacted.acknowledged(id(1).client_cookie), 2);
+        assert_eq!(compacted.acknowledged(42), 5);
+        assert_eq!(compacted.admit(id(1), 7, 0, 1), Err(RequestError::Retired));
+        assert_eq!(compacted.watermark(id(1).client_cookie), 2);
     }
 
     #[test]

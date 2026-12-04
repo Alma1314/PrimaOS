@@ -93,7 +93,7 @@ impl PciFunction {
                 let mask = probe_mask(config, offset)?;
                 let size = (!(mask & 0xffff_fffc)).wrapping_add(1);
                 let base = original & 0xffff_fffc;
-                if size <= 4 || base > 0xffff || base & (size - 1) != 0 {
+                if size <= 4 || !size.is_power_of_two() || base > 0xffff || base & (size - 1) != 0 {
                     return Err(PciError::BadBar);
                 }
                 bars[index] = Some(PciBar::Io {
@@ -120,7 +120,7 @@ impl PciFunction {
                 let base = ((high_original as u64) << 32) | u64::from(original & 0xffff_fff0);
                 let mask = ((high_mask as u64) << 32) | u64::from(low_mask & 0xffff_fff0);
                 let size = (!mask).wrapping_add(1);
-                if size <= 0x10 || base & (size - 1) != 0 {
+                if size <= 0x10 || !size.is_power_of_two() || base & (size - 1) != 0 {
                     return Err(PciError::BadBar);
                 }
                 bars[index] = Some(PciBar::Memory {
@@ -133,7 +133,7 @@ impl PciFunction {
             } else {
                 let base = u64::from(original & 0xffff_fff0);
                 let size = u64::from((!(low_mask & 0xffff_fff0)).wrapping_add(1));
-                if size <= 0x10 || base & (size - 1) != 0 {
+                if size <= 0x10 || !size.is_power_of_two() || base & (size - 1) != 0 {
                     return Err(PciError::BadBar);
                 }
                 bars[index] = Some(PciBar::Memory {
@@ -161,10 +161,12 @@ impl PciFunction {
 
 fn probe_mask(config: &mut impl PciConfig, offset: usize) -> Result<u32, PciError> {
     let original = config.read_u32(offset).ok_or(PciError::Config)?;
-    config.write_u32(offset, u32::MAX).ok_or(PciError::Config)?;
-    let mask = config.read_u32(offset).ok_or(PciError::Config)?;
+    let mask = config
+        .write_u32(offset, u32::MAX)
+        .and_then(|_| config.read_u32(offset));
+    // 读取或探测写失败也必须尝试恢复；恢复本身失败时显式返回 Config。
     config.write_u32(offset, original).ok_or(PciError::Config)?;
-    Ok(mask)
+    mask.ok_or(PciError::Config)
 }
 
 #[cfg(test)]
@@ -297,6 +299,45 @@ mod tests {
             PciFunction::probe(&mut bridge),
             Err(PciError::UnsupportedHeader)
         );
+    }
+
+    #[test]
+    fn a_failed_mask_read_still_restores_the_bar() {
+        struct FailedRead(Fake);
+        impl PciConfig for FailedRead {
+            fn read_u32(&mut self, offset: usize) -> Option<u32> {
+                if offset == BAR_OFFSET && self.0.probing[Fake::dword(offset)] {
+                    None
+                } else {
+                    self.0.read_u32(offset)
+                }
+            }
+            fn write_u32(&mut self, offset: usize, value: u32) -> Option<()> {
+                self.0.write_u32(offset, value)
+            }
+        }
+        let mut config = FailedRead(endpoint(0x1af4, 0x1001));
+        config.0.set(BAR_OFFSET, 0xfe00_0008);
+        assert_eq!(PciFunction::probe(&mut config), Err(PciError::Config));
+        assert!(!config.0.probing[Fake::dword(BAR_OFFSET)]);
+        assert_eq!(config.0.words[Fake::dword(BAR_OFFSET)], 0xfe00_0008);
+    }
+
+    #[test]
+    fn non_power_of_two_bar_sizes_are_rejected_for_every_kind() {
+        for (original, mask, high) in [
+            (0xc001, 0xffff_ffd1, None),
+            (0xfe00_0008, 0xffff_d000, None),
+            (0xfe00_0004, 0xffff_d004, Some(0xffff_ffff)),
+        ] {
+            let mut config = endpoint(0x1af4, 0x1001);
+            config.set(BAR_OFFSET, original);
+            config.set_mask(BAR_OFFSET, mask);
+            if let Some(high) = high {
+                config.set_mask(BAR_OFFSET + 4, high);
+            }
+            assert_eq!(PciFunction::probe(&mut config), Err(PciError::BadBar));
+        }
     }
 
     #[test]

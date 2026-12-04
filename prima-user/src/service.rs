@@ -364,6 +364,16 @@ fn async_request<const N: usize, T: SyscallTransport, F: Fn(usize) -> u64 + Copy
         let _ = ack(SERVICE_FILE_EINVAL, &[]);
         return false;
     }
+    if matches!(tag, bulk::ASYNC_CONFIRM | bulk::ASYNC_QUERY)
+        && (!channel.active
+            || !channel.recover
+            || store
+                .session_mut(index)
+                .is_none_or(|session| session.reset_flag()))
+    {
+        let _ = ack(SERVICE_FILE_EACCES, &[]);
+        return false;
+    }
     if tag == bulk::ASYNC_CONFIRM {
         // 代理会话的 payload 高 16 位含 proxy 偏移；归一化后再解析低 48 位。
         let normalized = (payload & 0x0000_ffff_ffff_ffff) | bulk::ASYNC_CONFIRM;

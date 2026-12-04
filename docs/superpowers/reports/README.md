@@ -24,6 +24,7 @@ updated: 2026-12-04
 
 | 日期 | 报告/链入口 |
 |---|---|
+| 2026-12-04 | [阶段 7 实现审查：恢复准入、WAL 身份与 PCI 失败清理](2026-12-04-stage7-implementation-review.md) |
 | 2026-12-04 | [文档索引去重与跨层主题补齐](2026-12-04-documentation-routing-cleanup.md) |
 | 2026-12-04 | [DG-5-4b-3b 受管服务组 host 模型（G1-b）](2026-12-04-dg5-group-model.md) |
 | 2026-12-04 | [DG-5-2d-3e QUERY 线协议与机器探针](2026-12-04-dg5-query-probe.md) |

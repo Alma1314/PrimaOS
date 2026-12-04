@@ -29,6 +29,8 @@ PCI/BAR 解析是否授予硬件访问？MMIO、IRQ、DMA 和队列由谁拥有�
 
 FS-R 的前置证据依次读 [RedoxFS 预检](../../superpowers/reports/2026-12-01-redoxfs-preflight.md)和 [Storage 适配见证](../../superpowers/reports/2026-12-04-dg4-redoxfs-adapter.md)。宿主创建/重开和核心编译不能代替 guest 磁盘或跨 QEMU 启动证据。
 
+[阶段 7 审查后继](../../superpowers/reports/2026-12-04-stage7-implementation-review.md)补 PCI 探测失败后的恢复尝试和三类 BAR 非二次幂尺寸拒绝；均为 host 故障注入，不代表已接真实配置空间。
+
 ## 源码与测试定位
 
 - [device.rs](../../../prima-runtime/src/device.rs)、[pci.rs](../../../prima-runtime/src/device/pci.rs)：中立 PCI 解析与内联 host 测试。

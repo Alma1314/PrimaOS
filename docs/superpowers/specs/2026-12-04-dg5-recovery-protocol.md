@@ -232,6 +232,7 @@ updated: 2026-12-04
     段切换/崩溃安全提交点与自动触发尚未实现。
   - 服务返回的“已受理水位”（`max(seq)+1`）与客户端确认水位是两个不同值：前者
     决定从哪继续发送，后者决定哪些历史结果可以丢弃。
+  - **回收与压实的身份保持（2026-12-04 审查纠偏）**：回收表项后，续发水位不得低于当前确认水位。压实保留每条 Result 的原写入实例代次，不能把旧 OPEN 结果重标为当前实例；返回的日志对象沿用同实例的内存确认表。确认表仍不写入目标段，目标段重开后的限制不变，见[审查报告](../reports/2026-12-04-stage7-implementation-review.md)。
   - **线协议（2026-12-04 冻结）**：客户端→服务 tag `ASYNC_CONFIRM`
     （`0x5f36…`），payload 为 `slot<<32 | generation_low8<<40 | watermark_low32`；
     代理会话加 `ASYNC_PROXY_OFFSET`。服务校验活动会话、cookie、slot 与 generation
@@ -241,6 +242,7 @@ updated: 2026-12-04
     批量结果：`Executed`/`Duplicate` 返回完成页；`Unknown`→`EAGAIN`；
     `StaleHandle`→`ESTALE`；协议/日志错误→`EINVAL`；WAL 不可用→`ENOSYS`。
     默认客户端不发送该 tag；这是过渡开关，不是长期 ABI。
+  - **恢复控制面准入（2026-12-04 审查纠偏）**：QUERY/CONFIRM 只接受仍活动、非 reset 的 opt-in 恢复会话。关闭/死亡回收、已重置或普通会话返回 `EACCES`，且不访问 WAL 或结果页；原 cookie/slot/generation 与 QUERY 空闲检查继续适用。
   - **QUERY 线协议（2026-12-04 冻结）**：`ASYNC_QUERY`（`0x5f38…`），payload
     `slot<<32 | generation_low8<<40 | sequence_low32`；服务要求会话无未完成批，
     否则只回 `IN_PROGRESS`。ACK 低 8 位状态为 `COMPLETE=0`/`IN_PROGRESS=1`/
