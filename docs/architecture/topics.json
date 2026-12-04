@@ -300,7 +300,8 @@
       "docs/superpowers/reports/2026-11-25-lean-drop.md",
       "docs/superpowers/reports/2026-11-27-architecture-isa-re-review.md",
       "docs/superpowers/specs/2026-11-27-stage7-smp-state-partition.md",
-      "docs/superpowers/reports/2026-12-03-stab1q-root-snapshot-lifetime.md"
+      "docs/superpowers/reports/2026-12-03-stab1q-root-snapshot-lifetime.md",
+      "docs/superpowers/reports/2026-12-04-codex-dg3-merge.md"
     ],
     "code": [
       "kernel/src/frames.rs",
@@ -514,7 +515,8 @@
       "docs/superpowers/reports/2026-11-06-stage0-6-review-remediation.md",
       "docs/superpowers/reports/2026-11-25-lean-audit.md",
       "docs/superpowers/reports/2026-11-25-lean-audit-query.md",
-      "docs/superpowers/reports/2026-11-27-lean-audit-object-identity.md"
+      "docs/superpowers/reports/2026-11-27-lean-audit-object-identity.md",
+      "docs/superpowers/reports/2026-12-04-codex-dg3-merge.md"
     ],
     "code": [
       "kernel/src/namespace.rs",
@@ -594,7 +596,9 @@
       "docs/superpowers/reports/2026-11-27-proposal-cleanup.md",
       "docs/superpowers/plans/2026-12-01-user-drivers-roadmap.md",
       "docs/superpowers/plans/2026-12-01-design-gap-closure.md",
-      "docs/superpowers/plans/2026-12-01-usable-system-roadmap.md"
+      "docs/superpowers/plans/2026-12-01-usable-system-roadmap.md",
+      "docs/superpowers/reports/2026-11-18-p2b-closeout.md",
+      "docs/superpowers/reports/2026-11-25-p3-closeout.md"
     ],
     "code": [
       "prima-runtime/src/lib.rs",
@@ -693,7 +697,8 @@
       "docs/superpowers/reports/2026-11-25-lean-drop.md",
       "docs/superpowers/specs/2026-12-01-redoxfs-migration.md",
       "docs/superpowers/reports/2026-12-01-redoxfs-preflight.md",
-      "docs/superpowers/plans/2026-12-01-user-drivers-roadmap.md"
+      "docs/superpowers/plans/2026-12-01-user-drivers-roadmap.md",
+      "docs/superpowers/reports/2026-12-04-codex-dg3-merge.md"
     ],
     "code": [
       "prima-runtime/src/vfs.rs",
@@ -792,7 +797,8 @@
       "docs/superpowers/reports/2026-11-06-stage0-6-review-remediation.md",
       "docs/superpowers/plans/2026-11-16-p2b-holder-model-slices.md",
       "docs/superpowers/reports/2026-11-25-lean-revoke.md",
-      "docs/superpowers/reports/2026-11-25-lean-drop.md"
+      "docs/superpowers/reports/2026-11-25-lean-drop.md",
+      "docs/superpowers/specs/2026-12-04-dg6-process-transactions.md"
     ],
     "code": [
       "kernel/src/bootstrap.rs",
@@ -993,7 +999,8 @@
       "docs/superpowers/specs/2026-12-01-native-windows-libos-expansion.md",
       "docs/superpowers/specs/2026-12-01-redoxfs-migration.md",
       "docs/superpowers/reports/2026-12-01-redoxfs-preflight.md",
-      "docs/superpowers/plans/2026-12-01-usable-system-roadmap.md"
+      "docs/superpowers/plans/2026-12-01-usable-system-roadmap.md",
+      "docs/superpowers/reports/2026-12-04-codex-dg3-merge.md"
     ],
     "code": [
       "libos/linux/Cargo.toml",
@@ -1178,5 +1185,151 @@
       "scripts/test_posix_std.py"
     ],
     "guide": "docs/architecture/topics/compatibility.md"
+  },
+  {
+    "id": "resources",
+    "title": "资源生命周期、配额与撤销完成点",
+    "aliases": [
+      "DG-0",
+      "DG-1",
+      "DG-2",
+      "DG-3",
+      "STAB-3",
+      "STAB-4",
+      "owner_space",
+      "cap_space",
+      "quota",
+      "OFD",
+      "audit",
+      "生命周期",
+      "配额",
+      "撤销"
+    ],
+    "sources": [
+      "docs/superpowers/plans/2026-12-01-design-gap-closure.md",
+      "docs/superpowers/specs/2026-12-03-dg0-resource-lifecycle.md",
+      "docs/superpowers/reports/2026-12-03-dg0-lock-order.md",
+      "docs/superpowers/specs/2026-12-03-dg1-time-domain.md",
+      "docs/superpowers/reports/2026-12-03-dg1-time-base.md",
+      "docs/superpowers/specs/2026-12-03-dg2-complete-revocation.md",
+      "docs/superpowers/reports/2026-12-03-dg2-complete-revocation.md",
+      "docs/superpowers/reports/2026-12-03-stab3-retired-container-token.md",
+      "docs/superpowers/specs/2026-12-03-dg3-quota-audit.md",
+      "docs/superpowers/reports/2026-12-03-dg3-audit-domain-budget.md",
+      "docs/superpowers/reports/2026-12-04-dg3-remaining-quotas.md",
+      "docs/superpowers/reports/2026-12-04-codex-dg3-merge.md"
+    ],
+    "code": [
+      "kernel/src/bootstrap.rs",
+      "kernel/src/gate_audit.rs",
+      "kernel/src/frames.rs",
+      "kernel/src/time.rs",
+      "prima-runtime/src/vfs/handles.rs",
+      "prima-user/src/sessions.rs"
+    ],
+    "tests": [
+      "kernel/src/shootdown_probe.rs",
+      "kernel/src/frames.rs",
+      "prima-runtime/src/vfs/handles.rs",
+      "prima-user/src/sessions.rs",
+      "xtask/src/protocol.rs"
+    ],
+    "guide": "docs/architecture/topics/resources.md"
+  },
+  {
+    "id": "recovery",
+    "title": "用户态组件恢复、WAL 与监督",
+    "aliases": [
+      "DG-5",
+      "STAB-5",
+      "WAL",
+      "RequestLog",
+      "ClientRequestId",
+      "QUERY",
+      "Unknown",
+      "ASYNC_OPEN_RECOVERY",
+      "supervisor",
+      "ServiceGroupId",
+      "去重",
+      "水位",
+      "恢复"
+    ],
+    "sources": [
+      "docs/superpowers/plans/2026-12-01-design-gap-closure.md",
+      "docs/superpowers/specs/2026-12-04-dg5-recovery-protocol.md",
+      "docs/superpowers/specs/2026-12-04-dg5-wal-segment-access.md",
+      "docs/superpowers/reports/2026-12-04-dg5-request-table.md",
+      "docs/superpowers/reports/2026-12-04-dg5-store-wal-init.md",
+      "docs/superpowers/reports/2026-12-04-dg5-recovery-probe.md",
+      "docs/superpowers/reports/2026-12-04-dg5-query-probe.md",
+      "docs/superpowers/reports/2026-12-04-dg5-compaction.md",
+      "docs/superpowers/reports/2026-12-04-dg5-restart-budget.md",
+      "docs/superpowers/specs/2026-12-04-dg5-supervisor-restart.md",
+      "docs/superpowers/specs/2026-12-04-dg5-service-group.md",
+      "docs/superpowers/reports/2026-12-04-dg5-group-model.md"
+    ],
+    "code": [
+      "prima-runtime/src/recovery.rs",
+      "prima-runtime/src/recovery/requests.rs",
+      "prima-runtime/src/recovery/batch.rs",
+      "prima-runtime/src/recovery/client.rs",
+      "prima-runtime/src/recovery/reconcile.rs",
+      "prima-runtime/src/recovery/supervisor.rs",
+      "kernel/src/group.rs",
+      "prima-runtime/src/bulk.rs",
+      "prima-user/src/service.rs",
+      "prima-user/src/servicemgr.rs"
+    ],
+    "tests": [
+      "prima-runtime/src/recovery.rs",
+      "prima-runtime/src/recovery/requests.rs",
+      "kernel/src/group.rs",
+      "libos/linux/c/prima_async_probe.h",
+      "xtask/src/protocol.rs"
+    ],
+    "guide": "docs/architecture/topics/recovery.md"
+  },
+  {
+    "id": "devices",
+    "title": "设备授权、用户态驱动与 I/O",
+    "aliases": [
+      "DG-7",
+      "DRV-0",
+      "PCI",
+      "BAR",
+      "MMIO",
+      "IRQ",
+      "DMA",
+      "IOMMU",
+      "virtio",
+      "driver",
+      "设备",
+      "驱动",
+      "块服务",
+      "网卡"
+    ],
+    "sources": [
+      "docs/superpowers/specs/2026-10-31-stage7-scope-decisions.md",
+      "docs/superpowers/plans/2026-12-01-user-drivers-roadmap.md",
+      "docs/superpowers/specs/2026-12-04-dg7-device-contract.md",
+      "docs/superpowers/specs/2026-12-04-drv0-platform.md",
+      "docs/superpowers/reports/2026-12-04-dg7-pci-parser.md",
+      "docs/superpowers/specs/2026-12-03-dg4-file-objects.md",
+      "docs/superpowers/specs/2026-12-01-redoxfs-migration.md",
+      "docs/superpowers/reports/2026-12-01-redoxfs-preflight.md",
+      "docs/superpowers/reports/2026-12-04-dg4-redoxfs-adapter.md"
+    ],
+    "code": [
+      "prima-runtime/src/device.rs",
+      "prima-runtime/src/device/pci.rs",
+      "prima-user/src/driver.rs",
+      "prima-user/src/servicemgr.rs",
+      "prima-ostd/src"
+    ],
+    "tests": [
+      "prima-runtime/src/device/pci.rs",
+      "xtask/src/qemu.rs"
+    ],
+    "guide": "docs/architecture/topics/devices.md"
   }
 ]

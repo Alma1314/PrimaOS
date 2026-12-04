@@ -4,7 +4,7 @@ kind: guide
 authority: operational
 status: maintained
 lifecycle: current
-updated: 2026-11-28
+updated: 2026-12-04
 ---
 
 # 开发、构建与验证手册
@@ -29,10 +29,13 @@ musl 快照不入 Git。身份、commit、校验值及获取说明见[musl 锁�
 | `cargo xtask run` | 交互 BIOS QEMU | 人工观察；不替代自动断言 |
 | `cargo xtask test-musl --host-only` | C 适配层、取消点汇编、构建护栏与 Linux F1 参考 | 不运行 QEMU、不重建 sysroot，适合快速迭代 |
 | `cargo xtask test-musl` | 上述检查 + F1/W4 各双轮 BIOS | 共享原有 30 秒门限、trace、容量和清理断言 |
-| `PRIMA_WINPE_PROBE=1 cargo run -p xtask --features windows-pe-probe -- test-winpe` | WIN-M2 ring3 原型的两次 QEMU 见证 | 替代导入是手写桩；不代表 Win32/CRT、DLL 或 Windows 参考差分 |
+| `PRIMA_WINPE_PROBE=1 cargo run -p xtask --features windows-pe-probe -- test-winpe` | PE ring3 原型的两次 QEMU 见证 | 真实 DLL 导出与转发链见 [WIN-M3 部分报告](../superpowers/reports/2026-11-27-windows-m3-loader-runtime.md)；不代表完整 Win32/CRT 或 Windows 参考差分 |
 | `PRIMA_LINUX_ELF=<pinned ELF> cargo run -p xtask --features linux-probe -- test-linux` | 用冻结输入运行 Linux 前端与代理场景；同族 `test-linux-proxy`、`--features libos-bench -- test-libos-bench` | 需要预置输入；缺输入时保持未验证，不用 host 测试替代 |
 | `sh libos/linux/musl/build.sh --check` | 锁定输入与归档审查；缓存缺失/过期/不完整时失败 | 不构建、不下载；不是运行时兼容证据 |
 | `cargo xtask test-vfs [V1|V2|V3|V4]` | V1/V2/V3/V4 的 Linux 参考与 BIOS 双轮 | 与全量 test 共用同一实现、30 秒门限和断言；便于文件服务迭代 |
+| `cargo xtask test-async` | V5 异步批量与恢复会话专项双轮 | 当前 case、QUERY 覆盖与未覆盖窗口见 [恢复主题](topics/recovery.md)，会话重连不等于进程重启 |
+| `cargo run -p xtask --features shootdown-probe -- test-shootdown` | TLB shootdown 专项 | 具体 root/帧回收、期限与配额探针范围见 [memory](topics/memory.md)，不替代全部并发路径 |
+| `cargo run -p xtask --features sched-percpu-probe -- test-sched` | 每 CPU 调度专项 | 具体创建放置、唤醒与退出矩阵见 [boot](topics/boot.md)及对应报告 |
 | `cargo xtask test-process [W4|W5|W6|W7|W7b|W8|W9]` | fork/exec/信号相关探针的聚焦双轮 | 同一 validator、30 秒门限、stdout 和 IPC 基线，无自动重试 |
 | `cargo xtask test` | BIOS 双轮与各冻结 C/开源程序探针 | 实现定义的 trace、字节流、退出码、输入注入与 Linux 参考 |
 | `cargo xtask compat` | 兼容差分入口 | 当前 cow-write-fault 有界场景；不是全部阶段5 API 验收 |

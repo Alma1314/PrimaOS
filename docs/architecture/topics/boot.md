@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-02
+updated: 2026-12-04
 ---
 
 # 启动、硬件与可信边界
@@ -24,6 +24,8 @@ updated: 2026-12-02
 先确认阶段跟踪与契约，再按下面链读取设计、计划和报告。历史工件中未开始/未实现的表述只属于其当时基线。
 
 stage1 boot 设计/计划 → SPEC-146 退出复核 → SPEC-150/151 后续整改。Framekernel skeleton/entry inversion → closure；EXO-2D 是后续通用 manifest 与 boot ABI 证据。
+
+设备测试平台、PCI/BAR、MMIO/IRQ/DMA 和驱动回收另读 [devices](devices.md)；启动成功与设备隔离、磁盘持久化分别取证。
 
 ## 契约、计划与证据入口
 

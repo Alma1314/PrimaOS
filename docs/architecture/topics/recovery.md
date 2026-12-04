@@ -1,0 +1,49 @@
+---
+id: topic-recovery
+kind: topic
+authority: explanatory
+status: maintained
+lifecycle: current
+updated: 2026-12-04
+---
+
+# 用户态组件恢复、WAL 与监督
+
+返回[主题地图](README.md) · [当前阶段](../../../Prima%20OS%20实现阶段.md)
+
+## 解决的问题与检索词
+
+请求执行后回复丢失如何处理？重连能否复用请求身份？谁保留服务状态、终止旧组件并重启管理器？
+
+检索别名：DG-5, STAB-5, WAL, RequestLog, ClientRequestId, QUERY, Unknown, ASYNC_OPEN_RECOVERY, supervisor, ServiceGroupId, 去重, 水位, 恢复。
+
+## 契约与阅读顺序
+
+1. [阶段 7 范围](../../superpowers/specs/2026-10-31-stage7-scope-decisions.md)与[缺口收口计划](../../superpowers/plans/2026-12-01-design-gap-closure.md)：确认组件、故障窗口与端到端操作范围。
+2. [DG-5 请求身份、WAL 与恢复协议](../../superpowers/specs/2026-12-04-dg5-recovery-protocol.md)：身份、实例代次、受理/副作用/结果窗口及 Unknown 出口。
+3. [Store WAL 段访问](../../superpowers/specs/2026-12-04-dg5-wal-segment-access.md)：当前布局、安全不变量与映射权限；结合下表的段扩容报告理解早期布局修订。
+4. [外部监督与重启顺序](../../superpowers/specs/2026-12-04-dg5-supervisor-restart.md) → [受管服务组 G1](../../superpowers/specs/2026-12-04-dg5-service-group.md)：持久段归属、旧组终止、重新授权和发布顺序。
+
+## 实现与证据链
+
+| 路径 | 按顺序读取 | 需要区分的观察 |
+|---|---|---|
+| 日志与请求状态 | [编解码](../../superpowers/reports/2026-12-04-dg5-wal-codec.md) → [追加写入](../../superpowers/reports/2026-12-04-dg5-wal-writer.md) → [请求表重建](../../superpowers/reports/2026-12-04-dg5-request-table.md) → [批恢复包装](../../superpowers/reports/2026-12-04-dg5-batch-recovery.md) | host 状态机与字节缓冲测试，不等于服务重启 |
+| Store 接线 | [段扩容与初始化](../../superpowers/reports/2026-12-04-dg5-store-wal-init.md) → [WAL 句柄与确认消息](../../superpowers/reports/2026-12-04-dg5-service-wal-handle.md) → [opt-in 批数据面](../../superpowers/reports/2026-12-04-dg5-optin-drain.md) | 普通会话与恢复会话分开解释；接线存在不等于客户端已触发 |
+| 首份机器证据 | [重连重发去重](../../superpowers/reports/2026-12-04-dg5-recovery-probe.md) → [QUERY 探针](../../superpowers/reports/2026-12-04-dg5-query-probe.md) | 同实例会话重连；QUERY 机器覆盖 Complete/NotFound，非进程重启恢复 |
+| 保留与回收 | [挂载与水位](../../superpowers/reports/2026-12-04-dg5-attach-watermark.md) → [确认水位与表项回收](../../superpowers/reports/2026-12-04-dg5-ack-retention.md) → [段压实](../../superpowers/reports/2026-12-04-dg5-compaction.md) | host 能力与实际 OPEN 水位回复、确认发送、段切换分别核对 |
+| 失败决策 | [客户端查询决策](../../superpowers/reports/2026-12-04-dg5-client-query.md)、[副作用对账](../../superpowers/reports/2026-12-04-dg5-reconcile.md) | Unknown 不能盲目重放，查询状态不自动证明外部副作用 |
+| 监督与旧组件清理 | [重启预算模型](../../superpowers/reports/2026-12-04-dg5-restart-budget.md) → [服务组 host 模型](../../superpowers/reports/2026-12-04-dg5-group-model.md) | 预算/成员模型不等于已接 Task 终止、组能力或监督者启动 |
+
+## 源码与测试定位
+
+- [recovery.rs](../../../prima-runtime/src/recovery.rs)：WAL 编解码与扫描；[requests.rs](../../../prima-runtime/src/recovery/requests.rs)：请求表、查询与保留。
+- [batch.rs](../../../prima-runtime/src/recovery/batch.rs)、[client.rs](../../../prima-runtime/src/recovery/client.rs)、[reconcile.rs](../../../prima-runtime/src/recovery/reconcile.rs)：批处理包装、客户端决策与对账。
+- [supervisor.rs](../../../prima-runtime/src/recovery/supervisor.rs)、[group.rs](../../../kernel/src/group.rs)：预算与组模型；[servicemgr.rs](../../../prima-user/src/servicemgr.rs)：管理器接线位置。
+- [bulk.rs](../../../prima-runtime/src/bulk.rs)、[service.rs](../../../prima-user/src/service.rs)：线协议与 Store 服务；[prima_async_probe.h](../../../libos/linux/c/prima_async_probe.h)、[protocol.rs](../../../xtask/src/protocol.rs)：V5 探针与校验。
+
+## 证据边界与修改注意
+
+本页引用已有报告，未新增运行证据。`cargo xtask test-async` 的恢复用例与默认 BIOS 套件的回归范围不同；具体命令、输入和失败读原报告。
+
+会话重连去重、Store 进程重启、管理器重启、整机跨启动持久化须分别取证。内存 WAL 不等于磁盘提交；受管组不是配额聚合域；旧句柄不能因重启复活。当前证据不能据此签署 7-G，外部副作用和未知结果仍按冻结操作范围解释。修改身份、水位、段布局或重启顺序时，连读 [resources](resources.md)、[vfs](vfs.md)及失败链。

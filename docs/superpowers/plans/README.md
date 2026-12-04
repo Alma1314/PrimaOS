@@ -4,13 +4,13 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-12-01
+updated: 2026-12-04
 ---
 
 # Plans 索引
 
-2026-12-01：作者选择原生 Windows LibOS；[既有 Windows 计划](2026-10-31-windows-libos-roadmap.md)
-继续负责 M0–M10，[扩展路线](../specs/2026-12-01-native-windows-libos-expansion.md)补充后续网络、GUI、组件环境与图形方向；M0 门禁和当前阶段不变。
+按任务选择：[跨层设计与资源](../../architecture/topics/resources.md) · [组件恢复](../../architecture/topics/recovery.md) · [设备与驱动](../../architecture/topics/devices.md)。
+Windows 的 [M0–M10 计划](2026-10-31-windows-libos-roadmap.md)与[后续扩展路线](../specs/2026-12-01-native-windows-libos-expansion.md)分别阅读，门禁及当前实现以原契约和阶段跟踪为准。
 
 本目录保存任务拆分、依赖和预期验收。计划不是运行证据；旧文中的未开始、候选、工具链和阶段快照按当时基线解释。**当前阶段/阻塞只查[阶段跟踪](../../../Prima%20OS%20实现阶段.md)**，实际结果读[报告索引](../reports/README.md)，按子系统检索用[主题包](../../architecture/topics/README.md)。
 

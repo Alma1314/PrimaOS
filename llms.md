@@ -4,7 +4,7 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-11-27
+updated: 2026-12-04
 ---
 
 # PrimaOS
@@ -17,6 +17,9 @@ updated: 2026-11-27
 - [Documentation center](docs/README.md): task-based routing and authority rules.
 - [AI retrieval protocol](docs/architecture/ai-retrieval.md): bounded reading and claim provenance.
 - [LibOS layout and personality boundaries](docs/architecture/topics/libos.md): where each personality lives and how it is verified.
+- [Resource lifecycle and quotas](docs/architecture/topics/resources.md): ownership, accounting, revocation and reclamation.
+- [Component recovery](docs/architecture/topics/recovery.md): WAL, request identity, reconnect, queries and supervision.
+- [Devices and drivers](docs/architecture/topics/devices.md): platform inputs, PCI/BAR, MMIO/IRQ/DMA boundaries.
 - [Current status](Prima%20OS%20实现阶段.md): sole current stage/exit/blocker summary.
 
 ## Contracts and evidence

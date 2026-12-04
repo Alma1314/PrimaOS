@@ -62,8 +62,8 @@ Namespace 是能力命名，不直接提供 POSIX 文件语义。抽象 Timer no
 
 ## DG-3 现有资源配额后继
 
-[契约](../../superpowers/specs/2026-12-03-dg3-quota-audit.md)与
-[本次报告](../../superpowers/reports/2026-12-04-dg3-remaining-quotas.md)补会话/OFD
-客户端配额、按域页表帧及审计准入漏接；OFD 为每 Process 客户端 8/全局 9，
-页表帧为每域 128/全局 256，审计单域 14336/用户合计 15360/全局 16384。
-未实现 CPU 时间与设备计量、跨 Process 共享域聚合或审计可信导出；不签署 7-C。
+[DG-3 契约](../../superpowers/specs/2026-12-03-dg3-quota-audit.md) →
+[会话/OFD、页表与审计后继](../../superpowers/reports/2026-12-04-dg3-remaining-quotas.md) →
+[合并口径复核](../../superpowers/reports/2026-12-04-codex-dg3-merge.md)。
+owner 局部句柄、能力空间聚合与 fork 家族聚合分别解释；上限与计量单位从契约读取，
+不在主题页复制。完整阅读链和跨资源限制见 [resources](resources.md)；本页不签署 7-C。

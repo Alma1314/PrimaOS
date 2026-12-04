@@ -97,7 +97,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（334）
+## report（335）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -435,6 +435,7 @@
 | [DG-5-2c-2：段头实例代次发布（host 片）](../superpowers/reports/2026-12-04-dg5-wal-header-epoch.md) | current | `docs/superpowers/reports/2026-12-04-dg5-wal-header-epoch.md` |
 | [DG-5-2b：WAL 追加写入器（host 片）](../superpowers/reports/2026-12-04-dg5-wal-writer.md) | current | `docs/superpowers/reports/2026-12-04-dg5-wal-writer.md` |
 | [DG-7-1a：PCI 配置空间与 BAR 中立解析（host 模型）](../superpowers/reports/2026-12-04-dg7-pci-parser.md) | current | `docs/superpowers/reports/2026-12-04-dg7-pci-parser.md` |
+| [文档索引去重与跨层主题补齐](../superpowers/reports/2026-12-04-documentation-routing-cleanup.md) | historical | `docs/superpowers/reports/2026-12-04-documentation-routing-cleanup.md` |
 
 ## spec（4）
 
@@ -590,17 +591,20 @@
 | [实现/验证/整改报告模板](templates/report.md) | current | `docs/architecture/templates/report.md` |
 | [设计/接口规格模板](templates/spec.md) | current | `docs/architecture/templates/spec.md` |
 
-## topic（11）
+## topic（14）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
 | [启动、硬件与可信边界](topics/boot.md) | current | `docs/architecture/topics/boot.md` |
 | [Capability、句柄、Task 与 IPC](topics/capability-ipc.md) | current | `docs/architecture/topics/capability-ipc.md` |
 | [POSIX/Linux 兼容与 Windows LibOS 候选](topics/compatibility.md) | current | `docs/architecture/topics/compatibility.md` |
+| [设备授权、用户态驱动与 I/O](topics/devices.md) | current | `docs/architecture/topics/devices.md` |
 | [LibOS 布局、personality 边界与验证入口](topics/libos.md) | current | `docs/architecture/topics/libos.md` |
 | [页帧、映射、TLB 与 COW](topics/memory.md) | current | `docs/architecture/topics/memory.md` |
 | [Namespace、Timer 与 Audit](topics/namespace-time-audit.md) | current | `docs/architecture/topics/namespace-time-audit.md` |
 | [进程、线程、fork、exec 与信号](topics/process.md) | current | `docs/architecture/topics/process.md` |
+| [用户态组件恢复、WAL 与监督](topics/recovery.md) | current | `docs/architecture/topics/recovery.md` |
+| [资源生命周期、配额与撤销完成点](topics/resources.md) | current | `docs/architecture/topics/resources.md` |
 | [原生运行时、ring3 服务与用户态 I/O](topics/runtime.md) | current | `docs/architecture/topics/runtime.md` |
 | [抽象语义与形式化](topics/semantics.md) | current | `docs/architecture/topics/semantics.md` |
 | [等待、唤醒、futex、时间与 TTY](topics/synchronization.md) | current | `docs/architecture/topics/synchronization.md` |

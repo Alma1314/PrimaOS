@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-01
+updated: 2026-12-04
 ---
 
 # 原生运行时、ring3 服务与用户态 I/O
@@ -76,4 +76,6 @@ runtime 原型 → 独立服务/管理器/协议切片 → SPEC-130 原生应用
 
 原生 API/版本规则与稳定外部 ABI 不同。用户态驱动的受控 COM1/IO port 子集不能当成通用设备栈、NIC 或 IOMMU 已完成。测试见证属于 xtask/用户态协议，不应把服务语义重新耦合进内核。Hello 先校验头/offer 一致性；路径分片仅接受顺序组装，错误后必须重新开始，双路径确认与消费规则见后继契约。
 
-P2a 的管理器签发、Store 绑定与代理批量通道目前只有 host/lint 证据；普通 72 轮 BIOS 不注册代理，不能当作双 personality 数据面验收。Linux 数据面迁移、启动镜像接线和 QEMU 正反例以 P2b 计划为准。
+P2a 的 host/lint 证据须连读至 [P2b 收口](../../superpowers/reports/2026-11-18-p2b-closeout.md)的镜像接线与独立代理机器矩阵，再读 [P3 收口](../../superpowers/reports/2026-11-25-p3-closeout.md)的 v2 后继。默认 BIOS 套件不能替代 `test-linux-proxy` / `test-async` 专项；组织级复核与阶段签署以阶段跟踪为准。
+
+WAL、QUERY、重连和监督者/服务组的阅读链见 [recovery](recovery.md)；设备平台与 PCI/MMIO/IRQ/DMA 边界见 [devices](devices.md)，资源归属与配额见 [resources](resources.md)。

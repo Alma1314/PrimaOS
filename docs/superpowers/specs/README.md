@@ -9,151 +9,65 @@ updated: 2026-12-04
 
 # Specs 索引
 
-2026-12-04：[DG-5-4b-3a 受管服务组（G1）](2026-12-04-dg5-service-group.md)；
-作者选定 G1：管理器把受管服务 Task 放入不可变成员的组，监督者持 Destroy 派生副本，
-重启前原子销毁整组；冻结组 id 不复用、销毁预检/审计/失败原子性与管理器死亡后仍可
-销毁的规则。未实现组表/syscall/管理器或监督者接线。
+本目录保存预期语义、接口与设计约束。先读各文档的 status、适用范围及后继修订；规格不表示实现完成。**当前阶段、退出条件与阻塞只查[阶段跟踪](../../../Prima%20OS%20实现阶段.md)**，实跑结果查[报告索引](../reports/README.md)。本页按问题路由，不重复维护实现进度、测试计数或待办快照。
 
-2026-12-04：[DG-5-4b/4c 外部监督、管理器重启与持久段再移交](2026-12-04-dg5-supervisor-restart.md)；
-选定监督者的启动来源与最小能力、Store 段归监督者所有并派生移交、重启前的受管组件
-终止（G1 组所有权推荐/G2 逐个枚举未决）、重启顺序与客户端水位续发；不实现监督
-任务或内核接线，不勾选 7-G。
+按任务进入：[资源生命周期、配额与撤销](../../architecture/topics/resources.md) · [组件恢复与监督](../../architecture/topics/recovery.md) · [设备与驱动](../../architecture/topics/devices.md) · [全部主题](../../architecture/topics/README.md)。新增文档同步本页、主题路由并运行文档校验；规则见[维护手册](../../architecture/documentation-maintenance.md)，总入口见[文档中心](../../README.md)。
 
-2026-12-04：[DG-5-2d-2a Store WAL 段访问与布局](2026-12-04-dg5-wal-segment-access.md)；
-冻结 Store 26 页段的 WAL 区域（offset 24576、81920 B）与“审计过的 unsafe 切片”
-方案（备选字节 trait/服务堆未选），列安全不变量与 QEMU/host 证据边界。未实现接线。
+## 跨层生命周期、配额与恢复
 
-2026-12-04：[DRV-0 设备测试平台与协议输入冻结](2026-12-04-drv0-platform.md)；
-固定 QEMU 8.2.2、`pc-i440fx-8.2`/qemu64/128M/SeaBIOS、`-smp 1` 默认、IDE 启动盘、
-virtio-blk/net/rng 的插槽/队列/IRQ 模式与测试数据盘；IOMMU 的 q35 候选需单独启动
-验证。无驱动实现，不改默认镜像。
+| 日期 | 文档 |
+|---|---|
+| 2026-12-04 | [DG-5-4b-3a：受管服务组（G1）](2026-12-04-dg5-service-group.md) |
+| 2026-12-04 | [DG-5-4b/4c：外部监督、管理器重启与持久段再移交](2026-12-04-dg5-supervisor-restart.md) |
+| 2026-12-04 | [DG-5-2d-2a：Store WAL 段访问与布局](2026-12-04-dg5-wal-segment-access.md) |
+| 2026-12-04 | [DG-7-0：设备公共契约](2026-12-04-dg7-device-contract.md) |
+| 2026-12-04 | [DG-6-0：进程、线程与装载事务契约](2026-12-04-dg6-process-transactions.md) |
+| 2026-12-04 | [DG-5-0：用户态组件恢复的请求身份、故障窗口与协议框架](2026-12-04-dg5-recovery-protocol.md) |
+| 2026-12-03 | [DG-4-0：文件对象身份、实例寿命、打开引用与最小后端接口](2026-12-03-dg4-file-objects.md) |
+| 2026-12-03 | [DG-3：配额维度与审计可用性](2026-12-03-dg3-quota-audit.md) |
+| 2026-12-03 | [DG-2：完整撤销——撤销域、完成点与重启重新授权](2026-12-03-dg2-complete-revocation.md) |
+| 2026-12-03 | [DG-1：统一单调物理时间域与期限约定](2026-12-03-dg1-time-domain.md) |
+| 2026-12-03 | [DG-0：资源生命周期总表与一条文件请求的责任链](2026-12-03-dg0-resource-lifecycle.md) |
+| 2026-12-03 | [按能力空间的 Segment 物理帧配额](2026-12-03-stab4-segment-frames.md) |
+| 2026-12-03 | [按能力空间的 IPC 队列配额](2026-12-03-stab4-ipc-queue-quota.md) |
+| 2026-12-03 | [按能力空间的映射页准入](2026-12-03-stab4-mapped-pages.md) |
+| 2026-12-03 | [按能力空间的 Task 与 Capability 准入](2026-12-03-stab4-space-quota.md) |
+| 2026-12-03 | [容器内退休 Capability 身份的统一映照](2026-12-03-stab3-retired-container-token.md) |
 
-2026-12-04：[DG-7-0 设备公共契约](2026-12-04-dg7-device-contract.md)；
-冻结设备实例 epoch、单一所有者、PCI/BAR 与 MMIO 授权、IRQ 通知、DMA/IOMMU
-归属、队列所有权与内存顺序、背压、重置与“停止设备→DMA 静默→解除映射/释放”
-回收义务；清单 DG-7-1…6。平台输入待 DRV-0，未实现驱动，不签署 7-F。
+## 设备、存储与应用路线
 
-2026-12-04：[DG-6-0 进程、线程与装载事务契约](2026-12-04-dg6-process-transactions.md)；
-冻结真实参考 profile 门、装载“准备/提交/发布”事务、TLS/TEB、最后线程/进程退出、
-句柄继承/伪句柄、APC 递送点与共享 root 唯一修改者；列出 DG-6-1…7 切片。
-不实现装载器/线程/APC/`swapgs`，不改 WIN-M0–M10 门禁，不勾选 7-A/7-B/7-C。
+| 日期 | 文档 |
+|---|---|
+| 2026-12-04 | [DRV-0：设备测试平台与协议输入冻结](2026-12-04-drv0-platform.md) |
+| 2026-12-02 | [Impossible OS 工程实践借鉴提案](2026-12-02-impossible-os-engineering-adoption.md) |
+| 2026-12-01 | [RedoxFS 替换 PVFS 与长期 Btrfs 路线](2026-12-01-redoxfs-migration.md) |
+| 2026-12-01 | [原生 Windows LibOS 扩展路线](2026-12-01-native-windows-libos-expansion.md) |
+| 2026-12-01 | [原生 Linux LibOS 扩展路线](2026-12-01-native-linux-libos-expansion.md) |
+| 2026-12-01 | [COSMIC 共享桌面与跨 LibOS 图形接入提案](2026-12-01-cosmic-shared-desktop-proposal.md) |
 
-2026-12-04：[DG-5-0 用户态组件恢复的请求身份、故障窗口与协议框架](2026-12-04-dg5-recovery-protocol.md)；
-冻结 `ClientRequestId=(client_cookie, client_seq)`、组件实例 epoch、故障窗口与
-`Unknown` 出口、去重/结果查询；作者已选定 WAL+结果缓存与最小外部监督任务，
-DG-5-1 冻结段/记录布局、损坏处理与重启算法。不实现恢复，不勾选 7-G。
+## 其它设计与范围入口
 
-2026-12-03：[DG-4-0 文件对象身份、实例寿命、打开引用与最小后端接口](2026-12-03-dg4-file-objects.md)；
-以 `FileObjectId =(instance_epoch, backend_object_id)` 冻结对象身份与实例失效规则，
-分离 OFD 与节点引用，列出最小后端操作与错误语义；块单位、数据→提交头顺序、
-flush/FUA、`fsync`、提交失败实例状态与断电一致性列为 FS-R3/DRV-4 待冻结。
-R1 身份/OFD 分离已落地（host + QEMU）；后端 trait、RedoxFS 接线与持久化未实现，
-不勾选 7-F。
+| 日期 | 文档 |
+|---|---|
+| 2026-11-24 | [PrimaOS 异构 ISA 融合内核方案](2026-11-24-heterogeneous-isa-hybrid-execution-design.md) |
+| 2026-11-27 | [Windows 计划审计阻断处置：M0 通道、D3b 用户 GS、D4 共享 root](2026-11-27-windows-blocker-decisions.md) |
+| 2026-11-27 | [阶段 7 S7-B.1：SMP 状态所有权与按 CPU 分区设计](2026-11-27-stage7-smp-state-partition.md) |
+| 2026-11-10 | [LibOS 数据通路改造与批量文件协议首片](2026-11-10-libos-data-path.md) |
+| 2026-11-26 | [WIN-M0 有界基线：PE64 宿主模型与未决冻结门](2026-11-26-windows-m0-baseline.md) |
+| 2026-10-26 | [静态程序的 persona 与适配层版本护栏](2026-10-26-static-program-contract-design.md) |
+| 2026-10-26 | [阶段 5 出口的具体评审工件](2026-10-26-stage5-release-decisions.md) |
+| 2026-10-25 | [fork 隔离所需的能力继承裁决](2026-10-25-fork-authority-decision.md) |
+| 2026-10-25 | [Capability 位置与溯源 host 模型补齐](2026-10-25-capability-location-model-design.md) |
+| 2026-10-25 | [阶段 5 进程与栈边界后继](2026-10-25-process-boundary-followup-design.md) |
+| 2026-10-25 | [阶段 5 缺口补强：启动、栈保护、退出及 Rust 最小目标](2026-10-25-stage5-gap-closure-design.md) |
+| 2026-10-25 | [POSIX profile v2（冻结）](2026-10-25-stage5-profile-v2.md) |
 
-2026-12-04 后继：[DG-3 配额维度与审计可用性](2026-12-03-dg3-quota-audit.md)；
-补每客户端会话/OFD（owner 局部句柄、全局 9、每 owner 8）、每域页表帧与独立
-审计预算，并保留主分支的内核能力空间 OFD 聚合（每空间 8）；区分局部拒绝与
-真正全局 fail-stop；固定 CPU/设备后继的单位、归属与完成点依赖，未实现相应
-时间/设备计量。[实现与限制](../reports/2026-12-04-dg3-remaining-quotas.md)
-与[合并说明](../reports/2026-12-04-codex-dg3-merge.md)不替代 7-A/7-C 签署。
+相关历史纠偏与清理：
 
-2026-12-03：[DG-2 完整撤销——撤销域、完成点与重启重新授权](2026-12-03-dg2-complete-revocation.md)；
-冻结能力/别名、Namespace、IPC 排队/已交付、Gate 请求、会话/OFD、bulk 批与
-CPU/TLB 映射各自的完成点，规定已提交结算与“重启后旧 cookie/句柄不复活”；
-DMA 与并发撤销、死会话机证登记未决。不新增用户可调撤销，不勾选 7-D。
-
-2026-12-03：[DG-1 统一单调物理时间域与期限约定](2026-12-03-dg1-time-domain.md)；
-审计 TLB、停核、idle 三处等待缺少统一物理期限；规定等待为“确认完成或物理截止或迭代
-backstop”，未确认不得回收帧/根。已实现 `time.rs` 时间基座与 TLB 物理截止（探针
-`ack_deadline=1`），停核同口径接入；真实 TSC 回退/频率差/每核偏移、tick↔ns 统一与
-停核镜像校准仍未决。不替代 COSIR 抽象 now，不宣称硬实时。
-
-2026-12-03：[DG-0 资源生命周期总表与一条文件请求的责任链](2026-12-03-dg0-resource-lifecycle.md)；
-用 Linux `read` 纵向贯穿授权→配额→队列→执行→回复→关闭/撤销/故障，并横向列出
-能力/Namespace、Task/root/页帧、会话/OFD、共享缓冲、设备/DMA、请求、审计的所有者、
-身份与代次、共享计费、准入、发布/撤销/回收与失败；提炼“`(槽位,generation)` 身份”、
-“预留→发布→提交/回滚”、“归属快照”、“现算计费”、“完成点分离”与“文件权威在服务”六项共性。
-登记锁序 ABBA（COW↔State）、OFD/共享计费/审计预算/DMA/统一时间域等偏差；设计梳理，
-不改变行为、不勾选阶段。
-
-2026-12-03：[按能力空间的 Segment 物理帧配额](2026-12-03-stab4-segment-frames.md)；
-冻结 DG-3 内存维度共享物理帧片：归属取创建时快照的 `owner_space`，上限 1536 帧/域
-（须高于 W7 exec 探针同域 1420 页的冻结压力用法），内核创建段豁免；准入在取帧前，
-计数由段表现算，销毁后立即下降。与映射页口径互补（物理帧只计一次，地址空间页按根计）。
-不覆盖跨域转移、页表帧、审计/队列/磁盘-I-O-网络，不签署 7-C。
-
-2026-12-03：[按能力空间的 IPC 队列配额](2026-12-03-stab4-ipc-queue-quota.md)；
-冻结 DG-3 队列维度首片的单位/归属/准入/对账：以一条排队消息占用一个全局队列槽位为单位，
-归属取发送方能力空间并在入队时快照，上限 16（SPEC-106 记载 init 连续发 12 条端点移交
-消息，8 槽曾因此丢尾，故下限高于 12），全局 32 槽不变；域耗尽只拒绝该域，消息被接收
-后本域恢复准入，计数现算。不覆盖审计域预算、接收方收件箱深度、磁盘-I-O-网络，
-不签署 7-C。
-
-2026-12-03：[按能力空间的映射页准入](2026-12-03-stab4-mapped-pages.md)；
-冻结 DG-3 内存维度首片：按 `TaskVspace` 条目计每域映射页，上限 1536；
-fork/COW 复制按子根重复计入；准入在改叶/分配前检查。不覆盖物理帧归属、
-页表帧、队列/审计、磁盘-I-O-网络，不签署 7-C。
-
-2026-12-03：[按能力空间的 Task 与 Capability 准入](2026-12-03-stab4-space-quota.md)；
-冻结 DG-3 首片的单位/归属/准入/对账：域为 `Process.cap_space`，Task 上限 8、
-Capability 上限 64，计数现算；耗尽只影响该域，释放后恢复。不覆盖页帧/队列/
-审计/磁盘-I-O-网络，不签署 7-C。
-
-2026-12-03：[容器内退休 Capability 身份的统一映照](2026-12-03-stab3-retired-container-token.md)；
-冻结 `ISSUE-REVOKE-CONTAINER-001` 的实现口径：撤销只删活动位置/记录并释放槽位，
-消息/Namespace 保留退休句柄并按不可变历史识别；释放预检、槽位复用不复活授权。
-不新增用户可调撤销，不签署 7-D。
-
-2026-12-02：[Impossible OS 工程实践借鉴提案](2026-12-02-impossible-os-engineering-adoption.md)；
-建议沿既有 STAB、CLI/LIN、WIN、7-0 与 COSMIC 切片推进稳定性回归、应用输入、失败诊断和环境矩阵。
-保留用户态边界、Windows 参考门与原验收基线；本次不新增运行证据或改变阶段/profile。
-
-2026-12-01：[RedoxFS 替换 PVFS 与长期 Btrfs 路线](2026-12-01-redoxfs-migration.md)；
-作者选定近期迁向 RedoxFS、长期考虑 Btrfs。按上游/宿主前置、接口与权限映照、Prima RAM
-接线、磁盘提交与默认切换分片；默认后端和持久化声明须等待相应机器验收，G2 等门未整体关闭。
-
-2026-12-01：[原生 Windows LibOS 扩展路线](2026-12-01-native-windows-libos-expansion.md)；
-作者选择原生兼容 DLL、`prima-windows` 与授权共同服务，沿用 M0–M10，并建议后继网络、GUI、
-组件环境、图形与生态切片。具体设计仍为提案，不解除 M0/M4 门禁或增加阶段 7 必交付项。
-
-2026-12-01：[原生 Linux LibOS 扩展路线](2026-12-01-native-linux-libos-expansion.md)；
-作者已选择扩展 `prima-linux`，沿用 Gate 与授权共同服务。具体技术设计仍为提案：
-从原样动态 ELF、命令行闭环推进到开发工具、网络服务、共享桌面及发行版范围；
-LIN-N0 先冻结首片制品与缺口，不扩大阶段 7 白名单或现有 profile。
-
-2026-12-01：[COSMIC 共享桌面与跨 LibOS 图形接入提案](2026-12-01-cosmic-shared-desktop-proposal.md)；
-建议以共同 COSMIC/Wayland 会话接入原生、Linux 及后继 Windows 应用，逐域授权并隔离语义状态。
-包含移植路线、缓冲/输入/数据交换、故障边界与验收门；§3.1–3.4 补充 FlowOS 的统一启动、应用目录、运行环境集成及分层资源测量参考。
-尚未批准或实现，不改变阶段 7，阶段 8/9 仅为建议。
-
-2026-11-27：[失效候选提案清理](../reports/2026-11-27-proposal-cleanup.md)；旧 DOC-002 RuxOS 基座库规格及走查已退役，原路径/身份/版本/哈希由生命周期台账保留；当前依据改查阶段 5 正式裁决与 profile，融合内核等当前工作设计保留。
-
-2026-11-27：[异构 ISA 融合内核方案](2026-11-24-heterogeneous-isa-hybrid-execution-design.md)；定义统一镜像三种配置、通用机制/ISA/平台分层、FCSA/CHI C2C/UCIe/封装准入及共享对象、同步、调度与回收；项目对照集中说明借鉴边界。按共享基座→对象融合→执行融合→集成验收实施；工作设计，尚无融合运行/证明证据。
-
-2026-11-27：[Windows阻断处置](2026-11-27-windows-blocker-decisions.md)；M0保持开放并设M4硬门（参考Windows仍为外部依赖），D3b采用内核GS/`swapgs`分期并与P5解耦，D4共享root v1契约冻结；实现与参考差分未做。
-
-2026-11-27：[S7-B.1 SMP状态所有权与按CPU分区设计](2026-11-27-stage7-smp-state-partition.md)；工作设计（未冻结），只覆盖D15的分类、分期与锁顺序，未启动AP、未声称SMP。
-
-2026-11-10：[LibOS数据通路工作契约](2026-11-10-libos-data-path.md)；完整范围按依赖分片，未完成项和验证边界见正文。
-
-2026-11-16：LibOS数据通路新增P2a代理会话与受限根视图契约；Linux数据面迁移与镜像/QEMU验收仍待P2b。
-
-2026-11-17：LibOS数据通路契约新增P2b-0线协议、op矩阵、错误映射与fixture冻结文本；
-P2b-1 已完成 Store 批量执行与 host 编解码测试，QEMU 证据待 P2b-5。
-
-2026-11-26：[WIN-M0 有界基线](2026-11-26-windows-m0-baseline.md)：作者要求推进 Windows LibOS 后，只冻结 M1 的 PE32+/宿主/ABI 输入；参考 Windows、SDK、程序白名单与 WIN-D1–D7 仍待定，不构成 M0 通过。
-
-2026-10-27 待最终范围评审：[静态persona与版本护栏](2026-10-26-static-program-contract-design.md)、[阶段5具体评审工件](2026-10-26-stage5-release-decisions.md)。D6用户已选择A。
-
-用户已选择受控继承A（本轮有界技术验收通过）：[fork能力继承](2026-10-25-fork-authority-decision.md)。
-
-本次后继工作契约：[Capability位置模型](2026-10-25-capability-location-model-design.md)、[Task栈/wait/差分边界](2026-10-25-process-boundary-followup-design.md)；[统一技术证据](../reports/2026-10-25-stage0-5-gap-followup.md)已取得，不代替范围冻结和阶段签署。
-
-2026-10-25 工作增量：[启动/保护/退出/Rust 设计](2026-10-25-stage5-gap-closure-design.md)、[profile v2 提案](2026-10-25-stage5-profile-v2.md)。均不代替组织级评审。
-
-本目录保存**设计/规格工件**：它们说明预期语义、接口与实现方案，不代表实现完成。当前实现状态以 [`Prima OS 实现阶段.md`](../../../Prima%20OS%20实现阶段.md) 和实现报告为准。
-
-> 本索引按阶段/主题分组，文件日期用于历史定位。新增文档同步更新本页和相关主题路由，再运行 `python3 scripts/docs.py build` / `check`。统一入口见[文档中心](../../README.md)。
+- [DG-3：会话/OFD、页表帧与审计准入后继](../reports/2026-12-04-dg3-remaining-quotas.md)
+- [codex/dg3-remaining-quotas 合并与 DG-3 口径复核](../reports/2026-12-04-codex-dg3-merge.md)
+- [失效候选提案清理与 Git 恢复](../reports/2026-11-27-proposal-cleanup.md)
+- [阶段 0–5 缺口后继工作记录与统一验收](../reports/2026-10-25-stage0-5-gap-followup.md)
 
 ## OSTD / 跨项目代码复用
 
@@ -171,62 +85,46 @@ P2b-1 已完成 Store 批量执行与 host 编解码测试，QEMU 证据待 P2b-
 
 ## 阶段 6–7（阶段6有界技术退出，阶段7启动）
 
-2026-11-06阶段7首片：[共享镜像工件互斥契约](2026-11-06-stage7-artifact-exclusion.md)，仅限7-0宿主工具；
-[启动报告](../reports/2026-11-06-stage7-start.md)记录实际验证，九轨退出不因启动勾选。
-后继[CI分组与验收身份契约](2026-11-06-stage7-ci-evidence.md)及[实现报告](../reports/2026-11-06-stage7-ci-evidence.md)
-覆盖九组接线、输入准备和本地证据；不声称远端CI已通过。
-2026-11-07[远端整改](../reports/2026-11-07-stage7-ci-remediation.md)补充bootloader嵌套输入准备契约，
-并在[范围裁决§7.2](2026-10-31-stage7-scope-decisions.md#72-先基线后门槛)登记作者确认的五类基准名称；
-具体采样方法、基线与数值门槛仍待冻结。
-同日后继：[逐步串口归档与Gate内核路径基线契约](2026-11-07-stage7-gate-baseline.md)，
-复用G4的1000样本双轮，明确pre-iret边界；[实跑报告](../reports/2026-11-07-stage7-ci-green-gate-baseline.md)
-区分1921757远端九组通过与新增归档器的本地证据，仍不关闭G6或7-0。
-Cargo输入材料后继：[锁定依赖源码与NOTICE材料](2026-11-08-stage7-cargo-materials.md)，
-原始注册表归档/锁校验、Git manifest绑定、递归文本候选及缺口、解析条件保留；
-[实跑报告](../reports/2026-11-08-stage7-cargo-materials.md)明确根图超集与最终镜像组件的边界。
+范围裁决、历史候选与工作契约须连读对应报告；旧文中的“未启动”“未冻结”“待验证”仅描述其基线。S6-M1 机制裁决需结合六项决定复审与协议整改，不从单份候选推断可接线或已签署。
 
-发布材料首片：[源码与验收证据包契约](2026-11-08-stage7-evidence-package.md)，
-历史Git快照与九组清单内容绑定、原始归档哈希及真实许可文本；
-[本次实跑与边界](../reports/2026-11-08-stage7-evidence-package.md)明确不包含镜像字节或完整二进制发布材料。
-
-端到端LibOS测量后继：[L1真实服务/VFS/授权复制read](2026-11-08-stage7-libos-benchmark.md)，
-64样本双轮、同ELF Linux参考；[本地验证与C1自身远端后继](../reports/2026-11-08-stage7-libos-benchmark.md)记录本机超时中断与实现提交自身干净远端证据。
-
-COW测量后继：[C1用户写保护故障与复制](2026-11-07-stage7-cow-benchmark.md)，64个新页双轮；
-[实现与验证](../reports/2026-11-07-stage7-cow-benchmark.md)说明观察器成本及抽象用户态协议边界。
-
-IPC测量后继：[I1授权IPC用户往返](2026-11-07-stage7-ipc-benchmark.md)，64样本双轮、认证身份与逐消息审计；
-[实现及N1远端核验](../reports/2026-11-07-stage7-ipc-benchmark.md)限定为单核无cap直投。
-
-原生测量后继：[N1原生syscall用户往返](2026-11-07-stage7-native-syscall-benchmark.md)，
-128样本双轮、SYS_TASK_ID int80、未绑定Gate；[本地基线与G5远端结果](../reports/2026-11-07-stage7-native-syscall-benchmark.md)。
-
-用户端点后继：[G5用户态Gate调用往返测量](2026-11-07-stage7-gate-user-benchmark.md)，
-128样本双轮，用户区间必须覆盖五个内核点，独立S7记录；[实际基线及回归](../reports/2026-11-07-stage7-gate-user-benchmark.md)
-不构成其它四类、多核或数值门槛交付。
-
-2026-11-06：[Gate请求根的审计承载历史](2026-11-06-gate-request-audit-history.md)：解除每次交付对1280项通用历史槽的重复占用，保留不可变溯源及原审计fail-stop；不扩大profile或启动阶段7。
-
-2026-11-02：[受管COW进程、映像替换及原始审计读取](2026-11-02-stage6-gate-process.md)，87–89；用户态亲缘/wait与M3/M4矩阵，不代替运行证据。
-
-2026-11-01继续：[Gate独立上下文](2026-11-01-stage6-gate-context.md)、
-[Linux信号续体](2026-11-01-stage6-linux-signals.md)、[同Gate共享线程](2026-11-01-stage6-gate-threads.md)、
-[Linux clone/futex](2026-11-01-stage6-linux-futex.md)。83–86与P1/P2实现契约，不代替运行或退出评审。
-
-2026-11-01：[受管理的停车、装载与TLS](2026-11-01-stage6-managed-launch.md)，
-79–82、Prepared初始停车、串行VM事务和boot manifest v3；实现契约，不代替运行验收或阶段签署。
-
-2026-10-31 作者逐项确认：[阶段 7 综合交付范围裁决](2026-10-31-stage7-scope-decisions.md)——Linux + Prima 原生/POSIX、双路径动态链接、x86_64 2/4 vCPU、核心及I/O配额、完整撤销、限定端到端协议的透明恢复、用户态驱动/IOMMU/持久化；AArch64仅单核机制验证。范围已确认，技术规格和量化门槛待冻结；不启动阶段7，不新增运行或证明证据。
-
-2026-10-31：[S6-M2 大映像帧容量与预算](2026-10-31-stage6-exec-frame-capacity.md)，私有exec≤640页、526页合成文件与失败回收验证；不代表冻结busybox或LibOS运行。
-
-2026-10-31：[S6-M2 按需 ELF 输入与故障回滚](2026-10-31-stage6-streamed-elf-input.md)。范围限原生 exec 输入与有界 W7 见证；149 页上限和 Gate/LibOS 仍未完成。
-
-2026-10-28 裁决：[阶段 6–7 前置裁决（D11–D16）](2026-10-28-stage6-7-release-decisions.md)——白名单冻结、`AT_RANDOM` 兼容字段、多 LibOS 升 7-A 并先做探索原型、SMP 前状态分区、阶段 7 拆九条子轨。裁决不启动阶段 6，也不签署任何阶段。
-
-2026-10-29 阶段 6 启动后的第一份机制设计：[S6-M1 同步 syscall 门控递送](2026-10-29-stage6-m1-delivery-design.md)——能力化同步请求/答复、一次性答复、内核代理复制与零 Linux 语义的历史提案输入；当前实现与退出查阶段跟踪及统一验收，不把当时“未实现/候选号段”视为当前状态。
-
-同日六项机制裁决：[S6-M1 递送机制 D17–D22](2026-10-29-stage6-m1-mechanism-decisions.md)——追加号段 73–78、答复只写 `rax`、内核代理复制、`fork`/`exec` 留 S6-M4、模型采 `BlockedWait`+请求对象、队列满时阻塞。**仍不勾选 S6-D2**。 后继[六项决定复审](../reports/2026-10-29-stage6-m1-decision-review.md)保留路线，要求修订 R1–R6；提案未冻结，不能据原裁决推断有界等待或已可接线。
+| 日期 | 文档 |
+|---|---|
+| 2026-11-06 | [阶段7首片：共享镜像工件互斥契约](2026-11-06-stage7-artifact-exclusion.md) |
+| 2026-11-06 | [阶段7启动与首个7-0工程增量](../reports/2026-11-06-stage7-start.md) |
+| 2026-11-06 | [7-0 CI分组、锁定输入与验收身份契约](2026-11-06-stage7-ci-evidence.md) |
+| 2026-11-06 | [7-0 CI分组、锁定输入与验收身份](../reports/2026-11-06-stage7-ci-evidence.md) |
+| 2026-11-07 | [7-0首次远端CI：嵌套bootloader输入准备整改](../reports/2026-11-07-stage7-ci-remediation.md) |
+| 2026-10-31 | [阶段 7 范围裁决：双 personality、系统硬化与 AArch64 机制验证](2026-10-31-stage7-scope-decisions.md#72-先基线后门槛) |
+| 2026-11-07 | [7-0原始串口证据与Gate内核路径基线](2026-11-07-stage7-gate-baseline.md) |
+| 2026-11-07 | [7-0九组CI通过与可复核Gate内核路径基线](../reports/2026-11-07-stage7-ci-green-gate-baseline.md) |
+| 2026-11-08 | [7-0 Cargo 锁定输入源码与 NOTICE 材料](2026-11-08-stage7-cargo-materials.md) |
+| 2026-11-08 | [7-0 根Cargo图依赖源码与NOTICE材料](../reports/2026-11-08-stage7-cargo-materials.md) |
+| 2026-11-08 | [7-0 源码与验收证据包首片](2026-11-08-stage7-evidence-package.md) |
+| 2026-11-08 | [7-0 源码/验收证据包与73056ba主分支CI后继](../reports/2026-11-08-stage7-evidence-package.md) |
+| 2026-11-08 | [7-0 L1 端到端 LibOS read 基准](2026-11-08-stage7-libos-benchmark.md) |
+| 2026-11-08 | [7-0 L1 端到端 LibOS 基准与 C1 自身远端后继](../reports/2026-11-08-stage7-libos-benchmark.md) |
+| 2026-11-07 | [7-0 C1 用户写保护故障与 COW 测量](2026-11-07-stage7-cow-benchmark.md) |
+| 2026-11-07 | [7-0 C1 COW 基准与 IPC 整改自身远端后继](../reports/2026-11-07-stage7-cow-benchmark.md) |
+| 2026-11-07 | [7-0 I1 授权 IPC 用户往返测量](2026-11-07-stage7-ipc-benchmark.md) |
+| 2026-11-07 | [7-0 I1授权IPC往返基线与N1远端后继](../reports/2026-11-07-stage7-ipc-benchmark.md) |
+| 2026-11-07 | [7-0 N1原生syscall用户往返测量](2026-11-07-stage7-native-syscall-benchmark.md) |
+| 2026-11-07 | [7-0 N1原生syscall基线与G5远端后继](../reports/2026-11-07-stage7-native-syscall-benchmark.md) |
+| 2026-11-07 | [7-0 G5用户态Gate调用往返测量](2026-11-07-stage7-gate-user-benchmark.md) |
+| 2026-11-07 | [7-0 G5用户态Gate往返基线与普通回归](../reports/2026-11-07-stage7-gate-user-benchmark.md) |
+| 2026-11-06 | [Gate请求根的审计承载历史](2026-11-06-gate-request-audit-history.md) |
+| 2026-11-02 | [S6-M4：受管进程复制和映像替换](2026-11-02-stage6-gate-process.md) |
+| 2026-11-01 | [S6-M4：独立授权的 Gate 用户上下文](2026-11-01-stage6-gate-context.md) |
+| 2026-11-01 | [S6-M4：用户态 Linux 信号与 P1 续体](2026-11-01-stage6-linux-signals.md) |
+| 2026-11-01 | [S6-M4：同一 Gate 下受管理的共享 root 线程](2026-11-01-stage6-gate-threads.md) |
+| 2026-11-01 | [S6-M4：用户态 clone、TLS 与 futex 等待](2026-11-01-stage6-linux-futex.md) |
+| 2026-11-01 | [S6-M2/M3：受管理的停车、装载与 TLS](2026-11-01-stage6-managed-launch.md) |
+| 2026-10-31 | [阶段 7 范围裁决：双 personality、系统硬化与 AArch64 机制验证](2026-10-31-stage7-scope-decisions.md) |
+| 2026-10-31 | [S6-M2：大映像帧向量与有界资源预算](2026-10-31-stage6-exec-frame-capacity.md) |
+| 2026-10-31 | [S6-M2：按需读取原生 exec 的 ELF 输入](2026-10-31-stage6-streamed-elf-input.md) |
+| 2026-10-28 | [阶段 6–7 前置裁决（D11–D16）](2026-10-28-stage6-7-release-decisions.md) |
+| 2026-10-29 | [S6-M1 递送设计：OS 中立的同步 syscall 门控（proposal）](2026-10-29-stage6-m1-delivery-design.md) |
+| 2026-10-29 | [S6-M1 递送机制的六项裁决（D17–D22）](2026-10-29-stage6-m1-mechanism-decisions.md) |
+| 2026-10-29 | [S6-M1 六项决定复审：保留最小路线，纠正安全与活性主张](../reports/2026-10-29-stage6-m1-decision-review.md) |
 
 ## 阶段 5
 
@@ -339,14 +237,15 @@ IPC测量后继：[I1授权IPC用户往返](2026-11-07-stage7-ipc-benchmark.md)�
 | 2026-10-14 | [2026-10-14-dual-personality-holder-model-design.md](2026-10-14-dual-personality-holder-model-design.md) | 双人格 Holder 模型设计草案：AddressSpace / CapTable / ShareGroup / Thread |
 
 
-## 2026-10-26 未验收工作增量
+## 形式化与运行时后继
 
-- [Rust D6范围裁决](2026-10-26-rust-d6-scope-decision.md)：用户已选择A；原生单线程std的R2双轮及Clippy通过，不代替阶段签署。
-- [事件/位置模型组合](2026-10-26-event-authority-model-design.md)：Timer、异常、等待、远端数据的host回归及Lean有界位置证明构建已通过；机器统一验收仍进行中。
+下表保留原历史增量入口；实际验收与后继范围从各文档和阶段跟踪读取。
 
-- [POSIX std 后端：目标、ABI、标准入口及验证](2026-10-27-posix-std-backend-design.md)
-
-同日当前收口：[S6-M1 协议](2026-10-29-stage6-m1-protocol.md)定义真实等待、固定服务授权、不可警报等待、全地址空间代理复制、预留及全局 fail-stop；[整改证据](../reports/2026-10-29-stage6-m1-blocker-closure.md)记录候选 A 技术设计评审与 D14 有界探索。模型可执行，机器 ABI 仍未冻结、未接线。
-
-
-Rust 源码细化入口：[句柄构造与 generation 核心](2026-10-31-rust-handle-refinement-design.md)，限两个实际方法的自动提取/细化，不等于完整内核证明。
+| 日期 | 文档 |
+|---|---|
+| 2026-10-26 | [S5-D6：Rust 目标与 std 范围裁决](2026-10-26-rust-d6-scope-decision.md) |
+| 2026-10-26 | [位置模型与 Timer、异常、等待和远端数据通路的组合](2026-10-26-event-authority-model-design.md) |
+| 2026-10-27 | [Prima POSIX std 后端](2026-10-27-posix-std-backend-design.md) |
+| 2026-10-29 | [S6-M1 协议收口：候选 A、单服务者与不可警报等待](2026-10-29-stage6-m1-protocol.md) |
+| 2026-10-29 | [S6-M1 当前评审阻塞整改、COSIR 技术评审与 7-A 有界探索](../reports/2026-10-29-stage6-m1-blocker-closure.md) |
+| 2026-10-31 | [Rust 句柄源码到 Lean 的首个细化切片](2026-10-31-rust-handle-refinement-design.md) |

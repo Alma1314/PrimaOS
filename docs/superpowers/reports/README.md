@@ -11,10 +11,20 @@ updated: 2026-12-04
 
 本页按主题导航，不复制各报告的测试计数或“待完成”快照。**当前状态只查[阶段跟踪](../../../Prima%20OS%20实现阶段.md)**；报告按其版本、失败、后继关系和未覆盖项解释，新日期不自动取代旧结论。历史 P2/P3/Windows/SMP 逐片报告应连读至后继，不将中间待办当作当前状态。
 
+## 按问题进入
+
+| 问题 | 阅读入口 |
+|---|---|
+| 所有权、配额、审计与撤销 | [资源生命周期](../../architecture/topics/resources.md)：契约、首片、后继与合并口径 |
+| WAL、请求去重、查询与监督 | [组件恢复](../../architecture/topics/recovery.md)：host、会话重连与进程重启边界 |
+| PCI、DMA、驱动与存储 I/O | [设备与驱动](../../architecture/topics/devices.md)：平台冻结、解析模型与机器证据边界 |
+| 文档清理与导航维护 | [2026-11-27 合并压缩](2026-11-27-documentation-consolidation.md) → [2026-12-04 索引与主题整理](2026-12-04-documentation-routing-cleanup.md) |
+
 ## 近期阅读链
 
 | 日期 | 报告/链入口 |
 |---|---|
+| 2026-12-04 | [文档索引去重与跨层主题补齐](2026-12-04-documentation-routing-cleanup.md) |
 | 2026-12-04 | [DG-5-4b-3b 受管服务组 host 模型（G1-b）](2026-12-04-dg5-group-model.md) |
 | 2026-12-04 | [DG-5-2d-3e QUERY 线协议与机器探针](2026-12-04-dg5-query-probe.md) |
 | 2026-12-04 | [DG-5-2d-2e 恢复会话去重的首份机器证据](2026-12-04-dg5-recovery-probe.md) |

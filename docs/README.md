@@ -4,7 +4,7 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-11-27
+updated: 2026-12-04
 ---
 
 # PrimaOS 文档中心
@@ -23,6 +23,9 @@ PrimaOS 是研究型操作系统：以对象能力机制承载原生运行时与
 | 修改某个子系统 | [主题地图](architecture/topics/README.md) | 同主题规范、设计、计划、实现与测试 |
 | 新增或修改 OS personality | [LibOS 布局与边界](architecture/topics/libos.md) | 兼容主题 → 系统地图 → 对应 profile/冻结门 |
 | 查术语、缩写或编号 | [术语表](architecture/glossary.md) | [接口与编号边界](architecture/interfaces.md) |
+| 资源配额、撤销与回收 | [资源生命周期](architecture/topics/resources.md) | DG-0–3 契约、STAB 反例、合并口径与代码 |
+| 恢复、重放与服务重启 | [组件恢复](architecture/topics/recovery.md) | WAL/QUERY、会话重连、监督与服务组证据边界 |
+| 设备授权与真实 I/O | [设备与驱动](architecture/topics/devices.md) | DRV-0 平台、DG-7、FS-R/DRV 汇合处 |
 | 构建、运行与排错 | [开发与验证手册](architecture/development.md) | 命令实现、报告中的运行环境 |
 | 评估安全、兼容或证明主张 | [证据规则](architecture/evidence.md) | 具体报告范围、反例和未覆盖项 |
 | 确认许可与再分发义务 | [许可证](architecture/licensing.md) | 根目录 `LICENSE`；MPL-2.0 例外与第三方 NOTICE |
@@ -42,7 +45,7 @@ PrimaOS 是研究型操作系统：以对象能力机制承载原生运行时与
 | 项目评审 | 阶段退出条件、签署报告、后续整改、活跃问题 |
 | 文档维护 | 治理规范、维护手册、[设计](architecture/templates/spec.md)/[计划](architecture/templates/plan.md)/[报告](architecture/templates/report.md)/[决策](architecture/templates/decision.md)模板 |
 
-修改前用主题包定位契约、实现、报告及前序失败；交付顺序和验证命令见[维护手册](architecture/documentation-maintenance.md)与[开发手册](architecture/development.md)。原入门页和两层目录介绍已合入本页，删除理由与恢复身份见[本次整理记录](superpowers/reports/2026-11-27-documentation-consolidation.md)。
+修改前用主题包定位契约、实现、报告及前序失败；交付顺序和验证命令见[维护手册](architecture/documentation-maintenance.md)与[开发手册](architecture/development.md)。原入门页和两层目录介绍已合入本页，删除理由与恢复身份见[2026-11-27 合并记录](superpowers/reports/2026-11-27-documentation-consolidation.md)；近期索引去重与跨层主题补齐见[2026-12-04 整理记录](superpowers/reports/2026-12-04-documentation-routing-cleanup.md)。
 
 ## 权威来源按问题分工
 

@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-11-17
+updated: 2026-12-04
 ---
 
 # 进程、线程、fork、exec 与信号
@@ -34,6 +34,8 @@ S6-M2 的[大映像帧契约](../../superpowers/specs/2026-10-31-stage6-exec-fra
 与[失败/容量证据](../../superpowers/reports/2026-10-31-stage6-exec-frame-capacity.md)扩展
 私有exec向量及全局预算，验证526页、失败回收与大映像再次exec；普通段仍≤149页，
 不代表完整VFS、冻结busybox、Gate或LibOS运行。
+
+跨 personality 的装载发布/回滚、TLS、退出与共享 root 约束见 [DG-6 事务契约](../../superpowers/specs/2026-12-04-dg6-process-transactions.md)。受管服务组与监督重启另读 [recovery](recovery.md)，不把组成员模型当作已接 Task 终止。
 
 ## 契约、计划与证据入口
 
