@@ -84,7 +84,7 @@ syscall，G1-d/G1-e 的管理器与监督者启动接线不在本契约，不改
 | G1-a 本契约 | 身份、成员、能力、销毁原子性 | 监督/重启契约 |
 | G1-b 组表 host 模型（已交付） | 固定容量组表、加入/移除/两阶段销毁预检与测试；不接 syscall | G1-a |
 | G1-c 内核能力与 syscall（已交付） | `Group` 对象/权限、create/join/destroy syscall、能力校验、审计与原子预检；成员终止走既有 `task_destroy` | G1-b |
-| G1-d 管理器接入 | 启动创建组、服务加入、派生销毁副本 | G1-c |
+| G1-d 管理器接入（已交付，feature `service-group`） | 启动创建组、端点创建后加入、派生 Destroy 副本保留；建组失败确定性停机，join 失败回滚该端点。默认镜像不启用，保持既有启动事件与句柄编号冻结 | G1-c |
 | G1-e 监督者销毁与重启注入 | 管理器死亡→组销毁→新管理器 | G1-d、DG-5-4b-1 |
 
 ## 偏差与未决
@@ -93,7 +93,10 @@ syscall，G1-d/G1-e 的管理器与监督者启动接线不在本契约，不改
 2. G1-c 冻结销毁预检成本为成员 `destroy_audit_events` 之和加 `MAX_TASKS + 1` 余量；
    单成员终止失败时组置为 `failed` 并保留成员快照，不复活已终止成员。成员
    `Running`/`Prepared` 时整体拒绝，不自停核。
-3. 监督者与组能力的启动接线依赖 DG-5-4b-1（G1-d/G1-e）。
+3. 监督者与组能力的启动接线依赖 DG-5-4b-1（G1-e）；G1-d 的 Destroy 副本目前只由
+   管理器保留，尚未移交。G1-d 以 `service-group` feature 交付但不进默认镜像：组根与
+   Destroy 副本会改变既有 `caps`/`task_ready` 与句柄编号证据；待 G1-e 监督者能实际
+   销毁组时再连同基线一次性启用并登记。
 4. 组内服务之间的 Namespace/会话清理顺序待实现片测量。
 5. 不覆盖整机断电或磁盘持久化。
 6. 组 syscall 在单个 Bootstrap 状态临界段内串行；多 CPU 并发 join/destroy 未取证。

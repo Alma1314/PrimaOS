@@ -33,7 +33,7 @@ updated: 2026-12-04
 | 首份机器证据 | [重连重发去重](../../superpowers/reports/2026-12-04-dg5-recovery-probe.md) → [QUERY 探针](../../superpowers/reports/2026-12-04-dg5-query-probe.md) | 同实例会话重连；QUERY 机器覆盖 Complete/NotFound，非进程重启恢复 |
 | 保留与回收 | [挂载与水位](../../superpowers/reports/2026-12-04-dg5-attach-watermark.md) → [确认水位与表项回收](../../superpowers/reports/2026-12-04-dg5-ack-retention.md) → [段压实](../../superpowers/reports/2026-12-04-dg5-compaction.md) | host 能力与实际 OPEN 水位回复、确认发送、段切换分别核对 |
 | 失败决策 | [客户端查询决策](../../superpowers/reports/2026-12-04-dg5-client-query.md)、[副作用对账](../../superpowers/reports/2026-12-04-dg5-reconcile.md) | Unknown 不能盲目重放，查询状态不自动证明外部副作用 |
-| 监督与旧组件清理 | [重启预算模型](../../superpowers/reports/2026-12-04-dg5-restart-budget.md) → [服务组 host 模型](../../superpowers/reports/2026-12-04-dg5-group-model.md) → [组内核能力与 syscall](../../superpowers/reports/2026-12-04-dg5-group-kernel.md) | 预算/成员模型与 91–93 syscall 不等于管理器接入、监督者启动或管理器重启 |
+| 监督与旧组件清理 | [重启预算模型](../../superpowers/reports/2026-12-04-dg5-restart-budget.md) → [服务组 host 模型](../../superpowers/reports/2026-12-04-dg5-group-model.md) → [组内核能力与 syscall](../../superpowers/reports/2026-12-04-dg5-group-kernel.md) → [管理器接入](../../superpowers/reports/2026-12-04-dg5-group-manager.md) | 91–93 syscall 与 opt-in 管理器接入不等于监督者启动、Destroy 副本移交或管理器重启 |
 
 [阶段 7 审查后继](../../superpowers/reports/2026-12-04-stage7-implementation-review.md)修复恢复控制面准入、压实结果代次/内存确认表和回收后的续发水位；V5 `recovery_controls` 验证关闭、普通与重置会话的 QUERY/CONFIRM 拒绝。压实修复仍为 host 范围，确认表不因本片成为持久记录。
 

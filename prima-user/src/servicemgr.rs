@@ -277,6 +277,9 @@ const TASK_SEND_RIGHTS: Rights = Rights::from_bits(1 << 5);
 const TASK_SEND_DERIVE: Rights = Rights::from_bits((1 << 0) | (1 << 5));
 /// 新端点结构性根的 Namespace 权利（仅 `NsResolve`）。
 const NS_RESOLVE_RIGHTS: Rights = Rights::from_bits(1 << 8);
+/// DG-5-4b-3d：监督者只持销毁权（`GroupDestroy`，位 35；G1-e）。
+#[cfg(feature = "service-group")]
+const GROUP_DESTROY_RIGHTS: Rights = Rights::from_bits(1 << 35);
 /// M10：交给 C 任务的 arena 映射授权（`Derive|SegMapR|SegMapW`，不含 `SegMapX`）。
 /// 只允许对同一 Segment 重映射/改权，不允许执行，也不含 `SegDestroy`。
 const ARENA_MAP_RIGHTS: Rights = Rights::from_bits((1 << 0) | (1 << 1) | (1 << 2));
@@ -484,6 +487,21 @@ pub extern "C" fn _start(
         SERVICEMGR_HELLO_TAG | (self_id & 0xff),
         &[],
     );
+
+    // DG-5-4b-3d：受管服务组默认关闭，避免在监督者（G1-e）能销毁它之前改变既有
+    // 启动事件与句柄编号。启用 `service-group` 时：建组失败即确定性停机；建组成功后
+    // 端点必须入组，否则该端点不被创建。
+    #[cfg(feature = "service-group")]
+    let service_group = {
+        let Some(group) = runtime.group_create().ok() else {
+            idle();
+        };
+        // G1-e 的监督者尚未接入：销毁副本先由管理器保留，届时移交。
+        let _destroy = runtime.cap_derive(group, GROUP_DESTROY_RIGHTS).ok();
+        Some(group)
+    };
+    #[cfg(not(feature = "service-group"))]
+    let service_group: Option<Capability> = None;
 
     let mut segment: Option<Capability> = None;
     let mut client: Option<Capability> = None;
@@ -1458,6 +1476,7 @@ pub extern "C" fn _start(
                             None
                         },
                         None,
+                        service_group,
                     )
                 {
                     if slot < 2 {
@@ -1488,6 +1507,7 @@ pub extern "C" fn _start(
                     None,
                     None,
                     None,
+                    service_group,
                 );
                 tty_created = true;
             }
@@ -1516,6 +1536,7 @@ pub extern "C" fn _start(
                         } else {
                             None
                         },
+                        service_group,
                     )
                     .and_then(|(_token, manager, _entry, _stack, _data)| {
                         runtime
@@ -1754,6 +1775,7 @@ pub extern "C" fn _start(
                         c_args,
                         None,
                         None,
+                        service_group,
                     ) {
                         // M8：把存储服务的访问令牌绑定到 C 任务根继承的 Namespace 路径 "fs"，
                         // 并**一次**解析成功作为 rootfs 授权。必须在 C 创建之后做——创建前多占
@@ -2166,6 +2188,7 @@ fn create_service(
     c_args: Option<ArgsImage>,
     stack_override: Option<(u64, u64)>,
     root_rights: Option<Rights>,
+    group: Option<Capability>,
 ) -> Option<(Capability, Capability, u64, Capability, Option<Capability>)> {
     created_slot[slot] = true;
     let (Ok(initial0), Ok(initial1)) = (
@@ -2334,6 +2357,17 @@ fn create_service(
         drop_data_segments(runtime, &mut data_segments);
         return None;
     };
+    // DG-5-4b-3d：建组成功后新端点必须入组；失败则整体回滚，不留下组外服务。
+    if let Some(group) = group
+        && runtime.group_join(group, manager).is_err()
+    {
+        let _ = runtime.task_destroy(manager);
+        let _ = runtime.memseg_destroy(stack);
+        let _ = runtime.cap_drop(stack);
+        let _ = runtime.cap_drop(manager);
+        drop_data_segments(runtime, &mut data_segments);
+        return None;
+    }
     // 独立栈段映射进新端点根（`memseg_map` 的目标根由 `manager` cap 的目标 task 派生）。
     // M3b：C 任务把同段的后续 64 页映射为固定 VA 的匿名 arena（无额外 create/audit）。
     let heap_mapped = !c_stack

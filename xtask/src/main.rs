@@ -325,6 +325,19 @@ fn run() -> Result<(), String> {
             require_no_args(&rest)?;
             test_async_slice()
         }
+        // DG-5-4b-3d：受管组管理器接入的机器见证。建组或任一服务 join 失败都会
+        // 阻止端点创建，V5 恢复矩阵不可能通过；默认镜像不启用该 feature。
+        "test-group" => {
+            require_no_args(&rest)?;
+            if !cfg!(feature = "service-group") {
+                return Err(
+                    "test-group requires --features service-group at cargo build time".to_owned(),
+                );
+            }
+            test_async_slice()?;
+            println!("PASS GROUPPROBE manager=1 joins=all");
+            Ok(())
+        }
         "test-musl" => match rest.as_slice() {
             [] => test_musl_slice(false),
             [flag] if flag == "--host-only" => test_musl_slice(true),
@@ -919,6 +932,7 @@ fn usage() -> String {
      \x20      PRIMA_WINPE_PROBE=1 cargo run -p xtask --features windows-pe-probe -- test-winpe\n\
      \x20      cargo xtask test-vfs [V1|V2|V3]\n\
      \x20      cargo xtask test-async\n\
+     \x20      cargo run -p xtask --features service-group -- test-group\n\
      \x20      PRIMA_LINUX_ELF=/path/to/pinned-busybox cargo run -p xtask --features linux-probe -- <build-linux|test-linux|test-linux-proxy>\n\
      \x20      PRIMA_LINUX_ELF=/path/to/pinned-busybox cargo run -p xtask --features libos-bench -- test-libos-bench\n\
      \x20      cargo run -p xtask --features gate-probe -- test-gate\n\
