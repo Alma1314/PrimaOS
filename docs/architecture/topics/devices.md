@@ -24,7 +24,7 @@ PCI/BAR 解析是否授予硬件访问？MMIO、IRQ、DMA 和队列由谁拥有�
 | 1 | [阶段 7 范围裁决](../../superpowers/specs/2026-10-31-stage7-scope-decisions.md)、[用户态驱动计划](../../superpowers/plans/2026-12-01-user-drivers-roadmap.md) | 正式范围与 DRV-0–8 依赖；产品任务另查[可用性计划](../../superpowers/plans/2026-12-01-usable-system-roadmap.md) |
 | 2 | [DG-7 设备公共契约](../../superpowers/specs/2026-12-04-dg7-device-contract.md) | 设备身份、授权、队列、重置、DMA 静默与回收义务 |
 | 3 | [DRV-0 平台输入冻结](../../superpowers/specs/2026-12-04-drv0-platform.md) | QEMU、拓扑、数据盘、网络后端；无 IOMMU 基线与 IOMMU 候选分开解释 |
-| 4 | [PCI/BAR 解析报告](../../superpowers/reports/2026-12-04-dg7-pci-parser.md) | host 资源描述与原值恢复；尚非真实配置空间访问或 MMIO 授权 |
+| 4 | [PCI/BAR 解析报告](../../superpowers/reports/2026-12-04-dg7-pci-parser.md) → [授权端口配置与资源登记](../../superpowers/reports/2026-12-04-dg7-pci-port-host.md) | host 资源描述、已授权 `0xCF8` 访问路径与重叠/归属判定；尚非真实配置空间或 MMIO 授权 |
 | 5 | [DG-4 文件对象与持久化](../../superpowers/specs/2026-12-03-dg4-file-objects.md)、[RedoxFS 迁移](../../superpowers/specs/2026-12-01-redoxfs-migration.md) | 块完成、flush 与文件持久化的接口；FS-R 与 DRV 汇合处 |
 
 FS-R 的前置证据依次读 [RedoxFS 预检](../../superpowers/reports/2026-12-01-redoxfs-preflight.md)和 [Storage 适配见证](../../superpowers/reports/2026-12-04-dg4-redoxfs-adapter.md)。宿主创建/重开和核心编译不能代替 guest 磁盘或跨 QEMU 启动证据。
@@ -33,7 +33,7 @@ FS-R 的前置证据依次读 [RedoxFS 预检](../../superpowers/reports/2026-12
 
 ## 源码与测试定位
 
-- [device.rs](../../../prima-runtime/src/device.rs)、[pci.rs](../../../prima-runtime/src/device/pci.rs)：中立 PCI 解析与内联 host 测试。
+- [device.rs](../../../prima-runtime/src/device.rs)、[pci.rs](../../../prima-runtime/src/device/pci.rs)：中立 PCI 解析、授权端口配置访问、枚举与 BAR 资源登记及内联 host 测试。
 - [driver.rs](../../../prima-user/src/driver.rs)：既有受控串口驱动；[servicemgr.rs](../../../prima-user/src/servicemgr.rs)：绑定与授权责任位置。
 - [prima-ostd/src](../../../prima-ostd/src)：必要特权硬件操作边界；[xtask/src/qemu.rs](../../../xtask/src/qemu.rs)：既有 QEMU 入口，不假定已有完整 DRV 验收矩阵。
 

@@ -34,6 +34,12 @@ updated: 2026-12-04
 
 ## 证据索引
 
+2026-12-04 [DG-7-1b-1 授权 PCI 端口配置、枚举与资源登记](docs/superpowers/reports/2026-12-04-dg7-pci-port-host.md)：
+`PortPciConfig` 经已授权 `0xCF8..0xD00` 的 `IOPortRange` 做配置机制 #1 访问，越界由
+内核拒绝；`enumerate_bus` 扫描多功能端点并跳过桥；`PciResourceRegistry` 拒绝重复设备
+与重叠窗口，按设备 BAR 判定 MMIO/I/O 请求，登记原子。新增 4 项 host 测试；workspace
+1365、lint 通过。无真实端口/配置空间、MMIO 映射、IRQ/DMA 或 QEMU 证据，DG-7 不关闭。
+
 2026-12-04 [DG-5-4b-3d 管理器受管组接入](docs/superpowers/reports/2026-12-04-dg5-group-manager.md)：
 `prima-runtime` 新增组转发；管理器在 `service-group` feature 下启动建组、端点创建后
 join（失败回滚）、派生 Destroy 副本保留。默认启用会使 `caps` 134→136、`caps_peak`

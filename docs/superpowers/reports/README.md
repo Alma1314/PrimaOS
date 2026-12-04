@@ -24,6 +24,7 @@ updated: 2026-12-04
 
 | 日期 | 报告/链入口 |
 |---|---|
+| 2026-12-04 | [DG-7-1b-1 授权 PCI 端口配置、枚举与资源登记（host 片）](2026-12-04-dg7-pci-port-host.md) |
 | 2026-12-04 | [DG-5-4b-3d 管理器受管组接入（G1-d，opt-in）](2026-12-04-dg5-group-manager.md) |
 | 2026-12-04 | [DG-5-4b-3c 受管服务组内核能力与 syscall（G1-c）](2026-12-04-dg5-group-kernel.md) |
 | 2026-12-04 | [阶段 7 实现审查：恢复准入、WAL 身份与 PCI 失败清理](2026-12-04-stage7-implementation-review.md) |

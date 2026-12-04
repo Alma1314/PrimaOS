@@ -7,7 +7,11 @@
 use crate::{Capability, Result, SyscallTransport, syscall, transport::Runtime};
 
 mod pci;
-pub use pci::{BAR_COUNT, CONFIG_BYTES, PciBar, PciConfig, PciError, PciFunction};
+pub use pci::{
+    BAR_COUNT, CONFIG_ADDRESS_PORT, CONFIG_ADDRESS_PORTS, CONFIG_BYTES, MAX_DEVICES, PciAddress,
+    PciBar, PciConfig, PciDevice, PciError, PciFunction, PciResourceRegistry, PortPciConfig,
+    enumerate_bus,
+};
 
 impl<T: SyscallTransport> Runtime<T> {
     /// Notify a Task using a held TaskDestroy authority (or a permitted Process

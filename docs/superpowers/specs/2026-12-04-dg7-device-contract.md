@@ -113,7 +113,8 @@ virtio-blk/net/rng/gpu/input 的协议子集仍由 DRV-1–7 各自冻结。
 |---|---|---|
 | DG-7-0 本契约 | 授权、所有权、MMIO/IRQ/DMA、队列、重置与回收义务 | 设计输入 |
 | DG-7-1a PCI/BAR 中立解析（已交付 host） | `PciConfig` 受限读写、类型 0 端点、32/64 位与 I/O BAR 探测、对齐/容量拒绝；不访问硬件 | DRV-0 |
-| DG-7-1 PCI/BAR 与 MMIO 授权 | 枚举、资源登记、受限映射与非法访问拒绝 | DG-7-1a、DRV-0、DRV-1 |
+| DG-7-1b-1 授权端口配置与资源登记（已交付 host） | 基于已授权 `IOPortRange` 的 `0xCF8` 配置访问、bus/功能枚举、BAR 重叠与归属判定；不新增内核授权、不访问硬件 | DG-7-1a |
+| DG-7-1 PCI/BAR 与 MMIO 授权 | 枚举、资源登记、受限映射与非法访问拒绝 | DG-7-1a、DG-7-1b-1、DRV-0、DRV-1 |
 | DG-7-2 IRQ 与 DMA 归属 | 中断通知、IOMMU 域/弹跳、静默与回收顺序 | DRV-1 |
 | DG-7-3 队列与传输校验 | 所有权、内存顺序、描述符/完成校验、背压 | DRV-2 |
 | DG-7-4 重置与错误 | 队列代次、超时、错误完成、重新协商 | DRV-2/3 |
@@ -122,8 +123,11 @@ virtio-blk/net/rng/gpu/input 的协议子集仍由 DRV-1–7 各自冻结。
 
 ## 偏差与未决
 
-1. DRV-0 平台、PCI 拓扑与 IOMMU 模式尚未冻结；本文只冻结中立义务。
-2. 无 PCI 枚举、MSI、IOMMU 或 DMA 实现；`prima-driver` 仅有 COM1 端口范围证据。
+1. DRV-0 已冻结测试平台与设备 profile；实际 PCI 拓扑仍需在真实枚举时按 DRV-0
+   记录，IOMMU 模式未验证。
+2. 无真实 PCI 枚举、MSI、IOMMU 或 DMA 实现；host 侧已有配置访问/枚举/资源登记模型
+   （[报告](../reports/2026-12-04-dg7-pci-port-host.md)），`prima-driver` 仍仅有 COM1
+   端口范围证据。
 3. 无 IOMMU 平台是否允许设备访问全部物理内存必须显式登记，不能默认隔离。
 4. 共享 IRQ/共享设备的协议未冻结；首片只保证单一所有者。
 5. 设备恢复只在 DG-5/DRV-8 的冻结范围内承诺；整机断电不由此覆盖。
