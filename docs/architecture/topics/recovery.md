@@ -33,7 +33,7 @@ updated: 2026-12-04
 | 首份机器证据 | [重连重发去重](../../superpowers/reports/2026-12-04-dg5-recovery-probe.md) → [QUERY 探针](../../superpowers/reports/2026-12-04-dg5-query-probe.md) | 同实例会话重连；QUERY 机器覆盖 Complete/NotFound，非进程重启恢复 |
 | 保留与回收 | [挂载与水位](../../superpowers/reports/2026-12-04-dg5-attach-watermark.md) → [确认水位与表项回收](../../superpowers/reports/2026-12-04-dg5-ack-retention.md) → [段压实](../../superpowers/reports/2026-12-04-dg5-compaction.md) | host 能力与实际 OPEN 水位回复、确认发送、段切换分别核对 |
 | 失败决策 | [客户端查询决策](../../superpowers/reports/2026-12-04-dg5-client-query.md)、[副作用对账](../../superpowers/reports/2026-12-04-dg5-reconcile.md) | Unknown 不能盲目重放，查询状态不自动证明外部副作用 |
-| 监督与旧组件清理 | [重启预算模型](../../superpowers/reports/2026-12-04-dg5-restart-budget.md) → [服务组 host 模型](../../superpowers/reports/2026-12-04-dg5-group-model.md) | 预算/成员模型不等于已接 Task 终止、组能力或监督者启动 |
+| 监督与旧组件清理 | [重启预算模型](../../superpowers/reports/2026-12-04-dg5-restart-budget.md) → [服务组 host 模型](../../superpowers/reports/2026-12-04-dg5-group-model.md) → [组内核能力与 syscall](../../superpowers/reports/2026-12-04-dg5-group-kernel.md) | 预算/成员模型与 91–93 syscall 不等于管理器接入、监督者启动或管理器重启 |
 
 [阶段 7 审查后继](../../superpowers/reports/2026-12-04-stage7-implementation-review.md)修复恢复控制面准入、压实结果代次/内存确认表和回收后的续发水位；V5 `recovery_controls` 验证关闭、普通与重置会话的 QUERY/CONFIRM 拒绝。压实修复仍为 host 范围，确认表不因本片成为持久记录。
 
@@ -41,7 +41,7 @@ updated: 2026-12-04
 
 - [recovery.rs](../../../prima-runtime/src/recovery.rs)：WAL 编解码与扫描；[requests.rs](../../../prima-runtime/src/recovery/requests.rs)：请求表、查询与保留。
 - [batch.rs](../../../prima-runtime/src/recovery/batch.rs)、[client.rs](../../../prima-runtime/src/recovery/client.rs)、[reconcile.rs](../../../prima-runtime/src/recovery/reconcile.rs)：批处理包装、客户端决策与对账。
-- [supervisor.rs](../../../prima-runtime/src/recovery/supervisor.rs)、[group.rs](../../../kernel/src/group.rs)：预算与组模型；[servicemgr.rs](../../../prima-user/src/servicemgr.rs)：管理器接线位置。
+- [supervisor.rs](../../../prima-runtime/src/recovery/supervisor.rs)、[group.rs](../../../kernel/src/group.rs)：预算与组模型；[bootstrap.rs](../../../kernel/src/bootstrap.rs)、[syscall.rs](../../../kernel/src/syscall.rs)：组能力与 91–93 接线；[servicemgr.rs](../../../prima-user/src/servicemgr.rs)：管理器接线位置。
 - [bulk.rs](../../../prima-runtime/src/bulk.rs)、[service.rs](../../../prima-user/src/service.rs)：线协议与 Store 服务；[prima_async_probe.h](../../../libos/linux/c/prima_async_probe.h)、[protocol.rs](../../../xtask/src/protocol.rs)：V5 探针与校验。
 
 ## 证据边界与修改注意

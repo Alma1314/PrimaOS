@@ -1,6 +1,7 @@
 use core::fmt;
 use core::num::NonZeroU32;
 
+use crate::group::{GroupError, GroupTable, MAX_GROUP_MEMBERS};
 use crate::handle::Handle;
 use crate::mem::FrameInventory;
 use crate::namespace::{MAX_PATH_COMPONENTS, NsEntry, NsEntryKind, Path};
@@ -77,6 +78,9 @@ pub const TASK_RIGHTS: Rights = Rights::from_rights(&[
     Right::TaskManageVSpace,
     Right::TaskDestroy,
 ]);
+/// DG-5-4b-3c：受管组根 Capability 的权限集（管理器持有）。
+pub const GROUP_ROOT_RIGHTS: Rights =
+    Rights::from_rights(&[Right::Derive, Right::GroupJoin, Right::GroupDestroy]);
 /// S2-D1：Capability 物理槽总数（初始 3 + 预定义异常源 + 平台 Segment cap + 派生 + 余量）。
 ///
 /// 槽位会被复用（释放时 generation 递增），故该值是**同时存活**的 Capability 上限，
@@ -334,6 +338,11 @@ pub enum AuditEvent {
     ObjectDestroyed {
         object_id: u32,
         kind: ObjectKind,
+    },
+    /// DG-5-4b-3c：Task 加入受管组（成员集合变化）。
+    GroupJoined {
+        group: u32,
+        task: u32,
     },
     /// M15：WaitObject generation 递增（COSIR §21.2.2）。
     WaitSignaled {
@@ -978,6 +987,46 @@ pub enum TaskCreateError {
     AuditFull,
 }
 
+/// DG-5-4b-3c：组操作的失败原因（模型错误、能力校验、预检与成员终止分开报告）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GroupOpError {
+    Group(GroupError),
+    Auth(AuthError),
+    /// 成员无效（自身、已死、Prepared 或非 Task Capability）。
+    InvalidMember,
+    /// 原子预检失败：任一成员不可终止时整体拒绝，不终止任何成员。
+    Preflight,
+    AuditFull,
+    CapacityExceeded,
+    /// 预检通过后单成员终止失败；组已置为失败状态，保留成员供清点。
+    Task(TaskError),
+}
+
+/// DG-5-4b-3c：`group_destroy` 的成员终止回执（供 syscall 清调度槽）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GroupDestroyed {
+    pub members: [u32; MAX_GROUP_MEMBERS],
+    pub count: usize,
+}
+
+impl GroupDestroyed {
+    pub const EMPTY: Self = Self {
+        members: [0; MAX_GROUP_MEMBERS],
+        count: 0,
+    };
+
+    fn push(&mut self, task: u32) {
+        if self.count < MAX_GROUP_MEMBERS {
+            self.members[self.count] = task;
+            self.count += 1;
+        }
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = u32> + '_ {
+        self.members[..self.count].iter().copied()
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct PreparedFork {
     parent: u32,
@@ -1532,6 +1581,8 @@ pub enum ObjectRef {
     Gate(u32),
     /// S6-M1（M1b）：被拦下的单个请求；终结后句柄全部失效。
     GateRequest(u32),
+    /// DG-5-4b-3c：受管服务组；销毁后旧 id/旧能力不命中新组。
+    Group(u32),
 }
 
 impl ObjectRef {
@@ -1546,6 +1597,7 @@ impl ObjectRef {
             ObjectRef::WaitObject(_) => ObjectKind::WaitObject,
             ObjectRef::Gate(_) => ObjectKind::Gate,
             ObjectRef::GateRequest(_) => ObjectKind::GateRequest,
+            ObjectRef::Group(_) => ObjectKind::Group,
         }
     }
 
@@ -1561,7 +1613,8 @@ impl ObjectRef {
             | Self::Device(id, _)
             | Self::WaitObject(id)
             | Self::Gate(id)
-            | Self::GateRequest(id) => id,
+            | Self::GateRequest(id)
+            | Self::Group(id) => id,
         }
     }
 }
@@ -4158,6 +4211,15 @@ const NS_REGIONS: usize = 1;
 #[cfg(test)]
 const NS_REGIONS: usize = 512;
 
+/// DG-5-4b-3c：每实例组表的区段数。组表自身在 arena，实例句柄很小；
+/// 与 gate 表同一模式，故不增加 `BootstrapState` 尺寸。
+#[cfg(not(test))]
+const GROUP_TABLE_REGIONS: usize = 1;
+#[cfg(test)]
+const GROUP_TABLE_REGIONS: usize = 512;
+static GROUP_TABLES: StaticCell<[Option<GroupTable>; GROUP_TABLE_REGIONS]> =
+    StaticCell::new([None; GROUP_TABLE_REGIONS]);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BootstrapState {
     pub snapshot: BootstrapSnapshot,
@@ -4759,6 +4821,7 @@ impl BootstrapState {
                     .request(id)
                     .is_some_and(|request| tables.find(request.gate).is_some_and(|gate| gate.live))
             }
+            ObjectRef::Group(id) => self.group_table().live(id),
         }
     }
 
@@ -7298,6 +7361,195 @@ impl BootstrapState {
         }
     }
 
+    // ------------------------------------------------------------------
+    // DG-5-4b-3c：受管服务组（G1-c）
+    // ------------------------------------------------------------------
+
+    /// 本实例的组表（按审计区段身份索引；与 gate 表同一模式）。
+    pub(crate) fn group_table(&self) -> GroupTable {
+        GROUP_TABLES
+            .with(|cells| cells[self.audit.base / MAX_AUDIT_EVENTS])
+            .expect("group table claimed at boot")
+    }
+
+    fn save_group_table(&self, table: GroupTable) {
+        GROUP_TABLES.with_mut(|cells| cells[self.audit.base / MAX_AUDIT_EVENTS] = Some(table));
+    }
+
+    /// 由 `create_state` 在实例建好后调用：领取组表并登记实例。
+    pub(super) fn claim_group_table(&self) {
+        self.save_group_table(GroupTable::new());
+    }
+
+    /// 创建一个空组并铸造调用者持有的根 Capability（`{Derive, GroupJoin, GroupDestroy}`）。
+    pub fn group_create(&mut self, caller: u32) -> Result<Handle, GroupOpError> {
+        if !self.tasks.is_live(caller) {
+            return Err(GroupOpError::Auth(AuthError::NoSuchCapability));
+        }
+        if !self.audit_can_append(2) {
+            return Err(GroupOpError::AuditFull);
+        }
+        let mut table = self.group_table();
+        let group_id = table.create().map_err(GroupOpError::Group)?;
+        self.save_group_table(table);
+        let handle = match self.mint_root_capability(
+            caller,
+            GROUP_ROOT_RIGHTS,
+            ObjectRef::Group(group_id),
+        ) {
+            Ok(handle) => handle,
+            Err(error) => {
+                let mut table = self.group_table();
+                table.finish_destroy(group_id);
+                self.save_group_table(table);
+                return Err(match error {
+                    DeriveError::AuditFull => GroupOpError::AuditFull,
+                    _ => GroupOpError::CapacityExceeded,
+                });
+            }
+        };
+        self.audit_append(AuditEvent::ObjectCreated {
+            object_id: group_id,
+            kind: ObjectKind::Group,
+        });
+        self.audit_append(AuditEvent::CapabilityMinted {
+            cap: handle,
+            holder: self.space_of(caller),
+        });
+        Ok(handle)
+    }
+
+    /// 把 Task 加入组：组能力需 `GroupJoin`，成员 Task Capability 需 `TaskDestroy`。
+    pub fn group_join(
+        &mut self,
+        caller: u32,
+        group_cap: Handle,
+        task_cap: Handle,
+    ) -> Result<(), GroupOpError> {
+        self.authorize(caller, group_cap, Right::GroupJoin)
+            .map_err(GroupOpError::Auth)?;
+        let Some(ObjectRef::Group(group_id)) = self.target_of(group_cap) else {
+            return Err(GroupOpError::Auth(AuthError::TargetDead));
+        };
+        self.authorize(caller, task_cap, Right::TaskDestroy)
+            .map_err(GroupOpError::Auth)?;
+        let Some(ObjectRef::Task(task_id)) = self.target_of(task_cap) else {
+            return Err(GroupOpError::InvalidMember);
+        };
+        // 自身不能成为成员：组销毁由创建者发起，成员终止不能包含调用者。
+        if task_id == caller || task_id == INIT_TASK_ID || !self.tasks.is_live(task_id) {
+            return Err(GroupOpError::InvalidMember);
+        }
+        if self.tasks.status_of(task_id) == Some(TaskStatus::Prepared) {
+            return Err(GroupOpError::InvalidMember);
+        }
+        if !self.audit_can_append(1) {
+            return Err(GroupOpError::AuditFull);
+        }
+        let mut table = self.group_table();
+        table.join(group_id, task_id).map_err(GroupOpError::Group)?;
+        self.save_group_table(table);
+        self.audit_append(AuditEvent::GroupJoined {
+            group: group_id,
+            task: task_id,
+        });
+        Ok(())
+    }
+
+    /// 销毁组并终止全部成员：预检通过后按既有 Task 销毁路径逐个终止。
+    ///
+    /// 预检（任一成员不可终止、审计不足）失败时组、成员与能力全部不变。预检通过后
+    /// 若单成员终止失败，不复活已终止成员：组置为失败状态并返回原因（契约 G1 第 5 条）。
+    pub fn group_destroy(
+        &mut self,
+        caller: u32,
+        group_cap: Handle,
+        root_of: impl Fn(u32) -> Option<u64>,
+        phys_offset: u64,
+    ) -> Result<GroupDestroyed, GroupOpError> {
+        self.authorize(caller, group_cap, Right::GroupDestroy)
+            .map_err(GroupOpError::Auth)?;
+        let Some(ObjectRef::Group(group_id)) = self.target_of(group_cap) else {
+            return Err(GroupOpError::Auth(AuthError::TargetDead));
+        };
+        let members = self
+            .group_table()
+            .members(group_id)
+            .ok_or(GroupOpError::Group(GroupError::NotFound))?;
+        // 原子预检：先确定全部成员都能走既有销毁路径，且审计总量足够。
+        let mut cost = MAX_TASKS + 1;
+        for &member in members.iter().flatten() {
+            if member == caller || member == INIT_TASK_ID {
+                return Err(GroupOpError::Preflight);
+            }
+            let Some(status) = self.tasks.status_of(member) else {
+                return Err(GroupOpError::Preflight);
+            };
+            if !self.tasks.is_live(member)
+                || matches!(status, TaskStatus::Running | TaskStatus::Prepared)
+            {
+                return Err(GroupOpError::Preflight);
+            }
+            if self
+                .process_of(member)
+                .and_then(|id| self.processes.find(id))
+                .is_some_and(|process| process.leader == member && process.thread_count > 1)
+            {
+                return Err(GroupOpError::Preflight);
+            }
+            cost += self.destroy_audit_events(member);
+        }
+        if self.gate_audit_diagnostic().is_some()
+            || (self
+                .wait_objects
+                .iter()
+                .any(|object| object.completion_owner.is_some())
+                && self
+                    .preflight_gate_audit(
+                        cost,
+                        self.task_cookie(caller).unwrap_or(0),
+                        gate_audit::Operation::Destroy,
+                    )
+                    .is_err())
+            || !self.audit_can_append_kernel(cost)
+        {
+            return Err(GroupOpError::AuditFull);
+        }
+        let snapshot = {
+            let mut table = self.group_table();
+            let snapshot = table.begin_destroy(group_id).map_err(GroupOpError::Group)?;
+            self.save_group_table(table);
+            snapshot
+        };
+        let mut destroyed = GroupDestroyed::EMPTY;
+        for &member in snapshot.iter().flatten() {
+            let root = if self.task_is_thread(member) {
+                None
+            } else {
+                root_of(member)
+            };
+            match self.task_destroy(caller, member, root, phys_offset) {
+                Ok(()) => destroyed.push(member),
+                Err(error) => {
+                    let mut table = self.group_table();
+                    table.fail_destroy(group_id);
+                    self.save_group_table(table);
+                    return Err(GroupOpError::Task(error));
+                }
+            }
+        }
+        let mut table = self.group_table();
+        table.finish_destroy(group_id);
+        self.save_group_table(table);
+        // 组销毁属内核回收事务的一部分：记入内核域，避免调用者域预算不足时
+        // 在已终止全部成员后触发追加 panic。
+        self.audit_append_kernel(AuditEvent::ObjectDestroyed {
+            object_id: group_id,
+            kind: ObjectKind::Group,
+        });
+        Ok(destroyed)
+    }
+
     /// §13.1/W13：为一次**已提交**的 Task 状态迁移追加 `TaskStateChanged`。
     ///
     /// 容量预检必须**先于**迁移提交：调用方在改动状态前用 `can_append(1)` 预检，失败即
@@ -8121,6 +8373,12 @@ impl BootstrapState {
         self.ipc.remove_task(task_id);
         self.destroy_completion_waits(task_id);
         self.tasks.finish_destroy(task_id)?;
+        // DG-5-4b-3c：Task 死亡自动离开所在组（幂等；组销毁过程也会调用）。
+        {
+            let mut table = self.group_table();
+            table.leave(task_id);
+            self.save_group_table(table);
+        }
         self.fork_views.clear(task_id);
         self.reclaim_exec_segments()
             .map_err(|_| TaskError::NoSuchTask)?;
@@ -9784,6 +10042,8 @@ pub fn create_state(
     }
     // S6-M1/M1b：门控表存放在静态 arena（实例索引复用审计区段号），不增加结构体尺寸。
     state.claim_gate_tables();
+    // DG-5-4b-3c：组表同样按实例索引，不进 BootstrapState。
+    state.claim_group_table();
     // §14 步骤 9 / §13.1：写第一组 Audit 事件。
     state.audit.append(AuditEvent::Bootstrapped);
     state.audit.append(AuditEvent::ObjectCreated {
@@ -10517,6 +10777,35 @@ pub fn ns_create(caller: u32) -> Result<Handle, NsError> {
     BOOTSTRAP_STATE.with_mut(|slot| match slot.as_mut() {
         Some(state) => state.ns_create(caller),
         None => Err(NsError::InvalidCaller),
+    })
+}
+
+/// DG-5-4b-3c：全局 `group_create`。
+pub fn group_create(caller: u32) -> Result<Handle, GroupOpError> {
+    BOOTSTRAP_STATE.with_mut(|slot| match slot.as_mut() {
+        Some(state) => state.group_create(caller),
+        None => Err(GroupOpError::Auth(AuthError::NotInstalled)),
+    })
+}
+
+/// DG-5-4b-3c：全局 `group_join`。
+pub fn group_join(caller: u32, group_cap: Handle, task_cap: Handle) -> Result<(), GroupOpError> {
+    BOOTSTRAP_STATE.with_mut(|slot| match slot.as_mut() {
+        Some(state) => state.group_join(caller, group_cap, task_cap),
+        None => Err(GroupOpError::Auth(AuthError::NotInstalled)),
+    })
+}
+
+/// DG-5-4b-3c：全局 `group_destroy`（`root_of` 由调度层提供成员根）。
+pub fn group_destroy(
+    caller: u32,
+    group_cap: Handle,
+    root_of: impl Fn(u32) -> Option<u64>,
+    phys_offset: u64,
+) -> Result<GroupDestroyed, GroupOpError> {
+    BOOTSTRAP_STATE.with_mut(|slot| match slot.as_mut() {
+        Some(state) => state.group_destroy(caller, group_cap, root_of, phys_offset),
+        None => Err(GroupOpError::Auth(AuthError::NotInstalled)),
     })
 }
 
@@ -13473,26 +13762,27 @@ pub fn exc_subscribed(caller: u32, cap: Handle, kind: ExcKind) -> Result<u32, Ex
 #[cfg(test)]
 mod tests {
     use super::{
-        AuditError, AuditEvent, AuthError, AuthorityError, BootstrapError, CapabilityLocation,
-        CapabilityPositionError, DEVICE_IOPORT_RIGHTS, DeriveError, DeviceError, DropError,
-        EXC_PAGE_FAULT_HANDLE, EXC_SOURCE_RIGHTS, EXC_SYSCALL_TRAP_HANDLE, ExcError, ExcKind,
-        ExcResumeError, Handle, IMAGE_CAP_HANDLE, IMAGE_CAP_SLOT, IMAGE_RIGHTS, IMAGE_SEGMENT_ID,
-        INIT_NAMESPACE_ID, INIT_TASK_ID, INITIAL_CAP_GENERATION, INITIAL_CAPABILITY_COUNT,
-        InitialObject, IpcError, IpcQueue, KERNEL_ACTOR, LOCAL_NODE, MAX_CAPABILITIES_PER_SPACE,
-        MAX_CAPABILITY_SLOTS, MAX_DEVICES, MAX_MAPPED_PAGES_PER_SPACE, MAX_NAMESPACE_OBJECTS,
-        MAX_QUEUED_MESSAGES_PER_SPACE, MAX_SEGMENT_FRAMES, MAX_SEGMENT_FRAMES_PER_SPACE,
-        MAX_TASKS_PER_SPACE, MemsegError, NAMESPACE_CAP_HANDLE, NAMESPACE_RIGHTS,
-        NS_ROOT_CAP_SLOT_BASE, NsError, ObjectRef, PAGE_FAULT_SOURCE_ID,
-        PLATFORM_SEGMENT_CAP_SLOT_BASE, PLATFORM_SEGMENT_COUNT, PLATFORM_SEGMENT_ID_FIRST,
-        PLATFORM_SEGMENT_ID_LAST, PLATFORM_TASK_RIGHTS, PLATFORM_TASK1_CAP_HANDLE,
-        PLATFORM_TASK2_CAP_HANDLE, Path, PendingExc, ProcessExit, RECLAIM_NEGATIVE_TASK_ID,
-        RECLAIM_WITNESS_TASK_ID, SEGMENT_ROOT_RIGHTS, SERVICE_STACK_CAP_SLOT,
-        SYSCALL_TRAP_SOURCE_ID, SegmentFrames, SegmentObject, TASK_CAP_HANDLE, TASK_RIGHTS,
-        TASK2_SELF_CAP_HANDLE, TASK2_SEND_CAP_HANDLE, TIMER_RIGHTS, TaskError, TaskKind,
-        TaskStatus, ThreadError, TimerCancelOutcome, TimerCancelReason, TimerError, TimerState,
-        USER_IPC_CAP_SLOT_BASE, USER_SEGMENT_ID_FIRST, VspaceEntry, Wait4Error, Wait4Outcome,
-        WaitError, WaitOutcome, WaitResultCode, create_snapshot, create_state, entry_in_image,
-        platform_segment_cap_handle, platform_segment_cap_slot, platform_segment_is_direct,
+        AuditError, AuditEvent, AuthError, AuthorityError, BootstrapError, BootstrapState,
+        CapabilityLocation, CapabilityPositionError, DEVICE_IOPORT_RIGHTS, DeriveError,
+        DeviceError, DropError, EXC_PAGE_FAULT_HANDLE, EXC_SOURCE_RIGHTS, EXC_SYSCALL_TRAP_HANDLE,
+        ExcError, ExcKind, ExcResumeError, GroupError, GroupOpError, Handle, IMAGE_CAP_HANDLE,
+        IMAGE_CAP_SLOT, IMAGE_RIGHTS, IMAGE_SEGMENT_ID, INIT_NAMESPACE_ID, INIT_TASK_ID,
+        INITIAL_CAP_GENERATION, INITIAL_CAPABILITY_COUNT, InitialObject, IpcError, IpcQueue,
+        KERNEL_ACTOR, LOCAL_NODE, MAX_CAPABILITIES_PER_SPACE, MAX_CAPABILITY_SLOTS, MAX_DEVICES,
+        MAX_MAPPED_PAGES_PER_SPACE, MAX_NAMESPACE_OBJECTS, MAX_QUEUED_MESSAGES_PER_SPACE,
+        MAX_SEGMENT_FRAMES, MAX_SEGMENT_FRAMES_PER_SPACE, MAX_TASKS_PER_SPACE, MemsegError,
+        NAMESPACE_CAP_HANDLE, NAMESPACE_RIGHTS, NS_ROOT_CAP_SLOT_BASE, NsError, ObjectRef,
+        PAGE_FAULT_SOURCE_ID, PLATFORM_SEGMENT_CAP_SLOT_BASE, PLATFORM_SEGMENT_COUNT,
+        PLATFORM_SEGMENT_ID_FIRST, PLATFORM_SEGMENT_ID_LAST, PLATFORM_TASK_RIGHTS,
+        PLATFORM_TASK1_CAP_HANDLE, PLATFORM_TASK2_CAP_HANDLE, Path, PendingExc, ProcessExit,
+        RECLAIM_NEGATIVE_TASK_ID, RECLAIM_WITNESS_TASK_ID, SEGMENT_ROOT_RIGHTS,
+        SERVICE_STACK_CAP_SLOT, SYSCALL_TRAP_SOURCE_ID, SegmentFrames, SegmentObject,
+        TASK_CAP_HANDLE, TASK_RIGHTS, TASK2_SELF_CAP_HANDLE, TASK2_SEND_CAP_HANDLE, TIMER_RIGHTS,
+        TaskError, TaskKind, TaskStatus, ThreadError, TimerCancelOutcome, TimerCancelReason,
+        TimerError, TimerState, USER_IPC_CAP_SLOT_BASE, USER_SEGMENT_ID_FIRST, VspaceEntry,
+        Wait4Error, Wait4Outcome, WaitError, WaitOutcome, WaitResultCode, create_snapshot,
+        create_state, entry_in_image, platform_segment_cap_handle, platform_segment_cap_slot,
+        platform_segment_is_direct,
     };
     use super::{MANAGER_TASK_RIGHTS, WAIT_RIGHTS};
     use crate::mem::FrameInventory;
@@ -19568,6 +19858,165 @@ mod tests {
             rights("SegMapR,SegMapW")
         );
         assert_eq!(state.audit.count, audit_before);
+    }
+
+    // -----------------------------------------------------------------------
+    // DG-5-4b-3c：受管服务组能力、join 校验与原子销毁
+    // -----------------------------------------------------------------------
+
+    fn group_target(state: &BootstrapState, handle: Handle) -> u32 {
+        match state.target_of(handle) {
+            Some(ObjectRef::Group(id)) => id,
+            _ => panic!("expected group capability"),
+        }
+    }
+
+    #[test]
+    fn group_create_mints_a_live_root_capability_with_group_rights() {
+        let mut state = fresh_state();
+        let handle = state.group_create(INIT_TASK_ID).unwrap();
+        let rights = state.rights_of(handle).unwrap();
+        assert!(rights.contains(Right::GroupJoin));
+        assert!(rights.contains(Right::GroupDestroy));
+        assert!(rights.contains(Right::Derive));
+        let Some(ObjectRef::Group(group_id)) = state.target_of(handle) else {
+            panic!("group capability must target a group");
+        };
+        assert!(state.target_live(ObjectRef::Group(group_id)));
+        assert!(state.group_table().live(group_id));
+
+        let mut created = 0;
+        let mut minted = 0;
+        state.audit.for_each(|event| match event {
+            AuditEvent::ObjectCreated { object_id, kind } if *kind == ObjectKind::Group => {
+                assert_eq!(*object_id, group_id);
+                created += 1;
+            }
+            AuditEvent::CapabilityMinted { cap, .. } if *cap == handle => minted += 1,
+            _ => {}
+        });
+        assert_eq!((created, minted), (1, 1));
+    }
+
+    #[test]
+    fn group_join_requires_both_rights_and_membership_is_immutable() {
+        let mut state = fresh_state();
+        let group = state.group_create(INIT_TASK_ID).unwrap();
+        state.create_task(2).unwrap();
+        let member = state
+            .mint_root_capability(INIT_TASK_ID, TASK_RIGHTS, ObjectRef::Task(2))
+            .unwrap();
+        state.group_join(INIT_TASK_ID, group, member).unwrap();
+        assert_eq!(
+            state.group_join(INIT_TASK_ID, group, member),
+            Err(GroupOpError::Group(GroupError::AlreadyMember))
+        );
+        // 自身不能成为成员。
+        assert_eq!(
+            state.group_join(INIT_TASK_ID, group, TASK_CAP_HANDLE),
+            Err(GroupOpError::InvalidMember)
+        );
+        // 只有组销毁权、没有 GroupJoin 的副本被拒绝。
+        let group_id = group_target(&state, group);
+        let destroy_only = state
+            .mint_root_capability(
+                INIT_TASK_ID,
+                Rights::from_rights(&[Right::Derive, Right::GroupDestroy]),
+                ObjectRef::Group(group_id),
+            )
+            .unwrap();
+        state.create_task(3).unwrap();
+        let other_member = state
+            .mint_root_capability(INIT_TASK_ID, TASK_RIGHTS, ObjectRef::Task(3))
+            .unwrap();
+        assert_eq!(
+            state.group_join(INIT_TASK_ID, destroy_only, other_member),
+            Err(GroupOpError::Auth(AuthError::MissingRight))
+        );
+    }
+
+    #[test]
+    fn group_destroy_preflight_is_atomic_and_then_terminates_every_member() {
+        let mut state = fresh_state();
+        let group = state.group_create(INIT_TASK_ID).unwrap();
+        for task in [2, 3] {
+            state.create_task(task).unwrap();
+            let member = state
+                .mint_root_capability(INIT_TASK_ID, TASK_RIGHTS, ObjectRef::Task(task))
+                .unwrap();
+            state.group_join(INIT_TASK_ID, group, member).unwrap();
+        }
+        let group_id = group_target(&state, group);
+
+        // 成员 Running：预检整体拒绝，不终止任何成员，组仍可操作。
+        state.schedule_task(2).unwrap();
+        let audit_before = state.audit.count;
+        assert_eq!(
+            state.group_destroy(INIT_TASK_ID, group, |_| None, 0),
+            Err(GroupOpError::Preflight)
+        );
+        assert_eq!(state.audit.count, audit_before);
+        assert_eq!(
+            state.group_table().members(group_id),
+            Some([
+                Some(2),
+                Some(3),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None
+            ])
+        );
+        assert_eq!(state.tasks.status_of(2), Some(TaskStatus::Running));
+        assert!(state.target_live(ObjectRef::Group(group_id)));
+
+        // 回到 Ready 后成功：成员终止、组移除、旧能力不再命中。
+        state.yield_task(2).unwrap();
+        let destroyed = state
+            .group_destroy(INIT_TASK_ID, group, |_| None, 0)
+            .unwrap();
+        assert_eq!(destroyed.iter().collect::<Vec<_>>(), vec![2, 3]);
+        assert_eq!(state.tasks.status_of(2), Some(TaskStatus::Dead));
+        assert_eq!(state.tasks.status_of(3), Some(TaskStatus::Dead));
+        assert_eq!(state.group_table().members(group_id), None);
+        assert!(!state.target_live(ObjectRef::Group(group_id)));
+        assert_eq!(
+            state.group_destroy(INIT_TASK_ID, group, |_| None, 0),
+            Err(GroupOpError::Auth(AuthError::TargetDead))
+        );
+    }
+
+    #[test]
+    fn group_destroy_leaves_outsiders_and_task_death_removes_membership() {
+        let mut state = fresh_state();
+        let group = state.group_create(INIT_TASK_ID).unwrap();
+        state.create_task(2).unwrap();
+        state.create_task(3).unwrap();
+        let member = state
+            .mint_root_capability(INIT_TASK_ID, TASK_RIGHTS, ObjectRef::Task(2))
+            .unwrap();
+        state.group_join(INIT_TASK_ID, group, member).unwrap();
+
+        // Task 独立死亡后自动离开组；再次销毁只处理剩余成员。
+        state.destroy_task(2).unwrap();
+        assert_eq!(state.group_table().contains(2), None);
+        let destroyed = state
+            .group_destroy(INIT_TASK_ID, group, |_| None, 0)
+            .unwrap();
+        assert_eq!(destroyed.count, 0);
+        assert_eq!(state.tasks.status_of(3), Some(TaskStatus::Ready));
     }
 }
 

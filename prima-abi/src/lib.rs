@@ -337,6 +337,12 @@ pub mod syscall {
         /// 避免在未统一入口交换（GS-2 前）时误写半交换态的 GS MSR。仅在 GS 受控探针开启时
         /// 可用，否则返回 `ENOSYS`；非规范值返回 `EINVAL`。
         SYS_TASK_SET_GS_BASE = 90,
+        /// DG-5-4b-3c：创建受管服务组并返回根 Capability 句柄。
+        SYS_GROUP_CREATE = 91,
+        /// DG-5-4b-3c：把 Task 加入组（组能力 + 成员 Task 的 `TaskDestroy`）。
+        SYS_GROUP_JOIN = 92,
+        /// DG-5-4b-3c：销毁组并原子终止全部成员。
+        SYS_GROUP_DESTROY = 93,
     }
 
     /// 按号查名称；未实现、保留号或越界号返回 `None`。
@@ -474,12 +480,12 @@ pub mod auxv {
 mod tests {
     use super::syscall;
 
-    /// D17 冻结台账：`1..=90` 已实现号的逐号映射（52 保留）。
+    /// D17 冻结台账：`1..=93` 已实现号的逐号映射（52 保留）。
     ///
     /// 这张表**故意与实现分开写**：宏生成的 [`syscall::NUMBERS`] 若被重编号（例如把
     /// `SYS_WAIT4` 从 53 挪到 73），实现内部仍然自洽，只有本表会失败。改号必须同时改
     /// 这里，并按 D17 留下裁决与迁移记录。
-    const FROZEN: [(u64, &str); 89] = [
+    const FROZEN: [(u64, &str); 92] = [
         (1, "SYS_ECHO"),
         (2, "SYS_SUM4"),
         (3, "SYS_COPY_IN"),
@@ -569,6 +575,9 @@ mod tests {
         (88, "SYS_GATE_EXEC_IMAGE"),
         (89, "SYS_GATE_AUDIT_READ"),
         (90, "SYS_TASK_SET_GS_BASE"),
+        (91, "SYS_GROUP_CREATE"),
+        (92, "SYS_GROUP_JOIN"),
+        (93, "SYS_GROUP_DESTROY"),
     ];
 
     /// 台账本身必须是严格升序且无重复，否则 [`syscall::name`] 的线性查找与证据工具

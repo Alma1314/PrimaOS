@@ -44,18 +44,19 @@ pub use prima_abi::syscall::{
     SYS_EXC_WAIT, SYS_EXEC_HANDOFF, SYS_EXEC_REPLACE, SYS_EXEC_REPLACE_ENV, SYS_FORK,
     SYS_FORK_TRANSACTION, SYS_GATE_ABORT, SYS_GATE_ATTACH, SYS_GATE_AUDIT_READ, SYS_GATE_COPY_IN,
     SYS_GATE_COPY_OUT, SYS_GATE_EXEC_IMAGE, SYS_GATE_FORK, SYS_GATE_READ_FRAME, SYS_GATE_REPLY,
-    SYS_GATE_REPLY_FRAME, SYS_GATE_SPAWN_THREAD, SYS_GATE_WAIT, SYS_MEMSEG_CREATE,
-    SYS_MEMSEG_DESTROY, SYS_MEMSEG_MAP, SYS_MEMSEG_PROTECT, SYS_MEMSEG_UNMAP, SYS_NS_BIND,
-    SYS_NS_CREATE, SYS_NS_DESTROY, SYS_NS_MOUNT, SYS_NS_RESOLVE, SYS_NS_UNBIND, SYS_NS_UNMOUNT,
-    SYS_PROCESS_EXIT, SYS_PROCESS_ID, SYS_PROCESS_TERMINATE, SYS_RECV, SYS_RECV_META, SYS_SEND,
-    SYS_SIGACTION, SYS_SIGNAL, SYS_SIGRETURN, SYS_SUM4, SYS_TASK_CONTEXT_AUTHORITY,
-    SYS_TASK_CREATE, SYS_TASK_CREATE_HELD, SYS_TASK_DESTROY, SYS_TASK_ID, SYS_TASK_INFO,
-    SYS_TASK_LOAD_IMAGE, SYS_TASK_SET_FS_BASE, SYS_TASK_SET_GS_BASE, SYS_TASK_SET_TLS,
-    SYS_TASK_START, SYS_TASK_WAIT_DEADLINE, SYS_THREAD_CLEAR_TID, SYS_THREAD_CREATE,
-    SYS_THREAD_EXIT, SYS_THREAD_EXIT_UNMAP, SYS_TIME_ENABLE, SYS_TIME_NOW, SYS_TIME_TICKS,
-    SYS_TIMER_CANCEL, SYS_TIMER_DESTROY, SYS_TIMER_SET, SYS_TRAP, SYS_UPCALL_CONTROL,
-    SYS_VSPACE_ACCESS_ENABLE, SYS_WAIT_CREATE, SYS_WAIT_DESTROY, SYS_WAIT_OBJECTS,
-    SYS_WAIT_OBSERVE, SYS_WAIT_SIGNAL, SYS_WAIT_WORD, SYS_WAIT4, SYS_YIELD,
+    SYS_GATE_REPLY_FRAME, SYS_GATE_SPAWN_THREAD, SYS_GATE_WAIT, SYS_GROUP_CREATE,
+    SYS_GROUP_DESTROY, SYS_GROUP_JOIN, SYS_MEMSEG_CREATE, SYS_MEMSEG_DESTROY, SYS_MEMSEG_MAP,
+    SYS_MEMSEG_PROTECT, SYS_MEMSEG_UNMAP, SYS_NS_BIND, SYS_NS_CREATE, SYS_NS_DESTROY, SYS_NS_MOUNT,
+    SYS_NS_RESOLVE, SYS_NS_UNBIND, SYS_NS_UNMOUNT, SYS_PROCESS_EXIT, SYS_PROCESS_ID,
+    SYS_PROCESS_TERMINATE, SYS_RECV, SYS_RECV_META, SYS_SEND, SYS_SIGACTION, SYS_SIGNAL,
+    SYS_SIGRETURN, SYS_SUM4, SYS_TASK_CONTEXT_AUTHORITY, SYS_TASK_CREATE, SYS_TASK_CREATE_HELD,
+    SYS_TASK_DESTROY, SYS_TASK_ID, SYS_TASK_INFO, SYS_TASK_LOAD_IMAGE, SYS_TASK_SET_FS_BASE,
+    SYS_TASK_SET_GS_BASE, SYS_TASK_SET_TLS, SYS_TASK_START, SYS_TASK_WAIT_DEADLINE,
+    SYS_THREAD_CLEAR_TID, SYS_THREAD_CREATE, SYS_THREAD_EXIT, SYS_THREAD_EXIT_UNMAP,
+    SYS_TIME_ENABLE, SYS_TIME_NOW, SYS_TIME_TICKS, SYS_TIMER_CANCEL, SYS_TIMER_DESTROY,
+    SYS_TIMER_SET, SYS_TRAP, SYS_UPCALL_CONTROL, SYS_VSPACE_ACCESS_ENABLE, SYS_WAIT_CREATE,
+    SYS_WAIT_DESTROY, SYS_WAIT_OBJECTS, SYS_WAIT_OBSERVE, SYS_WAIT_SIGNAL, SYS_WAIT_WORD,
+    SYS_WAIT4, SYS_YIELD,
 };
 
 /// SPEC-082：`timer_cancel` 的状态返回编码。
@@ -499,6 +500,23 @@ pub const fn auth_errno(error: AuthError) -> Errno {
     }
 }
 
+/// DG-5-4b-3c：组操作的 errno 映射。
+pub const fn group_errno(error: bootstrap::GroupOpError) -> Errno {
+    use crate::group::GroupError as G;
+    use bootstrap::GroupOpError as E;
+    match error {
+        E::Group(G::Full | G::MembersFull | G::Exhausted) => Errno::NoSpace,
+        E::Group(G::NotFound) => Errno::NoEnt,
+        E::Group(G::AlreadyMember) => Errno::Exist,
+        E::Group(G::Preflight) => Errno::Invalid,
+        E::Auth(auth) => auth_errno(auth),
+        E::InvalidMember => Errno::Invalid,
+        E::Preflight => Errno::Again,
+        E::AuditFull | E::CapacityExceeded => Errno::NoSpace,
+        E::Task(task) => task_destroy_errno(task),
+    }
+}
+
 /// 切片 K：授权查询服务——查 Bootstrap 授权表并编码结果。
 fn authorize_call(raw_cap: u64, right_code: u64) -> u64 {
     let Some(right) = right_of(right_code) else {
@@ -688,6 +706,47 @@ fn ns_create_call() -> u64 {
     match bootstrap::ns_create(sched::current()) {
         Ok(handle) => encode_caller_handle(handle),
         Err(error) => encode_errno(ns_errno(error)),
+    }
+}
+
+/// DG-5-4b-3c：`group_create` 服务。
+fn group_create_call() -> u64 {
+    match bootstrap::group_create(sched::current()) {
+        Ok(handle) => encode_caller_handle(handle),
+        Err(error) => encode_errno(group_errno(error)),
+    }
+}
+
+/// DG-5-4b-3c：`group_join` 服务——`args[0]=组 cap`、`args[1]=成员 Task cap`。
+fn group_join_call(raw_group_cap: u64, raw_task_cap: u64) -> u64 {
+    let Ok(group_cap) = decode_caller_handle(raw_group_cap) else {
+        return encode_errno(Errno::Invalid);
+    };
+    let Ok(task_cap) = decode_caller_handle(raw_task_cap) else {
+        return encode_errno(Errno::Invalid);
+    };
+    match bootstrap::group_join(sched::current(), group_cap, task_cap) {
+        Ok(()) => 0,
+        Err(error) => encode_errno(group_errno(error)),
+    }
+}
+
+/// DG-5-4b-3c：`group_destroy` 服务——预检通过后终止全部成员并清调度槽。
+fn group_destroy_call(raw_group_cap: u64) -> u64 {
+    let Ok(group_cap) = decode_caller_handle(raw_group_cap) else {
+        return encode_errno(Errno::Invalid);
+    };
+    let Some((_, offset)) = crate::cow::root_and_offset() else {
+        return encode_errno(Errno::Fault);
+    };
+    match bootstrap::group_destroy(sched::current(), group_cap, crate::sched::root, offset) {
+        Ok(destroyed) => {
+            for member in destroyed.iter() {
+                crate::sched::clear_task(member);
+            }
+            0
+        }
+        Err(error) => encode_errno(group_errno(error)),
     }
 }
 
@@ -4875,6 +4934,12 @@ fn serve(num: u64, args: &[u64; MAX_ARGS], flags: u64) -> u64 {
         ns_resolve_call(args[0], args[1], args[2], args[3])
     } else if num == SYS_NS_DESTROY {
         ns_destroy_call(args[0])
+    } else if num == SYS_GROUP_CREATE {
+        group_create_call()
+    } else if num == SYS_GROUP_JOIN {
+        group_join_call(args[0], args[1])
+    } else if num == SYS_GROUP_DESTROY {
+        group_destroy_call(args[0])
     } else if num == SYS_TIME_NOW {
         time_now_call()
     } else if num == SYS_TIME_ENABLE {

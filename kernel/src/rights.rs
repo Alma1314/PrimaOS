@@ -52,6 +52,12 @@ pub enum Right {
     GateServe,
     /// Read or replace a Task's user frame through a Delivered Gate request.
     TaskContext,
+    // DG-5-4b-3c：受管服务组权利。按 D17 追加规则只加在末尾（位 34、35），
+    // 既有 0–33 的位号、枚举序与渲染顺序不变。
+    /// 把一个 Task 加入组（`Group` 对象；另需 `TaskDestroy` 校验成员身份）。
+    GroupJoin,
+    /// 销毁组并终止全部成员（`Group` 对象）。
+    GroupDestroy,
 }
 
 /// §15.2 的设备种类；`ObjectRef::Device(dev, kind)` 随引用携带，供 W2 类型检查。
@@ -64,7 +70,7 @@ pub enum DeviceKind {
 }
 
 /// 全部 Right 的规范枚举顺序（同时是渲染顺序与解析顺序）。
-pub const ALL_RIGHTS: [Right; 34] = [
+pub const ALL_RIGHTS: [Right; 36] = [
     Right::Derive,
     Right::SegMapR,
     Right::SegMapW,
@@ -99,6 +105,8 @@ pub const ALL_RIGHTS: [Right; 34] = [
     Right::GateAttach,
     Right::GateServe,
     Right::TaskContext,
+    Right::GroupJoin,
+    Right::GroupDestroy,
 ];
 
 impl Right {
@@ -138,6 +146,8 @@ impl Right {
             Right::GateAttach => "GateAttach",
             Right::GateServe => "GateServe",
             Right::TaskContext => "TaskContext",
+            Right::GroupJoin => "GroupJoin",
+            Right::GroupDestroy => "GroupDestroy",
         }
     }
 
@@ -165,6 +175,8 @@ pub enum ObjectKind {
     Gate,
     /// S6-M1：单个被拦下的请求（答复后终结）。
     GateRequest,
+    /// DG-5-4b-3c：受管服务组（不可变成员的终止单元）。
+    Group,
     /// §15.2 `Device(DevId, kind)`——按设备种类做 W2 类型检查（本片仅实现 `IOPortRange`）。
     Device(DeviceKind),
 }
@@ -199,6 +211,7 @@ impl ObjectKind {
             ObjectKind::WaitObject => &[Right::WaitWait, Right::WaitSignal, Right::WaitDestroy],
             ObjectKind::Gate => &[Right::GateAttach, Right::GateServe],
             ObjectKind::GateRequest => &[Right::GateServe],
+            ObjectKind::Group => &[Right::GroupJoin, Right::GroupDestroy],
             ObjectKind::Device(DeviceKind::MmioRegion) => {
                 &[Right::DevMMIOR, Right::DevMMIOW, Right::DevDestroy]
             }
@@ -534,7 +547,7 @@ mod tests {
     /// 加在末尾（位 31、32）；重排、插入或删除会静默改变既有证据的语义，因此逐项钉死。
     #[test]
     fn right_bit_order_is_frozen_and_only_appendable() {
-        const FROZEN: [&str; 34] = [
+        const FROZEN: [&str; 36] = [
             "Derive",
             "SegMapR",
             "SegMapW",
@@ -570,6 +583,9 @@ mod tests {
             "GateAttach",
             "GateServe",
             "TaskContext",
+            // DG-5-4b-3c 追加位 34/35（D17 只允许末尾追加）。
+            "GroupJoin",
+            "GroupDestroy",
         ];
         assert_eq!(ALL_RIGHTS.len(), FROZEN.len());
         for (index, (right, name)) in ALL_RIGHTS.iter().zip(FROZEN).enumerate() {
