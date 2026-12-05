@@ -63,6 +63,9 @@ pub extern "C" fn _start(
     // `TASK4_CODE_OFFSET` 保留一个未被 PT_LOAD 覆盖的洞。
     #[cfg(feature = "pci-probe")]
     prima_user::pci_probe::run(&runtime);
+    // DRV-3a：独立设备测试调用中的 virtio-blk 只读探针。
+    #[cfg(feature = "blk-probe")]
+    prima_user::blk_probe::run(&runtime);
     if let (Ok(self_cap), Ok(send_cap), Ok(id)) = (
         Capability::from_raw(self_cap_raw),
         Capability::from_raw(send_cap_raw),

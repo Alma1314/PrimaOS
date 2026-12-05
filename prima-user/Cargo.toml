@@ -11,6 +11,8 @@ windows-pe-probe = ["dep:prima-windows", "prima-windows/winpe-probe"]
 service-group = []
 # DG-7-1b：启动早期在真实 QEMU 内经授权端口能力枚举 PCI 总线（专用 test-pci 构建）。
 pci-probe = []
+# DRV-3a：独立设备测试调用内的最小 virtio-blk 只读探针（专用 test-blk 构建）。
+blk-probe = []
 
 # P2b-4：代理场景的原生/POSIX ABI 客户端（直接文件会话读取 Store 根）。
 [[bin]]

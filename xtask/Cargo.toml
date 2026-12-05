@@ -21,6 +21,7 @@ linux-probe = ["prima-linux/linux-probe"]
 windows-pe-probe = ["prima-user/windows-pe-probe"]
 service-group = ["prima-user/service-group"]
 pci-probe = ["prima-user/pci-probe"]
+blk-probe = ["prima-user/blk-probe"]
 libos-bench = ["linux-probe", "prima-linux/libos-bench", "kernel/timestamp-probe"]
 
 [dependencies]

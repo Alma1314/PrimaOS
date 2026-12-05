@@ -391,6 +391,52 @@ fn run() -> Result<(), String> {
             }
             Ok(())
         }
+        // DRV-3a：独立设备测试调用，virtio-blk + 16 MiB 已知模式数据盘。
+        "test-blk" => {
+            require_no_args(&rest)?;
+            if !cfg!(feature = "blk-probe") {
+                return Err("test-blk requires --features blk-probe at cargo build time".to_owned());
+            }
+            let images = build_and_report()?;
+            let mut baseline: Option<Vec<String>> = None;
+            for run in 1..=2 {
+                let output = qemu::run_bios_blk_capture(&images.bios)?;
+                for expected in [
+                    "BLK|probe=1",
+                    "BLK|id=1af4:1042",
+                    "BLK|queue=128",
+                    "BLK|cap=32768",
+                    "BLK|read=1;len=513;st=0",
+                    "BLK|write=1;st=0;len=1",
+                    "BLK|flush=1;len=1",
+                    "BLK|reread=1;len=1025",
+                    "BLK|bound=1;bst=1",
+                    "BLK|done=1",
+                ] {
+                    if !output.contains(expected) {
+                        return Err(format!(
+                            "DRV-3a run {run} missing witness {expected:?};\n{output}"
+                        ));
+                    }
+                }
+                let lines: Vec<String> = output
+                    .lines()
+                    .filter(|line| line.trim_start().starts_with("BLK|"))
+                    .map(str::to_owned)
+                    .collect();
+                match &baseline {
+                    Some(previous) if previous != &lines => {
+                        return Err(format!(
+                            "DRV-3a run {run} BLK lines differ from run 1:\n{previous:?}\n{lines:?}"
+                        ));
+                    }
+                    None => baseline = Some(lines),
+                    _ => {}
+                }
+                println!("PASS qemu bios BLK run={run}");
+            }
+            Ok(())
+        }
         "test-musl" => match rest.as_slice() {
             [] => test_musl_slice(false),
             [flag] if flag == "--host-only" => test_musl_slice(true),

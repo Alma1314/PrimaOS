@@ -16,3 +16,7 @@ pub mod domain_probe;
 /// DG-7-1b：真实 QEMU 内的授权 PCI 枚举探针（专用 `pci-probe` 构建）。
 #[cfg(feature = "pci-probe")]
 pub mod pci_probe;
+
+/// DRV-3a：真实 QEMU 内的最小 virtio-blk 只读探针（专用 `blk-probe` 构建）。
+#[cfg(feature = "blk-probe")]
+pub mod blk_probe;

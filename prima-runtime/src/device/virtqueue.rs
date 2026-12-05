@@ -20,8 +20,8 @@ const COMMON_QUEUE_USED: u64 = 0x30;
 const DESC_NEXT: u16 = 1;
 const DESC_WRITE: u16 = 2;
 
-/// 本实现跟踪的最大描述符数（含空闲槽位检查）。
-pub const MAX_TRACKED_DESCRIPTORS: usize = 64;
+/// 本实现跟踪的最大描述符数；覆盖 DRV-0 的 virtio-blk 队列深度 128。
+pub const MAX_TRACKED_DESCRIPTORS: usize = 128;
 
 /// 一次完成：`id` 是描述符槽位，`len` 是设备写回的长度。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -284,15 +284,14 @@ impl VirtQueue {
             return Err(Error::InvalidResponse);
         }
         let mut slots = [0u16; MAX_TRACKED_DESCRIPTORS];
+        let mut seen = [false; MAX_TRACKED_DESCRIPTORS];
         let mut cursor = id;
-        let mut seen = 0u64;
         let mut total = 0u64;
         for (step, slots_at) in slots.iter_mut().take(chain).enumerate() {
-            let bit = 1u64 << cursor;
-            if !self.in_use[usize::from(cursor)] || seen & bit != 0 {
+            if !self.in_use[usize::from(cursor)] || seen[usize::from(cursor)] {
                 return Err(Error::InvalidResponse);
             }
-            seen |= bit;
+            seen[usize::from(cursor)] = true;
             *slots_at = cursor;
             let len = runtime.read_user_u32(self.desc_va + u64::from(cursor) * 16 + 8)?;
             let flags_next = runtime.read_user_u32(self.desc_va + u64::from(cursor) * 16 + 12)?;

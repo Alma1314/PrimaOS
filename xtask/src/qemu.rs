@@ -1383,6 +1383,65 @@ pub(crate) fn run_bios_pci_capture(image: &Path) -> Result<String, String> {
     Ok(output.stdout)
 }
 
+/// DRV-3a / DRV-0：独立数据盘的扇区数（16 MiB / 512 B）。
+const BLK_TEST_SECTORS: u64 = 32_768;
+
+/// 测试盘每扇区的已知模式；必须与 `prima-user/src/blk_probe.rs` 的校验一致。
+fn blk_sector_byte(sector: u64, index: usize) -> u8 {
+    if index < 8 {
+        (sector ^ 0xa5a5_5a5a_1234_5678).to_le_bytes()[index]
+    } else {
+        sector.wrapping_mul(31).wrapping_add(index as u64) as u8
+    }
+}
+
+/// 生成 DRV-0 冻结的 16 MiB 已知模式测试数据盘（git-ignored `target/`）。
+fn ensure_blk_test_disk() -> Result<PathBuf, String> {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .ok_or("xtask manifest has no parent")?
+        .join("target/prima-os");
+    std::fs::create_dir_all(&directory)
+        .map_err(|error| format!("failed to create {}: {error}", directory.display()))?;
+    let path = directory.join("blk-data.img");
+    let mut data = vec![0u8; (BLK_TEST_SECTORS * 512) as usize];
+    for sector in 0..BLK_TEST_SECTORS {
+        let start = (sector * 512) as usize;
+        for (index, byte) in data[start..start + 512].iter_mut().enumerate() {
+            *byte = blk_sector_byte(sector, index);
+        }
+    }
+    std::fs::write(&path, &data)
+        .map_err(|error| format!("failed to write {}: {error}", path.display()))?;
+    Ok(path)
+}
+
+/// DRV-3a：独立设备测试调用——`virtio-blk-pci` + 已知模式数据盘，不改启动盘。
+pub(crate) fn run_bios_blk_capture(image: &Path) -> Result<String, String> {
+    let disk = ensure_blk_test_disk()?;
+    let mut args = qemu_args(image);
+    if let Some(index) = args.iter().position(|argument| argument == "-drive") {
+        args.splice(
+            index..index,
+            [
+                OsString::from("-drive"),
+                OsString::from(format!(
+                    "id=data0,if=none,format=raw,cache=none,file={}",
+                    disk.display()
+                )),
+                OsString::from("-device"),
+                OsString::from(
+                    "virtio-blk-pci,id=blk0,drive=data0,addr=04.0,disable-legacy=on,queue-size=128",
+                ),
+            ],
+        );
+    }
+    let output = run_captured_with(args, TEST_TIMEOUT)?;
+    validate_exit_code(output.status.code(), SUCCESS_EXIT_CODE)
+        .map_err(|error| with_output(error, &output))?;
+    Ok(output.stdout)
+}
+
 /// 通用 QEMU 捕获运行器：给定完整参数与超时，返回退出状态与双流输出。
 ///
 /// 切片 P 的参考 Linux guest 复用此入口（`-kernel`/`-initrd` 参数、独立 180s 超时）。

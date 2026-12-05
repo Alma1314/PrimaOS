@@ -97,7 +97,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（354）
+## report（356）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -453,6 +453,8 @@
 | [DG-7-3b：virtio 描述符链与整链完成校验](../superpowers/reports/2026-12-05-dg7-virtqueue-chain.md) | current | `docs/superpowers/reports/2026-12-05-dg7-virtqueue-chain.md` |
 | [DG-7-3c：设备可读描述符与混合方向链](../superpowers/reports/2026-12-05-dg7-virtqueue-mixed.md) | current | `docs/superpowers/reports/2026-12-05-dg7-virtqueue-mixed.md` |
 | [DG-7-3a：virtio 队列校验与背压](../superpowers/reports/2026-12-05-dg7-virtqueue.md) | current | `docs/superpowers/reports/2026-12-05-dg7-virtqueue.md` |
+| [DRV-3a：virtio-blk 只读扇区见证](../superpowers/reports/2026-12-05-drv3a-virtio-blk-read.md) | current | `docs/superpowers/reports/2026-12-05-drv3a-virtio-blk-read.md` |
+| [DRV-3b：virtio-blk 写、flush 与越界状态](../superpowers/reports/2026-12-05-drv3b-virtio-blk-write-flush.md) | current | `docs/superpowers/reports/2026-12-05-drv3b-virtio-blk-write-flush.md` |
 | [G6 基准归档聚合工具与五类本机试点](../superpowers/reports/2026-12-05-g6-aggregation-pilot.md) | historical | `docs/superpowers/reports/2026-12-05-g6-aggregation-pilot.md` |
 | [DG-3 配额计数的最小 Lean 模型](../superpowers/reports/2026-12-05-lean-quota-model.md) | current | `docs/superpowers/reports/2026-12-05-lean-quota-model.md` |
 
