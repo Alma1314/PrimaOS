@@ -4,7 +4,7 @@ kind: reference
 authority: model-mapping
 status: maintained
 lifecycle: current
-updated: 2026-12-04
+updated: 2026-12-05
 ---
 
 # 形式化模型与内核映照（Lean）
@@ -52,6 +52,7 @@ updated: 2026-12-04
 - `Formal.QuotaPool`（`Formal/QuotaPool.lean`）：任意域数的准入/释放与全局计数守恒；`globalUsed = total used` 作为不变量维护（2026-12-05 增量，见文末）。
 - `Formal.RecoveryDedup`（`Formal/RecoveryDedup.lean`）：DG-5 请求表的 pending/done 生命周期、重复 begin/complete 拒绝与已完成日志重放空操作（2026-12-05 增量，见文末）。
 - `Formal.RecoveryUnknown`（`Formal/RecoveryUnknown.lean`）：DG-5 的 `Unknown` 状态、只允许 unknown → done 的结算，以及查询映射（2026-12-05 增量，见文末）。
+- `Formal.RecoveryWAL`（`Formal/RecoveryWAL.lean`）：DG-5 的持久日志前缀、append-only 顺序、受理/结果/确认/回复崩溃点、重放去重、`Unknown`、epoch 与副作用对象（2026-12-05 增量，见文末）。
 - `Formal.lean`（入口）：`import` 上述模块，使 `lake build` 覆盖全部 `Formal.*`；含 `smokeState` 冒烟 `#eval`。
 
 ## 构建与复现
@@ -830,3 +831,127 @@ cd lean
 elan run leanprover/lean4:v4.35.0 lake build
 elan run leanprover/lean4:v4.35.0 lake env lean Checks/RecoveryUnknown.lean
 ```
+
+### 2026-12-05 WAL 顺序与崩溃点：`Formal.RecoveryWAL`
+
+前两片只给出请求表和 `Unknown` 的状态机，没有持久前缀、崩溃点、epoch 或副作用
+对象。本片把 DG-5-1 的日志顺序与重启恢复纳入最小参考模型：`Record` 对应
+`Instance`/`Admit`/`Effect`/`Result` 记录，`Log` 为 append-only 列表，列表位置即
+段内顺序（**不绑定** `seq u64`、`PWLR` 字节布局或 CRC）。崩溃只保留
+`durablePrefix log n`；恢复从该前缀重建请求表与副作用账本，再重放其余记录。
+
+请求表 `Entry` 为 `admitted`（Admit 无 Effect）、`effected`（Effect 无 Result）、
+监督者显式 `unknown`、`done`。`query` 映射：缺失 → `notFound`，admitted →
+`inProgress`，effected 与 unknown → `unknown`，done → `complete`。所以
+“副作用已发生、结果未记录”的窗口在查询上就是 `Unknown`，与 DG-5 的出口一致。
+
+| Lean | DG-5-1 / host `RequestLog` | 说明与限制 |
+|---|---|---|
+| `Record {epoch,id,kind}` / `Log` | `Instance`/`Admit`/`Effect`/`Result` 记录 | `kind` 载荷（op/arg_hash/status/value/effect bytes）抽象为 `Nat`；不建模字节、校验和、段头 |
+| 列表位置 | `seq u64` 段内单调序号 | 顺序由 append 列表位置表示；不证明 u64 续接、溢出或段切换 |
+| `append` / `durablePrefix` | `WalWriter::append` / 重启扫描到的已提交前缀 | `append_prefix`、`append_getLast`、`append_length`；尾部坏记录丢弃与中部 fail-closed 未建模 |
+| `admitEntry` / `markEffected` / `markDone` | `RequestLog` 的 `admit`/`effect`/`complete` | 重复 Admit、重复 Effect、已完成结果再次 Result 均不改表；不建模 `Conflict` 参数比较 |
+| `Entry` / `Query` | `RequestState` / `QueryResult` | admitted → `InProgress`，effected 与 unknown → `Unknown`，done → `Complete`；`Retired`/保留窗口未建模 |
+| `effectsStep` / `Effects` / `effectsOf` | 实际副作用对象与 `Effect` 重放 | 以 `ClientRequestId → Option value` 的函数账本表示，天然每 id 至多一个副作用；不绑定 Store/FileObject 身份或部分写入 |
+| `lastEpoch` / `nextEpoch` / `startInstance` | `Instance` 记录、`instance_epoch` | 每次启动 epoch 严格大于历史记录；不建模 u32 耗尽、段头原地更新或管理器发布 |
+| `raiseAck` / `raiseAcks` | `ASYNC_CONFIRM` 的每 cookie 水位 | 低于当前水位被拒绝且不改变；任意成功序列水位单调；不建模表项回收、`Retired` 或 reclamation |
+| `confirm` / `recoverAck` | 内存占位；持久水位见下节 `KIND_ACK` | 旧的“仅内存、重开清零”只适用未接确认持久化的旧片；`open`/`attach`/压实切换路径由 `scanAcks` 恢复水位 |
+| `CrashPoint` / `crashPrefix` | 注入矩阵中的受理/副作用/结果/回复/确认窗口 | `preAdmit`、`postAdmit`、`postEffect`、`postResult`、`postReply`、`postConfirm` 的固定载荷锚；不建模 fsync 顺序或真实掉电 |
+
+66 条定理（波次1 的证据；波次2 将其扩展到 108 条，公理审计见
+`Checks/RecoveryWAL.lean`）：
+
+- 顺序与前缀：`append_prefix`、`append_getLast`、`append_length`、
+  `durablePrefix_length`、`durablePrefix_append`；`replayTable_append`、
+  `rebuild_append`，以及 `crash_prefix_recovery`（恢复持久前缀再重放剩余记录 =
+  直接重建整段日志）。
+- 重放与去重：`stepTable_preserves_done`、`replayTable_preserves_done`（已完成
+  结果在任意后续记录重放后保持）；`lookup_admitEntry_*`、`lookup_markEffected_*`、
+  `lookup_markUnknown_*`、`lookup_markDone_*` 钉住重复/跨 id 的投影。
+- 查询一致性：`query_absent`/`query_admitted`/`query_effected`/
+  `query_unknownEntry`/`query_done`、`done_query_epoch_agnostic`（按
+  `ClientRequestId` 查询，不因记录 epoch 不同而改变）、`markUnknown_query`、
+  `settle_query`、`query_stable_done`；六个崩溃点的
+  `crash_preAdmit_query`…`crash_postConfirm_query`。
+- 副作用不重复：`applyEffect_keeps_existing`、`applyEffect_idempotent`、
+  `effectsOf_append`、`replayEffects_append`、`effects_of_mem`、
+  `effectsOf_idempotent`（`effectsOf (log ++ log) = effectsOf log`，重放整段不产生
+  第二个副作用）、`crash_postEffect_replay_no_duplicate`。
+- epoch：`epoch_le_lastEpoch`、`nextEpoch_fresh`、`nextEpoch_gt`、
+  `lastEpoch_append_eq`、`nextEpoch_append_ge`、`startInstance_epoch_strict`、
+  `startInstance_fresh`。
+- 确认水位：`raiseAck_success`、`raiseAck_nondec`、`raiseAcks_nondec`、
+  `confirm_keeps_log`、`confirm_keeps_durable_prefix`、`recoverAck_zero`。
+
+公理依赖：66 条中 6 条无公理、50 条仅 `propext`、10 条 `propext` + `Quot.sound`；
+**无 `Classical.choice`、`sorryAx` 或 native 求值依赖**。
+
+复现：
+
+```sh
+cd lean
+elan run leanprover/lean4:v4.35.0 lake build
+elan run leanprover/lean4:v4.35.0 lake env lean Checks/RecoveryWAL.lean
+```
+
+边界：本片是**模型证据**，不是精化证明，不绑定 WAL 字节格式、CRC、fsync/持久化
+顺序、真实掉电、段切换或重复崩溃矩阵；不建模并发客户端、真实 `RequestLog` 字段、
+资源回收/压实、Gate 投递、外部对端或副作用的部分写入。`confirm` 只是“不写日志”
+的占位，真实 `ASYNC_CONFIRM` 校验未建模。本片不关闭 DG-5，不勾选 7-G。
+
+### 2026-12-05 波次2：`KIND_ACK` 持久水位、压实视图与 `PWSW` 两槽切换
+
+[DG-5-2d-3f 契约](../docs/superpowers/specs/2026-12-05-dg5-wal-ack-switch.md) 把确认水位
+从内存改为段内持久，并冻结两段压实的原子发布/恢复。`Formal.RecoveryWAL` 在原有
+崩溃窗口模型上新增该机制的最小参考语义，不改 Rust。
+
+| Lean | DG-5-2d-3f / host `switch.rs`、`requests.rs` | 说明与限制 |
+|---|---|---|
+| `Kind.ack cookie nextSeq` / `ackRecord` | `KIND_ACK=5`；`client_cookie` + `next_seq` | 记录头/负载字节、CRC、version 不建模；0 cookie/0 水位由 `applyAck` 拒绝 |
+| `scanAcks` / `recoverAcks .open/.attach` | 重开扫描并入水位表；`attach`/`open` 都保留水位 | 以日志顺序折叠；不建模 16 槽上限、实际 `TableFull` 失败或段头字节 |
+| `applyAck` / `scanAcks_append_ack_success` | 同一 cookie 水位单调；回退/0 值 fail-closed | 证明追加后的水位不减且目标 cookie 等于新值；不建模真实损坏日志的中部 fail-closed |
+| `reclaimView` / `viewQuery` / `restoreView` | 扫描后移除 `seq < watermark` 的已结算项 | 函数式查询视图，不物理删除记录；单 cookie 投影（真实表键为 `(cookie, seq)`） |
+| `AdmitResult.retired` / `admitView` | 已确认旧序号再受理返回 `Retired` | 证明 retired 不改表、旧 id 不会被当作 `New` 重新受理 |
+| `compactTarget` / `compactTarget_preserves_ack` | `compact_into` 在目标段写回水位 | 目标按“源日志前缀 + Ack”建模，不是字节压实；不建模跟踪记录裁剪或容量失败 |
+| `compactTarget_retired` | 目标段重开后旧 id `Retired`/`NotFound` | 证明目标 `restoreView` 水位为压实水位，旧 seq 查询 `NotFound`、再受理 `Retired` |
+| `Slot` / `ControlBlock` / `SwitchState` | `PWSW` 16 B 控制块与两段槽 | `active`、`generation`、`valid` 抽象；无 magic/version/CRC 或真实扇区原子性 |
+| `staged` / `commitControl` / `publish` | 先写目标段并重扫，再写控制块 | `publish` 以“目标有效 + 控制块有效”为前提；撕裂目标尾部与重扫校验抽象为调用方前置 |
+| `tornBlock` / `chooseSlot` / `attach` | 控制块全零/撕裂退回 slot 0 | 有效控制块但目标段打不开时 `attach = none`（fail-closed），不回退旧段 |
+| `publish_keeps_old_slot` | 切换后旧段可解析但不再活动 | 旧段字节保留；保留期限/物理销毁/清理未建模 |
+| `switchCrash_retired` | 切换崩溃前缀不复活旧身份 | 发布前/后、控制块撕裂、发布后四种前缀都保持旧 seq `Retired`/`NotFound`；不建模真实掉电 |
+
+本波新增 42 条定理（总计 108 条）：
+
+- `KIND_ACK` 与扫描：`scanAcks_nil`、`scanAcks_append`、`applyAck_success`、
+  `applyAck_nondec`、`scanAcks_append_ack`、`scanAcks_append_ack_success`。
+- 压实视图与回收：`reclaimView_below`、`reclaimView_at_or_above`、
+  `viewQuery_lookup`、`viewQuery_reclaimView_below`、
+  `viewQuery_reclaimView_at_or_above`、`admitView_retired`、
+  `admitView_retired_no_new`、`restoreView_of_scan`、
+  `restoreView_retired_identity`、`restoreView_above`、
+  `compactTarget_retired`、`compactTarget_preserves_ack`、
+  `rebuild_append_ack`、`effectsOf_append_ack`。
+- 持久水位恢复：`open_preserves_ack`、`attach_preserves_ack`、
+  `recoverAcks_same`、`recoverAcks_watermark`。
+- 两槽切换：`chooseSlot_valid`、`chooseSlot_torn`、`staged_slots_target`、
+  `staged_keeps_other_slot`、`attach_staged_old`、`attach_torn`、
+  `attach_published`、`attach_valid_missing`、`publish_keeps_old_slot`、
+  `publish_control`、`switchStart_chooseSlot`、`switchStart_attach`、
+  `switchCrash_afterStage_attach`、`switchCrash_torn_attach`、
+  `switchCrash_published_attach`、`switchCrash_retired`。
+
+公理依赖（108 条）：10 条无公理、81 条仅 `propext`、17 条 `propext` +
+`Quot.sound`；**无 `Classical.choice`、`sorryAx` 或 native 求值依赖**。
+
+复现：
+
+```sh
+cd lean
+elan run leanprover/lean4:v4.35.0 lake build
+elan run leanprover/lean4:v4.35.0 lake env lean Checks/RecoveryWAL.lean
+```
+
+边界：本波仍是**模型证据**，不是精化证明。不绑定 `PWSW`/`PWLR` 字节、CRC、
+扇区原子写、`fsync`/持久化顺序或真实掉电；目标段重扫通过、16 槽上限、物理压实与
+旧段清理都是抽象前置或未建模。请求表按单一 cookie 的序号视图建模，未覆盖多 cookie
+同表并发、服务实际接线、跨进程重启或整机断电。本波不关闭 DG-5，不勾选 7-G。
