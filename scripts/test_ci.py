@@ -159,6 +159,7 @@ class EvidenceTests(unittest.TestCase):
         commands = [' '.join(item['argv']) for item in ci.commands('formal', self.root)]
         self.assertTrue(any(command.endswith('Checks/Quota.lean') for command in commands))
         self.assertTrue(any(command.endswith('Checks/QuotaPool.lean') for command in commands))
+        self.assertTrue(any(command.endswith('Checks/RecoveryDedup.lean') for command in commands))
 
     def test_formal_bundle_is_published_only_after_hash_verification(self):
         archive = self.root / 'bundle.tar.gz'

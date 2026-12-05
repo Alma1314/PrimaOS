@@ -1,0 +1,191 @@
+import Lean
+
+/-! Minimal reference model for DG-5 request dedup.
+
+    A request table maps a client request id to `pending` or `done result`.
+    `begin` inserts a pending entry only when the id is absent; `complete`
+    changes a pending entry to done once. A completed result cannot be
+    overwritten, and replaying an already completed log is a no-op.
+
+    Not modelled: WAL bytes/CRC, crash points, durability, the `Unknown`
+    retry window, server restart epochs, concurrent clients, or the concrete
+    `RequestLog` fields. -/
+
+namespace Formal
+namespace RecoveryDedup
+
+inductive Entry where
+  | pending
+  | done (result : Nat)
+deriving Repr, DecidableEq
+
+abbrev Table := List (Nat × Entry)
+
+def lookup : Table → Nat → Option Entry
+  | [], _ => none
+  | (key, entry) :: rest, id =>
+      if key = id then some entry else lookup rest id
+
+def begin (t : Table) (id : Nat) : Option Table :=
+  match lookup t id with
+  | none => some ((id, Entry.pending) :: t)
+  | some _ => none
+
+def complete : Table → Nat → Nat → Option Table
+  | [], _, _ => none
+  | (key, entry) :: rest, id, result =>
+      if key = id then
+        match entry with
+        | Entry.pending => some ((key, Entry.done result) :: rest)
+        | Entry.done _ => none
+      else
+        (complete rest id result).map fun rest' => (key, entry) :: rest'
+
+def replay : Table → List (Nat × Nat) → Table
+  | t, [] => t
+  | t, (id, result) :: rest =>
+      match complete t id result with
+      | some t' => replay t' rest
+      | none => replay t rest
+
+theorem lookup_cons_same (key : Nat) (entry : Entry) (rest : Table) :
+    lookup ((key, entry) :: rest) key = some entry := by
+  simp [lookup]
+
+theorem lookup_cons_other (key id : Nat) (entry : Entry) (rest : Table)
+    (hne : key ≠ id) : lookup ((key, entry) :: rest) id = lookup rest id := by
+  simp [lookup, hne]
+
+theorem begin_success (t t' : Table) (id : Nat) (h : begin t id = some t') :
+    lookup t id = none ∧ lookup t' id = some Entry.pending := by
+  unfold begin at h
+  cases hlook : lookup t id with
+  | none =>
+    simp [hlook] at h
+    cases h
+    exact ⟨rfl, lookup_cons_same id Entry.pending t⟩
+  | some entry => simp [hlook] at h
+
+theorem begin_twice (t t' : Table) (id : Nat) (h : begin t id = some t') :
+    begin t' id = none := by
+  obtain ⟨hnone, hlook⟩ := begin_success t t' id h
+  unfold begin
+  simp [hlook]
+
+theorem begin_other (t t' : Table) (id other : Nat) (h : begin t id = some t')
+    (hne : id ≠ other) : lookup t' other = lookup t other := by
+  unfold begin at h
+  cases hlook : lookup t id with
+  | none =>
+    simp [hlook] at h
+    cases h
+    exact lookup_cons_other id other Entry.pending t hne
+  | some entry => simp [hlook] at h
+
+theorem complete_success (t t' : Table) (id result : Nat)
+    (h : complete t id result = some t') :
+    lookup t id = some Entry.pending ∧ lookup t' id = some (Entry.done result) := by
+  induction t generalizing t' with
+  | nil => simp [complete] at h
+  | cons pair rest ih =>
+    obtain ⟨key, entry⟩ := pair
+    by_cases hkey : key = id
+    · subst hkey
+      simp [complete] at h
+      cases entry with
+      | pending =>
+        simp at h
+        cases h
+        constructor <;> simp [lookup]
+      | done old => simp at h
+    · simp [complete, hkey] at h
+      cases hcomp : complete rest id result with
+      | none => simp [hcomp] at h
+      | some rest' =>
+        simp [hcomp] at h
+        cases h
+        obtain ⟨hbefore, hafter⟩ := ih rest' hcomp
+        exact ⟨lookup_cons_other key id entry rest hkey ▸ hbefore,
+          lookup_cons_other key id entry rest' hkey ▸ hafter⟩
+
+theorem complete_done_none (t : Table) (id old result : Nat)
+    (h : lookup t id = some (Entry.done old)) : complete t id result = none := by
+  cases hc : complete t id result with
+  | none => rfl
+  | some t' =>
+    have hpending := (complete_success t t' id result hc).1
+    rw [h] at hpending
+    cases hpending
+
+theorem complete_twice (t t' : Table) (id result1 result2 : Nat)
+    (h : complete t id result1 = some t') : complete t' id result2 = none := by
+  have hafter := (complete_success t t' id result1 h).2
+  exact complete_done_none t' id result1 result2 hafter
+
+theorem complete_absent (t : Table) (id result : Nat) (h : lookup t id = none) :
+    complete t id result = none := by
+  induction t with
+  | nil => rfl
+  | cons pair rest ih =>
+    obtain ⟨key, entry⟩ := pair
+    by_cases hkey : key = id
+    · subst hkey
+      rw [lookup_cons_same] at h
+      cases h
+    · rw [lookup_cons_other key id entry rest hkey] at h
+      simp [complete, hkey, ih h]
+
+theorem lookup_complete_other (t : Table) (id other result : Nat) (rest' : Table)
+    (hne : id ≠ other) (h : complete t id result = some rest') :
+    lookup rest' other = lookup t other := by
+  induction t generalizing rest' with
+  | nil => simp [complete] at h
+  | cons pair rest ih =>
+    obtain ⟨key, entry⟩ := pair
+    by_cases hkey : key = id
+    · subst hkey
+      simp [complete] at h
+      cases entry with
+      | pending =>
+        simp at h
+        cases h
+        simp [lookup, hne]
+      | done old => simp at h
+    · simp [complete, hkey] at h
+      cases hcomp : complete rest id result with
+      | none => simp [hcomp] at h
+      | some rest2 =>
+        simp [hcomp] at h
+        cases h
+        by_cases hko : key = other
+        · simp [lookup, hko]
+        · simp [lookup, hko]
+          exact ih rest2 hcomp
+
+theorem completed_stable_begin (t t' : Table) (doneId other value : Nat)
+    (hdone : lookup t doneId = some (Entry.done value))
+    (hbegin : begin t other = some t') :
+    lookup t' doneId = some (Entry.done value) := by
+  have hnone := (begin_success t t' other hbegin).1
+  have hne : other ≠ doneId := by
+    intro heq
+    subst heq
+    rw [hdone] at hnone
+    cases hnone
+  rw [begin_other t t' other doneId hbegin hne]
+  exact hdone
+
+theorem replay_done_noop (t : Table) (log : List (Nat × Nat))
+    (h : ∀ id result, (id, result) ∈ log → lookup t id = some (Entry.done result)) :
+    replay t log = t := by
+  induction log generalizing t with
+  | nil => rfl
+  | cons pair rest ih =>
+    obtain ⟨id, result⟩ := pair
+    have hlook := h id result (by simp)
+    have hnone := complete_done_none t id result result hlook
+    simp [replay, hnone]
+    exact ih t (fun id' result' hm => h id' result' (by simp [hm]))
+
+end RecoveryDedup
+end Formal

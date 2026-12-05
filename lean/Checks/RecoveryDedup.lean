@@ -1,0 +1,33 @@
+import Formal.RecoveryDedup
+
+-- Audit every general recovery dedup theorem.
+#print axioms Formal.RecoveryDedup.lookup_cons_same
+#print axioms Formal.RecoveryDedup.lookup_cons_other
+#print axioms Formal.RecoveryDedup.begin_success
+#print axioms Formal.RecoveryDedup.begin_twice
+#print axioms Formal.RecoveryDedup.begin_other
+#print axioms Formal.RecoveryDedup.complete_success
+#print axioms Formal.RecoveryDedup.complete_done_none
+#print axioms Formal.RecoveryDedup.complete_twice
+#print axioms Formal.RecoveryDedup.complete_absent
+#print axioms Formal.RecoveryDedup.lookup_complete_other
+#print axioms Formal.RecoveryDedup.completed_stable_begin
+#print axioms Formal.RecoveryDedup.replay_done_noop
+
+-- Executable anchors.
+def empty : Formal.RecoveryDedup.Table := []
+
+def pending1 : Formal.RecoveryDedup.Table :=
+  [(1, Formal.RecoveryDedup.Entry.pending)]
+
+def done1 : Formal.RecoveryDedup.Table :=
+  [(1, Formal.RecoveryDedup.Entry.done 7)]
+
+#eval Formal.RecoveryDedup.begin empty 1
+#eval Formal.RecoveryDedup.begin pending1 1
+#eval Formal.RecoveryDedup.complete pending1 1 7
+#eval Formal.RecoveryDedup.complete done1 1 8
+#eval Formal.RecoveryDedup.complete empty 1 7
+#eval Formal.RecoveryDedup.replay done1 [(1, 7)]
+#eval Formal.RecoveryDedup.lookup
+  (Formal.RecoveryDedup.replay done1 [(2, 9)]) 1
