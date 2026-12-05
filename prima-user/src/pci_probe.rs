@@ -36,6 +36,30 @@ const DMA_VA: u64 = MMIO_VA + 0x40_0000;
 /// `SegMapR | SegMapW`。
 const DMA_RW: Rights = Rights::from_bits((1 << 1) | (1 << 2));
 
+/// DG-7-2c：virtio-rng common / notify 窗口与环形缓冲的用户 VA。
+const RNG_COMMON_VA: u64 = MMIO_VA + 0x80_0000;
+const RNG_NOTIFY_VA: u64 = MMIO_VA + 0x81_0000;
+const RNG_DESC_VA: u64 = MMIO_VA + 0x90_0000;
+const RNG_AVAIL_VA: u64 = MMIO_VA + 0x91_0000;
+const RNG_USED_VA: u64 = MMIO_VA + 0x92_0000;
+const RNG_DATA_VA: u64 = MMIO_VA + 0x93_0000;
+/// virtio-pci common config 偏移。
+const RNG_DEVICE_FEATURE_SELECT: u64 = 0x00;
+const RNG_DEVICE_FEATURE: u64 = 0x04;
+const RNG_DRIVER_FEATURE_SELECT: u64 = 0x08;
+const RNG_DRIVER_FEATURE: u64 = 0x0c;
+const RNG_DEVICE_STATUS: u64 = 0x14;
+const RNG_QUEUE_SELECT: u64 = 0x16;
+const RNG_QUEUE_SIZE: u64 = 0x18;
+const RNG_QUEUE_ENABLE: u64 = 0x1c;
+const RNG_QUEUE_DESC: u64 = 0x20;
+const RNG_QUEUE_AVAIL: u64 = 0x28;
+const RNG_QUEUE_USED: u64 = 0x30;
+/// 请求随机字节的缓冲长度。
+const RNG_LEN: u32 = 16;
+/// out 中 `len` 检查的期望值。
+const RNG_EXPECT_LEN: u32 = 16;
+
 /// 启动早期调用一次；串口能力创建失败时静默返回（没有可用的输出通道）。
 pub fn run<T: SyscallTransport>(runtime: &Runtime<T>) {
     let Ok(serial) = runtime.dev_ioport_create(SERIAL_BASE, SERIAL_PORTS) else {
@@ -292,6 +316,28 @@ pub fn run<T: SyscallTransport>(runtime: &Runtime<T>) {
     line.end();
     line.send(runtime, serial);
 
+    // DG-7-2c：用 MMIO 映射与 DMA 登记搭一个最小 virtio-rng 队列，轮询读随机字节。
+    if let Some((address, base, size)) = virtio_window {
+        let rng = virtio_rng(runtime, config, address, base, size);
+        let mut line = Line::new();
+        line.text(b"PCI|rng=");
+        line.byte(if rng.negotiated { b'1' } else { b'0' });
+        line.text(b";rq=");
+        line.dec(u64::from(rng.queue_size));
+        line.text(b";rlen=");
+        line.dec(u64::from(rng.length));
+        line.text(b";rok=");
+        line.byte(
+            if rng.negotiated && rng.completed && rng.length == RNG_EXPECT_LEN {
+                b'1'
+            } else {
+                b'0'
+            },
+        );
+        line.end();
+        line.send(runtime, serial);
+    }
+
     // 负例：窄能力（仅地址端口）对数据端口的 4 字节访问必须被内核拒绝。
     let denied = match runtime.dev_ioport_create(CONFIG_BASE, NARROW_PORTS) {
         Ok(narrow) => {
@@ -317,6 +363,203 @@ pub fn run<T: SyscallTransport>(runtime: &Runtime<T>) {
 
     let _ = runtime.dev_destroy(config);
     let _ = runtime.dev_destroy(serial);
+}
+
+/// DG-7-2c：一次最小 virtio-rng 请求的见证。
+struct RngWitness {
+    negotiated: bool,
+    queue_size: u16,
+    completed: bool,
+    length: u32,
+}
+
+fn write_mmio_u64<T: SyscallTransport>(runtime: &Runtime<T>, address: u64, value: u64) -> bool {
+    runtime.write_user_u32(address, value as u32).is_ok()
+        && runtime
+            .write_user_u32(address + 4, (value >> 32) as u32)
+            .is_ok()
+}
+
+/// 分配 1 页 Segment、登记为 DMA 缓冲并映射到 `va`。
+fn dma_page<T: SyscallTransport>(
+    runtime: &Runtime<T>,
+    self_cap: Capability,
+    va: u64,
+    direction: DmaDirection,
+) -> Option<(Capability, u64)> {
+    let segment = runtime.memseg_create(1, DMA_RW).ok()?;
+    let buffer = match runtime.dev_dma_register(segment, 0, 1, direction) {
+        Ok(buffer) => buffer,
+        Err(_) => {
+            let _ = runtime.memseg_destroy(segment);
+            return None;
+        }
+    };
+    if runtime
+        .memseg_map(segment, self_cap, 0, va, 1, DMA_RW)
+        .is_err()
+    {
+        let _ = runtime.dev_dma_unregister(segment);
+        let _ = runtime.memseg_destroy(segment);
+        return None;
+    }
+    Some((segment, buffer.phys))
+}
+
+fn release_dma_page<T: SyscallTransport>(
+    runtime: &Runtime<T>,
+    self_cap: Capability,
+    segment: Capability,
+    va: u64,
+) {
+    let _ = runtime.memseg_unmap(self_cap, va, 1);
+    let _ = runtime.dev_dma_unregister(segment);
+    let _ = runtime.memseg_destroy(segment);
+}
+
+/// DG-7-2c：经已授权 MMIO 窗口与 DMA 登记驱动 `virtio-rng` 队列 0，轮询一个请求。
+///
+/// 只接受 `VIRTIO_F_VERSION_1`；desc/avail/used/data 各占一页 DMA 缓冲。
+fn virtio_rng<T: SyscallTransport>(
+    runtime: &Runtime<T>,
+    config: Capability,
+    address: PciAddress,
+    base: u64,
+    size: u64,
+) -> RngWitness {
+    let mut witness = RngWitness {
+        negotiated: false,
+        queue_size: 0,
+        completed: false,
+        length: 0,
+    };
+    // 设备 DMA 需要 MEM + BUS MASTER。
+    let mut cfg = PortPciConfig::new(runtime, config, address);
+    let command = cfg.read_u32(0x04).unwrap_or(0);
+    if cfg.write_u32(0x04, command | 0x6).is_none() {
+        return witness;
+    }
+    let Ok(window) = runtime.dev_mmio_create(base, size) else {
+        return witness;
+    };
+    let mapped = runtime
+        .dev_mmio_map(window, 0, RNG_COMMON_VA, 0x1000, true)
+        .is_ok()
+        && runtime
+            .dev_mmio_map(window, 0x3000, RNG_NOTIFY_VA, 0x1000, true)
+            .is_ok();
+    if !mapped {
+        let _ = runtime.dev_destroy(window);
+        return witness;
+    }
+    let common = RNG_COMMON_VA;
+    let status = |runtime: &Runtime<T>| runtime.read_user_u8(common + RNG_DEVICE_STATUS).ok();
+    // 复位、ACKNOWLEDGE|DRIVER，并只接受 VERSION_1（特征高位 bit0）。
+    let mut ok = runtime.write_user_u8(common + RNG_DEVICE_STATUS, 0).is_ok()
+        && status(runtime) == Some(0)
+        && runtime.write_user_u8(common + RNG_DEVICE_STATUS, 1).is_ok()
+        && runtime.write_user_u8(common + RNG_DEVICE_STATUS, 3).is_ok()
+        && runtime
+            .write_user_u32(common + RNG_DEVICE_FEATURE_SELECT, 1)
+            .is_ok();
+    ok &= runtime
+        .read_user_u32(common + RNG_DEVICE_FEATURE)
+        .is_ok_and(|high| high & 1 != 0);
+    ok &= runtime
+        .write_user_u32(common + RNG_DRIVER_FEATURE_SELECT, 0)
+        .is_ok()
+        && runtime
+            .write_user_u32(common + RNG_DRIVER_FEATURE, 0)
+            .is_ok()
+        && runtime
+            .write_user_u32(common + RNG_DRIVER_FEATURE_SELECT, 1)
+            .is_ok()
+        && runtime
+            .write_user_u32(common + RNG_DRIVER_FEATURE, 1)
+            .is_ok()
+        && runtime
+            .write_user_u8(common + RNG_DEVICE_STATUS, 0x0b)
+            .is_ok();
+    witness.negotiated = ok && status(runtime).is_some_and(|value| value & 8 != 0);
+    if witness.negotiated {
+        let Ok(self_cap) = runtime.self_capability() else {
+            witness.negotiated = false;
+            let _ = runtime.dev_mmio_unmap(window, RNG_COMMON_VA);
+            let _ = runtime.dev_mmio_unmap(window, RNG_NOTIFY_VA);
+            let _ = runtime.dev_destroy(window);
+            return witness;
+        };
+        let specs = [
+            (RNG_DESC_VA, DmaDirection::ToDevice),
+            (RNG_AVAIL_VA, DmaDirection::ToDevice),
+            (RNG_USED_VA, DmaDirection::FromDevice),
+            (RNG_DATA_VA, DmaDirection::FromDevice),
+        ];
+        let mut pages: [Option<(Capability, u64)>; 4] = [None; 4];
+        for (index, (va, direction)) in specs.iter().enumerate() {
+            match dma_page(runtime, self_cap, *va, *direction) {
+                Some(page) => pages[index] = Some(page),
+                None => break,
+            }
+        }
+        if pages.iter().all(Option::is_some) {
+            let (_, desc_phys) = pages[0].unwrap();
+            let (_, avail_phys) = pages[1].unwrap();
+            let (_, used_phys) = pages[2].unwrap();
+            let (_, data_phys) = pages[3].unwrap();
+            witness.queue_size = runtime
+                .write_user_u16(common + RNG_QUEUE_SELECT, 0)
+                .is_ok()
+                .then(|| runtime.read_user_u16(common + RNG_QUEUE_SIZE).unwrap_or(0))
+                .unwrap_or(0);
+            let ready = witness.queue_size >= 1
+                && write_mmio_u64(runtime, common + RNG_QUEUE_DESC, desc_phys)
+                && write_mmio_u64(runtime, common + RNG_QUEUE_AVAIL, avail_phys)
+                && write_mmio_u64(runtime, common + RNG_QUEUE_USED, used_phys)
+                && runtime.write_user_u16(common + RNG_QUEUE_ENABLE, 1).is_ok()
+                && runtime
+                    .write_user_u8(common + RNG_DEVICE_STATUS, 0x0f)
+                    .is_ok();
+            if ready {
+                let mut descriptor = [0u8; 16];
+                descriptor[0..8].copy_from_slice(&data_phys.to_le_bytes());
+                descriptor[8..12].copy_from_slice(&RNG_LEN.to_le_bytes());
+                descriptor[12..14].copy_from_slice(&2u16.to_le_bytes()); // WRITE
+                let mut avail = [0u8; 6];
+                avail[2..4].copy_from_slice(&1u16.to_le_bytes()); // idx = 1
+                if runtime.write_user_bytes(RNG_DESC_VA, &descriptor).is_ok()
+                    && runtime.write_user_bytes(RNG_AVAIL_VA, &avail).is_ok()
+                {
+                    core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
+                    if runtime.write_user_u16(RNG_NOTIFY_VA, 0).is_ok() {
+                        let mut used_index = 0u16;
+                        for _ in 0..2_000_000 {
+                            used_index = runtime.read_user_u16(RNG_USED_VA + 2).unwrap_or(0);
+                            if used_index == 1 {
+                                break;
+                            }
+                        }
+                        core::sync::atomic::fence(core::sync::atomic::Ordering::Acquire);
+                        witness.completed = used_index == 1;
+                        if witness.completed {
+                            witness.length = runtime.read_user_u32(RNG_USED_VA + 8).unwrap_or(0);
+                        }
+                    }
+                }
+            }
+        }
+        // 先复位设备，再回收 DMA 与窗口。
+        let _ = runtime.write_user_u8(common + RNG_DEVICE_STATUS, 0);
+        for (index, page) in pages.iter().enumerate() {
+            if let Some((segment, _)) = page {
+                release_dma_page(runtime, self_cap, *segment, specs[index].0);
+            }
+        }
+    }
+    let _ = runtime.dev_mmio_unmap(window, RNG_COMMON_VA);
+    let _ = runtime.dev_mmio_unmap(window, RNG_NOTIFY_VA);
+    let _ = runtime.dev_destroy(window);
+    witness
 }
 
 fn emit_line<T: SyscallTransport>(runtime: &Runtime<T>, cap: Capability, text: &[u8]) {

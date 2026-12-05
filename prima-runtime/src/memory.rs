@@ -116,6 +116,49 @@ impl<T: SyscallTransport> Runtime<T> {
         Ok(prima_ostd::mm::read_u32(address))
     }
 
+    /// 以 1 字节访问读回一个 u8（设备状态等按字节定义的寄存器）。
+    pub fn read_user_u8(&self, address: u64) -> Result<u8> {
+        if address.checked_add(1).is_none() {
+            return Err(Error::InvalidInput);
+        }
+        Ok(prima_ostd::mm::read_u8(address))
+    }
+
+    /// 以 2 字节访问读回一个 little-endian u16。
+    pub fn read_user_u16(&self, address: u64) -> Result<u16> {
+        if !address.is_multiple_of(2) || address.checked_add(2).is_none() {
+            return Err(Error::InvalidInput);
+        }
+        Ok(prima_ostd::mm::read_u16(address))
+    }
+
+    /// 以 1 字节访问写一个 u8。
+    pub fn write_user_u8(&self, address: u64, value: u8) -> Result<()> {
+        if address.checked_add(1).is_none() {
+            return Err(Error::InvalidInput);
+        }
+        prima_ostd::mm::write_u8(address, value);
+        Ok(())
+    }
+
+    /// 以 2 字节访问写一个 little-endian u16。
+    pub fn write_user_u16(&self, address: u64, value: u16) -> Result<()> {
+        if !address.is_multiple_of(2) || address.checked_add(2).is_none() {
+            return Err(Error::InvalidInput);
+        }
+        prima_ostd::mm::write_u16(address, value);
+        Ok(())
+    }
+
+    /// 以 4 字节访问写一个 little-endian u32。
+    pub fn write_user_u32(&self, address: u64, value: u32) -> Result<()> {
+        if !address.is_multiple_of(4) || address.checked_add(4).is_none() {
+            return Err(Error::InvalidInput);
+        }
+        prima_ostd::mm::write_u32(address, value);
+        Ok(())
+    }
+
     /// 读回一个以 little-endian 编码的 u64。
     pub fn read_user_u64(&self, address: u64) -> Result<u64> {
         let mut bytes = [0u8; 8];
@@ -137,12 +180,19 @@ mod tests {
     }
 
     #[test]
-    fn read_user_u32_rejects_unaligned_and_overflowing_addresses() {
+    fn mmio_width_accessors_reject_unaligned_and_overflowing_addresses() {
         let runtime = Runtime::new(Never);
         assert_eq!(runtime.read_user_u32(0x1001), Err(Error::InvalidInput));
-        // 4 字节对齐但 +4 溢出。
+        assert_eq!(runtime.read_user_u16(0x1001), Err(Error::InvalidInput));
+        assert_eq!(runtime.write_user_u32(0x1002, 0), Err(Error::InvalidInput));
+        assert_eq!(runtime.write_user_u16(0x1001, 0), Err(Error::InvalidInput));
+        // 对齐但 +宽度 溢出。
         assert_eq!(
             runtime.read_user_u32(u64::MAX - 3),
+            Err(Error::InvalidInput)
+        );
+        assert_eq!(
+            runtime.read_user_u16(u64::MAX - 1),
             Err(Error::InvalidInput)
         );
     }

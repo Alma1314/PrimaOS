@@ -84,7 +84,7 @@ DRV-0 平台无 IOMMU。**不宣称 DMA 隔离**：设备看到的是真实 gues
 |---|---|---|
 | 2a 本契约 | IRQ 语义、DMA 无 IOMMU 策略、连续分配与静默义务 | DG-7-0、DRV-0 |
 | 2b DMA 缓冲登记（已交付） | `SYS_DEV_DMA_REGISTER/UNREGISTER`（97/98）、已存在 Segment 区段的物理连续校验、方向/epoch、独占、任务退出清理、host + QEMU | 2a |
-| 2c virtio-rng 队列见证 | 单页 desc/avail/used 环、feature/status 协商、notify、轮询完成、读随机字节；静默后释放 | 2b、DG-7-3 首片 |
+| 2c virtio-rng 队列见证（已交付） | 单页 desc/avail/used/data 缓冲、只接受 `VIRTIO_F_VERSION_1`、notify、有界轮询 used、16 字节随机量；复位后按登记顺序释放 | 2b |
 | 2d IRQ 风暴预算 | 每线窗口计数、超限屏蔽/审计/恢复 | 2a |
 | 2e 报告 | 命令、结果、无 IOMMU/无 MSI 限制 | 2b–2d |
 
