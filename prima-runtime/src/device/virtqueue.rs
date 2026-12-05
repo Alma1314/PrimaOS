@@ -5,7 +5,7 @@
 //! - 描述符槽在其 used 完成被消费前不得复用（队列满返回 [`crate::Error::Again`]）；
 //! - 链由头描述符的 `next` 逐级连接，环回按 `% size`；完成只认头下标并释放整条链，
 //!   中间槽或非法链返回 [`crate::Error::InvalidResponse`]；
-//! - used 环的 id/len 必须落在已提交描述符范围内，`len` 不得超过整条链的容量；
+//! - 描述符可设备只读或可写；used `len` 只对可写段计数，不得超过可写容量；
 //! - 发布 avail idx 前 release fence，读取 completed 后 acquire fence。
 
 use crate::{Error, Result, SyscallTransport, transport::Runtime};
@@ -177,7 +177,7 @@ impl VirtQueue {
         self.submit_chain(runtime, &[(device_addr, len)])
     }
 
-    /// 提交一条由 `WRITE` 描述符组成的链（`next` 按 `% size` 环回）。
+    /// 提交一条由 `WRITE`（设备可写）描述符组成的链（`next` 按 `% size` 环回）。
     ///
     /// 整条链要么整体分配、要么返回 [`Error::Again`]（不部分写入）。返回头描述符；
     /// used 完成只认头下标，并释放整条链。
@@ -186,8 +186,32 @@ impl VirtQueue {
         runtime: &Runtime<T>,
         segments: &[(u64, u32)],
     ) -> Result<u16> {
-        let count = segments.len();
-        if count == 0 || count > usize::from(self.size) || segments.iter().any(|&(_, len)| len == 0)
+        self.submit_segments(
+            runtime,
+            segments.iter().map(|&(address, len)| (address, len, true)),
+        )
+    }
+
+    /// 提交混合方向的链：`(address, len, writable)`，设备只写 `writable` 段。
+    ///
+    /// used `len` 只计设备可写段的写入总量（virtio 语义），见 [`Self::submit_chain`]。
+    pub fn submit_chain_mixed<T: SyscallTransport>(
+        &mut self,
+        runtime: &Runtime<T>,
+        segments: &[(u64, u32, bool)],
+    ) -> Result<u16> {
+        self.submit_segments(runtime, segments.iter().copied())
+    }
+
+    fn submit_segments<T: SyscallTransport>(
+        &mut self,
+        runtime: &Runtime<T>,
+        segments: impl Iterator<Item = (u64, u32, bool)> + Clone,
+    ) -> Result<u16> {
+        let count = segments.clone().count();
+        if count == 0
+            || count > usize::from(self.size)
+            || segments.clone().any(|(_, len, _)| len == 0)
         {
             return Err(Error::InvalidInput);
         }
@@ -199,17 +223,16 @@ impl VirtQueue {
             }
         }
         // 先写描述符，再标记占用；分配成功后发布 avail 项。
-        for (index, &(address, len)) in segments.iter().enumerate() {
+        for (index, (address, len, writable)) in segments.clone().enumerate() {
             let slot = (head + index as u16) % self.size;
             let mut descriptor = [0u8; 16];
             descriptor[0..8].copy_from_slice(&address.to_le_bytes());
             descriptor[8..12].copy_from_slice(&len.to_le_bytes());
             let last = index + 1 == count;
-            let flags = if last {
-                DESC_WRITE
-            } else {
-                DESC_WRITE | DESC_NEXT
-            };
+            let mut flags = if writable { DESC_WRITE } else { 0 };
+            if !last {
+                flags |= DESC_NEXT;
+            }
             descriptor[12..14].copy_from_slice(&flags.to_le_bytes());
             if !last {
                 descriptor[14..16].copy_from_slice(&((slot + 1) % self.size).to_le_bytes());
@@ -271,11 +294,14 @@ impl VirtQueue {
             }
             seen |= bit;
             *slots_at = cursor;
-            let tail = runtime.read_user_u32(self.desc_va + u64::from(cursor) * 16 + 8)?;
-            total += u64::from(tail);
+            let len = runtime.read_user_u32(self.desc_va + u64::from(cursor) * 16 + 8)?;
             let flags_next = runtime.read_user_u32(self.desc_va + u64::from(cursor) * 16 + 12)?;
             let flags = flags_next as u16;
             let next = (flags_next >> 16) as u16;
+            // used.len 只计设备可写段的写入量（设备可读段不产生写回字节）。
+            if flags & DESC_WRITE != 0 {
+                total += u64::from(len);
+            }
             let last = step + 1 == chain;
             if (flags & DESC_NEXT != 0) == last || next >= self.size {
                 return Err(Error::InvalidResponse);
@@ -440,6 +466,48 @@ mod tests {
             Some(Completion { id: 2, len: 16 })
         );
         assert_eq!(queue.available(), 4);
+    }
+
+    #[test]
+    fn mixed_chain_counts_only_device_writable_bytes() {
+        let runtime = Runtime::new(Never);
+        let mut page = Page([0u8; 4096]);
+        let base = page.0.as_mut_ptr() as u64;
+        let (desc, avail, used, common, notify) =
+            (base, base + 0x400, base + 0x800, base + 0xc00, base + 0xd00);
+        runtime
+            .write_user_u16(common + COMMON_QUEUE_SIZE, 2)
+            .unwrap();
+        let mut queue = VirtQueue::new(
+            &runtime, common, notify, desc, 0x1000, avail, 0x2000, used, 0x3000,
+        )
+        .unwrap();
+        let head = queue
+            .submit_chain_mixed(&runtime, &[(0x5000, 8, false), (0x6000, 8, true)])
+            .unwrap();
+        assert_eq!(head, 0);
+        let first = runtime.read_user_u32(desc + 12).unwrap();
+        let second = runtime.read_user_u32(desc + 16 + 12).unwrap();
+        assert_eq!(first as u16, DESC_NEXT, "设备只读段不得置 WRITE");
+        assert_eq!(second as u16, DESC_WRITE, "末段可写且无 NEXT");
+
+        // 设备只写回可写段的 8 字节。
+        runtime.write_user_u32(used + 4, 0).unwrap();
+        runtime.write_user_u32(used + 8, 8).unwrap();
+        runtime.write_user_u16(used + 2, 1).unwrap();
+        assert_eq!(
+            queue.poll(&runtime).unwrap(),
+            Some(Completion { id: 0, len: 8 })
+        );
+
+        // 超过可写容量的 len 被拒绝（只读段的 8 字节不计入）。
+        queue
+            .submit_chain_mixed(&runtime, &[(0x7000, 8, false), (0x8000, 8, true)])
+            .unwrap();
+        runtime.write_user_u32(used + 12, 0).unwrap();
+        runtime.write_user_u32(used + 16, 9).unwrap();
+        runtime.write_user_u16(used + 2, 2).unwrap();
+        assert_eq!(queue.poll(&runtime), Err(Error::InvalidResponse));
     }
 
     #[test]

@@ -361,6 +361,7 @@ fn run() -> Result<(), String> {
                     "PCI|vq=10;vfull=1;vbad=0",
                     "PCI|rst=1;rbad=1;reok=1",
                     "PCI|chain=1;clen=16",
+                    "PCI|mix=1;mlen=8",
                     "PCI|irq=1;irqdrop=0;irqstorm=0",
                     "PCI|rbind=1;stale=1;irqrb=1;depoch=1",
                     "PCI|deny=1",

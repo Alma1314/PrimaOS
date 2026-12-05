@@ -357,6 +357,13 @@ pub fn run<T: SyscallTransport>(runtime: &Runtime<T>) {
         line.dec(u64::from(rng.chain_len));
         line.end();
         line.send(runtime, serial);
+        let mut line = Line::new();
+        line.text(b"PCI|mix=");
+        line.byte(if rng.mixed_ok { b'1' } else { b'0' });
+        line.text(b";mlen=");
+        line.dec(u64::from(rng.mixed_len));
+        line.end();
+        line.send(runtime, serial);
     }
 
     // DG-7-2d：IRQ 观测接口 smoke（line 11 只建对象，不触发投递）。
@@ -523,6 +530,9 @@ struct RngWitness {
     /// DG-7-3b：双描述符链的完成与写入总长。
     chain_ok: bool,
     chain_len: u32,
+    /// DG-7-3c：只读头 + 可写尾的混合链，`len` 只计可写段。
+    mixed_ok: bool,
+    mixed_len: u32,
 }
 
 /// DG-7-4a：复位后重新协商 `VIRTIO_F_VERSION_1`，返回 `FEATURES_OK` 是否成立。
@@ -637,6 +647,8 @@ fn virtio_rng<T: SyscallTransport>(
         resumed: false,
         chain_ok: false,
         chain_len: 0,
+        mixed_ok: false,
+        mixed_len: 0,
     };
     // 设备 DMA 需要 MEM + BUS MASTER。
     let mut cfg = PortPciConfig::new(runtime, config, address);
@@ -828,6 +840,33 @@ fn virtio_rng<T: SyscallTransport>(
                     {
                         witness.chain_ok = completion.id == head && completion.len == RNG_LEN;
                         witness.chain_len = completion.len;
+                    }
+
+                    // DG-7-3c：设备只读头 + 可写尾的混合链；used.len 只计可写段。
+                    let head = queue.next_slot();
+                    let second = (head + 1) % queue.size();
+                    if queue
+                        .submit_chain_mixed(
+                            runtime,
+                            &[
+                                (
+                                    data_phys + u64::from(head) * u64::from(RNG_LEN),
+                                    half,
+                                    false,
+                                ),
+                                (
+                                    data_phys + u64::from(second) * u64::from(RNG_LEN),
+                                    half,
+                                    true,
+                                ),
+                            ],
+                        )
+                        .is_ok()
+                        && queue.notify(runtime).is_ok()
+                        && let PollOutcome::Done(completion) = poll_completion(runtime, &mut queue)
+                    {
+                        witness.mixed_ok = completion.id == head && completion.len == half;
+                        witness.mixed_len = completion.len;
                     }
                 }
             }
