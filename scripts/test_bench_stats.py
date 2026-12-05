@@ -74,6 +74,7 @@ class StatsTests(unittest.TestCase):
             run = self.parse(name, text)
             self.assertEqual(run.kind, kind)
             self.assertEqual(run.metrics["user_total"]["p50"], low)
+            self.assertEqual(run.hz, 1000 if kind != "libos" else None)
             self.assertEqual(run.metrics["user_total"]["p99"], high)
 
     def test_gate_segments_and_phases_are_separate(self):

@@ -56,13 +56,13 @@ def nearest_rank(sorted_values: list[int], percent: float) -> int:
     return sorted_values[rank - 1]
 
 
-def header_samples(line: str) -> int | None:
+def header_value(line: str, name: str) -> int | None:
     for field in line.split(";"):
-        if field.startswith("samples="):
+        if field.startswith(f"{name}="):
             try:
                 return int(field.split("=", 1)[1])
             except ValueError as error:
-                raise FormatError(f"bad sample count: {line}") from error
+                raise FormatError(f"bad {name}: {line}") from error
     return None
 
 
@@ -78,6 +78,7 @@ class RunStats:
     kind: str
     path: str
     samples: int
+    hz: int | None
     metrics: dict[str, dict[str, int | float]]
 
 
@@ -97,6 +98,7 @@ def summarize(values: list[int], name: str) -> dict[str, int | float]:
 def parse_log(text: str, path: str) -> RunStats:
     kind = None
     declared = None
+    hz = None
     samples: list[list[str]] = []
     prefixes = {prefix: sample_kind for prefix, sample_kind in SAMPLES.items()}
     for line in text.splitlines():
@@ -105,9 +107,12 @@ def parse_log(text: str, path: str) -> RunStats:
                 if kind is not None and kind != header_kind:
                     raise FormatError(f"{path}: mixed benchmark headers")
                 kind = header_kind
-                count = header_samples(line)
+                count = header_value(line, "samples")
                 if count is not None:
                     declared = count
+                rate = header_value(line, "hz")
+                if rate is not None:
+                    hz = rate
                 break
         for prefix, sample_kind in prefixes.items():
             if line.startswith(prefix):
@@ -123,6 +128,8 @@ def parse_log(text: str, path: str) -> RunStats:
         raise FormatError(f"{path}: {len(samples)} samples, expected {expected}")
     if declared is not None and declared != len(samples):
         raise FormatError(f"{path}: header says {declared}, found {len(samples)}")
+    if hz is not None and hz <= 0:
+        raise FormatError(f"{path}: hz must be positive")
     for index, row in enumerate(samples):
         if number(row, 0, path) != index:
             raise FormatError(f"{path}: sample index at position {index} is not {index}")
@@ -153,7 +160,7 @@ def parse_log(text: str, path: str) -> RunStats:
             [number(row, 6, path) - number(row, 2, path) for row in samples], "kernel_total")
     else:
         metrics["user_total"] = summarize(span(1), "user_total")
-    return RunStats(kind=kind, path=path, samples=len(samples), metrics=metrics)
+    return RunStats(kind=kind, path=path, samples=len(samples), hz=hz, metrics=metrics)
 
 
 def aggregate(runs: list[RunStats]) -> dict[str, dict[str, float | int]]:
@@ -243,6 +250,7 @@ def main(argv: list[str]) -> int:
                     "path": run.path,
                     "kind": run.kind,
                     "samples": run.samples,
+                    "hz": run.hz,
                     "metrics": run.metrics,
                 }
                 for run in runs
