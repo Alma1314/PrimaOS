@@ -2139,7 +2139,10 @@ pub struct ExcSource {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ExcSourceTable {
     pub entries: [Option<ExcSource>; MAX_EXC_SOURCES],
+    /// 高水位槽位数；`entries[..count]` 中可能有已销毁源留下的空洞。
     pub count: usize,
+    /// 源 id 的单调分配器：销毁后 id 不回头，空洞只复用槽位。
+    next_id: u64,
 }
 
 impl ExcSourceTable {
@@ -2147,7 +2150,37 @@ impl ExcSourceTable {
         Self {
             entries: [None; MAX_EXC_SOURCES],
             count: 0,
+            next_id: 1,
         }
+    }
+
+    /// 下一个可用槽位：优先复用活动范围内的空洞，否则追加。
+    fn vacant_slot(&self) -> Option<usize> {
+        if let Some(index) = self.entries[..self.count].iter().position(Option::is_none) {
+            Some(index)
+        } else if self.count < MAX_EXC_SOURCES {
+            Some(self.count)
+        } else {
+            None
+        }
+    }
+
+    /// 预留一个槽位并分配永不复用的源 id；调用方随后写入条目。
+    ///
+    /// 若铸造 Capability 失败，id 被跳过（保持单调），槽位仍为空可再次预留。
+    fn reserve(&mut self) -> Option<(usize, u32)> {
+        let index = self.vacant_slot()?;
+        let id = u32::try_from(self.next_id).ok()?;
+        self.next_id += 1;
+        Some((index, id))
+    }
+
+    /// DG-7-5a：把预留槽位落成活动源；追加到高水位之外时扩展 `count`。
+    fn occupy(&mut self, index: usize, source: ExcSource) {
+        if index == self.count {
+            self.count += 1;
+        }
+        self.entries[index] = Some(source);
     }
 
     pub fn find(&self, source_id: u32) -> Option<&ExcSource> {
@@ -5668,10 +5701,10 @@ impl BootstrapState {
         if !self.audit_can_append(1) {
             return Err(ExcError::AuditFull);
         }
-        if self.exc_sources.count == MAX_EXC_SOURCES {
+        if self.exc_sources.vacant_slot().is_none() {
             return Err(ExcError::Full);
         }
-        let source_id = self.exc_sources.count as u32 + 1;
+        let (slot, source_id) = self.exc_sources.reserve().ok_or(ExcError::Full)?;
         let cap = self
             .mint_root_capability(
                 INIT_TASK_ID,
@@ -5679,14 +5712,16 @@ impl BootstrapState {
                 ObjectRef::ExcSource(source_id),
             )
             .map_err(|_| ExcError::Full)?;
-        self.exc_sources.entries[self.exc_sources.count] = Some(ExcSource {
-            id: source_id,
-            kind,
-            cap,
-            subscribers: [None; MAX_SUBSCRIBERS],
-            count: 0,
-        });
-        self.exc_sources.count += 1;
+        self.exc_sources.occupy(
+            slot,
+            ExcSource {
+                id: source_id,
+                kind,
+                cap,
+                subscribers: [None; MAX_SUBSCRIBERS],
+                count: 0,
+            },
+        );
         self.audit_append(AuditEvent::ExcSourceCreated {
             source_id,
             cap,
@@ -7380,7 +7415,7 @@ impl BootstrapState {
             .next_id()
             .ok_or(DeviceError::CapacityExceeded)?;
         if self.devices.count == MAX_DEVICES
-            || self.exc_sources.count == MAX_EXC_SOURCES
+            || self.exc_sources.vacant_slot().is_none()
             || self.cap_history_count + 2 > MAX_CAPABILITY_HISTORY
             || self.next_cap_id.checked_add(2).is_none()
         {
@@ -7400,7 +7435,10 @@ impl BootstrapState {
         if !self.audit_can_append(4) {
             return Err(DeviceError::AuditFull);
         }
-        let source = self.exc_sources.count as u32 + 1;
+        let (source_slot, source) = self
+            .exc_sources
+            .reserve()
+            .expect("IRQ source slot preflight");
         let dev = self
             .mint_root_capability(
                 caller,
@@ -7419,14 +7457,16 @@ impl BootstrapState {
                 ObjectRef::ExcSource(source),
             )
             .expect("IRQ source mint preflight");
-        self.exc_sources.entries[self.exc_sources.count] = Some(ExcSource {
-            id: source,
-            kind: ExcKind::ExternalInterrupt,
-            cap: notification,
-            subscribers: [None; MAX_SUBSCRIBERS],
-            count: 0,
-        });
-        self.exc_sources.count += 1;
+        self.exc_sources.occupy(
+            source_slot,
+            ExcSource {
+                id: source,
+                kind: ExcKind::ExternalInterrupt,
+                cap: notification,
+                subscribers: [None; MAX_SUBSCRIBERS],
+                count: 0,
+            },
+        );
         assert!(self.devices.insert(DeviceObject {
             id: device,
             creator: caller,
@@ -14650,25 +14690,26 @@ mod tests {
     use super::{
         AuditError, AuditEvent, AuthError, AuthorityError, BootstrapError, BootstrapState,
         CapabilityLocation, CapabilityPositionError, DEVICE_IOPORT_RIGHTS, DEVICE_MMIO_RIGHTS,
-        DeriveError, DeviceError, DeviceRange, DropError, EXC_PAGE_FAULT_HANDLE, EXC_SOURCE_RIGHTS,
-        EXC_SYSCALL_TRAP_HANDLE, ExcError, ExcKind, ExcResumeError, GroupError, GroupOpError,
-        Handle, IMAGE_CAP_HANDLE, IMAGE_CAP_SLOT, IMAGE_RIGHTS, IMAGE_SEGMENT_ID,
-        INIT_NAMESPACE_ID, INIT_TASK_ID, INITIAL_CAP_GENERATION, INITIAL_CAPABILITY_COUNT,
-        InitialObject, IpcError, IpcQueue, KERNEL_ACTOR, LOCAL_NODE, MAX_CAPABILITIES_PER_SPACE,
-        MAX_CAPABILITY_SLOTS, MAX_DEVICES, MAX_MAPPED_PAGES_PER_SPACE, MAX_NAMESPACE_OBJECTS,
-        MAX_QUEUED_MESSAGES_PER_SPACE, MAX_SEGMENT_FRAMES, MAX_SEGMENT_FRAMES_PER_SPACE,
-        MAX_TASKS_PER_SPACE, MemsegError, MmioMapping, NAMESPACE_CAP_HANDLE, NAMESPACE_RIGHTS,
-        NS_ROOT_CAP_SLOT_BASE, NsError, ObjectRef, PAGE_FAULT_SOURCE_ID,
-        PLATFORM_SEGMENT_CAP_SLOT_BASE, PLATFORM_SEGMENT_COUNT, PLATFORM_SEGMENT_ID_FIRST,
-        PLATFORM_SEGMENT_ID_LAST, PLATFORM_TASK_RIGHTS, PLATFORM_TASK1_CAP_HANDLE,
-        PLATFORM_TASK2_CAP_HANDLE, Path, PendingExc, ProcessExit, RECLAIM_NEGATIVE_TASK_ID,
-        RECLAIM_WITNESS_TASK_ID, SEGMENT_ROOT_RIGHTS, SERVICE_STACK_CAP_SLOT,
-        SYSCALL_TRAP_SOURCE_ID, SegmentFrames, SegmentObject, TASK_CAP_HANDLE, TASK_RIGHTS,
-        TASK2_SELF_CAP_HANDLE, TASK2_SEND_CAP_HANDLE, TIMER_RIGHTS, TaskError, TaskKind,
-        TaskStatus, ThreadError, TimerCancelOutcome, TimerCancelReason, TimerError, TimerState,
-        USER_IPC_CAP_SLOT_BASE, USER_SEGMENT_ID_FIRST, VspaceEntry, Wait4Error, Wait4Outcome,
-        WaitError, WaitOutcome, WaitResultCode, create_snapshot, create_state, entry_in_image,
-        platform_segment_cap_handle, platform_segment_cap_slot, platform_segment_is_direct,
+        DeriveError, DeviceError, DeviceRange, DmaDirection, DmaRegistration, DmaRegistrations,
+        DropError, EXC_PAGE_FAULT_HANDLE, EXC_SOURCE_RIGHTS, EXC_SYSCALL_TRAP_HANDLE, ExcError,
+        ExcKind, ExcResumeError, GroupError, GroupOpError, Handle, IMAGE_CAP_HANDLE,
+        IMAGE_CAP_SLOT, IMAGE_RIGHTS, IMAGE_SEGMENT_ID, INIT_NAMESPACE_ID, INIT_TASK_ID,
+        INITIAL_CAP_GENERATION, INITIAL_CAPABILITY_COUNT, InitialObject, IpcError, IpcQueue,
+        KERNEL_ACTOR, LOCAL_NODE, MAX_CAPABILITIES_PER_SPACE, MAX_CAPABILITY_SLOTS, MAX_DEVICES,
+        MAX_MAPPED_PAGES_PER_SPACE, MAX_NAMESPACE_OBJECTS, MAX_QUEUED_MESSAGES_PER_SPACE,
+        MAX_SEGMENT_FRAMES, MAX_SEGMENT_FRAMES_PER_SPACE, MAX_TASKS_PER_SPACE, MemsegError,
+        MmioMapping, NAMESPACE_CAP_HANDLE, NAMESPACE_RIGHTS, NS_ROOT_CAP_SLOT_BASE, NsError,
+        ObjectRef, PAGE_FAULT_SOURCE_ID, PLATFORM_SEGMENT_CAP_SLOT_BASE, PLATFORM_SEGMENT_COUNT,
+        PLATFORM_SEGMENT_ID_FIRST, PLATFORM_SEGMENT_ID_LAST, PLATFORM_TASK_RIGHTS,
+        PLATFORM_TASK1_CAP_HANDLE, PLATFORM_TASK2_CAP_HANDLE, Path, PendingExc, ProcessExit,
+        RECLAIM_NEGATIVE_TASK_ID, RECLAIM_WITNESS_TASK_ID, SEGMENT_ROOT_RIGHTS,
+        SERVICE_STACK_CAP_SLOT, SYSCALL_TRAP_SOURCE_ID, SegmentFrames, SegmentObject,
+        TASK_CAP_HANDLE, TASK_RIGHTS, TASK2_SELF_CAP_HANDLE, TASK2_SEND_CAP_HANDLE, TIMER_RIGHTS,
+        TaskError, TaskKind, TaskStatus, ThreadError, TimerCancelOutcome, TimerCancelReason,
+        TimerError, TimerState, USER_IPC_CAP_SLOT_BASE, USER_SEGMENT_ID_FIRST, VspaceEntry,
+        Wait4Error, Wait4Outcome, WaitError, WaitOutcome, WaitResultCode, create_snapshot,
+        create_state, entry_in_image, platform_segment_cap_handle, platform_segment_cap_slot,
+        platform_segment_is_direct,
     };
     use super::{MANAGER_TASK_RIGHTS, WAIT_RIGHTS};
     use crate::mem::FrameInventory;
@@ -20474,6 +20515,52 @@ mod tests {
         assert!(!state.mmio.any_for_task(owner));
         assert!(!state.mmio.any_for_device(id));
         state.dev_destroy(INIT_TASK_ID, handle).expect("destroy");
+    }
+
+    /// DG-7-5a：销毁 IRQ 设备后同一线可重新建对象，旧句柄指向已删除对象。
+    #[test]
+    fn irq_line_can_be_rebound_after_destroy_and_the_old_handle_is_dead() {
+        let mut state = fresh_state();
+        let (device, _source) = state.dev_irq_create(INIT_TASK_ID, 11).unwrap();
+        let id = state.target_of(device).expect("irq device cap").id();
+        state.dev_destroy(INIT_TASK_ID, device).unwrap();
+        assert!(state.devices.find(id).is_none());
+        assert_eq!(
+            state.irq_line(INIT_TASK_ID, device),
+            Err(DeviceError::DeadDevice)
+        );
+        let (rebound, _) = state
+            .dev_irq_create(INIT_TASK_ID, 11)
+            .expect("same line is free after destroy");
+        assert_ne!(state.target_of(rebound).expect("rebound cap").id(), id);
+    }
+
+    /// DG-7-5a：属主退出清除其全部 DMA 登记，其他属主不受影响；重新登记发布新代次。
+    #[test]
+    fn dma_task_exit_drops_registrations_and_rebinding_never_reuses_an_epoch() {
+        let mut dma = DmaRegistrations::empty();
+        let sample = |task, seg_id| DmaRegistration {
+            task,
+            seg_id,
+            offset: 0,
+            pages: 1,
+            phys: 0x1000,
+            direction: DmaDirection::FromDevice,
+            epoch: 0,
+        };
+        let first = dma.insert(sample(7, 3)).expect("registration slot");
+        dma.insert(sample(8, 4)).expect("registration slot");
+        dma.remove_task(7);
+        assert!(dma.find_segment(7, 3).is_none());
+        assert!(
+            dma.find_segment(8, 4).is_some(),
+            "其他属主的登记不随退出清除"
+        );
+        let rebound = dma.insert(sample(7, 3)).expect("registration slot");
+        assert!(
+            rebound.epoch > first.epoch,
+            "重新登记必须发布新代次，旧代次不复用"
+        );
     }
 
     #[test]

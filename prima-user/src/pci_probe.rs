@@ -36,6 +36,8 @@ const DMA_VA: u64 = MMIO_VA + 0x40_0000;
 /// `SegMapR | SegMapW`。
 const DMA_RW: Rights = Rights::from_bits((1 << 1) | (1 << 2));
 
+/// DG-7-5a：驱动拆除后重新绑定使用的 MMIO VA（避开前面各段）。
+const REBIND_VA: u64 = MMIO_VA + 0xa0_0000;
 /// DG-7-2c：virtio-rng common / notify 窗口与环形缓冲的用户 VA。
 const RNG_COMMON_VA: u64 = MMIO_VA + 0x80_0000;
 const RNG_NOTIFY_VA: u64 = MMIO_VA + 0x81_0000;
@@ -371,6 +373,104 @@ pub fn run<T: SyscallTransport>(runtime: &Runtime<T>) {
     line.dec(irq_dropped);
     line.text(b";irqstorm=");
     line.byte(if irq_stormed { b'1' } else { b'0' });
+    line.end();
+    line.send(runtime, serial);
+
+    // DG-7-5a：驱动拆除 → 重新绑定。窗口、IRQ 与 DMA 都按“先回收、再重建”处理：
+    // 旧 Capability 在对象销毁后不复活；同一资源可由新一代表重新授权。
+    let mut rbind = false;
+    let mut stale = false;
+    if let Some((_, base, size)) = virtio_window {
+        rbind = match runtime.dev_mmio_create(base, size) {
+            Ok(first) => {
+                let raw = first.as_raw();
+                let mapped = runtime
+                    .dev_mmio_map(first, 0, REBIND_VA, size, true)
+                    .is_ok()
+                    && runtime
+                        .write_user_u32(REBIND_VA + RNG_DEVICE_FEATURE_SELECT, 0)
+                        .is_ok()
+                    && runtime
+                        .read_user_u32(REBIND_VA + VIRTIO_COMMON_DEVICE_FEATURE)
+                        .ok()
+                        == Some(0x3000_0000);
+                let _ = runtime.dev_mmio_unmap(first, REBIND_VA);
+                let destroyed = runtime.dev_destroy(first).is_ok();
+                // 旧句柄仍指向已删除的设备对象：映射与销毁都必须被拒（DeadDevice）。
+                stale = Capability::from_raw(raw).is_ok_and(|cap| {
+                    runtime
+                        .dev_mmio_map(cap, 0, REBIND_VA, size, false)
+                        .is_err()
+                        && runtime.dev_destroy(cap).is_err()
+                });
+                let _ = runtime.cap_drop(first);
+                let rebound = runtime.dev_mmio_create(base, size).is_ok_and(|second| {
+                    let ok = runtime
+                        .dev_mmio_map(second, 0, REBIND_VA, size, true)
+                        .is_ok()
+                        && runtime
+                            .write_user_u32(REBIND_VA + RNG_DEVICE_FEATURE_SELECT, 0)
+                            .is_ok()
+                        && runtime
+                            .read_user_u32(REBIND_VA + VIRTIO_COMMON_DEVICE_FEATURE)
+                            .ok()
+                            == Some(0x3000_0000);
+                    let _ = runtime.dev_mmio_unmap(second, REBIND_VA);
+                    let _ = runtime.dev_destroy(second);
+                    let _ = runtime.cap_drop(second);
+                    ok
+                });
+                mapped && destroyed && rebound
+            }
+            Err(_) => false,
+        };
+    }
+
+    let mut irq_rebind = false;
+    if let Ok((device, source)) = runtime.dev_irq_create(11) {
+        let raw = device.as_raw();
+        let destroyed = runtime.dev_destroy(device).is_ok();
+        let old_dead =
+            Capability::from_raw(raw).is_ok_and(|cap| runtime.dev_irq_status(cap).is_err());
+        // 先释放旧一代的两个 Capability，再让新一代替换（槽位预算内重绑）。
+        let _ = runtime.cap_drop(device);
+        let _ = runtime.cap_drop(source);
+        let fresh = runtime.dev_irq_create(11).is_ok_and(|(device, source)| {
+            let zero = runtime.dev_irq_status(device).is_ok_and(|status| {
+                status.delivered == 0 && status.dropped == 0 && !status.stormed
+            });
+            let _ = runtime.dev_destroy(device);
+            let _ = runtime.cap_drop(device);
+            let _ = runtime.cap_drop(source);
+            zero
+        });
+        irq_rebind = destroyed && old_dead && fresh;
+    }
+
+    let mut dma_epoch = false;
+    if let Ok(segment) = runtime.memseg_create(1, DMA_RW) {
+        let first = runtime.dev_dma_register(segment, 0, 1, DmaDirection::FromDevice);
+        let released = runtime.dev_dma_unregister(segment).is_ok();
+        let second = runtime.dev_dma_register(segment, 0, 1, DmaDirection::FromDevice);
+        dma_epoch = released
+            && first.as_ref().is_ok_and(|first| {
+                second
+                    .as_ref()
+                    .is_ok_and(|second| second.epoch > first.epoch)
+            });
+        let _ = runtime.dev_dma_unregister(segment);
+        let _ = runtime.memseg_destroy(segment);
+        let _ = runtime.cap_drop(segment);
+    }
+    let mut line = Line::new();
+    line.text(b"PCI|rbind=");
+    line.byte(if rbind { b'1' } else { b'0' });
+    line.text(b";stale=");
+    line.byte(if stale { b'1' } else { b'0' });
+    line.text(b";irqrb=");
+    line.byte(if irq_rebind { b'1' } else { b'0' });
+    line.text(b";depoch=");
+    line.byte(if dma_epoch { b'1' } else { b'0' });
     line.end();
     line.send(runtime, serial);
 
