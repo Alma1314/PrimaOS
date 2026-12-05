@@ -226,5 +226,82 @@ theorem replay_append (t : Table) (first second : List (Nat × Nat)) :
     | none =>
       exact ih t
 
+theorem complete_of_pending (t : Table) (id result : Nat)
+    (h : lookup t id = some Entry.pending) : ∃ t', complete t id result = some t' := by
+  induction t with
+  | nil => simp [lookup] at h
+  | cons pair rest ih =>
+    obtain ⟨key, entry⟩ := pair
+    by_cases hkey : key = id
+    · subst hkey
+      cases entry with
+      | pending => exact ⟨(key, Entry.done result) :: rest, by simp [complete]⟩
+      | done old =>
+        rw [lookup_cons_same] at h
+        cases h
+    · rw [lookup_cons_other key id entry rest hkey] at h
+      obtain ⟨rest', hrest⟩ := ih h
+      exact ⟨(key, entry) :: rest', by simp [complete, hkey, hrest]⟩
+
+theorem complete_preserves_absent (t t' : Table) (id result absent : Nat)
+    (h : complete t id result = some t') (hlook : lookup t absent = none) :
+    lookup t' absent = none := by
+  by_cases heq : id = absent
+  · subst heq
+    have hpending := (complete_success t t' id result h).1
+    rw [hlook] at hpending
+    cases hpending
+  · rw [lookup_complete_other t id absent result t' heq h]
+    exact hlook
+
+theorem replay_preserves_absent (t : Table) (log : List (Nat × Nat)) (absent : Nat)
+    (h : lookup t absent = none) : lookup (replay t log) absent = none := by
+  induction log generalizing t with
+  | nil => simpa [replay] using h
+  | cons pair rest ih =>
+    obtain ⟨id, result⟩ := pair
+    simp [replay]
+    cases hc : complete t id result with
+    | some t' => exact ih t' (complete_preserves_absent t t' id result absent hc h)
+    | none => exact ih t h
+
+theorem complete_none_after_replay (t : Table) (log : List (Nat × Nat)) (id result : Nat)
+    (h : complete t id result = none) : complete (replay t log) id result = none := by
+  cases hlook : lookup t id with
+  | none =>
+    exact complete_absent (replay t log) id result
+      (replay_preserves_absent t log id hlook)
+  | some entry =>
+    cases entry with
+    | pending =>
+      obtain ⟨t', ht'⟩ := complete_of_pending t id result hlook
+      rw [ht'] at h
+      cases h
+    | done value =>
+      exact complete_done_none (replay t log) id value result
+        (replay_preserves_done t log id value hlook)
+
+theorem replay_idempotent (t : Table) (log : List (Nat × Nat)) :
+    replay (replay t log) log = replay t log := by
+  induction log generalizing t with
+  | nil => rfl
+  | cons pair rest ih =>
+    obtain ⟨id, result⟩ := pair
+    simp [replay]
+    cases hc : complete t id result with
+    | some t' =>
+      have htwice := complete_twice t t' id result result hc
+      have hnone := complete_none_after_replay t' rest id result htwice
+      simp [hnone]
+      exact ih t'
+    | none =>
+      have hnone := complete_none_after_replay t rest id result hc
+      simp [hnone]
+      exact ih t
+
+theorem replay_after_crash (t : Table) (front rest : List (Nat × Nat)) :
+    replay (replay t front) (front ++ rest) = replay (replay t front) rest := by
+  rw [replay_append, replay_idempotent]
+
 end RecoveryDedup
 end Formal

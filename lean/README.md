@@ -761,21 +761,26 @@ elan run leanprover/lean4:v4.35.0 lake env lean Checks/QuotaPool.lean
 不存在时插入 pending；`complete` 仅把 pending 改为 done，已完成结果不可覆盖；
 `replay` 对日志逐项调用 `complete`，已完成项跳过。
 
-15 条定理：
+21 条定理：
 
 - 查询：`lookup_cons_same`/`lookup_cons_other`。
 - begin：`begin_success`（原表无该 id 且新表为 pending）、`begin_twice`（再次 begin 失败）、
   `begin_other`（其他 id 查询不变）。
-- complete：`complete_success`（原为 pending、新为 done result）、`complete_done_none`、
-  `complete_twice`（第二次完成失败）、`complete_absent`（无 pending 不能完成）、
-  `lookup_complete_other`（其他 id 查询不变）。
+- complete：`complete_of_pending`（pending 必可完成）、`complete_success`（原为 pending、
+  新为 done result）、`complete_done_none`、`complete_twice`（第二次完成失败）、
+  `complete_absent`（无 pending 不能完成）、`lookup_complete_other`（其他 id 查询不变）、
+  `complete_preserves_absent`（缺失项保持缺失）。
 - 稳定性与重放：`completed_stable_begin`（其他 id 的 begin 不改变已完成项）、
   `complete_preserves_done`（其他 id 的完成不改变已完成项）、
   `replay_preserves_done`（任意日志重放后已完成结果不变）、
   `replay_done_noop`（日志项在表中都已是同一结果时 replay 为空操作）、
-  `replay_append`（先重放前缀再重放后缀等于一次重放整段日志）。
+  `replay_preserves_absent`（缺失项重放后仍缺失）、
+  `complete_none_after_replay`（原先不能完成的结果重放后仍不能完成）、
+  `replay_append`（先重放前缀再重放后缀等于一次重放整段日志）、
+  `replay_idempotent`（同一日志重放两次等于一次）、
+  `replay_after_crash`（崩溃前重放前缀后，再重放整段等于只重放剩余后缀）。
 
-`Checks/RecoveryDedup.lean` 审计全部 15 条，仅依赖 `propext`/`Quot.sound`，
+`Checks/RecoveryDedup.lean` 审计全部 21 条，仅依赖 `propext`/`Quot.sound`，
 无 `Classical.choice`、`sorryAx` 或 native 求值。
 
 边界：不建模 WAL 字节/CRC、崩溃点与持久前缀的选择、持久化/fsync、`Unknown` 重试
