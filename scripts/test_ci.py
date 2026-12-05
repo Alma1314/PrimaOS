@@ -152,6 +152,14 @@ class EvidenceTests(unittest.TestCase):
         network.assert_not_called()
         self.assertEqual(cached.read_bytes(), b'corrupt')
 
+    def test_formal_group_builds_and_audits_quota_checks(self):
+        lock = self.root / 'lean/refinement/toolchain.lock.json'
+        lock.parent.mkdir(parents=True)
+        lock.write_text(json.dumps({'lean': 'lean-test', 'rust': 'rust-test'}))
+        commands = [' '.join(item['argv']) for item in ci.commands('formal', self.root)]
+        self.assertTrue(any(command.endswith('Checks/Quota.lean') for command in commands))
+        self.assertTrue(any(command.endswith('Checks/QuotaPool.lean') for command in commands))
+
     def test_formal_bundle_is_published_only_after_hash_verification(self):
         archive = self.root / 'bundle.tar.gz'
         payload = self.root / 'tool'

@@ -97,6 +97,8 @@ def commands(group, root=ROOT):
         lock = json.loads((root / 'lean/refinement/toolchain.lock.json').read_text())
         return [step(['elan', 'run', lock['lean'], 'lake', 'build'], cwd='lean'),
                 step(['elan', 'run', lock['lean'], 'lake', 'env', 'lean', 'Checks/KernelHandleTable.lean'], cwd='lean'),
+                step(['elan', 'run', lock['lean'], 'lake', 'env', 'lean', 'Checks/Quota.lean'], cwd='lean'),
+                step(['elan', 'run', lock['lean'], 'lake', 'env', 'lean', 'Checks/QuotaPool.lean'], cwd='lean'),
                 step(['python3', 'scripts/check_handle_refinement.py', '--mutation-test'],
                      {'RUSTUP_TOOLCHAIN': lock['rust']})]
     raise ValueError(f'unknown group: {group}')
