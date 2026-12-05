@@ -338,6 +338,30 @@ pub fn run<T: SyscallTransport>(runtime: &Runtime<T>) {
         line.send(runtime, serial);
     }
 
+    // DG-7-2d：IRQ 观测接口 smoke（line 11 只建对象，不触发投递）。
+    let mut irq_ok = false;
+    let mut irq_dropped = 1u64;
+    let mut irq_stormed = true;
+    if let Ok((device, source)) = runtime.dev_irq_create(11) {
+        if let Ok(status) = runtime.dev_irq_status(device) {
+            irq_ok = status.delivered == 0 && status.dropped == 0 && !status.stormed;
+            irq_dropped = status.dropped;
+            irq_stormed = status.stormed;
+        }
+        let _ = runtime.dev_destroy(device);
+        let _ = runtime.cap_drop(device);
+        let _ = runtime.cap_drop(source);
+    }
+    let mut line = Line::new();
+    line.text(b"PCI|irq=");
+    line.byte(if irq_ok { b'1' } else { b'0' });
+    line.text(b";irqdrop=");
+    line.dec(irq_dropped);
+    line.text(b";irqstorm=");
+    line.byte(if irq_stormed { b'1' } else { b'0' });
+    line.end();
+    line.send(runtime, serial);
+
     // 负例：窄能力（仅地址端口）对数据端口的 4 字节访问必须被内核拒绝。
     let denied = match runtime.dev_ioport_create(CONFIG_BASE, NARROW_PORTS) {
         Ok(narrow) => {

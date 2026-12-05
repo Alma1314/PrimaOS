@@ -365,6 +365,9 @@ pub mod syscall {
         SYS_DEV_DMA_REGISTER = 97,
         /// DG-7-2：解除 DMA 登记 `dev_dma_unregister(seg_cap)`；Segment 仍由 `memseg_destroy` 回收。
         SYS_DEV_DMA_UNREGISTER = 98,
+        /// DG-7-2d：读取 IRQ 线的投递/丢弃/storm 观测
+        /// `dev_irq_status(dev_cap, out_ptr)`，`out_ptr` 收到 `{delivered, dropped, stormed}`。
+        SYS_DEV_IRQ_STATUS = 99,
     }
 
     /// 按号查名称；未实现、保留号或越界号返回 `None`。
@@ -502,12 +505,12 @@ pub mod auxv {
 mod tests {
     use super::syscall;
 
-    /// D17 冻结台账：`1..=98` 已实现号的逐号映射（52 保留）。
+    /// D17 冻结台账：`1..=99` 已实现号的逐号映射（52 保留）。
     ///
     /// 这张表**故意与实现分开写**：宏生成的 [`syscall::NUMBERS`] 若被重编号（例如把
     /// `SYS_WAIT4` 从 53 挪到 73），实现内部仍然自洽，只有本表会失败。改号必须同时改
     /// 这里，并按 D17 留下裁决与迁移记录。
-    const FROZEN: [(u64, &str); 97] = [
+    const FROZEN: [(u64, &str); 98] = [
         (1, "SYS_ECHO"),
         (2, "SYS_SUM4"),
         (3, "SYS_COPY_IN"),
@@ -605,6 +608,7 @@ mod tests {
         (96, "SYS_DEV_MMIO_UNMAP"),
         (97, "SYS_DEV_DMA_REGISTER"),
         (98, "SYS_DEV_DMA_UNREGISTER"),
+        (99, "SYS_DEV_IRQ_STATUS"),
     ];
 
     /// 台账本身必须是严格升序且无重复，否则 [`syscall::name`] 的线性查找与证据工具
@@ -648,7 +652,7 @@ mod tests {
         }
         assert_eq!(syscall::name(1), Some("SYS_ECHO"));
         assert_eq!(syscall::name(72), Some("SYS_TASK_WAIT_DEADLINE"));
-        assert!(syscall::name(99).is_none());
+        assert!(syscall::name(100).is_none());
     }
 }
 

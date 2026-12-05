@@ -13,6 +13,14 @@ pub use pci::{
     enumerate_bus,
 };
 
+/// DG-7-2d：IRQ 线观测值。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct IrqStatus {
+    pub delivered: u64,
+    pub dropped: u64,
+    pub stormed: bool,
+}
+
 /// DG-7-2：DMA 缓冲方向，登记后固定。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DmaDirection {
@@ -72,6 +80,23 @@ impl<T: SyscallTransport> Runtime<T> {
     }
     pub fn dev_irq_unmask(&self, device: Capability) -> Result<()> {
         self.call_unit(syscall::DEV_IRQ_MASK, [device.as_raw(), 0, 0, 0, 0, 0])
+    }
+
+    /// DG-7-2d：读取该 IRQ 线的投递、超预算丢弃与 storm 状态。
+    ///
+    /// 超预算后内核保持屏蔽并停止唤醒；所有者调用 [`Self::dev_irq_unmask`] 即重开
+    /// 预算窗口并清除 storm。
+    pub fn dev_irq_status(&self, device: Capability) -> Result<IrqStatus> {
+        let mut out = [0u64; 3];
+        self.call_unit(
+            syscall::DEV_IRQ_STATUS,
+            [device.as_raw(), out.as_mut_ptr() as u64, 0, 0, 0, 0],
+        )?;
+        Ok(IrqStatus {
+            delivered: out[0],
+            dropped: out[1],
+            stormed: out[2] != 0,
+        })
     }
 
     /// §15.5：铸造一个覆盖 `[base_port, base_port + port_count)` 的 `IOPortRange` 设备 Capability。

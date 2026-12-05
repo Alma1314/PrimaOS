@@ -359,6 +359,10 @@ pub enum AuditEvent {
     TaskResumed {
         task_id: u32,
     },
+    /// DG-7-2d：某 IRQ 线超预算后由所有者显式解除掩码恢复。
+    IrqStorm {
+        line: u8,
+    },
     /// S2-D4：`task_create` 成功（§8.1 步骤 8）。
     TaskCreated {
         task_id: u32,
@@ -14008,6 +14012,17 @@ pub fn dev_irq_create(caller: u32, line: u8) -> Result<(Handle, Handle), DeviceE
             .ok_or(DeviceError::InvalidCaller)?
             .dev_irq_create(caller, line)
     })
+}
+
+/// DG-7-2d：记录一次 storm 恢复；审计容量不足时静默（不得阻止恢复）。
+pub fn note_irq_storm(line: u8) {
+    BOOTSTRAP_STATE.with_mut(|slot| {
+        if let Some(state) = slot.as_mut()
+            && state.audit_can_append(1)
+        {
+            state.audit_append(AuditEvent::IrqStorm { line });
+        }
+    });
 }
 
 /// DG-7-2：全局 `dev_dma_register`。
