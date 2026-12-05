@@ -30,7 +30,7 @@ PCI/BAR 解析是否授予硬件访问？MMIO、IRQ、DMA 和队列由谁拥有�
 FS-R 的前置证据依次读 [RedoxFS 预检](../../superpowers/reports/2026-12-01-redoxfs-preflight.md)和 [Storage 适配见证](../../superpowers/reports/2026-12-04-dg4-redoxfs-adapter.md)。宿主创建/重开和核心编译不能代替 guest 磁盘或跨 QEMU 启动证据。
 
 [阶段 7 审查后继](../../superpowers/reports/2026-12-04-stage7-implementation-review.md)补 PCI 探测失败后的恢复尝试和三类 BAR 非二次幂尺寸拒绝；均为 host 故障注入，不代表已接真实配置空间。
-[真实 QEMU 枚举](../../superpowers/reports/2026-12-05-dg7-pci-qemu-enum.md)已用配置机制 #1 的 32 位端口访问在 pc-i440fx 上枚举 bus 0 并识别 `virtio-rng-pci`；[真实 BAR 登记](../../superpowers/reports/2026-12-05-dg7-pci-registry-qemu.md)进一步在同一平台登记 6 条 firmware BAR 并验证整窗/越界/跨设备归属。[MMIO 映射与撤销](../../superpowers/reports/2026-12-05-dg7-mmio-map.md)已实现页对齐窗口映射、PCD 叶、销毁/fork/exec 忙碌义务与 RAM 窗口正例；`virtio-rng` common config 的 `device_feature` 经 4 字节自然宽度读得 `0x3000_0000`（逐字节读会被截成低字节，已登记）。[窗口创建授权](../../superpowers/reports/2026-12-05-dg7-device-authority.md)要求执行体来自 boot 服务映像，fork/线程/exec 不继承；管理器继续向驱动分派窗口 Capability。仍只有单个只读寄存器见证，无桥后总线、IRQ 或 DMA。
+[真实 QEMU 枚举](../../superpowers/reports/2026-12-05-dg7-pci-qemu-enum.md)已用配置机制 #1 的 32 位端口访问在 pc-i440fx 上枚举 bus 0 并识别 `virtio-rng-pci`；[真实 BAR 登记](../../superpowers/reports/2026-12-05-dg7-pci-registry-qemu.md)进一步在同一平台登记 6 条 firmware BAR 并验证整窗/越界/跨设备归属。[MMIO 映射与撤销](../../superpowers/reports/2026-12-05-dg7-mmio-map.md)已实现页对齐窗口映射、PCD 叶、销毁/fork/exec 忙碌义务与 RAM 窗口正例；`virtio-rng` common config 的 `device_feature` 经 4 字节自然宽度读得 `0x3000_0000`（逐字节读会被截成低字节，已登记）。[窗口创建授权](../../superpowers/reports/2026-12-05-dg7-device-authority.md)要求执行体来自 boot 服务映像，fork/线程/exec 不继承；管理器继续向驱动分派窗口 Capability。[DMA 缓冲登记](../../superpowers/reports/2026-12-05-dg7-dma-register.md)接受物理连续的 Segment 区段，固定方向与 epoch，登记存活时禁止销毁；无 IOMMU，不宣称隔离。仍无可运行驱动、桥后总线、MSI 或 IRQ 风暴预算。
 
 ## 源码与测试定位
 

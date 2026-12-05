@@ -39,24 +39,25 @@ use prima_ostd::sync::StaticCell;
 
 pub use prima_abi::syscall::{
     SYS_ABI_CHECK, SYS_AUDIT, SYS_AUTHORIZE, SYS_CAP_DERIVE, SYS_CAP_DROP, SYS_CLONE, SYS_COPY_IN,
-    SYS_DEV_DESTROY, SYS_DEV_IOPORT_CREATE, SYS_DEV_IOPORT_IN, SYS_DEV_IOPORT_OUT,
-    SYS_DEV_IRQ_CREATE, SYS_DEV_IRQ_MASK, SYS_DEV_MMIO_CREATE, SYS_DEV_MMIO_MAP,
-    SYS_DEV_MMIO_UNMAP, SYS_ECHO, SYS_EXC_SUBSCRIBE, SYS_EXC_UNSUBSCRIBE, SYS_EXC_WAIT,
-    SYS_EXEC_HANDOFF, SYS_EXEC_REPLACE, SYS_EXEC_REPLACE_ENV, SYS_FORK, SYS_FORK_TRANSACTION,
-    SYS_GATE_ABORT, SYS_GATE_ATTACH, SYS_GATE_AUDIT_READ, SYS_GATE_COPY_IN, SYS_GATE_COPY_OUT,
-    SYS_GATE_EXEC_IMAGE, SYS_GATE_FORK, SYS_GATE_READ_FRAME, SYS_GATE_REPLY, SYS_GATE_REPLY_FRAME,
-    SYS_GATE_SPAWN_THREAD, SYS_GATE_WAIT, SYS_GROUP_CREATE, SYS_GROUP_DESTROY, SYS_GROUP_JOIN,
-    SYS_MEMSEG_CREATE, SYS_MEMSEG_DESTROY, SYS_MEMSEG_MAP, SYS_MEMSEG_PROTECT, SYS_MEMSEG_UNMAP,
-    SYS_NS_BIND, SYS_NS_CREATE, SYS_NS_DESTROY, SYS_NS_MOUNT, SYS_NS_RESOLVE, SYS_NS_UNBIND,
-    SYS_NS_UNMOUNT, SYS_PROCESS_EXIT, SYS_PROCESS_ID, SYS_PROCESS_TERMINATE, SYS_RECV,
-    SYS_RECV_META, SYS_SEND, SYS_SIGACTION, SYS_SIGNAL, SYS_SIGRETURN, SYS_SUM4,
-    SYS_TASK_CONTEXT_AUTHORITY, SYS_TASK_CREATE, SYS_TASK_CREATE_HELD, SYS_TASK_DESTROY,
-    SYS_TASK_ID, SYS_TASK_INFO, SYS_TASK_LOAD_IMAGE, SYS_TASK_SET_FS_BASE, SYS_TASK_SET_GS_BASE,
-    SYS_TASK_SET_TLS, SYS_TASK_START, SYS_TASK_WAIT_DEADLINE, SYS_THREAD_CLEAR_TID,
-    SYS_THREAD_CREATE, SYS_THREAD_EXIT, SYS_THREAD_EXIT_UNMAP, SYS_TIME_ENABLE, SYS_TIME_NOW,
-    SYS_TIME_TICKS, SYS_TIMER_CANCEL, SYS_TIMER_DESTROY, SYS_TIMER_SET, SYS_TRAP,
-    SYS_UPCALL_CONTROL, SYS_VSPACE_ACCESS_ENABLE, SYS_WAIT_CREATE, SYS_WAIT_DESTROY,
-    SYS_WAIT_OBJECTS, SYS_WAIT_OBSERVE, SYS_WAIT_SIGNAL, SYS_WAIT_WORD, SYS_WAIT4, SYS_YIELD,
+    SYS_DEV_DESTROY, SYS_DEV_DMA_REGISTER, SYS_DEV_DMA_UNREGISTER, SYS_DEV_IOPORT_CREATE,
+    SYS_DEV_IOPORT_IN, SYS_DEV_IOPORT_OUT, SYS_DEV_IRQ_CREATE, SYS_DEV_IRQ_MASK,
+    SYS_DEV_MMIO_CREATE, SYS_DEV_MMIO_MAP, SYS_DEV_MMIO_UNMAP, SYS_ECHO, SYS_EXC_SUBSCRIBE,
+    SYS_EXC_UNSUBSCRIBE, SYS_EXC_WAIT, SYS_EXEC_HANDOFF, SYS_EXEC_REPLACE, SYS_EXEC_REPLACE_ENV,
+    SYS_FORK, SYS_FORK_TRANSACTION, SYS_GATE_ABORT, SYS_GATE_ATTACH, SYS_GATE_AUDIT_READ,
+    SYS_GATE_COPY_IN, SYS_GATE_COPY_OUT, SYS_GATE_EXEC_IMAGE, SYS_GATE_FORK, SYS_GATE_READ_FRAME,
+    SYS_GATE_REPLY, SYS_GATE_REPLY_FRAME, SYS_GATE_SPAWN_THREAD, SYS_GATE_WAIT, SYS_GROUP_CREATE,
+    SYS_GROUP_DESTROY, SYS_GROUP_JOIN, SYS_MEMSEG_CREATE, SYS_MEMSEG_DESTROY, SYS_MEMSEG_MAP,
+    SYS_MEMSEG_PROTECT, SYS_MEMSEG_UNMAP, SYS_NS_BIND, SYS_NS_CREATE, SYS_NS_DESTROY, SYS_NS_MOUNT,
+    SYS_NS_RESOLVE, SYS_NS_UNBIND, SYS_NS_UNMOUNT, SYS_PROCESS_EXIT, SYS_PROCESS_ID,
+    SYS_PROCESS_TERMINATE, SYS_RECV, SYS_RECV_META, SYS_SEND, SYS_SIGACTION, SYS_SIGNAL,
+    SYS_SIGRETURN, SYS_SUM4, SYS_TASK_CONTEXT_AUTHORITY, SYS_TASK_CREATE, SYS_TASK_CREATE_HELD,
+    SYS_TASK_DESTROY, SYS_TASK_ID, SYS_TASK_INFO, SYS_TASK_LOAD_IMAGE, SYS_TASK_SET_FS_BASE,
+    SYS_TASK_SET_GS_BASE, SYS_TASK_SET_TLS, SYS_TASK_START, SYS_TASK_WAIT_DEADLINE,
+    SYS_THREAD_CLEAR_TID, SYS_THREAD_CREATE, SYS_THREAD_EXIT, SYS_THREAD_EXIT_UNMAP,
+    SYS_TIME_ENABLE, SYS_TIME_NOW, SYS_TIME_TICKS, SYS_TIMER_CANCEL, SYS_TIMER_DESTROY,
+    SYS_TIMER_SET, SYS_TRAP, SYS_UPCALL_CONTROL, SYS_VSPACE_ACCESS_ENABLE, SYS_WAIT_CREATE,
+    SYS_WAIT_DESTROY, SYS_WAIT_OBJECTS, SYS_WAIT_OBSERVE, SYS_WAIT_SIGNAL, SYS_WAIT_WORD,
+    SYS_WAIT4, SYS_YIELD,
 };
 
 /// SPEC-082：`timer_cancel` 的状态返回编码。
@@ -969,6 +970,20 @@ fn device_errno(error: bootstrap::DeviceError) -> Errno {
     }
 }
 
+/// DG-7-2：`DmaError` → errno。
+fn dma_errno(error: bootstrap::DmaError) -> Errno {
+    use bootstrap::DmaError;
+    match error {
+        DmaError::InvalidCaller | DmaError::NotAuthorized => Errno::Access,
+        DmaError::NoSuchCapability | DmaError::TargetDead | DmaError::NotRegistered => Errno::NoEnt,
+        DmaError::InvalidDirection | DmaError::InvalidRange | DmaError::NotContiguous => {
+            Errno::Invalid
+        }
+        DmaError::AlreadyRegistered => Errno::Again,
+        DmaError::CapacityExceeded => Errno::NoSpace,
+    }
+}
+
 fn dev_irq_create_call(line: u64, pointer: u64) -> u64 {
     if !(1..=15).contains(&line) || line == 2 {
         return encode_errno(Errno::Invalid);
@@ -1070,6 +1085,53 @@ fn dev_mmio_unmap_call(raw_cap: u64, target_base: u64) -> u64 {
     match bootstrap::dev_mmio_unmap(sched::current(), cap, target_base, root, phys_offset) {
         Ok(()) => 0,
         Err(error) => encode_errno(device_errno(error)),
+    }
+}
+
+/// DG-7-2：DMA 缓冲登记服务——`args[0]=seg cap`、`args[1]=offset pages`、
+/// `args[2]=pages`、`args[3]=direction`、`args[4]=out_ptr`（收到 `{phys, pages, epoch}`）。
+fn dev_dma_register_call(
+    raw_cap: u64,
+    offset: u64,
+    pages: u64,
+    direction: u64,
+    out_ptr: u64,
+) -> u64 {
+    let Ok(cap) = decode_caller_handle(raw_cap) else {
+        return encode_errno(Errno::Invalid);
+    };
+    let Ok(pages) = usize::try_from(pages) else {
+        return encode_errno(Errno::Invalid);
+    };
+    match bootstrap::dev_dma_register(sched::current(), cap, offset, pages, direction) {
+        Ok(registration) => {
+            let mut bytes = [0u8; 24];
+            for (chunk, word) in bytes.as_chunks_mut::<8>().0.iter_mut().zip([
+                registration.phys,
+                u64::from(registration.pages),
+                registration.epoch,
+            ]) {
+                chunk.copy_from_slice(&word.to_le_bytes());
+            }
+            if copy_out_user(out_ptr, &bytes).is_err() {
+                // 回执写不进去就回滚登记，避免留下无主的 DMA 缓冲。
+                let _ = bootstrap::dev_dma_unregister(sched::current(), cap);
+                return encode_errno(Errno::Fault);
+            }
+            0
+        }
+        Err(error) => encode_errno(dma_errno(error)),
+    }
+}
+
+/// DG-7-2：解除 DMA 登记——`args[0]=seg cap`。
+fn dev_dma_unregister_call(raw_cap: u64) -> u64 {
+    let Ok(cap) = decode_caller_handle(raw_cap) else {
+        return encode_errno(Errno::Invalid);
+    };
+    match bootstrap::dev_dma_unregister(sched::current(), cap) {
+        Ok(_) => 0,
+        Err(error) => encode_errno(dma_errno(error)),
     }
 }
 
@@ -5085,6 +5147,10 @@ fn serve(num: u64, args: &[u64; MAX_ARGS], flags: u64) -> u64 {
         dev_mmio_map_call(args[0], args[1], args[2], args[3], args[4])
     } else if num == SYS_DEV_MMIO_UNMAP {
         dev_mmio_unmap_call(args[0], args[1])
+    } else if num == SYS_DEV_DMA_REGISTER {
+        dev_dma_register_call(args[0], args[1], args[2], args[3], args[4])
+    } else if num == SYS_DEV_DMA_UNREGISTER {
+        dev_dma_unregister_call(args[0])
     } else if num == SYS_DEV_IOPORT_OUT {
         dev_ioport_out_call(args[0], args[1], args[2], args[3])
     } else if num == SYS_DEV_IOPORT_IN {

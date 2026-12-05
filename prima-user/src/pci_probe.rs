@@ -9,8 +9,11 @@
 //! 不在栈上保留整张设备表（服务栈只有 2 页）。
 
 use prima_runtime::{
-    Capability, Runtime, SyscallTransport,
-    device::{PciAddress, PciBar, PciConfig, PciResourceRegistry, PortPciConfig, enumerate_bus},
+    Capability, Rights, Runtime, SyscallTransport,
+    device::{
+        DmaDirection, PciAddress, PciBar, PciConfig, PciResourceRegistry, PortPciConfig,
+        enumerate_bus,
+    },
 };
 
 const SERIAL_BASE: u16 = 0x3f8;
@@ -28,6 +31,10 @@ const MMIO_VA: u64 = 0x0000_0e00_0000_0000;
 /// `device_feature_select` 复位为 0，故此处读的是低 32 位 offered features；在冻结的
 /// QEMU 8.2 `virtio-rng-pci` 上为 `0x3000_0000`（确定性非零设备寄存器值）。
 const VIRTIO_COMMON_DEVICE_FEATURE: u64 = 0x04;
+/// DG-7-2：DMA 缓冲示例映射到的用户 VA（与 MMIO/EDID/RAM 窗口错开）。
+const DMA_VA: u64 = MMIO_VA + 0x40_0000;
+/// `SegMapR | SegMapW`。
+const DMA_RW: Rights = Rights::from_bits((1 << 1) | (1 << 2));
 
 /// 启动早期调用一次；串口能力创建失败时静默返回（没有可用的输出通道）。
 pub fn run<T: SyscallTransport>(runtime: &Runtime<T>) {
@@ -233,6 +240,55 @@ pub fn run<T: SyscallTransport>(runtime: &Runtime<T>) {
     line.byte(if busy { b'1' } else { b'0' });
     line.text(b";munmap=");
     line.byte(if unmapped { b'1' } else { b'0' });
+    line.end();
+    line.send(runtime, serial);
+
+    // DG-7-2：DMA 登记正例与生命周期反例。
+    // 1 页 Segment 必然物理连续；登记后给出物理地址，重复登记/销毁被拒，
+    // 映射后可写读，解除登记后才允许销毁。
+    let mut dma_ok = false;
+    let mut dma_dup = false;
+    let mut dma_busy = false;
+    let mut dma_roundtrip = false;
+    let mut dma_unregistered = false;
+    let mut dma_destroyed = false;
+    if let (Ok(segment), Ok(self_cap)) =
+        (runtime.memseg_create(1, DMA_RW), runtime.self_capability())
+    {
+        if let Ok(buffer) = runtime.dev_dma_register(segment, 0, 1, DmaDirection::FromDevice) {
+            dma_ok = buffer.pages == 1 && buffer.phys != 0 && buffer.phys.is_multiple_of(4096);
+            dma_dup = runtime
+                .dev_dma_register(segment, 0, 1, DmaDirection::FromDevice)
+                .is_err();
+            dma_busy = runtime.memseg_destroy(segment).is_err();
+            if runtime
+                .memseg_map(segment, self_cap, 0, DMA_VA, 1, DMA_RW)
+                .is_ok()
+            {
+                let pattern = 0x5aa5_c33c_1234_5678u64;
+                dma_roundtrip = runtime
+                    .write_user_bytes(DMA_VA, &pattern.to_le_bytes())
+                    .is_ok()
+                    && runtime.read_user_u64(DMA_VA).ok() == Some(pattern);
+                let _ = runtime.memseg_unmap(self_cap, DMA_VA, 1);
+            }
+            dma_unregistered = runtime.dev_dma_unregister(segment).is_ok();
+        }
+        dma_destroyed = runtime.memseg_destroy(segment).is_ok();
+    }
+    let mut line = Line::new();
+    line.text(b"PCI|dma=");
+    line.byte(if dma_ok { b'1' } else { b'0' });
+    line.text(b";ddup=");
+    line.byte(if dma_dup { b'1' } else { b'0' });
+    line.text(b";dbusy=");
+    line.byte(if dma_busy { b'1' } else { b'0' });
+    line.text(b";drd=");
+    line.byte(if dma_roundtrip { b'1' } else { b'0' });
+    line.text(b";dunreg=");
+    line.byte(if dma_unregistered { b'1' } else { b'0' });
+    line.text(b";ddrop=");
+    line.byte(if dma_destroyed { b'1' } else { b'0' });
     line.end();
     line.send(runtime, serial);
 

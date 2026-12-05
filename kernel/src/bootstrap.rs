@@ -4142,6 +4142,164 @@ impl MmioMappings {
     }
 }
 
+/// DG-7-2：DMA 缓冲方向（固定于登记时）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DmaDirection {
+    /// 设备读取内存（缓冲区是设备输入）。
+    ToDevice,
+    /// 设备写入内存（缓冲区是设备输出）。
+    FromDevice,
+    /// 双向（显式选择，不隐式放宽）。
+    Both,
+}
+
+impl DmaDirection {
+    fn from_raw(raw: u64) -> Option<Self> {
+        match raw {
+            0 => Some(Self::ToDevice),
+            1 => Some(Self::FromDevice),
+            2 => Some(Self::Both),
+            _ => None,
+        }
+    }
+}
+
+/// DG-7-2：一条 DMA 缓冲登记。无 IOMMU 平台直接暴露 guest physical 地址。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DmaRegistration {
+    /// vspace 属主（任务销毁路径按此清理）。
+    pub task: u32,
+    pub seg_id: u32,
+    /// 段内页偏移。
+    pub offset: u64,
+    pub pages: u32,
+    pub phys: u64,
+    pub direction: DmaDirection,
+    /// 单调登记代次；重新登记同一区段发布新代次。
+    pub epoch: u64,
+}
+
+/// 全局 DMA 登记上限。
+pub const MAX_DMA_REGISTRATIONS: usize = 8;
+
+#[cfg(not(test))]
+const DMA_REGIONS: usize = 1;
+#[cfg(test)]
+const DMA_REGIONS: usize = 512;
+
+static DMA_ARENA: crate::arena::Arena<DmaRegistration, MAX_DMA_REGISTRATIONS, DMA_REGIONS> =
+    crate::arena::Arena::new();
+
+/// DG-7-2：活动 DMA 登记表（设备/驱动独占与任务退出清理的依据）。
+#[derive(Clone, Copy)]
+pub struct DmaRegistrations {
+    slice: crate::arena::ArenaSlice,
+    count: usize,
+    next_epoch: u64,
+}
+
+impl core::fmt::Debug for DmaRegistrations {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("DmaRegistrations")
+            .field("region", &self.slice.region())
+            .field("count", &self.count)
+            .finish()
+    }
+}
+
+impl PartialEq for DmaRegistrations {
+    fn eq(&self, other: &Self) -> bool {
+        self.slice == other.slice
+            && self.count == other.count
+            && self.next_epoch == other.next_epoch
+    }
+}
+
+impl Eq for DmaRegistrations {}
+
+impl DmaRegistrations {
+    fn empty() -> Self {
+        Self {
+            slice: DMA_ARENA.claim(),
+            count: 0,
+            next_epoch: 1,
+        }
+    }
+
+    fn entry(&self, index: usize) -> Option<DmaRegistration> {
+        DMA_ARENA.get(self.slice, index)
+    }
+
+    fn insert(&mut self, mut registration: DmaRegistration) -> Option<DmaRegistration> {
+        if self.count == MAX_DMA_REGISTRATIONS {
+            return None;
+        }
+        registration.epoch = self.next_epoch;
+        self.next_epoch += 1;
+        DMA_ARENA.set(self.slice, self.count, Some(registration));
+        self.count += 1;
+        Some(registration)
+    }
+
+    fn find_segment(&self, task: u32, seg_id: u32) -> Option<DmaRegistration> {
+        (0..self.count).find_map(|index| {
+            self.entry(index)
+                .filter(|registration| registration.task == task && registration.seg_id == seg_id)
+        })
+    }
+
+    fn remove_segment(&mut self, task: u32, seg_id: u32) -> Option<DmaRegistration> {
+        let index = (0..self.count).find(|&cursor| {
+            self.entry(cursor).is_some_and(|registration| {
+                registration.task == task && registration.seg_id == seg_id
+            })
+        })?;
+        let removed = self.entry(index);
+        for shift in index..self.count - 1 {
+            DMA_ARENA.set(self.slice, shift, self.entry(shift + 1));
+        }
+        DMA_ARENA.set(self.slice, self.count - 1, None);
+        self.count -= 1;
+        removed
+    }
+
+    fn any_for_segment(&self, seg_id: u32) -> bool {
+        (0..self.count).any(|index| self.entry(index).is_some_and(|r| r.seg_id == seg_id))
+    }
+
+    fn remove_task(&mut self, task: u32) {
+        let mut write = 0;
+        for read in 0..self.count {
+            if let Some(registration) = self.entry(read)
+                && registration.task != task
+            {
+                DMA_ARENA.set(self.slice, write, Some(registration));
+                write += 1;
+            }
+        }
+        for slot in write..self.count {
+            DMA_ARENA.set(self.slice, slot, None);
+        }
+        self.count = write;
+    }
+}
+
+/// DG-7-2：DMA 登记失败域。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DmaError {
+    InvalidCaller,
+    NotAuthorized,
+    NoSuchCapability,
+    TargetDead,
+    InvalidDirection,
+    InvalidRange,
+    /// 区段不是物理连续。
+    NotContiguous,
+    AlreadyRegistered,
+    NotRegistered,
+    CapacityExceeded,
+}
+
 /// SPEC-082 / §5.5：`Timer { creator, state }`。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TimerObject {
@@ -4518,6 +4676,8 @@ pub struct BootstrapState {
     pub devices: DeviceTable,
     /// DG-7-1c：活动 MMIO 映射记录（设备撤销与 fork/exec 义务的依据）。
     mmio: MmioMappings,
+    /// DG-7-2：活动 DMA 缓冲登记。
+    dma: DmaRegistrations,
     /// M15 / COSIR §5.6：活动等待对象表。
     pub wait_objects: WaitObjectTable,
     /// M15b：Process/线程组表。
@@ -7091,6 +7251,101 @@ impl BootstrapState {
         Ok(())
     }
 
+    /// DG-7-2：把 Segment 的 `[offset, offset+pages)` 登记为 DMA 缓冲。
+    ///
+    /// 只接受物理连续区段（无 IOMMU 平台直接给出 guest physical 地址）；方向在登记时
+    /// 固定，同一 Segment 每个属主只允许一条登记。返回新代次。
+    pub fn dev_dma_register(
+        &mut self,
+        caller: u32,
+        cap: Handle,
+        offset: u64,
+        pages: usize,
+        direction: u64,
+    ) -> Result<DmaRegistration, DmaError> {
+        const PAGE: u64 = 4096;
+        if !self.tasks.is_live(caller) {
+            return Err(DmaError::InvalidCaller);
+        }
+        if !self.device_authority(caller) {
+            return Err(DmaError::NotAuthorized);
+        }
+        let direction = DmaDirection::from_raw(direction).ok_or(DmaError::InvalidDirection)?;
+        if pages == 0 {
+            return Err(DmaError::InvalidRange);
+        }
+        let seg_id = match self.authorize(caller, cap, Right::Derive) {
+            Ok(_) => match self.target_of(cap) {
+                Some(ObjectRef::Segment(id)) => id,
+                _ => return Err(DmaError::NoSuchCapability),
+            },
+            Err(_) => return Err(DmaError::NoSuchCapability),
+        };
+        let (frame_count, active) = self
+            .segment_property(seg_id, |segment| (segment.frame_count(), segment.active))
+            .ok_or(DmaError::TargetDead)?;
+        if !active {
+            return Err(DmaError::TargetDead);
+        }
+        let end = offset
+            .checked_add(pages as u64)
+            .ok_or(DmaError::InvalidRange)?;
+        if end > frame_count as u64 {
+            return Err(DmaError::InvalidRange);
+        }
+        let task = self.vspace_owner(caller);
+        if self.dma.find_segment(task, seg_id).is_some() {
+            return Err(DmaError::AlreadyRegistered);
+        }
+        let first = self
+            .segment_frame(seg_id, offset as usize)
+            .ok_or(DmaError::InvalidRange)?;
+        for index in 1..pages {
+            let frame = self
+                .segment_frame(seg_id, offset as usize + index)
+                .ok_or(DmaError::InvalidRange)?;
+            if frame != first + index as u64 * PAGE {
+                return Err(DmaError::NotContiguous);
+            }
+        }
+        self.dma
+            .insert(DmaRegistration {
+                task,
+                seg_id,
+                offset,
+                pages: pages as u32,
+                phys: first,
+                direction,
+                epoch: 0,
+            })
+            .ok_or(DmaError::CapacityExceeded)
+    }
+
+    /// DG-7-2：解除 DMA 登记；区段本身仍由 `memseg_destroy` 释放。
+    pub fn dev_dma_unregister(
+        &mut self,
+        caller: u32,
+        cap: Handle,
+    ) -> Result<DmaRegistration, DmaError> {
+        if !self.tasks.is_live(caller) {
+            return Err(DmaError::InvalidCaller);
+        }
+        if !self.device_authority(caller) {
+            return Err(DmaError::NotAuthorized);
+        }
+        let seg_id = match self.authorize(caller, cap, Right::Derive) {
+            Ok(_) => match self.target_of(cap) {
+                Some(ObjectRef::Segment(id)) => id,
+                _ => return Err(DmaError::NoSuchCapability),
+            },
+            Err(_) => return Err(DmaError::NoSuchCapability),
+        };
+        let task = self.vspace_owner(caller);
+        self.dma
+            .remove_segment(task, seg_id)
+            .ok_or(DmaError::NotRegistered)
+    }
+
     pub fn dev_irq_create(
         &mut self,
         caller: u32,
@@ -8786,6 +9041,8 @@ impl BootstrapState {
     ) -> Result<(), TaskError> {
         // DG-7-1c：任务销毁即清除其 MMIO 记录；页表随根拆除。
         self.mmio.remove_task(task_id);
+        // DG-7-2：DMA 登记随属主任务退出失效；Segment 生命周期仍由其 Capability 决定。
+        self.dma.remove_task(task_id);
         let Some(root) = root_phys else {
             return Ok(());
         };
@@ -10318,6 +10575,10 @@ impl BootstrapState {
         if self.vspace.references_segment(seg_id) {
             return Err(MemsegError::StillMapped);
         }
+        // DG-7-2：仍有 DMA 登记时须先解除登记（静默与回收顺序）。
+        if self.dma.any_for_segment(seg_id) {
+            return Err(MemsegError::StillMapped);
+        }
         if !self.audit_can_append(1) {
             return Err(MemsegError::AuditFull);
         }
@@ -10544,6 +10805,7 @@ pub fn create_state(
         timer_stats: TimerStats::default(),
         devices: DeviceTable::empty(),
         mmio: MmioMappings::empty(),
+        dma: DmaRegistrations::empty(),
         vspace: TaskVspaceTable::empty(),
         // §14 步骤 9 / W14：bootstrap 成功即置位。
         booted: true,
@@ -13745,6 +14007,28 @@ pub fn dev_irq_create(caller: u32, line: u8) -> Result<(Handle, Handle), DeviceE
         slot.as_mut()
             .ok_or(DeviceError::InvalidCaller)?
             .dev_irq_create(caller, line)
+    })
+}
+
+/// DG-7-2：全局 `dev_dma_register`。
+pub fn dev_dma_register(
+    caller: u32,
+    cap: Handle,
+    offset: u64,
+    pages: usize,
+    direction: u64,
+) -> Result<DmaRegistration, DmaError> {
+    BOOTSTRAP_STATE.with_mut(|slot| match slot.as_mut() {
+        Some(state) => state.dev_dma_register(caller, cap, offset, pages, direction),
+        None => Err(DmaError::InvalidCaller),
+    })
+}
+
+/// DG-7-2：全局 `dev_dma_unregister`。
+pub fn dev_dma_unregister(caller: u32, cap: Handle) -> Result<DmaRegistration, DmaError> {
+    BOOTSTRAP_STATE.with_mut(|slot| match slot.as_mut() {
+        Some(state) => state.dev_dma_unregister(caller, cap),
+        None => Err(DmaError::InvalidCaller),
     })
 }
 pub fn irq_line(caller: u32, cap: Handle) -> Result<u8, DeviceError> {
@@ -20010,6 +20294,89 @@ mod tests {
         );
         assert_eq!(state.dev_irq_create(2, 4), Err(DeviceError::NotAuthorized));
         assert!(state.dev_ioport_create(INIT_TASK_ID, 0x3f8, 8).is_ok());
+    }
+
+    #[test]
+    fn dma_registration_requires_authority_and_contiguous_segments() {
+        let mut state = fresh_state();
+        let rw = Rights::from_rights(&[Right::SegMapR, Right::SegMapW]);
+        let mint =
+            |state: &mut super::BootstrapState, id: u32, frames: [u64; MAX_SEGMENT_FRAMES]| {
+                state.set_segment_at(
+                    state.segment_count,
+                    Some(SegmentObject {
+                        id,
+                        generation: INITIAL_CAP_GENERATION,
+                        creator: INIT_TASK_ID,
+                        owner_space: INIT_TASK_ID,
+                        pool: crate::frames::Pool::Cpu,
+                        frames: SegmentFrames::Vector { frames, count: 2 },
+                        allowed_access: rw,
+                        active: true,
+                    }),
+                );
+                state.segment_count += 1;
+                state
+                    .mint_root_capability(
+                        INIT_TASK_ID,
+                        Rights::from_rights(&[
+                            Right::Derive,
+                            Right::SegDestroy,
+                            Right::SegMapR,
+                            Right::SegMapW,
+                        ]),
+                        ObjectRef::Segment(id),
+                    )
+                    .unwrap()
+            };
+        let uid = USER_SEGMENT_ID_FIRST;
+        let mut frames = [0u64; MAX_SEGMENT_FRAMES];
+        frames[0] = 0x2000_0000;
+        frames[1] = 0x2000_1000;
+        let cap = mint(&mut state, uid, frames);
+        let first = state.dev_dma_register(INIT_TASK_ID, cap, 0, 2, 1).unwrap();
+        assert_eq!((first.phys, first.pages, first.epoch), (0x2000_0000, 2, 1));
+        assert_eq!(
+            state.dev_dma_register(INIT_TASK_ID, cap, 0, 2, 1),
+            Err(super::DmaError::AlreadyRegistered)
+        );
+        // 登记存活时禁止销毁（尚未映射也拒绝）。
+        assert_eq!(
+            state.memseg_destroy(INIT_TASK_ID, cap),
+            Err(MemsegError::StillMapped)
+        );
+        let removed = state.dev_dma_unregister(INIT_TASK_ID, cap).unwrap();
+        assert_eq!(removed.seg_id, uid);
+        assert_eq!(
+            state.dev_dma_unregister(INIT_TASK_ID, cap),
+            Err(super::DmaError::NotRegistered)
+        );
+
+        // 非 boot 映像任务没有登记权（在触碰 Capability 前拒绝）。
+        state.create_task(2).unwrap();
+        assert_eq!(
+            state.dev_dma_register(2, cap, 0, 1, 1),
+            Err(super::DmaError::NotAuthorized)
+        );
+
+        // 两页段中间有空洞 → NotContiguous；越界与非法方向也拒绝。
+        let gid = uid + 1;
+        let mut gap = [0u64; MAX_SEGMENT_FRAMES];
+        gap[0] = 0x3000_0000;
+        gap[1] = 0x3000_2000;
+        let gap_cap = mint(&mut state, gid, gap);
+        assert_eq!(
+            state.dev_dma_register(INIT_TASK_ID, gap_cap, 0, 2, 1),
+            Err(super::DmaError::NotContiguous)
+        );
+        assert_eq!(
+            state.dev_dma_register(INIT_TASK_ID, cap, 1, 2, 1),
+            Err(super::DmaError::InvalidRange)
+        );
+        assert_eq!(
+            state.dev_dma_register(INIT_TASK_ID, cap, 0, 1, 9),
+            Err(super::DmaError::InvalidDirection)
+        );
     }
 
     #[test]

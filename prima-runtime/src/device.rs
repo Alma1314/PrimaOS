@@ -13,6 +13,35 @@ pub use pci::{
     enumerate_bus,
 };
 
+/// DG-7-2：DMA 缓冲方向，登记后固定。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DmaDirection {
+    /// 设备读取内存。
+    ToDevice,
+    /// 设备写入内存。
+    FromDevice,
+    /// 双向（显式选择）。
+    Both,
+}
+
+impl DmaDirection {
+    const fn raw(self) -> u64 {
+        match self {
+            Self::ToDevice => 0,
+            Self::FromDevice => 1,
+            Self::Both => 2,
+        }
+    }
+}
+
+/// DG-7-2：DMA 登记回执。无 IOMMU 平台 `phys` 是设备可见的 guest physical 地址。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DmaBuffer {
+    pub phys: u64,
+    pub pages: u64,
+    pub epoch: u64,
+}
+
 impl<T: SyscallTransport> Runtime<T> {
     /// Notify a Task using a held TaskDestroy authority (or a permitted Process
     /// relationship). Slots and payloads are interpreted by the target runtime.
@@ -56,8 +85,7 @@ impl<T: SyscallTransport> Runtime<T> {
 
     /// DG-7-1c：铸造一个覆盖 `[base_phys, base_phys + len)` 的 `MmioRegion` 设备 Capability。
     ///
-    /// `base_phys`/`len` 须 4 KiB 对齐且非零；本片只铸能力，映射（`SYS_DEV_MMIO_MAP`）
-    /// 尚未实现。
+    /// `base_phys`/`len` 须 4 KiB 对齐且非零；映射由 [`Self::dev_mmio_map`] 建立。
     pub fn dev_mmio_create(&self, base_phys: u64, len: u64) -> Result<Capability> {
         let raw = self.call(syscall::DEV_MMIO_CREATE, [base_phys, len, 0, 0, 0, 0])?;
         Capability::from_raw(raw)
@@ -81,6 +109,44 @@ impl<T: SyscallTransport> Runtime<T> {
     /// DG-7-1c：解除调用者在 `va` 的 MMIO 映射（无记录为幂等成功）。
     pub fn dev_mmio_unmap(&self, cap: Capability, va: u64) -> Result<()> {
         self.call_unit(syscall::DEV_MMIO_UNMAP, [cap.as_raw(), va, 0, 0, 0, 0])
+    }
+
+    /// DG-7-2：把 Segment 的 `[offset_pages, offset_pages + pages)` 登记为 DMA 缓冲。
+    ///
+    /// 区段必须物理连续；返回设备可见的 guest physical 基址与登记代次。
+    /// 同一 Segment 每个属主只能登记一次，释放前不得销毁 Segment。
+    pub fn dev_dma_register(
+        &self,
+        segment: Capability,
+        offset_pages: u64,
+        pages: u64,
+        direction: DmaDirection,
+    ) -> Result<DmaBuffer> {
+        let mut out = [0u64; 3];
+        self.call_unit(
+            syscall::DEV_DMA_REGISTER,
+            [
+                segment.as_raw(),
+                offset_pages,
+                pages,
+                direction.raw(),
+                out.as_mut_ptr() as u64,
+                0,
+            ],
+        )?;
+        Ok(DmaBuffer {
+            phys: out[0],
+            pages: out[1],
+            epoch: out[2],
+        })
+    }
+
+    /// DG-7-2：解除 DMA 登记。Segment 本身仍由 `memseg_destroy` 释放。
+    pub fn dev_dma_unregister(&self, segment: Capability) -> Result<()> {
+        self.call_unit(
+            syscall::DEV_DMA_UNREGISTER,
+            [segment.as_raw(), 0, 0, 0, 0, 0],
+        )
     }
 
     /// §15.5：向 `cap` 授权区间内的 `port` 写一字节（内核代执行 `outb`）。区间外返回 `Denied`/`InvalidInput`。

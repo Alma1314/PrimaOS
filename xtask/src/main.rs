@@ -356,6 +356,7 @@ fn run() -> Result<(), String> {
                     "PCI|mram=00010102464c457f",
                     "PCI|mmio=30000000",
                     "PCI|mmap=1;mdeny=1;mbusy=1;munmap=1",
+                    "PCI|dma=1;ddup=1;dbusy=1;drd=1;dunreg=1;ddrop=1",
                     "PCI|deny=1",
                     "PCI|done=1",
                 ] {

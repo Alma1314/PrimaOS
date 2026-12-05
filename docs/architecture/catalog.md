@@ -97,7 +97,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（344）
+## report（345）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -441,6 +441,7 @@
 | [文档索引去重与跨层主题补齐](../superpowers/reports/2026-12-04-documentation-routing-cleanup.md) | historical | `docs/superpowers/reports/2026-12-04-documentation-routing-cleanup.md` |
 | [阶段 7 实现审查：恢复会话准入、WAL 身份与 PCI 失败清理](../superpowers/reports/2026-12-04-stage7-implementation-review.md) | historical | `docs/superpowers/reports/2026-12-04-stage7-implementation-review.md` |
 | [DG-7-1c-d：设备窗口创建授权](../superpowers/reports/2026-12-05-dg7-device-authority.md) | current | `docs/superpowers/reports/2026-12-05-dg7-device-authority.md` |
+| [DG-7-2b：DMA 缓冲登记](../superpowers/reports/2026-12-05-dg7-dma-register.md) | current | `docs/superpowers/reports/2026-12-05-dg7-dma-register.md` |
 | [DG-7-1c-a：设备范围判别与 MMIO 窗口能力](../superpowers/reports/2026-12-05-dg7-mmio-capability.md) | current | `docs/superpowers/reports/2026-12-05-dg7-mmio-capability.md` |
 | [DG-7-1c-b：MMIO 受限映射、撤销与生命周期](../superpowers/reports/2026-12-05-dg7-mmio-map.md) | current | `docs/superpowers/reports/2026-12-05-dg7-mmio-map.md` |
 | [DG-7-1b：授权 PCI 配置端口的真实 QEMU 枚举](../superpowers/reports/2026-12-05-dg7-pci-qemu-enum.md) | current | `docs/superpowers/reports/2026-12-05-dg7-pci-qemu-enum.md` |
