@@ -34,6 +34,25 @@ updated: 2026-12-04
 
 ## 证据索引
 
+2026-12-05 [DG-5 恢复去重与 Unknown 的 Lean 模型](docs/superpowers/reports/2026-12-05-lean-recovery-dedup.md)：
+`Formal.RecoveryDedup` 27 条定理（begin 幂等、complete 至多一次、已完成结果在
+begin/complete/重放下稳定、重放幂等、崩溃前缀组合、QUERY 三态映射）；
+`Formal.RecoveryUnknown` 11 条（pending→unknown、unknown→done、pending 拒绝结算、
+unknown 查询）。公理仅 `propext`/`Quot.sound`。formal CI 现运行 15 个 Checks。
+不建模崩溃时 pending→unknown 的选择、并发、WAL 持久化或真实字段；DG-5 不关闭、7-G 不勾选。
+
+2026-12-05 [DG-3 配额守恒的 Lean 模型](docs/superpowers/reports/2026-12-05-lean-quota-model.md)：
+`Formal.Quota` 双域 13 条（准入/释放/转移、全局守恒）；`Formal.QuotaPool` 多域
+15 条（任意域数、转移守恒、计数等式）。host 测试
+`bootstrap::quota_mapping_tests::quota_limits_match_formal_mapping` 钉住生产常量。
+未覆盖并发、审计追加/导出、CPU/设备/磁盘/网络计量与字段精化；DG-3 不关闭、7-A/7-C 不勾选。
+
+2026-12-05 [G6 基准归档聚合工具与五类本机试点](docs/superpowers/reports/2026-12-05-g6-aggregation-pilot.md)：
+`scripts/bench_stats.py` 从已校验日志重算五类基准 p50/p99 并跨运行聚合；
+`--limits` 按最差运行比较版本化阈值。N1 五次独立启动、10/10 轮通过；I1/G5/C1/L1
+各一次双轮通过。非干净 runner、2/4 vCPU 未测；补采被并行完整套件的 artifact 锁拒绝。
+仅工具与本机受限观察，数值门槛未冻结、7-0 不勾选。
+
 2026-12-05 [DRV-3b virtio-blk 写、flush 与越界状态](docs/superpowers/reports/2026-12-05-drv3b-virtio-blk-write-flush.md)：
 写扇区 1/2 的 OUT 链只有状态为设备可写（`used.len=1`），flush 完成后读回双
 扇区（`used.len=1025`）并逐字节核对驱动模式；容量之上扇区直接提交给设备，
