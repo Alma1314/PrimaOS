@@ -48,6 +48,7 @@ updated: 2026-12-04
 - `Formal.Subscription`（`Formal/Subscription.lean`）：§12.4/W15 订阅表与 usable `ExcSubscribe` 见证、subscribe/unsubscribe、drop/send 失去最后授权 Cap 的原子终止、源销毁，以及 W15 保持；可执行函数与关系步骤桥接（2026-11-25 增量，见下节）。
 - `Formal.Audit`（`Formal/Audit.lean`）：§13.1 事件信封与追加式日志、W13 严格递增 ID、Capability 位置历史、`created_at`、Task 状态与对象创建事件，以及受审计 move/drop/mint 的一步原子追加（2026-11-25 增量，见下节）。
 - `Formal.AuditQuery`（`Formal/AuditQuery.lean`）：§13.2 `audit(cap)` 参数化查询——父链（root→cap）、created_at 列表、位置历史、目标对象事件、`InvalidCap`/`NotHeld` 错误语义，以及 `WellFormed` 下的父链燃料完备性（2026-11-25 增量，见下节）。
+- `Formal.Quota`（`Formal/Quota.lean`）：DG-3 配额计数的双域参考模型——准入、释放、域间转移与全局计数守恒（2026-12-05 增量，见文末）。
 - `Formal.lean`（入口）：`import` 上述模块，使 `lake build` 覆盖全部 `Formal.*`；含 `smokeState` 冒烟 `#eval`。
 
 ## 构建与复现
@@ -676,4 +677,45 @@ Audit 现 21 条、AuditQuery 现 23 条，前述 19/20 条为 11-25 基线。
 `Formal.Memseg` 的 `Owner.table` 只表达表帧的 W6 类别与抽象释放，不包含费用域、
 多级页表分配/回滚、TLB 确认或全局/局部配额判据；`Formal.Audit` 也不因此证明
 域预算、内核保留或进展公平性。OFD holder 位与句柄复用不是能力模型的自动推论。
-本次证据只来自报告所列 host/QEMU 检查；G7 的配额守恒和生产映照证明继续开放。
+本次证据只来自报告所列 host/QEMU 检查；计数形状随后由 `Formal.Quota` 部分覆盖，
+但完整生产映照与公平性证明继续开放。
+
+## 2026-12-05 Quota 配额计数切片
+
+[DG-3](../docs/superpowers/specs/2026-12-03-dg3-quota-audit.md)要求逐资源计量、共享计费、超限隔离与生命周期守恒。
+`Formal.Quota` 给出**双域 + 一个全局计数**的最小参考模型：`admitA/admitB` 在
+“本域余量且全局余量”同时满足时增加使用量，`releaseA/releaseB` 在回退不越界时减少，
+`transfer` 把已计费单位从 A 移到 B 且不改全局总数。`WellFormed` 同时约束两个域与全局上限。
+
+13 条定理：
+
+- 成功结果：`admitA_success`、`releaseA_success`、`transfer_success` 钉住精确字段变化。
+- 不变量：`admitA_preserves`、`admitB_preserves`、`releaseA_preserves`、
+  `releaseB_preserves`、`transfer_preserves` 保持 `WellFormed`；`empty_wellformed` 是零态锚。
+- 守恒与增长：`transfer_conserves`（A+B 总和不变）、`transfer_keeps_global`（全局不变）、
+  `only_admit_grows_global`（非空准入是唯一全局增长）、`release_does_not_create`
+  （释放不增加全局）。
+
+`Checks/Quota.lean` 审计全部 13 条：成功/守恒类仅 `propext`/`Quot.sound` 或无公理；
+保持类另含 `Classical.choice`（来自分情况证明，不是 `sorryAx`），已如实登记。
+
+映照边界：
+
+| Lean | 生产实现 | 限制 |
+|---|---|---|
+| `usedA/limitA`、`usedB/limitB` | 能力空间的 Task/Capability、映射页、IPC 队列计数；OFD/会话预留 | 只表达两个域；生产域数动态，未证明列表级守恒 |
+| `globalUsed/globalLimit` | IPC 队列 32、OFD 9、页表帧 256 等全局上限 | 具体资源未逐项建模，未绑定真实结构字段 |
+| `admit/release` | `stab4` 创建/映射/发送前准入与销毁/接收/退出释放 | 未证明与 Rust 代码逐步精化；并发准入未建模 |
+| `transfer` | 共享对象/额度转移的参考语义 | 当前内核没有一一对应的单一转移原语，不能当作已实现 |
+| 审计预算 | `audit` 域预算与内核保留 | 追加式消耗、导出/保留策略与公平性未建模 |
+
+不覆盖：三域以上、并发、CPU/设备/磁盘/网络计量、审计导出、进展公平与期限。
+本切片不关闭 DG-3、G7 或 7-A/7-C，也不改变任何阶段勾选。
+
+复现：
+
+```sh
+cd lean
+elan run leanprover/lean4:v4.35.0 lake build
+elan run leanprover/lean4:v4.35.0 lake env lean Checks/Quota.lean
+```

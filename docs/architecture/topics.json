@@ -38,8 +38,9 @@
       "docs/superpowers/reports/2026-11-25-lean-subscription.md",
       "docs/superpowers/reports/2026-11-25-lean-audit.md",
       "docs/superpowers/reports/2026-11-25-lean-audit-query.md",
-      "docs/superpowers/reports/2026-11-27-lean-audit-object-identity.md",
-      "docs/superpowers/reports/2026-11-27-architecture-isa-re-review.md",
+        "docs/superpowers/reports/2026-11-27-lean-audit-object-identity.md",
+        "docs/superpowers/reports/2026-12-05-lean-quota-model.md",
+        "docs/superpowers/reports/2026-11-27-architecture-isa-re-review.md",
       "docs/superpowers/specs/2026-11-24-heterogeneous-isa-hybrid-execution-design.md"
     ],
     "code": [
