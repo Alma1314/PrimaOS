@@ -78,8 +78,8 @@ vspace，不接收任务 Capability：
 | 只读映射写入 | QEMU | 写保护 `#PF` | 1c-b |
 | 映射窗口外访问 | QEMU | 未映射 `#PF` | 1c-b |
 | 与已有映射重叠 | host | `EEXIST` | 1c-b |
-| 映射仍存活时 `dev_destroy` | host | `EBUSY`，设备仍在 | 1c-b |
-| 映射仍存活时 `fork`/`exec` | host | `EBUSY` | 1c-b |
+| 映射仍存活时 `dev_destroy` | host | `EAGAIN`，设备仍在 | 1c-b |
+| 映射仍存活时 `fork`/`exec` | host | `EAGAIN` | 1c-b |
 | Task 销毁后设备可销毁 | host | 记录清除、`dev_destroy` 成功 | 1c-b |
 | 设备 MMIO 乱序/非法访问 | QEMU | 由驱动协议与页表权限决定；内核不做逐访问拦截 | 1c-c |
 
@@ -89,7 +89,7 @@ vspace，不接收任务 Capability：
 |---|---|---|
 | 1c-a 设备范围判别与 MMIO 能力 | `DeviceRange` 重构、`SYS_DEV_MMIO_CREATE`、host 测试 | 本契约 |
 | 1c-b 受限映射与撤销 | `SYS_DEV_MMIO_MAP/UNMAP`、PCD 叶、记录 arena、fork/exec/destroy 义务、host + QEMU | 1c-a |
-| 1c-c 驱动见证 | BETA 探针读 `virtio-rng` MMIO BAR 魔数、只读/越界反例 | 1c-b |
+| 1c-c 驱动见证 | BETA 探针经窗口映射以 4 字节自然宽度读 `virtio-rng` common `device_feature`、只读/越界反例 | 1c-b |
 
 ## 非目标与未决
 

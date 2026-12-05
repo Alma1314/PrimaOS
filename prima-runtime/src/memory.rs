@@ -104,10 +104,46 @@ impl<T: SyscallTransport> Runtime<T> {
         Ok(())
     }
 
+    /// 以 4 字节访问读回一个以 little-endian 编码的 u32。
+    ///
+    /// DG-7-1c：MMIO 寄存器必须按自然宽度访问——QEMU 的 virtio common 处理按寄存器
+    /// 返回整字，1 字节读会被内存核心截成低字节。调用方须先通过 `dev_mmio_map`
+    /// 建立可读映射；未对齐或地址溢出会在触碰内存前拒绝。
+    pub fn read_user_u32(&self, address: u64) -> Result<u32> {
+        if !address.is_multiple_of(4) || address.checked_add(4).is_none() {
+            return Err(Error::InvalidInput);
+        }
+        Ok(prima_ostd::mm::read_u32(address))
+    }
+
     /// 读回一个以 little-endian 编码的 u64。
     pub fn read_user_u64(&self, address: u64) -> Result<u64> {
         let mut bytes = [0u8; 8];
         self.read_user_bytes(address, &mut bytes)?;
         Ok(u64::from_le_bytes(bytes))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Runtime, SyscallTransport, TransportError};
+
+    struct Never;
+    impl SyscallTransport for Never {
+        fn invoke(&self, _: u64, _: [u64; 6]) -> core::result::Result<u64, TransportError> {
+            unreachable!("read_user_u32 rejects before touching memory")
+        }
+    }
+
+    #[test]
+    fn read_user_u32_rejects_unaligned_and_overflowing_addresses() {
+        let runtime = Runtime::new(Never);
+        assert_eq!(runtime.read_user_u32(0x1001), Err(Error::InvalidInput));
+        // 4 字节对齐但 +4 溢出。
+        assert_eq!(
+            runtime.read_user_u32(u64::MAX - 3),
+            Err(Error::InvalidInput)
+        );
     }
 }

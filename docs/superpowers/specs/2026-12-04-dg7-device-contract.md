@@ -118,7 +118,7 @@ virtio-blk/net/rng/gpu/input 的协议子集仍由 DRV-1–7 各自冻结。
 | DG-7-1b-3 真实 BAR 登记与窗口归属（已交付） | 探针把 6 条真实 BAR 登记进 `PciResourceRegistry`；virtio 4 KiB MMIO BAR 整窗授权、多一字节拒绝、其他设备不继承（[报告](../reports/2026-12-05-dg7-pci-registry-qemu.md)）；registry 尚未驱动内核映射 | DG-7-1b-2 |
 | DG-7-1c-a MMIO 窗口能力（已交付） | 设备范围判别与设备表移入 arena；`SYS_DEV_MMIO_CREATE=94` 铸 `{Derive,DevMMIOR,DevMMIOW,DevDestroy}`，4 KiB 对齐/溢出拒绝（[契约](2026-12-05-dg7-mmio-authorization.md)）；映射 95/96 未实现 | 契约 |
 | DG-7-1c-b 受限映射与撤销（已交付） | `SYS_DEV_MMIO_MAP/UNMAP`、PCD 叶、16 条记录、三重重叠判定、fork/exec/destroy 义务；QEMU 生命周期/负例成立，设备 BAR 内容读取为 0 已登记（[报告](../reports/2026-12-05-dg7-mmio-map.md)） | 1c-a |
-| DG-7-1c-c 驱动见证（部分） | RAM 窗口读回 ELF magic；设备 BAR 内容读取未取得非零值，待平台原因定位；只读写故障未注入 | 1c-b |
+| DG-7-1c-c 驱动见证（部分） | RAM 窗口读回 ELF magic；`virtio-rng` common config `device_feature` 经 4 字节自然宽度读得 `0x3000_0000`；只读映射写故障未注入 | 1c-b |
 | DG-7-1 PCI/BAR 与 MMIO 授权 | 枚举、资源登记、受限映射与非法访问拒绝 | DG-7-1a、DG-7-1b-1/2、DRV-0、DRV-1 |
 | DG-7-2 IRQ 与 DMA 归属 | 中断通知、IOMMU 域/弹跳、静默与回收顺序 | DRV-1 |
 | DG-7-3 队列与传输校验 | 所有权、内存顺序、描述符/完成校验、背压 | DRV-2 |
@@ -130,8 +130,8 @@ virtio-blk/net/rng/gpu/input 的协议子集仍由 DRV-1–7 各自冻结。
 
 1. DRV-0 已冻结测试平台与设备 profile；pc-i440fx bus 0 已实测枚举（
    [报告](../reports/2026-12-05-dg7-pci-qemu-enum.md)），桥后总线与 IOMMU 模式未验证。
-2. 配置访问为机制 #1 双字端口；无 MSI、IOMMU 或 DMA 实现。MMIO 映射授权仍未交付，
-   设备访问仍只能走 `Device(IOPortRange)`；调用者创建设备能力的授权收口仍缺。
+2. 配置访问为机制 #1 双字端口；无 MSI、IOMMU 或 DMA 实现。MMIO 窗口与受限映射已
+   交付，但调用者创建设备窗口的授权收口仍缺；MMIO 须按自然宽度访问。
 3. 无 IOMMU 平台是否允许设备访问全部物理内存必须显式登记，不能默认隔离。
 4. 共享 IRQ/共享设备的协议未冻结；首片只保证单一所有者。
 5. 设备恢复只在 DG-5/DRV-8 的冻结范围内承诺；整机断电不由此覆盖。
