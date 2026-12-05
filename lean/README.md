@@ -727,21 +727,23 @@ elan run leanprover/lean4:v4.35.0 lake env lean Checks/Quota.lean
 `limit` 为每域上限，`globalUsed` 与 `total used` 在每条成功迁移后保持一致；
 `allLe used limit` 表达每域不超限。`admit`/`release` 按索引更新一个域并同步全局计数。
 
-11 条定理：
+15 条定理：
 
 - 索引与求和：`getAt_le_total`（任一域用量不超过总和）、`getAt_allLe`（任一域不超限）、
-  `total_setAt`（单域替换后的总和公式）。
+  `total_setAt`（单域替换后的总和公式）、`getAt_setAt_other`（另一索引替换不影响查询）。
 - 列表更新：`allLe_setAt`（替换值合法则每域仍不超限）。
 - 状态：`empty_wellformed`、`admit_total`（总和恰增 n）、`admit_preserves`、
   `release_total`（总和恰减 n）、`release_preserves`。
+- 转移：`transfer_success`、`transfer_total`（A+B 总和不变）、`transfer_keeps_global`
+  （全局计数不变）、`transfer_preserves`（目标无余量或同域时拒绝）。
 - 全局：`only_admit_grows_global`（非空准入是唯一增长）、`release_does_not_create`。
 
-`Checks/QuotaPool.lean` 审计全部 11 条，依赖仅为 `propext`/`Quot.sound`，
-无 `Classical.choice`、`sorryAx` 或 native 求值。`#eval` 覆盖合法准入/释放、
-域上限拒绝、全局上限拒绝与越界索引。
+`Checks/QuotaPool.lean` 审计全部 15 条，依赖仅为 `propext`/`Quot.sound`，
+无 `Classical.choice`、`sorryAx` 或 native 求值。`#eval` 覆盖合法准入/释放/转移、
+域上限拒绝、全局上限拒绝、同域拒绝、转移超额与越界索引。
 
-边界：不建模域间转移（由双域 `Formal.Quota` 覆盖）、并发、审计追加语义、
-CPU/设备/磁盘/网络计量或具体内核字段；`used` 列表长度也不与真实能力空间表绑定。
+边界：不建模并发、审计追加语义、CPU/设备/磁盘/网络计量或具体内核字段；
+`used` 列表长度也不与真实能力空间表绑定。
 本切片不关闭 DG-3/G7。
 
 复现：

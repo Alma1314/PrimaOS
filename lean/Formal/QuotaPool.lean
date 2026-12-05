@@ -111,6 +111,45 @@ theorem allLe_setAt (l : List Nat) (i v lim : Nat) (l' : List Nat)
         simp [allLe] at hall ⊢
         exact ⟨hall.1, ih i ys hall.2 hset2⟩
 
+theorem getAt_setAt_other (l : List Nat) (i j v old : Nat) (l' : List Nat)
+    (hne : i ≠ j) (hget : getAt l j = some old)
+    (hset : setAt l i v = some l') : getAt l' j = some old := by
+  induction l generalizing i j l' with
+  | nil => simp [setAt] at hset
+  | cons x xs ih =>
+    cases i with
+    | zero =>
+      cases j with
+      | zero => exact absurd rfl hne
+      | succ j =>
+        simp [setAt] at hset
+        cases hset
+        simp [getAt] at hget ⊢
+        exact hget
+    | succ i =>
+      cases j with
+      | zero =>
+        simp [getAt] at hget
+        cases hget
+        simp [setAt] at hset
+        cases hset2 : setAt xs i v with
+        | none => simp [hset2] at hset
+        | some ys =>
+          simp [hset2] at hset
+          cases hset
+          simp [getAt]
+      | succ j =>
+        simp [getAt] at hget
+        simp [setAt] at hset
+        cases hset2 : setAt xs i v with
+        | none => simp [hset2] at hset
+        | some ys =>
+          simp [hset2] at hset
+          cases hset
+          simp [getAt]
+          have hne' : i ≠ j := by omega
+          exact ih i j ys hne' hget hset2
+
 structure Pool where
   used : List Nat
   limit : Nat
@@ -144,6 +183,17 @@ def release (p : Pool) (i n : Nat) : Option Pool :=
         { p with used := used, globalUsed := p.globalUsed - n }
     else
       none
+
+/-- Move charged units between two distinct domains; the global total is unchanged. -/
+def transfer (p : Pool) (i j n : Nat) : Option Pool :=
+  (getAt p.used i).bind fun src =>
+    (getAt p.used j).bind fun dst =>
+      if i ≠ j ∧ n ≤ src ∧ dst + n ≤ p.limit then
+        (setAt p.used i (src - n)).bind fun used1 =>
+          (setAt used1 j (dst + n)).map fun used2 =>
+            { p with used := used2 }
+      else
+        none
 
 theorem admit_total (p p' : Pool) (i n : Nat) (h : admit p i n = some p') :
     total p'.used = total p.used + n := by
@@ -275,6 +325,88 @@ theorem release_does_not_create (p p' : Pool) (i n : Nat)
         change p.globalUsed - n ≤ p.globalUsed
         omega
     · simp [hc] at h
+
+theorem transfer_success (p p' : Pool) (i j n : Nat) (h : transfer p i j n = some p') :
+    p'.globalUsed = p.globalUsed ∧ total p'.used = total p.used := by
+  unfold transfer at h
+  cases hgeti : getAt p.used i with
+  | none => simp [hgeti] at h
+  | some src =>
+    simp [hgeti] at h
+    cases hgetj : getAt p.used j with
+    | none => simp [hgetj] at h
+    | some dst =>
+      simp [hgetj] at h
+      by_cases hc : i ≠ j ∧ n ≤ src ∧ dst + n ≤ p.limit
+      · simp [hc] at h
+        cases hset1 : setAt p.used i (src - n) with
+        | none => simp [hset1] at h
+        | some used1 =>
+          simp [hset1] at h
+          cases hset2 : setAt used1 j (dst + n) with
+          | none => simp [hset2] at h
+          | some used2 =>
+            simp [hset2] at h
+            cases h
+            obtain ⟨hne, hn, _⟩ := hc
+            have hother := getAt_setAt_other p.used i j (src - n) dst used1 hne hgetj hset1
+            have hsum1 := total_setAt p.used i (src - n) src used1 hgeti hset1
+            have hsum2 := total_setAt used1 j (dst + n) dst used2 hother hset2
+            have hsrc := getAt_le_total p.used i src hgeti
+            have hdst := getAt_le_total used1 j dst hother
+            constructor
+            · rfl
+            · change total used2 = total p.used
+              omega
+      · simp [hc] at h
+
+theorem transfer_total (p p' : Pool) (i j n : Nat)
+    (h : transfer p i j n = some p') : total p'.used = total p.used :=
+  (transfer_success p p' i j n h).2
+
+theorem transfer_keeps_global (p p' : Pool) (i j n : Nat)
+    (h : transfer p i j n = some p') : p'.globalUsed = p.globalUsed :=
+  (transfer_success p p' i j n h).1
+
+theorem transfer_preserves (p p' : Pool) (i j n : Nat) (hwf : WellFormed p)
+    (h : transfer p i j n = some p') : WellFormed p' := by
+  unfold transfer at h
+  cases hgeti : getAt p.used i with
+  | none => simp [hgeti] at h
+  | some src =>
+    simp [hgeti] at h
+    cases hgetj : getAt p.used j with
+    | none => simp [hgetj] at h
+    | some dst =>
+      simp [hgetj] at h
+      by_cases hc : i ≠ j ∧ n ≤ src ∧ dst + n ≤ p.limit
+      · simp [hc] at h
+        cases hset1 : setAt p.used i (src - n) with
+        | none => simp [hset1] at h
+        | some used1 =>
+          simp [hset1] at h
+          cases hset2 : setAt used1 j (dst + n) with
+          | none => simp [hset2] at h
+          | some used2 =>
+            simp [hset2] at h
+            cases h
+            obtain ⟨hall, hglobal, htotal⟩ := hwf
+            obtain ⟨hne, hn, hroom⟩ := hc
+            have hall1 := allLe_setAt p.used i (src - n) p.limit used1 hall
+              (by have := getAt_allLe p.used i src p.limit hgeti hall; omega) hset1
+            have hall2 := allLe_setAt used1 j (dst + n) p.limit used2 hall1
+              (by omega) hset2
+            have hother := getAt_setAt_other p.used i j (src - n) dst used1 hne hgetj hset1
+            have hsum1 := total_setAt p.used i (src - n) src used1 hgeti hset1
+            have hsum2 := total_setAt used1 j (dst + n) dst used2 hother hset2
+            have hsrc := getAt_le_total p.used i src hgeti
+            have hdst := getAt_le_total used1 j dst hother
+            refine ⟨hall2, ?_, ?_⟩
+            · change p.globalUsed ≤ p.globalLimit
+              exact hglobal
+            · change p.globalUsed = total used2
+              omega
+      · simp [hc] at h
 
 end QuotaPool
 end Formal
