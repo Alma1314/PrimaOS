@@ -915,6 +915,9 @@ pub struct TaskRecord {
     pub creator: u32,
     /// §5.2/§14 步骤 4：Task 种类。
     pub kind: TaskKind,
+    /// DG-7-1c-d：执行体来自不可变 boot 服务映像（`USER_SEGMENT_ID_FIRST`）时，
+    /// 允许铸设备窗口（I/O/MMIO/IRQ）。fork/exec 不继承。
+    pub device_authority: bool,
     /// §5.2/§14 步骤 4：所属节点。
     pub node: u32,
     /// §5.2/§14 步骤 7：Task 的结构性根 Namespace Capability（[`Handle::ZERO`] 表示无）。
@@ -1110,6 +1113,7 @@ impl TaskTable {
             // §14 步骤 4：init 由 KernelActor 创建，CPU Task，本节点。
             creator: KERNEL_ACTOR,
             kind: TaskKind::Cpu,
+            device_authority: true,
             node: LOCAL_NODE,
             root_ns_cap: NAMESPACE_CAP_HANDLE,
             self_cap: TASK_CAP_HANDLE,
@@ -1192,6 +1196,7 @@ impl TaskTable {
             // 平台/KernelActor 内部创建的 Task；`task_create` 会随后覆写为调用者。
             creator: KERNEL_ACTOR,
             kind: TaskKind::Cpu,
+            device_authority: false,
             node: LOCAL_NODE,
             // 非 init 任务由创建者显式设置结构根；本切片不创建此类任务的结构根。
             root_ns_cap: Handle::ZERO,
@@ -4269,6 +4274,8 @@ pub enum TimerError {
 pub enum DeviceError {
     /// §6.1 Actor 约束：调用者不是活动 Task。
     InvalidCaller,
+    /// DG-7-1c-d：调用者不是 boot 服务映像的执行体，不得铸设备窗口。
+    NotAuthorized,
     /// `cap` 不是有效 CapId。
     InvalidCap,
     /// `cap` 不指向 Device。
@@ -5904,6 +5911,10 @@ impl BootstrapState {
         let (page_fault_source, _) = self.exc_source_create(ExcKind::PageFault)?;
         let _ = self.exc_source_create(ExcKind::SyscallTrap)?;
         self.create_task(2).map_err(|_| ExcError::Full)?;
+        // DG-7-1c-d：平台任务随内核启动，保留铸设备窗口的权限。
+        if let Some(task) = self.tasks.find_mut(2) {
+            task.device_authority = true;
+        }
         self.exc_source_add_subscriber(page_fault_source, 2)?;
         self.block_recv_task(2).map_err(|_| ExcError::NoSuchTask)?;
         let outcome = self.exc_raise(page_fault_source, ExcKind::PageFault)?;
@@ -6799,6 +6810,16 @@ impl BootstrapState {
     // SPEC-113：§15 设备（本片仅 IOPortRange 种）
     // -----------------------------------------------------------------------
 
+    /// DG-7-1c-d：设备窗口铸造权只授予执行不可变 boot 服务映像的 Task。
+    ///
+    /// 服务管理器和 ring3 探针都从同一 boot 映像段执行，故可铸窗口并把窗口 Capability
+    /// 分派给驱动；fork/exec/线程创建的执行体不继承该权限。
+    fn device_authority(&self, caller: u32) -> bool {
+        self.tasks
+            .find(caller)
+            .is_some_and(|task| task.device_authority)
+    }
+
     /// §15.5 `dev_ioport_create(base_port, port_count)`：建 `IOPortRange` 设备对象并铸根
     /// Capability（权限 `{Derive, DevIORead, DevIOWrite, DevDestroy}`）。
     ///
@@ -6813,6 +6834,9 @@ impl BootstrapState {
     ) -> Result<Handle, DeviceError> {
         if !self.tasks.is_live(caller) {
             return Err(DeviceError::InvalidCaller);
+        }
+        if !self.device_authority(caller) {
+            return Err(DeviceError::NotAuthorized);
         }
         if port_count == 0 {
             return Err(DeviceError::EmptyRange);
@@ -6869,6 +6893,9 @@ impl BootstrapState {
         const PAGE: u64 = 4096;
         if !self.tasks.is_live(caller) {
             return Err(DeviceError::InvalidCaller);
+        }
+        if !self.device_authority(caller) {
+            return Err(DeviceError::NotAuthorized);
         }
         if len == 0 {
             return Err(DeviceError::EmptyRange);
@@ -7071,6 +7098,9 @@ impl BootstrapState {
     ) -> Result<(Handle, Handle), DeviceError> {
         if !self.tasks.is_live(caller) {
             return Err(DeviceError::InvalidCaller);
+        }
+        if !self.device_authority(caller) {
+            return Err(DeviceError::NotAuthorized);
         }
         let mut line_taken = false;
         for index in 0..self.devices.count {
@@ -8314,6 +8344,8 @@ impl BootstrapState {
         if let Some(task) = self.tasks.find_mut(new_id) {
             // §8.1 成功动作 1/2：记录调用者为创建者；种类/节点沿用 CPU/本节点。
             task.creator = caller;
+            // DG-7-1c-d：代码来自启动映像段才允许铸设备窗口。
+            task.device_authority = code_seg_id == USER_SEGMENT_ID_FIRST;
         }
         let mut vspace_count = 0u64;
         for index in 0..req.code_pages {
@@ -12257,6 +12289,8 @@ impl BootstrapState {
         let task = self.tasks.find_mut(caller).expect("exec caller");
         task.entry = plan.entry;
         task.clear_child_tid = 0;
+        // DG-7-1c-d：exec 映像来自调用者提供的段，不再是 boot 服务映像。
+        task.device_authority = false;
         // STAB-1f：旧根在本地换根后由 `activate_current` 触发延迟回收。
         crate::tlb::retire_root(old_root);
         let mut page_index = 0;
@@ -19960,6 +19994,22 @@ mod tests {
         assert!(!device.covers(0x3f7) && !device.covers(0x400));
         // §15.5：根 cap 权限恰为 {Derive, DevIORead, DevIOWrite, DevDestroy}。
         assert_eq!(state.rights_of(handle), Some(DEVICE_IOPORT_RIGHTS));
+    }
+
+    #[test]
+    fn device_window_creation_requires_boot_image_authority() {
+        let mut state = fresh_state();
+        state.create_task(2).expect("non-init task");
+        assert_eq!(
+            state.dev_ioport_create(2, 0x3f8, 8),
+            Err(DeviceError::NotAuthorized)
+        );
+        assert_eq!(
+            state.dev_mmio_create(2, 0xfe00_0000, 0x1000),
+            Err(DeviceError::NotAuthorized)
+        );
+        assert_eq!(state.dev_irq_create(2, 4), Err(DeviceError::NotAuthorized));
+        assert!(state.dev_ioport_create(INIT_TASK_ID, 0x3f8, 8).is_ok());
     }
 
     #[test]

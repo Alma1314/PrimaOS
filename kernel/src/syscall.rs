@@ -953,9 +953,10 @@ fn timer_errno(error: bootstrap::TimerError) -> Errno {
 fn device_errno(error: bootstrap::DeviceError) -> Errno {
     use bootstrap::DeviceError;
     match error {
-        DeviceError::InvalidCaller | DeviceError::NotHeld | DeviceError::MissingRight(_) => {
-            Errno::Access
-        }
+        DeviceError::InvalidCaller
+        | DeviceError::NotAuthorized
+        | DeviceError::NotHeld
+        | DeviceError::MissingRight(_) => Errno::Access,
         DeviceError::InvalidCap | DeviceError::NotADevice | DeviceError::DeadDevice => Errno::NoEnt,
         DeviceError::PortOutOfRange
         | DeviceError::EmptyRange

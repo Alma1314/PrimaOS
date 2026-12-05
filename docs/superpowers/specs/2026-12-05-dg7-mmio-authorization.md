@@ -33,8 +33,13 @@ Capability、页对齐受限映射、撤销与生命周期义务。上位证据�
   均 4 KiB 对齐；铸 `{Derive, DevMMIOR, DevMMIOW, DevDestroy}` 根 Capability（MMIO
   使用独立读写位，不与 `DevIORead`/`DevIOWrite` 混用）。
   越界/未对齐返回 `EINVAL`，与 `dev_ioport_create` 相同的表现层失败映射。
-- **授权债务登记**：与 `dev_ioport_create` 一样，当前只校验调用者是活动 Task；
-  “谁可创建任意物理窗口”的授权收口仍未完成，不能宣称设备授权已隔离。
+- **窗口创建授权（1c-d）**：`dev_ioport_create`、`dev_mmio_create` 与
+  `dev_irq_create` 除“调用者是活动 Task”外，还要求该 Task 的执行体来自不可变
+  boot 服务映像段（`USER_SEGMENT_ID_FIRST`）。该判定由内核在 `task_create` 时按
+  code Segment 来源设置：INIT 与平台任务预置，boot 映像派生的服务/端点/程序继承；
+  fork/线程不继承，`exec` 显式清除。拒绝映射 `EACCES`。
+  服务管理器本身是 boot 映像任务，继续铸窗口并把窗口 Capability 经
+  `SERVICE_DEV_CAP_TAG` 分派给驱动；驱动不直接铸窗口。
 
 ## 受限映射
 
@@ -82,6 +87,8 @@ vspace，不接收任务 Capability：
 | 映射仍存活时 `fork`/`exec` | host | `EAGAIN` | 1c-b |
 | Task 销毁后设备可销毁 | host | 记录清除、`dev_destroy` 成功 | 1c-b |
 | 设备 MMIO 乱序/非法访问 | QEMU | 由驱动协议与页表权限决定；内核不做逐访问拦截 | 1c-c |
+| 非 boot 映像任务铸 I/O/MMIO/IRQ 窗口 | host | `EACCES`，无设备/能力/审计变化 | 1c-d |
+| boot 映像服务经管理器分派窗口 | QEMU | `test-pci` 探针仍铸窗口并映射 | 1c-d |
 
 ## 实现切片
 
@@ -90,9 +97,11 @@ vspace，不接收任务 Capability：
 | 1c-a 设备范围判别与 MMIO 能力 | `DeviceRange` 重构、`SYS_DEV_MMIO_CREATE`、host 测试 | 本契约 |
 | 1c-b 受限映射与撤销 | `SYS_DEV_MMIO_MAP/UNMAP`、PCD 叶、记录 arena、fork/exec/destroy 义务、host + QEMU | 1c-a |
 | 1c-c 驱动见证 | BETA 探针经窗口映射以 4 字节自然宽度读 `virtio-rng` common `device_feature`、只读/越界反例 | 1c-b |
+| 1c-d 窗口创建授权 | 以执行体来源（boot 服务映像段）限定窗口铸造；fork/线程/exec 不继承；host + QEMU | 1c-a |
 
 ## 非目标与未决
 
 - 无 IOMMU/DMA/MSI、无共享窗口、无 PAT 变体、无缓存策略选择。
 - 驱动可见的寄存器宽度/顺序仍是协议义务；页表只保证窗口边界。
-- 调用者创建设备窗口的授权收口（管理器/内核登记）未冻结。
+- 授权以**执行体来源**判定，尚未引入独立的 DeviceAuthority Capability 对象；
+  按服务粒度收回/转移授权根与窗口所有权登记仍留给 DG-7-2/后续切片。
