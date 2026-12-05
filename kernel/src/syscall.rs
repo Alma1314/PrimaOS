@@ -957,7 +957,9 @@ fn device_errno(error: bootstrap::DeviceError) -> Errno {
             Errno::Access
         }
         DeviceError::InvalidCap | DeviceError::NotADevice | DeviceError::DeadDevice => Errno::NoEnt,
-        DeviceError::PortOutOfRange | DeviceError::EmptyRange => Errno::Invalid,
+        DeviceError::PortOutOfRange | DeviceError::EmptyRange | DeviceError::InvalidWidth => {
+            Errno::Invalid
+        }
         DeviceError::Overlap => Errno::Exist,
         DeviceError::CapacityExceeded | DeviceError::AuditFull => Errno::NoSpace,
     }
@@ -1017,23 +1019,35 @@ fn dev_ioport_create_call(base_port: u64, port_count: u64) -> u64 {
     }
 }
 
-/// SPEC-113 / §15.5：受控端口写服务——`args[0]=dev cap`、`args[1]=port`、`args[2]=value`。
-fn dev_ioport_out_call(raw_cap: u64, port: u64, value: u64) -> u64 {
+/// SPEC-113 / §15.5：受控端口写服务——`args[0]=dev cap`、`args[1]=port`、`args[2]=value`、
+/// `args[3]=width`（1 或 4；0 兼容旧调用方并按 1 字节处理）。
+fn dev_ioport_out_call(raw_cap: u64, port: u64, value: u64, width: u64) -> u64 {
     let Ok(cap) = decode_caller_handle(raw_cap) else {
         return encode_errno(Errno::Invalid);
     };
-    match bootstrap::dev_ioport_out(sched::current(), cap, port as u16, value as u8) {
+    let width = match width {
+        0 | 1 => 1,
+        4 => 4,
+        _ => return encode_errno(Errno::Invalid),
+    };
+    match bootstrap::dev_ioport_out(sched::current(), cap, port as u16, width, value as u32) {
         Ok(()) => 0,
         Err(error) => encode_errno(device_errno(error)),
     }
 }
 
-/// SPEC-113 / §15.5：受控端口读服务——`args[0]=dev cap`、`args[1]=port`；成功返回读回的字节。
-fn dev_ioport_in_call(raw_cap: u64, port: u64) -> u64 {
+/// SPEC-113 / §15.5：受控端口读服务——`args[0]=dev cap`、`args[1]=port`、`args[2]=width`
+/// （1 或 4；0 兼容旧调用方并按 1 字节处理）；成功返回读回值。
+fn dev_ioport_in_call(raw_cap: u64, port: u64, width: u64) -> u64 {
     let Ok(cap) = decode_caller_handle(raw_cap) else {
         return encode_errno(Errno::Invalid);
     };
-    match bootstrap::dev_ioport_in(sched::current(), cap, port as u16) {
+    let width = match width {
+        0 | 1 => 1,
+        4 => 4,
+        _ => return encode_errno(Errno::Invalid),
+    };
+    match bootstrap::dev_ioport_in(sched::current(), cap, port as u16, width) {
         Ok(value) => value as u64,
         Err(error) => encode_errno(device_errno(error)),
     }
@@ -5012,9 +5026,9 @@ fn serve(num: u64, args: &[u64; MAX_ARGS], flags: u64) -> u64 {
     } else if num == SYS_DEV_IOPORT_CREATE {
         dev_ioport_create_call(args[0], args[1])
     } else if num == SYS_DEV_IOPORT_OUT {
-        dev_ioport_out_call(args[0], args[1], args[2])
+        dev_ioport_out_call(args[0], args[1], args[2], args[3])
     } else if num == SYS_DEV_IOPORT_IN {
-        dev_ioport_in_call(args[0], args[1])
+        dev_ioport_in_call(args[0], args[1], args[2])
     } else if num == SYS_DEV_DESTROY {
         dev_destroy_call(args[0])
     } else {

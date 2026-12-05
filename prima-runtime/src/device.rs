@@ -58,7 +58,7 @@ impl<T: SyscallTransport> Runtime<T> {
     pub fn dev_ioport_out(&self, cap: Capability, port: u16, value: u8) -> Result<()> {
         self.call_unit(
             syscall::DEV_IOPORT_OUT,
-            [cap.as_raw(), port as u64, value as u64, 0, 0, 0],
+            [cap.as_raw(), port as u64, value as u64, 1, 0, 0],
         )
     }
 
@@ -66,9 +66,26 @@ impl<T: SyscallTransport> Runtime<T> {
     pub fn dev_ioport_in(&self, cap: Capability, port: u16) -> Result<u8> {
         let raw = self.call(
             syscall::DEV_IOPORT_IN,
-            [cap.as_raw(), port as u64, 0, 0, 0, 0],
+            [cap.as_raw(), port as u64, 1, 0, 0, 0],
         )?;
         Ok(raw as u8)
+    }
+
+    /// DG-7-1b：向 `cap` 授权区间内写一个双字（内核代执行 `outl`）；整个 4 字节区间都须在授权范围内。
+    pub fn dev_ioport_out32(&self, cap: Capability, port: u16, value: u32) -> Result<()> {
+        self.call_unit(
+            syscall::DEV_IOPORT_OUT,
+            [cap.as_raw(), port as u64, value as u64, 4, 0, 0],
+        )
+    }
+
+    /// DG-7-1b：从 `cap` 授权区间内读一个双字（内核代执行 `inl`）；整个 4 字节区间都须在授权范围内。
+    pub fn dev_ioport_in32(&self, cap: Capability, port: u16) -> Result<u32> {
+        let raw = self.call(
+            syscall::DEV_IOPORT_IN,
+            [cap.as_raw(), port as u64, 4, 0, 0, 0],
+        )?;
+        Ok(raw as u32)
     }
 
     /// EXO-4A / §15.8：销毁 `Device` 对象；此后旧 cap 上的端口 I/O 返回已失效错误。

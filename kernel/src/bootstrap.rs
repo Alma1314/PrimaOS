@@ -4052,6 +4052,8 @@ pub enum DeviceError {
     MissingRight(Right),
     /// §15.5：端口落在设备授权区间之外（受控 I/O 路径的核心拒绝分支）。
     PortOutOfRange,
+    /// §15.5：访问宽度不是 1 或 4 字节（DG-7-1b）。
+    InvalidWidth,
     /// §15.5 构造约束：`port_count == 0`。
     EmptyRange,
     Overlap,
@@ -6738,45 +6740,68 @@ impl BootstrapState {
         Ok(id)
     }
 
-    /// §15.5：授权一次端口 I/O——在 [`Self::authorize_device`] 之上再校验端口落在设备区间内
-    /// （超出即 [`DeviceError::PortOutOfRange`]）。返回设备 id。
+    /// §15.5：授权一次端口 I/O——在 [`Self::authorize_device`] 之上再校验**整个访问区间**
+    /// `[port, port + width)` 落在设备授权区间内（越界即 [`DeviceError::PortOutOfRange`]）。
+    /// 返回设备 id。
     fn authorize_ioport(
         &self,
         caller: u32,
         cap: Handle,
         port: u16,
+        width: u8,
         right: Right,
     ) -> Result<u32, DeviceError> {
         let id = self.authorize_device(caller, cap, right)?;
         let device = self.devices.find(id).ok_or(DeviceError::DeadDevice)?;
-        if !device.covers(port) {
+        let end = u32::from(port) + u32::from(width) - 1;
+        if end > u32::from(u16::MAX) || !device.covers(port) || !device.covers(end as u16) {
             return Err(DeviceError::PortOutOfRange);
         }
         Ok(id)
     }
 
-    /// SPEC-113 / §15.5：受控端口**写**——授权后由内核代执行 `outb`（细化层的受控 I/O 路径）。
+    /// SPEC-113 / §15.5：受控端口**写**——授权后由内核代执行 `outb`/`outl`。
+    ///
+    /// `width` 只接受 1 或 4（DG-7-1b 增加双字访问以驱动 PCI 配置机制 #1）。
     pub fn dev_ioport_out(
         &mut self,
         caller: u32,
         cap: Handle,
         port: u16,
-        value: u8,
+        width: u8,
+        value: u32,
     ) -> Result<(), DeviceError> {
-        self.authorize_ioport(caller, cap, port, Right::DevIOWrite)?;
-        prima_ostd::arch::outb(port, value);
+        if width != 1 && width != 4 {
+            return Err(DeviceError::InvalidWidth);
+        }
+        self.authorize_ioport(caller, cap, port, width, Right::DevIOWrite)?;
+        if width == 4 {
+            prima_ostd::arch::outl(port, value);
+        } else {
+            prima_ostd::arch::outb(port, value as u8);
+        }
         Ok(())
     }
 
-    /// SPEC-113 / §15.5：受控端口**读**——授权后由内核代执行 `inb`（细化层的受控 I/O 路径）。
+    /// SPEC-113 / §15.5：受控端口**读**——授权后由内核代执行 `inb`/`inl`。
+    ///
+    /// `width` 只接受 1 或 4（DG-7-1b 增加双字访问以驱动 PCI 配置机制 #1）。
     pub fn dev_ioport_in(
         &mut self,
         caller: u32,
         cap: Handle,
         port: u16,
-    ) -> Result<u8, DeviceError> {
-        self.authorize_ioport(caller, cap, port, Right::DevIORead)?;
-        Ok(prima_ostd::arch::inb(port))
+        width: u8,
+    ) -> Result<u32, DeviceError> {
+        if width != 1 && width != 4 {
+            return Err(DeviceError::InvalidWidth);
+        }
+        self.authorize_ioport(caller, cap, port, width, Right::DevIORead)?;
+        Ok(if width == 4 {
+            prima_ostd::arch::inl(port)
+        } else {
+            u32::from(prima_ostd::arch::inb(port))
+        })
     }
 
     /// EXO-4A / §15.8：销毁 `Device` 对象。
@@ -13260,18 +13285,24 @@ pub fn dev_ioport_create(
     })
 }
 
-/// SPEC-113：全局受控端口写（§15.5）。
-pub fn dev_ioport_out(caller: u32, cap: Handle, port: u16, value: u8) -> Result<(), DeviceError> {
+/// SPEC-113：全局受控端口写（§15.5）。`width` 为 1 或 4 字节。
+pub fn dev_ioport_out(
+    caller: u32,
+    cap: Handle,
+    port: u16,
+    width: u8,
+    value: u32,
+) -> Result<(), DeviceError> {
     BOOTSTRAP_STATE.with_mut(|slot| match slot.as_mut() {
-        Some(state) => state.dev_ioport_out(caller, cap, port, value),
+        Some(state) => state.dev_ioport_out(caller, cap, port, width, value),
         None => Err(DeviceError::InvalidCaller),
     })
 }
 
-/// SPEC-113：全局受控端口读（§15.5）。
-pub fn dev_ioport_in(caller: u32, cap: Handle, port: u16) -> Result<u8, DeviceError> {
+/// SPEC-113：全局受控端口读（§15.5）。`width` 为 1 或 4 字节。
+pub fn dev_ioport_in(caller: u32, cap: Handle, port: u16, width: u8) -> Result<u32, DeviceError> {
     BOOTSTRAP_STATE.with_mut(|slot| match slot.as_mut() {
-        Some(state) => state.dev_ioport_in(caller, cap, port),
+        Some(state) => state.dev_ioport_in(caller, cap, port, width),
         None => Err(DeviceError::InvalidCaller),
     })
 }
@@ -19404,6 +19435,40 @@ mod tests {
     }
 
     #[test]
+    fn dev_ioport_access_rejects_unknown_width_and_partially_covered_ranges() {
+        let mut state = fresh_state();
+        let handle = state
+            .dev_ioport_create(INIT_TASK_ID, 0xcf8, 8)
+            .expect("device created");
+        // 未知宽度在授权/硬件访问前拒绝（不会执行 `inl`/`outl`）。
+        assert_eq!(
+            state.dev_ioport_out(INIT_TASK_ID, handle, 0xcf8, 3, 0),
+            Err(DeviceError::InvalidWidth)
+        );
+        assert_eq!(
+            state.dev_ioport_in(INIT_TASK_ID, handle, 0xcfc, 2),
+            Err(DeviceError::InvalidWidth)
+        );
+        // DG-7-1b：整个 4 字节区间都必须在授权窗口内。
+        assert_eq!(
+            state.dev_ioport_in(INIT_TASK_ID, handle, 0xcfe, 4),
+            Err(DeviceError::PortOutOfRange)
+        );
+        assert_eq!(
+            state.dev_ioport_out(INIT_TASK_ID, handle, 0xd00, 4, 0),
+            Err(DeviceError::PortOutOfRange)
+        );
+        // 窄窗口（仅地址端口）对数据端口双字访问同样拒绝。
+        let narrow = state
+            .dev_ioport_create(INIT_TASK_ID, 0xcf8, 4)
+            .expect("narrow device");
+        assert_eq!(
+            state.dev_ioport_in(INIT_TASK_ID, narrow, 0xcfc, 4),
+            Err(DeviceError::PortOutOfRange)
+        );
+    }
+
+    #[test]
     fn dev_ioport_create_rejects_an_empty_range() {
         let mut state = fresh_state();
         assert_eq!(
@@ -19420,21 +19485,21 @@ mod tests {
         // 仅授权层——host 单测不能执行特权 `outb`/`inb`，故不调 `dev_ioport_out`/`_in`。
         assert!(
             state
-                .authorize_ioport(INIT_TASK_ID, handle, 0x3f8, Right::DevIOWrite)
+                .authorize_ioport(INIT_TASK_ID, handle, 0x3f8, 1, Right::DevIOWrite)
                 .is_ok()
         );
         assert!(
             state
-                .authorize_ioport(INIT_TASK_ID, handle, 0x3ff, Right::DevIORead)
+                .authorize_ioport(INIT_TASK_ID, handle, 0x3ff, 1, Right::DevIORead)
                 .is_ok()
         );
         // 区间外的端口——即使持有正确的权利也被拒（受控 I/O 路径的核心约束）。
         assert_eq!(
-            state.authorize_ioport(INIT_TASK_ID, handle, 0x2f8, Right::DevIOWrite),
+            state.authorize_ioport(INIT_TASK_ID, handle, 0x2f8, 1, Right::DevIOWrite),
             Err(DeviceError::PortOutOfRange)
         );
         assert_eq!(
-            state.authorize_ioport(INIT_TASK_ID, handle, 0x400, Right::DevIORead),
+            state.authorize_ioport(INIT_TASK_ID, handle, 0x400, 1, Right::DevIORead),
             Err(DeviceError::PortOutOfRange)
         );
     }
@@ -19452,12 +19517,12 @@ mod tests {
             .expect("derived read-only device cap");
         // 无 DevIOWrite ⇒ 写被拒；读仍可。
         assert_eq!(
-            state.authorize_ioport(INIT_TASK_ID, read_only, 0x3f8, Right::DevIOWrite),
+            state.authorize_ioport(INIT_TASK_ID, read_only, 0x3f8, 1, Right::DevIOWrite),
             Err(DeviceError::MissingRight(Right::DevIOWrite))
         );
         assert!(
             state
-                .authorize_ioport(INIT_TASK_ID, read_only, 0x3f8, Right::DevIORead)
+                .authorize_ioport(INIT_TASK_ID, read_only, 0x3f8, 1, Right::DevIORead)
                 .is_ok()
         );
     }
@@ -19467,7 +19532,7 @@ mod tests {
         let state = fresh_state();
         // 初始 image Segment cap 不是 Device。
         assert_eq!(
-            state.authorize_ioport(INIT_TASK_ID, IMAGE_CAP_HANDLE, 0x3f8, Right::DevIOWrite),
+            state.authorize_ioport(INIT_TASK_ID, IMAGE_CAP_HANDLE, 0x3f8, 1, Right::DevIOWrite),
             Err(DeviceError::NotADevice)
         );
     }
@@ -19493,7 +19558,7 @@ mod tests {
         let handle = state.dev_ioport_create(INIT_TASK_ID, 0x3f8, 8).unwrap();
         assert!(
             state
-                .authorize_ioport(INIT_TASK_ID, handle, 0x3f8, Right::DevIOWrite)
+                .authorize_ioport(INIT_TASK_ID, handle, 0x3f8, 1, Right::DevIOWrite)
                 .is_ok()
         );
         let id = state.target_of(handle).unwrap().id();
@@ -19501,7 +19566,7 @@ mod tests {
         assert!(state.devices.find(id).is_none());
         assert_eq!(state.devices.count, 0);
         assert_eq!(
-            state.authorize_ioport(INIT_TASK_ID, handle, 0x3f8, Right::DevIOWrite),
+            state.authorize_ioport(INIT_TASK_ID, handle, 0x3f8, 1, Right::DevIOWrite),
             Err(DeviceError::DeadDevice)
         );
         assert_eq!(

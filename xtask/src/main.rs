@@ -338,6 +338,41 @@ fn run() -> Result<(), String> {
             println!("PASS GROUPPROBE manager=1 joins=all");
             Ok(())
         }
+        // DG-7-1b：启动早期在真实 QEMU 内经授权 `IOPortRange` 能力枚举 PCI bus 0。
+        "test-pci" => {
+            require_no_args(&rest)?;
+            if !cfg!(feature = "pci-probe") {
+                return Err("test-pci requires --features pci-probe at cargo build time".to_owned());
+            }
+            let images = build_and_report()?;
+            let mut baseline: Option<Vec<String>> = None;
+            for run in 1..=2 {
+                let output = qemu::run_bios_pci_capture(&images.bios)?;
+                for expected in ["PCI|probe=1", "PCI|virtio=1", "PCI|deny=1", "PCI|done=1"] {
+                    if !output.contains(expected) {
+                        return Err(format!(
+                            "DG-7-1b run {run} missing witness {expected:?};\n{output}"
+                        ));
+                    }
+                }
+                let lines: Vec<String> = output
+                    .lines()
+                    .filter(|line| line.trim_start().starts_with("PCI|"))
+                    .map(str::to_owned)
+                    .collect();
+                match &baseline {
+                    Some(previous) if previous != &lines => {
+                        return Err(format!(
+                            "DG-7-1b run {run} PCI lines differ from run 1:\n{previous:?}\n{lines:?}"
+                        ));
+                    }
+                    None => baseline = Some(lines),
+                    _ => {}
+                }
+                println!("PASS qemu bios PCI run={run}");
+            }
+            Ok(())
+        }
         "test-musl" => match rest.as_slice() {
             [] => test_musl_slice(false),
             [flag] if flag == "--host-only" => test_musl_slice(true),
@@ -919,7 +954,7 @@ fn require_no_args(args: &[String]) -> Result<(), String> {
 }
 
 fn usage() -> String {
-    "usage: cargo xtask <build|run|test|test-domains|test-smp|test-smp-ap|test-gs|test-gs3|test-ipi|test-tlb|test-entry|test-sched|test-winpe|test-vfs|test-process|test-async|test-rust|test-tty|test-net|test-musl|compat|linux-trace|lint|tcb>\n\
+    "usage: cargo xtask <build|run|test|test-domains|test-smp|test-smp-ap|test-gs|test-gs3|test-ipi|test-tlb|test-entry|test-sched|test-winpe|test-vfs|test-process|test-async|test-pci|test-rust|test-tty|test-net|test-musl|compat|linux-trace|lint|tcb>\n\
      \x20      cargo run -p xtask --features smp-probe -- test-smp\n\
      \x20      cargo run -p xtask --features smp-ap -- test-smp-ap\n\
      \x20      cargo run -p xtask --features gs-probe -- test-gs\n\
@@ -933,6 +968,7 @@ fn usage() -> String {
      \x20      cargo xtask test-vfs [V1|V2|V3]\n\
      \x20      cargo xtask test-async\n\
      \x20      cargo run -p xtask --features service-group -- test-group\n\
+     \x20      cargo run -p xtask --features pci-probe -- test-pci\n\
      \x20      PRIMA_LINUX_ELF=/path/to/pinned-busybox cargo run -p xtask --features linux-probe -- <build-linux|test-linux|test-linux-proxy>\n\
      \x20      PRIMA_LINUX_ELF=/path/to/pinned-busybox cargo run -p xtask --features libos-bench -- test-libos-bench\n\
      \x20      cargo run -p xtask --features gate-probe -- test-gate\n\

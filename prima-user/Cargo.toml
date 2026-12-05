@@ -9,6 +9,8 @@ license = "GPL-3.0-or-later"
 windows-pe-probe = ["dep:prima-windows", "prima-windows/winpe-probe"]
 # DG-5-4b-3d：受管服务组的管理器接入（默认关闭，保持既有启动事件冻结）。
 service-group = []
+# DG-7-1b：启动早期在真实 QEMU 内经授权端口能力枚举 PCI 总线（专用 test-pci 构建）。
+pci-probe = []
 
 # P2b-4：代理场景的原生/POSIX ABI 客户端（直接文件会话读取 Store 根）。
 [[bin]]

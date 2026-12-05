@@ -12,3 +12,7 @@ pub mod proxy;
 pub mod sessions;
 
 pub mod domain_probe;
+
+/// DG-7-1b：真实 QEMU 内的授权 PCI 枚举探针（专用 `pci-probe` 构建）。
+#[cfg(feature = "pci-probe")]
+pub mod pci_probe;

@@ -1,0 +1,180 @@
+//! DG-7-1b：真实 QEMU 内的**授权** PCI 枚举探针（`pci-probe` 构建特性）。
+//!
+//! ALPHA 端点启动时向内核申请覆盖 `0xCF8..0xD00`（配置机制 #1）与 `0x3F8..0x400`
+//! （COM1）的 `Device(IOPortRange)` 能力，再用 [`PortPciConfig`] 经内核受控端口路径
+//! 枚举 bus 0，并把结果以 `PCI|` 行写到串口。随后用一个只覆盖地址端口的窄能力确认
+//! 数据端口的越界访问被内核拒绝，最后销毁三个设备对象。
+//!
+//! 本探针不访问裸端口、不绕过内核；默认镜像不包含它。枚举通过回调逐个打印，
+//! 不在栈上保留整张设备表（服务栈只有 2 页）。
+
+use prima_runtime::{
+    Capability, Runtime, SyscallTransport,
+    device::{PortPciConfig, enumerate_bus},
+};
+
+const SERIAL_BASE: u16 = 0x3f8;
+const SERIAL_PORTS: u16 = 8;
+const CONFIG_BASE: u16 = 0xcf8;
+const CONFIG_PORTS: u16 = 8;
+/// 只覆盖地址端口 `0xCF8..0xCFC`，数据端口 `0xCFC` 必须被内核拒绝。
+const NARROW_PORTS: u16 = 4;
+
+/// 启动早期调用一次；串口能力创建失败时静默返回（没有可用的输出通道）。
+pub fn run<T: SyscallTransport>(runtime: &Runtime<T>) {
+    let Ok(serial) = runtime.dev_ioport_create(SERIAL_BASE, SERIAL_PORTS) else {
+        return;
+    };
+    emit_line(runtime, serial, b"PCI|probe=1");
+
+    let Ok(config) = runtime.dev_ioport_create(CONFIG_BASE, CONFIG_PORTS) else {
+        emit_line(runtime, serial, b"PCI|error=config");
+        let _ = runtime.dev_destroy(serial);
+        return;
+    };
+
+    let mut virtio = 0u64;
+    let enumerated = enumerate_bus(
+        0,
+        |address| PortPciConfig::new(runtime, config, address),
+        |device| {
+            if device.function.vendor_id == 0x1af4 {
+                virtio += 1;
+            }
+            let mut line = Line::new();
+            line.text(b"PCI|dev=");
+            line.hex(device.address.bus as u64, 2);
+            line.byte(b':');
+            line.hex(device.address.device as u64, 2);
+            line.byte(b'.');
+            line.hex(device.address.function as u64, 1);
+            line.text(b" ven=");
+            line.hex(device.function.vendor_id as u64, 4);
+            line.text(b" dev=");
+            line.hex(device.function.device_id as u64, 4);
+            line.end();
+            line.send(runtime, serial);
+            Ok(())
+        },
+    );
+    let count = match enumerated {
+        Ok(count) => count,
+        Err(_) => {
+            emit_line(runtime, serial, b"PCI|error=enum");
+            let _ = runtime.dev_destroy(config);
+            let _ = runtime.dev_destroy(serial);
+            return;
+        }
+    };
+
+    let mut line = Line::new();
+    line.text(b"PCI|count=");
+    line.dec(count as u64);
+    line.end();
+    line.send(runtime, serial);
+
+    let mut line = Line::new();
+    line.text(b"PCI|virtio=");
+    line.dec(virtio);
+    line.end();
+    line.send(runtime, serial);
+
+    // 负例：窄能力（仅地址端口）对数据端口的 4 字节访问必须被内核拒绝。
+    let denied = match runtime.dev_ioport_create(CONFIG_BASE, NARROW_PORTS) {
+        Ok(narrow) => {
+            let blocked = runtime.dev_ioport_in32(narrow, CONFIG_BASE + 4).is_err()
+                && runtime
+                    .dev_ioport_out32(narrow, CONFIG_BASE + 4, 0)
+                    .is_err();
+            let _ = runtime.dev_destroy(narrow);
+            blocked
+        }
+        Err(_) => false,
+    };
+    let mut line = Line::new();
+    line.text(b"PCI|deny=");
+    line.byte(if denied { b'1' } else { b'0' });
+    line.end();
+    line.send(runtime, serial);
+
+    let mut line = Line::new();
+    line.text(b"PCI|done=1");
+    line.end();
+    line.send(runtime, serial);
+
+    let _ = runtime.dev_destroy(config);
+    let _ = runtime.dev_destroy(serial);
+}
+
+fn emit_line<T: SyscallTransport>(runtime: &Runtime<T>, cap: Capability, text: &[u8]) {
+    let mut line = Line::new();
+    line.text(text);
+    line.end();
+    line.send(runtime, cap);
+}
+
+/// 定长栈缓冲（no_std，无 `format!`）。
+struct Line {
+    bytes: [u8; 80],
+    len: usize,
+}
+
+impl Line {
+    const fn new() -> Self {
+        Self {
+            bytes: [0; 80],
+            len: 0,
+        }
+    }
+
+    fn byte(&mut self, value: u8) {
+        if self.len < self.bytes.len() {
+            self.bytes[self.len] = value;
+            self.len += 1;
+        }
+    }
+
+    fn text(&mut self, text: &[u8]) {
+        for &byte in text {
+            self.byte(byte);
+        }
+    }
+
+    fn hex(&mut self, value: u64, digits: usize) {
+        for index in (0..digits).rev() {
+            let nibble = ((value >> (index * 4)) & 0xf) as u8;
+            self.byte(if nibble < 10 {
+                b'0' + nibble
+            } else {
+                b'a' + nibble - 10
+            });
+        }
+    }
+
+    fn dec(&mut self, value: u64) {
+        let mut digits = [0u8; 20];
+        let mut remaining = value;
+        let mut index = digits.len();
+        loop {
+            index -= 1;
+            digits[index] = b'0' + (remaining % 10) as u8;
+            remaining /= 10;
+            if remaining == 0 {
+                break;
+            }
+        }
+        self.text(&digits[index..]);
+    }
+
+    fn end(&mut self) {
+        self.byte(b'\n');
+    }
+
+    fn send<T: SyscallTransport>(&self, runtime: &Runtime<T>, cap: Capability) {
+        for &byte in &self.bytes[..self.len] {
+            if runtime.dev_ioport_out(cap, SERIAL_BASE, byte).is_err() {
+                return;
+            }
+        }
+    }
+}

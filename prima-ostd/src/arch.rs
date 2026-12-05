@@ -49,6 +49,36 @@ pub fn inb(port: u16) -> u8 {
     value
 }
 
+/// 向 I/O 端口写一个双字（DG-7-1b：PCI 配置地址/数据端口需 32 位访问）。
+#[inline]
+pub fn outl(port: u16, value: u32) {
+    // SAFETY: 端口 I/O 无内存副作用；`nomem`/`nostack` 声明如实。
+    unsafe {
+        asm!(
+            "out dx, eax",
+            in("dx") port,
+            in("eax") value,
+            options(nomem, nostack, preserves_flags)
+        );
+    }
+}
+
+/// 从 I/O 端口读一个双字。
+#[inline]
+pub fn inl(port: u16) -> u32 {
+    let value: u32;
+    // SAFETY: 端口 I/O 无内存副作用；`nomem`/`nostack` 声明如实。
+    unsafe {
+        asm!(
+            "in eax, dx",
+            in("dx") port,
+            out("eax") value,
+            options(nomem, nostack, preserves_flags)
+        );
+    }
+    value
+}
+
 /// 读一个 MSR。
 ///
 /// 契约：`rdmsr` 属特权指令，**只能在 CPL0 执行**。以 CPL3 调用会触发 #GP。

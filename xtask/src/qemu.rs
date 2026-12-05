@@ -1366,6 +1366,23 @@ pub(crate) fn run_bios_probe_capture(image: &Path) -> Result<String, String> {
     Ok(output.stdout)
 }
 
+/// DG-7-1b：按 DRV-0 设备 profile 的最小子集（`virtio-rng-pci`）跑一次 PCI 枚举镜像。
+///
+/// 其余参数与冻结的默认 BIOS 启动一致；只插入一个设备，不改默认回归。
+pub(crate) fn run_bios_pci_capture(image: &Path) -> Result<String, String> {
+    let mut args = qemu_args(image);
+    if let Some(index) = args.iter().position(|argument| argument == "-drive") {
+        args.splice(
+            index..index,
+            [OsString::from("-device"), OsString::from("virtio-rng-pci")],
+        );
+    }
+    let output = run_captured_with(args, TEST_TIMEOUT)?;
+    validate_exit_code(output.status.code(), SUCCESS_EXIT_CODE)
+        .map_err(|error| with_output(error, &output))?;
+    Ok(output.stdout)
+}
+
 /// 通用 QEMU 捕获运行器：给定完整参数与超时，返回退出状态与双流输出。
 ///
 /// 切片 P 的参考 Linux guest 复用此入口（`-kernel`/`-initrd` 参数、独立 180s 超时）。

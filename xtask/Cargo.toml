@@ -20,6 +20,7 @@ sched-percpu-probe = ["kernel/sched-percpu-probe"]
 linux-probe = ["prima-linux/linux-probe"]
 windows-pe-probe = ["prima-user/windows-pe-probe"]
 service-group = ["prima-user/service-group"]
+pci-probe = ["prima-user/pci-probe"]
 libos-bench = ["linux-probe", "prima-linux/libos-bench", "kernel/timestamp-probe"]
 
 [dependencies]

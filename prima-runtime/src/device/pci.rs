@@ -215,8 +215,11 @@ impl PciAddress {
 /// 基于**已授权 `IOPortRange`** 的配置机制 #1 访问。
 ///
 /// 调用方必须先把 `0xCF8..0xD00` 的 `Device(IOPortRange)` Capability 交给本结构；
-/// 内核按区间校验每次字节端口 I/O，越界返回错误并经 [`PciConfig`] 转为 `None`。
-/// 本结构每次 32 位访问拆成地址端口 4 字节写 + 数据端口 4 字节读写。
+/// 内核按区间校验每次端口 I/O，越界返回错误并经 [`PciConfig`] 转为 `None`。
+///
+/// **必须使用 32 位端口访问**：QEMU/真实硬件不保证子双字写会更新配置地址寄存器
+/// （实测 QEMU pc-i440fx 忽略地址端口的字节写），故一次访问 = 地址端口写双字 +
+/// 数据端口读写双字。
 pub struct PortPciConfig<'a, T: crate::SyscallTransport> {
     runtime: &'a crate::Runtime<T>,
     cap: crate::Capability,
@@ -236,19 +239,14 @@ impl<'a, T: crate::SyscallTransport> PortPciConfig<'a, T> {
         }
     }
 
-    fn write_address(&self, offset: usize) -> Option<()> {
-        for (index, byte) in self
-            .address
-            .config_address(offset)
-            .to_le_bytes()
-            .into_iter()
-            .enumerate()
-        {
-            self.runtime
-                .dev_ioport_out(self.cap, CONFIG_ADDRESS_PORT + index as u16, byte)
-                .ok()?;
-        }
-        Some(())
+    fn select(&self, offset: usize) -> Option<()> {
+        self.runtime
+            .dev_ioport_out32(
+                self.cap,
+                CONFIG_ADDRESS_PORT,
+                self.address.config_address(offset),
+            )
+            .ok()
     }
 }
 
@@ -257,28 +255,20 @@ impl<T: crate::SyscallTransport> PciConfig for PortPciConfig<'_, T> {
         if !offset.is_multiple_of(4) || offset >= CONFIG_BYTES {
             return None;
         }
-        self.write_address(offset)?;
-        let mut bytes = [0u8; 4];
-        for (index, byte) in bytes.iter_mut().enumerate() {
-            *byte = self
-                .runtime
-                .dev_ioport_in(self.cap, CONFIG_ADDRESS_PORT + 4 + index as u16)
-                .ok()?;
-        }
-        Some(u32::from_le_bytes(bytes))
+        self.select(offset)?;
+        self.runtime
+            .dev_ioport_in32(self.cap, CONFIG_ADDRESS_PORT + 4)
+            .ok()
     }
 
     fn write_u32(&mut self, offset: usize, value: u32) -> Option<()> {
         if !offset.is_multiple_of(4) || offset >= CONFIG_BYTES {
             return None;
         }
-        self.write_address(offset)?;
-        for (index, byte) in value.to_le_bytes().into_iter().enumerate() {
-            self.runtime
-                .dev_ioport_out(self.cap, CONFIG_ADDRESS_PORT + 4 + index as u16, byte)
-                .ok()?;
-        }
-        Some(())
+        self.select(offset)?;
+        self.runtime
+            .dev_ioport_out32(self.cap, CONFIG_ADDRESS_PORT + 4, value)
+            .ok()
     }
 }
 
@@ -289,17 +279,18 @@ pub struct PciDevice {
     pub function: PciFunction,
 }
 
-/// 单次枚举的功能上限。
+/// 资源登记表的容量（设备 × BAR）。枚举本身通过回调逐个交付，无需此上限。
 pub const MAX_DEVICES: usize = 32;
 
 /// 枚举 `bus` 上的类型 0 端点：先功能 0，头类型多功能位为 1 时再扫功能 1..8。
 ///
 /// `at` 为每个地址构造独立配置访问；不存在（`Absent`）与桥/非端点头被跳过，
-/// 其余解析错误整体返回，不发布半份设备表。
+/// 其余解析错误整体返回。每个发现的设备交给 `found`（可在其中立即打印或登记），
+/// 调用方无需在栈上预留整张设备表。
 pub fn enumerate_bus<C: PciConfig>(
     bus: u8,
     mut at: impl FnMut(PciAddress) -> C,
-    devices: &mut [Option<PciDevice>; MAX_DEVICES],
+    mut found: impl FnMut(PciDevice) -> Result<(), PciError>,
 ) -> Result<usize, PciError> {
     let mut count = 0;
     for device in 0..32u8 {
@@ -310,10 +301,7 @@ pub fn enumerate_bus<C: PciConfig>(
             Err(error) => return Err(error),
         };
         let multi = function.header_type & 0x80 != 0;
-        if count == devices.len() {
-            return Err(PciError::Capacity);
-        }
-        devices[count] = Some(PciDevice { address, function });
+        found(PciDevice { address, function })?;
         count += 1;
         if !multi {
             continue;
@@ -327,10 +315,7 @@ pub fn enumerate_bus<C: PciConfig>(
                 Err(PciError::Absent | PciError::UnsupportedHeader) => continue,
                 Err(error) => return Err(error),
             };
-            if count == devices.len() {
-                return Err(PciError::Capacity);
-            }
-            devices[count] = Some(PciDevice { address, function });
+            found(PciDevice { address, function })?;
             count += 1;
         }
     }
@@ -759,7 +744,17 @@ mod tests {
 
     struct PortIoTransport {
         space: std::rc::Rc<RefCell<PortIo>>,
-        record: std::rc::Rc<RefCell<std::vec::Vec<(u16, u8)>>>,
+        record: std::rc::Rc<RefCell<std::vec::Vec<(u16, u64)>>>,
+    }
+
+    impl PortIo {
+        fn read_config(&self, offset: usize) -> u32 {
+            let mut bytes = [0u8; 4];
+            for (index, byte) in bytes.iter_mut().enumerate() {
+                *byte = self.read_byte(offset + index);
+            }
+            u32::from_le_bytes(bytes)
+        }
     }
 
     impl crate::SyscallTransport for PortIoTransport {
@@ -767,42 +762,60 @@ mod tests {
             let port = args[1] as u16;
             let mut space = self.space.borrow_mut();
             space.io_count.set(space.io_count.get() + 1);
-            if !space.allow.get() || !(0xcf8..0xd00).contains(&port) {
+            // 与内核一致：整个访问区间须落在授权窗口内。
+            let width = match number {
+                syscall::DEV_IOPORT_OUT => args[3] as u16,
+                syscall::DEV_IOPORT_IN => args[2] as u16,
+                _ => panic!("unexpected syscall {number}"),
+            };
+            let width = if width == 0 { 1 } else { width };
+            let in_range = matches!(width, 1 | 4)
+                && (0xcf8..0xd00).contains(&port)
+                && (0xcf8..0xd00).contains(&(port + width - 1));
+            if !space.allow.get() || !in_range {
                 return Ok((-13i64) as u64);
             }
+            let address = space.address.get();
+            let matches = address & 0x8000_0000 != 0
+                && (address >> 16) & 0xff == 0
+                && (address >> 11) & 0x1f == u32::from(space.device)
+                && (address >> 8) & 7 == 0;
             match number {
                 syscall::DEV_IOPORT_OUT => {
-                    let value = args[2] as u8;
-                    if (0xcf8..0xcfc).contains(&port) {
+                    let value = args[2] as u32;
+                    if port == 0xcf8 {
+                        space.address.set(value);
+                        space.last_address.set(value);
+                    } else if (0xcf8..0xcfc).contains(&port) {
                         let shift = (port - 0xcf8) as u32 * 8;
                         let mut address = space.address.get();
                         address &= !(0xff << shift);
-                        address |= u32::from(value) << shift;
+                        address |= (value & 0xff) << shift;
                         space.address.set(address);
-                        if port == 0xcfb {
-                            space.last_address.set(address);
-                        }
                     } else {
-                        let offset =
-                            ((space.address.get() & 0xfc) as usize) + ((port - 0xcfc) as usize & 3);
-                        space.write_byte(offset, value);
+                        let offset = (address & 0xfc) as usize + (port - 0xcfc) as usize;
+                        for index in 0..width as usize {
+                            space.write_byte(offset + index, (value >> (index * 8)) as u8);
+                        }
                     }
-                    self.record.borrow_mut().push((port, value));
+                    self.record.borrow_mut().push((port, u64::from(value)));
                     Ok(0)
                 }
                 syscall::DEV_IOPORT_IN => {
-                    let address = space.address.get();
-                    let matches = address & 0x8000_0000 != 0
-                        && (address >> 16) & 0xff == 0
-                        && (address >> 11) & 0x1f == u32::from(space.device)
-                        && (address >> 8) & 7 == 0;
+                    if port == 0xcf8 {
+                        return Ok(u64::from(space.address.get()));
+                    }
                     if !matches {
                         return Ok(0xffff_ffff);
                     }
-                    let offset = ((address & 0xfc) as usize) + ((port - 0xcfc) as usize & 3);
-                    Ok(u64::from(space.read_byte(offset)))
+                    let offset = (address & 0xfc) as usize + (port - 0xcfc) as usize;
+                    if width == 4 {
+                        Ok(u64::from(space.read_config(offset)))
+                    } else {
+                        Ok(u64::from(space.read_byte(offset)))
+                    }
                 }
-                _ => panic!("unexpected syscall {number}"),
+                _ => unreachable!(),
             }
         }
     }
@@ -822,7 +835,7 @@ mod tests {
             bridge.set(0x0c, 1 << 16);
             bridge
         };
-        let mut devices = [None; MAX_DEVICES];
+        let mut devices = std::vec::Vec::new();
         let count = enumerate_bus(
             0,
             |address| match (address.device, address.function) {
@@ -836,23 +849,17 @@ mod tests {
                     absent
                 }
             },
-            &mut devices,
+            |device| {
+                devices.push(device);
+                Ok(())
+            },
         )
         .unwrap();
         assert_eq!(count, 3);
-        assert_eq!(
-            devices[0].unwrap().address,
-            PciAddress::new(0, 4, 0).unwrap()
-        );
-        assert_eq!(
-            devices[1].unwrap().address,
-            PciAddress::new(0, 5, 0).unwrap()
-        );
-        assert_eq!(
-            devices[2].unwrap().address,
-            PciAddress::new(0, 5, 1).unwrap()
-        );
-        assert_eq!(devices[1].unwrap().function.header_type & 0x80, 0x80);
+        assert_eq!(devices[0].address, PciAddress::new(0, 4, 0).unwrap());
+        assert_eq!(devices[1].address, PciAddress::new(0, 5, 0).unwrap());
+        assert_eq!(devices[2].address, PciAddress::new(0, 5, 1).unwrap());
+        assert_eq!(devices[1].function.header_type & 0x80, 0x80);
     }
 
     fn memory_bar(base: u64, size: u64) -> PciBar {

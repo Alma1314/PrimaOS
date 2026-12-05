@@ -58,6 +58,11 @@ pub extern "C" fn _start(
     let runtime = Runtime::x86_64();
     let mut domains = prima_user::domain_probe::Client::default();
     let peer = TaskId::from_raw(peer_raw as u32);
+    // DG-7-1b：专用构建在握手前做一次真实 PCI 枚举（结果写到 COM1）。
+    // 放在 BETA 而非首个服务映像：平台自毁夹具要求首个服务 ELF 在
+    // `TASK4_CODE_OFFSET` 保留一个未被 PT_LOAD 覆盖的洞。
+    #[cfg(feature = "pci-probe")]
+    prima_user::pci_probe::run(&runtime);
     if let (Ok(self_cap), Ok(send_cap), Ok(id)) = (
         Capability::from_raw(self_cap_raw),
         Capability::from_raw(send_cap_raw),

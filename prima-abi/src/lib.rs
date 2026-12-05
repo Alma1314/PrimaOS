@@ -207,9 +207,14 @@ pub mod syscall {
         SYS_AUDIT = 32,
         /// SPEC-113 / §15.5：`dev_ioport_create(base_port, port_count) -> dev_cap`。
         SYS_DEV_IOPORT_CREATE = 33,
-        /// SPEC-113 / §15.5：受控端口写 `dev_ioport_out(dev_cap, port, value)`（内核代执行 `outb`）。
+        /// SPEC-113 / §15.5：受控端口写 `dev_ioport_out(dev_cap, port, value, width)`。
+        ///
+        /// `width` 为 1 或 4 字节（0 兼容旧调用方，按 1 处理）；整个区间须在设备授权窗口内。
+        /// DG-7-1b 增加 4 字节访问以驱动 PCI 配置机制 #1（内核代执行 `outb`/`outl`）。
         SYS_DEV_IOPORT_OUT = 34,
-        /// SPEC-113 / §15.5：受控端口读 `dev_ioport_in(dev_cap, port) -> u8`（内核代执行 `inb`）。
+        /// SPEC-113 / §15.5：受控端口读 `dev_ioport_in(dev_cap, port, width) -> u32`。
+        ///
+        /// `width` 为 1 或 4 字节（0 兼容旧调用方，按 1 处理）；DG-7-1b 增加双字访问。
         SYS_DEV_IOPORT_IN = 35,
         /// EXO-4A / §15.8：销毁 `Device` 对象 `dev_destroy(dev_cap)`。
         SYS_DEV_DESTROY = 36,
