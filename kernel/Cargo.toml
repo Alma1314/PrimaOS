@@ -26,6 +26,8 @@ entry-percpu-probe = ["gs3-probe", "prima-ostd/entry-percpu-probe"]
 # P5-3b-3：每 CPU 可运行队列、创建时放置与真实双核负载；隐含入口分区，绝不出现在默认镜像。
 sched-percpu-probe = ["entry-percpu-probe"]
 timestamp-probe = []
+# DG-5-4b-1：最小外部监督者的启动凭据铸造（默认关闭，绝不出现在默认镜像）。
+service-supervisor = []
 
 [lib]
 name = "kernel"

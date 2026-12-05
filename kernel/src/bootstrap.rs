@@ -2770,6 +2770,27 @@ pub const SERVICEMGR_SEND_CAP_SLOT: u32 = USER_IPC_CAP_SLOT_BASE + 12;
 /// SPEC-103：经第六次 create 的 `initial_cap0` 移入服务管理器的凭据。
 pub const SERVICEMGR_SEND_CAP_HANDLE: Handle =
     cap_handle(SERVICEMGR_SEND_CAP_SLOT, INITIAL_CAP_GENERATION);
+/// DG-5-4b-1：最小外部监督任务在 `init` 侧的固定槽位（`service-supervisor` feature）。
+///
+/// 只增 `init` 持有的两条 bring-up cap：一条发往 `init` 的回发凭据（监督者的
+/// `initial_cap0`）和一条独立栈段（`init` 映射进监督者）。监督器代码仍取自服务映像
+/// 段的监督者条目，不单铸代码段。槽位 68/69 位于既有服务段槽（62..67）与 Namespace
+/// 根区间（136 起）之间的空档，不推进 usercap 固定块。
+#[cfg(feature = "service-supervisor")]
+pub const SUPERVISOR_SEND_CAP_SLOT: u32 = 68;
+#[cfg(feature = "service-supervisor")]
+pub const SUPERVISOR_STACK_CAP_SLOT: u32 = 69;
+/// 监督者栈段页数（仅栈；其逻辑与内核 KSTACK 分离）。
+#[cfg(feature = "service-supervisor")]
+pub const SUPERVISOR_STACK_PAGES: usize = 8;
+/// 监督者的 `initial_cap0`：目标 `Task(1)` + `TaskSend`。
+#[cfg(feature = "service-supervisor")]
+pub const SUPERVISOR_SEND_CAP_HANDLE: Handle =
+    cap_handle(SUPERVISOR_SEND_CAP_SLOT, INITIAL_CAP_GENERATION);
+/// `init` 映射进监督者的独立栈段根 Capability。
+#[cfg(feature = "service-supervisor")]
+pub const SUPERVISOR_STACK_CAP_HANDLE: Handle =
+    cap_handle(SUPERVISOR_STACK_CAP_SLOT, INITIAL_CAP_GENERATION);
 /// SPEC-106（S4-D3）：三个基础服务（日志 `prima-log`、Namespace `prima-nsvc`、基础存储
 /// `prima-store`）的**独立代码段**与**独立栈段**根 Capability 槽。
 ///
@@ -9988,6 +10009,34 @@ impl BootstrapState {
             ObjectRef::Task(INIT_TASK_ID),
         )
         .map_err(|_| MemsegError::CapacityExceeded)?;
+        // DG-5-4b-1：监督者启动接线所需的 `init` 侧能力（feature 构建才铸造）：
+        // 回发凭据 + 独立栈段。管理器创建、组销毁与死亡预算仍由监督者用户态持有；
+        // 内核只提供通用 Task/等待/组机制。监督者代码/入口来自服务映像段的条目
+        // （initgen/image 侧由 lead 落地）。
+        #[cfg(feature = "service-supervisor")]
+        {
+            let stack_id = self
+                .alloc_segment_slot()
+                .ok_or(MemsegError::CapacityExceeded)?;
+            self.create_segment_object(
+                stack_id,
+                KERNEL_ACTOR,
+                SUPERVISOR_STACK_PAGES,
+                Rights::from_rights(&[Right::SegMapR, Right::SegMapW]),
+                phys_offset,
+                Some((
+                    CapabilityLocation::HeldByTask(INIT_TASK_ID),
+                    SUPERVISOR_STACK_CAP_SLOT,
+                )),
+            )?;
+            self.mint_root_capability_at(
+                CapabilityLocation::HeldByTask(INIT_TASK_ID),
+                SUPERVISOR_SEND_CAP_SLOT,
+                Rights::from_rights(&[Right::TaskSend]),
+                ObjectRef::Task(INIT_TASK_ID),
+            )
+            .map_err(|_| MemsegError::CapacityExceeded)?;
+        }
         Ok(TaskCreateImages { image })
     }
 
@@ -21211,6 +21260,61 @@ mod tests {
             .unwrap();
         assert_eq!(destroyed.count, 0);
         assert_eq!(state.tasks.status_of(3), Some(TaskStatus::Ready));
+    }
+
+    /// DG-5-4b-1（host 证据）：管理器死亡后，组对象与成员不随之消失；持有独立
+    /// `GroupDestroy` 副本的监督者仍能原子终止全部成员。创建者的旧根能力在其死亡后
+    /// 不再授权。监督者启动接线本身不在本测试范围。
+    #[test]
+    fn a_supervisor_destroy_copy_still_destroys_the_group_after_the_creator_dies() {
+        let mut state = fresh_state();
+        state.create_task(2).unwrap(); // manager / group creator
+        state.create_task(3).unwrap(); // supervisor
+        state.create_task(4).unwrap(); // managed service
+        let group = state.group_create(2).unwrap();
+        let group_id = group_target(&state, group);
+        let member = state
+            .mint_root_capability(2, TASK_RIGHTS, ObjectRef::Task(4))
+            .unwrap();
+        state.group_join(2, group, member).unwrap();
+        // 管理器把 Destroy 副本交给监督者：监督者的独立能力只含 GroupDestroy。
+        let destroy_copy = state
+            .mint_root_capability(
+                3,
+                Rights::from_rights(&[Right::Derive, Right::GroupDestroy]),
+                ObjectRef::Group(group_id),
+            )
+            .unwrap();
+
+        // 管理器死亡：旧根能力失效，但组、成员与监督者副本都仍在。
+        state.destroy_task(2).unwrap();
+        assert!(state.target_live(ObjectRef::Group(group_id)));
+        assert_eq!(state.tasks.status_of(4), Some(TaskStatus::Ready));
+        assert!(matches!(
+            state.group_destroy(2, group, |_| None, 0),
+            Err(GroupOpError::Auth(_))
+        ));
+        assert_eq!(
+            state
+                .group_table()
+                .members(group_id)
+                .unwrap()
+                .iter()
+                .flatten()
+                .count(),
+            1
+        );
+
+        // 监督者用副本销毁：成员终止、组移除、副本目标随之失活。
+        let destroyed = state.group_destroy(3, destroy_copy, |_| None, 0).unwrap();
+        assert_eq!(destroyed.iter().collect::<Vec<_>>(), vec![4]);
+        assert_eq!(state.tasks.status_of(4), Some(TaskStatus::Dead));
+        assert_eq!(state.group_table().members(group_id), None);
+        assert!(!state.target_live(ObjectRef::Group(group_id)));
+        assert!(matches!(
+            state.group_destroy(3, destroy_copy, |_| None, 0),
+            Err(GroupOpError::Auth(_))
+        ));
     }
 }
 

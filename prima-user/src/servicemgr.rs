@@ -101,6 +101,8 @@ use prima_runtime::{
 use prima_user::console::{CANCEL_SERVED, CANCEL_WAITING, Reads as TtyReads, SERVED};
 use prima_user::network::Network as NetState;
 use prima_user::sessions::{Client as FileClient, MAX_CLIENTS};
+#[cfg(feature = "service-group")]
+use prima_user::supervision::ManagerSupervisor;
 
 /// 客户端把共享段映射到的 VA（与本进程自身根内的同一物理帧映射目标；与 `prima-user` 一致）。
 const USER_SEG_VA: u64 = 0x0000_0A00_0000_7000;
@@ -502,6 +504,13 @@ pub extern "C" fn _start(
     };
     #[cfg(not(feature = "service-group"))]
     let service_group: Option<Capability> = None;
+
+    // DG-5-4c：管理器生命周期在监督者 host 模型中的记账。本镜像内没有独立监督 Task、
+    // 管理器重启或时钟源（分别依赖内核启动接线与 DG-1），因此这里只把“管理器创建”
+    // 路径（epoch + 受管成员）接入模型；死亡/终止由监督任务的 `on_manager_death` 驱动，
+    // 目前只有 host 证据。默认（feature 关闭）不编译本变量。
+    #[cfg(feature = "service-group")]
+    let mut supervisor = ManagerSupervisor::new();
 
     let mut segment: Option<Capability> = None;
     let mut client: Option<Capability> = None;
@@ -1479,6 +1488,8 @@ pub extern "C" fn _start(
                         service_group,
                     )
                 {
+                    #[cfg(feature = "service-group")]
+                    let _ = supervisor.add_member(manager.as_raw());
                     if slot < 2 {
                         domain_managers[slot] = Some(manager);
                     }
@@ -1496,7 +1507,7 @@ pub extern "C" fn _start(
             // 只尝试一次：失败后重试只会重复铸造/回滚 cap，缺失的证据由 QEMU 验收暴露。
             if !tty_created && let Some(spec) = tty_pending {
                 let mut tty_slot = [false; SERVICES];
-                let _ = create_service(
+                let created = create_service(
                     &runtime,
                     &self_cap,
                     parent_ns,
@@ -1509,6 +1520,12 @@ pub extern "C" fn _start(
                     None,
                     service_group,
                 );
+                #[cfg(feature = "service-group")]
+                if let Some((_token, manager, _entry, _stack, _data)) = created {
+                    let _ = supervisor.add_member(manager.as_raw());
+                }
+                #[cfg(not(feature = "service-group"))]
+                let _ = created;
                 tty_created = true;
             }
             // P2b-4：Store 已处理完段 + 三条探针（同一发送者 FIFO）后，两
@@ -1539,6 +1556,8 @@ pub extern "C" fn _start(
                         service_group,
                     )
                     .and_then(|(_token, manager, _entry, _stack, _data)| {
+                        #[cfg(feature = "service-group")]
+                        let _ = supervisor.add_member(manager.as_raw());
                         runtime
                             .send_target_cookie(manager)
                             .ok()
@@ -1777,6 +1796,8 @@ pub extern "C" fn _start(
                         None,
                         service_group,
                     ) {
+                        #[cfg(feature = "service-group")]
+                        let _ = supervisor.add_member(manager.as_raw());
                         // M8：把存储服务的访问令牌绑定到 C 任务根继承的 Namespace 路径 "fs"，
                         // 并**一次**解析成功作为 rootfs 授权。必须在 C 创建之后做——创建前多占
                         // 一个 cap 槽会让 `task_create` 的 `live + 3 + initial` 越过上限而返回
