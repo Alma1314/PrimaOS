@@ -51857,18 +51857,18 @@
       "status_class": "verified",
       "abstract": "scripts/bench_stats.py 已能从已由 xtask 校验的 S7 串口日志独立重算五类基准的 nearest-rank p50/p99，并跨运行聚合；--limits 按各运行的最大 p50/p99 比较版本化 阈值，超限退出 1、输入错误退出 2。9 项 host 测试通过。 用真实探针做本机试点：N1 五次独立 test-gate、每次两轮，10/10 轮通过；I1、G5、C1 各一次独立启动、每次两轮，6/6 轮通过；L1 一次 test-libos-bench、双轮通过并附带 固定 Linux 参考。五类真实归档均能被工具解析…",
       "date": "2026-12-05",
-      "sha256": "880a2a2023afd587face0a2ada14f1c7876f3110e8101b93cfecf0ccabeb7348",
+      "sha256": "7ee7d668a55d6c3ed898d049d56a559140ebb53858ec227a8de5c13eb2651ae6",
       "topic_ids": [
         "boot"
       ],
-      "lines": 99,
+      "lines": 102,
       "sections": [
         {
           "level": 1,
           "title": "G6 基准归档聚合工具与五类本机试点",
           "line": 10,
           "anchor": "g6-基准归档聚合工具与五类本机试点",
-          "end_line": 99
+          "end_line": 102
         },
         {
           "level": 2,
@@ -51896,31 +51896,31 @@
           "title": "失败、反例与限制",
           "line": 81,
           "anchor": "失败反例与限制",
-          "end_line": 88
+          "end_line": 91
         },
         {
           "level": 2,
           "title": "阶段/profile 影响",
-          "line": 89,
+          "line": 92,
           "anchor": "阶段profile-影响",
-          "end_line": 93
+          "end_line": 96
         },
         {
           "level": 2,
           "title": "后继关系",
-          "line": 94,
+          "line": 97,
           "anchor": "后继关系",
-          "end_line": 99
+          "end_line": 102
         }
       ],
       "mentioned_ids": [],
       "links": [
         {
-          "line": 96,
+          "line": 99,
           "target": "../specs/2026-12-05-stage7-g6-freeze-protocol.md"
         },
         {
-          "line": 98,
+          "line": 101,
           "target": "../plans/2026-11-06-stage7-execution.md"
         }
       ]
