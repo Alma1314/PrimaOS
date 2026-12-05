@@ -51661,7 +51661,7 @@
     {
       "path": "docs/superpowers/reports/2026-12-05-g6-aggregation-pilot.md",
       "id": "report-stage7-g6-aggregation-pilot",
-      "title": "G6 基准归档聚合工具与 N1/I1/G5/C1 本机试点",
+      "title": "G6 基准归档聚合工具与五类本机试点",
       "kind": "report",
       "lifecycle": "historical",
       "lifecycle_reason": null,
@@ -51669,72 +51669,72 @@
       "authority": "scoped-implementation-and-validation",
       "status": "measured-with-limits",
       "status_class": "verified",
-      "abstract": "scripts/bench_stats.py 已能从已由 xtask 校验的 S7 串口日志独立重算五类基准的 nearest-rank p50/p99，并跨运行聚合；--limits 按各运行的最大 p50/p99 比较版本化 阈值，超限退出 1、输入错误退出 2。9 项 host 测试通过。 用真实探针做本机试点：N1 五次独立 test-gate、每次两轮，10/10 轮通过；I1、G5、C1 各一次独立启动、每次两轮，6/6 轮通过。四类真实归档均能被工具解析并聚合。 本报告只证明工具端到端可用并留下本机受限观察，不是干净 runner 基线，…",
+      "abstract": "scripts/bench_stats.py 已能从已由 xtask 校验的 S7 串口日志独立重算五类基准的 nearest-rank p50/p99，并跨运行聚合；--limits 按各运行的最大 p50/p99 比较版本化 阈值，超限退出 1、输入错误退出 2。9 项 host 测试通过。 用真实探针做本机试点：N1 五次独立 test-gate、每次两轮，10/10 轮通过；I1、G5、C1 各一次独立启动、每次两轮，6/6 轮通过；L1 一次 test-libos-bench、双轮通过并附带 固定 Linux 参考。五类真实归档均能被工具解析…",
       "date": "2026-12-05",
-      "sha256": "ade155a4df4f3da6bce0c1603b2067fd6ed7fca67529d030bd7fe6dad5968e97",
+      "sha256": "880a2a2023afd587face0a2ada14f1c7876f3110e8101b93cfecf0ccabeb7348",
       "topic_ids": [
         "boot"
       ],
-      "lines": 91,
+      "lines": 99,
       "sections": [
         {
           "level": 1,
-          "title": "G6 基准归档聚合工具与 N1/I1/G5/C1 本机试点",
+          "title": "G6 基准归档聚合工具与五类本机试点",
           "line": 10,
-          "anchor": "g6-基准归档聚合工具与-n1i1g5c1-本机试点",
-          "end_line": 91
+          "anchor": "g6-基准归档聚合工具与五类本机试点",
+          "end_line": 99
         },
         {
           "level": 2,
           "title": "结论与范围",
           "line": 12,
           "anchor": "结论与范围",
-          "end_line": 24
+          "end_line": 25
         },
         {
           "level": 2,
           "title": "基线与输入",
-          "line": 25,
+          "line": 26,
           "anchor": "基线与输入",
-          "end_line": 36
+          "end_line": 39
         },
         {
           "level": 2,
           "title": "命令与结果",
-          "line": 37,
+          "line": 40,
           "anchor": "命令与结果",
-          "end_line": 72
-        },
-        {
-          "level": 2,
-          "title": "失败、反例与限制",
-          "line": 73,
-          "anchor": "失败反例与限制",
           "end_line": 80
         },
         {
           "level": 2,
-          "title": "阶段/profile 影响",
+          "title": "失败、反例与限制",
           "line": 81,
+          "anchor": "失败反例与限制",
+          "end_line": 88
+        },
+        {
+          "level": 2,
+          "title": "阶段/profile 影响",
+          "line": 89,
           "anchor": "阶段profile-影响",
-          "end_line": 85
+          "end_line": 93
         },
         {
           "level": 2,
           "title": "后继关系",
-          "line": 86,
+          "line": 94,
           "anchor": "后继关系",
-          "end_line": 91
+          "end_line": 99
         }
       ],
       "mentioned_ids": [],
       "links": [
         {
-          "line": 88,
+          "line": 96,
           "target": "../specs/2026-12-05-stage7-g6-freeze-protocol.md"
         },
         {
-          "line": 90,
+          "line": 98,
           "target": "../plans/2026-11-06-stage7-execution.md"
         }
       ]
@@ -51752,7 +51752,7 @@
       "status_class": "maintained",
       "abstract": "本页按主题导航，不复制各报告的测试计数或“待完成”快照。当前状态只查阶段跟踪；报告按其版本、失败、后继关系和未覆盖项解释，新日期不自动取代旧结论。历史 P2/P3/Windows/SMP 逐片报告应连读至后继，不将中间待办当作当前状态。",
       "date": "2026-12-04",
-      "sha256": "27a60ac4a0ebee95978688488cb9fd2dd1301dd5fbd74b4e330e4946285f0cd8",
+      "sha256": "18ce74644a7538a69d8c210adf6e6e2997e04b0f67e135a3b957eb448b8dde2c",
       "topic_ids": [],
       "lines": 545,
       "sections": [

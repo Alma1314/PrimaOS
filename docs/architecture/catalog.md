@@ -453,7 +453,7 @@
 | [DG-7-3b：virtio 描述符链与整链完成校验](../superpowers/reports/2026-12-05-dg7-virtqueue-chain.md) | current | `docs/superpowers/reports/2026-12-05-dg7-virtqueue-chain.md` |
 | [DG-7-3c：设备可读描述符与混合方向链](../superpowers/reports/2026-12-05-dg7-virtqueue-mixed.md) | current | `docs/superpowers/reports/2026-12-05-dg7-virtqueue-mixed.md` |
 | [DG-7-3a：virtio 队列校验与背压](../superpowers/reports/2026-12-05-dg7-virtqueue.md) | current | `docs/superpowers/reports/2026-12-05-dg7-virtqueue.md` |
-| [G6 基准归档聚合工具与 N1/I1/G5/C1 本机试点](../superpowers/reports/2026-12-05-g6-aggregation-pilot.md) | historical | `docs/superpowers/reports/2026-12-05-g6-aggregation-pilot.md` |
+| [G6 基准归档聚合工具与五类本机试点](../superpowers/reports/2026-12-05-g6-aggregation-pilot.md) | historical | `docs/superpowers/reports/2026-12-05-g6-aggregation-pilot.md` |
 
 ## spec（4）
 

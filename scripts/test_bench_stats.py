@@ -115,6 +115,27 @@ class StatsTests(unittest.TestCase):
         with self.assertRaises(bench_stats.FormatError):
             bench_stats.parse_log(gate, "gate.log")
 
+    def test_decodes_libos_hex_stdout_and_clock(self):
+        payload = "\n".join(
+            ["S7LIBOS|samples=64;operation=read;fd=3;bytes=17;boundary=user-wrapper;verified=1"]
+            + [f"S7LTIME|{i};1000;1010;17;68656c6c6f;165;165" for i in range(64)]
+        ) + "\n"
+        encoded = payload.encode().hex()
+        log = (
+            "S7CLOCK|hz=2000000000;source=pit-tsc;verified=1\n"
+            f"S6WRITE|fd=1;hex={encoded}\n"
+            "S6EXIT|case=L1;status=0;requests=133;unsupported=0\n"
+        )
+        run = self.parse("l1.log", log)
+        self.assertEqual(run.kind, "libos")
+        self.assertEqual(run.samples, 64)
+        self.assertEqual(run.hz, 2_000_000_000)
+        self.assertEqual(run.metrics["user_total"]["p50"], 10)
+
+    def test_rejects_bad_hex_write(self):
+        with self.assertRaises(bench_stats.FormatError):
+            bench_stats.parse_log("S6WRITE|fd=1;hex=zz\n", "bad.log")
+
     def test_rejects_mixed_kinds(self):
         mixed = native_log(1) + ipc_log()
         with self.assertRaises(bench_stats.FormatError):

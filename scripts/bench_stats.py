@@ -95,13 +95,29 @@ def summarize(values: list[int], name: str) -> dict[str, int | float]:
     }
 
 
+def expand_writes(text: str, path: str) -> list[str]:
+    """Expand S6WRITE hex payloads so LibOS guest stdout is visible to the parser."""
+    lines = []
+    for line in text.splitlines():
+        lines.append(line)
+        if not line.startswith("S6WRITE|") or ";hex=" not in line:
+            continue
+        encoded = line.split(";hex=", 1)[1]
+        try:
+            decoded = bytes.fromhex(encoded).decode("utf-8")
+        except (ValueError, UnicodeError) as error:
+            raise FormatError(f"{path}: invalid S6WRITE hex: {error}") from error
+        lines.extend(decoded.splitlines())
+    return lines
+
+
 def parse_log(text: str, path: str) -> RunStats:
     kind = None
     declared = None
     hz = None
     samples: list[list[str]] = []
     prefixes = {prefix: sample_kind for prefix, sample_kind in SAMPLES.items()}
-    for line in text.splitlines():
+    for line in expand_writes(text, path):
         for header, header_kind in HEADERS.items():
             if line.startswith(header):
                 if kind is not None and kind != header_kind:
@@ -114,6 +130,8 @@ def parse_log(text: str, path: str) -> RunStats:
                 if rate is not None:
                     hz = rate
                 break
+        if hz is None and line.startswith("S7CLOCK|hz="):
+            hz = header_value(line[len("S7CLOCK|"):], "hz")
         for prefix, sample_kind in prefixes.items():
             if line.startswith(prefix):
                 if kind is not None and kind != sample_kind:
