@@ -37,11 +37,16 @@ fn write_u64<T: SyscallTransport>(runtime: &Runtime<T>, address: u64, value: u64
 pub struct VirtQueue {
     notify_va: u64,
     size: u16,
+    common_va: u64,
     desc_va: u64,
+    desc_phys: u64,
     avail_va: u64,
+    avail_phys: u64,
     used_va: u64,
+    used_phys: u64,
     avail_idx: u16,
     used_seen: u16,
+    generation: u32,
     in_use: [bool; MAX_TRACKED_DESCRIPTORS],
 }
 
@@ -74,17 +79,57 @@ impl VirtQueue {
         Ok(Self {
             notify_va,
             size,
+            common_va,
             desc_va,
+            desc_phys,
             avail_va,
+            avail_phys,
             used_va,
+            used_phys,
             avail_idx: 0,
             used_seen: 0,
+            generation: 1,
             in_use: [false; MAX_TRACKED_DESCRIPTORS],
         })
     }
 
     pub fn size(&self) -> u16 {
         self.size
+    }
+
+    /// 当前队列代次；每次 [`Self::reset`] 递增，供驱动日志/审计区分轮次。
+    pub fn generation(&self) -> u32 {
+        self.generation
+    }
+
+    /// 设备复位后的队列复位：丢弃全部在途描述符，清零 avail/used idx 并递增代次。
+    ///
+    /// 调用前设备必须已停止（`device_status = 0`）；复位后须 [`Self::reprogram`]。
+    pub fn reset<T: SyscallTransport>(&mut self, runtime: &Runtime<T>) -> Result<()> {
+        self.in_use = [false; MAX_TRACKED_DESCRIPTORS];
+        self.avail_idx = 0;
+        self.used_seen = 0;
+        self.generation = self.generation.wrapping_add(1).max(1);
+        runtime.write_user_u16(self.avail_va + 2, 0)?;
+        runtime.write_user_u16(self.used_va + 2, 0)?;
+        Ok(())
+    }
+
+    /// 重新写队列地址并启用（设备复位后调用）；队列大小变化即拒绝。
+    pub fn reprogram<T: SyscallTransport>(&mut self, runtime: &Runtime<T>) -> Result<()> {
+        runtime.write_user_u16(self.common_va + COMMON_QUEUE_SELECT, 0)?;
+        let size = runtime.read_user_u16(self.common_va + COMMON_QUEUE_SIZE)?;
+        if size != self.size {
+            return Err(Error::InvalidResponse);
+        }
+        write_u64(runtime, self.common_va + COMMON_QUEUE_DESC, self.desc_phys)?;
+        write_u64(
+            runtime,
+            self.common_va + COMMON_QUEUE_AVAIL,
+            self.avail_phys,
+        )?;
+        write_u64(runtime, self.common_va + COMMON_QUEUE_USED, self.used_phys)?;
+        runtime.write_user_u16(self.common_va + COMMON_QUEUE_ENABLE, 1)
     }
 
     /// 下一次 `submit` 将使用的描述符槽位（供调用者准备该槽的数据地址）。
@@ -228,6 +273,47 @@ mod tests {
         runtime.write_user_u32(used + 16, 16).unwrap();
         runtime.write_user_u16(used + 2, 2).unwrap();
         assert_eq!(queue.poll(&runtime), Err(Error::InvalidResponse));
+    }
+
+    #[test]
+    fn reset_discards_stale_completions_and_rearms_the_queue() {
+        let runtime = Runtime::new(Never);
+        let mut page = Page([0u8; 4096]);
+        let base = page.0.as_mut_ptr() as u64;
+        let (desc, avail, used, common, notify) =
+            (base, base + 0x400, base + 0x800, base + 0xc00, base + 0xd00);
+        runtime
+            .write_user_u16(common + COMMON_QUEUE_SIZE, 2)
+            .unwrap();
+        let mut queue = VirtQueue::new(
+            &runtime, common, notify, desc, 0x1000, avail, 0x2000, used, 0x3000,
+        )
+        .unwrap();
+        assert_eq!(queue.submit(&runtime, 0x5000, 16).unwrap(), 0);
+        runtime.write_user_u32(used + 4, 0).unwrap();
+        runtime.write_user_u32(used + 8, 8).unwrap();
+        runtime.write_user_u16(used + 2, 1).unwrap();
+        assert!(queue.poll(&runtime).unwrap().is_some());
+
+        // 第二个请求在途；此时旧代次的完成（id 0，槽已消费）必须被拒绝。
+        assert_eq!(queue.submit(&runtime, 0x6000, 16).unwrap(), 1);
+        runtime.write_user_u32(used + 12, 0).unwrap();
+        runtime.write_user_u32(used + 16, 8).unwrap();
+        runtime.write_user_u16(used + 2, 2).unwrap();
+        assert_eq!(queue.poll(&runtime), Err(Error::InvalidResponse));
+
+        // 复位丢弃在途项并清零 idx；重新提交得到新代次完成。
+        queue.reset(&runtime).unwrap();
+        assert_eq!(queue.generation(), 2);
+        assert_eq!(queue.available(), 2);
+        assert_eq!(queue.submit(&runtime, 0x7000, 16).unwrap(), 0);
+        runtime.write_user_u32(used + 4, 0).unwrap();
+        runtime.write_user_u32(used + 8, 16).unwrap();
+        runtime.write_user_u16(used + 2, 1).unwrap();
+        assert_eq!(
+            queue.poll(&runtime).unwrap(),
+            Some(Completion { id: 0, len: 16 })
+        );
     }
 
     #[test]

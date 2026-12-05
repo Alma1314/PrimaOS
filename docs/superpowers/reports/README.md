@@ -24,6 +24,7 @@ updated: 2026-12-04
 
 | 日期 | 报告/链入口 |
 |---|---|
+| 2026-12-05 | [DG-7-4a virtio 复位、重新协商与旧完成拒绝](2026-12-05-dg7-virtio-reset.md) |
 | 2026-12-05 | [DG-7-3a virtio 队列校验与背压](2026-12-05-dg7-virtqueue.md) |
 | 2026-12-05 | [DG-7-2d IRQ 风暴预算与观测](2026-12-05-dg7-irq-budget.md) |
 | 2026-12-05 | [DG-7-2c virtio-rng 队列见证](2026-12-05-dg7-virtio-rng.md) |

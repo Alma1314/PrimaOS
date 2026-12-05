@@ -339,6 +339,15 @@ pub fn run<T: SyscallTransport>(runtime: &Runtime<T>) {
         line.byte(if rng.vq_bad { b'1' } else { b'0' });
         line.end();
         line.send(runtime, serial);
+        let mut line = Line::new();
+        line.text(b"PCI|rst=");
+        line.byte(if rng.reset_ok { b'1' } else { b'0' });
+        line.text(b";rbad=");
+        line.byte(if rng.stale_rejected { b'1' } else { b'0' });
+        line.text(b";reok=");
+        line.byte(if rng.resumed { b'1' } else { b'0' });
+        line.end();
+        line.send(runtime, serial);
     }
 
     // DG-7-2d：IRQ 观测接口 smoke（line 11 只建对象，不触发投递）。
@@ -401,6 +410,40 @@ struct RngWitness {
     vq_completions: u32,
     vq_full: bool,
     vq_bad: bool,
+    reset_ok: bool,
+    stale_rejected: bool,
+    resumed: bool,
+}
+
+/// DG-7-4a：复位后重新协商 `VIRTIO_F_VERSION_1`，返回 `FEATURES_OK` 是否成立。
+fn negotiate<T: SyscallTransport>(runtime: &Runtime<T>, common: u64) -> bool {
+    let status = |runtime: &Runtime<T>| runtime.read_user_u8(common + RNG_DEVICE_STATUS).ok();
+    let mut ok = runtime.write_user_u8(common + RNG_DEVICE_STATUS, 0).is_ok()
+        && status(runtime) == Some(0)
+        && runtime.write_user_u8(common + RNG_DEVICE_STATUS, 1).is_ok()
+        && runtime.write_user_u8(common + RNG_DEVICE_STATUS, 3).is_ok()
+        && runtime
+            .write_user_u32(common + RNG_DEVICE_FEATURE_SELECT, 1)
+            .is_ok();
+    ok &= runtime
+        .read_user_u32(common + RNG_DEVICE_FEATURE)
+        .is_ok_and(|high| high & 1 != 0);
+    ok &= runtime
+        .write_user_u32(common + RNG_DRIVER_FEATURE_SELECT, 0)
+        .is_ok()
+        && runtime
+            .write_user_u32(common + RNG_DRIVER_FEATURE, 0)
+            .is_ok()
+        && runtime
+            .write_user_u32(common + RNG_DRIVER_FEATURE_SELECT, 1)
+            .is_ok()
+        && runtime
+            .write_user_u32(common + RNG_DRIVER_FEATURE, 1)
+            .is_ok()
+        && runtime
+            .write_user_u8(common + RNG_DEVICE_STATUS, 0x0b)
+            .is_ok();
+    ok && status(runtime).is_some_and(|value| value & 8 != 0)
 }
 
 /// DG-7-3：完成轮询结果。
@@ -479,6 +522,9 @@ fn virtio_rng<T: SyscallTransport>(
         vq_completions: 0,
         vq_full: false,
         vq_bad: false,
+        reset_ok: false,
+        stale_rejected: false,
+        resumed: false,
     };
     // 设备 DMA 需要 MEM + BUS MASTER。
     let mut cfg = PortPciConfig::new(runtime, config, address);
@@ -500,34 +546,8 @@ fn virtio_rng<T: SyscallTransport>(
         return witness;
     }
     let common = RNG_COMMON_VA;
-    let status = |runtime: &Runtime<T>| runtime.read_user_u8(common + RNG_DEVICE_STATUS).ok();
-    // 复位、ACKNOWLEDGE|DRIVER，并只接受 VERSION_1（特征高位 bit0）。
-    let mut ok = runtime.write_user_u8(common + RNG_DEVICE_STATUS, 0).is_ok()
-        && status(runtime) == Some(0)
-        && runtime.write_user_u8(common + RNG_DEVICE_STATUS, 1).is_ok()
-        && runtime.write_user_u8(common + RNG_DEVICE_STATUS, 3).is_ok()
-        && runtime
-            .write_user_u32(common + RNG_DEVICE_FEATURE_SELECT, 1)
-            .is_ok();
-    ok &= runtime
-        .read_user_u32(common + RNG_DEVICE_FEATURE)
-        .is_ok_and(|high| high & 1 != 0);
-    ok &= runtime
-        .write_user_u32(common + RNG_DRIVER_FEATURE_SELECT, 0)
-        .is_ok()
-        && runtime
-            .write_user_u32(common + RNG_DRIVER_FEATURE, 0)
-            .is_ok()
-        && runtime
-            .write_user_u32(common + RNG_DRIVER_FEATURE_SELECT, 1)
-            .is_ok()
-        && runtime
-            .write_user_u32(common + RNG_DRIVER_FEATURE, 1)
-            .is_ok()
-        && runtime
-            .write_user_u8(common + RNG_DEVICE_STATUS, 0x0b)
-            .is_ok();
-    witness.negotiated = ok && status(runtime).is_some_and(|value| value & 8 != 0);
+    // 复位、ACKNOWLEDGE|DRIVER，并只接受 VERSION_1。
+    witness.negotiated = negotiate(runtime, common);
     if witness.negotiated {
         let Ok(self_cap) = runtime.self_capability() else {
             witness.negotiated = false;
@@ -641,6 +661,39 @@ fn virtio_rng<T: SyscallTransport>(
                                 }
                             }
                             _ => witness.vq_bad = true,
+                        }
+                    }
+
+                    // DG-7-4a：设备复位 → 队列 reset → 重新协商 → 重新编程 → DRIVER_OK。
+                    // 复位后模拟一条迟到的旧代次完成（id 在范围内但未提交），必须拒绝；
+                    // 清零队列状态后新的请求应正常完成。
+                    if runtime.write_user_u8(common + RNG_DEVICE_STATUS, 0).is_ok()
+                        && queue.reset(runtime).is_ok()
+                        && negotiate(runtime, common)
+                        && queue.reprogram(runtime).is_ok()
+                        && runtime
+                            .write_user_u8(common + RNG_DEVICE_STATUS, 0x0f)
+                            .is_ok()
+                    {
+                        witness.reset_ok = true;
+                        let _ = runtime.write_user_u32(RNG_USED_VA + 4, 0);
+                        let _ = runtime.write_user_u32(RNG_USED_VA + 8, RNG_LEN);
+                        let _ = runtime.write_user_u16(RNG_USED_VA + 2, 1);
+                        witness.stale_rejected =
+                            matches!(queue.poll(runtime), Err(Error::InvalidResponse));
+                        if queue.reset(runtime).is_ok() {
+                            let slot = queue.next_slot();
+                            let buffer = data_phys + u64::from(slot) * u64::from(RNG_LEN);
+                            if queue.submit(runtime, buffer, RNG_LEN).is_ok()
+                                && queue.notify(runtime).is_ok()
+                            {
+                                if let PollOutcome::Done(completion) =
+                                    poll_completion(runtime, &mut queue)
+                                {
+                                    witness.resumed =
+                                        completion.id == slot && completion.len == RNG_LEN;
+                                }
+                            }
                         }
                     }
                 }

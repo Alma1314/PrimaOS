@@ -97,7 +97,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（348）
+## report（349）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -447,6 +447,7 @@
 | [DG-7-1c-b：MMIO 受限映射、撤销与生命周期](../superpowers/reports/2026-12-05-dg7-mmio-map.md) | current | `docs/superpowers/reports/2026-12-05-dg7-mmio-map.md` |
 | [DG-7-1b：授权 PCI 配置端口的真实 QEMU 枚举](../superpowers/reports/2026-12-05-dg7-pci-qemu-enum.md) | current | `docs/superpowers/reports/2026-12-05-dg7-pci-qemu-enum.md` |
 | [DG-7-1b-3：真实 QEMU BAR 的资源登记与窗口归属](../superpowers/reports/2026-12-05-dg7-pci-registry-qemu.md) | current | `docs/superpowers/reports/2026-12-05-dg7-pci-registry-qemu.md` |
+| [DG-7-4a：virtio 复位、重新协商与旧完成拒绝](../superpowers/reports/2026-12-05-dg7-virtio-reset.md) | current | `docs/superpowers/reports/2026-12-05-dg7-virtio-reset.md` |
 | [DG-7-2c：virtio-rng 队列见证](../superpowers/reports/2026-12-05-dg7-virtio-rng.md) | current | `docs/superpowers/reports/2026-12-05-dg7-virtio-rng.md` |
 | [DG-7-3a：virtio 队列校验与背压](../superpowers/reports/2026-12-05-dg7-virtqueue.md) | current | `docs/superpowers/reports/2026-12-05-dg7-virtqueue.md` |
 
