@@ -26,7 +26,8 @@ updated: 2026-12-04
 |---|---|
 | 2026-12-05 | [DRV-3b virtio-blk 写、flush 与越界状态](2026-12-05-drv3b-virtio-blk-write-flush.md) |
 | 2026-12-05 | [DRV-3a virtio-blk 只读扇区见证](2026-12-05-drv3a-virtio-blk-read.md) |
-| 2026-12-05 | [DG-3 配额计数的最小 Lean 模型](2026-12-05-lean-quota-model.md) |
+| 2026-12-05 | [DG-5 恢复请求去重的最小 Lean 模型](2026-12-05-lean-recovery-dedup.md) |
+| 2026-12-05 | [DG-3 配额计数的最小 Lean 模型（双域/多域）](2026-12-05-lean-quota-model.md) |
 | 2026-12-05 | [G6 基准归档聚合工具与五类本机试点](2026-12-05-g6-aggregation-pilot.md) |
 | 2026-12-05 | [DG-7-3c 设备可读描述符与混合方向链](2026-12-05-dg7-virtqueue-mixed.md) |
 | 2026-12-05 | [DG-7-3b virtio 描述符链与整链完成校验](2026-12-05-dg7-virtqueue-chain.md) |

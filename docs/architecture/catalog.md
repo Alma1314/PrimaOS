@@ -97,7 +97,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（356）
+## report（357）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -457,6 +457,7 @@
 | [DRV-3b：virtio-blk 写、flush 与越界状态](../superpowers/reports/2026-12-05-drv3b-virtio-blk-write-flush.md) | current | `docs/superpowers/reports/2026-12-05-drv3b-virtio-blk-write-flush.md` |
 | [G6 基准归档聚合工具与五类本机试点](../superpowers/reports/2026-12-05-g6-aggregation-pilot.md) | historical | `docs/superpowers/reports/2026-12-05-g6-aggregation-pilot.md` |
 | [DG-3 配额计数的最小 Lean 模型](../superpowers/reports/2026-12-05-lean-quota-model.md) | current | `docs/superpowers/reports/2026-12-05-lean-quota-model.md` |
+| [DG-5 恢复请求去重的最小 Lean 模型](../superpowers/reports/2026-12-05-lean-recovery-dedup.md) | current | `docs/superpowers/reports/2026-12-05-lean-recovery-dedup.md` |
 
 ## spec（4）
 
