@@ -17,6 +17,7 @@ updated: 2026-12-04
 
 | 日期 | 文档 |
 |---|---|
+| 2026-12-05 | [DG-7-1c：MMIO 窗口授权与受限映射](2026-12-05-dg7-mmio-authorization.md) |
 | 2026-12-04 | [DG-5-4b-3a：受管服务组（G1）](2026-12-04-dg5-service-group.md) |
 | 2026-12-04 | [DG-5-4b/4c：外部监督、管理器重启与持久段再移交](2026-12-04-dg5-supervisor-restart.md) |
 | 2026-12-04 | [DG-5-2d-2a：Store WAL 段访问与布局](2026-12-04-dg5-wal-segment-access.md) |

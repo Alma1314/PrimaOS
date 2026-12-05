@@ -40,11 +40,11 @@ use prima_ostd::sync::StaticCell;
 pub use prima_abi::syscall::{
     SYS_ABI_CHECK, SYS_AUDIT, SYS_AUTHORIZE, SYS_CAP_DERIVE, SYS_CAP_DROP, SYS_CLONE, SYS_COPY_IN,
     SYS_DEV_DESTROY, SYS_DEV_IOPORT_CREATE, SYS_DEV_IOPORT_IN, SYS_DEV_IOPORT_OUT,
-    SYS_DEV_IRQ_CREATE, SYS_DEV_IRQ_MASK, SYS_ECHO, SYS_EXC_SUBSCRIBE, SYS_EXC_UNSUBSCRIBE,
-    SYS_EXC_WAIT, SYS_EXEC_HANDOFF, SYS_EXEC_REPLACE, SYS_EXEC_REPLACE_ENV, SYS_FORK,
-    SYS_FORK_TRANSACTION, SYS_GATE_ABORT, SYS_GATE_ATTACH, SYS_GATE_AUDIT_READ, SYS_GATE_COPY_IN,
-    SYS_GATE_COPY_OUT, SYS_GATE_EXEC_IMAGE, SYS_GATE_FORK, SYS_GATE_READ_FRAME, SYS_GATE_REPLY,
-    SYS_GATE_REPLY_FRAME, SYS_GATE_SPAWN_THREAD, SYS_GATE_WAIT, SYS_GROUP_CREATE,
+    SYS_DEV_IRQ_CREATE, SYS_DEV_IRQ_MASK, SYS_DEV_MMIO_CREATE, SYS_ECHO, SYS_EXC_SUBSCRIBE,
+    SYS_EXC_UNSUBSCRIBE, SYS_EXC_WAIT, SYS_EXEC_HANDOFF, SYS_EXEC_REPLACE, SYS_EXEC_REPLACE_ENV,
+    SYS_FORK, SYS_FORK_TRANSACTION, SYS_GATE_ABORT, SYS_GATE_ATTACH, SYS_GATE_AUDIT_READ,
+    SYS_GATE_COPY_IN, SYS_GATE_COPY_OUT, SYS_GATE_EXEC_IMAGE, SYS_GATE_FORK, SYS_GATE_READ_FRAME,
+    SYS_GATE_REPLY, SYS_GATE_REPLY_FRAME, SYS_GATE_SPAWN_THREAD, SYS_GATE_WAIT, SYS_GROUP_CREATE,
     SYS_GROUP_DESTROY, SYS_GROUP_JOIN, SYS_MEMSEG_CREATE, SYS_MEMSEG_DESTROY, SYS_MEMSEG_MAP,
     SYS_MEMSEG_PROTECT, SYS_MEMSEG_UNMAP, SYS_NS_BIND, SYS_NS_CREATE, SYS_NS_DESTROY, SYS_NS_MOUNT,
     SYS_NS_RESOLVE, SYS_NS_UNBIND, SYS_NS_UNMOUNT, SYS_PROCESS_EXIT, SYS_PROCESS_ID,
@@ -957,9 +957,10 @@ fn device_errno(error: bootstrap::DeviceError) -> Errno {
             Errno::Access
         }
         DeviceError::InvalidCap | DeviceError::NotADevice | DeviceError::DeadDevice => Errno::NoEnt,
-        DeviceError::PortOutOfRange | DeviceError::EmptyRange | DeviceError::InvalidWidth => {
-            Errno::Invalid
-        }
+        DeviceError::PortOutOfRange
+        | DeviceError::EmptyRange
+        | DeviceError::InvalidWidth
+        | DeviceError::InvalidRange => Errno::Invalid,
         DeviceError::Overlap => Errno::Exist,
         DeviceError::CapacityExceeded | DeviceError::AuditFull => Errno::NoSpace,
     }
@@ -1014,6 +1015,14 @@ fn dev_irq_mask_call(raw_cap: u64, masked: u64) -> u64 {
 /// SPEC-113 / §15.5：`dev_ioport_create` 服务——`args[0]=base_port`、`args[1]=port_count`。
 fn dev_ioport_create_call(base_port: u64, port_count: u64) -> u64 {
     match bootstrap::dev_ioport_create(sched::current(), base_port as u16, port_count as u16) {
+        Ok(handle) => encode_caller_handle(handle),
+        Err(error) => encode_errno(device_errno(error)),
+    }
+}
+
+/// DG-7-1c / §15：`dev_mmio_create` 服务——`args[0]=base_phys`、`args[1]=len`。
+fn dev_mmio_create_call(base_phys: u64, len: u64) -> u64 {
+    match bootstrap::dev_mmio_create(sched::current(), base_phys, len) {
         Ok(handle) => encode_caller_handle(handle),
         Err(error) => encode_errno(device_errno(error)),
     }
@@ -5025,6 +5034,8 @@ fn serve(num: u64, args: &[u64; MAX_ARGS], flags: u64) -> u64 {
         dev_irq_mask_call(args[0], args[1])
     } else if num == SYS_DEV_IOPORT_CREATE {
         dev_ioport_create_call(args[0], args[1])
+    } else if num == SYS_DEV_MMIO_CREATE {
+        dev_mmio_create_call(args[0], args[1])
     } else if num == SYS_DEV_IOPORT_OUT {
         dev_ioport_out_call(args[0], args[1], args[2], args[3])
     } else if num == SYS_DEV_IOPORT_IN {

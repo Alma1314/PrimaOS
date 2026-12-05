@@ -3837,46 +3837,126 @@ impl TimerState {
     }
 }
 
-/// SPEC-113 / §15.5：`IOPortRange { base_port, port_count }` 设备对象（本片仅实现此一种
-/// `DeviceKind`；MMIO/DMA/IRQ 种在实现对应路径时再加）。
+/// SPEC-113 / §15：设备的授权范围。DG-7-1c 增加 MMIO 窗口；IRQ 行保留既有来源。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeviceRange {
+    IoPort { base: u16, count: u16 },
+    Mmio { base: u64, len: u64 },
+    Irq { line: u8, source: u32 },
+}
+
+/// SPEC-113 / §15：活动设备对象（种类由 [`DeviceObject::range`] 推出）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DeviceObject {
     pub id: u32,
     pub creator: u32,
-    pub base_port: u16,
-    pub port_count: u16,
-    pub irq: Option<(u8, u32)>,
+    pub range: DeviceRange,
 }
 
 impl DeviceObject {
-    /// §15.5：端口 `port` 是否落在本设备的授权区间 `[base_port, base_port + port_count)` 内。
-    /// 区间按 u32 计算，避免 `base_port + port_count` 在 u16 上回绕。
+    /// §15：设备种类（审计与能力引用共用）。
+    pub fn kind(self) -> DeviceKind {
+        match self.range {
+            DeviceRange::IoPort { .. } => DeviceKind::IoPortRange,
+            DeviceRange::Mmio { .. } => DeviceKind::MmioRegion,
+            DeviceRange::Irq { .. } => DeviceKind::InterruptLine,
+        }
+    }
+
+    /// §15.5：端口 `port` 是否落在本设备的授权区间 `[base, base + count)` 内。
+    /// 区间按 u32 计算，避免 `base + count` 在 u16 上回绕。
     pub fn covers(self, port: u16) -> bool {
-        let port = port as u32;
-        let base = self.base_port as u32;
-        self.irq.is_none() && port >= base && port < base + self.port_count as u32
+        match self.range {
+            DeviceRange::IoPort { base, count } => {
+                let port = port as u32;
+                let base = base as u32;
+                port >= base && port < base + count as u32
+            }
+            _ => false,
+        }
+    }
+
+    /// DG-7-1c：整个 `[base, base + len)` 是否落在本设备的 MMIO 窗口内。
+    pub fn covers_mmio(self, base: u64, len: u64) -> bool {
+        match self.range {
+            DeviceRange::Mmio {
+                base: window,
+                len: window_len,
+            } => {
+                len != 0
+                    && base >= window
+                    && base
+                        .checked_add(len)
+                        .is_some_and(|end| end <= window.saturating_add(window_len))
+            }
+            _ => false,
+        }
+    }
+
+    /// IRQ 设备的 `(line, source)`；其它种类返回 `None`。
+    pub fn irq(self) -> Option<(u8, u32)> {
+        match self.range {
+            DeviceRange::Irq { line, source } => Some((line, source)),
+            _ => None,
+        }
     }
 }
 
-/// SPEC-113：活动设备表（固定容量、内联）。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// DG-7-1c：设备对象存储的 arena 区段数（与其它表同一模式；host 测试并行构造多个 state）。
+#[cfg(not(test))]
+const DEVICE_REGIONS: usize = 1;
+#[cfg(test)]
+const DEVICE_REGIONS: usize = 512;
+
+/// 设备对象移出 `BootstrapState`，为 [`DeviceRange`] 与后续映射记录留空间。
+static DEVICE_ARENA: crate::arena::Arena<DeviceObject, MAX_DEVICES, DEVICE_REGIONS> =
+    crate::arena::Arena::new();
+
+/// SPEC-113：活动设备表（固定容量；条目在 [`DEVICE_ARENA`]）。
+#[derive(Clone, Copy)]
 pub struct DeviceTable {
-    pub entries: [Option<DeviceObject>; MAX_DEVICES],
-    pub count: usize,
+    slice: crate::arena::ArenaSlice,
+    count: usize,
     next_id: u64,
 }
 
+impl core::fmt::Debug for DeviceTable {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("DeviceTable")
+            .field("region", &self.slice.region())
+            .field("count", &self.count)
+            .finish()
+    }
+}
+
+impl PartialEq for DeviceTable {
+    fn eq(&self, other: &Self) -> bool {
+        self.slice == other.slice && self.count == other.count && self.next_id == other.next_id
+    }
+}
+
+impl Eq for DeviceTable {}
+
 impl DeviceTable {
-    pub const fn empty() -> Self {
+    fn empty() -> Self {
         Self {
-            entries: [None; MAX_DEVICES],
+            slice: DEVICE_ARENA.claim(),
             count: 0,
             next_id: 1,
         }
     }
 
-    pub fn find(&self, id: u32) -> Option<&DeviceObject> {
-        self.entries.iter().flatten().find(|device| device.id == id)
+    pub fn find(&self, id: u32) -> Option<DeviceObject> {
+        let mut found = None;
+        for index in 0..self.count {
+            if let Some(device) = DEVICE_ARENA.get(self.slice, index)
+                && device.id == id
+            {
+                found = Some(device);
+                break;
+            }
+        }
+        found
     }
 
     fn next_id(&self) -> Option<u32> {
@@ -3884,10 +3964,10 @@ impl DeviceTable {
     }
 
     fn insert(&mut self, device: DeviceObject) -> bool {
-        let Some(slot) = self.entries.iter_mut().find(|slot| slot.is_none()) else {
+        if self.count == MAX_DEVICES {
             return false;
-        };
-        *slot = Some(device);
+        }
+        DEVICE_ARENA.set(self.slice, self.count, Some(device));
         self.count += 1;
         self.next_id += 1;
         true
@@ -3895,14 +3975,23 @@ impl DeviceTable {
 
     /// EXO-4A / §15.8：删除活动设备对象；返回是否找到并删除。
     fn remove(&mut self, id: u32) -> bool {
-        let Some(slot) = self
-            .entries
-            .iter_mut()
-            .find(|slot| slot.is_some_and(|device| device.id == id))
-        else {
+        let mut index = None;
+        for cursor in 0..self.count {
+            if DEVICE_ARENA
+                .get(self.slice, cursor)
+                .is_some_and(|device| device.id == id)
+            {
+                index = Some(cursor);
+                break;
+            }
+        }
+        let Some(index) = index else {
             return false;
         };
-        *slot = None;
+        for shift in index..self.count - 1 {
+            DEVICE_ARENA.set(self.slice, shift, DEVICE_ARENA.get(self.slice, shift + 1));
+        }
+        DEVICE_ARENA.set(self.slice, self.count - 1, None);
         self.count = self.count.saturating_sub(1);
         true
     }
@@ -4056,6 +4145,8 @@ pub enum DeviceError {
     InvalidWidth,
     /// §15.5 构造约束：`port_count == 0`。
     EmptyRange,
+    /// DG-7-1c：MMIO 窗口非零长度、4 KiB 对齐或地址加长度溢出。
+    InvalidRange,
     Overlap,
     /// 实现层：设备表或槽位容量耗尽（§6.2 排除项）。
     CapacityExceeded,
@@ -4178,13 +4269,22 @@ pub const MAX_NS_ENTRIES: usize = 16;
 pub type Instant = u64;
 /// SPEC-082：活动 Timer 上限（§5.5；细化为固定容量表，约 8 × 32 B = 256 B 内联）。
 pub const MAX_TIMERS: usize = 8;
-/// SPEC-113 / §15.2：活动设备对象上限（细化为固定容量表，8 × 16 B 内联）。
+/// SPEC-113 / §15.2：活动设备对象上限（条目在 arena；每设备一个范围）。
 pub const MAX_DEVICES: usize = 8;
 /// SPEC-113 / §15.5：`dev_ioport_create` 铸出的根 Capability 权限集。
 pub const DEVICE_IOPORT_RIGHTS: Rights = Rights::from_rights(&[
     Right::Derive,
     Right::DevIORead,
     Right::DevIOWrite,
+    Right::DevDestroy,
+]);
+/// DG-7-1c：`dev_mmio_create` 铸出的根 Capability 权限集。
+///
+/// MMIO 使用独立读写位（`DevMMIOR`/`DevMMIOW`），不与 I/O 端口权限混用。
+pub const DEVICE_MMIO_RIGHTS: Rights = Rights::from_rights(&[
+    Right::Derive,
+    Right::DevMMIOR,
+    Right::DevMMIOW,
     Right::DevDestroy,
 ]);
 /// SPEC-082 / §10.2 成功动作 2：Timer 根 Capability 的权限集。
@@ -6593,15 +6693,78 @@ impl BootstrapState {
         if !self.devices.insert(DeviceObject {
             id,
             creator: caller,
-            base_port,
-            port_count,
-            irq: None,
+            range: DeviceRange::IoPort {
+                base: base_port,
+                count: port_count,
+            },
         }) {
             return Err(DeviceError::CapacityExceeded);
         }
         self.audit_append(AuditEvent::ObjectCreated {
             object_id: id,
             kind: ObjectKind::Device(DeviceKind::IoPortRange),
+        });
+        self.audit_append(AuditEvent::CapabilityMinted {
+            cap: handle,
+            holder: self.space_of(caller),
+        });
+        Ok(handle)
+    }
+
+    /// DG-7-1c `dev_mmio_create(base_phys, len)`：建 `MmioRegion` 设备对象并铸根
+    /// Capability（`{Derive, DevIORead, DevIOWrite, DevDestroy}`）。
+    ///
+    /// `base_phys`/`len` 须 4 KiB 对齐且非零、和不溢出；映射本身由
+    /// `SYS_DEV_MMIO_MAP`（未实现）提供，本函数只铸窗口能力。
+    pub fn dev_mmio_create(
+        &mut self,
+        caller: u32,
+        base_phys: u64,
+        len: u64,
+    ) -> Result<Handle, DeviceError> {
+        const PAGE: u64 = 4096;
+        if !self.tasks.is_live(caller) {
+            return Err(DeviceError::InvalidCaller);
+        }
+        if len == 0 {
+            return Err(DeviceError::EmptyRange);
+        }
+        if !base_phys.is_multiple_of(PAGE)
+            || !len.is_multiple_of(PAGE)
+            || base_phys.checked_add(len).is_none()
+        {
+            return Err(DeviceError::InvalidRange);
+        }
+        if self.devices.count == MAX_DEVICES {
+            return Err(DeviceError::CapacityExceeded);
+        }
+        if !self.audit_can_append(2) {
+            return Err(DeviceError::AuditFull);
+        }
+        let id = self
+            .devices
+            .next_id()
+            .ok_or(DeviceError::CapacityExceeded)?;
+        let handle = self
+            .mint_root_capability(
+                caller,
+                DEVICE_MMIO_RIGHTS,
+                ObjectRef::Device(id, DeviceKind::MmioRegion),
+            )
+            .map_err(|_| DeviceError::CapacityExceeded)?;
+        if !self.devices.insert(DeviceObject {
+            id,
+            creator: caller,
+            range: DeviceRange::Mmio {
+                base: base_phys,
+                len,
+            },
+        }) {
+            return Err(DeviceError::CapacityExceeded);
+        }
+        self.audit_append(AuditEvent::ObjectCreated {
+            object_id: id,
+            kind: ObjectKind::Device(DeviceKind::MmioRegion),
         });
         self.audit_append(AuditEvent::CapabilityMinted {
             cap: handle,
@@ -6618,13 +6781,18 @@ impl BootstrapState {
         if !self.tasks.is_live(caller) {
             return Err(DeviceError::InvalidCaller);
         }
-        if self
-            .devices
-            .entries
-            .iter()
-            .flatten()
-            .any(|d| d.irq.is_some_and(|(irq, _)| irq == line))
-        {
+        let mut line_taken = false;
+        for index in 0..self.devices.count {
+            if DEVICE_ARENA
+                .get(self.devices.slice, index)
+                .and_then(DeviceObject::irq)
+                .is_some_and(|(irq, _)| irq == line)
+            {
+                line_taken = true;
+                break;
+            }
+        }
+        if line_taken {
             return Err(DeviceError::Overlap);
         }
         let device = self
@@ -6682,9 +6850,7 @@ impl BootstrapState {
         assert!(self.devices.insert(DeviceObject {
             id: device,
             creator: caller,
-            base_port: 0,
-            port_count: 0,
-            irq: Some((line, source))
+            range: DeviceRange::Irq { line, source },
         }));
         self.audit_append(AuditEvent::ExcSourceCreated {
             source_id: source,
@@ -6707,7 +6873,7 @@ impl BootstrapState {
         let id = self.authorize_device(caller, cap, Right::DevInterruptSubscribe)?;
         self.devices
             .find(id)
-            .and_then(|d| d.irq)
+            .and_then(DeviceObject::irq)
             .map(|(line, _)| line)
             .ok_or(DeviceError::NotADevice)
     }
@@ -6811,10 +6977,8 @@ impl BootstrapState {
     /// 随后在 [`Self::authorize_device`] 得到 `DeadDevice`（可见撤销/abort 路径）。
     pub fn dev_destroy(&mut self, caller: u32, cap: Handle) -> Result<(), DeviceError> {
         let id = self.authorize_device(caller, cap, Right::DevDestroy)?;
-        if self.devices.find(id).is_none() {
-            return Err(DeviceError::DeadDevice);
-        }
-        let irq = self.devices.find(id).and_then(|d| d.irq);
+        let device = self.devices.find(id).ok_or(DeviceError::DeadDevice)?;
+        let irq = device.irq();
         if !self.audit_can_append(1 + usize::from(irq.is_some())) {
             return Err(DeviceError::AuditFull);
         }
@@ -6835,11 +6999,7 @@ impl BootstrapState {
         }
         self.audit_append(AuditEvent::ObjectDestroyed {
             object_id: id,
-            kind: ObjectKind::Device(if irq.is_some() {
-                DeviceKind::InterruptLine
-            } else {
-                DeviceKind::IoPortRange
-            }),
+            kind: ObjectKind::Device(device.kind()),
         });
         Ok(())
     }
@@ -13254,22 +13414,23 @@ pub fn irq_for_cap(cap: Handle) -> Option<u8> {
         let ObjectRef::Device(id, DeviceKind::InterruptLine) = s.target_of(cap)? else {
             return None;
         };
-        s.devices.find(id)?.irq.map(|(line, _)| line)
+        s.devices.find(id)?.irq().map(|(line, _)| line)
     })
 }
 
 pub fn irq_source(line: u8) -> Option<u32> {
     BOOTSTRAP_STATE.with(|slot| {
-        slot.as_ref()?
-            .devices
-            .entries
-            .iter()
-            .flatten()
-            .find_map(|d| {
-                d.irq
-                    .filter(|(irq, _)| *irq == line)
-                    .map(|(_, source)| source)
-            })
+        let state = slot.as_ref()?;
+        for index in 0..state.devices.count {
+            if let Some((irq, source)) = DEVICE_ARENA
+                .get(state.devices.slice, index)
+                .and_then(DeviceObject::irq)
+                && irq == line
+            {
+                return Some(source);
+            }
+        }
+        None
     })
 }
 
@@ -13281,6 +13442,14 @@ pub fn dev_ioport_create(
 ) -> Result<Handle, DeviceError> {
     BOOTSTRAP_STATE.with_mut(|slot| match slot.as_mut() {
         Some(state) => state.dev_ioport_create(caller, base_port, port_count),
+        None => Err(DeviceError::InvalidCaller),
+    })
+}
+
+/// DG-7-1c：全局 `dev_mmio_create`（§15 MMIO 窗口能力）。
+pub fn dev_mmio_create(caller: u32, base_phys: u64, len: u64) -> Result<Handle, DeviceError> {
+    BOOTSTRAP_STATE.with_mut(|slot| match slot.as_mut() {
+        Some(state) => state.dev_mmio_create(caller, base_phys, len),
         None => Err(DeviceError::InvalidCaller),
     })
 }
@@ -13794,26 +13963,26 @@ pub fn exc_subscribed(caller: u32, cap: Handle, kind: ExcKind) -> Result<u32, Ex
 mod tests {
     use super::{
         AuditError, AuditEvent, AuthError, AuthorityError, BootstrapError, BootstrapState,
-        CapabilityLocation, CapabilityPositionError, DEVICE_IOPORT_RIGHTS, DeriveError,
-        DeviceError, DropError, EXC_PAGE_FAULT_HANDLE, EXC_SOURCE_RIGHTS, EXC_SYSCALL_TRAP_HANDLE,
-        ExcError, ExcKind, ExcResumeError, GroupError, GroupOpError, Handle, IMAGE_CAP_HANDLE,
-        IMAGE_CAP_SLOT, IMAGE_RIGHTS, IMAGE_SEGMENT_ID, INIT_NAMESPACE_ID, INIT_TASK_ID,
-        INITIAL_CAP_GENERATION, INITIAL_CAPABILITY_COUNT, InitialObject, IpcError, IpcQueue,
-        KERNEL_ACTOR, LOCAL_NODE, MAX_CAPABILITIES_PER_SPACE, MAX_CAPABILITY_SLOTS, MAX_DEVICES,
-        MAX_MAPPED_PAGES_PER_SPACE, MAX_NAMESPACE_OBJECTS, MAX_QUEUED_MESSAGES_PER_SPACE,
-        MAX_SEGMENT_FRAMES, MAX_SEGMENT_FRAMES_PER_SPACE, MAX_TASKS_PER_SPACE, MemsegError,
-        NAMESPACE_CAP_HANDLE, NAMESPACE_RIGHTS, NS_ROOT_CAP_SLOT_BASE, NsError, ObjectRef,
-        PAGE_FAULT_SOURCE_ID, PLATFORM_SEGMENT_CAP_SLOT_BASE, PLATFORM_SEGMENT_COUNT,
-        PLATFORM_SEGMENT_ID_FIRST, PLATFORM_SEGMENT_ID_LAST, PLATFORM_TASK_RIGHTS,
-        PLATFORM_TASK1_CAP_HANDLE, PLATFORM_TASK2_CAP_HANDLE, Path, PendingExc, ProcessExit,
-        RECLAIM_NEGATIVE_TASK_ID, RECLAIM_WITNESS_TASK_ID, SEGMENT_ROOT_RIGHTS,
-        SERVICE_STACK_CAP_SLOT, SYSCALL_TRAP_SOURCE_ID, SegmentFrames, SegmentObject,
-        TASK_CAP_HANDLE, TASK_RIGHTS, TASK2_SELF_CAP_HANDLE, TASK2_SEND_CAP_HANDLE, TIMER_RIGHTS,
-        TaskError, TaskKind, TaskStatus, ThreadError, TimerCancelOutcome, TimerCancelReason,
-        TimerError, TimerState, USER_IPC_CAP_SLOT_BASE, USER_SEGMENT_ID_FIRST, VspaceEntry,
-        Wait4Error, Wait4Outcome, WaitError, WaitOutcome, WaitResultCode, create_snapshot,
-        create_state, entry_in_image, platform_segment_cap_handle, platform_segment_cap_slot,
-        platform_segment_is_direct,
+        CapabilityLocation, CapabilityPositionError, DEVICE_IOPORT_RIGHTS, DEVICE_MMIO_RIGHTS,
+        DeriveError, DeviceError, DeviceRange, DropError, EXC_PAGE_FAULT_HANDLE, EXC_SOURCE_RIGHTS,
+        EXC_SYSCALL_TRAP_HANDLE, ExcError, ExcKind, ExcResumeError, GroupError, GroupOpError,
+        Handle, IMAGE_CAP_HANDLE, IMAGE_CAP_SLOT, IMAGE_RIGHTS, IMAGE_SEGMENT_ID,
+        INIT_NAMESPACE_ID, INIT_TASK_ID, INITIAL_CAP_GENERATION, INITIAL_CAPABILITY_COUNT,
+        InitialObject, IpcError, IpcQueue, KERNEL_ACTOR, LOCAL_NODE, MAX_CAPABILITIES_PER_SPACE,
+        MAX_CAPABILITY_SLOTS, MAX_DEVICES, MAX_MAPPED_PAGES_PER_SPACE, MAX_NAMESPACE_OBJECTS,
+        MAX_QUEUED_MESSAGES_PER_SPACE, MAX_SEGMENT_FRAMES, MAX_SEGMENT_FRAMES_PER_SPACE,
+        MAX_TASKS_PER_SPACE, MemsegError, NAMESPACE_CAP_HANDLE, NAMESPACE_RIGHTS,
+        NS_ROOT_CAP_SLOT_BASE, NsError, ObjectRef, PAGE_FAULT_SOURCE_ID,
+        PLATFORM_SEGMENT_CAP_SLOT_BASE, PLATFORM_SEGMENT_COUNT, PLATFORM_SEGMENT_ID_FIRST,
+        PLATFORM_SEGMENT_ID_LAST, PLATFORM_TASK_RIGHTS, PLATFORM_TASK1_CAP_HANDLE,
+        PLATFORM_TASK2_CAP_HANDLE, Path, PendingExc, ProcessExit, RECLAIM_NEGATIVE_TASK_ID,
+        RECLAIM_WITNESS_TASK_ID, SEGMENT_ROOT_RIGHTS, SERVICE_STACK_CAP_SLOT,
+        SYSCALL_TRAP_SOURCE_ID, SegmentFrames, SegmentObject, TASK_CAP_HANDLE, TASK_RIGHTS,
+        TASK2_SELF_CAP_HANDLE, TASK2_SEND_CAP_HANDLE, TIMER_RIGHTS, TaskError, TaskKind,
+        TaskStatus, ThreadError, TimerCancelOutcome, TimerCancelReason, TimerError, TimerState,
+        USER_IPC_CAP_SLOT_BASE, USER_SEGMENT_ID_FIRST, VspaceEntry, Wait4Error, Wait4Outcome,
+        WaitError, WaitOutcome, WaitResultCode, create_snapshot, create_state, entry_in_image,
+        platform_segment_cap_handle, platform_segment_cap_slot, platform_segment_is_direct,
     };
     use super::{MANAGER_TASK_RIGHTS, WAIT_RIGHTS};
     use crate::mem::FrameInventory;
@@ -19427,11 +19596,61 @@ mod tests {
         let target = state.target_of(handle).expect("root cap resolves");
         assert_eq!(target.kind(), ObjectKind::Device(DeviceKind::IoPortRange));
         let device = state.devices.find(target.id()).expect("device is live");
-        assert_eq!((device.base_port, device.port_count), (0x3f8, 8));
+        assert_eq!(
+            device.range,
+            DeviceRange::IoPort {
+                base: 0x3f8,
+                count: 8
+            }
+        );
         assert!(device.covers(0x3f8) && device.covers(0x3ff));
         assert!(!device.covers(0x3f7) && !device.covers(0x400));
         // §15.5：根 cap 权限恰为 {Derive, DevIORead, DevIOWrite, DevDestroy}。
         assert_eq!(state.rights_of(handle), Some(DEVICE_IOPORT_RIGHTS));
+    }
+
+    #[test]
+    fn dev_mmio_create_mints_a_page_aligned_window_and_rejects_bad_ranges() {
+        let mut state = fresh_state();
+        let handle = state
+            .dev_mmio_create(INIT_TASK_ID, 0xfe00_0000, 0x2000)
+            .expect("mmio window created");
+        let target = state.target_of(handle).expect("root cap resolves");
+        assert_eq!(target.kind(), ObjectKind::Device(DeviceKind::MmioRegion));
+        let device = state.devices.find(target.id()).expect("device is live");
+        assert_eq!(
+            device.range,
+            DeviceRange::Mmio {
+                base: 0xfe00_0000,
+                len: 0x2000
+            }
+        );
+        assert!(device.covers_mmio(0xfe00_0000, 0x2000));
+        assert!(device.covers_mmio(0xfe00_1000, 0x1000));
+        assert!(!device.covers_mmio(0xfe00_0000, 0x2001));
+        assert!(!device.covers_mmio(0xfe00_1000, 0x1001));
+        assert!(!device.covers_mmio(0xfe00_2000, 0x1000));
+        assert!(!device.covers_mmio(0xfe00_0000, 0));
+        // 端口路径不得把 MMIO 窗口当作 I/O 区间。
+        assert!(!device.covers(0x0));
+        assert_eq!(state.rights_of(handle), Some(DEVICE_MMIO_RIGHTS));
+
+        assert_eq!(
+            state.dev_mmio_create(INIT_TASK_ID, 0xfe00_0000, 0),
+            Err(DeviceError::EmptyRange)
+        );
+        assert_eq!(
+            state.dev_mmio_create(INIT_TASK_ID, 0xfe00_0800, 0x1000),
+            Err(DeviceError::InvalidRange)
+        );
+        assert_eq!(
+            state.dev_mmio_create(INIT_TASK_ID, 0xfe00_0000, 0x800),
+            Err(DeviceError::InvalidRange)
+        );
+        assert_eq!(
+            state.dev_mmio_create(INIT_TASK_ID, u64::MAX - 0xfff, 0x2000),
+            Err(DeviceError::InvalidRange)
+        );
     }
 
     #[test]

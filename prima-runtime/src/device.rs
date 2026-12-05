@@ -54,6 +54,15 @@ impl<T: SyscallTransport> Runtime<T> {
         Capability::from_raw(raw)
     }
 
+    /// DG-7-1c：铸造一个覆盖 `[base_phys, base_phys + len)` 的 `MmioRegion` 设备 Capability。
+    ///
+    /// `base_phys`/`len` 须 4 KiB 对齐且非零；本片只铸能力，映射（`SYS_DEV_MMIO_MAP`）
+    /// 尚未实现。
+    pub fn dev_mmio_create(&self, base_phys: u64, len: u64) -> Result<Capability> {
+        let raw = self.call(syscall::DEV_MMIO_CREATE, [base_phys, len, 0, 0, 0, 0])?;
+        Capability::from_raw(raw)
+    }
+
     /// §15.5：向 `cap` 授权区间内的 `port` 写一字节（内核代执行 `outb`）。区间外返回 `Denied`/`InvalidInput`。
     pub fn dev_ioport_out(&self, cap: Capability, port: u16, value: u8) -> Result<()> {
         self.call_unit(

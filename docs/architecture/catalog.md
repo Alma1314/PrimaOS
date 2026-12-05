@@ -97,7 +97,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（341）
+## report（342）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -440,6 +440,7 @@
 | [DG-7-1b-1：授权 PCI 端口配置、枚举与资源登记（host 片）](../superpowers/reports/2026-12-04-dg7-pci-port-host.md) | current | `docs/superpowers/reports/2026-12-04-dg7-pci-port-host.md` |
 | [文档索引去重与跨层主题补齐](../superpowers/reports/2026-12-04-documentation-routing-cleanup.md) | historical | `docs/superpowers/reports/2026-12-04-documentation-routing-cleanup.md` |
 | [阶段 7 实现审查：恢复会话准入、WAL 身份与 PCI 失败清理](../superpowers/reports/2026-12-04-stage7-implementation-review.md) | historical | `docs/superpowers/reports/2026-12-04-stage7-implementation-review.md` |
+| [DG-7-1c-a：设备范围判别与 MMIO 窗口能力](../superpowers/reports/2026-12-05-dg7-mmio-capability.md) | current | `docs/superpowers/reports/2026-12-05-dg7-mmio-capability.md` |
 | [DG-7-1b：授权 PCI 配置端口的真实 QEMU 枚举](../superpowers/reports/2026-12-05-dg7-pci-qemu-enum.md) | current | `docs/superpowers/reports/2026-12-05-dg7-pci-qemu-enum.md` |
 | [DG-7-1b-3：真实 QEMU BAR 的资源登记与窗口归属](../superpowers/reports/2026-12-05-dg7-pci-registry-qemu.md) | current | `docs/superpowers/reports/2026-12-05-dg7-pci-registry-qemu.md` |
 
@@ -452,7 +453,7 @@
 | [musl 静态移植：调用边界、fd 控制与可重放构建](../superpowers/specs/2026-10-24-musl-port-boundary-design.md) | current | `docs/superpowers/specs/2026-10-24-musl-port-boundary-design.md` |
 | [原生运行时与服务：握手和分片事务边界](../superpowers/specs/2026-10-24-native-runtime-service-design.md) | current | `docs/superpowers/specs/2026-10-24-native-runtime-service-design.md` |
 
-## specification（131）
+## specification（132）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -587,6 +588,7 @@
 | [DG-6-0：进程、线程与装载事务契约](../superpowers/specs/2026-12-04-dg6-process-transactions.md) | current | `docs/superpowers/specs/2026-12-04-dg6-process-transactions.md` |
 | [DG-7-0：设备公共契约](../superpowers/specs/2026-12-04-dg7-device-contract.md) | current | `docs/superpowers/specs/2026-12-04-dg7-device-contract.md` |
 | [DRV-0：设备测试平台与协议输入冻结](../superpowers/specs/2026-12-04-drv0-platform.md) | current | `docs/superpowers/specs/2026-12-04-drv0-platform.md` |
+| [DG-7-1c：MMIO 窗口授权与受限映射](../superpowers/specs/2026-12-05-dg7-mmio-authorization.md) | current | `docs/superpowers/specs/2026-12-05-dg7-mmio-authorization.md` |
 
 ## template（4）
 
