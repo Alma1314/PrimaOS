@@ -1,10 +1,11 @@
-//! DG-7-3：virtio 分裂队列的受限单缓冲提交与完成校验。
+//! DG-7-3：virtio 分裂队列的受限提交（单描述符与 NEXT 链）与完成校验。
 //!
-//! 只支持队列 0、单描述符请求（无 NEXT 链）与最多 [`MAX_TRACKED_DESCRIPTORS`]
-//! 个描述符的队列。驱动侧负责：
+//! 只支持队列 0 与最多 [`MAX_TRACKED_DESCRIPTORS`] 个描述符的队列。驱动侧负责：
 //!
 //! - 描述符槽在其 used 完成被消费前不得复用（队列满返回 [`crate::Error::Again`]）；
-//! - used 环的 id/len 必须落在已提交描述符范围内，否则 [`crate::Error::InvalidResponse`]；
+//! - 链由头描述符的 `next` 逐级连接，环回按 `% size`；完成只认头下标并释放整条链，
+//!   中间槽或非法链返回 [`crate::Error::InvalidResponse`]；
+//! - used 环的 id/len 必须落在已提交描述符范围内，`len` 不得超过整条链的容量；
 //! - 发布 avail idx 前 release fence，读取 completed 后 acquire fence。
 
 use crate::{Error, Result, SyscallTransport, transport::Runtime};
@@ -16,6 +17,7 @@ const COMMON_QUEUE_ENABLE: u64 = 0x1c;
 const COMMON_QUEUE_DESC: u64 = 0x20;
 const COMMON_QUEUE_AVAIL: u64 = 0x28;
 const COMMON_QUEUE_USED: u64 = 0x30;
+const DESC_NEXT: u16 = 1;
 const DESC_WRITE: u16 = 2;
 
 /// 本实现跟踪的最大描述符数（含空闲槽位检查）。
@@ -46,8 +48,12 @@ pub struct VirtQueue {
     used_phys: u64,
     avail_idx: u16,
     used_seen: u16,
+    /// 下一次链分配的描述符游标（按 `% size` 前进）。
+    next_desc: u16,
     generation: u32,
     in_use: [bool; MAX_TRACKED_DESCRIPTORS],
+    /// 头描述符 → 链长度；中间描述符为 0。完成只认非零项。
+    chain_len: [u8; MAX_TRACKED_DESCRIPTORS],
 }
 
 impl VirtQueue {
@@ -88,8 +94,10 @@ impl VirtQueue {
             used_phys,
             avail_idx: 0,
             used_seen: 0,
+            next_desc: 0,
             generation: 1,
             in_use: [false; MAX_TRACKED_DESCRIPTORS],
+            chain_len: [0; MAX_TRACKED_DESCRIPTORS],
         })
     }
 
@@ -107,8 +115,10 @@ impl VirtQueue {
     /// 调用前设备必须已停止（`device_status = 0`）；复位后须 [`Self::reprogram`]。
     pub fn reset<T: SyscallTransport>(&mut self, runtime: &Runtime<T>) -> Result<()> {
         self.in_use = [false; MAX_TRACKED_DESCRIPTORS];
+        self.chain_len = [0; MAX_TRACKED_DESCRIPTORS];
         self.avail_idx = 0;
         self.used_seen = 0;
+        self.next_desc = 0;
         self.generation = self.generation.wrapping_add(1).max(1);
         runtime.write_user_u16(self.avail_va + 2, 0)?;
         runtime.write_user_u16(self.used_va + 2, 0)?;
@@ -132,20 +142,22 @@ impl VirtQueue {
         runtime.write_user_u16(self.common_va + COMMON_QUEUE_ENABLE, 1)
     }
 
-    /// 下一次 `submit` 将使用的描述符槽位（供调用者准备该槽的数据地址）。
+    /// 下一次 `submit`/`submit_chain` 将使用的描述符槽位。
     pub fn next_slot(&self) -> u16 {
-        self.avail_idx % self.size
+        self.next_desc
     }
 
-    /// 队列可再接受的请求数。
+    /// 从当前游标起最长的连续空闲描述符数（单次可提交的最大链长）。
     pub fn available(&self) -> u16 {
-        u16::try_from(
-            self.in_use[..usize::from(self.size)]
-                .iter()
-                .filter(|in_use| !**in_use)
-                .count(),
-        )
-        .unwrap_or(0)
+        let mut count = 0u16;
+        while count < self.size {
+            let slot = (self.next_desc + count) % self.size;
+            if self.in_use[usize::from(slot)] {
+                break;
+            }
+            count += 1;
+        }
+        count
     }
 
     /// 通知设备处理队列 0。
@@ -162,31 +174,67 @@ impl VirtQueue {
         device_addr: u64,
         len: u32,
     ) -> Result<u16> {
-        if len == 0 {
+        self.submit_chain(runtime, &[(device_addr, len)])
+    }
+
+    /// 提交一条由 `WRITE` 描述符组成的链（`next` 按 `% size` 环回）。
+    ///
+    /// 整条链要么整体分配、要么返回 [`Error::Again`]（不部分写入）。返回头描述符；
+    /// used 完成只认头下标，并释放整条链。
+    pub fn submit_chain<T: SyscallTransport>(
+        &mut self,
+        runtime: &Runtime<T>,
+        segments: &[(u64, u32)],
+    ) -> Result<u16> {
+        let count = segments.len();
+        if count == 0 || count > usize::from(self.size) || segments.iter().any(|&(_, len)| len == 0)
+        {
             return Err(Error::InvalidInput);
         }
-        let slot = self.next_slot();
-        if self.in_use[usize::from(slot)] {
-            return Err(Error::Again);
+        let head = self.next_desc;
+        for offset in 0..count {
+            let slot = (head + offset as u16) % self.size;
+            if self.in_use[usize::from(slot)] {
+                return Err(Error::Again);
+            }
         }
-        let mut descriptor = [0u8; 16];
-        descriptor[0..8].copy_from_slice(&device_addr.to_le_bytes());
-        descriptor[8..12].copy_from_slice(&len.to_le_bytes());
-        descriptor[12..14].copy_from_slice(&DESC_WRITE.to_le_bytes());
-        runtime.write_user_bytes(self.desc_va + u64::from(slot) * 16, &descriptor)?;
-        runtime.write_user_bytes(self.avail_va + 4 + u64::from(slot) * 2, &slot.to_le_bytes())?;
-        self.in_use[usize::from(slot)] = true;
+        // 先写描述符，再标记占用；分配成功后发布 avail 项。
+        for (index, &(address, len)) in segments.iter().enumerate() {
+            let slot = (head + index as u16) % self.size;
+            let mut descriptor = [0u8; 16];
+            descriptor[0..8].copy_from_slice(&address.to_le_bytes());
+            descriptor[8..12].copy_from_slice(&len.to_le_bytes());
+            let last = index + 1 == count;
+            let flags = if last {
+                DESC_WRITE
+            } else {
+                DESC_WRITE | DESC_NEXT
+            };
+            descriptor[12..14].copy_from_slice(&flags.to_le_bytes());
+            if !last {
+                descriptor[14..16].copy_from_slice(&((slot + 1) % self.size).to_le_bytes());
+            }
+            runtime.write_user_bytes(self.desc_va + u64::from(slot) * 16, &descriptor)?;
+        }
+        for offset in 0..count {
+            let slot = (head + offset as u16) % self.size;
+            self.in_use[usize::from(slot)] = true;
+        }
+        self.chain_len[usize::from(head)] = count as u8;
+        let ring = self.avail_idx % self.size;
+        runtime.write_user_bytes(self.avail_va + 4 + u64::from(ring) * 2, &head.to_le_bytes())?;
         let next = self.avail_idx.wrapping_add(1);
         fence(Ordering::Release);
         runtime.write_user_u16(self.avail_va + 2, next)?;
         self.avail_idx = next;
-        Ok(slot)
+        self.next_desc = (head + count as u16) % self.size;
+        Ok(head)
     }
 
     /// 读取一条完成；无新完成返回 `Ok(None)`。
     ///
-    /// `id` 超出队列、描述符未提交、重复完成或 `len` 超过描述符长度都返回
-    /// [`Error::InvalidResponse`]，且不推进已消费计数。
+    /// `id` 超出队列、不是链头、链内连接非法/环回、重复完成或 `len` 超过整条链
+    /// 容量都返回 [`Error::InvalidResponse`]，且不推进已消费计数。
     pub fn poll<T: SyscallTransport>(
         &mut self,
         runtime: &Runtime<T>,
@@ -208,14 +256,41 @@ impl VirtQueue {
             return Err(Error::InvalidResponse);
         }
         let id = id as u16;
-        if !self.in_use[usize::from(id)] {
+        let chain = usize::from(self.chain_len[usize::from(id)]);
+        if chain == 0 || !self.in_use[usize::from(id)] {
             return Err(Error::InvalidResponse);
         }
-        let descriptor_len = runtime.read_user_u32(self.desc_va + u64::from(id) * 16 + 8)?;
-        if len > descriptor_len {
+        let mut slots = [0u16; MAX_TRACKED_DESCRIPTORS];
+        let mut cursor = id;
+        let mut seen = 0u64;
+        let mut total = 0u64;
+        for (step, slots_at) in slots.iter_mut().take(chain).enumerate() {
+            let bit = 1u64 << cursor;
+            if !self.in_use[usize::from(cursor)] || seen & bit != 0 {
+                return Err(Error::InvalidResponse);
+            }
+            seen |= bit;
+            *slots_at = cursor;
+            let tail = runtime.read_user_u32(self.desc_va + u64::from(cursor) * 16 + 8)?;
+            total += u64::from(tail);
+            let flags_next = runtime.read_user_u32(self.desc_va + u64::from(cursor) * 16 + 12)?;
+            let flags = flags_next as u16;
+            let next = (flags_next >> 16) as u16;
+            let last = step + 1 == chain;
+            if (flags & DESC_NEXT != 0) == last || next >= self.size {
+                return Err(Error::InvalidResponse);
+            }
+            if !last {
+                cursor = next;
+            }
+        }
+        if u64::from(len) > total {
             return Err(Error::InvalidResponse);
         }
-        self.in_use[usize::from(id)] = false;
+        for &slot in &slots[..chain] {
+            self.in_use[usize::from(slot)] = false;
+        }
+        self.chain_len[usize::from(id)] = 0;
         self.used_seen = self.used_seen.wrapping_add(1);
         Ok(Some(Completion { id, len }))
     }
@@ -314,6 +389,140 @@ mod tests {
             queue.poll(&runtime).unwrap(),
             Some(Completion { id: 0, len: 16 })
         );
+    }
+
+    #[test]
+    fn descriptor_chain_completes_as_one_request_and_releases_every_slot() {
+        let runtime = Runtime::new(Never);
+        let mut page = Page([0u8; 4096]);
+        let base = page.0.as_mut_ptr() as u64;
+        let (desc, avail, used, common, notify) =
+            (base, base + 0x400, base + 0x800, base + 0xc00, base + 0xd00);
+        runtime
+            .write_user_u16(common + COMMON_QUEUE_SIZE, 4)
+            .unwrap();
+        let mut queue = VirtQueue::new(
+            &runtime, common, notify, desc, 0x1000, avail, 0x2000, used, 0x3000,
+        )
+        .unwrap();
+        let head = queue
+            .submit_chain(&runtime, &[(0x5000, 8), (0x6000, 8)])
+            .unwrap();
+        assert_eq!(head, 0);
+        assert_eq!(queue.next_slot(), 2);
+        assert_eq!(queue.available(), 2);
+
+        // 完成一条链：len 是整条链写入总量，一次释放头与后续槽。
+        runtime.write_user_u32(used + 4, 0).unwrap();
+        runtime.write_user_u32(used + 8, 16).unwrap();
+        runtime.write_user_u16(used + 2, 1).unwrap();
+        assert_eq!(
+            queue.poll(&runtime).unwrap(),
+            Some(Completion { id: 0, len: 16 })
+        );
+        // 游标在 2；4 个槽全部空闲时环回后仍连续可分配。
+        assert_eq!(queue.available(), 4);
+
+        // 中间描述符作为完成 id 必须被拒绝，且不消费。
+        let head = queue
+            .submit_chain(&runtime, &[(0x7000, 8), (0x8000, 8)])
+            .unwrap();
+        assert_eq!(head, 2);
+        runtime.write_user_u32(used + 12, 3).unwrap();
+        runtime.write_user_u32(used + 16, 8).unwrap();
+        runtime.write_user_u16(used + 2, 2).unwrap();
+        assert_eq!(queue.poll(&runtime), Err(Error::InvalidResponse));
+        // 头描述符完成后整条链释放。
+        runtime.write_user_u32(used + 12, 2).unwrap();
+        runtime.write_user_u32(used + 16, 16).unwrap();
+        assert_eq!(
+            queue.poll(&runtime).unwrap(),
+            Some(Completion { id: 2, len: 16 })
+        );
+        assert_eq!(queue.available(), 4);
+    }
+
+    #[test]
+    fn descriptor_chains_wrap_reject_bad_links_and_never_partially_allocate() {
+        let runtime = Runtime::new(Never);
+        let mut page = Page([0u8; 4096]);
+        let base = page.0.as_mut_ptr() as u64;
+        let (desc, avail, used, common, notify) =
+            (base, base + 0x400, base + 0x800, base + 0xc00, base + 0xd00);
+        runtime
+            .write_user_u16(common + COMMON_QUEUE_SIZE, 4)
+            .unwrap();
+        let mut queue = VirtQueue::new(
+            &runtime, common, notify, desc, 0x1000, avail, 0x2000, used, 0x3000,
+        )
+        .unwrap();
+        // 单请求推进游标到 3，链跨过环尾（3 → 0）。
+        for index in 0..3u32 {
+            assert_eq!(
+                queue
+                    .submit(&runtime, 0x5000 + u64::from(index), 8)
+                    .unwrap(),
+                index as u16
+            );
+            let ring = index as u16;
+            runtime
+                .write_user_u32(used + 4 + u64::from(ring) * 8, index)
+                .unwrap();
+            runtime
+                .write_user_u32(used + 8 + u64::from(ring) * 8, 8)
+                .unwrap();
+            runtime.write_user_u16(used + 2, ring + 1).unwrap();
+            assert!(queue.poll(&runtime).unwrap().is_some());
+        }
+        assert_eq!(queue.next_slot(), 3);
+        let head = queue
+            .submit_chain(&runtime, &[(0x9000, 8), (0xa000, 8)])
+            .unwrap();
+        assert_eq!(head, 3);
+        runtime.write_user_u32(used + 28, 3).unwrap();
+        runtime.write_user_u32(used + 32, 16).unwrap();
+        runtime.write_user_u16(used + 2, 4).unwrap();
+        assert_eq!(
+            queue.poll(&runtime).unwrap(),
+            Some(Completion { id: 3, len: 16 })
+        );
+
+        // 环回后的链：游标 1，占 1,2；坏连接（next 指向自身）必须拒绝。
+        let head = queue
+            .submit_chain(&runtime, &[(0xb000, 8), (0xc000, 8)])
+            .unwrap();
+        assert_eq!(head, 1);
+        runtime.write_user_u16(desc + 16 + 14, head).unwrap();
+        // used_seen = 4 → 环形位置 0。
+        runtime.write_user_u32(used + 4, u32::from(head)).unwrap();
+        runtime.write_user_u32(used + 8, 16).unwrap();
+        runtime.write_user_u16(used + 2, 5).unwrap();
+        assert_eq!(queue.poll(&runtime), Err(Error::InvalidResponse));
+
+        // 修复连接后，超容量 len 被拒绝；随后合法完成可释放链。
+        runtime.write_user_u16(desc + 16 + 14, 2).unwrap();
+        runtime.write_user_u32(used + 8, 17).unwrap();
+        assert_eq!(queue.poll(&runtime), Err(Error::InvalidResponse));
+        runtime.write_user_u32(used + 8, 16).unwrap();
+        assert_eq!(
+            queue.poll(&runtime).unwrap(),
+            Some(Completion { id: 1, len: 16 })
+        );
+
+        // 部分冲突的链必须整体返回 Again，不改游标、不写描述符。
+        let head = queue
+            .submit_chain(&runtime, &[(0xd000, 8), (0xe000, 8), (0xf000, 8)])
+            .unwrap();
+        assert_eq!(head, 3);
+        assert_eq!(queue.next_slot(), 2);
+        let slot_two = runtime.read_user_u32(desc + 2 * 16).unwrap();
+        // 游标 2；下一个两槽链是 2,3，而槽 3 在途。
+        assert_eq!(
+            queue.submit_chain(&runtime, &[(0x1000, 8), (0x2000, 8)]),
+            Err(Error::Again)
+        );
+        assert_eq!(queue.next_slot(), 2);
+        assert_eq!(runtime.read_user_u32(desc + 2 * 16).unwrap(), slot_two);
     }
 
     #[test]

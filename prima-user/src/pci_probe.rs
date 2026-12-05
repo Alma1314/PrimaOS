@@ -350,6 +350,13 @@ pub fn run<T: SyscallTransport>(runtime: &Runtime<T>) {
         line.byte(if rng.resumed { b'1' } else { b'0' });
         line.end();
         line.send(runtime, serial);
+        let mut line = Line::new();
+        line.text(b"PCI|chain=");
+        line.byte(if rng.chain_ok { b'1' } else { b'0' });
+        line.text(b";clen=");
+        line.dec(u64::from(rng.chain_len));
+        line.end();
+        line.send(runtime, serial);
     }
 
     // DG-7-2d：IRQ 观测接口 smoke（line 11 只建对象，不触发投递）。
@@ -513,6 +520,9 @@ struct RngWitness {
     reset_ok: bool,
     stale_rejected: bool,
     resumed: bool,
+    /// DG-7-3b：双描述符链的完成与写入总长。
+    chain_ok: bool,
+    chain_len: u32,
 }
 
 /// DG-7-4a：复位后重新协商 `VIRTIO_F_VERSION_1`，返回 `FEATURES_OK` 是否成立。
@@ -625,6 +635,8 @@ fn virtio_rng<T: SyscallTransport>(
         reset_ok: false,
         stale_rejected: false,
         resumed: false,
+        chain_ok: false,
+        chain_len: 0,
     };
     // 设备 DMA 需要 MEM + BUS MASTER。
     let mut cfg = PortPciConfig::new(runtime, config, address);
@@ -795,6 +807,27 @@ fn virtio_rng<T: SyscallTransport>(
                                 }
                             }
                         }
+                    }
+
+                    // DG-7-3b：两个 8 字节 WRITE 描述符组成的链，一次请求跨两槽。
+                    // used.len 必须是整条链的写入总量；头下标完成后两槽一并释放。
+                    let head = queue.next_slot();
+                    let second = (head + 1) % queue.size();
+                    let half = RNG_LEN / 2;
+                    if queue
+                        .submit_chain(
+                            runtime,
+                            &[
+                                (data_phys + u64::from(head) * u64::from(RNG_LEN), half),
+                                (data_phys + u64::from(second) * u64::from(RNG_LEN), half),
+                            ],
+                        )
+                        .is_ok()
+                        && queue.notify(runtime).is_ok()
+                        && let PollOutcome::Done(completion) = poll_completion(runtime, &mut queue)
+                    {
+                        witness.chain_ok = completion.id == head && completion.len == RNG_LEN;
+                        witness.chain_len = completion.len;
                     }
                 }
             }

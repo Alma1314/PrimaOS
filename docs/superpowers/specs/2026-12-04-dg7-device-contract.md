@@ -122,7 +122,7 @@ virtio-blk/net/rng/gpu/input 的协议子集仍由 DRV-1–7 各自冻结。
 | DG-7-1c-d 窗口创建授权（已交付） | I/O/MMIO/IRQ 窗口铸造按执行体来源限定为 boot 服务映像；fork/线程/exec 不继承；管理器继续向驱动分派窗口 Capability | 1c-a |
 | DG-7-1 PCI/BAR 与 MMIO 授权 | 枚举、资源登记、受限映射与非法访问拒绝 | DG-7-1a、DG-7-1b-1/2、DRV-0、DRV-1 |
 | DG-7-2 IRQ 与 DMA 归属 | 中断通知、IOMMU 域/弹跳、静默与回收顺序 | DRV-1 |
-| DG-7-3 队列与传输校验（部分） | `VirtQueue` 单描述符队列 0：槽位复用/完成范围/背压、release/acquire fence；QEMU 8 槽填满与复用两槽。描述符链、非法完成注入与队列重置未做 | DRV-2 |
+| DG-7-3 队列与传输校验（部分） | `VirtQueue` 队列 0：槽位复用/完成范围/背压、release/acquire fence；QEMU 8 槽填满与复用两槽。DG-7-3b：`NEXT` 链（连续分配、环回、仅头完成、整链长度校验与释放），QEMU `virtio-rng` 双描述符链 `len=16`（[报告](../reports/2026-12-05-dg7-virtqueue-chain.md)）。设备可读描述符、间接描述符、多队列与真实非法完成注入未做 | DRV-2 |
 | DG-7-4 重置与错误（部分） | 设备复位 → 队列 reset/代次递增/reprogram → 重新协商；旧代次完成拒绝与新请求恢复；真实复位竞争与超时状态机未做 | DRV-2/3 |
 | DG-7-5 崩溃与恢复矩阵（部分） | DG-7-5a：异常源单调 id 与空槽复用，IRQ 线销毁后可重绑且旧句柄不复活；窗口与 DMA 重绑见证（[报告](../reports/2026-12-05-dg7-rebind.md)）。驱动真实崩溃、在途 DMA 与 DRV-8 集成未做 | DG-5、DRV-8 |
 | DG-7-6 报告 | 命令、结果、失败与无 IOMMU 等限制 | 各实现片 |

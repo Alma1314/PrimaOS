@@ -360,6 +360,7 @@ fn run() -> Result<(), String> {
                     "PCI|rng=1;rq=8;rlen=16;rok=1",
                     "PCI|vq=10;vfull=1;vbad=0",
                     "PCI|rst=1;rbad=1;reok=1",
+                    "PCI|chain=1;clen=16",
                     "PCI|irq=1;irqdrop=0;irqstorm=0",
                     "PCI|rbind=1;stale=1;irqrb=1;depoch=1",
                     "PCI|deny=1",
