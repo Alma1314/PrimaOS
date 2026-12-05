@@ -21217,3 +21217,30 @@ mod tests {
 #[cfg(test)]
 #[path = "handle_table_tests.rs"]
 mod handle_table_tests;
+
+#[cfg(test)]
+mod quota_mapping_tests {
+    use super::{
+        AUDIT_DOMAIN_LIMIT, AUDIT_KERNEL_RESERVE, MAX_AUDIT_EVENTS, MAX_CAPABILITIES_PER_SPACE,
+        MAX_MAPPED_PAGES_PER_SPACE, MAX_MESSAGES, MAX_QUEUED_MESSAGES_PER_SPACE,
+        MAX_SEGMENT_FRAMES_PER_SPACE, MAX_TASKS_PER_SPACE,
+    };
+    use crate::frames::{MAX_TABLE_FRAMES, MAX_TABLE_FRAMES_PER_SPACE, MAX_TABLE_ROOTS};
+
+    /// Pins the production limits to the values recorded in the formal mapping.
+    #[test]
+    fn quota_limits_match_formal_mapping() {
+        assert_eq!(MAX_TASKS_PER_SPACE, 8);
+        assert_eq!(MAX_CAPABILITIES_PER_SPACE, 64);
+        assert_eq!(MAX_MAPPED_PAGES_PER_SPACE, 1536);
+        assert_eq!(MAX_SEGMENT_FRAMES_PER_SPACE, 1536);
+        assert_eq!(MAX_QUEUED_MESSAGES_PER_SPACE, 16);
+        assert_eq!(MAX_MESSAGES, 32);
+        assert_eq!(MAX_TABLE_FRAMES_PER_SPACE, 128);
+        assert_eq!(MAX_TABLE_FRAMES, 256);
+        assert_eq!(MAX_TABLE_ROOTS, 64);
+        assert_eq!(MAX_AUDIT_EVENTS, 16384);
+        assert_eq!(AUDIT_KERNEL_RESERVE, 1024);
+        assert_eq!(AUDIT_DOMAIN_LIMIT, 14336);
+    }
+}

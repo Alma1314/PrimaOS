@@ -743,6 +743,12 @@ elan run leanprover/lean4:v4.35.0 lake env lean Checks/Quota.lean
 无 `Classical.choice`、`sorryAx` 或 native 求值。`#eval` 覆盖合法准入/释放/转移、
 域上限拒绝、全局上限拒绝、同域拒绝、转移超额与越界索引。
 
+生产常量锚（`kernel/src/bootstrap.rs`、`kernel/src/frames.rs`，由 host 测试
+`bootstrap::quota_mapping_tests::quota_limits_match_formal_mapping` 钉住）：
+Task/空间 8、Capability/空间 64、映射页/空间 1536、段帧/空间 1536、IPC 队列/空间 16、
+IPC 全局 32、页表帧/空间 128/全局 256、表根 64、审计全局 16384/内核保留 1024/
+单域 14336。这些是数值锚，不是字段或操作的精化证明。
+
 边界：不建模并发、审计追加语义、CPU/设备/磁盘/网络计量或具体内核字段；
 `used` 列表长度也不与真实能力空间表绑定。
 本切片不关闭 DG-3/G7。
