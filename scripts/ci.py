@@ -67,6 +67,7 @@ def commands(group, root=ROOT):
                 step(['python3', 'libos/linux/musl/test_port.py']),
                 step(['python3', 'scripts/test_posix_std.py']),
                 step(['python3', 'scripts/test_ci.py']),
+                step(['python3', 'scripts/test_bench_stats.py']),
                 step(['python3', 'scripts/test_package_evidence.py']),
                 step(['python3', 'scripts/test_package_cargo_materials.py'])]
     if group == 'lint':

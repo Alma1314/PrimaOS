@@ -152,6 +152,10 @@ class EvidenceTests(unittest.TestCase):
         network.assert_not_called()
         self.assertEqual(cached.read_bytes(), b'corrupt')
 
+    def test_host_group_runs_benchmark_stats_tests(self):
+        commands = [' '.join(item['argv']) for item in ci.commands('host', self.root)]
+        self.assertTrue(any(command.endswith('scripts/test_bench_stats.py') for command in commands))
+
     def test_formal_group_builds_and_audits_quota_checks(self):
         lock = self.root / 'lean/refinement/toolchain.lock.json'
         lock.parent.mkdir(parents=True)
