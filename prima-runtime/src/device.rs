@@ -16,6 +16,13 @@ pub use pci::{
 mod virtqueue;
 pub use virtqueue::{Completion, MAX_TRACKED_DESCRIPTORS, VirtQueue};
 
+mod quota;
+pub use quota::{
+    BlockIoOutcome, IoActual, IoCharges, IoDimension, IoLease, IoQuotaError, IoQuotaLedger,
+    IoQuotaLimits, IoRequest, IoStats, KERNEL_DOMAIN, MAX_IO_DOMAINS, MAX_IO_LEASES,
+    MAX_SERVICE_QUOTA_DOMAINS, NetworkCharge, NetworkQuota, NetworkQuotaUsage,
+};
+
 /// DG-7-2d：IRQ 线观测值。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct IrqStatus {

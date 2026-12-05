@@ -1,7 +1,11 @@
 //! Bounded UDP objects with Process holders and authenticated Task transactions.
 //! A blocked/committed receive owns a snapshot until completion or cancellation.
 use crate::sessions::{MAX_CLIENTS, MAX_OWNERS};
-use prima_runtime::{Capability, protocol::*};
+use prima_runtime::{
+    Capability,
+    device::{IoQuotaLimits, NetworkCharge, NetworkQuota, NetworkQuotaUsage},
+    protocol::*,
+};
 
 const EAGAIN: u64 = 11;
 
@@ -42,6 +46,7 @@ struct Sending {
     destination: u16,
     data: Datagram,
     got: u8,
+    charge: NetworkCharge,
 }
 #[derive(Clone, Copy)]
 struct Receiving {
@@ -67,6 +72,8 @@ pub struct Network {
     replies: [Option<Delivery>; MAX_CLIENTS],
     next_port: u16,
     next_read: u64,
+    /// DG-3-4 服务接线：默认禁用，保持既有行为与事件不变。
+    quota: NetworkQuota,
 }
 impl Default for Network {
     fn default() -> Self {
@@ -83,7 +90,36 @@ impl Network {
             replies: [None; MAX_CLIENTS],
             next_port: SERVICE_NET_EPHEMERAL_PORT,
             next_read: 0,
+            quota: NetworkQuota::disabled(),
         }
+    }
+
+    /// DG-3-4：启用按域网络线字节/报文配额。默认 [`Self::new`] 不启用；
+    /// 调用方须在开始服务前选择，随后每次发送在 BEGIN 预留、END 结算。
+    pub fn with_network_quota(limits: IoQuotaLimits) -> Self {
+        let mut network = Self::new();
+        network.enable_network_quota(limits);
+        network
+    }
+
+    /// 在空服务上启用配额；重复启用不重置已有用量。
+    pub fn enable_network_quota(&mut self, limits: IoQuotaLimits) {
+        self.quota.enable(limits);
+    }
+
+    /// 配额是否启用。
+    pub fn network_quota_enabled(&self) -> bool {
+        self.quota.is_enabled()
+    }
+
+    /// 某 Process 域的网络配额用量（未登记或未启用时视情况返回 `None`）。
+    pub fn network_quota_usage(&self, process: u64) -> Option<NetworkQuotaUsage> {
+        self.quota.usage(process)
+    }
+
+    /// 全局网络配额在途 `(线字节, 报文数)`。
+    pub fn network_quota_global_in_flight(&self) -> (u64, u64) {
+        self.quota.global_in_flight()
     }
     pub fn owner_cookies(&self) -> [u64; MAX_OWNERS] {
         self.owners
@@ -132,6 +168,17 @@ impl Network {
             }
             self.owners[owner] = 0;
         }
+        // DG-3-4：进程异常退出时只回收**启用配额**的域已预留发送。
+        // 配额禁用时保持既有退出语义（sending 由 drop_client/end 处理）。
+        for i in 0..MAX_CLIENTS {
+            let Some(send) = self.sending[i] else {
+                continue;
+            };
+            if send.charge.is_active() && send.charge.domain() == cookie {
+                self.quota.release(send.charge);
+                self.sending[i] = None;
+            }
+        }
         self.reclaim();
     }
     pub fn drop_client(&mut self, cookie: u64) {
@@ -139,7 +186,8 @@ impl Network {
         if i >= MAX_CLIENTS {
             return;
         }
-        if self.sending[i].is_some_and(|s| s.cookie == cookie) {
+        if let Some(send) = self.sending[i].filter(|s| s.cookie == cookie) {
+            self.quota.release(send.charge);
             self.sending[i] = None;
         }
         if self.receiving[i].is_some_and(|r| r.cookie == cookie) {
@@ -300,8 +348,17 @@ impl Network {
                 if len as usize > SERVICE_NET_DATAGRAM_MAX || port == 0 {
                     return Err(SERVICE_FILE_EINVAL);
                 }
-                if self.sockets[handle as usize].port == 0 {
-                    self.bind(handle, 0)?;
+                // DG-3-4：在产生任何副作用前按发送进程域预留线字节与报文。
+                // 局部/全局耗尽都映射为既有 ENOSPC；默认禁用时为空操作。
+                let charge = self
+                    .quota
+                    .reserve(self.owners[owner], u64::from(len), 1)
+                    .map_err(|_| SERVICE_FILE_ENOSPC)?;
+                if self.sockets[handle as usize].port == 0
+                    && let Err(error) = self.bind(handle, 0)
+                {
+                    self.quota.release(charge);
+                    return Err(error);
                 }
                 self.sending[i] = Some(Sending {
                     cookie,
@@ -313,6 +370,7 @@ impl Network {
                         ..Datagram::EMPTY
                     },
                     got: 0,
+                    charge,
                 });
                 Ok(0)
             }
@@ -339,6 +397,7 @@ impl Network {
                     .ok_or(SERVICE_FILE_EBADF)?;
                 self.sending[i] = None;
                 if send.got != send.data.len {
+                    self.quota.release(send.charge);
                     self.reclaim();
                     return Err(SERVICE_FILE_EINVAL);
                 }
@@ -350,12 +409,18 @@ impl Network {
                 if let Some(destination) = destination {
                     let socket = &mut self.sockets[destination];
                     if socket.count as usize == SERVICE_NET_QUEUE {
+                        self.quota.release(send.charge);
                         self.reclaim();
                         return Err(SERVICE_FILE_ENOSPC);
                     }
                     let tail = (socket.head as usize + socket.count as usize) % SERVICE_NET_QUEUE;
                     socket.queue[tail] = send.data;
                     socket.count += 1;
+                    // 入队即服务完成点：释放在途预留并结算实际线字节/报文。
+                    self.quota.complete(send.charge);
+                } else {
+                    // 无接收者时数据被丢弃，不计入已发送量。
+                    self.quota.release(send.charge);
                 }
                 self.reclaim();
                 Ok(0)
@@ -495,6 +560,285 @@ mod tests {
     }
     fn status(payload: u64) -> u64 {
         (payload >> SERVICE_NET_STATUS_SHIFT) & 255
+    }
+    fn quota_limits(
+        per_wire: u64,
+        per_packets: u64,
+        global_wire: u64,
+        global_packets: u64,
+    ) -> IoQuotaLimits {
+        IoQuotaLimits::new(
+            [0, 0, per_wire, per_packets],
+            [0, 0, global_wire, global_packets],
+        )
+    }
+    fn open(net: &mut Network, client: u64, process: u64) -> u8 {
+        let payload = request(net, client, process, SERVICE_NET_OP_OPEN, 0, 0);
+        assert_eq!(status(payload), 0);
+        ((payload >> SERVICE_NET_HANDLE_SHIFT) & 3) as u8
+    }
+    fn begin(net: &mut Network, client: u64, process: u64, handle: u8, port: u16, len: u8) -> u64 {
+        status(request(
+            net,
+            client,
+            process,
+            SERVICE_NET_OP_SENDTO_BEGIN,
+            handle,
+            u64::from(port) | (u64::from(len) << SERVICE_NET_LEN_SHIFT),
+        ))
+    }
+    fn send(
+        net: &mut Network,
+        client: u64,
+        process: u64,
+        handle: u8,
+        port: u16,
+        bytes: u32,
+        len: u8,
+    ) -> [u64; 3] {
+        [
+            begin(net, client, process, handle, port, len),
+            status(request(
+                net,
+                client,
+                process,
+                SERVICE_NET_OP_SENDTO_DATA,
+                handle,
+                u64::from(bytes),
+            )),
+            status(request(
+                net,
+                client,
+                process,
+                SERVICE_NET_OP_SENDTO_END,
+                handle,
+                0,
+            )),
+        ]
+    }
+
+    #[test]
+    fn network_quota_is_opt_in_and_disabled_by_default() {
+        let net = Network::new();
+        assert!(!net.network_quota_enabled());
+        assert_eq!(net.network_quota_usage(1), None);
+        assert_eq!(net.network_quota_global_in_flight(), (0, 0));
+    }
+
+    #[test]
+    fn per_domain_network_quota_isolates_cross_domain_progress_and_recovers() {
+        let mut net = Network::with_network_quota(quota_limits(3, 8, 1000, 100));
+        let process_a = (10 << 32) | 1;
+        let process_b = (11 << 32) | 4;
+        let a1 = (4 << 32) | 2;
+        let a2 = (5 << 32) | 3;
+        let b = (6 << 32) | 5;
+        let b_handle = open(&mut net, b, process_b);
+        assert_eq!(
+            status(request(
+                &mut net,
+                b,
+                process_b,
+                SERVICE_NET_OP_BIND,
+                b_handle,
+                1234
+            )),
+            0
+        );
+        let a1_handle = open(&mut net, a1, process_a);
+        let a2_handle = open(&mut net, a2, process_a);
+
+        // a1 的在途发送占满 process_a 的 3 字节；同域第二个 Task 被拒。
+        assert_eq!(begin(&mut net, a1, process_a, a1_handle, 1234, 3), 0);
+        assert_eq!(
+            net.network_quota_usage(process_a).map(|u| u.wire_bytes),
+            Some(3)
+        );
+        assert_eq!(
+            begin(&mut net, a2, process_a, a2_handle, 1234, 3),
+            SERVICE_FILE_ENOSPC
+        );
+        // 另一域不受影响。
+        assert_eq!(
+            send(&mut net, b, process_b, b_handle, 1234, 0x010203, 3),
+            [0, 0, 0]
+        );
+
+        // 完成 a1 后在途归零，同域恢复。
+        assert_eq!(
+            status(request(
+                &mut net,
+                a1,
+                process_a,
+                SERVICE_NET_OP_SENDTO_DATA,
+                a1_handle,
+                0x040506
+            )),
+            0
+        );
+        assert_eq!(
+            status(request(
+                &mut net,
+                a1,
+                process_a,
+                SERVICE_NET_OP_SENDTO_END,
+                a1_handle,
+                0
+            )),
+            0
+        );
+        assert_eq!(begin(&mut net, a2, process_a, a2_handle, 1234, 3), 0);
+        assert_eq!(
+            status(request(
+                &mut net,
+                a2,
+                process_a,
+                SERVICE_NET_OP_SENDTO_DATA,
+                a2_handle,
+                0x070809
+            )),
+            0
+        );
+        assert_eq!(
+            status(request(
+                &mut net,
+                a2,
+                process_a,
+                SERVICE_NET_OP_SENDTO_END,
+                a2_handle,
+                0
+            )),
+            0
+        );
+        let usage = net.network_quota_usage(process_a).expect("usage");
+        assert_eq!(usage.wire_bytes, 0);
+        assert_eq!(usage.packets, 0);
+        assert_eq!(usage.settled_wire_bytes, 6);
+        assert_eq!(usage.settled_packets, 2);
+        assert_eq!(net.network_quota_global_in_flight(), (0, 0));
+    }
+
+    #[test]
+    fn global_network_quota_exhaustion_does_not_lock_unrelated_domains() {
+        let mut net = Network::with_network_quota(quota_limits(100, 100, 3, 100));
+        let process_a = (10 << 32) | 1;
+        let process_c = (12 << 32) | 6;
+        let a = (4 << 32) | 2;
+        let c = (7 << 32) | 7;
+        let a_handle = open(&mut net, a, process_a);
+        let mut c_handle = open(&mut net, c, process_c);
+        assert_eq!(begin(&mut net, a, process_a, a_handle, 1234, 3), 0);
+        // 全局在途已满：无关域的新发送被拒（全局而非局部判定）。
+        assert_eq!(
+            begin(&mut net, c, process_c, c_handle, 1234, 3),
+            SERVICE_FILE_ENOSPC
+        );
+        // 不锁死无关域：非配额操作仍可完成，已有在途发送继续。
+        assert_eq!(
+            status(request(
+                &mut net,
+                c,
+                process_c,
+                SERVICE_NET_OP_CLOSE,
+                c_handle,
+                0
+            )),
+            0
+        );
+        c_handle = open(&mut net, c, process_c);
+        assert_eq!(
+            status(request(
+                &mut net,
+                a,
+                process_a,
+                SERVICE_NET_OP_SENDTO_DATA,
+                a_handle,
+                0x010203
+            )),
+            0
+        );
+        assert_eq!(
+            status(request(
+                &mut net,
+                a,
+                process_a,
+                SERVICE_NET_OP_SENDTO_END,
+                a_handle,
+                0
+            )),
+            0
+        );
+        assert_eq!(net.network_quota_global_in_flight(), (0, 0));
+        // 容量释放后同一无关域继续；全局拒绝不锁存为永久 fail-stop。
+        assert_eq!(
+            send(&mut net, c, process_c, c_handle, 1234, 0x0a0b0c, 3),
+            [0, 0, 0]
+        );
+    }
+
+    #[test]
+    fn quota_disabled_process_exit_keeps_existing_staging_semantics() {
+        let mut net = Network::new();
+        let process = (10 << 32) | 1;
+        let a = (4 << 32) | 2;
+        let handle = open(&mut net, a, process);
+        assert_eq!(begin(&mut net, a, process, handle, 1234, 3), 0);
+        assert!(net.sending[2].is_some());
+
+        // 配额禁用：release_owner 不清在途发送（与既有行为一致），只清 owner/socket。
+        net.release_owner(process);
+        assert!(net.sending[2].is_some());
+        assert_eq!(
+            status(request(
+                &mut net,
+                a,
+                process,
+                SERVICE_NET_OP_SENDTO_DATA,
+                handle,
+                0x010203
+            )),
+            0
+        );
+        assert_eq!(
+            status(request(
+                &mut net,
+                a,
+                process,
+                SERVICE_NET_OP_SENDTO_END,
+                handle,
+                0
+            )),
+            0
+        );
+        assert!(!net.network_quota_enabled());
+        assert_eq!(net.network_quota_global_in_flight(), (0, 0));
+    }
+
+    #[test]
+    fn process_exit_and_client_drop_release_staged_network_charge() {
+        let mut net = Network::with_network_quota(quota_limits(6, 8, 1000, 100));
+        let process_a = (10 << 32) | 1;
+        let process_d = (13 << 32) | 8;
+        let a = (4 << 32) | 2;
+        let d = (8 << 32) | 9;
+        let a_handle = open(&mut net, a, process_a);
+        assert_eq!(begin(&mut net, a, process_a, a_handle, 1234, 6), 0);
+        assert_eq!(net.network_quota_global_in_flight(), (6, 1));
+        net.release_owner(process_a);
+        assert_eq!(net.network_quota_global_in_flight(), (0, 0));
+        assert!(net.sending[2].is_none(), "active charge is reclaimed");
+        assert_eq!(
+            net.network_quota_usage(process_a).map(|u| u.wire_bytes),
+            Some(0)
+        );
+
+        let d_handle = open(&mut net, d, process_d);
+        assert_eq!(begin(&mut net, d, process_d, d_handle, 1234, 6), 0);
+        assert_eq!(net.network_quota_global_in_flight(), (6, 1));
+        net.drop_client(d);
+        assert_eq!(net.network_quota_global_in_flight(), (0, 0));
+        // 回收后其它域可再次占满配额。
+        assert_eq!(begin(&mut net, d, process_d, d_handle, 1234, 6), 0);
     }
     #[test]
     fn fork_holders_authenticate_generation_and_last_close_reclaims_endpoint() {
