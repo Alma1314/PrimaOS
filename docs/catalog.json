@@ -69527,18 +69527,18 @@
       "status_class": "proposed",
       "abstract": "本规格冻结 G6 形式化与性能验收 中可以先行冻结的部分：五类基准的集合、测量资格、聚合规则、门禁形态与变更管理。 数值门槛与 2/4 vCPU 基线仍需数据；正式口径等五项按“状态”中的暂定默认执行。 上位文件： 阶段 7 范围裁决 §7.2：先基线，后门槛。 阶段 7 执行计划 S7-0.3：方法、采样、环境与制品清单。 CI 分组与验收身份契约：九组矩阵、锁定输入与证据状态。 五类方法规格：N1、 I1、G5、 C1、L1。 本规格不勾选 7-0，不改变九轨退出条件，不选择 KVM/实机口径，也不替代发布工件与镜像绑定。",
       "date": "2026-12-05",
-      "sha256": "14a6a321acd7657fd5bf51ccdf0f5d989ab3cdf9f188747d94044b79dc429d64",
+      "sha256": "36781d199dec0264a42104a1cf5fd89c5099e6fc3d8f608197f67bf760a63647",
       "topic_ids": [
         "boot"
       ],
-      "lines": 115,
+      "lines": 118,
       "sections": [
         {
           "level": 1,
           "title": "7-0 G6 门槛冻结协议（数值待定）",
           "line": 10,
           "anchor": "7-0-g6-门槛冻结协议数值待定",
-          "end_line": 115
+          "end_line": 118
         },
         {
           "level": 2,
@@ -69559,49 +69559,49 @@
           "title": "基准与测量资格",
           "line": 48,
           "anchor": "基准与测量资格",
-          "end_line": 60
+          "end_line": 63
         },
         {
           "level": 2,
           "title": "证据资格",
-          "line": 61,
+          "line": 64,
           "anchor": "证据资格",
-          "end_line": 71
+          "end_line": 74
         },
         {
           "level": 2,
           "title": "聚合与基线",
-          "line": 72,
+          "line": 75,
           "anchor": "聚合与基线",
-          "end_line": 83
+          "end_line": 86
         },
         {
           "level": 2,
           "title": "门禁形态",
-          "line": 84,
+          "line": 87,
           "anchor": "门禁形态",
-          "end_line": 97
+          "end_line": 100
         },
         {
           "level": 2,
           "title": "冻结步骤",
-          "line": 98,
+          "line": 101,
           "anchor": "冻结步骤",
-          "end_line": 105
+          "end_line": 108
         },
         {
           "level": 2,
           "title": "重审触发",
-          "line": 106,
+          "line": 109,
           "anchor": "重审触发",
-          "end_line": 110
+          "end_line": 113
         },
         {
           "level": 2,
           "title": "非目标",
-          "line": 111,
+          "line": 114,
           "anchor": "非目标",
-          "end_line": 115
+          "end_line": 118
         }
       ],
       "mentioned_ids": [],
