@@ -93,17 +93,31 @@ const RW: Rights = Rights::from_bits((1 << 1) | (1 << 2));
 const BOOTSTRAP_TASK: u32 = 1;
 /// M8：VFS 镜像在持久化段内的起点。偏移 0..8 留给 SPEC-112 的状态字。
 const SERVICE_VFS_BASE: u64 = SERVICE_FILE_SIZE_OFFSET;
-/// Store 持久段页数：1 页状态/VFS + 会话 staging + WAL。
+/// Store 持久段页数：1 页状态/VFS + 会话 staging + 切换控制块 + 两个 WAL 槽。
 const SERVICE_STORE_PAGES: u64 = 26;
 /// Store 会话 staging 起点（`MAX_CLIENTS × SESSION_WIRE_BYTES` 从这里开始）。
 const SERVICE_STAGING_BASE: u64 = 4096;
-/// WAL 段起点：会话 staging（4096 + 18×1088 = 23680）之后对齐到 24576。
+/// PWSW 段切换控制块起点：staging 之后的 896 B 对齐空洞首个 32 B（两个银行）。
+const SERVICE_SWITCH_OFFSET: u64 =
+    SERVICE_STAGING_BASE + prima_user::sessions::MAX_CLIENTS as u64 * SESSION_WIRE_BYTES as u64;
+/// WAL 区起点：控制块之后对齐到 24576。
 const SERVICE_WAL_OFFSET: u64 = 24576;
-/// WAL 段容量：20 页。
-const SERVICE_WAL_BYTES: usize = 20 * 4096;
-/// staging 与 WAL 不得重叠；WAL 必须落在 26 页段内。
-const _: () = assert!(SERVICE_STAGING_BASE + 18 * SESSION_WIRE_BYTES as u64 <= SERVICE_WAL_OFFSET);
-const _: () = assert!(SERVICE_WAL_OFFSET + SERVICE_WAL_BYTES as u64 <= SERVICE_STORE_PAGES * 4096);
+/// 单个 WAL 槽容量：10 页。两个槽在 20 页 WAL 区内轮换。
+const SERVICE_WAL_SLOT_BYTES: usize = 10 * 4096;
+/// WAL 槽数（压实写入非活动槽后原子切换）。
+const SERVICE_WAL_SLOTS: usize = 2;
+/// 一个 bulk 批 Admit+Effect+Result 的保守预留；接近满时先压实再受理。
+const SERVICE_WAL_BATCH_RESERVE: usize = 2
+    * (prima_runtime::recovery::RECORD_HEADER_BYTES + prima_runtime::recovery::MAX_PAYLOAD_BYTES)
+    + 128;
+// staging、控制块与 WAL 互不重叠，且全部落在 26 页段内。
+const _: () = assert!(
+    SERVICE_SWITCH_OFFSET + prima_runtime::recovery::SWITCH_BYTES as u64 <= SERVICE_WAL_OFFSET
+);
+const _: () = assert!(
+    SERVICE_WAL_OFFSET + SERVICE_WAL_SLOTS as u64 * SERVICE_WAL_SLOT_BYTES as u64
+        <= SERVICE_STORE_PAGES * 4096
+);
 /// M8：文件/目录服务端句柄的编号起点。
 const SERVICE_FILE_FIRST_FD: u64 = 3;
 
@@ -112,49 +126,139 @@ struct SegmentStorage<'a, T: SyscallTransport> {
     runtime: &'a Runtime<T>,
 }
 
-/// 返回 Store WAL 区域的可写切片。
+/// 返回 Store WAL 槽 `slot`（0/1）的可写切片。
 ///
 /// # Safety
 /// 仅可在 Store 的 26 页持久段已成功映射到 [`SERVICE_DATA_VA`]、且本服务单线程
-/// 独占该区域时调用；切片不覆盖 VFS（0..4096）或会话 staging（4096..23680），
-/// 生命周期不超过段映射。
+/// 独占时调用；两个槽互不重叠，可同时存在的源/目标切片必须来自不同槽，且都
+/// 不覆盖 VFS（0..4096）、会话 staging（4096..23680）或切换控制块。
 #[allow(unsafe_code)]
-unsafe fn wal_region() -> &'static mut [u8] {
-    // SAFETY: 由调用方保证映射与独占；地址/长度是编译期常量。
+unsafe fn wal_region(slot: u8) -> &'static mut [u8] {
+    debug_assert!((slot as usize) < SERVICE_WAL_SLOTS);
+    // SAFETY: 由调用方保证映射、槽号与独占；地址/长度是编译期常量。
     unsafe {
         core::slice::from_raw_parts_mut(
-            (SERVICE_DATA_VA + SERVICE_WAL_OFFSET) as *mut u8,
-            SERVICE_WAL_BYTES,
+            (SERVICE_DATA_VA + SERVICE_WAL_OFFSET + slot as u64 * SERVICE_WAL_SLOT_BYTES as u64)
+                as *mut u8,
+            SERVICE_WAL_SLOT_BYTES,
         )
     }
 }
 
-/// 打开 Store 的 WAL 段：全零段格式化，已有段按当前实例代次重开。
+/// 返回 PWSW 段切换控制块。
 ///
-/// 返回的日志持有到服务进程结束；映射失败或段损坏返回 `None`。调用方必须把
-/// `None` 当作“无可恢复能力”，不得静默当作成功恢复。
+/// # Safety
+/// 控制块位于 staging 与 WAL 之间的空洞，不与两个槽、VFS 或会话 staging 重叠；
+/// 单线程调用，不与其它指向该 32 B 的引用并存。
+#[allow(unsafe_code)]
+unsafe fn switch_control() -> &'static mut [u8; prima_runtime::recovery::SWITCH_BYTES] {
+    // SAFETY: 地址/长度是编译期常量，独占由调用方保证。
+    unsafe {
+        &mut *((SERVICE_DATA_VA + SERVICE_SWITCH_OFFSET)
+            as *mut [u8; prima_runtime::recovery::SWITCH_BYTES])
+    }
+}
+
+/// 打开 Store 的 WAL 段：按控制块选择活动槽；全零槽格式化，已有槽按当前实例
+/// 代次重开。返回 `(日志, 槽号)`。
+///
+/// 返回的日志持有到服务进程结束；映射失败、段损坏，或控制块指向一个空槽
+/// （例如目标数据丢失）都返回 `None`。调用方必须把 `None` 当作“无可恢复能力”，
+/// 不得静默回退到旧槽——回退会复活已确认身份。
 #[allow(unsafe_code)]
 fn store_wal_open(
     name: u64,
     instance_epoch: u32,
-) -> Option<prima_runtime::recovery::RequestLog<'static>> {
-    // SAFETY: 调用点位于 Store 26 页段映射成功之后，服务单线程；日志持有到
-    // 进程结束，期间不卸载段、不另建指向该区域的引用。
-    let region = unsafe { wal_region() };
+) -> Option<(prima_runtime::recovery::RequestLog<'static>, u8)> {
+    use prima_runtime::recovery::{RequestLog, SegmentHeader, choose_active};
+    // SAFETY: 段已映射、单线程；只读借用立即结束，不与其他控制块引用并存。
+    let slot = {
+        let control = unsafe { switch_control() };
+        choose_active(&control[..], 0)
+    };
+    // 撕裂且无上一已提交银行时 fail-closed：不猜槽位、不回退旧槽。
+    let slot = slot?;
+    if slot as usize >= SERVICE_WAL_SLOTS {
+        return None;
+    }
+    // SAFETY: 只取一个槽，与服务单线程独占一致。
+    let region = unsafe { wal_region(slot) };
     if region.iter().all(|byte| *byte == 0) {
-        prima_runtime::recovery::RequestLog::create(
+        // 新段只初始化槽 0；控制块声称槽 1 却为空说明目标丢失，fail-closed。
+        if slot != 0 {
+            return None;
+        }
+        RequestLog::create(
             region,
-            prima_runtime::recovery::SegmentHeader {
+            SegmentHeader {
                 service_name: name,
                 instance_epoch,
-                segment_bytes: SERVICE_WAL_BYTES as u32,
+                segment_bytes: SERVICE_WAL_SLOT_BYTES as u32,
             },
             instance_epoch,
         )
         .ok()
+        .map(|log| (log, slot))
     } else {
-        prima_runtime::recovery::RequestLog::open(region, instance_epoch).ok()
+        RequestLog::open(region, instance_epoch)
+            .ok()
+            .map(|log| (log, slot))
     }
+}
+
+/// 把 Store WAL 压实到非活动槽并原子发布控制块；成功后替换句柄与槽号。
+///
+/// 失败时控制块与活动句柄都不变；目标槽可能只写了一部分，下次压实会先格式化
+/// 再写。返回 `false` 表示无法压实（目标容量不足或状态损坏）。
+#[allow(unsafe_code)]
+fn compact_store_wal(
+    wal: &mut Option<prima_runtime::recovery::RequestLog<'static>>,
+    wal_slot: &mut u8,
+) -> bool {
+    use prima_runtime::recovery::{ControlRead, compact_and_publish, read_control};
+    let target_slot = *wal_slot ^ 1;
+    if target_slot as usize >= SERVICE_WAL_SLOTS {
+        return false;
+    }
+    let Some(source) = wal.as_ref() else {
+        return false;
+    };
+    // SAFETY: 控制块与 WAL 槽不重叠；只读借用立即结束。
+    let generation = {
+        let control = unsafe { switch_control() };
+        match read_control(&control[..]) {
+            ControlRead::Valid(control) => control.generation.checked_add(1),
+            ControlRead::Empty => Some(1),
+            // 无可读已提交银行：不压实、不发布。
+            ControlRead::Torn => None,
+        }
+    };
+    let Some(generation) = generation else {
+        return false;
+    };
+    // SAFETY: 目标槽与源槽不同、互不重叠；源日志仍独占源槽。
+    let target = unsafe { wal_region(target_slot) };
+    // SAFETY: 控制块独占且与两个槽不重叠。
+    let control = unsafe { switch_control() };
+    match compact_and_publish(source, target, control, target_slot, generation) {
+        Ok(compacted) => {
+            *wal = Some(compacted);
+            *wal_slot = target_slot;
+            true
+        }
+        // 目标未发布；控制块保持旧值，调用方继续用旧槽。
+        Err(_) => false,
+    }
+}
+
+/// 恢复批是否因段满而失败（可先压实再重试一次）。
+fn recovery_wal_full(error: &prima_runtime::recovery::BatchError) -> bool {
+    matches!(
+        error,
+        prima_runtime::recovery::BatchError::Request(prima_runtime::recovery::RequestError::Wal(
+            prima_runtime::recovery::WalError::Full
+        ))
+    )
 }
 
 #[derive(Clone, Copy)]
@@ -529,7 +633,19 @@ fn async_request<const N: usize, T: SyscallTransport, F: Fn(usize) -> u64 + Copy
         channel.owner = owner;
         channel.view = view;
         channel.recover = tag == bulk::ASYNC_OPEN_RECOVERY;
-        if !ack(0, &[view_cap]) {
+        let mut open_status = 0u64;
+        if channel.recover {
+            // 恢复会话在 OPEN 回复里返回续发水位（ACK 低位保持 0）；没有 WAL
+            // 就无法给出可续接的序号，不能把打开装作成功。
+            let Some(log) = wal.as_ref() else {
+                let _ = store.remove(index);
+                channel.retire(rt, self_cap, address(index));
+                let _ = ack(SERVICE_FILE_ENOSYS, &[]);
+                return false;
+            };
+            open_status = prima_runtime::recovery::encode_open_watermark(log.watermark(cookie));
+        }
+        if !ack(open_status, &[view_cap]) {
             let _ = rt.cap_drop(view_cap);
             let _ = store.remove(index);
             channel.retire(rt, self_cap, address(index));
@@ -637,6 +753,7 @@ fn async_request<const N: usize, T: SyscallTransport, F: Fn(usize) -> u64 + Copy
 /// batches, then sends one merged `ASYNC_COMPLETE` per advanced session and
 /// writes the new `head` into its control page. Rounds repeat until no session
 /// advances, so a coalesced doorbell cannot leave published work stranded.
+#[allow(clippy::too_many_arguments)]
 #[inline(never)]
 fn async_drain<const N: usize, T: SyscallTransport, F: Fn(usize) -> u64 + Copy>(
     rt: &Runtime<T>,
@@ -644,6 +761,7 @@ fn async_drain<const N: usize, T: SyscallTransport, F: Fn(usize) -> u64 + Copy>(
     store: &mut async_batch::Store<N>,
     channels: &mut [AsyncChannel; N],
     wal: &mut Option<prima_runtime::recovery::RequestLog<'static>>,
+    wal_slot: &mut u8,
     address: F,
     offset: u64,
 ) {
@@ -668,29 +786,62 @@ fn async_drain<const N: usize, T: SyscallTransport, F: Fn(usize) -> u64 + Copy>(
                 let mut storage = SegmentStorage { runtime: rt };
                 let mut failure = None;
                 if channel.recover {
-                    if let Some(log) = wal.as_mut() {
-                        use prima_runtime::recovery::RecoveredBatch;
-                        match prima_runtime::recovery::execute_version_2(
-                            log,
-                            files,
-                            &mut storage,
-                            channel.view,
-                            channel.cookie,
-                            ordinal.wrapping_add(1),
-                            &mut page,
-                            |error| proxy_status(error) as u32,
-                        ) {
-                            Ok(RecoveredBatch::Executed | RecoveredBatch::Duplicate { .. }) => {}
-                            Ok(RecoveredBatch::Unknown { .. }) => {
-                                failure = Some(SERVICE_FILE_EAGAIN as u32);
-                            }
-                            Ok(RecoveredBatch::StaleHandle { .. }) => {
-                                failure = Some(SERVICE_FILE_ESTALE as u32);
-                            }
-                            Err(_) => failure = Some(SERVICE_FILE_EINVAL as u32),
-                        }
-                    } else {
+                    if wal.is_none() {
                         failure = Some(SERVICE_FILE_ENOSYS as u32);
+                    } else {
+                        // 接近满时先压实到非活动槽，避免批写到一半才 Full。
+                        let near_full = wal.as_ref().is_some_and(|log| {
+                            log.used().saturating_add(SERVICE_WAL_BATCH_RESERVE) > log.capacity()
+                        });
+                        if near_full && !compact_store_wal(wal, wal_slot) {
+                            failure = Some(SERVICE_FILE_EAGAIN as u32);
+                        } else {
+                            let mut outcome = prima_runtime::recovery::execute_version_2(
+                                wal.as_mut().expect("wal present"),
+                                files,
+                                &mut storage,
+                                channel.view,
+                                channel.cookie,
+                                ordinal.wrapping_add(1),
+                                &mut page,
+                                |error| proxy_status(error) as u32,
+                            );
+                            // 段满发生在受理/Effect 追加前，请求页与副作用都未变；
+                            // 压实切换后以同一序号重试一次是首次执行，不是重放。
+                            if matches!(&outcome, Err(error) if recovery_wal_full(error))
+                                && compact_store_wal(wal, wal_slot)
+                            {
+                                outcome = prima_runtime::recovery::execute_version_2(
+                                    wal.as_mut().expect("wal present"),
+                                    files,
+                                    &mut storage,
+                                    channel.view,
+                                    channel.cookie,
+                                    ordinal.wrapping_add(1),
+                                    &mut page,
+                                    |error| proxy_status(error) as u32,
+                                );
+                            }
+                            match outcome {
+                                Ok(
+                                    prima_runtime::recovery::RecoveredBatch::Executed
+                                    | prima_runtime::recovery::RecoveredBatch::Duplicate { .. },
+                                ) => {}
+                                Ok(prima_runtime::recovery::RecoveredBatch::Unknown { .. }) => {
+                                    failure = Some(SERVICE_FILE_EAGAIN as u32);
+                                }
+                                Ok(prima_runtime::recovery::RecoveredBatch::StaleHandle {
+                                    ..
+                                }) => {
+                                    failure = Some(SERVICE_FILE_ESTALE as u32);
+                                }
+                                // 结果未落段：副作用可能已发生，只能按 Unknown 出口。
+                                Err(prima_runtime::recovery::BatchError::ResultNotRecorded(_)) => {
+                                    failure = Some(SERVICE_FILE_EAGAIN as u32);
+                                }
+                                Err(_) => failure = Some(SERVICE_FILE_EINVAL as u32),
+                            }
+                        }
                     }
                 } else if prima_runtime::bulk_exec::execute_version_2(
                     files,
@@ -1095,8 +1246,9 @@ pub fn run(
     let mut vfs_ready = false;
     // DG-4-1：每次成功挂载发布新的实例代次；旧代次的 OFD 一律 Stale。
     let mut instance_epoch: u32 = 0;
-    // DG-5：Store 的 WAL 句柄；段映射成功后持有到进程结束。
+    // DG-5：Store 的 WAL 句柄与当前活动槽；段映射成功后持有到进程结束。
     let mut wal: Option<prima_runtime::recovery::RequestLog<'static>> = None;
+    let mut wal_slot: u8 = 0;
     // M8：一次 `openat` 的分阶段路径暂存（OPEN / PATH* / COMMIT）。
     let mut staged = OpenStaging::EMPTY;
     // M13a：双路径/双字符串操作（rename/symlink/readlink）的暂存与最近一次链接目标。
@@ -1430,6 +1582,7 @@ pub fn run(
                         &mut async_direct_store,
                         &mut async_direct_channels,
                         &mut wal,
+                        &mut wal_slot,
                         AsyncChannel::direct_address,
                         0,
                     );
@@ -1779,6 +1932,7 @@ pub fn run(
                         &mut async_store,
                         &mut async_channels,
                         &mut wal,
+                        &mut wal_slot,
                         AsyncChannel::proxy_address,
                         bulk::ASYNC_PROXY_OFFSET,
                     );
@@ -1990,9 +2144,12 @@ pub fn run(
                             vfs::recover_open_files(&mut storage)
                         })
                         .is_ok();
-                    // WAL 段在 VFS 就绪后初始化；会话 staging 与 WAL 不重叠。
-                    if vfs_ready {
-                        wal = store_wal_open(name, instance_epoch);
+                    // WAL 段在 VFS 就绪后初始化；按控制块选活动槽。
+                    wal = None;
+                    wal_slot = 0;
+                    if vfs_ready && let Some((log, slot)) = store_wal_open(name, instance_epoch) {
+                        wal = Some(log);
+                        wal_slot = slot;
                     }
                 }
             }
@@ -2223,7 +2380,7 @@ fn mutate_staged<T: SyscallTransport>(
         return reply(SERVICE_FILE_EINVAL);
     }
     let op = staged.op;
-    let start = staged.start;
+    let start = vfs::NodeId::from(staged.start);
     let len = staged.len as usize;
     staged.active = false;
     let mut storage = SegmentStorage { runtime };
@@ -2269,7 +2426,7 @@ fn open_staged<T: SyscallTransport>(
             return reply(vfs_status(error));
         }
     };
-    let start = staged.start;
+    let start = vfs::NodeId::from(staged.start);
     let len = staged.len as usize;
     staged.active = false;
     let mut storage = SegmentStorage { runtime };
@@ -2303,7 +2460,7 @@ fn stat_staged<T: SyscallTransport>(
         staged.active = false;
         return reply(SERVICE_FILE_EINVAL);
     }
-    let start = staged.start;
+    let start = vfs::NodeId::from(staged.start);
     let len = staged.len as usize;
     staged.active = false;
     let mut storage = SegmentStorage { runtime };

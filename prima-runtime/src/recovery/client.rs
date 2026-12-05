@@ -6,6 +6,26 @@
 
 use super::QueryResult;
 
+/// `OPEN_RECOVERY` 回复中续发水位的位移。
+///
+/// ACK 负载低 8 位是 errno 状态、次 8 位是会话槽位；水位移到 16 位以上，既能
+/// 与既有 `status = raw & 0xff` 解析兼容，又让 `OPEN` 默认回复保持 0。水位按低
+/// 32 位传递（与 `ASYNC_CONFIRM` 的 `watermark_low32` 一致）；超过 2^32 的序号
+/// 无法在线上表达，属已登记限制。
+pub const OPEN_WATERMARK_SHIFT: u32 = 16;
+/// 续发水位在 ACK 负载中的掩码（低 32 位水位）。
+pub const OPEN_WATERMARK_MASK: u64 = 0xffff_ffff << OPEN_WATERMARK_SHIFT;
+
+/// 把服务端续发水位编码进 `OPEN_RECOVERY` 的 ACK 状态位。
+pub fn encode_open_watermark(watermark: u64) -> u64 {
+    (watermark & 0xffff_ffff) << OPEN_WATERMARK_SHIFT
+}
+
+/// 从 `OPEN_RECOVERY` 的 ACK 负载解出续发水位（低位 errno/槽位不受影响）。
+pub fn decode_open_watermark(reply: u64) -> u64 {
+    (reply & OPEN_WATERMARK_MASK) >> OPEN_WATERMARK_SHIFT
+}
+
 /// 客户端在收到查询结果后的动作。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClientAction {

@@ -82,6 +82,52 @@ struct Entry {
     state: RequestState,
 }
 
+/// [`RequestLog::restore`] 的扫描结果。
+struct Restored<'a> {
+    entries: [Option<Entry>; MAX_TRACKED_REQUESTS],
+    acknowledged: [(u64, u64); MAX_ACKNOWLEDGED_CLIENTS],
+    writer: WalWriter<'a>,
+    previous_epoch: u32,
+}
+
+/// 把段中的确认记录并入水位表；同一 cookie 的水位必须单调，否则是损坏。
+fn record_ack(
+    table: &mut [(u64, u64); MAX_ACKNOWLEDGED_CLIENTS],
+    client_cookie: u64,
+    next_seq: u64,
+) -> Result<(), RequestError> {
+    if client_cookie == 0 || next_seq == 0 {
+        return Err(RequestError::Corrupt);
+    }
+    if let Some(slot) = table
+        .iter()
+        .position(|(cookie, _)| *cookie == client_cookie)
+    {
+        if next_seq < table[slot].1 {
+            return Err(RequestError::Corrupt);
+        }
+        table[slot].1 = next_seq;
+        return Ok(());
+    }
+    let slot = table
+        .iter()
+        .position(|(cookie, _)| *cookie == 0)
+        .ok_or(RequestError::TableFull)?;
+    table[slot] = (client_cookie, next_seq);
+    Ok(())
+}
+
+fn acknowledged_next(table: &[(u64, u64); MAX_ACKNOWLEDGED_CLIENTS], client_cookie: u64) -> u64 {
+    if client_cookie == 0 {
+        return 1;
+    }
+    table
+        .iter()
+        .find(|(cookie, _)| *cookie == client_cookie)
+        .map(|(_, next)| *next)
+        .unwrap_or(1)
+}
+
 /// 日志段 + 由该段重建的请求表。
 pub struct RequestLog<'a> {
     writer: WalWriter<'a>,
@@ -117,27 +163,38 @@ impl<'a> RequestLog<'a> {
         })
     }
 
-    /// 重开已有段：重建请求表，并发布新实例代次后再接受请求。
+    /// 重开已有段：重建请求表，并发布**单调**的新实例代次后再接受请求。
     ///
-    /// 尾部落下的不完整记录由 [`WalWriter::open`] 整体清零丢弃；中部损坏返回
-    /// 错误且不修改缓冲。
+    /// 发布代次取 `max(调用方请求值, WAL 中上一实例 + 1)`：调用方（例如服务每次
+    /// 挂载都从 1 计数的计数器）不能复用已发布实例，否则旧 `result_epoch` 会被误判
+    /// 为当前实例、旧 OPEN 被当作 `Duplicate` 而不是 `StaleHandle`。尾部落下的不
+    /// 完整记录由 [`WalWriter::open`] 整体清零丢弃；中部损坏返回错误且不修改缓冲。
     pub fn open(bytes: &'a mut [u8], instance_epoch: u32) -> Result<Self, RequestError> {
-        let (entries, mut writer, previous_epoch) = Self::restore(bytes)?;
+        let Restored {
+            entries,
+            acknowledged,
+            mut writer,
+            previous_epoch,
+        } = Self::restore(bytes)?;
+        let floor = previous_epoch
+            .checked_add(1)
+            .ok_or(RequestError::Wal(WalError::BadHeader))?;
+        let published = instance_epoch.max(floor);
         let next_seq = writer.next_seq();
         writer.append(
-            instance_epoch,
+            published,
             0,
             WalPayload::Instance {
                 previous_epoch,
                 next_seq,
             },
         )?;
-        writer.set_instance_epoch(instance_epoch)?;
+        writer.set_instance_epoch(published)?;
         Ok(Self {
             writer,
             entries,
-            acknowledged: [(0, 0); MAX_ACKNOWLEDGED_CLIENTS],
-            instance_epoch,
+            acknowledged,
+            instance_epoch: published,
         })
     }
 
@@ -146,22 +203,39 @@ impl<'a> RequestLog<'a> {
     /// 与 [`Self::open`] 共用扫描与尾部丢弃；不追加 `Instance`、不修改段头。
     /// `ponytail:` 每次调用重扫整段；服务接线时若成为热点再保留长生命周期实例。
     pub fn attach(bytes: &'a mut [u8]) -> Result<Self, RequestError> {
-        let (entries, writer, instance_epoch) = Self::restore(bytes)?;
+        let Restored {
+            entries,
+            acknowledged,
+            writer,
+            previous_epoch: instance_epoch,
+        } = Self::restore(bytes)?;
         Ok(Self {
             writer,
             entries,
-            acknowledged: [(0, 0); MAX_ACKNOWLEDGED_CLIENTS],
+            acknowledged,
             instance_epoch,
         })
     }
 
-    fn restore(
-        bytes: &'a mut [u8],
-    ) -> Result<([Option<Entry>; MAX_TRACKED_REQUESTS], WalWriter<'a>, u32), RequestError> {
+    fn restore(bytes: &'a mut [u8]) -> Result<Restored<'a>, RequestError> {
         let mut entries = [None; MAX_TRACKED_REQUESTS];
+        let mut acknowledged = [(0u64, 0u64); MAX_ACKNOWLEDGED_CLIENTS];
         let mut last_epoch = 0u32;
         let mut failure: Option<RequestError> = None;
         let scan = scan_segment(bytes, |record| {
+            if let WalPayload::Ack {
+                client_cookie,
+                next_seq,
+            } = record.payload
+            {
+                return match record_ack(&mut acknowledged, client_cookie, next_seq) {
+                    Ok(()) => Ok(()),
+                    Err(error) => {
+                        failure = Some(error);
+                        Err(WalError::CorruptTail)
+                    }
+                };
+            }
             if matches!(record.payload, WalPayload::Instance { .. }) {
                 last_epoch = last_epoch.max(record.instance_epoch);
             }
@@ -177,13 +251,38 @@ impl<'a> RequestLog<'a> {
             return Err(error);
         }
         let (header, _) = scan?;
+        // 已确认序号在重开后仍按 `Retired` 处理：从内存表移除，查询返回 NotFound。
+        // 若段中同一 cookie 的已确认序号仍有未结算（仅 Admit/Effect）记录，说明
+        // 确认先于结算落段，段状态自相矛盾，fail-closed。
+        for slot in entries.iter_mut() {
+            let Some(entry) = slot.as_ref() else {
+                continue;
+            };
+            let retired =
+                entry.id.client_seq < acknowledged_next(&acknowledged, entry.id.client_cookie);
+            let state = entry.state;
+            if !retired {
+                continue;
+            }
+            match state {
+                RequestState::Complete { .. } | RequestState::Unknown { .. } => *slot = None,
+                RequestState::Admitted | RequestState::EffectPending => {
+                    return Err(RequestError::Corrupt);
+                }
+            }
+        }
         let writer = WalWriter::open(bytes)?;
         let previous_epoch = if last_epoch == 0 {
             header.instance_epoch
         } else {
             last_epoch
         };
-        Ok((entries, writer, previous_epoch))
+        Ok(Restored {
+            entries,
+            acknowledged,
+            writer,
+            previous_epoch,
+        })
     }
 
     pub fn instance_epoch(&self) -> u32 {
@@ -208,8 +307,8 @@ impl<'a> RequestLog<'a> {
     /// 客户端确认序号 `< next_seq` 的请求已完成且不再查询/重试。
     ///
     /// 只回收该 cookie 下已 `Complete`/`Unknown` 的表项；若水位内仍有未结算
-    /// 请求则整体拒绝（`BadState`），不部分回收。水位单调、按 cookie 独立，
-    /// 仅存于本实例内存；重开后由客户端重新确认。
+    /// 请求则整体拒绝（`BadState`），不部分回收。水位单调、按 cookie 独立，并在
+    /// 改动内存前追加一条 `Ack` 记录持久化；重开时由该记录重建。
     pub fn acknowledge(
         &mut self,
         client_cookie: u64,
@@ -248,6 +347,16 @@ impl<'a> RequestLog<'a> {
                 .position(|(cookie, _)| *cookie == 0)
                 .ok_or(RequestError::TableFull)?,
         };
+        // 先落段再改内存：崩溃在记录之后意味着更高的确认水位仍生效；追加失败
+        // 则不回收任何表项。
+        self.writer.append(
+            self.instance_epoch,
+            0,
+            WalPayload::Ack {
+                client_cookie,
+                next_seq,
+            },
+        )?;
         self.acknowledged[slot] = (client_cookie, next_seq);
         let mut removed = 0;
         for entry in &mut self.entries {
@@ -270,7 +379,8 @@ impl<'a> RequestLog<'a> {
     ///
     /// `target` 是独立缓冲，源段不变；容量不足时返回错误，`target` 可能只写了部分，
     /// 调用方不得把它当作有效段。成功返回的新日志沿用当前实例代次，并保留各条
-    /// 结果原有的写入代次；当前内存确认水位随返回值迁移，仍不持久化到目标段。
+    /// 结果原有的写入代次；当前确认水位以 `Ack` 记录写入目标段，目标段重开后
+    /// 已确认旧序号仍是 `Retired`/`NotFound`。
     pub fn compact_into<'b>(&self, target: &'b mut [u8]) -> Result<RequestLog<'b>, RequestError> {
         let source_header = super::parse_segment_header(self.writer.bytes())?;
         let header = SegmentHeader {
@@ -308,6 +418,19 @@ impl<'a> RequestLog<'a> {
             return Err(error);
         }
         scan?;
+        // 把确认水位写进目标段：目标段重开后，已确认旧序号仍是 `Retired`/`NotFound`。
+        for &(client_cookie, next_seq) in &self.acknowledged {
+            if client_cookie != 0 && next_seq > 1 {
+                new.writer.append(
+                    new.instance_epoch,
+                    0,
+                    WalPayload::Ack {
+                        client_cookie,
+                        next_seq,
+                    },
+                )?;
+            }
+        }
         // 压实仍在同一服务实例内，已确认身份不能重新变成新请求。
         new.acknowledged = self.acknowledged;
         Ok(new)
@@ -330,6 +453,16 @@ impl<'a> RequestLog<'a> {
 
     pub fn used(&self) -> usize {
         self.writer.used()
+    }
+
+    /// 当前段的声明容量；服务据此在接近满时先压实。
+    pub fn capacity(&self) -> usize {
+        self.writer.capacity()
+    }
+
+    /// 段缓冲只读视图（含段头）；供压实发布前重扫校验。
+    pub fn segment_bytes(&self) -> &[u8] {
+        self.writer.bytes()
     }
 
     /// 登记一次请求。重复身份不写第二条 `Admit`，返回既有状态供调用方决定
@@ -600,6 +733,8 @@ fn apply_record(
             entry.result_epoch = Some(record.instance_epoch);
             Ok(())
         }
+        // 确认记录由 [`RequestLog::restore`] 单独并入水位表，不改变请求状态。
+        WalPayload::Ack { .. } => Ok(()),
     }
 }
 
@@ -656,6 +791,24 @@ mod tests {
                 .instance_epoch,
             2,
             "成功重开必须把段头代次推进到当前实例"
+        );
+    }
+
+    #[test]
+    fn reopen_never_reuses_a_published_instance_epoch() {
+        let mut bytes = vec![0u8; 4096];
+        {
+            let mut log = RequestLog::create(&mut bytes, header(), 5).unwrap();
+            log.admit(id(1), 7, 0, 1).unwrap();
+        }
+        // 服务挂载计数器请求 1；WAL 已发布 5，必须提升到 6。
+        let log = RequestLog::open(&mut bytes, 1).unwrap();
+        assert_eq!(log.instance_epoch(), 6);
+        assert_eq!(
+            super::super::parse_segment_header(log.writer.bytes())
+                .unwrap()
+                .instance_epoch,
+            6
         );
     }
 

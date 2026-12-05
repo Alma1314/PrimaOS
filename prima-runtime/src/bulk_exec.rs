@@ -244,7 +244,7 @@ fn getdents<S: Storage, const N: usize>(
 }
 
 fn encode_stat(info: &FileInfo, out: &mut [u8]) {
-    out[0..4].copy_from_slice(&u32::from(info.id).to_le_bytes());
+    out[0..4].copy_from_slice(&info.id.to_le_bytes());
     out[4] = info.kind.as_raw();
     out[5..7].copy_from_slice(&info.mode.to_le_bytes());
     out[7] = 0;

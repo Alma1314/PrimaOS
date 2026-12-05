@@ -2,8 +2,8 @@
 //! 同一存储的多个表须由服务串行使用；表不实现 Clone，释放须显式 close/close_all。
 
 use super::{
-    self as fs, AccessMode, FileObjectId, InstanceEpoch, NodeId, NodeKind, OpenFlags, Storage,
-    VfsError,
+    self as fs, AccessMode, BackendObjectId, FileObjectId, InstanceEpoch, NodeId, NodeKind,
+    OpenFlags, Storage, VfsError,
 };
 
 /// 客户端局部句柄；服务按认证 owner 解析，不是 Capability 或全局表索引。
@@ -40,7 +40,10 @@ pub enum SeekFrom {
 
 #[derive(Clone, Copy)]
 struct OpenFile {
+    /// 跨实例可核对的对象身份；授权与命中都以它为准。
     object: FileObjectId,
+    /// 由 `object` 显式映射回的同实例 PVFS 节点号，仅用于本地 `fs::` 调用。
+    node: NodeId,
     offset: u64,
     access: AccessMode,
     append: bool,
@@ -277,10 +280,8 @@ impl<const N: usize> OpenFiles<N> {
         let mut handles = [0; 32];
         handles[self.owner as usize] = handle;
         self.files[index] = Some(OpenFile {
-            object: FileObjectId {
-                instance: self.instance,
-                node: opened.id,
-            },
+            object: FileObjectId::new(self.instance, BackendObjectId::from(opened.id)),
+            node: opened.id,
             offset: 0,
             access: flags.access,
             append: flags.append,
@@ -292,7 +293,7 @@ impl<const N: usize> OpenFiles<N> {
 
     pub fn info<S: Storage>(&self, storage: &mut S, id: HandleId) -> Result<FileInfo, VfsError> {
         let file = self.get(id)?;
-        fs::metadata(storage, file.object.node)
+        fs::metadata(storage, file.node)
     }
 
     pub fn read<S: Storage>(
@@ -302,7 +303,7 @@ impl<const N: usize> OpenFiles<N> {
         out: &mut [u8],
     ) -> Result<usize, VfsError> {
         let file = self.get(id)?;
-        let node = fs::read_node(storage, file.object.node)?;
+        let node = fs::read_node(storage, file.node)?;
         if !file.access.allows_read() || node.kind == NodeKind::Directory {
             return Err(VfsError::BadHandle);
         }
@@ -322,7 +323,7 @@ impl<const N: usize> OpenFiles<N> {
         if !file.access.allows_read() {
             return Err(VfsError::BadHandle);
         }
-        let count = fs::dir_bytes(storage, file.object.node, file.offset, out)?;
+        let count = fs::dir_bytes(storage, file.node, file.offset, out)?;
         self.get_mut(id)?.offset += count as u64;
         Ok(count)
     }
@@ -334,7 +335,7 @@ impl<const N: usize> OpenFiles<N> {
         bytes: &[u8],
     ) -> Result<usize, VfsError> {
         let file = self.get(id)?;
-        let mut node = fs::read_node(storage, file.object.node)?;
+        let mut node = fs::read_node(storage, file.node)?;
         if !file.access.allows_write() || node.kind == NodeKind::Directory {
             return Err(VfsError::BadHandle);
         }
@@ -346,7 +347,7 @@ impl<const N: usize> OpenFiles<N> {
         } else {
             file.offset
         };
-        let count = fs::write(storage, file.object.node, &mut node, offset, bytes)?;
+        let count = fs::write(storage, file.node, &mut node, offset, bytes)?;
         if count != 0 {
             self.get_mut(id)?.offset = offset + count as u64;
         }
@@ -360,11 +361,11 @@ impl<const N: usize> OpenFiles<N> {
         from: SeekFrom,
     ) -> Result<u64, VfsError> {
         let file = self.get(id)?;
-        let node = fs::read_node(storage, file.object.node)?;
+        let node = fs::read_node(storage, file.node)?;
         let (end, limit) = match node.kind {
             NodeKind::File => (node.size as u64, fs::CONTENT_CAPACITY as u64),
             NodeKind::Directory => {
-                let end = fs::dir_total(storage, file.object.node)? as u64;
+                let end = fs::dir_total(storage, file.node)? as u64;
                 (end, end)
             }
             NodeKind::Null => (0, 0),
@@ -395,7 +396,7 @@ impl<const N: usize> OpenFiles<N> {
         if !file.access.allows_read() {
             return Err(VfsError::BadHandle);
         }
-        let node = fs::read_node(storage, file.object.node)?;
+        let node = fs::read_node(storage, file.node)?;
         if node.kind != NodeKind::File {
             return Err(VfsError::Invalid);
         }
@@ -414,11 +415,11 @@ impl<const N: usize> OpenFiles<N> {
         if !file.access.allows_write() {
             return Err(VfsError::BadHandle);
         }
-        let mut node = fs::read_node(storage, file.object.node)?;
+        let mut node = fs::read_node(storage, file.node)?;
         if node.kind != NodeKind::File {
             return Err(VfsError::Invalid);
         }
-        fs::write(storage, file.object.node, &mut node, offset, bytes)
+        fs::write(storage, file.node, &mut node, offset, bytes)
     }
 
     /// 按打开时授予的 access 调整长度；后续 chmod 不撤销该授权。
@@ -432,8 +433,8 @@ impl<const N: usize> OpenFiles<N> {
         if !file.access.allows_write() {
             return Err(VfsError::BadHandle);
         }
-        let mut node = fs::read_node(storage, file.object.node)?;
-        fs::resize(storage, file.object.node, &mut node, size)
+        let mut node = fs::read_node(storage, file.node)?;
+        fs::resize(storage, file.node, &mut node, size)
     }
 
     /// 更新镜像成功后才释放表项；I/O 失败可重试，不让槽位提前复用。
@@ -450,14 +451,14 @@ impl<const N: usize> OpenFiles<N> {
             self.files[index] = None;
             return Ok(());
         }
-        let mut node = fs::read_node(storage, file.object.node)?;
+        let mut node = fs::read_node(storage, file.node)?;
         node.open_refs = node.open_refs.checked_sub(1).ok_or(VfsError::Invalid)?;
         if node.parent == fs::ORPHAN_PARENT && node.open_refs == 0 {
             node.parent = fs::FREE_PARENT;
             node.size = 0;
             node.data = 0;
         }
-        fs::write_node(storage, file.object.node, &node)?;
+        fs::write_node(storage, file.node, &node)?;
         self.files[index] = None;
         Ok(())
     }

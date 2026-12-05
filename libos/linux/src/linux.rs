@@ -790,7 +790,7 @@ fn standard_stat() -> [u8; 144] {
 }
 fn file_info(bytes: &[u8; bulk::NEUTRAL_STAT_BYTES]) -> Result<FileInfo> {
     Ok(FileInfo {
-        id: u32::from_le_bytes(bytes[0..4].try_into().unwrap()) as u8,
+        id: u32::from_le_bytes(bytes[0..4].try_into().unwrap()),
         kind: NodeKind::from_raw(bytes[4]).ok_or(-5)?,
         mode: u16::from_le_bytes(bytes[5..7].try_into().unwrap()),
         size: u64::from_le_bytes(bytes[8..16].try_into().unwrap()),

@@ -505,4 +505,77 @@ int prima_async_probe_recovery_controls(void) {
     return 0;
 }
 
+/* Fill one bulk OPEN page at an arbitrary ordinal; client_seq is ordinal+1. */
+static void prima_async_probe_recovery_page_at(uint64_t ordinal, const char *path,
+                                               unsigned len) {
+    volatile unsigned char *page = prima_async_probe_page(ordinal);
+    for (unsigned i = 0; i < 4096; i++) page[i] = 0;
+    page[0] = 'P'; page[1] = 'B'; page[2] = 'I'; page[3] = 'O'; page[4] = 1;
+    prima_bulk_put(page + 8, ordinal + 1, 8);
+    prima_bulk_put(page + 16, 1, 4);
+    page[32] = 3; /* bulk Request::OPEN */
+    page[33] = 0xff; /* DIRFD_ROOT */
+    prima_bulk_put(page + 40, 1 | 4 | 8, 8); /* write|create|exclusive */
+    prima_bulk_put(page + 48, len, 4);
+    prima_bulk_put(page + 52, PRIMA_BULK_DATA, 4);
+    for (unsigned i = 0; i < len; i++)
+        page[PRIMA_BULK_DATA + i] = (unsigned char)path[i];
+    __asm__ volatile("" ::: "memory");
+}
+
+/* DG-5 reconnect: use a dedicated sequence block (client_seq 3/4) that the
+ * earlier `recovery` case (seq 1/2) never completes, CONFIRM watermark=4 to
+ * retire it from the live request table, reconnect with the same Task cookie
+ * (new generation), then verify the acknowledged sequence is NOT_FOUND and
+ * continue at the next sequence.
+ *
+ * Scope: this exercises the Store control plane while the service process is
+ * alive. It does NOT reopen the WAL (`store_wal_open` runs only at mount), so
+ * it cannot distinguish durable `KIND_ACK` from in-memory retirement; WAL
+ * persistence is proven by the host attach/open tests instead.
+ *
+ * The bulk window is `CREDITS == 4` pages and head restarts at 0 on reopen, so
+ * `tail - head > 4` is EAGAIN and any ordinal >= 4 would wrap onto the page of
+ * an earlier ordinal (which is executed first and overwrites it). A high jump
+ * such as ordinal 100/tail 101 is therefore invalid; ordinals 2 and 3 are the
+ * largest safe dedicated slots. */
+int prima_async_probe_recovery_reconnect(void) {
+    const char *first_path = "/tmp/recconn";   /* len 12 */
+    const char *second_path = "/tmp/recconn2"; /* len 13 */
+    if (prima_async_close_owned() < 0) return 1;
+    if (prima_async_open_recovery() < 0) return 2;
+    /* client_seq 3 = ordinal 2; ordinals 0/1 stay empty and are rejected as
+     * invalid batches before any side effect. */
+    prima_async_probe_recovery_page_at(2, first_path, 12);
+    prima_async_probe_set_tail(3);
+    if (prima_async_probe_doorbell(3) < 0) return 3;
+    int ack = -1;
+    if (prima_async_probe_wait(2, &ack) != 2) return 4;
+    if (prima_bulk_get(prima_async_probe_page(2) + 56) != 0) return 5;
+
+    struct prima_session *session = prima_session_current();
+    uint64_t route =
+        ((session->async_generation & PRIMA_ASYNC_GENERATION_MASK)
+         << PRIMA_ASYNC_GENERATION_SHIFT) |
+        (prima_async_slot(session) << PRIMA_ASYNC_SLOT_SHIFT);
+    /* Persist the acknowledgement (next sequence = 4) while active. */
+    if (prima_async_probe_control_status(PRIMA_ASYNC_CONFIRM | route | 4, 0))
+        return 6;
+
+    if (prima_async_close_owned() < 0) return 7;
+    if (prima_async_open_recovery() < 0) return 8;
+    /* Retired in the live request table: the query must report NOT_FOUND. */
+    if (prima_async_probe_query_status(3, PRIMA_QUERY_NOT_FOUND)) return 9;
+
+    /* Continue above the watermark: client_seq 4 = ordinal 3, so tail=4.
+     * tail - head == CREDITS is still accepted; earlier ordinals are empty. */
+    prima_async_probe_recovery_page_at(3, second_path, 13);
+    prima_async_probe_set_tail(4);
+    if (prima_async_probe_doorbell(4) < 0) return 10;
+    if (prima_async_probe_wait(3, &ack) != 2) return 11;
+    if (prima_bulk_get(prima_async_probe_page(3) + 56) != 0) return 12;
+    if (prima_async_close_owned() < 0) return 13;
+    return 0;
+}
+
 #endif

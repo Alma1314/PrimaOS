@@ -411,6 +411,13 @@ fn run() -> Result<(), String> {
                     "BLK|flush=1;len=1",
                     "BLK|reread=1;len=1025",
                     "BLK|bound=1;bst=1",
+                    "BLK|ro=0;rej=0",
+                    "BLK|wfault=1",
+                    "BLK|timeout=1",
+                    "BLK|reset=1;rvie=1;reok=1",
+                    "BLK|multi=1;req=2",
+                    "BLK|irq=1",
+                    "iok=1",
                     "BLK|done=1",
                 ] {
                     if !output.contains(expected) {
@@ -567,6 +574,7 @@ fn test_async_slice() -> Result<(), String> {
         "S9ASYNC|case=death;status=0",
         "S9ASYNC|case=recovery;status=0",
         "S9ASYNC|case=recovery_controls;status=0",
+        "S9ASYNC|case=recovery_reconnect;status=0",
         "S9ASYNC|case=close;status=0",
         "S9ASYNCDONE|fail=0",
     ];
@@ -601,7 +609,7 @@ fn test_async_slice() -> Result<(), String> {
         }
         println!("PASS qemu bios V5 run={run}");
     }
-    println!("PASS P3ASYNC cases=12 runs=2");
+    println!("PASS P3ASYNC cases=13 runs=2");
     Ok(())
 }
 

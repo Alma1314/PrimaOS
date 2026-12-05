@@ -235,7 +235,10 @@ mod tests {
         }
         let mut page = request;
         let mut files = OpenFiles::<8>::new();
-        let mut log = RequestLog::open(&mut bytes, 1).unwrap();
+        // Same instance (attach does not publish a new epoch): a repeated batch is
+        // a Duplicate. Reopening with `open` would be a new instance and the old
+        // OPEN result is correctly StaleHandle (covered separately).
+        let mut log = RequestLog::attach(&mut bytes).unwrap();
         assert_eq!(
             execute_version_2(
                 &mut log,

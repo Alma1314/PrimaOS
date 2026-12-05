@@ -23,8 +23,12 @@
 //! 适配层管理。目录名与打开对象分别回收；unlink/rename 不使已打开对象指向新文件。
 //! **边界**：固定容量、单服务串行调用；无硬链接、跨启动持久化、挂载路由或文件映射。
 
+mod backend;
 mod handles;
+mod pvfs;
+pub use backend::{BackendFiles, FileBackend};
 pub use handles::{FileInfo, HandleId, OpenFiles, SeekFrom};
+pub use pvfs::PvfsBackend;
 
 /// 单个节点的字节数。
 /// M13b：节点 32 → 36 B，新增 16 位 mode。
@@ -96,20 +100,81 @@ fn is_free(node: &Node) -> bool {
     node.parent == FREE_PARENT
 }
 
-/// 节点编号（0..MAX_NODES）。这是 PVFS 的后端对象号，只在同一实例代次内有意义。
-pub type NodeId = u8;
+/// 节点编号（0..MAX_NODES）。这是 PVFS 的槽位/对象号，只在同一实例代次内有意义。
+///
+/// DG-4 把类型从 `u8` 宽化到 `u32`：PVFS 仍把对象数限制在 [`MAX_NODES`]，但类型本身
+/// 不再在 255 处截断，可承载未来后端给出的较小对象号。镜像编码未变（父节点仍占 1 字节），
+/// 故真实取值必须保持在冻结的范围内；超出范围的对象号由 [`BackendObjectId`] 承载。
+pub type NodeId = u32;
 
 /// 文件系统实例代次。每次挂载/重开由服务单调发布，跨重启不保证可比较；
 /// 旧代次的引用不得按数值相同命中新实例对象。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InstanceEpoch(pub u32);
 
+/// 后端对象号（例如 RedoxFS inode）。只在本实例内有意义，**不是授权凭据**；
+/// 数值相同不构成跨实例命中，路径、受限视图、会话与 OFD owner 仍是授权来源。
+///
+/// 宽度取 `u64` 以容纳上游 64 位对象号；PVFS 节点号经 `From<NodeId>` 无损映射。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct BackendObjectId(pub u64);
+
+impl BackendObjectId {
+    pub const fn new(raw: u64) -> Self {
+        Self(raw)
+    }
+
+    pub const fn raw(self) -> u64 {
+        self.0
+    }
+}
+
+impl From<NodeId> for BackendObjectId {
+    fn from(node: NodeId) -> Self {
+        Self(u64::from(node))
+    }
+}
+
+impl TryFrom<BackendObjectId> for NodeId {
+    type Error = ();
+
+    /// 只做**类型宽度**转换：结果在 `NodeId` 的 u32 类型范围内，不代表它是合法 PVFS 槽。
+    /// PVFS 槽范围（`0..MAX_NODES`）由 [`FileObjectId::node`] 与 `PvfsBackend` 另行检查。
+    fn try_from(object: BackendObjectId) -> Result<Self, Self::Error> {
+        Self::try_from(object.0).map_err(|_| ())
+    }
+}
+
 /// 文件对象身份：后端对象号只有与该对象所属实例代次配对后才是一个可核对的引用。
 /// 它不是授权凭据；路径、受限视图、会话与 OFD owner 仍是授权来源。
+///
+/// DG-4 把身份键从 `NodeId` 宽化为 [`BackendObjectId`]，使身份不再截断后端对象号；
+/// PVFS 的本地节点号可由 [`FileObjectId::node`] 显式取回。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FileObjectId {
     pub instance: InstanceEpoch,
-    pub node: NodeId,
+    pub object: BackendObjectId,
+}
+
+impl FileObjectId {
+    pub const fn new(instance: InstanceEpoch, object: BackendObjectId) -> Self {
+        Self { instance, object }
+    }
+
+    /// 该身份对应的 PVFS 本地节点号；只有落在 PVFS 槽范围（`0..MAX_NODES`）才返回
+    /// `Some`。更大的后端对象号（含 u32 内但在槽表外）返回 `None`，不当作 PVFS 节点。
+    pub fn node(self) -> Option<NodeId> {
+        if self.object.0 < MAX_NODES as u64 {
+            Some(self.object.0 as NodeId)
+        } else {
+            None
+        }
+    }
+
+    /// 引用是否属于给定实例；旧代次一律 `Stale`，不得按数值相同命中新实例对象。
+    pub const fn is_stale(self, instance: InstanceEpoch) -> bool {
+        self.instance.0 != instance.0
+    }
 }
 
 /// 节点类型。数值是线上/镜像编码，不直接等于 Linux `d_type`。
@@ -267,7 +332,7 @@ pub struct Opened {
 
 #[derive(Clone, Copy)]
 struct Header {
-    count: u8,
+    count: NodeId,
     data_used: u16,
 }
 
@@ -276,7 +341,8 @@ impl Header {
         let mut bytes = [0u8; HEADER_BYTES];
         bytes[0..4].copy_from_slice(&MAGIC.to_le_bytes());
         bytes[4..6].copy_from_slice(&VERSION.to_le_bytes());
-        bytes[6] = self.count;
+        // 节点数上限是 MAX_NODES（32），恒可放进镜像的 1 字节字段。
+        bytes[6] = self.count as u8;
         bytes[8..10].copy_from_slice(&self.data_used.to_le_bytes());
         storage.write(0, &bytes)
     }
@@ -309,7 +375,7 @@ fn read_header<S: Storage>(storage: &mut S) -> Result<Header, VfsError> {
     if version != VERSION {
         return Err(VfsError::Unformatted);
     }
-    let count = bytes[6];
+    let count = NodeId::from(bytes[6]);
     let data_used = u16::from_le_bytes([bytes[8], bytes[9]]);
     if count == 0 || count as usize > MAX_NODES || data_used as usize > CONTENT_CAPACITY {
         return Err(VfsError::Unformatted);
@@ -321,7 +387,8 @@ fn encode_node(node: &Node) -> [u8; NODE_BYTES] {
     let mut bytes = [0u8; NODE_BYTES];
     bytes[0] = node.name_len;
     bytes[1] = node.kind.as_raw();
-    bytes[2] = node.parent;
+    // PVFS 的父节点仍是镜像里的 1 字节：真实父节点 < MAX_NODES，删除哨兵为 0xfe/0xff。
+    bytes[2] = node.parent as u8;
     bytes[3] = node.open_refs;
     bytes[4..6].copy_from_slice(&node.size.to_le_bytes());
     bytes[6..8].copy_from_slice(&node.data.to_le_bytes());
@@ -338,8 +405,9 @@ fn decode_node(bytes: &[u8; NODE_BYTES]) -> Result<Node, VfsError> {
     let kind = NodeKind::from_raw(bytes[1]).ok_or(VfsError::Unformatted)?;
     let data = u16::from_le_bytes([bytes[6], bytes[7]]);
     let size = u16::from_le_bytes([bytes[4], bytes[5]]);
+    let parent = NodeId::from(bytes[2]);
     if data as usize + size as usize > CONTENT_CAPACITY
-        || (bytes[2] as usize >= MAX_NODES && bytes[2] != FREE_PARENT && bytes[2] != ORPHAN_PARENT)
+        || (parent as usize >= MAX_NODES && parent != FREE_PARENT && parent != ORPHAN_PARENT)
     {
         return Err(VfsError::Unformatted);
     }
@@ -347,7 +415,7 @@ fn decode_node(bytes: &[u8; NODE_BYTES]) -> Result<Node, VfsError> {
     name[..name_len as usize].copy_from_slice(&bytes[10..10 + name_len as usize]);
     Ok(Node {
         kind,
-        parent: bytes[2],
+        parent,
         open_refs: bytes[3],
         mode: u16::from_le_bytes([bytes[8], bytes[9]]),
         size,
@@ -606,7 +674,7 @@ pub fn format<S: Storage>(storage: &mut S) -> Result<(), VfsError> {
         store_node(storage, id as NodeId, &node)?;
     }
     if !(Header {
-        count: INITIAL.len() as u8,
+        count: INITIAL.len() as NodeId,
         data_used: data_used as u16,
     })
     .write(storage)
@@ -1373,7 +1441,7 @@ fn alloc_content<S: Storage>(storage: &mut S, len: usize) -> Result<u16, VfsErro
 /// 分块前向拷贝不会覆盖尚未读取的字节。
 fn compact<S: Storage>(storage: &mut S) -> Result<(), VfsError> {
     let header = read_header(storage)?;
-    let mut entries = [(0u8, 0u16, 0u16); MAX_NODES];
+    let mut entries = [(0 as NodeId, 0u16, 0u16); MAX_NODES];
     let mut count = 0usize;
     for id in 1..header.count {
         let node = read_node(storage, id)?;
@@ -1854,7 +1922,10 @@ pub fn dir_bytes<S: Storage>(
         }
         if position + record_len > begin {
             let record_start = position;
-            let record = [entry.node, 0, entry.kind.as_raw(), entry.name_len];
+            // 中性目录记录的节点号冻结为 u16（高字节 0）；PVFS 节点号 < MAX_NODES。
+            // 更宽带号的线协议版本留给 RedoxFS 接线（R2）冻结。
+            let node = (entry.node as u16).to_le_bytes();
+            let record = [node[0], node[1], entry.kind.as_raw(), entry.name_len];
             for (index, byte) in record.iter().enumerate() {
                 let absolute = record_start + index;
                 if absolute >= begin && absolute < end && written < out.len() {

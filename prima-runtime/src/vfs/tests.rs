@@ -796,7 +796,7 @@ fn directory_listing_includes_dot_and_dot_dot() {
     assert_eq!(total, 5 + 6 + 8 + 12); // ., .., motd, hostname
     let mut bytes = vec![0u8; total];
     assert_eq!(dir_bytes(&mut storage, etc, 0, &mut bytes), Ok(total));
-    assert_eq!(bytes[0], etc);
+    assert_eq!(u16::from_le_bytes([bytes[0], bytes[1]]), etc as u16);
     assert_eq!(bytes[2], NodeKind::Directory.as_raw());
     assert!(bytes.windows(4).any(|window| window == b"motd"));
     let mut tail = [0u8; 4];
@@ -1427,7 +1427,7 @@ fn instance_epoch_invalidates_old_ofds_without_hitting_same_numbered_objects() {
     let (new, info) = files
         .open(&mut storage, ROOT, b"/tmp/f", OpenFlags::default())
         .unwrap();
-    assert_eq!(info.id, object.node);
+    assert_eq!(Some(info.id), object.node());
     let mut out = [0u8; 5];
     for result in [
         files.info(&mut storage, old).map(|_| ()),

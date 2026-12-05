@@ -14,13 +14,21 @@ mod client;
 mod reconcile;
 mod requests;
 mod supervisor;
+mod switch;
 pub use batch::{BULK_BATCH_OP, BatchError, RecoveredBatch, execute_version_2};
-pub use client::{ClientAction, decide};
+pub use client::{
+    ClientAction, OPEN_WATERMARK_MASK, OPEN_WATERMARK_SHIFT, decide, decode_open_watermark,
+    encode_open_watermark,
+};
 pub use reconcile::{Reconcile, reconcile_version_2};
 pub use requests::{
     AdmitOutcome, MAX_TRACKED_REQUESTS, QueryResult, RequestError, RequestLog, RequestState,
 };
 pub use supervisor::{GiveUpReason, RestartDecision, RestartPolicy, Supervisor};
+pub use switch::{
+    ControlRead, SWITCH_BANK_BYTES, SWITCH_BANKS, SWITCH_BYTES, SWITCH_MAGIC, SwitchControl,
+    attach_active, choose_active, compact_and_publish, read_control,
+};
 
 /// 段头字节数。
 pub const SEGMENT_HEADER_BYTES: usize = 32;
@@ -45,6 +53,12 @@ pub const KIND_ADMIT: u8 = 2;
 pub const KIND_EFFECT: u8 = 3;
 /// 记录类型：结果。
 pub const KIND_RESULT: u8 = 4;
+/// 记录类型：客户端确认水位。
+///
+/// 格式扩展（DG-5-2d-3f）：在 version 1 的记录头内新增 kind 5，负载为
+/// `next_seq u64`，记录头 `client_cookie` 为该水位所属客户端。旧读者遇到未知
+/// kind 会 `BadKind` fail-closed，不会误解释；本仓库没有需要兼容的旧段。
+pub const KIND_ACK: u8 = 5;
 /// 结果未知（副作用是否发生无法证明）。
 pub const FLAG_UNKNOWN: u8 = 1;
 
@@ -103,6 +117,11 @@ pub enum WalPayload<'a> {
         result_hash: u32,
         bytes: &'a [u8],
     },
+    /// 客户端确认水位：序号 `< next_seq` 的完成/未知请求可回收。
+    Ack {
+        client_cookie: u64,
+        next_seq: u64,
+    },
 }
 
 impl WalPayload<'_> {
@@ -112,6 +131,7 @@ impl WalPayload<'_> {
             Self::Admit { .. } => KIND_ADMIT,
             Self::Effect { .. } => KIND_EFFECT,
             Self::Result { .. } => KIND_RESULT,
+            Self::Ack { .. } => KIND_ACK,
         }
     }
 
@@ -121,6 +141,7 @@ impl WalPayload<'_> {
             Self::Admit { request, .. }
             | Self::Effect { request, .. }
             | Self::Result { request, .. } => request.client_cookie,
+            Self::Ack { client_cookie, .. } => *client_cookie,
         }
     }
 
@@ -131,6 +152,7 @@ impl WalPayload<'_> {
             Self::Admit { .. } => 16,
             Self::Effect { bytes, .. } => 16 + bytes.len(),
             Self::Result { bytes, .. } => 20 + bytes.len(),
+            Self::Ack { .. } => 8,
         }
     }
 }
@@ -274,6 +296,14 @@ pub fn encode_record(
     ) {
         return Err(WalError::TooLarge);
     }
+    if let WalPayload::Ack {
+        client_cookie,
+        next_seq,
+    } = payload
+        && (client_cookie == 0 || next_seq == 0)
+    {
+        return Err(WalError::BadHeader);
+    }
     let payload_len = payload.payload_len();
     if payload_len > MAX_PAYLOAD_BYTES {
         return Err(WalError::TooLarge);
@@ -333,6 +363,9 @@ pub fn encode_record(
             put_u32(body, 16, bytes.len() as u32);
             body[20..].copy_from_slice(bytes);
         }
+        WalPayload::Ack { next_seq, .. } => {
+            put_u64(body, 0, next_seq);
+        }
     }
     let checksum = crc32c_parts(&out[..36], &[0u8; 4], &out[RECORD_HEADER_BYTES..total]);
     put_u32(out, 36, checksum);
@@ -352,7 +385,7 @@ pub fn parse_record(bytes: &[u8]) -> Result<(RecordRef<'_>, usize), WalError> {
         return Err(WalError::BadVersion);
     }
     let kind = bytes[6];
-    if !(KIND_INSTANCE..=KIND_RESULT).contains(&kind) {
+    if !(KIND_INSTANCE..=KIND_ACK).contains(&kind) {
         return Err(WalError::BadKind);
     }
     let flags = bytes[7];
@@ -414,7 +447,7 @@ pub fn parse_record(bytes: &[u8]) -> Result<(RecordRef<'_>, usize), WalError> {
                 bytes: &body[16..],
             }
         }
-        _ => {
+        KIND_RESULT => {
             if payload_len < 20 {
                 return Err(WalError::BadHeader);
             }
@@ -430,6 +463,19 @@ pub fn parse_record(bytes: &[u8]) -> Result<(RecordRef<'_>, usize), WalError> {
                 status: get_u32(body, 8) as i32,
                 result_hash: get_u32(body, 12),
                 bytes: &body[20..],
+            }
+        }
+        _ => {
+            if payload_len != 8 || client_cookie == 0 {
+                return Err(WalError::BadHeader);
+            }
+            let next_seq = get_u64(body, 0);
+            if next_seq == 0 {
+                return Err(WalError::BadHeader);
+            }
+            WalPayload::Ack {
+                client_cookie,
+                next_seq,
             }
         }
     };
@@ -622,6 +668,11 @@ impl<'a> WalWriter<'a> {
 
     pub fn used(&self) -> usize {
         self.used
+    }
+
+    /// 段声明的可写容量（含段头）。
+    pub fn capacity(&self) -> usize {
+        self.capacity
     }
 
     pub fn next_seq(&self) -> u64 {
