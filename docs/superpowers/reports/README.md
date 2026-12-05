@@ -20,6 +20,30 @@ updated: 2026-12-04
 | PCI、DMA、驱动与存储 I/O | [设备与驱动](../../architecture/topics/devices.md)：平台冻结、解析模型与机器证据边界 |
 | 文档清理与导航维护 | [2026-11-27 合并压缩](2026-11-27-documentation-consolidation.md) → [2026-12-04 索引与主题整理](2026-12-04-documentation-routing-cleanup.md) |
 
+## 2026-12-05 并行批次
+
+| 日期 | 报告 |
+|---|---|
+| 2026-12-05 | [阶段7并行团队批次集成与验收](2026-12-05-stage7-parallel-batch.md) |
+| 2026-12-05 | [DG-3 磁盘/网络 I/O 配额 host 模型](2026-12-05-dg3-io-quota-host-model.md) |
+| 2026-12-05 | [DG-3 网络服务配额](2026-12-05-dg3-network-quota-service.md) |
+| 2026-12-05 | [DG-3 块 I/O 适配](2026-12-05-dg3-block-quota-adapter.md) |
+| 2026-12-05 | [DG-3 域槽回收复用](2026-12-05-dg3-domain-slot-reuse.md) |
+| 2026-12-05 | [DG-3 网络默认退出语义](2026-12-05-dg3-network-default-exit.md) |
+| 2026-12-05 | [DG-4 后端接口与 NodeId 宽化](2026-12-05-dg4-backend-host-report.md) |
+| 2026-12-05 | [DG-4 PVFS 适配](2026-12-05-dg4-pvfs-backend-host.md) |
+| 2026-12-05 | [DG-4 块形状适配](2026-12-05-dg4-block-backend-host.md) |
+| 2026-12-05 | [DG-4 lookup/truncate 与槽范围](2026-12-05-dg4-backend-ops-host.md) |
+| 2026-12-05 | [DG-5 WAL 确认与段切换](2026-12-05-dg5-wal-ack-crash-window.md) |
+| 2026-12-05 | [DG-5 Store WAL 接线与重连续发](2026-12-05-dg5-store-wal-wiring.md) |
+| 2026-12-05 | [7-G 监督者状态机 host 片](2026-12-05-dg5-supervisor-restart-host.md) |
+| 2026-12-05 | [7-G 执行器与内核启动证据](2026-12-05-dg5-supervisor-boot-wiring.md) |
+| 2026-12-05 | [DRV-3 只读/故障/超时/复位矩阵](2026-12-05-drv3-matrix.md) |
+| 2026-12-05 | [DRV-3 IRQ/多请求](2026-12-05-drv3-matrix-irq-multi.md) |
+| 2026-12-05 | [G6 1 vCPU 采集包装](2026-12-05-g6-baseline-harness.md) |
+| 2026-12-05 | [G6 冒烟诊断](2026-12-05-g6-baseline-resume-smoke.md) |
+| 2026-12-05 | [DG-5 WAL Lean 模型扩展](2026-12-05-lean-wal-recovery.md) |
+
 ## 近期阅读链
 
 | 日期 | 报告/链入口 |

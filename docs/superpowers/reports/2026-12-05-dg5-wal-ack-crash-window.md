@@ -11,7 +11,7 @@ updated: 2026-12-05
 
 ## 结论与范围
 
-在 [DG-5-1 契约](2026-12-04-dg5-recovery-protocol.md) 的请求表之上落实本片
+在 [DG-5-1 契约](../specs/2026-12-04-dg5-recovery-protocol.md) 的请求表之上落实本片
 [scoped 契约](../specs/2026-12-05-dg5-wal-ack-switch.md)：
 
 - 新增 `KIND_ACK=5` 记录，把客户端确认水位写入 WAL；`attach`/`open` 重建水位，

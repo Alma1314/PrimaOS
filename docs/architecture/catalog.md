@@ -97,7 +97,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（357）
+## report（376）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -440,6 +440,19 @@
 | [DG-7-1b-1：授权 PCI 端口配置、枚举与资源登记（host 片）](../superpowers/reports/2026-12-04-dg7-pci-port-host.md) | current | `docs/superpowers/reports/2026-12-04-dg7-pci-port-host.md` |
 | [文档索引去重与跨层主题补齐](../superpowers/reports/2026-12-04-documentation-routing-cleanup.md) | historical | `docs/superpowers/reports/2026-12-04-documentation-routing-cleanup.md` |
 | [阶段 7 实现审查：恢复会话准入、WAL 身份与 PCI 失败清理](../superpowers/reports/2026-12-04-stage7-implementation-review.md) | historical | `docs/superpowers/reports/2026-12-04-stage7-implementation-review.md` |
+| [DG-3-4：块 I/O 配额适配接口报告](../superpowers/reports/2026-12-05-dg3-block-quota-adapter.md) | historical | `docs/superpowers/reports/2026-12-05-dg3-block-quota-adapter.md` |
+| [DG-3：域槽回收复用修正报告](../superpowers/reports/2026-12-05-dg3-domain-slot-reuse.md) | historical | `docs/superpowers/reports/2026-12-05-dg3-domain-slot-reuse.md` |
+| [DG-3-4：磁盘/网络 I/O 配额 host 模型报告](../superpowers/reports/2026-12-05-dg3-io-quota-host-model.md) | historical | `docs/superpowers/reports/2026-12-05-dg3-io-quota-host-model.md` |
+| [DG-3：网络服务默认退出语义修正报告](../superpowers/reports/2026-12-05-dg3-network-default-exit.md) | historical | `docs/superpowers/reports/2026-12-05-dg3-network-default-exit.md` |
+| [DG-3-4：原生网络服务按域配额接线报告](../superpowers/reports/2026-12-05-dg3-network-quota-service.md) | historical | `docs/superpowers/reports/2026-12-05-dg3-network-quota-service.md` |
+| [DG-4-1b：最小后端接口与对象身份宽化 host 报告](../superpowers/reports/2026-12-05-dg4-backend-host-report.md) | current | `docs/superpowers/reports/2026-12-05-dg4-backend-host-report.md` |
+| [波次 3：FileBackend lookup/truncate 与 PVFS 槽范围 host 报告](../superpowers/reports/2026-12-05-dg4-backend-ops-host.md) | current | `docs/superpowers/reports/2026-12-05-dg4-backend-ops-host.md` |
+| [波次 2B：块传输形状后端 witness host 报告](../superpowers/reports/2026-12-05-dg4-block-backend-host.md) | current | `docs/superpowers/reports/2026-12-05-dg4-block-backend-host.md` |
+| [波次 2A：PVFS 后端适配与 `OpenFiles` 兼容 host 报告](../superpowers/reports/2026-12-05-dg4-pvfs-backend-host.md) | current | `docs/superpowers/reports/2026-12-05-dg4-pvfs-backend-host.md` |
+| [DG-5-2d-3g：Store WAL 双槽接线与重连续发水位（host/隔离）](../superpowers/reports/2026-12-05-dg5-store-wal-wiring.md) | current | `docs/superpowers/reports/2026-12-05-dg5-store-wal-wiring.md` |
+| [7-G/DG-5-4b-1 + 4c：真实监督者启动与重启（执行器、内核证据、接线补丁）](../superpowers/reports/2026-12-05-dg5-supervisor-boot-wiring.md) | current | `docs/superpowers/reports/2026-12-05-dg5-supervisor-boot-wiring.md` |
+| [7-G/DG-5-4c：监督者状态机与管理器重启接线（host 片）](../superpowers/reports/2026-12-05-dg5-supervisor-restart-host.md) | current | `docs/superpowers/reports/2026-12-05-dg5-supervisor-restart-host.md` |
+| [DG-5-2d-3f：确认水位持久化、原子段切换与崩溃窗口（host 片）](../superpowers/reports/2026-12-05-dg5-wal-ack-crash-window.md) | current | `docs/superpowers/reports/2026-12-05-dg5-wal-ack-crash-window.md` |
 | [DG-7-1c-d：设备窗口创建授权](../superpowers/reports/2026-12-05-dg7-device-authority.md) | current | `docs/superpowers/reports/2026-12-05-dg7-device-authority.md` |
 | [DG-7-2b：DMA 缓冲登记](../superpowers/reports/2026-12-05-dg7-dma-register.md) | current | `docs/superpowers/reports/2026-12-05-dg7-dma-register.md` |
 | [DG-7-2d：IRQ 风暴预算与观测](../superpowers/reports/2026-12-05-dg7-irq-budget.md) | current | `docs/superpowers/reports/2026-12-05-dg7-irq-budget.md` |
@@ -453,11 +466,17 @@
 | [DG-7-3b：virtio 描述符链与整链完成校验](../superpowers/reports/2026-12-05-dg7-virtqueue-chain.md) | current | `docs/superpowers/reports/2026-12-05-dg7-virtqueue-chain.md` |
 | [DG-7-3c：设备可读描述符与混合方向链](../superpowers/reports/2026-12-05-dg7-virtqueue-mixed.md) | current | `docs/superpowers/reports/2026-12-05-dg7-virtqueue-mixed.md` |
 | [DG-7-3a：virtio 队列校验与背压](../superpowers/reports/2026-12-05-dg7-virtqueue.md) | current | `docs/superpowers/reports/2026-12-05-dg7-virtqueue.md` |
+| [DRV-3d：virtio-blk IRQ 观测、有界唤醒与多请求归属](../superpowers/reports/2026-12-05-drv3-matrix-irq-multi.md) | current | `docs/superpowers/reports/2026-12-05-drv3-matrix-irq-multi.md` |
+| [DRV-3c：virtio-blk 只读、写故障、超时与复位矩阵](../superpowers/reports/2026-12-05-drv3-matrix.md) | current | `docs/superpowers/reports/2026-12-05-drv3-matrix.md` |
 | [DRV-3a：virtio-blk 只读扇区见证](../superpowers/reports/2026-12-05-drv3a-virtio-blk-read.md) | current | `docs/superpowers/reports/2026-12-05-drv3a-virtio-blk-read.md` |
 | [DRV-3b：virtio-blk 写、flush 与越界状态](../superpowers/reports/2026-12-05-drv3b-virtio-blk-write-flush.md) | current | `docs/superpowers/reports/2026-12-05-drv3b-virtio-blk-write-flush.md` |
 | [G6 基准归档聚合工具与五类本机试点](../superpowers/reports/2026-12-05-g6-aggregation-pilot.md) | historical | `docs/superpowers/reports/2026-12-05-g6-aggregation-pilot.md` |
+| [G6 1 vCPU 基线采集包装与 Hz 绑定聚合夹具](../superpowers/reports/2026-12-05-g6-baseline-harness.md) | historical | `docs/superpowers/reports/2026-12-05-g6-baseline-harness.md` |
+| [G6 按类/resume/lock 等待增强与真实冒烟（源变化不合格）](../superpowers/reports/2026-12-05-g6-baseline-resume-smoke.md) | historical | `docs/superpowers/reports/2026-12-05-g6-baseline-resume-smoke.md` |
 | [DG-3 配额计数的最小 Lean 模型](../superpowers/reports/2026-12-05-lean-quota-model.md) | current | `docs/superpowers/reports/2026-12-05-lean-quota-model.md` |
 | [DG-5 恢复请求去重的最小 Lean 模型](../superpowers/reports/2026-12-05-lean-recovery-dedup.md) | current | `docs/superpowers/reports/2026-12-05-lean-recovery-dedup.md` |
+| [DG-5 WAL 顺序与崩溃点的最小 Lean 模型](../superpowers/reports/2026-12-05-lean-wal-recovery.md) | current | `docs/superpowers/reports/2026-12-05-lean-wal-recovery.md` |
+| [阶段7并行团队批次：7 轨 host/接线/模型与 lead 集成验收](../superpowers/reports/2026-12-05-stage7-parallel-batch.md) | historical | `docs/superpowers/reports/2026-12-05-stage7-parallel-batch.md` |
 
 ## spec（4）
 
@@ -468,7 +487,7 @@
 | [musl 静态移植：调用边界、fd 控制与可重放构建](../superpowers/specs/2026-10-24-musl-port-boundary-design.md) | current | `docs/superpowers/specs/2026-10-24-musl-port-boundary-design.md` |
 | [原生运行时与服务：握手和分片事务边界](../superpowers/specs/2026-10-24-native-runtime-service-design.md) | current | `docs/superpowers/specs/2026-10-24-native-runtime-service-design.md` |
 
-## specification（134）
+## specification（142）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -603,8 +622,16 @@
 | [DG-6-0：进程、线程与装载事务契约](../superpowers/specs/2026-12-04-dg6-process-transactions.md) | current | `docs/superpowers/specs/2026-12-04-dg6-process-transactions.md` |
 | [DG-7-0：设备公共契约](../superpowers/specs/2026-12-04-dg7-device-contract.md) | current | `docs/superpowers/specs/2026-12-04-dg7-device-contract.md` |
 | [DRV-0：设备测试平台与协议输入冻结](../superpowers/specs/2026-12-04-drv0-platform.md) | current | `docs/superpowers/specs/2026-12-04-drv0-platform.md` |
+| [DG-3-4：磁盘/网络 I/O 配额的 host 记账契约](../superpowers/specs/2026-12-05-dg3-io-quota-host-model.md) | current | `docs/superpowers/specs/2026-12-05-dg3-io-quota-host-model.md` |
+| [DG-3-4：网络服务配额与块 I/O 适配契约](../superpowers/specs/2026-12-05-dg3-io-quota-service-adapters.md) | current | `docs/superpowers/specs/2026-12-05-dg3-io-quota-service-adapters.md` |
+| [DG-4-1b：最小文件后端接口与对象身份宽化](../superpowers/specs/2026-12-05-dg4-backend-interface.md) | current | `docs/superpowers/specs/2026-12-05-dg4-backend-interface.md` |
+| [DG-4：RedoxFS 后端适配契约（R2 映射，未实现）](../superpowers/specs/2026-12-05-dg4-redoxfs-backend-adapter.md) | current | `docs/superpowers/specs/2026-12-05-dg4-redoxfs-backend-adapter.md` |
+| [DG-5-2d-3g：Store WAL 双槽接线与重连续发水位（opt-in）](../superpowers/specs/2026-12-05-dg5-store-wal-wiring.md) | current | `docs/superpowers/specs/2026-12-05-dg5-store-wal-wiring.md` |
+| [DG-5-4c：监督者状态机与管理器重启顺序（host 片）](../superpowers/specs/2026-12-05-dg5-supervisor-state-machine.md) | current | `docs/superpowers/specs/2026-12-05-dg5-supervisor-state-machine.md` |
+| [DG-5-2d-3f：确认水位持久化、原子段切换与崩溃窗口（host 契约）](../superpowers/specs/2026-12-05-dg5-wal-ack-switch.md) | current | `docs/superpowers/specs/2026-12-05-dg5-wal-ack-switch.md` |
 | [DG-7-2：IRQ 与 DMA 归属契约（DRV-0 平台）](../superpowers/specs/2026-12-05-dg7-irq-dma-contract.md) | current | `docs/superpowers/specs/2026-12-05-dg7-irq-dma-contract.md` |
 | [DG-7-1c：MMIO 窗口授权与受限映射](../superpowers/specs/2026-12-05-dg7-mmio-authorization.md) | current | `docs/superpowers/specs/2026-12-05-dg7-mmio-authorization.md` |
+| [DRV-3c/d：virtio-blk 故障矩阵、IRQ 有界唤醒与多请求归属契约](../superpowers/specs/2026-12-05-drv3-matrix-contract.md) | current | `docs/superpowers/specs/2026-12-05-drv3-matrix-contract.md` |
 | [7-0 G6 门槛冻结协议（数值待定）](../superpowers/specs/2026-12-05-stage7-g6-freeze-protocol.md) | current | `docs/superpowers/specs/2026-12-05-stage7-g6-freeze-protocol.md` |
 
 ## template（4）

@@ -13,6 +13,19 @@ updated: 2026-12-04
 
 按任务进入：[资源生命周期、配额与撤销](../../architecture/topics/resources.md) · [组件恢复与监督](../../architecture/topics/recovery.md) · [设备与驱动](../../architecture/topics/devices.md) · [全部主题](../../architecture/topics/README.md)。新增文档同步本页、主题路由并运行文档校验；规则见[维护手册](../../architecture/documentation-maintenance.md)，总入口见[文档中心](../../README.md)。
 
+## 2026-12-05 并行批次
+
+| 日期 | 文档 |
+|---|---|
+| 2026-12-05 | [DG-3 磁盘/网络 I/O 配额 host 契约](2026-12-05-dg3-io-quota-host-model.md) |
+| 2026-12-05 | [DG-3 网络/块配额服务适配契约](2026-12-05-dg3-io-quota-service-adapters.md) |
+| 2026-12-05 | [DG-4 最小后端接口与身份宽化](2026-12-05-dg4-backend-interface.md) |
+| 2026-12-05 | [DG-4 RedoxFS 后端映射契约](2026-12-05-dg4-redoxfs-backend-adapter.md) |
+| 2026-12-05 | [DG-5 Store WAL 接线契约](2026-12-05-dg5-store-wal-wiring.md) |
+| 2026-12-05 | [DG-5 监督者状态机](2026-12-05-dg5-supervisor-state-machine.md) |
+| 2026-12-05 | [DG-5 WAL 确认水位与段切换](2026-12-05-dg5-wal-ack-switch.md) |
+| 2026-12-05 | [DRV-3 只读/故障/超时/复位矩阵契约](2026-12-05-drv3-matrix-contract.md) |
+
 ## 跨层生命周期、配额与恢复
 
 | 日期 | 文档 |

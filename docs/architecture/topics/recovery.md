@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-04
+updated: 2026-12-05
 ---
 
 # 用户态组件恢复、WAL 与监督
@@ -31,9 +31,9 @@ updated: 2026-12-04
 | 日志与请求状态 | [编解码](../../superpowers/reports/2026-12-04-dg5-wal-codec.md) → [追加写入](../../superpowers/reports/2026-12-04-dg5-wal-writer.md) → [请求表重建](../../superpowers/reports/2026-12-04-dg5-request-table.md) → [批恢复包装](../../superpowers/reports/2026-12-04-dg5-batch-recovery.md) | host 状态机与字节缓冲测试，不等于服务重启 |
 | Store 接线 | [段扩容与初始化](../../superpowers/reports/2026-12-04-dg5-store-wal-init.md) → [WAL 句柄与确认消息](../../superpowers/reports/2026-12-04-dg5-service-wal-handle.md) → [opt-in 批数据面](../../superpowers/reports/2026-12-04-dg5-optin-drain.md) | 普通会话与恢复会话分开解释；接线存在不等于客户端已触发 |
 | 首份机器证据 | [重连重发去重](../../superpowers/reports/2026-12-04-dg5-recovery-probe.md) → [QUERY 探针](../../superpowers/reports/2026-12-04-dg5-query-probe.md) | 同实例会话重连；QUERY 机器覆盖 Complete/NotFound，非进程重启恢复 |
-| 保留与回收 | [挂载与水位](../../superpowers/reports/2026-12-04-dg5-attach-watermark.md) → [确认水位与表项回收](../../superpowers/reports/2026-12-04-dg5-ack-retention.md) → [段压实](../../superpowers/reports/2026-12-04-dg5-compaction.md) | host 能力与实际 OPEN 水位回复、确认发送、段切换分别核对 |
+| 保留与回收 | [挂载与水位](../../superpowers/reports/2026-12-04-dg5-attach-watermark.md) → [确认水位与表项回收](../../superpowers/reports/2026-12-04-dg5-ack-retention.md) → [段压实](../../superpowers/reports/2026-12-04-dg5-compaction.md) → [确认持久化与原子段切换](../../superpowers/reports/2026-12-05-dg5-wal-ack-crash-window.md) → [Store 服务接线与重连续发](../../superpowers/reports/2026-12-05-dg5-store-wal-wiring.md) | OPEN 水位回复、确认发送与段切换分别核对；Store 接线与重连为 host 片，QEMU、跨进程重启与断电未做 |
 | 失败决策 | [客户端查询决策](../../superpowers/reports/2026-12-04-dg5-client-query.md)、[副作用对账](../../superpowers/reports/2026-12-04-dg5-reconcile.md) | Unknown 不能盲目重放，查询状态不自动证明外部副作用 |
-| 监督与旧组件清理 | [重启预算模型](../../superpowers/reports/2026-12-04-dg5-restart-budget.md) → [服务组 host 模型](../../superpowers/reports/2026-12-04-dg5-group-model.md) → [组内核能力与 syscall](../../superpowers/reports/2026-12-04-dg5-group-kernel.md) → [管理器接入](../../superpowers/reports/2026-12-04-dg5-group-manager.md) | 91–93 syscall 与 opt-in 管理器接入不等于监督者启动、Destroy 副本移交或管理器重启 |
+| 监督与旧组件清理 | [重启预算模型](../../superpowers/reports/2026-12-04-dg5-restart-budget.md) → [服务组 host 模型](../../superpowers/reports/2026-12-04-dg5-group-model.md) → [组内核能力与 syscall](../../superpowers/reports/2026-12-04-dg5-group-kernel.md) → [管理器接入](../../superpowers/reports/2026-12-04-dg5-group-manager.md) → [监督者状态机 host 片](../../superpowers/reports/2026-12-05-dg5-supervisor-restart-host.md) → [执行器与内核启动证据](../../superpowers/reports/2026-12-05-dg5-supervisor-boot-wiring.md) | 91–93 syscall、opt-in 管理器接入、host 状态机与内核凭据铸造不等于真实监督 Task 启动、段所有权迁移或 QEMU 崩溃注入 |
 
 [阶段 7 审查后继](../../superpowers/reports/2026-12-04-stage7-implementation-review.md)修复恢复控制面准入、压实结果代次/内存确认表和回收后的续发水位；V5 `recovery_controls` 验证关闭、普通与重置会话的 QUERY/CONFIRM 拒绝。压实修复仍为 host 范围，确认表不因本片成为持久记录。
 

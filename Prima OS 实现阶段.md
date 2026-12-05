@@ -34,6 +34,80 @@ updated: 2026-12-04
 
 ## 证据索引
 
+2026-12-05 [阶段7并行团队批次集成与验收](docs/superpowers/reports/2026-12-05-stage7-parallel-batch.md)：
+7 轨并行（DG-3/DG-4/DG-5/7-G/DRV-3/G6/Lean）；最终只读复核发现并修复 PWSW 撕裂
+回槽 0（双 bank 32 B/previous）与实例 epoch 非单调；host 1476/0/1、lint、TCB、
+QEMU `test-async` 13×2、`test-blk` 两轮、默认 36/72、Lean 108 定理均通过；
+九轨退出均未勾选。
+
+2026-12-05 [DG-5 Store WAL 接线与重连续发](docs/superpowers/reports/2026-12-05-dg5-store-wal-wiring.md)：
+Store 26 页段改为 staging + **双 bank 32 B PWSW**（active/previous/generation/CRC32C）
++ 两个 40960 B WAL 槽；恢复会话按控制块选槽，单 bank 撕裂回退另一有效 bank，二者无效
+fail-closed；`RequestLog::open` 强制实例 epoch 单调；近满预压实、`Wal(Full)` 后压实+
+原子发布同序号重试；OPEN_RECOVERY 返回持久水位，CONFIRM 先落 Ack；客户端重连后旧序号
+`NotFound`/`Retired`。host 19 项；QEMU `test-async` 13 cases × 2 轮 PASS（会话级；
+WAL 持久性由 host attach/open 与同启动重启负例证明）。DG-5 不关闭、7-G 不勾选。
+
+2026-12-05 [DG-4 后端接口、PVFS 适配与 NodeId 宽化](docs/superpowers/reports/2026-12-05-dg4-backend-host-report.md)：
+`FileBackend`/`BackendFiles` 与 `NodeId u32`/`BackendObjectId u64`；PVFS 适配、
+lookup/truncate 扩展、block 形状与 RedoxFS 映射契约；`node()` 按 PVFS 槽范围收紧，
+`into_backend` 在有未关闭 OFD 时拒绝，目录错误对齐 `BadHandle`。host 9/16/5/14 项；
+Store 接线、真实磁盘、持久化/fsync 未做，DG-4 不关闭、7-F 不勾选。
+
+2026-12-05 [DG-3 网络配额服务与块适配](docs/superpowers/reports/2026-12-05-dg3-network-quota-service.md)：
+原生网络服务 opt-in 按域线字节/报文配额（默认关闭），块 `admit_block`/`settle_block`，
+[域槽回收复用](docs/superpowers/reports/2026-12-05-dg3-domain-slot-reuse.md) 修正 16/32 域
+累计表满，[默认退出语义](docs/superpowers/reports/2026-12-05-dg3-network-default-exit.md)
+保证配额禁用路径不变；host 11+6+4 项、prima-user 31。无内核完成点/QEMU 计量，
+7-C 不勾选。
+
+2026-12-05 [7-G 监督者执行器与内核启动证据](docs/superpowers/reports/2026-12-05-dg5-supervisor-boot-wiring.md)：
+`SupervisorHost`/`SupervisorLoop` 执行器 + feature-gated 内核销毁副本/回发凭据与 8 页栈；
+kernel 635 测试与 feature clippy 通过；4b-1 真实启动接线补丁清单待 lead 落地，7-G 不勾选。
+
+2026-12-05 [DRV-3 只读/故障/超时/复位矩阵](docs/superpowers/reports/2026-12-05-drv3-matrix.md) 与
+[IRQ/多请求](docs/superpowers/reports/2026-12-05-drv3-matrix-irq-multi.md)：真实写/flush
+准入拒绝、越界写故障、确定性超时、复位旧完成拒绝；IRQ 有界唤醒、深度 2 队列与
+`BlockService` 形状。host 8 项；QEMU `test-blk` 两轮 PASS，稳定行 `BLK|multi=1;req=2`、
+`BLK|irq=1;iok=1`，设备/时序动态量移入不参与逐字节比较的 `BLKDIAG|`；真实只读盘调用、
+块服务/RedoxFS 未做，DRV-3/DG-7 不关闭、7-F 不勾选。
+
+2026-12-05 [G6 按类/resume/lock 包装与冒烟诊断](docs/superpowers/reports/2026-12-05-g6-baseline-resume-smoke.md)：
+`--class`/`--resume`/`--wait-lock`、逐类 manifest 与源变化守卫；N1 实际 QEMU 两轮因采集
+期间源变化被判不合格，仅诊断。未采干净 runner/未冻结门槛，7-0 不勾选。
+
+2026-12-05 [DG-5 WAL Lean 模型扩展](docs/superpowers/reports/2026-12-05-lean-wal-recovery.md)：
+`RecoveryWAL` 现 108 条定理，新增 `KIND_ACK` 持久水位、PWSW 两槽/撕裂/attach 与切换
+崩溃前缀；108 条公理审计仅 `propext`/`Quot.sound`，无 `sorry`/`Classical.choice`。
+非精化证明，DG-5 不关闭、7-G 不勾选。
+
+2026-12-05 [DG-5 WAL 确认持久化、原子段切换与崩溃窗口（host 片）](docs/superpowers/reports/2026-12-05-dg5-wal-ack-crash-window.md)：
+`KIND_ACK=5` 把确认水位写入 WAL，`attach/open` 与压实重建后旧 id 仍 `Retired`/`NotFound`；
+`PWSW` 两槽控制块在目标段完整重扫后才发布，撕裂退回旧槽；15 项崩溃窗口 host 反例。
+未接服务、跨进程重启与整机断电，QEMU 未跑；DG-5 不关闭、7-G 不勾选。
+
+2026-12-05 [7-G 监督者状态机与管理器重启接线（host 片）](docs/superpowers/reports/2026-12-05-dg5-supervisor-restart-host.md)：
+`ManagerSupervisor` 复用 5 次/10 ms 起翻倍/10 s 预算，死亡→销毁旧组→发布新 epoch；
+就绪前反复崩溃消耗预算，spawn 失败与组销毁失败有界停止；8 项 host 测试，`service-group`
+关闭时零新增代码，默认镜像事件不变。无监督 Task 内核启动、段所有权迁移、真实 Store
+重启与 QEMU 注入；7-G 不勾选。
+
+2026-12-05 [DG-3 磁盘/网络 I/O 配额 host 模型](docs/superpowers/reports/2026-12-05-dg3-io-quota-host-model.md)：
+`prima-runtime::device::IoQuotaLedger` 按域快照磁盘字节/请求数与网络线字节/报文四维，
+局部 `DomainExhausted` 与全局 `FailStopped` 分离，短完成按 actual 结算、转移守恒、
+异常回收不二次退费；10 项 host 反例。无内核完成点、DMA 或 QEMU 计量；DG-3 不关闭、
+7-C 不勾选。
+
+2026-12-05 [G6 1 vCPU 基线采集包装与 Hz 绑定聚合](docs/superpowers/reports/2026-12-05-g6-baseline-harness.md)：
+`scripts/bench_baseline.py` 顺序执行 N1/I1/G5/C1/L1，逐轮保留 cycles 与 Hz，按本轮 Hz
+换算 ns 后跨轮聚合；manifest 绑定 commit、命令、输入与归档哈希；artifact 锁忙显式登记，
+不删锁/不抢占。仅 host 夹具，未采集干净 runner、未冻结门槛，2/4 vCPU 待 7-B；7-0 不勾选。
+
+2026-12-05 [DG-5 带 WAL 顺序与崩溃点的 Lean 模型](docs/superpowers/reports/2026-12-05-lean-wal-recovery.md)：
+`Formal.RecoveryWAL` 66 条定理覆盖持久前缀、受理/副作用/结果/回复/确认崩溃点、重放去重、
+Unknown、epoch 与副作用对象；固定 Lean 4.35.0 `lake build` 26 jobs，公理仅
+`propext`/`Quot.sound`。不是 WAL 字节格式或持久化细化，DG-5 不关闭、7-G 不勾选。
+
 2026-12-05 [DG-5 恢复去重与 Unknown 的 Lean 模型](docs/superpowers/reports/2026-12-05-lean-recovery-dedup.md)：
 `Formal.RecoveryDedup` 27 条定理（begin 幂等、complete 至多一次、已完成结果在
 begin/complete/重放下稳定、重放幂等、崩溃前缀组合、QUERY 三态映射）；
@@ -654,6 +728,17 @@ DG-1-1/2 落地，硬件级注入、tick↔ns 统一与形式化仍缺（见证�
 用户合计 15360、内核保留 1024）；详见[后继报告](docs/superpowers/reports/2026-12-04-dg3-remaining-quotas.md)
 与合并说明。CPU/设备、fork 家族聚合、可信导出与多域公平未做，不勾选 7-A/7-C。
 
+2026-12-05 团队并行批次（波次1–3）：DG-5 已从 host WAL 推进到 Store opt-in 接线与
+重连续发（QEMU `test-async` 13 cases × 2 轮 PASS）；DG-4 后端/NodeId/PVFS 适配与
+DG-3 网络/块配额为 host 片；7-G 监督者执行器与 feature-gated 内核凭据有 host/编译证据，
+4b-1 真实启动接线补丁未落地；DRV-3 矩阵/IRQ/多请求经 `test-blk` 两轮；G6 包装与真实
+冒烟（源变化不合格）及 Lean `RecoveryWAL` 108 定理已登记。未接内核完成点、真实盘、
+持久化或监督者注入的部分照旧登记；不改变九轨关闭状态，不勾选 7-0/7-C/7-F/7-G。
+详见上方证据索引与各报告限制。最终只读复核还发现并整改 PWSW 撕裂回槽 0（改为双 bank
+32 B/previous）与实例 epoch 非单调（open 发布 `max(requested, previous+1)`），并把
+QEMU reconnect 探针限定为会话级；network 默认退出、vfs `into_backend`/目录错误、
+IRQ 动态字段等 minor 已修。详见[集成报告](docs/superpowers/reports/2026-12-05-stage7-parallel-batch.md)。
+
 2026-12-03 DG-4-0 文件对象契约：[契约](docs/superpowers/specs/2026-12-03-dg4-file-objects.md)。
 冻结 `FileObjectId=(instance_epoch, backend_object_id)`、实例寿命与旧 epoch 失效、
 OFD 与节点引用分离、最小后端操作与显式长度/部分完成语义；块单位、数据→提交头
@@ -709,6 +794,7 @@ OFD 与节点引用分离、最小后端操作与显式长度/部分完成语义
 
 | 日期 | 决定与当前影响 | 来源 |
 |---|---|---|
+| 2026-12-05（团队批次） | 作者要求团队并行且每个 bot 连续推进；本批按 7 条 owned 文件边界并行（DG-3/DG-4/DG-5/7-G/DRV-3/G6/Lean），共享文件与 QEMU/全量/提交由 lead 串行完成。未改变九轨退出条件、白名单、profile 或勾选 | 用户指令；本批证据索引与各报告 |
 | 2026-12-01（驱动编排） | 作者要求把驱动缺口写入计划；细化平台/授权隔离、共同传输、候选块设备、RedoxFS 集成和网卡，随机源/显示输入与实机设备另列。设备 profile、ABI 和技术契约仍逐片冻结；本次无运行证据，不改变九轨退出条件 | [用户态驱动补齐计划](docs/superpowers/plans/2026-12-01-user-drivers-roadmap.md) |
 | 2026-12-01（文件系统选型） | 作者指示近期用 RedoxFS 替换 PVFS、长期考虑 Btrfs；按 FS-R0–R4 迁移并保留授权/根视图/OFD。FS-R0 已取得固定上游的 4 项 host 见证，修补 alloc 导入后裸机核心编译通过；无 Prima 接线/磁盘证据，默认后端仍为 PVFS。G2 平台/磁盘与持久化、配额和恢复仍逐片冻结验收 | [迁移路线](docs/superpowers/specs/2026-12-01-redoxfs-migration.md)、[FS-R0 前置](docs/superpowers/reports/2026-12-01-redoxfs-preflight.md) |
 | 2026-12-01（Windows 原生路线） | 作者选择“原生win”：兼容 DLL 与 `prima-windows` 直接使用授权 Prima 服务；沿用 M0–M10，后续网络/GUI/生态设计仍为提案；M0/M4 门禁不变，不新增运行证据或阶段 7 必交付项 | [原生 Windows LibOS 扩展路线](docs/superpowers/specs/2026-12-01-native-windows-libos-expansion.md) |

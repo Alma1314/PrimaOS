@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-04
+updated: 2026-12-05
 ---
 
 # 资源生命周期、配额与撤销完成点
@@ -26,7 +26,7 @@ updated: 2026-12-04
 | 所有者、身份、准入、发布、回收和锁序 | [DG-0 生命周期责任链](../../superpowers/specs/2026-12-03-dg0-resource-lifecycle.md) | [COW↔State 锁序整改](../../superpowers/reports/2026-12-03-dg0-lock-order.md) |
 | 物理期限与确认前不回收 | [DG-1 时间域](../../superpowers/specs/2026-12-03-dg1-time-domain.md) | [时间基座与注入模型](../../superpowers/reports/2026-12-03-dg1-time-base.md)；实际 root/TLB 路径另读 [memory](memory.md) |
 | 授权失效、在途结算和重启授权 | [DG-2 完整撤销](../../superpowers/specs/2026-12-03-dg2-complete-revocation.md) | [完成点与结算报告](../../superpowers/reports/2026-12-03-dg2-complete-revocation.md)；容器残差另读 [STAB-3](../../superpowers/reports/2026-12-03-stab3-retired-container-token.md) |
-| 资源维度、共享收费和审计保留 | [DG-3 配额契约](../../superpowers/specs/2026-12-03-dg3-quota-audit.md) | [审计首片](../../superpowers/reports/2026-12-03-dg3-audit-domain-budget.md) → [会话/OFD、页表与审计后继](../../superpowers/reports/2026-12-04-dg3-remaining-quotas.md) → [主分支合并与口径复核](../../superpowers/reports/2026-12-04-codex-dg3-merge.md) |
+| 资源维度、共享收费和审计保留 | [DG-3 配额契约](../../superpowers/specs/2026-12-03-dg3-quota-audit.md) | [审计首片](../../superpowers/reports/2026-12-03-dg3-audit-domain-budget.md) → [会话/OFD、页表与审计后继](../../superpowers/reports/2026-12-04-dg3-remaining-quotas.md) → [主分支合并与口径复核](../../superpowers/reports/2026-12-04-codex-dg3-merge.md) → [I/O 配额 host 模型](../../superpowers/reports/2026-12-05-dg3-io-quota-host-model.md) → [网络服务配额](../../superpowers/reports/2026-12-05-dg3-network-quota-service.md)、[块适配](../../superpowers/reports/2026-12-05-dg3-block-quota-adapter.md)、[域槽复用](../../superpowers/reports/2026-12-05-dg3-domain-slot-reuse.md)、[默认退出语义](../../superpowers/reports/2026-12-05-dg3-network-default-exit.md) |
 
 ## 按资源补读
 

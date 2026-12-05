@@ -18,7 +18,7 @@ updated: 2026-12-05
 - 不引入 RedoxFS 依赖、不接线 Store、不实现真实块设备；
 - 持久化、commit 顺序、flush/FUA、`fsync` 与断电一致性仍由 FS-R3/DRV-4 冻结；
 - 上位输入为 [RedoxFS 迁移](2026-12-01-redoxfs-migration.md) FS-R1/R2 与
-  [Disk 适配见证](2026-12-04-dg4-redoxfs-adapter.md)。
+  [Disk 适配见证](../reports/2026-12-04-dg4-redoxfs-adapter.md)。
 
 host 侧只用测试替身见证接口能承载部分完成/失败/身份/epoch，见
 [块传输形状 witness 报告](../reports/2026-12-05-dg4-block-backend-host.md)。它不是 RedoxFS

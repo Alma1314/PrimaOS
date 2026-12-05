@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-04
+updated: 2026-12-05
 ---
 
 # 用户态 VFS、文件描述符与路径
@@ -34,6 +34,8 @@ M4 单文件 → M7 fd/dup → M8 多级 VFS/rootfs → M9 metadata/cwd → M11 
 Store 的认证、根视图与 OFD 语义继续保留；后端节点、打开引用、内存预算和磁盘提交契约分片改造。
 [FS-R0 前置报告](../../superpowers/reports/2026-12-01-redoxfs-preflight.md)记录固定上游与独立探针，
 不等于默认 Store 已切换；后续 RAM/QEMU、真实磁盘与恢复门仍需完成。
+
+DG-4 后端接口已落地为 host 片：[后端 trait 与身份宽化](../../superpowers/specs/2026-12-05-dg4-backend-interface.md)、[PVFS 适配与 lookup/truncate 扩展](../../superpowers/reports/2026-12-05-dg4-backend-ops-host.md)、[RedoxFS 映射契约](../../superpowers/specs/2026-12-05-dg4-redoxfs-backend-adapter.md)。Store 接线、真实磁盘、持久化/`fsync` 与默认后端切换未做。
 
 文件请求去重、WAL 和重启边界见 [recovery](recovery.md)；设备授权与块服务前置见 [devices](devices.md)。
 
