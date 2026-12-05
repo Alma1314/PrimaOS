@@ -23,6 +23,8 @@ import uuid
 ROOT = Path(__file__).resolve().parent.parent
 sys.dont_write_bytecode = True
 GROUPS = ('host', 'lint', 'docs', 'bios', 'linux', 'gate', 'gate-audit', 'domains', 'formal', 'smoke')
+ARTIFACT_LOCK = 'target/prima-os-artifacts.lock'
+ARTIFACT_BUSY = 'workspace artifacts busy'
 IMAGE_GROUPS = {'bios', 'linux', 'gate', 'gate-audit', 'domains', 'smoke'}
 BUDGETS = dict(host=900, lint=900, docs=300, bios=2400, linux=1800, gate=1200,
                **{'gate-audit': 1200}, domains=600, formal=3600, smoke=600)
@@ -34,6 +36,11 @@ SELECTORS = ('PRIMA_GATE_CASE', 'PRIMA_GATE_AUDIT_SITE', 'PRIMA_STAGE6_DOMAINS',
 def digest(path, algorithm='sha256'):
     with Path(path).open('rb') as source:
         return hashlib.file_digest(source, algorithm).hexdigest()
+
+
+def artifacts_busy(output):
+    """True when xtask rejected a command because another image owner holds the lock."""
+    return ARTIFACT_BUSY in output
 
 
 def verify_hash(path, expected, algorithm='sha256'):

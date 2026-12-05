@@ -6,7 +6,13 @@ nearest-rank p50/p99 used by the benchmark contracts; it does not decide
 pass/fail until a threshold artifact is supplied.
 
 Usage:
-    python3 scripts/bench_stats.py LOG [LOG ...] [--json OUT] [--limits FILE]
+    python3 scripts/bench_stats.py LOG [LOG ...] [--json OUT] [--limits FILE] [--ns]
+
+Raw quantiles are always reported in the cycles recorded by the guest, together
+with each round's calibrated Hz. `--ns` adds a *derived* ns view: each round's
+own p50/p99 is converted with that round's Hz before cross-run aggregation, so
+different calibration rates are never merged into one distribution. Raw cycles
+remain the samples of record.
 
 A limits file is versioned JSON and compares the worst run of each requested
 statistic (not the median) so one bad run cannot be averaged away:
@@ -92,6 +98,32 @@ def summarize(values: list[int], name: str) -> dict[str, int | float]:
         "p50": nearest_rank(ordered, 50),
         "p99": nearest_rank(ordered, 99),
         "max": ordered[-1],
+    }
+
+
+NANOS_PER_SECOND = 1_000_000_000
+
+
+def to_ns(cycles: int, hz: int, path: str = "?") -> int:
+    """Convert one cycle value with one round's own calibration."""
+    if hz <= 0:
+        raise FormatError(f"{path}: hz must be positive")
+    return cycles * NANOS_PER_SECOND // hz
+
+
+def ns_metrics(run: "RunStats") -> dict[str, dict[str, int]]:
+    """Derive per-round ns p50/p99, binding the exact Hz used for conversion."""
+    if run.hz is None:
+        raise FormatError(f"{run.path}: no calibrated hz for ns conversion")
+    return {
+        name: {
+            "hz": run.hz,
+            "p50_cycles": stats["p50"],
+            "p99_cycles": stats["p99"],
+            "p50_ns": to_ns(stats["p50"], run.hz, run.path),
+            "p99_ns": to_ns(stats["p99"], run.hz, run.path),
+        }
+        for name, stats in run.metrics.items()
     }
 
 
@@ -195,16 +227,63 @@ def aggregate(runs: list[RunStats]) -> dict[str, dict[str, float | int]]:
         p50 = [run.metrics[name]["p50"] for run in runs]
         p99 = [run.metrics[name]["p99"] for run in runs]
         medians = [run.metrics[name]["median"] for run in runs]
+        p50_median = statistics.median(p50)
+        p99_median = statistics.median(p99)
         result[name] = {
             "runs": len(runs),
-            "p50_median": statistics.median(p50),
+            "p50_median": p50_median,
             "p50_min": min(p50),
             "p50_max": max(p50),
-            "p99_median": statistics.median(p99),
+            "p50_max_over_median": max(p50) / p50_median if p50_median else None,
+            "p99_median": p99_median,
             "p99_min": min(p99),
             "p99_max": max(p99),
+            "p99_max_over_median": max(p99) / p99_median if p99_median else None,
             "run_median_min": min(medians),
             "run_median_max": max(medians),
+        }
+    return result
+
+
+def aggregate_ns(runs: list["RunStats"]) -> dict[str, dict]:
+    """Aggregate run-level p50/p99 after converting each run with its own Hz.
+
+    Raw samples from different rounds are never concatenated or rescaled into a
+    combined distribution: only the per-round nearest-rank quantiles are
+    converted and then summarized across rounds.
+    """
+    if not runs:
+        return {}
+    kinds = {run.kind for run in runs}
+    if len(kinds) != 1:
+        raise FormatError(f"cannot aggregate mixed benchmark kinds: {sorted(kinds)}")
+    names = set(runs[0].metrics)
+    for run in runs[1:]:
+        names &= set(run.metrics)
+    result = {}
+    for name in sorted(names):
+        hz = []
+        p50_ns = []
+        p99_ns = []
+        for run in runs:
+            if run.hz is None:
+                raise FormatError(f"{run.path}: no calibrated hz for ns aggregation")
+            hz.append(run.hz)
+            p50_ns.append(to_ns(run.metrics[name]["p50"], run.hz, run.path))
+            p99_ns.append(to_ns(run.metrics[name]["p99"], run.hz, run.path))
+        p50_median = statistics.median(p50_ns)
+        p99_median = statistics.median(p99_ns)
+        result[name] = {
+            "runs": len(runs),
+            "hz": hz,
+            "p50_ns_median": p50_median,
+            "p50_ns_min": min(p50_ns),
+            "p50_ns_max": max(p50_ns),
+            "p50_ns_max_over_median": max(p50_ns) / p50_median if p50_median else None,
+            "p99_ns_median": p99_median,
+            "p99_ns_min": min(p99_ns),
+            "p99_ns_max": max(p99_ns),
+            "p99_ns_max_over_median": max(p99_ns) / p99_median if p99_median else None,
         }
     return result
 
@@ -257,6 +336,8 @@ def main(argv: list[str]) -> int:
     parser.add_argument("logs", nargs="+", type=Path)
     parser.add_argument("--json", type=Path, help="write JSON here instead of stdout")
     parser.add_argument("--limits", type=Path, help="compare against a versioned threshold file")
+    parser.add_argument("--ns", action="store_true",
+                        help="add per-round and cross-run ns views converted with each round's hz")
     args = parser.parse_args(argv)
     try:
         runs = [parse_log(path.read_text(encoding="utf-8", errors="strict"), str(path))
@@ -275,6 +356,10 @@ def main(argv: list[str]) -> int:
             ],
             "aggregate": aggregate_result,
         }
+        if args.ns:
+            for entry, run in zip(report["runs"], runs):
+                entry["ns"] = ns_metrics(run)
+            report["aggregate_ns"] = aggregate_ns(runs)
         gate = None
         if args.limits:
             limits = load_limits(args.limits)

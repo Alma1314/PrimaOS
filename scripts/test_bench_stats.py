@@ -1,18 +1,25 @@
 #!/usr/bin/env python3
 """Exercise archived benchmark aggregation without QEMU."""
+import contextlib
+import fcntl
+import io
 import json
+import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 
 sys.dont_write_bytecode = True
 import bench_stats
+import bench_baseline
 
 
-def native_log(base: int) -> str:
-    lines = ["S7NATIVE|samples=128;hz=1000;boundary=user-wrapper;number=7;task=2;gate=0;verified=1"]
-    lines += [f"S7NTIME|{i};{base};{base + 10 + i};2" for i in range(128)]
+def native_log(base: int, hz: int = 1000, extra: int = 0) -> str:
+    lines = [f"S7NATIVE|samples=128;hz={hz};boundary=user-wrapper;number=7;task=2;gate=0;verified=1"]
+    lines += [f"S7NTIME|{i};{base};{base + 10 + i + extra};2" for i in range(128)]
     return "\n".join(lines) + "\n"
 
 
@@ -189,6 +196,310 @@ class StatsTests(unittest.TestCase):
             "metrics": {"user_total": {"p50_max": 1}},
         }))
         self.assertEqual(bench_stats.main([good, "--limits", wrong_kind]), 2)
+
+    def test_limits_compare_worst_run_not_the_median(self):
+        fast = self.write("fast.log", native_log(1000))
+        slow = self.write("slow.log", native_log(1000, extra=200))
+        # Per-run p50s are 73 and 273; their median (173) would pass 200 but the
+        # worst run must be used.
+        median_would_pass = self.write("median.json", json.dumps({
+            "schema": 1, "kind": "native",
+            "metrics": {"user_total": {"p50_max": 200}},
+        }))
+        self.assertEqual(bench_stats.main([fast, slow, "--limits", median_would_pass]), 1)
+        worst_passes = self.write("worst.json", json.dumps({
+            "schema": 1, "kind": "native",
+            "metrics": {"user_total": {"p50_max": 273}},
+        }))
+        self.assertEqual(bench_stats.main([fast, slow, "--limits", worst_passes]), 0)
+
+    def test_ns_view_uses_each_round_hz_without_rebasing_cycles(self):
+        slow = self.parse("slow.log", native_log(1000, hz=1000))
+        fast = self.parse("fast.log", native_log(1000, hz=2000))
+        self.assertEqual(bench_stats.ns_metrics(slow)["user_total"], {
+            "hz": 1000, "p50_cycles": 73, "p99_cycles": 136,
+            "p50_ns": 73_000_000, "p99_ns": 136_000_000,
+        })
+        self.assertEqual(bench_stats.ns_metrics(fast)["user_total"]["p50_ns"], 36_500_000)
+        # Cycle statistics stay untouched and are not replaced by ns values.
+        cycles = bench_stats.aggregate([slow, fast])["user_total"]
+        self.assertEqual((cycles["p50_median"], cycles["p50_min"], cycles["p50_max"]),
+                         (73, 73, 73))
+        ns = bench_stats.aggregate_ns([slow, fast])["user_total"]
+        self.assertEqual(ns["hz"], [1000, 2000])
+        self.assertEqual(ns["p50_ns_median"], 54_750_000)
+        self.assertEqual((ns["p50_ns_min"], ns["p50_ns_max"]), (36_500_000, 73_000_000))
+        self.assertAlmostEqual(ns["p50_ns_max_over_median"], 73_000_000 / 54_750_000)
+
+    def test_ns_view_fails_closed_without_calibration(self):
+        log = self.write("no-hz.log", libos_log())
+        self.assertIsNone(bench_stats.parse_log(Path(log).read_text(), log).hz)
+        self.assertEqual(bench_stats.main([log, "--ns"]), 2)
+
+
+class BenchBaselineTests(unittest.TestCase):
+    def setUp(self):
+        self.scratch = tempfile.TemporaryDirectory(prefix="prima-baseline-test-")
+        self.addCleanup(self.scratch.cleanup)
+        self.root = Path(self.scratch.name)
+        (self.root / ".gitignore").write_text("target/\n")
+        (self.root / "rust-toolchain.toml").write_text('[toolchain]\nchannel="nightly-test"\n')
+        (self.root / "source.txt").write_text("fixture")
+        for args in [("init", "-q"), ("add", "."),
+                     ("-c", "user.name=Baseline Test", "-c", "user.email=baseline@example.invalid",
+                      "commit", "-qm", "fixture")]:
+            subprocess.run(["git", "-C", str(self.root), *args], check=True)
+        self.out = self.root / "target/g6-baseline/fixture"
+        self.calls = 0
+
+    def git(self, *args):
+        return subprocess.check_output(["git", "-C", str(self.root), *args], text=True).strip()
+
+    def gate_runner(self, argv, env, cwd, log, timeout):
+        self.calls += 1
+        Path(log).write_text("PASS fixture\n")
+        self.assertIn("gate-probe", argv)
+        directory = Path(cwd) / "target/prima-os"
+        directory.mkdir(parents=True, exist_ok=True)
+        for round_number in (1, 2):
+            hz = 1000 if (self.calls + round_number) % 2 else 2000
+            (directory / f"S6GATE-{round_number}.log").write_text(native_log(1000, hz=hz))
+        return 0
+
+    def test_plan_lists_five_commands_in_frozen_order(self):
+        plan = bench_baseline.planned_commands(self.root, list(bench_baseline.CASES),
+                                               Path("/opt/busybox"))
+        self.assertEqual([item["case"] for item in plan], list(bench_baseline.CASES))
+        self.assertEqual([item["env"] for item in plan[:4]],
+                         [{"PRIMA_GATE_CASE": case} for case in ("N1", "I1", "G5", "C1")])
+        self.assertEqual(plan[-1]["env"], {"PRIMA_LINUX_ELF": "/opt/busybox"})
+        self.assertIn("libos-bench", plan[-1]["argv"])
+        self.assertEqual(plan[0]["argv"][-1], "test-gate")
+        self.assertEqual(plan[-1]["argv"][-1], "test-libos-bench")
+
+    def test_collect_archives_rounds_and_aggregates_ns_per_hz(self):
+        manifest = bench_baseline.collect(
+            self.root, cases=["N1"], runs=2, outdir=self.out,
+            linux_elf=None, versions=False, label="fixture", runner=self.gate_runner)
+        self.assertEqual(manifest["status"], "passed")
+        self.assertEqual(self.calls, 2)
+        self.assertEqual(manifest["config"]["runs"], 2)
+        self.assertEqual(manifest["config"]["vcp_us"], 1)
+        self.assertEqual(manifest["source"]["revision"], self.git("rev-parse", "HEAD"))
+        self.assertTrue(manifest["qualification"]["checkout_clean"])
+        self.assertFalse(manifest["qualification"]["runner_clean_claimed"])
+        rounds = [item for run in manifest["runs"] for item in run["rounds"]]
+        self.assertEqual(len(rounds), 4)
+        self.assertEqual({item["hz"] for item in rounds}, {1000, 2000})
+        for item in rounds:
+            self.assertEqual(item["cycles"]["user_total"]["p50"], 73)
+            self.assertEqual(item["ns"]["user_total"]["hz"], item["hz"])
+            self.assertEqual(item["ns"]["user_total"]["p50_ns"], 73 * 10**9 // item["hz"])
+        summary = manifest["summary"]["N1"]
+        self.assertEqual(summary["rounds"], 4)
+        self.assertEqual(summary["aggregate"]["user_total"]["p50_median"], 73)
+        self.assertEqual(summary["aggregate_ns"]["user_total"]["p50_ns_median"], 54_750_000)
+        self.assertTrue(manifest["artifacts"])
+        for artifact in manifest["artifacts"]:
+            archived = self.out / artifact["path"]
+            self.assertEqual(ci_digest(archived), artifact["sha256"])
+        on_disk = json.loads((self.out / "manifest.json").read_text())
+        self.assertEqual(on_disk["status"], "passed")
+
+    def test_class_plan_uses_its_own_default_manifest_directory(self):
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            self.assertEqual(bench_baseline.main(
+                ["--class", "N1", "--plan", "--label", "fixture"]), 0)
+        plan = json.loads(buffer.getvalue())
+        self.assertEqual(plan["cases"], ["N1"])
+        self.assertEqual(plan["selection"], "class")
+        self.assertTrue(plan["outdir"].endswith("/fixture/N1"))
+
+    def test_resume_skips_passed_runs_and_preserves_failed_attempts(self):
+        def fail_second(argv, env, cwd, log, timeout):
+            self.calls += 1
+            Path(log).write_text("attempt\n")
+            if self.calls == 2:
+                return 1
+            directory = Path(cwd) / "target/prima-os"
+            directory.mkdir(parents=True, exist_ok=True)
+            for round_number in (1, 2):
+                (directory / f"S6GATE-{round_number}.log").write_text(native_log(1000))
+            return 0
+
+        first = bench_baseline.collect(
+            self.root, cases=["N1"], runs=2, outdir=self.out,
+            linux_elf=None, versions=False, label="fixture", runner=fail_second)
+        self.assertEqual(first["status"], "failed")
+        self.assertEqual([record["status"] for record in first["runs"]], ["passed", "failed"])
+        calls_before = self.calls
+        resumed = bench_baseline.collect(
+            self.root, cases=["N1"], runs=2, outdir=self.out, linux_elf=None,
+            versions=False, label="fixture", runner=self.gate_runner, resume=True)
+        self.assertEqual(self.calls - calls_before, 1)
+        self.assertEqual(resumed["status"], "passed")
+        self.assertEqual(resumed["resumed"], 1)
+        passed = [(record["run"], record["attempt"]) for record in resumed["runs"]
+                  if record["status"] == "passed"]
+        self.assertEqual(sorted(passed), [(1, 1), (2, 2)])
+        retry = next(record for record in resumed["runs"]
+                     if record["run"] == 2 and record["status"] == "passed")
+        self.assertTrue(all("-retry1" in entry["path"] for entry in retry["rounds"]))
+        self.assertEqual(resumed["summary"]["N1"]["rounds"], 4)
+
+    def test_resume_refuses_changed_source(self):
+        def always_fail(argv, env, cwd, log, timeout):
+            Path(log).write_text("failed\n")
+            return 1
+
+        first = bench_baseline.collect(
+            self.root, cases=["N1"], runs=1, outdir=self.out,
+            linux_elf=None, versions=False, label="fixture", runner=always_fail)
+        self.assertEqual(first["status"], "failed")
+        (self.root / "source.txt").write_text("changed")
+        with self.assertRaisesRegex(bench_baseline.InputError, "source changed"):
+            bench_baseline.collect(
+                self.root, cases=["N1"], runs=1, outdir=self.out, linux_elf=None,
+                versions=False, label="fixture", runner=self.gate_runner, resume=True)
+
+    def test_source_drift_fails_closed_unless_smoke_flag_records_it(self):
+        def drift(argv, env, cwd, log, timeout):
+            self.calls += 1
+            Path(log).write_text("pass\n")
+            directory = Path(cwd) / "target/prima-os"
+            directory.mkdir(parents=True, exist_ok=True)
+            for round_number in (1, 2):
+                (directory / f"S6GATE-{round_number}.log").write_text(native_log(1000))
+            (Path(cwd) / "source.txt").write_text(f"changed {self.calls}")
+            return 0
+
+        failed = bench_baseline.collect(
+            self.root, cases=["N1"], runs=1, outdir=self.out, linux_elf=None,
+            versions=False, label="fixture", runner=drift)
+        self.assertEqual(failed["status"], "failed")
+        self.assertIn("source changed", failed["error"])
+        self.assertEqual(failed["summary"], {})
+        allowed = bench_baseline.collect(
+            self.root, cases=["N1"], runs=1,
+            outdir=self.root / "target/g6-baseline/fixture2", linux_elf=None,
+            versions=False, label="fixture2", runner=drift, allow_source_change=True)
+        self.assertEqual(allowed["status"], "passed")
+        self.assertFalse(allowed["qualification"]["source_stable"])
+        self.assertFalse(allowed["qualification"]["baseline_eligible"])
+        self.assertIn("source_after", allowed)
+        self.assertTrue(any("smoke-only" in warning for warning in allowed["warnings"]))
+        self.assertEqual(allowed["summary"]["N1"]["rounds"], 2)
+
+    def test_wait_lock_times_out_with_budget_recorded(self):
+        target = self.root / "target"
+        target.mkdir(exist_ok=True)
+        lock = target / "prima-os-artifacts.lock"
+        lock.write_bytes(b"anchor")
+
+        def must_not_run(argv, env, cwd, log, timeout):
+            raise AssertionError("a busy artifact lock must block collection")
+
+        with lock.open("rb") as held:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            manifest = bench_baseline.collect(
+                self.root, cases=["N1"], runs=1, outdir=self.out, linux_elf=None,
+                versions=False, label="fixture", runner=must_not_run, wait_lock=0.15)
+        self.assertEqual(manifest["status"], "blocked")
+        self.assertEqual(manifest["lock"]["preflight"], "busy")
+        self.assertGreaterEqual(manifest["lock"]["waited_seconds"], 0.14)
+        self.assertEqual(manifest["runs"], [])
+        self.assertEqual(lock.read_bytes(), b"anchor")
+
+    def test_wait_lock_proceeds_after_owner_releases(self):
+        target = self.root / "target"
+        target.mkdir(exist_ok=True)
+        lock = target / "prima-os-artifacts.lock"
+        lock.write_bytes(b"anchor")
+        ready = threading.Event()
+
+        def hold_briefly():
+            with lock.open("rb") as held:
+                fcntl.flock(held, fcntl.LOCK_EX)
+                ready.set()
+                time.sleep(0.25)
+                fcntl.flock(held, fcntl.LOCK_UN)
+
+        thread = threading.Thread(target=hold_briefly)
+        thread.start()
+        self.assertTrue(ready.wait(2))
+        manifest = bench_baseline.collect(
+            self.root, cases=["N1"], runs=1, outdir=self.out, linux_elf=None,
+            versions=False, label="fixture", runner=self.gate_runner, wait_lock=3)
+        thread.join()
+        self.assertEqual(manifest["status"], "passed")
+        self.assertGreaterEqual(manifest["lock"]["waited_seconds"], 0.2)
+
+    def test_missing_round_logs_fail_instead_of_reusing_stale_evidence(self):
+        def silent(argv, env, cwd, log, timeout):
+            Path(log).write_text("PASS without QEMU logs\n")
+            return 0
+
+        manifest = bench_baseline.collect(
+            self.root, cases=["N1"], runs=1, outdir=self.out,
+            linux_elf=None, versions=False, label="fixture", runner=silent)
+        self.assertEqual(manifest["status"], "failed")
+        self.assertIn("did not produce", manifest["error"])
+        self.assertEqual(manifest["summary"], {})
+
+    def test_preflight_lock_conflict_blocks_without_touching_the_lock(self):
+        target = self.root / "target"
+        target.mkdir(exist_ok=True)
+        lock = target / "prima-os-artifacts.lock"
+        lock.write_bytes(b"anchor")
+
+        def must_not_run(argv, env, cwd, log, timeout):
+            raise AssertionError("a busy artifact lock must block collection")
+
+        with lock.open("rb") as held:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            manifest = bench_baseline.collect(
+                self.root, cases=["N1"], runs=1, outdir=self.out,
+                linux_elf=None, versions=False, label="fixture", runner=must_not_run)
+        self.assertEqual(manifest["status"], "blocked")
+        self.assertEqual(manifest["lock"]["preflight"], "busy")
+        self.assertEqual(manifest["runs"], [])
+        self.assertEqual(lock.read_bytes(), b"anchor")
+
+    def test_command_lock_error_is_recorded_and_stops_the_sequence(self):
+        def busy(argv, env, cwd, log, timeout):
+            Path(log).write_text(
+                "ERROR workspace artifacts busy: target/prima-os-artifacts.lock cannot acquire; "
+                "wait for the owning xtask to finish (do not delete the lock file)\n")
+            return 1
+
+        manifest = bench_baseline.collect(
+            self.root, cases=["N1"], runs=2, outdir=self.out,
+            linux_elf=None, versions=False, label="fixture", runner=busy)
+        self.assertEqual(manifest["status"], "blocked")
+        self.assertEqual(len(manifest["runs"]), 1)
+        self.assertEqual(manifest["runs"][0]["status"], "blocked")
+        self.assertIn("do not delete", manifest["runs"][0]["command_log"]["text_tail"])
+        self.assertEqual((self.root / "target/prima-os-artifacts.lock").exists(), False)
+
+    def test_require_clean_refuses_dirty_checkout_before_running(self):
+        (self.root / "untracked.txt").write_text("dirty")
+
+        def must_not_run(argv, env, cwd, log, timeout):
+            raise AssertionError("dirty checkout must not start collection")
+
+        manifest = bench_baseline.collect(
+            self.root, cases=["N1"], runs=1, outdir=self.out,
+            linux_elf=None, versions=False, require_clean=True,
+            label="fixture", runner=must_not_run)
+        self.assertEqual(manifest["status"], "failed")
+        self.assertIn("clean", manifest["error"])
+        self.assertEqual(manifest["runs"], [])
+
+
+def ci_digest(path):
+    import hashlib
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 if __name__ == "__main__":

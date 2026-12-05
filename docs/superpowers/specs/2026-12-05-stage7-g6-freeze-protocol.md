@@ -83,6 +83,10 @@ CPU 数和调度路径变化；必须先提交方法修订，再采集，不得�
   具体比例在基线报告后填写。2/4 vCPU 分别设门槛，不以 2 vCPU 通过推导 4 vCPU。
 - **归档重算**：`scripts/bench_stats.py` 从已校验日志重算五类基准的分位数并跨运行聚合；
   输出保持原始 cycles，ns 换算与 hz 绑定写入门槛工件，不把换算后的数当作新样本。
+- **采集包装**：`scripts/bench_baseline.py` 按 N1、I1、G5、C1、L1 顺序执行既有命令，
+  逐轮归档原始串口、cycles 与 Hz，以每轮自身 Hz 换算 ns 后跨轮聚合；manifest 绑定
+  commit、命令、输入哈希与归档哈希。`target/prima-os-artifacts.lock` 被占用时显式登记并
+  停止，不删锁、不抢占、不静默重试。
 
 ## 门禁形态
 
