@@ -303,5 +303,43 @@ theorem replay_after_crash (t : Table) (front rest : List (Nat × Nat)) :
     replay (replay t front) (front ++ rest) = replay (replay t front) rest := by
   rw [replay_append, replay_idempotent]
 
+inductive Query where
+  | complete (result : Nat)
+  | inProgress
+  | notFound
+deriving Repr, DecidableEq
+
+def query (t : Table) (id : Nat) : Query :=
+  match lookup t id with
+  | none => Query.notFound
+  | some Entry.pending => Query.inProgress
+  | some (Entry.done result) => Query.complete result
+
+theorem query_absent (t : Table) (id : Nat) (h : lookup t id = none) :
+    query t id = Query.notFound := by
+  simp [query, h]
+
+theorem query_pending (t : Table) (id : Nat) (h : lookup t id = some Entry.pending) :
+    query t id = Query.inProgress := by
+  simp [query, h]
+
+theorem query_done (t : Table) (id result : Nat)
+    (h : lookup t id = some (Entry.done result)) :
+    query t id = Query.complete result := by
+  simp [query, h]
+
+theorem query_begin_new (t t' : Table) (id : Nat) (h : begin t id = some t') :
+    query t' id = Query.inProgress := by
+  exact query_pending t' id (begin_success t t' id h).2
+
+theorem query_complete_result (t t' : Table) (id result : Nat)
+    (h : complete t id result = some t') : query t' id = Query.complete result := by
+  exact query_done t' id result (complete_success t t' id result h).2
+
+theorem query_replay_done (t : Table) (log : List (Nat × Nat)) (id result : Nat)
+    (h : lookup t id = some (Entry.done result)) :
+    query (replay t log) id = Query.complete result := by
+  exact query_done (replay t log) id result (replay_preserves_done t log id result h)
+
 end RecoveryDedup
 end Formal

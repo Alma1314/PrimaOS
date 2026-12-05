@@ -52051,20 +52051,20 @@
       "authority": "scoped-model-evidence",
       "status": "validated-with-limits",
       "status_class": "verified",
-      "abstract": "新增 lean/Formal/RecoveryDedup.lean：以 Table = List (Nat × Entry) 建模 DG-5 请求生命周期的 pending/done 状态。begin 仅在 id 不存在时插入 pending；complete 只把 pending 改为 done；replay 对已完成的日志项为空操作。21 条定理，lake build 与 Checks/RecoveryDedup.lean 通过。 这是模型证据，不是 WAL/持久化实现、Rust 源码细化或 7-G 签署；不勾选阶段条件。 未覆盖：WAL 字节/C…",
+      "abstract": "新增 lean/Formal/RecoveryDedup.lean：以 Table = List (Nat × Entry) 建模 DG-5 请求生命周期的 pending/done 状态。begin 仅在 id 不存在时插入 pending；complete 只把 pending 改为 done；replay 对已完成的日志项为空操作。27 条定理，lake build 与 Checks/RecoveryDedup.lean 通过。 这是模型证据，不是 WAL/持久化实现、Rust 源码细化或 7-G 签署；不勾选阶段条件。 未覆盖：WAL 字节/C…",
       "date": "2026-12-05",
-      "sha256": "3b169735879b42dec1978a0d73a0883472cdf4f250353e3a148fdf88d24376c9",
+      "sha256": "8363a02a910861f2da2360399cad45e183b5a84057a917e018d3c9157e445bca",
       "topic_ids": [
         "semantics"
       ],
-      "lines": 91,
+      "lines": 93,
       "sections": [
         {
           "level": 1,
           "title": "DG-5 恢复请求去重的最小 Lean 模型",
           "line": 10,
           "anchor": "dg-5-恢复请求去重的最小-lean-模型",
-          "end_line": 91
+          "end_line": 93
         },
         {
           "level": 2,
@@ -52092,28 +52092,28 @@
           "title": "命令与结果",
           "line": 47,
           "anchor": "命令与结果",
-          "end_line": 68
+          "end_line": 70
         },
         {
           "level": 2,
           "title": "失败与限制",
-          "line": 69,
+          "line": 71,
           "anchor": "失败与限制",
-          "end_line": 79
+          "end_line": 81
         },
         {
           "level": 2,
           "title": "阶段/profile 影响",
-          "line": 80,
+          "line": 82,
           "anchor": "阶段profile-影响",
-          "end_line": 84
+          "end_line": 86
         },
         {
           "level": 2,
           "title": "后继关系",
-          "line": 85,
+          "line": 87,
           "anchor": "后继关系",
-          "end_line": 91
+          "end_line": 93
         }
       ],
       "mentioned_ids": [],
@@ -52135,15 +52135,15 @@
           "target": "../../../lean/README.md"
         },
         {
-          "line": 87,
+          "line": 89,
           "target": "../../../lean/README.md"
         },
         {
-          "line": 90,
+          "line": 92,
           "target": "../specs/2026-12-04-dg5-recovery-protocol.md"
         },
         {
-          "line": 91,
+          "line": 93,
           "target": "2026-12-04-dg5-request-table.md"
         }
       ]
@@ -70990,18 +70990,18 @@
       "status_class": "maintained",
       "abstract": "2026-11-27 映照纠偏：Formal.Revoke.revoked 使全部后代失效但保留消息/Namespace 位置，内核 retire_capability 则删除位置并退休槽位；两者没有容器生命周期等价性证明。 ISSUE-REVOKE-CONTAINER-001 与复核报告 登记该具体偏差。以下 Revoke 定理仍只证明其参考模型，不把已有构建通过升级为内核修复证据。 证据边界：本切片（BLK-001）以 MODEL-TEST 支撑 bootstrap / exc_resume / derive 的可执行状态模型， 并以 REFINE…",
       "date": "2026-12-04",
-      "sha256": "217d6d9fd5c11ea44f324820e3388751531026ab4204730c7511fbbed4eef790",
+      "sha256": "cd5cefc63bf12f1987f87943f18a9b610b5a33a8b17f9aa8ef88ed4186664836",
       "topic_ids": [
         "semantics"
       ],
-      "lines": 796,
+      "lines": 802,
       "sections": [
         {
           "level": 1,
           "title": "形式化模型与内核映照（Lean）",
           "line": 10,
           "anchor": "形式化模型与内核映照lean",
-          "end_line": 796
+          "end_line": 802
         },
         {
           "level": 2,
@@ -71183,21 +71183,21 @@
           "title": "2026-12-05 Quota 配额计数切片",
           "line": 685,
           "anchor": "2026-12-05-quota-配额计数切片",
-          "end_line": 796
+          "end_line": 802
         },
         {
           "level": 3,
           "title": "2026-12-05 多域扩展：`Formal.QuotaPool`",
           "line": 725,
           "anchor": "2026-12-05-多域扩展formalquotapool",
-          "end_line": 757
+          "end_line": 763
         },
         {
           "level": 3,
           "title": "2026-12-05 恢复去重：`Formal.RecoveryDedup`",
-          "line": 758,
+          "line": 764,
           "anchor": "2026-12-05-恢复去重formalrecoverydedup",
-          "end_line": 796
+          "end_line": 802
         }
       ],
       "mentioned_ids": [

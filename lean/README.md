@@ -767,9 +767,9 @@ elan run leanprover/lean4:v4.35.0 lake env lean Checks/QuotaPool.lean
 不存在时插入 pending；`complete` 仅把 pending 改为 done，已完成结果不可覆盖；
 `replay` 对日志逐项调用 `complete`，已完成项跳过。
 
-21 条定理：
+27 条定理：
 
-- 查询：`lookup_cons_same`/`lookup_cons_other`。
+- 查询：`lookup_cons_same`/`lookup_cons_other`；`query_absent`（NotFound）、`query_pending`（InProgress）、`query_done`（Complete result）、`query_begin_new`、`query_complete_result`、`query_replay_done`（重放后查询仍返回已完成结果）。
 - begin：`begin_success`（原表无该 id 且新表为 pending）、`begin_twice`（再次 begin 失败）、
   `begin_other`（其他 id 查询不变）。
 - complete：`complete_of_pending`（pending 必可完成）、`complete_success`（原为 pending、
@@ -786,7 +786,7 @@ elan run leanprover/lean4:v4.35.0 lake env lean Checks/QuotaPool.lean
   `replay_idempotent`（同一日志重放两次等于一次）、
   `replay_after_crash`（崩溃前重放前缀后，再重放整段等于只重放剩余后缀）。
 
-`Checks/RecoveryDedup.lean` 审计全部 21 条，仅依赖 `propext`/`Quot.sound`，
+`Checks/RecoveryDedup.lean` 审计全部 27 条，仅依赖 `propext`/`Quot.sound`，
 无 `Classical.choice`、`sorryAx` 或 native 求值。
 
 边界：不建模 WAL 字节/CRC、崩溃点与持久前缀的选择、持久化/fsync、`Unknown` 重试

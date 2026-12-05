@@ -22,6 +22,12 @@ import Formal.RecoveryDedup
 #print axioms Formal.RecoveryDedup.complete_none_after_replay
 #print axioms Formal.RecoveryDedup.replay_idempotent
 #print axioms Formal.RecoveryDedup.replay_after_crash
+#print axioms Formal.RecoveryDedup.query_absent
+#print axioms Formal.RecoveryDedup.query_pending
+#print axioms Formal.RecoveryDedup.query_done
+#print axioms Formal.RecoveryDedup.query_begin_new
+#print axioms Formal.RecoveryDedup.query_complete_result
+#print axioms Formal.RecoveryDedup.query_replay_done
 
 -- Executable anchors.
 def empty : Formal.RecoveryDedup.Table := []
@@ -48,3 +54,9 @@ def done1 : Formal.RecoveryDedup.Table :=
 
 #eval Formal.RecoveryDedup.replay
   (Formal.RecoveryDedup.replay empty [(1, 7)]) [(1, 7)]
+
+#eval Formal.RecoveryDedup.query empty 1
+#eval Formal.RecoveryDedup.query pending1 1
+#eval Formal.RecoveryDedup.query done1 1
+#eval Formal.RecoveryDedup.query
+  (Formal.RecoveryDedup.replay done1 [(2, 9)]) 1
