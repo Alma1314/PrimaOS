@@ -358,6 +358,7 @@ fn run() -> Result<(), String> {
                     "PCI|mmap=1;mdeny=1;mbusy=1;munmap=1",
                     "PCI|dma=1;ddup=1;dbusy=1;drd=1;dunreg=1;ddrop=1",
                     "PCI|rng=1;rq=8;rlen=16;rok=1",
+                    "PCI|vq=10;vfull=1;vbad=0",
                     "PCI|irq=1;irqdrop=0;irqstorm=0",
                     "PCI|deny=1",
                     "PCI|done=1",

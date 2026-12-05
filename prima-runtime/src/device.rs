@@ -13,6 +13,9 @@ pub use pci::{
     enumerate_bus,
 };
 
+mod virtqueue;
+pub use virtqueue::{Completion, MAX_TRACKED_DESCRIPTORS, VirtQueue};
+
 /// DG-7-2d：IRQ 线观测值。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct IrqStatus {

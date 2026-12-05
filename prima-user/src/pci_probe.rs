@@ -9,10 +9,10 @@
 //! 不在栈上保留整张设备表（服务栈只有 2 页）。
 
 use prima_runtime::{
-    Capability, Rights, Runtime, SyscallTransport,
+    Capability, Error, Rights, Runtime, SyscallTransport,
     device::{
-        DmaDirection, PciAddress, PciBar, PciConfig, PciResourceRegistry, PortPciConfig,
-        enumerate_bus,
+        Completion, DmaDirection, MAX_TRACKED_DESCRIPTORS, PciAddress, PciBar, PciConfig,
+        PciResourceRegistry, PortPciConfig, VirtQueue, enumerate_bus,
     },
 };
 
@@ -49,12 +49,6 @@ const RNG_DEVICE_FEATURE: u64 = 0x04;
 const RNG_DRIVER_FEATURE_SELECT: u64 = 0x08;
 const RNG_DRIVER_FEATURE: u64 = 0x0c;
 const RNG_DEVICE_STATUS: u64 = 0x14;
-const RNG_QUEUE_SELECT: u64 = 0x16;
-const RNG_QUEUE_SIZE: u64 = 0x18;
-const RNG_QUEUE_ENABLE: u64 = 0x1c;
-const RNG_QUEUE_DESC: u64 = 0x20;
-const RNG_QUEUE_AVAIL: u64 = 0x28;
-const RNG_QUEUE_USED: u64 = 0x30;
 /// 请求随机字节的缓冲长度。
 const RNG_LEN: u32 = 16;
 /// out 中 `len` 检查的期望值。
@@ -336,6 +330,15 @@ pub fn run<T: SyscallTransport>(runtime: &Runtime<T>) {
         );
         line.end();
         line.send(runtime, serial);
+        let mut line = Line::new();
+        line.text(b"PCI|vq=");
+        line.dec(u64::from(rng.vq_completions));
+        line.text(b";vfull=");
+        line.byte(if rng.vq_full { b'1' } else { b'0' });
+        line.text(b";vbad=");
+        line.byte(if rng.vq_bad { b'1' } else { b'0' });
+        line.end();
+        line.send(runtime, serial);
     }
 
     // DG-7-2d：IRQ 观测接口 smoke（line 11 只建对象，不触发投递）。
@@ -395,13 +398,30 @@ struct RngWitness {
     queue_size: u16,
     completed: bool,
     length: u32,
+    vq_completions: u32,
+    vq_full: bool,
+    vq_bad: bool,
 }
 
-fn write_mmio_u64<T: SyscallTransport>(runtime: &Runtime<T>, address: u64, value: u64) -> bool {
-    runtime.write_user_u32(address, value as u32).is_ok()
-        && runtime
-            .write_user_u32(address + 4, (value >> 32) as u32)
-            .is_ok()
+/// DG-7-3：完成轮询结果。
+enum PollOutcome {
+    Done(Completion),
+    Timeout,
+    Invalid,
+}
+
+fn poll_completion<T: SyscallTransport>(
+    runtime: &Runtime<T>,
+    queue: &mut VirtQueue,
+) -> PollOutcome {
+    for _ in 0..2_000_000 {
+        match queue.poll(runtime) {
+            Ok(Some(completion)) => return PollOutcome::Done(completion),
+            Ok(None) => {}
+            Err(_) => return PollOutcome::Invalid,
+        }
+    }
+    PollOutcome::Timeout
 }
 
 /// 分配 1 页 Segment、登记为 DMA 缓冲并映射到 `va`。
@@ -456,6 +476,9 @@ fn virtio_rng<T: SyscallTransport>(
         queue_size: 0,
         completed: false,
         length: 0,
+        vq_completions: 0,
+        vq_full: false,
+        vq_bad: false,
     };
     // 设备 DMA 需要 MEM + BUS MASTER。
     let mut cfg = PortPciConfig::new(runtime, config, address);
@@ -531,42 +554,93 @@ fn virtio_rng<T: SyscallTransport>(
             let (_, avail_phys) = pages[1].unwrap();
             let (_, used_phys) = pages[2].unwrap();
             let (_, data_phys) = pages[3].unwrap();
-            witness.queue_size = runtime
-                .write_user_u16(common + RNG_QUEUE_SELECT, 0)
-                .is_ok()
-                .then(|| runtime.read_user_u16(common + RNG_QUEUE_SIZE).unwrap_or(0))
-                .unwrap_or(0);
-            let ready = witness.queue_size >= 1
-                && write_mmio_u64(runtime, common + RNG_QUEUE_DESC, desc_phys)
-                && write_mmio_u64(runtime, common + RNG_QUEUE_AVAIL, avail_phys)
-                && write_mmio_u64(runtime, common + RNG_QUEUE_USED, used_phys)
-                && runtime.write_user_u16(common + RNG_QUEUE_ENABLE, 1).is_ok()
-                && runtime
+            if let Ok(mut queue) = VirtQueue::new(
+                runtime,
+                common,
+                RNG_NOTIFY_VA,
+                RNG_DESC_VA,
+                desc_phys,
+                RNG_AVAIL_VA,
+                avail_phys,
+                RNG_USED_VA,
+                used_phys,
+            ) {
+                witness.queue_size = queue.size();
+                let driver_ok = runtime
                     .write_user_u8(common + RNG_DEVICE_STATUS, 0x0f)
                     .is_ok();
-            if ready {
-                let mut descriptor = [0u8; 16];
-                descriptor[0..8].copy_from_slice(&data_phys.to_le_bytes());
-                descriptor[8..12].copy_from_slice(&RNG_LEN.to_le_bytes());
-                descriptor[12..14].copy_from_slice(&2u16.to_le_bytes()); // WRITE
-                let mut avail = [0u8; 6];
-                avail[2..4].copy_from_slice(&1u16.to_le_bytes()); // idx = 1
-                if runtime.write_user_bytes(RNG_DESC_VA, &descriptor).is_ok()
-                    && runtime.write_user_bytes(RNG_AVAIL_VA, &avail).is_ok()
-                {
-                    core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
-                    if runtime.write_user_u16(RNG_NOTIFY_VA, 0).is_ok() {
-                        let mut used_index = 0u16;
-                        for _ in 0..2_000_000 {
-                            used_index = runtime.read_user_u16(RNG_USED_VA + 2).unwrap_or(0);
-                            if used_index == 1 {
+                if driver_ok {
+                    // 单请求：完成 id/len 必须匹配。
+                    let slot = queue.next_slot();
+                    let buffer = data_phys + u64::from(slot) * u64::from(RNG_LEN);
+                    if queue.submit(runtime, buffer, RNG_LEN).is_ok()
+                        && queue.notify(runtime).is_ok()
+                    {
+                        if let PollOutcome::Done(completion) = poll_completion(runtime, &mut queue)
+                        {
+                            witness.completed = completion.id == slot;
+                            witness.length = completion.len;
+                        }
+                    }
+                    // 填满队列 → 第 9 个请求必须 Again；全部完成后回收并复用两个槽。
+                    let mut filled = 0u32;
+                    loop {
+                        let slot = queue.next_slot();
+                        let buffer = data_phys + u64::from(slot) * u64::from(RNG_LEN);
+                        match queue.submit(runtime, buffer, RNG_LEN) {
+                            Ok(_) => {
+                                filled += 1;
+                                if filled > u32::from(queue.size()) {
+                                    witness.vq_bad = true;
+                                    break;
+                                }
+                            }
+                            Err(Error::Again) => break,
+                            Err(_) => {
+                                witness.vq_bad = true;
                                 break;
                             }
                         }
-                        core::sync::atomic::fence(core::sync::atomic::Ordering::Acquire);
-                        witness.completed = used_index == 1;
-                        if witness.completed {
-                            witness.length = runtime.read_user_u32(RNG_USED_VA + 8).unwrap_or(0);
+                    }
+                    witness.vq_full = filled == u32::from(queue.size());
+                    if queue.notify(runtime).is_ok() {
+                        let mut seen = [false; MAX_TRACKED_DESCRIPTORS];
+                        for _ in 0..filled {
+                            match poll_completion(runtime, &mut queue) {
+                                PollOutcome::Done(completion) => {
+                                    let index = usize::from(completion.id);
+                                    if completion.id >= queue.size()
+                                        || completion.len != RNG_LEN
+                                        || seen[index]
+                                    {
+                                        witness.vq_bad = true;
+                                    } else {
+                                        seen[index] = true;
+                                        witness.vq_completions += 1;
+                                    }
+                                }
+                                _ => {
+                                    witness.vq_bad = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    for _ in 0..2 {
+                        let slot = queue.next_slot();
+                        let buffer = data_phys + u64::from(slot) * u64::from(RNG_LEN);
+                        match queue.submit(runtime, buffer, RNG_LEN) {
+                            Ok(_) if queue.notify(runtime).is_ok() => {
+                                match poll_completion(runtime, &mut queue) {
+                                    PollOutcome::Done(completion)
+                                        if completion.id == slot && completion.len == RNG_LEN =>
+                                    {
+                                        witness.vq_completions += 1;
+                                    }
+                                    _ => witness.vq_bad = true,
+                                }
+                            }
+                            _ => witness.vq_bad = true,
                         }
                     }
                 }
