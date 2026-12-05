@@ -7,7 +7,7 @@ lifecycle: historical
 updated: 2026-12-05
 ---
 
-# G6 基准归档聚合工具与 N1 本机试点
+# G6 基准归档聚合工具与 N1/I1/G5/C1 本机试点
 
 ## 结论与范围
 
@@ -15,11 +15,12 @@ updated: 2026-12-05
 nearest-rank p50/p99，并跨运行聚合；`--limits` 按各运行的最大 p50/p99 比较版本化
 阈值，超限退出 1、输入错误退出 2。9 项 host 测试通过。
 
-用真实 `virtio` 之外的 N1 原生 syscall 基准做本机试点：5 次独立 `test-gate`、每次两轮，
-10/10 轮通过。本报告只证明工具端到端可用并留下本机受限观察，**不是**干净 runner 基线，
+用真实探针做本机试点：N1 五次独立 `test-gate`、每次两轮，10/10 轮通过；I1、G5、C1
+各一次独立启动、每次两轮，6/6 轮通过。四类真实归档均能被工具解析并聚合。
+本报告只证明工具端到端可用并留下本机受限观察，**不是**干净 runner 基线，
 不冻结任何数值门槛，不勾选 7-0，也不是第三方审查或组织签署。
 
-只测 N1；I1/G5/C1/L1 与 2/4 vCPU 未运行。2/4 vCPU 还依赖 7-B 提供非探针 SMP 配置。
+L1 与 2/4 vCPU 未运行。2/4 vCPU 还依赖 7-B 提供非探针 SMP 配置。
 
 ## 基线与输入
 
@@ -37,19 +38,26 @@ nearest-rank p50/p99，并跨运行聚合；`--limits` 按各运行的最大 p50
 
 | 命令/输入 | 本次实跑 | 退出结果与观察 | 证据范围 |
 |---|---|---|---|
-| `PRIMA_GATE_CASE=N1 cargo run -p xtask --features gate-probe -- test-gate` ×5 | 是 | 10/10 轮 PASS，每轮 128 样本；10 次校准 Hz 在 2.068–2.119 GHz | QEMU，本机受限 |
+| `PRIMA_GATE_CASE=N1 cargo run -p xtask --features gate-probe -- test-gate` ×5 | 是 | 10/10 轮 PASS，每轮 128 样本；Hz 在 2.068–2.119 GHz | QEMU，本机受限 |
+| `PRIMA_GATE_CASE=I1\|G5\|C1 ... test-gate` ×1 | 是 | 各 2/2 轮 PASS；I1 64、G5 128、C1 64 样本 | QEMU，本机受限 |
 | `python3 scripts/bench_stats.py /tmp/g6-n1-local/run*-r*.log` | 是 | 10 个运行成功解析并聚合 | host 工具 |
+| `python3 scripts/bench_stats.py /tmp/g6-pilot/{I1,G5,C1}-r*.log` | 是 | 三类真实归档解析并聚合 | host 工具 |
 | `python3 scripts/test_bench_stats.py` | 是 | `Ran 9 tests ... OK` | host 测试 |
 | `python3 scripts/docs.py build/check` | 是 | PASS | 文档 |
 
-聚合（原始 cycles）：
+四类本机受限观察（每轮自身 Hz 下的 cycles，`p50 / p99` 的中位数）：
 
-```text
-runs=10
-user_total p50: median=63829.5 min=61551 max=75243
-user_total p99: median=193399.5 min=152712 max=274701
-```
+| 基准 | 运行数 | 指标 | p50 | p99 |
+|---|---|---|---|---|
+| N1 | 10 轮 | user_total | 63829.5 | 193399.5 |
+| I1 | 2 轮 | user_total | 2328385.5 | 11769681 |
+| G5 | 2 轮 | user_total | 4177194 | 7915750.5 |
+| G5 | 2 轮 | kernel_total | 4022581.5 | 7575823.5 |
+| C1 | 2 轮 | user_total | 686248.5 | 5262106.5 |
 
+G5 的四段拆分也由工具输出：`kernel_0..3`、`user_entry`、`user_return`；不把分位数相加。
+
+N1 十条归档的极值（cycles）：p50 min=61551、max=75243；p99 min=152712、max=274701。
 按每轮自身 Hz 换算的 ns：
 
 ```text
@@ -65,10 +73,9 @@ p50 最大值约为中位数的 1.18 倍，p99 最大值约为中位数的 1.43 
 ## 失败、反例与限制
 
 - 非干净 runner，未固定 CPU 频率或隔离宿主负载；结果只作文档内受限观察。
-- 只运行 N1；G5 的分段字段、C1 的帧身份、I1 的双端元数据与 L1 的 Linux 参考尚未用真实
-  归档验证。
+- L1 未运行；I1/G5/C1 只用一次独立启动验证了解析与聚合，样本量不足以形成基线。
+- 阈值比较只用合成夹具验证；没有真实门槛文件，也没有注入失败的归档。
 - 未测 2/4 vCPU：默认镜像停放 AP，基准不得使用 `sched-percpu-probe` 等探针镜像冒充生产路径。
-- 未冻结阈值：`--limits` 只用合成夹具验证过通过与超限路径。
 - 校准 Hz 每轮不同；工具保留原始 cycles 与每轮 hz，不把不同 Hz 的样本混算成 ns 总体。
 
 ## 阶段/profile 影响
