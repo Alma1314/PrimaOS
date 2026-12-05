@@ -348,7 +348,14 @@ fn run() -> Result<(), String> {
             let mut baseline: Option<Vec<String>> = None;
             for run in 1..=2 {
                 let output = qemu::run_bios_pci_capture(&images.bios)?;
-                for expected in ["PCI|probe=1", "PCI|virtio=1", "PCI|deny=1", "PCI|done=1"] {
+                for expected in [
+                    "PCI|probe=1",
+                    "PCI|virtio=1",
+                    "PCI|bars=",
+                    "PCI|window=1;wdeny=1;wother=0",
+                    "PCI|deny=1",
+                    "PCI|done=1",
+                ] {
                     if !output.contains(expected) {
                         return Err(format!(
                             "DG-7-1b run {run} missing witness {expected:?};\n{output}"

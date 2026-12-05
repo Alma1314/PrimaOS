@@ -10,7 +10,7 @@
 
 use prima_runtime::{
     Capability, Runtime, SyscallTransport,
-    device::{PortPciConfig, enumerate_bus},
+    device::{PciAddress, PciBar, PciResourceRegistry, PortPciConfig, enumerate_bus},
 };
 
 const SERIAL_BASE: u16 = 0x3f8;
@@ -34,12 +34,30 @@ pub fn run<T: SyscallTransport>(runtime: &Runtime<T>) {
     };
 
     let mut virtio = 0u64;
+    let mut virtio_window: Option<(PciAddress, u64, u64)> = None;
+    let mut other_address: Option<PciAddress> = None;
+    let mut registry_failed = false;
+    let mut registry = PciResourceRegistry::new();
     let enumerated = enumerate_bus(
         0,
         |address| PortPciConfig::new(runtime, config, address),
         |device| {
+            if other_address.is_none() {
+                other_address = Some(device.address);
+            }
             if device.function.vendor_id == 0x1af4 {
                 virtio += 1;
+                if virtio_window.is_none()
+                    && let Some(PciBar::Memory { base, size, .. }) = device
+                        .function
+                        .bars
+                        .iter()
+                        .flatten()
+                        .copied()
+                        .find(|bar| matches!(bar, PciBar::Memory { .. }))
+                {
+                    virtio_window = Some((device.address, base, size));
+                }
             }
             let mut line = Line::new();
             line.text(b"PCI|dev=");
@@ -54,13 +72,26 @@ pub fn run<T: SyscallTransport>(runtime: &Runtime<T>) {
             line.hex(device.function.device_id as u64, 4);
             line.end();
             line.send(runtime, serial);
-            Ok(())
+            // DG-7-1b-3：把真实 BAR 登记进资源表；重叠/重复设备即中止。
+            registry
+                .insert_function(device.address, &device.function)
+                .inspect_err(|_| {
+                    registry_failed = true;
+                })
         },
     );
     let count = match enumerated {
         Ok(count) => count,
         Err(_) => {
-            emit_line(runtime, serial, b"PCI|error=enum");
+            emit_line(
+                runtime,
+                serial,
+                if registry_failed {
+                    b"PCI|error=reg"
+                } else {
+                    b"PCI|error=enum"
+                },
+            );
             let _ = runtime.dev_destroy(config);
             let _ = runtime.dev_destroy(serial);
             return;
@@ -76,6 +107,40 @@ pub fn run<T: SyscallTransport>(runtime: &Runtime<T>) {
     let mut line = Line::new();
     line.text(b"PCI|virtio=");
     line.dec(virtio);
+    line.end();
+    line.send(runtime, serial);
+
+    let mut line = Line::new();
+    line.text(b"PCI|bars=");
+    line.dec(registry.count() as u64);
+    line.end();
+    line.send(runtime, serial);
+
+    // 真实 BAR 窗口归属：整窗可授权、多一字节拒绝、其他设备不继承该窗口。
+    let (window, window_deny, window_other) = match virtio_window {
+        Some((address, base, size)) => {
+            let mut line = Line::new();
+            line.text(b"PCI|vbar=");
+            line.hex(base, 16);
+            line.byte(b':');
+            line.hex(size, 16);
+            line.end();
+            line.send(runtime, serial);
+            (
+                registry.authorize_memory(address, base, size),
+                !registry.authorize_memory(address, base, size.saturating_add(1)),
+                other_address.is_some_and(|other| registry.authorize_memory(other, base, size)),
+            )
+        }
+        None => (false, false, false),
+    };
+    let mut line = Line::new();
+    line.text(b"PCI|window=");
+    line.byte(if window { b'1' } else { b'0' });
+    line.text(b";wdeny=");
+    line.byte(if window_deny { b'1' } else { b'0' });
+    line.text(b";wother=");
+    line.byte(if window_other { b'1' } else { b'0' });
     line.end();
     line.send(runtime, serial);
 

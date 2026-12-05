@@ -24,6 +24,7 @@ updated: 2026-12-04
 
 | 日期 | 报告/链入口 |
 |---|---|
+| 2026-12-05 | [DG-7-1b-3 真实 QEMU BAR 资源登记与窗口归属](2026-12-05-dg7-pci-registry-qemu.md) |
 | 2026-12-05 | [DG-7-1b-2 真实 QEMU 授权 PCI 枚举](2026-12-05-dg7-pci-qemu-enum.md) |
 | 2026-12-04 | [DG-7-1b-1 授权 PCI 端口配置、枚举与资源登记（host 片）](2026-12-04-dg7-pci-port-host.md) |
 | 2026-12-04 | [DG-5-4b-3d 管理器受管组接入（G1-d，opt-in）](2026-12-04-dg5-group-manager.md) |
