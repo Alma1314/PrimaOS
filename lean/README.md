@@ -50,6 +50,7 @@ updated: 2026-12-04
 - `Formal.AuditQuery`（`Formal/AuditQuery.lean`）：§13.2 `audit(cap)` 参数化查询——父链（root→cap）、created_at 列表、位置历史、目标对象事件、`InvalidCap`/`NotHeld` 错误语义，以及 `WellFormed` 下的父链燃料完备性（2026-11-25 增量，见下节）。
 - `Formal.Quota`（`Formal/Quota.lean`）：DG-3 配额计数的双域参考模型——准入、释放、域间转移与全局计数守恒（2026-12-05 增量，见文末）。
 - `Formal.QuotaPool`（`Formal/QuotaPool.lean`）：任意域数的准入/释放与全局计数守恒；`globalUsed = total used` 作为不变量维护（2026-12-05 增量，见文末）。
+- `Formal.RecoveryDedup`（`Formal/RecoveryDedup.lean`）：DG-5 请求表的 pending/done 生命周期、重复 begin/complete 拒绝与已完成日志重放空操作（2026-12-05 增量，见文末）。
 - `Formal.lean`（入口）：`import` 上述模块，使 `lake build` 覆盖全部 `Formal.*`；含 `smokeState` 冒烟 `#eval`。
 
 ## 构建与复现
@@ -752,4 +753,36 @@ elan run leanprover/lean4:v4.35.0 lake env lean Checks/Quota.lean
 cd lean
 elan run leanprover/lean4:v4.35.0 lake build
 elan run leanprover/lean4:v4.35.0 lake env lean Checks/QuotaPool.lean
+```
+
+### 2026-12-05 恢复去重：`Formal.RecoveryDedup`
+
+`Table = List (Nat × Entry)`，`Entry` 为 `pending` 或 `done result`。`begin` 仅在 id
+不存在时插入 pending；`complete` 仅把 pending 改为 done，已完成结果不可覆盖；
+`replay` 对日志逐项调用 `complete`，已完成项跳过。
+
+12 条定理：
+
+- 查询：`lookup_cons_same`/`lookup_cons_other`。
+- begin：`begin_success`（原表无该 id 且新表为 pending）、`begin_twice`（再次 begin 失败）、
+  `begin_other`（其他 id 查询不变）。
+- complete：`complete_success`（原为 pending、新为 done result）、`complete_done_none`、
+  `complete_twice`（第二次完成失败）、`complete_absent`（无 pending 不能完成）、
+  `lookup_complete_other`（其他 id 查询不变）。
+- 稳定性与重放：`completed_stable_begin`（其他 id 的 begin 不改变已完成项）、
+  `replay_done_noop`（日志项在表中都已是同一结果时 replay 为空操作）。
+
+`Checks/RecoveryDedup.lean` 审计全部 12 条，仅依赖 `propext`/`Quot.sound`，
+无 `Classical.choice`、`sorryAx` 或 native 求值。
+
+边界：不建模 WAL 字节/CRC、崩溃点、持久化/fsync、`Unknown` 重试窗口、服务重启
+epoch、并发客户端、真实副作用或 `RequestLog` 字段；`replay` 只覆盖已提交为 done
+的日志项，冲突结果被跳过而非检测。本切片不关闭 DG-5/7-G。
+
+复现：
+
+```sh
+cd lean
+elan run leanprover/lean4:v4.35.0 lake build
+elan run leanprover/lean4:v4.35.0 lake env lean Checks/RecoveryDedup.lean
 ```
