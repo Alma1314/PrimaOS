@@ -13,6 +13,9 @@ import Formal.RecoveryDedup
 #print axioms Formal.RecoveryDedup.lookup_complete_other
 #print axioms Formal.RecoveryDedup.completed_stable_begin
 #print axioms Formal.RecoveryDedup.replay_done_noop
+#print axioms Formal.RecoveryDedup.complete_preserves_done
+#print axioms Formal.RecoveryDedup.replay_preserves_done
+#print axioms Formal.RecoveryDedup.replay_append
 
 -- Executable anchors.
 def empty : Formal.RecoveryDedup.Table := []
@@ -31,3 +34,8 @@ def done1 : Formal.RecoveryDedup.Table :=
 #eval Formal.RecoveryDedup.replay done1 [(1, 7)]
 #eval Formal.RecoveryDedup.lookup
   (Formal.RecoveryDedup.replay done1 [(2, 9)]) 1
+
+#eval Formal.RecoveryDedup.replay done1 [(1, 8)]
+#eval Formal.RecoveryDedup.replay empty ([(1, 7)] ++ [(2, 9)])
+#eval Formal.RecoveryDedup.replay
+  (Formal.RecoveryDedup.replay empty [(1, 7)]) [(2, 9)]

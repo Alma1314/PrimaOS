@@ -187,5 +187,44 @@ theorem replay_done_noop (t : Table) (log : List (Nat × Nat))
     simp [replay, hnone]
     exact ih t (fun id' result' hm => h id' result' (by simp [hm]))
 
+theorem complete_preserves_done (t t' : Table) (id result doneId value : Nat)
+    (hdone : lookup t doneId = some (Entry.done value))
+    (h : complete t id result = some t') :
+    lookup t' doneId = some (Entry.done value) := by
+  by_cases heq : id = doneId
+  · subst heq
+    have hpending := (complete_success t t' id result h).1
+    rw [hdone] at hpending
+    cases hpending
+  · rw [lookup_complete_other t id doneId result t' heq h]
+    exact hdone
+
+theorem replay_preserves_done (t : Table) (log : List (Nat × Nat)) (id value : Nat)
+    (h : lookup t id = some (Entry.done value)) :
+    lookup (replay t log) id = some (Entry.done value) := by
+  induction log generalizing t with
+  | nil => simpa [replay] using h
+  | cons pair rest ih =>
+    obtain ⟨rid, result⟩ := pair
+    simp [replay]
+    cases hc : complete t rid result with
+    | some t' =>
+      exact ih t' (complete_preserves_done t t' rid result id value h hc)
+    | none =>
+      exact ih t h
+
+theorem replay_append (t : Table) (first second : List (Nat × Nat)) :
+    replay t (first ++ second) = replay (replay t first) second := by
+  induction first generalizing t with
+  | nil => simp [replay]
+  | cons pair rest ih =>
+    obtain ⟨id, result⟩ := pair
+    simp [replay]
+    cases hc : complete t id result with
+    | some t' =>
+      exact ih t'
+    | none =>
+      exact ih t
+
 end RecoveryDedup
 end Formal
