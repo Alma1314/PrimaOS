@@ -51,6 +51,7 @@ updated: 2026-12-04
 - `Formal.Quota`（`Formal/Quota.lean`）：DG-3 配额计数的双域参考模型——准入、释放、域间转移与全局计数守恒（2026-12-05 增量，见文末）。
 - `Formal.QuotaPool`（`Formal/QuotaPool.lean`）：任意域数的准入/释放与全局计数守恒；`globalUsed = total used` 作为不变量维护（2026-12-05 增量，见文末）。
 - `Formal.RecoveryDedup`（`Formal/RecoveryDedup.lean`）：DG-5 请求表的 pending/done 生命周期、重复 begin/complete 拒绝与已完成日志重放空操作（2026-12-05 增量，见文末）。
+- `Formal.RecoveryUnknown`（`Formal/RecoveryUnknown.lean`）：DG-5 的 `Unknown` 状态、只允许 unknown → done 的结算，以及查询映射（2026-12-05 增量，见文末）。
 - `Formal.lean`（入口）：`import` 上述模块，使 `lake build` 覆盖全部 `Formal.*`；含 `smokeState` 冒烟 `#eval`。
 
 ## 构建与复现
@@ -799,4 +800,33 @@ elan run leanprover/lean4:v4.35.0 lake env lean Checks/QuotaPool.lean
 cd lean
 elan run leanprover/lean4:v4.35.0 lake build
 elan run leanprover/lean4:v4.35.0 lake env lean Checks/RecoveryDedup.lean
+```
+
+### 2026-12-05 Unknown 状态：`Formal.RecoveryUnknown`
+
+`Entry = pending | done result | unknown`。`markUnknown` 只把 pending 改为 unknown；
+`settle` 只把 unknown 改为 done，pending 不能直接结算。`Query` 为
+`notFound | inProgress | unknown | complete result`。
+
+11 条定理：
+
+- 查询投影：`lookup_cons_same`/`lookup_cons_other`。
+- 状态迁移：`mark_unknown_success`（原 pending、新 unknown）、`settle_success`
+  （原 unknown、新 done result）、`settle_pending_none`（pending 不能直接结算）。
+- 查询：`query_absent`、`query_pending`、`query_unknown`、`query_done`、
+  `query_after_mark`、`query_after_settle`。
+
+`Checks/RecoveryUnknown.lean` 审计全部 11 条，仅依赖 `propext`/`Quot.sound`，
+无 `Classical.choice`、`sorryAx` 或 native 求值。
+
+边界：不建模崩溃时哪些 pending 应转为 unknown、并发标记/结算、WAL 持久化、
+真实副作用或 `RequestLog` 字段；`markUnknown` 是监督者动作的参考语义。
+本切片不关闭 DG-5/7-G。
+
+复现：
+
+```sh
+cd lean
+elan run leanprover/lean4:v4.35.0 lake build
+elan run leanprover/lean4:v4.35.0 lake env lean Checks/RecoveryUnknown.lean
 ```

@@ -97,7 +97,7 @@ def commands(group, root=ROOT):
     if group == 'formal':
         lock = json.loads((root / 'lean/refinement/toolchain.lock.json').read_text())
         checks = ('Audit', 'AuditQuery', 'Container', 'Cow', 'Drop', 'KernelHandleTable',
-                  'Memseg', 'Move', 'Quota', 'QuotaPool', 'RecoveryDedup', 'Revoke',
+                  'Memseg', 'Move', 'Quota', 'QuotaPool', 'RecoveryDedup', 'RecoveryUnknown', 'Revoke',
                   'Subscription', 'Tlb')
         return [step(['elan', 'run', lock['lean'], 'lake', 'build'], cwd='lean'),
                 *[step(['elan', 'run', lock['lean'], 'lake', 'env', 'lean',

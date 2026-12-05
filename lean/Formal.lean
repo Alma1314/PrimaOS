@@ -19,6 +19,7 @@ import Formal.Drop
 import Formal.Quota
 import Formal.QuotaPool
 import Formal.RecoveryDedup
+import Formal.RecoveryUnknown
 
 -- BLK-001 入口：声明模型目标清单；import 各模型模块使 lake build 覆盖 Formal.*。
 

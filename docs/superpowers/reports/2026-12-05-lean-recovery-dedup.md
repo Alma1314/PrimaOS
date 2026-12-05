@@ -68,13 +68,21 @@ complete_none_after_replay / replay_idempotent / replay_after_crash:
 
 无 `Classical.choice`、`sorryAx` 或 native 求值依赖。
 
+### Unknown 状态后继 `Formal.RecoveryUnknown`
+
+`Entry` 增加 `unknown`：`markUnknown` 只把 pending 改为 unknown，`settle` 只把
+unknown 改为 done；pending 不能直接结算。`Query` 增加 `unknown` 结果。11 条定理覆盖
+两条迁移、pending 拒绝结算、四种查询结果与迁移后的查询；依赖仅 `propext`/`Quot.sound`。
+未建模崩溃时 pending→unknown 的选择、并发标记/结算与真实 `RequestLog` 字段。
+
 ## 失败与限制
 
 - 首版 `complete_success`/`lookup_complete_other` 的归纳未泛化递归目标，改为
   `generalizing` 后通过。
 - 模型只有一层“结果值”，没有请求参数、失败状态或 Effect/Result 两类记录之分。
 - 没有持久化顺序、断电/掉电点或 WAL 损坏；这些仍由 host/QEMU 证据承担。
-- `Unknown` 的结算路径未建模；`query` 只有 NotFound/InProgress/Complete 三种结果。
+- `RecoveryUnknown` 只把 `markUnknown` 当作监督者动作的参考语义；崩溃时哪些
+  pending 转为 unknown、并发与持久化仍未建模。
 - `replay_append`/`replay_after_crash` 给出组合律，但哪段是持久前缀、崩溃点如何
   选择前缀仍未与 WAL/fsync 绑定。
 - 与 `RequestLog`/`replay_verified` 的字段映照只是概念对应，不是精化证明。

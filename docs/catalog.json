@@ -52053,18 +52053,18 @@
       "status_class": "verified",
       "abstract": "新增 lean/Formal/RecoveryDedup.lean：以 Table = List (Nat × Entry) 建模 DG-5 请求生命周期的 pending/done 状态。begin 仅在 id 不存在时插入 pending；complete 只把 pending 改为 done；replay 对已完成的日志项为空操作。27 条定理，lake build 与 Checks/RecoveryDedup.lean 通过。 这是模型证据，不是 WAL/持久化实现、Rust 源码细化或 7-G 签署；不勾选阶段条件。 未覆盖：WAL 字节/C…",
       "date": "2026-12-05",
-      "sha256": "8363a02a910861f2da2360399cad45e183b5a84057a917e018d3c9157e445bca",
+      "sha256": "0728267ecc34a1563914d9c1b514a0424add60f04fe4a0b8d9ed2872a235b3c9",
       "topic_ids": [
         "semantics"
       ],
-      "lines": 93,
+      "lines": 101,
       "sections": [
         {
           "level": 1,
           "title": "DG-5 恢复请求去重的最小 Lean 模型",
           "line": 10,
           "anchor": "dg-5-恢复请求去重的最小-lean-模型",
-          "end_line": 93
+          "end_line": 101
         },
         {
           "level": 2,
@@ -52092,28 +52092,35 @@
           "title": "命令与结果",
           "line": 47,
           "anchor": "命令与结果",
-          "end_line": 70
+          "end_line": 77
+        },
+        {
+          "level": 3,
+          "title": "Unknown 状态后继 `Formal.RecoveryUnknown`",
+          "line": 71,
+          "anchor": "unknown-状态后继-formalrecoveryunknown",
+          "end_line": 77
         },
         {
           "level": 2,
           "title": "失败与限制",
-          "line": 71,
+          "line": 78,
           "anchor": "失败与限制",
-          "end_line": 81
+          "end_line": 89
         },
         {
           "level": 2,
           "title": "阶段/profile 影响",
-          "line": 82,
+          "line": 90,
           "anchor": "阶段profile-影响",
-          "end_line": 86
+          "end_line": 94
         },
         {
           "level": 2,
           "title": "后继关系",
-          "line": 87,
+          "line": 95,
           "anchor": "后继关系",
-          "end_line": 93
+          "end_line": 101
         }
       ],
       "mentioned_ids": [],
@@ -52135,15 +52142,15 @@
           "target": "../../../lean/README.md"
         },
         {
-          "line": 89,
+          "line": 97,
           "target": "../../../lean/README.md"
         },
         {
-          "line": 92,
+          "line": 100,
           "target": "../specs/2026-12-04-dg5-recovery-protocol.md"
         },
         {
-          "line": 93,
+          "line": 101,
           "target": "2026-12-04-dg5-request-table.md"
         }
       ]
@@ -70990,214 +70997,221 @@
       "status_class": "maintained",
       "abstract": "2026-11-27 映照纠偏：Formal.Revoke.revoked 使全部后代失效但保留消息/Namespace 位置，内核 retire_capability 则删除位置并退休槽位；两者没有容器生命周期等价性证明。 ISSUE-REVOKE-CONTAINER-001 与复核报告 登记该具体偏差。以下 Revoke 定理仍只证明其参考模型，不把已有构建通过升级为内核修复证据。 证据边界：本切片（BLK-001）以 MODEL-TEST 支撑 bootstrap / exc_resume / derive 的可执行状态模型， 并以 REFINE…",
       "date": "2026-12-04",
-      "sha256": "cd5cefc63bf12f1987f87943f18a9b610b5a33a8b17f9aa8ef88ed4186664836",
+      "sha256": "f6d8185790473b357c9c862d63ef193f472a734501ca577057f5511966f50487",
       "topic_ids": [
         "semantics"
       ],
-      "lines": 802,
+      "lines": 832,
       "sections": [
         {
           "level": 1,
           "title": "形式化模型与内核映照（Lean）",
           "line": 10,
           "anchor": "形式化模型与内核映照lean",
-          "end_line": 802
+          "end_line": 832
         },
         {
           "level": 2,
           "title": "模块与入口",
           "line": 32,
           "anchor": "模块与入口",
-          "end_line": 55
+          "end_line": 56
         },
         {
           "level": 2,
           "title": "构建与复现",
-          "line": 56,
+          "line": 57,
           "anchor": "构建与复现",
-          "end_line": 65
+          "end_line": 66
         },
         {
           "level": 2,
           "title": "内核句柄模型（独立于 CDT）",
-          "line": 66,
+          "line": 67,
           "anchor": "内核句柄模型独立于-cdt",
-          "end_line": 82
+          "end_line": 83
         },
         {
           "level": 2,
           "title": "证据边界",
-          "line": 83,
+          "line": 84,
           "anchor": "证据边界",
-          "end_line": 90
+          "end_line": 91
         },
         {
           "level": 2,
           "title": "映照契约（Lean ↔ cosir 逐字段）",
-          "line": 91,
+          "line": 92,
           "anchor": "映照契约lean--cosir-逐字段",
-          "end_line": 106
+          "end_line": 107
         },
         {
           "level": 2,
           "title": "对拍机制",
-          "line": 107,
+          "line": 108,
           "anchor": "对拍机制",
-          "end_line": 117
+          "end_line": 118
         },
         {
           "level": 2,
           "title": "已知不覆盖（后续切片）",
-          "line": 118,
+          "line": 119,
           "anchor": "已知不覆盖后续切片",
-          "end_line": 141
+          "end_line": 142
         },
         {
           "level": 2,
           "title": "2026-10-26 映照增量与2026-10-27验证范围",
-          "line": 142,
+          "line": 143,
           "anchor": "2026-10-26-映照增量与2026-10-27验证范围",
-          "end_line": 164
+          "end_line": 165
         },
         {
           "level": 2,
           "title": "2026-10-29 门控探索的映照边界",
-          "line": 165,
+          "line": 166,
           "anchor": "2026-10-29-门控探索的映照边界",
-          "end_line": 178
+          "end_line": 179
         },
         {
           "level": 2,
           "title": "2026-10-31 有限内核槽表组合证明",
-          "line": 179,
+          "line": 180,
           "anchor": "2026-10-31-有限内核槽表组合证明",
-          "end_line": 205
+          "end_line": 206
         },
         {
           "level": 2,
           "title": "2026-10-31 Rust 源码细化：构造与 generation 核心",
-          "line": 206,
+          "line": 207,
           "anchor": "2026-10-31-rust-源码细化构造与-generation-核心",
-          "end_line": 242
+          "end_line": 243
         },
         {
           "level": 2,
           "title": "2026-11-25 TLB 缓存映照切片",
-          "line": 243,
+          "line": 244,
           "anchor": "2026-11-25-tlb-缓存映照切片",
-          "end_line": 282
+          "end_line": 283
         },
         {
           "level": 2,
           "title": "2026-11-25 Memseg 双视图与帧归属切片",
-          "line": 283,
+          "line": 284,
           "anchor": "2026-11-25-memseg-双视图与帧归属切片",
-          "end_line": 320
+          "end_line": 321
         },
         {
           "level": 2,
           "title": "2026-11-25 Cow 组合切片",
-          "line": 321,
+          "line": 322,
           "anchor": "2026-11-25-cow-组合切片",
-          "end_line": 357
+          "end_line": 358
         },
         {
           "level": 2,
           "title": "2026-11-25 Revoke 撤销域切片",
-          "line": 358,
+          "line": 359,
           "anchor": "2026-11-25-revoke-撤销域切片",
-          "end_line": 430
+          "end_line": 431
         },
         {
           "level": 3,
           "title": "2026-11-27 连续撤销证明补强",
-          "line": 397,
+          "line": 398,
           "anchor": "2026-11-27-连续撤销证明补强",
-          "end_line": 408
+          "end_line": 409
         },
         {
           "level": 3,
           "title": "2026-12-03 DG-2 撤销完成点的映照边界",
-          "line": 409,
+          "line": 410,
           "anchor": "2026-12-03-dg-2-撤销完成点的映照边界",
-          "end_line": 430
+          "end_line": 431
         },
         {
           "level": 2,
           "title": "2026-11-25 Drop 切片",
-          "line": 431,
+          "line": 432,
           "anchor": "2026-11-25-drop-切片",
-          "end_line": 461
+          "end_line": 462
         },
         {
           "level": 2,
           "title": "2026-11-25 Move 位置迁移切片",
-          "line": 462,
+          "line": 463,
           "anchor": "2026-11-25-move-位置迁移切片",
-          "end_line": 500
+          "end_line": 501
         },
         {
           "level": 2,
           "title": "2026-11-25 Container 切片（W4）",
-          "line": 501,
+          "line": 502,
           "anchor": "2026-11-25-container-切片w4",
-          "end_line": 541
+          "end_line": 542
         },
         {
           "level": 2,
           "title": "2026-11-25 Subscription 切片（§12.4 / W15）",
-          "line": 542,
+          "line": 543,
           "anchor": "2026-11-25-subscription-切片124--w15",
-          "end_line": 582
+          "end_line": 583
         },
         {
           "level": 2,
           "title": "2026-11-25 Audit 切片（§13.1 / W13）",
-          "line": 583,
+          "line": 584,
           "anchor": "2026-11-25-audit-切片131--w13",
-          "end_line": 621
+          "end_line": 622
         },
         {
           "level": 2,
           "title": "2026-11-25 AuditQuery 切片（§13.2）",
-          "line": 622,
+          "line": 623,
           "anchor": "2026-11-25-auditquery-切片132",
-          "end_line": 658
+          "end_line": 659
         },
         {
           "level": 2,
           "title": "2026-11-27 Audit 对象身份修复",
-          "line": 659,
+          "line": 660,
           "anchor": "2026-11-27-audit-对象身份修复",
-          "end_line": 673
+          "end_line": 674
         },
         {
           "level": 2,
           "title": "2026-12-04 DG-3 配额映照边界",
-          "line": 674,
+          "line": 675,
           "anchor": "2026-12-04-dg-3-配额映照边界",
-          "end_line": 684
+          "end_line": 685
         },
         {
           "level": 2,
           "title": "2026-12-05 Quota 配额计数切片",
-          "line": 685,
+          "line": 686,
           "anchor": "2026-12-05-quota-配额计数切片",
-          "end_line": 802
+          "end_line": 832
         },
         {
           "level": 3,
           "title": "2026-12-05 多域扩展：`Formal.QuotaPool`",
-          "line": 725,
+          "line": 726,
           "anchor": "2026-12-05-多域扩展formalquotapool",
-          "end_line": 763
+          "end_line": 764
         },
         {
           "level": 3,
           "title": "2026-12-05 恢复去重：`Formal.RecoveryDedup`",
-          "line": 764,
+          "line": 765,
           "anchor": "2026-12-05-恢复去重formalrecoverydedup",
-          "end_line": 802
+          "end_line": 804
+        },
+        {
+          "level": 3,
+          "title": "2026-12-05 Unknown 状态：`Formal.RecoveryUnknown`",
+          "line": 805,
+          "anchor": "2026-12-05-unknown-状态formalrecoveryunknown",
+          "end_line": 832
         }
       ],
       "mentioned_ids": [
@@ -71215,99 +71229,99 @@
           "target": "../docs/superpowers/reports/2026-11-27-architecture-isa-re-review.md"
         },
         {
-          "line": 68,
+          "line": 69,
           "target": "../docs/superpowers/specs/2026-10-24-kernel-handle-model-design.md"
         },
         {
-          "line": 68,
+          "line": 69,
           "target": "../docs/superpowers/reports/2026-10-24-kernel-handle-model-report.md"
         },
         {
-          "line": 121,
+          "line": 122,
           "target": "../docs/superpowers/reports/2026-11-01-stage6-context-signals-threads.md"
         },
         {
-          "line": 122,
+          "line": 123,
           "target": "../docs/superpowers/reports/2026-11-02-stage6-process-and-differential.md"
-        },
-        {
-          "line": 126,
-          "target": "../docs/superpowers/specs/2026-11-01-stage6-managed-launch.md"
         },
         {
           "line": 127,
+          "target": "../docs/superpowers/specs/2026-11-01-stage6-managed-launch.md"
+        },
+        {
+          "line": 128,
           "target": "../docs/superpowers/reports/2026-11-02-stage6-process-and-differential.md"
         },
         {
-          "line": 136,
+          "line": 137,
           "target": "../docs/superpowers/specs/2026-10-25-capability-location-model-design.md"
         },
         {
-          "line": 136,
+          "line": 137,
           "target": "../docs/superpowers/reports/2026-10-25-stage0-5-gap-followup.md"
         },
         {
-          "line": 144,
+          "line": 145,
           "target": "../docs/superpowers/specs/2026-10-26-event-authority-model-design.md"
         },
         {
-          "line": 167,
+          "line": 168,
           "target": "../docs/superpowers/specs/2026-10-29-stage6-m1-protocol.md"
         },
         {
-          "line": 168,
+          "line": 169,
           "target": "../docs/superpowers/reports/2026-10-29-stage6-m1-blocker-closure.md"
         },
         {
-          "line": 181,
+          "line": 182,
           "target": "../docs/superpowers/specs/2026-10-24-kernel-handle-model-design.md#2026-10-31-有限槽表组合增量"
         },
         {
-          "line": 181,
+          "line": 182,
           "target": "../docs/superpowers/reports/2026-10-31-kernel-handle-table-proof.md"
         },
         {
-          "line": 208,
+          "line": 209,
           "target": "../docs/superpowers/specs/2026-10-31-rust-handle-refinement-design.md"
         },
         {
-          "line": 208,
+          "line": 209,
           "target": "../docs/superpowers/reports/2026-10-31-rust-handle-source-refinement.md"
         },
         {
-          "line": 245,
+          "line": 246,
           "target": "../docs/superpowers/plans/2026-08-18-blk001-lean-formal-model.md"
         },
         {
-          "line": 285,
+          "line": 286,
           "target": "../docs/superpowers/plans/2026-08-18-blk001-lean-formal-model.md"
         },
         {
-          "line": 323,
+          "line": 324,
           "target": "../docs/superpowers/plans/2026-08-18-blk001-lean-formal-model.md"
         },
         {
-          "line": 360,
+          "line": 361,
           "target": "../Prima%20OS.md"
         },
         {
-          "line": 399,
+          "line": 400,
           "target": "../docs/superpowers/reports/2026-11-27-lean-revoke-composition.md"
         },
         {
-          "line": 411,
+          "line": 412,
           "target": "../docs/superpowers/specs/2026-12-03-dg2-complete-revocation.md"
         },
         {
-          "line": 661,
+          "line": 662,
           "target": "../docs/superpowers/reports/2026-11-27-lean-audit-object-identity.md"
         },
         {
-          "line": 676,
+          "line": 677,
           "target": "../docs/superpowers/reports/2026-12-04-dg3-remaining-quotas.md"
         },
         {
-          "line": 687,
+          "line": 688,
           "target": "../docs/superpowers/specs/2026-12-03-dg3-quota-audit.md"
         }
       ]

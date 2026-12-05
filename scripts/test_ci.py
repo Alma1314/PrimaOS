@@ -162,7 +162,7 @@ class EvidenceTests(unittest.TestCase):
         lock.write_text(json.dumps({'lean': 'lean-test', 'rust': 'rust-test'}))
         commands = [' '.join(item['argv']) for item in ci.commands('formal', self.root)]
         for name in ('Audit', 'AuditQuery', 'Container', 'Cow', 'Drop', 'KernelHandleTable',
-                     'Memseg', 'Move', 'Quota', 'QuotaPool', 'RecoveryDedup', 'Revoke',
+                     'Memseg', 'Move', 'Quota', 'QuotaPool', 'RecoveryDedup', 'RecoveryUnknown', 'Revoke',
                      'Subscription', 'Tlb'):
             self.assertTrue(
                 any(command.endswith(f'Checks/{name}.lean') for command in commands),
