@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Exercise archived benchmark aggregation without QEMU."""
+import json
 import sys
 import tempfile
 import unittest
@@ -125,6 +126,47 @@ class StatsTests(unittest.TestCase):
         self.assertIn('"p50": 73', output.read_text(encoding="utf-8"))
         bad = self.write("bad.log", "no samples\n")
         self.assertEqual(bench_stats.main([bad]), 2)
+
+    def test_limits_compare_worst_run_and_fail_closed(self):
+        good = self.write("good.log", native_log(1000))
+        output = Path(self.write("gate.json", "{}"))
+        passing = self.write("pass.json", json.dumps({
+            "schema": 1,
+            "kind": "native",
+            "metrics": {"user_total": {"p50_max": 80, "p99_max": 140}},
+        }))
+        self.assertEqual(
+            bench_stats.main([good, "--limits", passing, "--json", str(output)]), 0)
+        report = json.loads(output.read_text(encoding="utf-8"))
+        self.assertTrue(report["gate"]["passed"])
+
+        failing = self.write("fail.json", json.dumps({
+            "schema": 1,
+            "kind": "native",
+            "metrics": {"user_total": {"p50_max": 72}},
+        }))
+        self.assertEqual(bench_stats.main([good, "--limits", failing]), 1)
+
+        unknown = self.write("unknown.json", json.dumps({
+            "schema": 1,
+            "kind": "native",
+            "metrics": {"not_a_metric": {"p50_max": 1}},
+        }))
+        self.assertEqual(bench_stats.main([good, "--limits", unknown]), 2)
+
+        bad_key = self.write("bad-key.json", json.dumps({
+            "schema": 1,
+            "kind": "native",
+            "metrics": {"user_total": {"p95_max": 1}},
+        }))
+        self.assertEqual(bench_stats.main([good, "--limits", bad_key]), 2)
+
+        wrong_kind = self.write("wrong-kind.json", json.dumps({
+            "schema": 1,
+            "kind": "cow",
+            "metrics": {"user_total": {"p50_max": 1}},
+        }))
+        self.assertEqual(bench_stats.main([good, "--limits", wrong_kind]), 2)
 
 
 if __name__ == "__main__":

@@ -69527,18 +69527,18 @@
       "status_class": "proposed",
       "abstract": "本规格冻结 G6 形式化与性能验收 中可以先行冻结的部分：五类基准的集合、测量资格、聚合规则、门禁形态与变更管理。 数值门槛与 2/4 vCPU 基线仍需数据；正式口径等五项按“状态”中的暂定默认执行。 上位文件： 阶段 7 范围裁决 §7.2：先基线，后门槛。 阶段 7 执行计划 S7-0.3：方法、采样、环境与制品清单。 CI 分组与验收身份契约：九组矩阵、锁定输入与证据状态。 五类方法规格：N1、 I1、G5、 C1、L1。 本规格不勾选 7-0，不改变九轨退出条件，不选择 KVM/实机口径，也不替代发布工件与镜像绑定。",
       "date": "2026-12-05",
-      "sha256": "209828e4cc19bc7b754ea69eb5d9a8d580a527def584478dfcabcf3f00935667",
+      "sha256": "14a6a321acd7657fd5bf51ccdf0f5d989ab3cdf9f188747d94044b79dc429d64",
       "topic_ids": [
         "boot"
       ],
-      "lines": 111,
+      "lines": 115,
       "sections": [
         {
           "level": 1,
           "title": "7-0 G6 门槛冻结协议（数值待定）",
           "line": 10,
           "anchor": "7-0-g6-门槛冻结协议数值待定",
-          "end_line": 111
+          "end_line": 115
         },
         {
           "level": 2,
@@ -69580,28 +69580,28 @@
           "title": "门禁形态",
           "line": 84,
           "anchor": "门禁形态",
-          "end_line": 93
+          "end_line": 97
         },
         {
           "level": 2,
           "title": "冻结步骤",
-          "line": 94,
+          "line": 98,
           "anchor": "冻结步骤",
-          "end_line": 101
+          "end_line": 105
         },
         {
           "level": 2,
           "title": "重审触发",
-          "line": 102,
+          "line": 106,
           "anchor": "重审触发",
-          "end_line": 106
+          "end_line": 110
         },
         {
           "level": 2,
           "title": "非目标",
-          "line": 107,
+          "line": 111,
           "anchor": "非目标",
-          "end_line": 111
+          "end_line": 115
         }
       ],
       "mentioned_ids": [],

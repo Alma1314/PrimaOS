@@ -6,7 +6,15 @@ nearest-rank p50/p99 used by the benchmark contracts; it does not decide
 pass/fail until a threshold artifact is supplied.
 
 Usage:
-    python3 scripts/bench_stats.py LOG [LOG ...] [--json OUT]
+    python3 scripts/bench_stats.py LOG [LOG ...] [--json OUT] [--limits FILE]
+
+A limits file is versioned JSON and compares the worst run of each requested
+statistic (not the median) so one bad run cannot be averaged away:
+
+    {"schema": 1, "kind": "native",
+     "metrics": {"user_total": {"p50_max": 1000, "p99_max": 2000}}}
+
+Exit 0: all limits pass; 1: a limit is exceeded; 2: input is invalid.
 """
 
 from __future__ import annotations
@@ -176,14 +184,59 @@ def aggregate(runs: list[RunStats]) -> dict[str, dict[str, float | int]]:
     return result
 
 
+LIMIT_KEYS = {"p50_max", "p99_max"}
+
+
+def load_limits(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
+        raise FormatError(f"{path}: cannot read limits: {error}") from error
+    if data.get("schema") != 1:
+        raise FormatError(f"{path}: unsupported schema")
+    if data.get("kind") not in EXPECTED_SAMPLES:
+        raise FormatError(f"{path}: unknown benchmark kind")
+    metrics = data.get("metrics")
+    if not isinstance(metrics, dict) or not metrics:
+        raise FormatError(f"{path}: no metric limits")
+    for name, limits in metrics.items():
+        if not isinstance(limits, dict) or not limits:
+            raise FormatError(f"{path}: metric {name} has no limits")
+        unknown = set(limits) - LIMIT_KEYS
+        if unknown:
+            raise FormatError(f"{path}: unsupported limit keys {sorted(unknown)}")
+        if any(not isinstance(value, int) or value <= 0 for value in limits.values()):
+            raise FormatError(f"{path}: metric {name} limits must be positive integers")
+    return data
+
+
+def compare(aggregate_result: dict, limits: dict) -> dict:
+    checks = []
+    for name, spec in limits["metrics"].items():
+        if name not in aggregate_result:
+            raise FormatError(f"limits name unknown metric {name}")
+        for key, limit in spec.items():
+            actual = aggregate_result[name][key]
+            checks.append({
+                "metric": name,
+                "stat": key,
+                "actual": actual,
+                "limit": limit,
+                "passed": actual <= limit,
+            })
+    return {"passed": all(check["passed"] for check in checks), "checks": checks}
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("logs", nargs="+", type=Path)
     parser.add_argument("--json", type=Path, help="write JSON here instead of stdout")
+    parser.add_argument("--limits", type=Path, help="compare against a versioned threshold file")
     args = parser.parse_args(argv)
     try:
         runs = [parse_log(path.read_text(encoding="utf-8", errors="strict"), str(path))
                 for path in args.logs]
+        aggregate_result = aggregate(runs)
         report = {
             "runs": [
                 {
@@ -194,8 +247,15 @@ def main(argv: list[str]) -> int:
                 }
                 for run in runs
             ],
-            "aggregate": aggregate(runs),
+            "aggregate": aggregate_result,
         }
+        gate = None
+        if args.limits:
+            limits = load_limits(args.limits)
+            if limits["kind"] != runs[0].kind:
+                raise FormatError(f"{args.limits}: kind does not match logs")
+            gate = compare(aggregate_result, limits)
+            report["gate"] = gate
     except (OSError, UnicodeError, FormatError) as error:
         print(f"bench_stats: {error}", file=sys.stderr)
         return 2
@@ -204,6 +264,15 @@ def main(argv: list[str]) -> int:
         args.json.write_text(text, encoding="utf-8")
     else:
         sys.stdout.write(text)
+    if gate is not None and not gate["passed"]:
+        for check in gate["checks"]:
+            if not check["passed"]:
+                print(
+                    f"bench_stats: {check['metric']}.{check['stat']} "
+                    f"{check['actual']} > {check['limit']}",
+                    file=sys.stderr,
+                )
+        return 1
     return 0
 
 
