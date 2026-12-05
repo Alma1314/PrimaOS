@@ -40,23 +40,23 @@ use prima_ostd::sync::StaticCell;
 pub use prima_abi::syscall::{
     SYS_ABI_CHECK, SYS_AUDIT, SYS_AUTHORIZE, SYS_CAP_DERIVE, SYS_CAP_DROP, SYS_CLONE, SYS_COPY_IN,
     SYS_DEV_DESTROY, SYS_DEV_IOPORT_CREATE, SYS_DEV_IOPORT_IN, SYS_DEV_IOPORT_OUT,
-    SYS_DEV_IRQ_CREATE, SYS_DEV_IRQ_MASK, SYS_DEV_MMIO_CREATE, SYS_ECHO, SYS_EXC_SUBSCRIBE,
-    SYS_EXC_UNSUBSCRIBE, SYS_EXC_WAIT, SYS_EXEC_HANDOFF, SYS_EXEC_REPLACE, SYS_EXEC_REPLACE_ENV,
-    SYS_FORK, SYS_FORK_TRANSACTION, SYS_GATE_ABORT, SYS_GATE_ATTACH, SYS_GATE_AUDIT_READ,
-    SYS_GATE_COPY_IN, SYS_GATE_COPY_OUT, SYS_GATE_EXEC_IMAGE, SYS_GATE_FORK, SYS_GATE_READ_FRAME,
-    SYS_GATE_REPLY, SYS_GATE_REPLY_FRAME, SYS_GATE_SPAWN_THREAD, SYS_GATE_WAIT, SYS_GROUP_CREATE,
-    SYS_GROUP_DESTROY, SYS_GROUP_JOIN, SYS_MEMSEG_CREATE, SYS_MEMSEG_DESTROY, SYS_MEMSEG_MAP,
-    SYS_MEMSEG_PROTECT, SYS_MEMSEG_UNMAP, SYS_NS_BIND, SYS_NS_CREATE, SYS_NS_DESTROY, SYS_NS_MOUNT,
-    SYS_NS_RESOLVE, SYS_NS_UNBIND, SYS_NS_UNMOUNT, SYS_PROCESS_EXIT, SYS_PROCESS_ID,
-    SYS_PROCESS_TERMINATE, SYS_RECV, SYS_RECV_META, SYS_SEND, SYS_SIGACTION, SYS_SIGNAL,
-    SYS_SIGRETURN, SYS_SUM4, SYS_TASK_CONTEXT_AUTHORITY, SYS_TASK_CREATE, SYS_TASK_CREATE_HELD,
-    SYS_TASK_DESTROY, SYS_TASK_ID, SYS_TASK_INFO, SYS_TASK_LOAD_IMAGE, SYS_TASK_SET_FS_BASE,
-    SYS_TASK_SET_GS_BASE, SYS_TASK_SET_TLS, SYS_TASK_START, SYS_TASK_WAIT_DEADLINE,
-    SYS_THREAD_CLEAR_TID, SYS_THREAD_CREATE, SYS_THREAD_EXIT, SYS_THREAD_EXIT_UNMAP,
-    SYS_TIME_ENABLE, SYS_TIME_NOW, SYS_TIME_TICKS, SYS_TIMER_CANCEL, SYS_TIMER_DESTROY,
-    SYS_TIMER_SET, SYS_TRAP, SYS_UPCALL_CONTROL, SYS_VSPACE_ACCESS_ENABLE, SYS_WAIT_CREATE,
-    SYS_WAIT_DESTROY, SYS_WAIT_OBJECTS, SYS_WAIT_OBSERVE, SYS_WAIT_SIGNAL, SYS_WAIT_WORD,
-    SYS_WAIT4, SYS_YIELD,
+    SYS_DEV_IRQ_CREATE, SYS_DEV_IRQ_MASK, SYS_DEV_MMIO_CREATE, SYS_DEV_MMIO_MAP,
+    SYS_DEV_MMIO_UNMAP, SYS_ECHO, SYS_EXC_SUBSCRIBE, SYS_EXC_UNSUBSCRIBE, SYS_EXC_WAIT,
+    SYS_EXEC_HANDOFF, SYS_EXEC_REPLACE, SYS_EXEC_REPLACE_ENV, SYS_FORK, SYS_FORK_TRANSACTION,
+    SYS_GATE_ABORT, SYS_GATE_ATTACH, SYS_GATE_AUDIT_READ, SYS_GATE_COPY_IN, SYS_GATE_COPY_OUT,
+    SYS_GATE_EXEC_IMAGE, SYS_GATE_FORK, SYS_GATE_READ_FRAME, SYS_GATE_REPLY, SYS_GATE_REPLY_FRAME,
+    SYS_GATE_SPAWN_THREAD, SYS_GATE_WAIT, SYS_GROUP_CREATE, SYS_GROUP_DESTROY, SYS_GROUP_JOIN,
+    SYS_MEMSEG_CREATE, SYS_MEMSEG_DESTROY, SYS_MEMSEG_MAP, SYS_MEMSEG_PROTECT, SYS_MEMSEG_UNMAP,
+    SYS_NS_BIND, SYS_NS_CREATE, SYS_NS_DESTROY, SYS_NS_MOUNT, SYS_NS_RESOLVE, SYS_NS_UNBIND,
+    SYS_NS_UNMOUNT, SYS_PROCESS_EXIT, SYS_PROCESS_ID, SYS_PROCESS_TERMINATE, SYS_RECV,
+    SYS_RECV_META, SYS_SEND, SYS_SIGACTION, SYS_SIGNAL, SYS_SIGRETURN, SYS_SUM4,
+    SYS_TASK_CONTEXT_AUTHORITY, SYS_TASK_CREATE, SYS_TASK_CREATE_HELD, SYS_TASK_DESTROY,
+    SYS_TASK_ID, SYS_TASK_INFO, SYS_TASK_LOAD_IMAGE, SYS_TASK_SET_FS_BASE, SYS_TASK_SET_GS_BASE,
+    SYS_TASK_SET_TLS, SYS_TASK_START, SYS_TASK_WAIT_DEADLINE, SYS_THREAD_CLEAR_TID,
+    SYS_THREAD_CREATE, SYS_THREAD_EXIT, SYS_THREAD_EXIT_UNMAP, SYS_TIME_ENABLE, SYS_TIME_NOW,
+    SYS_TIME_TICKS, SYS_TIMER_CANCEL, SYS_TIMER_DESTROY, SYS_TIMER_SET, SYS_TRAP,
+    SYS_UPCALL_CONTROL, SYS_VSPACE_ACCESS_ENABLE, SYS_WAIT_CREATE, SYS_WAIT_DESTROY,
+    SYS_WAIT_OBJECTS, SYS_WAIT_OBSERVE, SYS_WAIT_SIGNAL, SYS_WAIT_WORD, SYS_WAIT4, SYS_YIELD,
 };
 
 /// SPEC-082：`timer_cancel` 的状态返回编码。
@@ -962,6 +962,8 @@ fn device_errno(error: bootstrap::DeviceError) -> Errno {
         | DeviceError::InvalidWidth
         | DeviceError::InvalidRange => Errno::Invalid,
         DeviceError::Overlap => Errno::Exist,
+        // DG-7-1c：现 errno 集无 EBUSY，忙碌拒绝沿用 EAGAIN（见契约）。
+        DeviceError::Busy => Errno::Again,
         DeviceError::CapacityExceeded | DeviceError::AuditFull => Errno::NoSpace,
     }
 }
@@ -1024,6 +1026,48 @@ fn dev_ioport_create_call(base_port: u64, port_count: u64) -> u64 {
 fn dev_mmio_create_call(base_phys: u64, len: u64) -> u64 {
     match bootstrap::dev_mmio_create(sched::current(), base_phys, len) {
         Ok(handle) => encode_caller_handle(handle),
+        Err(error) => encode_errno(device_errno(error)),
+    }
+}
+
+/// DG-7-1c：`dev_mmio_map` 服务——`args[0]=dev cap`、`args[1]=offset`、`args[2]=va`、
+/// `args[3]=len`、`args[4]=write`。只映射到调用者自己的 vspace。
+fn dev_mmio_map_call(raw_cap: u64, offset: u64, target_base: u64, len: u64, write: u64) -> u64 {
+    let Ok(cap) = decode_caller_handle(raw_cap) else {
+        return encode_errno(Errno::Invalid);
+    };
+    let (Some(root), Some((_, phys_offset))) =
+        (sched::current_root(), crate::cow::root_and_offset())
+    else {
+        return encode_errno(Errno::Fault);
+    };
+    match bootstrap::dev_mmio_map(
+        sched::current(),
+        cap,
+        offset,
+        target_base,
+        len,
+        write != 0,
+        root,
+        phys_offset,
+    ) {
+        Ok(()) => 0,
+        Err(error) => encode_errno(device_errno(error)),
+    }
+}
+
+/// DG-7-1c：`dev_mmio_unmap` 服务——`args[0]=dev cap`、`args[1]=va`。
+fn dev_mmio_unmap_call(raw_cap: u64, target_base: u64) -> u64 {
+    let Ok(cap) = decode_caller_handle(raw_cap) else {
+        return encode_errno(Errno::Invalid);
+    };
+    let (Some(root), Some((_, phys_offset))) =
+        (sched::current_root(), crate::cow::root_and_offset())
+    else {
+        return encode_errno(Errno::Fault);
+    };
+    match bootstrap::dev_mmio_unmap(sched::current(), cap, target_base, root, phys_offset) {
+        Ok(()) => 0,
         Err(error) => encode_errno(device_errno(error)),
     }
 }
@@ -5036,6 +5080,10 @@ fn serve(num: u64, args: &[u64; MAX_ARGS], flags: u64) -> u64 {
         dev_ioport_create_call(args[0], args[1])
     } else if num == SYS_DEV_MMIO_CREATE {
         dev_mmio_create_call(args[0], args[1])
+    } else if num == SYS_DEV_MMIO_MAP {
+        dev_mmio_map_call(args[0], args[1], args[2], args[3], args[4])
+    } else if num == SYS_DEV_MMIO_UNMAP {
+        dev_mmio_unmap_call(args[0], args[1])
     } else if num == SYS_DEV_IOPORT_OUT {
         dev_ioport_out_call(args[0], args[1], args[2], args[3])
     } else if num == SYS_DEV_IOPORT_IN {

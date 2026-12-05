@@ -353,6 +353,8 @@ fn run() -> Result<(), String> {
                     "PCI|virtio=1",
                     "PCI|bars=",
                     "PCI|window=1;wdeny=1;wother=0",
+                    "PCI|mram=00010102464c457f",
+                    "PCI|mmap=1;mdeny=1;mbusy=1;munmap=1",
                     "PCI|deny=1",
                     "PCI|done=1",
                 ] {

@@ -3997,6 +3997,146 @@ impl DeviceTable {
     }
 }
 
+/// DG-7-1c：一条设备 MMIO 映射记录。`task` 是 vspace 属主（进程 leader）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MmioMapping {
+    pub task: u32,
+    pub device_id: u32,
+    pub va: u64,
+    pub pages: u32,
+}
+
+/// 全局 MMIO 映射记录上限。
+pub const MAX_MMIO_MAPPINGS: usize = 16;
+
+#[cfg(not(test))]
+const MMIO_REGIONS: usize = 1;
+#[cfg(test)]
+const MMIO_REGIONS: usize = 512;
+
+static MMIO_ARENA: crate::arena::Arena<MmioMapping, MAX_MMIO_MAPPINGS, MMIO_REGIONS> =
+    crate::arena::Arena::new();
+
+/// DG-7-1c：活动 MMIO 映射记录（设备撤销、fork/exec 义务与任务退出清理的依据）。
+#[derive(Clone, Copy)]
+pub struct MmioMappings {
+    slice: crate::arena::ArenaSlice,
+    count: usize,
+}
+
+impl core::fmt::Debug for MmioMappings {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("MmioMappings")
+            .field("region", &self.slice.region())
+            .field("count", &self.count)
+            .finish()
+    }
+}
+
+impl PartialEq for MmioMappings {
+    fn eq(&self, other: &Self) -> bool {
+        self.slice == other.slice && self.count == other.count
+    }
+}
+
+impl Eq for MmioMappings {}
+
+impl MmioMappings {
+    fn empty() -> Self {
+        Self {
+            slice: MMIO_ARENA.claim(),
+            count: 0,
+        }
+    }
+
+    fn entry(&self, index: usize) -> Option<MmioMapping> {
+        MMIO_ARENA.get(self.slice, index)
+    }
+
+    fn insert(&mut self, mapping: MmioMapping) -> bool {
+        if self.count == MAX_MMIO_MAPPINGS {
+            return false;
+        }
+        MMIO_ARENA.set(self.slice, self.count, Some(mapping));
+        self.count += 1;
+        true
+    }
+
+    fn find(&self, task: u32, va: u64) -> Option<MmioMapping> {
+        let mut found = None;
+        for index in 0..self.count {
+            if let Some(mapping) = self.entry(index)
+                && mapping.task == task
+                && mapping.va == va
+            {
+                found = Some(mapping);
+                break;
+            }
+        }
+        found
+    }
+
+    fn remove(&mut self, task: u32, va: u64) -> Option<MmioMapping> {
+        let mut index = None;
+        for cursor in 0..self.count {
+            if self
+                .entry(cursor)
+                .is_some_and(|mapping| mapping.task == task && mapping.va == va)
+            {
+                index = Some(cursor);
+                break;
+            }
+        }
+        let index = index?;
+        let removed = self.entry(index);
+        for shift in index..self.count - 1 {
+            MMIO_ARENA.set(self.slice, shift, self.entry(shift + 1));
+        }
+        MMIO_ARENA.set(self.slice, self.count - 1, None);
+        self.count -= 1;
+        removed
+    }
+
+    /// 删除某任务的全部记录（任务销毁路径）。
+    fn remove_task(&mut self, task: u32) {
+        let mut write = 0;
+        for read in 0..self.count {
+            if let Some(mapping) = self.entry(read)
+                && mapping.task != task
+            {
+                MMIO_ARENA.set(self.slice, write, Some(mapping));
+                write += 1;
+            }
+        }
+        for slot in write..self.count {
+            MMIO_ARENA.set(self.slice, slot, None);
+        }
+        self.count = write;
+    }
+
+    fn any_for_task(&self, task: u32) -> bool {
+        (0..self.count).any(|index| self.entry(index).is_some_and(|m| m.task == task))
+    }
+
+    fn any_for_device(&self, device_id: u32) -> bool {
+        (0..self.count).any(|index| self.entry(index).is_some_and(|m| m.device_id == device_id))
+    }
+
+    /// `[va, va + len)` 是否与该任务的记录相交。
+    fn overlaps(&self, task: u32, va: u64, len: u64) -> bool {
+        let end = va.saturating_add(len);
+        (0..self.count).any(|index| {
+            self.entry(index).is_some_and(|mapping| {
+                if mapping.task != task {
+                    return false;
+                }
+                let span = u64::from(mapping.pages) * 4096;
+                mapping.va < end && va < mapping.va.saturating_add(span)
+            })
+        })
+    }
+}
+
 /// SPEC-082 / §5.5：`Timer { creator, state }`。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TimerObject {
@@ -4147,6 +4287,8 @@ pub enum DeviceError {
     EmptyRange,
     /// DG-7-1c：MMIO 窗口非零长度、4 KiB 对齐或地址加长度溢出。
     InvalidRange,
+    /// DG-7-1c：仍有 MMIO 映射引用该设备，撤销前须解除映射。
+    Busy,
     Overlap,
     /// 实现层：设备表或槽位容量耗尽（§6.2 排除项）。
     CapacityExceeded,
@@ -4365,8 +4507,10 @@ pub struct BootstrapState {
     pub timers: TimerTable,
     /// SPEC-082：Timer 的实现层计数（不属抽象状态）。
     pub timer_stats: TimerStats,
-    /// SPEC-113 / §15.2：活动设备表（本片仅 `IOPortRange` 种）。
+    /// SPEC-113 / §15.2：活动设备表。
     pub devices: DeviceTable,
+    /// DG-7-1c：活动 MMIO 映射记录（设备撤销与 fork/exec 义务的依据）。
+    mmio: MmioMappings,
     /// M15 / COSIR §5.6：活动等待对象表。
     pub wait_objects: WaitObjectTable,
     /// M15b：Process/线程组表。
@@ -6773,6 +6917,153 @@ impl BootstrapState {
         Ok(handle)
     }
 
+    /// DG-7-1c：把设备窗口的 `[offset, offset+len)` 映射到调用者自己的 vspace。
+    ///
+    /// 页对齐、整段在窗口内、权限按 `write` 选择 `DevMMIOW`/`DevMMIOR`；叶不可执行、
+    /// 带 PCD；与既有逻辑映射/真实 PTE/其它 MMIO 记录重叠即 `Overlap`。失败不改页表。
+    #[allow(clippy::too_many_arguments)]
+    pub fn dev_mmio_map(
+        &mut self,
+        caller: u32,
+        cap: Handle,
+        offset: u64,
+        target_base: u64,
+        len: u64,
+        write: bool,
+        root_phys: u64,
+        phys_offset: u64,
+    ) -> Result<(), DeviceError> {
+        const PAGE: u64 = 4096;
+        if len == 0 {
+            return Err(DeviceError::EmptyRange);
+        }
+        if !offset.is_multiple_of(PAGE)
+            || !target_base.is_multiple_of(PAGE)
+            || !len.is_multiple_of(PAGE)
+        {
+            return Err(DeviceError::InvalidRange);
+        }
+        let right = if write {
+            Right::DevMMIOW
+        } else {
+            Right::DevMMIOR
+        };
+        let id = self.authorize_device(caller, cap, right)?;
+        let device = self.devices.find(id).ok_or(DeviceError::DeadDevice)?;
+        let DeviceRange::Mmio { base, .. } = device.range else {
+            return Err(DeviceError::NotADevice);
+        };
+        // `offset` 是窗口内偏移；包含判定用绝对物理区间。
+        if !device.covers_mmio(base + offset, len) {
+            return Err(DeviceError::PortOutOfRange);
+        }
+        let pages = usize::try_from(len / PAGE).map_err(|_| DeviceError::InvalidRange)?;
+        if Self::user_vspace_end(target_base, pages).is_err() {
+            return Err(DeviceError::InvalidRange);
+        }
+        let task = self.vspace_owner(caller);
+        if self.mmio.count == MAX_MMIO_MAPPINGS {
+            return Err(DeviceError::CapacityExceeded);
+        }
+        let map = |phys: u64| crate::mem::phys_to_virt(phys, phys_offset);
+        for index in 0..pages {
+            let va = target_base + index as u64 * PAGE;
+            if self.vspace.find(task, va).is_some()
+                || crate::vspace::leaf_phys_or_none(root_phys, va, map).is_some()
+                || self.mmio.overlaps(task, va, PAGE)
+            {
+                return Err(DeviceError::Overlap);
+            }
+        }
+        let needed = crate::vspace::missing_range_tables(root_phys, target_base, pages, map)
+            .map_err(|_| DeviceError::InvalidRange)?;
+        if needed > crate::frames::MAX_TABLE_FRAMES {
+            return Err(DeviceError::CapacityExceeded);
+        }
+        let mut tables = [0u64; crate::frames::MAX_TABLE_FRAMES];
+        for index in 0..needed {
+            match crate::frames::allocate_table_frame_for(root_phys) {
+                Ok(frame) => tables[index] = frame,
+                Err(_) => {
+                    for frame in &tables[..index] {
+                        let _ = crate::frames::release_table_frame(*frame);
+                    }
+                    return Err(DeviceError::CapacityExceeded);
+                }
+            }
+        }
+        let flush_local = needs_local_tlb_flush(root_phys, crate::sched::current_root());
+        let mut used = 0;
+        for index in 0..pages {
+            let va = target_base + index as u64 * PAGE;
+            let phys = base + offset + index as u64 * PAGE;
+            crate::vspace::map_4k(
+                root_phys,
+                va,
+                map,
+                || {
+                    let frame = tables.get(used).copied().filter(|frame| *frame != 0)?;
+                    used += 1;
+                    Some(frame)
+                },
+                phys,
+                write,
+                true,
+                |_| {},
+            )
+            .expect("complete mmio map table reservation");
+            crate::vspace::set_executable(root_phys, va, false, map)
+                .expect("mmio leaf never executable");
+            crate::vspace::set_uncached(root_phys, va, map).expect("mmio leaf uncached");
+            if flush_local {
+                prima_ostd::arch::invlpg(va);
+            }
+        }
+        crate::tlb::shootdown_range(root_phys, target_base, pages);
+        let inserted = self.mmio.insert(MmioMapping {
+            task,
+            device_id: id,
+            va: target_base,
+            pages: pages as u32,
+        });
+        debug_assert!(inserted, "mmio mapping capacity prechecked");
+        Ok(())
+    }
+
+    /// DG-7-1c：解除调用者在该 `va` 的设备映射；无记录为幂等 no-op。
+    pub fn dev_mmio_unmap(
+        &mut self,
+        caller: u32,
+        cap: Handle,
+        target_base: u64,
+        root_phys: u64,
+        phys_offset: u64,
+    ) -> Result<(), DeviceError> {
+        let id = self.authorize_device_held(caller, cap)?;
+        let task = self.vspace_owner(caller);
+        let Some(record) = self.mmio.find(task, target_base) else {
+            return Ok(());
+        };
+        if record.device_id != id {
+            return Err(DeviceError::NotADevice);
+        }
+        let map = |phys: u64| crate::mem::phys_to_virt(phys, phys_offset);
+        let flush_local = needs_local_tlb_flush(root_phys, crate::sched::current_root());
+        for index in 0..record.pages as usize {
+            let va = target_base + index as u64 * 4096;
+            unmap_leaf_confirmed(root_phys, va, map, |frame| {
+                let _ = crate::frames::release_table_frame(frame);
+            })
+            .map_err(|_| DeviceError::PortOutOfRange)?;
+            if flush_local {
+                prima_ostd::arch::invlpg(va);
+            }
+        }
+        crate::tlb::shootdown_range(root_phys, target_base, record.pages as usize);
+        let _ = self.mmio.remove(task, target_base);
+        Ok(())
+    }
+
     pub fn dev_irq_create(
         &mut self,
         caller: u32,
@@ -6881,6 +7172,16 @@ impl BootstrapState {
     /// EXO-4A / §15：通用 Device 授权——`cap` 须由活动 `caller` 持有、可用、指向活动
     /// `Device` 且含 `right`。返回设备 id。端口范围检查由调用方按操作补充。
     fn authorize_device(&self, caller: u32, cap: Handle, right: Right) -> Result<u32, DeviceError> {
+        let id = self.authorize_device_held(caller, cap)?;
+        let rights = self.rights_of(cap).ok_or(DeviceError::InvalidCap)?;
+        if !rights.contains(right) {
+            return Err(DeviceError::MissingRight(right));
+        }
+        Ok(id)
+    }
+
+    /// DG-7-1c：只校验持有关系与设备存活，不要求特定权限（解除映射用）。
+    fn authorize_device_held(&self, caller: u32, cap: Handle) -> Result<u32, DeviceError> {
         if !self.tasks.is_live(caller) {
             return Err(DeviceError::InvalidCaller);
         }
@@ -6898,10 +7199,6 @@ impl BootstrapState {
         }
         if self.holder_of(cap) != Some(self.space_of(caller)) {
             return Err(DeviceError::NotHeld);
-        }
-        let rights = self.rights_of(cap).ok_or(DeviceError::InvalidCap)?;
-        if !rights.contains(right) {
-            return Err(DeviceError::MissingRight(right));
         }
         Ok(id)
     }
@@ -6978,6 +7275,10 @@ impl BootstrapState {
     pub fn dev_destroy(&mut self, caller: u32, cap: Handle) -> Result<(), DeviceError> {
         let id = self.authorize_device(caller, cap, Right::DevDestroy)?;
         let device = self.devices.find(id).ok_or(DeviceError::DeadDevice)?;
+        // DG-7-1c：设备被映射期间不可销毁（先解除映射，再按契约回收）。
+        if self.mmio.any_for_device(id) {
+            return Err(DeviceError::Busy);
+        }
         let irq = device.irq();
         if !self.audit_can_append(1 + usize::from(irq.is_some())) {
             return Err(DeviceError::AuditFull);
@@ -8451,6 +8752,8 @@ impl BootstrapState {
         root_phys: Option<u64>,
         phys_offset: u64,
     ) -> Result<(), TaskError> {
+        // DG-7-1c：任务销毁即清除其 MMIO 记录；页表随根拆除。
+        self.mmio.remove_task(task_id);
         let Some(root) = root_phys else {
             return Ok(());
         };
@@ -10208,6 +10511,7 @@ pub fn create_state(
         fork_views: crate::cap_view::ForkViews::claim(),
         timer_stats: TimerStats::default(),
         devices: DeviceTable::empty(),
+        mmio: MmioMappings::empty(),
         vspace: TaskVspaceTable::empty(),
         // §14 步骤 9 / W14：bootstrap 成功即置位。
         booted: true,
@@ -11908,6 +12212,10 @@ impl BootstrapState {
         if !self.tasks.is_live(caller) {
             return Err(TaskError::NoSuchTask);
         }
+        // DG-7-1c：exec 换根不复制设备窗口；先解除映射（EAGAIN = 现有 Busy 映射）。
+        if self.mmio.any_for_task(self.vspace_owner(caller)) {
+            return Err(TaskError::HasLiveThreads);
+        }
         if self
             .process_of(caller)
             .is_some_and(|p| self.process_threads(p) > 1)
@@ -12036,6 +12344,10 @@ impl BootstrapState {
     fn check_fork_inner(&self, caller: u32, managed: bool) -> Result<(), ThreadError> {
         if !self.tasks.is_live(caller) {
             return Err(ThreadError::InvalidCaller);
+        }
+        // DG-7-1c：fork 不把设备窗口复制给子进程。
+        if self.mmio.any_for_task(self.vspace_owner(caller)) {
+            return Err(ThreadError::Busy);
         }
         if self.tasks.next_generation > u64::from(u32::MAX) {
             return Err(ThreadError::CapacityExceeded);
@@ -13454,6 +13766,47 @@ pub fn dev_mmio_create(caller: u32, base_phys: u64, len: u64) -> Result<Handle, 
     })
 }
 
+/// DG-7-1c：全局 MMIO 受限映射（调用者自己的 vspace）。
+#[allow(clippy::too_many_arguments)]
+pub fn dev_mmio_map(
+    caller: u32,
+    cap: Handle,
+    offset: u64,
+    target_base: u64,
+    len: u64,
+    write: bool,
+    root_phys: u64,
+    phys_offset: u64,
+) -> Result<(), DeviceError> {
+    BOOTSTRAP_STATE.with_mut(|slot| match slot.as_mut() {
+        Some(state) => state.dev_mmio_map(
+            caller,
+            cap,
+            offset,
+            target_base,
+            len,
+            write,
+            root_phys,
+            phys_offset,
+        ),
+        None => Err(DeviceError::InvalidCaller),
+    })
+}
+
+/// DG-7-1c：全局 MMIO 解除映射。
+pub fn dev_mmio_unmap(
+    caller: u32,
+    cap: Handle,
+    target_base: u64,
+    root_phys: u64,
+    phys_offset: u64,
+) -> Result<(), DeviceError> {
+    BOOTSTRAP_STATE.with_mut(|slot| match slot.as_mut() {
+        Some(state) => state.dev_mmio_unmap(caller, cap, target_base, root_phys, phys_offset),
+        None => Err(DeviceError::InvalidCaller),
+    })
+}
+
 /// SPEC-113：全局受控端口写（§15.5）。`width` 为 1 或 4 字节。
 pub fn dev_ioport_out(
     caller: u32,
@@ -13971,7 +14324,7 @@ mod tests {
         InitialObject, IpcError, IpcQueue, KERNEL_ACTOR, LOCAL_NODE, MAX_CAPABILITIES_PER_SPACE,
         MAX_CAPABILITY_SLOTS, MAX_DEVICES, MAX_MAPPED_PAGES_PER_SPACE, MAX_NAMESPACE_OBJECTS,
         MAX_QUEUED_MESSAGES_PER_SPACE, MAX_SEGMENT_FRAMES, MAX_SEGMENT_FRAMES_PER_SPACE,
-        MAX_TASKS_PER_SPACE, MemsegError, NAMESPACE_CAP_HANDLE, NAMESPACE_RIGHTS,
+        MAX_TASKS_PER_SPACE, MemsegError, MmioMapping, NAMESPACE_CAP_HANDLE, NAMESPACE_RIGHTS,
         NS_ROOT_CAP_SLOT_BASE, NsError, ObjectRef, PAGE_FAULT_SOURCE_ID,
         PLATFORM_SEGMENT_CAP_SLOT_BASE, PLATFORM_SEGMENT_COUNT, PLATFORM_SEGMENT_ID_FIRST,
         PLATFORM_SEGMENT_ID_LAST, PLATFORM_TASK_RIGHTS, PLATFORM_TASK1_CAP_HANDLE,
@@ -19651,6 +20004,44 @@ mod tests {
             state.dev_mmio_create(INIT_TASK_ID, u64::MAX - 0xfff, 0x2000),
             Err(DeviceError::InvalidRange)
         );
+    }
+
+    #[test]
+    fn mmio_records_gate_destroy_fork_and_exec_and_clean_up() {
+        let mut state = fresh_state();
+        let handle = state
+            .dev_mmio_create(INIT_TASK_ID, 0xfe00_0000, 0x1000)
+            .expect("mmio window created");
+        let id = state.target_of(handle).expect("root cap").id();
+        let owner = state.vspace_owner(INIT_TASK_ID);
+        let va = 0x0b00_0000_0000u64;
+        assert!(state.mmio.insert(MmioMapping {
+            task: owner,
+            device_id: id,
+            va,
+            pages: 1,
+        }));
+        assert!(state.mmio.overlaps(owner, va, 0x1000));
+        assert!(!state.mmio.overlaps(owner, va + 0x1000, 0x1000));
+        assert!(!state.mmio.overlaps(owner + 1, va, 0x1000));
+        // 映射存活期间：设备不可销毁、fork/exec 被拒。
+        assert_eq!(
+            state.dev_destroy(INIT_TASK_ID, handle),
+            Err(DeviceError::Busy)
+        );
+        assert_eq!(
+            state.check_fork_inner(INIT_TASK_ID, false),
+            Err(ThreadError::Busy)
+        );
+        assert_eq!(
+            state.check_exec_inner(INIT_TASK_ID, 1, false),
+            Err(TaskError::HasLiveThreads)
+        );
+        // 任务销毁路径清除记录；随后设备可销毁。
+        state.mmio.remove_task(owner);
+        assert!(!state.mmio.any_for_task(owner));
+        assert!(!state.mmio.any_for_device(id));
+        state.dev_destroy(INIT_TASK_ID, handle).expect("destroy");
     }
 
     #[test]

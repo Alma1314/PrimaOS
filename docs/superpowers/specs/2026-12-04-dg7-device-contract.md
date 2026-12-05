@@ -117,7 +117,8 @@ virtio-blk/net/rng/gpu/input 的协议子集仍由 DRV-1–7 各自冻结。
 | DG-7-1b-2 真实 QEMU 枚举（已交付） | `SYS_DEV_IOPORT_OUT/IN` 增加 1/4 字节宽度与整区间授权；`PortPciConfig` 改双字访问；BETA 探针在 pc-i440fx 上枚举 bus 0、识别 `virtio-rng-pci`，窄能力拒绝数据端口（[报告](../reports/2026-12-05-dg7-pci-qemu-enum.md)）；无 MMIO/IRQ/DMA | DG-7-1b-1、DRV-0 |
 | DG-7-1b-3 真实 BAR 登记与窗口归属（已交付） | 探针把 6 条真实 BAR 登记进 `PciResourceRegistry`；virtio 4 KiB MMIO BAR 整窗授权、多一字节拒绝、其他设备不继承（[报告](../reports/2026-12-05-dg7-pci-registry-qemu.md)）；registry 尚未驱动内核映射 | DG-7-1b-2 |
 | DG-7-1c-a MMIO 窗口能力（已交付） | 设备范围判别与设备表移入 arena；`SYS_DEV_MMIO_CREATE=94` 铸 `{Derive,DevMMIOR,DevMMIOW,DevDestroy}`，4 KiB 对齐/溢出拒绝（[契约](2026-12-05-dg7-mmio-authorization.md)）；映射 95/96 未实现 | 契约 |
-| DG-7-1c-b 受限映射与撤销 | `SYS_DEV_MMIO_MAP/UNMAP`、PCD 叶、记录、fork/exec/destroy 义务 | 1c-a |
+| DG-7-1c-b 受限映射与撤销（已交付） | `SYS_DEV_MMIO_MAP/UNMAP`、PCD 叶、16 条记录、三重重叠判定、fork/exec/destroy 义务；QEMU 生命周期/负例成立，设备 BAR 内容读取为 0 已登记（[报告](../reports/2026-12-05-dg7-mmio-map.md)） | 1c-a |
+| DG-7-1c-c 驱动见证（部分） | RAM 窗口读回 ELF magic；设备 BAR 内容读取未取得非零值，待平台原因定位；只读写故障未注入 | 1c-b |
 | DG-7-1 PCI/BAR 与 MMIO 授权 | 枚举、资源登记、受限映射与非法访问拒绝 | DG-7-1a、DG-7-1b-1/2、DRV-0、DRV-1 |
 | DG-7-2 IRQ 与 DMA 归属 | 中断通知、IOMMU 域/弹跳、静默与回收顺序 | DRV-1 |
 | DG-7-3 队列与传输校验 | 所有权、内存顺序、描述符/完成校验、背压 | DRV-2 |

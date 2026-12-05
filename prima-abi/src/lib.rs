@@ -354,6 +354,11 @@ pub mod syscall {
         /// `{Derive, DevMMIOR, DevMMIOW, DevDestroy}`。映射由后续
         /// `SYS_DEV_MMIO_MAP/UNMAP`（95/96，见 DG-7-1c 契约）提供，本号暂只铸能力。
         SYS_DEV_MMIO_CREATE = 94,
+        /// DG-7-1c：把 MMIO 窗口的 `[offset, offset+len)` 映射到调用者自己的 vspace
+        /// `dev_mmio_map(dev_cap, offset, va, len, write)`；页对齐、不可执行、PCD。
+        SYS_DEV_MMIO_MAP = 95,
+        /// DG-7-1c：解除调用者在 `va` 的 MMIO 映射 `dev_mmio_unmap(dev_cap, va)`。
+        SYS_DEV_MMIO_UNMAP = 96,
     }
 
     /// 按号查名称；未实现、保留号或越界号返回 `None`。
@@ -491,12 +496,12 @@ pub mod auxv {
 mod tests {
     use super::syscall;
 
-    /// D17 冻结台账：`1..=94` 已实现号的逐号映射（52 保留）。
+    /// D17 冻结台账：`1..=96` 已实现号的逐号映射（52 保留）。
     ///
     /// 这张表**故意与实现分开写**：宏生成的 [`syscall::NUMBERS`] 若被重编号（例如把
     /// `SYS_WAIT4` 从 53 挪到 73），实现内部仍然自洽，只有本表会失败。改号必须同时改
     /// 这里，并按 D17 留下裁决与迁移记录。
-    const FROZEN: [(u64, &str); 93] = [
+    const FROZEN: [(u64, &str); 95] = [
         (1, "SYS_ECHO"),
         (2, "SYS_SUM4"),
         (3, "SYS_COPY_IN"),
@@ -590,6 +595,8 @@ mod tests {
         (92, "SYS_GROUP_JOIN"),
         (93, "SYS_GROUP_DESTROY"),
         (94, "SYS_DEV_MMIO_CREATE"),
+        (95, "SYS_DEV_MMIO_MAP"),
+        (96, "SYS_DEV_MMIO_UNMAP"),
     ];
 
     /// 台账本身必须是严格升序且无重复，否则 [`syscall::name`] 的线性查找与证据工具

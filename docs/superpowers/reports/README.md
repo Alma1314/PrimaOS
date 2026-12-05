@@ -24,6 +24,7 @@ updated: 2026-12-04
 
 | 日期 | 报告/链入口 |
 |---|---|
+| 2026-12-05 | [DG-7-1c-b MMIO 受限映射、撤销与生命周期](2026-12-05-dg7-mmio-map.md) |
 | 2026-12-05 | [DG-7-1c-a 设备范围判别与 MMIO 窗口能力](2026-12-05-dg7-mmio-capability.md) |
 | 2026-12-05 | [DG-7-1b-3 真实 QEMU BAR 资源登记与窗口归属](2026-12-05-dg7-pci-registry-qemu.md) |
 | 2026-12-05 | [DG-7-1b-2 真实 QEMU 授权 PCI 枚举](2026-12-05-dg7-pci-qemu-enum.md) |

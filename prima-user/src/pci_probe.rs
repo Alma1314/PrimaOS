@@ -10,7 +10,7 @@
 
 use prima_runtime::{
     Capability, Runtime, SyscallTransport,
-    device::{PciAddress, PciBar, PciResourceRegistry, PortPciConfig, enumerate_bus},
+    device::{PciAddress, PciBar, PciConfig, PciResourceRegistry, PortPciConfig, enumerate_bus},
 };
 
 const SERIAL_BASE: u16 = 0x3f8;
@@ -19,6 +19,10 @@ const CONFIG_BASE: u16 = 0xcf8;
 const CONFIG_PORTS: u16 = 8;
 /// 只覆盖地址端口 `0xCF8..0xCFC`，数据端口 `0xCFC` 必须被内核拒绝。
 const NARROW_PORTS: u16 = 4;
+/// DG-7-1c：探针把设备 BAR 映射到的用户 VA。
+///
+/// 避开 0x0A00 的 init 窗口与 0x0B00 的共享服务映像窗口；0x0E00 当前无其它使用者。
+const MMIO_VA: u64 = 0x0000_0e00_0000_0000;
 
 /// 启动早期调用一次；串口能力创建失败时静默返回（没有可用的输出通道）。
 pub fn run<T: SyscallTransport>(runtime: &Runtime<T>) {
@@ -35,6 +39,7 @@ pub fn run<T: SyscallTransport>(runtime: &Runtime<T>) {
 
     let mut virtio = 0u64;
     let mut virtio_window: Option<(PciAddress, u64, u64)> = None;
+    let mut vga_window: Option<(PciAddress, u64, u64)> = None;
     let mut other_address: Option<PciAddress> = None;
     let mut registry_failed = false;
     let mut registry = PciResourceRegistry::new();
@@ -45,18 +50,43 @@ pub fn run<T: SyscallTransport>(runtime: &Runtime<T>) {
             if other_address.is_none() {
                 other_address = Some(device.address);
             }
+            if device.function.vendor_id == 0x1234
+                && vga_window.is_none()
+                && let Some(PciBar::Memory { base, size, .. }) = device
+                    .function
+                    .bars
+                    .iter()
+                    .flatten()
+                    .copied()
+                    .find(|bar| matches!(bar, PciBar::Memory { .. }))
+            {
+                vga_window = Some((device.address, base, size));
+            }
             if device.function.vendor_id == 0x1af4 {
                 virtio += 1;
-                if virtio_window.is_none()
-                    && let Some(PciBar::Memory { base, size, .. }) = device
-                        .function
-                        .bars
-                        .iter()
-                        .flatten()
-                        .copied()
-                        .find(|bar| matches!(bar, PciBar::Memory { .. }))
-                {
-                    virtio_window = Some((device.address, base, size));
+                if virtio_window.is_none() {
+                    // 优先 64 位 MMIO BAR（QEMU 的 virtio 现代公共配置区）。
+                    let mut pick = None;
+                    for bar in device.function.bars.iter().flatten().copied() {
+                        if let PciBar::Memory {
+                            base,
+                            size,
+                            address_64,
+                            ..
+                        } = bar
+                        {
+                            if address_64 {
+                                pick = Some((base, size));
+                                break;
+                            }
+                            if pick.is_none() {
+                                pick = Some((base, size));
+                            }
+                        }
+                    }
+                    if let Some((base, size)) = pick {
+                        virtio_window = Some((device.address, base, size));
+                    }
                 }
             }
             let mut line = Line::new();
@@ -141,6 +171,78 @@ pub fn run<T: SyscallTransport>(runtime: &Runtime<T>) {
     line.byte(if window_deny { b'1' } else { b'0' });
     line.text(b";wother=");
     line.byte(if window_other { b'1' } else { b'0' });
+    line.end();
+    line.send(runtime, serial);
+
+    // DG-7-1c：打开窗口所在设备的命令寄存器内存解码（真驱动同样必须先做）。
+    if let Some((address, _, _)) = vga_window.or(virtio_window) {
+        let mut cfg = PortPciConfig::new(runtime, config, address);
+        let command = cfg.read_u32(0x04).unwrap_or(0);
+        let _ = cfg.write_u32(0x04, command | 0x6);
+    }
+
+    // 机制正例：RAM 窗口读回内核 ELF magic，证明映射后的用户可读性。
+    let mut ram_value = 0u64;
+    if let Ok(ram_cap) = runtime.dev_mmio_create(0x0100_0000, 0x1000) {
+        let va = MMIO_VA + 0x10_0000;
+        if runtime.dev_mmio_map(ram_cap, 0, va, 0x1000, false).is_ok() {
+            ram_value = runtime.read_user_u64(va).unwrap_or(0);
+            let _ = runtime.dev_mmio_unmap(ram_cap, va);
+        }
+        let _ = runtime.dev_destroy(ram_cap);
+    }
+    let mut line = Line::new();
+    line.text(b"PCI|mram=");
+    line.hex(ram_value, 16);
+    line.end();
+    line.send(runtime, serial);
+
+    // 设备 BAR：窗口能力 → 只读映射 → 读取内容 → 负例 → 解除映射。
+    let (device_value, mapped, denied, busy, unmapped) = match vga_window.or(virtio_window) {
+        Some((_, base, size)) => match runtime.dev_mmio_create(base, size) {
+            Ok(device) => {
+                let mapping = runtime.dev_mmio_map(device, 0, MMIO_VA, size, false);
+                let device_value = if mapping.is_ok() {
+                    let mut bytes = [0u8; 4];
+                    runtime
+                        .read_user_bytes(MMIO_VA, &mut bytes)
+                        .ok()
+                        .map(|()| u32::from_le_bytes(bytes))
+                        .unwrap_or(0)
+                } else {
+                    0
+                };
+                // 窗口外与重复映射都必须拒绝。
+                let denied = runtime
+                    .dev_mmio_map(device, size, MMIO_VA, size, false)
+                    .is_err()
+                    && runtime
+                        .dev_mmio_map(device, 0, MMIO_VA, size, false)
+                        .is_err();
+                // 映射存活期间设备不可销毁。
+                let busy = runtime.dev_destroy(device).is_err();
+                let unmapped = mapping.is_ok() && runtime.dev_mmio_unmap(device, MMIO_VA).is_ok();
+                let _ = runtime.dev_destroy(device);
+                (device_value, mapping.is_ok(), denied, busy, unmapped)
+            }
+            Err(_) => (0, false, false, false, false),
+        },
+        None => (0, false, false, false, false),
+    };
+    let mut line = Line::new();
+    line.text(b"PCI|mmio=");
+    line.hex(u64::from(device_value), 8);
+    line.end();
+    line.send(runtime, serial);
+    let mut line = Line::new();
+    line.text(b"PCI|mmap=");
+    line.byte(if mapped { b'1' } else { b'0' });
+    line.text(b";mdeny=");
+    line.byte(if denied { b'1' } else { b'0' });
+    line.text(b";mbusy=");
+    line.byte(if busy { b'1' } else { b'0' });
+    line.text(b";munmap=");
+    line.byte(if unmapped { b'1' } else { b'0' });
     line.end();
     line.send(runtime, serial);
 

@@ -44,6 +44,19 @@ pub fn set_executable(
     write_leaf_raw(root, va, executable_leaf(leaf, executable), map)
 }
 
+/// PTE 的 cache-disable 位（DG-7-1c：MMIO 叶不允许缓存）。
+const PT_CACHE_DISABLE: u64 = 1 << 4;
+
+/// DG-7-1c：把已映射叶标记为不可缓存（PCD）。
+pub fn set_uncached(
+    root: u64,
+    va: u64,
+    map: impl Fn(u64) -> u64 + Copy,
+) -> Result<(), VspaceError> {
+    let leaf = read_leaf(root, va, map)?;
+    write_leaf_raw(root, va, leaf | PT_CACHE_DISABLE, map)
+}
+
 /// PTE 物理地址掩码（bits 12..51）。
 pub const PT_ADDR_MASK: u64 = 0x000f_ffff_ffff_f000;
 
@@ -1988,6 +2001,29 @@ mod tests {
         assert_eq!(
             read_leaf(root, VSPACE_VA + 0x1000, identity).unwrap(),
             frame_b | pte_flags(true, false)
+        );
+    }
+
+    #[test]
+    fn set_uncached_marks_the_existing_leaf_with_pcd() {
+        let mut pool = PagePool::new();
+        let root = pool.alloc().unwrap();
+        let frame = pool.alloc().unwrap();
+        map_4k(
+            root,
+            VSPACE_VA,
+            identity,
+            || pool.alloc(),
+            frame,
+            true,
+            true,
+            |_| {},
+        )
+        .unwrap();
+        set_uncached(root, VSPACE_VA, identity).unwrap();
+        assert_eq!(
+            read_leaf(root, VSPACE_VA, identity).unwrap(),
+            frame | pte_flags(true, true) | (1 << 4)
         );
     }
 

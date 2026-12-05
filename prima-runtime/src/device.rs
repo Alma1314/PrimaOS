@@ -63,6 +63,26 @@ impl<T: SyscallTransport> Runtime<T> {
         Capability::from_raw(raw)
     }
 
+    /// DG-7-1c：把窗口的 `[offset, offset+len)` 映射到调用者自己的 `va`（页对齐）。
+    pub fn dev_mmio_map(
+        &self,
+        cap: Capability,
+        offset: u64,
+        va: u64,
+        len: u64,
+        write: bool,
+    ) -> Result<()> {
+        self.call_unit(
+            syscall::DEV_MMIO_MAP,
+            [cap.as_raw(), offset, va, len, u64::from(write), 0],
+        )
+    }
+
+    /// DG-7-1c：解除调用者在 `va` 的 MMIO 映射（无记录为幂等成功）。
+    pub fn dev_mmio_unmap(&self, cap: Capability, va: u64) -> Result<()> {
+        self.call_unit(syscall::DEV_MMIO_UNMAP, [cap.as_raw(), va, 0, 0, 0, 0])
+    }
+
     /// §15.5：向 `cap` 授权区间内的 `port` 写一字节（内核代执行 `outb`）。区间外返回 `Denied`/`InvalidInput`。
     pub fn dev_ioport_out(&self, cap: Capability, port: u16, value: u8) -> Result<()> {
         self.call_unit(
