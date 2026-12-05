@@ -15320,18 +15320,18 @@
       "status_class": "partial",
       "abstract": "作者2026-11-06指示“启动阶段7”；基线d171139，阶段1–6已有有界技术退出与后继整改证据。 上位范围为作者九轨裁决、 白皮书阶段7、 D11–D16。 本计划局部承接旧阶段6–7计划的阶段7执行部分； 旧估算、较弱恢复目标与阶段6当时状态保留为历史，不作为本轮范围或工期。 当前状态与退出勾选仍只由阶段跟踪器维护。 启动不关闭技术冻结门或自动签署阶段6/7。首片是7-0的宿主工件互斥， 具体实现前契约先于代码；其余机制按依赖逐片评审。 不因为平台、白名单或恢复协议待选而阻塞已可确定的工程底座工作。",
       "date": "2026-12-01",
-      "sha256": "8940a799309dfe2e6472a1e8ea72381d801ca9c78cdc4e309706be92aaa4034d",
+      "sha256": "b234eb5d390e55eda0263cda2a2780eede60c882822f5b5fc1f55d321298cfed",
       "topic_ids": [
         "boot"
       ],
-      "lines": 126,
+      "lines": 127,
       "sections": [
         {
           "level": 1,
           "title": "阶段7执行计划：工程底座与九轨冻结顺序",
           "line": 10,
           "anchor": "阶段7执行计划工程底座与九轨冻结顺序",
-          "end_line": 126
+          "end_line": 127
         },
         {
           "level": 2,
@@ -15359,21 +15359,21 @@
           "title": "验收作业分组",
           "line": 55,
           "anchor": "验收作业分组",
-          "end_line": 112
+          "end_line": 113
         },
         {
           "level": 2,
           "title": "验证与停止条件",
-          "line": 113,
+          "line": 114,
           "anchor": "验证与停止条件",
-          "end_line": 121
+          "end_line": 122
         },
         {
           "level": 2,
           "title": "证据与后继",
-          "line": 122,
+          "line": 123,
           "anchor": "证据与后继",
-          "end_line": 126
+          "end_line": 127
         }
       ],
       "mentioned_ids": [],
@@ -15503,19 +15503,19 @@
           "target": "../specs/2026-12-05-stage7-g6-freeze-protocol.md"
         },
         {
-          "line": 109,
+          "line": 110,
           "target": "../specs/2026-11-08-stage7-cargo-materials.md"
         },
         {
-          "line": 110,
+          "line": 111,
           "target": "../reports/2026-11-08-stage7-cargo-materials.md"
         },
         {
-          "line": 124,
+          "line": 125,
           "target": "../reports/2026-11-06-stage7-start.md"
         },
         {
-          "line": 125,
+          "line": 126,
           "target": "../reports/2026-11-06-stage7-ci-evidence.md"
         }
       ]
