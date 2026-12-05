@@ -49,6 +49,7 @@ updated: 2026-12-04
 - `Formal.Audit`（`Formal/Audit.lean`）：§13.1 事件信封与追加式日志、W13 严格递增 ID、Capability 位置历史、`created_at`、Task 状态与对象创建事件，以及受审计 move/drop/mint 的一步原子追加（2026-11-25 增量，见下节）。
 - `Formal.AuditQuery`（`Formal/AuditQuery.lean`）：§13.2 `audit(cap)` 参数化查询——父链（root→cap）、created_at 列表、位置历史、目标对象事件、`InvalidCap`/`NotHeld` 错误语义，以及 `WellFormed` 下的父链燃料完备性（2026-11-25 增量，见下节）。
 - `Formal.Quota`（`Formal/Quota.lean`）：DG-3 配额计数的双域参考模型——准入、释放、域间转移与全局计数守恒（2026-12-05 增量，见文末）。
+- `Formal.QuotaPool`（`Formal/QuotaPool.lean`）：任意域数的准入/释放与全局计数守恒；`globalUsed = total used` 作为不变量维护（2026-12-05 增量，见文末）。
 - `Formal.lean`（入口）：`import` 上述模块，使 `lake build` 覆盖全部 `Formal.*`；含 `smokeState` 冒烟 `#eval`。
 
 ## 构建与复现
@@ -718,4 +719,35 @@ Audit 现 21 条、AuditQuery 现 23 条，前述 19/20 条为 11-25 基线。
 cd lean
 elan run leanprover/lean4:v4.35.0 lake build
 elan run leanprover/lean4:v4.35.0 lake env lean Checks/Quota.lean
+```
+
+### 2026-12-05 多域扩展：`Formal.QuotaPool`
+
+`Formal.Quota` 只覆盖两个域。`Formal.QuotaPool` 用 `used : List Nat` 表示任意域数，
+`limit` 为每域上限，`globalUsed` 与 `total used` 在每条成功迁移后保持一致；
+`allLe used limit` 表达每域不超限。`admit`/`release` 按索引更新一个域并同步全局计数。
+
+11 条定理：
+
+- 索引与求和：`getAt_le_total`（任一域用量不超过总和）、`getAt_allLe`（任一域不超限）、
+  `total_setAt`（单域替换后的总和公式）。
+- 列表更新：`allLe_setAt`（替换值合法则每域仍不超限）。
+- 状态：`empty_wellformed`、`admit_total`（总和恰增 n）、`admit_preserves`、
+  `release_total`（总和恰减 n）、`release_preserves`。
+- 全局：`only_admit_grows_global`（非空准入是唯一增长）、`release_does_not_create`。
+
+`Checks/QuotaPool.lean` 审计全部 11 条，依赖仅为 `propext`/`Quot.sound`，
+无 `Classical.choice`、`sorryAx` 或 native 求值。`#eval` 覆盖合法准入/释放、
+域上限拒绝、全局上限拒绝与越界索引。
+
+边界：不建模域间转移（由双域 `Formal.Quota` 覆盖）、并发、审计追加语义、
+CPU/设备/磁盘/网络计量或具体内核字段；`used` 列表长度也不与真实能力空间表绑定。
+本切片不关闭 DG-3/G7。
+
+复现：
+
+```sh
+cd lean
+elan run leanprover/lean4:v4.35.0 lake build
+elan run leanprover/lean4:v4.35.0 lake env lean Checks/QuotaPool.lean
 ```
