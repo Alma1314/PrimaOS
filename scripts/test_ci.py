@@ -157,9 +157,12 @@ class EvidenceTests(unittest.TestCase):
         lock.parent.mkdir(parents=True)
         lock.write_text(json.dumps({'lean': 'lean-test', 'rust': 'rust-test'}))
         commands = [' '.join(item['argv']) for item in ci.commands('formal', self.root)]
-        self.assertTrue(any(command.endswith('Checks/Quota.lean') for command in commands))
-        self.assertTrue(any(command.endswith('Checks/QuotaPool.lean') for command in commands))
-        self.assertTrue(any(command.endswith('Checks/RecoveryDedup.lean') for command in commands))
+        for name in ('Audit', 'AuditQuery', 'Container', 'Cow', 'Drop', 'KernelHandleTable',
+                     'Memseg', 'Move', 'Quota', 'QuotaPool', 'RecoveryDedup', 'Revoke',
+                     'Subscription', 'Tlb'):
+            self.assertTrue(
+                any(command.endswith(f'Checks/{name}.lean') for command in commands),
+                name)
 
     def test_formal_bundle_is_published_only_after_hash_verification(self):
         archive = self.root / 'bundle.tar.gz'

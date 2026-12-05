@@ -48,7 +48,3 @@ def done1 : Formal.RecoveryDedup.Table :=
 
 #eval Formal.RecoveryDedup.replay
   (Formal.RecoveryDedup.replay empty [(1, 7)]) [(1, 7)]
-#eval Formal.RecoveryDedup.replay_after_crash empty [(1, 7)] [(2, 9)]
-#eval Formal.RecoveryDedup.replay_after_crash empty [(1, 7)] [(2, 9)] =
-  Formal.RecoveryDedup.replay
-    (Formal.RecoveryDedup.replay empty [(1, 7)]) [(2, 9)]

@@ -95,11 +95,12 @@ def commands(group, root=ROOT):
         return [step(xtask('test-domains'), {'PRIMA_STAGE6_DOMAINS': '1'})]
     if group == 'formal':
         lock = json.loads((root / 'lean/refinement/toolchain.lock.json').read_text())
+        checks = ('Audit', 'AuditQuery', 'Container', 'Cow', 'Drop', 'KernelHandleTable',
+                  'Memseg', 'Move', 'Quota', 'QuotaPool', 'RecoveryDedup', 'Revoke',
+                  'Subscription', 'Tlb')
         return [step(['elan', 'run', lock['lean'], 'lake', 'build'], cwd='lean'),
-                step(['elan', 'run', lock['lean'], 'lake', 'env', 'lean', 'Checks/KernelHandleTable.lean'], cwd='lean'),
-                step(['elan', 'run', lock['lean'], 'lake', 'env', 'lean', 'Checks/Quota.lean'], cwd='lean'),
-                step(['elan', 'run', lock['lean'], 'lake', 'env', 'lean', 'Checks/QuotaPool.lean'], cwd='lean'),
-                step(['elan', 'run', lock['lean'], 'lake', 'env', 'lean', 'Checks/RecoveryDedup.lean'], cwd='lean'),
+                *[step(['elan', 'run', lock['lean'], 'lake', 'env', 'lean',
+                        f'Checks/{name}.lean'], cwd='lean') for name in checks],
                 step(['python3', 'scripts/check_handle_refinement.py', '--mutation-test'],
                      {'RUSTUP_TOOLCHAIN': lock['rust']})]
     raise ValueError(f'unknown group: {group}')
