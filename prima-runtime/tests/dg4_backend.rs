@@ -175,25 +175,14 @@ fn reopen_publishes_new_epoch_and_old_identity_is_stale() {
 }
 
 #[test]
-fn backend_object_id_holds_u64_while_pvfs_slot_range_is_explicit() {
+fn backend_object_id_holds_u64_and_width_conversion_is_explicit() {
     let epoch = InstanceEpoch(7);
     let wide = BackendObjectId::new(u64::MAX);
     let id = FileObjectId::new(epoch, wide);
     assert_eq!(id.object.raw(), u64::MAX);
-    assert_eq!(id.node(), None);
     assert!(id.is_stale(InstanceEpoch(8)));
 
-    // PVFS 槽范围是 0..MAX_NODES（当前 32）：31 是最后一个槽，32 起就不是 PVFS 节点。
-    let slot = |raw: u64| FileObjectId::new(epoch, BackendObjectId::new(raw)).node();
-    assert_eq!(slot(0), Some(0));
-    assert_eq!(slot(31), Some(31));
-    assert_eq!(slot(32), None);
-    assert_eq!(slot(255), None);
-    assert_eq!(slot(256), None);
-    assert_eq!(slot(u32::MAX as u64), None);
-    assert_eq!(slot(u64::MAX), None);
-
-    // 类型转换只检查 u32 宽度，明确不承诺 PVFS 槽有效性。
+    // Numeric width does not establish backend/path identity.
     assert_eq!(NodeId::try_from(BackendObjectId::new(31)), Ok(31));
     assert_eq!(
         NodeId::try_from(BackendObjectId::new(u32::MAX as u64)),

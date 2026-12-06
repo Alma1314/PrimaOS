@@ -4,7 +4,7 @@ kind: specification
 authority: storage-route-decision-and-design
 status: scope-confirmed-design-pending
 lifecycle: current
-updated: 2026-12-01
+updated: 2026-12-05
 ---
 
 # RedoxFS 替换 PVFS 与长期 Btrfs 路线
@@ -17,7 +17,10 @@ updated: 2026-12-01
 
 作者在 2026-12-01 明确指示“先用RedoxFS替换 PVFS，长期考虑btrfs”。RedoxFS
 是近期选定方向，Btrfs 是长期评估方向，不是同时实施的第二个后端或当前必交付项。
-PVFS 可保留为轻量测试与历史证据后端；不能把它的实现删除视为迁移完成。
+2026-12-05 作者进一步明确“移除 PVFS 全面改用 RedoxFS”，允许修改 RedoxFS 版本，
+并要求优先使用最新稳定版。最终交付不保留可选 PVFS 实现；历史规范与证据保留其原范围。
+删除实现须在调用方迁移、等价语义和 QEMU 回归之后完成，不能把删除本身视为迁移完成。
+执行与剩余项见[全面替换计划](../plans/2026-12-05-redoxfs-full-replacement.md)。
 
 上位为[白皮书 §11](../../../Prima%20OS.md#11-namespace-与文件系统)、
 [原语规范](../../../COSIR%20原语规范.md)、
@@ -31,7 +34,7 @@ PVFS 可保留为轻量测试与历史证据后端；不能把它的实现删除
 
 ## 2. 首片输入与来源
 
-首片 FS-R0 使用上游 [redox-os/redoxfs](https://github.com/redox-os/redoxfs)
+首片 FS-R0（历史输入）使用上游 [redox-os/redoxfs](https://github.com/redox-os/redoxfs)
 提交 `c2d3d048a3dfb873c666f2e22fa0bf2c987b774f`，包声明 `0.9.1`，格式版本 `8`，
 块大小 4096；格式与接口按该提交源码解释，不按同名旧发布包或滚动分支推断。
 独立探针 [Cargo manifest](../../../tools/redoxfs-probe/Cargo.toml)锁定提交，
@@ -42,7 +45,10 @@ PVFS 可保留为轻量测试与历史证据后端；不能把它的实现删除
 RedoxFS 上游为 MIT，来源与许可文本在集成或分发时按[仓库许可规则](../../architecture/licensing.md)
 登记。首片只引入独立实验依赖，不把第三方源码复制进 runtime 或默认启动镜像。
 宿主创建镜像使用上游 `std` 功能；Prima 目标优先验证 `default-features=false` 的核心。
-格式化当前由宿主工具承担，启动时不得把坏格式、版本不符或 I/O 失败当作空盘自动格式化。
+2026-12-05 正式集成基线改为 crates.io 最新非撤回稳定版 **0.9.1**，对应提交
+`473b4baeb041ebe14504f30693393b1cae52558c`，仍为格式 8、4096 B 块；同版本号
+不代表与首片 Git 快照源码相同。正式包校验、局部 no_std 补丁及实跑见
+[稳定版后端报告](../reports/2026-12-05-redoxfs-stable-backend.md)。格式化当前由宿主工具承担，启动时不得把坏格式、版本不符或 I/O 失败当作空盘自动格式化。
 
 ## 3. 保留层与替换层
 
@@ -53,7 +59,7 @@ Store：认证会话、代理、根策略与资源预算
               ↓
 打开对象、视图内路径解析与错误转换
               ↓
-PVFS 测试后端 / RedoxFS 选定后端
+RedoxFS 稳定版后端（最终唯一实现）
               ↓
 RAM 镜像 / 后续用户态块设备服务
 ```

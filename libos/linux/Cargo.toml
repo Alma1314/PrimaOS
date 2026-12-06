@@ -19,5 +19,18 @@ required-features = ["linux-probe"]
 test = false
 bench = false
 
+# Compile out the unused local filesystem from the proxy service image.
+# The shared Store owns RedoxFS; the boot segment's 1024-page limit is unchanged.
+[[bin]]
+name = "prima-linux-proxy"
+path = "src/proxy_main.rs"
+required-features = ["linux-probe"]
+test = false
+bench = false
+
 [dependencies]
 prima-runtime = { path = "../../prima-runtime" }
+prima-redoxfs = { path = "../../prima-redoxfs" }
+
+[build-dependencies]
+prima-initgen = { path = "../../prima-initgen", features = ["rootfs"] }

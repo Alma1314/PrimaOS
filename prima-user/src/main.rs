@@ -1,7 +1,8 @@
-#![no_std]
+#![cfg_attr(target_os = "none", no_std)]
 #![no_main]
 #![deny(unsafe_code)]
 
+#[cfg(target_os = "none")]
 use core::panic::PanicInfo;
 use prima_runtime::{
     Capability, Rights, Runtime, SyscallTransport, TaskId,
@@ -365,6 +366,7 @@ fn exchange<T: SyscallTransport>(
     (reply >> 48 == NATIVE_APP_REPLY_TAG >> 48).then_some(reply)
 }
 
+#[cfg(target_os = "none")]
 #[panic_handler]
 fn panic(_info: &PanicInfo<'_>) -> ! {
     loop {

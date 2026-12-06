@@ -183,7 +183,13 @@ static void large_child(void) {
     long pressure[6];
     for (unsigned i = 0; i < 6; i++) {
         pressure[i] = prima_native(13, 149, 6, 0, 0, 0, 0);
-        if (pressure[i] < 0) _exit(124);
+        if (pressure[i] < 0) {
+            emit("LARGE pressure index="); emit_dec(i);
+            emit(";error="); emit_dec(pressure[i]); emit("\n");
+            /* Distinguish global-frame ENOSPC from an earlier domain/slot
+             * rejection without depending on queued diagnostic output. */
+            _exit(pressure[i] == -ENOSPC ? 140 + (int)i : 150 + (int)i);
+        }
     }
     if (exec_fixture(base, LARGE_LENGTH, args, 2) != -ENOSPC) _exit(125);
     for (unsigned i = 0; i < 6; i++) {

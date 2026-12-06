@@ -847,7 +847,7 @@ pub fn stat_bytes(info: FileInfo) -> [u8; 144] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::linux_store::{Local, Ram};
+    use crate::linux_store::Local;
     use prima_runtime::vfs;
 
     #[test]
@@ -1043,8 +1043,7 @@ mod tests {
         assert_eq!(u64::from_le_bytes(bytes[48..56].try_into().unwrap()), 513);
         assert_eq!(u64::from_le_bytes(bytes[64..72].try_into().unwrap()), 2);
         assert_eq!(&bytes[72..], &[0; 72]);
-        let mut ram = Ram([0; 4096]);
-        vfs::format(&mut ram).unwrap();
+        let mut ram = Local::new().unwrap().ram;
         assert_eq!(
             vfs::read_node(&mut ram, vfs::ROOT).unwrap().kind,
             NodeKind::Directory

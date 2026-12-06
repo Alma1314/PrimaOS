@@ -1,3 +1,4 @@
+#![cfg(feature = "host")]
 //! DG-5：确认水位持久化、段切换与崩溃窗口的 host 反例。
 //!
 //! 本测试把 WAL 段字节当作“服务重启后可读”的持久状态：在受理、执行、结果记录、
@@ -21,46 +22,14 @@ use prima_runtime::recovery::{
     SegmentHeader, SwitchControl, WalError, attach_active, choose_active, compact_and_publish,
     crc32c, decode_open_watermark, encode_open_watermark, execute_version_2, read_control,
 };
-use prima_runtime::vfs::{self, OpenFiles, Storage, View};
+use prima_runtime::vfs::{self, OpenFiles, View};
 
-/// 会实际写入 RAM 镜像并统计写入次数的后端；崩溃只丢服务内存，不丢已提交副作用。
-struct Ram {
-    data: [u8; 4096],
-    writes: usize,
-}
-
-impl Ram {
-    fn formatted() -> Self {
-        let mut ram = Self {
-            data: [0u8; 4096],
-            writes: 0,
-        };
-        vfs::format(&mut ram).unwrap();
-        vfs::chmod(&mut ram, vfs::ROOT, b"/", 0o755).unwrap();
-        ram.writes = 0;
-        ram
-    }
-}
-
-impl Storage for Ram {
-    fn read(&mut self, at: usize, bytes: &mut [u8]) -> bool {
-        if let Some(source) = self.data.get(at..at.saturating_add(bytes.len())) {
-            bytes.copy_from_slice(source);
-            true
-        } else {
-            false
-        }
-    }
-
-    fn write(&mut self, at: usize, bytes: &[u8]) -> bool {
-        if let Some(target) = self.data.get_mut(at..at.saturating_add(bytes.len())) {
-            target.copy_from_slice(bytes);
-            self.writes += 1;
-            true
-        } else {
-            false
-        }
-    }
+use prima_redoxfs::test_support::{Ram, fixture};
+fn store() -> Ram {
+    let mut ram = fixture();
+    vfs::chmod(&mut ram, vfs::ROOT, b"/", 0o755).unwrap();
+    ram.disk().writes.set(0);
+    ram
 }
 
 const COOKIE: u64 = 7;
@@ -131,7 +100,7 @@ fn execute_once(
         |_| 5,
     );
     assert_eq!(result, Ok(RecoveredBatch::Executed));
-    let writes = ram.writes;
+    let writes = ram.disk().writes.get();
     (page, writes)
 }
 
@@ -220,7 +189,7 @@ fn compacted_target_reopen_does_not_treat_acked_id_as_new() {
 #[test]
 fn crash_before_admit_retries_once_without_duplicate_side_effect() {
     let mut segment = vec![0u8; 16384];
-    let mut ram = Ram::formatted();
+    let mut ram = store();
     let mut files = OpenFiles::<8>::new();
     // 崩溃时没有任何记录，也没有副作用。
     assert!(!path_exists(&mut ram, b"/x"));
@@ -232,7 +201,7 @@ fn crash_before_admit_retries_once_without_duplicate_side_effect() {
     // 回复丢失后同一 id 重试：命中结果，不再执行。
     let mut files = OpenFiles::<8>::new();
     let mut retry = create_page(1, b"/x");
-    let before = ram.writes;
+    let before = ram.disk().writes.get();
     assert_eq!(
         execute_version_2(
             &mut log,
@@ -246,7 +215,7 @@ fn crash_before_admit_retries_once_without_duplicate_side_effect() {
         ),
         Ok(RecoveredBatch::Duplicate { status: 0 })
     );
-    assert_eq!(ram.writes, before, "重试不得产生第二次副作用");
+    assert_eq!(ram.disk().writes.get(), before, "重试不得产生第二次副作用");
 }
 
 #[test]
@@ -259,7 +228,7 @@ fn crash_after_admit_before_effect_replays_once() {
             .unwrap();
         // 崩溃：Admit 已落段，无副作用。
     }
-    let mut ram = Ram::formatted();
+    let mut ram = store();
     let mut files = OpenFiles::<8>::new();
     let mut log = RequestLog::open(&mut segment, 2).unwrap();
     assert_eq!(
@@ -295,7 +264,7 @@ fn crash_after_effect_before_execution_is_unknown_and_not_replayed() {
         log.effect(id(1), &request).unwrap();
         // 崩溃：Effect 已落段，但副作用未执行。
     }
-    let mut ram = Ram::formatted();
+    let mut ram = store();
     let mut files = OpenFiles::<8>::new();
     let mut log = RequestLog::open(&mut segment, 2).unwrap();
     assert_eq!(
@@ -303,7 +272,7 @@ fn crash_after_effect_before_execution_is_unknown_and_not_replayed() {
         QueryResult::Unknown { status: None },
         "Effect 无 Result 必须是 Unknown，不能伪报 Complete"
     );
-    let before = ram.writes;
+    let before = ram.disk().writes.get();
     let mut page = request;
     assert_eq!(
         execute_version_2(
@@ -318,7 +287,11 @@ fn crash_after_effect_before_execution_is_unknown_and_not_replayed() {
         ),
         Ok(RecoveredBatch::Unknown { status: None })
     );
-    assert_eq!(ram.writes, before, "Unknown 不得盲目重放多操作批");
+    assert_eq!(
+        ram.disk().writes.get(),
+        before,
+        "Unknown 不得盲目重放多操作批"
+    );
     assert!(!path_exists(&mut ram, b"/x"), "副作用未执行，目标不得出现");
 }
 
@@ -326,7 +299,7 @@ fn crash_after_effect_before_execution_is_unknown_and_not_replayed() {
 fn crash_after_execution_before_result_is_unknown_not_complete() {
     let mut segment = vec![0u8; 16384];
     let request = create_page(1, b"/x");
-    let mut ram = Ram::formatted();
+    let mut ram = store();
     {
         let mut log = create_log(&mut segment, 1);
         log.admit(id(1), BULK_BATCH_OP, 0, crc32c(&request))
@@ -345,7 +318,7 @@ fn crash_after_execution_before_result_is_unknown_not_complete() {
         QueryResult::Unknown { status: None },
         "副作用已提交但结果缺失只能是 Unknown"
     );
-    let before = ram.writes;
+    let before = ram.disk().writes.get();
     let mut files = OpenFiles::<8>::new();
     let mut page = request;
     assert_eq!(
@@ -361,13 +334,13 @@ fn crash_after_execution_before_result_is_unknown_not_complete() {
         ),
         Ok(RecoveredBatch::Unknown { status: None })
     );
-    assert_eq!(ram.writes, before, "副作用不得重复提交");
+    assert_eq!(ram.disk().writes.get(), before, "副作用不得重复提交");
 }
 
 #[test]
 fn crash_during_result_write_drops_the_torn_tail_to_unknown() {
     let mut segment = vec![0u8; 16384];
-    let mut ram = Ram::formatted();
+    let mut ram = store();
     let end;
     {
         let mut log = create_log(&mut segment, 1);
@@ -392,7 +365,7 @@ fn crash_during_result_write_drops_the_torn_tail_to_unknown() {
 #[test]
 fn crash_after_result_before_reply_returns_recorded_result_without_second_effect() {
     let mut segment = vec![0u8; 16384];
-    let mut ram = Ram::formatted();
+    let mut ram = store();
     let mut files = OpenFiles::<8>::new();
     {
         let mut log = create_log(&mut segment, 1);
@@ -407,7 +380,7 @@ fn crash_after_result_before_reply_returns_recorded_result_without_second_effect
         Some(0),
         "查询必须返回已记录结果"
     );
-    let before = ram.writes;
+    let before = ram.disk().writes.get();
     let mut files = OpenFiles::<8>::new();
     let mut retry = create_page(1, b"/x");
     // 批内是 OPEN：结果来自旧实例，返回既有完成页但旧 fd 不复活。
@@ -424,14 +397,14 @@ fn crash_after_result_before_reply_returns_recorded_result_without_second_effect
         ),
         Ok(RecoveredBatch::StaleHandle { status: 0 })
     );
-    assert_eq!(ram.writes, before);
+    assert_eq!(ram.disk().writes.get(), before);
     assert_eq!(completion_status(&retry), 0);
 }
 
 #[test]
 fn crash_after_ack_rejects_reuse_as_retired_and_is_not_complete() {
     let mut segment = vec![0u8; 16384];
-    let mut ram = Ram::formatted();
+    let mut ram = store();
     {
         let mut log = create_log(&mut segment, 1);
         let mut files = OpenFiles::<8>::new();
@@ -452,14 +425,14 @@ fn crash_after_ack_rejects_reuse_as_retired_and_is_not_complete() {
 #[test]
 fn reopened_open_result_from_old_instance_is_stale_not_executed() {
     let mut segment = vec![0u8; 16384];
-    let mut ram = Ram::formatted();
+    let mut ram = store();
     {
         let mut log = create_log(&mut segment, 1);
         let mut files = OpenFiles::<8>::new();
         execute_once(&mut log, &mut ram, &mut files, 1, b"/x");
     }
     let mut log = RequestLog::open(&mut segment, 2).unwrap();
-    let before = ram.writes;
+    let before = ram.disk().writes.get();
     let mut files = OpenFiles::<8>::new();
     let mut retry = create_page(1, b"/x");
     assert_eq!(
@@ -476,13 +449,13 @@ fn reopened_open_result_from_old_instance_is_stale_not_executed() {
         Ok(RecoveredBatch::StaleHandle { status: 0 }),
         "旧实例的 OPEN 结果不得复活旧句柄"
     );
-    assert_eq!(ram.writes, before, "StaleHandle 不得重新执行");
+    assert_eq!(ram.disk().writes.get(), before, "StaleHandle 不得重新执行");
 }
 
 #[test]
 fn same_boot_restart_derives_next_epoch_and_stalehandles_old_open() {
     let mut segment = vec![0u8; 16384];
-    let mut ram = Ram::formatted();
+    let mut ram = store();
     {
         let mut log = create_log(&mut segment, 1);
         let mut files = OpenFiles::<8>::new();
@@ -492,7 +465,7 @@ fn same_boot_restart_derives_next_epoch_and_stalehandles_old_open() {
     // 模拟同一启动内 Store 进程重启：挂载计数器又从 1 开始。
     let mut log = RequestLog::open(&mut segment, 1).unwrap();
     assert_eq!(log.instance_epoch(), 2, "重开不得复用已发布 epoch 1");
-    let before = ram.writes;
+    let before = ram.disk().writes.get();
     let mut files = OpenFiles::<8>::new();
     let mut retry = create_page(1, b"/x");
     assert_eq!(
@@ -509,18 +482,18 @@ fn same_boot_restart_derives_next_epoch_and_stalehandles_old_open() {
         Ok(RecoveredBatch::StaleHandle { status: 0 }),
         "同启动重启后旧 OPEN 必须 StaleHandle，不能当 Duplicate 复活 fd"
     );
-    assert_eq!(ram.writes, before);
+    assert_eq!(ram.disk().writes.get(), before);
 }
 
 #[test]
 fn batch_rejects_retired_identity_without_second_effect() {
     let mut segment = vec![0u8; 16384];
-    let mut ram = Ram::formatted();
+    let mut ram = store();
     let mut log = create_log(&mut segment, 1);
     let mut files = OpenFiles::<8>::new();
     execute_once(&mut log, &mut ram, &mut files, 1, b"/x");
     log.acknowledge(COOKIE, 2).unwrap();
-    let before = ram.writes;
+    let before = ram.disk().writes.get();
     let mut files = OpenFiles::<8>::new();
     let mut retry = create_page(1, b"/x");
     assert_eq!(
@@ -536,7 +509,7 @@ fn batch_rejects_retired_identity_without_second_effect() {
         ),
         Err(BatchError::Request(RequestError::Retired))
     );
-    assert_eq!(ram.writes, before);
+    assert_eq!(ram.disk().writes.get(), before);
 }
 
 // ---------------------------------------------------------------------------

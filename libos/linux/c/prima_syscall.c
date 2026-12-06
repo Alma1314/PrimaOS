@@ -3280,7 +3280,7 @@ static long prima_execve(const char *path, char *const *argv, char *const *envp)
     return prima_exec_common(path, 0, 0, argv, envp);
 }
 /* Native C memory-image entry, using the same opaque handoff as execve(path).
- * The bounded RAM rootfs cannot store a complete libc image (2920 B content). */
+ * This witness embeds its child independently of the boot filesystem's size. */
 long prima_exec_image(const void *image, unsigned long length, char *const *argv, char *const *envp) {
     if (!image || !length) return -PRIMA_ERRNO_ENOEXEC;
     return prima_exec_common(0, image, length, argv, envp);

@@ -6,10 +6,11 @@
 //!
 //! 服务端协议与内核 broker 约定见 `kernel/src/user.rs`（偏移/标记同款常量）。
 
-#![no_std]
+#![cfg_attr(target_os = "none", no_std)]
 #![no_main]
 #![deny(unsafe_code)]
 
+#[cfg(target_os = "none")]
 use core::panic::PanicInfo;
 use prima_runtime::{
     Capability, Rights, Runtime, TaskId,
@@ -152,6 +153,7 @@ pub extern "C" fn _start(
     }
 }
 
+#[cfg(target_os = "none")]
 #[panic_handler]
 fn panic(_info: &PanicInfo<'_>) -> ! {
     loop {

@@ -212,8 +212,9 @@ pub const SERVICE_FILE_OP_WRITE_AT: u64 = 8;
 
 /// Positional requests fit one 32-bit argument: offset[0..12], count[12..14],
 /// reserved[14..16]=0, data[16..32]. Two bytes per request; replies retain the
-/// existing READ/WRITE layouts. Offset 4095 is beyond the bounded RAM tree and
-/// represents every larger offset without wrapping. RESIZE uses the full u32.
+/// existing READ/WRITE layouts. Offset 4095 is the legacy saturation sentinel:
+/// larger offsets preserve EOF/NoSpace rather than aliasing disk data. Bulk
+/// requests carry full offsets. RESIZE uses the full u32.
 /// WRITE_AT ignores append: this native operation always uses its given offset.
 pub const SERVICE_FILE_AT_OFFSET_MASK: u64 = 0xfff;
 pub const SERVICE_FILE_AT_COUNT_SHIFT: u64 = 12;
@@ -337,6 +338,18 @@ pub const fn pack_vfs_node(node: u64, kind: u64, size: u64, mode: u16) -> u64 {
         | (((mode & 0o200 != 0) as u64) << SERVICE_VFS_REPLY_WRITABLE_SHIFT)
         | (((mode as u64) & SERVICE_VFS_REPLY_MODE_MASK) << SERVICE_VFS_REPLY_MODE_SHIFT)
         | ((size & SERVICE_VFS_REPLY_SIZE_MASK) << SERVICE_VFS_REPLY_SIZE_SHIFT)
+}
+
+/// Reject metadata that the legacy single-word reply cannot represent.
+pub const fn try_pack_vfs_node(node: u64, kind: u64, size: u64, mode: u16) -> Option<u64> {
+    if node > SERVICE_VFS_REPLY_NODE_MASK
+        || kind > SERVICE_VFS_REPLY_KIND_MASK
+        || size > SERVICE_VFS_REPLY_SIZE_MASK
+    {
+        None
+    } else {
+        Some(pack_vfs_node(node, kind, size, mode))
+    }
 }
 /// M11：单路径文件树变更（`mkdir`/`unlink`/`rmdir`）。
 ///
@@ -576,6 +589,7 @@ pub const SERVICE_FILE_ELOOP: u64 = 40;
 pub const SERVICE_FILE_EBUSY: u64 = 16;
 pub const SERVICE_FILE_EALREADY: u64 = 114;
 pub const SERVICE_FILE_ESTALE: u64 = 116;
+pub const SERVICE_FILE_EOVERFLOW: u64 = 75;
 pub const SERVICE_FILE_ECANCELED: u64 = 125;
 
 /// M4：打包文件服务请求。
@@ -1090,6 +1104,16 @@ pub const SERVICE_ROOT_SHARED: u8 = 3;
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn legacy_metadata_rejects_unrepresentable_fields() {
+        assert_eq!(
+            super::try_pack_vfs_node(255, 3, 4095, 0o777),
+            Some(super::pack_vfs_node(255, 3, 4095, 0o777))
+        );
+        assert_eq!(super::try_pack_vfs_node(256, 0, 0, 0), None);
+        assert_eq!(super::try_pack_vfs_node(0, 4, 0, 0), None);
+        assert_eq!(super::try_pack_vfs_node(0, 0, 4096, 0), None);
+    }
     use super::*;
 
     fn hello(offer: ProtocolOffer) -> MessageHeader {

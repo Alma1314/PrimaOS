@@ -36,10 +36,11 @@
 //! 消息处理是**顺序无关的事件循环**：客户端的 Hello 与各端点自报、done、标记与探针应答、以及
 //! `init` 的建端点移交可按任意次序到达，状态齐全时才推进下一阶段。
 
-#![no_std]
+#![cfg_attr(target_os = "none", no_std)]
 #![no_main]
 #![deny(unsafe_code)]
 
+#[cfg(target_os = "none")]
 use core::panic::PanicInfo;
 use prima_runtime::protocol::SERVICE_NET_REQUEST_TAG;
 use prima_runtime::protocol::SERVICE_SESSION_ROUTE_TAG;
@@ -215,9 +216,11 @@ const FRAME_SIZE: u64 = 0x1000;
 /// `run` 帧增至约 7.9 KiB，2 页（8 KiB）在 `run` 序言处即压到只读代码页（log/ns
 /// 启动页故障）。扩为 4 页（16 KiB），不放宽任何校验。
 const SERVICE_STACK_PAGES: u64 = 4;
-/// P2b-4：代理场景镜像里由管理器创建的端点/客户端使用更大的栈。历史镜像保持
-/// 2/4 页不变；场景镜像在契约中登记该容量提升（Store 与 Linux personality 的
-/// 复合请求帧超过 16 KiB）。这不是 Invariant 放宽，只影响新场景镜像。
+/// RedoxFS open and record/compression paths need 160 KiB (observed in QEMU).
+/// Both boot modes retain the public 149-page Segment and domain quotas.
+const STORE_STACK_PAGES: u64 = 40;
+/// P2b-4 原为场景端点/客户端统一配置 64 页。RedoxFS 接线后，基础端点
+/// 使用上面的角色预算；Linux 与原生场景客户端仍保留 64 页复合请求栈。
 const SCENARIO_STACK_PAGES: u64 = 64;
 /// P2b-4：场景端点的栈基址放在映像最大跨度（Linux personality 约 3.2 MiB）之上，
 /// 避免与 `ENDPOINT_STACK_VA` 的固定 1 MiB 槽重叠而映射失败。
@@ -1480,7 +1483,17 @@ pub extern "C" fn _start(
                         false,
                         None,
                         if scenario.enabled() {
-                            Some((SCENARIO_STACK_PAGES, SCENARIO_STACK_VA))
+                            // Base services use the same proven role budgets as
+                            // ordinary boot, at the scenario's disjoint VA.
+                            // Reserve the large scenario stack for its clients.
+                            Some((
+                                if spec.name == SERVICE_NAME_STORE {
+                                    STORE_STACK_PAGES
+                                } else {
+                                    SERVICE_STACK_PAGES
+                                },
+                                SCENARIO_STACK_VA,
+                            ))
                         } else {
                             None
                         },
@@ -2327,10 +2340,11 @@ fn create_service(
         if c_stack {
             C_STACK_PAGES
         } else if spec.name == SERVICE_NAME_STORE {
-            // P3-2：`run` 帧约 7.9 KiB，加上 `bulk_request`/`async_drain` 的 4 KiB
-            // 页缓冲与 VFS 调用链；4 页不够，16 页（64 KiB）留出余量。只放大
-            // Store 的口径，不改变 v1 语义或事件。
-            16
+            // RedoxFS open plus the Store handler exceeds the former 64 KiB
+            // stack (QEMU fault at FileSystem::open's stack probe). Its record
+            // paths also use large block values. Reserve 160 KiB within the
+            // unchanged 149-page Segment and per-domain quotas.
+            STORE_STACK_PAGES
         } else {
             SERVICE_STACK_PAGES
         },
@@ -3189,6 +3203,7 @@ fn idle() -> ! {
     }
 }
 
+#[cfg(target_os = "none")]
 #[panic_handler]
 fn panic(_info: &PanicInfo<'_>) -> ! {
     idle()

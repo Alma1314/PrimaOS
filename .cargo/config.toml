@@ -3,3 +3,8 @@ xtask = "run --package xtask --"
 
 [unstable]
 bindeps = true
+
+# x86_64-unknown-none disables SIMD; AES-NI intrinsics otherwise fail LLVM
+# lowering even though Prima rejects encrypted volumes before opening them.
+[target.x86_64-unknown-none]
+rustflags = ["--cfg", "aes_force_soft"]

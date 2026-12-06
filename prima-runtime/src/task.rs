@@ -38,6 +38,11 @@ pub struct TaskSpec {
 /// （SPEC-101 起为 11：第 11 个 qword 是 [`TaskSpec::name`]）。
 pub const TASK_CREATE_WORDS: usize = 11;
 
+// The native ABI requires this 88-byte request to stay within one 4 KiB page.
+// A 128-byte alignment guarantees that for every stack placement.
+#[repr(align(128))]
+struct TaskCreateRequest([u64; TASK_CREATE_WORDS]);
+
 /// 按内核 `TaskCreateRequest` 的固定顺序把 [`TaskSpec`] 编成请求块字数组。
 fn task_create_words(spec: &TaskSpec) -> [u64; TASK_CREATE_WORDS] {
     [
@@ -117,10 +122,10 @@ impl<T: SyscallTransport> Runtime<T> {
         if spec.initial_capabilities != [None; 2] {
             return Err(crate::Error::InvalidInput);
         }
-        let words = task_create_words(spec);
+        let words = TaskCreateRequest(task_create_words(spec));
         Capability::from_raw(self.call(
             prima_abi::syscall::SYS_TASK_CREATE_HELD,
-            [words.as_ptr() as u64, 0, 0, 0, 0, 0],
+            [words.0.as_ptr() as u64, 0, 0, 0, 0, 0],
         )?)
     }
 
@@ -187,10 +192,10 @@ impl<T: SyscallTransport> Runtime<T> {
     ///
     /// 成功时 `initial_capabilities` 中的 token 转移给新 Task；调用失败时不发生部分转移。
     pub fn task_create(&self, spec: &TaskSpec) -> Result<Capability> {
-        let words = task_create_words(spec);
+        let words = TaskCreateRequest(task_create_words(spec));
         let raw = self.call(
             syscall::TASK_CREATE,
-            [words.as_ptr() as usize as u64, 0, 0, 0, 0, 0],
+            [words.0.as_ptr() as usize as u64, 0, 0, 0, 0, 0],
         )?;
         Capability::from_raw(raw)
     }
@@ -239,5 +244,21 @@ mod tests {
         assert_eq!(words[2], 2);
         assert_eq!(words[5], 0x9000);
         assert_eq!(words[9], 0);
+
+        struct CheckBounds;
+        impl crate::SyscallTransport for CheckBounds {
+            fn invoke(
+                &self,
+                _: u64,
+                args: [u64; 6],
+            ) -> core::result::Result<u64, crate::TransportError> {
+                assert_eq!(args[0] % 128, 0);
+                assert!(args[0] % 4096 + (TASK_CREATE_WORDS * 8) as u64 <= 4096);
+                Ok(0x0000_0001_0000_0001)
+            }
+        }
+        let runtime = crate::Runtime::new(CheckBounds);
+        runtime.task_create(&spec).unwrap();
+        runtime.task_create_held(&spec).unwrap();
     }
 }

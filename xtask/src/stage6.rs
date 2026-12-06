@@ -52,7 +52,7 @@ pub(crate) fn build() -> Result<(image::Images, PathBuf), String> {
         image::write_manifest_plain(
             path,
             vec![
-                (prima_abi::boot_image::KIND_INIT, launcher(0)),
+                (prima_abi::boot_image::KIND_INIT, launcher(0, &service)?),
                 (1, service),
             ],
         )
@@ -86,7 +86,10 @@ pub(crate) fn test() -> Result<(), String> {
                 image::write_manifest_plain(
                     path,
                     vec![
-                        (prima_abi::boot_image::KIND_INIT, launcher(index as u64 + 1)),
+                        (
+                            prima_abi::boot_image::KIND_INIT,
+                            launcher(index as u64 + 1, &service)?,
+                        ),
                         (1, service.clone()),
                     ],
                 )
@@ -169,11 +172,13 @@ impl Code {
 
 /// Only an ordinary native service is runnable here. Linux clients are created
 /// held by that service and published by the managed Gate-start transaction.
-pub(super) fn launcher(selection: u64) -> Vec<u8> {
+pub(super) fn launcher(selection: u64, service: &[u8]) -> Result<Vec<u8>, String> {
     use prima_abi::{boot_abi as boot, syscall::*};
     const Y: u64 = prima_initgen::USER_Y_VA;
     const BASE: u64 = 0x0000_0b00_0000_0000;
     const STACK: u64 = BASE + 0x80_0000;
+    const SOURCE: u64 = BASE + 0x100_0000;
+    const COPY: u64 = SOURCE + 0x10_0000;
     let mut code = Code(Vec::new());
     code.mov(3, Y);
     for (slot, field) in [
@@ -206,6 +211,46 @@ pub(super) fn launcher(selection: u64) -> Vec<u8> {
         [0, 0, 0, STACK, 64, 6],
         &[0x4c, 0x89, 0xf7, 0x4c, 0x89, 0xe6],
     );
+    // task_create maps its code RX. Copy each writable PT_LOAD into a private
+    // RW segment before the service can run, as servicemgr does for endpoints.
+    code.boot(boot::OFF_TASK_CAP);
+    code.bytes(&[0x49, 0x89, 0xc5]); // r13=init self
+    for (start, pages) in image::writable_load_ranges(service)? {
+        let mut source_args = vec![0x48, 0x8b, 0x3b, 0x4c, 0x89, 0xee, 0x48, 0x8b, 0x53, 8];
+        // rdx = service image offset + writable page offset.
+        source_args.extend_from_slice(&[0x49, 0xbb]);
+        source_args.extend_from_slice(&(start / 4096).to_le_bytes());
+        source_args.extend_from_slice(&[0x4c, 0x01, 0xda]);
+        code.call(SYS_MEMSEG_MAP, [0, 0, 0, SOURCE, pages, 2], &source_args);
+        code.call(SYS_MEMSEG_CREATE, [pages, 6, 0, 0, 0, 0], &[]);
+        code.bytes(&[0x49, 0x89, 0xc6]); // r14=private writable segment
+        code.call(
+            SYS_MEMSEG_MAP,
+            [0, 0, 0, COPY, pages, 6],
+            &[0x4c, 0x89, 0xf7, 0x4c, 0x89, 0xee],
+        );
+        code.mov(6, SOURCE);
+        code.mov(7, COPY);
+        code.mov(1, pages * 4096);
+        code.bytes(&[0xfc, 0xf3, 0xa4]); // cld; rep movsb
+        code.call(
+            SYS_MEMSEG_UNMAP,
+            [0, BASE + start, pages, 0, 0, 0],
+            &[0x4c, 0x89, 0xe7],
+        );
+        code.call(
+            SYS_MEMSEG_MAP,
+            [0, 0, 0, BASE + start, pages, 6],
+            &[0x4c, 0x89, 0xf7, 0x4c, 0x89, 0xe6],
+        );
+        for address in [COPY, SOURCE] {
+            code.call(
+                SYS_MEMSEG_UNMAP,
+                [0, address, pages, 0, 0, 0],
+                &[0x4c, 0x89, 0xef],
+            );
+        }
+    }
     let again = code.0.len();
     code.call(SYS_RECV, [Y + 256, 0, 0, 0, 0, 0], &[]);
     code.bytes(&[0xe9]);
@@ -214,7 +259,7 @@ pub(super) fn launcher(selection: u64) -> Vec<u8> {
     assert!(code.0.len() <= 4096);
     let mut pages = [0u8; prima_initgen::USER_CODE_LEN];
     pages[..code.0.len()].copy_from_slice(&code.0);
-    image::encode_init_elf(&pages)
+    Ok(image::encode_init_elf(&pages))
 }
 
 #[derive(Debug, PartialEq, Eq)]

@@ -77,6 +77,14 @@ bench = false
 [dependencies]
 prima-abi = { path = "../prima-abi" }
 prima-runtime = { path = "../prima-runtime" }
+prima-redoxfs = { path = "../prima-redoxfs" }
+spinning_top = "=0.2.5"
 prima-ostd = { path = "../prima-ostd" }
 prima-linux = { path = "../libos/linux" }
 prima-windows = { path = "../libos/windows", optional = true }
+
+[build-dependencies]
+prima-initgen = { path = "../prima-initgen", features = ["rootfs"] }
+
+[dev-dependencies]
+prima-redoxfs = { path = "../prima-redoxfs", features = ["host"] }

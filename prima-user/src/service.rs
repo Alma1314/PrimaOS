@@ -19,8 +19,8 @@
 //! 铸出、运行期移交的**持久化 MemorySegment**，映射进自身根后据此**落日志/落数据**——`ADVANCE`
 //! 把状态写进段、`QUERY` 从段读回（数据路径真正经过内核管理的内存）。Namespace 服务不持段。
 //!
-//! **M8（阶段 5 片 D）**：存储服务在同一个段的偏移 8 起格式化并托管一个**用户态 VFS/rootfs**
-//! （`prima_runtime::vfs`）：12 个静态节点、多级目录、普通文件与 `/dev/null` 占位。文件/目录
+//! Store opens an explicit host-built RedoxFS volume in private mappings.
+//! The control segment retains state, staging and WAL. File/directory
 //! 句柄、路径解析、`O_CREAT`/`O_TRUNC`/`O_APPEND`/`O_EXCL`/`O_DIRECTORY` 与目录字节流都在本
 //! 服务内完成；管理器只做授权与路由，内核不解析文件树。
 
@@ -48,30 +48,30 @@ use prima_runtime::{
         SERVICE_FILE_EBADF, SERVICE_FILE_EBUSY, SERVICE_FILE_ECANCELED, SERVICE_FILE_EEXIST,
         SERVICE_FILE_EFAULT, SERVICE_FILE_EINVAL, SERVICE_FILE_ELOOP, SERVICE_FILE_EMFILE,
         SERVICE_FILE_ENOENT, SERVICE_FILE_ENOSPC, SERVICE_FILE_ENOSYS, SERVICE_FILE_ENOTDIR,
-        SERVICE_FILE_ESTALE, SERVICE_FILE_FD_SHIFT, SERVICE_FILE_HANDLES, SERVICE_FILE_OP_CLOSE,
-        SERVICE_FILE_OP_LSEEK, SERVICE_FILE_OP_OPEN, SERVICE_FILE_OP_READ, SERVICE_FILE_OP_READ_AT,
-        SERVICE_FILE_OP_RESIZE, SERVICE_FILE_OP_SHIFT, SERVICE_FILE_OP_STAT, SERVICE_FILE_OP_WRITE,
-        SERVICE_FILE_OP_WRITE_AT, SERVICE_FILE_REQUEST_TAG, SERVICE_FILE_SEEK_OFFSET_MASK,
-        SERVICE_FILE_SEEK_WHENCE_SHIFT, SERVICE_FILE_SIZE_OFFSET, SERVICE_FILE_WRITE_COUNT_SHIFT,
-        SERVICE_MARKER_MASK, SERVICE_NAME_MASK, SERVICE_NS_CAP_TAG, SERVICE_SEG_TAG,
-        SERVICE_SERVE_OP_ADVANCE, SERVICE_SERVE_OP_RESOLVE, SERVICE_SERVE_OP_SHIFT,
-        SERVICE_SERVE_TAG, SERVICE_VFS_ACCESS_SHIFT, SERVICE_VFS_CHMOD_MODE_MASK,
-        SERVICE_VFS_CHMOD_MODE_SHIFT, SERVICE_VFS_CHMOD_TAG, SERVICE_VFS_COMMIT_TAG,
-        SERVICE_VFS_FIRST_BYTES_MASK, SERVICE_VFS_FLAG_APPEND, SERVICE_VFS_FLAG_CREATE,
-        SERVICE_VFS_FLAG_DIRECTORY, SERVICE_VFS_FLAG_EXCLUSIVE, SERVICE_VFS_FLAG_STAT,
-        SERVICE_VFS_FLAG_TRUNC, SERVICE_VFS_FLAGS_MASK, SERVICE_VFS_FLAGS_SHIFT,
-        SERVICE_VFS_LINK_CHUNK, SERVICE_VFS_LINK_OFFSET_SHIFT, SERVICE_VFS_LINK_READ_TAG,
-        SERVICE_VFS_LINK_REPLY_TAG, SERVICE_VFS_MUTATE_OP_MASK, SERVICE_VFS_MUTATE_OP_SHIFT,
-        SERVICE_VFS_MUTATE_TAG, SERVICE_VFS_OPEN_TAG, SERVICE_VFS_PAIR_COMMIT_TAG,
-        SERVICE_VFS_PAIR_OP_MASK, SERVICE_VFS_PAIR_OP_READLINK, SERVICE_VFS_PAIR_OP_RENAME,
-        SERVICE_VFS_PAIR_OP_SHIFT, SERVICE_VFS_PAIR_OP_SYMLINK, SERVICE_VFS_PAIR_SLOT_SHIFT,
-        SERVICE_VFS_PAIR_TAG, SERVICE_VFS_PATH_BYTES_MASK, SERVICE_VFS_PATH_LEN_SHIFT,
-        SERVICE_VFS_PATH_MAX, SERVICE_VFS_PATH_OFFSET_SHIFT, SERVICE_VFS_PATH_TAG,
-        SERVICE_VFS_START_SHIFT, SERVICE_VFS_STATUS_CLIENT_SHIFT, SERVICE_VFS_STATUS_COUNT_MASK,
-        SERVICE_VFS_STATUS_TAG, SERVICE_WAKE_TAG, pack_file_reply, pack_service_marker,
-        pack_service_reply, pack_vfs_node, pack_vfs_pair_reply,
+        SERVICE_FILE_EOVERFLOW, SERVICE_FILE_ESTALE, SERVICE_FILE_FD_SHIFT, SERVICE_FILE_HANDLES,
+        SERVICE_FILE_OP_CLOSE, SERVICE_FILE_OP_LSEEK, SERVICE_FILE_OP_OPEN, SERVICE_FILE_OP_READ,
+        SERVICE_FILE_OP_READ_AT, SERVICE_FILE_OP_RESIZE, SERVICE_FILE_OP_SHIFT,
+        SERVICE_FILE_OP_STAT, SERVICE_FILE_OP_WRITE, SERVICE_FILE_OP_WRITE_AT,
+        SERVICE_FILE_REQUEST_TAG, SERVICE_FILE_SEEK_OFFSET_MASK, SERVICE_FILE_SEEK_WHENCE_SHIFT,
+        SERVICE_FILE_WRITE_COUNT_SHIFT, SERVICE_MARKER_MASK, SERVICE_NAME_MASK, SERVICE_NS_CAP_TAG,
+        SERVICE_SEG_TAG, SERVICE_SERVE_OP_ADVANCE, SERVICE_SERVE_OP_RESOLVE,
+        SERVICE_SERVE_OP_SHIFT, SERVICE_SERVE_TAG, SERVICE_VFS_ACCESS_SHIFT,
+        SERVICE_VFS_CHMOD_MODE_MASK, SERVICE_VFS_CHMOD_MODE_SHIFT, SERVICE_VFS_CHMOD_TAG,
+        SERVICE_VFS_COMMIT_TAG, SERVICE_VFS_FIRST_BYTES_MASK, SERVICE_VFS_FLAG_APPEND,
+        SERVICE_VFS_FLAG_CREATE, SERVICE_VFS_FLAG_DIRECTORY, SERVICE_VFS_FLAG_EXCLUSIVE,
+        SERVICE_VFS_FLAG_STAT, SERVICE_VFS_FLAG_TRUNC, SERVICE_VFS_FLAGS_MASK,
+        SERVICE_VFS_FLAGS_SHIFT, SERVICE_VFS_LINK_CHUNK, SERVICE_VFS_LINK_OFFSET_SHIFT,
+        SERVICE_VFS_LINK_READ_TAG, SERVICE_VFS_LINK_REPLY_TAG, SERVICE_VFS_MUTATE_OP_MASK,
+        SERVICE_VFS_MUTATE_OP_SHIFT, SERVICE_VFS_MUTATE_TAG, SERVICE_VFS_OPEN_TAG,
+        SERVICE_VFS_PAIR_COMMIT_TAG, SERVICE_VFS_PAIR_OP_MASK, SERVICE_VFS_PAIR_OP_READLINK,
+        SERVICE_VFS_PAIR_OP_RENAME, SERVICE_VFS_PAIR_OP_SHIFT, SERVICE_VFS_PAIR_OP_SYMLINK,
+        SERVICE_VFS_PAIR_SLOT_SHIFT, SERVICE_VFS_PAIR_TAG, SERVICE_VFS_PATH_BYTES_MASK,
+        SERVICE_VFS_PATH_LEN_SHIFT, SERVICE_VFS_PATH_MAX, SERVICE_VFS_PATH_OFFSET_SHIFT,
+        SERVICE_VFS_PATH_TAG, SERVICE_VFS_START_SHIFT, SERVICE_VFS_STATUS_CLIENT_SHIFT,
+        SERVICE_VFS_STATUS_COUNT_MASK, SERVICE_VFS_STATUS_TAG, SERVICE_WAKE_TAG, pack_file_reply,
+        pack_service_marker, pack_service_reply, pack_vfs_pair_reply, try_pack_vfs_node,
     },
-    vfs::{self, AccessMode, HandleId, NodeKind, OpenFiles, OpenFlags, SeekFrom, Storage},
+    vfs::{self, AccessMode, HandleId, NodeKind, OpenFiles, OpenFlags, SeekFrom},
 };
 
 /// SPEC-111：Namespace 服务代理解析的编译期路径（内核根 Namespace 里由 `init` 绑定，供
@@ -91,9 +91,7 @@ const TASK_SEND_RIGHTS: Rights = Rights::from_bits(1 << 5);
 const RW: Rights = Rights::from_bits((1 << 1) | (1 << 2));
 /// 引导任务（init）的 task id。对端是它时**不**发无 cap 唤醒。
 const BOOTSTRAP_TASK: u32 = 1;
-/// M8：VFS 镜像在持久化段内的起点。偏移 0..8 留给 SPEC-112 的状态字。
-const SERVICE_VFS_BASE: u64 = SERVICE_FILE_SIZE_OFFSET;
-/// Store 持久段页数：1 页状态/VFS + 会话 staging + 切换控制块 + 两个 WAL 槽。
+/// Store 持久段页数：1 页状态 + 会话 staging + 切换控制块 + 两个 WAL 槽。
 const SERVICE_STORE_PAGES: u64 = 26;
 /// Store 会话 staging 起点（`MAX_CLIENTS × SESSION_WIRE_BYTES` 从这里开始）。
 const SERVICE_STAGING_BASE: u64 = 4096;
@@ -121,9 +119,18 @@ const _: () = assert!(
 /// M8：文件/目录服务端句柄的编号起点。
 const SERVICE_FILE_FIRST_FD: u64 = 3;
 
-/// M8：把持久化段实现为 [`Storage`]。偏移相对 VFS 镜像起点，不包含状态字。
-struct SegmentStorage<'a, T: SyscallTransport> {
-    runtime: &'a Runtime<T>,
+type Backend = prima_redoxfs::RedoxBackend<prima_redoxfs::memory::CompactDisk>;
+static BACKEND: spinning_top::Spinlock<Option<Backend>> = spinning_top::Spinlock::new(None);
+static ROOTFS_SEED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rootfs.lz4"));
+
+// Store is single-threaded. A guard covers one complete handler so no request
+// can observe half of a path/OFD operation or a simultaneously reopened volume.
+fn store_backend() -> spinning_top::MappedSpinlockGuard<'static, Backend> {
+    spinning_top::SpinlockGuard::map(BACKEND.lock(), |backend| {
+        backend
+            .as_mut()
+            .expect("Store backend must be mounted before file requests")
+    })
 }
 
 /// 返回 Store WAL 槽 `slot`（0/1）的可写切片。
@@ -131,7 +138,7 @@ struct SegmentStorage<'a, T: SyscallTransport> {
 /// # Safety
 /// 仅可在 Store 的 26 页持久段已成功映射到 [`SERVICE_DATA_VA`]、且本服务单线程
 /// 独占时调用；两个槽互不重叠，可同时存在的源/目标切片必须来自不同槽，且都
-/// 不覆盖 VFS（0..4096）、会话 staging（4096..23680）或切换控制块。
+/// 不覆盖状态页（0..4096）、会话 staging（4096..23680）或切换控制块。
 #[allow(unsafe_code)]
 unsafe fn wal_region(slot: u8) -> &'static mut [u8] {
     debug_assert!((slot as usize) < SERVICE_WAL_SLOTS);
@@ -148,7 +155,7 @@ unsafe fn wal_region(slot: u8) -> &'static mut [u8] {
 /// 返回 PWSW 段切换控制块。
 ///
 /// # Safety
-/// 控制块位于 staging 与 WAL 之间的空洞，不与两个槽、VFS 或会话 staging 重叠；
+/// 控制块位于 staging 与 WAL 之间的空洞，不与两个槽、状态页或会话 staging 重叠；
 /// 单线程调用，不与其它指向该 32 B 的引用并存。
 #[allow(unsafe_code)]
 unsafe fn switch_control() -> &'static mut [u8; prima_runtime::recovery::SWITCH_BYTES] {
@@ -783,7 +790,7 @@ fn async_drain<const N: usize, T: SyscallTransport, F: Fn(usize) -> u64 + Copy>(
                 async_fail_page(&mut page, SERVICE_FILE_ECANCELED as u32);
             } else {
                 let _ = files.set_owner(channel.owner);
-                let mut storage = SegmentStorage { runtime: rt };
+                let mut storage = store_backend();
                 let mut failure = None;
                 if channel.recover {
                     if wal.is_none() {
@@ -799,7 +806,7 @@ fn async_drain<const N: usize, T: SyscallTransport, F: Fn(usize) -> u64 + Copy>(
                             let mut outcome = prima_runtime::recovery::execute_version_2(
                                 wal.as_mut().expect("wal present"),
                                 files,
-                                &mut storage,
+                                &mut *storage,
                                 channel.view,
                                 channel.cookie,
                                 ordinal.wrapping_add(1),
@@ -814,7 +821,7 @@ fn async_drain<const N: usize, T: SyscallTransport, F: Fn(usize) -> u64 + Copy>(
                                 outcome = prima_runtime::recovery::execute_version_2(
                                     wal.as_mut().expect("wal present"),
                                     files,
-                                    &mut storage,
+                                    &mut *storage,
                                     channel.view,
                                     channel.cookie,
                                     ordinal.wrapping_add(1),
@@ -845,7 +852,7 @@ fn async_drain<const N: usize, T: SyscallTransport, F: Fn(usize) -> u64 + Copy>(
                     }
                 } else if prima_runtime::bulk_exec::execute_version_2(
                     files,
-                    &mut storage,
+                    &mut *storage,
                     channel.view,
                     &mut page,
                     ordinal.wrapping_add(1),
@@ -987,10 +994,10 @@ fn bulk_request<T: SyscallTransport>(
             {
                 SERVICE_FILE_EFAULT
             } else {
-                let mut storage = SegmentStorage { runtime: rt };
+                let mut storage = store_backend();
                 match prima_runtime::bulk_exec::execute(
                     files,
-                    &mut storage,
+                    &mut *storage,
                     vfs::View::ROOT,
                     &mut page,
                     sequence,
@@ -1124,10 +1131,10 @@ fn proxy_bulk_request<T: SyscallTransport>(
         {
             SERVICE_FILE_EFAULT
         } else {
-            let mut storage = SegmentStorage { runtime: rt };
+            let mut storage = store_backend();
             match prima_runtime::bulk_exec::execute(
                 files,
-                &mut storage,
+                &mut *storage,
                 view,
                 &mut page,
                 sequence,
@@ -1155,34 +1162,27 @@ fn proxy_bulk_request<T: SyscallTransport>(
 /// Resolve the store-fixed root policy for a proxy entry. Unknown policies are
 /// rejected before any data request can select them.
 fn prepare_policy<T: SyscallTransport>(
-    rt: &Runtime<T>,
+    _rt: &Runtime<T>,
     policy: u8,
 ) -> Result<vfs::View, vfs::VfsError> {
-    proxy::prepare_policy(&mut SegmentStorage { runtime: rt }, policy)
-}
-
-impl<T: SyscallTransport> Storage for SegmentStorage<'_, T> {
-    fn read(&mut self, offset: usize, out: &mut [u8]) -> bool {
-        let address = SERVICE_DATA_VA + SERVICE_VFS_BASE + offset as u64;
-        self.runtime.read_user_bytes(address, out).is_ok()
-    }
-
-    fn write(&mut self, offset: usize, data: &[u8]) -> bool {
-        let address = SERVICE_DATA_VA + SERVICE_VFS_BASE + offset as u64;
-        self.runtime.write_user_bytes(address, data).is_ok()
-    }
+    proxy::prepare_policy(&mut *store_backend(), policy)
 }
 
 /// 基础服务主体：自报注册名/存在标记，随后应答请求（状态推进/查询，或 Namespace 代理解析）。
-pub fn run(
+pub fn run<const KIND: u64>(
     name: u64,
-    kind: u64,
     marker: u64,
     self_cap_raw: u64,
     send_cap_raw: u64,
     peer_raw: u64,
 ) -> ! {
+    let kind = KIND;
     let runtime = Runtime::x86_64();
+    if kind == SERVICE_BEHAVIOR_STORE
+        && prima_redoxfs::guest::initialize_heap(&prima_redoxfs::guest::HEAP).is_err()
+    {
+        idle();
+    }
     let peer = TaskId::from_raw(peer_raw as u32);
     let (Ok(self_cap), Ok(send_cap)) = (
         Capability::from_raw(self_cap_raw),
@@ -1244,6 +1244,7 @@ pub fn run(
     let manager_cookie = runtime.task_cookie(peer).unwrap_or(0);
     // M8：rootfs 是否已在该段内成功格式化/挂载。
     let mut vfs_ready = false;
+    let mut volume_seen = false;
     // DG-4-1：每次成功挂载发布新的实例代次；旧代次的 OFD 一律 Stale。
     let mut instance_epoch: u32 = 0;
     // DG-5：Store 的 WAL 句柄与当前活动槽；段映射成功后持有到进程结束。
@@ -1295,8 +1296,8 @@ pub fn run(
                             != Some(owner.parent)
                     })
                 {
-                    let mut storage = SegmentStorage { runtime: &runtime };
-                    if files.close_owner(&mut storage, i as u8).is_ok() {
+                    let mut storage = store_backend();
+                    if files.close_owner(&mut *storage, i as u8).is_ok() {
                         sessions.owners[i] = None;
                         let _ = files.set_owner_space(i as u8, 0);
                     }
@@ -1368,8 +1369,8 @@ pub fn run(
                     AsyncChannel::proxy_address(index),
                 );
                 let _ = async_store.remove(index);
-                let mut storage = SegmentStorage { runtime: &runtime };
-                if files.close_owner(&mut storage, entry.owner).is_ok() {
+                let mut storage = store_backend();
+                if files.close_owner(&mut *storage, entry.owner).is_ok() {
                     sessions.release_external(entry.owner);
                     let _ = files.set_owner_space(entry.owner, 0);
                     proxies.remove(index);
@@ -1526,8 +1527,8 @@ pub fn run(
                     && let Some(entry) = proxies.remove(index)
                     && !reused
                 {
-                    let mut storage = SegmentStorage { runtime: &runtime };
-                    let _ = files.close_owner(&mut storage, entry.owner);
+                    let mut storage = store_backend();
+                    let _ = files.close_owner(&mut *storage, entry.owner);
                     sessions.release_external(entry.owner);
                     let _ = files.set_owner_space(entry.owner, 0);
                 }
@@ -1675,8 +1676,8 @@ pub fn run(
                             sessions.reservation(entry.process, message.payload as u32)
                         {
                             if record.cookie == 0 {
-                                let mut storage = SegmentStorage { runtime: &runtime };
-                                if files.close_owner(&mut storage, owner).is_ok() {
+                                let mut storage = store_backend();
+                                if files.close_owner(&mut *storage, owner).is_ok() {
                                     sessions.owners[owner as usize] = None;
                                     let _ = files.set_owner_space(owner, 0);
                                     true
@@ -1961,8 +1962,8 @@ pub fn run(
                         );
                         let _ = async_store.remove(index);
                         if let Some(entry) = proxies.remove(index) {
-                            let mut storage = SegmentStorage { runtime: &runtime };
-                            let closed = files.close_owner(&mut storage, entry.owner);
+                            let mut storage = store_backend();
+                            let closed = files.close_owner(&mut *storage, entry.owner);
                             sessions.release_external(entry.owner);
                             let _ = files.set_owner_space(entry.owner, 0);
                             closed.map_or_else(vfs_status, |_| 0)
@@ -2062,8 +2063,8 @@ pub fn run(
                             .ok()
                             != Some(record.cookie)
                     {
-                        let mut storage = SegmentStorage { runtime: &runtime };
-                        if files.close_owner(&mut storage, owner).is_ok() {
+                        let mut storage = store_backend();
+                        if files.close_owner(&mut *storage, owner).is_ok() {
                             sessions.owners[owner as usize] = None;
                             let _ = files.set_owner_space(owner, 0);
                             true
@@ -2085,9 +2086,9 @@ pub fn run(
                 continue;
             }
             if tag == SERVICE_SESSION_CLOSE_TAG >> 48 {
-                let mut storage = SegmentStorage { runtime: &runtime };
+                let mut storage = store_backend();
                 let status = files
-                    .close_owner(&mut storage, client.owner)
+                    .close_owner(&mut *storage, client.owner)
                     .map_or_else(vfs_status, |_| 0);
                 let _ = runtime.send(
                     reply_peer,
@@ -2113,7 +2114,7 @@ pub fn run(
             if let Some(cap) = message.capabilities[0] {
                 ns_cap = Some(cap);
             }
-        } else if tag == SERVICE_SEG_TAG >> 48 {
+        } else if tag == SERVICE_SEG_TAG >> 48 && from_manager {
             // SPEC-112：接管移交的持久化段并映射进**自身根**（RW）。映射失败则退回纯寄存器语义
             // （不 panic）——但那样管理器侧的内存句柄见证会落空，故失败可见。
             if let Some(seg) = message.capabilities[0]
@@ -2135,15 +2136,28 @@ pub fn run(
                 data_seg = Some(seg);
                 // M8：存储服务在自己的段上格式化 rootfs；日志服务继续只用 0..8 的状态字。
                 if kind == SERVICE_BEHAVIOR_STORE {
-                    let mut storage = SegmentStorage { runtime: &runtime };
-                    vfs_ready = vfs::mount(&mut storage)
-                        .and_then(|()| {
-                            // 挂载建立新实例：旧代次的表项全部失效，打开引用从镜像回收。
-                            instance_epoch = instance_epoch.wrapping_add(1);
-                            files.bind_instance(vfs::InstanceEpoch(instance_epoch));
-                            vfs::recover_open_files(&mut storage)
-                        })
-                        .is_ok();
+                    // Load a host-built seed only for the first private volume.
+                    // Existing bytes reopen with a fresh epoch; errors never mkfs.
+                    let mut backend = BACKEND.lock();
+                    let disk = match backend.take() {
+                        Some(previous) => Some(previous.into_disk()),
+                        None if !volume_seen => {
+                            volume_seen = true;
+                            prima_redoxfs::guest::seeded_volume(ROOTFS_SEED).ok()
+                        }
+                        None => None, // A failed mount never re-seeds this instance.
+                    };
+                    vfs_ready = false;
+                    if let Some(disk) = disk
+                        && let Some(next_epoch) = instance_epoch.checked_add(1)
+                        && let Ok(mounted) = Backend::open(disk, vfs::InstanceEpoch(next_epoch))
+                    {
+                        *backend = Some(mounted);
+                        instance_epoch = next_epoch;
+                        files.bind_instance(vfs::InstanceEpoch(instance_epoch));
+                        vfs_ready = true;
+                    }
+                    drop(backend);
                     // WAL 段在 VFS 就绪后初始化；按控制块选活动槽。
                     wal = None;
                     wal_slot = 0;
@@ -2369,7 +2383,7 @@ fn vfs_status(error: vfs::VfsError) -> u64 {
 
 /// 执行树变更；文件打开引用与目录项生命周期由 VFS 分别维护。
 fn mutate_staged<T: SyscallTransport>(
-    runtime: &Runtime<T>,
+    _runtime: &Runtime<T>,
     staged: &mut OpenStaging,
     commit: u64,
     view: vfs::View,
@@ -2383,22 +2397,22 @@ fn mutate_staged<T: SyscallTransport>(
     let start = vfs::NodeId::from(staged.start);
     let len = staged.len as usize;
     staged.active = false;
-    let mut storage = SegmentStorage { runtime };
+    let mut storage = store_backend();
     let path = &staged.path[..len];
     if op == STAGED_CHMOD {
         let mode = (commit >> SERVICE_VFS_CHMOD_MODE_SHIFT) & SERVICE_VFS_CHMOD_MODE_MASK;
-        return match vfs::chmod_in(&mut storage, view, start, path, mode as u16) {
+        return match vfs::chmod_in(&mut *storage, view, start, path, mode as u16) {
             Ok(()) => reply(0),
             Err(error) => reply(vfs_status(error)),
         };
     }
     match op {
-        STAGED_MKDIR => match vfs::mkdir_in(&mut storage, view, start, path) {
+        STAGED_MKDIR => match vfs::mkdir_in(&mut *storage, view, start, path) {
             Ok(_) => reply(0),
             Err(error) => reply(vfs_status(error)),
         },
         STAGED_UNLINK | STAGED_RMDIR => {
-            match vfs::unlink_in(&mut storage, view, start, path, op == STAGED_RMDIR) {
+            match vfs::unlink_in(&mut *storage, view, start, path, op == STAGED_RMDIR) {
                 Ok(_) => reply(0),
                 Err(error) => reply(vfs_status(error)),
             }
@@ -2409,7 +2423,7 @@ fn mutate_staged<T: SyscallTransport>(
 
 /// M8：把暂存路径交给 VFS 解析，并为成功结果分配一个服务端句柄。
 fn open_staged<T: SyscallTransport>(
-    runtime: &Runtime<T>,
+    _runtime: &Runtime<T>,
     staged: &mut OpenStaging,
     files: &mut OpenFiles<SERVICE_FILE_HANDLES>,
     view: vfs::View,
@@ -2429,29 +2443,30 @@ fn open_staged<T: SyscallTransport>(
     let start = vfs::NodeId::from(staged.start);
     let len = staged.len as usize;
     staged.active = false;
-    let mut storage = SegmentStorage { runtime };
-    let (handle, info) = match files.open_in(&mut storage, view, start, &staged.path[..len], flags)
+    let mut storage = store_backend();
+    let (handle, info) = match files.open_in(&mut *storage, view, start, &staged.path[..len], flags)
     {
         Ok(opened) => opened,
         Err(error) => return reply(vfs_status(error)),
     };
     let fd = handle.0 as u64 + SERVICE_FILE_FIRST_FD;
-    pack_file_reply(
-        SERVICE_FILE_OP_OPEN,
-        fd,
-        0,
-        pack_vfs_node(
-            info.id as u64,
-            info.kind.as_raw() as u64,
-            info.size,
-            info.mode,
-        ),
-    )
+    let Some(data) = try_pack_vfs_node(
+        info.id as u64,
+        info.kind.as_raw() as u64,
+        info.size,
+        info.mode,
+    ) else {
+        return reply(match files.close(&mut *storage, handle) {
+            Ok(()) => SERVICE_FILE_EOVERFLOW,
+            Err(error) => vfs_status(error),
+        });
+    };
+    pack_file_reply(SERVICE_FILE_OP_OPEN, fd, 0, data)
 }
 
 /// M9：只解析暂存路径并回复元数据，不分配句柄、不做 access 检查。
 fn stat_staged<T: SyscallTransport>(
-    runtime: &Runtime<T>,
+    _runtime: &Runtime<T>,
     staged: &mut OpenStaging,
     view: vfs::View,
 ) -> u64 {
@@ -2463,29 +2478,27 @@ fn stat_staged<T: SyscallTransport>(
     let start = vfs::NodeId::from(staged.start);
     let len = staged.len as usize;
     staged.active = false;
-    let mut storage = SegmentStorage { runtime };
+    let mut storage = store_backend();
     let id = if len == 0 {
-        match vfs::in_view(&mut storage, view, start) {
+        match vfs::in_view(&mut *storage, view, start) {
             Ok(true) => start,
             Ok(false) => return reply(SERVICE_FILE_EACCES),
             Err(error) => return reply(vfs_status(error)),
         }
     } else {
-        match vfs::resolve_in(&mut storage, view, start, &staged.path[..len]) {
+        match vfs::resolve_in(&mut *storage, view, start, &staged.path[..len]) {
             Ok(id) => id,
             Err(error) => return reply(vfs_status(error)),
         }
     };
-    let info = match vfs::metadata(&mut storage, id) {
+    let info = match vfs::metadata(&mut *storage, id) {
         Ok(node) => node,
         Err(error) => return reply(vfs_status(error)),
     };
-    pack_file_reply(
-        SERVICE_FILE_OP_STAT,
-        0,
-        0,
-        pack_vfs_node(id as u64, info.kind.as_raw() as u64, info.size, info.mode),
-    )
+    match try_pack_vfs_node(id as u64, info.kind.as_raw() as u64, info.size, info.mode) {
+        Some(data) => pack_file_reply(SERVICE_FILE_OP_STAT, 0, 0, data),
+        None => reply(SERVICE_FILE_EOVERFLOW),
+    }
 }
 
 /// M13a：执行一次双路径操作（rename/symlink/readlink），返回 `PAIR_REPLY`。
@@ -2493,7 +2506,7 @@ fn stat_staged<T: SyscallTransport>(
 /// 调用方已确认 VFS 可用、暂存态与 `op` 一致。`readlink` 的目标写入 `link`，供
 /// 后续分段读取；失败时清空暂存态，避免半条请求留在服务里。
 fn pair_staged<T: SyscallTransport>(
-    runtime: &Runtime<T>,
+    _runtime: &Runtime<T>,
     pair: &mut PairStaging,
     link: &mut LinkTarget,
     view: vfs::View,
@@ -2504,22 +2517,19 @@ fn pair_staged<T: SyscallTransport>(
         pair.active = false;
         return reply(SERVICE_FILE_EINVAL, 0);
     }
-    let mut storage = SegmentStorage { runtime };
+    let mut storage = store_backend();
     let first_len = pair.lens[0] as usize;
     if op == SERVICE_VFS_PAIR_OP_READLINK {
-        let id = match vfs::resolve_link_in(
-            &mut storage,
-            view,
-            vfs::ROOT,
-            &pair.paths[0][..first_len],
-        ) {
-            Ok(id) => id,
-            Err(error) => {
-                pair.active = false;
-                return reply(vfs_status(error), 0);
-            }
-        };
-        let node = match vfs::read_node(&mut storage, id) {
+        let id =
+            match vfs::resolve_link_in(&mut *storage, view, vfs::ROOT, &pair.paths[0][..first_len])
+            {
+                Ok(id) => id,
+                Err(error) => {
+                    pair.active = false;
+                    return reply(vfs_status(error), 0);
+                }
+            };
+        let node = match vfs::read_node(&mut *storage, id) {
             Ok(node) => node,
             Err(error) => {
                 pair.active = false;
@@ -2530,7 +2540,7 @@ fn pair_staged<T: SyscallTransport>(
             pair.active = false;
             return reply(SERVICE_FILE_EINVAL, 0);
         }
-        let target = match vfs::read_link(&mut storage, &node) {
+        let target = match vfs::read_link(&mut *storage, &node) {
             Ok(target) => target,
             Err(error) => {
                 pair.active = false;
@@ -2551,7 +2561,7 @@ fn pair_staged<T: SyscallTransport>(
     let second_len = pair.lens[1] as usize;
     let status = match op {
         SERVICE_VFS_PAIR_OP_RENAME => vfs::rename_in(
-            &mut storage,
+            &mut *storage,
             view,
             vfs::ROOT,
             &pair.paths[0][..first_len],
@@ -2559,7 +2569,7 @@ fn pair_staged<T: SyscallTransport>(
         )
         .map_or_else(vfs_status, |_| 0),
         SERVICE_VFS_PAIR_OP_SYMLINK => vfs::symlink_in(
-            &mut storage,
+            &mut *storage,
             view,
             vfs::ROOT,
             &pair.paths[1][..second_len],
@@ -2574,7 +2584,7 @@ fn pair_staged<T: SyscallTransport>(
 
 /// 线协议编解码边界；打开对象语义在可 host 测试的 OpenFiles 中。
 fn file_request<T: SyscallTransport>(
-    runtime: &Runtime<T>,
+    _runtime: &Runtime<T>,
     files: &mut OpenFiles<SERVICE_FILE_HANDLES>,
     payload: u64,
 ) -> u64 {
@@ -2586,16 +2596,16 @@ fn file_request<T: SyscallTransport>(
         return reply(SERVICE_FILE_EBADF, 0);
     };
     let id = HandleId(index as usize);
-    let mut storage = SegmentStorage { runtime };
+    let mut storage = store_backend();
     let result = match op {
         SERVICE_FILE_OP_READ => {
             let cap = ((arg & 0xff) as usize).min(SERVICE_FILE_CHUNK as usize);
             let mut bytes = [0u8; SERVICE_FILE_CHUNK as usize];
-            let count = match files.info(&mut storage, id) {
+            let count = match files.info(&mut *storage, id) {
                 Ok(info) if info.kind == NodeKind::Directory => {
-                    files.read_directory_bytes(&mut storage, id, &mut bytes[..cap])
+                    files.read_directory_bytes(&mut *storage, id, &mut bytes[..cap])
                 }
-                Ok(_) => files.read(&mut storage, id, &mut bytes[..cap]),
+                Ok(_) => files.read(&mut *storage, id, &mut bytes[..cap]),
                 Err(error) => Err(error),
             };
             count.map(|count| {
@@ -2614,7 +2624,7 @@ fn file_request<T: SyscallTransport>(
                 *byte = ((arg >> (8 * index)) & 0xff) as u8;
             }
             files
-                .write(&mut storage, id, &bytes[..count])
+                .write(&mut *storage, id, &bytes[..count])
                 .map(|count| count as u64)
         }
         SERVICE_FILE_OP_LSEEK => {
@@ -2630,11 +2640,11 @@ fn file_request<T: SyscallTransport>(
                 2 => SeekFrom::End(offset),
                 _ => return reply(SERVICE_FILE_EINVAL, 0),
             };
-            files.seek(&mut storage, id, from)
+            files.seek(&mut *storage, id, from)
         }
-        SERVICE_FILE_OP_CLOSE => files.close(&mut storage, id).map(|()| 0),
+        SERVICE_FILE_OP_CLOSE => files.close(&mut *storage, id).map(|()| 0),
         SERVICE_FILE_OP_RESIZE | SERVICE_FILE_OP_READ_AT | SERVICE_FILE_OP_WRITE_AT => {
-            prima_user::file_ops::request(files, &mut storage, id, op, arg as u32)
+            prima_user::file_ops::request(files, &mut *storage, id, op, arg as u32)
         }
         _ => Err(vfs::VfsError::Invalid),
     };
@@ -2676,6 +2686,7 @@ fn idle() -> ! {
     }
 }
 
+#[cfg(target_os = "none")]
 #[panic_handler]
 fn panic(_info: &core::panic::PanicInfo<'_>) -> ! {
     idle()

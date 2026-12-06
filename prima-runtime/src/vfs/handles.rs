@@ -2,8 +2,8 @@
 //! 同一存储的多个表须由服务串行使用；表不实现 Clone，释放须显式 close/close_all。
 
 use super::{
-    self as fs, AccessMode, BackendObjectId, FileObjectId, InstanceEpoch, NodeId, NodeKind,
-    OpenFlags, Storage, VfsError,
+    self as fs, AccessMode, FileObjectId, InstanceEpoch, NodeBackend, NodeId, NodeKind, OpenFlags,
+    VfsError,
 };
 
 /// 客户端局部句柄；服务按认证 owner 解析，不是 Capability 或全局表索引。
@@ -24,7 +24,7 @@ impl FileInfo {
         Self {
             id,
             kind: node.kind,
-            size: node.size as u64,
+            size: node.size,
             mode: node.mode,
         }
     }
@@ -42,7 +42,7 @@ pub enum SeekFrom {
 struct OpenFile {
     /// 跨实例可核对的对象身份；授权与命中都以它为准。
     object: FileObjectId,
-    /// 由 `object` 显式映射回的同实例 PVFS 节点号，仅用于本地 `fs::` 调用。
+    /// 同实例的路径层节点号；后端负责映射到 `object` 的真实对象号。
     node: NodeId,
     offset: u64,
     access: AccessMode,
@@ -190,7 +190,11 @@ impl<const N: usize> OpenFiles<N> {
         Ok(())
     }
 
-    pub fn close_owner<S: Storage>(&mut self, storage: &mut S, owner: u8) -> Result<(), VfsError> {
+    pub fn close_owner<S: NodeBackend>(
+        &mut self,
+        storage: &mut S,
+        owner: u8,
+    ) -> Result<(), VfsError> {
         let previous = self.owner;
         self.set_owner(owner)?;
         let result = self.close_all(storage);
@@ -236,13 +240,24 @@ impl<const N: usize> OpenFiles<N> {
         Ok(file)
     }
 
+    fn get_for<S: NodeBackend>(&self, storage: &S, id: HandleId) -> Result<&OpenFile, VfsError> {
+        let file = self.get(id)?;
+        if storage
+            .instance_epoch()
+            .is_some_and(|epoch| epoch != file.object.instance)
+        {
+            return Err(VfsError::Stale);
+        }
+        Ok(file)
+    }
+
     fn get_mut(&mut self, id: HandleId) -> Result<&mut OpenFile, VfsError> {
         let slot = self.slot(id)?;
         Ok(self.files[slot].as_mut().unwrap())
     }
 
     /// 先预留表容量，再调用可能 create/truncate 的后端；表满无文件系统副作用。
-    pub fn open<S: Storage>(
+    pub fn open<S: NodeBackend>(
         &mut self,
         storage: &mut S,
         start: NodeId,
@@ -253,7 +268,7 @@ impl<const N: usize> OpenFiles<N> {
     }
 
     /// 受限视图内的打开；路径解析与创建都不能越过视图根。
-    pub fn open_in<S: Storage>(
+    pub fn open_in<S: NodeBackend>(
         &mut self,
         storage: &mut S,
         view: fs::View,
@@ -261,6 +276,12 @@ impl<const N: usize> OpenFiles<N> {
         path: &[u8],
         flags: OpenFlags,
     ) -> Result<(HandleId, FileInfo), VfsError> {
+        if storage
+            .instance_epoch()
+            .is_some_and(|epoch| epoch != self.instance)
+        {
+            return Err(VfsError::Stale);
+        }
         // 每 owner/每能力空间准入都先于表项预留与后端副作用；space 0 不受限。
         if self.owner_len(self.owner) >= self.owner_limit || !self.space_headroom() {
             return Err(VfsError::TooManyOpen);
@@ -274,13 +295,12 @@ impl<const N: usize> OpenFiles<N> {
             .position(Option::is_none)
             .ok_or(VfsError::TooManyOpen)?;
         let opened = fs::open_in(storage, view, start, path, flags)?;
-        let mut node = opened.node;
-        node.open_refs = node.open_refs.checked_add(1).ok_or(VfsError::TooManyOpen)?;
-        fs::write_node(storage, opened.id, &node)?;
+        let node = opened.node;
+        storage.acquire(opened.id)?;
         let mut handles = [0; 32];
         handles[self.owner as usize] = handle;
         self.files[index] = Some(OpenFile {
-            object: FileObjectId::new(self.instance, BackendObjectId::from(opened.id)),
+            object: FileObjectId::new(self.instance, storage.object_id(opened.id)),
             node: opened.id,
             offset: 0,
             access: flags.access,
@@ -291,18 +311,22 @@ impl<const N: usize> OpenFiles<N> {
         Ok((HandleId(handle), FileInfo::new(opened.id, &node)))
     }
 
-    pub fn info<S: Storage>(&self, storage: &mut S, id: HandleId) -> Result<FileInfo, VfsError> {
-        let file = self.get(id)?;
+    pub fn info<S: NodeBackend>(
+        &self,
+        storage: &mut S,
+        id: HandleId,
+    ) -> Result<FileInfo, VfsError> {
+        let file = self.get_for(storage, id)?;
         fs::metadata(storage, file.node)
     }
 
-    pub fn read<S: Storage>(
+    pub fn read<S: NodeBackend>(
         &mut self,
         storage: &mut S,
         id: HandleId,
         out: &mut [u8],
     ) -> Result<usize, VfsError> {
-        let file = self.get(id)?;
+        let file = self.get_for(storage, id)?;
         let node = fs::read_node(storage, file.node)?;
         if !file.access.allows_read() || node.kind == NodeKind::Directory {
             return Err(VfsError::BadHandle);
@@ -313,13 +337,13 @@ impl<const N: usize> OpenFiles<N> {
     }
 
     /// 现有原生目录记录流；Linux dirent 布局在 C 适配层生成。
-    pub fn read_directory_bytes<S: Storage>(
+    pub fn read_directory_bytes<S: NodeBackend>(
         &mut self,
         storage: &mut S,
         id: HandleId,
         out: &mut [u8],
     ) -> Result<usize, VfsError> {
-        let file = self.get(id)?;
+        let file = self.get_for(storage, id)?;
         if !file.access.allows_read() {
             return Err(VfsError::BadHandle);
         }
@@ -328,13 +352,13 @@ impl<const N: usize> OpenFiles<N> {
         Ok(count)
     }
 
-    pub fn write<S: Storage>(
+    pub fn write<S: NodeBackend>(
         &mut self,
         storage: &mut S,
         id: HandleId,
         bytes: &[u8],
     ) -> Result<usize, VfsError> {
-        let file = self.get(id)?;
+        let file = self.get_for(storage, id)?;
         let mut node = fs::read_node(storage, file.node)?;
         if !file.access.allows_write() || node.kind == NodeKind::Directory {
             return Err(VfsError::BadHandle);
@@ -342,11 +366,7 @@ impl<const N: usize> OpenFiles<N> {
         if node.kind == NodeKind::Null {
             return Ok(bytes.len());
         }
-        let offset = if file.append {
-            node.size as u64
-        } else {
-            file.offset
-        };
+        let offset = if file.append { node.size } else { file.offset };
         let count = fs::write(storage, file.node, &mut node, offset, bytes)?;
         if count != 0 {
             self.get_mut(id)?.offset = offset + count as u64;
@@ -354,16 +374,16 @@ impl<const N: usize> OpenFiles<N> {
         Ok(count)
     }
 
-    pub fn seek<S: Storage>(
+    pub fn seek<S: NodeBackend>(
         &mut self,
         storage: &mut S,
         id: HandleId,
         from: SeekFrom,
     ) -> Result<u64, VfsError> {
-        let file = self.get(id)?;
+        let file = self.get_for(storage, id)?;
         let node = fs::read_node(storage, file.node)?;
         let (end, limit) = match node.kind {
-            NodeKind::File => (node.size as u64, fs::CONTENT_CAPACITY as u64),
+            NodeKind::File => (node.size, storage.seek_limit()),
             NodeKind::Directory => {
                 let end = fs::dir_total(storage, file.node)? as u64;
                 (end, end)
@@ -385,14 +405,14 @@ impl<const N: usize> OpenFiles<N> {
     }
 
     /// 显式偏移读取；不触及共享 OFD 游标。
-    pub fn read_at<S: Storage>(
+    pub fn read_at<S: NodeBackend>(
         &self,
         storage: &mut S,
         id: HandleId,
         offset: u64,
         out: &mut [u8],
     ) -> Result<usize, VfsError> {
-        let file = self.get(id)?;
+        let file = self.get_for(storage, id)?;
         if !file.access.allows_read() {
             return Err(VfsError::BadHandle);
         }
@@ -404,14 +424,14 @@ impl<const N: usize> OpenFiles<N> {
     }
 
     /// 显式偏移写入，忽略 append 且不触及共享 OFD 游标。
-    pub fn write_at<S: Storage>(
+    pub fn write_at<S: NodeBackend>(
         &self,
         storage: &mut S,
         id: HandleId,
         offset: u64,
         bytes: &[u8],
     ) -> Result<usize, VfsError> {
-        let file = self.get(id)?;
+        let file = self.get_for(storage, id)?;
         if !file.access.allows_write() {
             return Err(VfsError::BadHandle);
         }
@@ -423,13 +443,13 @@ impl<const N: usize> OpenFiles<N> {
     }
 
     /// 按打开时授予的 access 调整长度；后续 chmod 不撤销该授权。
-    pub fn resize<S: Storage>(
+    pub fn resize<S: NodeBackend>(
         &self,
         storage: &mut S,
         id: HandleId,
         size: u64,
     ) -> Result<(), VfsError> {
-        let file = self.get(id)?;
+        let file = self.get_for(storage, id)?;
         if !file.access.allows_write() {
             return Err(VfsError::BadHandle);
         }
@@ -437,9 +457,9 @@ impl<const N: usize> OpenFiles<N> {
         fs::resize(storage, file.node, &mut node, size)
     }
 
-    /// 更新镜像成功后才释放表项；I/O 失败可重试，不让槽位提前复用。
+    /// 后端 release 成功后才释放表项；失败保留槽位，是否可重试由后端故障契约决定。
     /// 旧实例代次的表项只释放槽位：存储已属于新实例，不能按同号对象减引用。
-    pub fn close<S: Storage>(&mut self, storage: &mut S, id: HandleId) -> Result<(), VfsError> {
+    pub fn close<S: NodeBackend>(&mut self, storage: &mut S, id: HandleId) -> Result<(), VfsError> {
         let index = self.slot(id)?;
         let file = self.files[index].as_ref().unwrap();
         let remaining = file.owners & !(1 << self.owner);
@@ -447,24 +467,21 @@ impl<const N: usize> OpenFiles<N> {
             self.files[index].as_mut().unwrap().owners = remaining;
             return Ok(());
         }
-        if file.object.instance != self.instance {
+        if file.object.instance != self.instance
+            || storage
+                .instance_epoch()
+                .is_some_and(|epoch| epoch != file.object.instance)
+        {
             self.files[index] = None;
             return Ok(());
         }
-        let mut node = fs::read_node(storage, file.node)?;
-        node.open_refs = node.open_refs.checked_sub(1).ok_or(VfsError::Invalid)?;
-        if node.parent == fs::ORPHAN_PARENT && node.open_refs == 0 {
-            node.parent = fs::FREE_PARENT;
-            node.size = 0;
-            node.data = 0;
-        }
-        fs::write_node(storage, file.node, &node)?;
+        storage.release(file.node)?;
         self.files[index] = None;
         Ok(())
     }
 
-    /// 显式会话清理；首个 I/O 错误后保留剩余表项供重试。
-    pub fn close_all<S: Storage>(&mut self, storage: &mut S) -> Result<(), VfsError> {
+    /// 显式会话清理；首个错误后保留剩余表项，失败实例须按后端契约处理。
+    pub fn close_all<S: NodeBackend>(&mut self, storage: &mut S) -> Result<(), VfsError> {
         for index in 0..N {
             if let Some(file) = self.files[index]
                 .as_ref()

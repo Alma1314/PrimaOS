@@ -6,7 +6,7 @@
 //! 向它**移交**一份 `NsResolve` 只读 Namespace 副本；`op=RESOLVE` 请求据此调 `SYS_NS_RESOLVE`，
 //! 返回**内核命名空间树**的解析句柄。`log`/`store` 永不收到该副本，无任何 Namespace 权限。
 
-#![no_std]
+#![cfg_attr(target_os = "none", no_std)]
 #![no_main]
 #![deny(unsafe_code)]
 
@@ -26,9 +26,8 @@ pub extern "C" fn _start(
     peer_raw: u64,
 ) -> ! {
     let _ = name_raw;
-    service::run(
+    service::run::<SERVICE_BEHAVIOR_NS>(
         SERVICE_NAME_NS,
-        SERVICE_BEHAVIOR_NS,
         SERVICE_MARKER_NS,
         self_cap_raw,
         send_cap_raw,

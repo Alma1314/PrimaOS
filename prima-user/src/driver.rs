@@ -13,10 +13,11 @@
 //! 最小权限：初始只持 `TaskSend`（指向管理器）+ 角色令牌；唯一的设备权威是运行期收到的那一份
 //! `IOPortRange` 副本。
 
-#![no_std]
+#![cfg_attr(target_os = "none", no_std)]
 #![no_main]
 #![deny(unsafe_code)]
 
+#[cfg(target_os = "none")]
 use core::panic::PanicInfo;
 use prima_runtime::{
     Capability, Rights, Runtime, TaskId,
@@ -133,6 +134,7 @@ fn idle() -> ! {
     }
 }
 
+#[cfg(target_os = "none")]
 #[panic_handler]
 fn panic(_info: &PanicInfo<'_>) -> ! {
     idle()

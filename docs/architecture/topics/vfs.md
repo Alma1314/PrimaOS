@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-05
+updated: 2026-12-06
 ---
 
 # 用户态 VFS、文件描述符与路径
@@ -35,7 +35,17 @@ Store 的认证、根视图与 OFD 语义继续保留；后端节点、打开引
 [FS-R0 前置报告](../../superpowers/reports/2026-12-01-redoxfs-preflight.md)记录固定上游与独立探针，
 不等于默认 Store 已切换；后续 RAM/QEMU、真实磁盘与恢复门仍需完成。
 
-DG-4 后端接口已落地为 host 片：[后端 trait 与身份宽化](../../superpowers/specs/2026-12-05-dg4-backend-interface.md)、[PVFS 适配与 lookup/truncate 扩展](../../superpowers/reports/2026-12-05-dg4-backend-ops-host.md)、[RedoxFS 映射契约](../../superpowers/specs/2026-12-05-dg4-redoxfs-backend-adapter.md)。Store 接线、真实磁盘、持久化/`fsync` 与默认后端切换未做。
+DG-4 后端接口已落地为 host 片：[后端 trait 与身份宽化](../../superpowers/specs/2026-12-05-dg4-backend-interface.md)、[PVFS 适配与 lookup/truncate 扩展](../../superpowers/reports/2026-12-05-dg4-backend-ops-host.md)、[RedoxFS 映射契约](../../superpowers/specs/2026-12-05-dg4-redoxfs-backend-adapter.md)。该批次未做默认切换；当前实现须继续读下面的稳定版与默认替换后继。
+
+2026-12-05 作者要求最终移除 PVFS、优先使用最新稳定版。根 workspace 新增
+[稳定版真实后端与镜像工具](../../superpowers/reports/2026-12-05-redoxfs-stable-backend.md)，
+执行见[全面替换计划](../../superpowers/plans/2026-12-05-redoxfs-full-replacement.md)。
+`prima-redoxfs/src/lib.rs` 是 RedoxFS 0.9.1 适配，`src/image.rs` 为显式宿主工具；
+路径/OFD、proxy/bulk/WAL 共用 `NodeBackend`。
+[2026-12-06 默认替换](../../superpowers/reports/2026-12-06-redoxfs-default-replacement.md)已将 Store/Linux 本地会话切到
+RedoxFS 并删除 PVFS；guest 卷逐块压缩驻内存，暂存映射在挂载前释放，
+不是实际磁盘持久化证据。旧单字 open/stat 超出 12 位长度或 8 位节点号返回 EOVERFLOW，
+bulk STAT64 保留 u64；不能外推为完整大文件 POSIX 兼容。
 
 文件请求去重、WAL 和重启边界见 [recovery](recovery.md)；设备授权与块服务前置见 [devices](devices.md)。
 
@@ -67,7 +77,7 @@ DG-4 后端接口已落地为 host 片：[后端 trait 与身份宽化](../../su
 
 - [staging.rs](../../../prima-user/src/staging.rs) — 生产使用且可 host 验证的路径状态机
 
-- [vfs.rs](../../../prima-runtime/src/vfs.rs) — 路径、RAM 镜像与节点生命周期
+- [vfs.rs](../../../prima-runtime/src/vfs.rs) — 与磁盘布局无关的路径及节点策略
 - [handles.rs](../../../prima-runtime/src/vfs/handles.rs) — 原生打开对象、类型化访问意图与游标
 - [service.rs](../../../prima-user/src/service.rs) — IPC 编解码、回复与错误映射
 - [store.rs](../../../prima-user/src/store.rs)
@@ -79,7 +89,8 @@ DG-4 后端接口已落地为 host 片：[后端 trait 与身份宽化](../../su
 
 ## 测试与观察入口
 
-- [tests.rs](../../../prima-runtime/src/vfs/tests.rs) — 后端及打开对象 host 回归
+- [shared_paths.rs](../../../prima-redoxfs/tests/shared_paths.rs) — 真实 RedoxFS 上的路径与 OFD 回归
+- [backend.rs](../../../prima-redoxfs/tests/backend.rs) — 块错误、镜像、配置与后端回归
 - [stage5_fd.c](../../../libos/linux/c/stage5_fd.c)
 - [stage5_vfs.c](../../../libos/linux/c/stage5_vfs.c)
 - [stage5_meta.c](../../../libos/linux/c/stage5_meta.c)
@@ -91,7 +102,7 @@ DG-4 后端接口已落地为 host 片：[后端 trait 与身份宽化](../../su
 
 ## 限制与修改注意
 
-普通文件 unlink/rename 替换后，旧打开对象保留到最后 close；打开目录仍拒绝删除/替换。v3 镜像只对全零头自动格式化，旧版本须显式处理。
+普通文件 unlink/rename 替换后，旧打开对象保留到最后 close；打开目录仍拒绝删除/替换。挂载仅接受 RedoxFS/Prima v1 配置，不自动格式化；历史 PVFS 数据须显式导出/导入。
 
 节点、路径、句柄和内容区都有固定容量；硬链接、跨启动持久化等能力按具体契约判断。P2a 的代理会话/受限根视图及 P2b 的 Linux 数据面、fork 生命周期、镜像与代理矩阵须连读至 [P2b 收口证据](../../superpowers/reports/2026-11-18-p2b-closeout.md)，再读 [P3 收口证据](../../superpowers/reports/2026-11-25-p3-closeout.md)确认 v2 后继及未覆盖项；旧 P2a 报告中的待办不是当前状态。子任务 rootfs 授权与 fd/cap 继承另见 process 主题；profile 发布及签署以阶段跟踪和正式裁决为准。
 

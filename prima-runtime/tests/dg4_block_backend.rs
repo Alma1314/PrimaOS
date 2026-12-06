@@ -296,9 +296,9 @@ fn block_reopen_epoch_stales_old_identity_while_image_bytes_survive() {
     let (mut files, handle) = open(backend);
     files.write(handle, b"persist").unwrap();
     let old = files.identity(handle).unwrap();
-    // 身份宽度保真：超出 u32 的对象号不被截断，也不映射为 PVFS 节点。
+    // 身份宽度保真：超出 u32 的对象号不被截断，也不隐式映射为路径节点。
     assert_eq!(old.object.raw(), 0x1_0000_0001);
-    assert_eq!(old.node(), None);
+    assert!(prima_runtime::vfs::NodeId::try_from(old.object).is_err());
 
     files.backend_mut().reopen();
     let mut out = [0u8; 7];

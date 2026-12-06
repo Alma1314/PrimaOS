@@ -178,6 +178,7 @@
 #define PRIMA_ERRNO_ETIMEDOUT 110
 #define PRIMA_ERRNO_ELOOP 40
 #define PRIMA_ERRNO_ESTALE 116
+#define PRIMA_ERRNO_EOVERFLOW 75
 #define PRIMA_ERRNO_ECANCELED 125
 #define PRIMA_ERRNO_NOTSOCK 88
 #define PRIMA_ERRNO_DESTADDRREQ 89
@@ -239,7 +240,8 @@
 #define PRIMA_FILE_OP_READ_AT 7
 #define PRIMA_FILE_OP_WRITE_AT 8
 /* Positional request: 12-bit offset, 2-bit count, 2 reserved zero bits,
- * 16-bit data. Offset 4095 is the out-of-capacity sentinel (RAM content=2920B).
+ * 16-bit data. Offset 4095 remains the reserved EOF/NoSpace sentinel even when
+ * the backend can address that real offset; bulk I/O carries full offsets.
  * Reply uses the existing READ/WRITE layout. */
 #define PRIMA_FILE_AT_OFFSET_MASK UINT64_C(0xfff)
 #define PRIMA_FILE_AT_COUNT_SHIFT 12

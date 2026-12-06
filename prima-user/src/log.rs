@@ -5,7 +5,7 @@
 //! SPEC-112（S4-D3 收口）：本服务经 `SERVICE_SEG_TAG` 收到管理器移交的一个内核
 //! `MemorySegment`，映射进自身根后**落日志**——状态写入段、查询从段读回。
 
-#![no_std]
+#![cfg_attr(target_os = "none", no_std)]
 #![no_main]
 #![deny(unsafe_code)]
 
@@ -25,9 +25,8 @@ pub extern "C" fn _start(
     peer_raw: u64,
 ) -> ! {
     let _ = name_raw;
-    service::run(
+    service::run::<SERVICE_BEHAVIOR_LOG>(
         SERVICE_NAME_LOG,
-        SERVICE_BEHAVIOR_LOG,
         SERVICE_MARKER_LOG,
         self_cap_raw,
         send_cap_raw,

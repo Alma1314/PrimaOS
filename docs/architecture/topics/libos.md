@@ -4,12 +4,22 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-04
+updated: 2026-12-06
 ---
 
 # LibOS 布局、personality 边界与验证入口
 
 返回[主题地图](README.md) · [AI 检索协议](../ai-retrieval.md) · [当前阶段](../../../Prima%20OS%20实现阶段.md)
+
+## 文件后端输入后继
+
+2026-12-06 Linux Local 使用与 Store 相同的 RedoxFS 后端及显式宿主种子；原 syscall/profile
+范围未扩张。路径/OFD 与 WAL host 测试移到真实后端，默认机器回归的结果和限制见
+[替换报告](../../superpowers/reports/2026-12-06-redoxfs-default-replacement.md)；不把本地 RAM 卷当作 FS-R3 或完整代理验收。
+
+2026-12-06 磁盘后端替换同时修正独立 Linux 启动器的私有 RW PT_LOAD/BSS 映射；
+`libos/linux/src/entry.rs` 为共用入口，`proxy_main.rs` 编译时固定代理模式，排除本地初始化调用。
+默认 Store/Linux Local、代理栈预算和实际验收失败见[替换报告](../../superpowers/reports/2026-12-06-redoxfs-default-replacement.md)。
 
 ## 解决的问题与检索词
 

@@ -4,16 +4,18 @@ kind: specification
 authority: scoped-design-contract
 status: working-contract-scoped-validation
 lifecycle: current
-updated: 2026-12-05
+updated: 2026-12-06
 ---
 
-# DG-4：RedoxFS 后端适配契约（R2 映射，未实现）
+# DG-4：RedoxFS 后端适配契约（R2 映射，Store 未接线）
 
 ## 范围与状态
 
 本文冻结 RedoxFS 如何映射到已冻结的
 [`FileBackend`](2026-12-05-dg4-backend-interface.md) 数据路径接口，以及适配所依赖的块层
-前置条件。它是**映射契约**：
+前置条件。它是**映射契约**；2026-12-05 新增 [prima-redoxfs 稳定版实现](../reports/2026-12-05-redoxfs-stable-backend.md)，
+2026-12-06 [默认替换后继](../reports/2026-12-06-redoxfs-default-replacement.md)已接线 Store/Linux 并删除 PVFS，
+取得分段 RAM 卷 guest 见证；块设备持久化仍未提供。下列非目标描述本契约最初冻结范围：
 
 - 不引入 RedoxFS 依赖、不接线 Store、不实现真实块设备；
 - 持久化、commit 顺序、flush/FUA、`fsync` 与断电一致性仍由 FS-R3/DRV-4 冻结；
@@ -29,7 +31,7 @@ host 侧只用测试替身见证接口能承载部分完成/失败/身份/epoch�
 | FileBackend | RedoxFS 映射 |
 |---|---|
 | `InstanceEpoch` | 每次挂载/重开单调发布；跨重启不保证可比较 |
-| `BackendObjectId` | RedoxFS 对象号（inode/记录偏移），`u64` 不截断 |
+| `BackendObjectId` | 中立接口保留 `u64`；0.9.1 的 `TreePtr` 实际为非零 `u32`，超宽输入拒绝，禁止截断 |
 | `FileObjectId` | `(instance, object)`；旧代次一律 `Stale`，不得按同号 inode 命中新实例 |
 | `identity` | 对象号 → 当前实例身份；不取得打开引用 |
 | `open`/`close` | 取得/释放一个后端打开引用；映射 RedoxFS open/close 通知与孤儿路径 |

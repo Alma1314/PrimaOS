@@ -8,6 +8,10 @@ fn run(command: &mut Command, what: &str) {
 }
 
 fn main() {
+    println!("cargo:rerun-if-changed=build.rs");
+    let image = prima_initgen::rootfs::compressed(true).expect("RedoxFS Linux fixture");
+    let path = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    std::fs::write(path.join("rootfs.lz4"), image).unwrap();
     println!("cargo:rerun-if-changed=probes");
     if env::var_os("CARGO_FEATURE_LINUX_PROBE").is_none() {
         return;

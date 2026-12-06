@@ -4,10 +4,14 @@ kind: reference
 authority: scoped-compatibility-ledger
 status: working-scoped-validation
 lifecycle: current
-updated: 2026-10-30
+updated: 2026-12-06
 ---
 
 # 阶段 5 当前工作 API 与符号调用边界
+
+> 文件后端输入后继（2026-12-06）：默认 Store 与 Linux Local 已切换 RedoxFS，
+> [替换报告](../reports/2026-12-06-redoxfs-default-replacement.md)列明实际回归、范围和失败。此变更不扩张本表
+> 的 API/符号/profile 支持状态，也不提供跨重启或 fsync 持久化承诺。
 
 本表是当前源码的逐入口映射；全部行均为 **partial**，不提升为完整POSIX支持。
 前序执行范围见[分层验证](../reports/2026-10-25-stage0-5-gap-followup.md)；其68轮及20项Linux参考保留。
@@ -16,6 +20,9 @@ updated: 2026-10-30
 本轮预期范围见[profile v2](../specs/2026-10-25-stage5-profile-v2.md)，尚未发布。
 公开libc符号走musl对应包装及 `__syscall0..6`，下表按实际Linux号单列，不等同整个POSIX符号闭包。
 错误列列出主要确定拒绝；公共原生授权/容量错误仍可能透传，不是所有错误的穷举。
+
+旧单字 open/stat 元数据仍限 8 位节点号、12 位长度；超出范围返回 EOVERFLOW，
+不再静默截断。中性 bulk STAT64 的 u64 字段不受该编码限制。此限制不构成完整大文件 POSIX 承诺。
 
 ## C 适配层实际 Linux 入口
 

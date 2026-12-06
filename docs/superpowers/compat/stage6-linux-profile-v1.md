@@ -4,10 +4,17 @@ kind: compatibility
 authority: frozen-bounded-syscall-profile
 status: frozen-with-partial-coverage
 lifecycle: current
-updated: 2026-12-04
+updated: 2026-12-06
 ---
 
 # Linux LibOS profile v1（有界冻结）
+
+> 文件后端输入后继（2026-12-06）：默认 Store 与 Linux Local 已切换 RedoxFS，
+> [替换报告](../reports/2026-12-06-redoxfs-default-replacement.md)列明实际回归、范围和失败。此变更不扩张本表
+> 的 API/符号/profile 支持状态，也不提供跨重启或 fsync 持久化承诺。
+
+旧单字 open/stat 元数据仍限 8 位节点号、12 位长度；超出范围返回 EOVERFLOW，
+不再静默截断。中性 bulk STAT64 的 u64 字段不受该编码限制。此限制不构成完整大文件 POSIX 承诺。
 
 ## 状态与边界
 

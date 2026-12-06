@@ -1,0 +1,15 @@
+# Latest non-yanked stable release checked via crates.io on 2026-12-05.
+upstream = "https://gitlab.redox-os.org/redox-os/redoxfs"
+release = "0.9.1"
+release_url = "https://crates.io/api/v1/crates/redoxfs/0.9.1/download"
+archive_sha256 = "a66d0c043a5768739851a7e5775192a70fdffdbf3418c22fd7927415d41a87c3"
+vcs_revision = "473b4baeb041ebe14504f30693393b1cae52558c"
+format_version = 8
+license = "MIT"
+local_changes = [
+    "alloc::vec::Vec imports in filesystem.rs and record.rs for no_std",
+    "std-only BlockLevel import in filesystem.rs",
+    "rename cfg(log)-only err binding to _err in transaction.rs",
+    "cargo fmt --all with repository pinned nightly",
+    "transaction.rs: zero inline growth, convert inline-to-record extension, release the final partial record on shrink, zero holes before sparse writes (Prima truncate/regrowth contract)",
+]

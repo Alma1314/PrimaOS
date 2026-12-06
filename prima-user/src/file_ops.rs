@@ -7,13 +7,13 @@ use prima_runtime::{
         SERVICE_FILE_AT_OFFSET_MASK, SERVICE_FILE_OP_READ_AT, SERVICE_FILE_OP_RESIZE,
         SERVICE_FILE_OP_WRITE_AT, SERVICE_FILE_WRITE_COUNT_SHIFT,
     },
-    vfs::{HandleId, OpenFiles, Storage, VfsError},
+    vfs::{HandleId, NodeBackend, OpenFiles, VfsError},
 };
 
-// The C adapter saturates larger offsets at this sentinel; it must stay EOF.
-const _: () = assert!(prima_runtime::vfs::CONTENT_CAPACITY < SERVICE_FILE_AT_OFFSET_MASK as usize);
+// The C adapter saturates larger offsets at this sentinel. It is not a real
+// position, even when the backend grows beyond the former one-page image.
 
-pub fn request<S: Storage, const N: usize>(
+pub fn request<S: NodeBackend, const N: usize>(
     files: &OpenFiles<N>,
     storage: &mut S,
     id: HandleId,
@@ -31,12 +31,24 @@ pub fn request<S: Storage, const N: usize>(
     if count > SERVICE_FILE_AT_CHUNK || arg & 0xc000 != 0 {
         return Err(VfsError::Invalid);
     }
+    if op == SERVICE_FILE_OP_READ_AT && arg >> SERVICE_FILE_AT_DATA_SHIFT != 0 {
+        return Err(VfsError::Invalid);
+    }
     let offset = arg & SERVICE_FILE_AT_OFFSET_MASK;
+    if offset == SERVICE_FILE_AT_OFFSET_MASK {
+        return if op == SERVICE_FILE_OP_READ_AT {
+            files.read_at(storage, id, u64::MAX, &mut []).map(|_| 0)
+        } else {
+            files.write_at(storage, id, 0, &[])?;
+            if count == 0 {
+                Ok(0)
+            } else {
+                Err(VfsError::NoSpace)
+            }
+        };
+    }
     let mut bytes = [0u8; SERVICE_FILE_AT_CHUNK];
     if op == SERVICE_FILE_OP_READ_AT {
-        if arg >> SERVICE_FILE_AT_DATA_SHIFT != 0 {
-            return Err(VfsError::Invalid);
-        }
         let count = files.read_at(storage, id, offset, &mut bytes[..count])?;
         Ok(((count as u64) << SERVICE_FILE_WRITE_COUNT_SHIFT)
             | u64::from(u16::from_le_bytes(bytes)))
@@ -50,33 +62,14 @@ pub fn request<S: Storage, const N: usize>(
 
 #[cfg(test)]
 mod tests {
+    use prima_redoxfs::test_support::fixture;
     extern crate std;
     use super::*;
-    use prima_runtime::vfs::{self, AccessMode, OpenFlags, ROOT, SeekFrom};
-    use std::{vec, vec::Vec};
-
-    struct Memory(Vec<u8>);
-    impl Storage for Memory {
-        fn read(&mut self, offset: usize, out: &mut [u8]) -> bool {
-            let Some(bytes) = self.0.get(offset..offset + out.len()) else {
-                return false;
-            };
-            out.copy_from_slice(bytes);
-            true
-        }
-        fn write(&mut self, offset: usize, data: &[u8]) -> bool {
-            let Some(bytes) = self.0.get_mut(offset..offset + data.len()) else {
-                return false;
-            };
-            bytes.copy_from_slice(data);
-            true
-        }
-    }
+    use prima_runtime::vfs::{AccessMode, OpenFlags, ROOT, SeekFrom};
 
     #[test]
     fn live_extension_protocol_preserves_cursor_and_rejects_malformed_requests() {
-        let mut storage = Memory(vec![0; 4088]);
-        vfs::mount(&mut storage).unwrap();
+        let mut storage = fixture();
         let mut files = OpenFiles::<2>::new();
         let (id, _) = files
             .open(
@@ -122,7 +115,7 @@ mod tests {
             request(&files, &mut storage, id, SERVICE_FILE_OP_WRITE_AT, 4095),
             Ok(0)
         );
-        let before = storage.0.clone();
+        let before = storage.disk().memory.0.clone();
         for arg in [3 << SERVICE_FILE_AT_COUNT_SHIFT, 0x4000, 0x8000, 0xffff] {
             for op in [SERVICE_FILE_OP_READ_AT, SERVICE_FILE_OP_WRITE_AT] {
                 assert_eq!(
@@ -155,7 +148,7 @@ mod tests {
             ),
             Err(VfsError::NoSpace)
         );
-        assert_eq!(storage.0, before);
+        assert_eq!(storage.disk().memory.0, before);
         files.set_owner(1).unwrap();
         for op in [
             SERVICE_FILE_OP_READ_AT,

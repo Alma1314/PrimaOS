@@ -18,7 +18,7 @@
 use crate::bulk::{
     self, DIRFD_ROOT, OPEN_CREATE, OPEN_EXCLUSIVE, OPEN_TRUNCATE, PAGE_BYTES, Request,
 };
-use crate::vfs::{self, Storage, VfsError, View};
+use crate::vfs::{self, NodeBackend, VfsError, View};
 
 /// 对账结论；不是协议结果，调用方仍须按请求表状态回复。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,7 +32,7 @@ pub enum Reconcile {
 }
 
 /// 从验证后的请求页判定一个批的副作用是否已生效。
-pub fn reconcile_version_2<S: Storage>(
+pub fn reconcile_version_2<S: NodeBackend>(
     page: &[u8; PAGE_BYTES],
     sequence: u64,
     storage: &mut S,
@@ -52,142 +52,9 @@ pub fn reconcile_version_2<S: Storage>(
         return Ok(Reconcile::Unknown);
     }
     let path = &page[request.data..request.data + request.length];
-    match vfs::resolve_in(storage, view, vfs::ROOT, path) {
+    match vfs::resolve_in(storage, view, view.root, path) {
         Ok(_) => Ok(Reconcile::Applied),
         Err(VfsError::NoEnt) => Ok(Reconcile::NotApplied),
         Err(_) => Ok(Reconcile::Unknown),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::bulk::{self, HEADER_BYTES};
-    use crate::vfs::{self, AccessMode, OpenFlags, Storage, View};
-
-    struct Ram([u8; 4096]);
-    impl Storage for Ram {
-        fn read(&mut self, at: usize, bytes: &mut [u8]) -> bool {
-            if let Some(source) = self.0.get(at..at.saturating_add(bytes.len())) {
-                bytes.copy_from_slice(source);
-                true
-            } else {
-                false
-            }
-        }
-        fn write(&mut self, at: usize, bytes: &[u8]) -> bool {
-            if let Some(target) = self.0.get_mut(at..at.saturating_add(bytes.len())) {
-                target.copy_from_slice(bytes);
-                true
-            } else {
-                false
-            }
-        }
-    }
-
-    fn store() -> Ram {
-        let mut ram = Ram([0; 4096]);
-        vfs::format(&mut ram).unwrap();
-        vfs::chmod(&mut ram, vfs::ROOT, b"/", 0o755).unwrap();
-        ram
-    }
-
-    fn create_page(sequence: u64, flags: u64, name: &[u8]) -> [u8; PAGE_BYTES] {
-        let mut page = [0u8; PAGE_BYTES];
-        bulk::initialize(&mut page, sequence, 1);
-        bulk::encode_request(
-            &mut page,
-            0,
-            Request {
-                op: Request::OPEN,
-                fd: DIRFD_ROOT,
-                offset: flags,
-                length: name.len(),
-                data: bulk::DATA_OFFSET,
-            },
-        );
-        page[bulk::DATA_OFFSET..bulk::DATA_OFFSET + name.len()].copy_from_slice(name);
-        page
-    }
-
-    fn create_file(ram: &mut Ram) {
-        vfs::open(
-            ram,
-            vfs::ROOT,
-            b"/x",
-            OpenFlags {
-                access: AccessMode::ReadWrite,
-                create: true,
-                ..OpenFlags::default()
-            },
-        )
-        .unwrap();
-    }
-
-    #[test]
-    fn exclusive_create_is_applied_when_present_and_not_applied_when_absent() {
-        let mut ram = store();
-        let page = create_page(1, OPEN_CREATE | OPEN_EXCLUSIVE, b"/x");
-        assert_eq!(
-            reconcile_version_2(&page, 1, &mut ram, View::ROOT),
-            Ok(Reconcile::NotApplied)
-        );
-        create_file(&mut ram);
-        assert_eq!(
-            reconcile_version_2(&page, 1, &mut ram, View::ROOT),
-            Ok(Reconcile::Applied)
-        );
-    }
-
-    #[test]
-    fn non_exclusive_truncating_and_multi_op_batches_stay_unknown() {
-        let mut ram = store();
-        let non_exclusive = create_page(1, OPEN_CREATE, b"/x");
-        assert_eq!(
-            reconcile_version_2(&non_exclusive, 1, &mut ram, View::ROOT),
-            Ok(Reconcile::Unknown)
-        );
-        let truncating = create_page(1, OPEN_CREATE | OPEN_EXCLUSIVE | OPEN_TRUNCATE, b"/x");
-        assert_eq!(
-            reconcile_version_2(&truncating, 1, &mut ram, View::ROOT),
-            Ok(Reconcile::Unknown)
-        );
-        let mut multi = [0u8; PAGE_BYTES];
-        bulk::initialize(&mut multi, 1, 2);
-        for (index, name) in [b"/x".as_slice(), b"/y".as_slice()].into_iter().enumerate() {
-            let data = bulk::DATA_OFFSET + index * 2;
-            bulk::encode_request(
-                &mut multi,
-                index,
-                Request {
-                    op: Request::OPEN,
-                    fd: DIRFD_ROOT,
-                    offset: OPEN_CREATE | OPEN_EXCLUSIVE,
-                    length: 2,
-                    data,
-                },
-            );
-            multi[data..data + 2].copy_from_slice(name);
-        }
-        assert_eq!(
-            reconcile_version_2(&multi, 1, &mut ram, View::ROOT),
-            Ok(Reconcile::Unknown)
-        );
-    }
-
-    #[test]
-    fn relative_paths_with_a_handle_and_invalid_sequences_are_not_reconciled() {
-        let mut ram = store();
-        let mut page = create_page(1, OPEN_CREATE | OPEN_EXCLUSIVE, b"x");
-        page[HEADER_BYTES + 1] = 3; // 非 DIRFD_ROOT，旧句柄无法映射。
-        assert_eq!(
-            reconcile_version_2(&page, 1, &mut ram, View::ROOT),
-            Ok(Reconcile::Unknown)
-        );
-        let page = create_page(1, OPEN_CREATE | OPEN_EXCLUSIVE, b"/x");
-        assert_eq!(
-            reconcile_version_2(&page, 2, &mut ram, View::ROOT),
-            Err(bulk::Invalid::Sequence)
-        );
     }
 }

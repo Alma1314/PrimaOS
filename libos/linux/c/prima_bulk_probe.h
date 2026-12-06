@@ -62,11 +62,15 @@ int prima_bulk_probe(int fd) {
     if (prima_fd_at(fd, &byte, 1, 5, 0) != 1 || byte != 'f') { failure=10; goto done; }
     sequence = session->bulk_next;
     if (prima_bulk_close() < 0 || prima_bulk_open() < 0 || session->bulk_next != sequence) { failure=11; goto done; }
-    unsigned char input[512], output[512];
+    /* Cross the old single-page content capacity and RedoxFS's inline-node
+     * boundary, exercising multiple batches and record allocation in ring3. */
+    unsigned char input[4096], output[4096];
     for (unsigned i=0; i<sizeof input; i++) input[i]=(unsigned char)(i ^ (i >> 4));
     if (prima_fd_at(fd, input, sizeof input, 6, 1) != sizeof input ||
         prima_fd_at(fd, output, sizeof output, 6, 0) != sizeof output) { failure=12; goto done; }
     for (unsigned i=0; i<sizeof input; i++) if (input[i] != output[i]) { failure=13; goto done; }
+    struct prima_stat_meta meta;
+    if (prima_meta_for(fd, "", PRIMA_AT_EMPTY_PATH, &meta) != -PRIMA_ERRNO_EOVERFLOW) { failure=15; goto done; }
     if (prima_fd_resize(fd, 6) < 0) { failure=14; goto done; }
 done:
     (void)prima_rt_sigprocmask(PRIMA_SIG_SETMASK, &mask, 0, 8);

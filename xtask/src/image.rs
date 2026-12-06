@@ -1749,8 +1749,8 @@ pub(crate) fn check_stage5_linux_execve() -> Result<(), String> {
 }
 
 /// Build an independent C image, then embed its file bytes in the old image.
-/// The 2920-byte RAM filesystem cannot contain a libc executable. The path
-/// witness and this native memory-image witness therefore make separate claims.
+/// The path witness and this native memory-image witness make separate claims;
+/// the child bytes here do not depend on the boot filesystem's capacity.
 fn build_exec_child(
     workspace: &Path,
     prefix: &Path,
@@ -2199,6 +2199,56 @@ pub(crate) fn check_stage5_linux_cat_ls() -> Result<(), String> {
 /// `ET_DYN`、无 `PT_INTERP`、无非 `R_X86_64_RELATIVE` 的重定位、无 `DT_RELR`。
 ///
 /// 只解析 ELF64 头/程序头/节头；解析不了的结构即确定性失败，不把「没看到」当成通过。
+/// Private writable mappings for a compiled native service, including BSS.
+#[cfg(any(feature = "linux-probe", test))]
+pub(crate) fn writable_load_ranges(elf: &[u8]) -> Result<Vec<(u64, u64)>, String> {
+    if elf.len() < 64 || &elf[..6] != b"\x7fELF\x02\x01" {
+        return Err("native service must be ELF64 little-endian".into());
+    }
+    let phoff = usize::try_from(read_u64(elf, 32)?).map_err(|_| "program header overflow")?;
+    let stride = usize::from(read_u16(elf, 54)?);
+    let count = usize::from(read_u16(elf, 56)?);
+    if stride < 56
+        || count == 0
+        || count > 16
+        || phoff > elf.len()
+        || count * stride > elf.len() - phoff
+    {
+        return Err("invalid native program header table".into());
+    }
+    let mut ranges = Vec::new();
+    for index in 0..count {
+        let at = phoff
+            .checked_add(index * stride)
+            .ok_or("program header overflow")?;
+        if read_u32(elf, at)? != 1 || read_u32(elf, at + 4)? & 2 == 0 {
+            continue;
+        }
+        let address = read_u64(elf, at + 16)?;
+        let memory = read_u64(elf, at + 40)?;
+        let start = address & !4095;
+        let end = address
+            .checked_add(memory)
+            .and_then(|n| n.checked_add(4095))
+            .ok_or("writable range overflow")?
+            & !4095;
+        let pages = (end - start) / 4096;
+        if memory == 0
+            || read_u64(elf, at + 32)? > memory
+            || read_u32(elf, at + 4)? & 1 != 0
+            || pages > 149
+            || end > 0x80_0000
+            || ranges
+                .iter()
+                .any(|&(other, count)| start < other + count * 4096 && other < end)
+        {
+            return Err("invalid native writable segment".into());
+        }
+        ranges.push((start, pages));
+    }
+    Ok(ranges)
+}
+
 fn validate_static_pie(elf: &[u8]) -> Result<(), String> {
     if elf.len() < 64 || &elf[0..4] != b"\x7fELF" || elf[4] != 2 || elf[5] != 1 {
         return Err("C probe is not an ELF64 little-endian file".to_owned());
@@ -2410,6 +2460,27 @@ fn ensure_non_empty(path: &Path, label: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_writable_ranges_include_bss_and_reject_invalid_permissions_and_bounds() {
+        let mut elf = vec![0; 64 + 56];
+        elf[..6].copy_from_slice(b"\x7fELF\x02\x01");
+        put_u64(&mut elf, 32, 64);
+        put_u16(&mut elf, 54, 56);
+        put_u16(&mut elf, 56, 1);
+        put_u32(&mut elf, 64, 1);
+        put_u32(&mut elf, 68, 6);
+        put_u64(&mut elf, 80, 0x2101);
+        put_u64(&mut elf, 104, 0x2000); // All BSS; unaligned ends span three pages.
+        assert_eq!(writable_load_ranges(&elf), Ok(vec![(0x2000, 3)]));
+        put_u32(&mut elf, 68, 7);
+        assert!(writable_load_ranges(&elf).is_err());
+        put_u32(&mut elf, 68, 6);
+        put_u64(&mut elf, 104, u64::MAX);
+        assert!(writable_load_ranges(&elf).is_err());
+        put_u64(&mut elf, 32, u64::MAX);
+        assert!(writable_load_ranges(&elf).is_err());
+    }
 
     fn synthetic_static_pie(relocation_type: u32, section_type: u32) -> Vec<u8> {
         // 64-byte header + 2 × 64-byte section headers + one 24-byte RELA entry.

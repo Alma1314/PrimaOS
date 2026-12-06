@@ -10,6 +10,8 @@
 
 mod code;
 pub mod rights;
+#[cfg(feature = "rootfs")]
+pub mod rootfs;
 mod syscall;
 
 pub use code::{USER_CODE_LEN, USER_CODE_VA, USER_CODE2_VA, USER_Y_VA, generate};

@@ -138,7 +138,10 @@ pub(super) fn test() -> Result<(), String> {
         image::write_manifest_plain(
             path,
             vec![
-                (prima_abi::boot_image::KIND_INIT, stage6::launcher(12)),
+                (
+                    prima_abi::boot_image::KIND_INIT,
+                    stage6::launcher(12, &service)?,
+                ),
                 (1, service.clone()),
             ],
         )

@@ -17,7 +17,7 @@ use prima_runtime::{
         SERVICE_SESSION_PROXY_REGISTER_TAG, SERVICE_SESSION_REGISTER_TAG,
         SERVICE_SESSION_ROUTE_TAG,
     },
-    vfs::{self, OpenFiles, Storage, VfsError, View},
+    vfs::{self, OpenFiles, VfsError, View},
 };
 
 /// One store session transport. `page` carries a validated batch whose header
@@ -393,10 +393,10 @@ struct Slot {
 }
 
 /// In-process store used until the manager-issued session transport is wired.
-/// It executes the same codec and OFD semantics as the store service, including
+/// It executes the same RedoxFS backend and OFD semantics as the store service, including
 /// owner inheritance, reservation keys and exit close.
 pub struct Local {
-    ram: Ram,
+    pub(crate) ram: Ram,
     files: OpenFiles<SERVICE_FILE_HANDLES>,
     slots: [Option<Slot>; LOCAL_OWNERS],
     next_key: u32,
@@ -404,32 +404,15 @@ pub struct Local {
 
 impl Local {
     pub fn new() -> Result<Self, i64> {
-        let mut ram = Ram([0; 4096]);
-        vfs::format(&mut ram).map_err(|_| -5)?;
-        // The common VFS starts read-only; seed the fixture, then restore the
-        // Linux personality's read-only root policy.
-        vfs::chmod(&mut ram, vfs::ROOT, b"/", 0o755).map_err(|_| -5)?;
-        vfs::mkdir(&mut ram, vfs::ROOT, b"/fixturedir").map_err(|_| -5)?;
-        for (path, bytes) in [
-            (b"/fixture.txt".as_slice(), b"hello from prima\n".as_slice()),
-            (b"/fixturedir/alpha".as_slice(), b"a\n".as_slice()),
-            (b"/fixturedir/beta".as_slice(), b"b\n".as_slice()),
-        ] {
-            let opened = vfs::open(
-                &mut ram,
-                vfs::ROOT,
-                path,
-                vfs::OpenFlags {
-                    create: true,
-                    access: vfs::AccessMode::ReadWrite,
-                    ..Default::default()
-                },
-            )
-            .map_err(|_| -5)?;
-            let mut node = opened.node;
-            vfs::write(&mut ram, opened.id, &mut node, 0, bytes).map_err(|_| -5)?;
-        }
-        vfs::chmod(&mut ram, vfs::ROOT, b"/", 0o555).map_err(|_| -5)?;
+        #[cfg(target_os = "none")]
+        let disk = prima_redoxfs::guest::seeded_volume(ROOTFS_SEED).map_err(|_| -5)?;
+        #[cfg(not(target_os = "none"))]
+        let disk = {
+            let mut bytes = alloc::vec![0; prima_redoxfs::memory::VOLUME_BYTES];
+            prima_redoxfs::memory::load_seed(ROOTFS_SEED, &mut bytes).map_err(|_| -5)?;
+            prima_redoxfs::memory::MemoryDisk(bytes.into_boxed_slice())
+        };
+        let ram = prima_redoxfs::RedoxBackend::open(disk, vfs::InstanceEpoch(1)).map_err(|_| -5)?;
         let mut slots = [None; LOCAL_OWNERS];
         slots[0] = Some(Slot {
             key: 0,
@@ -437,9 +420,11 @@ impl Local {
             next: 1,
             child: 0,
         });
+        let mut files = OpenFiles::with_owner_limit(SERVICE_FILE_HANDLES_PER_OWNER);
+        files.bind_instance(vfs::InstanceEpoch(1));
         Ok(Self {
             ram,
-            files: OpenFiles::with_owner_limit(SERVICE_FILE_HANDLES_PER_OWNER),
+            files,
             slots,
             next_key: 1,
         })
@@ -1398,30 +1383,12 @@ fn prima_user_store_execute(
     prima_runtime::bulk_exec::execute(files, ram, View::ROOT, page, sequence, status)
 }
 
-/// Same byte storage the former frontend owned; now private to the transport.
-pub struct Ram(pub [u8; 4096]);
-impl Storage for Ram {
-    fn read(&mut self, at: usize, bytes: &mut [u8]) -> bool {
-        let Some(end) = at.checked_add(bytes.len()) else {
-            return false;
-        };
-        let Some(source) = self.0.get(at..end) else {
-            return false;
-        };
-        bytes.copy_from_slice(source);
-        true
-    }
-    fn write(&mut self, at: usize, bytes: &[u8]) -> bool {
-        let Some(end) = at.checked_add(bytes.len()) else {
-            return false;
-        };
-        let Some(target) = self.0.get_mut(at..end) else {
-            return false;
-        };
-        target.copy_from_slice(bytes);
-        true
-    }
-}
+static ROOTFS_SEED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rootfs.lz4"));
+#[cfg(target_os = "none")]
+type LocalDisk = prima_redoxfs::memory::CompactDisk;
+#[cfg(not(target_os = "none"))]
+type LocalDisk = prima_redoxfs::memory::MemoryDisk<alloc::boxed::Box<[u8]>>;
+type Ram = prima_redoxfs::RedoxBackend<LocalDisk>;
 
 #[cfg(test)]
 mod tests {

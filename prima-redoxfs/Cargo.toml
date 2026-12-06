@@ -1,0 +1,35 @@
+[package]
+name = "prima-redoxfs"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+
+[features]
+host = []
+
+[dependencies]
+prima-runtime = { path = "../prima-runtime" }
+redoxfs = { version = "=0.9.1", path = "../third-party/redoxfs", default-features = false }
+syscall = { package = "redox_syscall", version = "=0.9.5", default-features = false }
+dlmalloc = "=0.2.13"
+spinning_top = "=0.2.5"
+lz4_flex = { version = "=0.11.7", default-features = false, features = ["safe-encode", "safe-decode", "checked-decode"] }
+
+# Cargo artifact dependencies can unify the parent's host feature into a
+# bare-metal build. Keep std confined to a host target even in that case.
+[target.'cfg(not(target_os = "none"))'.dependencies]
+redoxfs = { version = "=0.9.1", path = "../third-party/redoxfs", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+prima-user = { path = "../prima-user" }
+prima-abi = { path = "../prima-abi" }
+
+[[test]]
+name = "backend"
+required-features = ["host"]
+
+[[bin]]
+name = "prima-redoxfs-image"
+path = "src/image.rs"
+required-features = ["host"]

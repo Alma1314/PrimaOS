@@ -38,10 +38,10 @@
       "docs/superpowers/reports/2026-11-25-lean-subscription.md",
       "docs/superpowers/reports/2026-11-25-lean-audit.md",
       "docs/superpowers/reports/2026-11-25-lean-audit-query.md",
-        "docs/superpowers/reports/2026-11-27-lean-audit-object-identity.md",
-        "docs/superpowers/reports/2026-12-05-lean-quota-model.md",
-        "docs/superpowers/reports/2026-12-05-lean-recovery-dedup.md",
-        "docs/superpowers/reports/2026-11-27-architecture-isa-re-review.md",
+      "docs/superpowers/reports/2026-11-27-lean-audit-object-identity.md",
+      "docs/superpowers/reports/2026-12-05-lean-quota-model.md",
+      "docs/superpowers/reports/2026-12-05-lean-recovery-dedup.md",
+      "docs/superpowers/reports/2026-11-27-architecture-isa-re-review.md",
       "docs/superpowers/specs/2026-11-24-heterogeneous-isa-hybrid-execution-design.md"
     ],
     "code": [
@@ -702,7 +702,10 @@
       "docs/superpowers/specs/2026-12-01-redoxfs-migration.md",
       "docs/superpowers/reports/2026-12-01-redoxfs-preflight.md",
       "docs/superpowers/plans/2026-12-01-user-drivers-roadmap.md",
-      "docs/superpowers/reports/2026-12-04-codex-dg3-merge.md"
+      "docs/superpowers/reports/2026-12-04-codex-dg3-merge.md",
+      "docs/superpowers/reports/2026-12-05-redoxfs-stable-backend.md",
+      "docs/superpowers/plans/2026-12-05-redoxfs-full-replacement.md",
+      "docs/superpowers/reports/2026-12-06-redoxfs-default-replacement.md"
     ],
     "code": [
       "prima-runtime/src/vfs.rs",
@@ -717,10 +720,19 @@
       "prima-runtime/src/bulk_exec.rs",
       "libos/linux/c/prima_bulk.h",
       "prima-user/src/proxy.rs",
-      "prima-user/src/sessions.rs"
+      "prima-user/src/sessions.rs",
+      "prima-redoxfs/src/lib.rs",
+      "prima-redoxfs/src/image.rs",
+      "prima-runtime/src/vfs/nodes.rs",
+      "prima-runtime/src/vfs/policy_io.rs",
+      "prima-redoxfs/src/nodes.rs",
+      "prima-redoxfs/src/heap.rs",
+      "prima-redoxfs/src/memory.rs",
+      "prima-redoxfs/src/guest.rs",
+      "prima-initgen/src/rootfs.rs",
+      "libos/linux/src/linux_store.rs"
     ],
     "tests": [
-      "prima-runtime/src/vfs/tests.rs",
       "libos/linux/c/stage5_fd.c",
       "libos/linux/c/stage5_vfs.c",
       "libos/linux/c/stage5_meta.c",
@@ -728,7 +740,14 @@
       "libos/linux/c/stage5_vfs2.c",
       "libos/linux/c/stage5_vfs3.c",
       "prima-user/src/staging.rs",
-      "tools/redoxfs-probe/migration.rs"
+      "tools/redoxfs-probe/migration.rs",
+      "prima-redoxfs/tests/backend.rs",
+      "prima-redoxfs/tests/file_contract.rs",
+      "prima-redoxfs/tests/shared_paths.rs",
+      "prima-redoxfs/tests/shared_bulk.rs",
+      "prima-redoxfs/tests/shared_crash_window.rs",
+      "prima-redoxfs/tests/shared_recovery_batch.rs",
+      "prima-redoxfs/tests/shared_reconcile.rs"
     ],
     "guide": "docs/architecture/topics/vfs.md"
   },
@@ -1156,6 +1175,8 @@
       "prima-user/src/file_ops.rs",
       "libos/linux/src/linux.rs",
       "libos/linux/src/main.rs",
+      "libos/linux/src/entry.rs",
+      "libos/linux/src/proxy_main.rs",
       "xtask/src/stage6.rs",
       "libos/linux/src/linux_signal.rs",
       "libos/linux/src/linux_thread.rs",

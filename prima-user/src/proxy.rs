@@ -6,7 +6,7 @@
 use prima_runtime::protocol::{
     SERVICE_ROOT_LINUX, SERVICE_ROOT_NATIVE, SERVICE_ROOT_SERVICE, SERVICE_ROOT_SHARED,
 };
-use prima_runtime::vfs::{self, NodeKind, Storage, VfsError};
+use prima_runtime::vfs::{self, NodeBackend, NodeKind, VfsError};
 
 pub use prima_runtime::protocol::MAX_PROXIES;
 
@@ -142,7 +142,7 @@ const SHARED_NOTE: &[u8] = b"shared\n";
 /// P2b-5：原生策略视图的根资源，字节与服务根 `/README` 相同。
 pub const NATIVE_README: &[u8] = b"prima rootfs\n";
 
-fn ensure_directory<S: Storage>(
+fn ensure_directory<S: NodeBackend>(
     storage: &mut S,
     path: &[u8],
 ) -> Result<(vfs::NodeId, bool), VfsError> {
@@ -154,23 +154,31 @@ fn ensure_directory<S: Storage>(
             Ok((id, false))
         }
         Err(VfsError::NoEnt) => {
-            // The service root is read-only by contract; restore it after
-            // creating the policy fixture.
-            let root_mode = vfs::read_node(storage, vfs::ROOT)?.mode;
-            if root_mode & 0o200 == 0 {
-                vfs::chmod(storage, vfs::ROOT, b"", root_mode | 0o200)?;
-            }
-            let result = vfs::mkdir(storage, vfs::ROOT, path);
-            let restored = vfs::chmod(storage, vfs::ROOT, b"", root_mode);
-            let id = result?;
-            restored?;
-            Ok((id, true))
+            // Trusted service provisioning of fixed policy paths. Use the
+            // backend operation instead of persisting a temporary writable
+            // root: an I/O-failed instance cannot reliably restore chmod.
+            let split = path
+                .iter()
+                .rposition(|byte| *byte == b'/')
+                .ok_or(VfsError::Invalid)?;
+            let parent = if split == 0 {
+                vfs::ROOT
+            } else {
+                vfs::resolve(storage, vfs::ROOT, &path[..split])?
+            };
+            let node =
+                storage.create_node(parent, &path[split + 1..], NodeKind::Directory, 0o777, &[])?;
+            Ok((node.id, true))
         }
         Err(error) => Err(error),
     }
 }
 
-fn write_fixture<S: Storage>(storage: &mut S, path: &[u8], bytes: &[u8]) -> Result<(), VfsError> {
+fn write_fixture<S: NodeBackend>(
+    storage: &mut S,
+    path: &[u8],
+    bytes: &[u8],
+) -> Result<(), VfsError> {
     let opened = vfs::open(
         storage,
         vfs::ROOT,
@@ -187,7 +195,7 @@ fn write_fixture<S: Storage>(storage: &mut S, path: &[u8], bytes: &[u8]) -> Resu
 
 /// Resolve the store-fixed root policy for a proxy entry. Unknown policies are
 /// rejected before any data request can select them.
-pub fn prepare_policy<S: Storage>(storage: &mut S, policy: u8) -> Result<vfs::View, VfsError> {
+pub fn prepare_policy<S: NodeBackend>(storage: &mut S, policy: u8) -> Result<vfs::View, VfsError> {
     if policy == SERVICE_ROOT_SERVICE {
         return Ok(vfs::View::ROOT);
     }
@@ -295,29 +303,10 @@ mod tests {
 #[cfg(test)]
 mod policy_tests {
     use super::*;
-
-    struct Ram([u8; 4088]);
-    impl Storage for Ram {
-        fn read(&mut self, offset: usize, out: &mut [u8]) -> bool {
-            let Some(source) = self.0.get(offset..offset.saturating_add(out.len())) else {
-                return false;
-            };
-            out.copy_from_slice(source);
-            true
-        }
-        fn write(&mut self, offset: usize, data: &[u8]) -> bool {
-            let Some(target) = self.0.get_mut(offset..offset.saturating_add(data.len())) else {
-                return false;
-            };
-            target.copy_from_slice(data);
-            true
-        }
-    }
+    use prima_redoxfs::test_support::{Ram, fixture};
 
     fn mounted() -> Ram {
-        let mut storage = Ram([0; 4088]);
-        vfs::mount(&mut storage).unwrap();
-        storage
+        fixture()
     }
 
     fn read_at(storage: &mut Ram, view: vfs::View, path: &[u8]) -> ([u8; 128], usize) {

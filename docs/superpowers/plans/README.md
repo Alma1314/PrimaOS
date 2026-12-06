@@ -22,6 +22,7 @@ VFS 五步短计划已合入[设计的历史执行顺序](../specs/2026-10-23-vf
 
 | 日期 | 文档 |
 |---|---|
+| 2026-12-05 | [RedoxFS 稳定版全面替换 PVFS](2026-12-05-redoxfs-full-replacement.md) |
 | 2026-12-01 | [系统可用性与命令行任务闭环计划](2026-12-01-usable-system-roadmap.md) |
 | 2026-12-01 | [跨层设计缺口收口计划](2026-12-01-design-gap-closure.md) |
 | 2026-12-01 | [用户态驱动补齐与磁盘网络闭环计划](2026-12-01-user-drivers-roadmap.md) |

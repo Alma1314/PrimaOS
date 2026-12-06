@@ -4,10 +4,19 @@ kind: specification
 authority: scoped-design-contract
 status: implemented-with-limits
 lifecycle: current
-updated: 2026-12-05
+updated: 2026-12-06
 ---
 
 # DG-4-1b：最小文件后端接口与对象身份宽化
+
+## 2026-12-06 后继
+
+以下首片与 R2 的未接线、PVFS 编码和 `FileObjectId::node()` 描述保留原冻结基线；
+当前实现已按作者要求切换 RedoxFS 并移除该投影、Storage 和旧字节布局，见
+[默认替换报告](../reports/2026-12-06-redoxfs-default-replacement.md)。当前 NodeId 是显式后端路径号，32 个存活节点
+预算不限制编号宽度；RedoxFS 用 inode-1，文件身份用真实 inode。目录 u16 编码拒绝超宽编号。
+文件逻辑长度/偏移上限取卷容量，超限在事务前拒绝；真正事务错误锁住实例，不原地重试。
+持久化/flush/断电契约仍未由本片提供。
 
 ## 范围与状态
 
@@ -144,9 +153,53 @@ owned 文件：
 `u32::from(info.id)` 在 `NodeId = u32` 后成为无操作转换；建议改为
 `info.id.to_le_bytes()`（字节语义不变）。详见[host 报告](../reports/2026-12-05-dg4-backend-host-report.md)。
 
+## R2 路径与 OFD 的节点接口（2026-12-05 后继）
+
+在真实 RedoxFS 第二实现出现后，新增 `NodeBackend`：节点快照、单分量 lookup/create/
+remove/move、mode、打开引用、显式位置读写/resize、目录项与 seek 上限。
+`vfs` 保留既有路径、根视图、链接展开和权限策略；`OpenFiles` 保留 owner/能力域准入、
+fork 共享、局部句柄、访问模式、append 和游标，引用获取/释放委托后端。
+proxy、bulk 和 WAL/reconcile 的共同执行器改接该接口。
+
+- `Node.id` 是路径层编号，`Node.size` 宽化为 `u64`，`data` 仅供临时 PVFS 桥使用；
+  数据读写借用本次串行操作的节点快照，后端更新布局字段，外层更新完成长度。
+  成功写入后不能再因元数据刷新失败把已接受字节隐藏成错误。
+- RedoxFS 适配保留字节名称：可打印 ASCII（除 `%`、`:`）原样存储，其余字节及
+  `%`/`:` 用大写 `%HH` 编码。逻辑名称仍最多 16 B，物理名最多 48 B；
+  挂载解码时拒绝非规范拼写，避免冒号、非 UTF-8、Unicode 与字面 `%HH` 相互混淆。
+- 此配置在每个新提交头的保留 padding 首 8 B（块内偏移 3168）登记 `PRIMAv1\0`，
+  属于同一 RedoxFS v8 中的 Prima 私有使用配置，不冒称上游新格式版本。
+  正式包 Header 布局有编译期偏移守卫。挂载必须在 cleanup 前核对最新有效头的标记，
+  未标记/未知配置拒绝，不把外来 `%3A` 静默解释为冒号。
+  CLI check 只检查头，另打印 profile；原生 RedoxFS 工具看到的是物理编码名称，
+  不承诺普通上游卷直接挂载，外部数据须明确导入。
+- `NodeBackend::object_id` 将路径编号映射为实际后端对象号。RedoxFS 使用 `inode-1`
+  保留路径根 0 和初始 fixture 编号；OFD `FileObjectId` 记录实际 inode，不把偏移映射
+  当作授权。当前 32 个存活节点预算含孤儿，保留 16 字节名称/64 字节路径；
+  不接收会与 0xfe/0xff 哨兵冲突的外来对象号。
+- 带实例后端在 open 副作用之前及每次 OFD 操作检查 epoch；旧实例 close 只释放本地
+  槽位。字节存储桥没有独立 epoch，仍由原服务挂载路径发布。
+- `DIRFD_ROOT=0xff` 在普通 bulk 与 WAL 状态对账中都表示当前视图根；
+  相对路径不能错误地从全局 ROOT=0 起步。绝对路径、真实目录 fd 与越域拒绝规则不变。
+- 目录 metadata size 保持 Prima 的 0，不暴露 RedoxFS 分配块数；目录字节流仍为
+  原 16 位节点字段，不能表示时返回 Invalid，禁止截断。
+- Null 用 inode mode 的 Unix 字符类型 `0x2000` 登记，读 EOF/写丢弃仍由 Prima
+  策略实现；上游 FUSE/Redox 对该节点的设备行为不在本片证据内。
+- 旧 positioned-I/O 协议的 4095 为饱和哨兵，不能因新后端变大而成为真实位置。
+  验证句柄/epoch/访问模式后，读返回 EOF；非空写 NoSpace、空写 0，均不改游标。
+- 代理视图预置由服务控制路径在固定目录上调用底层节点创建；不能临时放开服务根的
+  写权限后再尝试恢复。首次提交之后发生 I/O 失败，重开后根仍须为原 0555。
+  这不向文件协议客户端开放绕过路径授权的入口。
+- `populate_root` 只用于显式构建全新文件系统，已有条目返回 Exist；启动挂载不调用它。
+  宿主工具 `create-rootfs NEW_PATH SIZE_BYTES` 创建带原 fixture 的真实 RedoxFS 镜像。
+
+这是 0.x Rust 源码接口调整，调用方需重编译；没有扩大或发布 personality profile，
+旧 PVFS 磁盘版本与线上编码保持原范围。host 接线/限制见
+[稳定版后继报告](../reports/2026-12-05-redoxfs-stable-backend.md)。
+
 ## 未冻结/未实现
 
-- Store 后端切换、RedoxFS 接线、用户态堆与预算：未做；RedoxFS 映射见
+- 默认 Store 后端切换、用户态堆与预算：未做；路径/OFD 已取得 RedoxFS host 接线，映射见
   [适配契约](2026-12-05-dg4-redoxfs-backend-adapter.md)。
 - 块设备、写排序、flush/FUA、`fsync`、短写/满盘故障注入、提交失败实例状态、
   断电一致性：未做（FS-R3/DRV-4）。

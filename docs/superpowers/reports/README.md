@@ -4,7 +4,7 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-12-04
+updated: 2026-12-06
 ---
 
 # Reports 索引
@@ -19,6 +19,10 @@ updated: 2026-12-04
 | WAL、请求去重、查询与监督 | [组件恢复](../../architecture/topics/recovery.md)：host、会话重连与进程重启边界 |
 | PCI、DMA、驱动与存储 I/O | [设备与驱动](../../architecture/topics/devices.md)：平台冻结、解析模型与机器证据边界 |
 | 文档清理与导航维护 | [2026-11-27 合并压缩](2026-11-27-documentation-consolidation.md) → [2026-12-04 索引与主题整理](2026-12-04-documentation-routing-cleanup.md) |
+
+## 2026-12-06 后端替换
+
+- [默认 Store/Linux 切换 RedoxFS 与 PVFS 删除](2026-12-06-redoxfs-default-replacement.md)
 
 ## 2026-12-05 并行批次
 
@@ -43,6 +47,11 @@ updated: 2026-12-04
 | 2026-12-05 | [G6 1 vCPU 采集包装](2026-12-05-g6-baseline-harness.md) |
 | 2026-12-05 | [G6 冒烟诊断](2026-12-05-g6-baseline-resume-smoke.md) |
 | 2026-12-05 | [DG-5 WAL Lean 模型扩展](2026-12-05-lean-wal-recovery.md) |
+
+## RedoxFS 全面替换
+
+[稳定版核心与镜像工具](2026-12-05-redoxfs-stable-backend.md) →
+[全面替换计划](../plans/2026-12-05-redoxfs-full-replacement.md)。当前状态查阶段跟踪。
 
 ## 近期阅读链
 

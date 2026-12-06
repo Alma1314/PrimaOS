@@ -7,7 +7,7 @@
 //! P2b-5 把它扩展成正反例矩阵：同一 `/shared` 资源两侧可读，私有根互不可见，
 //! `..` 与绝对/相对符号链接都被夹在视图根内；伪造槽位与重放序号由 Store 拒绝。
 
-#![no_std]
+#![cfg_attr(target_os = "none", no_std)]
 #![no_main]
 #![deny(unsafe_code)]
 
@@ -240,6 +240,7 @@ pub extern "C" fn _start(
     }
 }
 
+#[cfg(target_os = "none")]
 #[panic_handler]
 fn panic(_info: &core::panic::PanicInfo<'_>) -> ! {
     loop {

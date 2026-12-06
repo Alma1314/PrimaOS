@@ -7,3 +7,9 @@ license = "GPL-3.0-or-later"
 
 [dependencies]
 prima-abi = { path = "../prima-abi" }
+prima-redoxfs = { path = "../prima-redoxfs", features = ["host"], optional = true }
+prima-runtime = { path = "../prima-runtime", optional = true }
+lz4_flex = { version = "=0.11.7", default-features = false, features = ["safe-encode", "safe-decode", "checked-decode"], optional = true }
+
+[features]
+rootfs = ["dep:prima-redoxfs", "dep:prima-runtime", "dep:lz4_flex"]

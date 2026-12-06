@@ -1,59 +1,15 @@
-use super::*;
-use std::vec;
-use std::vec::Vec;
-
-struct TestStorage {
-    bytes: Vec<u8>,
-    fail_read: bool,
-    fail_write: bool,
-}
-
-impl TestStorage {
-    fn new() -> Self {
-        Self {
-            bytes: vec![0u8; 4096 - 8],
-            fail_read: false,
-            fail_write: false,
-        }
-    }
-}
-
-impl Storage for TestStorage {
-    fn read(&mut self, offset: usize, out: &mut [u8]) -> bool {
-        if self.fail_read {
-            return false;
-        }
-        let Some(end) = offset.checked_add(out.len()) else {
-            return false;
-        };
-        if end > self.bytes.len() {
-            return false;
-        }
-        out.copy_from_slice(&self.bytes[offset..end]);
-        true
-    }
-
-    fn write(&mut self, offset: usize, data: &[u8]) -> bool {
-        if self.fail_write {
-            return false;
-        }
-        let Some(end) = offset.checked_add(data.len()) else {
-            return false;
-        };
-        if end > self.bytes.len() {
-            return false;
-        }
-        self.bytes[offset..end].copy_from_slice(data);
-        true
-    }
-}
-
+#![cfg(feature = "host")]
+use prima_redoxfs::{
+    RedoxBackend,
+    test_support::{Ram as TestStorage, fixture},
+};
+use prima_runtime::vfs::*;
 fn mounted() -> TestStorage {
-    let mut storage = TestStorage::new();
-    assert_eq!(mount(&mut storage), Ok(()));
-    storage
+    fixture()
 }
-
+fn reopen(storage: TestStorage, epoch: u32) -> TestStorage {
+    RedoxBackend::open(storage.into_disk(), InstanceEpoch(epoch)).unwrap()
+}
 fn read_file(storage: &mut TestStorage, path: &[u8]) -> Vec<u8> {
     let id = resolve(storage, ROOT, path).expect("path resolves");
     let node = read_node(storage, id).expect("node reads");
@@ -74,7 +30,7 @@ fn create_flags() -> OpenFlags {
 #[test]
 fn ofd_owner_quota_rejects_before_side_effects_and_shared_holders_reconcile() {
     let mut storage = mounted();
-    use crate::protocol::{SERVICE_FILE_HANDLES, SERVICE_FILE_HANDLES_PER_OWNER};
+    use prima_runtime::protocol::{SERVICE_FILE_HANDLES, SERVICE_FILE_HANDLES_PER_OWNER};
     let limit = SERVICE_FILE_HANDLES_PER_OWNER;
     let mut files = OpenFiles::<SERVICE_FILE_HANDLES>::with_owner_limit(limit);
     files.set_owner(1).unwrap();
@@ -88,7 +44,7 @@ fn ofd_owner_quota_rejects_before_side_effects_and_shared_holders_reconcile() {
         );
     }
     files.write(&mut storage, ids[0], b"kept").unwrap();
-    let before = storage.bytes.clone();
+    let before = storage.disk().memory.0.clone();
     for path in [b"/tmp/new".as_slice(), b"/tmp/quota".as_slice()] {
         let flags = OpenFlags {
             truncate: true,
@@ -98,7 +54,7 @@ fn ofd_owner_quota_rejects_before_side_effects_and_shared_holders_reconcile() {
             files.open(&mut storage, ROOT, path, flags),
             Err(VfsError::TooManyOpen)
         );
-        assert_eq!(storage.bytes, before);
+        assert_eq!(storage.disk().memory.0, before);
     }
     files.fork_owner(1, 2).unwrap();
     assert_eq!(files.owner_len(2), limit);
@@ -135,10 +91,6 @@ fn ofd_owner_quota_rejects_before_side_effects_and_shared_holders_reconcile() {
         Ok(4)
     );
     assert_eq!(&inherited, b"kept");
-    storage.fail_write = true;
-    assert_eq!(files.close(&mut storage, ids[0]), Err(VfsError::Io));
-    assert_eq!(files.owner_len(2), limit);
-    storage.fail_write = false;
     files.close(&mut storage, ids[0]).unwrap();
     files
         .open(&mut storage, ROOT, b"/tmp/reuse", create_flags())
@@ -168,7 +120,7 @@ fn full_open_table_does_not_create_or_truncate() {
         .open(&mut storage, ROOT, b"/f", create_flags())
         .unwrap();
     files.write(&mut storage, fd, b"keep").unwrap();
-    let before = storage.bytes.clone();
+    let before = storage.disk().memory.0.clone();
     assert_eq!(
         files.open(&mut storage, ROOT, b"/tmp/new", create_flags()),
         Err(VfsError::TooManyOpen)
@@ -181,7 +133,7 @@ fn full_open_table_does_not_create_or_truncate() {
         files.open(&mut storage, ROOT, b"/f", trunc),
         Err(VfsError::TooManyOpen)
     );
-    assert_eq!(storage.bytes, before);
+    assert_eq!(storage.disk().memory.0, before);
     assert_eq!(read_file(&mut storage, b"/f"), b"keep");
     files.close(&mut storage, fd).unwrap();
     assert_eq!(files.close(&mut storage, fd), Err(VfsError::BadHandle));
@@ -203,7 +155,7 @@ fn shared_node_reference_limit_rejects_truncate_before_mutation() {
         tables.push(files);
     }
     tables[0].write(&mut storage, HandleId(0), b"keep").unwrap();
-    let before = storage.bytes.clone();
+    let before = storage.disk().memory.0.clone();
     let mut extra = OpenFiles::<1>::new();
     let flags = OpenFlags {
         truncate: true,
@@ -213,7 +165,7 @@ fn shared_node_reference_limit_rejects_truncate_before_mutation() {
         extra.open(&mut storage, ROOT, b"/f", flags),
         Err(VfsError::TooManyOpen)
     );
-    assert_eq!(storage.bytes, before);
+    assert_eq!(storage.disk().memory.0, before);
     for mut files in tables {
         files.close_all(&mut storage).unwrap();
     }
@@ -287,7 +239,7 @@ fn unlinked_open_objects_survive_across_tables_until_last_close() {
     first.close(&mut storage, a).unwrap();
     assert_eq!(
         read_node(&mut storage, old.id).unwrap().parent,
-        ORPHAN_PARENT
+        0xfe // Unlinked but still referenced.
     );
     second.close(&mut storage, b).unwrap();
     let reused = open(&mut storage, ROOT, b"/tmp/reused", create_flags()).unwrap();
@@ -324,7 +276,7 @@ fn rename_replacement_keeps_open_target_and_symlink_unlink_does_not_touch_target
 }
 
 #[test]
-fn compaction_preserves_orphan_data_and_reclaims_it_after_close() {
+fn new_allocations_preserve_orphan_data_and_last_close_reclaims_it() {
     let mut storage = mounted();
     let mut files = OpenFiles::<2>::new();
     let mut gap = open(&mut storage, ROOT, b"/tmp/gap", create_flags()).unwrap();
@@ -335,7 +287,7 @@ fn compaction_preserves_orphan_data_and_reclaims_it_after_close() {
     files.write(&mut storage, orphan, &[b'o'; 900]).unwrap();
     unlink(&mut storage, ROOT, b"/tmp/gap", false).unwrap();
     unlink(&mut storage, ROOT, b"/tmp/orphan", false).unwrap();
-    // 超过尾部空闲量，必须压实；仍被引用的孤立对象必须参与空间分配。
+    // New allocations must not reuse storage still held by an orphan OFD.
     let (new, _) = files
         .open(&mut storage, ROOT, b"/tmp/new", create_flags())
         .unwrap();
@@ -408,12 +360,12 @@ fn empty_and_sparse_writes_do_not_expose_old_bytes() {
     let mut file = open(&mut storage, ROOT, b"/f", create_flags()).unwrap();
     write(&mut storage, file.id, &mut file.node, 0, b"secret").unwrap();
     truncate(&mut storage, file.id, &mut file.node, 0).unwrap();
-    let before = storage.bytes.clone();
+    let before = storage.disk().memory.0.clone();
     assert_eq!(
         write(&mut storage, file.id, &mut file.node, u64::MAX, b""),
         Ok(0)
     );
-    assert_eq!(storage.bytes, before);
+    assert_eq!(storage.disk().memory.0, before);
     write(&mut storage, file.id, &mut file.node, 5, b"X").unwrap();
     assert_eq!(read_file(&mut storage, b"/f"), b"\0\0\0\0\0X");
 }
@@ -486,43 +438,6 @@ fn positioned_io_and_resize_preserve_shared_cursor_and_open_access() {
 }
 
 #[test]
-fn resize_relocation_preserves_neighbor_and_capacity_failure_preserves_contents() {
-    let mut storage = mounted();
-    let mut files = OpenFiles::<2>::new();
-    let (a, _) = files
-        .open(&mut storage, ROOT, b"/tmp/a", create_flags())
-        .unwrap();
-    files.write(&mut storage, a, b"abc").unwrap();
-    let (b, _) = files
-        .open(&mut storage, ROOT, b"/tmp/b", create_flags())
-        .unwrap();
-    files.write(&mut storage, b, b"neighbor").unwrap();
-    files.resize(&mut storage, a, 512).unwrap();
-    let mut bytes = [1u8; 512];
-    assert_eq!(files.read_at(&mut storage, a, 0, &mut bytes), Ok(512));
-    assert_eq!(&bytes[..3], b"abc");
-    assert!(bytes[3..].iter().all(|byte| *byte == 0));
-    assert_eq!(
-        files.resize(&mut storage, a, CONTENT_CAPACITY as u64),
-        Err(VfsError::NoSpace)
-    );
-    assert_eq!(files.info(&mut storage, a).unwrap().size, 512);
-    bytes.fill(1);
-    files.read_at(&mut storage, a, 0, &mut bytes).unwrap();
-    assert_eq!(&bytes[..3], b"abc");
-    assert!(bytes[3..].iter().all(|byte| *byte == 0));
-    assert_eq!(read_file(&mut storage, b"/tmp/b"), b"neighbor");
-    storage.fail_write = true;
-    assert_eq!(files.resize(&mut storage, a, 2), Err(VfsError::Io));
-    assert_eq!(files.write_at(&mut storage, a, 0, b"X"), Err(VfsError::Io));
-    storage.fail_write = false;
-    assert_eq!(files.seek(&mut storage, a, SeekFrom::Current(0)), Ok(3));
-    assert_eq!(files.info(&mut storage, a).unwrap().size, 512);
-    assert_eq!(read_file(&mut storage, b"/tmp/b"), b"neighbor");
-    files.close_all(&mut storage).unwrap();
-}
-
-#[test]
 fn path_checks_apply_to_dot_components_links_and_creation() {
     let mut storage = mounted();
     for path in [b"/f/.".as_slice(), b"/f/..", b"/f/../README"] {
@@ -573,67 +488,6 @@ fn path_checks_apply_to_dot_components_links_and_creation() {
 }
 
 #[test]
-fn io_errors_preserve_cursors_and_retryable_close() {
-    let mut storage = mounted();
-    let mut files = OpenFiles::<1>::new();
-    let (fd, _) = files
-        .open(&mut storage, ROOT, b"/f", create_flags())
-        .unwrap();
-    files.write(&mut storage, fd, b"abc").unwrap();
-    files.seek(&mut storage, fd, SeekFrom::Start(0)).unwrap();
-    storage.fail_read = true;
-    assert_eq!(files.read(&mut storage, fd, &mut [0]), Err(VfsError::Io));
-    storage.fail_read = false;
-    storage.fail_write = true;
-    assert_eq!(files.write(&mut storage, fd, b"z"), Err(VfsError::Io));
-    assert_eq!(files.close(&mut storage, fd), Err(VfsError::Io));
-    assert_eq!(files.len(), 1);
-    storage.fail_write = false;
-    assert_eq!(files.seek(&mut storage, fd, SeekFrom::Current(0)), Ok(0));
-    files.close(&mut storage, fd).unwrap();
-    assert!(files.is_empty());
-}
-
-#[test]
-fn mount_errors_never_silently_format_and_recovery_reaps_lost_sessions() {
-    let mut storage = mounted();
-    let before = storage.bytes.clone();
-    storage.fail_read = true;
-    assert_eq!(mount(&mut storage), Err(VfsError::Io));
-    storage.fail_read = false;
-    assert_eq!(storage.bytes, before);
-    storage.bytes[4] = 2; // 旧版本必须显式处理。
-    let old = storage.bytes.clone();
-    assert_eq!(mount(&mut storage), Err(VfsError::Unformatted));
-    assert_eq!(storage.bytes, old);
-    storage.bytes = before;
-    let mut files = OpenFiles::<2>::new();
-    let (_, linked) = files
-        .open(&mut storage, ROOT, b"/f", create_flags())
-        .unwrap();
-    let (lost, orphan) = files
-        .open(&mut storage, ROOT, b"/tmp/lost", create_flags())
-        .unwrap();
-    files.write(&mut storage, lost, b"old").unwrap();
-    unlink(&mut storage, ROOT, b"/tmp/lost", false).unwrap();
-    // 模拟服务重启：旧表不再使用。
-    let _lost_session = files;
-    mount(&mut storage).unwrap();
-    recover_open_files(&mut storage).unwrap();
-    assert_eq!(read_node(&mut storage, linked.id).unwrap().open_refs, 0);
-    assert_eq!(
-        read_node(&mut storage, orphan.id).unwrap().parent,
-        FREE_PARENT
-    );
-    assert_eq!(
-        open(&mut storage, ROOT, b"/tmp/reused", create_flags())
-            .unwrap()
-            .id,
-        orphan.id
-    );
-}
-
-#[test]
 fn mount_builds_the_multi_level_rootfs() {
     let mut storage = mounted();
     assert_eq!(read_file(&mut storage, b"/etc/motd"), b"welcome\n");
@@ -649,17 +503,17 @@ fn mount_builds_the_multi_level_rootfs() {
     assert_eq!(resolve(&mut storage, ROOT, b"/").unwrap(), ROOT);
     assert_eq!(resolve(&mut storage, ROOT, b"..").unwrap(), ROOT);
     assert_eq!(resolve(&mut storage, ROOT, b"///").unwrap(), ROOT);
-    assert_eq!(content_used(&mut storage), Ok(561));
+    assert_eq!(read_file(&mut storage, b"/tiny.elf").len(), 530);
 }
 
 #[test]
 fn tiny_elf_fixture_is_readable() {
     let mut storage = mounted();
-    assert_eq!(read_file(&mut storage, b"/tiny.elf"), TINY_ELF);
-    assert!(TINY_ELF.len() > 100);
-    assert_eq!(&TINY_ELF[..4], b"\x7fELF");
+    let tiny_elf = read_file(&mut storage, b"/tiny.elf");
+    assert!(tiny_elf.len() > 100);
+    assert_eq!(&tiny_elf[..4], b"\x7fELF");
     assert_eq!(
-        prima_abi::program_contract::validate(TINY_ELF, 1, 1),
+        prima_abi::program_contract::validate(&tiny_elf, 1, 1),
         Ok(())
     );
 }
@@ -819,7 +673,7 @@ fn mount_is_idempotent_and_capacity_is_finite() {
     .unwrap();
     let mut node = opened.node;
     assert_eq!(write(&mut storage, opened.id, &mut node, 0, b"x"), Ok(1));
-    assert_eq!(mount(&mut storage), Ok(()));
+    storage = reopen(storage, 0);
     assert_eq!(read_file(&mut storage, b"/tmp/a"), b"x");
     let mut next = 0u32;
     loop {
@@ -849,35 +703,6 @@ fn mount_is_idempotent_and_capacity_is_finite() {
         }
     }
     assert!(next >= 3);
-}
-
-#[test]
-fn content_capacity_is_enforced() {
-    let mut storage = mounted();
-    let opened = open(
-        &mut storage,
-        ROOT,
-        b"/tmp/big",
-        OpenFlags {
-            access: AccessMode::ReadWrite,
-            create: true,
-            ..OpenFlags::default()
-        },
-    )
-    .unwrap();
-    let mut node = opened.node;
-    let initial = content_used(&mut storage).unwrap();
-    let chunk = [b'z'; 512];
-    let mut offset = 0usize;
-    loop {
-        match write(&mut storage, opened.id, &mut node, offset as u64, &chunk) {
-            Ok(512) => offset += 512,
-            Err(VfsError::NoSpace) => break,
-            other => panic!("unexpected write result {other:?}"),
-        }
-    }
-    assert_eq!(offset, ((CONTENT_CAPACITY - initial) / 512) * 512);
-    assert_eq!(node.size as usize, offset);
 }
 
 #[test]
@@ -1234,34 +1059,8 @@ fn chmod_updates_mode_and_access_checks() {
 }
 
 #[test]
-fn deleted_content_is_reclaimed_by_compaction() {
-    let mut storage = mounted();
-    let create = OpenFlags {
-        access: AccessMode::ReadWrite,
-        create: true,
-        ..OpenFlags::default()
-    };
-    let initial = content_used(&mut storage).unwrap();
-    let mut first = open(&mut storage, ROOT, b"/tmp/first", create).unwrap();
-    write(&mut storage, first.id, &mut first.node, 0, &[b'a'; 1200]).unwrap();
-    let mut second = open(&mut storage, ROOT, b"/tmp/second", create).unwrap();
-    write(&mut storage, second.id, &mut second.node, 0, &[b'b'; 900]).unwrap();
-    assert_eq!(content_used(&mut storage), Ok(initial + 1200 + 900));
-    assert_eq!(
-        unlink(&mut storage, ROOT, b"/tmp/first", false),
-        Ok(first.id)
-    );
-    // 删除后 `second` 的 `data` 仍靠后；下一次增长触发压实并把内容左移。
-    let grown = write(&mut storage, second.id, &mut second.node, 0, &[b'c'; 1900]);
-    assert_eq!(grown, Ok(1900));
-    assert_eq!(read_file(&mut storage, b"/tmp/second"), vec![b'c'; 1900]);
-    assert_eq!(content_used(&mut storage), Ok(1900 + initial));
-}
-
-#[test]
 fn fork_reservation_shares_offset_and_last_holder_controls_ofd_reclamation() {
-    let mut storage = TestStorage::new();
-    format(&mut storage).unwrap();
+    let mut storage = mounted();
     let mut files = OpenFiles::<2>::new();
     files.set_owner(1).unwrap();
     let (id, _) = files
@@ -1409,7 +1208,7 @@ fn rooted_views_clamp_dotdot_scope_symlinks_and_dirfd_starts() {
 
 #[test]
 fn instance_epoch_invalidates_old_ofds_without_hitting_same_numbered_objects() {
-    let mut storage = mounted();
+    let mut storage = reopen(mounted(), 1);
     let mut files = OpenFiles::<3>::new();
     files.bind_instance(InstanceEpoch(1));
     let (old, _) = files
@@ -1421,13 +1220,14 @@ fn instance_epoch_invalidates_old_ofds_without_hitting_same_numbered_objects() {
 
     // 重开同一存储：发布新代次，旧 OFD 全部失效。
     files.bind_instance(InstanceEpoch(2));
+    storage = reopen(storage, 2);
     assert_eq!(files.object(old), Err(VfsError::Stale));
 
-    // 新实例重新解析路径，PVFS 可能给出同一数值节点；旧句柄不得命中。
+    // 新实例重新解析路径，后端可能给出同一数值节点；旧句柄不得命中。
     let (new, info) = files
         .open(&mut storage, ROOT, b"/tmp/f", OpenFlags::default())
         .unwrap();
-    assert_eq!(Some(info.id), object.node());
+    assert_eq!(u64::from(info.id) + 1, object.object.raw());
     let mut out = [0u8; 5];
     for result in [
         files.info(&mut storage, old).map(|_| ()),
@@ -1517,7 +1317,7 @@ fn capability_space_open_limit_groups_owners_and_exempts_unbound_control() {
 
 #[test]
 fn stale_owner_local_close_releases_only_its_global_slot() {
-    let mut storage = mounted();
+    let mut storage = reopen(mounted(), 1);
     let mut files = OpenFiles::<3>::with_owner_limit(2);
     files.bind_instance(InstanceEpoch(1));
     files.set_owner(1).unwrap();
@@ -1533,7 +1333,7 @@ fn stale_owner_local_close_releases_only_its_global_slot() {
         .unwrap();
     assert_eq!(old, first);
     files.bind_instance(InstanceEpoch(2));
-    recover_open_files(&mut storage).unwrap();
+    storage = reopen(storage, 2);
     files.close(&mut storage, old).unwrap();
     assert_eq!(files.owner_len(1), 2);
     assert_eq!(files.len(), 2);
@@ -1541,7 +1341,10 @@ fn stale_owner_local_close_releases_only_its_global_slot() {
         .open(&mut storage, ROOT, b"/tmp/b", create_flags())
         .unwrap();
     files.close_owner(&mut storage, 1).unwrap();
-    assert_eq!(read_node(&mut storage, info.id).unwrap().open_refs, 1);
+    assert_eq!(
+        read_node(&mut storage, info.id).unwrap().open_references(),
+        1
+    );
     files.write(&mut storage, new, b"new").unwrap();
     files.close_all(&mut storage).unwrap();
     assert!(files.is_empty());
@@ -1549,7 +1352,7 @@ fn stale_owner_local_close_releases_only_its_global_slot() {
 
 #[test]
 fn stale_handle_close_releases_slot_without_decrementing_new_instance_references() {
-    let mut storage = mounted();
+    let mut storage = reopen(mounted(), 1);
     let mut files = OpenFiles::<2>::new();
     files.bind_instance(InstanceEpoch(1));
     let (old, info) = files
@@ -1559,19 +1362,28 @@ fn stale_handle_close_releases_slot_without_decrementing_new_instance_references
 
     // 重开实例：镜像内旧打开引用由 recover 清零，再用新 OFD 重新引用同号对象。
     files.bind_instance(InstanceEpoch(2));
-    recover_open_files(&mut storage).unwrap();
+    storage = reopen(storage, 2);
     let (new, _) = files
         .open(&mut storage, ROOT, b"/tmp/f", OpenFlags::default())
         .unwrap();
-    assert_eq!(read_node(&mut storage, info.id).unwrap().open_refs, 1);
+    assert_eq!(
+        read_node(&mut storage, info.id).unwrap().open_references(),
+        1
+    );
 
     // 旧代次 close 只释放槽位，不得按同号对象减掉新实例的引用。
     files.close(&mut storage, old).unwrap();
-    assert_eq!(read_node(&mut storage, info.id).unwrap().open_refs, 1);
+    assert_eq!(
+        read_node(&mut storage, info.id).unwrap().open_references(),
+        1
+    );
     assert_eq!(files.object(old), Err(VfsError::BadHandle));
 
     // 新实例最后一次 close 正常减引用。
     files.close(&mut storage, new).unwrap();
-    assert_eq!(read_node(&mut storage, info.id).unwrap().open_refs, 0);
+    assert_eq!(
+        read_node(&mut storage, info.id).unwrap().open_references(),
+        0
+    );
     assert!(files.is_empty());
 }

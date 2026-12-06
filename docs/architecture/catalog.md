@@ -50,7 +50,7 @@
 |---|---|---|
 | [阶段 6 静态 ELF 白名单（D12 冻结）](../superpowers/compat/stage6-static-whitelist.md) | current | `docs/superpowers/compat/stage6-static-whitelist.md` |
 
-## plan（28）
+## plan（29）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -82,6 +82,7 @@
 | [跨层设计缺口收口计划](../superpowers/plans/2026-12-01-design-gap-closure.md) | current | `docs/superpowers/plans/2026-12-01-design-gap-closure.md` |
 | [系统可用性与命令行任务闭环计划](../superpowers/plans/2026-12-01-usable-system-roadmap.md) | current | `docs/superpowers/plans/2026-12-01-usable-system-roadmap.md` |
 | [用户态驱动补齐与磁盘网络闭环计划](../superpowers/plans/2026-12-01-user-drivers-roadmap.md) | current | `docs/superpowers/plans/2026-12-01-user-drivers-roadmap.md` |
+| [RedoxFS 稳定版全面替换 PVFS](../superpowers/plans/2026-12-05-redoxfs-full-replacement.md) | current | `docs/superpowers/plans/2026-12-05-redoxfs-full-replacement.md` |
 
 ## reference（9）
 
@@ -97,7 +98,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（376）
+## report（378）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -476,7 +477,9 @@
 | [DG-3 配额计数的最小 Lean 模型](../superpowers/reports/2026-12-05-lean-quota-model.md) | current | `docs/superpowers/reports/2026-12-05-lean-quota-model.md` |
 | [DG-5 恢复请求去重的最小 Lean 模型](../superpowers/reports/2026-12-05-lean-recovery-dedup.md) | current | `docs/superpowers/reports/2026-12-05-lean-recovery-dedup.md` |
 | [DG-5 WAL 顺序与崩溃点的最小 Lean 模型](../superpowers/reports/2026-12-05-lean-wal-recovery.md) | current | `docs/superpowers/reports/2026-12-05-lean-wal-recovery.md` |
+| [RedoxFS 稳定版、共享路径/OFD 接线与磁盘镜像工具](../superpowers/reports/2026-12-05-redoxfs-stable-backend.md) | current | `docs/superpowers/reports/2026-12-05-redoxfs-stable-backend.md` |
 | [阶段7并行团队批次：7 轨 host/接线/模型与 lead 集成验收](../superpowers/reports/2026-12-05-stage7-parallel-batch.md) | historical | `docs/superpowers/reports/2026-12-05-stage7-parallel-batch.md` |
+| [默认 Store / Linux 切换 RedoxFS 与 PVFS 删除](../superpowers/reports/2026-12-06-redoxfs-default-replacement.md) | current | `docs/superpowers/reports/2026-12-06-redoxfs-default-replacement.md` |
 
 ## spec（4）
 
@@ -625,7 +628,7 @@
 | [DG-3-4：磁盘/网络 I/O 配额的 host 记账契约](../superpowers/specs/2026-12-05-dg3-io-quota-host-model.md) | current | `docs/superpowers/specs/2026-12-05-dg3-io-quota-host-model.md` |
 | [DG-3-4：网络服务配额与块 I/O 适配契约](../superpowers/specs/2026-12-05-dg3-io-quota-service-adapters.md) | current | `docs/superpowers/specs/2026-12-05-dg3-io-quota-service-adapters.md` |
 | [DG-4-1b：最小文件后端接口与对象身份宽化](../superpowers/specs/2026-12-05-dg4-backend-interface.md) | current | `docs/superpowers/specs/2026-12-05-dg4-backend-interface.md` |
-| [DG-4：RedoxFS 后端适配契约（R2 映射，未实现）](../superpowers/specs/2026-12-05-dg4-redoxfs-backend-adapter.md) | current | `docs/superpowers/specs/2026-12-05-dg4-redoxfs-backend-adapter.md` |
+| [DG-4：RedoxFS 后端适配契约（R2 映射，Store 未接线）](../superpowers/specs/2026-12-05-dg4-redoxfs-backend-adapter.md) | current | `docs/superpowers/specs/2026-12-05-dg4-redoxfs-backend-adapter.md` |
 | [DG-5-2d-3g：Store WAL 双槽接线与重连续发水位（opt-in）](../superpowers/specs/2026-12-05-dg5-store-wal-wiring.md) | current | `docs/superpowers/specs/2026-12-05-dg5-store-wal-wiring.md` |
 | [DG-5-4c：监督者状态机与管理器重启顺序（host 片）](../superpowers/specs/2026-12-05-dg5-supervisor-state-machine.md) | current | `docs/superpowers/specs/2026-12-05-dg5-supervisor-state-machine.md` |
 | [DG-5-2d-3f：确认水位持久化、原子段切换与崩溃窗口（host 契约）](../superpowers/specs/2026-12-05-dg5-wal-ack-switch.md) | current | `docs/superpowers/specs/2026-12-05-dg5-wal-ack-switch.md` |

@@ -1,5 +1,9 @@
 # 阶段 5 符号 ↔ 系统调用追溯（musl 1.2.5 / echo）
 
+> 文件后端输入后继（2026-12-06）：默认 Store 与 Linux Local 已切换 RedoxFS，
+> [替换报告](../reports/2026-12-06-redoxfs-default-replacement.md)列明实际回归、范围和失败。此变更不扩张本表
+> 的 API/符号/profile 支持状态，也不提供跨重启或 fsync 持久化承诺。
+
 > 阅读范围：§1–4 是最初 echo/musl 链接闭包及当时状态；§5 是 M20 后继调用路径汇总。早期 planned/UNTEST 不自动覆盖后继报告的验收，也不由本文整理升级为完整兼容。当前范围见[兼容台账](compat-state.md)与[M21](../reports/2026-10-23-stage5-m21-exit-review.md)。
 
 **日期**：2026-10-18。**快照**：[musl-snapshot.lock.toml](musl-snapshot.lock.toml)
@@ -8,6 +12,9 @@
 
 本表覆盖锁定 sbase `echo` 的首版链接闭包。`执行` 列区分 `E1–E6` 正常路径、仅错误路径与
 仅链接。`状态` 是 M0 的**未承诺**标记，不是 profile 状态升级；`UNTEST` 不进入支持表。
+
+旧单字 open/stat 元数据仍限 8 位节点号、12 位长度；超出范围返回 EOVERFLOW，
+不再静默截断。中性 bulk STAT64 的 u64 字段不受该编码限制。此限制不构成完整大文件 POSIX 承诺。
 
 ## 1. 应用与 stdio 公开符号
 

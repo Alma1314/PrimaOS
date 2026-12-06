@@ -8,10 +8,11 @@
 //! 本服务不解释 POSIX fd 表：fd 1/2 的合法性由调用方与管理器先行检查；这里只做字节流
 //! 与设备授权。没有 libc、没有文件系统，也不宣称通用 tty 语义。
 
-#![no_std]
+#![cfg_attr(target_os = "none", no_std)]
 #![no_main]
 #![deny(unsafe_code)]
 
+#[cfg(target_os = "none")]
 use core::panic::PanicInfo;
 use prima_runtime::{
     Capability, Rights, Runtime, TaskId,
@@ -171,6 +172,7 @@ fn idle() -> ! {
     }
 }
 
+#[cfg(target_os = "none")]
 #[panic_handler]
 fn panic(_info: &PanicInfo<'_>) -> ! {
     idle()

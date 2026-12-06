@@ -1,5 +1,9 @@
 //! Host-only RedoxFS migration witnesses. RAM completion is not durable storage.
-use prima_runtime::vfs::Storage;
+// Historical FS-R2 byte adapter contract, kept local after runtime migration.
+trait Storage {
+    fn read(&mut self, offset: usize, out: &mut [u8]) -> bool;
+    fn write(&mut self, offset: usize, data: &[u8]) -> bool;
+}
 use redoxfs::{BLOCK_SIZE, Disk, FileSystem, Node, TreePtr};
 use std::{cell::RefCell, rc::Rc};
 use syscall::error::{EIO, ENOENT, Error, Result};
