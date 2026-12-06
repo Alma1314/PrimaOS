@@ -119,8 +119,13 @@ const _: () = assert!(
 /// M8：文件/目录服务端句柄的编号起点。
 const SERVICE_FILE_FIRST_FD: u64 = 3;
 
-type Backend = prima_redoxfs::RedoxBackend<prima_redoxfs::memory::CompactDisk>;
+#[cfg(not(feature = "disk-store"))]
+type StoreDisk = prima_redoxfs::memory::CompactDisk;
+#[cfg(feature = "disk-store")]
+type StoreDisk = prima_redoxfs::remote::RemoteDisk;
+type Backend = prima_redoxfs::RedoxBackend<StoreDisk>;
 static BACKEND: spinning_top::Spinlock<Option<Backend>> = spinning_top::Spinlock::new(None);
+#[cfg(not(feature = "disk-store"))]
 static ROOTFS_SEED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rootfs.lz4"));
 
 // Store is single-threaded. A guard covers one complete handler so no request
@@ -1244,7 +1249,10 @@ pub fn run<const KIND: u64>(
     let manager_cookie = runtime.task_cookie(peer).unwrap_or(0);
     // M8：rootfs 是否已在该段内成功格式化/挂载。
     let mut vfs_ready = false;
+    #[cfg(not(feature = "disk-store"))]
     let mut volume_seen = false;
+    #[cfg(feature = "disk-store")]
+    let mut remote_disk = None;
     // DG-4-1：每次成功挂载发布新的实例代次；旧代次的 OFD 一律 Stale。
     let mut instance_epoch: u32 = 0;
     // DG-5：Store 的 WAL 句柄与当前活动槽；段映射成功后持有到进程结束。
@@ -1263,6 +1271,27 @@ pub fn run<const KIND: u64>(
         let source_cookie = message.sender.map_or(0, |id| {
             u64::from(id.as_raw()) | (u64::from(message.sender_generation) << 32)
         });
+        #[cfg(feature = "disk-store")]
+        if tag == prima_runtime::device::block::ATTACH >> 48 {
+            if source_cookie == manager_cookie
+                && manager_cookie != 0
+                && remote_disk.is_none()
+                && let (Some(send), Some(buffer)) =
+                    (message.capabilities[0], message.capabilities[1])
+            {
+                #[cfg(feature = "disk-test")]
+                prima_user::disk_witness::diagnostic(20);
+                remote_disk = prima_redoxfs::remote::RemoteDisk::attach(
+                    TaskId::from_raw(message.payload as u32),
+                    send,
+                    buffer,
+                )
+                .ok();
+            }
+            #[cfg(feature = "disk-test")]
+            prima_user::disk_witness::diagnostic(if remote_disk.is_some() { 21 } else { 22 });
+            continue;
+        }
         let from_manager = source_cookie == manager_cookie && manager_cookie != 0;
         let mut reply_peer = peer;
         let mut reply_send = send_cap;
@@ -2139,6 +2168,12 @@ pub fn run<const KIND: u64>(
                     // Load a host-built seed only for the first private volume.
                     // Existing bytes reopen with a fresh epoch; errors never mkfs.
                     let mut backend = BACKEND.lock();
+                    #[cfg(feature = "disk-store")]
+                    let disk = backend
+                        .take()
+                        .map(Backend::into_disk)
+                        .or_else(|| remote_disk.take());
+                    #[cfg(not(feature = "disk-store"))]
                     let disk = match backend.take() {
                         Some(previous) => Some(previous.into_disk()),
                         None if !volume_seen => {
@@ -2156,6 +2191,12 @@ pub fn run<const KIND: u64>(
                         instance_epoch = next_epoch;
                         files.bind_instance(vfs::InstanceEpoch(instance_epoch));
                         vfs_ready = true;
+                    }
+                    #[cfg(feature = "disk-test")]
+                    if vfs_ready {
+                        prima_user::disk_witness::run(backend.as_mut().expect("mounted backend"));
+                    } else {
+                        prima_user::disk_witness::finish(b"FSR3|mount_error=1\n");
                     }
                     drop(backend);
                     // WAL 段在 VFS 就绪后初始化；按控制块选活动槽。

@@ -101,6 +101,11 @@ impl Disk for Region {
         self.bytes_mut()[range].copy_from_slice(data);
         Ok(data.len())
     }
+    // Explicit volatile-memory barrier; no persistent-media claim.
+    fn sync(&mut self) -> DiskResult<()> {
+        Ok(())
+    }
+
     fn size(&mut self) -> DiskResult<u64> {
         Ok(self.bytes as u64)
     }

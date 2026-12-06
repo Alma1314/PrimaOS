@@ -673,6 +673,9 @@
       "DRV-0"
     ],
     "sources": [
+      "docs/superpowers/specs/2026-12-06-redoxfs-block-persistence.md",
+      "docs/superpowers/reports/2026-12-06-redoxfs-block-persistence.md",
+      "docs/superpowers/plans/2026-12-06-redoxfs-block-persistence.md",
       "docs/superpowers/reports/2026-12-04-dg3-remaining-quotas.md",
       "docs/superpowers/specs/2026-12-03-dg3-quota-audit.md",
       "docs/superpowers/specs/2026-10-20-stage5-user-vfs-design.md",
@@ -730,7 +733,10 @@
       "prima-redoxfs/src/memory.rs",
       "prima-redoxfs/src/guest.rs",
       "prima-initgen/src/rootfs.rs",
-      "libos/linux/src/linux_store.rs"
+      "libos/linux/src/linux_store.rs",
+      "prima-runtime/src/device/block.rs",
+      "prima-redoxfs/src/remote.rs",
+      "prima-user/src/disk_service.rs"
     ],
     "tests": [
       "libos/linux/c/stage5_fd.c",
@@ -747,7 +753,9 @@
       "prima-redoxfs/tests/shared_bulk.rs",
       "prima-redoxfs/tests/shared_crash_window.rs",
       "prima-redoxfs/tests/shared_recovery_batch.rs",
-      "prima-redoxfs/tests/shared_reconcile.rs"
+      "prima-redoxfs/tests/shared_reconcile.rs",
+      "prima-redoxfs/tests/persistence.rs",
+      "prima-user/src/disk_witness.rs"
     ],
     "guide": "docs/architecture/topics/vfs.md"
   },
@@ -995,6 +1003,10 @@
       "FS-R0"
     ],
     "sources": [
+      "docs/superpowers/specs/2026-12-06-redox-engineering-adoption.md",
+      "docs/superpowers/reports/2026-12-06-redoxfs-block-persistence.md",
+      "docs/superpowers/specs/2026-12-06-redoxfs-block-persistence.md",
+      "docs/superpowers/plans/2026-12-06-redoxfs-block-persistence.md",
       "docs/superpowers/reports/2026-12-04-dg3-remaining-quotas.md",
       "docs/superpowers/specs/2026-12-03-dg3-quota-audit.md",
       "docs/superpowers/specs/2026-12-02-impossible-os-engineering-adoption.md",
@@ -1042,7 +1054,10 @@
       "prima-user/src/proxy.rs",
       "prima-user/src/servicemgr.rs",
       "xtask/Cargo.toml",
-      "xtask/src/image.rs"
+      "xtask/src/image.rs",
+      "prima-runtime/src/device/block.rs",
+      "prima-redoxfs/src/remote.rs",
+      "prima-user/src/disk_service.rs"
     ],
     "tests": [
       "libos/windows/tests/pe_model.rs",
@@ -1050,7 +1065,9 @@
       "libos/linux/musl/test_port.py",
       "xtask/src/lint.rs",
       "xtask/src/qemu.rs",
-      "xtask/src/protocol.rs"
+      "xtask/src/protocol.rs",
+      "prima-redoxfs/tests/persistence.rs",
+      "prima-user/src/disk_witness.rs"
     ],
     "guide": "docs/architecture/topics/libos.md"
   },
@@ -1336,6 +1353,9 @@
       "网卡"
     ],
     "sources": [
+      "docs/superpowers/specs/2026-12-06-redoxfs-block-persistence.md",
+      "docs/superpowers/reports/2026-12-06-redoxfs-block-persistence.md",
+      "docs/superpowers/plans/2026-12-06-redoxfs-block-persistence.md",
       "docs/superpowers/specs/2026-10-31-stage7-scope-decisions.md",
       "docs/superpowers/plans/2026-12-01-user-drivers-roadmap.md",
       "docs/superpowers/specs/2026-12-04-dg7-device-contract.md",
@@ -1352,11 +1372,20 @@
       "prima-runtime/src/device/pci.rs",
       "prima-user/src/driver.rs",
       "prima-user/src/servicemgr.rs",
-      "prima-ostd/src"
+      "prima-ostd/src",
+      "prima-runtime/src/device/block.rs",
+      "prima-redoxfs/src/remote.rs",
+      "prima-user/src/disk_service.rs",
+      "prima-abi/src/lib.rs",
+      "prima-runtime/src/transport.rs",
+      "kernel/src/syscall.rs"
     ],
     "tests": [
       "prima-runtime/src/device/pci.rs",
-      "xtask/src/qemu.rs"
+      "xtask/src/qemu.rs",
+      "prima-redoxfs/tests/persistence.rs",
+      "prima-user/src/disk_witness.rs",
+      "prima-runtime/src/transport.rs"
     ],
     "guide": "docs/architecture/topics/devices.md"
   }

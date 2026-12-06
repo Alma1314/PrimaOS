@@ -7,6 +7,7 @@ vcs_revision = "473b4baeb041ebe14504f30693393b1cae52558c"
 format_version = 8
 license = "MIT"
 local_changes = [
+    "FS-R3: Disk::sync, DiskFile/DiskSparse sync_data, DiskCache forwarding, explicit volatile sync, unsupported adapter rejection, transaction data/header durability barriers",
     "alloc::vec::Vec imports in filesystem.rs and record.rs for no_std",
     "std-only BlockLevel import in filesystem.rs",
     "rename cfg(log)-only err binding to _err in transaction.rs",

@@ -29,6 +29,11 @@ impl Disk for TrackedDisk {
         self.writes.set(self.writes.get() + 1);
         Ok(n)
     }
+    // Explicit volatile-memory barrier; no persistent-media claim.
+    fn sync(&mut self) -> syscall::Result<()> {
+        Ok(())
+    }
+
     fn size(&mut self) -> syscall::Result<u64> {
         self.memory.size()
     }

@@ -4,10 +4,12 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-12-04
+updated: 2026-12-07
 ---
 
 # Specs 索引
+
+[Redox 资产复用评估](2026-12-06-redox-engineering-adoption.md) · [FS-R3 / DRV-4 真实盘契约](2026-12-06-redoxfs-block-persistence.md)
 
 本目录保存预期语义、接口与设计约束。先读各文档的 status、适用范围及后继修订；规格不表示实现完成。**当前阶段、退出条件与阻塞只查[阶段跟踪](../../../Prima%20OS%20实现阶段.md)**，实跑结果查[报告索引](../reports/README.md)。本页按问题路由，不重复维护实现进度、测试计数或待办快照。
 

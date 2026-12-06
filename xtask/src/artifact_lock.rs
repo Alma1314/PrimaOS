@@ -9,7 +9,7 @@ use std::{
 pub(crate) fn acquire(workspace: &Path, command: &str) -> Result<Option<File>, String> {
     let uses_images = matches!(
         command,
-        "build" | "build-linux" | "run" | "test" | "compat" | "linux-trace"
+        "build" | "build-linux" | "run" | "run-storage" | "test" | "compat" | "linux-trace"
     ) || command.starts_with("test-");
     if !uses_images {
         return Ok(None);
@@ -108,6 +108,7 @@ mod tests {
             "build",
             "build-linux",
             "run",
+            "run-storage",
             "test",
             "test-vfs",
             "test-process",

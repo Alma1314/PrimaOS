@@ -50,7 +50,7 @@
 |---|---|---|
 | [阶段 6 静态 ELF 白名单（D12 冻结）](../superpowers/compat/stage6-static-whitelist.md) | current | `docs/superpowers/compat/stage6-static-whitelist.md` |
 
-## plan（29）
+## plan（30）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -83,6 +83,7 @@
 | [系统可用性与命令行任务闭环计划](../superpowers/plans/2026-12-01-usable-system-roadmap.md) | current | `docs/superpowers/plans/2026-12-01-usable-system-roadmap.md` |
 | [用户态驱动补齐与磁盘网络闭环计划](../superpowers/plans/2026-12-01-user-drivers-roadmap.md) | current | `docs/superpowers/plans/2026-12-01-user-drivers-roadmap.md` |
 | [RedoxFS 稳定版全面替换 PVFS](../superpowers/plans/2026-12-05-redoxfs-full-replacement.md) | current | `docs/superpowers/plans/2026-12-05-redoxfs-full-replacement.md` |
+| [RedoxFS 真实盘闭环执行计划](../superpowers/plans/2026-12-06-redoxfs-block-persistence.md) | historical | `docs/superpowers/plans/2026-12-06-redoxfs-block-persistence.md` |
 
 ## reference（9）
 
@@ -98,7 +99,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（378）
+## report（379）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -479,6 +480,7 @@
 | [DG-5 WAL 顺序与崩溃点的最小 Lean 模型](../superpowers/reports/2026-12-05-lean-wal-recovery.md) | current | `docs/superpowers/reports/2026-12-05-lean-wal-recovery.md` |
 | [RedoxFS 稳定版、共享路径/OFD 接线与磁盘镜像工具](../superpowers/reports/2026-12-05-redoxfs-stable-backend.md) | current | `docs/superpowers/reports/2026-12-05-redoxfs-stable-backend.md` |
 | [阶段7并行团队批次：7 轨 host/接线/模型与 lead 集成验收](../superpowers/reports/2026-12-05-stage7-parallel-batch.md) | historical | `docs/superpowers/reports/2026-12-05-stage7-parallel-batch.md` |
+| [FS-R3 / DRV-4：真实盘块服务、提交屏障与跨启动恢复](../superpowers/reports/2026-12-06-redoxfs-block-persistence.md) | current | `docs/superpowers/reports/2026-12-06-redoxfs-block-persistence.md` |
 | [默认 Store / Linux 切换 RedoxFS 与 PVFS 删除](../superpowers/reports/2026-12-06-redoxfs-default-replacement.md) | current | `docs/superpowers/reports/2026-12-06-redoxfs-default-replacement.md` |
 
 ## spec（4）
@@ -490,7 +492,7 @@
 | [musl 静态移植：调用边界、fd 控制与可重放构建](../superpowers/specs/2026-10-24-musl-port-boundary-design.md) | current | `docs/superpowers/specs/2026-10-24-musl-port-boundary-design.md` |
 | [原生运行时与服务：握手和分片事务边界](../superpowers/specs/2026-10-24-native-runtime-service-design.md) | current | `docs/superpowers/specs/2026-10-24-native-runtime-service-design.md` |
 
-## specification（142）
+## specification（144）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -636,6 +638,8 @@
 | [DG-7-1c：MMIO 窗口授权与受限映射](../superpowers/specs/2026-12-05-dg7-mmio-authorization.md) | current | `docs/superpowers/specs/2026-12-05-dg7-mmio-authorization.md` |
 | [DRV-3c/d：virtio-blk 故障矩阵、IRQ 有界唤醒与多请求归属契约](../superpowers/specs/2026-12-05-drv3-matrix-contract.md) | current | `docs/superpowers/specs/2026-12-05-drv3-matrix-contract.md` |
 | [7-0 G6 门槛冻结协议（数值待定）](../superpowers/specs/2026-12-05-stage7-g6-freeze-protocol.md) | current | `docs/superpowers/specs/2026-12-05-stage7-g6-freeze-protocol.md` |
+| [Redox 工程资产复用评估](../superpowers/specs/2026-12-06-redox-engineering-adoption.md) | current | `docs/superpowers/specs/2026-12-06-redox-engineering-adoption.md` |
+| [FS-R3 / DRV-4：RedoxFS 用户态块服务与持久化](../superpowers/specs/2026-12-06-redoxfs-block-persistence.md) | current | `docs/superpowers/specs/2026-12-06-redoxfs-block-persistence.md` |
 
 ## template（4）
 

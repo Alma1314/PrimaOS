@@ -3241,12 +3241,39 @@ fn wait_call(cap_id: u64, kind_code: u64) -> u64 {
 ///
 /// 当前 `syscall_entry` 栈帧被有意放弃——下一次 CPL3→CPL0 时硬件按 `TSS.rsp0` 重置 `rsp`，
 /// 不会泄漏；被让出的任务在其被重新调度时从保存的 `SretFrame` 直接恢复，`yield` 返回 0。
-fn yield_call() -> u64 {
+fn yield_call(raw_target: Option<u64>) -> u64 {
     let cur = sched::current();
+    let directed = if let Some(raw) = raw_target {
+        let Ok(cap) = decode_caller_handle(raw) else {
+            return encode_errno(Errno::Invalid);
+        };
+        if bootstrap::authorize(cur, cap, Right::TaskSend).is_err() {
+            return encode_errno(Errno::Access);
+        }
+        let Some(target) = bootstrap::task_of_cap(cap) else {
+            return encode_errno(Errno::Access);
+        };
+        if target == cur {
+            return 0;
+        }
+        if bootstrap::task_status(target) != Some(bootstrap::TaskStatus::Ready) {
+            return encode_errno(Errno::Again);
+        }
+        #[cfg(feature = "sched-percpu-probe")]
+        if sched::owner(target) != Some(crate::cpu::local::current_index())
+            || sched::is_terminating(target)
+        {
+            return encode_errno(Errno::Again);
+        }
+        Some(target)
+    } else {
+        None
+    };
+
     let mut frame = current_context();
     frame.rax = 0;
     sched::set_frame(cur, frame);
-    let Some(next) = sched::pick_next(cur) else {
+    let Some(next) = directed.or_else(|| sched::pick_next(cur)) else {
         return 0;
     };
     mt_record_yield(cur, next);
@@ -5030,7 +5057,7 @@ fn serve(num: u64, args: &[u64; MAX_ARGS], flags: u64) -> u64 {
     } else if num == SYS_TASK_SET_GS_BASE {
         set_gs_base_call(args[0])
     } else if num == SYS_YIELD {
-        yield_call()
+        yield_call((args[1] == prima_abi::syscall::YIELD_TO_MODE).then_some(args[0]))
     } else if num == SYS_EXC_WAIT {
         wait_call(args[0], args[1])
     } else if num == SYS_TRAP {

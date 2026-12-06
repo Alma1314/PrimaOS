@@ -294,6 +294,9 @@ impl<'a, D: Disk> Transaction<'a, D> {
             return Ok(false);
         }
 
+        // Prima FS-R3: durable data must precede publication of its commit header.
+        self.fs.disk.sync()?;
+
         // Update header to next generation
         let gen = self.header.update(self.fs.cipher_opt.as_ref());
         let gen_block = gen % HEADER_RING;
@@ -311,6 +314,8 @@ impl<'a, D: Disk> Transaction<'a, D> {
             return Err(Error::new(EIO));
         }
 
+        // Do not acknowledge a commit whose header has not reached the device barrier.
+        self.fs.disk.sync()?;
         self.header_changed = false;
         Ok(true)
     }

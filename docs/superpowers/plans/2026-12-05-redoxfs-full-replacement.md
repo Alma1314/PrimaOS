@@ -4,7 +4,7 @@ kind: plan
 authority: execution-plan
 status: in-progress
 lifecycle: current
-updated: 2026-12-06
+updated: 2026-12-07
 ---
 
 # RedoxFS 稳定版全面替换 PVFS
@@ -33,8 +33,9 @@ updated: 2026-12-06
   分段提供/映射，不能为迁移放宽旧越界和域配额负例。
 - [x] `prima-initgen`/构建脚本创建 RedoxFS rootfs；Store 段布局与 Linux 本地 RAM fixture
   改用同一后端；审计所有原生、批量、异步、代理及恢复路径，不依赖一页镜像假设。
-- [ ] 在 DRV-3 设备基础上冻结 FS-R3 的写排序、flush/`fsync` 与失败实例状态；连接
+- [x] 在 DRV-3 设备基础上冻结 FS-R3 的写排序、flush/`fsync` 与失败实例状态；连接
   用户态块服务，验证跨重启与崩溃窗口；宿主 sync_all 不替代设备持久化证明。
+  显式 disk-store 配置、两轮 24 次 QEMU 与证据边界见[FS-R3 / DRV-4 报告](../reports/2026-12-06-redoxfs-block-persistence.md)；默认无设备配置保留 RAM。
 - [x] 完成默认后端切换后删除 `vfs/pvfs.rs`、旧格式编解码/压实逻辑及专属 fixture；保留有价值的
   语义/权限/失败测试并移到新后端，不通过删除失败断言“通过”迁移。
 - [ ] workspace、lint、原生 VFS/Linux/代理/异步/进程生命周期与完整 QEMU 回归；

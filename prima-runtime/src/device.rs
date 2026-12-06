@@ -13,6 +13,7 @@ pub use pci::{
     enumerate_bus,
 };
 
+pub mod block;
 mod virtqueue;
 pub use virtqueue::{Completion, MAX_TRACKED_DESCRIPTORS, VirtQueue};
 

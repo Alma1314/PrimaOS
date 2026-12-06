@@ -13,6 +13,9 @@ service-group = []
 pci-probe = []
 # DRV-3a：独立设备测试调用内的最小 virtio-blk 只读探针（专用 test-blk 构建）。
 blk-probe = []
+# FS-R3: real-disk Store and independent BETA block service.
+disk-store = []
+disk-test = ["disk-store", "prima-redoxfs/fault-probe"]
 
 # P2b-4：代理场景的原生/POSIX ABI 客户端（直接文件会话读取 Store 根）。
 [[bin]]

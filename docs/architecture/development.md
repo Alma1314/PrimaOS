@@ -4,7 +4,7 @@ kind: guide
 authority: operational
 status: maintained
 lifecycle: current
-updated: 2026-12-04
+updated: 2026-12-07
 ---
 
 # 开发、构建与验证手册
@@ -27,6 +27,8 @@ musl 快照不入 Git。身份、commit、校验值及获取说明见[musl 锁�
 | `cargo xtask lint` | fmt、Clippy、裸机编译、内核零 unsafe | [lint.rs](../../xtask/src/lint.rs) 定义的规则 |
 | `cargo xtask build` | 构建 boot images/ramdisk | 镜像可生成；不能据此声称已运行 |
 | `cargo xtask run` | 交互 BIOS QEMU | 人工观察；不替代自动断言 |
+| `cargo run -p xtask --features disk-store -- run-storage <raw image>` | 真实盘 Store + BETA 独立块服务 | 仅接入已存在的独立普通文件，不自动格式化；用 prima-redoxfs-image 显式 create-rootfs |
+| `cargo run -p xtask --features disk-test -- test-storage` | 两轮真实盘跨启动、提交窗口、坏盘/只读拒绝 | 独立设备矩阵，不计作默认 72 轮；见 [FS-R3 契约](../superpowers/specs/2026-12-06-redoxfs-block-persistence.md) |
 | `cargo xtask test-musl --host-only` | C 适配层、取消点汇编、构建护栏与 Linux F1 参考 | 不运行 QEMU、不重建 sysroot，适合快速迭代 |
 | `cargo xtask test-musl` | 上述检查 + F1/W4 各双轮 BIOS | 共享原有 30 秒门限、trace、容量和清理断言 |
 | `PRIMA_WINPE_PROBE=1 cargo run -p xtask --features windows-pe-probe -- test-winpe` | PE ring3 原型的两次 QEMU 见证 | 真实 DLL 导出与转发链见 [WIN-M3 部分报告](../superpowers/reports/2026-11-27-windows-m3-loader-runtime.md)；不代表完整 Win32/CRT 或 Windows 参考差分 |

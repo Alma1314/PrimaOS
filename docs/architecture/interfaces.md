@@ -4,7 +4,7 @@ kind: reference
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-10-27
+updated: 2026-12-07
 ---
 
 # 接口、号段与版本边界
@@ -91,3 +91,11 @@ C personality将4映射SIGBUS；原生info.kind8表示对齐类别，未新增sy
 构建按所选程序声明检查；C exec在根替换/CLOEXEC前拒绝不匹配，crt强依赖`prima_libc_contract_v1_0`。
 `prima_libc.map`提供PRIMA_LIBC_1_0静态输出可见性策略，不建立动态GNU符号版本解析。
 逐Linux入口与非分派符号见[当前台账](../superpowers/compat/stage5-working-api.md)；note不提供能力授权或内核persona。
+
+## FS-R3 用户态块通道与定向交接
+
+[FS-R3 / DRV-4 契约](../superpowers/specs/2026-12-06-redoxfs-block-persistence.md)定义
+0xBD10–0xBD12 的连接/请求服务 tag，以及 SYS_YIELD=8 的显式 YIELD_TO_MODE。
+后者由 TaskSend 能力授权向同 CPU Ready 对端交接；未声明模式的旧调用不解释寄存器
+余值，不分配新号。定义见 prima-abi::syscall::YIELD_TO_MODE，封装为 Runtime::yield_to。
+共享缓冲不是设备 DMA，完整持久化与失败边界读契约及报告，不从该模式推导全局抢占。

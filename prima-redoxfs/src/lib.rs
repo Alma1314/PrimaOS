@@ -7,6 +7,7 @@ pub mod guest;
 pub mod heap;
 pub mod memory;
 mod nodes;
+pub mod remote;
 #[cfg(all(feature = "host", not(target_os = "none")))]
 #[doc(hidden)]
 pub mod test_support;
@@ -73,6 +74,9 @@ impl<D: Disk> Disk for ExactDisk<D> {
             return Err(Error::new(error::EIO));
         }
         Ok(count)
+    }
+    fn sync(&mut self) -> syscall::Result<()> {
+        self.disk.sync()
     }
     fn size(&mut self) -> syscall::Result<u64> {
         Ok(self.size)
@@ -202,6 +206,11 @@ pub fn inspect_headers<D: Disk>(disk: &mut D) -> Result<Header, VfsError> {
 }
 
 impl<D: Disk> RedoxBackend<D> {
+    #[cfg(feature = "fault-probe")]
+    pub fn disk_mut_for_probe(&mut self) -> &mut D {
+        &mut self.fs.disk.disk
+    }
+
     pub fn disk(&self) -> &D {
         &self.fs.disk.disk
     }
@@ -256,6 +265,18 @@ impl<D: Disk> RedoxBackend<D> {
 
     pub fn root(&self) -> FileObjectId {
         FileObjectId::new(self.instance, BackendObjectId::new(1))
+    }
+
+    /// Persist prior successful operations; an uncertain barrier poisons this instance.
+    pub fn sync(&mut self) -> Result<(), VfsError> {
+        if self.failed {
+            return Err(VfsError::Io);
+        }
+        if let Err(error) = self.fs.disk.sync() {
+            self.failed = true;
+            return Err(map_error(error));
+        }
+        Ok(())
     }
 
     pub fn failed(&self) -> bool {

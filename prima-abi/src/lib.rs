@@ -150,6 +150,9 @@ pub mod trace {
 /// 常量与 [`NUMBERS`] 由同一个宏 [`syscall_numbers!`] 生成，因此不存在"改了常量忘了改
 /// 台账"的漂移；`lib.rs` 末尾的冻结测试再把这 71 项逐号钉死，任何重编号都会失败。
 pub mod syscall {
+    /// Explicit optional mode of SYS_YIELD; legacy register residues stay ignored.
+    pub const YIELD_TO_MODE: u64 = 0x5052_494D_4159_4C44;
+
     /// 声明一个调用号常量，同时生成 [`NUMBERS`] 台账。
     ///
     /// 接受 `NAME = NUMBER,` 序列（可带 `///` 文档），声明顺序必须按号升序；

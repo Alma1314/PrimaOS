@@ -36,6 +36,11 @@ impl Disk for DiskMemory {
         Ok(buffer.len())
     }
 
+    // Explicit volatile-memory barrier; no persistent-media claim.
+    fn sync(&mut self) -> Result<()> {
+        Ok(())
+    }
+
     fn size(&mut self) -> Result<u64> {
         Ok(self.data.len() as u64)
     }

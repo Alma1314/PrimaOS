@@ -109,6 +109,15 @@ impl<T: SyscallTransport> Runtime<T> {
         self.call_unit(syscall::YIELD, [0; 6])
     }
 
+    /// Hand the current CPU to a Ready peer authorized by a held TaskSend cap.
+    /// Returns Again for a peer that cannot run here; legacy yield is unchanged.
+    pub fn yield_to(&self, peer: Capability) -> Result<()> {
+        self.call_unit(
+            syscall::YIELD,
+            [peer.as_raw(), prima_abi::syscall::YIELD_TO_MODE, 0, 0, 0, 0],
+        )
+    }
+
     /// 设置当前 Task 的 `%fs` 基址（M2/T-MUSL-02）。
     ///
     /// 基址必须是用户态低半区规范地址；切换任务时调度器恢复各任务自己的值。
@@ -140,4 +149,35 @@ pub enum TimerCancelOutcome {
     Cancelled,
     AlreadyFired,
     AlreadyCancelled,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::cell::Cell;
+    struct YieldTransport(Cell<u8>);
+    impl SyscallTransport for YieldTransport {
+        fn invoke(&self, number: u64, args: [u64; 6]) -> core::result::Result<u64, TransportError> {
+            assert_eq!(number, syscall::YIELD);
+            let n = self.0.get();
+            assert_eq!(
+                args,
+                if n == 0 {
+                    [0; 6]
+                } else {
+                    [0x1_0000_0042, prima_abi::syscall::YIELD_TO_MODE, 0, 0, 0, 0]
+                }
+            );
+            self.0.set(n + 1);
+            Ok(0)
+        }
+    }
+    #[test]
+    fn directed_yield_is_opt_in_and_legacy_register_arguments_stay_zero() {
+        let rt = Runtime::new(YieldTransport(Cell::new(0)));
+        rt.yield_task().unwrap();
+        rt.yield_to(Capability::from_raw(0x1_0000_0042).unwrap())
+            .unwrap();
+        assert_eq!(rt.into_transport().0.get(), 2);
+    }
 }

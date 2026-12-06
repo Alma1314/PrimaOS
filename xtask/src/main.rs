@@ -392,6 +392,26 @@ fn run() -> Result<(), String> {
             Ok(())
         }
         // DRV-3a：独立设备测试调用，virtio-blk + 16 MiB 已知模式数据盘。
+        "run-storage" => {
+            let [disk] = rest.as_slice() else {
+                return Err("usage: run-storage EXISTING_RAW_DATA_IMAGE".to_owned());
+            };
+            if !cfg!(feature = "disk-store") || cfg!(feature = "disk-test") {
+                return Err(
+                    "run-storage requires --features disk-store without disk-test".to_owned(),
+                );
+            }
+            let images = build_and_report()?;
+            qemu::run_bios_storage(&images.bios, std::path::Path::new(disk))
+        }
+        "test-storage" => {
+            require_no_args(&rest)?;
+            if !cfg!(feature = "disk-test") {
+                return Err("test-storage requires --features disk-test".to_owned());
+            }
+            let images = build_and_report()?;
+            qemu::test_storage(&images.bios)
+        }
         "test-blk" => {
             require_no_args(&rest)?;
             if !cfg!(feature = "blk-probe") {
@@ -1026,7 +1046,7 @@ fn require_no_args(args: &[String]) -> Result<(), String> {
 }
 
 fn usage() -> String {
-    "usage: cargo xtask <build|run|test|test-domains|test-smp|test-smp-ap|test-gs|test-gs3|test-ipi|test-tlb|test-entry|test-sched|test-winpe|test-vfs|test-process|test-async|test-pci|test-rust|test-tty|test-net|test-musl|compat|linux-trace|lint|tcb>\n\
+    "usage: cargo xtask <build|run|test|test-domains|test-smp|test-smp-ap|test-gs|test-gs3|test-ipi|test-tlb|test-entry|test-sched|test-winpe|test-vfs|test-process|test-async|test-pci|run-storage|test-storage|test-rust|test-tty|test-net|test-musl|compat|linux-trace|lint|tcb>\n\
      \x20      cargo run -p xtask --features smp-probe -- test-smp\n\
      \x20      cargo run -p xtask --features smp-ap -- test-smp-ap\n\
      \x20      cargo run -p xtask --features gs-probe -- test-gs\n\

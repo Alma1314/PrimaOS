@@ -106,6 +106,11 @@ impl Disk for CompactDisk {
         }
         Ok(data.len())
     }
+    // Explicit volatile-memory barrier; no persistent-media claim.
+    fn sync(&mut self) -> Result<()> {
+        Ok(())
+    }
+
     fn size(&mut self) -> Result<u64> {
         Ok(VOLUME_BYTES as u64)
     }
@@ -121,6 +126,11 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> Disk for MemoryDisk<B> {
         self.0.as_mut()[range].copy_from_slice(data);
         Ok(data.len())
     }
+    // Explicit volatile-memory barrier; no persistent-media claim.
+    fn sync(&mut self) -> Result<()> {
+        Ok(())
+    }
+
     fn size(&mut self) -> Result<u64> {
         Ok(self.0.as_ref().len() as u64)
     }

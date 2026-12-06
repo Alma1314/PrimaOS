@@ -2,6 +2,10 @@
 #![forbid(unsafe_code)]
 
 //! 原生服务的可 host 验证逻辑；ring3 入口与 I/O 留在各二进制中。
+#[cfg(feature = "disk-store")]
+pub mod disk_service;
+#[cfg(feature = "disk-test")]
+pub mod disk_witness;
 pub mod staging;
 pub mod startup;
 

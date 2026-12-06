@@ -4,10 +4,12 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-12-04
+updated: 2026-12-07
 ---
 
 # Plans 索引
+
+[RedoxFS 真实盘闭环](2026-12-06-redoxfs-block-persistence.md)
 
 按任务选择：[跨层设计与资源](../../architecture/topics/resources.md) · [组件恢复](../../architecture/topics/recovery.md) · [设备与驱动](../../architecture/topics/devices.md)。
 Windows 的 [M0–M10 计划](2026-10-31-windows-libos-roadmap.md)与[后续扩展路线](../specs/2026-12-01-native-windows-libos-expansion.md)分别阅读，门禁及当前实现以原契约和阶段跟踪为准。

@@ -608,6 +608,8 @@ pub extern "C" fn _start(
     // SPEC-106：三个基础服务的存在标记与路由探针应答。
     let mut marker: [u64; SERVICES] = [0; SERVICES];
     let mut probe_sent = false;
+    #[cfg(feature = "disk-store")]
+    let mut disk_connected = false;
     // SPEC-114：用户态驱动的受控 I/O 握手是否已发起。
     let mut driver_sent = false;
     // SPEC-110：每个基础服务已收到的应答条数（0..3）与**已答完 3 条**的服务数。
@@ -1627,7 +1629,35 @@ pub extern "C" fn _start(
 
         // ⑤' SPEC-106/110：三个基础服务都已注册即各发**定序三条**请求（推进 A、推进 B、查询，
         // 只发一次）。同一发送者保序，故服务按推进→推进→查询处理，应答依序落位各自的状态槽。
+        #[cfg(feature = "disk-store")]
+        if !disk_connected
+            && beta_done
+            && let (Some(beta), Some(store)) = (registry[1], registry[STORE_SLOT])
+            && let (Some(beta_root), Some(store_root)) = (domain_managers[1], store_manager)
+            && let Ok(reply) = runtime.cap_derive(store_root, TASK_SEND_RIGHTS)
+            && let Ok(send) = runtime.cap_derive(beta_root, TASK_SEND_RIGHTS)
+            && let Ok(buffer) = runtime.memseg_create(2, RW_DERIVE)
+            && let Ok(copy) = runtime.cap_derive(buffer, RW_DERIVE)
+        {
+            #[cfg(feature = "disk-test")]
+            prima_user::disk_witness::diagnostic(10);
+            use prima_runtime::device::block::{ATTACH, CONNECT};
+            let _ = runtime.send(
+                TaskId::from_raw(beta.id as u32),
+                beta.authority,
+                CONNECT | store.id,
+                &[buffer, reply],
+            );
+            let _ = runtime.send(
+                TaskId::from_raw(store.id as u32),
+                store.authority,
+                ATTACH | beta.id,
+                &[send, copy],
+            );
+            disk_connected = true;
+        }
         if !probe_sent
+            && (!cfg!(feature = "disk-store") || beta_done)
             && registry[BASE_FIRST].is_some()
             && registry[BASE_FIRST + 1].is_some()
             && registry[BASE_FIRST + 2].is_some()

@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-06
+updated: 2026-12-07
 ---
 
 # LibOS 布局、personality 边界与验证入口
@@ -64,6 +64,12 @@ M0/M4 门禁、D4 与 GS 运行期要求保持；具体设计尚待逐片冻结�
 缓冲、输入、剪贴板/文件交换、配额和故障边界须分别冻结；Windows 图形和 Xwayland 独立验收。
 提案 §3.1–3.4 说明如何参考 FlowOS 的统一启动、应用目录和运行环境组织；成熟 Linux 组件仍需独立移植/兼容评估。
 该提案尚未批准或实现，不改变阶段 7；阶段 8/9 归属只是建议，现有 PE/Linux 证据不覆盖 GUI。
+
+[FS-R3 / DRV-4 真实盘契约](../../superpowers/specs/2026-12-06-redoxfs-block-persistence.md)
+与[实施报告](../../superpowers/reports/2026-12-06-redoxfs-block-persistence.md)接续 RAM 替换：
+`disk-store` 下 Store 经独立 BETA 块服务访问 virtio-blk，数据与提交头分别同步；
+`disk-test` 提供跨 QEMU 启动、提交窗口与只读/坏盘负例。默认 RAM、专用真实盘和
+完整 personality/profile 验收分别解释，进度只查阶段跟踪。
 
 ## crate 与资产归属
 

@@ -72,6 +72,10 @@ impl Disk for DiskFile {
         self.file.write_at(buffer, block * BLOCK_SIZE).or_eio()
     }
 
+    fn sync(&mut self) -> Result<()> {
+        self.file.sync_data().or_eio()
+    }
+
     fn size(&mut self) -> Result<u64> {
         self.file.seek(SeekFrom::End(0)).or_eio()
     }

@@ -36,6 +36,12 @@ pub trait Disk {
     /// Unsafe to discourage use, use filesystem wrappers instead
     unsafe fn write_at(&mut self, block: u64, buffer: &[u8]) -> Result<usize>;
 
+    /// Persist all prior writes. Adapters must explicitly supply this contract;
+    /// generic Read/Write::flush is not a persistence barrier.
+    fn sync(&mut self) -> Result<()> {
+        Err(syscall::error::Error::new(syscall::error::EOPNOTSUPP))
+    }
+
     /// Get size of disk in bytes
     fn size(&mut self) -> Result<u64>;
 }

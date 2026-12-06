@@ -1731,6 +1731,129 @@ fn with_output(error: String, output: &CapturedOutput) -> String {
     )
 }
 
+/// FS-R3: keep the same data file across independent QEMU processes.
+#[cfg(feature = "disk-test")]
+fn storage_boot(image: &Path, disk: &Path, read_only: bool) -> Result<String, String> {
+    let args = storage_args(image, disk, read_only)?;
+    let output = run_captured_with(args, TEST_TIMEOUT)?;
+    std::fs::write(disk.with_extension("log"), &output.stdout).map_err(|e| e.to_string())?;
+    validate_exit_code(output.status.code(), SUCCESS_EXIT_CODE)
+        .map_err(|e| with_output(e, &output))?;
+    Ok(output.stdout)
+}
+
+pub(crate) fn test_storage(image: &Path) -> Result<(), String> {
+    #[cfg(not(feature = "disk-test"))]
+    {
+        let _ = image;
+        Err("test-storage requires --features disk-test".to_owned())
+    }
+    #[cfg(feature = "disk-test")]
+    {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .join("target/prima-os/storage");
+        std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+        for round in 1..=2 {
+            for mode in 0..=4u8 {
+                let disk = root.join(format!("disk-{round}-{mode}.img"));
+                let seed = prima_initgen::rootfs::disk_test_image(mode)
+                    .map_err(|e| format!("seed: {e:?}"))?;
+                std::fs::write(&disk, &seed).map_err(|e| e.to_string())?;
+                for boot in 1..=2 {
+                    let output = storage_boot(image, &disk, false)?;
+                    std::fs::write(
+                        root.join(format!("disk-{round}-{mode}-{boot}.log")),
+                        &output,
+                    )
+                    .map_err(|e| e.to_string())?;
+                    let expected = match (mode, boot) {
+                        (0, 1) => "FSR3|write=1;bytes=8193;sync=1".to_owned(),
+                        (0, _) => "FSR3|reopen=1;bytes=8193;rename=1;mode=1".to_owned(),
+                        (_, 1) => format!("FSR3|cut={mode}"),
+                        _ => "FSR3|recover=1;consistent=1".to_owned(),
+                    };
+                    let lines: Vec<_> = output.lines().filter(|s| s.starts_with("FSR3|")).collect();
+                    if lines != [expected.as_str()] {
+                        return Err(format!(
+                            "storage round={round} mode={mode} boot={boot}: expected {expected}, got {lines:?}"
+                        ));
+                    }
+                    println!("PASS storage round={round} mode={mode} boot={boot}: {expected}");
+                }
+            }
+            for (label, bytes, read_only) in [
+                ("invalid", vec![0; 16 * 1024 * 1024], false),
+                (
+                    "readonly",
+                    prima_initgen::rootfs::disk_test_image(0)
+                        .map_err(|e| format!("seed: {e:?}"))?,
+                    true,
+                ),
+            ] {
+                let disk = root.join(format!("{label}-{round}.img"));
+                std::fs::write(&disk, &bytes).map_err(|e| e.to_string())?;
+                let output = storage_boot(image, &disk, read_only)?;
+                // RedoxFS mount cleanup can need a write, so RO may reject
+                // before a writable instance is published.
+                let expected = "FSR3|mount_error=1";
+                if !output.lines().any(|s| s == expected)
+                    || (read_only && !output.contains("FSR3DIAG|readonly=1"))
+                    || std::fs::read(&disk).map_err(|e| e.to_string())? != bytes
+                {
+                    return Err(format!(
+                        "{label} did not reject without modifying the disk: {output}"
+                    ));
+                }
+                println!("PASS storage round={round} {label}: unchanged=1");
+            }
+        }
+        Ok(())
+    }
+}
+
+fn storage_args(image: &Path, disk: &Path, read_only: bool) -> Result<Vec<OsString>, String> {
+    let disk = std::fs::canonicalize(disk).map_err(|e| format!("data image: {e}"))?;
+    if !disk.is_file()
+        || disk == std::fs::canonicalize(image).map_err(|e| e.to_string())?
+        || disk.to_string_lossy().contains(',')
+    {
+        return Err(
+            "data image must be a separate regular file with no comma in its path".to_owned(),
+        );
+    }
+    let mut args = qemu_args(image);
+    let index = args
+        .iter()
+        .position(|argument| argument == "-drive")
+        .ok_or("missing boot drive")?;
+    args.splice(
+        index..index,
+        [
+            OsString::from("-drive"),
+            OsString::from(format!(
+                "id=data0,if=none,format=raw,cache=none,readonly={},file={}",
+                if read_only { "on" } else { "off" },
+                disk.display()
+            )),
+            OsString::from("-device"),
+            OsString::from(
+                "virtio-blk-pci,id=blk0,drive=data0,addr=04.0,disable-legacy=on,queue-size=128",
+            ),
+        ],
+    );
+    Ok(args)
+}
+
+pub(crate) fn run_bios_storage(image: &Path, disk: &Path) -> Result<(), String> {
+    let status = Command::new(locate_qemu()?)
+        .args(storage_args(image, disk, false)?)
+        .status()
+        .map_err(|e| format!("storage QEMU: {e}"))?;
+    validate_exit_code(status.code(), SUCCESS_EXIT_CODE)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{

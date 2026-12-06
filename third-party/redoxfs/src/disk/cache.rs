@@ -104,6 +104,10 @@ impl<T: Disk> Disk for DiskCache<T> {
         Ok(written)
     }
 
+    fn sync(&mut self) -> Result<()> {
+        self.inner.sync()
+    }
+
     fn size(&mut self) -> Result<u64> {
         self.inner.size()
     }

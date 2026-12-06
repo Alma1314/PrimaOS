@@ -4,10 +4,12 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-12-06
+updated: 2026-12-07
 ---
 
 # Reports 索引
+
+[FS-R3 / DRV-4 真实盘持久化与跨启动](2026-12-06-redoxfs-block-persistence.md)
 
 本页按主题导航，不复制各报告的测试计数或“待完成”快照。**当前状态只查[阶段跟踪](../../../Prima%20OS%20实现阶段.md)**；报告按其版本、失败、后继关系和未覆盖项解释，新日期不自动取代旧结论。历史 P2/P3/Windows/SMP 逐片报告应连读至后继，不将中间待办当作当前状态。
 

@@ -47,6 +47,11 @@ impl Disk for DiskSparse {
         Ok(count)
     }
 
+    fn sync(&mut self) -> Result<()> {
+        try_disk!(self.file.sync_data());
+        Ok(())
+    }
+
     fn size(&mut self) -> Result<u64> {
         Ok(self.max_size)
     }

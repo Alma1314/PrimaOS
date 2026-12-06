@@ -59,6 +59,9 @@ pub extern "C" fn _start(
     let runtime = Runtime::x86_64();
     let mut domains = prima_user::domain_probe::Client::default();
     let peer = TaskId::from_raw(peer_raw as u32);
+    #[cfg(feature = "disk-store")]
+    let mut disk_server =
+        prima_user::disk_service::Server::new(runtime.task_cookie(peer).unwrap_or(0));
     // DG-7-1b：专用构建在握手前做一次真实 PCI 枚举（结果写到 COM1）。
     // 放在 BETA 而非首个服务映像：平台自毁夹具要求首个服务 ELF 在
     // `TASK4_CODE_OFFSET` 保留一个未被 PT_LOAD 覆盖的洞。
@@ -95,6 +98,10 @@ pub extern "C" fn _start(
             let Ok(message) = runtime.receive() else {
                 break;
             };
+            #[cfg(feature = "disk-store")]
+            if disk_server.handle(&runtime, peer, message) {
+                continue;
+            }
             if domains.handle(&runtime, self_cap, peer, send_cap, message) {
                 continue;
             }
@@ -148,6 +155,10 @@ pub extern "C" fn _start(
             Capability::from_raw(self_cap_raw),
             Capability::from_raw(send_cap_raw),
         ) {
+            #[cfg(feature = "disk-store")]
+            if disk_server.handle(&runtime, peer, message) {
+                continue;
+            }
             domains.handle(&runtime, self_cap, peer, send_cap, message);
         }
     }

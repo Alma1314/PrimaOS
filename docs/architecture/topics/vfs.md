@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-06
+updated: 2026-12-07
 ---
 
 # 用户态 VFS、文件描述符与路径
@@ -48,6 +48,12 @@ RedoxFS 并删除 PVFS；guest 卷逐块压缩驻内存，暂存映射在挂载�
 bulk STAT64 保留 u64；不能外推为完整大文件 POSIX 兼容。
 
 文件请求去重、WAL 和重启边界见 [recovery](recovery.md)；设备授权与块服务前置见 [devices](devices.md)。
+
+[FS-R3 / DRV-4 真实盘契约](../../superpowers/specs/2026-12-06-redoxfs-block-persistence.md)
+与[实施报告](../../superpowers/reports/2026-12-06-redoxfs-block-persistence.md)接续 RAM 替换：
+`disk-store` 下 Store 经独立 BETA 块服务访问 virtio-blk，数据与提交头分别同步；
+`disk-test` 提供跨 QEMU 启动、提交窗口与只读/坏盘负例。默认 RAM、专用真实盘和
+完整 personality/profile 验收分别解释，进度只查阶段跟踪。
 
 ## 契约、计划与证据入口
 

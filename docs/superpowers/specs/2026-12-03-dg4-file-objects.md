@@ -4,7 +4,7 @@ kind: specification
 authority: scoped-design-contract
 status: implemented-with-limits
 lifecycle: current
-updated: 2026-12-04
+updated: 2026-12-07
 ---
 
 # DG-4-0：文件对象身份、实例寿命、打开引用与最小后端接口
@@ -177,3 +177,11 @@ OFD 分离的 host 实现；块提交与持久化仍待 FS-R3/DRV-4。不勾选 
 fork 共享 OFD 并复制局部号，父关闭/复用不改变子引用。对象身份与实例 epoch
 已由 [DG-4-1](../reports/2026-12-04-dg4-file-object-identity.md) 落地；本节的
 配额/句柄后继与之一并生效，但 RedoxFS 接线、块提交与持久化仍未完成。
+
+## 2026-12-06 后继：FS-R3 / DRV-4
+
+[真实盘契约](2026-12-06-redoxfs-block-persistence.md)冻结用户态块通道、数据/提交头双
+屏障和失败实例处理，明确修订本文件操作表对介质错误的无副作用承诺；参数与权限预检
+仍无副作用。[实施证据](../reports/2026-12-06-redoxfs-block-persistence.md)按独立真实盘
+配置、host 故障模型与默认回归分别解释，不以 RAM 或宿主文件同步代替 T_FLUSH。
+本文件先前“未冻结/未实现”描述保留为当时切片的输入。

@@ -43,6 +43,11 @@ impl Disk for Memory {
             .copy_from_slice(data);
         Ok(data.len())
     }
+    // Explicit volatile-memory barrier; no persistent-media claim.
+    fn sync(&mut self) -> Result<()> {
+        Ok(())
+    }
+
     fn size(&mut self) -> Result<u64> {
         Ok(self.0.borrow().0.len() as u64)
     }
@@ -231,6 +236,11 @@ impl Disk for ShortRead {
     unsafe fn write_at(&mut self, _: u64, _: &[u8]) -> Result<usize> {
         panic!("short read must never lead to writes")
     }
+    // Explicit volatile-memory barrier; no persistent-media claim.
+    fn sync(&mut self) -> Result<()> {
+        Ok(())
+    }
+
     fn size(&mut self) -> Result<u64> {
         self.0.size()
     }
@@ -371,6 +381,11 @@ impl Disk for FailAfterCommit {
         }
         Ok(count)
     }
+    // Explicit volatile-memory barrier; no persistent-media claim.
+    fn sync(&mut self) -> Result<()> {
+        Ok(())
+    }
+
     fn size(&mut self) -> Result<u64> {
         self.disk.size()
     }
@@ -422,6 +437,11 @@ impl Disk for ShortWrite {
         // Safety: writing a prefix stays within the original checked range.
         unsafe { self.0.write_at(block, data) }
     }
+    // Explicit volatile-memory barrier; no persistent-media claim.
+    fn sync(&mut self) -> Result<()> {
+        Ok(())
+    }
+
     fn size(&mut self) -> Result<u64> {
         self.0.size()
     }

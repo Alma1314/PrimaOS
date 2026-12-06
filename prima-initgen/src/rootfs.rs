@@ -7,7 +7,11 @@ use prima_redoxfs::{
 use prima_runtime::vfs::{self, InstanceEpoch, VfsError};
 
 pub fn image(linux_fixture: bool) -> Result<Vec<u8>, VfsError> {
-    let mut bytes = vec![0; VOLUME_BYTES];
+    image_with_size(linux_fixture, VOLUME_BYTES)
+}
+
+pub fn image_with_size(linux_fixture: bool, capacity: usize) -> Result<Vec<u8>, VfsError> {
+    let mut bytes = vec![0; capacity];
     {
         let mut backend = RedoxBackend::create(MemoryDisk(bytes.as_mut_slice()), InstanceEpoch(1))?;
         vfs::populate_root(&mut backend)?;
@@ -77,4 +81,15 @@ mod tests {
             assert!(prima_redoxfs::memory::load_seed(&seed[..seed.len() / 2], &mut bytes).is_err());
         }
     }
+}
+
+/// Explicit disposable raw-disk fixture; mode is read by the disk-test Store.
+pub fn disk_test_image(mode: u8) -> Result<Vec<u8>, VfsError> {
+    let mut bytes = image_with_size(false, 16 * 1024 * 1024)?;
+    let mut fs = RedoxBackend::open(MemoryDisk(bytes.as_mut_slice()), InstanceEpoch(2))?;
+    let file = fs.create_file(fs.root(), b"fsr3-mode", 0o600)?;
+    use prima_runtime::vfs::FileBackend;
+    fs.write(file, 0, &[mode])?;
+    drop(fs);
+    Ok(bytes)
 }
