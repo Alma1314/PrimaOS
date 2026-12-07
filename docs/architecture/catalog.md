@@ -638,7 +638,7 @@
 | [DG-7-1c：MMIO 窗口授权与受限映射](../superpowers/specs/2026-12-05-dg7-mmio-authorization.md) | current | `docs/superpowers/specs/2026-12-05-dg7-mmio-authorization.md` |
 | [DRV-3c/d：virtio-blk 故障矩阵、IRQ 有界唤醒与多请求归属契约](../superpowers/specs/2026-12-05-drv3-matrix-contract.md) | current | `docs/superpowers/specs/2026-12-05-drv3-matrix-contract.md` |
 | [7-0 G6 门槛冻结协议（数值待定）](../superpowers/specs/2026-12-05-stage7-g6-freeze-protocol.md) | current | `docs/superpowers/specs/2026-12-05-stage7-g6-freeze-protocol.md` |
-| [Redox 工程资产复用评估](../superpowers/specs/2026-12-06-redox-engineering-adoption.md) | current | `docs/superpowers/specs/2026-12-06-redox-engineering-adoption.md` |
+| [Redox 工程资产与架构借鉴评估](../superpowers/specs/2026-12-06-redox-engineering-adoption.md) | current | `docs/superpowers/specs/2026-12-06-redox-engineering-adoption.md` |
 | [FS-R3 / DRV-4：RedoxFS 用户态块服务与持久化](../superpowers/specs/2026-12-06-redoxfs-block-persistence.md) | current | `docs/superpowers/specs/2026-12-06-redoxfs-block-persistence.md` |
 
 ## template（4）

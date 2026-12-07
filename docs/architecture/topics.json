@@ -564,6 +564,7 @@
       "DRV-0"
     ],
     "sources": [
+      "docs/superpowers/specs/2026-12-06-redox-engineering-adoption.md",
       "docs/superpowers/specs/2026-10-31-stage7-scope-decisions.md",
       "Prima OS.md",
       "docs/superpowers/specs/2026-09-25-stage4-runtime-api-design.md",
@@ -1353,6 +1354,7 @@
       "网卡"
     ],
     "sources": [
+      "docs/superpowers/specs/2026-12-06-redox-engineering-adoption.md",
       "docs/superpowers/specs/2026-12-06-redoxfs-block-persistence.md",
       "docs/superpowers/reports/2026-12-06-redoxfs-block-persistence.md",
       "docs/superpowers/plans/2026-12-06-redoxfs-block-persistence.md",

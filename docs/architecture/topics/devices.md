@@ -19,6 +19,8 @@ PCI/BAR 解析是否授予硬件访问？MMIO、IRQ、DMA 和队列由谁拥有�
 
 ## 契约、计划与证据入口
 
+[Redox 架构借鉴候选](../../superpowers/specs/2026-12-06-redox-engineering-adoption.md)说明设备管理与具体驱动的分工、设备类别接口及实施触发；仍为提案，已有授权与回收边界以下列契约为准。
+
 | 阅读顺序 | 来源 | 作用 |
 |---|---|---|
 | 1 | [阶段 7 范围裁决](../../superpowers/specs/2026-10-31-stage7-scope-decisions.md)、[用户态驱动计划](../../superpowers/plans/2026-12-01-user-drivers-roadmap.md) | 正式范围与 DRV-0–8 依赖；产品任务另查[可用性计划](../../superpowers/plans/2026-12-01-usable-system-roadmap.md) |
