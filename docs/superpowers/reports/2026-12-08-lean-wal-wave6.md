@@ -18,8 +18,14 @@ host 的请求表不是无序表，而是固定数组 `entries: [Option<Entry>; 
 分配器；`find`/`slot` 返回**第一个**匹配下标；`acknowledge` 原地清空匹配槽
 （`*entry = None`）而不移动任何表项。
 
-定理数由波次5 的 253 条增至 **325 条**（+72）。本波**新增槽模型并证明它与列表模型
+定理数由波次5 的 250 条增至 **322 条**（+72）。本波**新增槽模型并证明它与列表模型
 逐步一致**，因此不存在两份会漂移的语义。
+
+> 审计口径：首次提交时写作「325 条」，那是 `Checks/RecoveryWAL.lean` 的 `#print axioms`
+> **行数**——其中 4 条定理在波次3 与波次4 两个主题分组中各被审计一次，另有 1 条
+> `restoreView_other_cookie_kept` 漏审计。收尾时已补齐缺失项、删除重复项，现审计条目与
+> 定理声明**一一对应**（322 = 322），公理依赖结论不变。波次4/波次5 报告中的 216/253
+> 同为审计行数口径。
 
 ## 模型
 
@@ -96,8 +102,8 @@ elan run leanprover/lean4:v4.35.0 lake env lean Checks/RecoveryWAL.lean
   `lake env lean -j 1 -DautoImplicit=false -DwarningAsError=true Formal/RecoveryWAL.lean`
   与 `… Checks/RecoveryWAL.lean` 均 exit 0、**零错误零警告**。
 - `sorry` 计数：`Formal/RecoveryWAL.lean` 与 `Checks/RecoveryWAL.lean` 均为 0。
-- 公理审计（325 条）：29 条无公理、228 条仅 `propext`、68 条 `propext` +
-  `Quot.sound`；**无 `Classical.choice`、`sorryAx` 或 native 求值依赖**。
+- 公理审计（322 条，与定理声明一一对应）：29 条无公理、225 条仅 `propext`、68 条
+  `propext` + `Quot.sound`；**无 `Classical.choice`、`sorryAx` 或 native 求值依赖**。
 - 可执行锚印证槽布局：
   - `(toSlots []).length = 16`；`usedSlots (toSlots slotTable) = 16`；
     `hasFree = false`、`freeSlot = none`——16 条已满。

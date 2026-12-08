@@ -1156,8 +1156,16 @@ elan run leanprover/lean4:v4.35.0 lake env lean -j 1 \
   -DautoImplicit=false -DwarningAsError=true Checks/RecoveryWAL.lean
 ```
 
-公理依赖（325 条）：29 条无公理、228 条仅 `propext`、68 条 `propext` + `Quot.sound`；
+公理依赖（322 条，与 `Formal/RecoveryWAL.lean` 的 322 条定理声明一一对应）：
+29 条无公理、225 条仅 `propext`、68 条 `propext` + `Quot.sound`；
 **无 `Classical.choice`、`sorryAx` 或 native 求值依赖**；`sorry` 计数 0。
+
+审计口径修正（波次6 收尾）：首次提交时 `Checks/RecoveryWAL.lean` 有 325 行 `#print axioms`，
+其中 4 条（`reclaimOk_of_all_settled`、`reclaimOk_forbids_unsettled`、`maxSeq_ge_mem`、
+`resumeWatermark_gt_admitted`）在波次3 与波次4 两个主题分组中各出现一次，另有 1 条
+`restoreView_other_cookie_kept` 未被审计。已补齐缺失项并去掉重复项，现审计条目与定理
+声明一一对应、无重复无遗漏；公理依赖结论不变（仍只有 `propext`/`Quot.sound`）。
+波次4/波次5 报告中的 216/253 为当时的**审计行数**口径。
 
 边界：仍是**模型证据**而非精化证明。槽下标在服务 API 上不可观察，`SlotsAgree` 只约束
 「容量 + 每个 id 读到的表项」，**不声明**模型数组与 host 数组下标一一对应（模型表头插、

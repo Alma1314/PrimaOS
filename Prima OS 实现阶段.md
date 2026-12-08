@@ -50,7 +50,8 @@ updated: 2026-12-08
 （`applySlots_none_of_missing`、`applySlots_table_full`、`admitSlots_foldl_full`）。
 可执行锚点：16 条 `Admit` 填满数组、第 17 条使整段重放失败；回收后占用归零且
 `hasFree = true`。按项目选项（`autoImplicit=false`、`warningAsError=true`）单文件
-`-j 1` 检查零错误零警告，`sorry` 0，325 条公理审计仅 `propext`/`Quot.sound`，无
+`-j 1` 检查零错误零警告，`sorry` 0，322 条公理审计（与定理声明一一对应）仅
+`propext`/`Quot.sound`，无
 `Classical.choice`/native。沙箱线程配额下 `lake build` 会因 `failed to create thread`
 失败，等价验证用 `-j 1`。仍是模型证据而非精化证明；槽下标与 host 数组不声明一一对应
 （API 不可观察），`TableFull` 服务层传播、压实触发、确认槽表布局、溢出与真实掉电

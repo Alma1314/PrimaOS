@@ -91,6 +91,7 @@ open Formal.RecoveryWAL
 #print axioms Formal.RecoveryWAL.restoreView_of_scan
 #print axioms Formal.RecoveryWAL.restoreView_retired_identity
 #print axioms Formal.RecoveryWAL.restoreView_above
+#print axioms Formal.RecoveryWAL.restoreView_other_cookie_kept
 #print axioms Formal.RecoveryWAL.compactTarget_retired
 #print axioms Formal.RecoveryWAL.rebuild_append_ack
 #print axioms Formal.RecoveryWAL.effectsOf_append_ack
@@ -285,13 +286,9 @@ def settledLog : Log :=
 #print axioms Formal.RecoveryWAL.two_cookies_same_seq
 #print axioms Formal.RecoveryWAL.settle_one_cookie_keeps_other
 #print axioms Formal.RecoveryWAL.reclaimView_other_cookie
-#print axioms Formal.RecoveryWAL.reclaimOk_of_all_settled
-#print axioms Formal.RecoveryWAL.reclaimOk_forbids_unsettled
 #print axioms Formal.RecoveryWAL.ackPrecheck_ignores_other_cookie
 #print axioms Formal.RecoveryWAL.lookup_reclaimTable_other_cookie
 #print axioms Formal.RecoveryWAL.acknowledge_keeps_other_cookie
-#print axioms Formal.RecoveryWAL.maxSeq_ge_mem
-#print axioms Formal.RecoveryWAL.resumeWatermark_gt_admitted
 #print axioms Formal.RecoveryWAL.resumeWatermark_other_cookie
 #print axioms Formal.RecoveryWAL.ackOf_zero_cookie
 #print axioms Formal.RecoveryWAL.retired_of_below
