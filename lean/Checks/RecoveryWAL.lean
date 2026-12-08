@@ -323,3 +323,65 @@ def fullTable : Table := (List.range 16).map (fun i => (⟨9, i + 1⟩, Entry.ad
 -- Compaction writes each cookie's watermark.
 #eval (scanAcks (compactAcks baseLog 1 (fun c => if c = 5 then 3 else 0) [5])).map
   (fun a => (a 5, a 2))
+
+-- Wave 5: settlement fidelity, explicit Unknown replay and orphan fail-closed.
+#print axioms Formal.RecoveryWAL.settle_query_from_admitted
+#print axioms Formal.RecoveryWAL.settle_query_from_effected
+#print axioms Formal.RecoveryWAL.markDone_keeps_done
+#print axioms Formal.RecoveryWAL.markUnknown_keeps_done
+#print axioms Formal.RecoveryWAL.rebuild_unknown_query
+#print axioms Formal.RecoveryWAL.unknown_requires_effect
+#print axioms Formal.RecoveryWAL.settle_after_unknown
+#print axioms Formal.RecoveryWAL.unknown_keeps_effects
+#print axioms Formal.RecoveryWAL.foldl_stepChecked_none
+#print axioms Formal.RecoveryWAL.foldl_stepChecked
+#print axioms Formal.RecoveryWAL.rebuildChecked_eq
+#print axioms Formal.RecoveryWAL.rebuildChecked_of_orphanFree
+#print axioms Formal.RecoveryWAL.rebuildChecked_none_of_orphan
+#print axioms Formal.RecoveryWAL.rebuildChecked_some_iff
+#print axioms Formal.RecoveryWAL.orphanFreeAux_append
+#print axioms Formal.RecoveryWAL.orphanFree_prefix
+#print axioms Formal.RecoveryWAL.orphanFree_durablePrefix
+#print axioms Formal.RecoveryWAL.rebuildChecked_durablePrefix
+#print axioms Formal.RecoveryWAL.orphanStep_false_of_missing
+#print axioms Formal.RecoveryWAL.rebuildChecked_none_of_unadmitted
+#print axioms Formal.RecoveryWAL.rebuildChecked_none_of_unadmitted_effect
+#print axioms Formal.RecoveryWAL.rebuildChecked_none_of_unadmitted_result
+#print axioms Formal.RecoveryWAL.rebuildChecked_crashPrefix
+#print axioms Formal.RecoveryWAL.restoreStrict_of_ok
+#print axioms Formal.RecoveryWAL.restoreStrict_scan_failure
+#print axioms Formal.RecoveryWAL.restoreStrict_none_of_orphan
+#print axioms Formal.RecoveryWAL.restoreStrict_none_of_unsettled
+#print axioms Formal.RecoveryWAL.restoreStrict_agrees_with_restoreChecked
+#print axioms Formal.RecoveryWAL.restoreStrict_implies_rebuildChecked
+#print axioms Formal.RecoveryWAL.restoreStrict_never_retires_unsettled
+#print axioms Formal.RecoveryWAL.instanceEpoch_append
+#print axioms Formal.RecoveryWAL.instanceEpoch_le_lastEpoch
+#print axioms Formal.RecoveryWAL.lastEpoch_le_of_bound
+#print axioms Formal.RecoveryWAL.lastEpoch_eq_instanceEpoch_of_dominated
+#print axioms Formal.RecoveryWAL.instanceEpoch_ignores_result
+#print axioms Formal.RecoveryWAL.open_floor_below_result_epoch
+#print axioms Formal.RecoveryWAL.instanceEpoch_append_instance
+-- Wave 5 executable anchors: settlement straight from Admitted.
+#eval query (rebuild [admitRecord 1 idA 1 7, resultRecord 1 idA 0 9]) idA
+#eval query (rebuild [admitRecord 1 idA 1 7, effectRecord 1 idA 42,
+  resultRecord 1 idA 0 9]) idA
+-- Explicit Unknown replays as unknown, never as complete.
+#eval query (rebuild [admitRecord 1 idA 1 7, effectRecord 1 idA 42,
+  unknownRecord 1 idA 5]) idA
+#eval query (rebuild [admitRecord 1 idA 1 7, unknownRecord 1 idA 5]) idA
+-- Orphan Effect/Result fails the checked rebuild closed.
+def orphanLog : Log := [effectRecord 1 idA 42]
+def orphanResultLog : Log := [admitRecord 1 idA 1 7, resultRecord 1 idB 0 9]
+#eval rebuildChecked orphanLog
+#eval rebuildChecked orphanResultLog
+#eval rebuildChecked settledLog
+#eval orphanFree settledLog
+#eval orphanFree orphanLog
+#eval (restoreStrict orphanLog).isSome
+#eval (restoreStrict settledLog).map (fun rv => viewQuery rv.table idA)
+-- previous_epoch comes from Instance records only.
+#eval instanceEpoch settledLog
+#eval lastEpoch settledLog
+#eval instanceEpoch (settledLog ++ [instanceRecord 4 3 0])
+#eval instanceEpoch (settledLog ++ [resultRecord 9 idA 0 9])

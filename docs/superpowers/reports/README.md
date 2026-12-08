@@ -24,6 +24,7 @@ updated: 2026-12-08
 
 ## 2026-12-08 形式化
 
+- [DG-5 WAL Lean 波次5：恢复期 fail-closed 与结算迁移对齐](2026-12-08-lean-wal-wave5.md)
 - [DG-5 WAL Lean 波次4：多 cookie 请求表键重构](2026-12-08-lean-wal-wave4.md)
 - [DG-5 WAL Lean 波次3：双 bank 控制块、恢复一致性与确认原子性](2026-12-08-lean-wal-wave3.md)
 

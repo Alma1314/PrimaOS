@@ -31,12 +31,19 @@ namespace RecoveryWAL
 /-! ## Durable records, append order and epochs -/
 
 /-- Record kinds mirror the DG-5-1 `kind` byte, with payload fields
-    abstracted to opaque naturals. -/
+    abstracted to opaque naturals.
+
+    `unknown` models the host's `WalPayload::Result` written with
+    `FLAG_UNKNOWN` by `RequestLog::unknown`: an explicit "the side effect may
+    or may not have happened" settlement.  It is a distinct kind here because
+    replaying it must leave the request queryable as `unknown`, never as
+    `complete`. -/
 inductive Kind where
   | launch (previous nextSeq : Nat)
   | admit (op argHash : Nat)
   | effect (payload : Nat)
   | result (status value : Nat)
+  | unknown (status : Nat)
   | ack (cookie nextSeq : Nat)
 deriving Repr, DecidableEq
 
@@ -309,21 +316,26 @@ theorem lookup_markUnknown_other (t : Table) (id other : ReqId) (epoch : Nat)
           simp [markUnknown, lookup, hk]
         · simp [markUnknown, lookup, hk, hko, ih]
 
-/-- Record a Result; an effected or explicitly unknown request settles to
-    `done`.  A done request is never rewritten. -/
+/-- Record a Result.  `RequestLog::complete` accepts an entry in state
+    `Admitted` **or** `EffectPending`, so an admitted request settles here
+    too; an explicitly unknown request settles as well.  A request that is
+    already `done` is never rewritten: the host API refuses a second result
+    with `Conflict`, and a completed request only serves queries. -/
 def markDone : Table → ReqId → Nat → Nat → Nat → Table
   | [], _, _, _, _ => []
   | (k, e) :: rest, id, epoch, status, value =>
       if k = id then
         match e with
+        | Entry.admitted _ => (k, Entry.done epoch status value) :: rest
         | Entry.effected _ => (k, Entry.done epoch status value) :: rest
         | Entry.unknown _ => (k, Entry.done epoch status value) :: rest
-        | _ => (k, e) :: rest
+        | Entry.done _ _ _ => (k, e) :: rest
       else (k, e) :: markDone rest id epoch status value
 
 theorem lookup_markDone_self (t : Table) (id : ReqId) (epoch status value : Nat) :
     lookup (markDone t id epoch status value) id =
       (match lookup t id with
+       | some (Entry.admitted _) => some (Entry.done epoch status value)
        | some (Entry.effected _) => some (Entry.done epoch status value)
        | some (Entry.unknown _) => some (Entry.done epoch status value)
        | other => other) := by
@@ -357,6 +369,7 @@ def stepTable (t : Table) (r : Record) : Table :=
   | Kind.admit _ _ => admitEntry t r.id r.epoch
   | Kind.effect _ => markEffected t r.id r.epoch
   | Kind.result status value => markDone t r.id r.epoch status value
+  | Kind.unknown _ => markUnknown t r.id r.epoch
   | Kind.ack _ _ => t
 
 /-- Rebuild the request table from a durable log. -/
@@ -411,6 +424,13 @@ theorem stepTable_preserves_done (t : Table) (r : Record)
       · subst hid
         rw [lookup_markDone_self, h]
       · rw [lookup_markDone_other t r.id id r.epoch resultStatus resultValue hid]
+        exact h
+  | unknown unknownStatus =>
+      simp only [stepTable, hk]
+      by_cases hid : r.id = id
+      · subst hid
+        rw [lookup_markUnknown_self, h]
+      · rw [lookup_markUnknown_other t r.id id r.epoch hid]
         exact h
   | ack cookie nextSeq =>
       simp [stepTable, hk, h]
@@ -570,6 +590,7 @@ theorem effectsStep_preserves_some (e : Effects) (r : Record) (x : ReqId) (value
   | launch previous nextSeq => exact h
   | admit op argHash => exact h
   | result status val => exact h
+  | unknown status => exact h
   | ack cookie nextSeq => exact h
 
 def effectsOf (log : Log) : Effects := log.foldl effectsStep (fun _ => none)
@@ -599,6 +620,7 @@ theorem foldEffects_preserves_some (e : Effects) (log : Log) (x : ReqId) (value 
       | launch previous nextSeq => exact h
       | admit op argHash => exact h
       | result status val => exact h
+      | unknown status => exact h
       | ack cookie nextSeq => exact h
 
 theorem effectsStep_some (e : Effects) (r : Record) (payload : Nat)
@@ -644,6 +666,7 @@ theorem replayEffects_of_allApplied (e : Effects) (log : Log)
         | launch previous nextSeq => rfl
         | admit op argHash => rfl
         | result status val => rfl
+        | unknown status => rfl
         | ack cookie nextSeq => rfl
       simp only [replayEffects, List.foldl_cons]
       rw [hstep]
@@ -2484,6 +2507,476 @@ theorem compactAcks_single_cookie (log : Log) (epoch : Nat)
   have hscan : scanAcks (log ++ [ackRecord epoch cookie (a cookie)]) = some a' :=
     scanAcks_append_ack log epoch cookie (a cookie) a a' h hstep
   simpa [compactAcks] using hscan
+
+/-! ## Wave 5: restore-time fail-closed checks and settlement fidelity
+
+    Waves 1–4 modelled the request table, the durable acknowledgements and
+    the multi-cookie key.  Three obligations of the host were still missing
+    or mis-modelled:
+
+    1. `RequestLog::complete` accepts an entry in state `Admitted` **or**
+       `EffectPending`; `markDone` only settled `effected`/`unknown`, so a
+       log that completes straight after admission replayed as `inProgress`.
+    2. `RequestLog::unknown` writes a `Result` record with `FLAG_UNKNOWN`;
+       the model had no such kind, so an explicitly unknown request replayed
+       as `complete` — the one answer the contract forbids.
+    3. `apply_record` reports `Corrupt` for an `Effect`/`Result` whose id was
+       never admitted; the model's replay silently ignored such records.
+
+    All three are fixed in place (no parallel model), so waves 1–4 keep
+    their meaning. -/
+
+/-! ### Settlement from `Admitted`, and a completed result is never rewritten -/
+
+theorem settle_query_from_admitted (t : Table) (id : ReqId)
+    (epoch admittedEpoch status value : Nat)
+    (h : lookup t id = some (Entry.admitted admittedEpoch)) :
+    query (markDone t id epoch status value) id = Query.complete status value := by
+  unfold query
+  rw [lookup_markDone_self, h]
+
+theorem settle_query_from_effected (t : Table) (id : ReqId)
+    (epoch effectedEpoch status value : Nat)
+    (h : lookup t id = some (Entry.effected effectedEpoch)) :
+    query (markDone t id epoch status value) id = Query.complete status value := by
+  unfold query
+  rw [lookup_markDone_self, h]
+
+/-- A request that already has a result is never rewritten by a later
+    `Result` record: the host API refuses a second result with `Conflict`,
+    and a completed request only serves queries. -/
+theorem markDone_keeps_done (t : Table) (id : ReqId) (epoch status value : Nat)
+    (doneEpoch doneStatus doneValue : Nat)
+    (h : lookup t id = some (Entry.done doneEpoch doneStatus doneValue)) :
+    lookup (markDone t id epoch status value) id =
+      some (Entry.done doneEpoch doneStatus doneValue) := by
+  rw [lookup_markDone_self, h]
+
+/-- An explicit `Unknown` record never overwrites a completed result. -/
+theorem markUnknown_keeps_done (t : Table) (id : ReqId) (epoch : Nat)
+    (doneEpoch doneStatus doneValue : Nat)
+    (h : lookup t id = some (Entry.done doneEpoch doneStatus doneValue)) :
+    lookup (markUnknown t id epoch) id =
+      some (Entry.done doneEpoch doneStatus doneValue) := by
+  rw [lookup_markUnknown_self, h]
+
+/-! ### Explicit `Unknown` records replay as `unknown`, never as `complete` -/
+
+/-- The host's `WalPayload::Result` written with `FLAG_UNKNOWN`. -/
+def unknownRecord (epoch : Nat) (id : ReqId) (status : Nat) : Record :=
+  { epoch := epoch, id := id, kind := Kind.unknown status }
+
+/-- Replaying an explicit `Unknown` record answers `unknown`: the contract
+    forbids turning an unprovable side effect into a completion. -/
+theorem rebuild_unknown_query (epoch : Nat) (id : ReqId) (status : Nat) :
+    query (rebuild [admitRecord epoch id 1 7, effectRecord epoch id 42,
+      unknownRecord epoch id status]) id = Query.unknown := by
+  simp [rebuild, query, lookup, stepTable, admitRecord, effectRecord, unknownRecord,
+    admitEntry, markEffected, markUnknown]
+
+/-- `unknown` requires a recorded side effect: an `Unknown` record for a
+    request that never reached `Effect` leaves it `admitted`, matching
+    `RequestLog::unknown` returning `BadState` for `Admitted`. -/
+theorem unknown_requires_effect (epoch : Nat) (id : ReqId) (status : Nat) :
+    query (rebuild [admitRecord epoch id 1 7, unknownRecord epoch id status]) id =
+      Query.inProgress := by
+  simp [rebuild, query, lookup, stepTable, admitRecord, unknownRecord, admitEntry,
+    markUnknown]
+
+/-- An explicit `Unknown` can still be settled later by a `Result`. -/
+theorem settle_after_unknown (t : Table) (id : ReqId)
+    (epoch unknownEpoch status value : Nat)
+    (h : lookup t id = some (Entry.unknown unknownEpoch)) :
+    lookup (markDone t id epoch status value) id =
+      some (Entry.done epoch status value) := by
+  rw [lookup_markDone_self, h]
+
+/-- An explicit `Unknown` record carries no side effect, so replaying it
+    leaves the side-effect ledger untouched. -/
+theorem unknown_keeps_effects (e : Effects) (r : Record) (status : Nat)
+    (hk : r.kind = Kind.unknown status) : effectsStep e r = e := by
+  unfold effectsStep
+  rw [hk]
+
+/-! ### Orphan `Effect`/`Result` records fail recovery closed
+
+    `apply_record` looks the id up and returns `Corrupt` when it is absent,
+    so a damaged log never rebuilds into a table that silently forgets a
+    completed side effect.  `rebuild` (waves 1–4) drops such records without
+    a trace; `rebuildChecked` below keeps the fail-closed obligation and is
+    proved to agree with `rebuild` exactly on well-formed logs. -/
+
+/-- Records that are only meaningful for an already admitted id. -/
+def needsEntry (r : Record) : Bool :=
+  match r.kind with
+  | Kind.effect _ => true
+  | Kind.result _ _ => true
+  | Kind.unknown _ => true
+  | _ => false
+
+/-- One replay step is well formed when a record that needs an entry has one. -/
+def orphanStep (t : Table) (r : Record) : Bool :=
+  !needsEntry r || (lookup t r.id).isSome
+
+/-- Well-formedness of a log suffix replayed over `t`. -/
+def orphanFreeAux (t : Table) : Log → Bool
+  | [] => true
+  | r :: rest => orphanStep t r && orphanFreeAux (stepTable t r) rest
+
+/-- A log is well formed when no `Effect`/`Result`/`Unknown` record names an
+    id that was never admitted before it. -/
+def orphanFree (log : Log) : Bool := orphanFreeAux [] log
+
+/-- The replay step that refuses an orphan record. -/
+def stepChecked (acc : Option Table) (r : Record) : Option Table :=
+  match acc with
+  | none => none
+  | some t => if orphanStep t r then some (stepTable t r) else none
+
+/-- Rebuild the request table, failing closed on an orphan record. -/
+def rebuildChecked (log : Log) : Option Table := log.foldl stepChecked (some [])
+
+theorem foldl_stepChecked_none (log : Log) :
+    log.foldl stepChecked none = none := by
+  induction log with
+  | nil => rfl
+  | cons r rest ih =>
+      simp only [List.foldl_cons, stepChecked]
+      exact ih
+
+/-- The checked replay is exactly `rebuild` on a well-formed suffix and
+    `none` otherwise — the two models cannot drift apart. -/
+theorem foldl_stepChecked (t : Table) (log : Log) :
+    log.foldl stepChecked (some t) =
+      if orphanFreeAux t log then some (replayTable t log) else none := by
+  induction log generalizing t with
+  | nil => simp [orphanFreeAux, replayTable]
+  | cons r rest ih =>
+      simp only [List.foldl_cons, orphanFreeAux, replayTable]
+      by_cases ho : orphanStep t r = true
+      · have hstep : stepChecked (some t) r = some (stepTable t r) := by
+          simp [stepChecked, ho]
+        rw [hstep, ih (stepTable t r)]
+        simp [ho, replayTable]
+      · have hfalse : orphanStep t r = false := Bool.eq_false_iff.mpr ho
+        have hstep : stepChecked (some t) r = none := by
+          simp [stepChecked, hfalse]
+        rw [hstep, foldl_stepChecked_none]
+        simp [hfalse]
+
+theorem rebuildChecked_eq (log : Log) :
+    rebuildChecked log = if orphanFree log then some (rebuild log) else none :=
+  foldl_stepChecked [] log
+
+theorem rebuildChecked_of_orphanFree (log : Log) (h : orphanFree log = true) :
+    rebuildChecked log = some (rebuild log) := by
+  rw [rebuildChecked_eq, h]
+  simp
+
+theorem rebuildChecked_none_of_orphan (log : Log) (h : orphanFree log = false) :
+    rebuildChecked log = none := by
+  rw [rebuildChecked_eq, h]
+  simp
+
+/-- A successful checked rebuild is the ordinary rebuild: recovery never
+    invents a table that differs from the wave 1–4 one. -/
+theorem rebuildChecked_some_iff (log : Log) (t : Table) :
+    rebuildChecked log = some t ↔ orphanFree log = true ∧ t = rebuild log := by
+  rw [rebuildChecked_eq]
+  by_cases h : orphanFree log = true
+  · simp only [h, ↓reduceIte]
+    constructor
+    · intro h'
+      injection h' with hEq
+      exact ⟨trivial, hEq.symm⟩
+    · rintro ⟨_, hEq⟩
+      rw [hEq]
+  · simp [h]
+
+theorem orphanFreeAux_append (t : Table) (front rest : Log) :
+    orphanFreeAux t (front ++ rest) =
+      (orphanFreeAux t front && orphanFreeAux (replayTable t front) rest) := by
+  induction front generalizing t with
+  | nil => simp [orphanFreeAux, replayTable]
+  | cons r rest' ih =>
+      simp only [List.cons_append, orphanFreeAux, replayTable, List.foldl_cons]
+      rw [ih (stepTable t r)]
+      simp only [replayTable]
+      exact (Bool.and_assoc _ _ _).symm
+
+/-- Well-formedness is a prefix property: a crash keeps a well-formed
+    prefix of a well-formed log. -/
+theorem orphanFree_prefix (front rest : Log)
+    (h : orphanFree (front ++ rest) = true) : orphanFree front = true := by
+  have h' : orphanFreeAux [] front && orphanFreeAux (replayTable [] front) rest = true := by
+    simpa [orphanFree, orphanFreeAux_append] using h
+  exact ((Bool.and_eq_true _ _).mp h').1
+
+theorem orphanFree_durablePrefix (log : Log) (n : Nat)
+    (h : orphanFree log = true) : orphanFree (durablePrefix log n) = true := by
+  unfold durablePrefix
+  apply orphanFree_prefix (log.take n) (log.drop n)
+  rw [List.take_append_drop]
+  exact h
+
+/-- A checked rebuild of a crash prefix succeeds whenever the full log is
+    well formed. -/
+theorem rebuildChecked_durablePrefix (log : Log) (n : Nat)
+    (h : orphanFree log = true) :
+    rebuildChecked (durablePrefix log n) = some (rebuild (durablePrefix log n)) :=
+  rebuildChecked_of_orphanFree (durablePrefix log n) (orphanFree_durablePrefix log n h)
+
+theorem orphanStep_false_of_missing (t : Table) (r : Record)
+    (hneeds : needsEntry r = true) (hmiss : lookup t r.id = none) :
+    orphanStep t r = false := by
+  simp [orphanStep, hneeds, hmiss]
+
+/-- An `Effect`/`Result`/`Unknown` record for an id that was never admitted
+    fails the whole recovery, exactly as `apply_record` returns `Corrupt`. -/
+theorem rebuildChecked_none_of_unadmitted (front rest : Log) (r : Record)
+    (hneeds : needsEntry r = true) (hmiss : lookup (rebuild front) r.id = none) :
+    rebuildChecked (front ++ r :: rest) = none := by
+  apply rebuildChecked_none_of_orphan
+  unfold orphanFree
+  rw [orphanFreeAux_append]
+  have hstep : orphanStep (replayTable [] front) r = false :=
+    orphanStep_false_of_missing (rebuild front) r hneeds hmiss
+  have htail : orphanFreeAux (replayTable [] front) (r :: rest) = false := by
+    simp [orphanFreeAux, hstep]
+  rw [htail]
+  simp
+
+theorem rebuildChecked_none_of_unadmitted_effect (front rest : Log)
+    (epoch : Nat) (id : ReqId) (payload : Nat)
+    (hmiss : lookup (rebuild front) id = none) :
+    rebuildChecked (front ++ effectRecord epoch id payload :: rest) = none :=
+  rebuildChecked_none_of_unadmitted front rest (effectRecord epoch id payload)
+    (by simp [needsEntry, effectRecord]) hmiss
+
+theorem rebuildChecked_none_of_unadmitted_result (front rest : Log)
+    (epoch : Nat) (id : ReqId) (status value : Nat)
+    (hmiss : lookup (rebuild front) id = none) :
+    rebuildChecked (front ++ resultRecord epoch id status value :: rest) = none :=
+  rebuildChecked_none_of_unadmitted front rest (resultRecord epoch id status value)
+    (by simp [needsEntry, resultRecord]) hmiss
+
+/-- A log produced by the crash-point prefixes is well formed: the checked
+    rebuild agrees with `rebuild` there. -/
+theorem rebuildChecked_crashPrefix (point : CrashPoint) (epoch : Nat) (id : ReqId) :
+    rebuildChecked (crashPrefix point epoch id) =
+      some (rebuild (crashPrefix point epoch id)) := by
+  apply rebuildChecked_of_orphanFree
+  cases point <;>
+    simp [orphanFree, orphanFreeAux, orphanStep, needsEntry, crashPrefix, stepTable,
+      admitRecord, effectRecord, resultRecord, admitEntry, markEffected, lookup,
+      Option.isSome]
+
+/-! ### Recovery that is strict on both counts
+
+    `restore` fails closed on a self-contradictory watermark *and* on an
+    orphan record; `restoreStrict` is that conjunction. -/
+
+def restoreStrict (log : Log) : Option RecoveredView :=
+  match scanAcks log with
+  | none => none
+  | some a =>
+      if orphanFree log && reclaimOk (rebuild log) a then
+        some { table := reclaimView (rebuild log) a, acks := a }
+      else none
+
+theorem restoreStrict_of_ok (log : Log) (a : AckTable)
+    (h : scanAcks log = some a)
+    (horphan : orphanFree log = true) (hok : reclaimOk (rebuild log) a = true) :
+    restoreStrict log =
+      some { table := reclaimView (rebuild log) a, acks := a } := by
+  simp [restoreStrict, h, horphan, hok]
+
+theorem restoreStrict_scan_failure (log : Log) (h : scanAcks log = none) :
+    restoreStrict log = none := by
+  simp [restoreStrict, h]
+
+/-- An orphan record fails recovery even when the watermarks are consistent. -/
+theorem restoreStrict_none_of_orphan (log : Log) (a : AckTable)
+    (h : scanAcks log = some a) (horphan : orphanFree log = false) :
+    restoreStrict log = none := by
+  simp [restoreStrict, h, horphan]
+
+/-- An unsettled request below its own cookie's persisted watermark still
+    fails the strict recovery. -/
+theorem restoreStrict_none_of_unsettled (log : Log) (id : ReqId)
+    (a : AckTable) (e : Entry) (h : scanAcks log = some a)
+    (hmem : (id, e) ∈ rebuild log) (hlt : id.seq < a id.cookie)
+    (hsettled : e.settled = false) :
+    restoreStrict log = none := by
+  have hbad : reclaimOk (rebuild log) a = false :=
+    reclaimOk_false_of_unsettled (rebuild log) a id e hmem hlt hsettled
+  simp [restoreStrict, h, hbad]
+
+/-- Where the log is well formed, strict recovery is wave 3's checked
+    recovery: the new obligation only ever removes outcomes. -/
+theorem restoreStrict_agrees_with_restoreChecked (log : Log)
+    (h : orphanFree log = true) : restoreStrict log = restoreChecked log := by
+  cases hscan : scanAcks log with
+  | none =>
+      rw [restoreStrict_scan_failure log hscan, restoreChecked_scan_failure log hscan]
+  | some a =>
+      by_cases hok : reclaimOk (rebuild log) a = true
+      · rw [restoreStrict_of_ok log a hscan h hok, restoreChecked_of_ok log a hscan hok]
+      · have hbad : reclaimOk (rebuild log) a = false := Bool.eq_false_iff.mpr hok
+        have hstrict : restoreStrict log = none := by
+          simp [restoreStrict, hscan, hbad]
+        have hchecked : restoreChecked log = none := by
+          simp [restoreChecked, hscan, hbad]
+        rw [hstrict, hchecked]
+
+/-- A successful strict recovery implies a successful checked rebuild. -/
+theorem restoreStrict_implies_rebuildChecked (log : Log) (rv : RecoveredView)
+    (h : restoreStrict log = some rv) :
+    rebuildChecked log = some (rebuild log) := by
+  unfold restoreStrict at h
+  cases hscan : scanAcks log with
+  | none => simp [hscan] at h
+  | some a =>
+      simp only [hscan] at h
+      by_cases horphan : orphanFree log = true
+      · exact rebuildChecked_of_orphanFree log horphan
+      · have hfalse : orphanFree log = false := Bool.eq_false_iff.mpr horphan
+        simp [hfalse] at h
+
+/-- Strict recovery never retires an in-flight request. -/
+theorem restoreStrict_never_retires_unsettled (log : Log) (id : ReqId)
+    (rv : RecoveredView) (e : Entry)
+    (h : restoreStrict log = some rv)
+    (hmem : (id, e) ∈ rebuild log) (hlt : id.seq < rv.acks id.cookie) :
+    e.settled = true := by
+  unfold restoreStrict at h
+  cases hscan : scanAcks log with
+  | none => simp [hscan] at h
+  | some a =>
+      simp only [hscan] at h
+      by_cases hok : reclaimOk (rebuild log) a = true
+      · by_cases horphan : orphanFree log = true
+        · simp only [horphan, hok, Bool.true_and, ↓reduceIte] at h
+          injection h with hEq
+          have hwm : rv.acks = a := by rw [← hEq]
+          exact reclaimOk_forbids_unsettled (rebuild log) a id e hok hmem
+            (by rw [← hwm]; exact hlt)
+        · have hfalse : orphanFree log = false := Bool.eq_false_iff.mpr horphan
+          simp [hfalse] at h
+      · simp [hok] at h
+
+/-! ### `previous_epoch` comes from `Instance` records only
+
+    `restore` computes `last_epoch = max(record.instance_epoch)` over
+    `WalPayload::Instance` records (falling back to the segment header when
+    there is none) and `open` publishes `max(requested, last_epoch + 1)`.
+    The model's `lastEpoch` takes the maximum over *every* record, which
+    coincides only when the `Instance` records dominate the log. -/
+
+/-- The largest epoch published by an `Instance` record. -/
+def instanceEpoch : Log → Nat
+  | [] => 0
+  | r :: rest =>
+      match r.kind with
+      | Kind.launch _ _ => max r.epoch (instanceEpoch rest)
+      | _ => instanceEpoch rest
+
+theorem instanceEpoch_append (front rest : Log) :
+    instanceEpoch (front ++ rest) =
+      max (instanceEpoch front) (instanceEpoch rest) := by
+  induction front with
+  | nil => simp [instanceEpoch]
+  | cons r rest' ih =>
+      simp only [List.cons_append]
+      cases hk : r.kind with
+      | launch previous nextSeq =>
+          simp only [instanceEpoch, hk]
+          rw [ih]
+          exact (Nat.max_assoc r.epoch (instanceEpoch rest') (instanceEpoch rest)).symm
+      | admit op argHash =>
+          simp only [instanceEpoch, hk]
+          exact ih
+      | effect payload =>
+          simp only [instanceEpoch, hk]
+          exact ih
+      | result status value =>
+          simp only [instanceEpoch, hk]
+          exact ih
+      | unknown status =>
+          simp only [instanceEpoch, hk]
+          exact ih
+      | ack cookie nextSeq =>
+          simp only [instanceEpoch, hk]
+          exact ih
+
+theorem instanceEpoch_le_lastEpoch (log : Log) :
+    instanceEpoch log ≤ lastEpoch log := by
+  induction log with
+  | nil => simp [instanceEpoch, lastEpoch]
+  | cons r rest ih =>
+      cases hk : r.kind with
+      | launch previous nextSeq =>
+          simp only [instanceEpoch, lastEpoch, hk]
+          exact (Nat.max_le).mpr ⟨Nat.le_max_left r.epoch (lastEpoch rest),
+            Nat.le_trans ih (Nat.le_max_right r.epoch (lastEpoch rest))⟩
+      | admit op argHash =>
+          simp only [instanceEpoch, lastEpoch, hk]
+          exact Nat.le_trans ih (Nat.le_max_right r.epoch (lastEpoch rest))
+      | effect payload =>
+          simp only [instanceEpoch, lastEpoch, hk]
+          exact Nat.le_trans ih (Nat.le_max_right r.epoch (lastEpoch rest))
+      | result status value =>
+          simp only [instanceEpoch, lastEpoch, hk]
+          exact Nat.le_trans ih (Nat.le_max_right r.epoch (lastEpoch rest))
+      | unknown status =>
+          simp only [instanceEpoch, lastEpoch, hk]
+          exact Nat.le_trans ih (Nat.le_max_right r.epoch (lastEpoch rest))
+      | ack cookie nextSeq =>
+          simp only [instanceEpoch, lastEpoch, hk]
+          exact Nat.le_trans ih (Nat.le_max_right r.epoch (lastEpoch rest))
+
+theorem lastEpoch_le_of_bound (log : Log) (b : Nat)
+    (h : ∀ r ∈ log, r.epoch ≤ b) : lastEpoch log ≤ b := by
+  induction log with
+  | nil => simp [lastEpoch]
+  | cons r rest ih =>
+      simp only [lastEpoch]
+      exact (Nat.max_le).mpr ⟨h r List.mem_cons_self,
+        ih (fun s hs => h s (List.mem_cons_of_mem _ hs))⟩
+
+/-- When every record is stamped at or below an `Instance` record's epoch —
+    the only shape the host can write — `lastEpoch` *is* the host's
+    `previous_epoch`. -/
+theorem lastEpoch_eq_instanceEpoch_of_dominated (log : Log)
+    (h : ∀ r ∈ log, r.epoch ≤ instanceEpoch log) :
+    lastEpoch log = instanceEpoch log :=
+  Nat.le_antisymm (lastEpoch_le_of_bound log (instanceEpoch log) h)
+    (instanceEpoch_le_lastEpoch log)
+
+/-- A record that is not an `Instance` never raises `previous_epoch`. -/
+theorem instanceEpoch_ignores_result (log : Log) (epoch : Nat) (id : ReqId)
+    (status value : Nat) :
+    instanceEpoch (log ++ [resultRecord epoch id status value]) =
+      instanceEpoch log := by
+  rw [instanceEpoch_append]
+  simp [instanceEpoch, resultRecord]
+
+/-- So a tail record stamped above the last `Instance` epoch leaves the
+    host's `open` floor below that record's epoch: the model must not claim
+    `publishEpoch requested (lastEpoch log)` is the host's floor for such a
+    log. -/
+theorem open_floor_below_result_epoch (log : Log) (epoch : Nat) (id : ReqId)
+    (status value : Nat) (h : instanceEpoch log < epoch) :
+    instanceEpoch (log ++ [resultRecord epoch id status value]) < epoch := by
+  rw [instanceEpoch_ignores_result]
+  exact h
+
+/-- Appending an `Instance` record does raise it. -/
+theorem instanceEpoch_append_instance (log : Log) (epoch previous nextSeq : Nat) :
+    instanceEpoch (log ++ [instanceRecord epoch previous nextSeq]) =
+      max (instanceEpoch log) epoch := by
+  rw [instanceEpoch_append]
+  simp [instanceEpoch, instanceRecord]
 
 end RecoveryWAL
 end Formal

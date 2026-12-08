@@ -35,6 +35,24 @@ updated: 2026-12-08
 
 ## 证据索引
 
+2026-12-08 [DG-5 WAL Lean 波次5：恢复期 fail-closed 与结算迁移对齐](docs/superpowers/reports/2026-12-08-lean-wal-wave5.md)：
+`Formal.RecoveryWAL` 修正波次1–4 相对 host `requests.rs` 的三处偏差，定理数
+216 → 253。（1）结算迁移：`complete` 接受 `Admitted` 或 `EffectPending`，`markDone`
+原只结算 `effected`/`unknown`，受理后直接完成的日志会重放成 `inProgress`
+（`settle_query_from_admitted`）；（2）显式未知：`unknown` 写带 `FLAG_UNKNOWN` 的
+`Result` 记录，模型原先无对应构造子、会把显式未知重放成 `complete`——契约禁止的
+唯一答案（新增 `Kind.unknown`、`rebuild_unknown_query`、`unknown_requires_effect`、
+`settle_after_unknown`）；（3）孤儿记录：`apply_record` 对无 `Admit` 的
+`Effect`/`Result` 返回 `Corrupt`，模型原先静默忽略（新增
+`orphanFree`/`rebuildChecked`/`restoreStrict`，`foldl_stepChecked` 证明受检重放恰为
+良构后缀上的 `rebuild`、否则 `none`，`orphanFree_durablePrefix` 证明良构是前缀性质）。
+另登记 `previous_epoch` 只取 `Instance` 记录的差异（`instanceEpoch`、
+`lastEpoch_eq_instanceEpoch_of_dominated`、`open_floor_below_result_epoch`）。固定
+Lean 4.35.0 `lake build` 26 jobs，`sorry` 0，253 条公理审计仅
+`propext`/`Quot.sound`，无 `Classical.choice`/native。仍是模型证据而非精化证明；两处
+与 host 的已知差异（`apply_record` 无条件覆盖 `Result`、无 `Instance` 记录时回退段头）
+已登记未消除；未改 Rust，DG-5 不关闭、7-G 不勾选。
+
 2026-12-08 [DG-5 WAL Lean 波次4：多 cookie 请求表键重构](docs/superpowers/reports/2026-12-08-lean-wal-wave4.md)：
 `Formal.RecoveryWAL` 的 `Table` 键由裸客户端序号改为完整
 `ClientRequestId = (client_cookie, client_seq)`（新增 `ReqId`），波次1–3 的全部

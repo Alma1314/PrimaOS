@@ -1066,3 +1066,51 @@ elan run leanprover/lean4:v4.35.0 lake env lean Checks/RecoveryWAL.lean
 不建模 host 先写段再改内存的顺序。序号 `u64` 溢出、`open` 的 u32 溢出、尾部坏记录
 丢弃与中部 fail-closed 的区分、跨进程重启与整机断电仍未建模。本波不关闭 DG-5，
 不勾选 7-G。
+
+### 2026-12-08 波次5：恢复期 fail-closed 与结算迁移对齐
+
+波次1–4 相对 host `requests.rs` 仍有三处偏差，本波**原地修正**（不新增并行命名
+空间），定理数 216 → **253**（+37）。
+
+| # | 偏差 | host | 修正前 |
+|---|---|---|---|
+| 1 | 结算迁移 | `complete` 接受 `Admitted` **或** `EffectPending` | `markDone` 只结算 `effected`/`unknown`，受理后直接完成的日志重放成 `inProgress` |
+| 2 | 显式未知 | `unknown` 写带 `FLAG_UNKNOWN` 的 `Result` 记录 | `Kind` 无对应构造子，显式未知重放成 `complete`——契约禁止的唯一答案 |
+| 3 | 孤儿记录 | `apply_record` 对无 `Admit` 的 `Effect`/`Result` 返回 `Corrupt` | `stepTable` 静默忽略，损坏日志被重建成「忘记已完成副作用」的表 |
+
+- 结算：`markDone` 现从 `admitted`/`effected`/`unknown` 结算到 `done`，`done` 仍不
+  被重写（`settle_query_from_admitted`、`settle_query_from_effected`、
+  `markDone_keeps_done`、`markUnknown_keeps_done`）。
+- 显式未知：新增 `Kind.unknown` / `unknownRecord`，接入 `stepTable`、`effectsStep`、
+  `scanAcksStep`（`rebuild_unknown_query`、`unknown_requires_effect`、
+  `settle_after_unknown`、`unknown_keeps_effects`）。
+- 孤儿记录：`needsEntry`/`orphanStep`/`orphanFreeAux`/`orphanFree`/
+  `stepChecked`/`rebuildChecked`；`foldl_stepChecked` 证明受检重放**恰好**是良构后缀
+  上的 `rebuild`、否则 `none`，两份语义不会漂移；`orphanFree_prefix` /
+  `orphanFree_durablePrefix` / `rebuildChecked_durablePrefix` 证明良构是前缀性质；
+  `restoreStrict` 把孤儿检查与波次3 的水位一致性检查合取，
+  `restoreStrict_agrees_with_restoreChecked` 证明新义务只会减少成功结局。
+- `previous_epoch`：host 只对 `Instance` 记录取最大代次，模型 `lastEpoch` 对所有记录
+  取最大值；新增 `instanceEpoch` 及 `instanceEpoch_append`、`instanceEpoch_le_lastEpoch`、
+  `lastEpoch_le_of_bound`、`lastEpoch_eq_instanceEpoch_of_dominated`、
+  `instanceEpoch_ignores_result`、`open_floor_below_result_epoch`、
+  `instanceEpoch_append_instance`。
+
+复现：
+
+```sh
+cd lean
+elan run leanprover/lean4:v4.35.0 lake build
+elan run leanprover/lean4:v4.35.0 lake env lean Checks/RecoveryWAL.lean
+```
+
+公理依赖（253 条）：19 条无公理、189 条仅 `propext`、45 条 `propext` + `Quot.sound`；
+**无 `Classical.choice`、`sorryAx` 或 native 求值依赖**；`sorry` 计数 0。
+
+边界：仍是**模型证据**而非精化证明。本波登记两处与 host 的**已知差异**且未消除：
+（1）host `apply_record` 对 `Result` 记录无条件覆盖状态（含已 `Complete` 的表项），
+模型保留「`done` 不被重写」——只在 live API 无法产生的日志上分歧，契约要求「有 Result
+的请求只服务查询」，模型取更强一侧；（2）host 在无 `Instance` 记录时把
+`previous_epoch` 回退到段头代次，模型未建模段头。槽的物理布局、`TableFull` 服务层
+传播、压实触发时机、序号 `u64` 溢出、`open` 的 u32 溢出、尾部坏记录丢弃与中部
+fail-closed 的区分、跨进程重启与整机断电仍未建模。本波不关闭 DG-5，不勾选 7-G。
