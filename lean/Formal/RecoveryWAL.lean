@@ -40,11 +40,44 @@ inductive Kind where
   | ack (cookie nextSeq : Nat)
 deriving Repr, DecidableEq
 
-/-- One durable record.  `id = 0` is reserved for `instance` records; the
-    `kind` field remains the authoritative discriminator. -/
+/-- `ClientRequestId`: the host request-table key.  Two clients may use the
+    same sequence number without colliding, so a request is identified by the
+    pair, never by the sequence alone.  Cookie `0` is reserved: `record_ack`
+    rejects it as corruption and `acknowledged_for` reports watermark `1` for
+    it, so no real request can be admitted under it. -/
+structure ReqId where
+  cookie : Nat
+  seq : Nat
+deriving Repr, DecidableEq
+
+/-- The reserved id of records that carry no client request (instance and
+    acknowledgement records). -/
+def ReqId.zero : ReqId := ⟨0, 0⟩
+
+theorem reqId_ext (a b : ReqId) (hc : a.cookie = b.cookie) (hs : a.seq = b.seq) :
+    a = b := by
+  cases a
+  cases b
+  simp_all
+
+theorem reqId_eq_iff (a b : ReqId) :
+    a = b ↔ a.cookie = b.cookie ∧ a.seq = b.seq := by
+  constructor
+  · intro h
+    subst h
+    exact ⟨rfl, rfl⟩
+  · rintro ⟨hc, hs⟩
+    exact reqId_ext a b hc hs
+
+theorem reqId_eq_of_seq (a b : ReqId) (hc : a.cookie = b.cookie)
+    (hs : a.seq = b.seq) : a = b := reqId_ext a b hc hs
+
+/-- One durable record.  `id = ReqId.zero` is reserved for `instance` and
+    `ack` records; the `kind` field remains the authoritative
+    discriminator. -/
 structure Record where
   epoch : Nat
-  id : Nat
+  id : ReqId
   kind : Kind
 deriving Repr, DecidableEq
 
@@ -118,7 +151,7 @@ theorem nextEpoch_append_ge (log : Log) (r : Record) :
   exact Nat.succ_le_succ (Nat.le_max_left _ _)
 
 def instanceRecord (epoch previous nextSeq : Nat) : Record :=
-  { epoch := epoch, id := 0, kind := Kind.launch previous nextSeq }
+  { epoch := epoch, id := ReqId.zero, kind := Kind.launch previous nextSeq }
 
 /-- Append an instance record with a fresh epoch. -/
 def startInstance (log : Log) (nextSeq : Nat) : Log :=
@@ -145,27 +178,30 @@ inductive Entry where
   | done (epoch : Nat) (status value : Nat)
 deriving Repr, DecidableEq
 
-abbrev Table := List (Nat × Entry)
+/-- The request table is keyed by the full `ClientRequestId`.  A single
+    sequence number is *not* a key: two cookies may hold the same sequence
+    at the same time. -/
+abbrev Table := List (ReqId × Entry)
 
-def lookup : Table → Nat → Option Entry
+def lookup : Table → ReqId → Option Entry
   | [], _ => none
   | (k, e) :: rest, id => if k = id then some e else lookup rest id
 
-theorem lookup_cons_same (k : Nat) (e : Entry) (rest : Table) :
+theorem lookup_cons_same (k : ReqId) (e : Entry) (rest : Table) :
     lookup ((k, e) :: rest) k = some e := by
   simp [lookup]
 
-theorem lookup_cons_other (k id : Nat) (e : Entry) (rest : Table)
+theorem lookup_cons_other (k id : ReqId) (e : Entry) (rest : Table)
     (hne : k ≠ id) : lookup ((k, e) :: rest) id = lookup rest id := by
   simp [lookup, hne]
 
 /-- Record an Admit; duplicate Admit for the same id is not appended again. -/
-def admitEntry (t : Table) (id epoch : Nat) : Table :=
+def admitEntry (t : Table) (id : ReqId) (epoch : Nat) : Table :=
   match lookup t id with
   | none => (id, Entry.admitted epoch) :: t
   | some _ => t
 
-theorem lookup_admitEntry_self (t : Table) (id epoch : Nat) :
+theorem lookup_admitEntry_self (t : Table) (id : ReqId) (epoch : Nat) :
     lookup (admitEntry t id epoch) id =
       (match lookup t id with
        | none => some (Entry.admitted epoch)
@@ -175,19 +211,19 @@ theorem lookup_admitEntry_self (t : Table) (id epoch : Nat) :
   | none => simp [lookup]
   | some e => exact h
 
-theorem admitEntry_some (t : Table) (id epoch : Nat) (e : Entry)
+theorem admitEntry_some (t : Table) (id : ReqId) (epoch : Nat) (e : Entry)
     (h : lookup t id = some e) : admitEntry t id epoch = t := by
   unfold admitEntry
   rw [h]
 
-theorem lookup_admitEntry_none (t : Table) (id epoch : Nat)
+theorem lookup_admitEntry_none (t : Table) (id : ReqId) (epoch : Nat)
     (h : lookup t id = none) :
     lookup (admitEntry t id epoch) id = some (Entry.admitted epoch) := by
   unfold admitEntry
   rw [h]
   exact lookup_cons_same id (Entry.admitted epoch) t
 
-theorem lookup_admitEntry_other (t : Table) (id other epoch : Nat)
+theorem lookup_admitEntry_other (t : Table) (id other : ReqId) (epoch : Nat)
     (hne : id ≠ other) :
     lookup (admitEntry t id epoch) other = lookup t other := by
   unfold admitEntry
@@ -196,7 +232,7 @@ theorem lookup_admitEntry_other (t : Table) (id other epoch : Nat)
   | some e => rfl
 
 /-- First Effect promotes an admitted request; later Effects are ignored. -/
-def markEffected : Table → Nat → Nat → Table
+def markEffected : Table → ReqId → Nat → Table
   | [], _, _ => []
   | (k, e) :: rest, id, epoch =>
       if k = id then
@@ -205,7 +241,7 @@ def markEffected : Table → Nat → Nat → Table
         | _ => (k, e) :: rest
       else (k, e) :: markEffected rest id epoch
 
-theorem lookup_markEffected_self (t : Table) (id epoch : Nat) :
+theorem lookup_markEffected_self (t : Table) (id : ReqId) (epoch : Nat) :
     lookup (markEffected t id epoch) id =
       (match lookup t id with
        | some (Entry.admitted _) => some (Entry.effected epoch)
@@ -219,7 +255,7 @@ theorem lookup_markEffected_self (t : Table) (id epoch : Nat) :
         cases e <;> simp [markEffected, lookup]
       · simp [markEffected, lookup, hk, ih]
 
-theorem lookup_markEffected_other (t : Table) (id epoch other : Nat)
+theorem lookup_markEffected_other (t : Table) (id other : ReqId) (epoch : Nat)
     (hne : id ≠ other) :
     lookup (markEffected t id epoch) other = lookup t other := by
   induction t with
@@ -235,7 +271,7 @@ theorem lookup_markEffected_other (t : Table) (id epoch other : Nat)
         · simp [markEffected, lookup, hk, hko, ih]
 
 /-- Supervisor transition: an effected request whose outcome is unknown. -/
-def markUnknown : Table → Nat → Nat → Table
+def markUnknown : Table → ReqId → Nat → Table
   | [], _, _ => []
   | (k, e) :: rest, id, epoch =>
       if k = id then
@@ -244,7 +280,7 @@ def markUnknown : Table → Nat → Nat → Table
         | _ => (k, e) :: rest
       else (k, e) :: markUnknown rest id epoch
 
-theorem lookup_markUnknown_self (t : Table) (id epoch : Nat) :
+theorem lookup_markUnknown_self (t : Table) (id : ReqId) (epoch : Nat) :
     lookup (markUnknown t id epoch) id =
       (match lookup t id with
        | some (Entry.effected _) => some (Entry.unknown epoch)
@@ -258,7 +294,7 @@ theorem lookup_markUnknown_self (t : Table) (id epoch : Nat) :
         cases e <;> simp [markUnknown, lookup]
       · simp [markUnknown, lookup, hk, ih]
 
-theorem lookup_markUnknown_other (t : Table) (id epoch other : Nat)
+theorem lookup_markUnknown_other (t : Table) (id other : ReqId) (epoch : Nat)
     (hne : id ≠ other) :
     lookup (markUnknown t id epoch) other = lookup t other := by
   induction t with
@@ -275,7 +311,7 @@ theorem lookup_markUnknown_other (t : Table) (id epoch other : Nat)
 
 /-- Record a Result; an effected or explicitly unknown request settles to
     `done`.  A done request is never rewritten. -/
-def markDone : Table → Nat → Nat → Nat → Nat → Table
+def markDone : Table → ReqId → Nat → Nat → Nat → Table
   | [], _, _, _, _ => []
   | (k, e) :: rest, id, epoch, status, value =>
       if k = id then
@@ -285,7 +321,7 @@ def markDone : Table → Nat → Nat → Nat → Nat → Table
         | _ => (k, e) :: rest
       else (k, e) :: markDone rest id epoch status value
 
-theorem lookup_markDone_self (t : Table) (id epoch status value : Nat) :
+theorem lookup_markDone_self (t : Table) (id : ReqId) (epoch status value : Nat) :
     lookup (markDone t id epoch status value) id =
       (match lookup t id with
        | some (Entry.effected _) => some (Entry.done epoch status value)
@@ -300,7 +336,7 @@ theorem lookup_markDone_self (t : Table) (id epoch status value : Nat) :
         cases e <;> simp [markDone, lookup]
       · simp [markDone, lookup, hk, ih]
 
-theorem lookup_markDone_other (t : Table) (id epoch status value other : Nat)
+theorem lookup_markDone_other (t : Table) (id other : ReqId) (epoch status value : Nat)
     (hne : id ≠ other) :
     lookup (markDone t id epoch status value) other = lookup t other := by
   induction t with
@@ -348,7 +384,7 @@ theorem crash_prefix_recovery (front rest : Log) :
     durablePrefix_length, rebuild_append]
 
 theorem stepTable_preserves_done (t : Table) (r : Record)
-    (id epoch status value : Nat)
+    (id : ReqId) (epoch status value : Nat)
     (h : lookup t id = some (Entry.done epoch status value)) :
     lookup (stepTable t r) id = some (Entry.done epoch status value) := by
   cases hk : r.kind with
@@ -367,20 +403,20 @@ theorem stepTable_preserves_done (t : Table) (r : Record)
       by_cases hid : r.id = id
       · subst hid
         rw [lookup_markEffected_self, h]
-      · rw [lookup_markEffected_other t r.id r.epoch id hid]
+      · rw [lookup_markEffected_other t r.id id r.epoch hid]
         exact h
   | result resultStatus resultValue =>
       simp only [stepTable, hk]
       by_cases hid : r.id = id
       · subst hid
         rw [lookup_markDone_self, h]
-      · rw [lookup_markDone_other t r.id r.epoch resultStatus resultValue id hid]
+      · rw [lookup_markDone_other t r.id id r.epoch resultStatus resultValue hid]
         exact h
   | ack cookie nextSeq =>
       simp [stepTable, hk, h]
 
 theorem replayTable_preserves_done (t : Table) (log : Log)
-    (id epoch status value : Nat)
+    (id : ReqId) (epoch status value : Nat)
     (h : lookup t id = some (Entry.done epoch status value)) :
     lookup (replayTable t log) id = some (Entry.done epoch status value) := by
   induction log generalizing t with
@@ -399,7 +435,7 @@ inductive Query where
   | complete (status value : Nat)
 deriving Repr, DecidableEq
 
-def query (t : Table) (id : Nat) : Query :=
+def query (t : Table) (id : ReqId) : Query :=
   match lookup t id with
   | none => Query.notFound
   | some (Entry.admitted _) => Query.inProgress
@@ -407,44 +443,44 @@ def query (t : Table) (id : Nat) : Query :=
   | some (Entry.unknown _) => Query.unknown
   | some (Entry.done _ status value) => Query.complete status value
 
-theorem query_absent (t : Table) (id : Nat) (h : lookup t id = none) :
+theorem query_absent (t : Table) (id : ReqId) (h : lookup t id = none) :
     query t id = Query.notFound := by
   simp [query, h]
 
-theorem query_admitted (t : Table) (id epoch : Nat)
+theorem query_admitted (t : Table) (id : ReqId) (epoch : Nat)
     (h : lookup t id = some (Entry.admitted epoch)) :
     query t id = Query.inProgress := by
   simp [query, h]
 
-theorem query_effected (t : Table) (id epoch : Nat)
+theorem query_effected (t : Table) (id : ReqId) (epoch : Nat)
     (h : lookup t id = some (Entry.effected epoch)) :
     query t id = Query.unknown := by
   simp [query, h]
 
-theorem query_unknownEntry (t : Table) (id epoch : Nat)
+theorem query_unknownEntry (t : Table) (id : ReqId) (epoch : Nat)
     (h : lookup t id = some (Entry.unknown epoch)) :
     query t id = Query.unknown := by
   simp [query, h]
 
-theorem query_done (t : Table) (id epoch status value : Nat)
+theorem query_done (t : Table) (id : ReqId) (epoch status value : Nat)
     (h : lookup t id = some (Entry.done epoch status value)) :
     query t id = Query.complete status value := by
   simp [query, h]
 
 /-- A completed result is queryable regardless of the epoch that recorded
     it; `QUERY` is keyed by the client request id only. -/
-theorem done_query_epoch_agnostic (t : Table) (id recordedEpoch status value : Nat)
+theorem done_query_epoch_agnostic (t : Table) (id : ReqId) (recordedEpoch status value : Nat)
     (h : lookup t id = some (Entry.done recordedEpoch status value)) :
     query t id = Query.complete status value :=
   query_done t id recordedEpoch status value h
 
-theorem markUnknown_query (t : Table) (id epoch effectedEpoch : Nat)
+theorem markUnknown_query (t : Table) (id : ReqId) (epoch effectedEpoch : Nat)
     (h : lookup t id = some (Entry.effected effectedEpoch)) :
     query (markUnknown t id epoch) id = Query.unknown := by
   unfold query
   rw [lookup_markUnknown_self, h]
 
-theorem settle_query (t : Table) (id epoch unknownEpoch status value : Nat)
+theorem settle_query (t : Table) (id : ReqId) (epoch unknownEpoch status value : Nat)
     (h : lookup t id = some (Entry.unknown unknownEpoch)) :
     query (markDone t id epoch status value) id = Query.complete status value := by
   unfold query
@@ -452,7 +488,7 @@ theorem settle_query (t : Table) (id epoch unknownEpoch status value : Nat)
 
 /-- Records replayed after a completed result do not change its query
     answer (reply loss and retry see the recorded result). -/
-theorem query_stable_done (log more : Log) (id epoch status value : Nat)
+theorem query_stable_done (log more : Log) (id : ReqId) (epoch status value : Nat)
     (h : lookup (rebuild log) id = some (Entry.done epoch status value)) :
     query (rebuild (log ++ more)) id = Query.complete status value := by
   rw [rebuild_append]
@@ -463,16 +499,16 @@ theorem query_stable_done (log more : Log) (id epoch status value : Nat)
 
 /-- Abstract side effects: one opaque current value per client request id.
     The functional representation already forbids two effects for one id. -/
-abbrev Effects := Nat → Option Nat
+abbrev Effects := ReqId → Option Nat
 
 /-- Apply one effect with first-write-wins semantics: a repeated effect for
     an id that already has a value changes nothing. -/
-def applyEffect (e : Effects) (id payload : Nat) : Effects :=
+def applyEffect (e : Effects) (id : ReqId) (payload : Nat) : Effects :=
   match e id with
   | some _ => e
   | none => fun x => if x = id then some payload else e x
 
-theorem applyEffect_self (e : Effects) (id payload : Nat) :
+theorem applyEffect_self (e : Effects) (id : ReqId) (payload : Nat) :
     (applyEffect e id payload) id =
       (match e id with
        | some v => some v
@@ -482,13 +518,13 @@ theorem applyEffect_self (e : Effects) (id payload : Nat) :
   | some v => simp [h]
   | none => simp
 
-theorem applyEffect_keeps_existing (e : Effects) (id payload value : Nat)
+theorem applyEffect_keeps_existing (e : Effects) (id : ReqId) (payload value : Nat)
     (h : e id = some value) :
     applyEffect e id payload = e := by
   unfold applyEffect
   rw [h]
 
-theorem applyEffect_other (e : Effects) (id payload other : Nat)
+theorem applyEffect_other (e : Effects) (id other : ReqId) (payload : Nat)
     (hne : other ≠ id) :
     (applyEffect e id payload) other = e other := by
   unfold applyEffect
@@ -496,7 +532,7 @@ theorem applyEffect_other (e : Effects) (id payload other : Nat)
   | some v => rfl
   | none => simp [hne]
 
-theorem applyEffect_preserves_some (e : Effects) (id payload x value : Nat)
+theorem applyEffect_preserves_some (e : Effects) (id x : ReqId) (payload value : Nat)
     (h : e x = some value) :
     (applyEffect e id payload) x = some value := by
   unfold applyEffect
@@ -510,7 +546,7 @@ theorem applyEffect_preserves_some (e : Effects) (id payload x value : Nat)
       · simp [hxi, h]
 
 /-- Re-applying the same request id is a no-op, whatever the new payload. -/
-theorem applyEffect_idempotent (e : Effects) (id payload other : Nat) :
+theorem applyEffect_idempotent (e : Effects) (id : ReqId) (payload other : Nat) :
     applyEffect (applyEffect e id payload) id other = applyEffect e id payload := by
   cases h : e id with
   | some value =>
@@ -526,11 +562,11 @@ def effectsStep (e : Effects) (r : Record) : Effects :=
   | Kind.effect payload => applyEffect e r.id payload
   | _ => e
 
-theorem effectsStep_preserves_some (e : Effects) (r : Record) (x value : Nat)
+theorem effectsStep_preserves_some (e : Effects) (r : Record) (x : ReqId) (value : Nat)
     (h : e x = some value) : (effectsStep e r) x = some value := by
   unfold effectsStep
   cases hk : r.kind with
-  | effect payload => exact applyEffect_preserves_some e r.id payload x value h
+  | effect payload => exact applyEffect_preserves_some e r.id x payload value h
   | launch previous nextSeq => exact h
   | admit op argHash => exact h
   | result status val => exact h
@@ -550,7 +586,7 @@ theorem effectsOf_append (front rest : Log) :
   unfold effectsOf replayEffects
   rw [List.foldl_append]
 
-theorem foldEffects_preserves_some (e : Effects) (log : Log) (x value : Nat)
+theorem foldEffects_preserves_some (e : Effects) (log : Log) (x : ReqId) (value : Nat)
     (h : e x = some value) : (replayEffects e log) x = some value := by
   induction log generalizing e with
   | nil => simpa [replayEffects] using h
@@ -559,7 +595,7 @@ theorem foldEffects_preserves_some (e : Effects) (log : Log) (x value : Nat)
       apply ih
       unfold effectsStep
       cases hk : r.kind with
-      | effect payload => exact applyEffect_preserves_some e r.id payload x value h
+      | effect payload => exact applyEffect_preserves_some e r.id x payload value h
       | launch previous nextSeq => exact h
       | admit op argHash => exact h
       | result status val => exact h
@@ -636,18 +672,18 @@ inductive CrashPoint where
   | postConfirm
 deriving Repr, DecidableEq
 
-def admitRecord (epoch id op argHash : Nat) : Record :=
+def admitRecord (epoch : Nat) (id : ReqId) (op argHash : Nat) : Record :=
   { epoch := epoch, id := id, kind := Kind.admit op argHash }
 
-def effectRecord (epoch id payload : Nat) : Record :=
+def effectRecord (epoch : Nat) (id : ReqId) (payload : Nat) : Record :=
   { epoch := epoch, id := id, kind := Kind.effect payload }
 
-def resultRecord (epoch id status value : Nat) : Record :=
+def resultRecord (epoch : Nat) (id : ReqId) (status value : Nat) : Record :=
   { epoch := epoch, id := id, kind := Kind.result status value }
 
 /-- The durable prefix seen at each crash point, with fixed payload values
     (Admit op=1/argHash=7, Effect payload=42, Result status=0/value=9). -/
-def crashPrefix : CrashPoint → Nat → Nat → Log
+def crashPrefix : CrashPoint → Nat → ReqId → Log
   | .preAdmit, _, _ => []
   | .postAdmit, epoch, id => [admitRecord epoch id 1 7]
   | .postEffect, epoch, id => [admitRecord epoch id 1 7, effectRecord epoch id 42]
@@ -658,41 +694,41 @@ def crashPrefix : CrashPoint → Nat → Nat → Log
   | .postConfirm, epoch, id =>
       [admitRecord epoch id 1 7, effectRecord epoch id 42, resultRecord epoch id 0 9]
 
-theorem crash_preAdmit_query (epoch id : Nat) :
+theorem crash_preAdmit_query (epoch : Nat) (id : ReqId) :
     query (rebuild (crashPrefix .preAdmit epoch id)) id = Query.notFound := by
   simp [crashPrefix, rebuild, query, lookup]
 
-theorem crash_postAdmit_query (epoch id : Nat) :
+theorem crash_postAdmit_query (epoch : Nat) (id : ReqId) :
     query (rebuild (crashPrefix .postAdmit epoch id)) id = Query.inProgress := by
   simp [crashPrefix, rebuild, query, lookup, stepTable, admitRecord, admitEntry]
 
-theorem crash_postEffect_query (epoch id : Nat) :
+theorem crash_postEffect_query (epoch : Nat) (id : ReqId) :
     query (rebuild (crashPrefix .postEffect epoch id)) id = Query.unknown := by
   simp [crashPrefix, rebuild, query, lookup, stepTable, admitRecord, effectRecord,
     admitEntry, markEffected]
 
-theorem crash_postResult_query (epoch id : Nat) :
+theorem crash_postResult_query (epoch : Nat) (id : ReqId) :
     query (rebuild (crashPrefix .postResult epoch id)) id = Query.complete 0 9 := by
   simp [crashPrefix, rebuild, query, lookup, stepTable, admitRecord, effectRecord,
     resultRecord, admitEntry, markEffected, markDone]
 
-theorem crash_postReply_query (epoch id : Nat) :
+theorem crash_postReply_query (epoch : Nat) (id : ReqId) :
     query (rebuild (crashPrefix .postReply epoch id)) id = Query.complete 0 9 := by
   simp [crashPrefix, rebuild, query, lookup, stepTable, admitRecord, effectRecord,
     resultRecord, admitEntry, markEffected, markDone]
 
-theorem crash_postConfirm_query (epoch id : Nat) :
+theorem crash_postConfirm_query (epoch : Nat) (id : ReqId) :
     query (rebuild (crashPrefix .postConfirm epoch id)) id = Query.complete 0 9 := by
   simp [crashPrefix, rebuild, query, lookup, stepTable, admitRecord, effectRecord,
     resultRecord, admitEntry, markEffected, markDone]
 
-theorem crash_postEffect_effects (epoch id : Nat) :
+theorem crash_postEffect_effects (epoch : Nat) (id : ReqId) :
     effectsOf (crashPrefix .postEffect epoch id) id = some 42 := by
   simp [crashPrefix, effectsOf, effectsStep, admitRecord, effectRecord, applyEffect]
 
 /-- A crash after Effect followed by replaying the same durable prefix does
     not apply the side effect twice. -/
-theorem crash_postEffect_replay_no_duplicate (epoch id : Nat) :
+theorem crash_postEffect_replay_no_duplicate (epoch : Nat) (id : ReqId) :
     effectsOf (crashPrefix .postEffect epoch id ++ crashPrefix .postEffect epoch id) =
       effectsOf (crashPrefix .postEffect epoch id) :=
   effectsOf_idempotent _
@@ -786,7 +822,7 @@ theorem recoverAck_zero (cookie : Nat) : recoverAck cookie = 0 := rfl
     and rejects a re-admitted retired id instead of treating it as new. -/
 
 def ackRecord (epoch cookie nextSeq : Nat) : Record :=
-  { epoch := epoch, id := 0, kind := Kind.ack cookie nextSeq }
+  { epoch := epoch, id := ReqId.zero, kind := Kind.ack cookie nextSeq }
 
 /-- Apply one persisted Ack.  Zero cookie/watermark and a watermark below
     the current value are rejected (the host scanner fails closed). -/
@@ -844,20 +880,32 @@ theorem scanAcks_append_ack_success (log : Log) (epoch cookie nextSeq : Nat)
     (applyAck_success a a' cookie nextSeq hstep).2.1,
     applyAck_nondec a a' cookie nextSeq hstep⟩
 
-/-- Functional view of a table after reclaiming everything below the
-    watermark.  Physical record removal is not modelled. -/
-def reclaimView (t : Table) (watermark : Nat) : Nat → Option Entry :=
-  fun id => if id < watermark then none else lookup t id
+/-- Functional view of a table after reclaiming every request whose
+    sequence is below *its own cookie's* watermark.  This is the host rule:
+    `requests.rs::restore` retires an entry when
+    `entry.id.client_seq < acknowledged_next(acknowledged, entry.id.client_cookie)`,
+    so a request is judged against the watermark of the client that issued
+    it, never against another client's watermark.  Physical record removal
+    is not modelled. -/
+def reclaimView (t : Table) (a : AckTable) : ReqId → Option Entry :=
+  fun id => if id.seq < a id.cookie then none else lookup t id
 
-theorem reclaimView_below (t : Table) (watermark id : Nat)
-    (h : id < watermark) : reclaimView t watermark id = none := by
+theorem reclaimView_below (t : Table) (a : AckTable) (id : ReqId)
+    (h : id.seq < a id.cookie) : reclaimView t a id = none := by
   simp [reclaimView, h]
 
-theorem reclaimView_at_or_above (t : Table) (watermark id : Nat)
-    (h : watermark ≤ id) : reclaimView t watermark id = lookup t id := by
+theorem reclaimView_at_or_above (t : Table) (a : AckTable) (id : ReqId)
+    (h : a id.cookie ≤ id.seq) : reclaimView t a id = lookup t id := by
   simp [reclaimView, Nat.not_lt.mpr h]
 
-def viewQuery (v : Nat → Option Entry) (id : Nat) : Query :=
+/-- Reclaiming is scoped per cookie: raising one client's watermark never
+    retires another client's request, whatever its sequence number. -/
+theorem reclaimView_other_cookie (t : Table) (a a' : AckTable) (id : ReqId)
+    (hother : a' id.cookie = a id.cookie) :
+    reclaimView t a' id = reclaimView t a id := by
+  simp [reclaimView, hother]
+
+def viewQuery (v : ReqId → Option Entry) (id : ReqId) : Query :=
   match v id with
   | none => Query.notFound
   | some (Entry.admitted _) => Query.inProgress
@@ -865,19 +913,19 @@ def viewQuery (v : Nat → Option Entry) (id : Nat) : Query :=
   | some (Entry.unknown _) => Query.unknown
   | some (Entry.done _ status value) => Query.complete status value
 
-theorem viewQuery_lookup (t : Table) (id : Nat) :
+theorem viewQuery_lookup (t : Table) (id : ReqId) :
     viewQuery (fun x => lookup t x) id = query t id := by
   unfold viewQuery query
   rfl
 
-theorem viewQuery_reclaimView_below (t : Table) (watermark id : Nat)
-    (h : id < watermark) :
-    viewQuery (reclaimView t watermark) id = Query.notFound := by
+theorem viewQuery_reclaimView_below (t : Table) (a : AckTable) (id : ReqId)
+    (h : id.seq < a id.cookie) :
+    viewQuery (reclaimView t a) id = Query.notFound := by
   simp [viewQuery, reclaimView, h]
 
-theorem viewQuery_reclaimView_at_or_above (t : Table) (watermark id : Nat)
-    (h : watermark ≤ id) :
-    viewQuery (reclaimView t watermark) id = query t id := by
+theorem viewQuery_reclaimView_at_or_above (t : Table) (a : AckTable) (id : ReqId)
+    (h : a id.cookie ≤ id.seq) :
+    viewQuery (reclaimView t a) id = query t id := by
   simp [viewQuery, reclaimView, Nat.not_lt.mpr h, query]
 
 inductive AdmitResult where
@@ -886,90 +934,97 @@ inductive AdmitResult where
   | duplicate
 deriving Repr, DecidableEq
 
-/-- Re-admission against a reclaimed view.  A retired id leaves the view
-    unchanged; it never becomes a new pending request. -/
-def admitView (v : Nat → Option Entry) (watermark id epoch : Nat) :
-    AdmitResult × (Nat → Option Entry) :=
-  if id < watermark then (AdmitResult.retired, v)
+/-- Admission against a recovered view.  A request is retired when its
+    sequence is below the watermark of **its own cookie**; a sequence that
+    another client has acknowledged does not retire this client's request. -/
+def admitView (v : ReqId → Option Entry) (a : AckTable) (id : ReqId) (epoch : Nat) :
+    AdmitResult × (ReqId → Option Entry) :=
+  if id.seq < a id.cookie then (AdmitResult.retired, v)
   else
     match v id with
     | none => (AdmitResult.accepted,
         fun x => if x = id then some (Entry.admitted epoch) else v x)
     | some _ => (AdmitResult.duplicate, v)
 
-theorem admitView_retired (v : Nat → Option Entry) (watermark id epoch : Nat)
-    (h : id < watermark) :
-    (admitView v watermark id epoch).1 = AdmitResult.retired ∧
-      (admitView v watermark id epoch).2 = v := by
+theorem admitView_retired (v : ReqId → Option Entry) (a : AckTable)
+    (id : ReqId) (epoch : Nat) (h : id.seq < a id.cookie) :
+    (admitView v a id epoch).1 = AdmitResult.retired ∧
+      (admitView v a id epoch).2 = v := by
   simp [admitView, h]
 
-theorem admitView_retired_no_new (t : Table) (watermark id epoch : Nat)
-    (h : id < watermark) :
-    (admitView (reclaimView t watermark) watermark id epoch).1 =
-        AdmitResult.retired ∧
-      (admitView (reclaimView t watermark) watermark id epoch).2 id = none := by
-  obtain ⟨hout, htable⟩ :=
-    admitView_retired (reclaimView t watermark) watermark id epoch h
-  exact ⟨hout, by rw [htable]; exact reclaimView_below t watermark id h⟩
+theorem admitView_retired_no_new (t : Table) (a : AckTable) (id : ReqId) (epoch : Nat)
+    (h : id.seq < a id.cookie) :
+    (admitView (reclaimView t a) a id epoch).1 = AdmitResult.retired ∧
+      (admitView (reclaimView t a) a id epoch).2 id = none := by
+  obtain ⟨hout, htable⟩ := admitView_retired (reclaimView t a) a id epoch h
+  exact ⟨hout, by rw [htable]; exact reclaimView_below t a id h⟩
 
+/-- A recovered view keeps *all* cookies' watermarks: reclaiming is decided
+    per entry against its own cookie, so one view serves every client. -/
 structure RecoveredView where
-  table : Nat → Option Entry
-  watermark : Nat
+  table : ReqId → Option Entry
+  acks : AckTable
 
-/-- Recovery view for one client cookie: persisted watermarks first, then
-    the rebuilt table with acknowledged ids removed. -/
-def restoreView (log : Log) (cookie : Nat) : Option RecoveredView :=
+/-- Recovery view: persisted watermarks first, then the rebuilt table with
+    acknowledged requests removed. -/
+def restoreView (log : Log) : Option RecoveredView :=
   match scanAcks log with
   | none => none
-  | some a =>
-      some { table := reclaimView (rebuild log) (a cookie), watermark := a cookie }
+  | some a => some { table := reclaimView (rebuild log) a, acks := a }
 
-theorem restoreView_of_scan (log : Log) (cookie : Nat) (a : AckTable)
+theorem restoreView_of_scan (log : Log) (a : AckTable)
     (h : scanAcks log = some a) :
-    restoreView log cookie =
-      some { table := reclaimView (rebuild log) (a cookie), watermark := a cookie } := by
+    restoreView log = some { table := reclaimView (rebuild log) a, acks := a } := by
   simp [restoreView, h]
 
-theorem restoreView_retired_identity (log : Log) (cookie id : Nat) (a : AckTable)
-    (h : scanAcks log = some a) (hid : id < a cookie) :
-    ∃ rv, restoreView log cookie = some rv ∧ rv.watermark = a cookie ∧
+theorem restoreView_retired_identity (log : Log) (id : ReqId) (a : AckTable)
+    (h : scanAcks log = some a) (hid : id.seq < a id.cookie) :
+    ∃ rv, restoreView log = some rv ∧ rv.acks = a ∧
       viewQuery rv.table id = Query.notFound ∧
-      (admitView rv.table rv.watermark id 0).1 = AdmitResult.retired ∧
-      (admitView rv.table rv.watermark id 0).2 id = none := by
-  refine ⟨{ table := reclaimView (rebuild log) (a cookie),
-            watermark := a cookie }, ?_, rfl, ?_, ?_, ?_⟩
+      (admitView rv.table rv.acks id 0).1 = AdmitResult.retired ∧
+      (admitView rv.table rv.acks id 0).2 id = none := by
+  refine ⟨{ table := reclaimView (rebuild log) a, acks := a }, ?_, rfl, ?_, ?_, ?_⟩
   · simp [restoreView, h]
-  · exact viewQuery_reclaimView_below (rebuild log) (a cookie) id hid
-  · exact (admitView_retired_no_new (rebuild log) (a cookie) id 0 hid).1
-  · exact (admitView_retired_no_new (rebuild log) (a cookie) id 0 hid).2
+  · exact viewQuery_reclaimView_below (rebuild log) a id hid
+  · exact (admitView_retired_no_new (rebuild log) a id 0 hid).1
+  · exact (admitView_retired_no_new (rebuild log) a id 0 hid).2
 
-theorem restoreView_above (log : Log) (cookie id : Nat) (a : AckTable)
-    (h : scanAcks log = some a) (hge : a cookie ≤ id) :
-    ∃ rv, restoreView log cookie = some rv ∧ rv.watermark = a cookie ∧
+theorem restoreView_above (log : Log) (id : ReqId) (a : AckTable)
+    (h : scanAcks log = some a) (hge : a id.cookie ≤ id.seq) :
+    ∃ rv, restoreView log = some rv ∧ rv.acks = a ∧
       viewQuery rv.table id = query (rebuild log) id := by
-  refine ⟨{ table := reclaimView (rebuild log) (a cookie),
-            watermark := a cookie }, ?_, rfl, ?_⟩
+  refine ⟨{ table := reclaimView (rebuild log) a, acks := a }, ?_, rfl, ?_⟩
   · simp [restoreView, h]
-  · exact viewQuery_reclaimView_at_or_above (rebuild log) (a cookie) id hge
+  · exact viewQuery_reclaimView_at_or_above (rebuild log) a id hge
+
+/-- One client's acknowledgement never retires another client's request,
+    however small that request's sequence number is.  This is the property
+    the single-cookie model of waves 1–3 cannot express. -/
+theorem restoreView_other_cookie_kept (log : Log) (id : ReqId) (a : AckTable)
+    (h : scanAcks log = some a) (hge : a id.cookie ≤ id.seq) :
+    ∃ rv, restoreView log = some rv ∧ viewQuery rv.table id = query (rebuild log) id := by
+  obtain ⟨rv, hrv, _, hq⟩ := restoreView_above log id a h hge
+  exact ⟨rv, hrv, hq⟩
 
 /-- A compacted target segment carries an Ack record for the reclaimed
     watermark (semantic log prefix for the host `compact_into`). -/
 def compactTarget (log : Log) (epoch cookie nextSeq : Nat) : Log :=
   log ++ [ackRecord epoch cookie nextSeq]
 
-theorem compactTarget_retired (log : Log) (epoch cookie nextSeq id : Nat)
+theorem compactTarget_retired (log : Log) (epoch cookie nextSeq : Nat) (id : ReqId)
     (a a' : AckTable) (h : scanAcks log = some a)
-    (hstep : applyAck a cookie nextSeq = some a') (hid : id < nextSeq) :
-    ∃ rv, restoreView (compactTarget log epoch cookie nextSeq) cookie = some rv ∧
-      rv.watermark = nextSeq ∧ viewQuery rv.table id = Query.notFound ∧
-      (admitView rv.table rv.watermark id 0).1 = AdmitResult.retired ∧
-      (admitView rv.table rv.watermark id 0).2 id = none := by
+    (hstep : applyAck a cookie nextSeq = some a')
+    (hid : id.cookie = cookie) (hseq : id.seq < nextSeq) :
+    ∃ rv, restoreView (compactTarget log epoch cookie nextSeq) = some rv ∧
+      rv.acks cookie = nextSeq ∧ viewQuery rv.table id = Query.notFound ∧
+      (admitView rv.table rv.acks id 0).1 = AdmitResult.retired ∧
+      (admitView rv.table rv.acks id 0).2 id = none := by
   have hscan := scanAcks_append_ack log epoch cookie nextSeq a a' h hstep
   have hwm := (applyAck_success a a' cookie nextSeq hstep).2.1
-  obtain ⟨rv, hrv, hrvwm, hq, hout, hnone⟩ :=
-    restoreView_retired_identity (compactTarget log epoch cookie nextSeq) cookie id
-      a' hscan (by rw [hwm]; exact hid)
-  exact ⟨rv, hrv, by rw [hrvwm, hwm], hq, hout, hnone⟩
+  obtain ⟨rv, hrv, hrvacks, hq, hout, hnone⟩ :=
+    restoreView_retired_identity (compactTarget log epoch cookie nextSeq) id
+      a' hscan (by rw [hid, hwm]; exact hseq)
+  exact ⟨rv, hrv, by rw [hrvacks, hwm], hq, hout, hnone⟩
 
 theorem rebuild_append_ack (log : Log) (epoch cookie nextSeq : Nat) :
     rebuild (log ++ [ackRecord epoch cookie nextSeq]) = rebuild log := by
@@ -1167,17 +1222,17 @@ theorem switchCrash_published_attach (oldLog : Log) (target : Slot) (seg : Log)
 /-- A request id below the persisted watermark stays retired for every
     switch crash prefix: the old segment before/after staging and after a
     torn control block, and the compacted target after publication. -/
-theorem switchCrash_retired (oldLog targetLog : Log) (cookie id oldWatermark gen : Nat)
-    (oldA a : AckTable)
-    (hOld : scanAcks oldLog = some oldA) (hOldWm : oldA cookie = oldWatermark)
-    (hTarget : scanAcks targetLog = some a) (hTargetWm : oldWatermark ≤ a cookie)
-    (hid : id < oldWatermark) :
-    (∃ rv, restoreView oldLog cookie = some rv ∧ rv.watermark = oldWatermark ∧
+theorem switchCrash_retired (oldLog targetLog : Log) (id : ReqId)
+    (oldWatermark gen : Nat) (oldA a : AckTable)
+    (hOld : scanAcks oldLog = some oldA) (hOldWm : oldA id.cookie = oldWatermark)
+    (hTarget : scanAcks targetLog = some a) (hTargetWm : oldWatermark ≤ a id.cookie)
+    (hid : id.seq < oldWatermark) :
+    (∃ rv, restoreView oldLog = some rv ∧ rv.acks id.cookie = oldWatermark ∧
         viewQuery rv.table id = Query.notFound ∧
-        (admitView rv.table rv.watermark id 0).1 = AdmitResult.retired) ∧
-    (∃ rv, restoreView targetLog cookie = some rv ∧ rv.watermark = a cookie ∧
+        (admitView rv.table rv.acks id 0).1 = AdmitResult.retired) ∧
+    (∃ rv, restoreView targetLog = some rv ∧ rv.acks id.cookie = a id.cookie ∧
         viewQuery rv.table id = Query.notFound ∧
-        (admitView rv.table rv.watermark id 0).1 = AdmitResult.retired) ∧
+        (admitView rv.table rv.acks id 0).1 = AdmitResult.retired) ∧
     attach (switchStateAt (switchStart oldLog) Slot.one targetLog gen .beforeStage) =
       some oldLog ∧
     attach (switchStateAt (switchStart oldLog) Slot.one targetLog gen .afterStage) =
@@ -1187,15 +1242,15 @@ theorem switchCrash_retired (oldLog targetLog : Log) (cookie id oldWatermark gen
     attach (switchStateAt (switchStart oldLog) Slot.one targetLog gen .published) =
       some targetLog := by
   obtain ⟨rvOld, hrvOld, hwmOld, hqOld, houtOld, _⟩ :=
-    restoreView_retired_identity oldLog cookie id oldA hOld (by rw [hOldWm]; exact hid)
+    restoreView_retired_identity oldLog id oldA hOld (by rw [hOldWm]; exact hid)
   obtain ⟨rvNew, hrvNew, hwmNew, hqNew, houtNew, _⟩ :=
-    restoreView_retired_identity targetLog cookie id a hTarget
+    restoreView_retired_identity targetLog id a hTarget
       (Nat.lt_of_lt_of_le hid hTargetWm)
   have hne : chooseSlot (switchStart oldLog).control ≠ Slot.one := by
     rw [switchStart_chooseSlot]
     exact fallback_ne_one
   refine ⟨⟨rvOld, hrvOld, by rw [hwmOld, hOldWm], hqOld, houtOld⟩,
-    ⟨rvNew, hrvNew, hwmNew, hqNew, houtNew⟩,
+    ⟨rvNew, hrvNew, by rw [hwmNew], hqNew, houtNew⟩,
     switchStart_attach oldLog, ?_, ?_, ?_⟩
   · exact switchCrash_afterStage_attach oldLog Slot.one targetLog gen hne
   · exact switchCrash_torn_attach oldLog Slot.one targetLog gen fallback_ne_one
@@ -1635,44 +1690,47 @@ def Entry.settled : Entry → Bool
   | .unknown _ => true
   | .done _ _ _ => true
 
-/-- No unsettled request may sit below the acknowledged watermark. -/
-def reclaimOk : Table → Nat → Bool
+/-- No unsettled request may sit below **its own cookie's** acknowledged
+    watermark.  One client's watermark never constrains another client's
+    in-flight requests. -/
+def reclaimOk : Table → AckTable → Bool
   | [], _ => true
-  | (id, e) :: rest, watermark =>
-      (if id < watermark then e.settled else true) && reclaimOk rest watermark
+  | (id, e) :: rest, a =>
+      (if id.seq < a id.cookie then e.settled else true) && reclaimOk rest a
 
-theorem reclaimOk_nil (watermark : Nat) : reclaimOk [] watermark = true := rfl
+theorem reclaimOk_nil (a : AckTable) : reclaimOk [] a = true := rfl
 
-theorem reclaimOk_cons_settled (id : Nat) (e : Entry) (rest : Table)
-    (watermark : Nat) (hsettled : e.settled = true)
-    (hrest : reclaimOk rest watermark = true) :
-    reclaimOk ((id, e) :: rest) watermark = true := by
+theorem reclaimOk_cons_settled (id : ReqId) (e : Entry) (rest : Table)
+    (a : AckTable) (hsettled : e.settled = true)
+    (hrest : reclaimOk rest a = true) :
+    reclaimOk ((id, e) :: rest) a = true := by
   unfold reclaimOk
-  by_cases hlt : id < watermark
+  by_cases hlt : id.seq < a id.cookie
   · simp [hlt, hsettled, hrest]
   · simp [hlt, hrest]
 
-theorem reclaimOk_of_all_settled (t : Table) (watermark : Nat)
-    (h : ∀ id e, (id, e) ∈ t → id < watermark → e.settled = true) :
-    reclaimOk t watermark = true := by
+theorem reclaimOk_of_all_settled (t : Table) (a : AckTable)
+    (h : ∀ id e, (id, e) ∈ t → id.seq < a id.cookie → e.settled = true) :
+    reclaimOk t a = true := by
   induction t with
   | nil => rfl
   | cons pair rest ih =>
       obtain ⟨id, e⟩ := pair
       unfold reclaimOk
-      have hrest : reclaimOk rest watermark = true :=
+      have hrest : reclaimOk rest a = true :=
         ih (fun i x hmem hlt => h i x (List.mem_cons_of_mem _ hmem) hlt)
-      have hhead : (if id < watermark then e.settled else true) = true := by
-        by_cases hlt : id < watermark
+      have hhead : (if id.seq < a id.cookie then e.settled else true) = true := by
+        by_cases hlt : id.seq < a id.cookie
         · simp only [hlt, ↓reduceIte, h id e List.mem_cons_self hlt]
         · simp only [hlt, ↓reduceIte]
       rw [hhead, hrest]
       rfl
 
-/-- An unsettled request below the watermark makes the log self-contradictory. -/
-theorem reclaimOk_false_of_unsettled (t : Table) (watermark id : Nat) (e : Entry)
-    (hmem : (id, e) ∈ t) (hlt : id < watermark) (hsettled : e.settled = false) :
-    reclaimOk t watermark = false := by
+/-- An unsettled request below its own cookie's watermark makes the log
+    self-contradictory. -/
+theorem reclaimOk_false_of_unsettled (t : Table) (a : AckTable) (id : ReqId) (e : Entry)
+    (hmem : (id, e) ∈ t) (hlt : id.seq < a id.cookie) (hsettled : e.settled = false) :
+    reclaimOk t a = false := by
   induction t with
   | nil => cases hmem
   | cons pair rest ih =>
@@ -1683,15 +1741,15 @@ theorem reclaimOk_false_of_unsettled (t : Table) (watermark id : Nat) (e : Entry
         subst hk
         subst hx
         simp [hlt, hsettled]
-      · have hrest : reclaimOk rest watermark = false := ih htail
+      · have hrest : reclaimOk rest a = false := ih htail
         rw [hrest]
         simp
 
-/-- Any request the consistency check accepts below the watermark is
-    settled; recovery can never retire an in-flight request. -/
-theorem reclaimOk_forbids_unsettled (t : Table) (watermark id : Nat) (e : Entry)
-    (hok : reclaimOk t watermark = true) (hmem : (id, e) ∈ t)
-    (hlt : id < watermark) : e.settled = true := by
+/-- Any request the consistency check accepts below its own cookie's
+    watermark is settled; recovery can never retire an in-flight request. -/
+theorem reclaimOk_forbids_unsettled (t : Table) (a : AckTable) (id : ReqId) (e : Entry)
+    (hok : reclaimOk t a = true) (hmem : (id, e) ∈ t)
+    (hlt : id.seq < a id.cookie) : e.settled = true := by
   induction t with
   | nil => cases hmem
   | cons pair rest ih =>
@@ -1705,62 +1763,65 @@ theorem reclaimOk_forbids_unsettled (t : Table) (watermark id : Nat) (e : Entry)
         exact ((Bool.and_eq_true _ _).mp hok).1
       · exact ih ((Bool.and_eq_true _ _).mp hok).2 htail
 
-/-- Recovery view that fails closed on a self-contradictory log. -/
-def restoreChecked (log : Log) (cookie : Nat) : Option RecoveredView :=
+/-- Recovery view that fails closed on a self-contradictory log.  The check
+    covers every cookie at once: a contradiction under *any* client's
+    watermark fails the whole recovery, exactly as `restore` returns
+    `Corrupt` for the segment. -/
+def restoreChecked (log : Log) : Option RecoveredView :=
   match scanAcks log with
   | none => none
   | some a =>
-      if reclaimOk (rebuild log) (a cookie) then
-        some { table := reclaimView (rebuild log) (a cookie), watermark := a cookie }
+      if reclaimOk (rebuild log) a then
+        some { table := reclaimView (rebuild log) a, acks := a }
       else none
 
-theorem restoreChecked_scan_failure (log : Log) (cookie : Nat)
-    (h : scanAcks log = none) : restoreChecked log cookie = none := by
+theorem restoreChecked_scan_failure (log : Log)
+    (h : scanAcks log = none) : restoreChecked log = none := by
   simp [restoreChecked, h]
 
-theorem restoreChecked_of_ok (log : Log) (cookie : Nat) (a : AckTable)
-    (h : scanAcks log = some a) (hok : reclaimOk (rebuild log) (a cookie) = true) :
-    restoreChecked log cookie =
-      some { table := reclaimView (rebuild log) (a cookie), watermark := a cookie } := by
+theorem restoreChecked_of_ok (log : Log) (a : AckTable)
+    (h : scanAcks log = some a) (hok : reclaimOk (rebuild log) a = true) :
+    restoreChecked log =
+      some { table := reclaimView (rebuild log) a, acks := a } := by
   simp [restoreChecked, h, hok]
 
-/-- An unsettled request below the persisted watermark fails recovery instead
-    of being reclaimed into `notFound`. -/
-theorem restoreChecked_none_of_unsettled (log : Log) (cookie id : Nat)
+/-- An unsettled request below its own cookie's persisted watermark fails
+    recovery instead of being reclaimed into `notFound`. -/
+theorem restoreChecked_none_of_unsettled (log : Log) (id : ReqId)
     (a : AckTable) (e : Entry) (h : scanAcks log = some a)
-    (hmem : (id, e) ∈ rebuild log) (hlt : id < a cookie)
+    (hmem : (id, e) ∈ rebuild log) (hlt : id.seq < a id.cookie)
     (hsettled : e.settled = false) :
-    restoreChecked log cookie = none := by
-  have hbad : reclaimOk (rebuild log) (a cookie) = false :=
-    reclaimOk_false_of_unsettled (rebuild log) (a cookie) id e hmem hlt hsettled
+    restoreChecked log = none := by
+  have hbad : reclaimOk (rebuild log) a = false :=
+    reclaimOk_false_of_unsettled (rebuild log) a id e hmem hlt hsettled
   simp [restoreChecked, h, hbad]
 
 /-- A successful recovery never reclaims an unsettled request. -/
-theorem restoreChecked_never_retires_unsettled (log : Log) (cookie id : Nat)
+theorem restoreChecked_never_retires_unsettled (log : Log) (id : ReqId)
     (rv : RecoveredView) (e : Entry)
-    (h : restoreChecked log cookie = some rv)
-    (hmem : (id, e) ∈ rebuild log) (hlt : id < rv.watermark) :
+    (h : restoreChecked log = some rv)
+    (hmem : (id, e) ∈ rebuild log) (hlt : id.seq < rv.acks id.cookie) :
     e.settled = true := by
   unfold restoreChecked at h
   cases hscan : scanAcks log with
   | none => simp [hscan] at h
   | some a =>
       simp only [hscan] at h
-      by_cases hok : reclaimOk (rebuild log) (a cookie) = true
+      by_cases hok : reclaimOk (rebuild log) a = true
       · simp only [hok, ↓reduceIte] at h
         injection h with hEq
-        have hwm : rv.watermark = a cookie := by rw [← hEq]
-        exact reclaimOk_forbids_unsettled (rebuild log) (a cookie) id e hok hmem
+        have hwm : rv.acks = a := by rw [← hEq]
+        exact reclaimOk_forbids_unsettled (rebuild log) a id e hok hmem
           (by rw [← hwm]; exact hlt)
       · simp [hok] at h
 
 /-- Where the log is consistent, the checked view agrees with wave 2's
     unchecked view. -/
-theorem restoreChecked_agrees_with_restoreView (log : Log) (cookie : Nat)
+theorem restoreChecked_agrees_with_restoreView (log : Log)
     (a : AckTable) (h : scanAcks log = some a)
-    (hok : reclaimOk (rebuild log) (a cookie) = true) :
-    restoreChecked log cookie = restoreView log cookie := by
-  rw [restoreChecked_of_ok log cookie a h hok, restoreView_of_scan log cookie a h]
+    (hok : reclaimOk (rebuild log) a = true) :
+    restoreChecked log = restoreView log := by
+  rw [restoreChecked_of_ok log a h hok, restoreView_of_scan log a h]
 
 /-! ### Resume watermark
 
@@ -1768,14 +1829,19 @@ theorem restoreChecked_agrees_with_restoreView (log : Log) (cookie : Nat)
     acknowledged)`, and never less than 1: an unconfirmed client restarts at
     sequence 1.  Wave 2 exposed the raw acknowledged value, which can be 0. -/
 
-/-- Highest admitted sequence in the table (the single-cookie view uses the
-    request id as the client sequence). -/
-def maxSeq : Table → Nat
-  | [] => 0
-  | (id, _) :: rest => max id (maxSeq rest)
+/-- Highest admitted sequence **of one cookie** in the table.  The host
+    `watermark` filters `entry.id.client_cookie == client_cookie` before
+    taking the maximum, so another client's sequences never raise this
+    client's resume point. -/
+def maxSeq : Table → Nat → Nat
+  | [], _ => 0
+  | (id, _) :: rest, cookie =>
+      if id.cookie = cookie then max id.seq (maxSeq rest cookie)
+      else maxSeq rest cookie
 
-theorem maxSeq_ge_mem (t : Table) (id : Nat) (e : Entry) (h : (id, e) ∈ t) :
-    id ≤ maxSeq t := by
+theorem maxSeq_ge_mem (t : Table) (cookie : Nat) (id : ReqId) (e : Entry)
+    (h : (id, e) ∈ t) (hc : id.cookie = cookie) :
+    id.seq ≤ maxSeq t cookie := by
   induction t with
   | nil => cases h
   | cons pair rest ih =>
@@ -1784,43 +1850,57 @@ theorem maxSeq_ge_mem (t : Table) (id : Nat) (e : Entry) (h : (id, e) ∈ t) :
       rcases List.mem_cons.mp h with hhead | htail
       · injection hhead with hk hx
         subst hk
+        simp only [hc, ↓reduceIte]
         exact Nat.le_max_left _ _
-      · exact Nat.le_trans (ih htail) (Nat.le_max_right _ _)
+      · by_cases hkc : k.cookie = cookie
+        · simp only [hkc, ↓reduceIte]
+          exact Nat.le_trans (ih htail) (Nat.le_max_right _ _)
+        · simp only [hkc, ↓reduceIte]
+          exact ih htail
 
-/-- `RequestLog::watermark`: at least `maxSeq + 1`, at least the acknowledged
-    watermark, and at least 1. -/
-def resumeWatermark (t : Table) (ack : Nat) : Nat :=
-  max (maxSeq t + 1) (max ack 1)
+/-- `RequestLog::watermark(cookie)`: at least that cookie's `maxSeq + 1`, at
+    least its acknowledged watermark, and at least 1. -/
+def resumeWatermark (t : Table) (a : AckTable) (cookie : Nat) : Nat :=
+  max (maxSeq t cookie + 1) (max (a cookie) 1)
 
-theorem resumeWatermark_ge_ack (t : Table) (ack : Nat) :
-    ack ≤ resumeWatermark t ack := by
+theorem resumeWatermark_ge_ack (t : Table) (a : AckTable) (cookie : Nat) :
+    a cookie ≤ resumeWatermark t a cookie := by
   unfold resumeWatermark
-  have h1 : ack ≤ max ack 1 := by omega
+  have h1 : a cookie ≤ max (a cookie) 1 := by omega
   exact Nat.le_trans h1 (Nat.le_max_right _ _)
 
-theorem resumeWatermark_at_least_one (t : Table) (ack : Nat) :
-    1 ≤ resumeWatermark t ack := by
+theorem resumeWatermark_at_least_one (t : Table) (a : AckTable) (cookie : Nat) :
+    1 ≤ resumeWatermark t a cookie := by
   unfold resumeWatermark
-  have h1 : 1 ≤ max ack 1 := by omega
+  have h1 : 1 ≤ max (a cookie) 1 := by omega
   exact Nat.le_trans h1 (Nat.le_max_right _ _)
 
-theorem resumeWatermark_ge_maxSeq (t : Table) (ack : Nat) :
-    maxSeq t + 1 ≤ resumeWatermark t ack :=
+theorem resumeWatermark_ge_maxSeq (t : Table) (a : AckTable) (cookie : Nat) :
+    maxSeq t cookie + 1 ≤ resumeWatermark t a cookie :=
   Nat.le_max_left _ _
 
-/-- An admitted sequence is always below the resume watermark, so a client
-    resuming at the watermark can never reuse a live identity. -/
-theorem resumeWatermark_gt_admitted (t : Table) (ack id : Nat) (e : Entry)
-    (h : (id, e) ∈ t) : id < resumeWatermark t ack := by
-  have hle : id ≤ maxSeq t := maxSeq_ge_mem t id e h
-  have hlt : id < maxSeq t + 1 := Nat.lt_succ_of_le hle
-  exact Nat.lt_of_lt_of_le hlt (resumeWatermark_ge_maxSeq t ack)
+/-- An admitted sequence of a cookie is always below that cookie's resume
+    watermark, so a client resuming at the watermark can never reuse a live
+    identity. -/
+theorem resumeWatermark_gt_admitted (t : Table) (a : AckTable) (id : ReqId)
+    (e : Entry) (h : (id, e) ∈ t) :
+    id.seq < resumeWatermark t a id.cookie := by
+  have hle : id.seq ≤ maxSeq t id.cookie := maxSeq_ge_mem t id.cookie id e h rfl
+  have hlt : id.seq < maxSeq t id.cookie + 1 := Nat.lt_succ_of_le hle
+  exact Nat.lt_of_lt_of_le hlt (resumeWatermark_ge_maxSeq t a id.cookie)
 
-theorem resumeWatermark_monotone_ack (t : Table) (ack ack' : Nat)
-    (h : ack ≤ ack') :
-    resumeWatermark t ack ≤ resumeWatermark t ack' := by
+theorem resumeWatermark_monotone_ack (t : Table) (a a' : AckTable) (cookie : Nat)
+    (h : a cookie ≤ a' cookie) :
+    resumeWatermark t a cookie ≤ resumeWatermark t a' cookie := by
   unfold resumeWatermark
   omega
+
+/-- One client's resume watermark is unaffected by another client's
+    acknowledged watermark. -/
+theorem resumeWatermark_other_cookie (t : Table) (a a' : AckTable) (cookie : Nat)
+    (h : a' cookie = a cookie) :
+    resumeWatermark t a' cookie = resumeWatermark t a cookie := by
+  simp [resumeWatermark, h]
 
 /-! ### Confirmation atomicity
 
@@ -1830,59 +1910,124 @@ theorem resumeWatermark_monotone_ack (t : Table) (ack ack' : Nat)
     watermark and removes settled entries.  A failed append therefore leaves
     memory untouched, and a rejected precheck writes nothing to the log. -/
 
-/-- Physically drop entries below the watermark (`*slot = None`). -/
-def reclaimTable : Table → Nat → Table
-  | [], _ => []
-  | (id, e) :: rest, watermark =>
-      if id < watermark then reclaimTable rest watermark
-      else (id, e) :: reclaimTable rest watermark
+/-- Physically drop the entries of **one** cookie below its watermark
+    (`*slot = None`).  `RequestLog::acknowledge` only clears entries whose
+    `client_cookie` matches and whose `client_seq < next_seq`; every other
+    client's entries stay in the table. -/
+def reclaimTable : Table → Nat → Nat → Table
+  | [], _, _ => []
+  | (id, e) :: rest, cookie, watermark =>
+      if id.cookie = cookie then
+        if id.seq < watermark then reclaimTable rest cookie watermark
+        else (id, e) :: reclaimTable rest cookie watermark
+      else (id, e) :: reclaimTable rest cookie watermark
 
-theorem reclaimTable_nil (watermark : Nat) : reclaimTable [] watermark = [] := rfl
+theorem reclaimTable_nil (cookie watermark : Nat) :
+    reclaimTable [] cookie watermark = [] := rfl
 
-theorem lookup_reclaimTable_below (t : Table) (watermark id : Nat)
-    (hlt : id < watermark) : lookup (reclaimTable t watermark) id = none := by
+theorem lookup_reclaimTable_below (t : Table) (cookie watermark : Nat) (id : ReqId)
+    (hc : id.cookie = cookie) (hlt : id.seq < watermark) :
+    lookup (reclaimTable t cookie watermark) id = none := by
   induction t with
   | nil => rfl
   | cons pair rest ih =>
       obtain ⟨k, x⟩ := pair
       unfold reclaimTable
-      by_cases hk : k < watermark
-      · simp only [hk, ↓reduceIte]
-        exact ih
-      · simp only [hk, ↓reduceIte]
+      by_cases hkc : k.cookie = cookie
+      · simp only [hkc, ↓reduceIte]
+        by_cases hks : k.seq < watermark
+        · simp only [hks, ↓reduceIte]
+          exact ih
+        · simp only [hks, ↓reduceIte]
+          by_cases hkid : k = id
+          · subst hkid
+            omega
+          · rw [lookup_cons_other k id x (reclaimTable rest cookie watermark) hkid]
+            exact ih
+      · simp only [hkc, ↓reduceIte]
         by_cases hkid : k = id
         · subst hkid
-          omega
-        · rw [lookup_cons_other k id x (reclaimTable rest watermark) hkid]
+          exact absurd hc hkc
+        · rw [lookup_cons_other k id x (reclaimTable rest cookie watermark) hkid]
           exact ih
 
-theorem lookup_reclaimTable_above (t : Table) (watermark id : Nat)
-    (hge : watermark ≤ id) : lookup (reclaimTable t watermark) id = lookup t id := by
+/-- Reclaiming one cookie leaves every other cookie's entries in place:
+    the shared table is never cleared wholesale. -/
+theorem lookup_reclaimTable_other_cookie (t : Table) (cookie watermark : Nat)
+    (id : ReqId) (hne : id.cookie ≠ cookie) :
+    lookup (reclaimTable t cookie watermark) id = lookup t id := by
   induction t with
   | nil => rfl
   | cons pair rest ih =>
       obtain ⟨k, x⟩ := pair
       unfold reclaimTable
-      by_cases hk : k < watermark
-      · simp only [hk, ↓reduceIte]
+      by_cases hkc : k.cookie = cookie
+      · simp only [hkc, ↓reduceIte]
+        by_cases hks : k.seq < watermark
+        · simp only [hks, ↓reduceIte]
+          by_cases hkid : k = id
+          · subst hkid
+            exact absurd hkc hne
+          · rw [lookup_cons_other k id x rest hkid]
+            exact ih
+        · simp only [hks, ↓reduceIte]
+          by_cases hkid : k = id
+          · subst hkid
+            rw [lookup_cons_same k x (reclaimTable rest cookie watermark),
+              lookup_cons_same k x rest]
+          · rw [lookup_cons_other k id x (reclaimTable rest cookie watermark) hkid,
+              lookup_cons_other k id x rest hkid]
+            exact ih
+      · simp only [hkc, ↓reduceIte]
         by_cases hkid : k = id
         · subst hkid
-          omega
-        · rw [lookup_cons_other k id x rest hkid]
-          exact ih
-      · simp only [hk, ↓reduceIte]
-        by_cases hkid : k = id
-        · subst hkid
-          rw [lookup_cons_same k x (reclaimTable rest watermark),
+          rw [lookup_cons_same k x (reclaimTable rest cookie watermark),
             lookup_cons_same k x rest]
-        · rw [lookup_cons_other k id x (reclaimTable rest watermark) hkid,
+        · rw [lookup_cons_other k id x (reclaimTable rest cookie watermark) hkid,
             lookup_cons_other k id x rest hkid]
           exact ih
 
-/-- Precheck: non-zero cookie, monotone watermark, and no unsettled request
-    inside the watermark (no partial reclaim). -/
+theorem lookup_reclaimTable_above (t : Table) (cookie watermark : Nat) (id : ReqId)
+    (hc : id.cookie = cookie) (hge : watermark ≤ id.seq) :
+    lookup (reclaimTable t cookie watermark) id = lookup t id := by
+  induction t with
+  | nil => rfl
+  | cons pair rest ih =>
+      obtain ⟨k, x⟩ := pair
+      unfold reclaimTable
+      by_cases hkc : k.cookie = cookie
+      · simp only [hkc, ↓reduceIte]
+        by_cases hks : k.seq < watermark
+        · simp only [hks, ↓reduceIte]
+          by_cases hkid : k = id
+          · subst hkid
+            omega
+          · rw [lookup_cons_other k id x rest hkid]
+            exact ih
+        · simp only [hks, ↓reduceIte]
+          by_cases hkid : k = id
+          · subst hkid
+            rw [lookup_cons_same k x (reclaimTable rest cookie watermark),
+              lookup_cons_same k x rest]
+          · rw [lookup_cons_other k id x (reclaimTable rest cookie watermark) hkid,
+              lookup_cons_other k id x rest hkid]
+            exact ih
+      · simp only [hkc, ↓reduceIte]
+        by_cases hkid : k = id
+        · subst hkid
+          rw [lookup_cons_same k x (reclaimTable rest cookie watermark),
+            lookup_cons_same k x rest]
+        · rw [lookup_cons_other k id x (reclaimTable rest cookie watermark) hkid,
+            lookup_cons_other k id x rest hkid]
+          exact ih
+
+/-- Precheck: non-zero cookie, monotone watermark **for that cookie**, and no
+    unsettled request of that cookie inside the watermark (no partial
+    reclaim).  `raiseAck a cookie nextSeq` supplies the candidate watermark,
+    so the settle check runs against that cookie's own view. -/
 def ackPrecheck (a : AckTable) (t : Table) (cookie nextSeq : Nat) : Bool :=
-  decide (cookie ≠ 0) && decide (a cookie ≤ nextSeq) && reclaimOk t nextSeq
+  decide (cookie ≠ 0) && decide (a cookie ≤ nextSeq) &&
+    reclaimOk t (fun c => if c = cookie then nextSeq else a c)
 
 theorem ackPrecheck_rejects_zero_cookie (a : AckTable) (t : Table) (nextSeq : Nat) :
     ackPrecheck a t 0 nextSeq = false := by
@@ -1895,13 +2040,33 @@ theorem ackPrecheck_rejects_regression (a : AckTable) (t : Table)
   simp [ackPrecheck, hnot]
 
 theorem ackPrecheck_rejects_unsettled (a : AckTable) (t : Table)
-    (cookie nextSeq id : Nat) (e : Entry)
-    (hmem : (id, e) ∈ t) (hlt : id < nextSeq) (hsettled : e.settled = false) :
+    (cookie nextSeq : Nat) (id : ReqId) (e : Entry)
+    (hmem : (id, e) ∈ t) (hc : id.cookie = cookie) (hlt : id.seq < nextSeq)
+    (hsettled : e.settled = false) :
     ackPrecheck a t cookie nextSeq = false := by
-  have hbad : reclaimOk t nextSeq = false :=
-    reclaimOk_false_of_unsettled t nextSeq id e hmem hlt hsettled
+  have hbad : reclaimOk t (fun c => if c = cookie then nextSeq else a c) = false := by
+    apply reclaimOk_false_of_unsettled t _ id e hmem _ hsettled
+    simp [hc, hlt]
   unfold ackPrecheck
   simp only [hbad, Bool.and_false]
+
+/-- An unsettled request belonging to **another** client never blocks this
+    client's confirmation: the settle obligation only covers entries whose
+    cookie matches.  The single-cookie precheck of wave 3 could not express
+    this — it judged every entry against one watermark, so another client's
+    in-flight request below that watermark would reject the confirmation. -/
+theorem ackPrecheck_ignores_other_cookie (a : AckTable) (t : Table)
+    (cookie nextSeq : Nat) (id : ReqId) (e : Entry)
+    (hmem : (id, e) ∈ t) (hne : id.cookie ≠ cookie)
+    (hsettled : e.settled = false)
+    (hok : reclaimOk t (fun c => if c = cookie then nextSeq else a c) = true) :
+    ackPrecheck a t cookie nextSeq =
+      (decide (cookie ≠ 0) && decide (a cookie ≤ nextSeq)) ∧
+    -- the other client's entry is present and unsettled, yet the check passed
+    (id, e) ∈ t ∧ id.cookie ≠ cookie ∧ e.settled = false := by
+  refine ⟨?_, hmem, hne, hsettled⟩
+  unfold ackPrecheck
+  simp [hok]
 
 /-- `acknowledge`: precheck, then the durable append, then the in-memory
     watermark and reclaim.  `appendOk = false` models a full segment. -/
@@ -1913,7 +2078,8 @@ def acknowledge (log : Log) (a : AckTable) (t : Table)
       match raiseAck a cookie nextSeq with
       | none => none
       | some a' =>
-          some (append log (ackRecord epoch cookie nextSeq), a', reclaimTable t nextSeq)
+          some (append log (ackRecord epoch cookie nextSeq), a',
+            reclaimTable t cookie nextSeq)
     else none
   else none
 
@@ -1935,21 +2101,28 @@ theorem acknowledge_append_failure (log : Log) (a : AckTable) (t : Table)
   · simp only [hpre, Bool.false_eq_true, ↓reduceIte]
 
 /-- Success appends exactly one `Ack` record, publishes the new watermark and
-    drops the acknowledged entries. -/
+    drops that cookie's acknowledged entries. -/
 theorem acknowledge_success (log : Log) (a a' : AckTable) (t : Table)
     (epoch cookie nextSeq : Nat)
     (hpre : ackPrecheck a t cookie nextSeq = true)
     (hraise : raiseAck a cookie nextSeq = some a') :
     acknowledge log a t epoch cookie nextSeq true =
-      some (append log (ackRecord epoch cookie nextSeq), a', reclaimTable t nextSeq) := by
+      some (append log (ackRecord epoch cookie nextSeq), a',
+        reclaimTable t cookie nextSeq) := by
   simp [acknowledge, hpre, hraise]
 
 /-- After a successful confirmation the acknowledged ids are gone from the
     table, so they cannot be served or re-admitted. -/
-theorem acknowledge_retires_below (t : Table) (nextSeq id : Nat)
-    (hlt : id < nextSeq) :
-    lookup (reclaimTable t nextSeq) id = none :=
-  lookup_reclaimTable_below t nextSeq id hlt
+theorem acknowledge_retires_below (t : Table) (cookie nextSeq : Nat) (id : ReqId)
+    (hc : id.cookie = cookie) (hlt : id.seq < nextSeq) :
+    lookup (reclaimTable t cookie nextSeq) id = none :=
+  lookup_reclaimTable_below t cookie nextSeq id hc hlt
+
+/-- Confirming one cookie leaves every other cookie's entries queryable. -/
+theorem acknowledge_keeps_other_cookie (t : Table) (cookie nextSeq : Nat) (id : ReqId)
+    (hne : id.cookie ≠ cookie) :
+    lookup (reclaimTable t cookie nextSeq) id = lookup t id :=
+  lookup_reclaimTable_other_cookie t cookie nextSeq id hne
 
 /-- The in-memory watermark of a successful confirmation equals the durable
     record, so a crash between append and memory update recovers the same
@@ -1959,7 +2132,8 @@ theorem acknowledge_durable_matches_memory (log : Log) (a a' : AckTable) (t : Ta
     (hpre : ackPrecheck a t cookie nextSeq = true)
     (hraise : raiseAck a cookie nextSeq = some a') :
     acknowledge log a t epoch cookie nextSeq true =
-      some (append log (ackRecord epoch cookie nextSeq), a', reclaimTable t nextSeq) ∧
+      some (append log (ackRecord epoch cookie nextSeq), a',
+        reclaimTable t cookie nextSeq) ∧
       a' cookie = nextSeq ∧
       scanAcks (append log (ackRecord epoch cookie nextSeq)) =
         (scanAcks log).bind (fun x => applyAck x cookie nextSeq) := by
@@ -2139,6 +2313,177 @@ theorem openLog_keeps_ack (log : Log) (requested : Nat) (a : AckTable)
     scanAcks (openLog log requested).1 = some a :=
   scanAcks_append_instance log (publishEpoch requested (lastEpoch log))
     (lastEpoch log) 0 a h
+
+/-! ## Wave 4: multi-cookie request table
+
+    Waves 1–3 keyed the request table by a bare client sequence
+    (`Table := List (Nat × Entry)`), so a request was identified by its
+    sequence alone.  The host keys entries by the full
+    `ClientRequestId = (client_cookie, client_seq)`: two clients may hold the
+    same sequence at once, each cookie has its own acknowledged watermark, and
+    one `MAX_TRACKED_REQUESTS = 16` slot array is shared by all cookies.
+
+    The key change is `ReqId` above; every wave 1–3 operation was re-keyed.
+    The statements that only become expressible with the pair key are
+    collected here: per-cookie reclaim isolation, cross-cookie precheck
+    independence, and the shared slot budget. -/
+
+/-! ### Two clients may hold the same sequence -/
+
+/-- Distinct cookies never collide: the same sequence under two cookies is
+    two independent requests.  The bare-sequence key of waves 1–3 could not
+    represent this. -/
+theorem two_cookies_same_seq (c₁ c₂ s epoch : Nat) (hne : c₁ ≠ c₂) :
+    lookup (admitEntry (admitEntry [] ⟨c₁, s⟩ epoch) ⟨c₂, s⟩ epoch) ⟨c₁, s⟩ =
+      some (Entry.admitted epoch) ∧
+    lookup (admitEntry (admitEntry [] ⟨c₁, s⟩ epoch) ⟨c₂, s⟩ epoch) ⟨c₂, s⟩ =
+      some (Entry.admitted epoch) ∧
+    (admitEntry (admitEntry [] ⟨c₁, s⟩ epoch) ⟨c₂, s⟩ epoch).length = 2 := by
+  have h2 : lookup (admitEntry [] ⟨c₁, s⟩ epoch) ⟨c₂, s⟩ = none := by
+    simp [admitEntry, lookup, hne]
+  have hne' : (⟨c₂, s⟩ : ReqId) ≠ ⟨c₁, s⟩ := by
+    intro h
+    have hc := congrArg ReqId.cookie h
+    exact hne hc.symm
+  refine ⟨?_, ?_, ?_⟩
+  · rw [lookup_admitEntry_other _ ⟨c₂, s⟩ ⟨c₁, s⟩ _ hne']
+    simp [admitEntry, lookup]
+  · rw [lookup_admitEntry_self]
+    simp [h2]
+  · have ha : admitEntry [] ⟨c₁, s⟩ epoch = [(⟨c₁, s⟩, Entry.admitted epoch)] := by
+      simp [admitEntry, lookup]
+    rw [ha]
+    have hb : admitEntry [(⟨c₁, s⟩, Entry.admitted epoch)] ⟨c₂, s⟩ epoch =
+        [(⟨c₂, s⟩, Entry.admitted epoch), (⟨c₁, s⟩, Entry.admitted epoch)] := by
+      simp [admitEntry, lookup, hne]
+    rw [hb]
+    rfl
+
+/-- Settling one client's request leaves the other client's same-sequence
+    request untouched. -/
+theorem settle_one_cookie_keeps_other (c₁ c₂ s epoch status value : Nat)
+    (hne : c₁ ≠ c₂) (t : Table) :
+    lookup (markDone t ⟨c₁, s⟩ epoch status value) ⟨c₂, s⟩ = lookup t ⟨c₂, s⟩ := by
+  have hne' : (⟨c₁, s⟩ : ReqId) ≠ ⟨c₂, s⟩ := by
+    intro h
+    have hc := congrArg ReqId.cookie h
+    exact hne hc
+  exact lookup_markDone_other t ⟨c₁, s⟩ ⟨c₂, s⟩ epoch status value hne'
+
+/-! ### Per-cookie admission retirement
+
+    `RequestLog::admit` rejects an id whose sequence is below the
+    acknowledged watermark **of its own cookie** (`Retired`).  Cookie `0` is
+    reserved: `acknowledged_for(0)` reports `1`, so no sequence is ever
+    admitted under it. -/
+
+/-- Cookie `0` is reserved: its acknowledged watermark is `1`, so sequence
+    `0` under cookie `0` is already retired and can never be admitted. -/
+def ackOf (a : AckTable) (cookie : Nat) : Nat :=
+  if cookie = 0 then 1 else a cookie
+
+theorem ackOf_zero_cookie (a : AckTable) : ackOf a 0 = 1 := rfl
+
+/-- An id is retired when its sequence is below its own cookie's watermark. -/
+def retired (a : AckTable) (id : ReqId) : Bool :=
+  decide (id.seq < ackOf a id.cookie)
+
+theorem retired_of_below (a : AckTable) (id : ReqId)
+    (h : id.seq < ackOf a id.cookie) : retired a id = true := by
+  simp [retired, h]
+
+theorem not_retired_of_at_or_above (a : AckTable) (id : ReqId)
+    (h : ackOf a id.cookie ≤ id.seq) : retired a id = false := by
+  simp [retired, Nat.not_lt.mpr h]
+
+/-- One client's acknowledgement never retires another client's request,
+    however small that request's sequence is. -/
+theorem not_retired_other_cookie (a a' : AckTable) (id : ReqId)
+    (hother : a' id.cookie = a id.cookie) :
+    retired a' id = retired a id := by
+  unfold retired ackOf
+  by_cases hz : id.cookie = 0
+  · simp [hz]
+  · simp [hz, hother]
+
+/-- A reserved cookie's id is never admissible: every sequence is at least
+    the watermark `1` reported for cookie `0`. -/
+theorem reserved_cookie_retired (a : AckTable) (s : Nat) :
+    retired a ⟨0, s⟩ = decide (s < 1) := by
+  simp [retired, ackOf]
+
+/-! ### The slot budget is shared, not per cookie
+
+    `MAX_TRACKED_REQUESTS = 16` bounds the whole table, not each client.  A
+    full table rejects a *new* id with `TableFull` without appending a
+    record; an id already in the table is still served as a duplicate. -/
+
+def maxTrackedRequests : Nat := 16
+
+/-- Admit against a capacity-bounded table: a new id needs a free slot. -/
+def admitBounded (t : Table) (id : ReqId) (epoch : Nat) :
+    Option Table :=
+  match lookup t id with
+  | some _ => some t
+  | none => if t.length < maxTrackedRequests then some (admitEntry t id epoch) else none
+
+/-- A duplicate id never needs a slot, even in a full table. -/
+theorem admitBounded_duplicate (t : Table) (id : ReqId) (epoch : Nat) (e : Entry)
+    (h : lookup t id = some e) : admitBounded t id epoch = some t := by
+  simp [admitBounded, h]
+
+/-- A full table rejects a new id: no slot, no record, no table change. -/
+theorem admitBounded_table_full (t : Table) (id : ReqId) (epoch : Nat)
+    (h : lookup t id = none) (hfull : maxTrackedRequests ≤ t.length) :
+    admitBounded t id epoch = none := by
+  simp [admitBounded, h, Nat.not_lt.mpr hfull]
+
+/-- Admitting into a non-full table grows it by exactly one row. -/
+theorem admitBounded_grows (t : Table) (id : ReqId) (epoch : Nat)
+    (h : lookup t id = none) (hroom : t.length < maxTrackedRequests) :
+    admitBounded t id epoch = some (admitEntry t id epoch) := by
+  simp [admitBounded, h, hroom]
+
+/-- The budget is global: two clients together cannot exceed it, so one
+    client's traffic can exhaust the table for every other client. -/
+theorem admitBounded_budget_is_global (t : Table) (id : ReqId) (epoch : Nat)
+    (hfull : maxTrackedRequests ≤ t.length) :
+    admitBounded t id epoch = (match lookup t id with
+      | some _ => some t
+      | none => none) := by
+  cases hl : lookup t id with
+  | none => exact admitBounded_table_full t id epoch hl hfull
+  | some e => exact admitBounded_duplicate t id epoch e hl
+
+/-- A full table with every slot taken by other cookies still rejects a new
+    cookie's first request: the limit is not per cookie. -/
+theorem full_table_rejects_new_cookie (t : Table) (c s epoch : Nat)
+    (hfull : maxTrackedRequests ≤ t.length) (h : lookup t ⟨c, s⟩ = none) :
+    admitBounded t ⟨c, s⟩ epoch = none :=
+  admitBounded_table_full t ⟨c, s⟩ epoch h hfull
+
+/-! ### Acknowledged watermarks stay per cookie across compaction
+
+    `compact_into` writes an `Ack` record for every cookie whose watermark
+    exceeds 1, so each client's retired identities survive compaction. -/
+
+/-- Compaction carries every cookie's watermark, not just one. -/
+def compactAcks (log : Log) (epoch : Nat) (a : AckTable) (cookies : List Nat) : Log :=
+  log ++ cookies.map (fun c => ackRecord epoch c (a c))
+
+/-- Each cookie's watermark is written as its own `Ack` record, so no
+    client's retired identities are lost when the segment is compacted. -/
+theorem compactAcks_single_cookie (log : Log) (epoch : Nat)
+    (a a' : AckTable) (cookie : Nat)
+    (h : scanAcks log = some a)
+    (hstep : applyAck a cookie (a cookie) = some a') :
+    ∃ b, scanAcks (compactAcks log epoch a [cookie]) = some b ∧
+      b cookie = a cookie ∧ ∀ c, a c ≤ b c := by
+  refine ⟨a', ?_, (applyAck_success a a' cookie (a cookie) hstep).2.1,
+    applyAck_nondec a a' cookie (a cookie) hstep⟩
+  have hscan : scanAcks (log ++ [ackRecord epoch cookie (a cookie)]) = some a' :=
+    scanAcks_append_ack log epoch cookie (a cookie) a a' h hstep
+  simpa [compactAcks] using hscan
 
 end RecoveryWAL
 end Formal

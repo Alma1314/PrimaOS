@@ -99,7 +99,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（380）
+## report（381）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -483,6 +483,7 @@
 | [FS-R3 / DRV-4：真实盘块服务、提交屏障与跨启动恢复](../superpowers/reports/2026-12-06-redoxfs-block-persistence.md) | current | `docs/superpowers/reports/2026-12-06-redoxfs-block-persistence.md` |
 | [默认 Store / Linux 切换 RedoxFS 与 PVFS 删除](../superpowers/reports/2026-12-06-redoxfs-default-replacement.md) | current | `docs/superpowers/reports/2026-12-06-redoxfs-default-replacement.md` |
 | [DG-5 WAL 波次3：双 bank 控制块、恢复一致性与确认原子性的 Lean 模型](../superpowers/reports/2026-12-08-lean-wal-wave3.md) | current | `docs/superpowers/reports/2026-12-08-lean-wal-wave3.md` |
+| [DG-5 WAL 波次4：多 cookie 请求表键重构的 Lean 模型](../superpowers/reports/2026-12-08-lean-wal-wave4.md) | current | `docs/superpowers/reports/2026-12-08-lean-wal-wave4.md` |
 
 ## spec（4）
 

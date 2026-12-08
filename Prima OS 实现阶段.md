@@ -35,6 +35,20 @@ updated: 2026-12-08
 
 ## 证据索引
 
+2026-12-08 [DG-5 WAL Lean 波次4：多 cookie 请求表键重构](docs/superpowers/reports/2026-12-08-lean-wal-wave4.md)：
+`Formal.RecoveryWAL` 的 `Table` 键由裸客户端序号改为完整
+`ClientRequestId = (client_cookie, client_seq)`（新增 `ReqId`），波次1–3 的全部
+操作按新键原地重写，定理数 191 → 216。修正「同序号即同一请求」的隐含假设：两 cookie
+可同时持有同一序号（`two_cookies_same_seq`）；回收、续发水位、确认预检与受理退休
+一律按**该表项自己的 cookie** 判定，一个客户端的确认绝不退休或阻塞另一客户端的请求
+（`reclaimView_other_cookie`、`ackPrecheck_ignores_other_cookie`、
+`resumeWatermark_other_cookie`）；`MAX_TRACKED_REQUESTS = 16` 建模为**全局共享**槽
+预算而非按 cookie 配额（`admitBounded_budget_is_global`、
+`full_table_rejects_new_cookie`）；cookie `0` 保留（`ackOf_zero_cookie`）；压实为每个
+cookie 各写一条 `Ack`。固定 Lean 4.35.0 `lake build` 26 jobs，216 条公理审计仅
+`propext`/`Quot.sound`，无 `sorry`/`Classical.choice`。非精化证明；槽的物理布局与
+`TableFull` 的服务层传播未建模；未改 Rust，DG-5 不关闭、7-G 不勾选。
+
 2026-12-08 [DG-5 WAL Lean 波次3：双 bank 控制块、恢复一致性与确认原子性](docs/superpowers/reports/2026-12-08-lean-wal-wave3.md)：
 `Formal.RecoveryWAL` 由 108 条增至 191 条，修正波次2 与 DG-5-2d-3f/host 的三处
 模型偏差——撕裂控制块不再退回槽 0（双 bank：退回上一已提交银行，两银行不可读则

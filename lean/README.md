@@ -1018,3 +1018,51 @@ host 表键 `(client_cookie, client_seq)` 的多 cookie 同表并发、按 cooki
 回收、`MAX_TRACKED_REQUESTS = 16` 的请求表上限均未覆盖；`open` 的 u32 溢出、尾部坏
 记录丢弃与中部 fail-closed 的区分、服务接线、跨进程重启与整机断电未建模。
 本波不关闭 DG-5，不勾选 7-G。
+
+### 2026-12-08 波次4：多 cookie 请求表键重构
+
+波次1–3 的 `Table` 以**裸客户端序号**为键（`List (Nat × Entry)`），隐含「同一序号
+即同一请求」。host 的请求表以完整 `ClientRequestId = (client_cookie, client_seq)`
+为键（`requests.rs`），每个 cookie 有独立确认水位，且 `MAX_TRACKED_REQUESTS = 16`
+的槽数组由**所有 cookie 共享**——单 cookie 视图无法表达其中任何一条。
+
+波次4 做**原地键重构**：新增 `ReqId {cookie, seq}`，`Table := List (ReqId × Entry)`，
+波次1–3 的全部操作（`lookup`/`admitEntry`/`markEffected`/`markUnknown`/`markDone`/
+`stepTable`/`rebuild`/`query`/副作用账本）按新键重写。定理数 191 → **216**（+25）。
+未采用并行命名空间方案：两份模型会各自漂移，而键类型是根因。
+
+| Lean | host `requests.rs` | 修正前 |
+|---|---|---|
+| `ReqId` / `Table := List (ReqId × Entry)` | `ClientRequestId` | 键为裸序号，同序号即同一请求 |
+| `reclaimView t a` / `reclaimOk t a` | `client_seq < acknowledged_next(acknowledged, client_cookie)` | 用单一水位判断/检查所有表项 |
+| `reclaimTable t cookie watermark` | `acknowledge` 的 `*slot = None` | 按序号回收，会清掉其它 cookie 的表项 |
+| `maxSeq t cookie` / `resumeWatermark t a cookie` | `watermark(client_cookie)` 先按 cookie 过滤 | 全表最大序号抬高每个 cookie 的续发点 |
+| `ackPrecheck` | `acknowledge` 的水位内结算检查 | 其它 cookie 的未结算表项会误拒本 cookie 的确认 |
+| `admitView` / `retired` / `ackOf` | `admit` 的 `client_seq < acknowledged_for(client_cookie)` | 按单一水位判退休；cookie 0 保留未建模 |
+| `admitBounded` / `maxTrackedRequests` | `MAX_TRACKED_REQUESTS = 16` 全局槽数组 | 未建模 |
+
+只有换成对键后才能陈述的性质：`two_cookies_same_seq`（两 cookie 同序号共存）、
+`settle_one_cookie_keeps_other`、`reclaimView_other_cookie`、
+`lookup_reclaimTable_other_cookie`、`ackPrecheck_ignores_other_cookie`
+（另一客户端的未结算请求不阻塞本客户端确认——波次3 的单水位预检会误拒）、
+`resumeWatermark_other_cookie`、`acknowledge_keeps_other_cookie`、
+`admitBounded_budget_is_global` / `full_table_rejects_new_cookie`
+（16 槽是全局预算而非按 cookie 配额）、`reserved_cookie_retired`、
+`compactAcks_single_cookie`（压实为每个 cookie 各写一条 `Ack`）。
+
+复现：
+
+```sh
+cd lean
+elan run leanprover/lean4:v4.35.0 lake build
+elan run leanprover/lean4:v4.35.0 lake env lean Checks/RecoveryWAL.lean
+```
+
+公理依赖（216 条）：19 条无公理、154 条仅 `propext`、43 条 `propext` + `Quot.sound`；
+**无 `Classical.choice`、`sorryAx` 或 native 求值依赖**。
+
+边界：仍是**模型证据**而非精化证明。共享槽预算已建模，但槽的物理布局、`TableFull`
+在服务层的传播与压实触发时机未建模；`admitBounded` 只建模「有无空槽」的判定，
+不建模 host 先写段再改内存的顺序。序号 `u64` 溢出、`open` 的 u32 溢出、尾部坏记录
+丢弃与中部 fail-closed 的区分、跨进程重启与整机断电仍未建模。本波不关闭 DG-5，
+不勾选 7-G。

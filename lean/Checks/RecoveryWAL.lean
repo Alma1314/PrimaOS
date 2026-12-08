@@ -118,25 +118,29 @@ open Formal.RecoveryWAL
 #print axioms Formal.RecoveryWAL.switchCrash_published_attach
 #print axioms Formal.RecoveryWAL.switchCrash_retired
 -- Existing crash anchors.
-#eval query (rebuild (crashPrefix .preAdmit 3 1)) 1
-#eval query (rebuild (crashPrefix .postAdmit 3 1)) 1
-#eval query (rebuild (crashPrefix .postEffect 3 1)) 1
-#eval query (rebuild (crashPrefix .postResult 3 1)) 1
--- Persisted acks, reclaim and Retired/NotFound.
+def crashId : ReqId := ⟨2, 1⟩
+#eval query (rebuild (crashPrefix .preAdmit 3 crashId)) crashId
+#eval query (rebuild (crashPrefix .postAdmit 3 crashId)) crashId
+#eval query (rebuild (crashPrefix .postEffect 3 crashId)) crashId
+#eval query (rebuild (crashPrefix .postResult 3 crashId)) crashId
+-- Persisted acks, reclaim and Retired/NotFound.  The request below is
+-- cookie 2 sequence 2; the Ack raises cookie 5, so it must NOT be retired.
+def baseId : ReqId := ⟨2, 2⟩
 def baseLog : Log :=
-  [admitRecord 1 2 1 7, effectRecord 1 2 42, resultRecord 1 2 0 9]
+  [admitRecord 1 baseId 1 7, effectRecord 1 baseId 42, resultRecord 1 baseId 0 9]
 def ackLog : Log := baseLog ++ [ackRecord 1 5 3]
 #eval (scanAcks ackLog).map (fun a => a 5)
 #eval (scanAcks (ackLog ++ [ackRecord 1 5 2])).isSome
 #eval (scanAcks (ackLog ++ [ackRecord 1 6 1])).map (fun a => (a 5, a 6))
-#eval (restoreView ackLog 5).map (fun rv => (rv.watermark, viewQuery rv.table 2))
-#eval (restoreView ackLog 5).map (fun rv => (admitView rv.table rv.watermark 2 0).1)
-#eval (restoreView ackLog 5).map (fun rv => (admitView rv.table rv.watermark 9 0).1)
-#eval (restoreView ackLog 5).map (fun rv => viewQuery rv.table 9)
+-- cookie 5's watermark leaves cookie 2's request visible (per-cookie reclaim).
+#eval (restoreView ackLog).map (fun rv => viewQuery rv.table baseId)
+#eval (restoreView ackLog).map (fun rv => (admitView rv.table rv.acks baseId 0).1)
+#eval (restoreView ackLog).map (fun rv => (admitView rv.table rv.acks ⟨5, 2⟩ 0).1)
+#eval (restoreView ackLog).map (fun rv => viewQuery rv.table ⟨5, 9⟩)
 -- Compaction carries the watermark and keeps retired ids retired.
 def compacted : Log := compactTarget baseLog 1 5 3
-#eval (restoreView compacted 5).map (fun rv => (rv.watermark, viewQuery rv.table 2))
-#eval (restoreView compacted 5).map (fun rv => (admitView rv.table rv.watermark 2 0).1)
+#eval (restoreView compacted).map (fun rv => (rv.acks 5, viewQuery rv.table baseId))
+#eval (restoreView compacted).map (fun rv => (admitView rv.table rv.acks ⟨5, 2⟩ 0).1)
 -- Two-slot switch crash prefixes and fail-closed attach.
 #eval attach (switchStart baseLog)
 #eval attach (switchStateAt (switchStart baseLog) .one compacted 1 .afterStage)
@@ -145,8 +149,8 @@ def compacted : Log := compactTarget baseLog 1 5 3
 #eval attach ({ slots := fun _ => none,
                 control := some { active := .one, generation := 1, valid := true } } : SwitchState)
 -- Ack records add no side effect, and replaying is still idempotent.
-#eval effectsOf ackLog 2
-#eval effectsOf (ackLog ++ ackLog) 2
+#eval effectsOf ackLog baseId
+#eval effectsOf (ackLog ++ ackLog) baseId
 -- Wave 3: two-bank control block.
 #print axioms Formal.RecoveryWAL.readControl_blank
 #print axioms Formal.RecoveryWAL.readControl_single_first
@@ -244,24 +248,78 @@ def compacted : Log := compactTarget baseLog 1 5 3
 #eval nextBank { first := .valid commitOne, second := .valid commitTwo }
 #eval publishBanks { first := .valid commitOne, second := .valid commitTwo } Slot.one 3
 #eval publishBanks { first := .valid commitOne, second := .valid commitTwo } Slot.one 2
--- Restore consistency: an unsettled request below the watermark fails closed.
-def unsettledLog : Log := [admitRecord 1 2 1 7, ackRecord 1 5 3]
+-- Restore consistency: an unsettled request below *its own cookie's*
+-- watermark fails closed.  Cookie 5 acknowledges up to 3; cookie 2 is idle.
+def idA : ReqId := ⟨2, 7⟩
+def idB : ReqId := ⟨5, 7⟩
+def unsettledLog : Log := [admitRecord 1 idA 1 7, ackRecord 1 5 3]
 def settledLog : Log :=
-  [admitRecord 1 2 1 7, effectRecord 1 2 42, resultRecord 1 2 0 9, ackRecord 1 5 3]
-#eval reclaimOk (rebuild unsettledLog) 3
-#eval reclaimOk (rebuild settledLog) 3
-#eval (restoreChecked unsettledLog 5).isSome
-#eval (restoreChecked settledLog 5).map (fun rv => (rv.watermark, viewQuery rv.table 2))
-#eval (restoreView unsettledLog 5).map (fun rv => (rv.watermark, viewQuery rv.table 2))
--- Resume watermark and confirmation atomicity.
-#eval resumeWatermark (rebuild settledLog) 3
-#eval resumeWatermark [] 0
-#eval (acknowledge settledLog (fun _ => 0) (rebuild settledLog) 1 5 3 true).map
-  (fun r => (r.1.length, r.2.1 5, r.2.2.length))
-#eval (acknowledge unsettledLog (fun _ => 0) (rebuild unsettledLog) 1 5 3 true).isSome
-#eval (acknowledge settledLog (fun _ => 0) (rebuild settledLog) 1 5 3 false).isSome
+  [admitRecord 1 idA 1 7, effectRecord 1 idA 42, resultRecord 1 idA 0 9,
+   ackRecord 1 5 3]
+-- cookie 5's watermark 3 does not cover idA (cookie 2, seq 7): consistent.
+#eval reclaimOk (rebuild settledLog) (fun c => if c = 5 then 3 else 0)
+-- the same entry under cookie 5's watermark would be a contradiction.
+#eval reclaimOk (rebuild unsettledLog) (fun c => if c = 2 then 9 else 0)
+#eval (restoreChecked unsettledLog).isSome
+#eval (restoreChecked settledLog).map (fun rv => viewQuery rv.table idA)
+#eval (restoreView unsettledLog).map (fun rv => viewQuery rv.table idA)
+-- Resume watermark is per cookie: cookie 2 has an admitted seq 7, cookie 5 none.
+#eval resumeWatermark (rebuild settledLog) (fun _ => 0) 2
+#eval resumeWatermark (rebuild settledLog) (fun _ => 0) 5
+#eval resumeWatermark [] (fun _ => 0) 2
+-- Confirmation atomicity, scoped to one cookie.
+#eval (acknowledge settledLog (fun _ => 0) (rebuild settledLog) 1 2 9 true).map
+  (fun r => (r.1.length, r.2.1 2, r.2.2.length))
+#eval (acknowledge unsettledLog (fun _ => 0) (rebuild unsettledLog) 1 2 9 true).isSome
+#eval (acknowledge settledLog (fun _ => 0) (rebuild settledLog) 1 2 9 false).isSome
 -- Bounded watermark table and published epoch.
 #eval recordAck fullSlots 99 1
 #eval recordAck fullSlots 1 2
 #eval publishEpoch 1 5
 #eval publishEpoch 9 5
+
+-- Wave 4: multi-cookie request table.
+#print axioms Formal.RecoveryWAL.reqId_ext
+#print axioms Formal.RecoveryWAL.reqId_eq_iff
+#print axioms Formal.RecoveryWAL.reqId_eq_of_seq
+#print axioms Formal.RecoveryWAL.two_cookies_same_seq
+#print axioms Formal.RecoveryWAL.settle_one_cookie_keeps_other
+#print axioms Formal.RecoveryWAL.reclaimView_other_cookie
+#print axioms Formal.RecoveryWAL.reclaimOk_of_all_settled
+#print axioms Formal.RecoveryWAL.reclaimOk_forbids_unsettled
+#print axioms Formal.RecoveryWAL.ackPrecheck_ignores_other_cookie
+#print axioms Formal.RecoveryWAL.lookup_reclaimTable_other_cookie
+#print axioms Formal.RecoveryWAL.acknowledge_keeps_other_cookie
+#print axioms Formal.RecoveryWAL.maxSeq_ge_mem
+#print axioms Formal.RecoveryWAL.resumeWatermark_gt_admitted
+#print axioms Formal.RecoveryWAL.resumeWatermark_other_cookie
+#print axioms Formal.RecoveryWAL.ackOf_zero_cookie
+#print axioms Formal.RecoveryWAL.retired_of_below
+#print axioms Formal.RecoveryWAL.not_retired_of_at_or_above
+#print axioms Formal.RecoveryWAL.not_retired_other_cookie
+#print axioms Formal.RecoveryWAL.reserved_cookie_retired
+#print axioms Formal.RecoveryWAL.admitBounded_duplicate
+#print axioms Formal.RecoveryWAL.admitBounded_table_full
+#print axioms Formal.RecoveryWAL.admitBounded_grows
+#print axioms Formal.RecoveryWAL.admitBounded_budget_is_global
+#print axioms Formal.RecoveryWAL.full_table_rejects_new_cookie
+#print axioms Formal.RecoveryWAL.compactAcks_single_cookie
+-- Wave 4 executable anchors: same sequence under two cookies.
+#eval lookup (admitEntry (admitEntry [] ⟨2, 7⟩ 1) ⟨5, 7⟩ 1) ⟨2, 7⟩
+#eval lookup (admitEntry (admitEntry [] ⟨2, 7⟩ 1) ⟨5, 7⟩ 1) ⟨5, 7⟩
+#eval (admitEntry (admitEntry [] ⟨2, 7⟩ 1) ⟨5, 7⟩ 1).length
+-- Per-cookie reclaim: raising cookie 5 must not retire cookie 2's seq 7.
+#eval reclaimView (rebuild settledLog) (fun c => if c = 5 then 9 else 0) idA
+#eval reclaimView (rebuild settledLog) (fun c => if c = 2 then 9 else 0) idA
+#eval retired (fun _ => 0) idA
+#eval retired (fun c => if c = 2 then 9 else 0) idA
+#eval retired (fun _ => 0) ⟨0, 0⟩
+-- Shared slot budget: a full table rejects a new cookie's first request.
+def fullTable : Table := (List.range 16).map (fun i => (⟨9, i + 1⟩, Entry.admitted 1))
+#eval fullTable.length
+#eval admitBounded fullTable ⟨3, 1⟩ 1
+#eval admitBounded fullTable ⟨9, 1⟩ 1
+#eval (admitBounded (fullTable.take 15) ⟨3, 1⟩ 1).map (fun t => t.length)
+-- Compaction writes each cookie's watermark.
+#eval (scanAcks (compactAcks baseLog 1 (fun c => if c = 5 then 3 else 0) [5])).map
+  (fun a => (a 5, a 2))
