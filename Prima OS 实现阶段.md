@@ -4,7 +4,7 @@ kind: reference
 authority: current-status
 status: maintained
 lifecycle: current
-updated: 2026-12-07
+updated: 2026-12-08
 ---
 
 # Prima OS 实现阶段
@@ -34,6 +34,16 @@ updated: 2026-12-07
 | TCB/容量 | 以对应版本测量为准 | 当前值运行 `cargo xtask tcb`；内核零 unsafe 规则不变 |
 
 ## 证据索引
+
+2026-12-08 [DG-5 WAL Lean 波次3：双 bank 控制块、恢复一致性与确认原子性](docs/superpowers/reports/2026-12-08-lean-wal-wave3.md)：
+`Formal.RecoveryWAL` 由 108 条增至 191 条，修正波次2 与 DG-5-2d-3f/host 的三处
+模型偏差——撕裂控制块不再退回槽 0（双 bank：退回上一已提交银行，两银行不可读则
+fail-closed）、恢复时水位内的未结算请求不再被静默回收（`Corrupt` fail-closed）、
+续发水位改为 `max(已受理最大序号+1, acknowledged)` 且不小于 1；另补确认原子性
+（预检不落段、追加失败不改内存、不部分回收）、16 槽水位表上限与 `open` 的单调实例
+代次。固定 Lean 4.35.0 `lake build` 26 jobs，191 条公理审计仅 `propext`/`Quot.sound`，
+无 `sorry`/`Classical.choice`。非精化证明，仍是单 cookie 序号视图，未覆盖多 cookie
+同表并发；未改 Rust，DG-5 不关闭、7-G 不勾选。
 
 2026-12-06 [FS-R3 / DRV-4 真实盘块服务与跨启动](docs/superpowers/reports/2026-12-06-redoxfs-block-persistence.md)：
 先写入 [Redox 复用评估](docs/superpowers/specs/2026-12-06-redox-engineering-adoption.md)与

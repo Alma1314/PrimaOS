@@ -1201,5 +1201,944 @@ theorem switchCrash_retired (oldLog targetLog : Log) (cookie id oldWatermark gen
   · exact switchCrash_torn_attach oldLog Slot.one targetLog gen fallback_ne_one
   · exact switchCrash_published_attach oldLog Slot.one targetLog gen
 
+/-! ## Wave 3: two-bank control block, restore consistency and confirmation atomicity
+
+    Wave 2 modelled the `PWSW` control block as a single record with a
+    `valid` flag, so a torn block fell back to slot 0.  The host contract
+    (DG-5-2d-3f, `prima-runtime/src/recovery/switch.rs`) is a **pair** of
+    16 B banks: publication writes only the non-newest bank, so a torn newest
+    bank falls back to the previously committed bank, and a block that is
+    non-zero without any readable bank fails closed instead of guessing a
+    slot.  Fallback to slot 0 would reopen a half-written compacted target.
+
+    This wave models that pair, the restore-time watermark consistency check
+    that wave 2's `reclaimView` silently skipped, the resume watermark rule,
+    confirmation atomicity, the bounded watermark table and the monotone
+    instance epoch published by `open`. -/
+
+/-- One committed control bank: active slot, previously committed slot and a
+    monotone generation. -/
+structure Bank where
+  active : Slot
+  previous : Slot
+  generation : Nat
+deriving Repr, DecidableEq
+
+/-- Host `write_bank` accepts a bank only with `previous ≠ active` and a
+    non-zero generation. -/
+def Bank.shape (b : Bank) : Prop := b.previous ≠ b.active ∧ b.generation ≠ 0
+
+/-- The raw bytes of one bank as far as this model distinguishes them: never
+    written (all zero), a readable committed bank, or non-zero bytes failing
+    magic/version/checksum/shape validation. -/
+inductive BankBytes where
+  | zero
+  | valid (bank : Bank)
+  | corrupt
+deriving Repr, DecidableEq
+
+def BankBytes.isZero : BankBytes → Bool
+  | .zero => true
+  | _ => false
+
+def bankOf : BankBytes → Option Bank
+  | .valid b => some b
+  | _ => none
+
+/-- Two 16 B banks: one committed, one retaining the previous commit. -/
+structure BankPair where
+  first : BankBytes
+  second : BankBytes
+deriving Repr, DecidableEq
+
+/-- A control block that was never written. -/
+def BankPair.blank : BankPair := { first := .zero, second := .zero }
+
+inductive ControlRead where
+  | empty
+  | valid (bank : Bank)
+  | torn
+deriving Repr, DecidableEq
+
+/-- `switch.rs::read_control`: the newest valid bank wins, an all-zero block is
+    `empty`, and a non-zero block without a readable bank — or with two valid
+    banks of equal generation — is `torn`. -/
+def readControl (p : BankPair) : ControlRead :=
+  match bankOf p.first, bankOf p.second with
+  | none, none => if p.first.isZero && p.second.isZero then .empty else .torn
+  | some a, none => .valid a
+  | none, some b => .valid b
+  | some a, some b =>
+      if a.generation > b.generation then .valid a
+      else if a.generation < b.generation then .valid b
+      else .torn
+
+theorem readControl_blank : readControl BankPair.blank = .empty := rfl
+
+theorem readControl_single_first (b : Bank) :
+    readControl { first := .valid b, second := .zero } = .valid b := rfl
+
+theorem readControl_single_second (b : Bank) :
+    readControl { first := .zero, second := .valid b } = .valid b := rfl
+
+theorem readControl_newer_first (a b : Bank) (h : a.generation > b.generation) :
+    readControl { first := .valid a, second := .valid b } = .valid a := by
+  simp only [readControl, bankOf, h, ↓reduceIte]
+
+theorem readControl_newer_second (a b : Bank) (h : a.generation < b.generation) :
+    readControl { first := .valid a, second := .valid b } = .valid b := by
+  have h1 : ¬ a.generation > b.generation := by omega
+  simp only [readControl, bankOf, h, h1, ↓reduceIte]
+
+theorem readControl_equal_generation_torn (a b : Bank)
+    (h : a.generation = b.generation) :
+    readControl { first := .valid a, second := .valid b } = .torn := by
+  have h1 : ¬ a.generation > b.generation := by omega
+  have h2 : ¬ a.generation < b.generation := by omega
+  simp only [readControl, bankOf, h1, h2, ↓reduceIte]
+
+theorem readControl_corrupt_pair_torn :
+    readControl { first := .corrupt, second := .corrupt } = .torn := rfl
+
+theorem readControl_zero_corrupt_torn :
+    readControl { first := .zero, second := .corrupt } = .torn := rfl
+
+/-- `switch.rs::choose_active`: a valid control selects its active slot, an
+    all-zero block falls back, and a torn block fails closed. -/
+def chooseActive (p : BankPair) (fallback : Slot) : Option Slot :=
+  match readControl p with
+  | .valid b => some b.active
+  | .empty => some fallback
+  | .torn => none
+
+theorem chooseActive_valid (p : BankPair) (fallback : Slot) (b : Bank)
+    (h : readControl p = .valid b) : chooseActive p fallback = some b.active := by
+  simp [chooseActive, h]
+
+theorem chooseActive_empty (p : BankPair) (fallback : Slot)
+    (h : readControl p = .empty) : chooseActive p fallback = some fallback := by
+  simp [chooseActive, h]
+
+theorem chooseActive_torn (p : BankPair) (fallback : Slot)
+    (h : readControl p = .torn) : chooseActive p fallback = none := by
+  simp [chooseActive, h]
+
+/-- A torn control block never resolves to the fallback slot: silently
+    reopening an old segment would resurrect acknowledged identities. -/
+theorem chooseActive_torn_never_fallback (p : BankPair) (fallback : Slot)
+    (h : readControl p = .torn) (s : Slot)
+    (hs : chooseActive p fallback = some s) : False := by
+  rw [chooseActive_torn p fallback h] at hs
+  cases hs
+
+/-- `switch.rs::next_bank`: the bank index to write, i.e. the one that is not
+    the newest committed bank.  Two valid banks of equal generation give
+    `none` (no unambiguous write target). -/
+def nextBank (p : BankPair) : Option Nat :=
+  match bankOf p.first, bankOf p.second with
+  | none, none => some 0
+  | some _, none => some 1
+  | none, some _ => some 0
+  | some a, some b =>
+      if a.generation > b.generation then some 1
+      else if a.generation < b.generation then some 0
+      else none
+
+theorem nextBank_blank : nextBank BankPair.blank = some 0 := rfl
+
+theorem nextBank_first_only (b : Bank) :
+    nextBank { first := .valid b, second := .zero } = some 1 := rfl
+
+theorem nextBank_second_only (b : Bank) :
+    nextBank { first := .zero, second := .valid b } = some 0 := rfl
+
+theorem nextBank_newer_first (a b : Bank) (h : a.generation > b.generation) :
+    nextBank { first := .valid a, second := .valid b } = some 1 := by
+  simp only [nextBank, bankOf, h, ↓reduceIte]
+
+theorem nextBank_newer_second (a b : Bank) (h : a.generation < b.generation) :
+    nextBank { first := .valid a, second := .valid b } = some 0 := by
+  have h1 : ¬ a.generation > b.generation := by omega
+  simp only [nextBank, bankOf, h, h1, ↓reduceIte]
+
+theorem nextBank_equal_none (a b : Bank) (h : a.generation = b.generation) :
+    nextBank { first := .valid a, second := .valid b } = none := by
+  have h1 : ¬ a.generation > b.generation := by omega
+  have h2 : ¬ a.generation < b.generation := by omega
+  simp only [nextBank, bankOf, h1, h2, ↓reduceIte]
+
+/-- The control-block half of `switch.rs::compact_and_publish`: an all-zero
+    block writes bank 0 with `previous = active ^ 1`; an existing valid bank
+    requires a strictly greater generation and writes the *other* bank so the
+    newest commit survives until the new bank is complete; a torn block is
+    never published. -/
+def publishBanks (p : BankPair) (activeSlot : Slot) (generation : Nat) :
+    Option BankPair :=
+  match readControl p with
+  | .empty =>
+      some { first := .valid { active := activeSlot, previous := activeSlot.other,
+                               generation := generation },
+             second := p.second }
+  | .valid current =>
+      if generation ≤ current.generation then none
+      else
+        match nextBank p with
+        | some 0 =>
+            some { first := .valid { active := activeSlot, previous := current.active,
+                                     generation := generation },
+                   second := p.second }
+        | some 1 =>
+            some { first := p.first,
+                   second := .valid { active := activeSlot, previous := current.active,
+                                      generation := generation } }
+        | _ => none
+  | .torn => none
+
+theorem publishBanks_blank (activeSlot : Slot) (generation : Nat) :
+    publishBanks BankPair.blank activeSlot generation =
+      some { first := .valid { active := activeSlot, previous := activeSlot.other,
+                               generation := generation },
+             second := .zero } := rfl
+
+theorem publishBanks_torn (p : BankPair) (activeSlot : Slot) (generation : Nat)
+    (h : readControl p = .torn) :
+    publishBanks p activeSlot generation = none := by
+  simp [publishBanks, h]
+
+theorem publishBanks_not_monotone (p : BankPair) (activeSlot : Slot)
+    (generation : Nat) (current : Bank)
+    (h : readControl p = .valid current) (hle : generation ≤ current.generation) :
+    publishBanks p activeSlot generation = none := by
+  simp [publishBanks, h, hle]
+
+/-- An all-zero control block leaves both banks unreadable. -/
+theorem readControl_empty_banks (p : BankPair) (h : readControl p = .empty) :
+    bankOf p.first = none ∧ bankOf p.second = none := by
+  unfold readControl at h
+  cases h1 : bankOf p.first with
+  | none =>
+      cases h2 : bankOf p.second with
+      | none => exact ⟨rfl, rfl⟩
+      | some b =>
+          simp only [h1, h2] at h
+          cases h
+  | some a =>
+      cases h2 : bankOf p.second with
+      | none =>
+          simp only [h1, h2] at h
+          cases h
+      | some b =>
+          simp only [h1, h2] at h
+          split at h
+          · cases h
+          · split at h
+            · cases h
+            · cases h
+
+/-- Publishing over an all-zero block writes bank 0 and reads back as the
+    newest committed bank. -/
+theorem publishBanks_blank_readback (activeSlot : Slot) (generation : Nat) :
+    readControl { first := .valid { active := activeSlot, previous := activeSlot.other,
+                                    generation := generation },
+                  second := .zero } =
+      .valid { active := activeSlot, previous := activeSlot.other,
+               generation := generation } := rfl
+
+/-- Publishing over a single committed bank writes the other bank and reads
+    back the new commit. -/
+theorem publishBanks_first_only_readback (b : Bank) (activeSlot : Slot)
+    (generation : Nat) (h : b.generation < generation) :
+    ∃ p', publishBanks { first := .valid b, second := .zero } activeSlot generation =
+        some p' ∧
+      readControl p' = .valid { active := activeSlot, previous := b.active,
+                                generation := generation } := by
+  refine ⟨{ first := .valid b,
+            second := .valid { active := activeSlot, previous := b.active,
+                               generation := generation } }, ?_, ?_⟩
+  · have hle : ¬ generation ≤ b.generation := by omega
+    simp only [publishBanks, readControl, bankOf, nextBank, hle, ↓reduceIte]
+  · exact readControl_newer_second b
+      { active := activeSlot, previous := b.active, generation := generation } h
+
+/-- With two committed banks the newest one keeps its slot until the new bank
+    is complete: publication writes the older bank. -/
+theorem publishBanks_newer_second_readback (a b : Bank) (activeSlot : Slot)
+    (generation : Nat) (hab : a.generation < b.generation)
+    (hb : b.generation < generation) :
+    ∃ p', publishBanks { first := .valid a, second := .valid b } activeSlot generation =
+        some p' ∧
+      readControl p' = .valid { active := activeSlot, previous := b.active,
+                                generation := generation } ∧
+      p'.second = .valid b := by
+  refine ⟨{ first := .valid { active := activeSlot, previous := b.active,
+                              generation := generation },
+            second := .valid b }, ?_, ?_, rfl⟩
+  · have h1 : ¬ a.generation > b.generation := by omega
+    have hle : ¬ generation ≤ b.generation := by omega
+    simp only [publishBanks, readControl, bankOf, nextBank, h1, hab, hle, ↓reduceIte]
+  · exact readControl_newer_first
+      { active := activeSlot, previous := b.active, generation := generation } b (by omega)
+
+theorem publishBanks_newer_first_readback (a b : Bank) (activeSlot : Slot)
+    (generation : Nat) (hab : b.generation < a.generation)
+    (ha : a.generation < generation) :
+    ∃ p', publishBanks { first := .valid a, second := .valid b } activeSlot generation =
+        some p' ∧
+      readControl p' = .valid { active := activeSlot, previous := a.active,
+                                generation := generation } ∧
+      p'.first = .valid a := by
+  refine ⟨{ first := .valid a,
+            second := .valid { active := activeSlot, previous := a.active,
+                               generation := generation } }, ?_, ?_, rfl⟩
+  · have hle : ¬ generation ≤ a.generation := by omega
+    simp only [publishBanks, readControl, bankOf, nextBank, hab, hle, ↓reduceIte]
+  · exact readControl_newer_second a
+      { active := activeSlot, previous := a.active, generation := generation } ha
+
+/-! ### The correction: a torn newest bank falls back to the previous commit -/
+
+/-- First published commit: active slot 1, generation 1. -/
+def commitOne : Bank := { active := .one, previous := .zero, generation := 1 }
+
+/-- Second published commit: active slot 0, generation 2. -/
+def commitTwo : Bank := { active := .zero, previous := .one, generation := 2 }
+
+theorem commitOne_shape : commitOne.shape := by
+  unfold Bank.shape
+  decide
+
+theorem commitTwo_shape : commitTwo.shape := by
+  unfold Bank.shape
+  decide
+
+/-- Both commits are on disk and the newest one is active. -/
+theorem two_commits_read_newest :
+    readControl { first := .valid commitOne, second := .valid commitTwo } =
+      .valid commitTwo := by
+  simp [readControl, bankOf, commitOne, commitTwo]
+
+/-- The newest bank is torn while writing the third commit: the reader falls
+    back to the previously committed bank (slot 1), **not** to slot 0, which
+    would be the half-written compaction target. -/
+theorem torn_newest_falls_back_to_previous :
+    readControl { first := .valid commitOne, second := .corrupt } = .valid commitOne ∧
+      chooseActive { first := .valid commitOne, second := .corrupt } fallbackSlot =
+        some Slot.one := by
+  refine ⟨rfl, rfl⟩
+
+/-- The single-bank model of wave 2 resolves the same torn block to slot 0.
+    This is the deviation the two-bank model corrects. -/
+theorem torn_block_wave2_resolves_to_fallback :
+    chooseSlot (some { active := .one, generation := 2, valid := false }) =
+      fallbackSlot := by
+  simp [chooseSlot]
+
+/-- With no readable bank left, the block fails closed rather than guessing. -/
+theorem both_banks_unreadable_fail_closed :
+    chooseActive { first := .corrupt, second := .corrupt } fallbackSlot = none := rfl
+
+/-- A successful publication requires the target segment to pass its rescan:
+    `switch.rs::compact_and_publish` validates the compacted target before it
+    writes any bank, so a torn tail never reaches the control block. -/
+def publishSegment (p : BankPair) (activeSlot : Slot) (generation : Nat)
+    (target : Log) (rescan : Log → Option Log) : Option (BankPair × Log) :=
+  match rescan target with
+  | none => none
+  | some checked =>
+      match publishBanks p activeSlot generation with
+      | none => none
+      | some p' => some (p', checked)
+
+theorem publishSegment_rescan_failure (p : BankPair) (activeSlot : Slot)
+    (generation : Nat) (target : Log) (rescan : Log → Option Log)
+    (h : rescan target = none) :
+    publishSegment p activeSlot generation target rescan = none := by
+  simp [publishSegment, h]
+
+theorem publishSegment_requires_rescan (p p' : BankPair) (activeSlot : Slot)
+    (generation : Nat) (target checked : Log) (rescan : Log → Option Log)
+    (h : publishSegment p activeSlot generation target rescan = some (p', checked)) :
+    rescan target = some checked := by
+  unfold publishSegment at h
+  cases hscan : rescan target with
+  | none => simp [hscan] at h
+  | some c =>
+      simp only [hscan] at h
+      cases hpub : publishBanks p activeSlot generation with
+      | none => simp [hpub] at h
+      | some q =>
+          simp only [hpub] at h
+          injection h with hEq
+          injection hEq with _ hc
+          rw [hc]
+
+/-- The active segment for a two-bank control block: a torn block yields
+    `none` (fail-closed) instead of an old segment. -/
+def attachBanks (p : BankPair) (segments : Slot → Option Log)
+    (fallback : Slot) : Option Log :=
+  match chooseActive p fallback with
+  | none => none
+  | some s => segments s
+
+theorem attachBanks_torn (p : BankPair) (segments : Slot → Option Log)
+    (fallback : Slot) (h : readControl p = .torn) :
+    attachBanks p segments fallback = none := by
+  simp [attachBanks, chooseActive_torn p fallback h]
+
+theorem attachBanks_valid (p : BankPair) (segments : Slot → Option Log)
+    (fallback : Slot) (b : Bank) (h : readControl p = .valid b) :
+    attachBanks p segments fallback = segments b.active := by
+  simp [attachBanks, chooseActive_valid p fallback b h]
+
+theorem attachBanks_empty (p : BankPair) (segments : Slot → Option Log)
+    (fallback : Slot) (h : readControl p = .empty) :
+    attachBanks p segments fallback = segments fallback := by
+  simp [attachBanks, chooseActive_empty p fallback h]
+
+/-- After publication the target segment is the active one and the old
+    segment stays readable in the other bank. -/
+theorem attachBanks_published_target (b : Bank) (activeSlot : Slot)
+    (generation : Nat) (h : b.generation < generation)
+    (oldSeg targetSeg : Log) :
+    attachBanks { first := .valid b,
+                  second := .valid { active := activeSlot, previous := b.active,
+                                     generation := generation } }
+      (fun s => if s = activeSlot then some targetSeg else some oldSeg) fallbackSlot =
+      some targetSeg := by
+  have hread : readControl { first := .valid b,
+                             second := .valid { active := activeSlot, previous := b.active,
+                                                generation := generation } } =
+      .valid { active := activeSlot, previous := b.active, generation := generation } :=
+    readControl_newer_second b
+      { active := activeSlot, previous := b.active, generation := generation } h
+  unfold attachBanks
+  rw [chooseActive_valid _ fallbackSlot _ hread]
+  simp
+
+/-! ### Restore-time watermark consistency
+
+    `requests.rs::restore` does not simply drop every request below the
+    acknowledged watermark.  A settled request (`Complete`/`Unknown`) is
+    removed, but an unsettled one (`Admitted`/`EffectPending`) below the
+    watermark means the log contradicts itself — the client acknowledged a
+    sequence that was never settled — and recovery fails closed with
+    `Corrupt`, without truncating or repairing the segment.
+
+    Wave 2's `reclaimView` hides that case: it maps *every* id below the
+    watermark to `notFound`, which would silently retire an in-flight request.
+    `restoreChecked` below keeps the fail-closed obligation. -/
+
+/-- A request whose outcome is recorded: reclaimable below a watermark. -/
+def Entry.settled : Entry → Bool
+  | .admitted _ => false
+  | .effected _ => false
+  | .unknown _ => true
+  | .done _ _ _ => true
+
+/-- No unsettled request may sit below the acknowledged watermark. -/
+def reclaimOk : Table → Nat → Bool
+  | [], _ => true
+  | (id, e) :: rest, watermark =>
+      (if id < watermark then e.settled else true) && reclaimOk rest watermark
+
+theorem reclaimOk_nil (watermark : Nat) : reclaimOk [] watermark = true := rfl
+
+theorem reclaimOk_cons_settled (id : Nat) (e : Entry) (rest : Table)
+    (watermark : Nat) (hsettled : e.settled = true)
+    (hrest : reclaimOk rest watermark = true) :
+    reclaimOk ((id, e) :: rest) watermark = true := by
+  unfold reclaimOk
+  by_cases hlt : id < watermark
+  · simp [hlt, hsettled, hrest]
+  · simp [hlt, hrest]
+
+theorem reclaimOk_of_all_settled (t : Table) (watermark : Nat)
+    (h : ∀ id e, (id, e) ∈ t → id < watermark → e.settled = true) :
+    reclaimOk t watermark = true := by
+  induction t with
+  | nil => rfl
+  | cons pair rest ih =>
+      obtain ⟨id, e⟩ := pair
+      unfold reclaimOk
+      have hrest : reclaimOk rest watermark = true :=
+        ih (fun i x hmem hlt => h i x (List.mem_cons_of_mem _ hmem) hlt)
+      have hhead : (if id < watermark then e.settled else true) = true := by
+        by_cases hlt : id < watermark
+        · simp only [hlt, ↓reduceIte, h id e List.mem_cons_self hlt]
+        · simp only [hlt, ↓reduceIte]
+      rw [hhead, hrest]
+      rfl
+
+/-- An unsettled request below the watermark makes the log self-contradictory. -/
+theorem reclaimOk_false_of_unsettled (t : Table) (watermark id : Nat) (e : Entry)
+    (hmem : (id, e) ∈ t) (hlt : id < watermark) (hsettled : e.settled = false) :
+    reclaimOk t watermark = false := by
+  induction t with
+  | nil => cases hmem
+  | cons pair rest ih =>
+      obtain ⟨k, x⟩ := pair
+      unfold reclaimOk
+      rcases List.mem_cons.mp hmem with hhead | htail
+      · injection hhead with hk hx
+        subst hk
+        subst hx
+        simp [hlt, hsettled]
+      · have hrest : reclaimOk rest watermark = false := ih htail
+        rw [hrest]
+        simp
+
+/-- Any request the consistency check accepts below the watermark is
+    settled; recovery can never retire an in-flight request. -/
+theorem reclaimOk_forbids_unsettled (t : Table) (watermark id : Nat) (e : Entry)
+    (hok : reclaimOk t watermark = true) (hmem : (id, e) ∈ t)
+    (hlt : id < watermark) : e.settled = true := by
+  induction t with
+  | nil => cases hmem
+  | cons pair rest ih =>
+      obtain ⟨k, x⟩ := pair
+      unfold reclaimOk at hok
+      rcases List.mem_cons.mp hmem with hhead | htail
+      · injection hhead with hk hx
+        subst hk
+        subst hx
+        simp only [hlt, ↓reduceIte] at hok
+        exact ((Bool.and_eq_true _ _).mp hok).1
+      · exact ih ((Bool.and_eq_true _ _).mp hok).2 htail
+
+/-- Recovery view that fails closed on a self-contradictory log. -/
+def restoreChecked (log : Log) (cookie : Nat) : Option RecoveredView :=
+  match scanAcks log with
+  | none => none
+  | some a =>
+      if reclaimOk (rebuild log) (a cookie) then
+        some { table := reclaimView (rebuild log) (a cookie), watermark := a cookie }
+      else none
+
+theorem restoreChecked_scan_failure (log : Log) (cookie : Nat)
+    (h : scanAcks log = none) : restoreChecked log cookie = none := by
+  simp [restoreChecked, h]
+
+theorem restoreChecked_of_ok (log : Log) (cookie : Nat) (a : AckTable)
+    (h : scanAcks log = some a) (hok : reclaimOk (rebuild log) (a cookie) = true) :
+    restoreChecked log cookie =
+      some { table := reclaimView (rebuild log) (a cookie), watermark := a cookie } := by
+  simp [restoreChecked, h, hok]
+
+/-- An unsettled request below the persisted watermark fails recovery instead
+    of being reclaimed into `notFound`. -/
+theorem restoreChecked_none_of_unsettled (log : Log) (cookie id : Nat)
+    (a : AckTable) (e : Entry) (h : scanAcks log = some a)
+    (hmem : (id, e) ∈ rebuild log) (hlt : id < a cookie)
+    (hsettled : e.settled = false) :
+    restoreChecked log cookie = none := by
+  have hbad : reclaimOk (rebuild log) (a cookie) = false :=
+    reclaimOk_false_of_unsettled (rebuild log) (a cookie) id e hmem hlt hsettled
+  simp [restoreChecked, h, hbad]
+
+/-- A successful recovery never reclaims an unsettled request. -/
+theorem restoreChecked_never_retires_unsettled (log : Log) (cookie id : Nat)
+    (rv : RecoveredView) (e : Entry)
+    (h : restoreChecked log cookie = some rv)
+    (hmem : (id, e) ∈ rebuild log) (hlt : id < rv.watermark) :
+    e.settled = true := by
+  unfold restoreChecked at h
+  cases hscan : scanAcks log with
+  | none => simp [hscan] at h
+  | some a =>
+      simp only [hscan] at h
+      by_cases hok : reclaimOk (rebuild log) (a cookie) = true
+      · simp only [hok, ↓reduceIte] at h
+        injection h with hEq
+        have hwm : rv.watermark = a cookie := by rw [← hEq]
+        exact reclaimOk_forbids_unsettled (rebuild log) (a cookie) id e hok hmem
+          (by rw [← hwm]; exact hlt)
+      · simp [hok] at h
+
+/-- Where the log is consistent, the checked view agrees with wave 2's
+    unchecked view. -/
+theorem restoreChecked_agrees_with_restoreView (log : Log) (cookie : Nat)
+    (a : AckTable) (h : scanAcks log = some a)
+    (hok : reclaimOk (rebuild log) (a cookie) = true) :
+    restoreChecked log cookie = restoreView log cookie := by
+  rw [restoreChecked_of_ok log cookie a h hok, restoreView_of_scan log cookie a h]
+
+/-! ### Resume watermark
+
+    `RequestLog::watermark` returns `max(highest admitted sequence + 1,
+    acknowledged)`, and never less than 1: an unconfirmed client restarts at
+    sequence 1.  Wave 2 exposed the raw acknowledged value, which can be 0. -/
+
+/-- Highest admitted sequence in the table (the single-cookie view uses the
+    request id as the client sequence). -/
+def maxSeq : Table → Nat
+  | [] => 0
+  | (id, _) :: rest => max id (maxSeq rest)
+
+theorem maxSeq_ge_mem (t : Table) (id : Nat) (e : Entry) (h : (id, e) ∈ t) :
+    id ≤ maxSeq t := by
+  induction t with
+  | nil => cases h
+  | cons pair rest ih =>
+      obtain ⟨k, x⟩ := pair
+      unfold maxSeq
+      rcases List.mem_cons.mp h with hhead | htail
+      · injection hhead with hk hx
+        subst hk
+        exact Nat.le_max_left _ _
+      · exact Nat.le_trans (ih htail) (Nat.le_max_right _ _)
+
+/-- `RequestLog::watermark`: at least `maxSeq + 1`, at least the acknowledged
+    watermark, and at least 1. -/
+def resumeWatermark (t : Table) (ack : Nat) : Nat :=
+  max (maxSeq t + 1) (max ack 1)
+
+theorem resumeWatermark_ge_ack (t : Table) (ack : Nat) :
+    ack ≤ resumeWatermark t ack := by
+  unfold resumeWatermark
+  have h1 : ack ≤ max ack 1 := by omega
+  exact Nat.le_trans h1 (Nat.le_max_right _ _)
+
+theorem resumeWatermark_at_least_one (t : Table) (ack : Nat) :
+    1 ≤ resumeWatermark t ack := by
+  unfold resumeWatermark
+  have h1 : 1 ≤ max ack 1 := by omega
+  exact Nat.le_trans h1 (Nat.le_max_right _ _)
+
+theorem resumeWatermark_ge_maxSeq (t : Table) (ack : Nat) :
+    maxSeq t + 1 ≤ resumeWatermark t ack :=
+  Nat.le_max_left _ _
+
+/-- An admitted sequence is always below the resume watermark, so a client
+    resuming at the watermark can never reuse a live identity. -/
+theorem resumeWatermark_gt_admitted (t : Table) (ack id : Nat) (e : Entry)
+    (h : (id, e) ∈ t) : id < resumeWatermark t ack := by
+  have hle : id ≤ maxSeq t := maxSeq_ge_mem t id e h
+  have hlt : id < maxSeq t + 1 := Nat.lt_succ_of_le hle
+  exact Nat.lt_of_lt_of_le hlt (resumeWatermark_ge_maxSeq t ack)
+
+theorem resumeWatermark_monotone_ack (t : Table) (ack ack' : Nat)
+    (h : ack ≤ ack') :
+    resumeWatermark t ack ≤ resumeWatermark t ack' := by
+  unfold resumeWatermark
+  omega
+
+/-! ### Confirmation atomicity
+
+    `RequestLog::acknowledge` validates everything first (non-zero cookie,
+    monotone watermark, and *no unsettled request* inside the watermark), then
+    appends the durable `Ack` record, and only then updates the in-memory
+    watermark and removes settled entries.  A failed append therefore leaves
+    memory untouched, and a rejected precheck writes nothing to the log. -/
+
+/-- Physically drop entries below the watermark (`*slot = None`). -/
+def reclaimTable : Table → Nat → Table
+  | [], _ => []
+  | (id, e) :: rest, watermark =>
+      if id < watermark then reclaimTable rest watermark
+      else (id, e) :: reclaimTable rest watermark
+
+theorem reclaimTable_nil (watermark : Nat) : reclaimTable [] watermark = [] := rfl
+
+theorem lookup_reclaimTable_below (t : Table) (watermark id : Nat)
+    (hlt : id < watermark) : lookup (reclaimTable t watermark) id = none := by
+  induction t with
+  | nil => rfl
+  | cons pair rest ih =>
+      obtain ⟨k, x⟩ := pair
+      unfold reclaimTable
+      by_cases hk : k < watermark
+      · simp only [hk, ↓reduceIte]
+        exact ih
+      · simp only [hk, ↓reduceIte]
+        by_cases hkid : k = id
+        · subst hkid
+          omega
+        · rw [lookup_cons_other k id x (reclaimTable rest watermark) hkid]
+          exact ih
+
+theorem lookup_reclaimTable_above (t : Table) (watermark id : Nat)
+    (hge : watermark ≤ id) : lookup (reclaimTable t watermark) id = lookup t id := by
+  induction t with
+  | nil => rfl
+  | cons pair rest ih =>
+      obtain ⟨k, x⟩ := pair
+      unfold reclaimTable
+      by_cases hk : k < watermark
+      · simp only [hk, ↓reduceIte]
+        by_cases hkid : k = id
+        · subst hkid
+          omega
+        · rw [lookup_cons_other k id x rest hkid]
+          exact ih
+      · simp only [hk, ↓reduceIte]
+        by_cases hkid : k = id
+        · subst hkid
+          rw [lookup_cons_same k x (reclaimTable rest watermark),
+            lookup_cons_same k x rest]
+        · rw [lookup_cons_other k id x (reclaimTable rest watermark) hkid,
+            lookup_cons_other k id x rest hkid]
+          exact ih
+
+/-- Precheck: non-zero cookie, monotone watermark, and no unsettled request
+    inside the watermark (no partial reclaim). -/
+def ackPrecheck (a : AckTable) (t : Table) (cookie nextSeq : Nat) : Bool :=
+  decide (cookie ≠ 0) && decide (a cookie ≤ nextSeq) && reclaimOk t nextSeq
+
+theorem ackPrecheck_rejects_zero_cookie (a : AckTable) (t : Table) (nextSeq : Nat) :
+    ackPrecheck a t 0 nextSeq = false := by
+  simp [ackPrecheck]
+
+theorem ackPrecheck_rejects_regression (a : AckTable) (t : Table)
+    (cookie nextSeq : Nat) (h : nextSeq < a cookie) :
+    ackPrecheck a t cookie nextSeq = false := by
+  have hnot : ¬ a cookie ≤ nextSeq := by omega
+  simp [ackPrecheck, hnot]
+
+theorem ackPrecheck_rejects_unsettled (a : AckTable) (t : Table)
+    (cookie nextSeq id : Nat) (e : Entry)
+    (hmem : (id, e) ∈ t) (hlt : id < nextSeq) (hsettled : e.settled = false) :
+    ackPrecheck a t cookie nextSeq = false := by
+  have hbad : reclaimOk t nextSeq = false :=
+    reclaimOk_false_of_unsettled t nextSeq id e hmem hlt hsettled
+  unfold ackPrecheck
+  simp only [hbad, Bool.and_false]
+
+/-- `acknowledge`: precheck, then the durable append, then the in-memory
+    watermark and reclaim.  `appendOk = false` models a full segment. -/
+def acknowledge (log : Log) (a : AckTable) (t : Table)
+    (epoch cookie nextSeq : Nat) (appendOk : Bool) :
+    Option (Log × AckTable × Table) :=
+  if ackPrecheck a t cookie nextSeq then
+    if appendOk then
+      match raiseAck a cookie nextSeq with
+      | none => none
+      | some a' =>
+          some (append log (ackRecord epoch cookie nextSeq), a', reclaimTable t nextSeq)
+    else none
+  else none
+
+/-- A rejected precheck writes nothing: no record, no reclaim. -/
+theorem acknowledge_precheck_failure (_log : Log) (a : AckTable) (t : Table)
+    (_epoch cookie nextSeq : Nat) (appendOk : Bool)
+    (h : ackPrecheck a t cookie nextSeq = false) :
+    acknowledge _log a t _epoch cookie nextSeq appendOk = none := by
+  simp [acknowledge, h]
+
+/-- A failed durable append leaves the in-memory watermark and table alone. -/
+theorem acknowledge_append_failure (log : Log) (a : AckTable) (t : Table)
+    (epoch cookie nextSeq : Nat) :
+    acknowledge log a t epoch cookie nextSeq false = none := by
+  unfold acknowledge
+  by_cases hpre : ackPrecheck a t cookie nextSeq = true
+  · simp only [hpre, ↓reduceIte]
+    rfl
+  · simp only [hpre, Bool.false_eq_true, ↓reduceIte]
+
+/-- Success appends exactly one `Ack` record, publishes the new watermark and
+    drops the acknowledged entries. -/
+theorem acknowledge_success (log : Log) (a a' : AckTable) (t : Table)
+    (epoch cookie nextSeq : Nat)
+    (hpre : ackPrecheck a t cookie nextSeq = true)
+    (hraise : raiseAck a cookie nextSeq = some a') :
+    acknowledge log a t epoch cookie nextSeq true =
+      some (append log (ackRecord epoch cookie nextSeq), a', reclaimTable t nextSeq) := by
+  simp [acknowledge, hpre, hraise]
+
+/-- After a successful confirmation the acknowledged ids are gone from the
+    table, so they cannot be served or re-admitted. -/
+theorem acknowledge_retires_below (t : Table) (nextSeq id : Nat)
+    (hlt : id < nextSeq) :
+    lookup (reclaimTable t nextSeq) id = none :=
+  lookup_reclaimTable_below t nextSeq id hlt
+
+/-- The in-memory watermark of a successful confirmation equals the durable
+    record, so a crash between append and memory update recovers the same
+    watermark (the safe direction). -/
+theorem acknowledge_durable_matches_memory (log : Log) (a a' : AckTable) (t : Table)
+    (epoch cookie nextSeq : Nat)
+    (hpre : ackPrecheck a t cookie nextSeq = true)
+    (hraise : raiseAck a cookie nextSeq = some a') :
+    acknowledge log a t epoch cookie nextSeq true =
+      some (append log (ackRecord epoch cookie nextSeq), a', reclaimTable t nextSeq) ∧
+      a' cookie = nextSeq ∧
+      scanAcks (append log (ackRecord epoch cookie nextSeq)) =
+        (scanAcks log).bind (fun x => applyAck x cookie nextSeq) := by
+  refine ⟨acknowledge_success log a a' t epoch cookie nextSeq hpre hraise,
+    (raiseAck_success a a' cookie nextSeq hraise).2.1, ?_⟩
+  unfold append
+  rw [scanAcks_append]
+  cases hscan : scanAcks log with
+  | none => simp [scanAcksStep]
+  | some x => simp [scanAcksStep, ackRecord]
+
+/-! ### Bounded watermark table
+
+    `record_ack` keeps at most `MAX_ACKNOWLEDGED_CLIENTS = 16` watermarks: a
+    new cookie needs an empty slot and a full table is an explicit
+    `TableFull` failure, never a silent overwrite. -/
+
+abbrev AckSlots := List (Nat × Nat)
+
+/-- Index of a cookie's slot; cookie 0 marks an empty slot. -/
+def findCookie : AckSlots → Nat → Option Nat
+  | [], _ => none
+  | (c, _) :: rest, cookie =>
+      if c = cookie then some 0 else (findCookie rest cookie).map (· + 1)
+
+def slotValue : AckSlots → Nat → Nat
+  | [], _ => 0
+  | (_, v) :: _, 0 => v
+  | _ :: rest, n + 1 => slotValue rest n
+
+def setSlot : AckSlots → Nat → Nat × Nat → AckSlots
+  | [], _, _ => []
+  | _ :: rest, 0, v => v :: rest
+  | x :: rest, n + 1, v => x :: setSlot rest n v
+
+theorem setSlot_length (s : AckSlots) (i : Nat) (v : Nat × Nat) :
+    (setSlot s i v).length = s.length := by
+  induction s generalizing i with
+  | nil => rfl
+  | cons x rest ih =>
+      cases i with
+      | zero => rfl
+      | succ n =>
+          simp only [setSlot, List.length_cons, ih n]
+
+/-- `record_ack`: a zero cookie or watermark and a regressing watermark are
+    corruption; a new cookie needs an empty slot. -/
+def recordAck (s : AckSlots) (cookie nextSeq : Nat) : Option AckSlots :=
+  if cookie = 0 ∨ nextSeq = 0 then none
+  else
+    match findCookie s cookie with
+    | some i =>
+        if nextSeq < slotValue s i then none
+        else some (setSlot s i (cookie, nextSeq))
+    | none =>
+        match findCookie s 0 with
+        | some i => some (setSlot s i (cookie, nextSeq))
+        | none => none
+
+theorem recordAck_zero_cookie (s : AckSlots) (nextSeq : Nat) :
+    recordAck s 0 nextSeq = none := by
+  simp [recordAck]
+
+theorem recordAck_zero_watermark (s : AckSlots) (cookie : Nat) :
+    recordAck s cookie 0 = none := by
+  simp [recordAck]
+
+/-- A successful `record_ack` never grows the table: a new cookie can only
+    take an empty slot, so the 16-slot bound is preserved. -/
+theorem recordAck_length (s s' : AckSlots) (cookie nextSeq : Nat)
+    (h : recordAck s cookie nextSeq = some s') : s'.length = s.length := by
+  unfold recordAck at h
+  by_cases hz : cookie = 0 ∨ nextSeq = 0
+  · simp [hz] at h
+  · simp only [hz, ↓reduceIte] at h
+    cases hfind : findCookie s cookie with
+    | some i =>
+        simp only [hfind] at h
+        by_cases hlt : nextSeq < slotValue s i
+        · simp [hlt] at h
+        · simp only [hlt, ↓reduceIte] at h
+          injection h with hEq
+          rw [← hEq]
+          exact setSlot_length s i (cookie, nextSeq)
+    | none =>
+        simp only [hfind] at h
+        cases hempty : findCookie s 0 with
+        | some i =>
+            simp only [hempty] at h
+            injection h with hEq
+            rw [← hEq]
+            exact setSlot_length s i (cookie, nextSeq)
+        | none =>
+            simp [hempty] at h
+
+/-- A table with every slot taken rejects a new cookie (`TableFull`). -/
+def fullSlots : AckSlots := (List.range 16).map (fun i => (i + 1, 1))
+
+theorem fullSlots_length : fullSlots.length = 16 := by
+  simp [fullSlots]
+
+theorem recordAck_table_full : recordAck fullSlots 99 1 = none := by
+  decide
+
+/-! ### Monotone instance epoch published by `open`
+
+    `RequestLog::open` publishes `max(requested, previous + 1)` so a caller
+    counter can never reuse a published epoch; `attach` publishes nothing. -/
+
+def publishEpoch (requested previous : Nat) : Nat := max requested (previous + 1)
+
+theorem publishEpoch_gt_previous (requested previous : Nat) :
+    previous < publishEpoch requested previous := by
+  unfold publishEpoch
+  omega
+
+theorem publishEpoch_ge_requested (requested previous : Nat) :
+    requested ≤ publishEpoch requested previous := by
+  unfold publishEpoch
+  omega
+
+theorem publishEpoch_never_reuses (requested previous : Nat) :
+    publishEpoch requested previous ≠ previous := by
+  have h := publishEpoch_gt_previous requested previous
+  omega
+
+theorem publishEpoch_monotone_previous (requested previous previous' : Nat)
+    (h : previous ≤ previous') :
+    publishEpoch requested previous ≤ publishEpoch requested previous' := by
+  unfold publishEpoch
+  omega
+
+/-- Two consecutive `open` calls publish strictly increasing epochs. -/
+theorem open_twice_strict (requested₁ requested₂ previous : Nat) :
+    publishEpoch requested₁ previous <
+      publishEpoch requested₂ (publishEpoch requested₁ previous) :=
+  publishEpoch_gt_previous requested₂ (publishEpoch requested₁ previous)
+
+/-- `open` appends an `Instance` record and publishes the new epoch. -/
+def openLog (log : Log) (requested : Nat) : Log × Nat :=
+  (append log (instanceRecord (publishEpoch requested (lastEpoch log))
+    (lastEpoch log) 0), publishEpoch requested (lastEpoch log))
+
+/-- `attach` rebuilds in the same instance: no record, no new epoch. -/
+def attachLog (log : Log) : Log × Nat := (log, lastEpoch log)
+
+theorem attachLog_keeps_log (log : Log) : (attachLog log).1 = log := rfl
+
+theorem attachLog_publishes_nothing (log : Log) :
+    (attachLog log).2 = lastEpoch log := rfl
+
+theorem openLog_appends_instance (log : Log) (requested : Nat) :
+    (openLog log requested).1 =
+      log ++ [instanceRecord (publishEpoch requested (lastEpoch log))
+        (lastEpoch log) 0] := rfl
+
+theorem openLog_epoch_strict (log : Log) (requested : Nat) :
+    lastEpoch log < (openLog log requested).2 :=
+  publishEpoch_gt_previous requested (lastEpoch log)
+
+theorem openLog_never_reuses_epoch (log : Log) (requested : Nat) :
+    (openLog log requested).2 ≠ lastEpoch log :=
+  publishEpoch_never_reuses requested (lastEpoch log)
+
+/-- An `Instance` record carries no watermark, so reopening keeps every
+    acknowledged cookie. -/
+theorem scanAcks_append_instance (log : Log) (epoch previous nextSeq : Nat)
+    (a : AckTable) (h : scanAcks log = some a) :
+    scanAcks (log ++ [instanceRecord epoch previous nextSeq]) = some a := by
+  rw [scanAcks_append, h]
+  simp [scanAcksStep, instanceRecord]
+
+/-- A reopened segment keeps its acknowledged watermarks and keeps retired
+    ids retired: `open` and `attach` restore the same table. -/
+theorem openLog_keeps_ack (log : Log) (requested : Nat) (a : AckTable)
+    (h : scanAcks log = some a) :
+    scanAcks (openLog log requested).1 = some a :=
+  scanAcks_append_instance log (publishEpoch requested (lastEpoch log))
+    (lastEpoch log) 0 a h
+
 end RecoveryWAL
 end Formal

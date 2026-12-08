@@ -4,7 +4,7 @@ kind: reference
 authority: model-mapping
 status: maintained
 lifecycle: current
-updated: 2026-12-05
+updated: 2026-12-08
 ---
 
 # 形式化模型与内核映照（Lean）
@@ -52,7 +52,7 @@ updated: 2026-12-05
 - `Formal.QuotaPool`（`Formal/QuotaPool.lean`）：任意域数的准入/释放与全局计数守恒；`globalUsed = total used` 作为不变量维护（2026-12-05 增量，见文末）。
 - `Formal.RecoveryDedup`（`Formal/RecoveryDedup.lean`）：DG-5 请求表的 pending/done 生命周期、重复 begin/complete 拒绝与已完成日志重放空操作（2026-12-05 增量，见文末）。
 - `Formal.RecoveryUnknown`（`Formal/RecoveryUnknown.lean`）：DG-5 的 `Unknown` 状态、只允许 unknown → done 的结算，以及查询映射（2026-12-05 增量，见文末）。
-- `Formal.RecoveryWAL`（`Formal/RecoveryWAL.lean`）：DG-5 的持久日志前缀、append-only 顺序、受理/结果/确认/回复崩溃点、重放去重、`Unknown`、epoch 与副作用对象（2026-12-05 增量，见文末）。
+- `Formal.RecoveryWAL`（`Formal/RecoveryWAL.lean`）：DG-5 的持久日志前缀、append-only 顺序、受理/结果/确认/回复崩溃点、重放去重、`Unknown`、epoch 与副作用对象（2026-12-05 增量，见文末）；波次2 增 `KIND_ACK` 持久水位、压实视图与 `PWSW` 切换；波次3 修正双 bank 控制块读取选择、恢复时水位一致性、续发水位与确认原子性（2026-12-08 增量，见文末）。
 - `Formal.lean`（入口）：`import` 上述模块，使 `lake build` 覆盖全部 `Formal.*`；含 `smokeState` 冒烟 `#eval`。
 
 ## 构建与复现
@@ -955,3 +955,66 @@ elan run leanprover/lean4:v4.35.0 lake env lean Checks/RecoveryWAL.lean
 扇区原子写、`fsync`/持久化顺序或真实掉电；目标段重扫通过、16 槽上限、物理压实与
 旧段清理都是抽象前置或未建模。请求表按单一 cookie 的序号视图建模，未覆盖多 cookie
 同表并发、服务实际接线、跨进程重启或整机断电。本波不关闭 DG-5，不勾选 7-G。
+
+### 2026-12-08 波次3：双 bank 控制块、恢复一致性与确认原子性
+
+波次2 的模型与 [DG-5-2d-3f 契约](../docs/superpowers/specs/2026-12-05-dg5-wal-ack-switch.md)
+及 host 实现（`prima-runtime/src/recovery/switch.rs`、`requests.rs`）存在三处偏差，
+波次3 修正并补齐确认路径的原子性与水位表上限，共 83 条新定理（总计 191 条）。
+
+**偏差 1：撕裂控制块退回槽 0。** 波次2 用单个 `ControlBlock` 的 `valid` 位建模，
+`valid = false` 时 `chooseSlot` 解析为 `fallbackSlot`。host 契约是**两个 16 B 银行**：
+发布只写“非最新”银行，撕裂最新银行时读者退回**上一已提交银行**，两银行均不可读
+则 fail-closed。退回槽 0 会重新打开半写的压实目标段（2026-12-05 并行批次的只读
+复核已在 host 侧修复该行为）。波次3 的 `Bank`/`BankPair`/`readControl`/`chooseActive`/
+`nextBank`/`publishBanks` 建模该语义；波次2 的单 bank 定义与定理保留为历史锚，
+`torn_block_wave2_resolves_to_fallback` 明确登记其偏差。
+
+| Lean | host `switch.rs` | 说明与限制 |
+|---|---|---|
+| `Bank {active, previous, generation}` / `Bank.shape` | `SwitchControl` / `write_bank` 拒绝条件 | `previous ≠ active`、`generation ≠ 0`；字节、magic、version、CRC 不建模 |
+| `BankBytes.zero/valid/corrupt` | `read_bank` 的全零与无效形式 | magic/version/CRC/形状错误合并为单一不可读状态，不区分失败原因 |
+| `readControl` | `read_control` | 最新有效银行胜出；全零 → `empty`；非零无可读银行或两银行代次相等 → `torn` |
+| `chooseActive` | `choose_active` | `torn` → `none`，绝不回退；回退会复活已确认身份 |
+| `nextBank` / `publishBanks` | `next_bank` / `compact_and_publish` | 代次必须严格递增（否则 `BadSequence`）；写另一个银行；`torn` 拒绝发布 |
+| `publishSegment` | 目标段重扫校验后才写银行 | 重扫失败（`CorruptTail`）不发布控制块 |
+| `attachBanks` | `attach_active` | `torn` → `none`，不回退旧段 |
+
+**偏差 2：恢复时静默回收未结算请求。** `requests.rs::restore` 在扫描后逐项检查：
+水位内的 `Complete`/`Unknown` 移除，水位内的 `Admitted`/`EffectPending` 视为段自相
+矛盾并返回 `Corrupt`（不截断、不修复）。波次2 的 `reclaimView` 把**所有**低于水位的
+id 映射为 `notFound`，会静默退休在途请求。波次3 的 `reclaimOk`/`restoreChecked`
+保留 fail-closed 义务，`restoreChecked_never_retires_unsettled` 对任意日志成立。
+
+**偏差 3：续发水位暴露原始确认值。** `RequestLog::watermark` 返回
+`max(已受理最大序号 + 1, acknowledged)` 且不小于 1（未确认客户端从 1 续发）；
+波次2 的 `restoreView.watermark` 直接给出 `a cookie`（未确认为 0）。波次3 的
+`resumeWatermark` 建模该规则并证明不倒退、已受理序号恒低于水位。
+
+| Lean | host `requests.rs` | 说明与限制 |
+|---|---|---|
+| `Entry.settled` / `reclaimOk` | `restore` 的扫描后一致性检查 | 水位内未结算 ⇒ 整体 `Corrupt` |
+| `restoreChecked` | `restore` 的失败出口 | 扫描失败或一致性失败一律 `none`，不产生部分视图 |
+| `maxSeq` / `resumeWatermark` | `watermark` | `max(maxSeq + 1, max ack 1)`；不建模 `u64::MAX` 序号耗尽 |
+| `reclaimTable` | `acknowledge` 的 `*slot = None` | 物理移除水位以下表项 |
+| `ackPrecheck` / `acknowledge` | `acknowledge` | 预检（cookie 非 0、单调、**不部分回收**）→ 追加 `Ack` → 更新内存；`appendOk` 为调用方前置，不建模 `Wal(Full)` 触发 |
+| `AckSlots` / `recordAck` | `record_ack` / `MAX_ACKNOWLEDGED_CLIENTS = 16` | 0 值与回退为损坏；新 cookie 需空槽，无空槽 `TableFull`；成功不增长度 |
+| `publishEpoch` / `openLog` / `attachLog` | `open` / `attach` | `max(requested, previous + 1)`，绝不复用已发布代次；`open` 追加 `Instance`，`attach` 不追加、不发布 |
+
+复现：
+
+```sh
+cd lean
+elan run leanprover/lean4:v4.35.0 lake build
+elan run leanprover/lean4:v4.35.0 lake env lean Checks/RecoveryWAL.lean
+```
+
+公理依赖（191 条）：18 条无公理、131 条仅 `propext`、42 条 `propext` + `Quot.sound`；
+**无 `Classical.choice`、`sorryAx` 或 native 求值依赖**。
+
+边界：本波仍是**模型证据**，不是精化证明。不绑定 `PWSW`/`PWLR` 字节、CRC、扇区
+原子写、`fsync`/持久化顺序或真实掉电；请求表仍按**单一 cookie 的序号视图**建模，
+host 表键 `(client_cookie, client_seq)` 的多 cookie 同表并发、按 cookie 的水位投影与
+回收、`MAX_TRACKED_REQUESTS = 16` 的请求表上限均未覆盖；`open` 的 u32 溢出、尾部坏
+记录丢弃与中部 fail-closed 的区分、服务接线、跨进程重启与整机断电未建模。
+本波不关闭 DG-5，不勾选 7-G。
