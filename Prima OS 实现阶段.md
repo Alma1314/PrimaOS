@@ -35,6 +35,27 @@ updated: 2026-12-08
 
 ## 证据索引
 
+2026-12-08 [DG-5 WAL Lean 波次6：请求表槽物理布局](docs/superpowers/reports/2026-12-08-lean-wal-wave6.md)：
+`Formal.RecoveryWAL` 补上波次1–5 登记的槽物理布局缺口，定理数 253 → 325。host 的请求表
+是固定数组 `entries: [Option<Entry>; MAX_TRACKED_REQUESTS]`：`admit` 取第一个空槽、
+无空槽即 `TableFull`，`apply_record` 重放用同一分配器，`find`/`slot` 返回第一个匹配
+下标，`acknowledge` 原地清槽而不移动表项。新增 `Slots`/`toSlots`/`slotAt`/`writeSlot`/
+`findSlot`/`freeSlot`/`hasFree`/`usedSlots`/`lookupSlots`/`insertAtFree`/`admitSlots`/
+`updateSlots`/`applySlots`/`clearSlots`，并证明：容量与占用（`toSlots_length`、
+`usedSlots_toSlots`、`hasFree_toSlots`）、首空槽分配且从不覆盖已占用槽
+（`freeSlot_spec`、`insertAtFree_preserves_occupied`）、原地迁移与回收都不移动表项
+（`updateSlots_preserves_other`、`findSlot_updateSlots`、`findSlot_clearSlots_other`、
+`clearSlots_frees_slot`）、槽模型与列表模型**逐步一致**（`slotsAgree_*`、
+`foldl_applySlotsStep_agrees`、`rebuildSlots_agrees`）、重放 fail-closed
+（`applySlots_none_of_missing`、`applySlots_table_full`、`admitSlots_foldl_full`）。
+可执行锚点：16 条 `Admit` 填满数组、第 17 条使整段重放失败；回收后占用归零且
+`hasFree = true`。按项目选项（`autoImplicit=false`、`warningAsError=true`）单文件
+`-j 1` 检查零错误零警告，`sorry` 0，325 条公理审计仅 `propext`/`Quot.sound`，无
+`Classical.choice`/native。沙箱线程配额下 `lake build` 会因 `failed to create thread`
+失败，等价验证用 `-j 1`。仍是模型证据而非精化证明；槽下标与 host 数组不声明一一对应
+（API 不可观察），`TableFull` 服务层传播、压实触发、确认槽表布局、溢出与真实掉电
+未建模；未改 Rust，DG-5 不关闭、7-G 不勾选。
+
 2026-12-08 [DG-5 WAL Lean 波次5：恢复期 fail-closed 与结算迁移对齐](docs/superpowers/reports/2026-12-08-lean-wal-wave5.md)：
 `Formal.RecoveryWAL` 修正波次1–4 相对 host `requests.rs` 的三处偏差，定理数
 216 → 253。（1）结算迁移：`complete` 接受 `Admitted` 或 `EffectPending`，`markDone`

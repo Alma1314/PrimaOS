@@ -1114,3 +1114,54 @@ elan run leanprover/lean4:v4.35.0 lake env lean Checks/RecoveryWAL.lean
 `previous_epoch` 回退到段头代次，模型未建模段头。槽的物理布局、`TableFull` 服务层
 传播、压实触发时机、序号 `u64` 溢出、`open` 的 u32 溢出、尾部坏记录丢弃与中部
 fail-closed 的区分、跨进程重启与整机断电仍未建模。本波不关闭 DG-5，不勾选 7-G。
+
+### 2026-12-08 波次6：请求表槽物理布局
+
+波次1–5 把请求表建模为无序 `List (ReqId × Entry)` 加**计数**上限（`admitBounded`）。
+host 的请求表是固定数组 `entries: [Option<Entry>; MAX_TRACKED_REQUESTS]`：表项占用
+槽下标，`admit` 取**第一个空槽**、无空槽即 `TableFull`，`apply_record` 重放用同一
+分配器，`find`/`slot` 返回**第一个**匹配下标，`acknowledge` 原地清空匹配槽而不移动
+任何表项。本波新增槽模型并证明它与列表模型逐步一致，定理数 253 → **325**（+72）。
+
+| Lean | host `requests.rs` |
+|---|---|
+| `SlotRow` / `Slots` / `toSlots` | `entries: [Option<Entry>; 16]` |
+| `slotAt` / `writeSlot` | 下标读写 |
+| `findSlot` / `freeSlot` / `hasFree` | `find`/`slot`、`position(\|e\| e.is_none())` |
+| `insertAtFree` / `admitSlots` | 首空槽分配与 `TableFull` |
+| `updateSlots` / `applySlots` / `applySlotsStep` | `apply_record` 的原地迁移与重放 |
+| `clearSlots` / `usedSlots` | `acknowledge` 原地清槽、占用槽数 |
+
+- 容量与占用：`toSlots_length`、`usedSlots_toSlots`、`hasFree_toSlots`、
+  `toSlots_full_of_budget`、`toSlots_room_of_below`、各操作的 `*_length`。
+- 首空槽与不移动：`freeSlot_spec`、`findSlot_spec`、`lookupSlots_of_findSlot`、
+  `insertAtFree_preserves_occupied`、`updateSlots_preserves_other`、
+  `findSlot_updateSlots`、`findSlot_writeSlot_free`、`findSlot_clearSlots_other`。
+- 回收原地释放槽位：`lookupSlots_clearSlots_below/_other/_above`、
+  `clearSlots_frees_slot`、`lookupSlots_clearSlots_toSlots`（与 `reclaimTable` 读起来
+  完全一致）。
+- 与列表模型逐步一致：`SlotsAgree`、`slotsAgree_*`、`foldl_applySlotsStep_agrees`、
+  `rebuildSlots_agrees`——槽数组重放成功时读起来与 `rebuild` 完全一样。
+- 重放 fail-closed：`applySlots_none_of_missing`、`applySlots_table_full`、
+  `admitSlots_foldl_full`、`admitSlots_duplicate`。
+
+复现（沙箱线程配额下 `lake build` 会因 `failed to create thread` 失败，用 `-j 1`
+等价验证）：
+
+```sh
+cd lean
+elan run leanprover/lean4:v4.35.0 lake env lean -j 1 \
+  -DautoImplicit=false -DwarningAsError=true Formal/RecoveryWAL.lean
+elan run leanprover/lean4:v4.35.0 lake env lean -j 1 \
+  -DautoImplicit=false -DwarningAsError=true Checks/RecoveryWAL.lean
+```
+
+公理依赖（325 条）：29 条无公理、228 条仅 `propext`、68 条 `propext` + `Quot.sound`；
+**无 `Classical.choice`、`sorryAx` 或 native 求值依赖**；`sorry` 计数 0。
+
+边界：仍是**模型证据**而非精化证明。槽下标在服务 API 上不可观察，`SlotsAgree` 只约束
+「容量 + 每个 id 读到的表项」，**不声明**模型数组与 host 数组下标一一对应（模型表头插、
+host 首空槽追加）；下标级性质在槽模型内部成立并已证明。`applySlots` 的 `Result` 迁移
+沿用波次5 决定（`done` 不被重写）。`TableFull` 服务层传播、压实触发时机、确认槽表
+物理布局、序号 `u64` 溢出、`open` 的 u32 溢出、尾部坏记录丢弃与中部 fail-closed 的区分、
+跨进程重启与整机断电仍未建模。本波不关闭 DG-5，不勾选 7-G。

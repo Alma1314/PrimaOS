@@ -2978,5 +2978,1403 @@ theorem instanceEpoch_append_instance (log : Log) (epoch previous nextSeq : Nat)
   rw [instanceEpoch_append]
   simp [instanceEpoch, instanceRecord]
 
+/-! ## Wave 6: the physical slot array
+
+    Waves 1–5 modelled the request table as an unordered `List (ReqId × Entry)`
+    with a *count* bound (`admitBounded`).  The host stores it as a fixed array
+    `entries: [Option<Entry>; MAX_TRACKED_REQUESTS]`: an entry occupies a slot
+    index, `admit` takes the **first free slot** (`position(|e| e.is_none())`)
+    and fails with `TableFull` when there is none, `apply_record` uses the same
+    allocator during replay, `find`/`slot` return the **first** matching index,
+    and `acknowledge` clears matching slots in place (`*entry = None`) without
+    moving anything.
+
+    This wave models that layout and proves it agrees with the list model step
+    by step, so the two cannot drift.  Slot *indices* are not observable through
+    the service API, so the agreement is stated on `lookupSlots`; the index-level
+    properties (first free slot, an entry never moves, reclaim frees a slot) are
+    stated separately. -/
+
+/-- One slot of the host's `entries` array; `none` is a free slot. -/
+abbrev SlotRow := Option (ReqId × Entry)
+
+/-- The slot array.  A well-formed array has `maxTrackedRequests` rows. -/
+abbrev Slots := List SlotRow
+
+/-- The host's layout for a table: the tracked rows followed by free slots,
+    truncated to the capacity `n`. -/
+def toSlotsAux : Nat → Table → Slots
+  | 0, _ => []
+  | n + 1, [] => List.replicate (n + 1) none
+  | n + 1, p :: rest => some p :: toSlotsAux n rest
+
+/-- The slot array of a table within the shared budget. -/
+def toSlots (t : Table) : Slots := toSlotsAux maxTrackedRequests t
+
+/-- Read one slot.  Out-of-range reads are `none`. -/
+def slotAt : Slots → Nat → SlotRow
+  | [], _ => none
+  | row :: _, 0 => row
+  | _ :: rest, i + 1 => slotAt rest i
+
+/-- Write one slot.  Out-of-range writes leave the array unchanged. -/
+def writeSlot : Slots → Nat → SlotRow → Slots
+  | [], _, _ => []
+  | _ :: rest, 0, row => row :: rest
+  | r :: rest, i + 1, row => r :: writeSlot rest i row
+
+/-- `find`/`slot`: the **first** index holding `id`. -/
+def findSlotFrom : Slots → ReqId → Nat → Option Nat
+  | [], _, _ => none
+  | row :: rest, id, i =>
+      match row with
+      | some (k, _) => if k = id then some i else findSlotFrom rest id (i + 1)
+      | none => findSlotFrom rest id (i + 1)
+
+def findSlot (s : Slots) (id : ReqId) : Option Nat := findSlotFrom s id 0
+
+/-- `position(|e| e.is_none())`: the **first** free index. -/
+def freeSlotFrom : Slots → Nat → Option Nat
+  | [], _ => none
+  | row :: rest, i =>
+      match row with
+      | none => some i
+      | some _ => freeSlotFrom rest (i + 1)
+
+def freeSlot (s : Slots) : Option Nat := freeSlotFrom s 0
+
+/-- Whether the array still has a free slot. -/
+def hasFree : Slots → Bool
+  | [] => false
+  | row :: rest =>
+      match row with
+      | none => true
+      | some _ => hasFree rest
+
+/-- Number of occupied slots. -/
+def usedSlots : Slots → Nat
+  | [] => 0
+  | row :: rest => (if row.isSome then 1 else 0) + usedSlots rest
+
+/-- Read the entry stored for `id`, scanning slots in index order. -/
+def lookupSlots : Slots → ReqId → Option Entry
+  | [], _ => none
+  | row :: rest, id =>
+      match row with
+      | some (k, e) => if k = id then some e else lookupSlots rest id
+      | none => lookupSlots rest id
+
+/-- The host's allocator: fill the first free slot, or fail. -/
+def insertAtFree : Slots → ReqId → Nat → Option Slots
+  | [], _, _ => none
+  | row :: rest, id, epoch =>
+      match row with
+      | none => some (some (id, Entry.admitted epoch) :: rest)
+      | some p => (insertAtFree rest id epoch).map (fun r => some p :: r)
+
+/-- `admit`: a duplicate id needs no slot, a new id needs a free one. -/
+def admitSlots (s : Slots) (id : ReqId) (epoch : Nat) : Option Slots :=
+  match lookupSlots s id with
+  | some _ => some s
+  | none => insertAtFree s id epoch
+
+/-- Update the entry stored for `id` in place; the slot index does not change. -/
+def updateSlots (s : Slots) (id : ReqId) (f : Entry → Entry) : Slots :=
+  match s with
+  | [] => []
+  | row :: rest =>
+      match row with
+      | some (k, e) => if k = id then some (k, f e) :: rest else row :: updateSlots rest id f
+      | none => row :: updateSlots rest id f
+
+/-- The transition `Effect` applies to a stored entry. -/
+def effectedAt (epoch : Nat) (e : Entry) : Entry :=
+  match e with
+  | .admitted _ => .effected epoch
+  | other => other
+
+/-- The transition `Result` applies to a stored entry. -/
+def settledAt (epoch status value : Nat) (e : Entry) : Entry :=
+  match e with
+  | .admitted _ => .done epoch status value
+  | .effected _ => .done epoch status value
+  | .unknown _ => .done epoch status value
+  | .done _ _ _ => e
+
+/-- The transition an explicit `Unknown` record applies to a stored entry. -/
+def unknownAt (epoch : Nat) (e : Entry) : Entry :=
+  match e with
+  | .effected _ => .unknown epoch
+  | other => other
+
+/-- `apply_record` over the slot array: `Admit` allocates, `Effect`/`Result`/
+    `Unknown` require an existing slot (`Corrupt` otherwise), `Instance` and
+    `Ack` touch nothing. -/
+def applySlots (s : Slots) (r : Record) : Option Slots :=
+  match r.kind with
+  | Kind.launch _ _ => some s
+  | Kind.ack _ _ => some s
+  | Kind.admit _ _ => admitSlots s r.id r.epoch
+  | Kind.effect _ =>
+      match lookupSlots s r.id with
+      | none => none
+      | some _ => some (updateSlots s r.id (effectedAt r.epoch))
+  | Kind.result status value =>
+      match lookupSlots s r.id with
+      | none => none
+      | some _ => some (updateSlots s r.id (settledAt r.epoch status value))
+  | Kind.unknown _ =>
+      match lookupSlots s r.id with
+      | none => none
+      | some _ => some (updateSlots s r.id (unknownAt r.epoch))
+
+/-- Replay over the slot array with a fail-closed accumulator. -/
+def applySlotsStep (acc : Option Slots) (r : Record) : Option Slots :=
+  match acc with
+  | none => none
+  | some s => applySlots s r
+
+/-- `acknowledge`'s in-place reclaim: clear the slots of one cookie below its
+    watermark.  Nothing moves; the freed slots stay free. -/
+def clearSlots (s : Slots) (cookie watermark : Nat) : Slots :=
+  s.map fun row =>
+    match row with
+    | some (id, e) => if id.cookie = cookie ∧ id.seq < watermark then none else some (id, e)
+    | none => none
+
+/-! ### Layout: capacity, occupancy and reads -/
+
+theorem lookupSlots_replicate_none (n : Nat) (id : ReqId) :
+    lookupSlots (List.replicate n none) id = none := by
+  induction n with
+  | zero => rfl
+  | succ n ih => simp [List.replicate, lookupSlots, ih]
+
+theorem hasFree_replicate_none (n : Nat) :
+    hasFree (List.replicate n none) = decide (0 < n) := by
+  induction n with
+  | zero => rfl
+  | succ n ih => simp [List.replicate, hasFree]
+
+theorem usedSlots_replicate_none (n : Nat) : usedSlots (List.replicate n none) = 0 := by
+  induction n with
+  | zero => rfl
+  | succ n ih => simp [List.replicate, usedSlots, ih]
+
+theorem toSlotsAux_length (n : Nat) (t : Table) (h : t.length ≤ n) :
+    (toSlotsAux n t).length = n := by
+  induction n generalizing t with
+  | zero =>
+      have ht : t = [] := List.eq_nil_of_length_eq_zero (by omega)
+      subst ht
+      rfl
+  | succ n ih =>
+      cases t with
+      | nil => simp [toSlotsAux]
+      | cons p rest =>
+          simp only [toSlotsAux, List.length_cons]
+          have hrest : rest.length ≤ n := by
+            simp only [List.length_cons] at h
+            omega
+          have ih' := ih rest hrest
+          omega
+
+/-- A table within the shared budget occupies an array of exactly
+    `MAX_TRACKED_REQUESTS` rows. -/
+theorem toSlots_length (t : Table) (h : t.length ≤ maxTrackedRequests) :
+    (toSlots t).length = maxTrackedRequests :=
+  toSlotsAux_length maxTrackedRequests t h
+
+theorem lookupSlots_toSlotsAux (n : Nat) (t : Table) (h : t.length ≤ n) (id : ReqId) :
+    lookupSlots (toSlotsAux n t) id = lookup t id := by
+  induction n generalizing t with
+  | zero =>
+      have ht : t = [] := List.eq_nil_of_length_eq_zero (by omega)
+      subst ht
+      rfl
+  | succ n ih =>
+      cases t with
+      | nil => exact lookupSlots_replicate_none (n + 1) id
+      | cons p rest =>
+          obtain ⟨k, e⟩ := p
+          have hrest : rest.length ≤ n := by
+            simp only [List.length_cons] at h
+            omega
+          simp only [toSlotsAux, lookupSlots, lookup]
+          by_cases hk : k = id
+          · simp [hk]
+          · simp [hk, ih rest hrest]
+
+theorem lookupSlots_toSlots (t : Table) (h : t.length ≤ maxTrackedRequests) (id : ReqId) :
+    lookupSlots (toSlots t) id = lookup t id :=
+  lookupSlots_toSlotsAux maxTrackedRequests t h id
+
+theorem usedSlots_toSlotsAux (n : Nat) (t : Table) (h : t.length ≤ n) :
+    usedSlots (toSlotsAux n t) = t.length := by
+  induction n generalizing t with
+  | zero =>
+      have ht : t = [] := List.eq_nil_of_length_eq_zero (by omega)
+      subst ht
+      rfl
+  | succ n ih =>
+      cases t with
+      | nil => exact usedSlots_replicate_none (n + 1)
+      | cons p rest =>
+          have hrest : rest.length ≤ n := by simp at h; omega
+          have ih' := ih rest hrest
+          have hstep : (p :: rest).length = rest.length + 1 := rfl
+          have hused : usedSlots (toSlotsAux (n + 1) (p :: rest)) =
+              1 + usedSlots (toSlotsAux n rest) := by
+            simp [toSlotsAux, usedSlots]
+          rw [hused, ih', hstep]
+          omega
+
+/-- Occupancy of the array is exactly the number of tracked requests. -/
+theorem usedSlots_toSlots (t : Table) (h : t.length ≤ maxTrackedRequests) :
+    usedSlots (toSlots t) = t.length :=
+  usedSlots_toSlotsAux maxTrackedRequests t h
+
+theorem hasFree_toSlotsAux (n : Nat) (t : Table) (h : t.length ≤ n) :
+    hasFree (toSlotsAux n t) = decide (t.length < n) := by
+  induction n generalizing t with
+  | zero =>
+      have ht : t = [] := List.eq_nil_of_length_eq_zero (by omega)
+      subst ht
+      rfl
+  | succ n ih =>
+      cases t with
+      | nil =>
+          simp only [toSlotsAux, List.length_nil]
+          rw [hasFree_replicate_none]
+      | cons p rest =>
+          have hrest : rest.length ≤ n := by simp at h; omega
+          have ih' := ih rest hrest
+          have hstep : (p :: rest).length = rest.length + 1 := rfl
+          have hfree : hasFree (toSlotsAux (n + 1) (p :: rest)) =
+              hasFree (toSlotsAux n rest) := by
+            simp [toSlotsAux, hasFree]
+          rw [hfree, ih', hstep]
+          by_cases hlt : rest.length < n
+          · have h1 : decide (rest.length < n) = true := decide_eq_true hlt
+            have h2 : decide (rest.length + 1 < n + 1) = true :=
+              decide_eq_true (by omega)
+            rw [h1, h2]
+          · have h1 : decide (rest.length < n) = false := decide_eq_false hlt
+            have h2 : decide (rest.length + 1 < n + 1) = false :=
+              decide_eq_false (by omega)
+            rw [h1, h2]
+
+/-- A free slot exists exactly while the table is below the shared budget. -/
+theorem hasFree_toSlots (t : Table) (h : t.length ≤ maxTrackedRequests) :
+    hasFree (toSlots t) = decide (t.length < maxTrackedRequests) :=
+  hasFree_toSlotsAux maxTrackedRequests t h
+
+/-- A table that filled the budget leaves no free slot. -/
+theorem toSlots_full_of_budget (t : Table) (h : t.length = maxTrackedRequests) :
+    hasFree (toSlots t) = false := by
+  have hle : t.length ≤ maxTrackedRequests := by omega
+  rw [hasFree_toSlots t hle]
+  simp [h]
+
+/-- A table below the budget always has a free slot. -/
+theorem toSlots_room_of_below (t : Table) (h : t.length < maxTrackedRequests) :
+    hasFree (toSlots t) = true := by
+  have hle : t.length ≤ maxTrackedRequests := by omega
+  rw [hasFree_toSlots t hle]
+  simp [h]
+
+theorem writeSlot_length (s : Slots) (i : Nat) (row : SlotRow) :
+    (writeSlot s i row).length = s.length := by
+  induction s generalizing i with
+  | nil => rfl
+  | cons r rest ih =>
+      cases i with
+      | zero => rfl
+      | succ i => simp [writeSlot, ih]
+
+theorem updateSlots_length (s : Slots) (id : ReqId) (f : Entry → Entry) :
+    (updateSlots s id f).length = s.length := by
+  induction s with
+  | nil => rfl
+  | cons row rest ih =>
+      cases row with
+      | none => simp [updateSlots, ih]
+      | some p =>
+          obtain ⟨k, e⟩ := p
+          by_cases hk : k = id
+          · simp [updateSlots, hk]
+          · simp [updateSlots, hk, ih]
+
+theorem clearSlots_length (s : Slots) (cookie watermark : Nat) :
+    (clearSlots s cookie watermark).length = s.length := by
+  simp [clearSlots]
+
+theorem insertAtFree_length (s : Slots) (id : ReqId) (epoch : Nat) :
+    ∀ s', insertAtFree s id epoch = some s' → s'.length = s.length := by
+  induction s with
+  | nil =>
+      intro s' h
+      simp [insertAtFree] at h
+  | cons row rest ih =>
+      intro s' h
+      cases row with
+      | none =>
+          simp [insertAtFree] at h
+          subst h
+          rfl
+      | some p =>
+          simp only [insertAtFree] at h
+          cases hr : insertAtFree rest id epoch with
+          | none => simp [hr] at h
+          | some r =>
+              simp only [hr, Option.map_some, Option.some.injEq] at h
+              subst h
+              simp [ih r hr]
+
+/-! ### Reading and writing one slot -/
+
+theorem slotAt_writeSlot_same (s : Slots) (i : Nat) (row : SlotRow)
+    (hi : i < s.length) : slotAt (writeSlot s i row) i = row := by
+  induction s generalizing i with
+  | nil => simp at hi
+  | cons r rest ih =>
+      cases i with
+      | zero => rfl
+      | succ i =>
+          simp only [writeSlot, slotAt]
+          exact ih i (by simp only [List.length_cons] at hi; omega)
+
+theorem slotAt_writeSlot_other (s : Slots) (i j : Nat) (row : SlotRow)
+    (hne : j ≠ i) : slotAt (writeSlot s i row) j = slotAt s j := by
+  induction s generalizing i j with
+  | nil => rfl
+  | cons r rest ih =>
+      cases i with
+      | zero =>
+          cases j with
+          | zero => exact absurd rfl hne
+          | succ j => rfl
+      | succ i =>
+          cases j with
+          | zero => rfl
+          | succ j => exact ih i j (by omega)
+
+/-! ### Lookup over the slot array -/
+
+theorem lookupSlots_updateSlots_self (s : Slots) (id : ReqId) (f : Entry → Entry) :
+    lookupSlots (updateSlots s id f) id =
+      (match lookupSlots s id with
+       | some e => some (f e)
+       | none => none) := by
+  induction s with
+  | nil => rfl
+  | cons row rest ih =>
+      cases row with
+      | none => simp [updateSlots, lookupSlots, ih]
+      | some p =>
+          obtain ⟨k, e⟩ := p
+          by_cases hk : k = id
+          · subst hk
+            simp [updateSlots, lookupSlots]
+          · simp [updateSlots, lookupSlots, hk, ih]
+
+theorem lookupSlots_updateSlots_other (s : Slots) (id : ReqId) (f : Entry → Entry)
+    (other : ReqId) (hne : other ≠ id) :
+    lookupSlots (updateSlots s id f) other = lookupSlots s other := by
+  induction s with
+  | nil => rfl
+  | cons row rest ih =>
+      cases row with
+      | none => simp [updateSlots, lookupSlots, ih]
+      | some p =>
+          obtain ⟨k, e⟩ := p
+          by_cases hk : k = id
+          · subst hk
+            simp [updateSlots, lookupSlots, Ne.symm hne]
+          · simp [updateSlots, lookupSlots, hk, ih]
+
+theorem lookupSlots_writeSlot_free_other (s : Slots) (i : Nat) (k : ReqId) (e : Entry)
+    (other : ReqId) (hfree : slotAt s i = none) (hne : k ≠ other) :
+    lookupSlots (writeSlot s i (some (k, e))) other = lookupSlots s other := by
+  induction s generalizing i with
+  | nil => rfl
+  | cons row rest ih =>
+      cases i with
+      | zero =>
+          simp only [writeSlot, slotAt] at hfree ⊢
+          cases row with
+          | none => simp [lookupSlots, hne]
+          | some p => simp at hfree
+      | succ i =>
+          simp only [writeSlot, slotAt] at hfree ⊢
+          cases row with
+          | none => simp [lookupSlots, ih i hfree]
+          | some p =>
+              obtain ⟨k', e'⟩ := p
+              by_cases hk' : k' = other
+              · subst hk'
+                simp [lookupSlots]
+              · simp [lookupSlots, hk', ih i hfree]
+
+theorem lookupSlots_writeSlot_free_self (s : Slots) (i : Nat) (k : ReqId) (e : Entry)
+    (hi : i < s.length) (hfree : slotAt s i = none) (hmiss : lookupSlots s k = none) :
+    lookupSlots (writeSlot s i (some (k, e))) k = some e := by
+  induction s generalizing i with
+  | nil => simp at hi
+  | cons row rest ih =>
+      cases i with
+      | zero =>
+          simp only [writeSlot, slotAt] at hfree ⊢
+          cases row with
+          | none => simp [lookupSlots]
+          | some p => simp at hfree
+      | succ i =>
+          simp only [writeSlot, slotAt] at hfree ⊢
+          have hi' : i < rest.length := by simp only [List.length_cons] at hi; omega
+          cases row with
+          | none =>
+              simp only [lookupSlots] at hmiss ⊢
+              exact ih i hi' hfree hmiss
+          | some p =>
+              obtain ⟨k', e'⟩ := p
+              simp only [lookupSlots] at hmiss ⊢
+              by_cases hk' : k' = k
+              · subst hk'
+                simp at hmiss
+              · simp only [hk', ↓reduceIte] at hmiss ⊢
+                exact ih i hi' hfree hmiss
+
+theorem lookupSlots_insertAtFree_other (s : Slots) (id : ReqId) (epoch : Nat)
+    (other : ReqId) (hne : id ≠ other) :
+    ∀ s', insertAtFree s id epoch = some s' →
+      lookupSlots s' other = lookupSlots s other := by
+  induction s with
+  | nil =>
+      intro s' h
+      simp [insertAtFree] at h
+  | cons row rest ih =>
+      intro s' h
+      cases row with
+      | none =>
+          simp [insertAtFree] at h
+          subst h
+          simp [lookupSlots, hne]
+      | some p =>
+          obtain ⟨k, e⟩ := p
+          simp only [insertAtFree] at h
+          cases hr : insertAtFree rest id epoch with
+          | none => simp [hr] at h
+          | some r =>
+              simp only [hr, Option.map_some, Option.some.injEq] at h
+              subst h
+              simp only [lookupSlots]
+              by_cases hk : k = other
+              · simp [hk]
+              · simp [hk, ih r hr]
+
+theorem lookupSlots_insertAtFree_self (s : Slots) (id : ReqId) (epoch : Nat)
+    (hmiss : lookupSlots s id = none) :
+    ∀ s', insertAtFree s id epoch = some s' →
+      lookupSlots s' id = some (Entry.admitted epoch) := by
+  induction s with
+  | nil =>
+      intro s' h
+      simp [insertAtFree] at h
+  | cons row rest ih =>
+      intro s' h
+      cases row with
+      | none =>
+          simp [insertAtFree] at h
+          subst h
+          simp [lookupSlots]
+      | some p =>
+          obtain ⟨k, e⟩ := p
+          simp only [insertAtFree] at h
+          cases hr : insertAtFree rest id epoch with
+          | none => simp [hr] at h
+          | some r =>
+              simp only [hr, Option.map_some, Option.some.injEq] at h
+              subst h
+              simp only [lookupSlots] at hmiss ⊢
+              by_cases hk : k = id
+              · subst hk
+                simp at hmiss
+              · simp only [hk, ↓reduceIte] at hmiss ⊢
+                exact ih hmiss r hr
+
+/-! ### The allocator: first free slot, `TableFull` when there is none -/
+
+theorem insertAtFree_isSome (s : Slots) (id : ReqId) (epoch : Nat) :
+    (insertAtFree s id epoch).isSome = hasFree s := by
+  induction s with
+  | nil => rfl
+  | cons row rest ih =>
+      cases row with
+      | none => rfl
+      | some p =>
+          simp only [insertAtFree, hasFree]
+          cases hr : insertAtFree rest id epoch with
+          | none =>
+              have ih' : hasFree rest = false := by
+                rw [← ih, hr]
+                rfl
+              simp [ih']
+          | some r =>
+              have h1 : (insertAtFree rest id epoch).isSome = true := by simp [hr]
+              rw [ih] at h1
+              simpa [insertAtFree, hr] using h1.symm
+
+theorem freeSlotFrom_isSome (s : Slots) (i : Nat) :
+    (freeSlotFrom s i).isSome = hasFree s := by
+  induction s generalizing i with
+  | nil => rfl
+  | cons row rest ih =>
+      cases row with
+      | none => rfl
+      | some p => exact ih (i + 1)
+
+theorem freeSlot_isSome (s : Slots) : (freeSlot s).isSome = hasFree s :=
+  freeSlotFrom_isSome s 0
+
+/-- `TableFull` is exactly "no free slot": a new id cannot be admitted. -/
+theorem admitSlots_table_full (s : Slots) (id : ReqId) (epoch : Nat)
+    (hmiss : lookupSlots s id = none) (hfull : hasFree s = false) :
+    admitSlots s id epoch = none := by
+  simp only [admitSlots, hmiss]
+  cases h : insertAtFree s id epoch with
+  | none => rfl
+  | some r =>
+      have his : (insertAtFree s id epoch).isSome = true := by simp [h]
+      rw [insertAtFree_isSome, hfull] at his
+      cases his
+
+/-- A duplicate id never needs a slot, even in a full array. -/
+theorem admitSlots_duplicate (s : Slots) (id : ReqId) (epoch : Nat) (e : Entry)
+    (h : lookupSlots s id = some e) : admitSlots s id epoch = some s := by
+  simp [admitSlots, h]
+
+/-- Admitting into an array with a free slot succeeds and keeps the capacity. -/
+theorem admitSlots_grows (s : Slots) (id : ReqId) (epoch : Nat)
+    (hmiss : lookupSlots s id = none) (hroom : hasFree s = true) :
+    ∃ s', admitSlots s id epoch = some s' ∧ s'.length = s.length := by
+  cases h : insertAtFree s id epoch with
+  | none =>
+      have his : (insertAtFree s id epoch).isSome = hasFree s :=
+        insertAtFree_isSome s id epoch
+      rw [hroom] at his
+      have hfalse : (insertAtFree s id epoch).isSome = false := by simp [h]
+      rw [hfalse] at his
+      cases his
+  | some s' =>
+      exact ⟨s', by simp [admitSlots, hmiss, h], insertAtFree_length s id epoch s' h⟩
+
+/-! ### Index-level layout: the allocator fills the **first** free slot and
+    `find` returns the **first** matching index.
+
+    `freeSlotFrom`/`findSlotFrom` carry an index offset, so the specs are
+    stated at offset `0` and the offset is shifted away with the two lemmas
+    below. -/
+
+theorem freeSlotFrom_shift (s : Slots) (base d : Nat) :
+    freeSlotFrom s (base + d) = (freeSlotFrom s base).map (fun i => i + d) := by
+  induction s generalizing base d with
+  | nil => rfl
+  | cons row rest ih =>
+      cases row with
+      | none => rfl
+      | some p =>
+          simp only [freeSlotFrom]
+          have hstep : base + d + 1 = (base + 1) + d := by omega
+          rw [hstep, ih (base + 1) d]
+
+theorem findSlotFrom_shift (s : Slots) (id : ReqId) (base d : Nat) :
+    findSlotFrom s id (base + d) = (findSlotFrom s id base).map (fun i => i + d) := by
+  induction s generalizing base d with
+  | nil => rfl
+  | cons row rest ih =>
+      cases row with
+      | none =>
+          simp only [findSlotFrom]
+          have hstep : base + d + 1 = (base + 1) + d := by omega
+          rw [hstep, ih (base + 1) d]
+      | some p =>
+          obtain ⟨k, e⟩ := p
+          simp only [findSlotFrom]
+          by_cases hk : k = id
+          · simp [hk]
+          · simp only [hk, ↓reduceIte]
+            have hstep : base + d + 1 = (base + 1) + d := by omega
+            rw [hstep, ih (base + 1) d]
+
+/-- The first free index is free, and every earlier slot is occupied. -/
+theorem freeSlot_spec (s : Slots) (j : Nat) (h : freeSlot s = some j) :
+    slotAt s j = none ∧ ∀ k, k < j → slotAt s k ≠ none := by
+  unfold freeSlot at h
+  induction s generalizing j with
+  | nil => simp [freeSlotFrom] at h
+  | cons row rest ih =>
+      cases row with
+      | none =>
+          simp [freeSlotFrom] at h
+          subst h
+          refine ⟨rfl, ?_⟩
+          intro k hk
+          omega
+      | some p =>
+          simp only [freeSlotFrom] at h
+          rw [freeSlotFrom_shift rest 0 1] at h
+          cases h' : freeSlotFrom rest 0 with
+          | none => simp [h'] at h
+          | some j' =>
+              simp only [h', Option.map_some, Option.some.injEq] at h
+              subst h
+              obtain ⟨hfree, hall⟩ := ih j' h'
+              refine ⟨?_, ?_⟩
+              · simp only [slotAt]
+                exact hfree
+              · intro k hk
+                cases k with
+                | zero => simp [slotAt]
+                | succ k' =>
+                    simp only [slotAt]
+                    exact hall k' (by omega)
+
+/-- `find` returns the first index holding the id: no earlier slot holds it. -/
+theorem findSlot_spec (s : Slots) (id : ReqId) (j : Nat)
+    (h : findSlot s id = some j) :
+    ∃ e, slotAt s j = some (id, e) ∧ ∀ k, k < j → ∀ e', slotAt s k ≠ some (id, e') := by
+  unfold findSlot at h
+  induction s generalizing j with
+  | nil => simp [findSlotFrom] at h
+  | cons row rest ih =>
+      cases row with
+      | none =>
+          simp only [findSlotFrom] at h
+          rw [findSlotFrom_shift rest id 0 1] at h
+          cases h' : findSlotFrom rest id 0 with
+          | none => simp [h'] at h
+          | some j' =>
+              simp only [h', Option.map_some, Option.some.injEq] at h
+              subst h
+              obtain ⟨e, he, hall⟩ := ih j' h'
+              refine ⟨e, ?_, ?_⟩
+              · simp only [slotAt]
+                exact he
+              · intro k hk e'
+                cases k with
+                | zero => simp [slotAt]
+                | succ k' =>
+                    simp only [slotAt]
+                    exact hall k' (by omega) e'
+      | some p =>
+          obtain ⟨k, e₀⟩ := p
+          simp only [findSlotFrom] at h
+          by_cases hk : k = id
+          · simp only [hk, ↓reduceIte, Option.some.injEq] at h
+            subst h
+            refine ⟨e₀, ?_, ?_⟩
+            · simp only [slotAt, hk]
+            · intro k' hk' e'
+              omega
+          · simp only [hk, ↓reduceIte] at h
+            rw [findSlotFrom_shift rest id 0 1] at h
+            cases h' : findSlotFrom rest id 0 with
+            | none => simp [h'] at h
+            | some j' =>
+                simp only [h', Option.map_some, Option.some.injEq] at h
+                subst h
+                obtain ⟨e, he, hall⟩ := ih j' h'
+                refine ⟨e, ?_, ?_⟩
+                · simp only [slotAt]
+                  exact he
+                · intro k' hk' e'
+                  cases k' with
+                  | zero => simp [slotAt, hk]
+                  | succ k'' =>
+                      simp only [slotAt]
+                      exact hall k'' (by omega) e'
+
+/-- `find` and `lookup` agree: the slot `find` returns holds exactly the entry
+    a lookup reads. -/
+theorem lookupSlots_of_findSlot (s : Slots) (id : ReqId) (j : Nat) (e : Entry)
+    (h : findSlot s id = some j) (hrow : slotAt s j = some (id, e)) :
+    lookupSlots s id = some e := by
+  unfold findSlot at h
+  induction s generalizing j with
+  | nil => simp [findSlotFrom] at h
+  | cons row rest ih =>
+      cases row with
+      | none =>
+          simp only [findSlotFrom] at h
+          rw [findSlotFrom_shift rest id 0 1] at h
+          cases h' : findSlotFrom rest id 0 with
+          | none => simp [h'] at h
+          | some j' =>
+              simp only [h', Option.map_some, Option.some.injEq] at h
+              subst h
+              simp only [slotAt] at hrow
+              simp only [lookupSlots]
+              exact ih j' h' hrow
+      | some p =>
+          obtain ⟨k, e₀⟩ := p
+          simp only [findSlotFrom] at h
+          by_cases hk : k = id
+          · simp only [hk, ↓reduceIte, Option.some.injEq] at h
+            subst h
+            simp only [slotAt] at hrow
+            injection hrow with hpair
+            injection hpair with hkeq heq
+            subst hkeq
+            subst heq
+            simp [lookupSlots]
+          · simp only [hk, ↓reduceIte] at h
+            rw [findSlotFrom_shift rest id 0 1] at h
+            cases h' : findSlotFrom rest id 0 with
+            | none => simp [h'] at h
+            | some j' =>
+                simp only [h', Option.map_some, Option.some.injEq] at h
+                subst h
+                simp only [slotAt] at hrow
+                simp only [lookupSlots, hk, ↓reduceIte]
+                exact ih j' h' hrow
+
+/-- The allocator only ever fills a **free** slot: every occupied slot keeps
+    its content at the same index. -/
+theorem insertAtFree_preserves_occupied (s : Slots) (id : ReqId) (epoch : Nat) :
+    ∀ (s' : Slots) (i : Nat) (row : SlotRow),
+      insertAtFree s id epoch = some s' → slotAt s i = some row →
+      slotAt s' i = some row := by
+  induction s with
+  | nil =>
+      intro s' i row h _
+      simp [insertAtFree] at h
+  | cons hd rest ih =>
+      intro s' i row h hrow
+      cases hd with
+      | none =>
+          simp [insertAtFree] at h
+          subst h
+          cases i with
+          | zero => simp [slotAt] at hrow
+          | succ i =>
+              simp only [slotAt] at hrow ⊢
+              exact hrow
+      | some p =>
+          simp only [insertAtFree] at h
+          cases hr : insertAtFree rest id epoch with
+          | none => simp [hr] at h
+          | some r =>
+              simp only [hr, Option.map_some, Option.some.injEq] at h
+              subst h
+              cases i with
+              | zero => exact hrow
+              | succ i =>
+                  simp only [slotAt] at hrow ⊢
+                  exact ih r i row hr hrow
+
+/-- An in-place update never moves or drops another slot. -/
+theorem updateSlots_preserves_other (s : Slots) (id : ReqId) (f : Entry → Entry)
+    (i : Nat) (k : ReqId) (e : Entry)
+    (hrow : slotAt s i = some (k, e)) (hne : k ≠ id) :
+    slotAt (updateSlots s id f) i = some (k, e) := by
+  induction s generalizing i with
+  | nil => simp [slotAt] at hrow
+  | cons hd rest ih =>
+      cases hd with
+      | none =>
+          cases i with
+          | zero => simp [slotAt] at hrow
+          | succ i =>
+              simp only [slotAt] at hrow ⊢
+              simp only [updateSlots]
+              exact ih i hrow
+      | some p =>
+          obtain ⟨k', e'⟩ := p
+          cases i with
+          | zero =>
+              simp only [slotAt] at hrow ⊢
+              injection hrow with hpair
+              injection hpair with hkeq heq
+              subst hkeq
+              subst heq
+              simp only [updateSlots]
+              by_cases hk' : k' = id
+              · exact absurd hk' hne
+              · simp only [hk', ↓reduceIte]
+                rfl
+          | succ i =>
+              simp only [slotAt] at hrow ⊢
+              simp only [updateSlots]
+              by_cases hk' : k' = id
+              · simp only [hk', ↓reduceIte, slotAt]
+                exact hrow
+              · simp only [hk', ↓reduceIte, slotAt]
+                exact ih i hrow
+
+/-! ### An entry never moves: writing a free slot, updating an entry in place,
+    or clearing another cookie's slot leaves every id's slot index alone. -/
+
+theorem findSlotFrom_writeSlot_free (s : Slots) (i : Nat) (k : ReqId) (e : Entry)
+    (id : ReqId) (hfree : slotAt s i = none) (hne : k ≠ id) (base : Nat) :
+    findSlotFrom (writeSlot s i (some (k, e))) id base = findSlotFrom s id base := by
+  induction s generalizing i base with
+  | nil => rfl
+  | cons row rest ih =>
+      cases i with
+      | zero =>
+          simp only [writeSlot, slotAt] at hfree ⊢
+          cases row with
+          | none => simp [findSlotFrom, hne]
+          | some p => simp at hfree
+      | succ i =>
+          simp only [writeSlot, slotAt] at hfree ⊢
+          cases row with
+          | none =>
+              simp only [findSlotFrom]
+              exact ih i hfree (base + 1)
+          | some p =>
+              obtain ⟨k', e'⟩ := p
+              simp only [findSlotFrom]
+              by_cases hk' : k' = id
+              · simp [hk']
+              · simp [hk', ih i hfree (base + 1)]
+
+theorem findSlot_writeSlot_free (s : Slots) (i : Nat) (k : ReqId) (e : Entry)
+    (id : ReqId) (hfree : slotAt s i = none) (hne : k ≠ id) :
+    findSlot (writeSlot s i (some (k, e))) id = findSlot s id :=
+  findSlotFrom_writeSlot_free s i k e id hfree hne 0
+
+theorem findSlotFrom_updateSlots (s : Slots) (id : ReqId) (f : Entry → Entry)
+    (base : Nat) :
+    findSlotFrom (updateSlots s id f) id base = findSlotFrom s id base := by
+  induction s generalizing base with
+  | nil => rfl
+  | cons row rest ih =>
+      cases row with
+      | none =>
+          simp only [updateSlots, findSlotFrom]
+          exact ih (base + 1)
+      | some p =>
+          obtain ⟨k, e⟩ := p
+          by_cases hk : k = id
+          · subst hk
+            simp [updateSlots, findSlotFrom]
+          · simp [updateSlots, findSlotFrom, hk, ih (base + 1)]
+
+/-- An in-place update keeps the slot index: a settled request stays where it
+    was, so a later reclaim clears the same slot. -/
+theorem findSlot_updateSlots (s : Slots) (id : ReqId) (f : Entry → Entry) :
+    findSlot (updateSlots s id f) id = findSlot s id :=
+  findSlotFrom_updateSlots s id f 0
+
+theorem ite_of_true {P : Prop} [Decidable P] {α : Type} (a b : α) (h : P) :
+    (if P then a else b) = a := by simp [h]
+
+theorem ite_of_false {P : Prop} [Decidable P] {α : Type} (a b : α) (h : ¬P) :
+    (if P then a else b) = b := by simp [h]
+
+theorem clearSlots_cons_some (k : ReqId) (e : Entry) (rest : Slots)
+    (cookie watermark : Nat) :
+    clearSlots (some (k, e) :: rest) cookie watermark =
+      (if k.cookie = cookie ∧ k.seq < watermark then none else some (k, e)) ::
+        clearSlots rest cookie watermark := rfl
+
+theorem clearSlots_cons_none (rest : Slots) (cookie watermark : Nat) :
+    clearSlots (none :: rest) cookie watermark = none :: clearSlots rest cookie watermark := rfl
+
+theorem findSlotFrom_clearSlots_other (s : Slots) (cookie watermark : Nat) (id : ReqId)
+    (hne : id.cookie ≠ cookie) (base : Nat) :
+    findSlotFrom (clearSlots s cookie watermark) id base = findSlotFrom s id base := by
+  induction s generalizing base with
+  | nil => rfl
+  | cons row rest ih =>
+      cases row with
+      | none =>
+          rw [clearSlots_cons_none]
+          simp only [findSlotFrom]
+          exact ih (base + 1)
+      | some p =>
+          obtain ⟨k, e⟩ := p
+          by_cases hcond : k.cookie = cookie ∧ k.seq < watermark
+          · have hrow : clearSlots (some (k, e) :: rest) cookie watermark =
+                none :: clearSlots rest cookie watermark := by
+              rw [clearSlots_cons_some, ite_of_true _ _ hcond]
+            rw [hrow]
+            simp only [findSlotFrom]
+            by_cases hk : k = id
+            · have hc : id.cookie = cookie := by rw [← hk]; exact hcond.1
+              exact absurd hc hne
+            · simp only [hk, ↓reduceIte]
+              exact ih (base + 1)
+          · have hrow : clearSlots (some (k, e) :: rest) cookie watermark =
+                some (k, e) :: clearSlots rest cookie watermark := by
+              rw [clearSlots_cons_some, ite_of_false _ _ hcond]
+            rw [hrow]
+            simp only [findSlotFrom]
+            by_cases hk : k = id
+            · simp only [hk, ↓reduceIte]
+            · simp only [hk, ↓reduceIte]
+              exact ih (base + 1)
+
+/-- Reclaiming one cookie never moves another cookie's entries. -/
+theorem findSlot_clearSlots_other (s : Slots) (cookie watermark : Nat) (id : ReqId)
+    (hne : id.cookie ≠ cookie) :
+    findSlot (clearSlots s cookie watermark) id = findSlot s id :=
+  findSlotFrom_clearSlots_other s cookie watermark id hne 0
+
+/-! ### Reclaim frees slots in place -/
+
+theorem lookupSlots_clearSlots_below (s : Slots) (cookie watermark : Nat) (id : ReqId)
+    (hc : id.cookie = cookie) (hlt : id.seq < watermark) :
+    lookupSlots (clearSlots s cookie watermark) id = none := by
+  induction s with
+  | nil => rfl
+  | cons row rest ih =>
+      cases row with
+      | none =>
+          rw [clearSlots_cons_none]
+          simp only [lookupSlots]
+          exact ih
+      | some p =>
+          obtain ⟨k, e⟩ := p
+          by_cases hk : k = id
+          · have hcond : k.cookie = cookie ∧ k.seq < watermark := by
+              refine ⟨?_, ?_⟩
+              · rw [hk]; exact hc
+              · rw [hk]; exact hlt
+            have hrow : clearSlots (some (k, e) :: rest) cookie watermark =
+                none :: clearSlots rest cookie watermark := by
+              rw [clearSlots_cons_some, ite_of_true _ _ hcond]
+            rw [hrow]
+            simp only [lookupSlots]
+            exact ih
+          · by_cases hcond : k.cookie = cookie ∧ k.seq < watermark
+            · have hrow : clearSlots (some (k, e) :: rest) cookie watermark =
+                  none :: clearSlots rest cookie watermark := by
+                rw [clearSlots_cons_some, ite_of_true _ _ hcond]
+              rw [hrow]
+              simp only [lookupSlots]
+              exact ih
+            · have hrow : clearSlots (some (k, e) :: rest) cookie watermark =
+                  some (k, e) :: clearSlots rest cookie watermark := by
+                rw [clearSlots_cons_some, ite_of_false _ _ hcond]
+              rw [hrow]
+              simp only [lookupSlots, hk, ↓reduceIte]
+              exact ih
+
+theorem lookupSlots_clearSlots_other (s : Slots) (cookie watermark : Nat) (id : ReqId)
+    (hne : id.cookie ≠ cookie) :
+    lookupSlots (clearSlots s cookie watermark) id = lookupSlots s id := by
+  induction s with
+  | nil => rfl
+  | cons row rest ih =>
+      cases row with
+      | none =>
+          rw [clearSlots_cons_none]
+          simp only [lookupSlots]
+          exact ih
+      | some p =>
+          obtain ⟨k, e⟩ := p
+          by_cases hk : k = id
+          · have hcond : ¬(k.cookie = cookie ∧ k.seq < watermark) := by
+              intro h
+              have hc' : id.cookie = cookie := by rw [← hk]; exact h.1
+              exact hne hc'
+            have hrow : clearSlots (some (k, e) :: rest) cookie watermark =
+                some (k, e) :: clearSlots rest cookie watermark := by
+              rw [clearSlots_cons_some, ite_of_false _ _ hcond]
+            rw [hrow]
+            simp only [lookupSlots, hk, ↓reduceIte]
+          · by_cases hcond : k.cookie = cookie ∧ k.seq < watermark
+            · have hrow : clearSlots (some (k, e) :: rest) cookie watermark =
+                  none :: clearSlots rest cookie watermark := by
+                rw [clearSlots_cons_some, ite_of_true _ _ hcond]
+              rw [hrow]
+              simp only [lookupSlots, hk, ↓reduceIte]
+              exact ih
+            · have hrow : clearSlots (some (k, e) :: rest) cookie watermark =
+                  some (k, e) :: clearSlots rest cookie watermark := by
+                rw [clearSlots_cons_some, ite_of_false _ _ hcond]
+              rw [hrow]
+              simp only [lookupSlots, hk, ↓reduceIte]
+              exact ih
+
+theorem lookupSlots_clearSlots_above (s : Slots) (cookie watermark : Nat) (id : ReqId)
+    (_hc : id.cookie = cookie) (hge : watermark ≤ id.seq) :
+    lookupSlots (clearSlots s cookie watermark) id = lookupSlots s id := by
+  induction s with
+  | nil => rfl
+  | cons row rest ih =>
+      cases row with
+      | none =>
+          rw [clearSlots_cons_none]
+          simp only [lookupSlots]
+          exact ih
+      | some p =>
+          obtain ⟨k, e⟩ := p
+          by_cases hk : k = id
+          · have hcond : ¬(k.cookie = cookie ∧ k.seq < watermark) := by
+              intro h
+              have hlt : id.seq < watermark := by rw [← hk]; exact h.2
+              omega
+            have hrow : clearSlots (some (k, e) :: rest) cookie watermark =
+                some (k, e) :: clearSlots rest cookie watermark := by
+              rw [clearSlots_cons_some, ite_of_false _ _ hcond]
+            rw [hrow]
+            simp only [lookupSlots, hk, ↓reduceIte]
+          · by_cases hcond : k.cookie = cookie ∧ k.seq < watermark
+            · have hrow : clearSlots (some (k, e) :: rest) cookie watermark =
+                  none :: clearSlots rest cookie watermark := by
+                rw [clearSlots_cons_some, ite_of_true _ _ hcond]
+              rw [hrow]
+              simp only [lookupSlots, hk, ↓reduceIte]
+              exact ih
+            · have hrow : clearSlots (some (k, e) :: rest) cookie watermark =
+                  some (k, e) :: clearSlots rest cookie watermark := by
+                rw [clearSlots_cons_some, ite_of_false _ _ hcond]
+              rw [hrow]
+              simp only [lookupSlots, hk, ↓reduceIte]
+              exact ih
+
+theorem clearSlots_replicate_none (n : Nat) (cookie watermark : Nat) :
+    clearSlots (List.replicate n none) cookie watermark = List.replicate n none := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+      rw [List.replicate_succ, clearSlots_cons_none, ih, ← List.replicate_succ]
+
+/-- Reclaim frees a slot: an occupied slot below the watermark becomes free,
+    so the shared budget is restored without moving anything. -/
+theorem clearSlots_frees_slot (s : Slots) (cookie watermark : Nat) (i : Nat)
+    (seq : Nat) (e : Entry) (hlt : seq < watermark)
+    (hrow : slotAt s i = some (⟨cookie, seq⟩, e)) :
+    hasFree (clearSlots s cookie watermark) = true := by
+  induction s generalizing i with
+  | nil => simp [slotAt] at hrow
+  | cons hd rest ih =>
+      cases i with
+      | zero =>
+          simp only [slotAt] at hrow
+          cases hd with
+          | none => simp at hrow
+          | some p =>
+              obtain ⟨k, e'⟩ := p
+              injection hrow with hpair
+              injection hpair with hk heq
+              have hcond : k.cookie = cookie ∧ k.seq < watermark := by
+                refine ⟨?_, ?_⟩
+                · have hkc : k.cookie = (⟨cookie, seq⟩ : ReqId).cookie := by rw [hk]
+                  exact hkc
+                · have hks : k.seq = (⟨cookie, seq⟩ : ReqId).seq := by rw [hk]
+                  rw [hks]
+                  exact hlt
+              have hrow' : clearSlots (some (k, e') :: rest) cookie watermark =
+                  none :: clearSlots rest cookie watermark := by
+                rw [clearSlots_cons_some, ite_of_true _ _ hcond]
+              rw [hrow']
+              first | rfl | simp [hasFree]
+      | succ i =>
+          simp only [slotAt] at hrow
+          cases hd with
+          | none =>
+              rw [clearSlots_cons_none]
+              simp [hasFree]
+          | some p =>
+              rw [clearSlots_cons_some]
+              by_cases hcond : p.1.cookie = cookie ∧ p.1.seq < watermark
+              · rw [ite_of_true _ _ hcond]
+                simp [hasFree]
+              · rw [ite_of_false _ _ hcond]
+                simp only [hasFree]
+                exact ih i hrow
+
+/-- The slot array's reclaim reads exactly like the list model's
+    `reclaimTable`: clearing slots in place is the same operation. -/
+theorem lookupSlots_cons_none (rest : Slots) (id : ReqId) :
+    lookupSlots (none :: rest) id = lookupSlots rest id := rfl
+
+theorem lookupSlots_cons_some (k : ReqId) (e : Entry) (rest : Slots) (id : ReqId) :
+    lookupSlots (some (k, e) :: rest) id =
+      (if k = id then some e else lookupSlots rest id) := rfl
+
+theorem reclaimTable_cons (k : ReqId) (e : Entry) (rest : Table)
+    (cookie watermark : Nat) :
+    reclaimTable ((k, e) :: rest) cookie watermark =
+      (if k.cookie = cookie then
+        if k.seq < watermark then reclaimTable rest cookie watermark
+        else (k, e) :: reclaimTable rest cookie watermark
+       else (k, e) :: reclaimTable rest cookie watermark) := rfl
+
+theorem lookup_cons_eq (k : ReqId) (e : Entry) (rest : Table) (id : ReqId) :
+    lookup ((k, e) :: rest) id = (if k = id then some e else lookup rest id) := rfl
+
+theorem lookupSlots_clearSlots_toSlotsAux (n : Nat) (t : Table) (h : t.length ≤ n)
+    (cookie watermark : Nat) (id : ReqId) :
+    lookupSlots (clearSlots (toSlotsAux n t) cookie watermark) id =
+      lookup (reclaimTable t cookie watermark) id := by
+  induction n generalizing t with
+  | zero =>
+      have ht : t = [] := List.eq_nil_of_length_eq_zero (by omega)
+      subst ht
+      rfl
+  | succ n ih =>
+      cases t with
+      | nil =>
+          simp only [toSlotsAux, reclaimTable, lookup]
+          rw [clearSlots_replicate_none]
+          exact lookupSlots_replicate_none (n + 1) id
+      | cons p rest =>
+          obtain ⟨k, e⟩ := p
+          have hrest : rest.length ≤ n := by simp at h; omega
+          have hstep : toSlotsAux (n + 1) ((k, e) :: rest) =
+              some (k, e) :: toSlotsAux n rest := rfl
+          rw [hstep]
+          by_cases hcond : k.cookie = cookie ∧ k.seq < watermark
+          · have hrow : clearSlots (some (k, e) :: toSlotsAux n rest) cookie watermark =
+                none :: clearSlots (toSlotsAux n rest) cookie watermark := by
+              rw [clearSlots_cons_some, ite_of_true _ _ hcond]
+            rw [hrow, lookupSlots_cons_none, reclaimTable_cons,
+              ite_of_true _ _ hcond.1, ite_of_true _ _ hcond.2]
+            exact ih rest hrest
+          · have hrow : clearSlots (some (k, e) :: toSlotsAux n rest) cookie watermark =
+                some (k, e) :: clearSlots (toSlotsAux n rest) cookie watermark := by
+              rw [clearSlots_cons_some, ite_of_false _ _ hcond]
+            rw [hrow, lookupSlots_cons_some, reclaimTable_cons]
+            by_cases hkc : k.cookie = cookie
+            · rw [ite_of_true _ _ hkc]
+              by_cases hks : k.seq < watermark
+              · exact absurd ⟨hkc, hks⟩ hcond
+              · rw [ite_of_false _ _ hks, lookup_cons_eq]
+                by_cases hk : k = id
+                · rw [ite_of_true _ _ hk, ite_of_true _ _ hk]
+                · rw [ite_of_false _ _ hk, ite_of_false _ _ hk]
+                  exact ih rest hrest
+            · rw [ite_of_false _ _ hkc, lookup_cons_eq]
+              by_cases hk : k = id
+              · rw [ite_of_true _ _ hk, ite_of_true _ _ hk]
+              · rw [ite_of_false _ _ hk, ite_of_false _ _ hk]
+                exact ih rest hrest
+
+theorem lookupSlots_clearSlots_toSlots (t : Table) (h : t.length ≤ maxTrackedRequests)
+    (cookie watermark : Nat) (id : ReqId) :
+    lookupSlots (clearSlots (toSlots t) cookie watermark) id =
+      lookup (reclaimTable t cookie watermark) id :=
+  lookupSlots_clearSlots_toSlotsAux maxTrackedRequests t h cookie watermark id
+
+/-! ### The slot array agrees with the list model, step by step
+
+    `SlotsAgree` is the anti-drift obligation: a slot array and a list table
+    agree when the array has the host's capacity and every id reads the same
+    entry from both.  Agreement is preserved by every record step, so a
+    successful replay over the slot array reads exactly like `rebuild`. -/
+
+def SlotsAgree (s : Slots) (t : Table) : Prop :=
+  s.length = maxTrackedRequests ∧ ∀ id, lookupSlots s id = lookup t id
+
+theorem slotsAgree_toSlots (t : Table) (h : t.length ≤ maxTrackedRequests) :
+    SlotsAgree (toSlots t) t :=
+  ⟨toSlots_length t h, fun id => lookupSlots_toSlots t h id⟩
+
+theorem slotsAgree_admit (s : Slots) (t : Table) (id : ReqId) (epoch : Nat) (s' : Slots)
+    (h : SlotsAgree s t) (hs : admitSlots s id epoch = some s') :
+    SlotsAgree s' (admitEntry t id epoch) := by
+  unfold admitSlots at hs
+  cases hl : lookupSlots s id with
+  | some e =>
+      simp only [hl, Option.some.injEq] at hs
+      subst hs
+      have ht : lookup t id = some e := by rw [← h.2 id, hl]
+      rw [admitEntry_some t id epoch e ht]
+      exact h
+  | none =>
+      simp only [hl] at hs
+      have ht : lookup t id = none := by rw [← h.2 id, hl]
+      refine ⟨?_, ?_⟩
+      · rw [insertAtFree_length s id epoch s' hs, h.1]
+      · intro other
+        by_cases ho : other = id
+        · rw [ho]
+          rw [lookupSlots_insertAtFree_self s id epoch hl s' hs,
+            lookup_admitEntry_none t id epoch ht]
+        · rw [lookupSlots_insertAtFree_other s id epoch other (Ne.symm ho) s' hs,
+            lookup_admitEntry_other t id other epoch (Ne.symm ho)]
+          exact h.2 other
+
+theorem slotsAgree_effect (s : Slots) (t : Table) (id : ReqId) (epoch : Nat)
+    (h : SlotsAgree s t) :
+    SlotsAgree (updateSlots s id (effectedAt epoch)) (markEffected t id epoch) := by
+  refine ⟨by rw [updateSlots_length, h.1], ?_⟩
+  intro other
+  by_cases ho : other = id
+  · rw [ho]
+    rw [lookupSlots_updateSlots_self, lookup_markEffected_self, h.2 id]
+    cases hl : lookup t id with
+    | none => rfl
+    | some x => cases x <;> rfl
+  · rw [lookupSlots_updateSlots_other s id (effectedAt epoch) other ho,
+      lookup_markEffected_other t id other epoch (Ne.symm ho)]
+    exact h.2 other
+
+theorem slotsAgree_result (s : Slots) (t : Table) (id : ReqId)
+    (epoch status value : Nat) (h : SlotsAgree s t) :
+    SlotsAgree (updateSlots s id (settledAt epoch status value))
+      (markDone t id epoch status value) := by
+  refine ⟨by rw [updateSlots_length, h.1], ?_⟩
+  intro other
+  by_cases ho : other = id
+  · rw [ho]
+    rw [lookupSlots_updateSlots_self, lookup_markDone_self, h.2 id]
+    cases hl : lookup t id with
+    | none => rfl
+    | some x => cases x <;> rfl
+  · rw [lookupSlots_updateSlots_other s id (settledAt epoch status value) other ho,
+      lookup_markDone_other t id other epoch status value (Ne.symm ho)]
+    exact h.2 other
+
+theorem slotsAgree_unknown (s : Slots) (t : Table) (id : ReqId) (epoch : Nat)
+    (h : SlotsAgree s t) :
+    SlotsAgree (updateSlots s id (unknownAt epoch)) (markUnknown t id epoch) := by
+  refine ⟨by rw [updateSlots_length, h.1], ?_⟩
+  intro other
+  by_cases ho : other = id
+  · rw [ho]
+    rw [lookupSlots_updateSlots_self, lookup_markUnknown_self, h.2 id]
+    cases hl : lookup t id with
+    | none => rfl
+    | some x => cases x <;> rfl
+  · rw [lookupSlots_updateSlots_other s id (unknownAt epoch) other ho,
+      lookup_markUnknown_other t id other epoch (Ne.symm ho)]
+    exact h.2 other
+
+theorem slotsAgree_step (s : Slots) (t : Table) (r : Record) (s' : Slots)
+    (h : SlotsAgree s t) (hs : applySlots s r = some s') :
+    SlotsAgree s' (stepTable t r) := by
+  cases hk : r.kind with
+  | launch previous nextSeq =>
+      simp only [applySlots, hk, Option.some.injEq] at hs
+      subst hs
+      simp only [stepTable, hk]
+      exact h
+  | ack cookie nextSeq =>
+      simp only [applySlots, hk, Option.some.injEq] at hs
+      subst hs
+      simp only [stepTable, hk]
+      exact h
+  | admit op argHash =>
+      simp only [applySlots, hk] at hs
+      simp only [stepTable, hk]
+      exact slotsAgree_admit s t r.id r.epoch s' h hs
+  | effect payload =>
+      simp only [applySlots, hk] at hs
+      simp only [stepTable, hk]
+      cases hl : lookupSlots s r.id with
+      | none => simp [hl] at hs
+      | some e =>
+          simp only [hl, Option.some.injEq] at hs
+          subst hs
+          exact slotsAgree_effect s t r.id r.epoch h
+  | result status value =>
+      simp only [applySlots, hk] at hs
+      simp only [stepTable, hk]
+      cases hl : lookupSlots s r.id with
+      | none => simp [hl] at hs
+      | some e =>
+          simp only [hl, Option.some.injEq] at hs
+          subst hs
+          exact slotsAgree_result s t r.id r.epoch status value h
+  | unknown status =>
+      simp only [applySlots, hk] at hs
+      simp only [stepTable, hk]
+      cases hl : lookupSlots s r.id with
+      | none => simp [hl] at hs
+      | some e =>
+          simp only [hl, Option.some.injEq] at hs
+          subst hs
+          exact slotsAgree_unknown s t r.id r.epoch h
+
+theorem foldl_applySlotsStep_none (log : Log) :
+    log.foldl applySlotsStep none = none := by
+  induction log with
+  | nil => rfl
+  | cons r rest ih =>
+      simp only [List.foldl_cons, applySlotsStep]
+      exact ih
+
+/-- A successful replay over the slot array reads exactly like the list
+    model's `replayTable`: the physical layout cannot drift from the model. -/
+theorem foldl_applySlotsStep_agrees (log : Log) (s : Slots) (t : Table)
+    (h : SlotsAgree s t) :
+    ∀ s', log.foldl applySlotsStep (some s) = some s' →
+      SlotsAgree s' (replayTable t log) := by
+  induction log generalizing s t with
+  | nil =>
+      intro s' hs
+      simp only [List.foldl_nil, Option.some.injEq] at hs
+      subst hs
+      exact h
+  | cons r rest ih =>
+      intro s' hs
+      simp only [List.foldl_cons, applySlotsStep] at hs
+      cases ha : applySlots s r with
+      | none =>
+          simp only [ha] at hs
+          rw [foldl_applySlotsStep_none] at hs
+          cases hs
+      | some s1 =>
+          simp only [ha] at hs
+          exact ih s1 (stepTable t r) (slotsAgree_step s t r s1 h ha) s' hs
+
+/-- Recovery over the slot array: whenever it succeeds, the array reads like
+    `rebuild` of the same log. -/
+theorem rebuildSlots_agrees (log : Log) (s' : Slots)
+    (hs : log.foldl applySlotsStep (some (toSlots [])) = some s') :
+    SlotsAgree s' (rebuild log) := by
+  have h0 : SlotsAgree (toSlots []) [] := by
+    refine ⟨?_, ?_⟩
+    · exact toSlots_length [] (by simp [maxTrackedRequests])
+    · intro id
+      exact lookupSlots_toSlots [] (by simp [maxTrackedRequests]) id
+  exact foldl_applySlotsStep_agrees log (toSlots []) [] h0 s' hs
+
+/-! ### Replay fails closed for the same reasons as the host
+
+    `apply_record` returns `Corrupt` when an `Effect`/`Result`/`Unknown` names an
+    id with no slot, and `TableFull` when an `Admit` needs a slot and none is
+    free.  Both are failures of the whole recovery, not silent skips. -/
+
+theorem applySlots_none_of_missing (s : Slots) (r : Record)
+    (hneeds : needsEntry r = true) (hmiss : lookupSlots s r.id = none) :
+    applySlots s r = none := by
+  cases hk : r.kind with
+  | launch previous nextSeq => simp [needsEntry, hk] at hneeds
+  | admit op argHash => simp [needsEntry, hk] at hneeds
+  | ack cookie nextSeq => simp [needsEntry, hk] at hneeds
+  | effect payload => simp [applySlots, hk, hmiss]
+  | result status value => simp [applySlots, hk, hmiss]
+  | unknown status => simp [applySlots, hk, hmiss]
+
+theorem applySlots_table_full (s : Slots) (r : Record) (op argHash : Nat)
+    (hkind : r.kind = Kind.admit op argHash) (hmiss : lookupSlots s r.id = none)
+    (hfull : hasFree s = false) : applySlots s r = none := by
+  simp only [applySlots, hkind]
+  exact admitSlots_table_full s r.id r.epoch hmiss hfull
+
+/-- Once the array is full, no further admission can succeed — the shared
+    budget is a hard stop for replay as well as for live traffic. -/
+theorem foldl_bind_none {α : Type} (ids : List α) (f : α → Slots → Option Slots) :
+    ids.foldl (fun acc i => acc.bind (fun s => f i s)) none = none := by
+  induction ids with
+  | nil => rfl
+  | cons i rest ih =>
+      simp only [List.foldl_cons, Option.bind]
+      exact ih
+
+theorem admitSlots_foldl_full (s : Slots) (id : ReqId) (ids : List ReqId) (epoch : Nat)
+    (hfull : hasFree s = false) (hmiss : lookupSlots s id = none) :
+    (id :: ids).foldl (fun acc i => acc.bind (fun s => admitSlots s i epoch)) (some s) = none := by
+  simp only [List.foldl_cons, Option.bind]
+  rw [admitSlots_table_full s id epoch hmiss hfull]
+  exact foldl_bind_none ids (fun i s => admitSlots s i epoch)
+
 end RecoveryWAL
 end Formal

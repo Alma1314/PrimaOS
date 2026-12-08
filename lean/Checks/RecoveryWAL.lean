@@ -385,3 +385,100 @@ def orphanResultLog : Log := [admitRecord 1 idA 1 7, resultRecord 1 idB 0 9]
 #eval lastEpoch settledLog
 #eval instanceEpoch (settledLog ++ [instanceRecord 4 3 0])
 #eval instanceEpoch (settledLog ++ [resultRecord 9 idA 0 9])
+
+-- Wave 6: the physical slot array.
+#print axioms Formal.RecoveryWAL.lookupSlots_replicate_none
+#print axioms Formal.RecoveryWAL.hasFree_replicate_none
+#print axioms Formal.RecoveryWAL.usedSlots_replicate_none
+#print axioms Formal.RecoveryWAL.toSlotsAux_length
+#print axioms Formal.RecoveryWAL.toSlots_length
+#print axioms Formal.RecoveryWAL.lookupSlots_toSlotsAux
+#print axioms Formal.RecoveryWAL.lookupSlots_toSlots
+#print axioms Formal.RecoveryWAL.usedSlots_toSlotsAux
+#print axioms Formal.RecoveryWAL.usedSlots_toSlots
+#print axioms Formal.RecoveryWAL.hasFree_toSlotsAux
+#print axioms Formal.RecoveryWAL.hasFree_toSlots
+#print axioms Formal.RecoveryWAL.toSlots_full_of_budget
+#print axioms Formal.RecoveryWAL.toSlots_room_of_below
+#print axioms Formal.RecoveryWAL.writeSlot_length
+#print axioms Formal.RecoveryWAL.updateSlots_length
+#print axioms Formal.RecoveryWAL.clearSlots_length
+#print axioms Formal.RecoveryWAL.insertAtFree_length
+#print axioms Formal.RecoveryWAL.slotAt_writeSlot_same
+#print axioms Formal.RecoveryWAL.slotAt_writeSlot_other
+#print axioms Formal.RecoveryWAL.lookupSlots_updateSlots_self
+#print axioms Formal.RecoveryWAL.lookupSlots_updateSlots_other
+#print axioms Formal.RecoveryWAL.lookupSlots_writeSlot_free_other
+#print axioms Formal.RecoveryWAL.lookupSlots_writeSlot_free_self
+#print axioms Formal.RecoveryWAL.lookupSlots_insertAtFree_other
+#print axioms Formal.RecoveryWAL.lookupSlots_insertAtFree_self
+#print axioms Formal.RecoveryWAL.insertAtFree_isSome
+#print axioms Formal.RecoveryWAL.freeSlotFrom_isSome
+#print axioms Formal.RecoveryWAL.freeSlot_isSome
+#print axioms Formal.RecoveryWAL.admitSlots_table_full
+#print axioms Formal.RecoveryWAL.admitSlots_duplicate
+#print axioms Formal.RecoveryWAL.admitSlots_grows
+#print axioms Formal.RecoveryWAL.freeSlotFrom_shift
+#print axioms Formal.RecoveryWAL.findSlotFrom_shift
+#print axioms Formal.RecoveryWAL.freeSlot_spec
+#print axioms Formal.RecoveryWAL.findSlot_spec
+#print axioms Formal.RecoveryWAL.lookupSlots_of_findSlot
+#print axioms Formal.RecoveryWAL.insertAtFree_preserves_occupied
+#print axioms Formal.RecoveryWAL.updateSlots_preserves_other
+#print axioms Formal.RecoveryWAL.findSlotFrom_writeSlot_free
+#print axioms Formal.RecoveryWAL.findSlot_writeSlot_free
+#print axioms Formal.RecoveryWAL.findSlotFrom_updateSlots
+#print axioms Formal.RecoveryWAL.findSlot_updateSlots
+#print axioms Formal.RecoveryWAL.ite_of_true
+#print axioms Formal.RecoveryWAL.ite_of_false
+#print axioms Formal.RecoveryWAL.clearSlots_cons_some
+#print axioms Formal.RecoveryWAL.clearSlots_cons_none
+#print axioms Formal.RecoveryWAL.findSlotFrom_clearSlots_other
+#print axioms Formal.RecoveryWAL.findSlot_clearSlots_other
+#print axioms Formal.RecoveryWAL.lookupSlots_clearSlots_below
+#print axioms Formal.RecoveryWAL.lookupSlots_clearSlots_other
+#print axioms Formal.RecoveryWAL.lookupSlots_clearSlots_above
+#print axioms Formal.RecoveryWAL.clearSlots_replicate_none
+#print axioms Formal.RecoveryWAL.clearSlots_frees_slot
+#print axioms Formal.RecoveryWAL.lookupSlots_cons_none
+#print axioms Formal.RecoveryWAL.lookupSlots_cons_some
+#print axioms Formal.RecoveryWAL.reclaimTable_cons
+#print axioms Formal.RecoveryWAL.lookup_cons_eq
+#print axioms Formal.RecoveryWAL.lookupSlots_clearSlots_toSlotsAux
+#print axioms Formal.RecoveryWAL.lookupSlots_clearSlots_toSlots
+#print axioms Formal.RecoveryWAL.slotsAgree_toSlots
+#print axioms Formal.RecoveryWAL.slotsAgree_admit
+#print axioms Formal.RecoveryWAL.slotsAgree_effect
+#print axioms Formal.RecoveryWAL.slotsAgree_result
+#print axioms Formal.RecoveryWAL.slotsAgree_unknown
+#print axioms Formal.RecoveryWAL.slotsAgree_step
+#print axioms Formal.RecoveryWAL.foldl_applySlotsStep_none
+#print axioms Formal.RecoveryWAL.foldl_applySlotsStep_agrees
+#print axioms Formal.RecoveryWAL.rebuildSlots_agrees
+#print axioms Formal.RecoveryWAL.applySlots_none_of_missing
+#print axioms Formal.RecoveryWAL.applySlots_table_full
+#print axioms Formal.RecoveryWAL.foldl_bind_none
+#print axioms Formal.RecoveryWAL.admitSlots_foldl_full
+-- Wave 6 executable anchors: the 16-slot array.
+def slotTable : Table := (List.range 16).map (fun i => (⟨9, i + 1⟩, Entry.admitted 1))
+def slotLog : Log := (List.range 16).map (fun i => admitRecord 1 ⟨9, i + 1⟩ 1 7)
+def slotLog17 : Log := (List.range 17).map (fun i => admitRecord 1 ⟨9, i + 1⟩ 1 7)
+-- capacity and occupancy
+#eval (toSlots []).length
+#eval usedSlots (toSlots slotTable)
+#eval hasFree (toSlots slotTable)
+#eval freeSlot (toSlots slotTable)
+-- 16 admissions fill the array; the 17th fails closed with TableFull.
+#eval ((slotLog).foldl applySlotsStep (some (toSlots []))).map (fun s => usedSlots s)
+#eval ((slotLog).foldl applySlotsStep (some (toSlots []))).map (fun s => hasFree s)
+#eval ((slotLog17).foldl applySlotsStep (some (toSlots []))).isSome
+-- the allocator fills the first free slot and never overwrites an occupied one.
+#eval freeSlot (toSlots [(⟨2, 7⟩, Entry.admitted 1)])
+#eval slotAt (insertAtFree (toSlots [(⟨2, 7⟩, Entry.admitted 1)]) ⟨5, 1⟩ 1).get! 1
+-- reclaim frees a slot in place and leaves other cookies where they are.
+#eval usedSlots (clearSlots (toSlots slotTable) 9 17)
+#eval hasFree (clearSlots (toSlots slotTable) 9 17)
+#eval findSlot (clearSlots (toSlots slotTable) 9 17) ⟨9, 1⟩
+#eval lookupSlots (clearSlots (toSlots slotTable) 9 17) ⟨9, 1⟩
+-- an orphan Effect has no slot: replay fails closed.
+#eval ((orphanLog).foldl applySlotsStep (some (toSlots []))).isSome
