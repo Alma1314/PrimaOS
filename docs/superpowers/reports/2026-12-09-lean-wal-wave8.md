@@ -9,6 +9,12 @@ lifecycle: current
 
 # DG-5 WAL 波次8：字节级尾部丢弃与中部 fail-closed；`open` 重开模型
 
+> 更正（2026-12-09 波次9）：本报告最初把 `WalWriter::open` 的段头长度当作 40 B；
+> host `SEGMENT_HEADER_BYTES = 32`（40 B 是记录头）。`recordArea` 与 `openModel`
+> 已按 32 B 修正并重跑全部审计与锚，锚值相应由 `used=96/40` 变为 `88/32`。定理
+> 编号与依赖类别不变；更正与段头解析模型见
+> [波次9报告](2026-12-09-lean-wal-wave9.md)。
+
 ## 结论与范围
 
 波次1–7 的 `Formal.RecoveryWAL` 把日志建模成记录列表，明确不绑定 `PWLR` 字节、
@@ -31,7 +37,7 @@ CRC32C 数值本身不在模型内：`crcOk : List Nat → Bool` 是校验和判
 | `classify` | `scan` 的分支顺序：空区、全零、短头、bad magic、`parse_record` 结果 |
 | `scanAux` | 扫描循环：尾部 `Incomplete`/尾部 `Checksum` 丢弃、中部错误 `Err`、序号严格递增、visitor 失败传播 |
 | `ScanInfo` / `ScanRes` / `Fault` | `ScanInfo`（records/used/tail/last_seq）与 `WalError` 的失败类别 |
-| `recordArea` / `zeroFrom` | `&bytes[40..capacity]` 与 `bytes[used..capacity].fill(0)` |
+| `recordArea` / `zeroFrom` | `&bytes[32..capacity]` 与 `bytes[used..capacity].fill(0)` |
 | `openModel` | `WalWriter::open`：容量/缓冲检查、扫描、tail 清零、`next_seq` 的 `checked_add` 与空日志取 1 |
 
 `classify` 的顺序与 host 一致：先判 `[]`，再判全零空闲区，再判 `len < 40`，再判
@@ -120,9 +126,9 @@ elan run leanprover/lean4:v4.35.0 lake env lean -j 1 \
     fault 1；有效记录 + 零尾 → `(1,56,some 1,false)`；截断到 50 B → `(0,0,none,true)`；
     校验失败且无尾随 → `(0,0,none,true)`；校验失败且尾随非零 → fault 3（Checksum）；
     序号 2 后接 1 → fault 2（BadSequence）。
-  - `open`：容量 20 或空缓冲 → fault 5（BadHeader）；有效记录（40 B 段头前缀）
-    → `(next=2, used=96, len=100, allZero=false)`；46 B 撕裂记录 + 零填充且坏校验
-    → `(next=1, used=40, len=100, allZero=true)`；完整坏校验记录后有非零字节 →
+  - `open`：容量 20 或空缓冲 → fault 5（BadHeader）；有效记录（32 B 段头前缀）
+    → `(next=2, used=88, len=100, allZero=false)`；46 B 撕裂记录 + 零填充且坏校验
+    → `(next=1, used=32, len=100, allZero=true)`；完整坏校验记录后有非零字节 →
     fault 3；记录区首字节坏 magic → fault 1。
   - `zeroFrom [1,2,3,4] 2 = [1,2,0,0]`；`allZero ((zeroFrom [1,2,3] 1).drop 1)` 为
     `true`。
@@ -134,8 +140,9 @@ elan run leanprover/lean4:v4.35.0 lake env lean -j 1 \
 1. `crcOk` 是校验和判决的 oracle，不建模 CRC32C 计算、字段置零方式或位级错误
    传播；`headerValid`/`shapeValid` 也不重算 CRC。
 2. 段头（`PWLG`）与 `encode_segment_header`/`parse_segment_header` 不在 `openModel`
-   内；模型从记录区开始，并假定调用方已按 host 顺序校验段头。容量检查（`≥ 40`、
-   `缓冲 ≥ capacity`）已建模。
+   内；模型从记录区开始，并假定调用方已按 host 顺序校验段头。容量检查（`≥ 32`、
+   `缓冲 ≥ capacity`）已建模；段头解析由[波次9报告](2026-12-09-lean-wal-wave9.md)
+   的 `parseHeader`/`openSegmentModel` 覆盖。
 3. 偏移、长度、序号用 `Nat` 表达，`readU16/U32/U64` 是数学解码；不建模 usize/u64
    机器回绕。`next_seq` 耗尽由 `appendSeq` 的 `u64Max` 上界承担（与波次7 一致）。
 4. `visit : Nat → Bool` 把 host 的 per-record 接受/拒绝抽象成按序号的布尔判决；

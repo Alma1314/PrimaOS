@@ -5259,10 +5259,12 @@ theorem publishEpochChecked_eq (requested previous : Nat) (h : previous < u32Max
     `scanAux` mirrors the scan loop, and `openModel` mirrors `WalWriter::open`
     (tail zeroing, next sequence, buffer preservation).
 
-    Not modelled here: the CRC32C value itself (`crcOk` is an oracle), the
-    segment header bytes, real sector atomicity, and `fsync` ordering. -/
+    Not modelled here: the CRC32C value itself (`crcOk` is an oracle), real
+    sector atomicity, and `fsync` ordering.  Wave 9 adds the 32-byte segment
+    header parser and composes it with this open model. -/
 
-def headerBytes : Nat := 40
+def recordHeaderBytes : Nat := 40
+def segmentHeaderBytes : Nat := 32
 def maxPayloadBytes : Nat := 4096 + 20
 def maxDataBytes : Nat := 4096
 def walVersion : Nat := 1
@@ -5299,7 +5301,7 @@ theorem allZero_replicate (n : Nat) : allZero (List.replicate n 0) = true := by
       rfl
 
 def headerValid (bs : List Nat) : Bool :=
-  decide (headerBytes ≤ bs.length) && (readU32 bs 0 == recordMagic) &&
+  decide (recordHeaderBytes ≤ bs.length) && (readU32 bs 0 == recordMagic) &&
   (readU16 bs 4 == walVersion) && decide (1 ≤ byteAt bs 6) &&
   decide (byteAt bs 6 ≤ 5) && decide (byteAt bs 7 ≤ 1) &&
   decide (readU32 bs 8 ≤ maxPayloadBytes)
@@ -5307,7 +5309,7 @@ def headerValid (bs : List Nat) : Bool :=
 def shapeValid (bs : List Nat) : Bool :=
   let plen := readU32 bs 8
   let kind := byteAt bs 6
-  let body := bs.drop headerBytes
+  let body := bs.drop recordHeaderBytes
   (kind == 1 && plen == 12 && readU64 bs 28 == 0) ||
   (kind == 2 && plen == 16) ||
   (kind == 3 && decide (16 ≤ plen) && decide (readU32 body 8 ≤ maxDataBytes) &&
@@ -5325,25 +5327,25 @@ inductive ParseOut
 
 def parseRecord (crcOk : List Nat → Bool) (bs : List Nat) : ParseOut :=
   if headerValid bs = true then
-    if bs.length < headerBytes + readU32 bs 8 then
-      .incomplete (headerBytes + readU32 bs 8)
-    else if crcOk (bs.take (headerBytes + readU32 bs 8)) = true then
-      if shapeValid bs = true then .ok (headerBytes + readU32 bs 8) (readU64 bs 12)
+    if bs.length < recordHeaderBytes + readU32 bs 8 then
+      .incomplete (recordHeaderBytes + readU32 bs 8)
+    else if crcOk (bs.take (recordHeaderBytes + readU32 bs 8)) = true then
+      if shapeValid bs = true then .ok (recordHeaderBytes + readU32 bs 8) (readU64 bs 12)
       else .other
-    else .checksum (headerBytes + readU32 bs 8)
+    else .checksum (recordHeaderBytes + readU32 bs 8)
   else .other
 
 theorem parseRecord_ok_bounds {crcOk : List Nat → Bool} {bs : List Nat}
     {total seq : Nat} (h : parseRecord crcOk bs = .ok total seq) :
-    headerBytes ≤ total ∧ total ≤ bs.length := by
+    recordHeaderBytes ≤ total ∧ total ≤ bs.length := by
   unfold parseRecord at h
   by_cases hh : headerValid bs = true
   · rw [ite_eq_left hh] at h
-    by_cases hshort : bs.length < headerBytes + readU32 bs 8
+    by_cases hshort : bs.length < recordHeaderBytes + readU32 bs 8
     · rw [ite_eq_left hshort] at h
       cases h
     · rw [ite_eq_right hshort] at h
-      by_cases hcrc : crcOk (bs.take (headerBytes + readU32 bs 8)) = true
+      by_cases hcrc : crcOk (bs.take (recordHeaderBytes + readU32 bs 8)) = true
       · rw [ite_eq_left hcrc] at h
         by_cases hs : shapeValid bs = true
         · rw [ite_eq_left hs] at h
@@ -5375,7 +5377,7 @@ def classify (crcOk : List Nat → Bool) (bs : List Nat) : Frame :=
   | [] => .empty
   | _ :: _ =>
       if allZero bs = true then .zeroTail
-      else if bs.length < headerBytes then .short
+      else if bs.length < recordHeaderBytes then .short
       else if readU32 bs 0 ≠ recordMagic then .badMagic
       else match parseRecord crcOk bs with
         | .ok total seq => .parsed total seq
@@ -5394,7 +5396,7 @@ theorem classify_zeroTail_of {crcOk : List Nat → Bool} {bs : List Nat}
 
 theorem classify_short_of {crcOk : List Nat → Bool} {bs : List Nat}
     (hne : bs ≠ []) (hz : allZero bs = false)
-    (hlen : bs.length < headerBytes) : classify crcOk bs = .short := by
+    (hlen : bs.length < recordHeaderBytes) : classify crcOk bs = .short := by
   unfold classify
   split
   · contradiction
@@ -5402,7 +5404,7 @@ theorem classify_short_of {crcOk : List Nat → Bool} {bs : List Nat}
 
 theorem classify_badMagic_of {crcOk : List Nat → Bool} {bs : List Nat}
     (hne : bs ≠ []) (hz : allZero bs = false)
-    (hlen : ¬ bs.length < headerBytes) (hm : readU32 bs 0 ≠ recordMagic) :
+    (hlen : ¬ bs.length < recordHeaderBytes) (hm : readU32 bs 0 ≠ recordMagic) :
     classify crcOk bs = .badMagic := by
   unfold classify
   split
@@ -5411,7 +5413,7 @@ theorem classify_badMagic_of {crcOk : List Nat → Bool} {bs : List Nat}
 
 theorem classify_parsed_bounds {crcOk : List Nat → Bool} {bs : List Nat}
     {total seq : Nat} (h : classify crcOk bs = .parsed total seq) :
-    headerBytes ≤ total ∧ total ≤ bs.length := by
+    recordHeaderBytes ≤ total ∧ total ≤ bs.length := by
   unfold classify at h
   split at h
   · cases h
@@ -5432,7 +5434,7 @@ theorem classify_parsed_bounds {crcOk : List Nat → Bool} {bs : List Nat}
           · cases h
 
 inductive Fault
-  | badMagic | badSequence | checksum | visit | badHeader | other
+  | badMagic | badVersion | badSequence | checksum | visit | badHeader | other
   deriving Repr, DecidableEq
 
 structure ScanInfo where
@@ -5470,7 +5472,7 @@ def scanAux (crcOk : List Nat → Bool) (visit : Nat → Bool)
 termination_by rest.length
 decreasing_by
   have hb := classify_parsed_bounds hcls
-  have hpos : 0 < headerBytes := by decide
+  have hpos : 0 < recordHeaderBytes := by decide
   have htot : 0 < total := by omega
   have hdrop : (List.drop total rest).length = rest.length - total := List.length_drop
   rw [hdrop]
@@ -5631,7 +5633,7 @@ theorem scanAux_bounds (crcOk : List Nat → Bool) (visit : Nat → Bool) :
     have hb := ih info hres
     have htot := (classify_parsed_bounds hc).2
     have hpos := (classify_parsed_bounds hc).1
-    have hhpos : 0 < headerBytes := by decide
+    have hhpos : 0 < recordHeaderBytes := by decide
     unfold ScanBounds at hb ⊢
     obtain ⟨h1, h2, h3, h4⟩ := hb
     clear h4
@@ -5815,7 +5817,7 @@ theorem zeroFrom_drop_allZero (bs : List Nat) (start : Nat)
   exact allZero_replicate _
 
 def recordArea (capacity : Nat) (bs : List Nat) : List Nat :=
-  (bs.take capacity).drop headerBytes
+  (bs.take capacity).drop segmentHeaderBytes
 
 inductive OpenRes
   | ok (nextSeq used : Nat) (bytes : List Nat)
@@ -5823,7 +5825,7 @@ inductive OpenRes
   deriving Repr, DecidableEq
 
 def openModel (crcOk : List Nat → Bool) (capacity : Nat) (bs : List Nat) : OpenRes :=
-  if capacity < headerBytes ∨ bs.length < capacity then .err .badHeader
+  if capacity < segmentHeaderBytes ∨ bs.length < capacity then .err .badHeader
   else
     match scanAux crcOk (fun _ => true) 0 0 none (recordArea capacity bs) with
     | .err f => .err f
@@ -5831,20 +5833,20 @@ def openModel (crcOk : List Nat → Bool) (capacity : Nat) (bs : List Nat) : Ope
         match appendSeq info.lastSeq with
         | none => .err .badHeader
         | some next =>
-            .ok next (headerBytes + info.used)
+            .ok next (segmentHeaderBytes + info.used)
               (if info.tail then
-                zeroFrom (bs.take capacity) (headerBytes + info.used) ++ bs.drop capacity
+                zeroFrom (bs.take capacity) (segmentHeaderBytes + info.used) ++ bs.drop capacity
                else bs)
 
 theorem openModel_badCapacity (crcOk : List Nat → Bool) (capacity : Nat)
-    (bs : List Nat) (hcap : capacity < headerBytes ∨ bs.length < capacity) :
+    (bs : List Nat) (hcap : capacity < segmentHeaderBytes ∨ bs.length < capacity) :
     openModel crcOk capacity bs = .err .badHeader := by
   unfold openModel
   rw [ite_eq_left hcap]
 
 theorem openModel_scanError (crcOk : List Nat → Bool) (capacity : Nat)
     (bs : List Nat) (fault : Fault)
-    (hcap : ¬ (capacity < headerBytes ∨ bs.length < capacity))
+    (hcap : ¬ (capacity < segmentHeaderBytes ∨ bs.length < capacity))
     (hscan : scanAux crcOk (fun _ => true) 0 0 none (recordArea capacity bs) = .err fault) :
     openModel crcOk capacity bs = .err fault := by
   unfold openModel
@@ -5852,7 +5854,7 @@ theorem openModel_scanError (crcOk : List Nat → Bool) (capacity : Nat)
 
 theorem openModel_nextExhausted (crcOk : List Nat → Bool) (capacity : Nat)
     (bs : List Nat) (info : ScanInfo)
-    (hcap : ¬ (capacity < headerBytes ∨ bs.length < capacity))
+    (hcap : ¬ (capacity < segmentHeaderBytes ∨ bs.length < capacity))
     (hscan : scanAux crcOk (fun _ => true) 0 0 none (recordArea capacity bs) = .ok info)
     (hnext : appendSeq info.lastSeq = none) :
     openModel crcOk capacity bs = .err .badHeader := by
@@ -5863,13 +5865,13 @@ theorem openModel_nextExhausted (crcOk : List Nat → Bool) (capacity : Nat)
 
 theorem openModel_ok_spec (crcOk : List Nat → Bool) (capacity : Nat)
     (bs : List Nat) (info : ScanInfo) (next : Nat)
-    (hcap : ¬ (capacity < headerBytes ∨ bs.length < capacity))
+    (hcap : ¬ (capacity < segmentHeaderBytes ∨ bs.length < capacity))
     (hscan : scanAux crcOk (fun _ => true) 0 0 none (recordArea capacity bs) = .ok info)
     (hnext : appendSeq info.lastSeq = some next) :
     openModel crcOk capacity bs
-      = .ok next (headerBytes + info.used)
+      = .ok next (segmentHeaderBytes + info.used)
           (if info.tail then
-            zeroFrom (bs.take capacity) (headerBytes + info.used) ++ bs.drop capacity
+            zeroFrom (bs.take capacity) (segmentHeaderBytes + info.used) ++ bs.drop capacity
            else bs) := by
   unfold openModel
   rw [ite_eq_right hcap, hscan]
@@ -5878,23 +5880,23 @@ theorem openModel_ok_spec (crcOk : List Nat → Bool) (capacity : Nat)
 
 theorem openModel_ok_noTail_bytes (crcOk : List Nat → Bool) (capacity : Nat)
     (bs : List Nat) (info : ScanInfo) (next : Nat)
-    (hcap : ¬ (capacity < headerBytes ∨ bs.length < capacity))
+    (hcap : ¬ (capacity < segmentHeaderBytes ∨ bs.length < capacity))
     (hscan : scanAux crcOk (fun _ => true) 0 0 none (recordArea capacity bs) = .ok info)
     (hnext : appendSeq info.lastSeq = some next) (htail : info.tail = false) :
-    openModel crcOk capacity bs = .ok next (headerBytes + info.used) bs := by
+    openModel crcOk capacity bs = .ok next (segmentHeaderBytes + info.used) bs := by
   rw [openModel_ok_spec crcOk capacity bs info next hcap hscan hnext, htail]
   rfl
 
 theorem openModel_used_bounds (crcOk : List Nat → Bool) (capacity : Nat)
     (bs : List Nat) (info : ScanInfo)
-    (hcap : ¬ (capacity < headerBytes ∨ bs.length < capacity))
+    (hcap : ¬ (capacity < segmentHeaderBytes ∨ bs.length < capacity))
     (hscan : scanAux crcOk (fun _ => true) 0 0 none (recordArea capacity bs) = .ok info) :
-    headerBytes ≤ headerBytes + info.used ∧ headerBytes + info.used ≤ capacity := by
-  have hge : headerBytes ≤ capacity := by omega
+    segmentHeaderBytes ≤ segmentHeaderBytes + info.used ∧ segmentHeaderBytes + info.used ≤ capacity := by
+  have hge : segmentHeaderBytes ≤ capacity := by omega
   have hle : capacity ≤ bs.length := by omega
   have hb := scanAux_ok_used_bound crcOk (fun _ => true) 0 0 none
     (recordArea capacity bs) info hscan
-  have hlen : (recordArea capacity bs).length = capacity - headerBytes := by
+  have hlen : (recordArea capacity bs).length = capacity - segmentHeaderBytes := by
     unfold recordArea
     rw [List.length_drop, List.length_take, Nat.min_eq_left hle]
   rw [hlen] at hb
@@ -5904,16 +5906,16 @@ theorem openModel_used_bounds (crcOk : List Nat → Bool) (capacity : Nat)
 
 theorem openModel_prefix_unchanged (crcOk : List Nat → Bool) (capacity : Nat)
     (bs : List Nat) (info : ScanInfo) (next used : Nat) (out : List Nat)
-    (hcap : ¬ (capacity < headerBytes ∨ bs.length < capacity))
+    (hcap : ¬ (capacity < segmentHeaderBytes ∨ bs.length < capacity))
     (hscan : scanAux crcOk (fun _ => true) 0 0 none (recordArea capacity bs) = .ok info)
     (hnext : appendSeq info.lastSeq = some next)
     (hopen : openModel crcOk capacity bs = .ok next used out) :
     out.take used = (bs.take capacity).take used := by
-  have hge : headerBytes ≤ capacity := by omega
+  have hge : segmentHeaderBytes ≤ capacity := by omega
   have hle : capacity ≤ bs.length := by omega
   have hb := scanAux_ok_used_bound crcOk (fun _ => true) 0 0 none
     (recordArea capacity bs) info hscan
-  have hlen : (recordArea capacity bs).length = capacity - headerBytes := by
+  have hlen : (recordArea capacity bs).length = capacity - segmentHeaderBytes := by
     unfold recordArea
     rw [List.length_drop, List.length_take, Nat.min_eq_left hle]
   rw [hlen] at hb
@@ -5922,7 +5924,7 @@ theorem openModel_prefix_unchanged (crcOk : List Nat → Bool) (capacity : Nat)
   rw [← hused, ← hout]
   by_cases ht : info.tail = true
   · rw [ite_eq_left ht, List.take_append_of_le_length]
-    · exact zeroFrom_take (bs.take capacity) (headerBytes + info.used) (by
+    · exact zeroFrom_take (bs.take capacity) (segmentHeaderBytes + info.used) (by
         rw [List.length_take, Nat.min_eq_left hle]
         omega)
     · rw [zeroFrom_length, List.length_take, Nat.min_eq_left hle]
@@ -5931,17 +5933,17 @@ theorem openModel_prefix_unchanged (crcOk : List Nat → Bool) (capacity : Nat)
 
 theorem openModel_tail_suffix_zero (crcOk : List Nat → Bool) (capacity : Nat)
     (bs : List Nat) (info : ScanInfo) (next used : Nat) (out : List Nat)
-    (hcap : ¬ (capacity < headerBytes ∨ bs.length < capacity))
+    (hcap : ¬ (capacity < segmentHeaderBytes ∨ bs.length < capacity))
     (hscan : scanAux crcOk (fun _ => true) 0 0 none (recordArea capacity bs) = .ok info)
     (hnext : appendSeq info.lastSeq = some next)
     (hopen : openModel crcOk capacity bs = .ok next used out)
     (htail : info.tail = true) (hblen : bs.length = capacity) :
     allZero (out.drop used) = true := by
-  have hge : headerBytes ≤ capacity := by omega
+  have hge : segmentHeaderBytes ≤ capacity := by omega
   have hle : capacity ≤ bs.length := by omega
   have hb := scanAux_ok_used_bound crcOk (fun _ => true) 0 0 none
     (recordArea capacity bs) info hscan
-  have hlen : (recordArea capacity bs).length = capacity - headerBytes := by
+  have hlen : (recordArea capacity bs).length = capacity - segmentHeaderBytes := by
     unfold recordArea
     rw [List.length_drop, List.length_take, Nat.min_eq_left hle]
   rw [hlen] at hb
@@ -5951,7 +5953,7 @@ theorem openModel_tail_suffix_zero (crcOk : List Nat → Bool) (capacity : Nat)
   have htake : bs.take capacity = bs := List.take_of_length_le (by omega)
   have hdrop : bs.drop capacity = [] := List.drop_eq_nil_of_le (by omega)
   rw [htake, hdrop, List.append_nil]
-  exact zeroFrom_drop_allZero bs (headerBytes + info.used) (by omega)
+  exact zeroFrom_drop_allZero bs (segmentHeaderBytes + info.used) (by omega)
 
 theorem appendSeq_some_positive (s n : Nat) (h : appendSeq (some s) = some n) :
     1 ≤ n := by
@@ -5963,6 +5965,249 @@ theorem appendSeq_some_positive (s n : Nat) (h : appendSeq (some s) = some n) :
     omega
   · rw [ite_eq_right hs] at h
     simp at h
+
+/-! ## Wave 9: segment header validation and integrated open
+
+    `WalWriter::open` first parses the 32-byte `PWLG` segment header and only
+    then scans `bytes[32..segment_bytes]`.  Wave 8's `openModel` assumed the
+    header was already validated and (initially) used the record-header size
+    for the record-area offset; this wave separates the two constants and
+    models `parse_segment_header`, then composes it with `openModel`. -/
+
+def segmentMagic : Nat := 0x474C5750
+def segmentVersion : Nat := 1
+
+structure SegmentHeader where
+  serviceName : Nat
+  instanceEpoch : Nat
+  segmentBytes : Nat
+  deriving Repr, DecidableEq
+
+inductive HeaderOut
+  | ok (header : SegmentHeader)
+  | err (fault : Fault)
+  deriving Repr, DecidableEq
+
+/-- Mirror of `parse_segment_header`: length, magic, version, header size,
+    header checksum (oracle), then the `segment_bytes >= 32` floor. -/
+def parseHeader (headerCrc : List Nat → Bool) (bs : List Nat) : HeaderOut :=
+  if bs.length < segmentHeaderBytes then .err .badHeader
+  else if readU32 bs 0 ≠ segmentMagic then .err .badMagic
+  else if readU16 bs 4 ≠ segmentVersion then .err .badVersion
+  else if readU16 bs 6 ≠ segmentHeaderBytes then .err .badHeader
+  else if headerCrc (bs.take segmentHeaderBytes) = true then
+    if readU32 bs 24 < segmentHeaderBytes then .err .badHeader
+    else .ok ⟨readU64 bs 8, readU32 bs 16, readU32 bs 24⟩
+  else .err .checksum
+
+theorem parseHeader_short (headerCrc : List Nat → Bool) (bs : List Nat)
+    (h : bs.length < segmentHeaderBytes) :
+    parseHeader headerCrc bs = .err .badHeader := by
+  unfold parseHeader
+  rw [ite_eq_left h]
+
+theorem parseHeader_badMagic (headerCrc : List Nat → Bool) (bs : List Nat)
+    (hlen : ¬ bs.length < segmentHeaderBytes)
+    (hm : readU32 bs 0 ≠ segmentMagic) :
+    parseHeader headerCrc bs = .err .badMagic := by
+  unfold parseHeader
+  rw [ite_eq_right hlen, ite_eq_left hm]
+
+theorem parseHeader_badVersion (headerCrc : List Nat → Bool) (bs : List Nat)
+    (hlen : ¬ bs.length < segmentHeaderBytes)
+    (hm : readU32 bs 0 = segmentMagic)
+    (hv : readU16 bs 4 ≠ segmentVersion) :
+    parseHeader headerCrc bs = .err .badVersion := by
+  have hm' : ¬ readU32 bs 0 ≠ segmentMagic := by
+    rw [hm]
+    intro hne
+    exact hne rfl
+  unfold parseHeader
+  rw [ite_eq_right hlen, ite_eq_right hm', ite_eq_left hv]
+
+theorem parseHeader_badHeaderLen (headerCrc : List Nat → Bool) (bs : List Nat)
+    (hlen : ¬ bs.length < segmentHeaderBytes)
+    (hm : readU32 bs 0 = segmentMagic)
+    (hv : readU16 bs 4 = segmentVersion)
+    (hh : readU16 bs 6 ≠ segmentHeaderBytes) :
+    parseHeader headerCrc bs = .err .badHeader := by
+  have hm' : ¬ readU32 bs 0 ≠ segmentMagic := by
+    rw [hm]
+    intro hne
+    exact hne rfl
+  have hv' : ¬ readU16 bs 4 ≠ segmentVersion := by
+    rw [hv]
+    intro hne
+    exact hne rfl
+  unfold parseHeader
+  rw [ite_eq_right hlen, ite_eq_right hm', ite_eq_right hv', ite_eq_left hh]
+
+theorem parseHeader_badCrc (headerCrc : List Nat → Bool) (bs : List Nat)
+    (hlen : ¬ bs.length < segmentHeaderBytes)
+    (hm : readU32 bs 0 = segmentMagic)
+    (hv : readU16 bs 4 = segmentVersion)
+    (hh : readU16 bs 6 = segmentHeaderBytes)
+    (hc : headerCrc (bs.take segmentHeaderBytes) = false) :
+    parseHeader headerCrc bs = .err .checksum := by
+  have hm' : ¬ readU32 bs 0 ≠ segmentMagic := by
+    rw [hm]
+    intro hne
+    exact hne rfl
+  have hv' : ¬ readU16 bs 4 ≠ segmentVersion := by
+    rw [hv]
+    intro hne
+    exact hne rfl
+  have hh' : ¬ readU16 bs 6 ≠ segmentHeaderBytes := by
+    rw [hh]
+    intro hne
+    exact hne rfl
+  have hc' : ¬ (headerCrc (bs.take segmentHeaderBytes) = true) := by
+    rw [hc]
+    intro htrue
+    cases htrue
+  unfold parseHeader
+  rw [ite_eq_right hlen, ite_eq_right hm', ite_eq_right hv', ite_eq_right hh',
+    ite_eq_right hc']
+
+theorem parseHeader_badSegmentBytes (headerCrc : List Nat → Bool) (bs : List Nat)
+    (hlen : ¬ bs.length < segmentHeaderBytes)
+    (hm : readU32 bs 0 = segmentMagic)
+    (hv : readU16 bs 4 = segmentVersion)
+    (hh : readU16 bs 6 = segmentHeaderBytes)
+    (hc : headerCrc (bs.take segmentHeaderBytes) = true)
+    (hsmall : readU32 bs 24 < segmentHeaderBytes) :
+    parseHeader headerCrc bs = .err .badHeader := by
+  have hm' : ¬ readU32 bs 0 ≠ segmentMagic := by
+    rw [hm]
+    intro hne
+    exact hne rfl
+  have hv' : ¬ readU16 bs 4 ≠ segmentVersion := by
+    rw [hv]
+    intro hne
+    exact hne rfl
+  have hh' : ¬ readU16 bs 6 ≠ segmentHeaderBytes := by
+    rw [hh]
+    intro hne
+    exact hne rfl
+  unfold parseHeader
+  rw [ite_eq_right hlen, ite_eq_right hm', ite_eq_right hv', ite_eq_right hh',
+    ite_eq_left hc, ite_eq_left hsmall]
+
+theorem parseHeader_ok (headerCrc : List Nat → Bool) (bs : List Nat)
+    (hlen : ¬ bs.length < segmentHeaderBytes)
+    (hm : readU32 bs 0 = segmentMagic)
+    (hv : readU16 bs 4 = segmentVersion)
+    (hh : readU16 bs 6 = segmentHeaderBytes)
+    (hc : headerCrc (bs.take segmentHeaderBytes) = true)
+    (hbig : ¬ readU32 bs 24 < segmentHeaderBytes) :
+    parseHeader headerCrc bs
+      = .ok ⟨readU64 bs 8, readU32 bs 16, readU32 bs 24⟩ := by
+  have hm' : ¬ readU32 bs 0 ≠ segmentMagic := by
+    rw [hm]
+    intro hne
+    exact hne rfl
+  have hv' : ¬ readU16 bs 4 ≠ segmentVersion := by
+    rw [hv]
+    intro hne
+    exact hne rfl
+  have hh' : ¬ readU16 bs 6 ≠ segmentHeaderBytes := by
+    rw [hh]
+    intro hne
+    exact hne rfl
+  unfold parseHeader
+  rw [ite_eq_right hlen, ite_eq_right hm', ite_eq_right hv', ite_eq_right hh',
+    ite_eq_left hc, ite_eq_right hbig]
+
+theorem parseHeader_ok_bounds (headerCrc : List Nat → Bool) (bs : List Nat)
+    (header : SegmentHeader)
+    (h : parseHeader headerCrc bs = .ok header) :
+    segmentHeaderBytes ≤ header.segmentBytes := by
+  unfold parseHeader at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · split at h
+      · cases h
+      · split at h
+        · cases h
+        · split at h
+          · split at h
+            · cases h
+            · rename_i hbig
+              injection h with hheader
+              subst hheader
+              dsimp only
+              exact Nat.le_of_not_gt hbig
+          · cases h
+
+/-- `WalWriter::open` with the segment header parsed first. -/
+def openSegmentModel (recordCrc headerCrc : List Nat → Bool) (bs : List Nat) : OpenRes :=
+  match parseHeader headerCrc bs with
+  | .err fault => .err fault
+  | .ok header =>
+      if bs.length < header.segmentBytes then .err .badHeader
+      else openModel recordCrc header.segmentBytes bs
+
+theorem openSegment_headerError (recordCrc headerCrc : List Nat → Bool)
+    (bs : List Nat) (fault : Fault)
+    (h : parseHeader headerCrc bs = .err fault) :
+    openSegmentModel recordCrc headerCrc bs = .err fault := by
+  unfold openSegmentModel
+  rw [h]
+
+theorem openSegment_badLength (recordCrc headerCrc : List Nat → Bool)
+    (bs : List Nat) (header : SegmentHeader)
+    (h : parseHeader headerCrc bs = .ok header)
+    (hshort : bs.length < header.segmentBytes) :
+    openSegmentModel recordCrc headerCrc bs = .err .badHeader := by
+  unfold openSegmentModel
+  rw [h]
+  dsimp only
+  rw [ite_eq_left hshort]
+
+theorem openSegment_spec (recordCrc headerCrc : List Nat → Bool)
+    (bs : List Nat) (header : SegmentHeader)
+    (h : parseHeader headerCrc bs = .ok header)
+    (hfit : ¬ bs.length < header.segmentBytes) :
+    openSegmentModel recordCrc headerCrc bs
+      = openModel recordCrc header.segmentBytes bs := by
+  unfold openSegmentModel
+  rw [h]
+  dsimp only
+  rw [ite_eq_right hfit]
+
+theorem openSegment_ok_spec (recordCrc headerCrc : List Nat → Bool)
+    (bs : List Nat) (header : SegmentHeader) (info : ScanInfo) (next : Nat)
+    (hhdr : parseHeader headerCrc bs = .ok header)
+    (hfit : ¬ bs.length < header.segmentBytes)
+    (hscan : scanAux recordCrc (fun _ => true) 0 0 none
+      (recordArea header.segmentBytes bs) = .ok info)
+    (hnext : appendSeq info.lastSeq = some next) :
+    openSegmentModel recordCrc headerCrc bs
+      = .ok next (segmentHeaderBytes + info.used)
+          (if info.tail then
+            zeroFrom (bs.take header.segmentBytes) (segmentHeaderBytes + info.used)
+              ++ bs.drop header.segmentBytes
+           else bs) := by
+  rw [openSegment_spec recordCrc headerCrc bs header hhdr hfit]
+  have hb := parseHeader_ok_bounds headerCrc bs header hhdr
+  have hcap : ¬ (header.segmentBytes < segmentHeaderBytes ∨
+      bs.length < header.segmentBytes) := by omega
+  exact openModel_ok_spec recordCrc header.segmentBytes bs info next hcap hscan hnext
+
+theorem openSegment_used_bounds (recordCrc headerCrc : List Nat → Bool)
+    (bs : List Nat) (header : SegmentHeader) (info : ScanInfo)
+    (hhdr : parseHeader headerCrc bs = .ok header)
+    (hfit : ¬ bs.length < header.segmentBytes)
+    (hscan : scanAux recordCrc (fun _ => true) 0 0 none
+      (recordArea header.segmentBytes bs) = .ok info) :
+    segmentHeaderBytes ≤ segmentHeaderBytes + info.used ∧
+      segmentHeaderBytes + info.used ≤ header.segmentBytes := by
+  have hb := parseHeader_ok_bounds headerCrc bs header hhdr
+  have hcap : ¬ (header.segmentBytes < segmentHeaderBytes ∨
+      bs.length < header.segmentBytes) := by omega
+  exact openModel_used_bounds recordCrc header.segmentBytes bs info hcap hscan
 
 end RecoveryWAL
 end Formal

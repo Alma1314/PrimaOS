@@ -53,7 +53,7 @@ updated: 2026-12-08
 - `Formal.RecoveryDedup`（`Formal/RecoveryDedup.lean`）：DG-5 请求表的 pending/done 生命周期、重复 begin/complete 拒绝与已完成日志重放空操作（2026-12-05 增量，见文末）。
 - `Formal.RecoveryUnknown`（`Formal/RecoveryUnknown.lean`）：DG-5 的 `Unknown` 状态、只允许 unknown → done 的结算，以及查询映射（2026-12-05 增量，见文末）。
 - `Formal.Supervisor`（`Formal/Supervisor.lean`）：DG-5 监督者重启预算的可执行模型——截止期限、重启次数上限、epoch 耗尽与指数退避（2026-12-09 增量，见文末）。
-- `Formal.RecoveryWAL`（`Formal/RecoveryWAL.lean`）：DG-5 的持久日志前缀、append-only 顺序、受理/结果/确认/回复崩溃点、重放去重、`Unknown`、epoch 与副作用对象（2026-12-05 增量，见文末）；波次2 增 `KIND_ACK` 持久水位、压实视图与 `PWSW` 切换；波次3 修正双 bank 控制块读取选择、恢复时水位一致性、续发水位与确认原子性；波次4–6 重构多 cookie 表键、恢复期 fail-closed/结算迁移与请求表槽物理布局；波次7 桥接确认槽表与函数式水位表并闭合 `u64`/`u32` 数值边界；波次8 建模字节级扫描分类（全零空闲区、尾部撕裂丢弃、中部 fail-closed）与 `WalWriter::open` 重开（尾部清零、下一序号、前缀保留）（2026-12-09 增量，见文末）。
+- `Formal.RecoveryWAL`（`Formal/RecoveryWAL.lean`）：DG-5 的持久日志前缀、append-only 顺序、受理/结果/确认/回复崩溃点、重放去重、`Unknown`、epoch 与副作用对象（2026-12-05 增量，见文末）；波次2 增 `KIND_ACK` 持久水位、压实视图与 `PWSW` 切换；波次3 修正双 bank 控制块读取选择、恢复时水位一致性、续发水位与确认原子性；波次4–6 重构多 cookie 表键、恢复期 fail-closed/结算迁移与请求表槽物理布局；波次7 桥接确认槽表与函数式水位表并闭合 `u64`/`u32` 数值边界；波次8 建模字节级扫描分类（全零空闲区、尾部撕裂丢弃、中部 fail-closed）与 `WalWriter::open` 重开（尾部清零、下一序号、前缀保留）；波次9 更正 32 B 段头尺寸并加入 `parseHeader`/`openSegmentModel`（2026-12-09 增量，见文末）。
 - `Formal.lean`（入口）：`import` 上述模块，使 `lake build` 覆盖全部 `Formal.*`；含 `smokeState` 冒烟 `#eval`。
 
 ## 构建与复现
@@ -1238,7 +1238,7 @@ host `recovery.rs::scan`/`WalWriter::open` 的字节级控制流纳入模型，�
 | `headerValid` / `shapeValid` / `parseRecord` | `parse_record` 的检查顺序（CRC 判决由 `crcOk` oracle 提供） |
 | `classify` | `scan` 的分支顺序：空区、全零、短头、bad magic、解析结果 |
 | `scanAux` | 扫描循环：尾部截断丢弃、中部错误、序号严格递增、visitor 失败 |
-| `recordArea` / `zeroFrom` | `&bytes[40..capacity]` 与 `bytes[used..capacity].fill(0)` |
+| `recordArea` / `zeroFrom` | `&bytes[32..capacity]` 与 `bytes[used..capacity].fill(0)` |
 | `openModel` | `WalWriter::open`：容量检查、扫描、尾部清零、`next_seq` |
 
 - 单步出口：`scanAux_empty/zeroTail`（干净、`tail=false`）、`scanAux_short/incomplete`
@@ -1255,9 +1255,35 @@ host `recovery.rs::scan`/`WalWriter::open` 的字节级控制流纳入模型，�
   公理依赖（423 条）：34 无、245 仅 `propext`、144 `propext`+`Quot.sound`；无
   `Classical.choice`/`sorryAx`/native，`sorry` 0。
 
-边界：`crcOk` 是 oracle，不证明 CRC32C 计算；段头字节不在 `openModel` 内；偏移/
-长度/序号用 `Nat` 表达，不建模机器字回绕；真实扇区原子性、`fsync` 顺序与整机断电
-未建模。本波不关闭 DG-5，不勾选 7-G。
+边界：`crcOk` 是 oracle，不证明 CRC32C 计算；段头字节不在 `openModel` 内（波次9
+补 `parseHeader`/`openSegmentModel`）；偏移/长度/序号用 `Nat` 表达，不建模机器字
+回绕；真实扇区原子性、`fsync` 顺序与整机断电未建模。本波不关闭 DG-5，不勾选 7-G。
+
+### 2026-12-09 波次9：32 B 段头解析与 `open` 段头尺寸更正
+
+波次8 的 `openModel` 把段头偏移写成 40 B；host `SEGMENT_HEADER_BYTES = 32`
+（40 B 是记录头）。本波更正为 `segmentHeaderBytes = 32` / `recordHeaderBytes = 40`，
+并补段头模型，定理数 423 → **436**（+13）。
+
+| Lean | host `recovery.rs` |
+|---|---|
+| `recordHeaderBytes` / `segmentHeaderBytes` | `RECORD_HEADER_BYTES=40` / `SEGMENT_HEADER_BYTES=32` |
+| `parseHeader` | `parse_segment_header`：长度、`PWLG`、版本、`header_len`、CRC oracle、`segment_bytes ≥ 32` |
+| `openSegmentModel` | `WalWriter::open`：段头校验 → 缓冲长度 → `openModel` |
+
+- 段头出口：`parseHeader_short/badMagic/badVersion/badHeaderLen/badCrc/
+  badSegmentBytes/ok/ok_bounds`；`Fault` 新增 `badVersion`。
+- 组合：`openSegment_headerError/badLength/spec/ok_spec/used_bounds`；成功时
+  `used = 32 + info.used`。
+- 更正：波次8 `open` 锚由 `used=96/40` 改为 `88/32`，记录扫描/清零语义不变；
+  全部 436 条审计与 135 条 `#eval` 锚重跑通过。
+- 报告：[波次9 报告](../docs/superpowers/reports/2026-12-09-lean-wal-wave9.md)。
+  公理依赖（436 条）：34 无、253 仅 `propext`、149 `propext`+`Quot.sound`；无
+  `Classical.choice`/`sorryAx`/native，`sorry` 0。
+
+边界：段头 CRC 仍是 oracle；`service_name`/`instance_epoch` 只解码；`openModel`
+不重新解析段头（host `scan_segment` 会），假定同一缓冲无并发写。本波不关闭 DG-5，
+不勾选 7-G。
 
 ### 2026-12-09 监督者重启预算：`Formal.Supervisor`
 

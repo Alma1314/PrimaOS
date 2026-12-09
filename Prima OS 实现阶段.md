@@ -51,6 +51,20 @@ _le_max`、`onFailure_restarts_le` 证明 epoch 单调有界、计数不越预�
 Task/持段/接内核；`u32` 饱和乘法用 `Nat`+`min(max)` 表达；真实监督启动、段迁移、
 崩溃注入与 7-G 恢复仍未做，DG-5 不关闭、7-G 不勾选。
 
+2026-12-09 [DG-5 WAL Lean 波次9：32 B 段头解析与 `open` 段头尺寸更正](docs/superpowers/reports/2026-12-09-lean-wal-wave9.md)：
+波次8 的 `openModel` 把 `WalWriter::open` 的段头偏移写成 40 B；host
+`SEGMENT_HEADER_BYTES=32`（40 B 是记录头）。本波更正为
+`segmentHeaderBytes=32`/`recordHeaderBytes=40`，`recordArea`/`openModel` 按 32 B
+重算并重跑全部波次8 审计与锚（`used` 由 96/40 变为 88/32）。同时新增
+`parseHeader` 镜像 `parse_segment_header`（长度、`PWLG`、版本、`header_len`、段头
+CRC oracle、`segment_bytes ≥ 32`）与 `openSegmentModel`（段头校验→缓冲长度→
+`openModel`），证明 `parseHeader_ok_bounds`、六个段头 fail-closed 出口与组合
+`openSegment_spec/ok_spec/used_bounds`；`Fault` 新增 `badVersion`。定理 423 → 436
+（+13）；34 无公理、253 仅 `propext`、149 `propext`+`Quot.sound`，无
+`Classical.choice`/`sorryAx`/native，`sorry` 0；135 条 `#eval` 锚含段头解码/拒绝与
+组合 open 分支。段头 CRC 仍为 oracle，服务身份/epoch 语义与真实扇区/`fsync` 未
+建模；未改 Rust，DG-5 不关闭、7-G 不勾选。
+
 2026-12-09 [DG-5 WAL Lean 波次8：字节级尾部丢弃与中部 fail-closed](docs/superpowers/reports/2026-12-09-lean-wal-wave8.md)：
 波次1–7 把日志建模成记录列表，不绑定 `PWLR` 字节。本波把 `recovery.rs::scan` 与
 `WalWriter::open` 的字节级控制流纳入模型：`classify` 按 `parse_record` 顺序分类单个

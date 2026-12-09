@@ -25,6 +25,7 @@ updated: 2026-12-09
 ## 2026-12-09 形式化与监督
 
 - [DG-5 监督者重启预算：Lean 模型](2026-12-09-lean-supervisor-restart.md)
+- [DG-5 WAL Lean 波次9：32 B 段头解析与 open 段头尺寸更正](2026-12-09-lean-wal-wave9.md)
 - [DG-5 WAL Lean 波次8：字节级尾部丢弃与中部 fail-closed](2026-12-09-lean-wal-wave8.md)
 - [DG-5 WAL Lean 波次7：确认槽表一致性与数值边界](2026-12-09-lean-wal-wave7.md)
 

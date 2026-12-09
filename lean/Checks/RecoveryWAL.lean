@@ -9,8 +9,9 @@ import Formal.RecoveryWAL
     request slots, (wave 7) the bounded acknowledgment slots plus the
     saturated/checked numeric edges, and (wave 8) the byte-level scan
     classification (clean zero tail, torn tail, interior fail-closed) and
-    `WalWriter::open` reopen model.  Every named theorem is audited; all
-    dependencies are expected to be `propext`/`Quot.sound` or none. -/
+    `WalWriter::open` reopen model, and (wave 9) the 32-byte segment header
+    parser plus the integrated `openSegmentModel`.  Every named theorem is
+    audited; all dependencies are expected to be `propext`/`Quot.sound` or none. -/
 
 open Formal.RecoveryWAL
 
@@ -607,6 +608,20 @@ def slotLog17 : Log := (List.range 17).map (fun i => admitRecord 1 ⟨9, i + 1�
 #print axioms Formal.RecoveryWAL.openModel_tail_suffix_zero
 #print axioms Formal.RecoveryWAL.appendSeq_some_positive
 
+#print axioms Formal.RecoveryWAL.parseHeader_short
+#print axioms Formal.RecoveryWAL.parseHeader_badMagic
+#print axioms Formal.RecoveryWAL.parseHeader_badVersion
+#print axioms Formal.RecoveryWAL.parseHeader_badHeaderLen
+#print axioms Formal.RecoveryWAL.parseHeader_badCrc
+#print axioms Formal.RecoveryWAL.parseHeader_badSegmentBytes
+#print axioms Formal.RecoveryWAL.parseHeader_ok
+#print axioms Formal.RecoveryWAL.parseHeader_ok_bounds
+#print axioms Formal.RecoveryWAL.openSegment_headerError
+#print axioms Formal.RecoveryWAL.openSegment_badLength
+#print axioms Formal.RecoveryWAL.openSegment_spec
+#print axioms Formal.RecoveryWAL.openSegment_ok_spec
+#print axioms Formal.RecoveryWAL.openSegment_used_bounds
+
 /-! ### Wave 8 executable anchors -/
 
 def leBytes (v len : Nat) : List Nat :=
@@ -630,6 +645,7 @@ def scanView : ScanRes → Option (Nat × Nat × Option Nat × Bool)
 def scanFault : ScanRes → Nat
   | .ok _ => 0
   | .err .badMagic => 1
+  | .err .badVersion => 7
   | .err .badSequence => 2
   | .err .checksum => 3
   | .err .visit => 4
@@ -643,6 +659,7 @@ def openView : OpenRes → Option (Nat × Nat × Nat × Bool)
 def openFault : OpenRes → Nat
   | .ok _ _ _ => 0
   | .err .badMagic => 1
+  | .err .badVersion => 7
   | .err .badSequence => 2
   | .err .checksum => 3
   | .err .visit => 4
@@ -666,8 +683,48 @@ def openFault : OpenRes → Nat
 #eval scanFault (scanAux crcAll (fun _ => true) 0 0 none (recBytes 2 16 2 ++ recBytes 1 16 2))
 #eval openFault (openModel crcAll 20 (List.replicate 20 0))
 #eval openFault (openModel crcAll 100 [])
-#eval openView (openModel crcAll 100 (List.replicate 40 0 ++ recBytes 1 16 2 ++ List.replicate 4 0))
-#eval openView (openModel crcBad 100 (List.replicate 40 0 ++ (recBytes 1 16 2).take 46 ++ List.replicate 14 0))
-#eval openFault (openModel crcBad 100 (List.replicate 40 0 ++ recBytes 1 16 2 ++ [1] ++ List.replicate 3 0))
+#eval openView (openModel crcAll 100 (List.replicate 32 0 ++ recBytes 1 16 2 ++ List.replicate 12 0))
+#eval openView (openModel crcBad 100 (List.replicate 32 0 ++ (recBytes 1 16 2).take 46 ++ List.replicate 22 0))
+#eval openFault (openModel crcBad 100 (List.replicate 32 0 ++ recBytes 1 16 2 ++ [1] ++ List.replicate 11 0))
 #eval zeroFrom [1, 2, 3, 4] 2
 #eval allZero ((zeroFrom [1, 2, 3] 1).drop 1)
+
+
+/-! ### Wave 9 executable anchors -/
+
+def rawHdr (magic version headerLen service epoch segmentBytes : Nat) : List Nat :=
+  leBytes magic 4 ++ leBytes version 2 ++ leBytes headerLen 2 ++
+  leBytes service 8 ++ leBytes epoch 4 ++ leBytes 0 4 ++
+  leBytes segmentBytes 4 ++ leBytes 0 4
+
+def hdrAll : List Nat → Bool := fun _ => true
+
+def hdrBad : List Nat → Bool := fun _ => false
+
+def headerView : HeaderOut → Option (Nat × Nat × Nat)
+  | .ok h => some (h.serviceName, h.instanceEpoch, h.segmentBytes)
+  | .err _ => none
+
+def headerFault : HeaderOut → Nat
+  | .ok _ => 0
+  | .err .badMagic => 1
+  | .err .badVersion => 7
+  | .err .badSequence => 2
+  | .err .checksum => 3
+  | .err .visit => 4
+  | .err .badHeader => 5
+  | .err .other => 6
+
+#eval headerView (parseHeader hdrAll (rawHdr segmentMagic segmentVersion 32 17 4 100))
+#eval headerFault (parseHeader hdrAll ((rawHdr segmentMagic segmentVersion 32 17 4 100).take 31))
+#eval headerFault (parseHeader hdrAll (rawHdr 1 segmentVersion 32 17 4 100))
+#eval headerFault (parseHeader hdrAll (rawHdr segmentMagic 9 32 17 4 100))
+#eval headerFault (parseHeader hdrAll (rawHdr segmentMagic segmentVersion 31 17 4 100))
+#eval headerFault (parseHeader hdrBad (rawHdr segmentMagic segmentVersion 32 17 4 100))
+#eval headerFault (parseHeader hdrAll (rawHdr segmentMagic segmentVersion 32 17 4 31))
+#eval openView (openSegmentModel crcAll hdrAll
+  (rawHdr segmentMagic segmentVersion 32 17 4 100 ++ recBytes 1 16 2 ++ List.replicate 12 0))
+#eval openFault (openSegmentModel crcAll hdrBad
+  (rawHdr segmentMagic segmentVersion 32 17 4 100 ++ recBytes 1 16 2 ++ List.replicate 12 0))
+#eval openFault (openSegmentModel crcAll hdrAll
+  (rawHdr segmentMagic segmentVersion 32 17 4 200 ++ recBytes 1 16 2 ++ List.replicate 12 0))
