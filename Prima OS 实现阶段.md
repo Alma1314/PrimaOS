@@ -35,6 +35,22 @@ updated: 2026-12-08
 
 ## 证据索引
 
+2026-12-09 [DG-5 监督者重启预算 Lean 模型](docs/superpowers/reports/2026-12-09-lean-supervisor-restart.md)：
+`prima-runtime/src/recovery/supervisor.rs` 的重启策略此前只有 host 单测。新增
+`Formal.Supervisor`（36 条定理）：`Policy.new`/`delayOf` 建模退避（base ≤ delay ≤
+max、单调、31 次后不翻倍），`Supervisor.onFailure` 按截止期限→预算→epoch→重启
+顺序决策，`onFailure_exhaustive` 覆盖全部出口；`onFailure_epoch_ge/_gt_of_restart/
+_le_max`、`onFailure_restarts_le` 证明 epoch 单调有界、计数不越预算；
+`onFailure_giveUp_when_restarts_spent/_when_epoch_exhausted` 证明耗尽后任何失败只
+放弃；`runFailures_budget` 证明任意失败串的已执行重启加剩余预算不超过
+`max_restarts`，不存在无限重启。定理 36：8 无公理、18 仅 `propext`、10
+`propext`+`Quot.sound`，无 `Classical.choice`/`sorryAx`/native，`sorry` 0；`#eval`
+锚逐条复现 host 单测（退避 10/20/25、期限 100 ms、成功重置、epoch 耗尽、六次失败
+只重启 3 次）。同时把 `RecoveryWAL` 与本模块加入 `scripts/ci.py` 的 formal 组，
+修复 WAL 380 条公理审计此前不在 CI 显式列表的问题。模型只覆盖纯策略，不创建
+Task/持段/接内核；`u32` 饱和乘法用 `Nat`+`min(max)` 表达；真实监督启动、段迁移、
+崩溃注入与 7-G 恢复仍未做，DG-5 不关闭、7-G 不勾选。
+
 2026-12-09 [DG-5 WAL Lean 波次7：确认槽表一致性与数值边界](docs/superpowers/reports/2026-12-09-lean-wal-wave7.md)：
 波次3 起确认水位有函数式 `AckTable` 与 host 16 槽 `recordAck` 两份模型但未桥接。
 本波证明 `recordAck` 成功 ⇔ `applyAck` 成功且读数与 `ackOfSlots` 一致，槽表失败

@@ -22,8 +22,9 @@ updated: 2026-12-09
 | PCI、DMA、驱动与存储 I/O | [设备与驱动](../../architecture/topics/devices.md)：平台冻结、解析模型与机器证据边界 |
 | 文档清理与导航维护 | [2026-11-27 合并压缩](2026-11-27-documentation-consolidation.md) → [2026-12-04 索引与主题整理](2026-12-04-documentation-routing-cleanup.md) |
 
-## 2026-12-09 形式化
+## 2026-12-09 形式化与监督
 
+- [DG-5 监督者重启预算：Lean 模型](2026-12-09-lean-supervisor-restart.md)
 - [DG-5 WAL Lean 波次7：确认槽表一致性与数值边界](2026-12-09-lean-wal-wave7.md)
 
 ## 2026-12-08 形式化

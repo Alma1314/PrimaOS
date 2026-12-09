@@ -52,6 +52,7 @@ updated: 2026-12-08
 - `Formal.QuotaPool`（`Formal/QuotaPool.lean`）：任意域数的准入/释放与全局计数守恒；`globalUsed = total used` 作为不变量维护（2026-12-05 增量，见文末）。
 - `Formal.RecoveryDedup`（`Formal/RecoveryDedup.lean`）：DG-5 请求表的 pending/done 生命周期、重复 begin/complete 拒绝与已完成日志重放空操作（2026-12-05 增量，见文末）。
 - `Formal.RecoveryUnknown`（`Formal/RecoveryUnknown.lean`）：DG-5 的 `Unknown` 状态、只允许 unknown → done 的结算，以及查询映射（2026-12-05 增量，见文末）。
+- `Formal.Supervisor`（`Formal/Supervisor.lean`）：DG-5 监督者重启预算的可执行模型——截止期限、重启次数上限、epoch 耗尽与指数退避（2026-12-09 增量，见文末）。
 - `Formal.RecoveryWAL`（`Formal/RecoveryWAL.lean`）：DG-5 的持久日志前缀、append-only 顺序、受理/结果/确认/回复崩溃点、重放去重、`Unknown`、epoch 与副作用对象（2026-12-05 增量，见文末）；波次2 增 `KIND_ACK` 持久水位、压实视图与 `PWSW` 切换；波次3 修正双 bank 控制块读取选择、恢复时水位一致性、续发水位与确认原子性；波次4–6 重构多 cookie 表键、恢复期 fail-closed/结算迁移与请求表槽物理布局；波次7 桥接确认槽表与函数式水位表并闭合 `u64`/`u32` 数值边界（2026-12-09 增量，见文末）。
 - `Formal.lean`（入口）：`import` 上述模块，使 `lake build` 覆盖全部 `Formal.*`；含 `smokeState` 冒烟 `#eval`。
 
@@ -1225,3 +1226,52 @@ elan run leanprover/lean4:v4.35.0 lake env lean -j 1 \
 假定 u32 入参。槽表没有释放客户端槽位的路径（与 host 一致），满后新 cookie 只有
 `TableFull`；淘汰策略、`TableFull` 服务层传播、压实触发、字节级尾部/中部损坏区分、
 跨进程重启与整机断电仍未建模。本波不关闭 DG-5，不勾选 7-G。
+
+### 2026-12-09 监督者重启预算：`Formal.Supervisor`
+
+`prima-runtime/src/recovery/supervisor.rs` 的重启策略此前只有 host 单测，没有 Lean 模型。
+本片新增 `Formal.Supervisor`（36 条定理），把 `RestartPolicy`/`Supervisor::on_failure`
+建模为可执行函数：
+
+| Lean | host `supervisor.rs` |
+|---|---|
+| `Policy.new` / `cap` | `RestartPolicy::new` 把 `max_delay_ms` 提升到至少 `base_delay_ms` |
+| `delayOf` | `base.saturating_mul(1 << min(restarts, 31)).min(max_delay)` |
+| `Supervisor.onFailure` | 截止期限 → 重启预算 → epoch 检查 → 退避重启 |
+| `Supervisor.onSuccess` | 成功启动重置连续失败计数与本轮期限 |
+| `runFailures` / `countRestarts` | 连续失败串的决策轨迹与重启计数 |
+
+- 退避：`delayOf_le_max`、`delayOf_ge_base`、`delayOf_nondec`、`delayOf_zero`、
+  `delayOf_shift`（到达 31 次后不再翻倍）。
+- 决策：`onFailure_deadline`、`onFailure_restartsExhausted`、
+  `onFailure_epochExhausted`、`onFailure_restart`，以及状态形状
+  `onFailure_restart_state`、`onFailure_giveUp_state`、`onFailure_firstFailure`、
+  `onFailure_policy`；`onFailure_exhaustive` 覆盖全部出口。
+- 预算与单调：`onFailure_epoch_ge`、`onFailure_epoch_gt_of_restart`、
+  `onFailure_epoch_le_max`、`onFailure_restarts_le`、
+  `onFailure_giveUp_when_restarts_spent`、`onFailure_giveUp_when_epoch_exhausted`；
+  `onSuccess_next_restart` 证明成功启动后退避回到 base。
+- 任意失败串：`runFailures_restarts_le`、`runFailures_epoch_le`、
+  `runFailures_epoch_ge`，以及 **`runFailures_budget`**——已用重启次数加剩余预算
+  永不超过 `max_restarts`，不存在无限重启。
+
+复现：
+
+```sh
+cd lean
+elan run leanprover/lean4:v4.35.0 lake env lean -j 1 \
+  -DautoImplicit=false -DwarningAsError=true Formal/Supervisor.lean
+elan run leanprover/lean4:v4.35.0 lake env lean -j 1 \
+  -DautoImplicit=false -DwarningAsError=true Checks/Supervisor.lean
+```
+
+公理依赖（36 条）：8 条无公理、18 条仅 `propext`、10 条 `propext` + `Quot.sound`；
+无 `Classical.choice`/`sorryAx`/native，`sorry` 0。`#eval` 锚逐条复现 host 单测：
+退避 10/20/25 后 `GiveUp(RestartsExhausted)` 且 epoch 停在 4；首个失败起 100 ms
+截止；成功后回到 10 ms；`u32::MAX` 直接 `GiveUp(EpochExhausted)`；六次失败串只
+执行 3 次重启。
+
+边界：模型只覆盖纯策略，不创建 Task、不持段、不与内核交互；`u32` 乘法饱和用
+`Nat` 加 `min(max)` 表达（当 `max_delay ≤ u32::MAX` 时与 host 饱和乘法一致），
+不建模机器字回绕。真实监督 Task 启动、段所有权迁移、崩溃注入与恢复仍按 7-G 的
+其他证据链解释；本片不关闭 DG-5、不勾选 7-G。
