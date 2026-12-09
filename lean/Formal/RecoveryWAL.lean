@@ -20,8 +20,9 @@ import Lean
     across appended instance records.  Client confirmation watermarks are
     monotone within an instance and are *not* durable: recovery resets them.
 
-    Not modelled: WAL bytes/CRC, fsync and durability order, incomplete tail
-    versus mid-log corruption, multiple concurrent services/clients, real
+    Not modelled: the CRC32C value itself (wave 8 takes the checksum verdict
+    as an oracle), fsync and durability order, real sector atomicity,
+    multiple concurrent services/clients, real
     Store/FileObject identity, the concrete RequestLog fields, or a Rust
     refinement proof. -/
 
@@ -5247,6 +5248,721 @@ theorem publishEpochChecked_eq (requested previous : Nat) (h : previous < u32Max
     publishEpochChecked requested previous = some (publishEpoch requested previous) := by
   unfold publishEpochChecked
   rw [ite_eq_left h]
+
+/-! ## Wave 8: byte-level tail classification and fail-closed scanning -/
+
+/-! The host `recovery.rs::scan` walks a record region and distinguishes three
+    outcomes: a clean stop on an all-zero free area, a torn/partial record at
+    the tail (dropped and reported), and corruption anywhere else (fail-closed
+    with an error).  This wave models the byte-level decisions:
+    `classify` mirrors `parse_record`'s check order behind a checksum oracle,
+    `scanAux` mirrors the scan loop, and `openModel` mirrors `WalWriter::open`
+    (tail zeroing, next sequence, buffer preservation).
+
+    Not modelled here: the CRC32C value itself (`crcOk` is an oracle), the
+    segment header bytes, real sector atomicity, and `fsync` ordering. -/
+
+def headerBytes : Nat := 40
+def maxPayloadBytes : Nat := 4096 + 20
+def maxDataBytes : Nat := 4096
+def walVersion : Nat := 1
+def recordMagic : Nat := 0x524C5750
+
+def byteAt (bs : List Nat) (i : Nat) : Nat := bs.getD i 0
+
+def readU16 (bs : List Nat) (i : Nat) : Nat :=
+  byteAt bs i + 256 * byteAt bs (i + 1)
+
+def readU32 (bs : List Nat) (i : Nat) : Nat :=
+  byteAt bs i + 256 * byteAt bs (i + 1) + 65536 * byteAt bs (i + 2)
+    + 16777216 * byteAt bs (i + 3)
+
+def readU64 (bs : List Nat) (i : Nat) : Nat :=
+  readU32 bs i + 4294967296 * readU32 bs (i + 4)
+
+def allZero (bs : List Nat) : Bool := bs.all fun b => b == 0
+
+theorem allZero_nil : allZero [] = true := by
+  simp [allZero]
+
+theorem allZero_cons (b : Nat) (rest : List Nat) :
+    allZero (b :: rest) = ((b == 0) && allZero rest) := by
+  simp [allZero]
+
+theorem allZero_replicate (n : Nat) : allZero (List.replicate n 0) = true := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+      unfold allZero at ih
+      change ((0 == 0) && (List.replicate n 0).all (fun b => b == 0)) = true
+      rw [ih]
+      rfl
+
+def headerValid (bs : List Nat) : Bool :=
+  decide (headerBytes ≤ bs.length) && (readU32 bs 0 == recordMagic) &&
+  (readU16 bs 4 == walVersion) && decide (1 ≤ byteAt bs 6) &&
+  decide (byteAt bs 6 ≤ 5) && decide (byteAt bs 7 ≤ 1) &&
+  decide (readU32 bs 8 ≤ maxPayloadBytes)
+
+def shapeValid (bs : List Nat) : Bool :=
+  let plen := readU32 bs 8
+  let kind := byteAt bs 6
+  let body := bs.drop headerBytes
+  (kind == 1 && plen == 12 && readU64 bs 28 == 0) ||
+  (kind == 2 && plen == 16) ||
+  (kind == 3 && decide (16 ≤ plen) && decide (readU32 body 8 ≤ maxDataBytes) &&
+     decide (16 + readU32 body 8 = plen)) ||
+  (kind == 4 && decide (20 ≤ plen) && decide (readU32 body 16 ≤ maxDataBytes) &&
+     decide (20 + readU32 body 16 = plen)) ||
+  (kind == 5 && plen == 8 && (readU64 bs 28 != 0) && (readU64 body 0 != 0))
+
+inductive ParseOut
+  | ok (total seq : Nat)
+  | incomplete (total : Nat)
+  | checksum (total : Nat)
+  | other
+  deriving Repr, DecidableEq
+
+def parseRecord (crcOk : List Nat → Bool) (bs : List Nat) : ParseOut :=
+  if headerValid bs = true then
+    if bs.length < headerBytes + readU32 bs 8 then
+      .incomplete (headerBytes + readU32 bs 8)
+    else if crcOk (bs.take (headerBytes + readU32 bs 8)) = true then
+      if shapeValid bs = true then .ok (headerBytes + readU32 bs 8) (readU64 bs 12)
+      else .other
+    else .checksum (headerBytes + readU32 bs 8)
+  else .other
+
+theorem parseRecord_ok_bounds {crcOk : List Nat → Bool} {bs : List Nat}
+    {total seq : Nat} (h : parseRecord crcOk bs = .ok total seq) :
+    headerBytes ≤ total ∧ total ≤ bs.length := by
+  unfold parseRecord at h
+  by_cases hh : headerValid bs = true
+  · rw [ite_eq_left hh] at h
+    by_cases hshort : bs.length < headerBytes + readU32 bs 8
+    · rw [ite_eq_left hshort] at h
+      cases h
+    · rw [ite_eq_right hshort] at h
+      by_cases hcrc : crcOk (bs.take (headerBytes + readU32 bs 8)) = true
+      · rw [ite_eq_left hcrc] at h
+        by_cases hs : shapeValid bs = true
+        · rw [ite_eq_left hs] at h
+          injection h with ht _
+          subst ht
+          constructor
+          · omega
+          · omega
+        · rw [ite_eq_right hs] at h
+          cases h
+      · rw [ite_eq_right hcrc] at h
+        cases h
+  · rw [ite_eq_right hh] at h
+    cases h
+
+inductive Frame
+  | empty
+  | zeroTail
+  | short
+  | badMagic
+  | parsed (total seq : Nat)
+  | incomplete
+  | checksum (total : Nat)
+  | other
+  deriving Repr, DecidableEq
+
+def classify (crcOk : List Nat → Bool) (bs : List Nat) : Frame :=
+  match bs with
+  | [] => .empty
+  | _ :: _ =>
+      if allZero bs = true then .zeroTail
+      else if bs.length < headerBytes then .short
+      else if readU32 bs 0 ≠ recordMagic then .badMagic
+      else match parseRecord crcOk bs with
+        | .ok total seq => .parsed total seq
+        | .incomplete _ => .incomplete
+        | .checksum total => .checksum total
+        | .other => .other
+
+theorem classify_nil (crcOk : List Nat → Bool) : classify crcOk [] = .empty := rfl
+
+theorem classify_zeroTail_of {crcOk : List Nat → Bool} {bs : List Nat}
+    (hne : bs ≠ []) (hz : allZero bs = true) : classify crcOk bs = .zeroTail := by
+  unfold classify
+  split
+  · contradiction
+  · rw [ite_eq_left hz]
+
+theorem classify_short_of {crcOk : List Nat → Bool} {bs : List Nat}
+    (hne : bs ≠ []) (hz : allZero bs = false)
+    (hlen : bs.length < headerBytes) : classify crcOk bs = .short := by
+  unfold classify
+  split
+  · contradiction
+  · rw [ite_eq_right (by simpa using hz), ite_eq_left hlen]
+
+theorem classify_badMagic_of {crcOk : List Nat → Bool} {bs : List Nat}
+    (hne : bs ≠ []) (hz : allZero bs = false)
+    (hlen : ¬ bs.length < headerBytes) (hm : readU32 bs 0 ≠ recordMagic) :
+    classify crcOk bs = .badMagic := by
+  unfold classify
+  split
+  · contradiction
+  · rw [ite_eq_right (by simpa using hz), ite_eq_right hlen, ite_eq_left hm]
+
+theorem classify_parsed_bounds {crcOk : List Nat → Bool} {bs : List Nat}
+    {total seq : Nat} (h : classify crcOk bs = .parsed total seq) :
+    headerBytes ≤ total ∧ total ≤ bs.length := by
+  unfold classify at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · split at h
+      · cases h
+      · split at h
+        · cases h
+        · split at h
+          · rename_i hp
+            injection h with htotal hseq
+            subst htotal
+            subst hseq
+            exact parseRecord_ok_bounds hp
+          · cases h
+          · cases h
+          · cases h
+
+inductive Fault
+  | badMagic | badSequence | checksum | visit | badHeader | other
+  deriving Repr, DecidableEq
+
+structure ScanInfo where
+  records : Nat
+  used : Nat
+  lastSeq : Option Nat
+  tail : Bool
+  deriving Repr, DecidableEq
+
+inductive ScanRes
+  | ok (info : ScanInfo)
+  | err (fault : Fault)
+  deriving Repr, DecidableEq
+
+set_option linter.unusedVariables false in
+def scanAux (crcOk : List Nat → Bool) (visit : Nat → Bool)
+    (used records : Nat) (last : Option Nat) (rest : List Nat) : ScanRes :=
+  match hcls : classify crcOk rest with
+  | .empty => .ok ⟨records, used, last, false⟩
+  | .zeroTail => .ok ⟨records, used, last, false⟩
+  | .short => .ok ⟨records, used, last, true⟩
+  | .badMagic => .err .badMagic
+  | .other => .err .other
+  | .incomplete => .ok ⟨records, used, last, true⟩
+  | .checksum total =>
+      if allZero (rest.drop total) = true then
+        .ok ⟨records, used, last, true⟩
+      else .err .checksum
+  | .parsed total seq =>
+      if (match last with | some l => decide (seq ≤ l) | none => false) then
+        .err .badSequence
+      else if visit seq = true then
+        scanAux crcOk visit (used + total) (records + 1) (some seq) (rest.drop total)
+      else .err .visit
+termination_by rest.length
+decreasing_by
+  have hb := classify_parsed_bounds hcls
+  have hpos : 0 < headerBytes := by decide
+  have htot : 0 < total := by omega
+  have hdrop : (List.drop total rest).length = rest.length - total := List.length_drop
+  rw [hdrop]
+  omega
+
+theorem scanAux_empty (crcOk : List Nat → Bool) (visit : Nat → Bool)
+    (used records : Nat) (last : Option Nat) (rest : List Nat)
+    (hc : classify crcOk rest = .empty) :
+    scanAux crcOk visit used records last rest
+      = .ok ⟨records, used, last, false⟩ := by
+  rw [scanAux.eq_def]
+  split <;> simp_all
+
+theorem scanAux_zeroTail (crcOk : List Nat → Bool) (visit : Nat → Bool)
+    (used records : Nat) (last : Option Nat) (rest : List Nat)
+    (hc : classify crcOk rest = .zeroTail) :
+    scanAux crcOk visit used records last rest
+      = .ok ⟨records, used, last, false⟩ := by
+  rw [scanAux.eq_def]
+  split <;> simp_all
+
+theorem scanAux_short (crcOk : List Nat → Bool) (visit : Nat → Bool)
+    (used records : Nat) (last : Option Nat) (rest : List Nat)
+    (hc : classify crcOk rest = .short) :
+    scanAux crcOk visit used records last rest
+      = .ok ⟨records, used, last, true⟩ := by
+  rw [scanAux.eq_def]
+  split <;> simp_all
+
+theorem scanAux_incomplete (crcOk : List Nat → Bool) (visit : Nat → Bool)
+    (used records : Nat) (last : Option Nat) (rest : List Nat)
+    (hc : classify crcOk rest = .incomplete) :
+    scanAux crcOk visit used records last rest
+      = .ok ⟨records, used, last, true⟩ := by
+  rw [scanAux.eq_def]
+  split <;> simp_all
+
+theorem scanAux_badMagic (crcOk : List Nat → Bool) (visit : Nat → Bool)
+    (used records : Nat) (last : Option Nat) (rest : List Nat)
+    (hc : classify crcOk rest = .badMagic) :
+    scanAux crcOk visit used records last rest = .err .badMagic := by
+  rw [scanAux.eq_def]
+  split <;> simp_all
+
+theorem scanAux_other (crcOk : List Nat → Bool) (visit : Nat → Bool)
+    (used records : Nat) (last : Option Nat) (rest : List Nat)
+    (hc : classify crcOk rest = .other) :
+    scanAux crcOk visit used records last rest = .err .other := by
+  rw [scanAux.eq_def]
+  split <;> simp_all
+
+theorem scanAux_checksum_zero (crcOk : List Nat → Bool) (visit : Nat → Bool)
+    (used records : Nat) (last : Option Nat) (rest : List Nat)
+    (total : Nat) (hc : classify crcOk rest = .checksum total)
+    (hz : allZero (rest.drop total) = true) :
+    scanAux crcOk visit used records last rest
+      = .ok ⟨records, used, last, true⟩ := by
+  rw [scanAux.eq_def]
+  split <;> simp_all
+
+theorem scanAux_checksum_nonzero (crcOk : List Nat → Bool) (visit : Nat → Bool)
+    (used records : Nat) (last : Option Nat) (rest : List Nat)
+    (total : Nat) (hc : classify crcOk rest = .checksum total)
+    (hz : allZero (rest.drop total) = false) :
+    scanAux crcOk visit used records last rest = .err .checksum := by
+  rw [scanAux.eq_def]
+  split <;> simp_all
+
+theorem scanAux_badSequence (crcOk : List Nat → Bool) (visit : Nat → Bool)
+    (used records : Nat) (last : Option Nat) (rest : List Nat)
+    (total seq : Nat) (hc : classify crcOk rest = .parsed total seq)
+    (hseq : (match last with | some l => decide (seq ≤ l) | none => false) = true) :
+    scanAux crcOk visit used records last rest = .err .badSequence := by
+  rw [scanAux.eq_def]
+  split <;> simp_all
+
+theorem scanAux_visit_false (crcOk : List Nat → Bool) (visit : Nat → Bool)
+    (used records : Nat) (last : Option Nat) (rest : List Nat)
+    (total seq : Nat) (hc : classify crcOk rest = .parsed total seq)
+    (hseq : ¬ (match last with | some l => decide (seq ≤ l) | none => false) = true)
+    (hv : visit seq = false) :
+    scanAux crcOk visit used records last rest = .err .visit := by
+  rw [scanAux.eq_def]
+  split <;> simp_all
+
+theorem scanAux_parsed (crcOk : List Nat → Bool) (visit : Nat → Bool)
+    (used records : Nat) (last : Option Nat) (rest : List Nat)
+    (total seq : Nat) (hc : classify crcOk rest = .parsed total seq)
+    (hseq : ¬ (match last with | some l => decide (seq ≤ l) | none => false) = true)
+    (hv : visit seq = true) :
+    scanAux crcOk visit used records last rest
+      = scanAux crcOk visit (used + total) (records + 1) (some seq)
+          (rest.drop total) := by
+  rw [scanAux.eq_def]
+  split <;> simp_all
+
+def ScanBounds (used records : Nat) (rest : List Nat) (info : ScanInfo) : Prop :=
+  used ≤ info.used ∧ records ≤ info.records ∧ info.used ≤ used + rest.length ∧
+    (info.used = used ↔ info.records = records)
+
+theorem scanBounds_same (used records : Nat) (last : Option Nat) (rest : List Nat) :
+    ScanBounds used records rest ⟨records, used, last, false⟩ := by
+  unfold ScanBounds
+  dsimp only
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · omega
+  · omega
+  · omega
+  · constructor <;> intro _ <;> rfl
+
+theorem scanAux_bounds (crcOk : List Nat → Bool) (visit : Nat → Bool) :
+    ∀ (used records : Nat) (last : Option Nat) (rest : List Nat) (info : ScanInfo),
+      scanAux crcOk visit used records last rest = .ok info →
+        ScanBounds used records rest info := by
+  apply scanAux.induct crcOk visit
+    (fun used records last rest =>
+      ∀ info, scanAux crcOk visit used records last rest = .ok info →
+        ScanBounds used records rest info)
+  · intro used records last rest hc info hres
+    rw [scanAux_empty crcOk visit used records last rest hc] at hres
+    simp only [ScanRes.ok.injEq] at hres
+    subst hres
+    exact scanBounds_same used records last rest
+  · intro used records last rest hc info hres
+    rw [scanAux_zeroTail crcOk visit used records last rest hc] at hres
+    simp only [ScanRes.ok.injEq] at hres
+    subst hres
+    exact scanBounds_same used records last rest
+  · intro used records last rest hc info hres
+    rw [scanAux_short crcOk visit used records last rest hc] at hres
+    simp only [ScanRes.ok.injEq] at hres
+    subst hres
+    exact scanBounds_same used records last rest
+  · intro used records last rest hc info hres
+    rw [scanAux_badMagic crcOk visit used records last rest hc] at hres
+    cases hres
+  · intro used records last rest hc info hres
+    rw [scanAux_other crcOk visit used records last rest hc] at hres
+    cases hres
+  · intro used records last rest hc info hres
+    rw [scanAux_incomplete crcOk visit used records last rest hc] at hres
+    simp only [ScanRes.ok.injEq] at hres
+    subst hres
+    exact scanBounds_same used records last rest
+  · intro used records last rest total hc hz info hres
+    rw [scanAux_checksum_zero crcOk visit used records last rest total hc hz] at hres
+    simp only [ScanRes.ok.injEq] at hres
+    subst hres
+    exact scanBounds_same used records last rest
+  · intro used records last rest total hc hz info hres
+    rw [scanAux_checksum_nonzero crcOk visit used records last rest total hc (by simpa using hz)] at hres
+    cases hres
+  · intro used records last rest total seq hc hbad info hres
+    rw [scanAux_badSequence crcOk visit used records last rest total seq hc hbad] at hres
+    cases hres
+  · intro used records last rest total seq hc hbad hv ih info hres
+    rw [scanAux_parsed crcOk visit used records last rest total seq hc hbad hv] at hres
+    have hb := ih info hres
+    have htot := (classify_parsed_bounds hc).2
+    have hpos := (classify_parsed_bounds hc).1
+    have hhpos : 0 < headerBytes := by decide
+    unfold ScanBounds at hb ⊢
+    obtain ⟨h1, h2, h3, h4⟩ := hb
+    clear h4
+    rw [List.length_drop] at h3
+    have htpos : 0 < total := by omega
+    refine ⟨by omega, by omega, by omega, ?_⟩
+    constructor <;> intro heq <;> omega
+  · intro used records last rest total seq hc hbad hv info hres
+    rw [scanAux_visit_false crcOk visit used records last rest total seq hc hbad (by simpa using hv)] at hres
+    cases hres
+
+def ScanProgress (records : Nat) (last : Option Nat) (info : ScanInfo) : Prop :=
+  (info.records = records → info.lastSeq = last) ∧
+  (∀ l, last = some l → records < info.records →
+      ∃ l', info.lastSeq = some l' ∧ l < l')
+
+theorem scanProgress_same (records : Nat) (last : Option Nat) (used : Nat) :
+    ScanProgress records last ⟨records, used, last, false⟩ := by
+  unfold ScanProgress
+  dsimp only
+  constructor
+  · intro _; rfl
+  · intro l _ hinc
+    exact absurd hinc (Nat.lt_irrefl records)
+
+theorem scanAux_progress (crcOk : List Nat → Bool) (visit : Nat → Bool) :
+    ∀ (used records : Nat) (last : Option Nat) (rest : List Nat) (info : ScanInfo),
+      scanAux crcOk visit used records last rest = .ok info →
+        ScanProgress records last info := by
+  apply scanAux.induct crcOk visit
+    (fun used records last rest =>
+      ∀ info, scanAux crcOk visit used records last rest = .ok info →
+        ScanProgress records last info)
+  · intro used records last rest hc info hres
+    rw [scanAux_empty crcOk visit used records last rest hc] at hres
+    simp only [ScanRes.ok.injEq] at hres
+    subst hres
+    exact scanProgress_same records last used
+  · intro used records last rest hc info hres
+    rw [scanAux_zeroTail crcOk visit used records last rest hc] at hres
+    simp only [ScanRes.ok.injEq] at hres
+    subst hres
+    exact scanProgress_same records last used
+  · intro used records last rest hc info hres
+    rw [scanAux_short crcOk visit used records last rest hc] at hres
+    simp only [ScanRes.ok.injEq] at hres
+    subst hres
+    exact scanProgress_same records last used
+  · intro used records last rest hc info hres
+    rw [scanAux_badMagic crcOk visit used records last rest hc] at hres
+    cases hres
+  · intro used records last rest hc info hres
+    rw [scanAux_other crcOk visit used records last rest hc] at hres
+    cases hres
+  · intro used records last rest hc info hres
+    rw [scanAux_incomplete crcOk visit used records last rest hc] at hres
+    simp only [ScanRes.ok.injEq] at hres
+    subst hres
+    exact scanProgress_same records last used
+  · intro used records last rest total hc hz info hres
+    rw [scanAux_checksum_zero crcOk visit used records last rest total hc hz] at hres
+    simp only [ScanRes.ok.injEq] at hres
+    subst hres
+    exact scanProgress_same records last used
+  · intro used records last rest total hc hz info hres
+    rw [scanAux_checksum_nonzero crcOk visit used records last rest total hc (by simpa using hz)] at hres
+    cases hres
+  · intro used records last rest total seq hc hbad info hres
+    rw [scanAux_badSequence crcOk visit used records last rest total seq hc hbad] at hres
+    cases hres
+  · intro used records last rest total seq hc hbad hv ih info hres
+    rw [scanAux_parsed crcOk visit used records last rest total seq hc hbad hv] at hres
+    have hb := scanAux_bounds crcOk visit (used + total) (records + 1)
+      (some seq) (rest.drop total) info hres
+    have hmono : records + 1 ≤ info.records := hb.2.1
+    clear hb
+    have hne : info.records ≠ records := by omega
+    constructor
+    · intro heq
+      exact False.elim (hne heq)
+    · intro l hl hinc
+      cases hl' : last with
+      | none =>
+          rw [hl'] at hl
+          simp at hl
+      | some m =>
+          rw [hl'] at hl
+          simp only [Option.some.injEq] at hl
+          subst m
+          have hseqgt : l < seq := by
+            have hcond : decide (seq ≤ l) = false := by
+              simpa [hl'] using hbad
+            by_cases hs : seq ≤ l
+            · simp [hs] at hcond
+            · omega
+          have hp := ih info hres
+          unfold ScanProgress at hp
+          obtain ⟨hp1, hp2⟩ := hp
+          by_cases heq : info.records = records + 1
+          · exact ⟨seq, hp1 heq, hseqgt⟩
+          · have hgt : records + 1 < info.records := by omega
+            obtain ⟨l', hlast, hlt⟩ := hp2 seq rfl hgt
+            exact ⟨l', hlast, by omega⟩
+  · intro used records last rest total seq hc hbad hv info hres
+    rw [scanAux_visit_false crcOk visit used records last rest total seq hc hbad (by simpa using hv)] at hres
+    cases hres
+
+theorem scanAux_ok_used_mono (crcOk : List Nat → Bool) (visit : Nat → Bool)
+    (used records : Nat) (last : Option Nat) (rest : List Nat) (info : ScanInfo)
+    (h : scanAux crcOk visit used records last rest = .ok info) :
+    used ≤ info.used := (scanAux_bounds crcOk visit used records last rest info h).1
+
+theorem scanAux_ok_records_mono (crcOk : List Nat → Bool) (visit : Nat → Bool)
+    (used records : Nat) (last : Option Nat) (rest : List Nat) (info : ScanInfo)
+    (h : scanAux crcOk visit used records last rest = .ok info) :
+    records ≤ info.records := (scanAux_bounds crcOk visit used records last rest info h).2.1
+
+theorem scanAux_ok_used_bound (crcOk : List Nat → Bool) (visit : Nat → Bool)
+    (used records : Nat) (last : Option Nat) (rest : List Nat) (info : ScanInfo)
+    (h : scanAux crcOk visit used records last rest = .ok info) :
+    info.used ≤ used + rest.length :=
+  (scanAux_bounds crcOk visit used records last rest info h).2.2.1
+
+theorem scanAux_used_eq_iff_records_eq (crcOk : List Nat → Bool) (visit : Nat → Bool)
+    (used records : Nat) (last : Option Nat) (rest : List Nat) (info : ScanInfo)
+    (h : scanAux crcOk visit used records last rest = .ok info) :
+    info.used = used ↔ info.records = records :=
+  (scanAux_bounds crcOk visit used records last rest info h).2.2.2
+
+theorem scanAux_last_of_no_progress (crcOk : List Nat → Bool) (visit : Nat → Bool)
+    (used records : Nat) (last : Option Nat) (rest : List Nat) (info : ScanInfo)
+    (h : scanAux crcOk visit used records last rest = .ok info)
+    (hp : info.records = records) : info.lastSeq = last :=
+  (scanAux_progress crcOk visit used records last rest info h).1 hp
+
+theorem scanAux_last_strict (crcOk : List Nat → Bool) (visit : Nat → Bool)
+    (used records : Nat) (last : Option Nat) (rest : List Nat) (info : ScanInfo)
+    (h : scanAux crcOk visit used records last rest = .ok info)
+    (l : Nat) (hl : last = some l) (hinc : records < info.records) :
+    ∃ l', info.lastSeq = some l' ∧ l < l' :=
+  (scanAux_progress crcOk visit used records last rest info h).2 l hl hinc
+
+/-! ### Writer reopen model -/
+
+theorem allZero_append (a b : List Nat) :
+    allZero (a ++ b) = (allZero a && allZero b) := by
+  simp [allZero, List.all_append]
+
+def zeroFrom (bs : List Nat) (start : Nat) : List Nat :=
+  bs.take start ++ List.replicate (bs.length - start) 0
+
+theorem zeroFrom_length (bs : List Nat) (start : Nat) :
+    (zeroFrom bs start).length = bs.length := by
+  unfold zeroFrom
+  rw [List.length_append, List.length_take, List.length_replicate]
+  by_cases h : start ≤ bs.length
+  · rw [Nat.min_eq_left h]
+    omega
+  · rw [Nat.min_eq_right (by omega)]
+    omega
+
+theorem zeroFrom_take (bs : List Nat) (start : Nat) (h : start ≤ bs.length) :
+    (zeroFrom bs start).take start = bs.take start := by
+  unfold zeroFrom
+  have hlen : start ≤ (List.take start bs).length := by
+    rw [List.length_take, Nat.min_eq_left h]
+    omega
+  rw [List.take_append_of_le_length hlen, List.take_take, Nat.min_self]
+
+theorem zeroFrom_drop_allZero (bs : List Nat) (start : Nat)
+    (h : start ≤ bs.length) : allZero ((zeroFrom bs start).drop start) = true := by
+  unfold zeroFrom
+  have hlen : start ≤ (List.take start bs).length := by
+    rw [List.length_take, Nat.min_eq_left h]
+    omega
+  have hz : List.drop start (List.take start bs) = [] := by
+    apply List.drop_eq_nil_of_le
+    rw [List.length_take, Nat.min_eq_left h]
+    omega
+  rw [List.drop_append_of_le_length hlen, hz, List.nil_append]
+  exact allZero_replicate _
+
+def recordArea (capacity : Nat) (bs : List Nat) : List Nat :=
+  (bs.take capacity).drop headerBytes
+
+inductive OpenRes
+  | ok (nextSeq used : Nat) (bytes : List Nat)
+  | err (fault : Fault)
+  deriving Repr, DecidableEq
+
+def openModel (crcOk : List Nat → Bool) (capacity : Nat) (bs : List Nat) : OpenRes :=
+  if capacity < headerBytes ∨ bs.length < capacity then .err .badHeader
+  else
+    match scanAux crcOk (fun _ => true) 0 0 none (recordArea capacity bs) with
+    | .err f => .err f
+    | .ok info =>
+        match appendSeq info.lastSeq with
+        | none => .err .badHeader
+        | some next =>
+            .ok next (headerBytes + info.used)
+              (if info.tail then
+                zeroFrom (bs.take capacity) (headerBytes + info.used) ++ bs.drop capacity
+               else bs)
+
+theorem openModel_badCapacity (crcOk : List Nat → Bool) (capacity : Nat)
+    (bs : List Nat) (hcap : capacity < headerBytes ∨ bs.length < capacity) :
+    openModel crcOk capacity bs = .err .badHeader := by
+  unfold openModel
+  rw [ite_eq_left hcap]
+
+theorem openModel_scanError (crcOk : List Nat → Bool) (capacity : Nat)
+    (bs : List Nat) (fault : Fault)
+    (hcap : ¬ (capacity < headerBytes ∨ bs.length < capacity))
+    (hscan : scanAux crcOk (fun _ => true) 0 0 none (recordArea capacity bs) = .err fault) :
+    openModel crcOk capacity bs = .err fault := by
+  unfold openModel
+  rw [ite_eq_right hcap, hscan]
+
+theorem openModel_nextExhausted (crcOk : List Nat → Bool) (capacity : Nat)
+    (bs : List Nat) (info : ScanInfo)
+    (hcap : ¬ (capacity < headerBytes ∨ bs.length < capacity))
+    (hscan : scanAux crcOk (fun _ => true) 0 0 none (recordArea capacity bs) = .ok info)
+    (hnext : appendSeq info.lastSeq = none) :
+    openModel crcOk capacity bs = .err .badHeader := by
+  unfold openModel
+  rw [ite_eq_right hcap, hscan]
+  dsimp only
+  rw [hnext]
+
+theorem openModel_ok_spec (crcOk : List Nat → Bool) (capacity : Nat)
+    (bs : List Nat) (info : ScanInfo) (next : Nat)
+    (hcap : ¬ (capacity < headerBytes ∨ bs.length < capacity))
+    (hscan : scanAux crcOk (fun _ => true) 0 0 none (recordArea capacity bs) = .ok info)
+    (hnext : appendSeq info.lastSeq = some next) :
+    openModel crcOk capacity bs
+      = .ok next (headerBytes + info.used)
+          (if info.tail then
+            zeroFrom (bs.take capacity) (headerBytes + info.used) ++ bs.drop capacity
+           else bs) := by
+  unfold openModel
+  rw [ite_eq_right hcap, hscan]
+  dsimp only
+  rw [hnext]
+
+theorem openModel_ok_noTail_bytes (crcOk : List Nat → Bool) (capacity : Nat)
+    (bs : List Nat) (info : ScanInfo) (next : Nat)
+    (hcap : ¬ (capacity < headerBytes ∨ bs.length < capacity))
+    (hscan : scanAux crcOk (fun _ => true) 0 0 none (recordArea capacity bs) = .ok info)
+    (hnext : appendSeq info.lastSeq = some next) (htail : info.tail = false) :
+    openModel crcOk capacity bs = .ok next (headerBytes + info.used) bs := by
+  rw [openModel_ok_spec crcOk capacity bs info next hcap hscan hnext, htail]
+  rfl
+
+theorem openModel_used_bounds (crcOk : List Nat → Bool) (capacity : Nat)
+    (bs : List Nat) (info : ScanInfo)
+    (hcap : ¬ (capacity < headerBytes ∨ bs.length < capacity))
+    (hscan : scanAux crcOk (fun _ => true) 0 0 none (recordArea capacity bs) = .ok info) :
+    headerBytes ≤ headerBytes + info.used ∧ headerBytes + info.used ≤ capacity := by
+  have hge : headerBytes ≤ capacity := by omega
+  have hle : capacity ≤ bs.length := by omega
+  have hb := scanAux_ok_used_bound crcOk (fun _ => true) 0 0 none
+    (recordArea capacity bs) info hscan
+  have hlen : (recordArea capacity bs).length = capacity - headerBytes := by
+    unfold recordArea
+    rw [List.length_drop, List.length_take, Nat.min_eq_left hle]
+  rw [hlen] at hb
+  constructor
+  · omega
+  · omega
+
+theorem openModel_prefix_unchanged (crcOk : List Nat → Bool) (capacity : Nat)
+    (bs : List Nat) (info : ScanInfo) (next used : Nat) (out : List Nat)
+    (hcap : ¬ (capacity < headerBytes ∨ bs.length < capacity))
+    (hscan : scanAux crcOk (fun _ => true) 0 0 none (recordArea capacity bs) = .ok info)
+    (hnext : appendSeq info.lastSeq = some next)
+    (hopen : openModel crcOk capacity bs = .ok next used out) :
+    out.take used = (bs.take capacity).take used := by
+  have hge : headerBytes ≤ capacity := by omega
+  have hle : capacity ≤ bs.length := by omega
+  have hb := scanAux_ok_used_bound crcOk (fun _ => true) 0 0 none
+    (recordArea capacity bs) info hscan
+  have hlen : (recordArea capacity bs).length = capacity - headerBytes := by
+    unfold recordArea
+    rw [List.length_drop, List.length_take, Nat.min_eq_left hle]
+  rw [hlen] at hb
+  rw [openModel_ok_spec crcOk capacity bs info next hcap hscan hnext] at hopen
+  injection hopen with _ hused hout
+  rw [← hused, ← hout]
+  by_cases ht : info.tail = true
+  · rw [ite_eq_left ht, List.take_append_of_le_length]
+    · exact zeroFrom_take (bs.take capacity) (headerBytes + info.used) (by
+        rw [List.length_take, Nat.min_eq_left hle]
+        omega)
+    · rw [zeroFrom_length, List.length_take, Nat.min_eq_left hle]
+      omega
+  · rw [ite_eq_right ht, List.take_take, Nat.min_eq_left (by omega)]
+
+theorem openModel_tail_suffix_zero (crcOk : List Nat → Bool) (capacity : Nat)
+    (bs : List Nat) (info : ScanInfo) (next used : Nat) (out : List Nat)
+    (hcap : ¬ (capacity < headerBytes ∨ bs.length < capacity))
+    (hscan : scanAux crcOk (fun _ => true) 0 0 none (recordArea capacity bs) = .ok info)
+    (hnext : appendSeq info.lastSeq = some next)
+    (hopen : openModel crcOk capacity bs = .ok next used out)
+    (htail : info.tail = true) (hblen : bs.length = capacity) :
+    allZero (out.drop used) = true := by
+  have hge : headerBytes ≤ capacity := by omega
+  have hle : capacity ≤ bs.length := by omega
+  have hb := scanAux_ok_used_bound crcOk (fun _ => true) 0 0 none
+    (recordArea capacity bs) info hscan
+  have hlen : (recordArea capacity bs).length = capacity - headerBytes := by
+    unfold recordArea
+    rw [List.length_drop, List.length_take, Nat.min_eq_left hle]
+  rw [hlen] at hb
+  rw [openModel_ok_spec crcOk capacity bs info next hcap hscan hnext] at hopen
+  injection hopen with _ hused hout
+  rw [← hused, ← hout, ite_eq_left htail]
+  have htake : bs.take capacity = bs := List.take_of_length_le (by omega)
+  have hdrop : bs.drop capacity = [] := List.drop_eq_nil_of_le (by omega)
+  rw [htake, hdrop, List.append_nil]
+  exact zeroFrom_drop_allZero bs (headerBytes + info.used) (by omega)
+
+theorem appendSeq_some_positive (s n : Nat) (h : appendSeq (some s) = some n) :
+    1 ≤ n := by
+  unfold appendSeq at h
+  dsimp only at h
+  by_cases hs : s < u64Max
+  · rw [ite_eq_left hs] at h
+    injection h with hn
+    omega
+  · rw [ite_eq_right hs] at h
+    simp at h
 
 end RecoveryWAL
 end Formal

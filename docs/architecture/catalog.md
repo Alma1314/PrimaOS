@@ -99,7 +99,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（385）
+## report（386）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -488,6 +488,7 @@
 | [DG-5 WAL 波次6：请求表槽物理布局的 Lean 模型](../superpowers/reports/2026-12-08-lean-wal-wave6.md) | current | `docs/superpowers/reports/2026-12-08-lean-wal-wave6.md` |
 | [DG-5 监督者重启预算：Lean 模型](../superpowers/reports/2026-12-09-lean-supervisor-restart.md) | current | `docs/superpowers/reports/2026-12-09-lean-supervisor-restart.md` |
 | [DG-5 WAL 波次7：确认槽表一致性与数值边界](../superpowers/reports/2026-12-09-lean-wal-wave7.md) | current | `docs/superpowers/reports/2026-12-09-lean-wal-wave7.md` |
+| [DG-5 WAL 波次8：字节级尾部丢弃与中部 fail-closed；`open` 重开模型](../superpowers/reports/2026-12-09-lean-wal-wave8.md) | current | `docs/superpowers/reports/2026-12-09-lean-wal-wave8.md` |
 
 ## spec（4）
 

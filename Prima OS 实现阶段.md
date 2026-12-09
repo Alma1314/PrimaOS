@@ -51,6 +51,20 @@ _le_max`、`onFailure_restarts_le` 证明 epoch 单调有界、计数不越预�
 Task/持段/接内核；`u32` 饱和乘法用 `Nat`+`min(max)` 表达；真实监督启动、段迁移、
 崩溃注入与 7-G 恢复仍未做，DG-5 不关闭、7-G 不勾选。
 
+2026-12-09 [DG-5 WAL Lean 波次8：字节级尾部丢弃与中部 fail-closed](docs/superpowers/reports/2026-12-09-lean-wal-wave8.md)：
+波次1–7 把日志建模成记录列表，不绑定 `PWLR` 字节。本波把 `recovery.rs::scan` 与
+`WalWriter::open` 的字节级控制流纳入模型：`classify` 按 `parse_record` 顺序分类单个
+起点，`scanAux` 复刻扫描循环（空区/全零区干净停止；短头、`Incomplete`、尾部校验失败
+整体丢弃；bad magic、中部校验失败、序号不递增一律 fail-closed），`openModel` 复刻
+容量检查、尾部清零与 `next_seq` 的 checked_add。证明成功解析的总长边界、
+`scanAux_empty/zeroTail/short/incomplete/badMagic/other/checksum_zero/checksum_nonzero/
+badSequence/visit_false/parsed` 十一个出口、任意记录区的 used/records/last 不变量
+（`scanAux_bounds`/`scanAux_progress`），以及 `open` 的 used 界、前缀保持、尾部清零
+与 `u64::MAX` 序号耗尽拒绝。定理 380 → 423（+43）；34 无公理、245 仅 `propext`、
+144 `propext`+`Quot.sound`，无 `Classical.choice`/`sorryAx`/native，`sorry` 0；`#eval`
+锚复现 host 扫描与 open 的关键分支。CRC32C 由 oracle 提供、段头字节与真实扇区
+原子性/`fsync` 未建模；未改 Rust，DG-5 不关闭、7-G 不勾选。
+
 2026-12-09 [DG-5 WAL Lean 波次7：确认槽表一致性与数值边界](docs/superpowers/reports/2026-12-09-lean-wal-wave7.md)：
 波次3 起确认水位有函数式 `AckTable` 与 host 16 槽 `recordAck` 两份模型但未桥接。
 本波证明 `recordAck` 成功 ⇔ `applyAck` 成功且读数与 `ackOfSlots` 一致，槽表失败

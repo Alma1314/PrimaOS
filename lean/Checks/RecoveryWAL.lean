@@ -6,8 +6,10 @@ import Formal.RecoveryWAL
     Wave 2: persisted `KIND_ACK` watermarks, compaction retired view, and the
     `PWSW` two-slot switch control block.  Waves 3–7 extend the same audit:
     two-bank control, multi-cookie keys, settlement fidelity, the physical
-    request slots, and (wave 7) the bounded acknowledgment slots plus the
-    saturated/checked numeric edges.  Every named theorem is audited; all
+    request slots, (wave 7) the bounded acknowledgment slots plus the
+    saturated/checked numeric edges, and (wave 8) the byte-level scan
+    classification (clean zero tail, torn tail, interior fail-closed) and
+    `WalWriter::open` reopen model.  Every named theorem is audited; all
     dependencies are expected to be `propext`/`Quot.sound` or none. -/
 
 open Formal.RecoveryWAL
@@ -560,3 +562,112 @@ def slotLog17 : Log := (List.range 17).map (fun i => admitRecord 1 ⟨9, i + 1�
 #eval appendSeq (some u64Max)
 #eval publishEpochChecked 1 (u32Max - 1)
 #eval publishEpochChecked 1 u32Max
+
+#print axioms Formal.RecoveryWAL.allZero_nil
+#print axioms Formal.RecoveryWAL.allZero_cons
+#print axioms Formal.RecoveryWAL.allZero_replicate
+#print axioms Formal.RecoveryWAL.parseRecord_ok_bounds
+#print axioms Formal.RecoveryWAL.classify_nil
+#print axioms Formal.RecoveryWAL.classify_zeroTail_of
+#print axioms Formal.RecoveryWAL.classify_short_of
+#print axioms Formal.RecoveryWAL.classify_badMagic_of
+#print axioms Formal.RecoveryWAL.classify_parsed_bounds
+#print axioms Formal.RecoveryWAL.scanAux_empty
+#print axioms Formal.RecoveryWAL.scanAux_zeroTail
+#print axioms Formal.RecoveryWAL.scanAux_short
+#print axioms Formal.RecoveryWAL.scanAux_incomplete
+#print axioms Formal.RecoveryWAL.scanAux_badMagic
+#print axioms Formal.RecoveryWAL.scanAux_other
+#print axioms Formal.RecoveryWAL.scanAux_checksum_zero
+#print axioms Formal.RecoveryWAL.scanAux_checksum_nonzero
+#print axioms Formal.RecoveryWAL.scanAux_badSequence
+#print axioms Formal.RecoveryWAL.scanAux_visit_false
+#print axioms Formal.RecoveryWAL.scanAux_parsed
+#print axioms Formal.RecoveryWAL.scanBounds_same
+#print axioms Formal.RecoveryWAL.scanAux_bounds
+#print axioms Formal.RecoveryWAL.scanProgress_same
+#print axioms Formal.RecoveryWAL.scanAux_progress
+#print axioms Formal.RecoveryWAL.scanAux_ok_used_mono
+#print axioms Formal.RecoveryWAL.scanAux_ok_records_mono
+#print axioms Formal.RecoveryWAL.scanAux_ok_used_bound
+#print axioms Formal.RecoveryWAL.scanAux_used_eq_iff_records_eq
+#print axioms Formal.RecoveryWAL.scanAux_last_of_no_progress
+#print axioms Formal.RecoveryWAL.scanAux_last_strict
+#print axioms Formal.RecoveryWAL.allZero_append
+#print axioms Formal.RecoveryWAL.zeroFrom_length
+#print axioms Formal.RecoveryWAL.zeroFrom_take
+#print axioms Formal.RecoveryWAL.zeroFrom_drop_allZero
+#print axioms Formal.RecoveryWAL.openModel_badCapacity
+#print axioms Formal.RecoveryWAL.openModel_scanError
+#print axioms Formal.RecoveryWAL.openModel_nextExhausted
+#print axioms Formal.RecoveryWAL.openModel_ok_spec
+#print axioms Formal.RecoveryWAL.openModel_ok_noTail_bytes
+#print axioms Formal.RecoveryWAL.openModel_used_bounds
+#print axioms Formal.RecoveryWAL.openModel_prefix_unchanged
+#print axioms Formal.RecoveryWAL.openModel_tail_suffix_zero
+#print axioms Formal.RecoveryWAL.appendSeq_some_positive
+
+/-! ### Wave 8 executable anchors -/
+
+def leBytes (v len : Nat) : List Nat :=
+  (List.range len).map (fun i => (v / 256 ^ i) % 256)
+
+/-- A structurally valid record prefix with zero-filled payload, `payloadLen`
+bytes long, and the checksum field zeroed (the oracle decides validity). -/
+def recBytes (seq payloadLen kind : Nat) : List Nat :=
+  leBytes recordMagic 4 ++ leBytes walVersion 2 ++ [kind, 0] ++
+  leBytes payloadLen 4 ++ leBytes seq 8 ++ leBytes 0 4 ++ leBytes 0 4 ++
+  leBytes 0 8 ++ leBytes 0 4 ++ List.replicate payloadLen 0
+
+def crcAll : List Nat → Bool := fun _ => true
+
+def crcBad : List Nat → Bool := fun _ => false
+
+def scanView : ScanRes → Option (Nat × Nat × Option Nat × Bool)
+  | .ok i => some (i.records, i.used, i.lastSeq, i.tail)
+  | .err _ => none
+
+def scanFault : ScanRes → Nat
+  | .ok _ => 0
+  | .err .badMagic => 1
+  | .err .badSequence => 2
+  | .err .checksum => 3
+  | .err .visit => 4
+  | .err .badHeader => 5
+  | .err .other => 6
+
+def openView : OpenRes → Option (Nat × Nat × Nat × Bool)
+  | .ok next used bytes => some (next, used, bytes.length, bytes.all (fun b => b == 0))
+  | .err _ => none
+
+def openFault : OpenRes → Nat
+  | .ok _ _ _ => 0
+  | .err .badMagic => 1
+  | .err .badSequence => 2
+  | .err .checksum => 3
+  | .err .visit => 4
+  | .err .badHeader => 5
+  | .err .other => 6
+
+#eval classify crcAll []
+#eval classify crcAll [0, 0, 0]
+#eval classify crcAll (List.replicate 40 0)
+#eval classify crcAll [1, 0, 0]
+#eval classify crcAll (1 :: List.replicate 39 0)
+#eval classify crcAll (recBytes 1 16 2)
+#eval classify crcBad (recBytes 1 16 2)
+#eval scanView (scanAux crcAll (fun _ => true) 0 0 none (List.replicate 40 0))
+#eval scanView (scanAux crcAll (fun _ => true) 0 0 none [1, 0, 0])
+#eval scanFault (scanAux crcAll (fun _ => true) 0 0 none (1 :: List.replicate 39 0))
+#eval scanView (scanAux crcAll (fun _ => true) 0 0 none (recBytes 1 16 2 ++ List.replicate 8 0))
+#eval scanView (scanAux crcAll (fun _ => true) 0 0 none ((recBytes 1 16 2).take 50))
+#eval scanView (scanAux crcBad (fun _ => true) 0 0 none (recBytes 1 16 2))
+#eval scanFault (scanAux crcBad (fun _ => true) 0 0 none (recBytes 1 16 2 ++ [1] ++ List.replicate 7 0))
+#eval scanFault (scanAux crcAll (fun _ => true) 0 0 none (recBytes 2 16 2 ++ recBytes 1 16 2))
+#eval openFault (openModel crcAll 20 (List.replicate 20 0))
+#eval openFault (openModel crcAll 100 [])
+#eval openView (openModel crcAll 100 (List.replicate 40 0 ++ recBytes 1 16 2 ++ List.replicate 4 0))
+#eval openView (openModel crcBad 100 (List.replicate 40 0 ++ (recBytes 1 16 2).take 46 ++ List.replicate 14 0))
+#eval openFault (openModel crcBad 100 (List.replicate 40 0 ++ recBytes 1 16 2 ++ [1] ++ List.replicate 3 0))
+#eval zeroFrom [1, 2, 3, 4] 2
+#eval allZero ((zeroFrom [1, 2, 3] 1).drop 1)
