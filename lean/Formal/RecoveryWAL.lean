@@ -4376,5 +4376,877 @@ theorem admitSlots_foldl_full (s : Slots) (id : ReqId) (ids : List ReqId) (epoch
   rw [admitSlots_table_full s id epoch hmiss hfull]
   exact foldl_bind_none ids (fun i s => admitSlots s i epoch)
 
+
+/-! ## Wave 7: the physical acknowledgment table and numeric limits
+
+    Waves 3–6 modelled the acknowledgment watermarks twice: as an unbounded
+    functional `AckTable` (`scanAcks`/`applyAck`) and as the host's fixed
+    `[(u64, u64); MAX_ACKNOWLEDGED_CLIENTS]` slot array (`recordAck`).  This
+    wave proves the two never drift, then closes the numeric edges the host
+    handles explicitly: a saturated `u64` resume watermark, `checked_add`
+    exhaustion when appending a sequence, and the u32 epoch floor in `open`.
+
+    The slot table agrees with the functional table on every successful
+    `recordAck`; when the slot table fails, either the functional table fails
+    for the same reason or the 16-slot table is full.  Recovery over the
+    slot array therefore refines `scanAcks`, and a full table is a real
+    `TableFull`, never a silent overwrite. -/
+
+/-! ### Cookie lookup and slot writes -/
+
+def maxAcknowledgedClients : Nat := 16
+
+def emptyAckSlots : AckSlots := List.replicate maxAcknowledgedClients (0, 0)
+
+def slotCookie : AckSlots → Nat → Nat
+  | [], _ => 0
+  | (c, _) :: _, 0 => c
+  | _ :: rest, n + 1 => slotCookie rest n
+
+theorem findCookie_lt (s : AckSlots) (c i : Nat) (h : findCookie s c = some i) :
+    i < s.length := by
+  induction s generalizing i with
+  | nil => simp [findCookie] at h
+  | cons x rest ih =>
+      obtain ⟨xc, xv⟩ := x
+      simp only [findCookie] at h
+      split at h
+      · simp only [Option.some.injEq] at h
+        subst h
+        simp
+      · rename_i hxc
+        cases hrec : findCookie rest c with
+        | none => simp [hrec] at h
+        | some k =>
+            simp only [hrec, Option.map, Option.some.injEq] at h
+            subst h
+            have := ih k hrec
+            simp only [List.length_cons]
+            omega
+
+theorem findCookie_spec (s : AckSlots) (c i : Nat) (h : findCookie s c = some i) :
+    slotCookie s i = c ∧ ∀ j, j < i → slotCookie s j ≠ c := by
+  induction s generalizing i with
+  | nil => simp [findCookie] at h
+  | cons x rest ih =>
+      obtain ⟨xc, xv⟩ := x
+      simp only [findCookie] at h
+      split at h
+      · rename_i hxc
+        simp only [Option.some.injEq] at h
+        subst h
+        constructor
+        · exact hxc
+        · intro j hj
+          omega
+      · rename_i hxc
+        cases hrec : findCookie rest c with
+        | none => simp [hrec] at h
+        | some k =>
+            simp only [hrec, Option.map, Option.some.injEq] at h
+            subst h
+            obtain ⟨hspec, hprev⟩ := ih k hrec
+            constructor
+            · simpa [slotCookie] using hspec
+            · intro j hj
+              cases j with
+              | zero => simpa [slotCookie] using hxc
+              | succ j' =>
+                  have hj' : j' < k := by omega
+                  simpa [slotCookie] using hprev j' hj'
+
+theorem findCookie_none_spec (s : AckSlots) (c : Nat) (h : findCookie s c = none) :
+    ∀ j, j < s.length → slotCookie s j ≠ c := by
+  induction s with
+  | nil => intro j hj; simp at hj
+  | cons x rest ih =>
+      obtain ⟨xc, xv⟩ := x
+      intro j hj
+      cases j with
+      | zero =>
+          simp only [findCookie] at h
+          split at h
+          · simp at h
+          · rename_i hxc
+            simpa [slotCookie] using hxc
+      | succ j' =>
+          have hj' : j' < rest.length := by simpa using hj
+          simp only [findCookie] at h
+          split at h
+          · simp at h
+          · rename_i hxc
+            cases hrec : findCookie rest c with
+            | none =>
+                have hspec := ih hrec
+                simpa [slotCookie] using hspec j' hj'
+            | some k => simp [hrec] at h
+
+theorem slotCookie_setSlot_same (s : AckSlots) (i : Nat) (v : Nat × Nat)
+    (h : i < s.length) : slotCookie (setSlot s i v) i = v.1 := by
+  induction s generalizing i with
+  | nil => simp at h
+  | cons x rest ih =>
+      cases i with
+      | zero => rfl
+      | succ i' =>
+          have hi' : i' < rest.length := by simpa using h
+          simpa [setSlot, slotCookie] using ih i' hi'
+
+theorem slotCookie_setSlot_other (s : AckSlots) (i : Nat) (v : Nat × Nat) (j : Nat)
+    (h : j ≠ i) : slotCookie (setSlot s i v) j = slotCookie s j := by
+  induction s generalizing i j with
+  | nil => simp [setSlot, slotCookie]
+  | cons x rest ih =>
+      cases i with
+      | zero =>
+          cases j with
+          | zero => exact absurd rfl h
+          | succ j' => simp [setSlot, slotCookie]
+      | succ i' =>
+          cases j with
+          | zero => simp [setSlot, slotCookie]
+          | succ j' =>
+              have hj' : j' ≠ i' := by omega
+              simpa [setSlot, slotCookie] using ih i' j' hj'
+
+theorem slotValue_setSlot_same (s : AckSlots) (i : Nat) (v : Nat × Nat)
+    (h : i < s.length) : slotValue (setSlot s i v) i = v.2 := by
+  induction s generalizing i with
+  | nil => simp at h
+  | cons x rest ih =>
+      cases i with
+      | zero => rfl
+      | succ i' =>
+          have hi' : i' < rest.length := by simpa using h
+          simpa [setSlot, slotValue] using ih i' hi'
+
+theorem slotValue_setSlot_other (s : AckSlots) (i : Nat) (v : Nat × Nat) (j : Nat)
+    (h : j ≠ i) : slotValue (setSlot s i v) j = slotValue s j := by
+  induction s generalizing i j with
+  | nil => simp [setSlot, slotValue]
+  | cons x rest ih =>
+      cases i with
+      | zero =>
+          cases j with
+          | zero => exact absurd rfl h
+          | succ j' => simp [setSlot, slotValue]
+      | succ i' =>
+          cases j with
+          | zero => simp [setSlot, slotValue]
+          | succ j' =>
+              have hj' : j' ≠ i' := by omega
+              simpa [setSlot, slotValue] using ih i' j' hj'
+
+theorem findCookie_replicate_zero (n : Nat) (c : Nat) (hc : c ≠ 0) :
+    findCookie (List.replicate n (0, 0)) c = none := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+      simp [List.replicate, findCookie, ih]
+      omega
+
+theorem findCookie_setSlot_new (s : AckSlots) (i : Nat) (c n : Nat)
+    (hempty : findCookie s 0 = some i) (hnew : findCookie s c = none) (_hc : c ≠ 0) :
+    findCookie (setSlot s i (c, n)) c = some i := by
+  induction s generalizing i with
+  | nil => cases hempty
+  | cons x rest ih =>
+      obtain ⟨xc, xv⟩ := x
+      cases i with
+      | zero =>
+          simp only [setSlot, findCookie, ite_true]
+      | succ i' =>
+          have hxc : xc ≠ 0 := by
+            intro h0
+            rw [h0] at hempty
+            simp only [findCookie, ite_true, Option.some.injEq] at hempty
+            omega
+          have hrec : findCookie rest 0 = some i' := by
+            simp only [findCookie, ite_eq_right hxc] at hempty
+            cases h : findCookie rest 0 with
+            | none =>
+                simp only [h, Option.map] at hempty
+                cases hempty
+            | some j =>
+                simp only [h, Option.map, Option.some.injEq] at hempty
+                have hji : j = i' := by omega
+                rw [hji] at h ⊢
+          have hxc' : xc ≠ c := by
+            have hnc := findCookie_none_spec (⟨xc, xv⟩ :: rest) c hnew 0
+              (by simp only [List.length_cons]; omega)
+            simpa only [slotCookie] using hnc
+          have hnew' : findCookie rest c = none := by
+            simp only [findCookie, ite_eq_right hxc'] at hnew
+            cases h : findCookie rest c with
+            | none => rfl
+            | some j =>
+                simp only [h, Option.map] at hnew
+                cases hnew
+          have hih := ih i' hrec hnew'
+          rw [setSlot, findCookie, ite_eq_right hxc']
+          simp only [hih, Option.map]
+
+theorem findCookie_setSlot_same (s : AckSlots) (i : Nat) (c n : Nat)
+    (hfind : findCookie s c = some i) :
+    findCookie (setSlot s i (c, n)) c = some i := by
+  induction s generalizing i with
+  | nil => cases hfind
+  | cons x rest ih =>
+      obtain ⟨xc, xv⟩ := x
+      cases i with
+      | zero =>
+          simp only [setSlot, findCookie, ite_true]
+      | succ i' =>
+          have hxc : xc ≠ c := by
+            intro hc'
+            rw [hc'] at hfind
+            simp only [findCookie, ite_true, Option.some.injEq] at hfind
+            omega
+          have hrec : findCookie rest c = some i' := by
+            simp only [findCookie, ite_eq_right hxc] at hfind
+            cases h : findCookie rest c with
+            | none =>
+                simp only [h, Option.map] at hfind
+                cases hfind
+            | some j =>
+                simp only [h, Option.map, Option.some.injEq] at hfind
+                have hji : j = i' := by omega
+                rw [hji] at h ⊢
+          have hih := ih i' hrec
+          rw [setSlot, findCookie, ite_eq_right hxc]
+          simp only [hih, Option.map]
+
+theorem findCookie_setSlot_other (s : AckSlots) (i : Nat) (c n d : Nat)
+    (hold : slotCookie s i = 0 ∨ slotCookie s i = c)
+    (hd0 : d ≠ 0) (hdc : d ≠ c) :
+    findCookie (setSlot s i (c, n)) d = findCookie s d := by
+  induction s generalizing i with
+  | nil => simp [setSlot, findCookie]
+  | cons x rest ih =>
+      obtain ⟨xc, xv⟩ := x
+      cases i with
+      | zero =>
+          have hxc : xc ≠ d := by
+            intro hxd
+            rcases hold with h | h
+            · exact hd0 (hxd.symm.trans h)
+            · exact hdc (hxd.symm.trans h)
+          have hcd : c ≠ d := fun h => hdc h.symm
+          simp [setSlot, findCookie, hxc, hcd]
+      | succ i' =>
+          have hold' : slotCookie rest i' = 0 ∨ slotCookie rest i' = c := by
+            simpa [slotCookie] using hold
+          have hrec := ih i' hold'
+          by_cases hxd : xc = d
+          · simp [setSlot, findCookie, hxd]
+          · simp [setSlot, findCookie, hxd, hrec]
+
+
+/-! ### The slot table versus the functional table -/
+
+def ackOfSlots (s : AckSlots) : AckTable :=
+  fun c =>
+    if c = 0 then 0
+    else
+      match findCookie s c with
+      | some i => slotValue s i
+      | none => 0
+
+theorem ackOfSlots_zero (s : AckSlots) : ackOfSlots s 0 = 0 := by
+  unfold ackOfSlots
+  simp
+
+theorem ackOfSlots_of_find_some (s : AckSlots) (c i : Nat)
+    (hc : c ≠ 0) (h : findCookie s c = some i) :
+    ackOfSlots s c = slotValue s i := by
+  unfold ackOfSlots
+  rw [ite_eq_right hc, h]
+
+theorem ackOfSlots_of_find_none (s : AckSlots) (c : Nat)
+    (hc : c ≠ 0) (h : findCookie s c = none) :
+    ackOfSlots s c = 0 := by
+  unfold ackOfSlots
+  rw [ite_eq_right hc, h]
+
+theorem ackOfSlots_setSlot_same (s : AckSlots) (i c n : Nat)
+    (hfind : findCookie s c = some i) (hc : c ≠ 0) :
+    ackOfSlots (setSlot s i (c, n)) c = n := by
+  unfold ackOfSlots
+  rw [ite_eq_right hc, findCookie_setSlot_same s i c n hfind]
+  exact slotValue_setSlot_same s i (c, n) (findCookie_lt s c i hfind)
+
+theorem ackOfSlots_setSlot_fresh (s : AckSlots) (i c n : Nat)
+    (hempty : findCookie s 0 = some i) (hmissing : findCookie s c = none)
+    (hc : c ≠ 0) :
+    ackOfSlots (setSlot s i (c, n)) c = n := by
+  unfold ackOfSlots
+  rw [ite_eq_right hc, findCookie_setSlot_new s i c n hempty hmissing hc]
+  exact slotValue_setSlot_same s i (c, n) (findCookie_lt s 0 i hempty)
+
+theorem ackOfSlots_setSlot_other (s : AckSlots) (i c n d : Nat)
+    (hold : slotCookie s i = 0 ∨ slotCookie s i = c)
+    (hd0 : d ≠ 0) (hdc : d ≠ c) :
+    ackOfSlots (setSlot s i (c, n)) d = ackOfSlots s d := by
+  unfold ackOfSlots
+  rw [ite_eq_right hd0, ite_eq_right hd0]
+  rw [findCookie_setSlot_other s i c n d hold hd0 hdc]
+  cases hf : findCookie s d with
+  | none => rfl
+  | some j =>
+      have hjne : j ≠ i := by
+        intro hji
+        rw [hji] at hf
+        have hspec := (findCookie_spec s d i hf).1
+        rcases hold with h | h <;> omega
+      change slotValue (setSlot s i (c, n)) j = slotValue s j
+      rw [slotValue_setSlot_other s i (c, n) j hjne]
+
+theorem recordAck_shape (s s' : AckSlots) (c n : Nat)
+    (h : recordAck s c n = some s') :
+    c ≠ 0 ∧ n ≠ 0 ∧
+      ((∃ i, findCookie s c = some i ∧ slotValue s i ≤ n ∧ s' = setSlot s i (c, n)) ∨
+       (findCookie s c = none ∧ ∃ i, findCookie s 0 = some i ∧ s' = setSlot s i (c, n))) := by
+  unfold recordAck at h
+  by_cases hz : c = 0 ∨ n = 0
+  · simp [hz] at h
+  · have hc : c ≠ 0 := fun hc => hz (Or.inl hc)
+    have hn : n ≠ 0 := fun hn => hz (Or.inr hn)
+    rw [ite_eq_right hz] at h
+    cases hfc : findCookie s c with
+    | some i =>
+        simp only [hfc] at h
+        by_cases hlt : n < slotValue s i
+        · simp [hlt] at h
+        · simp only [hlt, ↓reduceIte] at h
+          injection h with hs'
+          subst hs'
+          exact ⟨hc, hn, Or.inl ⟨i, rfl, Nat.le_of_not_gt hlt, rfl⟩⟩
+    | none =>
+        simp only [hfc] at h
+        cases hf0 : findCookie s 0 with
+        | none => simp [hf0] at h
+        | some i =>
+            simp only [hf0] at h
+            injection h with hs'
+            subst hs'
+            exact ⟨hc, hn, Or.inr ⟨rfl, i, rfl, rfl⟩⟩
+
+theorem recordAck_agrees (s s' : AckSlots) (c n : Nat)
+    (h : recordAck s c n = some s') :
+    applyAck (ackOfSlots s) c n = some (ackOfSlots s') := by
+  obtain ⟨hc, hn, hshape⟩ := recordAck_shape s s' c n h
+  have hz : ¬ (c = 0 ∨ n = 0) := fun hz => hz.elim hc hn
+  unfold applyAck
+  rw [ite_eq_right hz]
+  cases hshape with
+  | inl hsome =>
+      obtain ⟨i, hfind, hle, hs'⟩ := hsome
+      subst hs'
+      have ha : ackOfSlots s c = slotValue s i := ackOfSlots_of_find_some s c i hc hfind
+      unfold raiseAck
+      rw [ite_eq_right (by rw [ha]; omega)]
+      simp only [Option.some.injEq]
+      funext d
+      by_cases hdc : d = c
+      · rw [hdc, ite_eq_left rfl]
+        exact (ackOfSlots_setSlot_same s i c n hfind hc).symm
+      · rw [ite_eq_right hdc]
+        by_cases hd0 : d = 0
+        · rw [hd0, ackOfSlots_zero s, ackOfSlots_zero (setSlot s i (c, n))]
+        · exact (ackOfSlots_setSlot_other s i c n d
+            (Or.inr (findCookie_spec s c i hfind).1) hd0 hdc).symm
+  | inr hfresh =>
+      obtain ⟨hfc, i, hf0, hs'⟩ := hfresh
+      subst hs'
+      have ha : ackOfSlots s c = 0 := ackOfSlots_of_find_none s c hc hfc
+      unfold raiseAck
+      rw [ite_eq_right (by rw [ha]; omega)]
+      simp only [Option.some.injEq]
+      funext d
+      by_cases hdc : d = c
+      · rw [hdc, ite_eq_left rfl]
+        exact (ackOfSlots_setSlot_fresh s i c n hf0 hfc hc).symm
+      · rw [ite_eq_right hdc]
+        by_cases hd0 : d = 0
+        · rw [hd0, ackOfSlots_zero s, ackOfSlots_zero (setSlot s i (c, n))]
+        · exact (ackOfSlots_setSlot_other s i c n d
+            (Or.inl (findCookie_spec s 0 i hf0).1) hd0 hdc).symm
+
+theorem recordAck_none_functional_or_full (s : AckSlots) (c n : Nat)
+    (h : recordAck s c n = none) :
+    applyAck (ackOfSlots s) c n = none ∨
+      (findCookie s c = none ∧ findCookie s 0 = none) := by
+  unfold recordAck at h
+  by_cases hz : c = 0 ∨ n = 0
+  · left
+    unfold applyAck
+    rw [ite_eq_left hz]
+  · have hc : c ≠ 0 := fun hc => hz (Or.inl hc)
+    rw [ite_eq_right hz] at h
+    cases hfc : findCookie s c with
+    | some i =>
+        simp only [hfc] at h
+        by_cases hlt : n < slotValue s i
+        · left
+          unfold applyAck
+          rw [ite_eq_right hz]
+          have ha : ackOfSlots s c = slotValue s i := ackOfSlots_of_find_some s c i hc hfc
+          unfold raiseAck
+          rw [ite_eq_left (by rw [ha]; exact hlt)]
+        · simp [hlt] at h
+    | none =>
+        simp only [hfc] at h
+        cases hf0 : findCookie s 0 with
+        | none => exact Or.inr ⟨rfl, rfl⟩
+        | some i => simp [hf0] at h
+
+theorem recordAck_nondec (s s' : AckSlots) (c n : Nat)
+    (h : recordAck s c n = some s') :
+    ∀ d, ackOfSlots s d ≤ ackOfSlots s' d := by
+  obtain ⟨hc, hn, hshape⟩ := recordAck_shape s s' c n h
+  intro d
+  by_cases hd0 : d = 0
+  · rw [hd0, ackOfSlots_zero s, ackOfSlots_zero s']
+    exact Nat.zero_le _
+  by_cases hdc : d = c
+  · rw [hdc]
+    cases hshape with
+    | inl hsome =>
+        obtain ⟨i, hfind, hle, hs'⟩ := hsome
+        subst hs'
+        rw [ackOfSlots_setSlot_same s i c n hfind hc]
+        exact Nat.le_trans (Nat.le_of_eq (ackOfSlots_of_find_some s c i hc hfind)) hle
+    | inr hfresh =>
+        obtain ⟨hfc, i, hf0, hs'⟩ := hfresh
+        subst hs'
+        rw [ackOfSlots_setSlot_fresh s i c n hf0 hfc hc]
+        exact Nat.le_trans (Nat.le_of_eq (ackOfSlots_of_find_none s c hc hfc)) (Nat.zero_le n)
+  · cases hshape with
+    | inl hsome =>
+        obtain ⟨i, hfind, hle, hs'⟩ := hsome
+        subst hs'
+        rw [ackOfSlots_setSlot_other s i c n d
+          (Or.inr (findCookie_spec s c i hfind).1) hd0 hdc]
+        exact Nat.le_refl _
+    | inr hfresh =>
+        obtain ⟨hfc, i, hf0, hs'⟩ := hfresh
+        subst hs'
+        rw [ackOfSlots_setSlot_other s i c n d
+          (Or.inl (findCookie_spec s 0 i hf0).1) hd0 hdc]
+        exact Nat.le_refl _
+
+theorem recordAck_existing_slot_stable (s s' : AckSlots) (c n i : Nat)
+    (hfind : findCookie s c = some i) (h : recordAck s c n = some s') :
+    findCookie s' c = some i := by
+  obtain ⟨hc, hn, hshape⟩ := recordAck_shape s s' c n h
+  cases hshape with
+  | inl hsome =>
+      obtain ⟨j, hfj, hle, hs'⟩ := hsome
+      subst hs'
+      have hji : j = i := by
+        have h' := hfj.symm.trans hfind
+        exact Option.some.inj h'
+      subst j
+      exact findCookie_setSlot_same s i c n hfind
+  | inr hfresh =>
+      obtain ⟨hfc, _, _⟩ := hfresh
+      rw [hfc] at hfind
+      cases hfind
+
+theorem recordAck_fresh_first_empty (s s' : AckSlots) (c n i : Nat)
+    (hfind : findCookie s c = none) (hempty : findCookie s 0 = some i)
+    (h : recordAck s c n = some s') :
+    findCookie s' c = some i ∧ slotValue s' i = n := by
+  obtain ⟨hc, hn, hshape⟩ := recordAck_shape s s' c n h
+  cases hshape with
+  | inl hsome =>
+      obtain ⟨j, hfj, _, _⟩ := hsome
+      rw [hfind] at hfj
+      cases hfj
+  | inr hfresh =>
+      obtain ⟨hfc, j, hf0, hs'⟩ := hfresh
+      subst hs'
+      have hji : j = i := Option.some.inj (hf0.symm.trans hempty)
+      subst j
+      exact ⟨findCookie_setSlot_new s i c n hempty hfc hc,
+        slotValue_setSlot_same s i (c, n) (findCookie_lt s 0 i hempty)⟩
+
+theorem recordAck_keeps_other_values (s s' : AckSlots) (c n d : Nat)
+    (hd0 : d ≠ 0) (hdc : d ≠ c) (h : recordAck s c n = some s') :
+    ackOfSlots s' d = ackOfSlots s d := by
+  obtain ⟨hc, hn, hshape⟩ := recordAck_shape s s' c n h
+  cases hshape with
+  | inl hsome =>
+      obtain ⟨i, hfind, hle, hs'⟩ := hsome
+      subst hs'
+      exact ackOfSlots_setSlot_other s i c n d
+        (Or.inr (findCookie_spec s c i hfind).1) hd0 hdc
+  | inr hfresh =>
+      obtain ⟨hfc, i, hf0, hs'⟩ := hfresh
+      subst hs'
+      exact ackOfSlots_setSlot_other s i c n d
+        (Or.inl (findCookie_spec s 0 i hf0).1) hd0 hdc
+
+theorem recordAck_keeps_cookie_present (s s' : AckSlots) (c n d : Nat)
+    (hd0 : d ≠ 0) (hdc : d ≠ c) (hpres : ∃ j, findCookie s d = some j)
+    (h : recordAck s c n = some s') :
+    ∃ j, findCookie s' d = some j := by
+  obtain ⟨j, hfj⟩ := hpres
+  obtain ⟨hc, hn, hshape⟩ := recordAck_shape s s' c n h
+  cases hshape with
+  | inl hsome =>
+      obtain ⟨i, hfind, hle, hs'⟩ := hsome
+      subst hs'
+      exact ⟨j, by
+        rw [findCookie_setSlot_other s i c n d
+          (Or.inr (findCookie_spec s c i hfind).1) hd0 hdc]
+        exact hfj⟩
+  | inr hfresh =>
+      obtain ⟨hfc, i, hf0, hs'⟩ := hfresh
+      subst hs'
+      exact ⟨j, by
+        rw [findCookie_setSlot_other s i c n d
+          (Or.inl (findCookie_spec s 0 i hf0).1) hd0 hdc]
+        exact hfj⟩
+
+theorem recordAck_full_general (s : AckSlots) (c n : Nat)
+    (hmissing : findCookie s c = none) (hfull : findCookie s 0 = none) :
+    recordAck s c n = none := by
+  unfold recordAck
+  by_cases hz : c = 0 ∨ n = 0
+  · simp [hz]
+  · rw [ite_eq_right hz, hmissing, hfull]
+
+theorem emptyAckSlots_length : emptyAckSlots.length = maxAcknowledgedClients := by
+  simp [emptyAckSlots]
+
+theorem ackOfSlots_empty (c : Nat) : ackOfSlots emptyAckSlots c = 0 := by
+  unfold ackOfSlots
+  by_cases hc : c = 0
+  · simp [hc]
+  · rw [ite_eq_right hc]
+    unfold emptyAckSlots
+    rw [findCookie_replicate_zero maxAcknowledgedClients c hc]
+
+/-! ## Waves 7: the bounded acknowledgment table and numeric limits -/
+
+/-! ### Replay over the acknowledgment slot table -/
+
+def applyAcks : AckTable → List (Nat × Nat) → Option AckTable
+  | a, [] => some a
+  | a, op :: rest =>
+      match applyAck a op.1 op.2 with
+      | none => none
+      | some a' => applyAcks a' rest
+
+def foldRecordAck : Option AckSlots → List (Nat × Nat) → Option AckSlots
+  | none, _ => none
+  | some s, [] => some s
+  | some s, op :: rest =>
+      match recordAck s op.1 op.2 with
+      | none => none
+      | some s' => foldRecordAck (some s') rest
+
+def ackOps : Log → List (Nat × Nat)
+  | [] => []
+  | r :: rest =>
+      match r.kind with
+      | Kind.ack cookie nextSeq => (cookie, nextSeq) :: ackOps rest
+      | _ => ackOps rest
+
+theorem foldRecordAck_agrees (s s' : AckSlots) (ops : List (Nat × Nat))
+    (h : foldRecordAck (some s) ops = some s') :
+    applyAcks (ackOfSlots s) ops = some (ackOfSlots s') := by
+  induction ops generalizing s with
+  | nil =>
+      simp only [foldRecordAck, Option.some.injEq] at h
+      subst h
+      rfl
+  | cons op rest ih =>
+      obtain ⟨c, n⟩ := op
+      simp only [foldRecordAck] at h
+      cases hr : recordAck s c n with
+      | none => simp [hr] at h
+      | some s1 =>
+          simp only [hr] at h
+          have hstep := recordAck_agrees s s1 c n hr
+          simp only [applyAcks]
+          rw [hstep]
+          exact ih s1 h
+
+theorem foldRecordAck_none_of_applyAcks_none (s : AckSlots) (ops : List (Nat × Nat))
+    (h : applyAcks (ackOfSlots s) ops = none) :
+    foldRecordAck (some s) ops = none := by
+  induction ops generalizing s with
+  | nil => simp [applyAcks] at h
+  | cons op rest ih =>
+      obtain ⟨c, n⟩ := op
+      simp only [applyAcks] at h
+      cases hr : recordAck s c n with
+      | none => simp [foldRecordAck, hr]
+      | some s1 =>
+          have hstep := recordAck_agrees s s1 c n hr
+          have h' : applyAcks (ackOfSlots s1) rest = none := by
+            simpa [hstep] using h
+          simp only [foldRecordAck, hr]
+          exact ih s1 h'
+
+theorem scanAcksStep_none (r : Record) : scanAcksStep none r = none := rfl
+
+theorem foldl_scanAcksStep_none (log : Log) :
+    log.foldl scanAcksStep none = none := by
+  induction log with
+  | nil => rfl
+  | cons r rest ih =>
+      simp only [List.foldl_cons, scanAcksStep_none]
+      exact ih
+
+theorem foldl_scanAcksStep_applyAcks (log : Log) (acc : Option AckTable) :
+    log.foldl scanAcksStep acc =
+      acc.bind (fun a => applyAcks a (ackOps log)) := by
+  induction log generalizing acc with
+  | nil => simp [ackOps, applyAcks]
+  | cons r rest ih =>
+      simp only [List.foldl_cons]
+      cases hk : r.kind with
+      | launch p n =>
+          simp only [ackOps, hk, scanAcksStep]
+          cases acc with
+          | none => exact foldl_scanAcksStep_none rest
+          | some a => simpa using ih (some a)
+      | admit op argHash =>
+          simp only [ackOps, hk, scanAcksStep]
+          cases acc with
+          | none => exact foldl_scanAcksStep_none rest
+          | some a => simpa using ih (some a)
+      | effect payload =>
+          simp only [ackOps, hk, scanAcksStep]
+          cases acc with
+          | none => exact foldl_scanAcksStep_none rest
+          | some a => simpa using ih (some a)
+      | result status value =>
+          simp only [ackOps, hk, scanAcksStep]
+          cases acc with
+          | none => exact foldl_scanAcksStep_none rest
+          | some a => simpa using ih (some a)
+      | unknown status =>
+          simp only [ackOps, hk, scanAcksStep]
+          cases acc with
+          | none => exact foldl_scanAcksStep_none rest
+          | some a => simpa using ih (some a)
+      | ack cookie nextSeq =>
+          simp only [ackOps, hk, scanAcksStep]
+          cases acc with
+          | none => exact foldl_scanAcksStep_none rest
+          | some a =>
+              cases ha : applyAck a cookie nextSeq with
+              | none =>
+                  simp [Option.bind, applyAcks, ha, foldl_scanAcksStep_none]
+              | some a' =>
+                  simp only [Option.bind, applyAcks, ha]
+                  exact ih (some a')
+
+theorem scanAcks_eq_applyAcks (log : Log) :
+    scanAcks log = applyAcks recoverAck (ackOps log) := by
+  unfold scanAcks
+  have h := foldl_scanAcksStep_applyAcks log (some recoverAck)
+  simpa [Option.bind] using h
+
+theorem ackOfSlots_empty_recover : ackOfSlots emptyAckSlots = recoverAck := by
+  funext c
+  simp [recoverAck, ackOfSlots_empty]
+
+theorem scanAcks_agrees_slots (log : Log) (s' : AckSlots)
+    (hs : foldRecordAck (some emptyAckSlots) (ackOps log) = some s') :
+    scanAcks log = some (ackOfSlots s') := by
+  rw [scanAcks_eq_applyAcks, ← ackOfSlots_empty_recover]
+  exact foldRecordAck_agrees emptyAckSlots s' (ackOps log) hs
+
+/-! ### Saturated resume watermark -/
+
+def u32Max : Nat := 2 ^ 32 - 1
+def u64Max : Nat := 2 ^ 64 - 1
+
+def satNext (s : Nat) : Nat := min (s + 1) u64Max
+
+theorem satNext_ge (s : Nat) (h : s ≤ u64Max) : s ≤ satNext s := by
+  unfold satNext
+  omega
+
+theorem satNext_gt (s : Nat) (h : s < u64Max) : s < satNext s := by
+  unfold satNext
+  omega
+
+theorem satNext_bounded (s : Nat) : satNext s ≤ u64Max := by
+  unfold satNext
+  exact Nat.min_le_right _ _
+
+theorem satNext_at_max : satNext u64Max = u64Max := by
+  unfold satNext
+  omega
+
+theorem satNext_never_zero (s : Nat) : 0 < satNext s := by
+  unfold satNext
+  have hu : 0 < u64Max := by decide
+  omega
+
+def resumeWatermarkSat (t : Table) (a : AckTable) (cookie : Nat) : Nat :=
+  max (satNext (maxSeq t cookie)) (max (a cookie) 1)
+
+theorem resumeWatermarkSat_ge_ack (t : Table) (a : AckTable) (cookie : Nat) :
+    a cookie ≤ resumeWatermarkSat t a cookie := by
+  unfold resumeWatermarkSat
+  omega
+
+theorem resumeWatermarkSat_at_least_one (t : Table) (a : AckTable) (cookie : Nat) :
+    1 ≤ resumeWatermarkSat t a cookie := by
+  unfold resumeWatermarkSat
+  omega
+
+theorem resumeWatermarkSat_ge_maxSeq (t : Table) (a : AckTable) (cookie : Nat)
+    (h : maxSeq t cookie ≤ u64Max) :
+    maxSeq t cookie ≤ resumeWatermarkSat t a cookie := by
+  unfold resumeWatermarkSat
+  exact Nat.le_trans (satNext_ge (maxSeq t cookie) h) (Nat.le_max_left _ _)
+
+theorem resumeWatermarkSat_gt_admitted (t : Table) (a : AckTable) (id : ReqId)
+    (e : Entry) (h : (id, e) ∈ t) (hmax : maxSeq t id.cookie < u64Max) :
+    id.seq < resumeWatermarkSat t a id.cookie := by
+  have hle : id.seq ≤ maxSeq t id.cookie := maxSeq_ge_mem t id.cookie id e h rfl
+  have hlt : id.seq < satNext (maxSeq t id.cookie) := by
+    have hrise := satNext_gt (maxSeq t id.cookie) hmax
+    omega
+  exact Nat.lt_of_lt_of_le hlt (Nat.le_max_left _ _)
+
+theorem resumeWatermarkSat_bounded (t : Table) (a : AckTable) (cookie : Nat)
+    (ha : a cookie ≤ u64Max) :
+    resumeWatermarkSat t a cookie ≤ u64Max := by
+  unfold resumeWatermarkSat
+  have hsat := satNext_bounded (maxSeq t cookie)
+  have hone : 1 ≤ u64Max := by decide
+  omega
+
+theorem resumeWatermarkSat_at_exhaustion (t : Table) (a : AckTable) (cookie : Nat)
+    (h : u64Max ≤ maxSeq t cookie) :
+    resumeWatermarkSat t a cookie = max u64Max (max (a cookie) 1) := by
+  unfold resumeWatermarkSat
+  have hsat : satNext (maxSeq t cookie) = u64Max := by
+    unfold satNext
+    exact Nat.min_eq_right (by omega)
+  rw [hsat]
+
+/-! ### Append sequence exhaustion -/
+
+def appendSeq (last : Option Nat) : Option Nat :=
+  match last with
+  | none => some 1
+  | some s => if s < u64Max then some (s + 1) else none
+
+theorem appendSeq_none_at_max : appendSeq (some u64Max) = none := by
+  simp [appendSeq]
+
+theorem appendSeq_some_gt (s n : Nat) (h : appendSeq (some s) = some n) : s < n := by
+  change (if s < u64Max then some (s + 1) else none) = some n at h
+  by_cases hs : s < u64Max
+  · rw [ite_eq_left hs] at h
+    injection h with hn
+    omega
+  · rw [ite_eq_right hs] at h
+    cases h
+
+theorem appendSeq_some_le (s n : Nat) (h : appendSeq (some s) = some n) : n ≤ u64Max := by
+  change (if s < u64Max then some (s + 1) else none) = some n at h
+  by_cases hs : s < u64Max
+  · rw [ite_eq_left hs] at h
+    injection h with hn
+    omega
+  · rw [ite_eq_right hs] at h
+    cases h
+
+theorem appendSeq_none_iff (s : Nat) :
+    appendSeq (some s) = none ↔ u64Max ≤ s := by
+  change (if s < u64Max then some (s + 1) else none) = none ↔ u64Max ≤ s
+  by_cases hs : s < u64Max
+  · rw [ite_eq_left hs]
+    constructor
+    · intro h
+      cases h
+    · intro h
+      omega
+  · rw [ite_eq_right hs]
+    exact ⟨fun _ => Nat.le_of_not_gt hs, fun _ => rfl⟩
+
+/-! ### Checked instance epoch -/
+
+def publishEpochChecked (requested previous : Nat) : Option Nat :=
+  if previous < u32Max then some (publishEpoch requested previous) else none
+
+theorem publishEpochChecked_none_at_max (requested : Nat) :
+    publishEpochChecked requested u32Max = none := by
+  unfold publishEpochChecked
+  rw [ite_eq_right (by omega)]
+
+theorem publishEpochChecked_none_iff (requested previous : Nat) :
+    publishEpochChecked requested previous = none ↔ u32Max ≤ previous := by
+  unfold publishEpochChecked
+  by_cases h : previous < u32Max
+  · rw [ite_eq_left h]
+    constructor
+    · intro hn
+      cases hn
+    · intro hge
+      omega
+  · rw [ite_eq_right h]
+    exact ⟨fun _ => Nat.le_of_not_gt h, fun _ => rfl⟩
+
+theorem publishEpochChecked_some_gt (requested previous published : Nat)
+    (h : publishEpochChecked requested previous = some published) :
+    previous < published := by
+  unfold publishEpochChecked at h
+  by_cases hp : previous < u32Max
+  · rw [ite_eq_left hp] at h
+    injection h with hp'
+    subst hp'
+    exact publishEpoch_gt_previous requested previous
+  · rw [ite_eq_right hp] at h
+    cases h
+
+theorem publishEpochChecked_some_ge_requested (requested previous published : Nat)
+    (h : publishEpochChecked requested previous = some published) :
+    requested ≤ published := by
+  unfold publishEpochChecked at h
+  by_cases hp : previous < u32Max
+  · rw [ite_eq_left hp] at h
+    injection h with hp'
+    subst hp'
+    exact publishEpoch_ge_requested requested previous
+  · rw [ite_eq_right hp] at h
+    cases h
+
+theorem publishEpochChecked_never_reuses (requested previous published : Nat)
+    (h : publishEpochChecked requested previous = some published) :
+    published ≠ previous := by
+  have hgt := publishEpochChecked_some_gt requested previous published h
+  omega
+
+theorem publishEpochChecked_bounded (requested previous published : Nat)
+    (hreq : requested ≤ u32Max) (_hprev : previous ≤ u32Max)
+    (h : publishEpochChecked requested previous = some published) :
+    published ≤ u32Max := by
+  unfold publishEpochChecked at h
+  by_cases hp : previous < u32Max
+  · rw [ite_eq_left hp] at h
+    injection h with hp'
+    subst hp'
+    unfold publishEpoch
+    omega
+  · rw [ite_eq_right hp] at h
+    cases h
+
+theorem publishEpochChecked_eq (requested previous : Nat) (h : previous < u32Max) :
+    publishEpochChecked requested previous = some (publishEpoch requested previous) := by
+  unfold publishEpochChecked
+  rw [ite_eq_left h]
+
 end RecoveryWAL
 end Formal

@@ -4,8 +4,11 @@ import Formal.RecoveryWAL
 
     Wave 1: durable prefixes, crash points, replay dedup, epochs, effects.
     Wave 2: persisted `KIND_ACK` watermarks, compaction retired view, and the
-    `PWSW` two-slot switch control block.  Every named theorem is audited;
-    all dependencies are expected to be `propext`/`Quot.sound` or none. -/
+    `PWSW` two-slot switch control block.  Waves 3–7 extend the same audit:
+    two-bank control, multi-cookie keys, settlement fidelity, the physical
+    request slots, and (wave 7) the bounded acknowledgment slots plus the
+    saturated/checked numeric edges.  Every named theorem is audited; all
+    dependencies are expected to be `propext`/`Quot.sound` or none. -/
 
 open Formal.RecoveryWAL
 
@@ -479,3 +482,81 @@ def slotLog17 : Log := (List.range 17).map (fun i => admitRecord 1 ⟨9, i + 1�
 #eval lookupSlots (clearSlots (toSlots slotTable) 9 17) ⟨9, 1⟩
 -- an orphan Effect has no slot: replay fails closed.
 #eval ((orphanLog).foldl applySlotsStep (some (toSlots []))).isSome
+
+-- Wave 7: acknowledgment slot table, replay equivalence and numeric limits.
+#print axioms Formal.RecoveryWAL.findCookie_lt
+#print axioms Formal.RecoveryWAL.findCookie_spec
+#print axioms Formal.RecoveryWAL.findCookie_none_spec
+#print axioms Formal.RecoveryWAL.slotCookie_setSlot_same
+#print axioms Formal.RecoveryWAL.slotCookie_setSlot_other
+#print axioms Formal.RecoveryWAL.slotValue_setSlot_same
+#print axioms Formal.RecoveryWAL.slotValue_setSlot_other
+#print axioms Formal.RecoveryWAL.findCookie_replicate_zero
+#print axioms Formal.RecoveryWAL.findCookie_setSlot_new
+#print axioms Formal.RecoveryWAL.findCookie_setSlot_same
+#print axioms Formal.RecoveryWAL.findCookie_setSlot_other
+#print axioms Formal.RecoveryWAL.ackOfSlots_zero
+#print axioms Formal.RecoveryWAL.ackOfSlots_of_find_some
+#print axioms Formal.RecoveryWAL.ackOfSlots_of_find_none
+#print axioms Formal.RecoveryWAL.ackOfSlots_setSlot_same
+#print axioms Formal.RecoveryWAL.ackOfSlots_setSlot_fresh
+#print axioms Formal.RecoveryWAL.ackOfSlots_setSlot_other
+#print axioms Formal.RecoveryWAL.recordAck_shape
+#print axioms Formal.RecoveryWAL.recordAck_agrees
+#print axioms Formal.RecoveryWAL.recordAck_none_functional_or_full
+#print axioms Formal.RecoveryWAL.recordAck_nondec
+#print axioms Formal.RecoveryWAL.recordAck_existing_slot_stable
+#print axioms Formal.RecoveryWAL.recordAck_fresh_first_empty
+#print axioms Formal.RecoveryWAL.recordAck_keeps_other_values
+#print axioms Formal.RecoveryWAL.recordAck_keeps_cookie_present
+#print axioms Formal.RecoveryWAL.recordAck_full_general
+#print axioms Formal.RecoveryWAL.emptyAckSlots_length
+#print axioms Formal.RecoveryWAL.ackOfSlots_empty
+#print axioms Formal.RecoveryWAL.foldRecordAck_agrees
+#print axioms Formal.RecoveryWAL.foldRecordAck_none_of_applyAcks_none
+#print axioms Formal.RecoveryWAL.scanAcksStep_none
+#print axioms Formal.RecoveryWAL.foldl_scanAcksStep_none
+#print axioms Formal.RecoveryWAL.foldl_scanAcksStep_applyAcks
+#print axioms Formal.RecoveryWAL.scanAcks_eq_applyAcks
+#print axioms Formal.RecoveryWAL.ackOfSlots_empty_recover
+#print axioms Formal.RecoveryWAL.scanAcks_agrees_slots
+#print axioms Formal.RecoveryWAL.satNext_ge
+#print axioms Formal.RecoveryWAL.satNext_gt
+#print axioms Formal.RecoveryWAL.satNext_bounded
+#print axioms Formal.RecoveryWAL.satNext_at_max
+#print axioms Formal.RecoveryWAL.satNext_never_zero
+#print axioms Formal.RecoveryWAL.resumeWatermarkSat_ge_ack
+#print axioms Formal.RecoveryWAL.resumeWatermarkSat_at_least_one
+#print axioms Formal.RecoveryWAL.resumeWatermarkSat_ge_maxSeq
+#print axioms Formal.RecoveryWAL.resumeWatermarkSat_gt_admitted
+#print axioms Formal.RecoveryWAL.resumeWatermarkSat_bounded
+#print axioms Formal.RecoveryWAL.resumeWatermarkSat_at_exhaustion
+#print axioms Formal.RecoveryWAL.appendSeq_none_at_max
+#print axioms Formal.RecoveryWAL.appendSeq_some_gt
+#print axioms Formal.RecoveryWAL.appendSeq_some_le
+#print axioms Formal.RecoveryWAL.appendSeq_none_iff
+#print axioms Formal.RecoveryWAL.publishEpochChecked_none_at_max
+#print axioms Formal.RecoveryWAL.publishEpochChecked_none_iff
+#print axioms Formal.RecoveryWAL.publishEpochChecked_some_gt
+#print axioms Formal.RecoveryWAL.publishEpochChecked_some_ge_requested
+#print axioms Formal.RecoveryWAL.publishEpochChecked_never_reuses
+#print axioms Formal.RecoveryWAL.publishEpochChecked_bounded
+#print axioms Formal.RecoveryWAL.publishEpochChecked_eq
+#eval ackOfSlots [(11, 3), (22, 7)] 11
+#eval ackOfSlots [(11, 3), (22, 7)] 22
+#eval ackOfSlots [(11, 3), (22, 7)] 33
+#eval ackOfSlots [(11, 3), (0, 0)] 33
+#eval recordAck [(11, 3), (0, 0)] 33 4
+#eval recordAck [(11, 3), (0, 0)] 11 5
+#eval recordAck fullSlots 99 1
+#eval (foldRecordAck (some emptyAckSlots) [(11, 1), (22, 2)]).map (fun s => (ackOfSlots s 11, ackOfSlots s 22))
+#eval (foldRecordAck (some emptyAckSlots) [(11, 1), (11, 0)]).isSome
+#eval (foldRecordAck (some emptyAckSlots) (ackOps ackLog)).map (fun s => ackOfSlots s 5)
+#eval (scanAcks ackLog).map (fun a => a 5)
+#eval satNext 0
+#eval satNext (u64Max - 1)
+#eval satNext u64Max
+#eval appendSeq (some (u64Max - 1))
+#eval appendSeq (some u64Max)
+#eval publishEpochChecked 1 (u32Max - 1)
+#eval publishEpochChecked 1 u32Max

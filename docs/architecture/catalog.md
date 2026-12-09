@@ -99,7 +99,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（383）
+## report（384）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -486,6 +486,7 @@
 | [DG-5 WAL 波次4：多 cookie 请求表键重构的 Lean 模型](../superpowers/reports/2026-12-08-lean-wal-wave4.md) | current | `docs/superpowers/reports/2026-12-08-lean-wal-wave4.md` |
 | [DG-5 WAL 波次5：恢复期 fail-closed 与结算迁移对齐的 Lean 模型](../superpowers/reports/2026-12-08-lean-wal-wave5.md) | current | `docs/superpowers/reports/2026-12-08-lean-wal-wave5.md` |
 | [DG-5 WAL 波次6：请求表槽物理布局的 Lean 模型](../superpowers/reports/2026-12-08-lean-wal-wave6.md) | current | `docs/superpowers/reports/2026-12-08-lean-wal-wave6.md` |
+| [DG-5 WAL 波次7：确认槽表一致性与数值边界](../superpowers/reports/2026-12-09-lean-wal-wave7.md) | current | `docs/superpowers/reports/2026-12-09-lean-wal-wave7.md` |
 
 ## spec（4）
 

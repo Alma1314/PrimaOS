@@ -52,7 +52,7 @@ updated: 2026-12-08
 - `Formal.QuotaPool`（`Formal/QuotaPool.lean`）：任意域数的准入/释放与全局计数守恒；`globalUsed = total used` 作为不变量维护（2026-12-05 增量，见文末）。
 - `Formal.RecoveryDedup`（`Formal/RecoveryDedup.lean`）：DG-5 请求表的 pending/done 生命周期、重复 begin/complete 拒绝与已完成日志重放空操作（2026-12-05 增量，见文末）。
 - `Formal.RecoveryUnknown`（`Formal/RecoveryUnknown.lean`）：DG-5 的 `Unknown` 状态、只允许 unknown → done 的结算，以及查询映射（2026-12-05 增量，见文末）。
-- `Formal.RecoveryWAL`（`Formal/RecoveryWAL.lean`）：DG-5 的持久日志前缀、append-only 顺序、受理/结果/确认/回复崩溃点、重放去重、`Unknown`、epoch 与副作用对象（2026-12-05 增量，见文末）；波次2 增 `KIND_ACK` 持久水位、压实视图与 `PWSW` 切换；波次3 修正双 bank 控制块读取选择、恢复时水位一致性、续发水位与确认原子性（2026-12-08 增量，见文末）。
+- `Formal.RecoveryWAL`（`Formal/RecoveryWAL.lean`）：DG-5 的持久日志前缀、append-only 顺序、受理/结果/确认/回复崩溃点、重放去重、`Unknown`、epoch 与副作用对象（2026-12-05 增量，见文末）；波次2 增 `KIND_ACK` 持久水位、压实视图与 `PWSW` 切换；波次3 修正双 bank 控制块读取选择、恢复时水位一致性、续发水位与确认原子性；波次4–6 重构多 cookie 表键、恢复期 fail-closed/结算迁移与请求表槽物理布局；波次7 桥接确认槽表与函数式水位表并闭合 `u64`/`u32` 数值边界（2026-12-09 增量，见文末）。
 - `Formal.lean`（入口）：`import` 上述模块，使 `lake build` 覆盖全部 `Formal.*`；含 `smokeState` 冒烟 `#eval`。
 
 ## 构建与复现
@@ -1172,4 +1172,56 @@ elan run leanprover/lean4:v4.35.0 lake env lean -j 1 \
 host 首空槽追加）；下标级性质在槽模型内部成立并已证明。`applySlots` 的 `Result` 迁移
 沿用波次5 决定（`done` 不被重写）。`TableFull` 服务层传播、压实触发时机、确认槽表
 物理布局、序号 `u64` 溢出、`open` 的 u32 溢出、尾部坏记录丢弃与中部 fail-closed 的区分、
+跨进程重启与整机断电仍未建模。本波不关闭 DG-5，不勾选 7-G。
+
+### 2026-12-09 波次7：确认槽表与函数式水位表一致；数值边界 fail-closed
+
+波次3–6 把确认水位建模成两份：无界函数式 `AckTable`（`scanAcks`/`applyAck`）与
+host 固定 16 槽的 `recordAck`。波次3 只证了槽模型自身性质，没有桥接两者。本波补上
+桥接，并闭合 host 显式处理的数值边界，定理数 322 → **380**（+58）。
+
+| Lean | host `requests.rs` / `recovery.rs` |
+|---|---|
+| `slotCookie` / `findCookie_*` | 槽 cookie 读取与 `position` 查找 |
+| `ackOfSlots` | `acknowledged_next` 的函数式视图（缺失 cookie 读 0） |
+| `recordAck_agrees` | 槽表成功 ⇔ 函数式成功且读数一致 |
+| `recordAck_none_functional_or_full` | 槽表失败 = 函数式拒绝 ∨ 16 槽已满 |
+| `recordAck_existing_slot_stable` / `_fresh_first_empty` | 既有 cookie 槽位不变；新 cookie 落首个空槽 |
+| `recordAck_keeps_cookie_present` | 成功从不覆盖或清空已占用槽（槽表无释放路径） |
+| `applyAcks` / `foldRecordAck` / `ackOps` | 按日志顺序重放 `Ack` 记录 |
+| `scanAcks_eq_applyAcks` / `scanAcks_agrees_slots` | 槽数组重放成功时读数与 `scanAcks` 一致 |
+| `satNext` / `resumeWatermarkSat` | `watermark` 的 `saturating_add(1)` |
+| `appendSeq` | `next_seq.checked_add(1)` 耗尽拒绝 |
+| `publishEpochChecked` | `open` 的 `previous_epoch.checked_add(1)` 与代次地板 |
+
+- 槽桥接：`recordAck_agrees`、`recordAck_none_functional_or_full`、
+  `recordAck_nondec`、`recordAck_keeps_other_values`、`recordAck_full_general`；
+  重放对应 `foldRecordAck_agrees`、`foldRecordAck_none_of_applyAcks_none`、
+  `scanAcks_agrees_slots`。
+- `u64` 饱和：`satNext_ge/gt/bounded/at_max/never_zero`；
+  `resumeWatermarkSat_ge_ack/at_least_one/ge_maxSeq/gt_admitted/bounded/at_exhaustion`；
+  `appendSeq_none_at_max/some_gt/some_le/none_iff`。
+- `u32` 代次：`publishEpochChecked_none_at_max/none_iff/some_gt/some_ge_requested/
+  never_reuses/bounded/eq`。
+
+复现（沙箱线程配额下用 `-j 1`）：
+
+```sh
+cd lean
+elan run leanprover/lean4:v4.35.0 lake env lean -j 1 \
+  -DautoImplicit=false -DwarningAsError=true Formal/RecoveryWAL.lean
+elan run leanprover/lean4:v4.35.0 lake env lean -j 1 \
+  -DautoImplicit=false -DwarningAsError=true Checks/RecoveryWAL.lean
+```
+
+公理依赖（380 条，与 380 条定理声明一一对应）：32 条无公理、238 条仅 `propext`、
+110 条 `propext` + `Quot.sound`；**无 `Classical.choice`、`sorryAx` 或 native 求值**；
+`sorry` 0。初版两个查找引理复用完整 `simp` 引入过 `Classical.choice`，改为显式
+`simp only`/`ite_true` 后消除并重核全部条目。
+
+边界：仍是**模型证据**而非精化证明。`ackOfSlots` 把缺失 cookie 读 0，host
+`acknowledged_next` 返回 1，差异由 `resumeWatermarkSat` 的 `max … 1` 覆盖；数值边界
+用 `Nat` 加 `u32Max`/`u64Max` 常量表达，不建模机器字回绕；`publishEpochChecked`
+假定 u32 入参。槽表没有释放客户端槽位的路径（与 host 一致），满后新 cookie 只有
+`TableFull`；淘汰策略、`TableFull` 服务层传播、压实触发、字节级尾部/中部损坏区分、
 跨进程重启与整机断电仍未建模。本波不关闭 DG-5，不勾选 7-G。

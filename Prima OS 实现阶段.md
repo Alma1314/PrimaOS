@@ -35,6 +35,24 @@ updated: 2026-12-08
 
 ## 证据索引
 
+2026-12-09 [DG-5 WAL Lean 波次7：确认槽表一致性与数值边界](docs/superpowers/reports/2026-12-09-lean-wal-wave7.md)：
+波次3 起确认水位有函数式 `AckTable` 与 host 16 槽 `recordAck` 两份模型但未桥接。
+本波证明 `recordAck` 成功 ⇔ `applyAck` 成功且读数与 `ackOfSlots` 一致，槽表失败
+只可能是函数式拒绝或 16 槽已满（`recordAck_agrees`、
+`recordAck_none_functional_or_full`）；既有 cookie 槽位不变、新 cookie 落首个空槽、
+槽表从不覆盖或清空已占用槽（`recordAck_existing_slot_stable`、
+`recordAck_fresh_first_empty`、`recordAck_keeps_cookie_present`）；按日志重放
+`foldRecordAck` 与 `applyAcks` 逐步对应，`scanAcks` 可由槽表重放重建
+（`scanAcks_eq_applyAcks`、`scanAcks_agrees_slots`）。数值边界：`u64` 续发水位饱和
+（`satNext_*`、`resumeWatermarkSat_*`）、追加序号 `checked_add` 耗尽
+（`appendSeq_*`）、`open` 的 u32 代次地板（`publishEpochChecked_*`）。定理数
+322 → 380（+58）；`-j 1` 单文件检查零错误零警告，`sorry` 0，380 条公理审计与定理
+声明一一对应：32 无公理、238 仅 `propext`、110 `propext`+`Quot.sound`，无
+`Classical.choice`/`sorryAx`/native。仍是模型证据；缺失 cookie 的 0/1 基数差由
+`max … 1` 覆盖，数值边界用 `Nat` 常量表达，槽表无客户端槽位释放路径，
+`TableFull` 服务层传播、压实触发、字节级尾部/中部损坏区分、跨进程重启与整机断电
+未建模。未改 Rust，DG-5 不关闭、7-G 不勾选。
+
 2026-12-08 [DG-5 WAL Lean 波次6：请求表槽物理布局](docs/superpowers/reports/2026-12-08-lean-wal-wave6.md)：
 `Formal.RecoveryWAL` 补上波次1–5 登记的槽物理布局缺口，定理数 253 → 325。host 的请求表
 是固定数组 `entries: [Option<Entry>; MAX_TRACKED_REQUESTS]`：`admit` 取第一个空槽、
