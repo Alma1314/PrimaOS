@@ -35,6 +35,20 @@ updated: 2026-12-08
 
 ## 证据索引
 
+2026-12-10 [DG-5 WAL Lean 波次11：记录编码器与五种负载往返](docs/superpowers/reports/2026-12-10-lean-wal-wave11.md)：
+波次10 只覆盖段头编解码，记录层仅有解码。本波把 host `encode_record` 与五种
+`WalPayload` 布局纳入模型：`RecPayload` + `bodyBytes`/`payloadLen`/`clientCookie`
+生成 40 B 记录头（magic/版本/kind/flags/负载长/seq/epoch/4 零/cookie）、
+CRC32C(header+4 零+负载) 与负载；证明 header 与记录两层的逐字段读回、`take 36`、
+`drop 40`、offset 36 存储 CRC、`recordCrcOk_encode`、`headerValid_encode` 与五种
+`shapeValid_*`，并给出 `parseRecord_encode`（返回 `.ok (40 + payloadLen p) seq`）
+及五种负载推论。定理 465 → 516（+51）；34 无公理、261 仅 `propext`、209
+`propext`+`Quot.sound`，无 `Classical.choice`/`sorryAx`/native，`sorry` 0；
+`#eval` 锚覆盖五种负载往返（52/56/59/63/48）、清零 CRC 的 `checksum` 与
+flags=2 的 `.other`。`WalWriter::append` 的容量/used/next_seq 与字节落盘、服务
+身份/epoch 重编码、扇区原子性与 `fsync` 未建模；未改 Rust，DG-5 不关闭、
+7-G 不勾选。
+
 2026-12-10 [DG-5 WAL Lean 波次10：CRC32C 实现与段头编码往返](docs/superpowers/reports/2026-12-10-lean-wal-wave10.md)：
 波次8–9 以 oracle 接受记录/段头校验判决，本波按 host `recovery.rs::crc32c` 建模
 位级 Castagnoli CRC（初值全 1、逐字节异或、每字节 8 次反射多项式步骤、末尾取反），

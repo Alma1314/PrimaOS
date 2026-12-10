@@ -654,6 +654,58 @@ def slotLog17 : Log := (List.range 17).map (fun i => admitRecord 1 ⟨9, i + 1�
 #print axioms Formal.RecoveryWAL.segmentHeaderCrcOk_encode
 #print axioms Formal.RecoveryWAL.parseHeader_encode
 
+#print axioms Formal.RecoveryWAL.encodeHeader_length
+#print axioms Formal.RecoveryWAL.encode_length
+#print axioms Formal.RecoveryWAL.encodeHeader_all_lt
+#print axioms Formal.RecoveryWAL.bodyBytes_all_lt
+#print axioms Formal.RecoveryWAL.zeros_all_lt
+#print axioms Formal.RecoveryWAL.encode_crc_lt
+#print axioms Formal.RecoveryWAL.byteAt_append_left
+#print axioms Formal.RecoveryWAL.byteAt_append_right
+#print axioms Formal.RecoveryWAL.readU16_append_left
+#print axioms Formal.RecoveryWAL.readU32_append_left
+#print axioms Formal.RecoveryWAL.readU64_append_left
+#print axioms Formal.RecoveryWAL.readU16_append_right
+#print axioms Formal.RecoveryWAL.readU32_append_right
+#print axioms Formal.RecoveryWAL.readU64_append_right
+#print axioms Formal.RecoveryWAL.byteAt_leBytes
+#print axioms Formal.RecoveryWAL.readU32_leBytes4
+#print axioms Formal.RecoveryWAL.readU32_hdr_0
+#print axioms Formal.RecoveryWAL.readU16_hdr_4
+#print axioms Formal.RecoveryWAL.byteAt_hdr_6
+#print axioms Formal.RecoveryWAL.byteAt_hdr_7
+#print axioms Formal.RecoveryWAL.readU32_hdr_8
+#print axioms Formal.RecoveryWAL.readU64_hdr_12
+#print axioms Formal.RecoveryWAL.readU32_hdr_20
+#print axioms Formal.RecoveryWAL.readU64_hdr_28
+#print axioms Formal.RecoveryWAL.readU32_enc_0
+#print axioms Formal.RecoveryWAL.readU16_enc_4
+#print axioms Formal.RecoveryWAL.byteAt_enc_6
+#print axioms Formal.RecoveryWAL.byteAt_enc_7
+#print axioms Formal.RecoveryWAL.readU32_enc_8
+#print axioms Formal.RecoveryWAL.readU64_enc_12
+#print axioms Formal.RecoveryWAL.readU32_enc_20
+#print axioms Formal.RecoveryWAL.readU64_enc_28
+#print axioms Formal.RecoveryWAL.readU32_enc_36
+#print axioms Formal.RecoveryWAL.encode_take36
+#print axioms Formal.RecoveryWAL.encode_drop40
+#print axioms Formal.RecoveryWAL.kindByte_ge_one
+#print axioms Formal.RecoveryWAL.kindByte_le_five
+#print axioms Formal.RecoveryWAL.kindByte_lt
+#print axioms Formal.RecoveryWAL.recordCrcOk_encode
+#print axioms Formal.RecoveryWAL.headerValid_encode
+#print axioms Formal.RecoveryWAL.shapeValid_instance
+#print axioms Formal.RecoveryWAL.shapeValid_admit
+#print axioms Formal.RecoveryWAL.shapeValid_effect
+#print axioms Formal.RecoveryWAL.shapeValid_result
+#print axioms Formal.RecoveryWAL.shapeValid_ack
+#print axioms Formal.RecoveryWAL.parseRecord_encode
+#print axioms Formal.RecoveryWAL.parseRecord_encode_instance
+#print axioms Formal.RecoveryWAL.parseRecord_encode_admit
+#print axioms Formal.RecoveryWAL.parseRecord_encode_effect
+#print axioms Formal.RecoveryWAL.parseRecord_encode_result
+#print axioms Formal.RecoveryWAL.parseRecord_encode_ack
+
 /-! ### Wave 8 executable anchors -/
 
 /-- A structurally valid record prefix with zero-filled payload, `payloadLen`
@@ -769,3 +821,24 @@ def headerFault : HeaderOut → Nat
 #eval headerFault (parseHeader segmentHeaderCrcOk ((encodeSegmentHeader ⟨17, 4, 100⟩).set 28 0))
 #eval recordCrcOk (recBytes 1 16 2)
 #eval recordCrcOk (recBytes 1 16 2 |>.set 36 (readU32 (recBytes 1 16 2) 36))
+
+/-! ### Wave 11 executable anchors -/
+
+def parseView : ParseOut → Option (Nat × Nat)
+  | .ok total seq => some (total, seq)
+  | _ => none
+
+def parseFault : ParseOut → Nat
+  | .ok _ _ => 0
+  | .incomplete _ => 8
+  | .checksum _ => 3
+  | .other => 6
+
+#eval (encodeRecord 1 2 0 (.instance 3 4)).length
+#eval parseView (parseRecord recordCrcOk (encodeRecord 1 2 0 (.instance 3 4)))
+#eval parseView (parseRecord recordCrcOk (encodeRecord 7 0 0 (.admit 9 5 1 0 0xAB)))
+#eval parseView (parseRecord recordCrcOk (encodeRecord 7 0 0 (.effect 9 5 0xAB [1, 2, 3])))
+#eval parseView (parseRecord recordCrcOk (encodeRecord 7 0 0 (.result 9 5 0 0xAB [1, 2, 3])))
+#eval parseView (parseRecord recordCrcOk (encodeRecord 7 0 0 (.ack 9 5)))
+#eval parseFault (parseRecord recordCrcOk ((encodeRecord 1 2 0 (.instance 3 4)).set 36 0))
+#eval parseFault (parseRecord recordCrcOk (encodeRecord 1 2 2 (.instance 3 4)))

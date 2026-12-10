@@ -1312,6 +1312,34 @@ host `recovery.rs::scan`/`WalWriter::open` 的字节级控制流纳入模型，�
 用 `Nat` 位运算（假设字节 < 256），不建模机器字回绕；服务身份匹配、epoch 单调
 重编码、扇区原子性与 `fsync` 未建模。本波不关闭 DG-5，不勾选 7-G。
 
+### 2026-12-10 波次11：记录编码器与五种负载往返
+
+波次10 闭合了段头编解码，但记录仍只有解码侧模型。本波把 host `encode_record`
+与五种 `WalPayload` 负载布局纳入模型，定理数 465 → **516**（+51）。
+
+| Lean | host `recovery.rs` |
+|---|---|
+| `RecPayload`（instance/admit/effect/result/ack） | 五种 `WalPayload` 变体 |
+| `encodeRecordHeader` / `encodeRecord` | `encode_record`：magic/版本/kind/flags/负载长/seq/epoch/4 零/cookie，随后 CRC + 负载 |
+| `bodyBytes` / `payloadLen` / `clientCookie` / `kindByte` | 负载字节布局与长度、cookie、kind 字节 |
+| `parseRecord_encode`（及五种推论） | `parse_record ∘ encode_record` 返回原 total 与 seq |
+
+- 编码读回：header 与整记录两个层面的 `readU32/U16/U64` 逐字段证明，含
+  `take 36`、`drop 40` 与 offset 36 的存储 CRC。
+- 判决：`recordCrcOk_encode`（编码自带有效 CRC）、`headerValid_encode`、
+  五种 `shapeValid_*`。
+- 圆整：`parseRecord_encode` 在 flags ≤ 1、负载长界与负载字节 < 256 下给出
+  `.ok (40 + payloadLen p) seq`；五种负载各有推论。
+- 反例锚：清零 CRC → `checksum`；flags=2 → `.other`。
+- 复现与报告：[波次11 报告](../docs/superpowers/reports/2026-12-10-lean-wal-wave11.md)。
+  公理依赖（516 条）：34 无、261 仅 `propext`、209 `propext`+`Quot.sound`；无
+  `Classical.choice`/`sorryAx`/native，`sorry` 0。
+
+边界：`WalWriter::append` 的容量/used/next_seq 更新与字节落盘仍未建模；服务身份
+匹配、epoch 重编码、扇区原子性与 `fsync` 未建模；编码器是纯函数，未建模 host
+在 flags 非法/负载超限时的 `Err` 返回（解码侧仍会拒绝）。本波不关闭 DG-5，
+不勾选 7-G。
+
 ### 2026-12-09 监督者重启预算：`Formal.Supervisor`
 
 `prima-runtime/src/recovery/supervisor.rs` 的重启策略此前只有 host 单测，没有 Lean 模型。
