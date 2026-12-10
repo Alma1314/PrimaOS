@@ -24,11 +24,14 @@ import Lean
     oracles; wave 10 models the bitwise CRC32C and the segment-header
     encoder, proving `parseHeader` inverts `encodeSegmentHeader`, and defines
     real `segmentHeaderCrcOk`/`recordCrcOk`; wave 11 models the record
-    encoder for all five payload kinds and proves `parseRecord` inverts it.
-    Not modelled: service identity matching and epoch re-encoding, fsync and
-    durability order, real sector atomicity, multiple concurrent
-    services/clients, real Store/FileObject identity, the concrete RequestLog
-    fields, or a Rust refinement proof. -/
+    encoder for all five payload kinds and proves `parseRecord` inverts it;
+    wave 12 models `WalWriter::append` (capacity, payload rejections, byte
+    write, `used`/`next_seq` update and the seq-exhausted partial write).
+    Not modelled: scanning an appended tail with trailing bytes, service
+    identity matching and epoch re-encoding, fsync and durability order, real
+    sector atomicity, multiple concurrent services/clients, real
+    Store/FileObject identity, the concrete RequestLog fields, or a Rust
+    refinement proof. -/
 
 namespace Formal
 namespace RecoveryWAL
@@ -7103,6 +7106,240 @@ theorem parseRecord_encode_ack (seq epoch flags cookie nextSeq : Nat)
     (by simp [payloadLen, maxPayloadBytes]) (kindByte_lt _)
     (by intro b hb; simp [dataOf] at hb) hseq
     (shapeValid_ack seq epoch flags cookie nextSeq hc hcn hn hnn)
+
+
+
+structure WriterState where
+  bytes : List Nat
+  used : Nat
+  nextSeq : Nat
+  deriving Repr, DecidableEq
+
+inductive AppendError
+  | tooLarge
+  | full
+  | badHeader
+  deriving Repr, DecidableEq
+
+inductive AppendOut
+  | ok (seq : Nat) (state : WriterState)
+  | err (error : AppendError) (state : WriterState)
+  deriving Repr, DecidableEq
+
+def writeRecord (bytes rec : List Nat) (start : Nat) : List Nat :=
+  bytes.take start ++ (rec ++ bytes.drop (start + rec.length))
+
+def payloadError (flags : Nat) (p : RecPayload) : Option AppendError :=
+  if 1 < flags then some .badHeader
+  else
+    match p with
+    | .effect _ _ _ data =>
+        if maxDataBytes < data.length then some .tooLarge else none
+    | .result _ _ _ _ data =>
+        if maxDataBytes < data.length then some .tooLarge else none
+    | .ack cookie nextSeq =>
+        if cookie = 0 ∨ nextSeq = 0 then some .badHeader else none
+    | _ => none
+
+def appendModel (st : WriterState) (epoch flags : Nat) (p : RecPayload) : AppendOut :=
+  if maxPayloadBytes < payloadLen p then .err .tooLarge st
+  else if st.bytes.length < st.used + (40 + payloadLen p) then .err .full st
+  else
+    match payloadError flags p with
+    | some e => .err e st
+    | none =>
+        if st.nextSeq < u64Max then
+          .ok st.nextSeq
+            { bytes := writeRecord st.bytes
+                (encodeRecord st.nextSeq epoch flags p) st.used
+              used := st.used + (40 + payloadLen p)
+              nextSeq := st.nextSeq + 1 }
+        else
+          .err .badHeader
+            { bytes := writeRecord st.bytes
+                (encodeRecord st.nextSeq epoch flags p) st.used
+              used := st.used + (40 + payloadLen p)
+              nextSeq := st.nextSeq }
+
+theorem take_length_eq (bytes : List Nat) (start : Nat) (h : start ≤ bytes.length) :
+    (bytes.take start).length = start := by
+  rw [List.length_take]
+  omega
+
+theorem writeRecord_take (bytes rec : List Nat) (start : Nat)
+    (h : start ≤ bytes.length) :
+    (writeRecord bytes rec start).take start = bytes.take start := by
+  unfold writeRecord
+  rw [List.take_append_of_le_length (by rw [take_length_eq _ _ h]; omega)]
+  rw [List.take_of_length_le (by rw [take_length_eq _ _ h]; omega)]
+
+theorem writeRecord_drop (bytes rec : List Nat) (start : Nat)
+    (h : start ≤ bytes.length) :
+    (writeRecord bytes rec start).drop start
+      = rec ++ bytes.drop (start + rec.length) := by
+  unfold writeRecord
+  rw [List.drop_append_of_le_length (by rw [take_length_eq _ _ h]; omega)]
+  rw [List.drop_eq_nil_of_le (as := bytes.take start) (i := start)
+    (by rw [take_length_eq _ _ h]; omega)]
+  simp
+
+theorem writeRecord_length (bytes rec : List Nat) (start : Nat)
+    (h : start + rec.length ≤ bytes.length) :
+    (writeRecord bytes rec start).length = bytes.length := by
+  unfold writeRecord
+  simp [List.length_append, List.length_take, List.length_drop]
+  omega
+
+theorem append_tooLarge {st : WriterState} {epoch flags : Nat} {p : RecPayload}
+    (h : maxPayloadBytes < payloadLen p) :
+    appendModel st epoch flags p = .err .tooLarge st := by
+  unfold appendModel
+  rw [ite_eq_left h]
+
+theorem append_full {st : WriterState} {epoch flags : Nat} {p : RecPayload}
+    (h1 : ¬ maxPayloadBytes < payloadLen p)
+    (h2 : st.bytes.length < st.used + (40 + payloadLen p)) :
+    appendModel st epoch flags p = .err .full st := by
+  unfold appendModel
+  rw [ite_eq_right h1, ite_eq_left h2]
+
+theorem append_payloadError {st : WriterState} {epoch flags : Nat} {p : RecPayload}
+    {e : AppendError}
+    (h1 : ¬ maxPayloadBytes < payloadLen p)
+    (h2 : ¬ st.bytes.length < st.used + (40 + payloadLen p))
+    (h3 : payloadError flags p = some e) :
+    appendModel st epoch flags p = .err e st := by
+  unfold appendModel
+  rw [ite_eq_right h1, ite_eq_right h2, h3]
+
+theorem append_ok_spec {st : WriterState} {epoch flags : Nat} {p : RecPayload}
+    (h1 : ¬ maxPayloadBytes < payloadLen p)
+    (h2 : ¬ st.bytes.length < st.used + (40 + payloadLen p))
+    (h3 : payloadError flags p = none)
+    (h4 : st.nextSeq < u64Max) :
+    appendModel st epoch flags p
+      = .ok st.nextSeq
+          { bytes := writeRecord st.bytes
+              (encodeRecord st.nextSeq epoch flags p) st.used
+            used := st.used + (40 + payloadLen p)
+            nextSeq := st.nextSeq + 1 } := by
+  unfold appendModel
+  rw [ite_eq_right h1, ite_eq_right h2, h3, ite_eq_left h4]
+
+theorem append_seqExhausted {st : WriterState} {epoch flags : Nat} {p : RecPayload}
+    (h1 : ¬ maxPayloadBytes < payloadLen p)
+    (h2 : ¬ st.bytes.length < st.used + (40 + payloadLen p))
+    (h3 : payloadError flags p = none)
+    (h4 : ¬ st.nextSeq < u64Max) :
+    appendModel st epoch flags p
+      = .err .badHeader
+          { bytes := writeRecord st.bytes
+              (encodeRecord st.nextSeq epoch flags p) st.used
+            used := st.used + (40 + payloadLen p)
+            nextSeq := st.nextSeq } := by
+  unfold appendModel
+  rw [ite_eq_right h1, ite_eq_right h2, h3, ite_eq_right h4]
+
+theorem append_ok_fields {st : WriterState} {epoch flags : Nat} {p : RecPayload}
+    {seq : Nat} {st' : WriterState}
+    (h : appendModel st epoch flags p = .ok seq st') :
+    st'.bytes = writeRecord st.bytes
+        (encodeRecord st.nextSeq epoch flags p) st.used
+      ∧ st'.used = st.used + (40 + payloadLen p)
+      ∧ st'.nextSeq = st.nextSeq + 1
+      ∧ seq = st.nextSeq := by
+  unfold appendModel at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · split at h
+      · cases h
+      · split at h
+        · injection h with hseq hst
+          subst hseq
+          subst hst
+          exact ⟨rfl, rfl, rfl, rfl⟩
+        · cases h
+
+theorem append_ok_bytes {st : WriterState} {epoch flags : Nat} {p : RecPayload}
+    {seq : Nat} {st' : WriterState}
+    (h : appendModel st epoch flags p = .ok seq st') :
+    st'.bytes = writeRecord st.bytes (encodeRecord st.nextSeq epoch flags p) st.used :=
+  (append_ok_fields h).1
+
+theorem append_ok_used {st : WriterState} {epoch flags : Nat} {p : RecPayload}
+    {seq : Nat} {st' : WriterState}
+    (h : appendModel st epoch flags p = .ok seq st') :
+    st'.used = st.used + (40 + payloadLen p) :=
+  (append_ok_fields h).2.1
+
+theorem append_ok_nextSeq {st : WriterState} {epoch flags : Nat} {p : RecPayload}
+    {seq : Nat} {st' : WriterState}
+    (h : appendModel st epoch flags p = .ok seq st') :
+    st'.nextSeq = st.nextSeq + 1 :=
+  (append_ok_fields h).2.2.1
+
+theorem append_ok_seq {st : WriterState} {epoch flags : Nat} {p : RecPayload}
+    {seq : Nat} {st' : WriterState}
+    (h : appendModel st epoch flags p = .ok seq st') :
+    seq = st.nextSeq :=
+  (append_ok_fields h).2.2.2
+
+theorem append_ok_prefix {st : WriterState} {epoch flags : Nat} {p : RecPayload}
+    {seq : Nat} {st' : WriterState}
+    (hcap : ¬ st.bytes.length < st.used + (40 + payloadLen p))
+    (h : appendModel st epoch flags p = .ok seq st') :
+    st'.bytes.take st.used = st.bytes.take st.used := by
+  rw [append_ok_bytes h]
+  exact writeRecord_take _ _ _ (by omega)
+
+theorem append_tail_record {st : WriterState} {epoch flags : Nat} {p : RecPayload}
+    (hcap : ¬ st.bytes.length < st.used + (40 + payloadLen p)) :
+    (writeRecord st.bytes (encodeRecord st.nextSeq epoch flags p) st.used).drop st.used
+      = encodeRecord st.nextSeq epoch flags p
+        ++ st.bytes.drop (st.used + (40 + payloadLen p)) := by
+  rw [writeRecord_drop _ _ _ (by omega)]
+  rw [encode_length]
+
+theorem append_ok_tail {st : WriterState} {epoch flags : Nat} {p : RecPayload}
+    {seq : Nat} {st' : WriterState}
+    (hcap : ¬ st.bytes.length < st.used + (40 + payloadLen p))
+    (h : appendModel st epoch flags p = .ok seq st') :
+    st'.bytes.drop st.used
+      = encodeRecord st.nextSeq epoch flags p
+        ++ st.bytes.drop (st.used + (40 + payloadLen p)) := by
+  rw [append_ok_bytes h]
+  exact append_tail_record hcap
+
+theorem append_ok_nextSeq_gt {st : WriterState} {epoch flags : Nat} {p : RecPayload}
+    {seq : Nat} {st' : WriterState}
+    (h : appendModel st epoch flags p = .ok seq st') :
+    st.nextSeq < st'.nextSeq := by
+  rw [append_ok_nextSeq h]
+  omega
+
+theorem payloadError_badFlags (flags : Nat) (p : RecPayload) (h : 1 < flags) :
+    payloadError flags p = some .badHeader := by
+  simp [payloadError, h]
+
+theorem payloadError_effectTooLarge (flags cookie reqSeq effectHash : Nat)
+    (data : List Nat) (h : maxDataBytes < data.length) (hf : ¬ 1 < flags) :
+    payloadError flags (.effect cookie reqSeq effectHash data) = some .tooLarge := by
+  simp [payloadError, hf, h]
+
+theorem payloadError_resultTooLarge (flags cookie reqSeq status resultHash : Nat)
+    (data : List Nat) (h : maxDataBytes < data.length) (hf : ¬ 1 < flags) :
+    payloadError flags (.result cookie reqSeq status resultHash data) = some .tooLarge := by
+  simp [payloadError, hf, h]
+
+theorem payloadError_ackZeroCookie (flags nextSeq : Nat) (hf : ¬ 1 < flags) :
+    payloadError flags (.ack 0 nextSeq) = some .badHeader := by
+  simp [payloadError, hf]
+
+theorem payloadError_ackZeroSeq (flags cookie : Nat) (hf : ¬ 1 < flags) :
+    payloadError flags (.ack cookie 0) = some .badHeader := by
+  simp [payloadError, hf]
 
 end RecoveryWAL
 end Formal

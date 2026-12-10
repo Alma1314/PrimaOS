@@ -706,6 +706,30 @@ def slotLog17 : Log := (List.range 17).map (fun i => admitRecord 1 ⟨9, i + 1�
 #print axioms Formal.RecoveryWAL.parseRecord_encode_result
 #print axioms Formal.RecoveryWAL.parseRecord_encode_ack
 
+#print axioms Formal.RecoveryWAL.take_length_eq
+#print axioms Formal.RecoveryWAL.writeRecord_take
+#print axioms Formal.RecoveryWAL.writeRecord_drop
+#print axioms Formal.RecoveryWAL.writeRecord_length
+#print axioms Formal.RecoveryWAL.append_tooLarge
+#print axioms Formal.RecoveryWAL.append_full
+#print axioms Formal.RecoveryWAL.append_payloadError
+#print axioms Formal.RecoveryWAL.append_ok_spec
+#print axioms Formal.RecoveryWAL.append_seqExhausted
+#print axioms Formal.RecoveryWAL.append_ok_fields
+#print axioms Formal.RecoveryWAL.append_ok_bytes
+#print axioms Formal.RecoveryWAL.append_ok_used
+#print axioms Formal.RecoveryWAL.append_ok_nextSeq
+#print axioms Formal.RecoveryWAL.append_ok_seq
+#print axioms Formal.RecoveryWAL.append_ok_prefix
+#print axioms Formal.RecoveryWAL.append_tail_record
+#print axioms Formal.RecoveryWAL.append_ok_tail
+#print axioms Formal.RecoveryWAL.append_ok_nextSeq_gt
+#print axioms Formal.RecoveryWAL.payloadError_badFlags
+#print axioms Formal.RecoveryWAL.payloadError_effectTooLarge
+#print axioms Formal.RecoveryWAL.payloadError_resultTooLarge
+#print axioms Formal.RecoveryWAL.payloadError_ackZeroCookie
+#print axioms Formal.RecoveryWAL.payloadError_ackZeroSeq
+
 /-! ### Wave 8 executable anchors -/
 
 /-- A structurally valid record prefix with zero-filled payload, `payloadLen`
@@ -842,3 +866,30 @@ def parseFault : ParseOut → Nat
 #eval parseView (parseRecord recordCrcOk (encodeRecord 7 0 0 (.ack 9 5)))
 #eval parseFault (parseRecord recordCrcOk ((encodeRecord 1 2 0 (.instance 3 4)).set 36 0))
 #eval parseFault (parseRecord recordCrcOk (encodeRecord 1 2 2 (.instance 3 4)))
+
+/-! ### Wave 12 executable anchors -/
+
+def appendView : AppendOut → Option (Nat × Nat × Nat)
+  | .ok seq st => some (seq, st.used, st.nextSeq)
+  | .err _ _ => none
+
+def appendErr : AppendOut → Nat
+  | .ok _ _ => 0
+  | .err .tooLarge _ => 1
+  | .err .full _ => 2
+  | .err .badHeader _ => 3
+
+def appendUsed : AppendOut → Nat
+  | .ok _ st => st.used
+  | .err _ st => st.used
+
+def st0 : WriterState := { bytes := List.replicate 100 0, used := 40, nextSeq := 1 }
+
+#eval appendView (appendModel st0 0 0 (.instance 3 4))
+#eval appendErr (appendModel { st0 with used := 90 } 0 0 (.instance 3 4))
+#eval appendErr (appendModel { st0 with bytes := List.replicate 5000 0 } 0 0
+  (.effect 9 5 0xAB (List.replicate 4097 0)))
+#eval appendErr (appendModel st0 0 0 (.ack 0 5))
+#eval appendErr (appendModel st0 0 2 (.instance 3 4))
+#eval appendUsed (appendModel { st0 with nextSeq := u64Max } 0 0 (.instance 3 4))
+#eval appendErr (appendModel { st0 with nextSeq := u64Max } 0 0 (.instance 3 4))

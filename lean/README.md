@@ -1340,6 +1340,35 @@ host `recovery.rs::scan`/`WalWriter::open` 的字节级控制流纳入模型，�
 在 flags 非法/负载超限时的 `Err` 返回（解码侧仍会拒绝）。本波不关闭 DG-5，
 不勾选 7-G。
 
+### 2026-12-10 波次12：`WalWriter::append` 容量、错误与状态更新
+
+波次11 闭合了单条记录的编解码，本波把 host `WalWriter::append` 的分支与状态更新
+纳入模型，定理数 516 → **539**（+23）。
+
+| Lean | host `recovery.rs` |
+|---|---|
+| `WriterState {bytes, used, nextSeq}` | `WalWriter` 的段缓冲、已用长度与下一序号 |
+| `writeRecord` | 把编码记录写到 `bytes[used..]`，前缀/后缀保持 |
+| `payloadError` | `encode_record` 内的 flags/Effect/Result 数据/Ack 零值校验 |
+| `appendModel` | `append`：负载长上限→容量→编码校验→写入→`used`/`next_seq` 更新 |
+
+- 写入：`writeRecord_take/drop/length`（前缀不变、尾部为记录 + 旧后缀、总长不变）。
+- 错误：`append_tooLarge`/`append_full`/`append_payloadError` 返回原状态；
+  `payloadError_badFlags/effectTooLarge/resultTooLarge/ackZeroCookie/ackZeroSeq`
+  给出具体拒绝原因。
+- 成功：`append_ok_spec` 及 `append_ok_fields/bytes/used/nextSeq/seq`、
+  `append_ok_prefix`、`append_tail_record/append_ok_tail`、
+  `append_ok_nextSeq_gt`。
+- 序号耗尽：`append_seqExhausted` 忠实复刻 host 的**先写后错**——返回
+  `.err .badHeader`，但状态里记录已写入、`used` 已推进、`nextSeq` 保持 `u64Max`。
+- 复现与报告：[波次12 报告](../docs/superpowers/reports/2026-12-10-lean-wal-wave12.md)。
+  公理依赖（539 条）：34 无、276 仅 `propext`、217 `propext`+`Quot.sound`；无
+  `Classical.choice`/`sorryAx`/native，`sorry` 0。
+
+边界：追加后的尾部扫描（带旧后缀的 `parseRecord`/`scanAux` 集成）留待后继；
+不建模真实扇区/`fsync`、服务身份与 epoch 重编码；`appendModel` 假定缓冲长度即容量。
+本波不关闭 DG-5，不勾选 7-G。
+
 ### 2026-12-09 监督者重启预算：`Formal.Supervisor`
 
 `prima-runtime/src/recovery/supervisor.rs` 的重启策略此前只有 host 单测，没有 Lean 模型。

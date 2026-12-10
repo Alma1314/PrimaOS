@@ -35,6 +35,21 @@ updated: 2026-12-08
 
 ## 证据索引
 
+2026-12-10 [DG-5 WAL Lean 波次12：WalWriter::append 容量、错误与状态更新](docs/superpowers/reports/2026-12-10-lean-wal-wave12.md)：
+把 host `WalWriter::append` 的分支与状态更新纳入模型：`WriterState`
+(`bytes`/`used`/`nextSeq`)、`writeRecord`（前缀保持、尾部记录 + 旧后缀）、
+`payloadError`（flags/Effect/Result 数据/Ack 零值）与 `appendModel`（负载长上限→
+容量→编码校验→写入→`used`/`next_seq` 更新）。证明写入的 take/drop/长度、
+`append_tooLarge/full/payloadError` 错误不改状态、`append_ok_spec` 与状态投影、
+`append_ok_prefix`、`append_ok_tail` 及序号单调；`append_seqExhausted` 复刻 host
+在 `nextSeq = u64Max` 时**先写后错**的部分写状态（记录已写、`used` 已推进、
+`nextSeq` 不变）。定理 516 → 539（+23）；34 无公理、276 仅 `propext`、217
+`propext`+`Quot.sound`，无 `Classical.choice`/`sorryAx`/native，`sorry` 0；
+`#eval` 锚覆盖成功（seq=1/used=92/next=2）、Full、Effect 数据超限、Ack 零值、
+flags=2 与 `u64Max` 部分写的 used=92。追加尾部扫描（带后缀的 `parseRecord`/
+`scanAux`）、真实扇区/`fsync`、服务身份/epoch 重编码未建模；未改 Rust，DG-5
+不关闭、7-G 不勾选。
+
 2026-12-10 [DG-5 WAL Lean 波次11：记录编码器与五种负载往返](docs/superpowers/reports/2026-12-10-lean-wal-wave11.md)：
 波次10 只覆盖段头编解码，记录层仅有解码。本波把 host `encode_record` 与五种
 `WalPayload` 布局纳入模型：`RecPayload` + `bodyBytes`/`payloadLen`/`clientCookie`
