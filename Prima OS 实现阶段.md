@@ -35,6 +35,19 @@ updated: 2026-12-08
 
 ## 证据索引
 
+2026-12-11 [DG-5 WAL Lean 波次17：append 与 N 条记录扫描的状态级集成](docs/superpowers/reports/2026-12-11-lean-wal-wave17.md)：
+把波次12 的 `append` 接到波次15/16 的多记录扫描：`writeRecord_encodeMany`
+（在 `used` 处写入一条、保留前缀与零尾）、`append_many_state`（规范状态上
+`append` 成功的 bytes/used/nextSeq）、`append_scan_step`（append 后全新扫描
+多计一条：`records=N+1`、`lastSeq=some nextSeq`、`tail=false`），另有
+`length_encodeMany`/`encodeMany_append_single`/`lastUniv_append_single`/
+`totalOf_append_single` 列表代数引理。定理 573 → 580（+7）；审计 580 条：
+36 无、280 仅 `propext`、264 `propext`+`Quot.sound`，`Classical.choice`/
+`sorryAx`/native 0，`sorry` 0；锚含三记录规范状态（156 B，nextSeq=7）append
+`(.ack 9 7)` → `(7,204,8)`、新缓冲扫描 `(4,204,some 7,false)`、5000 B Effect
+→ tooLarge(1)。`hparse`/`hpw`/`payloadError=none` 由调用方提供；只证单次
+append；未改 Rust，DG-5 不关闭、7-G 不勾选。
+
 2026-12-10 [DG-5 WAL Lean 波次16：N 条记录后的任意尾部与逐记录拒绝](docs/superpowers/reports/2026-12-10-lean-wal-wave16.md)：
 把“记录前缀 + 任意尾部”解耦：`scanAux_encodeMany_gen`/`_none_gen` 把扫描
 任意 N 条记录 + 任意尾部归约为在累计状态上扫描该尾部；`_badTail`（err

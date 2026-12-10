@@ -768,6 +768,14 @@ def slotLog17 : Log := (List.range 17).map (fun i => admitRecord 1 ⟨9, i + 1�
 #print axioms Formal.RecoveryWAL.scanAux_encodeMany_visit
 #print axioms Formal.RecoveryWAL.scanAux_encodeMany_badSequence
 
+#print axioms Formal.RecoveryWAL.length_encodeMany
+#print axioms Formal.RecoveryWAL.encodeMany_append_single
+#print axioms Formal.RecoveryWAL.lastUniv_append_single
+#print axioms Formal.RecoveryWAL.totalOf_append_single
+#print axioms Formal.RecoveryWAL.writeRecord_encodeMany
+#print axioms Formal.RecoveryWAL.append_many_state
+#print axioms Formal.RecoveryWAL.append_scan_step
+
 /-! ### Wave 8 executable anchors -/
 
 /-- A structurally valid record prefix with zero-filled payload, `payloadLen`
@@ -995,3 +1003,20 @@ def junkBad : List Nat := 1 :: List.replicate 39 0
 #eval scanFault (Formal.RecoveryWAL.scanAux Formal.RecoveryWAL.recordCrcOk
   (fun s => decide (s ≠ 3)) 0 0 none
   (Formal.RecoveryWAL.encodeMany 2 0 rec3 ++ List.replicate 8 0))
+
+/-! ### Wave 17 executable anchors -/
+
+def stCanon3 : Formal.RecoveryWAL.WriterState :=
+  { bytes := Formal.RecoveryWAL.encodeMany 2 0 rec3 ++ List.replicate 100 0,
+    used := Formal.RecoveryWAL.totalOf rec3, nextSeq := 7 }
+
+#eval appendView (Formal.RecoveryWAL.appendModel stCanon3 2 0 (.ack 9 7))
+#eval scanView (Formal.RecoveryWAL.scanAux Formal.RecoveryWAL.recordCrcOk
+  (fun _ => true) 0 0 none
+  (Formal.RecoveryWAL.encodeMany 2 0 (rec3 ++ [(7, .ack 9 7)])
+    ++ List.replicate 52 0))
+#eval Formal.RecoveryWAL.totalOf (rec3 ++ [(7, .ack 9 7)])
+#eval scanView (Formal.RecoveryWAL.scanAux Formal.RecoveryWAL.recordCrcOk
+  (fun _ => true) 0 0 none stCanon3.bytes)
+#eval appendErr (Formal.RecoveryWAL.appendModel stCanon3 2 0
+  (.effect 9 5 0xAB (List.replicate 5000 0)))
