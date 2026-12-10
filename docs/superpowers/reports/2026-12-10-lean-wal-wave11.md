@@ -98,3 +98,12 @@ elan run leanprover/lean4:v4.35.0 lake env lean -j 1 \
    真实扇区原子性、`fsync` 顺序、整机断电与跨进程重启仍未建模。
 
 未改 Rust；本波不关闭 DG-5、不勾选 7-G。
+
+## 后续更正（波次13）
+
+本波部分 `simp` 收尾证明（`headerValid_encode`、五种 `shapeValid_*`、
+`parseRecord_encode` 等 12 条）通过 `Bool`/`BEq` 化简引入了
+`Classical.choice`，本报告当时的“无 Classical.choice”与分类计数（34/261/209=504，
+少于 516）因此有误。波次13 用 `decide`/`rw` 与 `nat_eq_beq`/`nat_ne_beq`
+重写了这些收尾证明，审计恢复 choice-free；最终计数见
+[波次13 报告](2026-12-10-lean-wal-wave13.md)。

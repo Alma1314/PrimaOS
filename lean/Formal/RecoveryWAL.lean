@@ -26,8 +26,10 @@ import Lean
     real `segmentHeaderCrcOk`/`recordCrcOk`; wave 11 models the record
     encoder for all five payload kinds and proves `parseRecord` inverts it;
     wave 12 models `WalWriter::append` (capacity, payload rejections, byte
-    write, `used`/`next_seq` update and the seq-exhausted partial write).
-    Not modelled: scanning an appended tail with trailing bytes, service
+    write, `used`/`next_seq` update and the seq-exhausted partial write);
+    wave 13 proves parsing ignores a trailing suffix and that a fresh scan
+    over the appended record plus a zero tail counts exactly one record.
+    Not modelled: service
     identity matching and epoch re-encoding, fsync and durability order, real
     sector atomicity, multiple concurrent services/clients, real
     Store/FileObject identity, the concrete RequestLog fields, or a Rust
@@ -6510,6 +6512,14 @@ theorem parseHeader_encode (h : SegmentHeader)
 
 
 
+/-- Nat `==` reduces to `decide`; using this instead of `BEq` lemmas keeps
+    the Boolean proofs free of the `ReflBEq` instance, which pulls in
+    `Classical.choice`. -/
+theorem nat_eq_beq (a b : Nat) : (a == b) = decide (a = b) := rfl
+
+/-- Nat `!=` reduces to `decide` of the negated equality. -/
+theorem nat_ne_beq (a b : Nat) : (a != b) = decide (¬ a = b) := rfl
+
 inductive RecPayload
   | instance (previousEpoch nextSeq : Nat)
   | admit (cookie reqSeq op flags16 argHash : Nat)
@@ -6908,31 +6918,62 @@ theorem headerValid_encode (seq epoch flags : Nat) (p : RecPayload)
   have hpl : readU32 (encodeRecord seq epoch flags p) 8 ≤ maxPayloadBytes := by
     rw [readU32_enc_8, Nat.mod_eq_of_lt hpl32]
     exact hmax
+  have c1 : decide (recordHeaderBytes
+      ≤ (encodeRecord seq epoch flags p).length) = true := by
+    rw [decide_eq_true_eq]
+    exact hlen
+  have c2 : (readU32 (encodeRecord seq epoch flags p) 0 == recordMagic) = true := by
+    rw [nat_eq_beq, decide_eq_true_eq]
+    exact hm
+  have c3 : (readU16 (encodeRecord seq epoch flags p) 4 == walVersion) = true := by
+    rw [nat_eq_beq, decide_eq_true_eq]
+    exact hv
+  have c4 : decide (1 ≤ byteAt (encodeRecord seq epoch flags p) 6) = true := by
+    rw [decide_eq_true_eq]
+    exact hk1
+  have c5 : decide (byteAt (encodeRecord seq epoch flags p) 6 ≤ 5) = true := by
+    rw [decide_eq_true_eq]
+    exact hk5
+  have c6 : decide (byteAt (encodeRecord seq epoch flags p) 7 ≤ 1) = true := by
+    rw [decide_eq_true_eq]
+    exact hfl
+  have c7 : decide (readU32 (encodeRecord seq epoch flags p) 8
+      ≤ maxPayloadBytes) = true := by
+    rw [decide_eq_true_eq]
+    exact hpl
   unfold headerValid
-  simp [hlen, hm, hv, hk1, hk5, hfl, hpl]
+  rw [c1, c2, c3, c4, c5, c6, c7]
+  decide
 
 theorem shapeValid_instance (seq epoch flags previousEpoch nextSeq : Nat) :
     shapeValid (encodeRecord seq epoch flags (.instance previousEpoch nextSeq))
       = true := by
   unfold shapeValid
+  dsimp only
   have hk := byteAt_enc_6 seq epoch flags (.instance previousEpoch nextSeq)
   have hp := readU32_enc_8 seq epoch flags (.instance previousEpoch nextSeq)
   have hc := readU64_enc_28 seq epoch flags (.instance previousEpoch nextSeq)
-  simp [hk, hp, hc, payloadLen, kindByte, clientCookie]
+  rw [hk, hp, hc]
+  unfold payloadLen kindByte clientCookie
+  rfl
 
 theorem shapeValid_admit (seq epoch flags cookie reqSeq op flags16 argHash : Nat) :
     shapeValid (encodeRecord seq epoch flags (.admit cookie reqSeq op flags16 argHash))
       = true := by
   unfold shapeValid
+  dsimp only
   have hk := byteAt_enc_6 seq epoch flags (.admit cookie reqSeq op flags16 argHash)
   have hp := readU32_enc_8 seq epoch flags (.admit cookie reqSeq op flags16 argHash)
-  simp [hk, hp, payloadLen, kindByte]
+  rw [hk, hp]
+  unfold payloadLen kindByte
+  rfl
 
 theorem shapeValid_effect (seq epoch flags cookie reqSeq effectHash : Nat)
     (data : List Nat) (hlen : data.length ≤ maxDataBytes) :
     shapeValid (encodeRecord seq epoch flags (.effect cookie reqSeq effectHash data))
       = true := by
   unfold shapeValid
+  dsimp only
   have hk := byteAt_enc_6 seq epoch flags (.effect cookie reqSeq effectHash data)
   have hp := readU32_enc_8 seq epoch flags (.effect cookie reqSeq effectHash data)
   have hlen4096 : data.length ≤ 4096 := by simpa [maxDataBytes] using hlen
@@ -6950,13 +6991,25 @@ theorem shapeValid_effect (seq epoch flags cookie reqSeq effectHash : Nat)
   have hp' : readU32 (encodeRecord seq epoch flags
         (.effect cookie reqSeq effectHash data)) 8 = 16 + data.length := by
     rw [hp, payloadLen, Nat.mod_eq_of_lt hpl32]
-  simp [hk, hp', hb, kindByte, hlen]
+  rw [hk, hp', hb]
+  unfold kindByte
+  have c1 : decide (16 ≤ 16 + data.length) = true := by
+    rw [decide_eq_true_eq]
+    omega
+  have c2 : decide (data.length ≤ maxDataBytes) = true := by
+    rw [decide_eq_true_eq]
+    exact hlen
+  have c3 : decide (16 + data.length = 16 + data.length) = true := by
+    rw [decide_eq_true_eq]
+  rw [c1, c2, c3]
+  rfl
 
 theorem shapeValid_result (seq epoch flags cookie reqSeq status resultHash : Nat)
     (data : List Nat) (hlen : data.length ≤ maxDataBytes) :
     shapeValid (encodeRecord seq epoch flags
         (.result cookie reqSeq status resultHash data)) = true := by
   unfold shapeValid
+  dsimp only
   have hk := byteAt_enc_6 seq epoch flags
     (.result cookie reqSeq status resultHash data)
   have hp := readU32_enc_8 seq epoch flags
@@ -6981,13 +7034,25 @@ theorem shapeValid_result (seq epoch flags cookie reqSeq status resultHash : Nat
         (.result cookie reqSeq status resultHash data)) 8
       = 20 + data.length := by
     rw [hp, payloadLen, Nat.mod_eq_of_lt hpl32]
-  simp [hk, hp', hb, kindByte, hlen]
+  rw [hk, hp', hb]
+  unfold kindByte
+  have c1 : decide (20 ≤ 20 + data.length) = true := by
+    rw [decide_eq_true_eq]
+    omega
+  have c2 : decide (data.length ≤ maxDataBytes) = true := by
+    rw [decide_eq_true_eq]
+    exact hlen
+  have c3 : decide (20 + data.length = 20 + data.length) = true := by
+    rw [decide_eq_true_eq]
+  rw [c1, c2, c3]
+  rfl
 
 theorem shapeValid_ack (seq epoch flags cookie nextSeq : Nat)
     (hc : cookie < 18446744073709551616) (hcn : cookie ≠ 0)
     (hn : nextSeq < 18446744073709551616) (hnn : nextSeq ≠ 0) :
     shapeValid (encodeRecord seq epoch flags (.ack cookie nextSeq)) = true := by
   unfold shapeValid
+  dsimp only
   have hk := byteAt_enc_6 seq epoch flags (.ack cookie nextSeq)
   have hp := readU32_enc_8 seq epoch flags (.ack cookie nextSeq)
   have hc28 := readU64_enc_28 seq epoch flags (.ack cookie nextSeq)
@@ -7016,7 +7081,16 @@ theorem shapeValid_ack (seq epoch flags cookie nextSeq : Nat)
   have hb' : readU64 ((encodeRecord seq epoch flags
         (.ack cookie nextSeq)).drop recordHeaderBytes) 0 = nextSeq := by
     rw [hb, Nat.mod_eq_of_lt hn]
-  simp [hk, hp, hc', hb', payloadLen, kindByte, hcn, hnn]
+  rw [hk, hp, hc', hb']
+  unfold payloadLen kindByte
+  have ck : (cookie != 0) = true := by
+    rw [nat_ne_beq, decide_eq_true_eq]
+    exact hcn
+  have cn : (nextSeq != 0) = true := by
+    rw [nat_ne_beq, decide_eq_true_eq]
+    exact hnn
+  rw [ck, cn]
+  rfl
 
 theorem parseRecord_encode (seq epoch flags : Nat) (p : RecPayload)
     (hflags : flags ≤ 1) (hpl32 : payloadLen p < 2 ^ 32)
@@ -7340,6 +7414,447 @@ theorem payloadError_ackZeroCookie (flags nextSeq : Nat) (hf : ¬ 1 < flags) :
 theorem payloadError_ackZeroSeq (flags cookie : Nat) (hf : ¬ 1 < flags) :
     payloadError flags (.ack cookie 0) = some .badHeader := by
   simp [payloadError, hf]
+
+
+
+theorem readU32_body_effect (cookie reqSeq effectHash : Nat) (data : List Nat) :
+    readU32 (bodyBytes (.effect cookie reqSeq effectHash data)) 8
+      = data.length % 4294967296 := by
+  unfold bodyBytes
+  rw [readU32_append_right _ _ 8 (by rw [leBytes_length]; omega)]
+  rw [leBytes_length, Nat.sub_self]
+  exact readU32_leBytes4 _ _
+
+theorem readU32_body_result (cookie reqSeq status resultHash : Nat) (data : List Nat) :
+    readU32 (bodyBytes (.result cookie reqSeq status resultHash data)) 16
+      = data.length % 4294967296 := by
+  unfold bodyBytes
+  rw [readU32_append_right _ _ 16 (by rw [leBytes_length]; omega)]
+  rw [leBytes_length]
+  rw [readU32_append_right _ _ 8 (by rw [leBytes_length]; omega)]
+  rw [leBytes_length]
+  rw [readU32_append_right _ _ 4 (by rw [leBytes_length]; omega)]
+  rw [leBytes_length, Nat.sub_self]
+  exact readU32_leBytes4 _ _
+
+theorem readU64_body_ack (cookie nextSeq : Nat) :
+    readU64 (bodyBytes (.ack cookie nextSeq)) 0 = nextSeq % 18446744073709551616 := by
+  unfold bodyBytes
+  simp [leBytes, readU64, readU32, byteAt, List.getD_eq_getElem?_getD]
+  have h1 := Nat.div_add_mod nextSeq 256
+  have h2 := Nat.div_add_mod (nextSeq / 256) 256
+  have h3 := Nat.div_add_mod (nextSeq / 256 / 256) 256
+  have h4 := Nat.div_add_mod (nextSeq / 256 / 256 / 256) 256
+  have h5 := Nat.div_add_mod (nextSeq / 256 / 256 / 256 / 256) 256
+  have h6 := Nat.div_add_mod (nextSeq / 256 / 256 / 256 / 256 / 256) 256
+  have h7 := Nat.div_add_mod (nextSeq / 256 / 256 / 256 / 256 / 256 / 256) 256
+  have h8 := Nat.div_add_mod (nextSeq / 256 / 256 / 256 / 256 / 256 / 256 / 256) 256
+  have h9 := Nat.div_add_mod
+    (nextSeq / 256 / 256 / 256 / 256 / 256 / 256 / 256 / 256) 256
+  omega
+
+theorem headerValid_encode_append (seq epoch flags : Nat) (p : RecPayload)
+    (rest : List Nat)
+    (hflags : flags ≤ 1) (hpl32 : payloadLen p < 2 ^ 32)
+    (hmax : payloadLen p ≤ maxPayloadBytes) :
+    headerValid (encodeRecord seq epoch flags p ++ rest) = true := by
+  have hlen := encode_length seq epoch flags p
+  have hlen' : 40 ≤ (encodeRecord seq epoch flags p ++ rest).length := by
+    rw [List.length_append, encode_length]
+    omega
+  have hm : readU32 (encodeRecord seq epoch flags p ++ rest) 0 = recordMagic := by
+    rw [readU32_append_left _ _ 0 (by rw [hlen]; omega)]
+    exact readU32_enc_0 seq epoch flags p
+  have hv : readU16 (encodeRecord seq epoch flags p ++ rest) 4 = walVersion := by
+    rw [readU16_append_left _ _ 4 (by rw [hlen]; omega)]
+    exact readU16_enc_4 seq epoch flags p
+  have hk6 : byteAt (encodeRecord seq epoch flags p ++ rest) 6 = kindByte p := by
+    rw [byteAt_append_left _ _ 6 (by rw [hlen]; omega)]
+    exact byteAt_enc_6 seq epoch flags p
+  have hk7 : byteAt (encodeRecord seq epoch flags p ++ rest) 7 = flags := by
+    rw [byteAt_append_left _ _ 7 (by rw [hlen]; omega)]
+    exact byteAt_enc_7 seq epoch flags p
+  have hk1 : 1 ≤ byteAt (encodeRecord seq epoch flags p ++ rest) 6 := by
+    rw [hk6]
+    exact kindByte_ge_one p
+  have hk5 : byteAt (encodeRecord seq epoch flags p ++ rest) 6 ≤ 5 := by
+    rw [hk6]
+    exact kindByte_le_five p
+  have hfl : byteAt (encodeRecord seq epoch flags p ++ rest) 7 ≤ 1 := by
+    rw [hk7]
+    exact hflags
+  have hpl : readU32 (encodeRecord seq epoch flags p ++ rest) 8
+      ≤ maxPayloadBytes := by
+    rw [readU32_append_left _ _ 8 (by rw [hlen]; omega), readU32_enc_8,
+      Nat.mod_eq_of_lt hpl32]
+    exact hmax
+  have c1 : decide (recordHeaderBytes
+      ≤ (encodeRecord seq epoch flags p ++ rest).length) = true := by
+    rw [decide_eq_true_eq]
+    exact hlen'
+  have c2 : (readU32 (encodeRecord seq epoch flags p ++ rest) 0
+      == recordMagic) = true := by
+    rw [nat_eq_beq, decide_eq_true_eq]
+    exact hm
+  have c3 : (readU16 (encodeRecord seq epoch flags p ++ rest) 4
+      == walVersion) = true := by
+    rw [nat_eq_beq, decide_eq_true_eq]
+    exact hv
+  have c4 : decide (1 ≤ byteAt (encodeRecord seq epoch flags p ++ rest) 6) = true := by
+    rw [decide_eq_true_eq]
+    exact hk1
+  have c5 : decide (byteAt (encodeRecord seq epoch flags p ++ rest) 6 ≤ 5) = true := by
+    rw [decide_eq_true_eq]
+    exact hk5
+  have c6 : decide (byteAt (encodeRecord seq epoch flags p ++ rest) 7 ≤ 1) = true := by
+    rw [decide_eq_true_eq]
+    exact hfl
+  have c7 : decide (readU32 (encodeRecord seq epoch flags p ++ rest) 8
+      ≤ maxPayloadBytes) = true := by
+    rw [decide_eq_true_eq]
+    exact hpl
+  unfold headerValid
+  rw [c1, c2, c3, c4, c5, c6, c7]
+  decide
+
+theorem shapeValid_instance_append (seq epoch flags previousEpoch nextSeq : Nat)
+    (rest : List Nat) :
+    shapeValid (encodeRecord seq epoch flags
+        (.instance previousEpoch nextSeq) ++ rest) = true := by
+  unfold shapeValid
+  dsimp only
+  have hk : byteAt (encodeRecord seq epoch flags
+        (.instance previousEpoch nextSeq) ++ rest) 6
+      = kindByte (.instance previousEpoch nextSeq) := by
+    rw [byteAt_append_left _ _ 6 (by rw [encode_length]; omega)]
+    exact byteAt_enc_6 _ _ _ _
+  have hp : readU32 (encodeRecord seq epoch flags
+        (.instance previousEpoch nextSeq) ++ rest) 8
+      = payloadLen (.instance previousEpoch nextSeq) % 4294967296 := by
+    rw [readU32_append_left _ _ 8 (by rw [encode_length]; omega)]
+    exact readU32_enc_8 _ _ _ _
+  have hc : readU64 (encodeRecord seq epoch flags
+        (.instance previousEpoch nextSeq) ++ rest) 28
+      = clientCookie (.instance previousEpoch nextSeq) % 18446744073709551616 := by
+    rw [readU64_append_left _ _ 28 (by rw [encode_length]; omega)]
+    exact readU64_enc_28 _ _ _ _
+  rw [hk, hp, hc]
+  unfold payloadLen kindByte clientCookie
+  rfl
+
+theorem shapeValid_admit_append (seq epoch flags cookie reqSeq op flags16 argHash : Nat)
+    (rest : List Nat) :
+    shapeValid (encodeRecord seq epoch flags
+        (.admit cookie reqSeq op flags16 argHash) ++ rest) = true := by
+  unfold shapeValid
+  dsimp only
+  have hk : byteAt (encodeRecord seq epoch flags
+        (.admit cookie reqSeq op flags16 argHash) ++ rest) 6
+      = kindByte (.admit cookie reqSeq op flags16 argHash) := by
+    rw [byteAt_append_left _ _ 6 (by rw [encode_length]; omega)]
+    exact byteAt_enc_6 _ _ _ _
+  have hp : readU32 (encodeRecord seq epoch flags
+        (.admit cookie reqSeq op flags16 argHash) ++ rest) 8
+      = payloadLen (.admit cookie reqSeq op flags16 argHash) % 4294967296 := by
+    rw [readU32_append_left _ _ 8 (by rw [encode_length]; omega)]
+    exact readU32_enc_8 _ _ _ _
+  rw [hk, hp]
+  unfold payloadLen kindByte
+  rfl
+
+theorem shapeValid_effect_append (seq epoch flags cookie reqSeq effectHash : Nat)
+    (data : List Nat) (rest : List Nat) (hlen : data.length ≤ maxDataBytes) :
+    shapeValid (encodeRecord seq epoch flags
+        (.effect cookie reqSeq effectHash data) ++ rest) = true := by
+  unfold shapeValid
+  dsimp only
+  have hlen4096 : data.length ≤ 4096 := by simpa [maxDataBytes] using hlen
+  have hlen32 : data.length < 2 ^ 32 := by omega
+  have hpl32 : 16 + data.length < 2 ^ 32 := by omega
+  have hk : byteAt (encodeRecord seq epoch flags
+        (.effect cookie reqSeq effectHash data) ++ rest) 6
+      = kindByte (.effect cookie reqSeq effectHash data) := by
+    rw [byteAt_append_left _ _ 6 (by rw [encode_length]; omega)]
+    exact byteAt_enc_6 _ _ _ _
+  have hp : readU32 (encodeRecord seq epoch flags
+        (.effect cookie reqSeq effectHash data) ++ rest) 8 = 16 + data.length := by
+    rw [readU32_append_left _ _ 8 (by rw [encode_length]; omega),
+      readU32_enc_8, payloadLen, Nat.mod_eq_of_lt hpl32]
+  have hbl : (bodyBytes (.effect cookie reqSeq effectHash data)).length
+      = 16 + data.length := by
+    simp [bodyBytes, leBytes]
+    omega
+  have hbd : (encodeRecord seq epoch flags
+        (.effect cookie reqSeq effectHash data) ++ rest).drop recordHeaderBytes
+      = bodyBytes (.effect cookie reqSeq effectHash data) ++ rest := by
+    unfold recordHeaderBytes
+    rw [List.drop_append_of_le_length (by rw [encode_length]; omega)]
+    rw [encode_drop40]
+  have hb : readU32 ((encodeRecord seq epoch flags
+        (.effect cookie reqSeq effectHash data) ++ rest).drop recordHeaderBytes) 8
+      = data.length := by
+    rw [hbd, readU32_append_left _ _ 8 (by rw [hbl]; omega),
+      readU32_body_effect, Nat.mod_eq_of_lt hlen32]
+  rw [hk, hp, hb]
+  unfold kindByte
+  have c1 : decide (16 ≤ 16 + data.length) = true := by
+    rw [decide_eq_true_eq]
+    omega
+  have c2 : decide (data.length ≤ maxDataBytes) = true := by
+    rw [decide_eq_true_eq]
+    exact hlen
+  have c3 : decide (16 + data.length = 16 + data.length) = true := by
+    rw [decide_eq_true_eq]
+  rw [c1, c2, c3]
+  rfl
+
+theorem shapeValid_result_append (seq epoch flags cookie reqSeq status resultHash : Nat)
+    (data : List Nat) (rest : List Nat) (hlen : data.length ≤ maxDataBytes) :
+    shapeValid (encodeRecord seq epoch flags
+        (.result cookie reqSeq status resultHash data) ++ rest) = true := by
+  unfold shapeValid
+  dsimp only
+  have hlen4096 : data.length ≤ 4096 := by simpa [maxDataBytes] using hlen
+  have hlen32 : data.length < 2 ^ 32 := by omega
+  have hpl32 : 20 + data.length < 2 ^ 32 := by omega
+  have hk : byteAt (encodeRecord seq epoch flags
+        (.result cookie reqSeq status resultHash data) ++ rest) 6
+      = kindByte (.result cookie reqSeq status resultHash data) := by
+    rw [byteAt_append_left _ _ 6 (by rw [encode_length]; omega)]
+    exact byteAt_enc_6 _ _ _ _
+  have hp : readU32 (encodeRecord seq epoch flags
+        (.result cookie reqSeq status resultHash data) ++ rest) 8
+      = 20 + data.length := by
+    rw [readU32_append_left _ _ 8 (by rw [encode_length]; omega),
+      readU32_enc_8, payloadLen, Nat.mod_eq_of_lt hpl32]
+  have hbl : (bodyBytes (.result cookie reqSeq status resultHash data)).length
+      = 20 + data.length := by
+    simp [bodyBytes, leBytes]
+    omega
+  have hbd : (encodeRecord seq epoch flags
+        (.result cookie reqSeq status resultHash data) ++ rest).drop recordHeaderBytes
+      = bodyBytes (.result cookie reqSeq status resultHash data) ++ rest := by
+    unfold recordHeaderBytes
+    rw [List.drop_append_of_le_length (by rw [encode_length]; omega)]
+    rw [encode_drop40]
+  have hb : readU32 ((encodeRecord seq epoch flags
+        (.result cookie reqSeq status resultHash data) ++ rest).drop recordHeaderBytes) 16
+      = data.length := by
+    rw [hbd, readU32_append_left _ _ 16 (by rw [hbl]; omega),
+      readU32_body_result, Nat.mod_eq_of_lt hlen32]
+  rw [hk, hp, hb]
+  unfold kindByte
+  have c1 : decide (20 ≤ 20 + data.length) = true := by
+    rw [decide_eq_true_eq]
+    omega
+  have c2 : decide (data.length ≤ maxDataBytes) = true := by
+    rw [decide_eq_true_eq]
+    exact hlen
+  have c3 : decide (20 + data.length = 20 + data.length) = true := by
+    rw [decide_eq_true_eq]
+  rw [c1, c2, c3]
+  rfl
+
+theorem shapeValid_ack_append (seq epoch flags cookie nextSeq : Nat)
+    (rest : List Nat)
+    (hc : cookie < 18446744073709551616) (hcn : cookie ≠ 0)
+    (hn : nextSeq < 18446744073709551616) (hnn : nextSeq ≠ 0) :
+    shapeValid (encodeRecord seq epoch flags (.ack cookie nextSeq) ++ rest) = true := by
+  unfold shapeValid
+  dsimp only
+  have hk : byteAt (encodeRecord seq epoch flags (.ack cookie nextSeq) ++ rest) 6
+      = kindByte (.ack cookie nextSeq) := by
+    rw [byteAt_append_left _ _ 6 (by rw [encode_length]; omega)]
+    exact byteAt_enc_6 _ _ _ _
+  have hp : readU32 (encodeRecord seq epoch flags (.ack cookie nextSeq) ++ rest) 8
+      = payloadLen (.ack cookie nextSeq) % 4294967296 := by
+    rw [readU32_append_left _ _ 8 (by rw [encode_length]; omega)]
+    exact readU32_enc_8 _ _ _ _
+  have hc28 : readU64 (encodeRecord seq epoch flags (.ack cookie nextSeq) ++ rest) 28
+      = cookie := by
+    rw [readU64_append_left _ _ 28 (by rw [encode_length]; omega),
+      readU64_enc_28]
+    rw [show clientCookie (.ack cookie nextSeq) = cookie from rfl,
+      Nat.mod_eq_of_lt hc]
+  have hbl : (bodyBytes (.ack cookie nextSeq)).length = 8 := by
+    simp [bodyBytes, leBytes]
+  have hbd : (encodeRecord seq epoch flags (.ack cookie nextSeq) ++ rest).drop
+        recordHeaderBytes
+      = bodyBytes (.ack cookie nextSeq) ++ rest := by
+    unfold recordHeaderBytes
+    rw [List.drop_append_of_le_length (by rw [encode_length]; omega)]
+    rw [encode_drop40]
+  have hb : readU64 ((encodeRecord seq epoch flags (.ack cookie nextSeq) ++ rest).drop
+        recordHeaderBytes) 0 = nextSeq := by
+    rw [hbd, readU64_append_left _ _ 0 (by rw [hbl]; omega),
+      readU64_body_ack, Nat.mod_eq_of_lt hn]
+  rw [hk, hp, hc28, hb]
+  unfold payloadLen kindByte
+  have ck : (cookie != 0) = true := by
+    rw [nat_ne_beq, decide_eq_true_eq]
+    exact hcn
+  have cn : (nextSeq != 0) = true := by
+    rw [nat_ne_beq, decide_eq_true_eq]
+    exact hnn
+  rw [ck, cn]
+  rfl
+
+theorem parseRecord_encode_append (seq epoch flags : Nat) (p : RecPayload)
+    (rest : List Nat)
+    (hflags : flags ≤ 1) (hpl32 : payloadLen p < 2 ^ 32)
+    (hmax : payloadLen p ≤ maxPayloadBytes)
+    (hk : kindByte p < 256) (hd : ∀ b ∈ dataOf p, b < 256)
+    (hseq : seq < 2 ^ 64)
+    (hshape : shapeValid (encodeRecord seq epoch flags p ++ rest) = true) :
+    parseRecord recordCrcOk (encodeRecord seq epoch flags p ++ rest)
+      = .ok (40 + payloadLen p) seq := by
+  have hlen := encode_length seq epoch flags p
+  have hhv := headerValid_encode_append seq epoch flags p rest hflags hpl32 hmax
+  have hr8 : readU32 (encodeRecord seq epoch flags p ++ rest) 8 = payloadLen p := by
+    rw [readU32_append_left _ _ 8 (by rw [hlen]; omega), readU32_enc_8,
+      Nat.mod_eq_of_lt hpl32]
+  have hseqread : readU64 (encodeRecord seq epoch flags p ++ rest) 12 = seq := by
+    rw [readU64_append_left _ _ 12 (by rw [hlen]; omega), readU64_enc_12,
+      Nat.mod_eq_of_lt hseq]
+  have hcrc : recordCrcOk ((encodeRecord seq epoch flags p ++ rest).take
+        (recordHeaderBytes + readU32 (encodeRecord seq epoch flags p ++ rest) 8))
+      = true := by
+    have htake : (encodeRecord seq epoch flags p ++ rest).take
+          (recordHeaderBytes + readU32 (encodeRecord seq epoch flags p ++ rest) 8)
+        = encodeRecord seq epoch flags p := by
+      unfold recordHeaderBytes
+      rw [hr8, ← hlen]
+      rw [List.take_append_of_le_length (by rw [hlen]; omega)]
+      exact List.take_length
+    rw [htake]
+    exact recordCrcOk_encode seq epoch flags p hk (by omega) hd
+  unfold parseRecord
+  rw [ite_eq_left hhv]
+  rw [ite_eq_right (by
+    unfold recordHeaderBytes
+    rw [List.length_append, hlen, hr8]
+    omega)]
+  rw [ite_eq_left hcrc]
+  rw [ite_eq_left hshape]
+  rw [hr8, hseqread]
+  unfold recordHeaderBytes
+  rfl
+
+theorem classify_parsed_of {crcOk : List Nat → Bool} {bs : List Nat}
+    {total seq : Nat}
+    (hne : bs ≠ []) (hz : allZero bs = false)
+    (hlen : ¬ bs.length < recordHeaderBytes)
+    (hm : readU32 bs 0 = recordMagic)
+    (hp : parseRecord crcOk bs = .ok total seq) :
+    classify crcOk bs = .parsed total seq := by
+  unfold classify
+  split
+  · contradiction
+  · rw [ite_eq_right (by rw [hz]; simp), ite_eq_right hlen,
+      ite_eq_right (by rw [hm]; simp), hp]
+
+theorem allZero_encode_zeros (seq epoch flags : Nat) (p : RecPayload) (k : Nat) :
+    allZero (encodeRecord seq epoch flags p ++ List.replicate k 0) = false := by
+  have hne : encodeRecord seq epoch flags p ++ List.replicate k 0 ≠ [] := by
+    intro hnil
+    have hlen := encode_length seq epoch flags p
+    have := congrArg List.length hnil
+    rw [List.length_append, hlen] at this
+    simp only [List.length_replicate, List.length_nil] at this
+    omega
+  rw [← List.cons_head_tail hne]
+  unfold allZero
+  rw [show ((List.head (encodeRecord seq epoch flags p ++ List.replicate k 0) hne)
+        :: (List.tail (encodeRecord seq epoch flags p ++ List.replicate k 0))).all
+        (fun b => b == 0)
+      = ((List.head (encodeRecord seq epoch flags p ++ List.replicate k 0) hne == 0)
+        && (List.tail (encodeRecord seq epoch flags p
+            ++ List.replicate k 0)).all (fun b => b == 0)) from rfl]
+  have hhead : (List.head (encodeRecord seq epoch flags p ++ List.replicate k 0) hne
+      == 0) = false := by
+    rw [show List.head (encodeRecord seq epoch flags p ++ List.replicate k 0) hne
+      = 0x50 from rfl]
+    rfl
+  rw [hhead]
+  rfl
+
+theorem scanAux_encode_zero (seq epoch flags : Nat) (p : RecPayload) (k : Nat)
+    (hflags : flags ≤ 1) (hpl32 : payloadLen p < 2 ^ 32)
+    (hmax : payloadLen p ≤ maxPayloadBytes)
+    (hk : kindByte p < 256) (hd : ∀ b ∈ dataOf p, b < 256)
+    (hseq : seq < 2 ^ 64)
+    (hshape : shapeValid
+      (encodeRecord seq epoch flags p ++ List.replicate k 0) = true) :
+    scanAux recordCrcOk (fun _ => true) 0 0 none
+        (encodeRecord seq epoch flags p ++ List.replicate k 0)
+      = .ok { records := 1, used := 40 + payloadLen p,
+              lastSeq := some seq, tail := false } := by
+  have hlen := encode_length seq epoch flags p
+  have hp := parseRecord_encode_append seq epoch flags p (List.replicate k 0)
+    hflags hpl32 hmax hk hd hseq hshape
+  have hcls : classify recordCrcOk
+        (encodeRecord seq epoch flags p ++ List.replicate k 0)
+      = .parsed (40 + payloadLen p) seq := by
+    apply classify_parsed_of
+    · intro hnil
+      have := congrArg List.length hnil
+      rw [List.length_append, hlen] at this
+      simp at this
+    · exact allZero_encode_zeros seq epoch flags p k
+    · unfold recordHeaderBytes
+      rw [List.length_append, hlen]
+      omega
+    · rw [readU32_append_left _ _ 0 (by rw [hlen]; omega)]
+      exact readU32_enc_0 seq epoch flags p
+    · exact hp
+  have hdrop : (encodeRecord seq epoch flags p ++ List.replicate k 0).drop
+        (40 + payloadLen p) = List.replicate k 0 := by
+    rw [← hlen]
+    rw [List.drop_append_of_le_length (by rw [hlen]; omega)]
+    rw [List.drop_eq_nil_of_le (as := encodeRecord seq epoch flags p)
+      (i := (encodeRecord seq epoch flags p).length) (by rw [hlen]; omega)]
+    simp
+  rw [scanAux_parsed recordCrcOk (fun _ => true) 0 0 none
+    (encodeRecord seq epoch flags p ++ List.replicate k 0)
+    (40 + payloadLen p) seq hcls (by simp) (by rfl)]
+  rw [hdrop]
+  simp only [Nat.zero_add]
+  cases k with
+  | zero =>
+      rw [show List.replicate 0 0 = [] from rfl]
+      rw [scanAux_empty recordCrcOk (fun _ => true) (40 + payloadLen p) 1
+        (some seq) [] (by rw [classify_nil])]
+  | succ k =>
+      rw [scanAux_zeroTail recordCrcOk (fun _ => true) (40 + payloadLen p) 1
+        (some seq) (List.replicate (k + 1) 0)
+        (classify_zeroTail_of (crcOk := recordCrcOk)
+          (bs := List.replicate (k + 1) 0) (by simp)
+          (by simp [allZero_replicate]))]
+
+theorem append_ok_parse {st : WriterState} {epoch flags : Nat} {p : RecPayload}
+    {seq : Nat} {st' : WriterState}
+    (hlarge : ¬ maxPayloadBytes < payloadLen p)
+    (hcap : ¬ st.bytes.length < st.used + (40 + payloadLen p))
+    (h : appendModel st epoch flags p = .ok seq st')
+    (hflags : flags ≤ 1)
+    (hd : ∀ b ∈ dataOf p, b < 256)
+    (hshape : shapeValid (encodeRecord st.nextSeq epoch flags p
+      ++ st.bytes.drop (st.used + (40 + payloadLen p))) = true)
+    (hnext : st.nextSeq < u64Max) :
+    parseRecord recordCrcOk (st'.bytes.drop st.used)
+      = .ok (40 + payloadLen p) st.nextSeq := by
+  rw [append_ok_tail hcap h]
+  have hmax : payloadLen p ≤ maxPayloadBytes := by omega
+  have hpl32 : payloadLen p < 2 ^ 32 := by
+    have h := hmax
+    simp [maxPayloadBytes] at h
+    omega
+  have hseq : st.nextSeq < 2 ^ 64 := by
+    unfold u64Max at hnext
+    omega
+  exact parseRecord_encode_append st.nextSeq epoch flags p
+    (st.bytes.drop (st.used + (40 + payloadLen p)))
+    hflags hpl32 hmax (kindByte_lt p) hd hseq hshape
 
 end RecoveryWAL
 end Formal

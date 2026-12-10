@@ -654,6 +654,8 @@ def slotLog17 : Log := (List.range 17).map (fun i => admitRecord 1 âŸ¨9, i + 1âŸ
 #print axioms Formal.RecoveryWAL.segmentHeaderCrcOk_encode
 #print axioms Formal.RecoveryWAL.parseHeader_encode
 
+#print axioms Formal.RecoveryWAL.nat_eq_beq
+#print axioms Formal.RecoveryWAL.nat_ne_beq
 #print axioms Formal.RecoveryWAL.encodeHeader_length
 #print axioms Formal.RecoveryWAL.encode_length
 #print axioms Formal.RecoveryWAL.encodeHeader_all_lt
@@ -729,6 +731,21 @@ def slotLog17 : Log := (List.range 17).map (fun i => admitRecord 1 âŸ¨9, i + 1âŸ
 #print axioms Formal.RecoveryWAL.payloadError_resultTooLarge
 #print axioms Formal.RecoveryWAL.payloadError_ackZeroCookie
 #print axioms Formal.RecoveryWAL.payloadError_ackZeroSeq
+
+#print axioms Formal.RecoveryWAL.readU32_body_effect
+#print axioms Formal.RecoveryWAL.readU32_body_result
+#print axioms Formal.RecoveryWAL.readU64_body_ack
+#print axioms Formal.RecoveryWAL.headerValid_encode_append
+#print axioms Formal.RecoveryWAL.shapeValid_instance_append
+#print axioms Formal.RecoveryWAL.shapeValid_admit_append
+#print axioms Formal.RecoveryWAL.shapeValid_effect_append
+#print axioms Formal.RecoveryWAL.shapeValid_result_append
+#print axioms Formal.RecoveryWAL.shapeValid_ack_append
+#print axioms Formal.RecoveryWAL.parseRecord_encode_append
+#print axioms Formal.RecoveryWAL.classify_parsed_of
+#print axioms Formal.RecoveryWAL.allZero_encode_zeros
+#print axioms Formal.RecoveryWAL.scanAux_encode_zero
+#print axioms Formal.RecoveryWAL.append_ok_parse
 
 /-! ### Wave 8 executable anchors -/
 
@@ -893,3 +910,14 @@ def st0 : WriterState := { bytes := List.replicate 100 0, used := 40, nextSeq :=
 #eval appendErr (appendModel st0 0 2 (.instance 3 4))
 #eval appendUsed (appendModel { st0 with nextSeq := u64Max } 0 0 (.instance 3 4))
 #eval appendErr (appendModel { st0 with nextSeq := u64Max } 0 0 (.instance 3 4))
+
+/-! ### Wave 13 executable anchors -/
+
+#eval parseView (parseRecord recordCrcOk
+  (encodeRecord 1 2 0 (.instance 3 4) ++ [9, 9]))
+#eval scanView (scanAux recordCrcOk (fun _ => true) 0 0 none
+  (encodeRecord 1 2 0 (.instance 3 4) ++ List.replicate 8 0))
+#eval scanView (scanAux recordCrcOk (fun _ => true) 0 0 none
+  (encodeRecord 1 2 0 (.instance 3 4)))
+#eval scanView (scanAux recordCrcOk (fun _ => true) 0 0 none
+  (encodeRecord 7 0 0 (.effect 9 5 0xAB [1, 2, 3]) ++ List.replicate 5 0))

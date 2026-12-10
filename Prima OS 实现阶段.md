@@ -35,6 +35,21 @@ updated: 2026-12-08
 
 ## 证据索引
 
+2026-12-10 [DG-5 WAL Lean 波次13：追加尾部解析与单记录扫描](docs/superpowers/reports/2026-12-10-lean-wal-wave13.md)：
+波次11 的 `parseRecord_encode` 只覆盖恰好一条记录，波次12 的 `append_ok_tail`
+只给字节形状。本波补 `headerValid_encode_append` 与五种 `shapeValid_*_append`、
+`parseRecord_encode_append`（`parse_record` 忽略尾部后缀）、
+`classify_parsed_of`/`allZero_encode_zeros`/`scanAux_encode_zero`（记录 + 全零
+未写区精确计一条）与 `append_ok_parse`。同时修复波次11 起 22 条
+`[propext, Classical.choice, Quot.sound]` 审计：用 `decide`/`rw` 与
+`nat_eq_beq`/`nat_ne_beq` 重写 Bool 收尾（原 `simp` 经 `BEq`/`ReflBEq` 引入
+choice），`allZero` 改用 `cons_head_tail` + 首字节证明。定理 539 → 555（+16）；
+审计 555 条：36 无、277 仅 `propext`、242 `propext`+`Quot.sound`，
+`Classical.choice`/`sorryAx`/native 0，`sorry` 0；`#eval` 锚含非零后缀解析
+(52,1)、记录 + 零尾扫描 (1,52,some 1,false) 与 Effect (1,59,some 7,false)。
+非零尾随字节的 fail-closed、多记录累积扫描、真实扇区/`fsync`、服务
+身份/epoch 未建模；未改 Rust，DG-5 不关闭、7-G 不勾选。
+
 2026-12-10 [DG-5 WAL Lean 波次12：WalWriter::append 容量、错误与状态更新](docs/superpowers/reports/2026-12-10-lean-wal-wave12.md)：
 把 host `WalWriter::append` 的分支与状态更新纳入模型：`WriterState`
 (`bytes`/`used`/`nextSeq`)、`writeRecord`（前缀保持、尾部记录 + 旧后缀）、
@@ -50,6 +65,9 @@ flags=2 与 `u64Max` 部分写的 used=92。追加尾部扫描（带后缀的 `p
 `scanAux`）、真实扇区/`fsync`、服务身份/epoch 重编码未建模；未改 Rust，DG-5
 不关闭、7-G 不勾选。
 
+（波次13 更正：本条的“无 Classical.choice”与分类计数（34/276/217=527）漏计了
+12 条 `Classical.choice` 依赖；波次13 重写后为 36/277/242（555 条），choice 0。）
+
 2026-12-10 [DG-5 WAL Lean 波次11：记录编码器与五种负载往返](docs/superpowers/reports/2026-12-10-lean-wal-wave11.md)：
 波次10 只覆盖段头编解码，记录层仅有解码。本波把 host `encode_record` 与五种
 `WalPayload` 布局纳入模型：`RecPayload` + `bodyBytes`/`payloadLen`/`clientCookie`
@@ -63,6 +81,9 @@ CRC32C(header+4 零+负载) 与负载；证明 header 与记录两层的逐字�
 flags=2 的 `.other`。`WalWriter::append` 的容量/used/next_seq 与字节落盘、服务
 身份/epoch 重编码、扇区原子性与 `fsync` 未建模；未改 Rust，DG-5 不关闭、
 7-G 不勾选。
+
+（波次13 更正：本条的“无 Classical.choice”与分类计数（34/261/209=504）漏计了
+12 条 `Classical.choice` 依赖；波次13 重写后为 36/277/242（555 条），choice 0。）
 
 2026-12-10 [DG-5 WAL Lean 波次10：CRC32C 实现与段头编码往返](docs/superpowers/reports/2026-12-10-lean-wal-wave10.md)：
 波次8–9 以 oracle 接受记录/段头校验判决，本波按 host `recovery.rs::crc32c` 建模

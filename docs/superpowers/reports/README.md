@@ -27,6 +27,7 @@ updated: 2026-12-10
 - [DG-5 WAL Lean 波次10：CRC32C 实现与段头编码往返](2026-12-10-lean-wal-wave10.md)
 - [DG-5 WAL Lean 波次11：记录编码器与五种负载往返](2026-12-10-lean-wal-wave11.md)
 - [DG-5 WAL Lean 波次12：WalWriter::append 容量、错误与状态更新](2026-12-10-lean-wal-wave12.md)
+- [DG-5 WAL Lean 波次13：追加尾部解析与单记录扫描（choice-free 审计修复）](2026-12-10-lean-wal-wave13.md)
 
 ## 2026-12-09 形式化与监督
 

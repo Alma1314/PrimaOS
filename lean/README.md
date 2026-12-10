@@ -1369,6 +1369,35 @@ host `recovery.rs::scan`/`WalWriter::open` 的字节级控制流纳入模型，�
 不建模真实扇区/`fsync`、服务身份与 epoch 重编码；`appendModel` 假定缓冲长度即容量。
 本波不关闭 DG-5，不勾选 7-G。
 
+### 2026-12-10 波次13：追加尾部解析与单记录扫描
+
+波次11 的 `parseRecord_encode` 只覆盖恰好一条记录；本波证明记录后接任意后缀时
+header/shape/parse 结果不变，并把“一条追加记录 + 全零未写区”接到 `scanAux`，
+定理数 539 → **555**（+16）。
+
+| Lean | host `recovery.rs` |
+|---|---|
+| `readU32_body_effect/result`、`readU64_body_ack` | 负载字段读回 |
+| `headerValid_encode_append` / `shapeValid_*_append` | `parse_record(&bytes[offset..])` 的 header/shape |
+| `parseRecord_encode_append` | `parse_record` 忽略尾部后缀 |
+| `classify_parsed_of` / `allZero_encode_zeros` / `scanAux_encode_zero` | 单条记录 + 零尾的扫描结果 |
+| `append_ok_parse` | `append` 成功后新尾部第一条记录可解析 |
+| `nat_eq_beq` / `nat_ne_beq` | `==`/`!=` 归约为 `decide`，避免 `ReflBEq` 的 choice |
+
+- 扫描：`scanAux_encode_zero` 返回 `records=1`、`used=40+payloadLen p`、
+  `lastSeq=some seq`、`tail=false`（k=0 走 `.empty`，k>0 走 `.zeroTail`）。
+- 审计修复：波次11 起的 22 条 `simp` 收尾经 `BEq`/`ReflBEq` 引入
+  `Classical.choice`；改用 `nat_eq_beq` + 逐条件 `decide`/`rw` 后全部消除。
+- 复现与报告：[波次13 报告](../docs/superpowers/reports/2026-12-10-lean-wal-wave13.md)。
+  公理依赖（555 条）：36 无、277 仅 `propext`、242 `propext`+`Quot.sound`；
+  `Classical.choice`/`sorryAx`/native 0，`sorry` 0。
+- 锚：非零后缀解析 `(52,1)`；记录 + 零尾 `(1,52,some 1,false)`；
+  Effect `(1,59,some 7,false)`。
+
+边界：非零尾随字节仍按既有 `classify` 语义 fail-closed（未在本波重证）；多记录
+连续追加的扫描累积未做；真实扇区/`fsync`、服务身份/epoch 重编码未建模。本波
+不关闭 DG-5，不勾选 7-G。
+
 ### 2026-12-09 监督者重启预算：`Formal.Supervisor`
 
 `prima-runtime/src/recovery/supervisor.rs` 的重启策略此前只有 host 单测，没有 Lean 模型。

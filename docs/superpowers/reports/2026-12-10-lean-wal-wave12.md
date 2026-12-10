@@ -108,3 +108,10 @@ elan run leanprover/lean4:v4.35.0 lake env lean -j 1 \
 5. 服务身份匹配、`instance_epoch` 重编码与跨进程重启仍未建模。
 
 未改 Rust；本波不关闭 DG-5、不勾选 7-G。
+
+## 后续更正（波次13）
+
+本报告的审计计数（34/276/217=527，少于 539）沿用了波次11 的两处 `Bool` 化简
+带来的 `Classical.choice` 依赖（12 条），当时“无 Classical.choice”的结论不成立。
+波次13 重写了相关收尾证明并恢复 choice-free 审计；最终计数见
+[波次13 报告](2026-12-10-lean-wal-wave13.md)。
