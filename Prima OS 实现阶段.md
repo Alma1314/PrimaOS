@@ -35,6 +35,20 @@ updated: 2026-12-08
 
 ## 证据索引
 
+2026-12-10 [DG-5 WAL Lean 波次10：CRC32C 实现与段头编码往返](docs/superpowers/reports/2026-12-10-lean-wal-wave10.md)：
+波次8–9 以 oracle 接受记录/段头校验判决，本波按 host `recovery.rs::crc32c` 建模
+位级 Castagnoli CRC（初值全 1、逐字节异或、每字节 8 次反射多项式步骤、末尾取反），
+新增 `segmentHeaderCrcOk`/`recordCrcOk` 真实判决与 `encodeSegmentHeader`
+（magic/版本/头长/身份/epoch/容量 + 前 28 B CRC）。证明空串 CRC 为 0、
+`123456789` → `0xE3069283`、前缀组合 `crcUpdate_append`/`crc32c_append`、字节 < 256
+时结果 < 2^32，以及编码长度 32、前 28 B 保持、逐字段读回与
+`parseHeader_encode`（编码后用真 CRC 解析回到原 `SegmentHeader`）。定理 436 → 465
+（+29）；34 无公理、257 仅 `propext`、174 `propext`+`Quot.sound`，无
+`Classical.choice`/`sorryAx`/native，`sorry` 0；`#eval` 锚含 CRC 校验值、编码/解析
+往返、损坏字节与清零 CRC 的 `checksum` 拒绝、`recordCrcOk` 拒绝零校验记录。记录
+编码器与五种负载字节布局、服务身份匹配/epoch 重编码、扇区原子性与 `fsync` 未建模；
+未改 Rust，DG-5 不关闭、7-G 不勾选。
+
 2026-12-09 [DG-5 监督者重启预算 Lean 模型](docs/superpowers/reports/2026-12-09-lean-supervisor-restart.md)：
 `prima-runtime/src/recovery/supervisor.rs` 的重启策略此前只有 host 单测。新增
 `Formal.Supervisor`（36 条定理）：`Policy.new`/`delayOf` 建模退避（base ≤ delay ≤

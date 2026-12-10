@@ -1285,6 +1285,33 @@ host `recovery.rs::scan`/`WalWriter::open` 的字节级控制流纳入模型，�
 不重新解析段头（host `scan_segment` 会），假定同一缓冲无并发写。本波不关闭 DG-5，
 不勾选 7-G。
 
+### 2026-12-10 波次10：CRC32C 实现与段头编码往返
+
+波次8–9 把记录/段头校验判决交给 oracle；本波按 host `recovery.rs::crc32c` 建模
+位级 Castagnoli CRC（初值全 1、逐字节异或、每字节 8 次反射多项式步骤、末尾取反），
+并把 `encode_segment_header` 纳入模型，定理数 436 → **465**（+29）。
+
+| Lean | host `recovery.rs` |
+|---|---|
+| `crcPoly` / `crcBit` / `crcBits` / `crcByte` / `crcUpdate` / `crc32c` | `crc32c`：反射多项式 `0x82F63B78`，每字节 8 步，末尾取反 |
+| `segmentHeaderCrcOk` / `recordCrcOk` | `parse_segment_header`（前 28 B）与 `parse_record`（前 36 B + 4 个零 + 负载）的真实判决 |
+| `leBytes` / `encodeSegmentBase` / `encodeSegmentHeader` | `encode_segment_header`：magic/版本/头长/服务身份/epoch/容量 + 前 28 B CRC |
+| `parseHeader_encode` | 编码后用真 CRC 解析回到原 `SegmentHeader` |
+
+- CRC：`crc32c_nil`（空串 0）、`crc32c_check`（`123456789` → `0xE3069283`）、
+  `crcUpdate_append`/`crc32c_append`、`crc32c_lt`（字节 < 256 ⇒ 结果 < 2^32）。
+- 编码读回：`readU32_encode_0`、`readU16_encode_4/6`、`readU64_encode_8`、
+  `readU32_encode_16/24/28`；`encodeSegmentHeader_length/take28`、
+  `segmentHeaderCrcOk_encode`。
+- 圆整：`parseHeader_encode` 在字段宽度与 `segment_bytes ≥ 32` 下给出 `.ok h`。
+- 复现与报告：[波次10 报告](../docs/superpowers/reports/2026-12-10-lean-wal-wave10.md)。
+  公理依赖（465 条）：34 无、257 仅 `propext`、174 `propext`+`Quot.sound`；无
+  `Classical.choice`/`sorryAx`/native，`sorry` 0。
+
+边界：`recordCrcOk` 已是真实函数，但记录编码器与五种负载字节布局仍未建模；CRC
+用 `Nat` 位运算（假设字节 < 256），不建模机器字回绕；服务身份匹配、epoch 单调
+重编码、扇区原子性与 `fsync` 未建模。本波不关闭 DG-5，不勾选 7-G。
+
 ### 2026-12-09 监督者重启预算：`Formal.Supervisor`
 
 `prima-runtime/src/recovery/supervisor.rs` 的重启策略此前只有 host 单测，没有 Lean 模型。

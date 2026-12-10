@@ -4,7 +4,7 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-12-09
+updated: 2026-12-10
 ---
 
 # Reports 索引
@@ -21,6 +21,10 @@ updated: 2026-12-09
 | WAL、请求去重、查询与监督 | [组件恢复](../../architecture/topics/recovery.md)：host、会话重连与进程重启边界 |
 | PCI、DMA、驱动与存储 I/O | [设备与驱动](../../architecture/topics/devices.md)：平台冻结、解析模型与机器证据边界 |
 | 文档清理与导航维护 | [2026-11-27 合并压缩](2026-11-27-documentation-consolidation.md) → [2026-12-04 索引与主题整理](2026-12-04-documentation-routing-cleanup.md) |
+
+## 2026-12-10 形式化
+
+- [DG-5 WAL Lean 波次10：CRC32C 实现与段头编码往返](2026-12-10-lean-wal-wave10.md)
 
 ## 2026-12-09 形式化与监督
 

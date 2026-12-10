@@ -20,9 +20,12 @@ import Lean
     across appended instance records.  Client confirmation watermarks are
     monotone within an instance and are *not* durable: recovery resets them.
 
-    Not modelled: the CRC32C value itself (wave 8 takes the checksum verdict
-    as an oracle), fsync and durability order, real sector atomicity,
-    multiple concurrent services/clients, real
+    Waves 8–9 take the record and segment-header checksum verdicts as
+    oracles; wave 10 models the bitwise CRC32C and the segment-header
+    encoder, proving `parseHeader` inverts `encodeSegmentHeader`, and defines
+    real `segmentHeaderCrcOk`/`recordCrcOk`.  Not modelled: the record
+    encoder and payload byte layout, fsync and durability order, real sector
+    atomicity, multiple concurrent services/clients, real
     Store/FileObject identity, the concrete RequestLog fields, or a Rust
     refinement proof. -/
 
@@ -6208,6 +6211,298 @@ theorem openSegment_used_bounds (recordCrc headerCrc : List Nat → Bool)
   have hcap : ¬ (header.segmentBytes < segmentHeaderBytes ∨
       bs.length < header.segmentBytes) := by omega
   exact openModel_used_bounds recordCrc header.segmentBytes bs info hcap hscan
+
+
+/-! ## Wave 10: CRC32C and segment-header encoding
+
+    Waves 8–9 took the record and segment-header checksum verdicts as opaque
+    oracles (`crcOk`, `headerCrc`).  This wave models the actual Castagnoli
+    CRC32C used by the host (`recovery.rs::crc32c`) and the segment-header
+    encoder (`encode_segment_header`), then proves that parsing an encoded
+    header with the real checksum returns the original header.
+
+    The CRC is the host's bitwise variant: start from all ones, XOR each
+    byte, run eight reflected polynomial steps per byte, invert at the end.
+    Bytes are `Nat` values below 256; offsets stay in `Nat` (the model does
+    not reason about machine-word wraps in the byte layout beyond the
+    documented field widths).  The record *encoder* and payload layout are
+    left to a later wave; `recordCrcOk` below already uses the real function,
+    so record checksum verdicts are no longer oracle-valued. -/
+
+/-- Reflected CRC32C polynomial. -/
+def crcPoly : Nat := 0x82F63B78
+
+/-- One reflected CRC bit step; `crc` is kept below `2^32`. -/
+def crcBit (c : Nat) : Nat :=
+  if c % 2 = 1 then (c / 2) ^^^ crcPoly else c / 2
+
+/-- Eight polynomial steps. -/
+def crcBits : Nat → Nat → Nat
+  | 0, c => c
+  | n + 1, c => crcBits n (crcBit c)
+
+/-- Fold one input byte into the register. -/
+def crcByte (crc byte : Nat) : Nat := crcBits 8 (crc ^^^ byte)
+
+/-- Running CRC over a byte list, before the final inversion. -/
+def crcUpdate : Nat → List Nat → Nat
+  | crc, [] => crc
+  | crc, b :: bs => crcUpdate (crcByte crc b) bs
+
+/-- Castagnoli CRC32C over bytes, mirroring `crc32c` in `recovery.rs`. -/
+def crc32c (bs : List Nat) : Nat := crcUpdate (2 ^ 32 - 1) bs ^^^ (2 ^ 32 - 1)
+
+/-- Cancel the final inversion, used to relate the update and public forms. -/
+theorem xor_mask_cancel (x : Nat) : (x ^^^ (2 ^ 32 - 1)) ^^^ (2 ^ 32 - 1) = x := by
+  rw [Nat.xor_assoc, Nat.xor_self, Nat.xor_zero]
+
+/-- One bit step preserves the 32-bit register bound. -/
+theorem crcBit_lt (c : Nat) (h : c < 2 ^ 32) : crcBit c < 2 ^ 32 := by
+  unfold crcBit
+  split
+  · apply Nat.xor_lt_two_pow
+    · omega
+    · decide
+  · omega
+
+/-- Any number of bit steps preserves the register bound. -/
+theorem crcBits_lt (n c : Nat) (h : c < 2 ^ 32) : crcBits n c < 2 ^ 32 := by
+  induction n generalizing c with
+  | zero => exact h
+  | succ n ih => exact ih _ (crcBit_lt c h)
+
+/-- Folding a byte below 256 keeps the register below `2^32`. -/
+theorem crcByte_lt (crc byte : Nat) (hc : crc < 2 ^ 32) (hb : byte < 256) :
+    crcByte crc byte < 2 ^ 32 := by
+  unfold crcByte
+  apply crcBits_lt
+  apply Nat.xor_lt_two_pow hc
+  omega
+
+/-- Folding a byte list of bytes below 256 keeps the register bounded. -/
+theorem crcUpdate_lt (crc : Nat) (bs : List Nat) (hc : crc < 2 ^ 32)
+    (hb : ∀ b ∈ bs, b < 256) : crcUpdate crc bs < 2 ^ 32 := by
+  induction bs generalizing crc with
+  | nil => exact hc
+  | cons b rest ih =>
+      apply ih
+      · exact crcByte_lt crc b hc (hb b (by simp))
+      · intro x hx
+        exact hb x (by simp [hx])
+
+/-- `crc32c` of well-formed bytes is a `u32` value. -/
+theorem crc32c_lt (bs : List Nat) (hb : ∀ b ∈ bs, b < 256) : crc32c bs < 2 ^ 32 := by
+  unfold crc32c
+  apply Nat.xor_lt_two_pow
+  · exact crcUpdate_lt _ _ (by omega) hb
+  · decide
+
+/-- Running the register over `a ++ b` equals running over `b` afterwards. -/
+theorem crcUpdate_append (crc : Nat) (a b : List Nat) :
+    crcUpdate crc (a ++ b) = crcUpdate (crcUpdate crc a) b := by
+  induction a generalizing crc with
+  | nil => rfl
+  | cons x xs ih => exact ih (crcByte crc x)
+
+/-- Composition form used by incremental encoders. -/
+theorem crc32c_append (a b : List Nat) :
+    crc32c (a ++ b) = crcUpdate (crc32c a ^^^ (2 ^ 32 - 1)) b ^^^ (2 ^ 32 - 1) := by
+  unfold crc32c
+  rw [crcUpdate_append, xor_mask_cancel]
+
+/-- The empty byte string has CRC zero (host compatibility check). -/
+theorem crc32c_nil : crc32c [] = 0 := by
+  unfold crc32c crcUpdate
+  rw [Nat.xor_self]
+
+/- Published Castagnoli check value for `123456789` (`0xE3069283`). -/
+set_option maxRecDepth 100000 in
+theorem crc32c_check :
+    crc32c [0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39] = 0xE3069283 := by
+  decide
+
+/-- Little-endian byte list of `v` in `len` bytes. -/
+def leBytes (v len : Nat) : List Nat :=
+  (List.range len).map (fun i => (v / 256 ^ i) % 256)
+
+theorem leBytes_length (v len : Nat) : (leBytes v len).length = len := by
+  simp [leBytes]
+
+theorem leBytes_all_lt (v len : Nat) : ∀ b ∈ leBytes v len, b < 256 := by
+  intro b hb
+  simp [leBytes] at hb
+  obtain ⟨i, _, rfl⟩ := hb
+  exact Nat.mod_lt _ (by decide)
+
+theorem all_lt_append {a b : List Nat}
+    (ha : ∀ x ∈ a, x < 256) (hb : ∀ x ∈ b, x < 256) :
+    ∀ x ∈ a ++ b, x < 256 := by
+  intro x hx
+  rcases List.mem_append.mp hx with h | h
+  · exact ha x h
+  · exact hb x h
+
+/-- Two-byte little-endian reads expand back to the low 16 bits. -/
+theorem mod_expand2 (v : Nat) :
+    v % 65536 = (v % 256) + 256 * ((v / 256) % 256) := by
+  have h1 := Nat.div_add_mod v 256
+  have h2 := Nat.div_add_mod (v / 256) 256
+  omega
+
+/-- Four-byte little-endian reads expand back to the low 32 bits. -/
+theorem mod_expand4 (v : Nat) :
+    v % 4294967296
+      = (v % 256) + 256 * ((v / 256) % 256) + 65536 * ((v / 65536) % 256)
+        + 16777216 * ((v / 16777216) % 256) := by
+  have h1 := Nat.div_add_mod v 256
+  have h2 := Nat.div_add_mod (v / 256) 256
+  have h3 := Nat.div_add_mod (v / 65536) 256
+  have h4 := Nat.div_add_mod (v / 16777216) 256
+  omega
+
+/-- Real segment-header checksum verdict: stored CRC at offset 28 equals the
+    CRC32C of the first 28 bytes (host `parse_segment_header`). -/
+def segmentHeaderCrcOk (bs : List Nat) : Bool :=
+  decide (readU32 bs 28 = crc32c (bs.take 28))
+
+/-- Real record checksum verdict: stored CRC at offset 36 equals the CRC32C
+    of the first 36 header bytes, four zero checksum bytes, then the payload
+    (host `crc32c_parts(&bytes[..36], &[0;4], payload)`). -/
+def recordCrcOk (bs : List Nat) : Bool :=
+  decide (readU32 bs 36 = crc32c
+    (bs.take 36 ++ [0, 0, 0, 0] ++ bs.drop recordHeaderBytes))
+
+/-- First 28 header bytes, before the checksum. -/
+def encodeSegmentBase (h : SegmentHeader) : List Nat :=
+  leBytes segmentMagic 4 ++ leBytes segmentVersion 2
+    ++ leBytes segmentHeaderBytes 2 ++ leBytes h.serviceName 8
+    ++ leBytes h.instanceEpoch 4 ++ leBytes 0 4
+    ++ leBytes h.segmentBytes 4
+
+/-- Mirror of `encode_segment_header`: magic, version, header length, identity,
+    capacity, then the CRC32C of the preceding 28 bytes. -/
+def encodeSegmentHeader (h : SegmentHeader) : List Nat :=
+  encodeSegmentBase h ++ leBytes (crc32c (encodeSegmentBase h)) 4
+
+theorem encodeSegmentBase_length (h : SegmentHeader) :
+    (encodeSegmentBase h).length = 28 := by
+  simp [encodeSegmentBase, leBytes]
+
+theorem encodeSegmentBase_all_lt (h : SegmentHeader) :
+    ∀ b ∈ encodeSegmentBase h, b < 256 := by
+  unfold encodeSegmentBase
+  repeat' apply all_lt_append
+  all_goals exact leBytes_all_lt _ _
+
+theorem encodeSegmentHeader_length (h : SegmentHeader) :
+    (encodeSegmentHeader h).length = 32 := by
+  unfold encodeSegmentHeader
+  rw [List.length_append, encodeSegmentBase_length, leBytes_length]
+
+theorem encodeSegmentHeader_take28 (h : SegmentHeader) :
+    (encodeSegmentHeader h).take 28 = encodeSegmentBase h := by
+  unfold encodeSegmentHeader
+  rw [List.take_append_of_le_length (by simp [encodeSegmentBase_length]),
+    List.take_of_length_le (by simp [encodeSegmentBase_length])]
+
+theorem encodeSegmentHeader_base_lt (h : SegmentHeader) :
+    crc32c (encodeSegmentBase h) < 2 ^ 32 :=
+  crc32c_lt _ (encodeSegmentBase_all_lt h)
+
+theorem readU32_encode_0 (h : SegmentHeader) :
+    readU32 (encodeSegmentHeader h) 0 = segmentMagic := by
+  simp [encodeSegmentHeader, encodeSegmentBase, leBytes, readU32, byteAt,
+    List.getD_eq_getElem?_getD, segmentMagic]
+
+theorem readU16_encode_4 (h : SegmentHeader) :
+    readU16 (encodeSegmentHeader h) 4 = segmentVersion := by
+  simp [encodeSegmentHeader, encodeSegmentBase, leBytes, readU16, byteAt,
+    List.getD_eq_getElem?_getD, segmentVersion]
+
+theorem readU16_encode_6 (h : SegmentHeader) :
+    readU16 (encodeSegmentHeader h) 6 = segmentHeaderBytes := by
+  simp [encodeSegmentHeader, encodeSegmentBase, leBytes, readU16, byteAt,
+    List.getD_eq_getElem?_getD, segmentHeaderBytes]
+
+theorem readU64_encode_8 (h : SegmentHeader) :
+    readU64 (encodeSegmentHeader h) 8 = h.serviceName % 18446744073709551616 := by
+  simp [encodeSegmentHeader, encodeSegmentBase, leBytes, readU64, readU32, byteAt,
+    List.getD_eq_getElem?_getD]
+  have h1 := Nat.div_add_mod h.serviceName 256
+  have h2 := Nat.div_add_mod (h.serviceName / 256) 256
+  have h3 := Nat.div_add_mod (h.serviceName / 256 / 256) 256
+  have h4 := Nat.div_add_mod (h.serviceName / 256 / 256 / 256) 256
+  have h5 := Nat.div_add_mod (h.serviceName / 256 / 256 / 256 / 256) 256
+  have h6 := Nat.div_add_mod (h.serviceName / 256 / 256 / 256 / 256 / 256) 256
+  have h7 := Nat.div_add_mod (h.serviceName / 256 / 256 / 256 / 256 / 256 / 256) 256
+  have h8 := Nat.div_add_mod
+    (h.serviceName / 256 / 256 / 256 / 256 / 256 / 256 / 256) 256
+  have h9 := Nat.div_add_mod
+    (h.serviceName / 256 / 256 / 256 / 256 / 256 / 256 / 256 / 256) 256
+  omega
+
+theorem readU32_encode_16 (h : SegmentHeader) :
+    readU32 (encodeSegmentHeader h) 16 = h.instanceEpoch % 4294967296 := by
+  simp [encodeSegmentHeader, encodeSegmentBase, leBytes, readU32, byteAt,
+    List.getD_eq_getElem?_getD]
+  have h := mod_expand4 h.instanceEpoch
+  omega
+
+theorem readU32_encode_24 (h : SegmentHeader) :
+    readU32 (encodeSegmentHeader h) 24 = h.segmentBytes % 4294967296 := by
+  simp [encodeSegmentHeader, encodeSegmentBase, leBytes, readU32, byteAt,
+    List.getD_eq_getElem?_getD]
+  have h := mod_expand4 h.segmentBytes
+  omega
+
+theorem readU32_encode_28 (h : SegmentHeader) :
+    readU32 (encodeSegmentHeader h) 28 = crc32c (encodeSegmentBase h) := by
+  have hlt := encodeSegmentHeader_base_lt h
+  have hlen := encodeSegmentBase_length h
+  simp [encodeSegmentHeader, leBytes, readU32, byteAt,
+    List.getD_eq_getElem?_getD, hlen]
+  have h := mod_expand4 (crc32c (encodeSegmentBase h))
+  omega
+
+/-- The encoded header carries its own valid checksum. -/
+theorem segmentHeaderCrcOk_encode (h : SegmentHeader) :
+    segmentHeaderCrcOk ((encodeSegmentHeader h).take segmentHeaderBytes) = true := by
+  have htake : (encodeSegmentHeader h).take segmentHeaderBytes =
+      encodeSegmentHeader h := by
+    have hl := encodeSegmentHeader_length h
+    rw [show segmentHeaderBytes = 32 from rfl, ← hl, List.take_length]
+  rw [htake]
+  unfold segmentHeaderCrcOk
+  rw [readU32_encode_28, encodeSegmentHeader_take28, decide_eq_true_eq]
+
+/-- Encoder/parser round trip: a valid header (fields in width, capacity at
+    least the header size) parses back to itself under the real CRC. -/
+theorem parseHeader_encode (h : SegmentHeader)
+    (hs : h.serviceName < 2 ^ 64) (he : h.instanceEpoch < 2 ^ 32)
+    (hb : h.segmentBytes < 2 ^ 32) (hmin : segmentHeaderBytes ≤ h.segmentBytes) :
+    parseHeader segmentHeaderCrcOk (encodeSegmentHeader h) = .ok h := by
+  have hlen := encodeSegmentHeader_length h
+  have hm := readU32_encode_0 h
+  have hv := readU16_encode_4 h
+  have hh := readU16_encode_6 h
+  have hc := segmentHeaderCrcOk_encode h
+  have hsrv : readU64 (encodeSegmentHeader h) 8 = h.serviceName := by
+    rw [readU64_encode_8, Nat.mod_eq_of_lt hs]
+  have hep : readU32 (encodeSegmentHeader h) 16 = h.instanceEpoch := by
+    rw [readU32_encode_16, Nat.mod_eq_of_lt he]
+  have hsb : readU32 (encodeSegmentHeader h) 24 = h.segmentBytes := by
+    rw [readU32_encode_24, Nat.mod_eq_of_lt hb]
+  have hfloor : ¬ readU32 (encodeSegmentHeader h) 24 < segmentHeaderBytes := by
+    rw [hsb]
+    exact Nat.not_lt.mpr hmin
+  unfold parseHeader
+  rw [ite_eq_right (by rw [hlen]; simp [segmentHeaderBytes]),
+      ite_eq_right (by rw [hm]; simp [segmentMagic]),
+      ite_eq_right (by rw [hv]; simp [segmentVersion]),
+      ite_eq_right (by rw [hh]; simp [segmentHeaderBytes]),
+      ite_eq_left hc,
+      ite_eq_right hfloor,
+      hsrv, hep, hsb]
 
 end RecoveryWAL
 end Formal

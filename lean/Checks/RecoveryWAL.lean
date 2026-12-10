@@ -9,9 +9,11 @@ import Formal.RecoveryWAL
     request slots, (wave 7) the bounded acknowledgment slots plus the
     saturated/checked numeric edges, and (wave 8) the byte-level scan
     classification (clean zero tail, torn tail, interior fail-closed) and
-    `WalWriter::open` reopen model, and (wave 9) the 32-byte segment header
-    parser plus the integrated `openSegmentModel`.  Every named theorem is
-    audited; all dependencies are expected to be `propext`/`Quot.sound` or none. -/
+    `WalWriter::open` reopen model, (wave 9) the 32-byte segment header
+    parser plus the integrated `openSegmentModel`, and (wave 10) the bitwise
+    CRC32C model with the real checksum verdicts and the segment-header
+    encoder round trip.  Every named theorem is audited; all dependencies are
+    expected to be `propext`/`Quot.sound` or none. -/
 
 open Formal.RecoveryWAL
 
@@ -622,10 +624,37 @@ def slotLog17 : Log := (List.range 17).map (fun i => admitRecord 1 ⟨9, i + 1�
 #print axioms Formal.RecoveryWAL.openSegment_ok_spec
 #print axioms Formal.RecoveryWAL.openSegment_used_bounds
 
-/-! ### Wave 8 executable anchors -/
+#print axioms Formal.RecoveryWAL.xor_mask_cancel
+#print axioms Formal.RecoveryWAL.crcBit_lt
+#print axioms Formal.RecoveryWAL.crcBits_lt
+#print axioms Formal.RecoveryWAL.crcByte_lt
+#print axioms Formal.RecoveryWAL.crcUpdate_lt
+#print axioms Formal.RecoveryWAL.crc32c_lt
+#print axioms Formal.RecoveryWAL.crcUpdate_append
+#print axioms Formal.RecoveryWAL.crc32c_append
+#print axioms Formal.RecoveryWAL.crc32c_nil
+#print axioms Formal.RecoveryWAL.crc32c_check
+#print axioms Formal.RecoveryWAL.leBytes_length
+#print axioms Formal.RecoveryWAL.leBytes_all_lt
+#print axioms Formal.RecoveryWAL.all_lt_append
+#print axioms Formal.RecoveryWAL.mod_expand2
+#print axioms Formal.RecoveryWAL.mod_expand4
+#print axioms Formal.RecoveryWAL.encodeSegmentBase_length
+#print axioms Formal.RecoveryWAL.encodeSegmentBase_all_lt
+#print axioms Formal.RecoveryWAL.encodeSegmentHeader_length
+#print axioms Formal.RecoveryWAL.encodeSegmentHeader_take28
+#print axioms Formal.RecoveryWAL.encodeSegmentHeader_base_lt
+#print axioms Formal.RecoveryWAL.readU32_encode_0
+#print axioms Formal.RecoveryWAL.readU16_encode_4
+#print axioms Formal.RecoveryWAL.readU16_encode_6
+#print axioms Formal.RecoveryWAL.readU64_encode_8
+#print axioms Formal.RecoveryWAL.readU32_encode_16
+#print axioms Formal.RecoveryWAL.readU32_encode_24
+#print axioms Formal.RecoveryWAL.readU32_encode_28
+#print axioms Formal.RecoveryWAL.segmentHeaderCrcOk_encode
+#print axioms Formal.RecoveryWAL.parseHeader_encode
 
-def leBytes (v len : Nat) : List Nat :=
-  (List.range len).map (fun i => (v / 256 ^ i) % 256)
+/-! ### Wave 8 executable anchors -/
 
 /-- A structurally valid record prefix with zero-filled payload, `payloadLen`
 bytes long, and the checksum field zeroed (the oracle decides validity). -/
@@ -728,3 +757,15 @@ def headerFault : HeaderOut → Nat
   (rawHdr segmentMagic segmentVersion 32 17 4 100 ++ recBytes 1 16 2 ++ List.replicate 12 0))
 #eval openFault (openSegmentModel crcAll hdrAll
   (rawHdr segmentMagic segmentVersion 32 17 4 200 ++ recBytes 1 16 2 ++ List.replicate 12 0))
+
+/-! ### Wave 10 executable anchors -/
+
+#eval crc32c []
+#eval crc32c [0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39]
+#eval crc32c (leBytes 0x11223344 4)
+#eval (encodeSegmentHeader ⟨17, 4, 100⟩).length
+#eval headerView (parseHeader segmentHeaderCrcOk (encodeSegmentHeader ⟨17, 4, 100⟩))
+#eval headerFault (parseHeader segmentHeaderCrcOk ((encodeSegmentHeader ⟨17, 4, 100⟩).set 15 1))
+#eval headerFault (parseHeader segmentHeaderCrcOk ((encodeSegmentHeader ⟨17, 4, 100⟩).set 28 0))
+#eval recordCrcOk (recBytes 1 16 2)
+#eval recordCrcOk (recBytes 1 16 2 |>.set 36 (readU32 (recBytes 1 16 2) 36))
