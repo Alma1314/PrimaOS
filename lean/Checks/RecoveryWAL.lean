@@ -747,6 +747,12 @@ def slotLog17 : Log := (List.range 17).map (fun i => admitRecord 1 âŸ¨9, i + 1âŸ
 #print axioms Formal.RecoveryWAL.scanAux_encode_zero
 #print axioms Formal.RecoveryWAL.append_ok_parse
 
+#print axioms Formal.RecoveryWAL.allZero_encode_append
+#print axioms Formal.RecoveryWAL.classify_encode_append
+#print axioms Formal.RecoveryWAL.scanAux_encode_two_zero
+#print axioms Formal.RecoveryWAL.scanAux_encode_badTail
+#print axioms Formal.RecoveryWAL.scanAux_encode_shortTail
+
 /-! ### Wave 8 executable anchors -/
 
 /-- A structurally valid record prefix with zero-filled payload, `payloadLen`
@@ -921,3 +927,20 @@ def st0 : WriterState := { bytes := List.replicate 100 0, used := 40, nextSeq :=
   (encodeRecord 1 2 0 (.instance 3 4)))
 #eval scanView (scanAux recordCrcOk (fun _ => true) 0 0 none
   (encodeRecord 7 0 0 (.effect 9 5 0xAB [1, 2, 3]) ++ List.replicate 5 0))
+
+/-! ### Wave 14 executable anchors -/
+
+def encI (s e k c : Nat) : List Nat := encodeRecord s e 0 (.instance k c)
+
+def encA (s e c q : Nat) : List Nat := encodeRecord s e 0 (.admit c q 1 0 7)
+
+#eval scanView (scanAux recordCrcOk (fun _ => true) 0 0 none
+  (encI 1 2 3 4 ++ encA 2 2 9 5))
+#eval scanView (scanAux recordCrcOk (fun _ => true) 0 0 none
+  (encI 1 2 3 4 ++ (encA 2 2 9 5 ++ List.replicate 8 0)))
+#eval scanFault (scanAux recordCrcOk (fun _ => true) 0 0 none
+  (encI 1 2 3 4 ++ (1 :: List.replicate 39 0)))
+#eval scanView (scanAux recordCrcOk (fun _ => true) 0 0 none
+  (encI 1 2 3 4 ++ [1]))
+#eval scanFault (scanAux recordCrcOk (fun _ => true) 0 0 none
+  (encI 2 2 3 4 ++ encA 2 2 9 5))

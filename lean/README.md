@@ -1398,6 +1398,35 @@ header/shape/parse 结果不变，并把“一条追加记录 + 全零未写区�
 连续追加的扫描累积未做；真实扇区/`fsync`、服务身份/epoch 重编码未建模。本波
 不关闭 DG-5，不勾选 7-G。
 
+### 2026-12-10 波次14：多记录扫描与损坏/截断尾部
+
+波次13 只覆盖“一条记录 + 零尾”。本波把扫描组合到两条记录，并为记录后的
+非零/短尾部给出 fail-closed 与 tail_truncated 的见证，定理数 555 → **560**（+5）。
+
+| Lean | host `recovery.rs` |
+|---|---|
+| `allZero_encode_append` | 记录 + 任意后缀不是全零区 |
+| `classify_encode_append` | 已解析记录 + 后缀 → `classify = .parsed` |
+| `scanAux_encode_two_zero` | 两条记录 + 零尾：records=2、used=total1+total2 |
+| `scanAux_encode_badTail` | 记录后非零非 magic 尾部 → `.err .badMagic` |
+| `scanAux_encode_shortTail` | 记录后短非零尾部 → `.ok` 且 `tail=true` |
+
+- 双记录：`scanAux_encode_two_zero` 要求 `seq1 < seq2`；两条 `parse` 事实经
+  `classify_encode_append` 进入 `scanAux_parsed`，尾部 `[]`/全零分别走
+  `.empty`/`.zeroTail`。
+- 损坏尾部：`classify recordCrcOk junk = .badMagic` 时第二段扫描返回
+  `.err .badMagic`。
+- 截断尾部：`classify ... = .short` 时返回 `records=1`、`tail=true`。
+- 复现与报告：[波次14 报告](../docs/superpowers/reports/2026-12-10-lean-wal-wave14.md)。
+  公理依赖（560 条）：36 无、277 仅 `propext`、247 `propext`+`Quot.sound`；
+  `Classical.choice`/`sorryAx`/native 0，`sorry` 0。
+- 锚：两条记录 `(2,108,some 2,false)`；`1::39*0` 尾部 → 1（badMagic）；
+  `[1]` 尾部 → `(1,52,some 1,true)`；序号倒退 → 2（badSequence）。
+
+边界：只显式组合两条记录（任意 N 由归纳重复）；`badTail/shortTail` 假定尾部
+分类前提；真实扇区/`fsync`、服务身份/epoch 重编码未建模。本波不关闭 DG-5，
+不勾选 7-G。
+
 ### 2026-12-09 监督者重启预算：`Formal.Supervisor`
 
 `prima-runtime/src/recovery/supervisor.rs` 的重启策略此前只有 host 单测，没有 Lean 模型。

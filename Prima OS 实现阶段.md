@@ -35,6 +35,20 @@ updated: 2026-12-08
 
 ## 证据索引
 
+2026-12-10 [DG-5 WAL Lean 波次14：多记录扫描与损坏/截断尾部](docs/superpowers/reports/2026-12-10-lean-wal-wave14.md)：
+波次13 只覆盖“一条记录 + 零尾”。本波新增 `allZero_encode_append` 与
+`classify_encode_append`（记录 + 任意后缀非全零、解析后分类为 `.parsed`），
+`scanAux_encode_two_zero`（两条记录 + 零尾：records=2、
+used=(40+payloadLen p1)+(40+payloadLen p2)、last=seq2、tail=false，要求
+seq1 < seq2），以及 `scanAux_encode_badTail`（记录后非零非 magic 尾部 →
+`.err .badMagic`）与 `scanAux_encode_shortTail`（短非零尾部 → `tail=true`）。
+定理 555 → 560（+5）；审计 560 条：36 无、277 仅 `propext`、247
+`propext`+`Quot.sound`，`Classical.choice`/`sorryAx`/native 0，`sorry` 0；
+`#eval` 锚含两条记录 (2,108,some 2,false)、`1::39*0` 尾部 badMagic(1)、
+`[1]` 尾部 (1,52,some 1,true) 与序号倒退 badSequence(2)。任意 N 条记录由
+归纳重复、真实扇区/`fsync`、服务身份/epoch 未建模；未改 Rust，DG-5 不关闭、
+7-G 不勾选。
+
 2026-12-10 [DG-5 WAL Lean 波次13：追加尾部解析与单记录扫描](docs/superpowers/reports/2026-12-10-lean-wal-wave13.md)：
 波次11 的 `parseRecord_encode` 只覆盖恰好一条记录，波次12 的 `append_ok_tail`
 只给字节形状。本波补 `headerValid_encode_append` 与五种 `shapeValid_*_append`、

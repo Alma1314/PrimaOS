@@ -28,7 +28,9 @@ import Lean
     wave 12 models `WalWriter::append` (capacity, payload rejections, byte
     write, `used`/`next_seq` update and the seq-exhausted partial write);
     wave 13 proves parsing ignores a trailing suffix and that a fresh scan
-    over the appended record plus a zero tail counts exactly one record.
+    over the appended record plus a zero tail counts exactly one record;
+    wave 14 composes two records plus a zero tail and proves fail-closed for
+    a nonzero non-magic tail and truncated (tail=true) for a short tail.
     Not modelled: service
     identity matching and epoch re-encoding, fsync and durability order, real
     sector atomicity, multiple concurrent services/clients, real
@@ -7855,6 +7857,152 @@ theorem append_ok_parse {st : WriterState} {epoch flags : Nat} {p : RecPayload}
   exact parseRecord_encode_append st.nextSeq epoch flags p
     (st.bytes.drop (st.used + (40 + payloadLen p)))
     hflags hpl32 hmax (kindByte_lt p) hd hseq hshape
+
+
+
+theorem allZero_encode_append (seq epoch flags : Nat) (p : RecPayload)
+    (rest : List Nat) :
+    allZero (encodeRecord seq epoch flags p ++ rest) = false := by
+  have hne : encodeRecord seq epoch flags p ++ rest ≠ [] := by
+    intro hnil
+    have hlen := encode_length seq epoch flags p
+    have := congrArg List.length hnil
+    rw [List.length_append, hlen] at this
+    simp only [List.length_nil] at this
+    omega
+  rw [← List.cons_head_tail hne]
+  unfold allZero
+  rw [show ((List.head (encodeRecord seq epoch flags p ++ rest) hne)
+        :: (List.tail (encodeRecord seq epoch flags p ++ rest))).all
+        (fun b => b == 0)
+      = ((List.head (encodeRecord seq epoch flags p ++ rest) hne == 0)
+        && (List.tail (encodeRecord seq epoch flags p ++ rest)).all
+            (fun b => b == 0)) from rfl]
+  have hhead : (List.head (encodeRecord seq epoch flags p ++ rest) hne == 0) = false := by
+    rw [show List.head (encodeRecord seq epoch flags p ++ rest) hne = 0x50 from rfl]
+    rfl
+  rw [hhead]
+  rfl
+
+theorem classify_encode_append (seq epoch flags : Nat) (p : RecPayload)
+    (rest : List Nat)
+    (hp : parseRecord recordCrcOk (encodeRecord seq epoch flags p ++ rest)
+      = .ok (40 + payloadLen p) seq) :
+    classify recordCrcOk (encodeRecord seq epoch flags p ++ rest)
+      = .parsed (40 + payloadLen p) seq := by
+  have hlen := encode_length seq epoch flags p
+  apply classify_parsed_of
+  · intro hnil
+    have := congrArg List.length hnil
+    rw [List.length_append, hlen] at this
+    simp only [List.length_nil] at this
+    omega
+  · exact allZero_encode_append seq epoch flags p rest
+  · unfold recordHeaderBytes
+    rw [List.length_append, hlen]
+    omega
+  · rw [readU32_append_left _ _ 0 (by rw [hlen]; omega)]
+    exact readU32_enc_0 seq epoch flags p
+  · exact hp
+
+theorem scanAux_encode_two_zero (seq1 seq2 epoch flags : Nat)
+    (p1 p2 : RecPayload) (k : Nat) (hlt : seq1 < seq2)
+    (hp1 : parseRecord recordCrcOk
+      (encodeRecord seq1 epoch flags p1
+        ++ (encodeRecord seq2 epoch flags p2 ++ List.replicate k 0))
+      = .ok (40 + payloadLen p1) seq1)
+    (hp2 : parseRecord recordCrcOk
+      (encodeRecord seq2 epoch flags p2 ++ List.replicate k 0)
+      = .ok (40 + payloadLen p2) seq2) :
+    scanAux recordCrcOk (fun _ => true) 0 0 none
+        (encodeRecord seq1 epoch flags p1
+          ++ (encodeRecord seq2 epoch flags p2 ++ List.replicate k 0))
+      = .ok { records := 2,
+              used := (40 + payloadLen p1) + (40 + payloadLen p2),
+              lastSeq := some seq2, tail := false } := by
+  have hcls1 := classify_encode_append seq1 epoch flags p1 _ hp1
+  have hcls2 := classify_encode_append seq2 epoch flags p2 _ hp2
+  rw [scanAux_parsed recordCrcOk (fun _ => true) 0 0 none _ _ seq1 hcls1
+    (by simp) (by rfl)]
+  have hdrop1 : (encodeRecord seq1 epoch flags p1
+      ++ (encodeRecord seq2 epoch flags p2 ++ List.replicate k 0)).drop
+        (40 + payloadLen p1)
+      = encodeRecord seq2 epoch flags p2 ++ List.replicate k 0 := by
+    rw [← encode_length seq1 epoch flags p1]
+    rw [List.drop_append_of_le_length (by rw [encode_length]; omega)]
+    rw [List.drop_eq_nil_of_le (as := encodeRecord seq1 epoch flags p1)
+      (i := (encodeRecord seq1 epoch flags p1).length) (by rw [encode_length]; omega)]
+    simp
+  rw [hdrop1]
+  rw [scanAux_parsed recordCrcOk (fun _ => true) (0 + (40 + payloadLen p1)) (0 + 1)
+    (some seq1) _ _ seq2 hcls2 (by rw [decide_eq_true_eq]; omega) (by rfl)]
+  have hdrop2 : (encodeRecord seq2 epoch flags p2 ++ List.replicate k 0).drop
+        (40 + payloadLen p2) = List.replicate k 0 := by
+    rw [← encode_length seq2 epoch flags p2]
+    rw [List.drop_append_of_le_length (by rw [encode_length]; omega)]
+    rw [List.drop_eq_nil_of_le (as := encodeRecord seq2 epoch flags p2)
+      (i := (encodeRecord seq2 epoch flags p2).length) (by rw [encode_length]; omega)]
+    simp
+  rw [hdrop2]
+  simp only [Nat.zero_add]
+  cases k with
+  | zero =>
+      rw [show List.replicate 0 0 = [] from rfl]
+      rw [scanAux_empty recordCrcOk (fun _ => true)
+        ((40 + payloadLen p1) + (40 + payloadLen p2)) 2 (some seq2) []
+        (by rw [classify_nil])]
+  | succ k =>
+      rw [scanAux_zeroTail recordCrcOk (fun _ => true)
+        ((40 + payloadLen p1) + (40 + payloadLen p2)) 2 (some seq2)
+        (List.replicate (k + 1) 0)
+        (classify_zeroTail_of (crcOk := recordCrcOk)
+          (bs := List.replicate (k + 1) 0) (by simp)
+          (by simp [allZero_replicate]))]
+
+theorem scanAux_encode_badTail (seq epoch flags : Nat) (p : RecPayload)
+    (junk : List Nat)
+    (hp : parseRecord recordCrcOk (encodeRecord seq epoch flags p ++ junk)
+      = .ok (40 + payloadLen p) seq)
+    (hcj : classify recordCrcOk junk = .badMagic) :
+    scanAux recordCrcOk (fun _ => true) 0 0 none
+        (encodeRecord seq epoch flags p ++ junk)
+      = .err .badMagic := by
+  have hcls := classify_encode_append seq epoch flags p junk hp
+  rw [scanAux_parsed recordCrcOk (fun _ => true) 0 0 none _ _ seq hcls
+    (by simp) (by rfl)]
+  have hdrop : (encodeRecord seq epoch flags p ++ junk).drop
+        (40 + payloadLen p) = junk := by
+    rw [← encode_length seq epoch flags p]
+    rw [List.drop_append_of_le_length (by rw [encode_length]; omega)]
+    rw [List.drop_eq_nil_of_le (as := encodeRecord seq epoch flags p)
+      (i := (encodeRecord seq epoch flags p).length) (by rw [encode_length]; omega)]
+    simp
+  rw [hdrop]
+  exact scanAux_badMagic recordCrcOk (fun _ => true) _ _ _ junk hcj
+
+theorem scanAux_encode_shortTail (seq epoch flags : Nat) (p : RecPayload)
+    (junk : List Nat)
+    (hp : parseRecord recordCrcOk (encodeRecord seq epoch flags p ++ junk)
+      = .ok (40 + payloadLen p) seq)
+    (hcj : classify recordCrcOk junk = .short) :
+    scanAux recordCrcOk (fun _ => true) 0 0 none
+        (encodeRecord seq epoch flags p ++ junk)
+      = .ok { records := 1, used := 40 + payloadLen p,
+              lastSeq := some seq, tail := true } := by
+  have hcls := classify_encode_append seq epoch flags p junk hp
+  rw [scanAux_parsed recordCrcOk (fun _ => true) 0 0 none _ _ seq hcls
+    (by simp) (by rfl)]
+  have hdrop : (encodeRecord seq epoch flags p ++ junk).drop
+        (40 + payloadLen p) = junk := by
+    rw [← encode_length seq epoch flags p]
+    rw [List.drop_append_of_le_length (by rw [encode_length]; omega)]
+    rw [List.drop_eq_nil_of_le (as := encodeRecord seq epoch flags p)
+      (i := (encodeRecord seq epoch flags p).length) (by rw [encode_length]; omega)]
+    simp
+  rw [hdrop]
+  rw [scanAux_short recordCrcOk (fun _ => true) (0 + (40 + payloadLen p)) (0 + 1)
+    (some seq) junk hcj]
+  simp only [Nat.zero_add]
 
 end RecoveryWAL
 end Formal
