@@ -753,6 +753,11 @@ def slotLog17 : Log := (List.range 17).map (fun i => admitRecord 1 ⟨9, i + 1�
 #print axioms Formal.RecoveryWAL.scanAux_encode_badTail
 #print axioms Formal.RecoveryWAL.scanAux_encode_shortTail
 
+#print axioms Formal.RecoveryWAL.scanAux_encodeMany_some
+#print axioms Formal.RecoveryWAL.scanAux_encodeMany_none
+#print axioms Formal.RecoveryWAL.scanAux_encodeMany_zero
+#print axioms Formal.RecoveryWAL.scanAux_encodeMany_valid_zero
+
 /-! ### Wave 8 executable anchors -/
 
 /-- A structurally valid record prefix with zero-filled payload, `payloadLen`
@@ -944,3 +949,22 @@ def encA (s e c q : Nat) : List Nat := encodeRecord s e 0 (.admit c q 1 0 7)
   (encI 1 2 3 4 ++ [1]))
 #eval scanFault (scanAux recordCrcOk (fun _ => true) 0 0 none
   (encI 2 2 3 4 ++ encA 2 2 9 5))
+
+/-! ### Wave 15 executable anchors -/
+
+def rec3 : List (Nat × Formal.RecoveryWAL.RecPayload) :=
+  [(1, .instance 3 4), (3, .admit 9 5 1 0 7), (5, .ack 9 6)]
+
+#eval scanView (Formal.RecoveryWAL.scanAux Formal.RecoveryWAL.recordCrcOk
+  (fun _ => true) 0 0 none
+  (Formal.RecoveryWAL.encodeMany 2 0 rec3 ++ List.replicate 8 0))
+#eval scanView (Formal.RecoveryWAL.scanAux Formal.RecoveryWAL.recordCrcOk
+  (fun _ => true) 0 0 none (Formal.RecoveryWAL.encodeMany 2 0 rec3))
+#eval Formal.RecoveryWAL.totalOf rec3
+#eval Formal.RecoveryWAL.lastUniv none rec3
+#eval scanView (Formal.RecoveryWAL.scanAux Formal.RecoveryWAL.recordCrcOk
+  (fun _ => true) 10 7 (some 0)
+  (Formal.RecoveryWAL.encodeMany 2 0 rec3 ++ List.replicate 3 0))
+#eval scanFault (Formal.RecoveryWAL.scanAux Formal.RecoveryWAL.recordCrcOk
+  (fun _ => true) 0 0 none
+  (Formal.RecoveryWAL.encodeMany 2 0 [(1, .instance 3 4), (1, .ack 9 6)]))

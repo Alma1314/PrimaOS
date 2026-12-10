@@ -53,7 +53,7 @@ updated: 2026-12-08
 - `Formal.RecoveryDedup`（`Formal/RecoveryDedup.lean`）：DG-5 请求表的 pending/done 生命周期、重复 begin/complete 拒绝与已完成日志重放空操作（2026-12-05 增量，见文末）。
 - `Formal.RecoveryUnknown`（`Formal/RecoveryUnknown.lean`）：DG-5 的 `Unknown` 状态、只允许 unknown → done 的结算，以及查询映射（2026-12-05 增量，见文末）。
 - `Formal.Supervisor`（`Formal/Supervisor.lean`）：DG-5 监督者重启预算的可执行模型——截止期限、重启次数上限、epoch 耗尽与指数退避（2026-12-09 增量，见文末）。
-- `Formal.RecoveryWAL`（`Formal/RecoveryWAL.lean`）：DG-5 的持久日志前缀、append-only 顺序、受理/结果/确认/回复崩溃点、重放去重、`Unknown`、epoch 与副作用对象（2026-12-05 增量，见文末）；波次2 增 `KIND_ACK` 持久水位、压实视图与 `PWSW` 切换；波次3 修正双 bank 控制块读取选择、恢复时水位一致性、续发水位与确认原子性；波次4–6 重构多 cookie 表键、恢复期 fail-closed/结算迁移与请求表槽物理布局；波次7 桥接确认槽表与函数式水位表并闭合 `u64`/`u32` 数值边界；波次8 建模字节级扫描分类（全零空闲区、尾部撕裂丢弃、中部 fail-closed）与 `WalWriter::open` 重开（尾部清零、下一序号、前缀保留）；波次9 更正 32 B 段头尺寸并加入 `parseHeader`/`openSegmentModel`（2026-12-09 增量，见文末）。
+- `Formal.RecoveryWAL`（`Formal/RecoveryWAL.lean`）：DG-5 的持久日志前缀、append-only 顺序、受理/结果/确认/回复崩溃点、重放去重、`Unknown`、epoch 与副作用对象（2026-12-05 增量，见文末）；波次2 增 `KIND_ACK` 持久水位、压实视图与 `PWSW` 切换；波次3 修正双 bank 控制块读取选择、恢复时水位一致性、续发水位与确认原子性；波次4–6 重构多 cookie 表键、恢复期 fail-closed/结算迁移与请求表槽物理布局；波次7 桥接确认槽表与函数式水位表并闭合 `u64`/`u32` 数值边界；波次8 建模字节级扫描分类（全零空闲区、尾部撕裂丢弃、中部 fail-closed）与 `WalWriter::open` 重开（尾部清零、下一序号、前缀保留）；波次9 更正 32 B 段头尺寸并加入 `parseHeader`/`openSegmentModel`（2026-12-09 增量，见文末）；波次10–15 补齐位级 CRC32C、记录编码器、`WalWriter::append`、后缀无关解析、双记录扫描与任意 N 条递增记录的扫描归纳（2026-12-10 增量，见文末）。
 - `Formal.lean`（入口）：`import` 上述模块，使 `lake build` 覆盖全部 `Formal.*`；含 `smokeState` 冒烟 `#eval`。
 
 ## 构建与复现
@@ -1425,6 +1425,39 @@ header/shape/parse 结果不变，并把“一条追加记录 + 全零未写区�
 
 边界：只显式组合两条记录（任意 N 由归纳重复）；`badTail/shortTail` 假定尾部
 分类前提；真实扇区/`fsync`、服务身份/epoch 重编码未建模。本波不关闭 DG-5，
+不勾选 7-G。
+
+### 2026-12-10 波次15：任意 N 条递增记录的扫描归纳
+
+波次14 只显式组合两条记录。本波用列表归纳证明任意 N 条严格递增记录的扫描结果，
+定理数 560 → **564**（+4）。
+
+| Lean | host `recovery.rs` |
+|---|---|
+| `encodeMany` | 连续记录的编码拼接 |
+| `totalOf` | 逐条 `40 + payload_len` 的累计 `used` |
+| `lastUniv` | 扫描结束的 `last_seq` |
+| `scanAux_encodeMany_some` | `scan` 循环的任意步累积不变式（已有 `last`） |
+| `scanAux_encodeMany_none` | 初始 `last = None` 的扫描 |
+| `scanAux_encodeMany_zero` | 从 `used=0, records=0` 全量扫描 |
+| `scanAux_encodeMany_valid_zero` | 每条记录由 encoder 有效性 + `parseRecord_encode_append` 消解 |
+
+- 结果：`records = records + rs.length`、`used = used + totalOf rs`、
+  `lastSeq = lastUniv last rs`、`tail = false`（零尾/空尾）。
+- `some` 版本要求已有 `last = some b` 且 `b` 小于所有序号；归纳步用
+  `List.Pairwise` 头部关系把下界推进到首条 `seq`。
+- `valid_zero` 把逐条 `parseRecord` 前提由 `flags ≤ 1`、负载长度界、
+  kind/data 字节界、`seq < 2^64` 与 `shapeValid` 经
+  `parseRecord_encode_append` 自动消解。
+- 复现与报告：[波次15 报告](../docs/superpowers/reports/2026-12-10-lean-wal-wave15.md)。
+  公理依赖（564 条）：36 无、277 仅 `propext`、251 `propext`+`Quot.sound`；
+  `Classical.choice`/`sorryAx`/native 0，`sorry` 0。
+- 锚：三条记录 + 8 B 零尾 → `(3,156,some 5,false)`；`totalOf` 156；
+  `lastUniv none` = `some 5`；累积 `(10,7,some 0)` → `(10,166,some 5,false)`；
+  序号不递增 → 2（badSequence）。
+
+边界：仅全零/空尾；N 条后的损坏/短尾仍由波次14 的单记录情形代表；`visit`
+恒真；真实扇区/`fsync`、服务身份/epoch 重编码未建模。本波不关闭 DG-5，
 不勾选 7-G。
 
 ### 2026-12-09 监督者重启预算：`Formal.Supervisor`

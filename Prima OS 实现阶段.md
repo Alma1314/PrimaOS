@@ -35,6 +35,17 @@ updated: 2026-12-08
 
 ## 证据索引
 
+2026-12-10 [DG-5 WAL Lean 波次15：任意 N 条递增记录的扫描归纳](docs/superpowers/reports/2026-12-10-lean-wal-wave15.md)：
+把波次14 的双记录推广为任意 N 条严格递增记录：`scanAux_encodeMany_some`（累积
+状态，已有 `last=some b`）、`_none`（初始 `last=None`）、`_zero`（0/0 全量）与
+`_valid_zero`（逐条 parse 前提由 encoder 有效性 + `parseRecord_encode_append`
+消解）。结果为 `records`/`used` 累计、`lastSeq` 为末条序号、`tail=false`。
+定理 560 → 564（+4）；审计 564 条：36 无、277 仅 `propext`、251
+`propext`+`Quot.sound`，`Classical.choice`/`sorryAx`/native 0，`sorry` 0；
+锚含三条记录 `(3,156,some 5,false)`、累积 `(10,166,some 5,false)`、序号不递增
+badSequence(2)。仅全零/空尾；N 条后的损坏/短尾由波次14 代表；真实扇区/`fsync`、
+服务身份/epoch 未建模；未改 Rust，DG-5 不关闭、7-G 不勾选。
+
 2026-12-10 [DG-5 WAL Lean 波次14：多记录扫描与损坏/截断尾部](docs/superpowers/reports/2026-12-10-lean-wal-wave14.md)：
 波次13 只覆盖“一条记录 + 零尾”。本波新增 `allZero_encode_append` 与
 `classify_encode_append`（记录 + 任意后缀非全零、解析后分类为 `.parsed`），

@@ -29,6 +29,7 @@ updated: 2026-12-10
 - [DG-5 WAL Lean 波次12：WalWriter::append 容量、错误与状态更新](2026-12-10-lean-wal-wave12.md)
 - [DG-5 WAL Lean 波次13：追加尾部解析与单记录扫描（choice-free 审计修复）](2026-12-10-lean-wal-wave13.md)
 - [DG-5 WAL Lean 波次14：多记录扫描与损坏/截断尾部](2026-12-10-lean-wal-wave14.md)
+- [DG-5 WAL Lean 波次15：任意 N 条递增记录的扫描归纳](2026-12-10-lean-wal-wave15.md)
 
 ## 2026-12-09 形式化与监督
 
