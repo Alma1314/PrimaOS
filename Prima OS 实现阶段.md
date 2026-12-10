@@ -35,6 +35,18 @@ updated: 2026-12-08
 
 ## 证据索引
 
+2026-12-10 [DG-5 WAL Lean 波次16：N 条记录后的任意尾部与逐记录拒绝](docs/superpowers/reports/2026-12-10-lean-wal-wave16.md)：
+把“记录前缀 + 任意尾部”解耦：`scanAux_encodeMany_gen`/`_none_gen` 把扫描
+任意 N 条记录 + 任意尾部归约为在累计状态上扫描该尾部；`_badTail`（err
+badMagic）、`_shortTail`/`_incompleteTail`（tail=true）、
+`_checksumZeroTail`/`_checksumBadTail`（零后缀接受/非零后缀 err checksum）、
+`_visit`/`_badSequence`（逐记录访问器/序号拒绝）。定理 564 → 573（+9）；
+审计 573 条：36 无、277 仅 `propext`、260 `propext`+`Quot.sound`，
+`Classical.choice`/`sorryAx`/native 0，`sorry` 0；锚含三条记录（156 B）后
+`1::39*0` → badMagic(1)、`[1]` → `(3,156,some 5,true)`、20 B 零尾 →
+`(3,156,some 5,false)`、访问器拒绝 → visit(4)。尾部判决以 `classify`
+前提陈述、`checksum` 尾不建模 CRC 计算；未改 Rust，DG-5 不关闭、7-G 不勾选。
+
 2026-12-10 [DG-5 WAL Lean 波次15：任意 N 条递增记录的扫描归纳](docs/superpowers/reports/2026-12-10-lean-wal-wave15.md)：
 把波次14 的双记录推广为任意 N 条严格递增记录：`scanAux_encodeMany_some`（累积
 状态，已有 `last=some b`）、`_none`（初始 `last=None`）、`_zero`（0/0 全量）与

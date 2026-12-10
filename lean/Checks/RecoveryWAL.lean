@@ -758,6 +758,16 @@ def slotLog17 : Log := (List.range 17).map (fun i => admitRecord 1 ⟨9, i + 1�
 #print axioms Formal.RecoveryWAL.scanAux_encodeMany_zero
 #print axioms Formal.RecoveryWAL.scanAux_encodeMany_valid_zero
 
+#print axioms Formal.RecoveryWAL.scanAux_encodeMany_gen
+#print axioms Formal.RecoveryWAL.scanAux_encodeMany_none_gen
+#print axioms Formal.RecoveryWAL.scanAux_encodeMany_badTail
+#print axioms Formal.RecoveryWAL.scanAux_encodeMany_shortTail
+#print axioms Formal.RecoveryWAL.scanAux_encodeMany_incompleteTail
+#print axioms Formal.RecoveryWAL.scanAux_encodeMany_checksumZeroTail
+#print axioms Formal.RecoveryWAL.scanAux_encodeMany_checksumBadTail
+#print axioms Formal.RecoveryWAL.scanAux_encodeMany_visit
+#print axioms Formal.RecoveryWAL.scanAux_encodeMany_badSequence
+
 /-! ### Wave 8 executable anchors -/
 
 /-- A structurally valid record prefix with zero-filled payload, `payloadLen`
@@ -968,3 +978,20 @@ def rec3 : List (Nat × Formal.RecoveryWAL.RecPayload) :=
 #eval scanFault (Formal.RecoveryWAL.scanAux Formal.RecoveryWAL.recordCrcOk
   (fun _ => true) 0 0 none
   (Formal.RecoveryWAL.encodeMany 2 0 [(1, .instance 3 4), (1, .ack 9 6)]))
+
+/-! ### Wave 16 executable anchors -/
+
+def junkBad : List Nat := 1 :: List.replicate 39 0
+
+#eval scanFault (Formal.RecoveryWAL.scanAux Formal.RecoveryWAL.recordCrcOk
+  (fun _ => true) 0 0 none
+  (Formal.RecoveryWAL.encodeMany 2 0 rec3 ++ junkBad))
+#eval scanView (Formal.RecoveryWAL.scanAux Formal.RecoveryWAL.recordCrcOk
+  (fun _ => true) 0 0 none
+  (Formal.RecoveryWAL.encodeMany 2 0 rec3 ++ [1]))
+#eval scanView (Formal.RecoveryWAL.scanAux Formal.RecoveryWAL.recordCrcOk
+  (fun _ => true) 0 0 none
+  (Formal.RecoveryWAL.encodeMany 2 0 rec3 ++ List.replicate 20 0))
+#eval scanFault (Formal.RecoveryWAL.scanAux Formal.RecoveryWAL.recordCrcOk
+  (fun s => decide (s ≠ 3)) 0 0 none
+  (Formal.RecoveryWAL.encodeMany 2 0 rec3 ++ List.replicate 8 0))

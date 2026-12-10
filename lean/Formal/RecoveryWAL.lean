@@ -33,7 +33,10 @@ import Lean
     a nonzero non-magic tail and truncated (tail=true) for a short tail;
     wave 15 generalizes the fresh scan to any strictly increasing record
     list (N records) and discharges the per-record parse premise from the
-    payload-validity conditions of the record encoder.
+    payload-validity conditions of the record encoder; wave 16 reduces
+    scanning N records plus an arbitrary tail to scanning the tail from the
+    accumulated state, yielding badMagic/short/incomplete/checksum verdicts
+    for N-record prefixes and per-record visit/badSequence rejection.
     Not modelled: service
     identity matching and epoch re-encoding, fsync and durability order, real
     sector atomicity, multiple concurrent services/clients, real
@@ -8188,6 +8191,253 @@ theorem scanAux_encodeMany_valid_zero (epoch flags : Nat)
   obtain ⟨hpl32, hmax, hk, hd, hseq⟩ := hval seq p hmem
   exact parseRecord_encode_append seq epoch flags p tail hflags hpl32 hmax hk hd hseq
     (hshape seq p tail hmem)
+
+/-! ### Wave 16: arbitrary tail after N records and per-record rejection -/
+
+theorem scanAux_encodeMany_gen (epoch flags used records b : Nat)
+    (visit : Nat → Bool) (rs : List (Nat × RecPayload)) (tail : List Nat)
+    (hparse : ∀ (seq : Nat) (p : RecPayload) (tail : List Nat), (seq, p) ∈ rs →
+      parseRecord recordCrcOk (encodeRecord seq epoch flags p ++ tail)
+        = .ok (40 + payloadLen p) seq)
+    (hpw : List.Pairwise (fun a b : Nat × RecPayload => a.1 < b.1) rs)
+    (hb : ∀ (seq : Nat) (p : RecPayload), (seq, p) ∈ rs → b < seq)
+    (hvisit : ∀ (seq : Nat) (p : RecPayload), (seq, p) ∈ rs → visit seq = true) :
+    scanAux recordCrcOk visit used records (some b)
+        (encodeMany epoch flags rs ++ tail)
+      = scanAux recordCrcOk visit (used + totalOf rs) (records + rs.length)
+          (lastUniv (some b) rs) tail := by
+  induction rs generalizing used records b with
+  | nil =>
+      simp [encodeMany, totalOf, lastUniv, Nat.add_zero]
+  | cons h t ih =>
+      obtain ⟨seq0, p0⟩ := h
+      have hrest : encodeMany epoch flags ((seq0, p0) :: t) ++ tail
+          = encodeRecord seq0 epoch flags p0
+              ++ (encodeMany epoch flags t ++ tail) := by
+        simp [encodeMany, List.append_assoc]
+      rw [hrest]
+      have hp0 : parseRecord recordCrcOk
+          (encodeRecord seq0 epoch flags p0
+            ++ (encodeMany epoch flags t ++ tail))
+            = .ok (40 + payloadLen p0) seq0 :=
+        hparse seq0 p0 _ (by simp)
+      have hcls := classify_encode_append seq0 epoch flags p0 _ hp0
+      have hb0 : b < seq0 := hb seq0 p0 (by simp)
+      have hv0 : visit seq0 = true := hvisit seq0 p0 (by simp)
+      have hseqchk : ¬ (match some b with
+          | some l => decide (seq0 ≤ l)
+          | none => false) = true := by
+        intro hc
+        rw [decide_eq_true_eq] at hc
+        omega
+      rw [scanAux_parsed recordCrcOk visit used records (some b) _ _ seq0
+        hcls hseqchk hv0]
+      have hdrop : (encodeRecord seq0 epoch flags p0
+            ++ (encodeMany epoch flags t ++ tail)).drop
+              (40 + payloadLen p0)
+          = encodeMany epoch flags t ++ tail := by
+        rw [← encode_length seq0 epoch flags p0]
+        rw [List.drop_append_of_le_length (by rw [encode_length]; omega)]
+        rw [List.drop_eq_nil_of_le (as := encodeRecord seq0 epoch flags p0)
+          (i := (encodeRecord seq0 epoch flags p0).length)
+          (by rw [encode_length]; omega)]
+        simp
+      rw [hdrop]
+      cases hpw with
+      | cons hrel htail =>
+        rw [ih (used + (40 + payloadLen p0)) (records + 1) seq0
+          (fun seq p tail hmem => hparse seq p tail (List.mem_cons_of_mem (seq0, p0) hmem))
+          htail
+          (fun seq p hmem => hrel (seq, p) hmem)
+          (fun seq p hmem => hvisit seq p (List.mem_cons_of_mem (seq0, p0) hmem))]
+        simp [totalOf, lastUniv, List.length_cons, Nat.add_assoc,
+          Nat.add_left_comm, Nat.add_comm]
+
+theorem scanAux_encodeMany_none_gen (epoch flags used records : Nat)
+    (visit : Nat → Bool) (rs : List (Nat × RecPayload)) (tail : List Nat)
+    (hparse : ∀ (seq : Nat) (p : RecPayload) (tail : List Nat), (seq, p) ∈ rs →
+      parseRecord recordCrcOk (encodeRecord seq epoch flags p ++ tail)
+        = .ok (40 + payloadLen p) seq)
+    (hpw : List.Pairwise (fun a b : Nat × RecPayload => a.1 < b.1) rs)
+    (hvisit : ∀ (seq : Nat) (p : RecPayload), (seq, p) ∈ rs → visit seq = true) :
+    scanAux recordCrcOk visit used records none
+        (encodeMany epoch flags rs ++ tail)
+      = scanAux recordCrcOk visit (used + totalOf rs) (records + rs.length)
+          (lastUniv none rs) tail := by
+  induction rs generalizing used records with
+  | nil =>
+      simp [encodeMany, totalOf, lastUniv, Nat.add_zero]
+  | cons h t ih =>
+      obtain ⟨seq0, p0⟩ := h
+      have hrest : encodeMany epoch flags ((seq0, p0) :: t) ++ tail
+          = encodeRecord seq0 epoch flags p0
+              ++ (encodeMany epoch flags t ++ tail) := by
+        simp [encodeMany, List.append_assoc]
+      rw [hrest]
+      have hp0 : parseRecord recordCrcOk
+          (encodeRecord seq0 epoch flags p0
+            ++ (encodeMany epoch flags t ++ tail))
+            = .ok (40 + payloadLen p0) seq0 :=
+        hparse seq0 p0 _ (by simp)
+      have hcls := classify_encode_append seq0 epoch flags p0 _ hp0
+      have hv0 : visit seq0 = true := hvisit seq0 p0 (by simp)
+      have hseqchk : ¬ (match none with
+          | some l => decide (seq0 ≤ l)
+          | none => false) = true := by
+        simp
+      rw [scanAux_parsed recordCrcOk visit used records none _ _ seq0
+        hcls hseqchk hv0]
+      have hdrop : (encodeRecord seq0 epoch flags p0
+            ++ (encodeMany epoch flags t ++ tail)).drop
+              (40 + payloadLen p0)
+          = encodeMany epoch flags t ++ tail := by
+        rw [← encode_length seq0 epoch flags p0]
+        rw [List.drop_append_of_le_length (by rw [encode_length]; omega)]
+        rw [List.drop_eq_nil_of_le (as := encodeRecord seq0 epoch flags p0)
+          (i := (encodeRecord seq0 epoch flags p0).length)
+          (by rw [encode_length]; omega)]
+        simp
+      rw [hdrop]
+      cases hpw with
+      | cons hrel htail =>
+        rw [scanAux_encodeMany_gen epoch flags (used + (40 + payloadLen p0))
+          (records + 1) seq0 visit t tail
+          (fun seq p tail hmem => hparse seq p tail (List.mem_cons_of_mem (seq0, p0) hmem))
+          htail
+          (fun seq p hmem => hrel (seq, p) hmem)
+          (fun seq p hmem => hvisit seq p (List.mem_cons_of_mem (seq0, p0) hmem))]
+        simp [totalOf, lastUniv, List.length_cons, Nat.add_assoc,
+          Nat.add_left_comm, Nat.add_comm]
+
+theorem scanAux_encodeMany_badTail (epoch flags : Nat)
+    (rs : List (Nat × RecPayload)) (junk : List Nat) (visit : Nat → Bool)
+    (hparse : ∀ (seq : Nat) (p : RecPayload) (tail : List Nat), (seq, p) ∈ rs →
+      parseRecord recordCrcOk (encodeRecord seq epoch flags p ++ tail)
+        = .ok (40 + payloadLen p) seq)
+    (hpw : List.Pairwise (fun a b : Nat × RecPayload => a.1 < b.1) rs)
+    (hvisit : ∀ (seq : Nat) (p : RecPayload), (seq, p) ∈ rs → visit seq = true)
+    (hcj : classify recordCrcOk junk = .badMagic) :
+    scanAux recordCrcOk visit 0 0 none (encodeMany epoch flags rs ++ junk)
+      = .err .badMagic := by
+  rw [scanAux_encodeMany_none_gen epoch flags 0 0 visit rs junk hparse hpw hvisit]
+  simp only [Nat.zero_add]
+  exact scanAux_badMagic recordCrcOk visit (totalOf rs) rs.length (lastUniv none rs) junk hcj
+
+theorem scanAux_encodeMany_shortTail (epoch flags : Nat)
+    (rs : List (Nat × RecPayload)) (junk : List Nat) (visit : Nat → Bool)
+    (hparse : ∀ (seq : Nat) (p : RecPayload) (tail : List Nat), (seq, p) ∈ rs →
+      parseRecord recordCrcOk (encodeRecord seq epoch flags p ++ tail)
+        = .ok (40 + payloadLen p) seq)
+    (hpw : List.Pairwise (fun a b : Nat × RecPayload => a.1 < b.1) rs)
+    (hvisit : ∀ (seq : Nat) (p : RecPayload), (seq, p) ∈ rs → visit seq = true)
+    (hcj : classify recordCrcOk junk = .short) :
+    scanAux recordCrcOk visit 0 0 none (encodeMany epoch flags rs ++ junk)
+      = .ok { records := rs.length, used := totalOf rs,
+              lastSeq := lastUniv none rs, tail := true } := by
+  rw [scanAux_encodeMany_none_gen epoch flags 0 0 visit rs junk hparse hpw hvisit]
+  simp only [Nat.zero_add]
+  exact scanAux_short recordCrcOk visit (totalOf rs) rs.length (lastUniv none rs) junk hcj
+
+theorem scanAux_encodeMany_incompleteTail (epoch flags : Nat)
+    (rs : List (Nat × RecPayload)) (junk : List Nat) (visit : Nat → Bool)
+    (hparse : ∀ (seq : Nat) (p : RecPayload) (tail : List Nat), (seq, p) ∈ rs →
+      parseRecord recordCrcOk (encodeRecord seq epoch flags p ++ tail)
+        = .ok (40 + payloadLen p) seq)
+    (hpw : List.Pairwise (fun a b : Nat × RecPayload => a.1 < b.1) rs)
+    (hvisit : ∀ (seq : Nat) (p : RecPayload), (seq, p) ∈ rs → visit seq = true)
+    (hcj : classify recordCrcOk junk = .incomplete) :
+    scanAux recordCrcOk visit 0 0 none (encodeMany epoch flags rs ++ junk)
+      = .ok { records := rs.length, used := totalOf rs,
+              lastSeq := lastUniv none rs, tail := true } := by
+  rw [scanAux_encodeMany_none_gen epoch flags 0 0 visit rs junk hparse hpw hvisit]
+  simp only [Nat.zero_add]
+  exact scanAux_incomplete recordCrcOk visit (totalOf rs) rs.length (lastUniv none rs) junk hcj
+
+theorem scanAux_encodeMany_checksumZeroTail (epoch flags : Nat)
+    (rs : List (Nat × RecPayload)) (junk : List Nat) (visit : Nat → Bool)
+    (total : Nat)
+    (hparse : ∀ (seq : Nat) (p : RecPayload) (tail : List Nat), (seq, p) ∈ rs →
+      parseRecord recordCrcOk (encodeRecord seq epoch flags p ++ tail)
+        = .ok (40 + payloadLen p) seq)
+    (hpw : List.Pairwise (fun a b : Nat × RecPayload => a.1 < b.1) rs)
+    (hvisit : ∀ (seq : Nat) (p : RecPayload), (seq, p) ∈ rs → visit seq = true)
+    (hcj : classify recordCrcOk junk = .checksum total)
+    (hz : allZero (junk.drop total) = true) :
+    scanAux recordCrcOk visit 0 0 none (encodeMany epoch flags rs ++ junk)
+      = .ok { records := rs.length, used := totalOf rs,
+              lastSeq := lastUniv none rs, tail := true } := by
+  rw [scanAux_encodeMany_none_gen epoch flags 0 0 visit rs junk hparse hpw hvisit]
+  simp only [Nat.zero_add]
+  exact scanAux_checksum_zero recordCrcOk visit (totalOf rs) rs.length
+    (lastUniv none rs) junk total hcj hz
+
+theorem scanAux_encodeMany_checksumBadTail (epoch flags : Nat)
+    (rs : List (Nat × RecPayload)) (junk : List Nat) (visit : Nat → Bool)
+    (total : Nat)
+    (hparse : ∀ (seq : Nat) (p : RecPayload) (tail : List Nat), (seq, p) ∈ rs →
+      parseRecord recordCrcOk (encodeRecord seq epoch flags p ++ tail)
+        = .ok (40 + payloadLen p) seq)
+    (hpw : List.Pairwise (fun a b : Nat × RecPayload => a.1 < b.1) rs)
+    (hvisit : ∀ (seq : Nat) (p : RecPayload), (seq, p) ∈ rs → visit seq = true)
+    (hcj : classify recordCrcOk junk = .checksum total)
+    (hz : allZero (junk.drop total) = false) :
+    scanAux recordCrcOk visit 0 0 none (encodeMany epoch flags rs ++ junk)
+      = .err .checksum := by
+  rw [scanAux_encodeMany_none_gen epoch flags 0 0 visit rs junk hparse hpw hvisit]
+  simp only [Nat.zero_add]
+  exact scanAux_checksum_nonzero recordCrcOk visit (totalOf rs) rs.length
+    (lastUniv none rs) junk total hcj hz
+
+theorem scanAux_encodeMany_visit (epoch flags used records : Nat) (last : Option Nat)
+    (visit : Nat → Bool) (seq0 : Nat) (p0 : RecPayload)
+    (t : List (Nat × RecPayload)) (tail : List Nat)
+    (hparse : ∀ (seq : Nat) (p : RecPayload) (tail : List Nat),
+      (seq, p) ∈ (seq0, p0) :: t →
+        parseRecord recordCrcOk (encodeRecord seq epoch flags p ++ tail)
+          = .ok (40 + payloadLen p) seq)
+    (hseqchk : ¬ (match last with
+        | some l => decide (seq0 ≤ l)
+        | none => false) = true)
+    (hv0 : visit seq0 = false) :
+    scanAux recordCrcOk visit used records last
+        (encodeMany epoch flags ((seq0, p0) :: t) ++ tail)
+      = .err .visit := by
+  have hrest : encodeMany epoch flags ((seq0, p0) :: t) ++ tail
+      = encodeRecord seq0 epoch flags p0 ++ (encodeMany epoch flags t ++ tail) := by
+    simp [encodeMany, List.append_assoc]
+  rw [hrest]
+  have hp0 : parseRecord recordCrcOk
+      (encodeRecord seq0 epoch flags p0 ++ (encodeMany epoch flags t ++ tail))
+        = .ok (40 + payloadLen p0) seq0 :=
+    hparse seq0 p0 _ (by simp)
+  have hcls := classify_encode_append seq0 epoch flags p0 _ hp0
+  exact scanAux_visit_false recordCrcOk visit used records last _
+    (40 + payloadLen p0) seq0 hcls hseqchk hv0
+
+theorem scanAux_encodeMany_badSequence (epoch flags used records : Nat) (last : Option Nat)
+    (visit : Nat → Bool) (seq0 : Nat) (p0 : RecPayload)
+    (t : List (Nat × RecPayload)) (tail : List Nat)
+    (hparse : ∀ (seq : Nat) (p : RecPayload) (tail : List Nat),
+      (seq, p) ∈ (seq0, p0) :: t →
+        parseRecord recordCrcOk (encodeRecord seq epoch flags p ++ tail)
+          = .ok (40 + payloadLen p) seq)
+    (hseqchk : (match last with
+        | some l => decide (seq0 ≤ l)
+        | none => false) = true) :
+    scanAux recordCrcOk visit used records last
+        (encodeMany epoch flags ((seq0, p0) :: t) ++ tail)
+      = .err .badSequence := by
+  have hrest : encodeMany epoch flags ((seq0, p0) :: t) ++ tail
+      = encodeRecord seq0 epoch flags p0 ++ (encodeMany epoch flags t ++ tail) := by
+    simp [encodeMany, List.append_assoc]
+  rw [hrest]
+  have hp0 : parseRecord recordCrcOk
+      (encodeRecord seq0 epoch flags p0 ++ (encodeMany epoch flags t ++ tail))
+        = .ok (40 + payloadLen p0) seq0 :=
+    hparse seq0 p0 _ (by simp)
+  have hcls := classify_encode_append seq0 epoch flags p0 _ hp0
+  exact scanAux_badSequence recordCrcOk visit used records last _
+    (40 + payloadLen p0) seq0 hcls hseqchk
 
 end RecoveryWAL
 end Formal

@@ -53,7 +53,7 @@ updated: 2026-12-08
 - `Formal.RecoveryDedup`（`Formal/RecoveryDedup.lean`）：DG-5 请求表的 pending/done 生命周期、重复 begin/complete 拒绝与已完成日志重放空操作（2026-12-05 增量，见文末）。
 - `Formal.RecoveryUnknown`（`Formal/RecoveryUnknown.lean`）：DG-5 的 `Unknown` 状态、只允许 unknown → done 的结算，以及查询映射（2026-12-05 增量，见文末）。
 - `Formal.Supervisor`（`Formal/Supervisor.lean`）：DG-5 监督者重启预算的可执行模型——截止期限、重启次数上限、epoch 耗尽与指数退避（2026-12-09 增量，见文末）。
-- `Formal.RecoveryWAL`（`Formal/RecoveryWAL.lean`）：DG-5 的持久日志前缀、append-only 顺序、受理/结果/确认/回复崩溃点、重放去重、`Unknown`、epoch 与副作用对象（2026-12-05 增量，见文末）；波次2 增 `KIND_ACK` 持久水位、压实视图与 `PWSW` 切换；波次3 修正双 bank 控制块读取选择、恢复时水位一致性、续发水位与确认原子性；波次4–6 重构多 cookie 表键、恢复期 fail-closed/结算迁移与请求表槽物理布局；波次7 桥接确认槽表与函数式水位表并闭合 `u64`/`u32` 数值边界；波次8 建模字节级扫描分类（全零空闲区、尾部撕裂丢弃、中部 fail-closed）与 `WalWriter::open` 重开（尾部清零、下一序号、前缀保留）；波次9 更正 32 B 段头尺寸并加入 `parseHeader`/`openSegmentModel`（2026-12-09 增量，见文末）；波次10–15 补齐位级 CRC32C、记录编码器、`WalWriter::append`、后缀无关解析、双记录扫描与任意 N 条递增记录的扫描归纳（2026-12-10 增量，见文末）。
+- `Formal.RecoveryWAL`（`Formal/RecoveryWAL.lean`）：DG-5 的持久日志前缀、append-only 顺序、受理/结果/确认/回复崩溃点、重放去重、`Unknown`、epoch 与副作用对象（2026-12-05 增量，见文末）；波次2 增 `KIND_ACK` 持久水位、压实视图与 `PWSW` 切换；波次3 修正双 bank 控制块读取选择、恢复时水位一致性、续发水位与确认原子性；波次4–6 重构多 cookie 表键、恢复期 fail-closed/结算迁移与请求表槽物理布局；波次7 桥接确认槽表与函数式水位表并闭合 `u64`/`u32` 数值边界；波次8 建模字节级扫描分类（全零空闲区、尾部撕裂丢弃、中部 fail-closed）与 `WalWriter::open` 重开（尾部清零、下一序号、前缀保留）；波次9 更正 32 B 段头尺寸并加入 `parseHeader`/`openSegmentModel`（2026-12-09 增量，见文末）；波次10–16 补齐位级 CRC32C、记录编码器、`WalWriter::append`、后缀无关解析、双记录扫描、任意 N 条递增记录的扫描归纳与 N 条记录后的任意尾部/逐记录拒绝（2026-12-10 增量，见文末）。
 - `Formal.lean`（入口）：`import` 上述模块，使 `lake build` 覆盖全部 `Formal.*`；含 `smokeState` 冒烟 `#eval`。
 
 ## 构建与复现
@@ -1459,6 +1459,37 @@ header/shape/parse 结果不变，并把“一条追加记录 + 全零未写区�
 边界：仅全零/空尾；N 条后的损坏/短尾仍由波次14 的单记录情形代表；`visit`
 恒真；真实扇区/`fsync`、服务身份/epoch 重编码未建模。本波不关闭 DG-5，
 不勾选 7-G。
+
+### 2026-12-10 波次16：N 条记录后的任意尾部与逐记录拒绝
+
+波次15 的成功路径要求全零尾且所有记录被访问。本波把“记录前缀 + 任意尾部”
+解耦，定理数 564 → **573**（+9）。
+
+| Lean | host `recovery.rs` |
+|---|---|
+| `scanAux_encodeMany_gen` / `_none_gen` | 记录区 + 任意尾部的归约（累积/初始状态） |
+| `scanAux_encodeMany_badTail` | 记录后 `badMagic` → `.err .badMagic` |
+| `scanAux_encodeMany_shortTail` / `_incompleteTail` | 记录后短/不完整尾 → `tail=true` |
+| `scanAux_encodeMany_checksumZeroTail` / `_checksumBadTail` | 记录后校验失败：零后缀接受、非零后缀 fail-closed |
+| `scanAux_encodeMany_visit` / `_badSequence` | 逐记录访问器/序号拒绝 |
+
+- `gen`：扫描 `encodeMany rs ++ tail` 等价于在
+  `(used+totalOf rs, records+rs.length, lastUniv .. rs)` 上扫描 `tail`；
+  访问器任意但须接受每条记录。
+- 尾部判决：先用 `none_gen` 归约，再应用既有
+  `scanAux_badMagic/short/incomplete/checksum_zero/checksum_nonzero`。
+- 逐记录拒绝：首条记录外提后应用 `scanAux_visit_false`/`scanAux_badSequence`，
+  序号检查以显式前提传入。
+- 复现与报告：[波次16 报告](../docs/superpowers/reports/2026-12-10-lean-wal-wave16.md)。
+  公理依赖（573 条）：36 无、277 仅 `propext`、260 `propext`+`Quot.sound`；
+  `Classical.choice`/`sorryAx`/native 0，`sorry` 0。
+- 锚（三条记录 156 B）：`1::39*0` 尾部 → 1（badMagic）；`[1]` 尾部 →
+  `(3,156,some 5,true)`；20 B 零尾 → `(3,156,some 5,false)`；访问器拒绝
+  序号 3 → 4（visit）。
+
+边界：尾部判决以 `classify` 前提陈述，未内联通用字节证明；`checksum` 尾部
+不建模 CRC 计算本身；成功路径仍限空/全零尾；真实扇区/`fsync`、服务身份/epoch
+未建模。本波不关闭 DG-5，不勾选 7-G。
 
 ### 2026-12-09 监督者重启预算：`Formal.Supervisor`
 
