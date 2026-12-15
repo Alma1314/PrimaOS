@@ -802,6 +802,11 @@ def slotLog17 : Log := (List.range 17).map (fun i => admitRecord 1 ⟨9, i + 1�
 #print axioms Formal.RecoveryWAL.appendAll_scan_pre
 #print axioms Formal.RecoveryWAL.appendAll_valid_scan_pre
 
+#print axioms Formal.RecoveryWAL.parseHeader_encode_prefix
+#print axioms Formal.RecoveryWAL.recordArea_append_canon
+#print axioms Formal.RecoveryWAL.openSegment_ok_canon
+#print axioms Formal.RecoveryWAL.reopen_append_scan
+
 /-! ### Wave 8 executable anchors -/
 
 /-- A structurally valid record prefix with zero-filled payload, `payloadLen`
@@ -1096,3 +1101,29 @@ def stPre : Formal.RecoveryWAL.WriterState :=
       (st.bytes.drop 32))
   | none => none)
 #eval (stPre.bytes.drop 32).length
+
+
+/-! ### Wave 21 executable anchors -/
+
+def h21 : Formal.RecoveryWAL.SegmentHeader :=
+  { serviceName := 0x1122, instanceEpoch := 4, segmentBytes := 192 }
+
+def seg21 : List Nat :=
+  Formal.RecoveryWAL.encodeSegmentHeader h21 ++
+    (Formal.RecoveryWAL.encodeMany 2 0 (Formal.RecoveryWAL.pairFrom 1 psTwo)
+      ++ List.replicate 60 0)
+
+def openSegView : Formal.RecoveryWAL.OpenRes → Option (Nat × Nat × Nat)
+  | .ok next used bytes => some (next, used, bytes.length)
+  | .err _ => none
+
+#eval openSegView (Formal.RecoveryWAL.openSegmentModel Formal.RecoveryWAL.recordCrcOk
+  Formal.RecoveryWAL.segmentHeaderCrcOk seg21)
+#eval appendAllEnd (Formal.RecoveryWAL.appendAll
+  { bytes := seg21, used := 132, nextSeq := 3 } 2 0 [.ack 9 8])
+#eval (match Formal.RecoveryWAL.appendAll
+    { bytes := seg21, used := 132, nextSeq := 3 } 2 0 [.ack 9 8] with
+  | some st => scanView (Formal.RecoveryWAL.scanAux
+      Formal.RecoveryWAL.recordCrcOk (fun _ => true) 0 0 none
+      (st.bytes.drop 32))
+  | none => none)

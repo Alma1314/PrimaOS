@@ -9149,5 +9149,179 @@ theorem appendAll_valid_scan_pre (pre : List Nat) (epoch flags : Nat)
     show a.1 < b.1
     omega
 
+/-! ### Wave 21: reopening a canonical segment connects to the prefix state -/
+
+theorem parseHeader_encode_prefix (h : SegmentHeader) (rest : List Nat)
+    (hs : h.serviceName < 2 ^ 64) (he : h.instanceEpoch < 2 ^ 32)
+    (hb : h.segmentBytes < 2 ^ 32) (hmin : segmentHeaderBytes ≤ h.segmentBytes) :
+    parseHeader segmentHeaderCrcOk (encodeSegmentHeader h ++ rest) = .ok h := by
+  have hlen := encodeSegmentHeader_length h
+  have hblen : ¬ (encodeSegmentHeader h ++ rest).length < segmentHeaderBytes := by
+    rw [List.length_append, hlen]
+    simp only [segmentHeaderBytes]
+    omega
+  have hm : readU32 (encodeSegmentHeader h ++ rest) 0 = segmentMagic := by
+    rw [readU32_append_left _ _ 0 (by rw [hlen]; omega), readU32_encode_0]
+  have hv : readU16 (encodeSegmentHeader h ++ rest) 4 = segmentVersion := by
+    rw [readU16_append_left _ _ 4 (by rw [hlen]; omega), readU16_encode_4]
+  have hh : readU16 (encodeSegmentHeader h ++ rest) 6 = segmentHeaderBytes := by
+    rw [readU16_append_left _ _ 6 (by rw [hlen]; omega), readU16_encode_6]
+  have hc : segmentHeaderCrcOk
+      ((encodeSegmentHeader h ++ rest).take segmentHeaderBytes) = true := by
+    have htake : (encodeSegmentHeader h ++ rest).take segmentHeaderBytes
+        = encodeSegmentHeader h := by
+      change (encodeSegmentHeader h ++ rest).take 32 = encodeSegmentHeader h
+      rw [← hlen]
+      rw [List.take_append_of_le_length (Nat.le_refl _)]
+      exact List.take_length
+    rw [htake]
+    exact segmentHeaderCrcOk_encode h
+  have hsrv : readU64 (encodeSegmentHeader h ++ rest) 8 = h.serviceName := by
+    rw [readU64_append_left _ _ 8 (by rw [hlen]; omega), readU64_encode_8,
+      Nat.mod_eq_of_lt hs]
+  have hep : readU32 (encodeSegmentHeader h ++ rest) 16 = h.instanceEpoch := by
+    rw [readU32_append_left _ _ 16 (by rw [hlen]; omega), readU32_encode_16,
+      Nat.mod_eq_of_lt he]
+  have hsb : readU32 (encodeSegmentHeader h ++ rest) 24 = h.segmentBytes := by
+    rw [readU32_append_left _ _ 24 (by rw [hlen]; omega), readU32_encode_24,
+      Nat.mod_eq_of_lt hb]
+  have hfloor : ¬ readU32 (encodeSegmentHeader h ++ rest) 24 < segmentHeaderBytes := by
+    rw [hsb]
+    exact Nat.not_lt.mpr hmin
+  unfold parseHeader
+  rw [ite_eq_right hblen,
+      ite_eq_right (by rw [hm]; simp [segmentMagic]),
+      ite_eq_right (by rw [hv]; simp [segmentVersion]),
+      ite_eq_right (by rw [hh]; simp [segmentHeaderBytes]),
+      ite_eq_left hc,
+      ite_eq_right hfloor,
+      hsrv, hep, hsb]
+
+theorem recordArea_append_canon (h : SegmentHeader) (epoch flags : Nat)
+    (rs : List (Nat × RecPayload)) (k : Nat)
+    (hcap : (encodeSegmentHeader h).length +
+      (encodeMany epoch flags rs ++ List.replicate k 0).length = h.segmentBytes) :
+    recordArea h.segmentBytes
+        (encodeSegmentHeader h ++
+          (encodeMany epoch flags rs ++ List.replicate k 0))
+      = encodeMany epoch flags rs ++ List.replicate k 0 := by
+  have hlen := encodeSegmentHeader_length h
+  have hbslen : (encodeSegmentHeader h ++
+      (encodeMany epoch flags rs ++ List.replicate k 0)).length
+      = h.segmentBytes := by
+    rw [List.length_append]
+    exact hcap
+  unfold recordArea
+  rw [List.take_of_length_le (Nat.le_of_eq hbslen)]
+  change List.drop 32 (encodeSegmentHeader h ++
+    (encodeMany epoch flags rs ++ List.replicate k 0))
+      = encodeMany epoch flags rs ++ List.replicate k 0
+  rw [← hlen]
+  exact List.drop_left
+
+theorem openSegment_ok_canon (h : SegmentHeader) (epoch flags : Nat)
+    (rs : List (Nat × RecPayload)) (k : Nat) (next : Nat)
+    (hs : h.serviceName < 2 ^ 64) (he : h.instanceEpoch < 2 ^ 32)
+    (hb : h.segmentBytes < 2 ^ 32)
+    (hcap : (encodeSegmentHeader h).length +
+      (encodeMany epoch flags rs ++ List.replicate k 0).length = h.segmentBytes)
+    (hnext : appendSeq (lastUniv none rs) = some next)
+    (hparse : ∀ (seq : Nat) (p : RecPayload) (tail : List Nat), (seq, p) ∈ rs →
+      parseRecord recordCrcOk (encodeRecord seq epoch flags p ++ tail)
+        = .ok (40 + payloadLen p) seq)
+    (hpw : List.Pairwise (fun a b : Nat × RecPayload => a.1 < b.1) rs) :
+    openSegmentModel recordCrcOk segmentHeaderCrcOk
+        (encodeSegmentHeader h ++
+          (encodeMany epoch flags rs ++ List.replicate k 0))
+      = .ok next (segmentHeaderBytes + totalOf rs)
+          (encodeSegmentHeader h ++
+            (encodeMany epoch flags rs ++ List.replicate k 0)) := by
+  have hlen := encodeSegmentHeader_length h
+  have hmin : segmentHeaderBytes ≤ h.segmentBytes := by
+    rw [← hcap, hlen]
+    simp only [segmentHeaderBytes]
+    omega
+  have hhdr := parseHeader_encode_prefix h
+    (encodeMany epoch flags rs ++ List.replicate k 0) hs he hb hmin
+  have hfit : ¬ (encodeSegmentHeader h ++
+      (encodeMany epoch flags rs ++ List.replicate k 0)).length
+      < h.segmentBytes := by
+    rw [List.length_append, hcap]
+    exact Nat.lt_irrefl _
+  have hscan : scanAux recordCrcOk (fun _ => true) 0 0 none
+      (recordArea h.segmentBytes
+        (encodeSegmentHeader h ++
+          (encodeMany epoch flags rs ++ List.replicate k 0)))
+      = .ok { records := rs.length, used := totalOf rs,
+              lastSeq := lastUniv none rs, tail := false } := by
+    rw [recordArea_append_canon h epoch flags rs k hcap]
+    exact scanAux_encodeMany_zero epoch flags rs k hparse hpw
+  have hopen := openSegment_ok_spec recordCrcOk segmentHeaderCrcOk
+    (encodeSegmentHeader h ++
+      (encodeMany epoch flags rs ++ List.replicate k 0)) h
+    { records := rs.length, used := totalOf rs,
+      lastSeq := lastUniv none rs, tail := false }
+    next hhdr hfit hscan hnext
+  simpa using hopen
+
+theorem reopen_append_scan (h : SegmentHeader) (epoch flags : Nat)
+    (rs : List (Nat × RecPayload)) (ps : List RecPayload) (k : Nat)
+    (next : Nat)
+    (hs : h.serviceName < 2 ^ 64) (he : h.instanceEpoch < 2 ^ 32)
+    (hb : h.segmentBytes < 2 ^ 32)
+    (hcap : (encodeSegmentHeader h).length +
+      (encodeMany epoch flags rs ++ List.replicate k 0).length = h.segmentBytes)
+    (hnext : appendSeq (lastUniv none rs) = some next)
+    (hflags : flags ≤ 1)
+    (hk : sumPayloads ps ≤ k)
+    (hvalidPs : ∀ p ∈ ps, payloadValid p)
+    (hnext64 : next + ps.length ≤ u64Max)
+    (hrsValid : ∀ (seq : Nat) (p : RecPayload), (seq, p) ∈ rs →
+      payloadValid p ∧ seq < 2 ^ 64)
+    (hrsSeq : ∀ (seq : Nat) (p : RecPayload), (seq, p) ∈ rs → seq < next)
+    (hrsPw : List.Pairwise (fun a b : Nat × RecPayload => a.1 < b.1) rs) :
+    ∃ st',
+      openSegmentModel recordCrcOk segmentHeaderCrcOk
+          (encodeSegmentHeader h ++
+            (encodeMany epoch flags rs ++ List.replicate k 0))
+        = .ok next (segmentHeaderBytes + totalOf rs)
+            (encodeSegmentHeader h ++
+              (encodeMany epoch flags rs ++ List.replicate k 0)) ∧
+      appendAll
+          { bytes := encodeSegmentHeader h ++
+              (encodeMany epoch flags rs ++ List.replicate k 0),
+            used := segmentHeaderBytes + totalOf rs,
+            nextSeq := next }
+          epoch flags ps = some st' ∧
+      scanAux recordCrcOk (fun _ => true) 0 0 none
+          (st'.bytes.drop segmentHeaderBytes)
+        = .ok { records := (rs ++ pairFrom next ps).length,
+                used := totalOf (rs ++ pairFrom next ps),
+                lastSeq := lastUniv none (rs ++ pairFrom next ps),
+                tail := false } := by
+  have hparseRs : ∀ (seq : Nat) (p : RecPayload) (tail : List Nat),
+      (seq, p) ∈ rs →
+        parseRecord recordCrcOk (encodeRecord seq epoch flags p ++ tail)
+          = .ok (40 + payloadLen p) seq := by
+    intro seq p tail hmem
+    obtain ⟨hv, hseq⟩ := hrsValid seq p hmem
+    exact parseRecord_encode_valid_append seq epoch flags p tail hflags hv hseq
+  have hopen := openSegment_ok_canon h epoch flags rs k next hs he hb hcap
+    hnext hparseRs hrsPw
+  have hused : segmentHeaderBytes + totalOf rs
+      = (encodeSegmentHeader h).length + totalOf rs := by
+    rw [encodeSegmentHeader_length]
+    simp only [segmentHeaderBytes]
+  obtain ⟨st', hall, hscan⟩ :=
+    appendAll_valid_scan_pre (encodeSegmentHeader h) epoch flags rs ps k
+      { bytes := encodeSegmentHeader h ++
+          (encodeMany epoch flags rs ++ List.replicate k 0),
+        used := segmentHeaderBytes + totalOf rs,
+        nextSeq := next }
+      rfl hused hflags hk hvalidPs hnext64 hrsValid hrsSeq hrsPw
+  refine ⟨st', hopen, hall, ?_⟩
+  rw [encodeSegmentHeader_length] at hscan
+  exact hscan
+
 end RecoveryWAL
 end Formal

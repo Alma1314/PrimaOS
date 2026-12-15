@@ -35,6 +35,17 @@ updated: 2026-12-08
 
 ## 证据索引
 
+2026-12-15 [DG-5 WAL Lean 波次21：重开段与前缀规范状态的桥接](docs/superpowers/reports/2026-12-15-lean-wal-wave21.md)：
+`parseHeader_encode_prefix`（编码段头追加 rest 仍解析回原 h）、
+`recordArea_append_canon`、`openSegment_ok_canon`（规范段上
+`openSegmentModel` 返回 next/used=32+totalOf 且缓冲不变）与
+`reopen_append_scan`（重开状态连续追加合法 ps 后记录区扫描
+`rs ++ pairFrom next ps`）。定理 603 → 607（+4）；审计 607 条：36 无、
+286 仅 `propext`、285 `propext`+`Quot.sound`，`Classical.choice`/`sorryAx`/
+native 0，`sorry` 0；锚含 `h21={0x1122,4,192}` 段重开 `(3,132,192)`、
+追加 `(.ack 9 8)` → `(180,4,192)`、扫描 `(3,148,some 3,false)`。
+缓冲大于声明容量与尾部截断清理未组合；未改 Rust，DG-5 不关闭、7-G 不勾选。
+
 2026-12-15 [DG-5 WAL Lean 波次20：段头前缀下的规范状态与连续追加](docs/superpowers/reports/2026-12-15-lean-wal-wave20.md)：
 把规范状态推广到保留任意前缀 `pre`（段头）：`writeRecord_prefix`/
 `writeRecord_prefix_encodeMany`、`append_many_state_pre`、`appendAll_state_pre`

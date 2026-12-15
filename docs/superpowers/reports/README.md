@@ -24,6 +24,7 @@ updated: 2026-12-10
 
 ## 2026-12-15 形式化
 
+- [DG-5 WAL Lean 波次21：重开段与前缀规范状态的桥接](2026-12-15-lean-wal-wave21.md)
 - [DG-5 WAL Lean 波次20：段头前缀下的规范状态与连续追加](2026-12-15-lean-wal-wave20.md)
 - [DG-5 WAL Lean 波次19：payload 级有效性消解追加与扫描前提](2026-12-15-lean-wal-wave19.md)
 - [DG-5 WAL Lean 波次18：连续 N 次追加与最终扫描](2026-12-15-lean-wal-wave18.md)
