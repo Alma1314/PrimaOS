@@ -35,6 +35,16 @@ updated: 2026-12-08
 
 ## 证据索引
 
+2026-12-15 [DG-5 WAL Lean 波次28：带后缀段的重开与容量感知 format 生命周期](docs/superpowers/reports/2026-12-15-lean-wal-wave28.md)：
+`openSegment_ok_canon_suffix`（带后缀规范段重开）、`format_appendCap_state`、
+`format_appendCap_scan`、`format_appendCap_reopen` 与
+`format_appendCap_reopen_cons_next`（format→容量感知追加→扫描/重开，后缀保留
+且非空列表 next=`1+(p::qs).length`）。定理 653 → 658（+5）；审计 658 条：
+36 无、308 仅 `propext`、314 `propext`+`Quot.sound`，`Classical.choice`/
+`sorryAx`/native 0，`sorry` 0；锚含 200 B 缓冲 cap 192 追加 `(132,3,200)`、
+重开 `(3,132,200)`、记录区扫描 `(2,100,some 2,false)`。拒绝路径未接入
+appendAllCap；未改 Rust，DG-5 不关闭、7-G 不勾选。
+
 2026-12-15 [DG-5 WAL Lean 波次27：容量参数化追加与缓冲后缀保留](docs/superpowers/reports/2026-12-15-lean-wal-wave27.md)：
 `appendModelCap`/`appendAllCap` 以独立 `capacity` 作容量上界（与 host
 `WalWriter::append` 一致），`writeRecord_suffix`/`writeRecord_encodeMany_suffix`

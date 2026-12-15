@@ -859,6 +859,12 @@ def slotLog17 : Log := (List.range 17).map (fun i => admitRecord 1 âŸ¨9, i + 1âŸ
 #print axioms Formal.RecoveryWAL.appendAllCap_scan
 #print axioms Formal.RecoveryWAL.appendAllCap_valid_scan
 
+#print axioms Formal.RecoveryWAL.openSegment_ok_canon_suffix
+#print axioms Formal.RecoveryWAL.format_appendCap_state
+#print axioms Formal.RecoveryWAL.format_appendCap_scan
+#print axioms Formal.RecoveryWAL.format_appendCap_reopen
+#print axioms Formal.RecoveryWAL.format_appendCap_reopen_cons_next
+
 /-! ### Wave 8 executable anchors -/
 
 /-- A structurally valid record prefix with zero-filled payload, `payloadLen`
@@ -1298,4 +1304,27 @@ def bsSuffix242 : List Nat :=
 #eval (match Formal.RecoveryWAL.formatModel bsSuffix242 h21 with
   | some st0 => appendAllEnd (Formal.RecoveryWAL.appendAll st0 2 0
       [.instance 3 4, .effect 9 5 0xAB (List.replicate 60 0)])
+  | none => none)
+
+
+/-! ### Wave 28 executable anchors -/
+
+#eval (match Formal.RecoveryWAL.formatModel bsSuffix200 h21 with
+  | some st0 => appendAllEnd (Formal.RecoveryWAL.appendAllCap 192 st0 2 0 psTwo)
+  | none => none)
+#eval (match Formal.RecoveryWAL.formatModel bsSuffix200 h21 with
+  | some st0 =>
+      (match Formal.RecoveryWAL.appendAllCap 192 st0 2 0 psTwo with
+       | some st => openSegView (Formal.RecoveryWAL.openSegmentModel
+           Formal.RecoveryWAL.recordCrcOk Formal.RecoveryWAL.segmentHeaderCrcOk
+           st.bytes)
+       | none => none)
+  | none => none)
+#eval (match Formal.RecoveryWAL.formatModel bsSuffix200 h21 with
+  | some st0 =>
+      (match Formal.RecoveryWAL.appendAllCap 192 st0 2 0 psTwo with
+       | some st => scanView (Formal.RecoveryWAL.scanAux
+           Formal.RecoveryWAL.recordCrcOk (fun _ => true) 0 0 none
+           ((st.bytes.take 192).drop 32))
+       | none => none)
   | none => none)
