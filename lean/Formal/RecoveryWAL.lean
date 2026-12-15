@@ -10882,5 +10882,362 @@ theorem format_appendCapTry_reject_full (bs : List Nat) (h : SegmentHeader)
   rw [hbx]
   exact hopen
 
+/-! ### Wave 30: torn tail inside a capacity-bounded segment with suffix -/
+
+theorem zeroFrom_prefix_append (pre rest : List Nat) :
+    zeroFrom (pre ++ rest) pre.length
+      = pre ++ List.replicate rest.length 0 := by
+  unfold zeroFrom
+  have h1 : (pre ++ rest).take pre.length = pre := by
+    rw [List.take_append_of_le_length (Nat.le_refl _),
+      List.take_of_length_le (Nat.le_refl _)]
+  rw [h1, List.length_append, Nat.add_sub_cancel_left]
+
+theorem scanAux_encodeMany_tail_of_scan (epoch flags : Nat)
+    (rs : List (Nat × RecPayload)) (junk : List Nat)
+    (hparse : ∀ (seq : Nat) (p : RecPayload) (tail : List Nat),
+      (seq, p) ∈ rs →
+        parseRecord recordCrcOk (encodeRecord seq epoch flags p ++ tail)
+          = .ok (40 + payloadLen p) seq)
+    (hpw : List.Pairwise (fun a b : Nat × RecPayload => a.1 < b.1) rs)
+    (ht : scanAux recordCrcOk (fun _ : Nat => true) 0 0 none
+      (encodeMany epoch flags rs ++ junk)
+      = .ok { records := rs.length, used := totalOf rs,
+              lastSeq := lastUniv none rs, tail := true }) :
+    scanAux recordCrcOk (fun _ : Nat => true) (totalOf rs) rs.length
+      (lastUniv none rs) junk
+      = .ok { records := rs.length, used := totalOf rs,
+              lastSeq := lastUniv none rs, tail := true } := by
+  have hgen := scanAux_encodeMany_none_gen epoch flags 0 0
+    (fun _ : Nat => true) rs junk hparse hpw (fun _ _ _ => rfl)
+  rw [hgen] at ht
+  simpa using ht
+
+theorem openSegment_ok_canon_tail (h : SegmentHeader) (epoch flags : Nat)
+    (rs : List (Nat × RecPayload)) (junk suf : List Nat) (next : Nat)
+    (hs : h.serviceName < 2 ^ 64) (he : h.instanceEpoch < 2 ^ 32)
+    (hb : h.segmentBytes < 2 ^ 32)
+    (hcap : (encodeSegmentHeader h).length +
+      (encodeMany epoch flags rs ++ junk).length = h.segmentBytes)
+    (hnext : appendSeq (lastUniv none rs) = some next)
+    (hparse : ∀ (seq : Nat) (p : RecPayload) (tail : List Nat),
+      (seq, p) ∈ rs →
+        parseRecord recordCrcOk (encodeRecord seq epoch flags p ++ tail)
+          = .ok (40 + payloadLen p) seq)
+    (hpw : List.Pairwise (fun a b : Nat × RecPayload => a.1 < b.1) rs)
+    (htail : scanAux recordCrcOk (fun _ : Nat => true) (totalOf rs) rs.length
+      (lastUniv none rs) junk
+      = .ok { records := rs.length, used := totalOf rs,
+              lastSeq := lastUniv none rs, tail := true }) :
+    openSegmentModel recordCrcOk segmentHeaderCrcOk
+        ((encodeSegmentHeader h ++
+          (encodeMany epoch flags rs ++ junk)) ++ suf)
+      = .ok next (segmentHeaderBytes + totalOf rs)
+          ((encodeSegmentHeader h ++ encodeMany epoch flags rs) ++
+            List.replicate junk.length 0 ++ suf) := by
+  have hlen := encodeSegmentHeader_length h
+  have hcan : (encodeSegmentHeader h ++
+      (encodeMany epoch flags rs ++ junk)).length = h.segmentBytes := by
+    rw [List.length_append]
+    exact hcap
+  have hmin : segmentHeaderBytes ≤ h.segmentBytes := by
+    rw [← hcap, hlen]
+    simp only [segmentHeaderBytes]
+    omega
+  have hbslen : h.segmentBytes ≤
+      ((encodeSegmentHeader h ++
+        (encodeMany epoch flags rs ++ junk)) ++ suf).length := by
+    rw [List.length_append]
+    omega
+  have hhdr : parseHeader segmentHeaderCrcOk
+      ((encodeSegmentHeader h ++
+        (encodeMany epoch flags rs ++ junk)) ++ suf)
+      = .ok h := by
+    rw [List.append_assoc]
+    exact parseHeader_encode_prefix h
+      ((encodeMany epoch flags rs ++ junk) ++ suf)
+      hs he hb hmin
+  have hfit : ¬ ((encodeSegmentHeader h ++
+      (encodeMany epoch flags rs ++ junk)) ++ suf).length
+      < h.segmentBytes := by
+    omega
+  have htake : (((encodeSegmentHeader h ++
+      (encodeMany epoch flags rs ++ junk)) ++ suf).take h.segmentBytes)
+      = encodeSegmentHeader h ++ (encodeMany epoch flags rs ++ junk) := by
+    rw [List.take_append_of_le_length (Nat.le_of_eq hcan.symm),
+      List.take_of_length_le (Nat.le_of_eq hcan)]
+  have hscan : scanAux recordCrcOk (fun _ => true) 0 0 none
+      (recordArea h.segmentBytes
+        ((encodeSegmentHeader h ++
+          (encodeMany epoch flags rs ++ junk)) ++ suf))
+      = .ok { records := rs.length, used := totalOf rs,
+              lastSeq := lastUniv none rs, tail := true } := by
+    unfold recordArea
+    rw [htake]
+    change scanAux recordCrcOk (fun _ => true) 0 0 none
+      (List.drop 32 (encodeSegmentHeader h ++
+        (encodeMany epoch flags rs ++ junk)))
+      = .ok { records := rs.length, used := totalOf rs,
+              lastSeq := lastUniv none rs, tail := true }
+    rw [← encodeSegmentHeader_length h]
+    rw [List.drop_left]
+    rw [scanAux_encodeMany_none_gen epoch flags 0 0
+      (fun _ : Nat => true) rs junk hparse hpw (fun _ _ _ => rfl)]
+    simpa using htail
+  have hopen := openSegment_ok_spec recordCrcOk segmentHeaderCrcOk
+    ((encodeSegmentHeader h ++
+      (encodeMany epoch flags rs ++ junk)) ++ suf) h
+    { records := rs.length, used := totalOf rs,
+      lastSeq := lastUniv none rs, tail := true }
+    next hhdr hfit hscan hnext
+  have hpre : (encodeSegmentHeader h ++ encodeMany epoch flags rs).length
+      = segmentHeaderBytes + totalOf rs := by
+    rw [List.length_append, encodeSegmentHeader_length, length_encodeMany]
+    simp only [segmentHeaderBytes]
+  have hprefix : encodeSegmentHeader h ++ (encodeMany epoch flags rs ++ junk)
+      = (encodeSegmentHeader h ++ encodeMany epoch flags rs) ++ junk := by
+    simp only [List.append_assoc]
+  have hdrop : (((encodeSegmentHeader h ++
+      (encodeMany epoch flags rs ++ junk)) ++ suf).drop h.segmentBytes)
+      = suf := by
+    rw [List.drop_append_of_le_length (Nat.le_of_eq hcan.symm),
+      List.drop_eq_nil_of_le (Nat.le_of_eq hcan), List.nil_append]
+  simp only [↓reduceIte] at hopen
+  rw [htake, hdrop] at hopen
+  rw [hprefix, ← hpre, zeroFrom_prefix_append] at hopen
+  rw [hpre] at hopen
+  simpa only [List.append_assoc] using hopen
+
+theorem openSegment_ok_canon_short_tail (h : SegmentHeader) (epoch flags : Nat)
+    (rs : List (Nat × RecPayload)) (junk suf : List Nat) (next : Nat)
+    (hs : h.serviceName < 2 ^ 64) (he : h.instanceEpoch < 2 ^ 32)
+    (hb : h.segmentBytes < 2 ^ 32)
+    (hcap : (encodeSegmentHeader h).length +
+      (encodeMany epoch flags rs ++ junk).length = h.segmentBytes)
+    (hnext : appendSeq (lastUniv none rs) = some next)
+    (hparse : ∀ (seq : Nat) (p : RecPayload) (tail : List Nat),
+      (seq, p) ∈ rs →
+        parseRecord recordCrcOk (encodeRecord seq epoch flags p ++ tail)
+          = .ok (40 + payloadLen p) seq)
+    (hpw : List.Pairwise (fun a b : Nat × RecPayload => a.1 < b.1) rs)
+    (hcj : classify recordCrcOk junk = .short) :
+    openSegmentModel recordCrcOk segmentHeaderCrcOk
+        ((encodeSegmentHeader h ++
+          (encodeMany epoch flags rs ++ junk)) ++ suf)
+      = .ok next (segmentHeaderBytes + totalOf rs)
+          ((encodeSegmentHeader h ++ encodeMany epoch flags rs) ++
+            List.replicate junk.length 0 ++ suf) := by
+  refine openSegment_ok_canon_tail h epoch flags rs junk suf next hs he hb
+    hcap hnext hparse hpw ?_
+  apply scanAux_encodeMany_tail_of_scan epoch flags rs junk hparse hpw
+  exact scanAux_encodeMany_shortTail epoch flags rs junk (fun _ : Nat => true)
+    hparse hpw (fun _ _ _ => rfl) hcj
+
+theorem openSegment_ok_canon_incomplete_tail (h : SegmentHeader)
+    (epoch flags : Nat) (rs : List (Nat × RecPayload)) (junk suf : List Nat)
+    (next : Nat)
+    (hs : h.serviceName < 2 ^ 64) (he : h.instanceEpoch < 2 ^ 32)
+    (hb : h.segmentBytes < 2 ^ 32)
+    (hcap : (encodeSegmentHeader h).length +
+      (encodeMany epoch flags rs ++ junk).length = h.segmentBytes)
+    (hnext : appendSeq (lastUniv none rs) = some next)
+    (hparse : ∀ (seq : Nat) (p : RecPayload) (tail : List Nat),
+      (seq, p) ∈ rs →
+        parseRecord recordCrcOk (encodeRecord seq epoch flags p ++ tail)
+          = .ok (40 + payloadLen p) seq)
+    (hpw : List.Pairwise (fun a b : Nat × RecPayload => a.1 < b.1) rs)
+    (hcj : classify recordCrcOk junk = .incomplete) :
+    openSegmentModel recordCrcOk segmentHeaderCrcOk
+        ((encodeSegmentHeader h ++
+          (encodeMany epoch flags rs ++ junk)) ++ suf)
+      = .ok next (segmentHeaderBytes + totalOf rs)
+          ((encodeSegmentHeader h ++ encodeMany epoch flags rs) ++
+            List.replicate junk.length 0 ++ suf) := by
+  refine openSegment_ok_canon_tail h epoch flags rs junk suf next hs he hb
+    hcap hnext hparse hpw ?_
+  apply scanAux_encodeMany_tail_of_scan epoch flags rs junk hparse hpw
+  exact scanAux_encodeMany_incompleteTail epoch flags rs junk
+    (fun _ : Nat => true) hparse hpw (fun _ _ _ => rfl) hcj
+
+theorem openSegment_ok_canon_checksum_zero_tail (h : SegmentHeader)
+    (epoch flags : Nat) (rs : List (Nat × RecPayload)) (junk suf : List Nat)
+    (total next : Nat)
+    (hs : h.serviceName < 2 ^ 64) (he : h.instanceEpoch < 2 ^ 32)
+    (hb : h.segmentBytes < 2 ^ 32)
+    (hcap : (encodeSegmentHeader h).length +
+      (encodeMany epoch flags rs ++ junk).length = h.segmentBytes)
+    (hnext : appendSeq (lastUniv none rs) = some next)
+    (hparse : ∀ (seq : Nat) (p : RecPayload) (tail : List Nat),
+      (seq, p) ∈ rs →
+        parseRecord recordCrcOk (encodeRecord seq epoch flags p ++ tail)
+          = .ok (40 + payloadLen p) seq)
+    (hpw : List.Pairwise (fun a b : Nat × RecPayload => a.1 < b.1) rs)
+    (hcj : classify recordCrcOk junk = .checksum total)
+    (hz : allZero (junk.drop total) = true) :
+    openSegmentModel recordCrcOk segmentHeaderCrcOk
+        ((encodeSegmentHeader h ++
+          (encodeMany epoch flags rs ++ junk)) ++ suf)
+      = .ok next (segmentHeaderBytes + totalOf rs)
+          ((encodeSegmentHeader h ++ encodeMany epoch flags rs) ++
+            List.replicate junk.length 0 ++ suf) := by
+  refine openSegment_ok_canon_tail h epoch flags rs junk suf next hs he hb
+    hcap hnext hparse hpw ?_
+  apply scanAux_encodeMany_tail_of_scan epoch flags rs junk hparse hpw
+  exact scanAux_encodeMany_checksumZeroTail epoch flags rs junk
+    (fun _ : Nat => true) total hparse hpw (fun _ _ _ => rfl) hcj hz
+
+theorem openSegment_badTail_junk (h : SegmentHeader) (epoch flags : Nat)
+    (rs : List (Nat × RecPayload)) (junk suf : List Nat)
+    (hs : h.serviceName < 2 ^ 64) (he : h.instanceEpoch < 2 ^ 32)
+    (hb : h.segmentBytes < 2 ^ 32)
+    (hcap : (encodeSegmentHeader h).length +
+      (encodeMany epoch flags rs ++ junk).length = h.segmentBytes)
+    (hparse : ∀ (seq : Nat) (p : RecPayload) (tail : List Nat),
+      (seq, p) ∈ rs →
+        parseRecord recordCrcOk (encodeRecord seq epoch flags p ++ tail)
+          = .ok (40 + payloadLen p) seq)
+    (hpw : List.Pairwise (fun a b : Nat × RecPayload => a.1 < b.1) rs)
+    (hcj : classify recordCrcOk junk = .badMagic) :
+    openSegmentModel recordCrcOk segmentHeaderCrcOk
+        ((encodeSegmentHeader h ++
+          (encodeMany epoch flags rs ++ junk)) ++ suf)
+      = .err .badMagic := by
+  have hlen := encodeSegmentHeader_length h
+  have hcan : (encodeSegmentHeader h ++
+      (encodeMany epoch flags rs ++ junk)).length = h.segmentBytes := by
+    rw [List.length_append]
+    exact hcap
+  have hmin : segmentHeaderBytes ≤ h.segmentBytes := by
+    rw [← hcap, hlen]
+    simp only [segmentHeaderBytes]
+    omega
+  have hbslen : h.segmentBytes ≤
+      ((encodeSegmentHeader h ++
+        (encodeMany epoch flags rs ++ junk)) ++ suf).length := by
+    rw [List.length_append]
+    omega
+  have hhdr : parseHeader segmentHeaderCrcOk
+      ((encodeSegmentHeader h ++
+        (encodeMany epoch flags rs ++ junk)) ++ suf)
+      = .ok h := by
+    rw [List.append_assoc]
+    exact parseHeader_encode_prefix h
+      ((encodeMany epoch flags rs ++ junk) ++ suf)
+      hs he hb hmin
+  have hfit : ¬ ((encodeSegmentHeader h ++
+      (encodeMany epoch flags rs ++ junk)) ++ suf).length
+      < h.segmentBytes := by
+    omega
+  have htake : (((encodeSegmentHeader h ++
+      (encodeMany epoch flags rs ++ junk)) ++ suf).take h.segmentBytes)
+      = encodeSegmentHeader h ++ (encodeMany epoch flags rs ++ junk) := by
+    rw [List.take_append_of_le_length (Nat.le_of_eq hcan.symm),
+      List.take_of_length_le (Nat.le_of_eq hcan)]
+  have hscanErr : scanAux recordCrcOk (fun _ => true) 0 0 none
+      (recordArea h.segmentBytes
+        ((encodeSegmentHeader h ++
+          (encodeMany epoch flags rs ++ junk)) ++ suf))
+      = .err .badMagic := by
+    unfold recordArea
+    rw [htake]
+    change scanAux recordCrcOk (fun _ => true) 0 0 none
+      (List.drop 32 (encodeSegmentHeader h ++
+        (encodeMany epoch flags rs ++ junk)))
+      = .err .badMagic
+    rw [← encodeSegmentHeader_length h]
+    rw [List.drop_left]
+    exact scanAux_encodeMany_badTail epoch flags rs junk
+      (fun _ : Nat => true) hparse hpw (fun _ _ _ => rfl) hcj
+  rw [openSegment_spec recordCrcOk segmentHeaderCrcOk
+    ((encodeSegmentHeader h ++
+      (encodeMany epoch flags rs ++ junk)) ++ suf) h hhdr hfit]
+  refine openModel_scanError recordCrcOk h.segmentBytes _ .badMagic ?_ hscanErr
+  omega
+
+theorem format_appendCap_torn_short_tail_reopen (bs : List Nat)
+    (h : SegmentHeader) (epoch flags : Nat) (ps : List RecPayload)
+    (junk : List Nat) (next : Nat)
+    (hs : h.serviceName < 2 ^ 64) (he : h.instanceEpoch < 2 ^ 32)
+    (hb : h.segmentBytes < 2 ^ 32)
+    (hmin : segmentHeaderBytes ≤ h.segmentBytes)
+    (hlen : h.segmentBytes ≤ bs.length)
+    (hflags : flags ≤ 1)
+    (hk : sumPayloads ps ≤ h.segmentBytes - segmentHeaderBytes)
+    (hvalidPs : ∀ p ∈ ps, payloadValid p)
+    (hnext64 : 1 + ps.length ≤ u64Max)
+    (hnext : appendSeq (lastUniv none (pairFrom 1 ps)) = some next)
+    (hcj : classify recordCrcOk junk = .short)
+    (hjcap : junk.length =
+      h.segmentBytes - segmentHeaderBytes - totalOf (pairFrom 1 ps)) :
+    ∃ st0 st', formatModel bs h = some st0 ∧
+      appendAllCap h.segmentBytes st0 epoch flags ps = some st' ∧
+      openSegmentModel recordCrcOk segmentHeaderCrcOk
+          ((encodeSegmentHeader h ++
+            (encodeMany epoch flags (pairFrom 1 ps) ++ junk)) ++
+            bs.drop h.segmentBytes)
+        = .ok next (segmentHeaderBytes + totalOf (pairFrom 1 ps))
+            (((encodeSegmentHeader h ++
+              encodeMany epoch flags (pairFrom 1 ps)) ++
+              List.replicate junk.length 0) ++ bs.drop h.segmentBytes) := by
+  obtain ⟨st0, st', hfmt, hall, _, _, _⟩ :=
+    format_appendCap_state bs h epoch flags ps hmin hlen hflags hk
+      hvalidPs hnext64
+  have hparse : ∀ (seq : Nat) (p : RecPayload) (tail : List Nat),
+      (seq, p) ∈ pairFrom 1 ps →
+        parseRecord recordCrcOk (encodeRecord seq epoch flags p ++ tail)
+          = .ok (40 + payloadLen p) seq := by
+    intro seq p tail hmem
+    have hp : p ∈ ps := pairFrom_mem_snd 1 ps seq p hmem
+    have hlt : seq < 1 + ps.length := pairFrom_fst_lt 1 ps seq p hmem
+    have hseq : seq < 2 ^ 64 := by
+      have hu : u64Max < 2 ^ 64 := by unfold u64Max; omega
+      omega
+    exact parseRecord_encode_valid_append seq epoch flags p tail hflags
+      (hvalidPs p hp) hseq
+  have hcap : (encodeSegmentHeader h).length +
+      (encodeMany epoch flags (pairFrom 1 ps) ++ junk).length
+      = h.segmentBytes := by
+    rw [encodeSegmentHeader_length, List.length_append, length_encodeMany,
+      hjcap, totalOf_pairFrom]
+    simp only [segmentHeaderBytes] at hmin hk ⊢
+    omega
+  have hopen := openSegment_ok_canon_short_tail h epoch flags
+    (pairFrom 1 ps) junk (bs.drop h.segmentBytes) next
+    hs he hb hcap hnext hparse (pairwise_pairFrom 1 ps) hcj
+  refine ⟨st0, st', hfmt, hall, ?_⟩
+  exact hopen
+
+theorem format_appendCap_torn_short_tail_reopen_cons_next (bs : List Nat)
+    (h : SegmentHeader) (epoch flags : Nat) (p : RecPayload)
+    (qs : List RecPayload) (junk : List Nat)
+    (hs : h.serviceName < 2 ^ 64) (he : h.instanceEpoch < 2 ^ 32)
+    (hb : h.segmentBytes < 2 ^ 32)
+    (hmin : segmentHeaderBytes ≤ h.segmentBytes)
+    (hlen : h.segmentBytes ≤ bs.length)
+    (hflags : flags ≤ 1)
+    (hk : sumPayloads (p :: qs) ≤ h.segmentBytes - segmentHeaderBytes)
+    (hvalidPs : ∀ q ∈ p :: qs, payloadValid q)
+    (hnext64 : 1 + (p :: qs).length ≤ u64Max)
+    (hcj : classify recordCrcOk junk = .short)
+    (hjcap : junk.length =
+      h.segmentBytes - segmentHeaderBytes - totalOf (pairFrom 1 (p :: qs))) :
+    ∃ st0 st', formatModel bs h = some st0 ∧
+      appendAllCap h.segmentBytes st0 epoch flags (p :: qs) = some st' ∧
+      openSegmentModel recordCrcOk segmentHeaderCrcOk
+          ((encodeSegmentHeader h ++
+            (encodeMany epoch flags (pairFrom 1 (p :: qs)) ++ junk)) ++
+            bs.drop h.segmentBytes)
+        = .ok (1 + (p :: qs).length)
+            (segmentHeaderBytes + totalOf (pairFrom 1 (p :: qs)))
+            (((encodeSegmentHeader h ++
+              encodeMany epoch flags (pairFrom 1 (p :: qs))) ++
+              List.replicate junk.length 0) ++ bs.drop h.segmentBytes) := by
+  have hnext : appendSeq (lastUniv none (pairFrom 1 (p :: qs)))
+      = some (1 + (p :: qs).length) :=
+    appendSeq_lastUniv_pairFrom_cons 1 p qs (by omega)
+  exact format_appendCap_torn_short_tail_reopen bs h epoch flags (p :: qs)
+    junk (1 + (p :: qs).length) hs he hb hmin hlen hflags hk hvalidPs
+    hnext64 hnext hcj hjcap
+
 end RecoveryWAL
 end Formal

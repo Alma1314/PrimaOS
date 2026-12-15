@@ -35,6 +35,17 @@ updated: 2026-12-08
 
 ## 证据索引
 
+2026-12-15 [DG-5 WAL Lean 波次30：容量内撕裂尾部与带后缀段重开](docs/superpowers/reports/2026-12-15-lean-wal-wave30.md)：
+`openSegment_ok_canon_tail`（容量内撕裂尾：记录前缀 + 零尾 + 后缀保留）、
+`openSegment_ok_canon_short_tail`/`_incomplete_tail`/`_checksum_zero_tail`、
+`openSegment_badTail_junk`（非 magic 尾 fail-closed）、
+`format_appendCap_torn_short_tail_reopen`/`_cons_next`（format→追加后的
+撕裂尾重开）。定理 670 → 679（+9）；审计 679 条：36 无、312 仅 `propext`、
+331 `propext`+`Quot.sound`，`Classical.choice`/`sorryAx`/native 0，`sorry` 0；
+锚含 64 B 段短尾+后缀重开 `(1,32,66)`、重开后扫描 `(0,0,none,false)`、
+badMagic 错误码 1、164 B 段 2 记录+短尾重开 `(3,132,166)`、format→
+`appendAllCap 164 psTwo` `(132,3,166)`。未改 Rust，DG-5 不关闭、7-G 不勾选。
+
 2026-12-15 [DG-5 WAL Lean 波次29：容量感知拒绝路径与 format 拒绝生命周期](docs/superpowers/reports/2026-12-15-lean-wal-wave29.md)：
 `appendAllCapTry`（独立 capacity 的拒绝模型）、`appendAllCapTry_none_iff`/
 `appendAllCap_none_iff_try`、`appendAllCapTry_append_success`/

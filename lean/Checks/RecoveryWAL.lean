@@ -878,6 +878,16 @@ def slotLog17 : Log := (List.range 17).map (fun i => admitRecord 1 ⟨9, i + 1�
 #print axioms Formal.RecoveryWAL.format_appendCapTry_success
 #print axioms Formal.RecoveryWAL.format_appendCapTry_reject_full
 
+#print axioms Formal.RecoveryWAL.zeroFrom_prefix_append
+#print axioms Formal.RecoveryWAL.scanAux_encodeMany_tail_of_scan
+#print axioms Formal.RecoveryWAL.openSegment_ok_canon_tail
+#print axioms Formal.RecoveryWAL.openSegment_ok_canon_short_tail
+#print axioms Formal.RecoveryWAL.openSegment_ok_canon_incomplete_tail
+#print axioms Formal.RecoveryWAL.openSegment_ok_canon_checksum_zero_tail
+#print axioms Formal.RecoveryWAL.openSegment_badTail_junk
+#print axioms Formal.RecoveryWAL.format_appendCap_torn_short_tail_reopen
+#print axioms Formal.RecoveryWAL.format_appendCap_torn_short_tail_reopen_cons_next
+
 /-! ### Wave 8 executable anchors -/
 
 /-- A structurally valid record prefix with zero-filled payload, `payloadLen`
@@ -1367,4 +1377,53 @@ def bsSuffix242 : List Nat :=
 #eval (match Formal.RecoveryWAL.formatModel bsSuffix200 h21 with
   | some st0 => tryView (Formal.RecoveryWAL.appendAllCapTry 192 st0 2 0
       [.instance 3 4, .effect 9 5 0xAB (List.replicate 5000 0)])
+  | none => none)
+
+
+/-! ### Wave 30 executable anchors -/
+
+def h30 : Formal.RecoveryWAL.SegmentHeader :=
+  { serviceName := 0x1122, instanceEpoch := 4, segmentBytes := 64 }
+
+def h164 : Formal.RecoveryWAL.SegmentHeader :=
+  { serviceName := 0x1122, instanceEpoch := 4, segmentBytes := 164 }
+
+def openErrTag : Formal.RecoveryWAL.OpenRes → Nat
+  | .ok _ _ _ => 0
+  | .err .badMagic => 1
+  | .err .badHeader => 2
+  | .err .badVersion => 3
+  | .err .badSequence => 4
+  | .err .checksum => 5
+  | .err .visit => 6
+  | .err .other => 7
+
+#eval openSegView (Formal.RecoveryWAL.openSegmentModel
+  Formal.RecoveryWAL.recordCrcOk Formal.RecoveryWAL.segmentHeaderCrcOk
+  ((Formal.RecoveryWAL.encodeSegmentHeader h30 ++
+    (Formal.RecoveryWAL.encodeMany 2 0 [] ++ List.replicate 32 1)) ++ [7, 8]))
+#eval (match Formal.RecoveryWAL.openSegmentModel
+    Formal.RecoveryWAL.recordCrcOk Formal.RecoveryWAL.segmentHeaderCrcOk
+    ((Formal.RecoveryWAL.encodeSegmentHeader h30 ++
+      (Formal.RecoveryWAL.encodeMany 2 0 [] ++ List.replicate 32 1)) ++ [7, 8]) with
+  | .ok _ _ bs => scanView (Formal.RecoveryWAL.scanAux
+      Formal.RecoveryWAL.recordCrcOk (fun _ => true) 0 0 none
+      (Formal.RecoveryWAL.recordArea 64 bs))
+  | .err _ => none)
+#eval openErrTag (Formal.RecoveryWAL.openSegmentModel
+  Formal.RecoveryWAL.recordCrcOk Formal.RecoveryWAL.segmentHeaderCrcOk
+  ((Formal.RecoveryWAL.encodeSegmentHeader
+      { serviceName := 0x1122, instanceEpoch := 4, segmentBytes := 72 } ++
+    (Formal.RecoveryWAL.encodeMany 2 0 [] ++ List.replicate 40 1)) ++ []))
+#eval openSegView (Formal.RecoveryWAL.openSegmentModel
+  Formal.RecoveryWAL.recordCrcOk Formal.RecoveryWAL.segmentHeaderCrcOk
+  ((Formal.RecoveryWAL.encodeSegmentHeader h164 ++
+    (Formal.RecoveryWAL.encodeMany 2 0
+        (Formal.RecoveryWAL.pairFrom 1 psTwo) ++ List.replicate 32 1)) ++
+    (List.replicate 164 9 ++ [7, 8]).drop 164))
+#eval (match Formal.RecoveryWAL.formatModel (List.replicate 164 9 ++ [7, 8]) h164 with
+  | some st0 =>
+      (match Formal.RecoveryWAL.appendAllCap 164 st0 2 0 psTwo with
+       | some st => some (st.used, st.nextSeq, st.bytes.length)
+       | none => none)
   | none => none)
