@@ -8942,5 +8942,212 @@ theorem appendAll_valid_state_scan (epoch flags : Nat)
     show a.1 < b.1
     omega
 
+/-! ### Wave 20: canonical state behind a preserved prefix (segment header) -/
+
+theorem writeRecord_prefix (pre bs rec : List Nat) (start : Nat) :
+    writeRecord (pre ++ bs) rec (pre.length + start)
+      = pre ++ writeRecord bs rec start := by
+  unfold writeRecord
+  have htake : (pre ++ bs).take (pre.length + start) = pre ++ bs.take start := by
+    rw [List.take_append, Nat.add_sub_cancel_left,
+      List.take_of_length_le (by omega : pre.length ≤ pre.length + start)]
+  have hdrop : (pre ++ bs).drop (pre.length + start + rec.length)
+      = bs.drop (start + rec.length) := by
+    rw [show pre.length + start + rec.length
+        = pre.length + (start + rec.length) by omega]
+    exact List.drop_length_add_append (start + rec.length)
+  rw [htake, hdrop, List.append_assoc]
+
+theorem writeRecord_prefix_encodeMany (pre : List Nat) (epoch flags : Nat)
+    (rs : List (Nat × RecPayload)) (seq0 : Nat) (p : RecPayload) (k : Nat) :
+    writeRecord (pre ++ (encodeMany epoch flags rs ++ List.replicate k 0))
+        (encodeRecord seq0 epoch flags p) (pre.length + totalOf rs)
+      = pre ++ (encodeMany epoch flags (rs ++ [(seq0, p)]) ++
+          List.replicate (k - (40 + payloadLen p)) 0) := by
+  rw [writeRecord_prefix pre _ _ _, writeRecord_encodeMany]
+
+theorem append_many_state_pre (pre : List Nat) (epoch flags : Nat)
+    (rs : List (Nat × RecPayload)) (p : RecPayload) (k : Nat)
+    (st : WriterState)
+    (hbytes : st.bytes = pre ++ (encodeMany epoch flags rs ++
+      List.replicate k 0))
+    (hused : st.used = pre.length + totalOf rs)
+    (hk : 40 + payloadLen p ≤ k)
+    (hplmax : ¬ maxPayloadBytes < payloadLen p)
+    (hpayload : payloadError flags p = none)
+    (hnext64 : st.nextSeq < u64Max) :
+    ∃ st', appendModel st epoch flags p = .ok st.nextSeq st' ∧
+      st'.bytes = pre ++ (encodeMany epoch flags (rs ++ [(st.nextSeq, p)]) ++
+        List.replicate (k - (40 + payloadLen p)) 0) ∧
+      st'.used = pre.length + totalOf (rs ++ [(st.nextSeq, p)]) ∧
+      st'.nextSeq = st.nextSeq + 1 := by
+  have hlenE : (encodeMany epoch flags rs).length = totalOf rs :=
+    length_encodeMany epoch flags rs
+  have hcap : ¬ st.bytes.length < st.used + (40 + payloadLen p) := by
+    rw [hbytes, hused, List.length_append, List.length_append, hlenE,
+      List.length_replicate]
+    omega
+  have happ : appendModel st epoch flags p = .ok st.nextSeq
+      { bytes := writeRecord st.bytes (encodeRecord st.nextSeq epoch flags p) st.used
+        used := st.used + (40 + payloadLen p), nextSeq := st.nextSeq + 1 } :=
+    append_ok_spec hplmax hcap hpayload hnext64
+  refine ⟨_, happ, ?_, ?_, ?_⟩
+  · change writeRecord st.bytes (encodeRecord st.nextSeq epoch flags p) st.used
+      = pre ++ (encodeMany epoch flags (rs ++ [(st.nextSeq, p)]) ++
+          List.replicate (k - (40 + payloadLen p)) 0)
+    rw [hbytes, hused]
+    exact writeRecord_prefix_encodeMany pre epoch flags rs st.nextSeq p k
+  · change st.used + (40 + payloadLen p)
+      = pre.length + totalOf (rs ++ [(st.nextSeq, p)])
+    rw [hused, totalOf_append_single, Nat.add_assoc]
+  · rfl
+
+theorem appendAll_state_pre (pre : List Nat) (epoch flags : Nat)
+    (rs : List (Nat × RecPayload)) (ps : List RecPayload) (k : Nat)
+    (st : WriterState)
+    (hbytes : st.bytes = pre ++ (encodeMany epoch flags rs ++
+      List.replicate k 0))
+    (hused : st.used = pre.length + totalOf rs)
+    (hk : sumPayloads ps ≤ k)
+    (hplmax : ∀ p ∈ ps, ¬ maxPayloadBytes < payloadLen p)
+    (hpayload : ∀ p ∈ ps, payloadError flags p = none)
+    (hnext64 : st.nextSeq + ps.length ≤ u64Max) :
+    ∃ st', appendAll st epoch flags ps = some st' ∧
+      st'.bytes = pre ++ (encodeMany epoch flags
+          (rs ++ pairFrom st.nextSeq ps) ++
+        List.replicate (k - sumPayloads ps) 0) ∧
+      st'.used = pre.length + totalOf (rs ++ pairFrom st.nextSeq ps) ∧
+      st'.nextSeq = st.nextSeq + ps.length := by
+  induction ps generalizing rs st k with
+  | nil =>
+      refine ⟨st, rfl, ?_, ?_, ?_⟩
+      · simpa [pairFrom, sumPayloads] using hbytes
+      · simpa [pairFrom, sumPayloads] using hused
+      · simp
+  | cons p ps ih =>
+      have hk1 : 40 + payloadLen p ≤ k := by
+        simp [sumPayloads] at hk
+        omega
+      have hk2 : sumPayloads ps ≤ k - (40 + payloadLen p) := by
+        simp [sumPayloads] at hk
+        omega
+      have hnext1 : st.nextSeq < u64Max := by
+        simp only [List.length_cons] at hnext64
+        omega
+      have hpl : ¬ maxPayloadBytes < payloadLen p := hplmax p (by simp)
+      have hplrest : ∀ q ∈ ps, ¬ maxPayloadBytes < payloadLen q :=
+        fun q hq => hplmax q (by simp [hq])
+      have hpay : payloadError flags p = none := hpayload p (by simp)
+      have hpayrest : ∀ q ∈ ps, payloadError flags q = none :=
+        fun q hq => hpayload q (by simp [hq])
+      obtain ⟨st1, happ1, hb1, hu1, hn1⟩ :=
+        append_many_state_pre pre epoch flags rs p k st hbytes hused hk1
+          hpl hpay hnext1
+      have hnext1'' : st1.nextSeq + ps.length ≤ u64Max := by
+        rw [hn1]
+        simp only [List.length_cons] at hnext64
+        omega
+      obtain ⟨st2, hall2, hb2, hu2, hn2⟩ :=
+        ih (rs := rs ++ [(st.nextSeq, p)]) (st := st1)
+          (k := k - (40 + payloadLen p))
+          hb1 hu1 hk2 hplrest hpayrest hnext1''
+      have hpair : pairFrom st.nextSeq (p :: ps)
+          = (st.nextSeq, p) :: pairFrom (st.nextSeq + 1) ps := rfl
+      have hassoc : rs ++ (st.nextSeq, p) :: pairFrom (st.nextSeq + 1) ps
+          = (rs ++ [(st.nextSeq, p)]) ++ pairFrom (st.nextSeq + 1) ps := by
+        simp
+      have hzeros : k - sumPayloads (p :: ps)
+          = (k - (40 + payloadLen p)) - sumPayloads ps := by
+        have hsum := hk
+        simp [sumPayloads] at hsum ⊢
+        omega
+      refine ⟨st2, ?_, ?_, ?_, ?_⟩
+      · unfold appendAll
+        rw [happ1]
+        exact hall2
+      · have hb2' := hb2
+        rw [hn1, encodeMany_append] at hb2'
+        rw [hpair, hassoc, encodeMany_append, hzeros]
+        exact hb2'
+      · rw [hpair, hassoc, hu2, hn1]
+      · rw [hn2, hn1]
+        simp only [List.length_cons]
+        omega
+
+theorem appendAll_scan_pre (pre : List Nat) (epoch flags : Nat)
+    (rs : List (Nat × RecPayload)) (ps : List RecPayload) (k : Nat)
+    (st : WriterState)
+    (hbytes : st.bytes = pre ++ (encodeMany epoch flags rs ++
+      List.replicate k 0))
+    (hused : st.used = pre.length + totalOf rs)
+    (hk : sumPayloads ps ≤ k)
+    (hplmax : ∀ p ∈ ps, ¬ maxPayloadBytes < payloadLen p)
+    (hpayload : ∀ p ∈ ps, payloadError flags p = none)
+    (hnext64 : st.nextSeq + ps.length ≤ u64Max)
+    (hparse : ∀ (seq : Nat) (q : RecPayload) (tail : List Nat),
+      (seq, q) ∈ rs ++ pairFrom st.nextSeq ps →
+        parseRecord recordCrcOk (encodeRecord seq epoch flags q ++ tail)
+          = .ok (40 + payloadLen q) seq)
+    (hpw : List.Pairwise (fun a b : Nat × RecPayload => a.1 < b.1)
+      (rs ++ pairFrom st.nextSeq ps)) :
+    ∃ st', appendAll st epoch flags ps = some st' ∧
+      scanAux recordCrcOk (fun _ => true) 0 0 none (st'.bytes.drop pre.length) =
+        .ok { records := (rs ++ pairFrom st.nextSeq ps).length,
+              used := totalOf (rs ++ pairFrom st.nextSeq ps),
+              lastSeq := lastUniv none (rs ++ pairFrom st.nextSeq ps),
+              tail := false } := by
+  obtain ⟨st', hall, hb', _, _⟩ := appendAll_state_pre pre epoch flags rs ps k
+    st hbytes hused hk hplmax hpayload hnext64
+  refine ⟨st', hall, ?_⟩
+  rw [hb', List.drop_left]
+  exact scanAux_encodeMany_zero epoch flags (rs ++ pairFrom st.nextSeq ps)
+    (k - sumPayloads ps) hparse hpw
+
+theorem appendAll_valid_scan_pre (pre : List Nat) (epoch flags : Nat)
+    (rs : List (Nat × RecPayload)) (ps : List RecPayload) (k : Nat)
+    (st : WriterState)
+    (hbytes : st.bytes = pre ++ (encodeMany epoch flags rs ++
+      List.replicate k 0))
+    (hused : st.used = pre.length + totalOf rs)
+    (hflags : flags ≤ 1)
+    (hk : sumPayloads ps ≤ k)
+    (hvalidPs : ∀ p ∈ ps, payloadValid p)
+    (hnext64 : st.nextSeq + ps.length ≤ u64Max)
+    (hrsValid : ∀ (seq : Nat) (p : RecPayload), (seq, p) ∈ rs →
+      payloadValid p ∧ seq < 2 ^ 64)
+    (hrsSeq : ∀ (seq : Nat) (p : RecPayload), (seq, p) ∈ rs → seq < st.nextSeq)
+    (hrsPw : List.Pairwise (fun a b : Nat × RecPayload => a.1 < b.1) rs) :
+    ∃ st', appendAll st epoch flags ps = some st' ∧
+      scanAux recordCrcOk (fun _ => true) 0 0 none (st'.bytes.drop pre.length) =
+        .ok { records := (rs ++ pairFrom st.nextSeq ps).length,
+              used := totalOf (rs ++ pairFrom st.nextSeq ps),
+              lastSeq := lastUniv none (rs ++ pairFrom st.nextSeq ps),
+              tail := false } := by
+  refine appendAll_scan_pre pre epoch flags rs ps k st hbytes hused hk ?_ ?_
+    hnext64 ?_ ?_
+  · intro p hp
+    have hle : payloadLen p ≤ maxPayloadBytes := (hvalidPs p hp).1
+    omega
+  · intro p hp
+    exact payloadError_none_of_valid flags p hflags (hvalidPs p hp)
+  · intro seq q tail hmem
+    rcases List.mem_append.mp hmem with h | h
+    · obtain ⟨hv, hs⟩ := hrsValid seq q h
+      exact parseRecord_encode_valid_append seq epoch flags q tail hflags hv hs
+    · have hq : q ∈ ps := pairFrom_mem_snd st.nextSeq ps seq q h
+      have hlt : seq < st.nextSeq + ps.length :=
+        pairFrom_fst_lt st.nextSeq ps seq q h
+      have hseq : seq < 2 ^ 64 := by
+        have hu : u64Max < 2 ^ 64 := by unfold u64Max; omega
+        omega
+      exact parseRecord_encode_valid_append seq epoch flags q tail hflags
+        (hvalidPs q hq) hseq
+  · refine List.pairwise_append.mpr ⟨hrsPw, pairwise_pairFrom st.nextSeq ps, ?_⟩
+    intro a ha b hb
+    have ha' : a.1 < st.nextSeq := hrsSeq a.1 a.2 ha
+    have hb' : st.nextSeq ≤ b.1 := pairFrom_fst_ge st.nextSeq ps b.1 b.2 hb
+    show a.1 < b.1
+    omega
+
 end RecoveryWAL
 end Formal

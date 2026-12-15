@@ -35,6 +35,17 @@ updated: 2026-12-08
 
 ## 证据索引
 
+2026-12-15 [DG-5 WAL Lean 波次20：段头前缀下的规范状态与连续追加](docs/superpowers/reports/2026-12-15-lean-wal-wave20.md)：
+把规范状态推广到保留任意前缀 `pre`（段头）：`writeRecord_prefix`/
+`writeRecord_prefix_encodeMany`、`append_many_state_pre`、`appendAll_state_pre`
+（bytes 为 `pre ++ encodeMany ...`、used 含前缀长度）、`appendAll_scan_pre` 与
+`appendAll_valid_scan_pre`（扫描 `bytes.drop pre.length`）。定理 597 → 603（+6）；
+审计 603 条：36 无、286 仅 `propext`、281 `propext`+`Quot.sound`，
+`Classical.choice`/`sorryAx`/native 0，`sorry` 0；锚含 32 B 前缀 + rec3 状态
+（used=188, nextSeq=7）追加 `(.ack 9 7)` → `(236,8,288)`、按前缀取记录区扫描
+`(4,204,some 7,false)`。段头尚未接入 `openSegmentModel`；未改 Rust，DG-5 不关闭、
+7-G 不勾选。
+
 2026-12-15 [DG-5 WAL Lean 波次19：payload 级有效性消解追加与扫描前提](docs/superpowers/reports/2026-12-15-lean-wal-wave19.md)：
 引入 `payloadValid`（长度/数据字节/ack 非零等字段约束）并推出
 `shapeValid_encode_append`、`payloadError_none_of_valid`、

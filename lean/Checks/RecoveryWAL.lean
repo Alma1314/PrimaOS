@@ -795,6 +795,13 @@ def slotLog17 : Log := (List.range 17).map (fun i => admitRecord 1 ⟨9, i + 1�
 #print axioms Formal.RecoveryWAL.appendAll_valid_scan
 #print axioms Formal.RecoveryWAL.appendAll_valid_state_scan
 
+#print axioms Formal.RecoveryWAL.writeRecord_prefix
+#print axioms Formal.RecoveryWAL.writeRecord_prefix_encodeMany
+#print axioms Formal.RecoveryWAL.append_many_state_pre
+#print axioms Formal.RecoveryWAL.appendAll_state_pre
+#print axioms Formal.RecoveryWAL.appendAll_scan_pre
+#print axioms Formal.RecoveryWAL.appendAll_valid_scan_pre
+
 /-! ### Wave 8 executable anchors -/
 
 /-- A structurally valid record prefix with zero-filled payload, `payloadLen`
@@ -1071,3 +1078,21 @@ def appendAllEnd : Option Formal.RecoveryWAL.WriterState →
 #eval appendAllEnd (Formal.RecoveryWAL.appendAll stEmpty 2 2 psTwo)
 #eval appendAllEnd (Formal.RecoveryWAL.appendAll stEmpty 2 0 [.ack 0 5])
 #eval appendAllEnd (Formal.RecoveryWAL.appendAll stEmpty 2 0 [.ack 5 5])
+
+
+/-! ### Wave 20 executable anchors -/
+
+def hdr32 : List Nat := List.replicate 32 7
+
+def stPre : Formal.RecoveryWAL.WriterState :=
+  { bytes := hdr32 ++ (Formal.RecoveryWAL.encodeMany 2 0 rec3
+        ++ List.replicate 100 0),
+    used := 32 + Formal.RecoveryWAL.totalOf rec3, nextSeq := 7 }
+
+#eval appendAllEnd (Formal.RecoveryWAL.appendAll stPre 2 0 [(.ack 9 7)])
+#eval (match Formal.RecoveryWAL.appendAll stPre 2 0 [(.ack 9 7)] with
+  | some st => scanView (Formal.RecoveryWAL.scanAux
+      Formal.RecoveryWAL.recordCrcOk (fun _ => true) 0 0 none
+      (st.bytes.drop 32))
+  | none => none)
+#eval (stPre.bytes.drop 32).length
