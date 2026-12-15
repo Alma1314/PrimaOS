@@ -35,6 +35,17 @@ updated: 2026-12-08
 
 ## 证据索引
 
+2026-12-15 [DG-5 WAL Lean 波次23：format、连续追加与扫描生命周期](docs/superpowers/reports/2026-12-15-lean-wal-wave23.md)：
+`formattedBytes`/`formatModel` 建模 `WalWriter::format`（容量校验、清零、写段头、
+`used=32,nextSeq=1`）；`formattedBytes_eq`/`_length`、`formatModel_badCapacity`/
+`_ok`、`parseHeader_formatted`、`format_open_scan`（重开返回 `(1,32)`）与
+`format_append_scan`（格式化状态追加合法 ps 后记录区扫描 `ps.length`/
+`sumPayloads`/`lastUniv (pairFrom 1 ps)`）。定理 614 → 621（+7）；审计 621 条：
+36 无、294 仅 `propext`、291 `propext`+`Quot.sound`，`Classical.choice`/
+`sorryAx`/native 0，`sorry` 0；锚含 format `(32,1,192)`、open `(1,32,192)`、
+追加扫描 `(2,100,some 2,false)`、100 B 缓冲 `none`。缓冲大于声明容量未组合；
+未改 Rust，DG-5 不关闭、7-G 不勾选。
+
 2026-12-15 [DG-5 WAL Lean 波次22：连续追加的拒绝路径](docs/superpowers/reports/2026-12-15-lean-wal-wave22.md)：
 新增 `appendAllTry`（返回 `(状态, Option AppendError)`）及 7 条定理：
 `appendAllTry_cons_ok`/`_cons_err`、`appendAllTry_none_iff`、
