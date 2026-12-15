@@ -35,6 +35,17 @@ updated: 2026-12-08
 
 ## 证据索引
 
+2026-12-15 [DG-5 WAL Lean 波次22：连续追加的拒绝路径](docs/superpowers/reports/2026-12-15-lean-wal-wave22.md)：
+新增 `appendAllTry`（返回 `(状态, Option AppendError)`）及 7 条定理：
+`appendAllTry_cons_ok`/`_cons_err`、`appendAllTry_none_iff`、
+`appendAll_none_iff_try`、`appendAll_append`（拼接分解）、
+`appendAllTry_append_success` 与 `appendAllTry_reject_after_success`（成功前缀
+后首条拒绝的状态/错误与 `appendAll=none`）。定理 607 → 614（+7）；审计 614 条：
+36 无、292 仅 `propext`、286 `propext`+`Quot.sound`，`Classical.choice`/
+`sorryAx`/native 0，`sorry` 0；锚含成功 `(100,12,400,0)`、tooLarge
+`(52,11,400,1)`、full `(52,11,400,2)`、badHeader `(0,10,400,3)`、空列表
+成功。拒绝未限制到前缀规范状态；未改 Rust，DG-5 不关闭、7-G 不勾选。
+
 2026-12-15 [DG-5 WAL Lean 波次21：重开段与前缀规范状态的桥接](docs/superpowers/reports/2026-12-15-lean-wal-wave21.md)：
 `parseHeader_encode_prefix`（编码段头追加 rest 仍解析回原 h）、
 `recordArea_append_canon`、`openSegment_ok_canon`（规范段上

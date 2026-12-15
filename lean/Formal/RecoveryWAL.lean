@@ -9323,5 +9323,152 @@ theorem reopen_append_scan (h : SegmentHeader) (epoch flags : Nat)
   rw [encodeSegmentHeader_length] at hscan
   exact hscan
 
+/-! ### Wave 22: rejection path of consecutive appends -/
+
+/-- Repeated appends keeping the state and error at the first rejection. -/
+def appendAllTry (st : WriterState) (epoch flags : Nat) :
+    List RecPayload → WriterState × Option AppendError
+  | [] => (st, none)
+  | p :: ps =>
+      match appendModel st epoch flags p with
+      | .ok _ st' => appendAllTry st' epoch flags ps
+      | .err e st' => (st', some e)
+
+theorem appendAllTry_cons_ok (epoch flags : Nat) (st st1 : WriterState)
+    (seq : Nat) (p : RecPayload) (ps : List RecPayload)
+    (h : appendModel st epoch flags p = .ok seq st1) :
+    appendAllTry st epoch flags (p :: ps) = appendAllTry st1 epoch flags ps := by
+  change (match appendModel st epoch flags p with
+      | .ok _ st' => appendAllTry st' epoch flags ps
+      | .err e st' => (st', some e))
+    = appendAllTry st1 epoch flags ps
+  rw [h]
+
+theorem appendAllTry_cons_err (epoch flags : Nat) (st st1 : WriterState)
+    (e : AppendError) (p : RecPayload) (ps : List RecPayload)
+    (h : appendModel st epoch flags p = .err e st1) :
+    appendAllTry st epoch flags (p :: ps) = (st1, some e) := by
+  change (match appendModel st epoch flags p with
+      | .ok _ st' => appendAllTry st' epoch flags ps
+      | .err e st' => (st', some e))
+    = (st1, some e)
+  rw [h]
+
+theorem appendAllTry_none_iff (epoch flags : Nat) (ps : List RecPayload)
+    (st st' : WriterState) :
+    appendAllTry st epoch flags ps = (st', none) ↔
+      appendAll st epoch flags ps = some st' := by
+  induction ps generalizing st st' with
+  | nil => simp [appendAllTry, appendAll]
+  | cons p ps ih =>
+      change (match appendModel st epoch flags p with
+          | .ok _ st1 => appendAllTry st1 epoch flags ps
+          | .err e st1 => (st1, some e)) = (st', none) ↔
+        (match appendModel st epoch flags p with
+          | .ok _ st1 => appendAll st1 epoch flags ps
+          | .err _ _ => none) = some st'
+      cases appendModel st epoch flags p with
+      | ok seq st1 =>
+          dsimp only
+          exact ih st1 st'
+      | err e st1 =>
+          dsimp only
+          simp
+
+theorem appendAll_none_iff_try (epoch flags : Nat) (ps : List RecPayload)
+    (st : WriterState) :
+    appendAll st epoch flags ps = none ↔
+      ∃ st' e, appendAllTry st epoch flags ps = (st', some e) := by
+  induction ps generalizing st with
+  | nil => simp [appendAll, appendAllTry]
+  | cons p ps ih =>
+      change (match appendModel st epoch flags p with
+          | .ok _ st1 => appendAll st1 epoch flags ps
+          | .err _ _ => none) = none ↔
+        ∃ st' e, (match appendModel st epoch flags p with
+          | .ok _ st1 => appendAllTry st1 epoch flags ps
+          | .err e st1 => (st1, some e)) = (st', some e)
+      cases appendModel st epoch flags p with
+      | ok seq st1 =>
+          dsimp only
+          exact ih st1
+      | err e st1 =>
+          dsimp only
+          simp
+
+theorem appendAll_append (epoch flags : Nat) (xs ys : List RecPayload)
+    (st : WriterState) :
+    appendAll st epoch flags (xs ++ ys)
+      = match appendAll st epoch flags xs with
+        | some stx => appendAll stx epoch flags ys
+        | none => none := by
+  induction xs generalizing st with
+  | nil => simp [appendAll]
+  | cons a xs ih =>
+      rw [List.cons_append]
+      change (match appendModel st epoch flags a with
+          | .ok _ st1 => appendAll st1 epoch flags (xs ++ ys)
+          | .err _ _ => none)
+        = (match
+            (match appendModel st epoch flags a with
+              | .ok _ st1 => appendAll st1 epoch flags xs
+              | .err _ _ => none) with
+          | some stx => appendAll stx epoch flags ys
+          | none => none)
+      cases appendModel st epoch flags a with
+      | ok seq st1 =>
+          dsimp only
+          exact ih st1
+      | err e st1 =>
+          dsimp only
+
+theorem appendAllTry_append_success (epoch flags : Nat)
+    (xs : List RecPayload) (st stx : WriterState) (ys : List RecPayload)
+    (h : appendAll st epoch flags xs = some stx) :
+    appendAllTry st epoch flags (xs ++ ys)
+      = appendAllTry stx epoch flags ys := by
+  induction xs generalizing st with
+  | nil =>
+      change some st = some stx at h
+      injection h with hst
+      rw [hst]
+      rfl
+  | cons a xs ih =>
+      unfold appendAll at h
+      cases hmod : appendModel st epoch flags a with
+      | ok seq st1 =>
+          rw [hmod] at h
+          dsimp only at h
+          rw [List.cons_append]
+          change (match appendModel st epoch flags a with
+              | .ok _ st1 => appendAllTry st1 epoch flags (xs ++ ys)
+              | .err e st1 => (st1, some e))
+            = appendAllTry stx epoch flags ys
+          rw [hmod]
+          exact ih st1 h
+      | err e st1 =>
+          rw [hmod] at h
+          dsimp only at h
+          cases h
+
+theorem appendAllTry_reject_after_success (epoch flags : Nat)
+    (xs : List RecPayload) (st stx stp : WriterState) (p : RecPayload)
+    (e : AppendError)
+    (hxs : appendAll st epoch flags xs = some stx)
+    (hp : appendModel stx epoch flags p = .err e stp) :
+    appendAllTry st epoch flags (xs ++ [p]) = (stp, some e) ∧
+      appendAll st epoch flags (xs ++ [p]) = none := by
+  have htry := appendAllTry_append_success epoch flags xs st stx [p] hxs
+  have hcons : appendAllTry stx epoch flags [p] = (stp, some e) :=
+    appendAllTry_cons_err epoch flags stx stp e p [] hp
+  have hnone : appendAll stx epoch flags [p] = none := by
+    change (match appendModel stx epoch flags p with
+      | .ok _ st' => appendAll st' epoch flags []
+      | .err _ _ => none) = none
+    rw [hp]
+  refine ⟨by rw [htry, hcons], ?_⟩
+  rw [appendAll_append, hxs]
+  exact hnone
+
 end RecoveryWAL
 end Formal

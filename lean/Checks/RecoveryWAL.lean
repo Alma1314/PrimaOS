@@ -807,6 +807,14 @@ def slotLog17 : Log := (List.range 17).map (fun i => admitRecord 1 ⟨9, i + 1�
 #print axioms Formal.RecoveryWAL.openSegment_ok_canon
 #print axioms Formal.RecoveryWAL.reopen_append_scan
 
+#print axioms Formal.RecoveryWAL.appendAllTry_cons_ok
+#print axioms Formal.RecoveryWAL.appendAllTry_cons_err
+#print axioms Formal.RecoveryWAL.appendAllTry_none_iff
+#print axioms Formal.RecoveryWAL.appendAll_none_iff_try
+#print axioms Formal.RecoveryWAL.appendAll_append
+#print axioms Formal.RecoveryWAL.appendAllTry_append_success
+#print axioms Formal.RecoveryWAL.appendAllTry_reject_after_success
+
 /-! ### Wave 8 executable anchors -/
 
 /-- A structurally valid record prefix with zero-filled payload, `payloadLen`
@@ -1127,3 +1135,24 @@ def openSegView : Formal.RecoveryWAL.OpenRes → Option (Nat × Nat × Nat)
       Formal.RecoveryWAL.recordCrcOk (fun _ => true) 0 0 none
       (st.bytes.drop 32))
   | none => none)
+
+
+/-! ### Wave 22 executable anchors -/
+
+def errTag : Formal.RecoveryWAL.AppendError → Nat
+  | .tooLarge => 1
+  | .full => 2
+  | .badHeader => 3
+
+def tryView : Formal.RecoveryWAL.WriterState ×
+    Option Formal.RecoveryWAL.AppendError → Option (Nat × Nat × Nat × Nat)
+  | (st, none) => some (st.used, st.nextSeq, st.bytes.length, 0)
+  | (st, some e) => some (st.used, st.nextSeq, st.bytes.length, errTag e)
+
+#eval tryView (Formal.RecoveryWAL.appendAllTry stEmpty 2 0 psTwo)
+#eval tryView (Formal.RecoveryWAL.appendAllTry stEmpty 2 0
+  [.instance 3 4, .effect 9 5 0xAB (List.replicate 5000 0)])
+#eval tryView (Formal.RecoveryWAL.appendAllTry stEmpty 2 0
+  [.instance 3 4, .effect 9 5 0xAB (List.replicate 340 0)])
+#eval tryView (Formal.RecoveryWAL.appendAllTry stEmpty 2 2 psTwo)
+#eval tryView (Formal.RecoveryWAL.appendAllTry stEmpty 2 0 [])
