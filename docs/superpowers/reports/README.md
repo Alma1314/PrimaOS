@@ -24,6 +24,7 @@ updated: 2026-12-10
 
 ## 2026-12-15 形式化
 
+- [DG-5 WAL Lean 波次19：payload 级有效性消解追加与扫描前提](2026-12-15-lean-wal-wave19.md)
 - [DG-5 WAL Lean 波次18：连续 N 次追加与最终扫描](2026-12-15-lean-wal-wave18.md)
 
 ## 2026-12-11 形式化

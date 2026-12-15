@@ -53,7 +53,7 @@ updated: 2026-12-08
 - `Formal.RecoveryDedup`（`Formal/RecoveryDedup.lean`）：DG-5 请求表的 pending/done 生命周期、重复 begin/complete 拒绝与已完成日志重放空操作（2026-12-05 增量，见文末）。
 - `Formal.RecoveryUnknown`（`Formal/RecoveryUnknown.lean`）：DG-5 的 `Unknown` 状态、只允许 unknown → done 的结算，以及查询映射（2026-12-05 增量，见文末）。
 - `Formal.Supervisor`（`Formal/Supervisor.lean`）：DG-5 监督者重启预算的可执行模型——截止期限、重启次数上限、epoch 耗尽与指数退避（2026-12-09 增量，见文末）。
-- `Formal.RecoveryWAL`（`Formal/RecoveryWAL.lean`）：DG-5 的持久日志前缀、append-only 顺序、受理/结果/确认/回复崩溃点、重放去重、`Unknown`、epoch 与副作用对象（2026-12-05 增量，见文末）；波次2 增 `KIND_ACK` 持久水位、压实视图与 `PWSW` 切换；波次3 修正双 bank 控制块读取选择、恢复时水位一致性、续发水位与确认原子性；波次4–6 重构多 cookie 表键、恢复期 fail-closed/结算迁移与请求表槽物理布局；波次7 桥接确认槽表与函数式水位表并闭合 `u64`/`u32` 数值边界；波次8 建模字节级扫描分类（全零空闲区、尾部撕裂丢弃、中部 fail-closed）与 `WalWriter::open` 重开（尾部清零、下一序号、前缀保留）；波次9 更正 32 B 段头尺寸并加入 `parseHeader`/`openSegmentModel`（2026-12-09 增量，见文末）；波次10–18 补齐位级 CRC32C、记录编码器、`WalWriter::append`、后缀无关解析、双记录扫描、任意 N 条递增记录的扫描归纳、N 条记录后的任意尾部/逐记录拒绝、append→多记录扫描的状态级集成与连续 N 次追加的最终扫描（2026-12-10/11/15 增量，见文末）。
+- `Formal.RecoveryWAL`（`Formal/RecoveryWAL.lean`）：DG-5 的持久日志前缀、append-only 顺序、受理/结果/确认/回复崩溃点、重放去重、`Unknown`、epoch 与副作用对象（2026-12-05 增量，见文末）；波次2 增 `KIND_ACK` 持久水位、压实视图与 `PWSW` 切换；波次3 修正双 bank 控制块读取选择、恢复时水位一致性、续发水位与确认原子性；波次4–6 重构多 cookie 表键、恢复期 fail-closed/结算迁移与请求表槽物理布局；波次7 桥接确认槽表与函数式水位表并闭合 `u64`/`u32` 数值边界；波次8 建模字节级扫描分类（全零空闲区、尾部撕裂丢弃、中部 fail-closed）与 `WalWriter::open` 重开（尾部清零、下一序号、前缀保留）；波次9 更正 32 B 段头尺寸并加入 `parseHeader`/`openSegmentModel`（2026-12-09 增量，见文末）；波次10–19 补齐位级 CRC32C、记录编码器、`WalWriter::append`、后缀无关解析、双记录扫描、任意 N 条递增记录的扫描归纳、N 条记录后的任意尾部/逐记录拒绝、append→多记录扫描的状态级集成、连续 N 次追加的最终扫描与 payload 级有效性消解（2026-12-10/11/15 增量，见文末）。
 - `Formal.lean`（入口）：`import` 上述模块，使 `lake build` 覆盖全部 `Formal.*`；含 `smokeState` 冒烟 `#eval`。
 
 ## 构建与复现
@@ -1490,6 +1490,34 @@ header/shape/parse 结果不变，并把“一条追加记录 + 全零未写区�
 边界：尾部判决以 `classify` 前提陈述，未内联通用字节证明；`checksum` 尾部
 不建模 CRC 计算本身；成功路径仍限空/全零尾；真实扇区/`fsync`、服务身份/epoch
 未建模。本波不关闭 DG-5，不勾选 7-G。
+
+### 2026-12-15 波次19：payload 级有效性消解追加与扫描前提
+
+波次17/18 把 `hparse`、`payloadError = none` 与负载长度上界留给调用方。本波
+用 payload 级谓词 `payloadValid` 统一推出这些前提，定理数 591 → **597**（+6）。
+
+| Lean | host `recovery.rs` |
+|---|---|
+| `payloadValid` | writer 负载可编码的字节/字段层面约束 |
+| `shapeValid_encode_append` / `payloadError_none_of_valid` | 头部形状与负载检查恒过 |
+| `parseRecord_encode_valid_append` | 编码记录可被 `parseRecord` 读回 |
+| `appendAll_valid_scan` / `appendAll_valid_state_scan` | 合法负载连续追加后扫描计数与末序号 |
+
+- `payloadValid p`：`payloadLen p ≤ maxPayloadBytes`、`∀ b ∈ dataOf p, b < 256`，
+  按构造子追加 `effect`/`result` 数据长度上界与 `ack` 非零/范围约束。
+- `appendAll_valid_scan`：空日志只需 `flags ≤ 1`、`sumPayloads ps ≤ k`、逐条
+  `payloadValid`、`n0 + ps.length ≤ u64Max`；`appendAll_valid_state_scan` 允许
+  任意合法递增前缀 `rs`（序号 < `st.nextSeq`），`hpw` 由
+  `List.pairwise_append` 组合前缀、附加段与跨段序号界。
+- 复现与报告：[波次19 报告](../docs/superpowers/reports/2026-12-15-lean-wal-wave19.md)。
+  公理依赖（597 条）：36 无、286 仅 `propext`、275 `propext`+`Quot.sound`；
+  `Classical.choice`/`sorryAx`/native 0，`sorry` 0。
+- 锚：`flags=1` 追加 `psTwo` → `some (100,12,400)`；`flags=2` → `none`；
+  `[.ack 0 5]` → `none`；`[.ack 5 5]` → `some (48,11,400)`。
+
+边界：`payloadValid` 是模型谓词、未与 host 字节来源做机器细化；不覆盖损坏/
+截断前缀尾部与部分拒绝中间态；规范状态假定零尾；真实扇区/`fsync`、服务身份/
+epoch 未建模。本波不关闭 DG-5，不勾选 7-G。
 
 ### 2026-12-15 波次18：连续 N 次追加与最终扫描
 

@@ -35,6 +35,19 @@ updated: 2026-12-08
 
 ## 证据索引
 
+2026-12-15 [DG-5 WAL Lean 波次19：payload 级有效性消解追加与扫描前提](docs/superpowers/reports/2026-12-15-lean-wal-wave19.md)：
+引入 `payloadValid`（长度/数据字节/ack 非零等字段约束）并推出
+`shapeValid_encode_append`、`payloadError_none_of_valid`、
+`parseRecord_encode_valid_append`；`appendAll_valid_scan`（空日志只凭
+`flags ≤ 1`+逐条 `payloadValid`+容量+序号上界得到扫描计数/末序号）与
+`appendAll_valid_state_scan`（任意合法递增前缀 + 附加段，`hpw` 用
+`List.pairwise_append` 合成）。定理 591 → 597（+6）；审计 597 条：36 无、
+286 仅 `propext`、275 `propext`+`Quot.sound`，`Classical.choice`/`sorryAx`/
+native 0，`sorry` 0；锚含 `flags=1` 追加 `some (100,12,400)`、`flags=2`
+拒绝 `none`、`[.ack 0 5]` 拒绝、`[.ack 5 5]` → `some (48,11,400)`。
+`payloadValid` 未与 host 字节来源做机器细化；前缀损坏尾部与部分拒绝中间态
+未覆盖；未改 Rust，DG-5 不关闭、7-G 不勾选。
+
 2026-12-15 [DG-5 WAL Lean 波次18：连续 N 次追加与最终扫描](docs/superpowers/reports/2026-12-15-lean-wal-wave18.md)：
 把波次17 的单次 append 推广到任意 N 次：`pairFrom`/`sumPayloads` 配对连续
 序号并累计字节，`appendAll` 递归执行 `appendModel`（首个拒绝即停止），

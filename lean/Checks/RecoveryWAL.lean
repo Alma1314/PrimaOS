@@ -788,6 +788,13 @@ def slotLog17 : Log := (List.range 17).map (fun i => admitRecord 1 ⟨9, i + 1�
 #print axioms Formal.RecoveryWAL.appendAll_scan
 #print axioms Formal.RecoveryWAL.appendAll_fresh_scan
 
+#print axioms Formal.RecoveryWAL.shapeValid_encode_append
+#print axioms Formal.RecoveryWAL.payloadError_none_of_valid
+#print axioms Formal.RecoveryWAL.pairFrom_mem_snd
+#print axioms Formal.RecoveryWAL.parseRecord_encode_valid_append
+#print axioms Formal.RecoveryWAL.appendAll_valid_scan
+#print axioms Formal.RecoveryWAL.appendAll_valid_state_scan
+
 /-! ### Wave 8 executable anchors -/
 
 /-- A structurally valid record prefix with zero-filled payload, `payloadLen`
@@ -1057,3 +1064,10 @@ def appendAllEnd : Option Formal.RecoveryWAL.WriterState →
   [.instance 3 4, .effect 9 5 0xAB (List.replicate 5000 0)])
 #eval appendAllEnd (Formal.RecoveryWAL.appendAll stEmpty 2 0
   [.instance 3 4, .effect 9 5 0xAB (List.replicate 340 0)])
+
+/-! ### Wave 19 executable anchors -/
+
+#eval appendAllEnd (Formal.RecoveryWAL.appendAll stEmpty 1 1 psTwo)
+#eval appendAllEnd (Formal.RecoveryWAL.appendAll stEmpty 2 2 psTwo)
+#eval appendAllEnd (Formal.RecoveryWAL.appendAll stEmpty 2 0 [.ack 0 5])
+#eval appendAllEnd (Formal.RecoveryWAL.appendAll stEmpty 2 0 [.ack 5 5])
