@@ -35,6 +35,17 @@ updated: 2026-12-08
 
 ## 证据索引
 
+2026-12-15 [DG-5 WAL Lean 波次24：超容量缓冲后缀与 format→追加→重开](docs/superpowers/reports/2026-12-15-lean-wal-wave24.md)：
+`formattedBytes_take`/`recordArea_formatted`/`formattedBytes_length_ge`、
+`parseHeader_formatted_ge`/`formatModel_ok_ge`/`format_open_scan_ge`（缓冲大于
+声明容量时后缀保留、只处理容量前缀）；`format_append_state` 与
+`format_append_reopen`（format 后追加合法 ps 的规范形与重开 next/used）。
+定理 621 → 629（+8）；审计 629 条：36 无、294 仅 `propext`、299
+`propext`+`Quot.sound`，`Classical.choice`/`sorryAx`/native 0，`sorry` 0；
+锚含 200 B 缓冲 format `(32,1,200)`/open `(1,32,200)`、format→追加 psTwo→重开
+`(3,132,192)`。`appendModel` 仍以缓冲长度为容量；未改 Rust，DG-5 不关闭、
+7-G 不勾选。
+
 2026-12-15 [DG-5 WAL Lean 波次23：format、连续追加与扫描生命周期](docs/superpowers/reports/2026-12-15-lean-wal-wave23.md)：
 `formattedBytes`/`formatModel` 建模 `WalWriter::format`（容量校验、清零、写段头、
 `used=32,nextSeq=1`）；`formattedBytes_eq`/`_length`、`formatModel_badCapacity`/

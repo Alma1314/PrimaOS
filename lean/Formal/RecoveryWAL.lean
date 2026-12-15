@@ -9592,5 +9592,192 @@ theorem format_append_scan (bs : List Nat) (h : SegmentHeader) (epoch flags : Na
   simpa only [List.nil_append, pairFrom_length, totalOf_pairFrom,
     encodeSegmentHeader_length, segmentHeaderBytes] using hscan
 
+/-- Capacity-prefix take of `formattedBytes`: the header and the zeroed record
+    area up to `capacity` (any suffix past capacity is excluded). -/
+theorem formattedBytes_take (bs : List Nat) (h : SegmentHeader)
+    (hmin : segmentHeaderBytes ≤ h.segmentBytes) :
+    (formattedBytes h.segmentBytes bs h).take h.segmentBytes
+      = encodeSegmentHeader h ++
+          List.replicate (h.segmentBytes - segmentHeaderBytes) 0 := by
+  unfold formattedBytes
+  have hlenA : (encodeSegmentHeader h ++
+      List.replicate (h.segmentBytes - segmentHeaderBytes) 0).length
+      = h.segmentBytes := by
+    rw [List.length_append, encodeSegmentHeader_length, List.length_replicate]
+    simp only [segmentHeaderBytes] at hmin ⊢
+    omega
+  rw [List.take_append_of_le_length (Nat.le_of_eq hlenA.symm)]
+  exact List.take_of_length_le (Nat.le_of_eq hlenA)
+
+theorem recordArea_formatted (bs : List Nat) (h : SegmentHeader)
+    (hmin : segmentHeaderBytes ≤ h.segmentBytes) :
+    recordArea h.segmentBytes (formattedBytes h.segmentBytes bs h)
+      = List.replicate (h.segmentBytes - segmentHeaderBytes) 0 := by
+  unfold recordArea
+  rw [formattedBytes_take bs h hmin]
+  change List.drop 32
+    (encodeSegmentHeader h ++ List.replicate (h.segmentBytes - segmentHeaderBytes) 0)
+    = List.replicate (h.segmentBytes - segmentHeaderBytes) 0
+  rw [← encodeSegmentHeader_length h]
+  exact List.drop_left
+
+theorem formattedBytes_length_ge (bs : List Nat) (h : SegmentHeader)
+    (hmin : segmentHeaderBytes ≤ h.segmentBytes)
+    (hlen : h.segmentBytes ≤ bs.length) :
+    (formattedBytes h.segmentBytes bs h).length = bs.length := by
+  unfold formattedBytes
+  simp only [List.length_append, encodeSegmentHeader_length, List.length_replicate,
+    List.length_drop]
+  simp only [segmentHeaderBytes] at hmin ⊢
+  omega
+
+theorem parseHeader_formatted_ge (bs : List Nat) (h : SegmentHeader)
+    (hs : h.serviceName < 2 ^ 64) (he : h.instanceEpoch < 2 ^ 32)
+    (hb : h.segmentBytes < 2 ^ 32)
+    (hmin : segmentHeaderBytes ≤ h.segmentBytes) :
+    parseHeader segmentHeaderCrcOk (formattedBytes h.segmentBytes bs h) = .ok h := by
+  unfold formattedBytes
+  rw [List.append_assoc]
+  exact parseHeader_encode_prefix h
+    (List.replicate (h.segmentBytes - segmentHeaderBytes) 0 ++ bs.drop h.segmentBytes)
+    hs he hb hmin
+
+theorem formatModel_ok_ge (bs : List Nat) (h : SegmentHeader)
+    (hmin : segmentHeaderBytes ≤ h.segmentBytes)
+    (hlen : h.segmentBytes ≤ bs.length) :
+    formatModel bs h = some
+      { bytes := formattedBytes h.segmentBytes bs h
+        used := segmentHeaderBytes
+        nextSeq := 1 } := by
+  have hnot : ¬ (h.segmentBytes < segmentHeaderBytes ∨
+      bs.length < h.segmentBytes) := by
+    simp only [segmentHeaderBytes] at hmin ⊢
+    omega
+  unfold formatModel
+  rw [ite_eq_right hnot]
+
+theorem format_open_scan_ge (bs : List Nat) (h : SegmentHeader)
+    (hs : h.serviceName < 2 ^ 64) (he : h.instanceEpoch < 2 ^ 32)
+    (hb : h.segmentBytes < 2 ^ 32)
+    (hmin : segmentHeaderBytes ≤ h.segmentBytes)
+    (hlen : h.segmentBytes ≤ bs.length) :
+    openSegmentModel recordCrcOk segmentHeaderCrcOk
+        (formattedBytes h.segmentBytes bs h)
+      = .ok 1 segmentHeaderBytes (formattedBytes h.segmentBytes bs h) := by
+  have hhdr := parseHeader_formatted_ge bs h hs he hb hmin
+  have hfit : ¬ (formattedBytes h.segmentBytes bs h).length < h.segmentBytes := by
+    rw [formattedBytes_length_ge bs h hmin hlen]
+    omega
+  have hscan : scanAux recordCrcOk (fun _ => true) 0 0 none
+      (recordArea h.segmentBytes (formattedBytes h.segmentBytes bs h))
+      = .ok { records := 0, used := 0, lastSeq := none, tail := false } := by
+    rw [recordArea_formatted bs h hmin]
+    have hz := scanAux_encodeMany_zero 0 0 ([] : List (Nat × RecPayload))
+      (h.segmentBytes - segmentHeaderBytes)
+      (by intro seq p tail hmem; cases hmem) List.Pairwise.nil
+    simpa [encodeMany, totalOf, lastUniv] using hz
+  have hopen := openSegment_ok_spec recordCrcOk segmentHeaderCrcOk
+    (formattedBytes h.segmentBytes bs h) h
+    { records := 0, used := 0, lastSeq := none, tail := false }
+    1 hhdr hfit hscan rfl
+  simpa using hopen
+
+theorem format_append_state (bs : List Nat) (h : SegmentHeader)
+    (epoch flags : Nat) (ps : List RecPayload)
+    (hmin : segmentHeaderBytes ≤ h.segmentBytes)
+    (hlen : bs.length = h.segmentBytes)
+    (hflags : flags ≤ 1)
+    (hk : sumPayloads ps ≤ h.segmentBytes - segmentHeaderBytes)
+    (hvalidPs : ∀ p ∈ ps, payloadValid p)
+    (hnext64 : 1 + ps.length ≤ u64Max) :
+    ∃ st0 st',
+      formatModel bs h = some st0 ∧
+      appendAll st0 epoch flags ps = some st' ∧
+      st'.bytes = encodeSegmentHeader h ++
+        (encodeMany epoch flags (pairFrom 1 ps) ++
+          List.replicate
+            (h.segmentBytes - segmentHeaderBytes - sumPayloads ps) 0) ∧
+      st'.used = segmentHeaderBytes + totalOf (pairFrom 1 ps) ∧
+      st'.nextSeq = 1 + ps.length := by
+  let st0 : WriterState :=
+    { bytes := encodeSegmentHeader h ++
+        List.replicate (h.segmentBytes - segmentHeaderBytes) 0,
+      used := segmentHeaderBytes, nextSeq := 1 }
+  have hfmt : formatModel bs h = some st0 := by
+    unfold st0
+    exact formatModel_ok bs h hmin hlen
+  have hbytes : st0.bytes = encodeSegmentHeader h ++
+      (encodeMany epoch flags ([] : List (Nat × RecPayload)) ++
+        List.replicate (h.segmentBytes - segmentHeaderBytes) 0) := by
+    simp [st0, encodeMany]
+  have hused : st0.used = (encodeSegmentHeader h).length +
+      totalOf ([] : List (Nat × RecPayload)) := by
+    simp [st0, encodeSegmentHeader_length, totalOf, segmentHeaderBytes]
+  have hplmax : ∀ p ∈ ps, ¬ maxPayloadBytes < payloadLen p := by
+    intro p hp
+    have hle : payloadLen p ≤ maxPayloadBytes := (hvalidPs p hp).1
+    omega
+  have hpayload : ∀ p ∈ ps, payloadError flags p = none :=
+    fun p hp => payloadError_none_of_valid flags p hflags (hvalidPs p hp)
+  have hnext : st0.nextSeq + ps.length ≤ u64Max := by
+    simpa [st0] using hnext64
+  obtain ⟨st', hall, hb', hu', hn'⟩ :=
+    appendAll_state_pre (encodeSegmentHeader h) epoch flags [] ps
+      (h.segmentBytes - segmentHeaderBytes) st0
+      hbytes hused hk hplmax hpayload hnext
+  refine ⟨st0, st', hfmt, hall, ?_, ?_, ?_⟩
+  · simpa using hb'
+  · simpa [st0, encodeSegmentHeader_length, segmentHeaderBytes] using hu'
+  · simpa [st0] using hn'
+
+theorem format_append_reopen (bs : List Nat) (h : SegmentHeader)
+    (epoch flags : Nat) (ps : List RecPayload) (next : Nat)
+    (hs : h.serviceName < 2 ^ 64) (he : h.instanceEpoch < 2 ^ 32)
+    (hb : h.segmentBytes < 2 ^ 32)
+    (hmin : segmentHeaderBytes ≤ h.segmentBytes)
+    (hlen : bs.length = h.segmentBytes)
+    (hflags : flags ≤ 1)
+    (hk : sumPayloads ps ≤ h.segmentBytes - segmentHeaderBytes)
+    (hvalidPs : ∀ p ∈ ps, payloadValid p)
+    (hnext64 : 1 + ps.length ≤ u64Max)
+    (hnext : appendSeq (lastUniv none (pairFrom 1 ps)) = some next) :
+    ∃ st0 st', formatModel bs h = some st0 ∧
+      appendAll st0 epoch flags ps = some st' ∧
+      openSegmentModel recordCrcOk segmentHeaderCrcOk st'.bytes
+        = .ok next (segmentHeaderBytes + totalOf (pairFrom 1 ps)) st'.bytes := by
+  obtain ⟨st0, st', hfmt, hall, hb', _, _⟩ :=
+    format_append_state bs h epoch flags ps hmin hlen hflags hk hvalidPs hnext64
+  have hparse : ∀ (seq : Nat) (p : RecPayload) (tail : List Nat),
+      (seq, p) ∈ pairFrom 1 ps →
+        parseRecord recordCrcOk (encodeRecord seq epoch flags p ++ tail)
+          = .ok (40 + payloadLen p) seq := by
+    intro seq p tail hmem
+    have hp : p ∈ ps := pairFrom_mem_snd 1 ps seq p hmem
+    have hlt : seq < 1 + ps.length := pairFrom_fst_lt 1 ps seq p hmem
+    have hseq : seq < 2 ^ 64 := by
+      have hu : u64Max < 2 ^ 64 := by unfold u64Max; omega
+      omega
+    exact parseRecord_encode_valid_append seq epoch flags p tail hflags
+      (hvalidPs p hp) hseq
+  have hcap : (encodeSegmentHeader h).length +
+      (encodeMany epoch flags (pairFrom 1 ps) ++
+        List.replicate
+          (h.segmentBytes - segmentHeaderBytes - sumPayloads ps) 0).length
+      = h.segmentBytes := by
+    rw [encodeSegmentHeader_length, List.length_append, length_encodeMany,
+      totalOf_pairFrom, List.length_replicate]
+    simp only [segmentHeaderBytes] at hmin hk ⊢
+    omega
+  have hopen := openSegment_ok_canon h epoch flags (pairFrom 1 ps)
+    (h.segmentBytes - segmentHeaderBytes - sumPayloads ps) next
+    hs he hb hcap hnext hparse (pairwise_pairFrom 1 ps)
+  have hbytesEq : st'.bytes = encodeSegmentHeader h ++
+      (encodeMany epoch flags (pairFrom 1 ps) ++
+        List.replicate
+          (h.segmentBytes - segmentHeaderBytes - sumPayloads ps) 0) := hb'
+  refine ⟨st0, st', hfmt, hall, ?_⟩
+  rw [hbytesEq]
+  exact hopen
+
 end RecoveryWAL
 end Formal
