@@ -35,6 +35,21 @@ updated: 2026-12-08
 
 ## 证据索引
 
+2026-12-15 [DG-5 WAL Lean 波次18：连续 N 次追加与最终扫描](docs/superpowers/reports/2026-12-15-lean-wal-wave18.md)：
+把波次17 的单次 append 推广到任意 N 次：`pairFrom`/`sumPayloads` 配对连续
+序号并累计字节，`appendAll` 递归执行 `appendModel`（首个拒绝即停止），
+`appendAll_state` 归纳证明每步保持规范形（bytes/used/nextSeq），
+`appendAll_scan` 与 `appendAll_fresh_scan` 证明退出后全量扫描记录数为
+`rs.length + ps.length`、空日志版由 `pairwise_pairFrom` 自动消解 `hpw`；
+另有 `encodeMany_append`/`totalOf_append`/`pairFrom_length`/`totalOf_pairFrom`/
+`pairFrom_fst_ge`/`pairFrom_fst_lt`/`pairwise_pairFrom`/`lastUniv_pairFrom`
+引理。定理 580 → 591（+11）；审计 591 条：36 无、285 仅 `propext`、
+270 `propext`+`Quot.sound`，`Classical.choice`/`sorryAx`/native 0，`sorry` 0；
+锚含空日志 400 B（nextSeq=10）追加 `[.instance 3 4, .ack 9 7]` →
+`(used=100, nextSeq=12, len=400)`、扫描 `(2,100,some 11,false)`、5000 B 与
+340 B Effect 余量不足均 `none`。`hparse` 仍由调用方提供；规范状态假定零尾；
+未改 Rust，DG-5 不关闭、7-G 不勾选。
+
 2026-12-11 [DG-5 WAL Lean 波次17：append 与 N 条记录扫描的状态级集成](docs/superpowers/reports/2026-12-11-lean-wal-wave17.md)：
 把波次12 的 `append` 接到波次15/16 的多记录扫描：`writeRecord_encodeMany`
 （在 `used` 处写入一条、保留前缀与零尾）、`append_many_state`（规范状态上

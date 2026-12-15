@@ -776,6 +776,18 @@ def slotLog17 : Log := (List.range 17).map (fun i => admitRecord 1 ⟨9, i + 1�
 #print axioms Formal.RecoveryWAL.append_many_state
 #print axioms Formal.RecoveryWAL.append_scan_step
 
+#print axioms Formal.RecoveryWAL.encodeMany_append
+#print axioms Formal.RecoveryWAL.totalOf_append
+#print axioms Formal.RecoveryWAL.pairFrom_length
+#print axioms Formal.RecoveryWAL.totalOf_pairFrom
+#print axioms Formal.RecoveryWAL.pairFrom_fst_ge
+#print axioms Formal.RecoveryWAL.pairFrom_fst_lt
+#print axioms Formal.RecoveryWAL.pairwise_pairFrom
+#print axioms Formal.RecoveryWAL.lastUniv_pairFrom
+#print axioms Formal.RecoveryWAL.appendAll_state
+#print axioms Formal.RecoveryWAL.appendAll_scan
+#print axioms Formal.RecoveryWAL.appendAll_fresh_scan
+
 /-! ### Wave 8 executable anchors -/
 
 /-- A structurally valid record prefix with zero-filled payload, `payloadLen`
@@ -1020,3 +1032,28 @@ def stCanon3 : Formal.RecoveryWAL.WriterState :=
   (fun _ => true) 0 0 none stCanon3.bytes)
 #eval appendErr (Formal.RecoveryWAL.appendModel stCanon3 2 0
   (.effect 9 5 0xAB (List.replicate 5000 0)))
+
+/-! ### Wave 18 executable anchors -/
+
+def stEmpty : Formal.RecoveryWAL.WriterState :=
+  { bytes := List.replicate 400 0, used := 0, nextSeq := 10 }
+
+def psTwo : List Formal.RecoveryWAL.RecPayload :=
+  [.instance 3 4, .ack 9 7]
+
+def appendAllEnd : Option Formal.RecoveryWAL.WriterState →
+    Option (Nat × Nat × Nat)
+  | some st => some (st.used, st.nextSeq, st.bytes.length)
+  | none => none
+
+#eval appendAllEnd (Formal.RecoveryWAL.appendAll stEmpty 2 0 psTwo)
+#eval (match Formal.RecoveryWAL.appendAll stEmpty 2 0 psTwo with
+  | some st => scanView (Formal.RecoveryWAL.scanAux
+      Formal.RecoveryWAL.recordCrcOk (fun _ => true) 0 0 none st.bytes)
+  | none => none)
+#eval Formal.RecoveryWAL.totalOf (Formal.RecoveryWAL.pairFrom 10 psTwo)
+#eval Formal.RecoveryWAL.lastUniv none (Formal.RecoveryWAL.pairFrom 10 psTwo)
+#eval appendAllEnd (Formal.RecoveryWAL.appendAll stEmpty 2 0
+  [.instance 3 4, .effect 9 5 0xAB (List.replicate 5000 0)])
+#eval appendAllEnd (Formal.RecoveryWAL.appendAll stEmpty 2 0
+  [.instance 3 4, .effect 9 5 0xAB (List.replicate 340 0)])
