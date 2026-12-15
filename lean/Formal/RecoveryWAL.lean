@@ -9779,5 +9779,136 @@ theorem format_append_reopen (bs : List Nat) (h : SegmentHeader)
   rw [hbytesEq]
   exact hopen
 
+/-! ### Wave 25: updating the segment header's instance epoch -/
+
+/-- Mirror of `WalWriter::set_instance_epoch`: parse the current header, replace
+    its instance epoch and re-encode the 32-byte header in place (the record
+    area is untouched). -/
+def setEpochModel (bs : List Nat) (newEpoch : Nat) :
+    Option (List Nat × SegmentHeader) :=
+  match parseHeader segmentHeaderCrcOk bs with
+  | .err _ => none
+  | .ok h =>
+      some (encodeSegmentHeader { h with instanceEpoch := newEpoch } ++
+          bs.drop segmentHeaderBytes,
+        { h with instanceEpoch := newEpoch })
+
+theorem recordArea_drop_take (capacity : Nat) (bs : List Nat) :
+    recordArea capacity bs
+      = (bs.drop segmentHeaderBytes).take (capacity - segmentHeaderBytes) := by
+  have hdt : ∀ (i j : Nat) (l : List Nat),
+      (l.take j).drop i = (l.drop i).take (j - i) := by
+    intro i j l
+    induction l generalizing i j with
+    | nil => simp
+    | cons a t ih =>
+        cases i with
+        | zero => simp
+        | succ i =>
+            cases j with
+            | zero => simp
+            | succ j => simpa using ih i j
+  unfold recordArea
+  exact hdt segmentHeaderBytes capacity bs
+
+theorem recordArea_setEpochModel (bs : List Nat) (capacity : Nat)
+    (h' : SegmentHeader) :
+    recordArea capacity
+        (encodeSegmentHeader h' ++ bs.drop segmentHeaderBytes)
+      = recordArea capacity bs := by
+  rw [recordArea_drop_take, recordArea_drop_take]
+  change List.take (capacity - 32)
+      ((encodeSegmentHeader h' ++ bs.drop segmentHeaderBytes).drop 32)
+    = List.take (capacity - 32) (bs.drop segmentHeaderBytes)
+  rw [← encodeSegmentHeader_length h']
+  rw [List.drop_left]
+
+theorem setEpochModel_err (bs : List Nat) (newEpoch : Nat) (fault : Fault)
+    (h : parseHeader segmentHeaderCrcOk bs = .err fault) :
+    setEpochModel bs newEpoch = none := by
+  unfold setEpochModel
+  rw [h]
+
+theorem setEpochModel_ok (bs : List Nat) (newEpoch : Nat) (h : SegmentHeader)
+    (hp : parseHeader segmentHeaderCrcOk bs = .ok h) :
+    setEpochModel bs newEpoch
+      = some (encodeSegmentHeader { h with instanceEpoch := newEpoch } ++
+          bs.drop segmentHeaderBytes,
+        { h with instanceEpoch := newEpoch }) := by
+  unfold setEpochModel
+  rw [hp]
+
+theorem parseHeader_setEpochModel (bs : List Nat) (newEpoch : Nat)
+    (h : SegmentHeader)
+    (hp : parseHeader segmentHeaderCrcOk bs = .ok h)
+    (hs : h.serviceName < 2 ^ 64) (he : newEpoch < 2 ^ 32)
+    (hb : h.segmentBytes < 2 ^ 32) :
+    parseHeader segmentHeaderCrcOk
+        (encodeSegmentHeader { h with instanceEpoch := newEpoch } ++
+          bs.drop segmentHeaderBytes)
+      = .ok { h with instanceEpoch := newEpoch } := by
+  have hmin : segmentHeaderBytes ≤ h.segmentBytes :=
+    parseHeader_ok_bounds segmentHeaderCrcOk bs h hp
+  exact parseHeader_encode_prefix { h with instanceEpoch := newEpoch }
+    (bs.drop segmentHeaderBytes) hs he hb hmin
+
+theorem setEpochModel_open_canon (newEpoch epoch flags : Nat)
+    (h : SegmentHeader) (rs : List (Nat × RecPayload)) (k next : Nat)
+    (hs : h.serviceName < 2 ^ 64) (he : h.instanceEpoch < 2 ^ 32)
+    (hb : h.segmentBytes < 2 ^ 32)
+    (hnew : newEpoch < 2 ^ 32)
+    (hcap : (encodeSegmentHeader h).length +
+      (encodeMany epoch flags rs ++ List.replicate k 0).length = h.segmentBytes)
+    (hnext : appendSeq (lastUniv none rs) = some next)
+    (hparse : ∀ (seq : Nat) (p : RecPayload) (tail : List Nat), (seq, p) ∈ rs →
+      parseRecord recordCrcOk (encodeRecord seq epoch flags p ++ tail)
+        = .ok (40 + payloadLen p) seq)
+    (hpw : List.Pairwise (fun a b : Nat × RecPayload => a.1 < b.1) rs) :
+    let h' : SegmentHeader := { h with instanceEpoch := newEpoch }
+    setEpochModel
+        (encodeSegmentHeader h ++
+          (encodeMany epoch flags rs ++ List.replicate k 0)) newEpoch
+      = some (encodeSegmentHeader h' ++
+          (encodeMany epoch flags rs ++ List.replicate k 0), h')
+      ∧ openSegmentModel recordCrcOk segmentHeaderCrcOk
+          (encodeSegmentHeader h' ++
+            (encodeMany epoch flags rs ++ List.replicate k 0))
+        = .ok next (segmentHeaderBytes + totalOf rs)
+            (encodeSegmentHeader h' ++
+              (encodeMany epoch flags rs ++ List.replicate k 0)) := by
+  intro h'
+  have hmin : segmentHeaderBytes ≤ h.segmentBytes := by
+    rw [← hcap, encodeSegmentHeader_length]
+    simp only [segmentHeaderBytes]
+    omega
+  have hpbs : parseHeader segmentHeaderCrcOk
+      (encodeSegmentHeader h ++
+        (encodeMany epoch flags rs ++ List.replicate k 0))
+      = .ok h :=
+    parseHeader_encode_prefix h
+      (encodeMany epoch flags rs ++ List.replicate k 0) hs he hb hmin
+  have hset := setEpochModel_ok
+    (encodeSegmentHeader h ++
+      (encodeMany epoch flags rs ++ List.replicate k 0))
+    newEpoch h hpbs
+  have hdrop : (encodeSegmentHeader h ++
+      (encodeMany epoch flags rs ++ List.replicate k 0)).drop segmentHeaderBytes
+      = encodeMany epoch flags rs ++ List.replicate k 0 := by
+    change List.drop 32 (encodeSegmentHeader h ++
+      (encodeMany epoch flags rs ++ List.replicate k 0))
+      = encodeMany epoch flags rs ++ List.replicate k 0
+    rw [← encodeSegmentHeader_length h]
+    exact List.drop_left
+  rw [hset, hdrop]
+  refine ⟨rfl, ?_⟩
+  have hcap' : (encodeSegmentHeader h').length +
+      (encodeMany epoch flags rs ++ List.replicate k 0).length
+      = h.segmentBytes := by
+    have hc := hcap
+    rw [encodeSegmentHeader_length] at hc ⊢
+    omega
+  exact openSegment_ok_canon h' epoch flags rs k next hs hnew hb hcap'
+    hnext hparse hpw
+
 end RecoveryWAL
 end Formal

@@ -832,6 +832,13 @@ def slotLog17 : Log := (List.range 17).map (fun i => admitRecord 1 âŸ¨9, i + 1âŸ
 #print axioms Formal.RecoveryWAL.format_append_state
 #print axioms Formal.RecoveryWAL.format_append_reopen
 
+#print axioms Formal.RecoveryWAL.recordArea_drop_take
+#print axioms Formal.RecoveryWAL.recordArea_setEpochModel
+#print axioms Formal.RecoveryWAL.setEpochModel_err
+#print axioms Formal.RecoveryWAL.setEpochModel_ok
+#print axioms Formal.RecoveryWAL.parseHeader_setEpochModel
+#print axioms Formal.RecoveryWAL.setEpochModel_open_canon
+
 /-! ### Wave 8 executable anchors -/
 
 /-- A structurally valid record prefix with zero-filled payload, `payloadLen`
@@ -1218,3 +1225,21 @@ def bsSuffix200 : List Nat :=
            Formal.RecoveryWAL.recordCrcOk Formal.RecoveryWAL.segmentHeaderCrcOk st.bytes)
        | none => none)
   | none => none)
+
+
+/-! ### Wave 25 executable anchors -/
+
+#eval (match Formal.RecoveryWAL.setEpochModel seg21 5 with
+  | some (bs, hdr) =>
+      some (hdr.instanceEpoch, hdr.segmentBytes, bs.length)
+  | none => none)
+#eval (match Formal.RecoveryWAL.setEpochModel seg21 5 with
+  | some (bs, _) => openSegView (Formal.RecoveryWAL.openSegmentModel
+      Formal.RecoveryWAL.recordCrcOk Formal.RecoveryWAL.segmentHeaderCrcOk bs)
+  | none => none)
+#eval (match Formal.RecoveryWAL.setEpochModel seg21 5 with
+  | some (bs, _) => (Formal.RecoveryWAL.recordArea 192 bs).length
+  | none => 0)
+#eval (match Formal.RecoveryWAL.setEpochModel (List.replicate 40 0) 5 with
+  | some _ => 1
+  | none => 0)

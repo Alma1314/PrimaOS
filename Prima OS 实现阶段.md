@@ -35,6 +35,17 @@ updated: 2026-12-08
 
 ## 证据索引
 
+2026-12-15 [DG-5 WAL Lean 波次25：原地更新段头实例代次](docs/superpowers/reports/2026-12-15-lean-wal-wave25.md)：
+`setEpochModel` 建模 `WalWriter::set_instance_epoch`；`recordArea_drop_take`
+（构造性归纳，修复初版 `List.drop_take` 引入的 `Classical.choice`）、
+`recordArea_setEpochModel`、`setEpochModel_err`/`_ok`、
+`parseHeader_setEpochModel`、`setEpochModel_open_canon`（规范段更新后
+重开 next/used 不变）。定理 629 → 635（+6）；审计 635 条：36 无、297 仅
+`propext`、302 `propext`+`Quot.sound`，`Classical.choice`/`sorryAx`/native 0，
+`sorry` 0；锚含 epoch 4→5 `(5,192,192)`、重开 `(3,132,192)`、记录区 160、
+40 B 缓冲 `none`。`instance` 负载联动与损坏尾部未建模；未改 Rust，DG-5 不关闭、
+7-G 不勾选。
+
 2026-12-15 [DG-5 WAL Lean 波次24：超容量缓冲后缀与 format→追加→重开](docs/superpowers/reports/2026-12-15-lean-wal-wave24.md)：
 `formattedBytes_take`/`recordArea_formatted`/`formattedBytes_length_ge`、
 `parseHeader_formatted_ge`/`formatModel_ok_ge`/`format_open_scan_ge`（缓冲大于

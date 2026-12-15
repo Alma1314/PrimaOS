@@ -99,7 +99,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（402）
+## report（403）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -505,6 +505,7 @@
 | [DG-5 WAL 波次22：连续追加的拒绝路径](../superpowers/reports/2026-12-15-lean-wal-wave22.md) | current | `docs/superpowers/reports/2026-12-15-lean-wal-wave22.md` |
 | [DG-5 WAL 波次23：format、连续追加与扫描生命周期](../superpowers/reports/2026-12-15-lean-wal-wave23.md) | current | `docs/superpowers/reports/2026-12-15-lean-wal-wave23.md` |
 | [DG-5 WAL 波次24：超容量缓冲后缀与 format→追加→重开](../superpowers/reports/2026-12-15-lean-wal-wave24.md) | current | `docs/superpowers/reports/2026-12-15-lean-wal-wave24.md` |
+| [DG-5 WAL 波次25：原地更新段头实例代次](../superpowers/reports/2026-12-15-lean-wal-wave25.md) | current | `docs/superpowers/reports/2026-12-15-lean-wal-wave25.md` |
 
 ## spec（4）
 
