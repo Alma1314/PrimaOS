@@ -888,6 +888,13 @@ def slotLog17 : Log := (List.range 17).map (fun i => admitRecord 1 ⟨9, i + 1�
 #print axioms Formal.RecoveryWAL.format_appendCap_torn_short_tail_reopen
 #print axioms Formal.RecoveryWAL.format_appendCap_torn_short_tail_reopen_cons_next
 
+#print axioms Formal.RecoveryWAL.setEpochModel_open_canon_suffix
+#print axioms Formal.RecoveryWAL.setEpochModel_torn_short_tail_reopen
+#print axioms Formal.RecoveryWAL.format_appendCap_setEpoch_reopen
+#print axioms Formal.RecoveryWAL.format_appendCap_setEpoch_reopen_cons_next
+#print axioms Formal.RecoveryWAL.format_appendCap_torn_short_tail_setEpoch_reopen
+#print axioms Formal.RecoveryWAL.setEpochModel_canon_suffix_scan
+
 /-! ### Wave 8 executable anchors -/
 
 /-- A structurally valid record prefix with zero-filled payload, `payloadLen`
@@ -1425,5 +1432,53 @@ def openErrTag : Formal.RecoveryWAL.OpenRes → Nat
   | some st0 =>
       (match Formal.RecoveryWAL.appendAllCap 164 st0 2 0 psTwo with
        | some st => some (st.used, st.nextSeq, st.bytes.length)
+       | none => none)
+  | none => none)
+
+
+/-! ### Wave 31 executable anchors -/
+
+def segEpochSuffix : List Nat :=
+  ((Formal.RecoveryWAL.encodeSegmentHeader h21 ++
+    (Formal.RecoveryWAL.encodeMany 2 0
+        (Formal.RecoveryWAL.pairFrom 1 psTwo) ++ List.replicate 60 0)) ++ [7, 8])
+
+#eval (match Formal.RecoveryWAL.setEpochModel segEpochSuffix 5 with
+  | some (bs', hdr) => some (hdr.instanceEpoch, hdr.segmentBytes, bs'.length)
+  | none => none)
+#eval (match Formal.RecoveryWAL.setEpochModel segEpochSuffix 5 with
+  | some (bs', _) => openSegView (Formal.RecoveryWAL.openSegmentModel
+      Formal.RecoveryWAL.recordCrcOk Formal.RecoveryWAL.segmentHeaderCrcOk bs')
+  | none => none)
+#eval (match Formal.RecoveryWAL.setEpochModel segEpochSuffix 5 with
+  | some (bs', _) => scanView (Formal.RecoveryWAL.scanAux
+      Formal.RecoveryWAL.recordCrcOk (fun _ => true) 0 0 none
+      (Formal.RecoveryWAL.recordArea 192 bs'))
+  | none => none)
+#eval (match Formal.RecoveryWAL.setEpochModel
+    ((Formal.RecoveryWAL.encodeSegmentHeader h30 ++
+      (Formal.RecoveryWAL.encodeMany 2 0 [] ++ List.replicate 32 1)) ++ [7, 8])
+    9 with
+  | some (bs', _) => openSegView (Formal.RecoveryWAL.openSegmentModel
+      Formal.RecoveryWAL.recordCrcOk Formal.RecoveryWAL.segmentHeaderCrcOk bs')
+  | none => none)
+#eval (match Formal.RecoveryWAL.formatModel bsSuffix200 h21 with
+  | some st0 =>
+      (match Formal.RecoveryWAL.appendAllCap 192 st0 2 0 psTwo with
+       | some st' =>
+           (match Formal.RecoveryWAL.setEpochModel st'.bytes 5 with
+            | some (bs', hdr) => some (hdr.instanceEpoch, bs'.length)
+            | none => none)
+       | none => none)
+  | none => none)
+#eval (match Formal.RecoveryWAL.formatModel bsSuffix200 h21 with
+  | some st0 =>
+      (match Formal.RecoveryWAL.appendAllCap 192 st0 2 0 psTwo with
+       | some st' =>
+           (match Formal.RecoveryWAL.setEpochModel st'.bytes 5 with
+            | some (bs', _) => openSegView (Formal.RecoveryWAL.openSegmentModel
+                Formal.RecoveryWAL.recordCrcOk
+                Formal.RecoveryWAL.segmentHeaderCrcOk bs')
+            | none => none)
        | none => none)
   | none => none)

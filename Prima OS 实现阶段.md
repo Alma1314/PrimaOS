@@ -35,6 +35,18 @@ updated: 2026-12-08
 
 ## 证据索引
 
+2026-12-15 [DG-5 WAL Lean 波次31：跨带后缀段与撕裂尾的实例代次更新](docs/superpowers/reports/2026-12-15-lean-wal-wave31.md)：
+`setEpochModel_open_canon_suffix`/`setEpochModel_torn_short_tail_reopen`
+（带后缀规范段与短撕裂尾段原地更新段头后代次相关重开）、
+`format_appendCap_setEpoch_reopen`/`_cons_next` 与
+`format_appendCap_torn_short_tail_setEpoch_reopen`（format→追加→更新代次→
+重开）、`setEpochModel_canon_suffix_scan`（更新后容量内记录区扫描）。
+定理 679 → 685（+6）；审计 685 条：36 无、312 仅 `propext`、337
+`propext`+`Quot.sound`，`Classical.choice`/`sorryAx`/native 0，`sorry` 0；
+锚含 `setEpochModel 5` → `(5,192,194)`、重开 `(3,132,194)`、扫描
+`(2,100,some 2,false)`、短尾更新 `(1,32,66)`、format 生命周期 `(5,200)`。
+未改 Rust，DG-5 不关闭、7-G 不勾选。
+
 2026-12-15 [DG-5 WAL Lean 波次30：容量内撕裂尾部与带后缀段重开](docs/superpowers/reports/2026-12-15-lean-wal-wave30.md)：
 `openSegment_ok_canon_tail`（容量内撕裂尾：记录前缀 + 零尾 + 后缀保留）、
 `openSegment_ok_canon_short_tail`/`_incomplete_tail`/`_checksum_zero_tail`、
