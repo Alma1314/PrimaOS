@@ -35,6 +35,16 @@ updated: 2026-12-08
 
 ## 证据索引
 
+2026-12-15 [DG-5 WAL Lean 波次26：具体拒绝分支与重开序号计算](docs/superpowers/reports/2026-12-15-lean-wal-wave26.md)：
+四类拒绝推论 `appendAllTry_reject_tooLarge`/`_full`/`_payloadError`/
+`_seqExhausted`（前两类与负载错保持前缀状态，序号耗尽写记录后 `nextSeq` 不变）；
+`appendSeq_lastUniv_pairFrom_nil`/`_cons` 与 `format_append_reopen_cons_next`
+（空列表 next=1，非空 next=`1+(p::qs).length`）。定理 635 → 642（+7）；审计
+642 条：36 无、302 仅 `propext`、304 `propext`+`Quot.sound`，
+`Classical.choice`/`sorryAx`/native 0，`sorry` 0；锚含 format 状态
+tooLarge `(84,2,192,1)`、full `(84,2,192,2)`、appendSeq 空 `some 1`、`psTwo`
+`some 3`。未改 Rust，DG-5 不关闭、7-G 不勾选。
+
 2026-12-15 [DG-5 WAL Lean 波次25：原地更新段头实例代次](docs/superpowers/reports/2026-12-15-lean-wal-wave25.md)：
 `setEpochModel` 建模 `WalWriter::set_instance_epoch`；`recordArea_drop_take`
 （构造性归纳，修复初版 `List.drop_take` 引入的 `Classical.choice`）、

@@ -839,6 +839,14 @@ def slotLog17 : Log := (List.range 17).map (fun i => admitRecord 1 âŸ¨9, i + 1âŸ
 #print axioms Formal.RecoveryWAL.parseHeader_setEpochModel
 #print axioms Formal.RecoveryWAL.setEpochModel_open_canon
 
+#print axioms Formal.RecoveryWAL.appendAllTry_reject_tooLarge
+#print axioms Formal.RecoveryWAL.appendAllTry_reject_full
+#print axioms Formal.RecoveryWAL.appendAllTry_reject_payloadError
+#print axioms Formal.RecoveryWAL.appendAllTry_reject_seqExhausted
+#print axioms Formal.RecoveryWAL.appendSeq_lastUniv_pairFrom_nil
+#print axioms Formal.RecoveryWAL.appendSeq_lastUniv_pairFrom_cons
+#print axioms Formal.RecoveryWAL.format_append_reopen_cons_next
+
 /-! ### Wave 8 executable anchors -/
 
 /-- A structurally valid record prefix with zero-filled payload, `payloadLen`
@@ -1243,3 +1251,21 @@ def bsSuffix200 : List Nat :=
 #eval (match Formal.RecoveryWAL.setEpochModel (List.replicate 40 0) 5 with
   | some _ => 1
   | none => 0)
+
+
+/-! ### Wave 26 executable anchors -/
+
+#eval (match Formal.RecoveryWAL.formatModel bsEmpty192 h21 with
+  | some st0 => tryView (Formal.RecoveryWAL.appendAllTry st0 2 0
+      [.instance 3 4, .effect 9 5 0xAB (List.replicate 5000 0)])
+  | none => none)
+#eval (match Formal.RecoveryWAL.formatModel bsEmpty192 h21 with
+  | some st0 => tryView (Formal.RecoveryWAL.appendAllTry st0 2 0
+      [.instance 3 4, .effect 9 5 0xAB (List.replicate 120 0)])
+  | none => none)
+#eval Formal.RecoveryWAL.appendSeq
+  (Formal.RecoveryWAL.lastUniv none
+    (Formal.RecoveryWAL.pairFrom 1 []))
+#eval Formal.RecoveryWAL.appendSeq
+  (Formal.RecoveryWAL.lastUniv none
+    (Formal.RecoveryWAL.pairFrom 1 psTwo))

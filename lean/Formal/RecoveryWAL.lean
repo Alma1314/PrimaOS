@@ -9910,5 +9910,104 @@ theorem setEpochModel_open_canon (newEpoch epoch flags : Nat)
   exact openSegment_ok_canon h' epoch flags rs k next hs hnew hb hcap'
     hnext hparse hpw
 
+/-! ### Wave 26: concrete rejection cases and computed reopen sequence -/
+
+theorem appendAllTry_reject_tooLarge (epoch flags : Nat)
+    (xs : List RecPayload) (st stx : WriterState) (p : RecPayload)
+    (hxs : appendAll st epoch flags xs = some stx)
+    (hp : maxPayloadBytes < payloadLen p) :
+    appendAllTry st epoch flags (xs ++ [p]) = (stx, some .tooLarge) ∧
+      appendAll st epoch flags (xs ++ [p]) = none := by
+  have hmod : appendModel stx epoch flags p = .err .tooLarge stx :=
+    append_tooLarge (st := stx) (epoch := epoch) (flags := flags) (p := p) hp
+  exact appendAllTry_reject_after_success epoch flags xs st stx stx p
+    .tooLarge hxs hmod
+
+theorem appendAllTry_reject_full (epoch flags : Nat)
+    (xs : List RecPayload) (st stx : WriterState) (p : RecPayload)
+    (hxs : appendAll st epoch flags xs = some stx)
+    (h1 : ¬ maxPayloadBytes < payloadLen p)
+    (h2 : stx.bytes.length < stx.used + (40 + payloadLen p)) :
+    appendAllTry st epoch flags (xs ++ [p]) = (stx, some .full) ∧
+      appendAll st epoch flags (xs ++ [p]) = none := by
+  have hmod : appendModel stx epoch flags p = .err .full stx :=
+    append_full (st := stx) (epoch := epoch) (flags := flags) (p := p) h1 h2
+  exact appendAllTry_reject_after_success epoch flags xs st stx stx p
+    .full hxs hmod
+
+theorem appendAllTry_reject_payloadError (epoch flags : Nat)
+    (xs : List RecPayload) (st stx : WriterState) (p : RecPayload)
+    (e : AppendError)
+    (hxs : appendAll st epoch flags xs = some stx)
+    (h1 : ¬ maxPayloadBytes < payloadLen p)
+    (h2 : ¬ stx.bytes.length < stx.used + (40 + payloadLen p))
+    (h3 : payloadError flags p = some e) :
+    appendAllTry st epoch flags (xs ++ [p]) = (stx, some e) ∧
+      appendAll st epoch flags (xs ++ [p]) = none := by
+  have hmod : appendModel stx epoch flags p = .err e stx :=
+    append_payloadError (st := stx) (epoch := epoch) (flags := flags) (p := p)
+      h1 h2 h3
+  exact appendAllTry_reject_after_success epoch flags xs st stx stx p e hxs hmod
+
+theorem appendAllTry_reject_seqExhausted (epoch flags : Nat)
+    (xs : List RecPayload) (st stx : WriterState) (p : RecPayload)
+    (hxs : appendAll st epoch flags xs = some stx)
+    (h1 : ¬ maxPayloadBytes < payloadLen p)
+    (h2 : ¬ stx.bytes.length < stx.used + (40 + payloadLen p))
+    (h3 : payloadError flags p = none)
+    (h4 : ¬ stx.nextSeq < u64Max) :
+    appendAllTry st epoch flags (xs ++ [p])
+      = ({ bytes := writeRecord stx.bytes
+              (encodeRecord stx.nextSeq epoch flags p) stx.used,
+           used := stx.used + (40 + payloadLen p),
+           nextSeq := stx.nextSeq }, some .badHeader) ∧
+      appendAll st epoch flags (xs ++ [p]) = none := by
+  have hmod := append_seqExhausted (st := stx) (epoch := epoch) (flags := flags)
+    (p := p) h1 h2 h3 h4
+  exact appendAllTry_reject_after_success epoch flags xs st stx
+    { bytes := writeRecord stx.bytes
+        (encodeRecord stx.nextSeq epoch flags p) stx.used,
+      used := stx.used + (40 + payloadLen p),
+      nextSeq := stx.nextSeq } p .badHeader hxs hmod
+
+theorem appendSeq_lastUniv_pairFrom_nil (n : Nat) :
+    appendSeq (lastUniv none (pairFrom n [])) = some 1 := by
+  simp [pairFrom, lastUniv, appendSeq]
+
+theorem appendSeq_lastUniv_pairFrom_cons (n : Nat) (p : RecPayload)
+    (ps : List RecPayload)
+    (h : n + (p :: ps).length - 1 < u64Max) :
+    appendSeq (lastUniv none (pairFrom n (p :: ps)))
+      = some (n + (p :: ps).length) := by
+  rw [lastUniv_pairFrom]
+  change (if n + (p :: ps).length - 1 < u64Max
+      then some (n + (p :: ps).length - 1 + 1) else none)
+    = some (n + (p :: ps).length)
+  rw [ite_eq_left h]
+  rw [Nat.sub_add_cancel (by rw [List.length_cons]; omega :
+    1 ≤ n + (p :: ps).length)]
+
+theorem format_append_reopen_cons_next (bs : List Nat) (h : SegmentHeader)
+    (epoch flags : Nat) (p : RecPayload) (qs : List RecPayload)
+    (hs : h.serviceName < 2 ^ 64) (he : h.instanceEpoch < 2 ^ 32)
+    (hb : h.segmentBytes < 2 ^ 32)
+    (hmin : segmentHeaderBytes ≤ h.segmentBytes)
+    (hlen : bs.length = h.segmentBytes)
+    (hflags : flags ≤ 1)
+    (hk : sumPayloads (p :: qs) ≤ h.segmentBytes - segmentHeaderBytes)
+    (hvalidPs : ∀ q ∈ p :: qs, payloadValid q)
+    (hnext64 : 1 + (p :: qs).length ≤ u64Max) :
+    ∃ st0 st', formatModel bs h = some st0 ∧
+      appendAll st0 epoch flags (p :: qs) = some st' ∧
+      openSegmentModel recordCrcOk segmentHeaderCrcOk st'.bytes
+        = .ok (1 + (p :: qs).length)
+            (segmentHeaderBytes + totalOf (pairFrom 1 (p :: qs)))
+            st'.bytes := by
+  have hnext : appendSeq (lastUniv none (pairFrom 1 (p :: qs)))
+      = some (1 + (p :: qs).length) :=
+    appendSeq_lastUniv_pairFrom_cons 1 p qs (by omega)
+  exact format_append_reopen bs h epoch flags (p :: qs)
+    (1 + (p :: qs).length) hs he hb hmin hlen hflags hk hvalidPs hnext64 hnext
+
 end RecoveryWAL
 end Formal
