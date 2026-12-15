@@ -35,6 +35,17 @@ updated: 2026-12-08
 
 ## 证据索引
 
+2026-12-15 [DG-5 WAL Lean 波次27：容量参数化追加与缓冲后缀保留](docs/superpowers/reports/2026-12-15-lean-wal-wave27.md)：
+`appendModelCap`/`appendAllCap` 以独立 `capacity` 作容量上界（与 host
+`WalWriter::append` 一致），`writeRecord_suffix`/`writeRecord_encodeMany_suffix`
+保留容量外后缀，`appendModelCap_eq` 证明与旧模型在缓冲长度=容量时一致；另含
+五条分支规范、`appendAllCap_state`、`appendAllCap_scan`/`_valid_scan`。
+定理 642 → 653（+11）；审计 653 条：36 无、308 仅 `propext`、309
+`propext`+`Quot.sound`，`Classical.choice`/`sorryAx`/native 0，`sorry` 0；
+锚含 200 B 缓冲 `appendAllCap 192 psTwo` → `(132,3,200)`、242 B 缓冲 60 B
+Effect 在 cap 192 → `none` 而旧 `appendAll` → `(200,3,242)`。未与 format/open
+组合；未改 Rust，DG-5 不关闭、7-G 不勾选。
+
 2026-12-15 [DG-5 WAL Lean 波次26：具体拒绝分支与重开序号计算](docs/superpowers/reports/2026-12-15-lean-wal-wave26.md)：
 四类拒绝推论 `appendAllTry_reject_tooLarge`/`_full`/`_payloadError`/
 `_seqExhausted`（前两类与负载错保持前缀状态，序号耗尽写记录后 `nextSeq` 不变）；

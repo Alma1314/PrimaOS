@@ -10009,5 +10009,341 @@ theorem format_append_reopen_cons_next (bs : List Nat) (h : SegmentHeader)
   exact format_append_reopen bs h epoch flags (p :: qs)
     (1 + (p :: qs).length) hs he hb hmin hlen hflags hk hvalidPs hnext64 hnext
 
+/-! ### Wave 27: capacity-parameterized appends preserve a buffer suffix -/
+
+theorem writeRecord_suffix (before suf rec : List Nat) (start : Nat)
+    (h : start + rec.length ≤ before.length) :
+    writeRecord (before ++ suf) rec start
+      = writeRecord before rec start ++ suf := by
+  unfold writeRecord
+  have htake : (before ++ suf).take start = before.take start :=
+    List.take_append_of_le_length (by omega)
+  have hdrop : (before ++ suf).drop (start + rec.length)
+      = before.drop (start + rec.length) ++ suf :=
+    List.drop_append_of_le_length (by omega)
+  rw [htake, hdrop]
+  simp only [List.append_assoc]
+
+theorem writeRecord_encodeMany_suffix (epoch flags : Nat)
+    (rs : List (Nat × RecPayload)) (seq0 : Nat) (p : RecPayload) (k : Nat)
+    (suf : List Nat) (hk : 40 + payloadLen p ≤ k) :
+    writeRecord ((encodeMany epoch flags rs ++ List.replicate k 0) ++ suf)
+        (encodeRecord seq0 epoch flags p) (totalOf rs)
+      = (encodeMany epoch flags (rs ++ [(seq0, p)]) ++
+          List.replicate (k - (40 + payloadLen p)) 0) ++ suf := by
+  have hlenE := length_encodeMany epoch flags rs
+  have hlenR := encode_length seq0 epoch flags p
+  have hbound : totalOf rs + (encodeRecord seq0 epoch flags p).length
+      ≤ (encodeMany epoch flags rs ++ List.replicate k 0).length := by
+    rw [List.length_append, hlenE, List.length_replicate, hlenR]
+    omega
+  rw [writeRecord_suffix (encodeMany epoch flags rs ++ List.replicate k 0)
+    suf (encodeRecord seq0 epoch flags p) (totalOf rs) hbound]
+  rw [writeRecord_encodeMany]
+
+def appendModelCap (capacity : Nat) (st : WriterState) (epoch flags : Nat)
+    (p : RecPayload) : AppendOut :=
+  if maxPayloadBytes < payloadLen p then .err .tooLarge st
+  else if capacity < st.used + (40 + payloadLen p) then .err .full st
+  else
+    match payloadError flags p with
+    | some e => .err e st
+    | none =>
+        if st.nextSeq < u64Max then
+          .ok st.nextSeq
+            { bytes := writeRecord st.bytes
+                (encodeRecord st.nextSeq epoch flags p) st.used
+              used := st.used + (40 + payloadLen p)
+              nextSeq := st.nextSeq + 1 }
+        else
+          .err .badHeader
+            { bytes := writeRecord st.bytes
+                (encodeRecord st.nextSeq epoch flags p) st.used
+              used := st.used + (40 + payloadLen p)
+              nextSeq := st.nextSeq }
+
+theorem appendModelCap_eq (st : WriterState) (epoch flags : Nat) (p : RecPayload) :
+    appendModelCap st.bytes.length st epoch flags p
+      = appendModel st epoch flags p := by
+  unfold appendModelCap appendModel
+  rfl
+
+theorem appendCap_tooLarge {capacity : Nat} {st : WriterState}
+    {epoch flags : Nat} {p : RecPayload}
+    (h : maxPayloadBytes < payloadLen p) :
+    appendModelCap capacity st epoch flags p = .err .tooLarge st := by
+  unfold appendModelCap
+  rw [ite_eq_left h]
+
+theorem appendCap_full {capacity : Nat} {st : WriterState}
+    {epoch flags : Nat} {p : RecPayload}
+    (h1 : ¬ maxPayloadBytes < payloadLen p)
+    (h2 : capacity < st.used + (40 + payloadLen p)) :
+    appendModelCap capacity st epoch flags p = .err .full st := by
+  unfold appendModelCap
+  rw [ite_eq_right h1, ite_eq_left h2]
+
+theorem appendCap_payloadError {capacity : Nat} {st : WriterState}
+    {epoch flags : Nat} {p : RecPayload} {e : AppendError}
+    (h1 : ¬ maxPayloadBytes < payloadLen p)
+    (h2 : ¬ capacity < st.used + (40 + payloadLen p))
+    (h3 : payloadError flags p = some e) :
+    appendModelCap capacity st epoch flags p = .err e st := by
+  unfold appendModelCap
+  rw [ite_eq_right h1, ite_eq_right h2, h3]
+
+theorem appendCap_ok_spec {capacity : Nat} {st : WriterState}
+    {epoch flags : Nat} {p : RecPayload}
+    (h1 : ¬ maxPayloadBytes < payloadLen p)
+    (h2 : ¬ capacity < st.used + (40 + payloadLen p))
+    (h3 : payloadError flags p = none)
+    (h4 : st.nextSeq < u64Max) :
+    appendModelCap capacity st epoch flags p
+      = .ok st.nextSeq
+          { bytes := writeRecord st.bytes
+              (encodeRecord st.nextSeq epoch flags p) st.used
+            used := st.used + (40 + payloadLen p)
+            nextSeq := st.nextSeq + 1 } := by
+  unfold appendModelCap
+  rw [ite_eq_right h1, ite_eq_right h2, h3, ite_eq_left h4]
+
+theorem appendCap_seqExhausted {capacity : Nat} {st : WriterState}
+    {epoch flags : Nat} {p : RecPayload}
+    (h1 : ¬ maxPayloadBytes < payloadLen p)
+    (h2 : ¬ capacity < st.used + (40 + payloadLen p))
+    (h3 : payloadError flags p = none)
+    (h4 : ¬ st.nextSeq < u64Max) :
+    appendModelCap capacity st epoch flags p
+      = .err .badHeader
+          { bytes := writeRecord st.bytes
+              (encodeRecord st.nextSeq epoch flags p) st.used
+            used := st.used + (40 + payloadLen p)
+            nextSeq := st.nextSeq } := by
+  unfold appendModelCap
+  rw [ite_eq_right h1, ite_eq_right h2, h3, ite_eq_right h4]
+
+def appendAllCap (capacity : Nat) (st : WriterState) (epoch flags : Nat) :
+    List RecPayload → Option WriterState
+  | [] => some st
+  | p :: ps =>
+      match appendModelCap capacity st epoch flags p with
+      | .ok _ st' => appendAllCap capacity st' epoch flags ps
+      | .err _ _ => none
+
+theorem appendAllCap_state (capacity : Nat) (pre suf : List Nat)
+    (epoch flags : Nat) (rs : List (Nat × RecPayload))
+    (ps : List RecPayload) (k : Nat) (st : WriterState)
+    (hbytes : st.bytes = ((pre ++ encodeMany epoch flags rs) ++
+      List.replicate k 0) ++ suf)
+    (hused : st.used = pre.length + totalOf rs)
+    (hcap : capacity = pre.length + totalOf rs + k)
+    (hk : sumPayloads ps ≤ k)
+    (hplmax : ∀ p ∈ ps, ¬ maxPayloadBytes < payloadLen p)
+    (hpayload : ∀ p ∈ ps, payloadError flags p = none)
+    (hnext64 : st.nextSeq + ps.length ≤ u64Max) :
+    ∃ st', appendAllCap capacity st epoch flags ps = some st' ∧
+      st'.bytes = ((pre ++ encodeMany epoch flags
+          (rs ++ pairFrom st.nextSeq ps)) ++
+        List.replicate (k - sumPayloads ps) 0) ++ suf ∧
+      st'.used = pre.length + totalOf (rs ++ pairFrom st.nextSeq ps) ∧
+      st'.nextSeq = st.nextSeq + ps.length := by
+  induction ps generalizing rs st k with
+  | nil =>
+      refine ⟨st, rfl, ?_, ?_, ?_⟩
+      · simpa [pairFrom, sumPayloads] using hbytes
+      · simpa [pairFrom, sumPayloads] using hused
+      · simp
+  | cons p ps ih =>
+      have hk1 : 40 + payloadLen p ≤ k := by
+        simp [sumPayloads] at hk
+        omega
+      have hk2 : sumPayloads ps ≤ k - (40 + payloadLen p) := by
+        simp [sumPayloads] at hk
+        omega
+      have hnext1 : st.nextSeq < u64Max := by
+        simp only [List.length_cons] at hnext64
+        omega
+      have hpl : ¬ maxPayloadBytes < payloadLen p := hplmax p (by simp)
+      have hplrest : ∀ q ∈ ps, ¬ maxPayloadBytes < payloadLen q :=
+        fun q hq => hplmax q (by simp [hq])
+      have hpay : payloadError flags p = none := hpayload p (by simp)
+      have hpayrest : ∀ q ∈ ps, payloadError flags q = none :=
+        fun q hq => hpayload q (by simp [hq])
+      have hlenE : (encodeMany epoch flags rs).length = totalOf rs :=
+        length_encodeMany epoch flags rs
+      have hnotfull : ¬ capacity < st.used + (40 + payloadLen p) := by
+        rw [hcap, hused]
+        omega
+      have hmod := appendCap_ok_spec (capacity := capacity) (st := st)
+        (epoch := epoch) (flags := flags) (p := p) hpl hnotfull hpay hnext1
+      have hst1bytes : (writeRecord st.bytes
+          (encodeRecord st.nextSeq epoch flags p) st.used)
+          = ((pre ++ encodeMany epoch flags (rs ++ [(st.nextSeq, p)])) ++
+              List.replicate (k - (40 + payloadLen p)) 0) ++ suf := by
+        rw [hbytes, hused]
+        have hreassoc : ((pre ++ encodeMany epoch flags rs) ++
+            List.replicate k 0) ++ suf
+            = pre ++ ((encodeMany epoch flags rs ++ List.replicate k 0) ++ suf) := by
+          simp only [List.append_assoc]
+        rw [hreassoc]
+        rw [writeRecord_prefix pre
+          ((encodeMany epoch flags rs ++ List.replicate k 0) ++ suf)
+          (encodeRecord st.nextSeq epoch flags p) (totalOf rs)]
+        rw [writeRecord_encodeMany_suffix epoch flags rs st.nextSeq p k suf hk1]
+        simp only [List.append_assoc]
+      have hu1 : st.used + (40 + payloadLen p)
+          = pre.length + totalOf (rs ++ [(st.nextSeq, p)]) := by
+        rw [hused, totalOf_append_single, Nat.add_assoc]
+      have hnext1'' : st.nextSeq + 1 + ps.length ≤ u64Max := by
+        simp only [List.length_cons] at hnext64
+        omega
+      have hcap2 : capacity
+          = pre.length + totalOf (rs ++ [(st.nextSeq, p)]) +
+              (k - (40 + payloadLen p)) := by
+        rw [totalOf_append_single, hcap]
+        dsimp only
+        omega
+      let st1 : WriterState :=
+        { bytes := writeRecord st.bytes
+            (encodeRecord st.nextSeq epoch flags p) st.used,
+          used := st.used + (40 + payloadLen p),
+          nextSeq := st.nextSeq + 1 }
+      obtain ⟨st2, hall2, hb2, hu2, hn2⟩ :=
+        ih (rs := rs ++ [(st.nextSeq, p)])
+          (k := k - (40 + payloadLen p))
+          (st := st1)
+          hst1bytes hu1 hcap2 hk2 hplrest hpayrest hnext1''
+      have hpair : pairFrom st.nextSeq (p :: ps)
+          = (st.nextSeq, p) :: pairFrom (st.nextSeq + 1) ps := rfl
+      have hassoc : rs ++ (st.nextSeq, p) :: pairFrom (st.nextSeq + 1) ps
+          = (rs ++ [(st.nextSeq, p)]) ++ pairFrom (st.nextSeq + 1) ps := by
+        simp
+      have hzeros : k - sumPayloads (p :: ps)
+          = (k - (40 + payloadLen p)) - sumPayloads ps := by
+        have hsum := hk
+        simp [sumPayloads] at hsum ⊢
+        omega
+      refine ⟨st2, ?_, ?_, ?_, ?_⟩
+      · change (match appendModelCap capacity st epoch flags p with
+          | .ok _ st' => appendAllCap capacity st' epoch flags ps
+          | .err _ _ => none) = some st2
+        rw [hmod]
+        exact hall2
+      · have hn1' : st1.nextSeq = st.nextSeq + 1 := rfl
+        have hb2' := hb2
+        rw [hn1', encodeMany_append] at hb2'
+        rw [hpair, hassoc, encodeMany_append, hzeros]
+        simpa only [List.append_assoc] using hb2'
+      · have hn1' : st1.nextSeq = st.nextSeq + 1 := rfl
+        have hu2' := hu2
+        rw [hn1'] at hu2'
+        rw [hpair, hassoc, hu2']
+      · have hn1' : st1.nextSeq = st.nextSeq + 1 := rfl
+        rw [hn2, hn1']
+        simp only [List.length_cons]
+        omega
+
+theorem appendAllCap_scan (capacity : Nat) (pre suf : List Nat)
+    (epoch flags : Nat) (rs : List (Nat × RecPayload))
+    (ps : List RecPayload) (k : Nat) (st : WriterState)
+    (hbytes : st.bytes = ((pre ++ encodeMany epoch flags rs) ++
+      List.replicate k 0) ++ suf)
+    (hused : st.used = pre.length + totalOf rs)
+    (hcap : capacity = pre.length + totalOf rs + k)
+    (hk : sumPayloads ps ≤ k)
+    (hplmax : ∀ p ∈ ps, ¬ maxPayloadBytes < payloadLen p)
+    (hpayload : ∀ p ∈ ps, payloadError flags p = none)
+    (hnext64 : st.nextSeq + ps.length ≤ u64Max)
+    (hparse : ∀ (seq : Nat) (q : RecPayload) (tail : List Nat),
+      (seq, q) ∈ rs ++ pairFrom st.nextSeq ps →
+        parseRecord recordCrcOk (encodeRecord seq epoch flags q ++ tail)
+          = .ok (40 + payloadLen q) seq)
+    (hpw : List.Pairwise (fun a b : Nat × RecPayload => a.1 < b.1)
+      (rs ++ pairFrom st.nextSeq ps)) :
+    ∃ st', appendAllCap capacity st epoch flags ps = some st' ∧
+      scanAux recordCrcOk (fun _ => true) 0 0 none
+          ((st'.bytes.take capacity).drop pre.length)
+        = .ok { records := (rs ++ pairFrom st.nextSeq ps).length,
+                used := totalOf (rs ++ pairFrom st.nextSeq ps),
+                lastSeq := lastUniv none (rs ++ pairFrom st.nextSeq ps),
+                tail := false } := by
+  obtain ⟨st', hall, hb', _, _⟩ := appendAllCap_state capacity pre suf
+    epoch flags rs ps k st hbytes hused hcap hk hplmax hpayload hnext64
+  refine ⟨st', hall, ?_⟩
+  rw [hb']
+  have hlenA : ((pre ++ encodeMany epoch flags
+      (rs ++ pairFrom st.nextSeq ps)) ++
+      List.replicate (k - sumPayloads ps) 0).length = capacity := by
+    rw [List.length_append, List.length_append, length_encodeMany,
+      List.length_replicate, hcap, totalOf_append, totalOf_pairFrom]
+    omega
+  have htake : ((((pre ++ encodeMany epoch flags
+      (rs ++ pairFrom st.nextSeq ps)) ++
+      List.replicate (k - sumPayloads ps) 0) ++ suf).take capacity)
+      = (pre ++ encodeMany epoch flags (rs ++ pairFrom st.nextSeq ps)) ++
+          List.replicate (k - sumPayloads ps) 0 := by
+    rw [List.take_append_of_le_length (Nat.le_of_eq hlenA.symm),
+      List.take_of_length_le (Nat.le_of_eq hlenA)]
+  rw [htake]
+  change scanAux recordCrcOk (fun _ => true) 0 0 none
+      (List.drop pre.length
+        ((pre ++ encodeMany epoch flags (rs ++ pairFrom st.nextSeq ps)) ++
+          List.replicate (k - sumPayloads ps) 0))
+    = .ok { records := (rs ++ pairFrom st.nextSeq ps).length,
+            used := totalOf (rs ++ pairFrom st.nextSeq ps),
+            lastSeq := lastUniv none (rs ++ pairFrom st.nextSeq ps),
+            tail := false }
+  rw [List.append_assoc, List.drop_left]
+  exact scanAux_encodeMany_zero epoch flags (rs ++ pairFrom st.nextSeq ps)
+    (k - sumPayloads ps) hparse hpw
+
+theorem appendAllCap_valid_scan (capacity : Nat) (pre suf : List Nat)
+    (epoch flags : Nat) (rs : List (Nat × RecPayload))
+    (ps : List RecPayload) (k : Nat) (st : WriterState)
+    (hbytes : st.bytes = ((pre ++ encodeMany epoch flags rs) ++
+      List.replicate k 0) ++ suf)
+    (hused : st.used = pre.length + totalOf rs)
+    (hcap : capacity = pre.length + totalOf rs + k)
+    (hflags : flags ≤ 1)
+    (hk : sumPayloads ps ≤ k)
+    (hvalidPs : ∀ p ∈ ps, payloadValid p)
+    (hnext64 : st.nextSeq + ps.length ≤ u64Max)
+    (hrsValid : ∀ (seq : Nat) (p : RecPayload), (seq, p) ∈ rs →
+      payloadValid p ∧ seq < 2 ^ 64)
+    (hrsSeq : ∀ (seq : Nat) (p : RecPayload), (seq, p) ∈ rs → seq < st.nextSeq)
+    (hrsPw : List.Pairwise (fun a b : Nat × RecPayload => a.1 < b.1) rs) :
+    ∃ st', appendAllCap capacity st epoch flags ps = some st' ∧
+      scanAux recordCrcOk (fun _ => true) 0 0 none
+          ((st'.bytes.take capacity).drop pre.length)
+        = .ok { records := (rs ++ pairFrom st.nextSeq ps).length,
+                used := totalOf (rs ++ pairFrom st.nextSeq ps),
+                lastSeq := lastUniv none (rs ++ pairFrom st.nextSeq ps),
+                tail := false } := by
+  refine appendAllCap_scan capacity pre suf epoch flags rs ps k st
+    hbytes hused hcap hk ?_ ?_ hnext64 ?_ ?_
+  · intro p hp
+    have hle : payloadLen p ≤ maxPayloadBytes := (hvalidPs p hp).1
+    omega
+  · intro p hp
+    exact payloadError_none_of_valid flags p hflags (hvalidPs p hp)
+  · intro seq q tail hmem
+    rcases List.mem_append.mp hmem with h | h
+    · obtain ⟨hv, hs⟩ := hrsValid seq q h
+      exact parseRecord_encode_valid_append seq epoch flags q tail hflags hv hs
+    · have hq : q ∈ ps := pairFrom_mem_snd st.nextSeq ps seq q h
+      have hlt : seq < st.nextSeq + ps.length :=
+        pairFrom_fst_lt st.nextSeq ps seq q h
+      have hseq : seq < 2 ^ 64 := by
+        have hu : u64Max < 2 ^ 64 := by unfold u64Max; omega
+        omega
+      exact parseRecord_encode_valid_append seq epoch flags q tail hflags
+        (hvalidPs q hq) hseq
+  · refine List.pairwise_append.mpr ⟨hrsPw, pairwise_pairFrom st.nextSeq ps, ?_⟩
+    intro a ha b hb
+    have ha' : a.1 < st.nextSeq := hrsSeq a.1 a.2 ha
+    have hb' : st.nextSeq ≤ b.1 := pairFrom_fst_ge st.nextSeq ps b.1 b.2 hb
+    show a.1 < b.1
+    omega
+
 end RecoveryWAL
 end Formal

@@ -24,6 +24,7 @@ updated: 2026-12-10
 
 ## 2026-12-15 形式化
 
+- [DG-5 WAL Lean 波次27：容量参数化追加与缓冲后缀保留](2026-12-15-lean-wal-wave27.md)
 - [DG-5 WAL Lean 波次26：具体拒绝分支与重开序号计算](2026-12-15-lean-wal-wave26.md)
 - [DG-5 WAL Lean 波次25：原地更新段头实例代次](2026-12-15-lean-wal-wave25.md)
 - [DG-5 WAL Lean 波次24：超容量缓冲后缀与 format→追加→重开](2026-12-15-lean-wal-wave24.md)

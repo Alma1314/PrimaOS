@@ -847,6 +847,18 @@ def slotLog17 : Log := (List.range 17).map (fun i => admitRecord 1 âŸ¨9, i + 1âŸ
 #print axioms Formal.RecoveryWAL.appendSeq_lastUniv_pairFrom_cons
 #print axioms Formal.RecoveryWAL.format_append_reopen_cons_next
 
+#print axioms Formal.RecoveryWAL.writeRecord_suffix
+#print axioms Formal.RecoveryWAL.writeRecord_encodeMany_suffix
+#print axioms Formal.RecoveryWAL.appendModelCap_eq
+#print axioms Formal.RecoveryWAL.appendCap_tooLarge
+#print axioms Formal.RecoveryWAL.appendCap_full
+#print axioms Formal.RecoveryWAL.appendCap_payloadError
+#print axioms Formal.RecoveryWAL.appendCap_ok_spec
+#print axioms Formal.RecoveryWAL.appendCap_seqExhausted
+#print axioms Formal.RecoveryWAL.appendAllCap_state
+#print axioms Formal.RecoveryWAL.appendAllCap_scan
+#print axioms Formal.RecoveryWAL.appendAllCap_valid_scan
+
 /-! ### Wave 8 executable anchors -/
 
 /-- A structurally valid record prefix with zero-filled payload, `payloadLen`
@@ -1269,3 +1281,21 @@ def bsSuffix200 : List Nat :=
 #eval Formal.RecoveryWAL.appendSeq
   (Formal.RecoveryWAL.lastUniv none
     (Formal.RecoveryWAL.pairFrom 1 psTwo))
+
+
+/-! ### Wave 27 executable anchors -/
+
+def bsSuffix242 : List Nat :=
+  List.replicate 192 9 ++ List.replicate 50 0
+
+#eval (match Formal.RecoveryWAL.formatModel bsSuffix200 h21 with
+  | some st0 => appendAllEnd (Formal.RecoveryWAL.appendAllCap 192 st0 2 0 psTwo)
+  | none => none)
+#eval (match Formal.RecoveryWAL.formatModel bsSuffix242 h21 with
+  | some st0 => appendAllEnd (Formal.RecoveryWAL.appendAllCap 192 st0 2 0
+      [.instance 3 4, .effect 9 5 0xAB (List.replicate 60 0)])
+  | none => none)
+#eval (match Formal.RecoveryWAL.formatModel bsSuffix242 h21 with
+  | some st0 => appendAllEnd (Formal.RecoveryWAL.appendAll st0 2 0
+      [.instance 3 4, .effect 9 5 0xAB (List.replicate 60 0)])
+  | none => none)
