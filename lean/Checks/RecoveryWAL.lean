@@ -865,6 +865,19 @@ def slotLog17 : Log := (List.range 17).map (fun i => admitRecord 1 âŸ¨9, i + 1âŸ
 #print axioms Formal.RecoveryWAL.format_appendCap_reopen
 #print axioms Formal.RecoveryWAL.format_appendCap_reopen_cons_next
 
+#print axioms Formal.RecoveryWAL.appendAllCapTry_cons_ok
+#print axioms Formal.RecoveryWAL.appendAllCapTry_cons_err
+#print axioms Formal.RecoveryWAL.appendAllCapTry_none_iff
+#print axioms Formal.RecoveryWAL.appendAllCap_none_iff_try
+#print axioms Formal.RecoveryWAL.appendAllCapTry_append_success
+#print axioms Formal.RecoveryWAL.appendAllCapTry_reject_after_success
+#print axioms Formal.RecoveryWAL.appendAllCapTry_reject_tooLarge
+#print axioms Formal.RecoveryWAL.appendAllCapTry_reject_full
+#print axioms Formal.RecoveryWAL.appendAllCapTry_reject_payloadError
+#print axioms Formal.RecoveryWAL.appendAllCapTry_reject_seqExhausted
+#print axioms Formal.RecoveryWAL.format_appendCapTry_success
+#print axioms Formal.RecoveryWAL.format_appendCapTry_reject_full
+
 /-! ### Wave 8 executable anchors -/
 
 /-- A structurally valid record prefix with zero-filled payload, `payloadLen`
@@ -1327,4 +1340,31 @@ def bsSuffix242 : List Nat :=
            Formal.RecoveryWAL.recordCrcOk (fun _ => true) 0 0 none
            ((st.bytes.take 192).drop 32))
        | none => none)
+  | none => none)
+
+
+/-! ### Wave 29 executable anchors -/
+
+#eval (match Formal.RecoveryWAL.formatModel bsSuffix200 h21 with
+  | some st0 => tryView (Formal.RecoveryWAL.appendAllCapTry 192 st0 2 0 psTwo)
+  | none => none)
+#eval (match Formal.RecoveryWAL.formatModel bsSuffix200 h21 with
+  | some st0 => tryView (Formal.RecoveryWAL.appendAllCapTry 192 st0 2 0
+      [.instance 3 4, .effect 9 5 0xAB (List.replicate 120 0)])
+  | none => none)
+#eval (match Formal.RecoveryWAL.formatModel bsSuffix242 h21 with
+  | some st0 => tryView (Formal.RecoveryWAL.appendAllCapTry 192 st0 2 0
+      [.instance 3 4, .effect 9 5 0xAB (List.replicate 120 0)])
+  | none => none)
+#eval (match Formal.RecoveryWAL.formatModel bsSuffix200 h21 with
+  | some st0 =>
+      (match Formal.RecoveryWAL.appendAllCapTry 192 st0 2 0
+          [.instance 3 4, .effect 9 5 0xAB (List.replicate 120 0)] with
+       | (stx, _) => openSegView (Formal.RecoveryWAL.openSegmentModel
+           Formal.RecoveryWAL.recordCrcOk
+           Formal.RecoveryWAL.segmentHeaderCrcOk stx.bytes))
+  | none => none)
+#eval (match Formal.RecoveryWAL.formatModel bsSuffix200 h21 with
+  | some st0 => tryView (Formal.RecoveryWAL.appendAllCapTry 192 st0 2 0
+      [.instance 3 4, .effect 9 5 0xAB (List.replicate 5000 0)])
   | none => none)

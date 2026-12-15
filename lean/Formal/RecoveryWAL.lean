@@ -10595,5 +10595,292 @@ theorem format_appendCap_reopen_cons_next (bs : List Nat) (h : SegmentHeader)
   exact format_appendCap_reopen bs h epoch flags (p :: qs)
     (1 + (p :: qs).length) hs he hb hmin hlen hflags hk hvalidPs hnext64 hnext
 
+/-! ### Wave 29: capacity-aware rejection path and rejection-aware reopen -/
+
+/-- Repeated capacity-aware appends keeping the state and error at the first
+    rejection. -/
+def appendAllCapTry (capacity : Nat) (st : WriterState) (epoch flags : Nat) :
+    List RecPayload → WriterState × Option AppendError
+  | [] => (st, none)
+  | p :: ps =>
+      match appendModelCap capacity st epoch flags p with
+      | .ok _ st' => appendAllCapTry capacity st' epoch flags ps
+      | .err e st' => (st', some e)
+
+theorem appendAllCapTry_cons_ok (capacity : Nat) (epoch flags : Nat)
+    (st st1 : WriterState) (seq : Nat) (p : RecPayload)
+    (ps : List RecPayload)
+    (h : appendModelCap capacity st epoch flags p = .ok seq st1) :
+    appendAllCapTry capacity st epoch flags (p :: ps)
+      = appendAllCapTry capacity st1 epoch flags ps := by
+  change (match appendModelCap capacity st epoch flags p with
+      | .ok _ st' => appendAllCapTry capacity st' epoch flags ps
+      | .err e st' => (st', some e))
+    = appendAllCapTry capacity st1 epoch flags ps
+  rw [h]
+
+theorem appendAllCapTry_cons_err (capacity : Nat) (epoch flags : Nat)
+    (st st1 : WriterState) (e : AppendError) (p : RecPayload)
+    (ps : List RecPayload)
+    (h : appendModelCap capacity st epoch flags p = .err e st1) :
+    appendAllCapTry capacity st epoch flags (p :: ps) = (st1, some e) := by
+  change (match appendModelCap capacity st epoch flags p with
+      | .ok _ st' => appendAllCapTry capacity st' epoch flags ps
+      | .err e st' => (st', some e))
+    = (st1, some e)
+  rw [h]
+
+theorem appendAllCapTry_none_iff (capacity : Nat) (epoch flags : Nat)
+    (ps : List RecPayload) (st st' : WriterState) :
+    appendAllCapTry capacity st epoch flags ps = (st', none) ↔
+      appendAllCap capacity st epoch flags ps = some st' := by
+  induction ps generalizing st st' with
+  | nil => simp [appendAllCapTry, appendAllCap]
+  | cons p ps ih =>
+      change (match appendModelCap capacity st epoch flags p with
+          | .ok _ st1 => appendAllCapTry capacity st1 epoch flags ps
+          | .err e st1 => (st1, some e)) = (st', none) ↔
+        (match appendModelCap capacity st epoch flags p with
+          | .ok _ st1 => appendAllCap capacity st1 epoch flags ps
+          | .err _ _ => none) = some st'
+      cases appendModelCap capacity st epoch flags p with
+      | ok seq st1 =>
+          dsimp only
+          exact ih st1 st'
+      | err e st1 =>
+          dsimp only
+          simp
+
+theorem appendAllCap_none_iff_try (capacity : Nat) (epoch flags : Nat)
+    (ps : List RecPayload) (st : WriterState) :
+    appendAllCap capacity st epoch flags ps = none ↔
+      ∃ st' e, appendAllCapTry capacity st epoch flags ps = (st', some e) := by
+  induction ps generalizing st with
+  | nil => simp [appendAllCap, appendAllCapTry]
+  | cons p ps ih =>
+      change (match appendModelCap capacity st epoch flags p with
+          | .ok _ st1 => appendAllCap capacity st1 epoch flags ps
+          | .err _ _ => none) = none ↔
+        ∃ st' e, (match appendModelCap capacity st epoch flags p with
+          | .ok _ st1 => appendAllCapTry capacity st1 epoch flags ps
+          | .err e st1 => (st1, some e)) = (st', some e)
+      cases appendModelCap capacity st epoch flags p with
+      | ok seq st1 =>
+          dsimp only
+          exact ih st1
+      | err e st1 =>
+          dsimp only
+          simp
+
+theorem appendAllCapTry_append_success (capacity : Nat) (epoch flags : Nat)
+    (xs : List RecPayload) (st stx : WriterState) (ys : List RecPayload)
+    (h : appendAllCap capacity st epoch flags xs = some stx) :
+    appendAllCapTry capacity st epoch flags (xs ++ ys)
+      = appendAllCapTry capacity stx epoch flags ys := by
+  induction xs generalizing st with
+  | nil =>
+      change some st = some stx at h
+      injection h with hst
+      rw [hst]
+      rfl
+  | cons a xs ih =>
+      unfold appendAllCap at h
+      cases hmod : appendModelCap capacity st epoch flags a with
+      | ok seq st1 =>
+          rw [hmod] at h
+          dsimp only at h
+          rw [List.cons_append]
+          change (match appendModelCap capacity st epoch flags a with
+              | .ok _ st1 => appendAllCapTry capacity st1 epoch flags (xs ++ ys)
+              | .err e st1 => (st1, some e))
+            = appendAllCapTry capacity stx epoch flags ys
+          rw [hmod]
+          exact ih st1 h
+      | err e st1 =>
+          rw [hmod] at h
+          dsimp only at h
+          cases h
+
+theorem appendAllCapTry_reject_after_success (capacity : Nat)
+    (epoch flags : Nat)
+    (xs : List RecPayload) (st stx stp : WriterState) (p : RecPayload)
+    (e : AppendError)
+    (hxs : appendAllCap capacity st epoch flags xs = some stx)
+    (hp : appendModelCap capacity stx epoch flags p = .err e stp) :
+    appendAllCapTry capacity st epoch flags (xs ++ [p]) = (stp, some e) ∧
+      appendAllCap capacity st epoch flags (xs ++ [p]) = none := by
+  have htry :=
+    appendAllCapTry_append_success capacity epoch flags xs st stx [p] hxs
+  have hcons : appendAllCapTry capacity stx epoch flags [p] = (stp, some e) :=
+    appendAllCapTry_cons_err capacity epoch flags stx stp e p [] hp
+  have hfinal : appendAllCapTry capacity st epoch flags (xs ++ [p])
+      = (stp, some e) := by
+    rw [htry, hcons]
+  refine ⟨hfinal, ?_⟩
+  exact (appendAllCap_none_iff_try capacity epoch flags (xs ++ [p]) st).mpr
+    ⟨stp, e, hfinal⟩
+
+theorem appendAllCapTry_reject_tooLarge (capacity : Nat) (epoch flags : Nat)
+    (xs : List RecPayload) (st stx : WriterState) (p : RecPayload)
+    (hxs : appendAllCap capacity st epoch flags xs = some stx)
+    (hp : maxPayloadBytes < payloadLen p) :
+    appendAllCapTry capacity st epoch flags (xs ++ [p])
+        = (stx, some .tooLarge) ∧
+      appendAllCap capacity st epoch flags (xs ++ [p]) = none := by
+  have hmod : appendModelCap capacity stx epoch flags p
+      = .err .tooLarge stx :=
+    appendCap_tooLarge (capacity := capacity) (st := stx) (epoch := epoch)
+      (flags := flags) (p := p) hp
+  exact appendAllCapTry_reject_after_success capacity epoch flags xs st stx stx p
+    .tooLarge hxs hmod
+
+theorem appendAllCapTry_reject_full (capacity : Nat) (epoch flags : Nat)
+    (xs : List RecPayload) (st stx : WriterState) (p : RecPayload)
+    (hxs : appendAllCap capacity st epoch flags xs = some stx)
+    (h1 : ¬ maxPayloadBytes < payloadLen p)
+    (h2 : capacity < stx.used + (40 + payloadLen p)) :
+    appendAllCapTry capacity st epoch flags (xs ++ [p])
+        = (stx, some .full) ∧
+      appendAllCap capacity st epoch flags (xs ++ [p]) = none := by
+  have hmod : appendModelCap capacity stx epoch flags p
+      = .err .full stx :=
+    appendCap_full (capacity := capacity) (st := stx) (epoch := epoch)
+      (flags := flags) (p := p) h1 h2
+  exact appendAllCapTry_reject_after_success capacity epoch flags xs st stx stx p
+    .full hxs hmod
+
+theorem appendAllCapTry_reject_payloadError (capacity : Nat)
+    (epoch flags : Nat)
+    (xs : List RecPayload) (st stx : WriterState) (p : RecPayload)
+    (e : AppendError)
+    (hxs : appendAllCap capacity st epoch flags xs = some stx)
+    (h1 : ¬ maxPayloadBytes < payloadLen p)
+    (h2 : ¬ capacity < stx.used + (40 + payloadLen p))
+    (h3 : payloadError flags p = some e) :
+    appendAllCapTry capacity st epoch flags (xs ++ [p]) = (stx, some e) ∧
+      appendAllCap capacity st epoch flags (xs ++ [p]) = none := by
+  have hmod : appendModelCap capacity stx epoch flags p = .err e stx :=
+    appendCap_payloadError (capacity := capacity) (st := stx) (epoch := epoch)
+      (flags := flags) (p := p) (e := e) h1 h2 h3
+  exact appendAllCapTry_reject_after_success capacity epoch flags xs st stx stx p
+    e hxs hmod
+
+theorem appendAllCapTry_reject_seqExhausted (capacity : Nat)
+    (epoch flags : Nat)
+    (xs : List RecPayload) (st stx : WriterState) (p : RecPayload)
+    (hxs : appendAllCap capacity st epoch flags xs = some stx)
+    (h1 : ¬ maxPayloadBytes < payloadLen p)
+    (h2 : ¬ capacity < stx.used + (40 + payloadLen p))
+    (h3 : payloadError flags p = none)
+    (h4 : ¬ stx.nextSeq < u64Max) :
+    appendAllCapTry capacity st epoch flags (xs ++ [p])
+      = ({ bytes := writeRecord stx.bytes
+              (encodeRecord stx.nextSeq epoch flags p) stx.used,
+           used := stx.used + (40 + payloadLen p),
+           nextSeq := stx.nextSeq }, some .badHeader) ∧
+      appendAllCap capacity st epoch flags (xs ++ [p]) = none := by
+  have hmod := appendCap_seqExhausted (capacity := capacity) (st := stx)
+    (epoch := epoch) (flags := flags) (p := p) h1 h2 h3 h4
+  exact appendAllCapTry_reject_after_success capacity epoch flags xs st stx
+    { bytes := writeRecord stx.bytes
+        (encodeRecord stx.nextSeq epoch flags p) stx.used,
+      used := stx.used + (40 + payloadLen p),
+      nextSeq := stx.nextSeq } p .badHeader hxs hmod
+
+theorem format_appendCapTry_success (bs : List Nat) (h : SegmentHeader)
+    (epoch flags : Nat) (ps : List RecPayload) (next : Nat)
+    (hs : h.serviceName < 2 ^ 64) (he : h.instanceEpoch < 2 ^ 32)
+    (hb : h.segmentBytes < 2 ^ 32)
+    (hmin : segmentHeaderBytes ≤ h.segmentBytes)
+    (hlen : h.segmentBytes ≤ bs.length)
+    (hflags : flags ≤ 1)
+    (hk : sumPayloads ps ≤ h.segmentBytes - segmentHeaderBytes)
+    (hvalidPs : ∀ p ∈ ps, payloadValid p)
+    (hnext64 : 1 + ps.length ≤ u64Max)
+    (hnext : appendSeq (lastUniv none (pairFrom 1 ps)) = some next) :
+    ∃ st0 st', formatModel bs h = some st0 ∧
+      appendAllCapTry h.segmentBytes st0 epoch flags ps = (st', none) ∧
+      appendAllCap h.segmentBytes st0 epoch flags ps = some st' ∧
+      openSegmentModel recordCrcOk segmentHeaderCrcOk st'.bytes
+        = .ok next (segmentHeaderBytes + totalOf (pairFrom 1 ps))
+            st'.bytes := by
+  obtain ⟨st0, st', hfmt, hall, hopen⟩ :=
+    format_appendCap_reopen bs h epoch flags ps next hs he hb hmin hlen
+      hflags hk hvalidPs hnext64 hnext
+  refine ⟨st0, st', hfmt, ?_, hall, hopen⟩
+  exact (appendAllCapTry_none_iff h.segmentBytes epoch flags ps st0 st').mpr hall
+
+theorem format_appendCapTry_reject_full (bs : List Nat) (h : SegmentHeader)
+    (epoch flags : Nat) (xs : List RecPayload) (p : RecPayload) (next : Nat)
+    (hs : h.serviceName < 2 ^ 64) (he : h.instanceEpoch < 2 ^ 32)
+    (hb : h.segmentBytes < 2 ^ 32)
+    (hmin : segmentHeaderBytes ≤ h.segmentBytes)
+    (hlen : h.segmentBytes ≤ bs.length)
+    (hflags : flags ≤ 1)
+    (hk : sumPayloads xs ≤ h.segmentBytes - segmentHeaderBytes)
+    (hvalidXs : ∀ q ∈ xs, payloadValid q)
+    (hnext64 : 1 + xs.length ≤ u64Max)
+    (hnext : appendSeq (lastUniv none (pairFrom 1 xs)) = some next)
+    (hpMax : ¬ maxPayloadBytes < payloadLen p)
+    (hfull : h.segmentBytes <
+      segmentHeaderBytes + totalOf (pairFrom 1 xs) + (40 + payloadLen p)) :
+    ∃ st0 stx,
+      formatModel bs h = some st0 ∧
+      appendAllCapTry h.segmentBytes st0 epoch flags (xs ++ [p])
+        = (stx, some .full) ∧
+      appendAllCap h.segmentBytes st0 epoch flags (xs ++ [p]) = none ∧
+      openSegmentModel recordCrcOk segmentHeaderCrcOk stx.bytes
+        = .ok next (segmentHeaderBytes + totalOf (pairFrom 1 xs))
+            stx.bytes := by
+  obtain ⟨st0, stx, hfmt, hallx, hbx, hux, _⟩ :=
+    format_appendCap_state bs h epoch flags xs hmin hlen hflags hk hvalidXs
+      hnext64
+  have hmod : appendModelCap h.segmentBytes stx epoch flags p
+      = .err .full stx := by
+    refine appendCap_full (capacity := h.segmentBytes) (st := stx)
+      (epoch := epoch) (flags := flags) (p := p) hpMax ?_
+    rw [hux]
+    exact hfull
+  have htry1 : appendAllCapTry h.segmentBytes stx epoch flags [p]
+      = (stx, some .full) :=
+    appendAllCapTry_cons_err h.segmentBytes epoch flags stx stx .full p [] hmod
+  have htry := appendAllCapTry_append_success h.segmentBytes epoch flags xs
+    st0 stx [p] hallx
+  have htryFinal : appendAllCapTry h.segmentBytes st0 epoch flags (xs ++ [p])
+      = (stx, some .full) := by
+    rw [htry, htry1]
+  have hnone : appendAllCap h.segmentBytes st0 epoch flags (xs ++ [p])
+      = none :=
+    (appendAllCap_none_iff_try h.segmentBytes epoch flags (xs ++ [p]) st0).mpr
+      ⟨stx, .full, htryFinal⟩
+  have hparse : ∀ (seq : Nat) (q : RecPayload) (tail : List Nat),
+      (seq, q) ∈ pairFrom 1 xs →
+        parseRecord recordCrcOk (encodeRecord seq epoch flags q ++ tail)
+          = .ok (40 + payloadLen q) seq := by
+    intro seq q tail hmem
+    have hq : q ∈ xs := pairFrom_mem_snd 1 xs seq q hmem
+    have hlt : seq < 1 + xs.length := pairFrom_fst_lt 1 xs seq q hmem
+    have hseq : seq < 2 ^ 64 := by
+      have hu : u64Max < 2 ^ 64 := by unfold u64Max; omega
+      omega
+    exact parseRecord_encode_valid_append seq epoch flags q tail hflags
+      (hvalidXs q hq) hseq
+  have hcap : (encodeSegmentHeader h).length +
+      (encodeMany epoch flags (pairFrom 1 xs) ++
+        List.replicate
+          (h.segmentBytes - segmentHeaderBytes - sumPayloads xs) 0).length
+      = h.segmentBytes := by
+    rw [encodeSegmentHeader_length, List.length_append, length_encodeMany,
+      totalOf_pairFrom, List.length_replicate]
+    simp only [segmentHeaderBytes] at hmin hk ⊢
+    omega
+  have hopen := openSegment_ok_canon_suffix h epoch flags (pairFrom 1 xs)
+    (h.segmentBytes - segmentHeaderBytes - sumPayloads xs) next
+    (bs.drop h.segmentBytes) hs he hb hcap hnext hparse
+    (pairwise_pairFrom 1 xs)
+  refine ⟨st0, stx, hfmt, htryFinal, hnone, ?_⟩
+  rw [hbx]
+  exact hopen
+
 end RecoveryWAL
 end Formal

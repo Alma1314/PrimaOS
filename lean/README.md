@@ -53,7 +53,7 @@ updated: 2026-12-08
 - `Formal.RecoveryDedup`（`Formal/RecoveryDedup.lean`）：DG-5 请求表的 pending/done 生命周期、重复 begin/complete 拒绝与已完成日志重放空操作（2026-12-05 增量，见文末）。
 - `Formal.RecoveryUnknown`（`Formal/RecoveryUnknown.lean`）：DG-5 的 `Unknown` 状态、只允许 unknown → done 的结算，以及查询映射（2026-12-05 增量，见文末）。
 - `Formal.Supervisor`（`Formal/Supervisor.lean`）：DG-5 监督者重启预算的可执行模型——截止期限、重启次数上限、epoch 耗尽与指数退避（2026-12-09 增量，见文末）。
-- `Formal.RecoveryWAL`（`Formal/RecoveryWAL.lean`）：DG-5 的持久日志前缀、append-only 顺序、受理/结果/确认/回复崩溃点、重放去重、`Unknown`、epoch 与副作用对象（2026-12-05 增量，见文末）；波次2 增 `KIND_ACK` 持久水位、压实视图与 `PWSW` 切换；波次3 修正双 bank 控制块读取选择、恢复时水位一致性、续发水位与确认原子性；波次4–6 重构多 cookie 表键、恢复期 fail-closed/结算迁移与请求表槽物理布局；波次7 桥接确认槽表与函数式水位表并闭合 `u64`/`u32` 数值边界；波次8 建模字节级扫描分类（全零空闲区、尾部撕裂丢弃、中部 fail-closed）与 `WalWriter::open` 重开（尾部清零、下一序号、前缀保留）；波次9 更正 32 B 段头尺寸并加入 `parseHeader`/`openSegmentModel`（2026-12-09 增量，见文末）；波次10–28 补齐位级 CRC32C、记录编码器、`WalWriter::append`、后缀无关解析、双记录扫描、任意 N 条递增记录的扫描归纳、N 条记录后的任意尾部/逐记录拒绝、append→多记录扫描的状态级集成、连续 N 次追加的最终扫描、payload 级有效性消解、段头前缀下的规范状态、重开段桥接、连续追加拒绝路径、format 生命周期、超容量缓冲/format→追加→重开、段头实例代次更新、具体拒绝分支/重开序号计算、容量参数化追加/后缀保留与带后缀重开/容量感知 format 生命周期（2026-12-10/11/15 增量，见文末）。
+- `Formal.RecoveryWAL`（`Formal/RecoveryWAL.lean`）：DG-5 的持久日志前缀、append-only 顺序、受理/结果/确认/回复崩溃点、重放去重、`Unknown`、epoch 与副作用对象（2026-12-05 增量，见文末）；波次2 增 `KIND_ACK` 持久水位、压实视图与 `PWSW` 切换；波次3 修正双 bank 控制块读取选择、恢复时水位一致性、续发水位与确认原子性；波次4–6 重构多 cookie 表键、恢复期 fail-closed/结算迁移与请求表槽物理布局；波次7 桥接确认槽表与函数式水位表并闭合 `u64`/`u32` 数值边界；波次8 建模字节级扫描分类（全零空闲区、尾部撕裂丢弃、中部 fail-closed）与 `WalWriter::open` 重开（尾部清零、下一序号、前缀保留）；波次9 更正 32 B 段头尺寸并加入 `parseHeader`/`openSegmentModel`（2026-12-09 增量，见文末）；波次10–29 补齐位级 CRC32C、记录编码器、`WalWriter::append`、后缀无关解析、双记录扫描、任意 N 条递增记录的扫描归纳、N 条记录后的任意尾部/逐记录拒绝、append→多记录扫描的状态级集成、连续 N 次追加的最终扫描、payload 级有效性消解、段头前缀下的规范状态、重开段桥接、连续追加拒绝路径、format 生命周期、超容量缓冲/format→追加→重开、段头实例代次更新、具体拒绝分支/重开序号计算、容量参数化追加/后缀保留、带后缀重开/容量感知 format 生命周期与容量感知拒绝路径/format 拒绝生命周期（2026-12-10/11/15 增量，见文末）。
 - `Formal.lean`（入口）：`import` 上述模块，使 `lake build` 覆盖全部 `Formal.*`；含 `smokeState` 冒烟 `#eval`。
 
 ## 构建与复现
@@ -1490,6 +1490,36 @@ header/shape/parse 结果不变，并把“一条追加记录 + 全零未写区�
 边界：尾部判决以 `classify` 前提陈述，未内联通用字节证明；`checksum` 尾部
 不建模 CRC 计算本身；成功路径仍限空/全零尾；真实扇区/`fsync`、服务身份/epoch
 未建模。本波不关闭 DG-5，不勾选 7-G。
+
+### 2026-12-15 波次29：容量感知拒绝路径与 format 拒绝生命周期
+
+本波补上容量感知追加的拒绝模型 `appendAllCapTry` 并把 format 生命周期与拒绝
+组合，定理数 658 → **670**（+12）。
+
+| Lean | host `recovery.rs` |
+|---|---|
+| `appendAllCapTry` | `WalWriter::append` 序列遇到错误时返回状态与错误 |
+| `appendAllCapTry_none_iff` / `_append_success` / `_reject_after_success` | 成功等价 `appendAllCap`、前缀后拒绝 |
+| `appendAllCapTry_reject_tooLarge` / `_full` / `_payloadError` / `_seqExhausted` | 四类具体拒绝（capacity 判定） |
+| `format_appendCapTry_success` / `format_appendCapTry_reject_full` | format 后成功/`.full` 拒绝与重开 |
+
+- 通用引理镜像波次22（`appendModel` → `appendModelCap capacity`），拒绝的
+  `appendAllCap = none` 侧用 `appendAllCap_none_iff_try` 闭合。
+- `format_appendCapTry_success` 由 `format_appendCap_reopen` +
+  `appendAllCapTry_none_iff` 得。
+- `format_appendCapTry_reject_full` 由 `format_appendCap_state` 取前缀状态
+  `stx`、`appendCap_full` 列 `.full`，并用 `openSegment_ok_canon_suffix`
+  重开 `stx.bytes`（后缀保留）。
+- 复现与报告：[波次29 报告](../docs/superpowers/reports/2026-12-15-lean-wal-wave29.md)。
+  公理依赖（670 条）：36 无、312 仅 `propext`、322 `propext`+`Quot.sound`；
+  `Classical.choice`/`sorryAx`/native 0，`sorry` 0。
+- 锚：200 B 缓冲 cap 192 `appendAllCapTry` 成功 `(132,3,200,0)`；
+  `[instance, 120 B Effect]` → `(84,2,200,2)`（`.full`）；242 B 缓冲
+  `(84,2,242,2)`；拒绝后重开 `(2,84,200)`。
+
+边界：仅 `.full` 拒绝配前缀重开，其余拒绝只证状态/错误保持；损坏/截断尾部、
+`instance` 负载/服务身份联动、真实扇区/`fsync` 与整机断电未建模。本波不关闭
+DG-5，不勾选 7-G。
 
 ### 2026-12-15 波次28：带后缀段的重开与容量感知 format 生命周期
 

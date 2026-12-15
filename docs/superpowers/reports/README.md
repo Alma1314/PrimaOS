@@ -24,6 +24,7 @@ updated: 2026-12-10
 
 ## 2026-12-15 形式化
 
+- [DG-5 WAL Lean 波次29：容量感知拒绝路径与 format 拒绝生命周期](2026-12-15-lean-wal-wave29.md)
 - [DG-5 WAL Lean 波次28：带后缀段的重开与容量感知 format 生命周期](2026-12-15-lean-wal-wave28.md)
 - [DG-5 WAL Lean 波次27：容量参数化追加与缓冲后缀保留](2026-12-15-lean-wal-wave27.md)
 - [DG-5 WAL Lean 波次26：具体拒绝分支与重开序号计算](2026-12-15-lean-wal-wave26.md)

@@ -35,6 +35,19 @@ updated: 2026-12-08
 
 ## 证据索引
 
+2026-12-15 [DG-5 WAL Lean 波次29：容量感知拒绝路径与 format 拒绝生命周期](docs/superpowers/reports/2026-12-15-lean-wal-wave29.md)：
+`appendAllCapTry`（独立 capacity 的拒绝模型）、`appendAllCapTry_none_iff`/
+`appendAllCap_none_iff_try`、`appendAllCapTry_append_success`/
+`appendAllCapTry_reject_after_success` 与四类具体拒绝（tooLarge/full/
+payloadError/seqExhausted）；`format_appendCapTry_success` 把成功追加接入
+`appendAllCap` 与重开，`format_appendCapTry_reject_full` 证 `.full` 拒绝保留
+成功前缀状态且该缓冲仍可重开（后缀保留）。定理 658 → 670（+12）；审计 670 条：
+36 无、312 仅 `propext`、322 `propext`+`Quot.sound`，`Classical.choice`/
+`sorryAx`/native 0，`sorry` 0；锚含 200 B 缓冲 cap 192 `appendAllCapTry` 成功
+`(132,3,200,0)`、`[instance, 120 B Effect]` `.full` `(84,2,200,2)`、242 B 后缀
+保留 `(84,2,242,2)`、拒绝后重开 `(2,84,200)`。仅 `.full` 配前缀重开；损坏/
+截断尾部未组合；未改 Rust，DG-5 不关闭、7-G 不勾选。
+
 2026-12-15 [DG-5 WAL Lean 波次28：带后缀段的重开与容量感知 format 生命周期](docs/superpowers/reports/2026-12-15-lean-wal-wave28.md)：
 `openSegment_ok_canon_suffix`（带后缀规范段重开）、`format_appendCap_state`、
 `format_appendCap_scan`、`format_appendCap_reopen` 与
