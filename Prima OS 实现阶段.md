@@ -35,6 +35,15 @@ updated: 2026-12-08
 
 ## 证据索引
 
+2026-12-15 [DG-5 WAL Lean 波次33：撕裂尾恢复稳定性与短尾剩余容量](docs/superpowers/reports/2026-12-15-lean-wal-wave33.md)：
+`openSegment_ok_canon_tail_stable`（撕裂尾重开幂等）、
+`openSegment_short_tail_recovered_append_full` 与
+`format_appendCap_torn_short_tail_append_full`（短尾重开后剩余容量 < 40 B，
+追加返回 `.full` 且不写部分记录）。定理 690 → 693（+3）；审计 693 条：36 无、
+312 仅 `propext`、345 `propext`+`Quot.sound`，`Classical.choice`/`sorryAx`/
+native 0，`sorry` 0；锚含二次重开 `(1,32,66)`、短尾追加 `.full` 错误码 2 与
+`appendAllCap = none`。未改 Rust，DG-5 不关闭、7-G 不勾选。
+
 2026-12-15 [DG-5 WAL Lean 波次32：容量感知拒绝后的重开与扫描](docs/superpowers/reports/2026-12-15-lean-wal-wave32.md)：
 `pairFrom_append_single`；`format_appendCapTry_reject_tooLarge_reopen`/
 `_payloadError_reopen`（拒绝不改状态，前缀仍可重开）、

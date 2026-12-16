@@ -901,6 +901,10 @@ def slotLog17 : Log := (List.range 17).map (fun i => admitRecord 1 âŸ¨9, i + 1âŸ
 #print axioms Formal.RecoveryWAL.format_appendCapTry_reject_full_scan
 #print axioms Formal.RecoveryWAL.format_appendCapTry_reject_seqExhausted_reopen
 
+#print axioms Formal.RecoveryWAL.openSegment_ok_canon_tail_stable
+#print axioms Formal.RecoveryWAL.openSegment_short_tail_recovered_append_full
+#print axioms Formal.RecoveryWAL.format_appendCap_torn_short_tail_append_full
+
 /-! ### Wave 8 executable anchors -/
 
 /-- A structurally valid record prefix with zero-filled payload, `payloadLen`
@@ -1520,3 +1524,31 @@ def segEpochSuffix : List Nat :=
              Formal.RecoveryWAL.recordCrcOk (fun _ => true) 0 0 none
              ((stx.bytes.take 192).drop 32))))
   | none => none)
+
+
+/-! ### Wave 33 executable anchors -/
+
+#eval (match Formal.RecoveryWAL.openSegmentModel
+    Formal.RecoveryWAL.recordCrcOk Formal.RecoveryWAL.segmentHeaderCrcOk
+    ((Formal.RecoveryWAL.encodeSegmentHeader h30 ++
+      (Formal.RecoveryWAL.encodeMany 2 0 [] ++ List.replicate 32 1)) ++ [7, 8]) with
+  | .ok _ _ bs' => openSegView (Formal.RecoveryWAL.openSegmentModel
+      Formal.RecoveryWAL.recordCrcOk Formal.RecoveryWAL.segmentHeaderCrcOk bs')
+  | .err _ => none)
+#eval (match Formal.RecoveryWAL.openSegmentModel
+    Formal.RecoveryWAL.recordCrcOk Formal.RecoveryWAL.segmentHeaderCrcOk
+    ((Formal.RecoveryWAL.encodeSegmentHeader h30 ++
+      (Formal.RecoveryWAL.encodeMany 2 0 [] ++ List.replicate 32 1)) ++ [7, 8]) with
+  | .ok next used bs' =>
+      let st : Formal.RecoveryWAL.WriterState :=
+        { bytes := bs', used := used, nextSeq := next }
+      let out := Formal.RecoveryWAL.appendModelCap 64 st 2 0
+        (Formal.RecoveryWAL.RecPayload.instance 3 4)
+      (match out with
+       | .err e st2 => some (errTag e, st2.used, st2.bytes.length,
+           (match Formal.RecoveryWAL.appendAllCap 64 st 2 0
+               [Formal.RecoveryWAL.RecPayload.instance 3 4] with
+            | none => 1
+            | some _ => 0))
+       | .ok _ _ => none)
+  | .err _ => none)
