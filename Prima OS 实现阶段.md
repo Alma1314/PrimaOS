@@ -35,6 +35,15 @@ updated: 2026-12-08
 
 ## 证据索引
 
+2026-12-15 [DG-5 WAL Lean 波次35：校验和尾零区的重开-发布代次生命周期](docs/superpowers/reports/2026-12-15-lean-wal-wave35.md)：
+`openSegment_torn_checksum_zero_publish_reopen`（`checksum`+零尾重开后发布
+`Instance`、更新段头代次、再重开 `next+1`）与
+`openSegment_torn_checksum_zero_publish_full`（剩余容量 < 52 B 发布被 `.full`
+拒绝）。定理 695 → 697（+2）；审计 697 条：36 无、312 仅 `propext`、349
+`propext`+`Quot.sound`，`Classical.choice`/`sorryAx`/native 0，`sorry` 0；锚含
+96 B 段 `((5,96), some (2,84,96))`、80 B 段 `.full` 错误码 2。未改 Rust，
+DG-5 不关闭、7-G 不勾选。
+
 2026-12-15 [DG-5 WAL Lean 波次34：撕裂尾上的重开-发布代次生命周期](docs/superpowers/reports/2026-12-15-lean-wal-wave34.md)：
 `openSegment_torn_incomplete_publish_reopen`（`incomplete` 尾重开后追加
 `Instance`、`setEpochModel` 更新段头、再重开 `next+1`）与

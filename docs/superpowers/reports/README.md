@@ -24,6 +24,7 @@ updated: 2026-12-10
 
 ## 2026-12-15 形式化
 
+- [DG-5 WAL Lean 波次35：校验和尾零区的重开-发布代次生命周期](2026-12-15-lean-wal-wave35.md)
 - [DG-5 WAL Lean 波次34：撕裂尾上的重开-发布代次生命周期](2026-12-15-lean-wal-wave34.md)
 - [DG-5 WAL Lean 波次33：撕裂尾恢复稳定性与短尾剩余容量](2026-12-15-lean-wal-wave33.md)
 - [DG-5 WAL Lean 波次32：容量感知拒绝后的重开与扫描](2026-12-15-lean-wal-wave32.md)

@@ -99,7 +99,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（412）
+## report（413）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -515,6 +515,7 @@
 | [DG-5 WAL 波次32：容量感知拒绝后的重开与扫描](../superpowers/reports/2026-12-15-lean-wal-wave32.md) | current | `docs/superpowers/reports/2026-12-15-lean-wal-wave32.md` |
 | [DG-5 WAL 波次33：撕裂尾恢复稳定性与短尾剩余容量](../superpowers/reports/2026-12-15-lean-wal-wave33.md) | current | `docs/superpowers/reports/2026-12-15-lean-wal-wave33.md` |
 | [DG-5 WAL 波次34：撕裂尾上的重开-发布代次生命周期](../superpowers/reports/2026-12-15-lean-wal-wave34.md) | current | `docs/superpowers/reports/2026-12-15-lean-wal-wave34.md` |
+| [DG-5 WAL 波次35：校验和尾零区的重开-发布代次生命周期](../superpowers/reports/2026-12-15-lean-wal-wave35.md) | current | `docs/superpowers/reports/2026-12-15-lean-wal-wave35.md` |
 
 ## spec（4）
 
