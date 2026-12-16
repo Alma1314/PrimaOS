@@ -35,6 +35,15 @@ updated: 2026-12-08
 
 ## 证据索引
 
+2026-12-17 [DG-5 WAL Lean 波次36：请求表精确重建与确认水位恢复模型](docs/superpowers/reports/2026-12-17-lean-wal-wave36.md)：
+`applyRqRecord`/`recordRqAck`/`retireAux`/`restoreModel` 建模 `requests.rs`
+记录级恢复的精确错误分类、16 项请求表满、Result flags/代次覆盖与确认水位
+回退检查。定理 697 → 760（+63）；审计 760 条：39 无、370 仅 `propext`、351
+`propext`+`Quot.sound`，`Classical.choice`/`sorryAx`/native 0，`sorry` 0；锚含
+完整生命周期 `(1, some (7, some 13, some 2, 2), 0, 1)`、Ack 回收
+`(0, [(9,2)], 1)`、16/17 条 Admit 的 `tableFull` 错误 2。未改 Rust，
+DG-5 不关闭、7-G 不勾选。
+
 2026-12-15 [DG-5 WAL Lean 波次35：校验和尾零区的重开-发布代次生命周期](docs/superpowers/reports/2026-12-15-lean-wal-wave35.md)：
 `openSegment_torn_checksum_zero_publish_reopen`（`checksum`+零尾重开后发布
 `Instance`、更新段头代次、再重开 `next+1`）与

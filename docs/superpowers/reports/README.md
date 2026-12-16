@@ -22,6 +22,10 @@ updated: 2026-12-10
 | PCI、DMA、驱动与存储 I/O | [设备与驱动](../../architecture/topics/devices.md)：平台冻结、解析模型与机器证据边界 |
 | 文档清理与导航维护 | [2026-11-27 合并压缩](2026-11-27-documentation-consolidation.md) → [2026-12-04 索引与主题整理](2026-12-04-documentation-routing-cleanup.md) |
 
+## 2026-12-17 形式化
+
+- [DG-5 WAL Lean 波次36：请求表精确重建与确认水位恢复模型](2026-12-17-lean-wal-wave36.md)
+
 ## 2026-12-15 形式化
 
 - [DG-5 WAL Lean 波次35：校验和尾零区的重开-发布代次生命周期](2026-12-15-lean-wal-wave35.md)

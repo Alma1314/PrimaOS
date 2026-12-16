@@ -53,7 +53,7 @@ updated: 2026-12-08
 - `Formal.RecoveryDedup`（`Formal/RecoveryDedup.lean`）：DG-5 请求表的 pending/done 生命周期、重复 begin/complete 拒绝与已完成日志重放空操作（2026-12-05 增量，见文末）。
 - `Formal.RecoveryUnknown`（`Formal/RecoveryUnknown.lean`）：DG-5 的 `Unknown` 状态、只允许 unknown → done 的结算，以及查询映射（2026-12-05 增量，见文末）。
 - `Formal.Supervisor`（`Formal/Supervisor.lean`）：DG-5 监督者重启预算的可执行模型——截止期限、重启次数上限、epoch 耗尽与指数退避（2026-12-09 增量，见文末）。
-- `Formal.RecoveryWAL`（`Formal/RecoveryWAL.lean`）：DG-5 的持久日志前缀、append-only 顺序、受理/结果/确认/回复崩溃点、重放去重、`Unknown`、epoch 与副作用对象（2026-12-05 增量，见文末）；波次2 增 `KIND_ACK` 持久水位、压实视图与 `PWSW` 切换；波次3 修正双 bank 控制块读取选择、恢复时水位一致性、续发水位与确认原子性；波次4–6 重构多 cookie 表键、恢复期 fail-closed/结算迁移与请求表槽物理布局；波次7 桥接确认槽表与函数式水位表并闭合 `u64`/`u32` 数值边界；波次8 建模字节级扫描分类（全零空闲区、尾部撕裂丢弃、中部 fail-closed）与 `WalWriter::open` 重开（尾部清零、下一序号、前缀保留）；波次9 更正 32 B 段头尺寸并加入 `parseHeader`/`openSegmentModel`（2026-12-09 增量，见文末）；波次10–35 补齐位级 CRC32C、记录编码器、`WalWriter::append`、后缀无关解析、双记录扫描、任意 N 条递增记录的扫描归纳、N 条记录后的任意尾部/逐记录拒绝、append→多记录扫描的状态级集成、连续 N 次追加的最终扫描、payload 级有效性消解、段头前缀下的规范状态、重开段桥接、连续追加拒绝路径、format 生命周期、超容量缓冲/format→追加→重开、段头实例代次更新、具体拒绝分支/重开序号计算、容量参数化追加/后缀保留、带后缀重开/容量感知 format 生命周期、容量感知拒绝路径/format 拒绝生命周期、容量内撕裂尾部重开、跨带后缀/撕裂尾的实例代次更新与容量感知拒绝后的重开/扫描与撕裂尾恢复稳定性/短尾剩余容量与撕裂尾上的重开-发布代次生命周期与校验和尾零区发布生命周期（2026-12-10/11/15 增量，见文末）。
+- `Formal.RecoveryWAL`（`Formal/RecoveryWAL.lean`）：DG-5 的持久日志前缀、append-only 顺序、受理/结果/确认/回复崩溃点、重放去重、`Unknown`、epoch 与副作用对象（2026-12-05 增量，见文末）；波次2 增 `KIND_ACK` 持久水位、压实视图与 `PWSW` 切换；波次3 修正双 bank 控制块读取选择、恢复时水位一致性、续发水位与确认原子性；波次4–6 重构多 cookie 表键、恢复期 fail-closed/结算迁移与请求表槽物理布局；波次7 桥接确认槽表与函数式水位表并闭合 `u64`/`u32` 数值边界；波次8 建模字节级扫描分类（全零空闲区、尾部撕裂丢弃、中部 fail-closed）与 `WalWriter::open` 重开（尾部清零、下一序号、前缀保留）；波次9 更正 32 B 段头尺寸并加入 `parseHeader`/`openSegmentModel`（2026-12-09 增量，见文末）；波次10–36 补齐位级 CRC32C、记录编码器、`WalWriter::append`、后缀无关解析、双记录扫描、任意 N 条递增记录的扫描归纳、N 条记录后的任意尾部/逐记录拒绝、append→多记录扫描的状态级集成、连续 N 次追加的最终扫描、payload 级有效性消解、段头前缀下的规范状态、重开段桥接、连续追加拒绝路径、format 生命周期、超容量缓冲/format→追加→重开、段头实例代次更新、具体拒绝分支/重开序号计算、容量参数化追加/后缀保留、带后缀重开/容量感知 format 生命周期、容量感知拒绝路径/format 拒绝生命周期、容量内撕裂尾部重开、跨带后缀/撕裂尾的实例代次更新与容量感知拒绝后的重开/扫描与撕裂尾恢复稳定性/短尾剩余容量与撕裂尾上的重开-发布代次生命周期与校验和尾零区发布生命周期与请求表/确认水位精确恢复模型（2026-12-10/11/15/17 增量，见文末）。
 - `Formal.lean`（入口）：`import` 上述模块，使 `lake build` 覆盖全部 `Formal.*`；含 `smokeState` 冒烟 `#eval`。
 
 ## 构建与复现
@@ -1490,6 +1490,36 @@ header/shape/parse 结果不变，并把“一条追加记录 + 全零未写区�
 边界：尾部判决以 `classify` 前提陈述，未内联通用字节证明；`checksum` 尾部
 不建模 CRC 计算本身；成功路径仍限空/全零尾；真实扇区/`fsync`、服务身份/epoch
 未建模。本波不关闭 DG-5，不勾选 7-G。
+
+### 2026-12-17 波次36：请求表精确重建与确认水位恢复模型
+
+本波把 `requests.rs` 的记录级恢复逻辑按精确字段与错误分类建模，定理数
+697 → **760**（+63）。
+
+| Lean | host `requests.rs` |
+|---|---|
+| `RqState` / `RqEntry` / `RqTable` / `RqErr` | `RequestState` / `Entry` / 16 槽请求表（列表抽象，不建模槽索引） |
+| `applyRqRecord` | `apply_record`：Admit 重复/冲突/表满，Effect 缺失/打开/终态，Result flags/代次覆盖 |
+| `recordRqAck` / `AckList` | `record_ack`：零 cookie/零水位/回退损坏与 16 客户端表满 |
+| `retireAux` / `retireFilter` | `restore` 扫描后按确认水位移除已结算条目，未结算 `Corrupt` |
+| `restoreModel` / `previousEpochOf` | 记录级扫描恢复、`Instance` 最大代次与段头回退 |
+
+- `applyRqRecord_*` 精确分支；重复 `Admit` 冲突、缺 `Admit` 的 `Effect`/`Result`
+  损坏、结果 flags 0/1 写 Complete/Unknown 与 `resultEpoch`；重复 `Result`
+  覆盖语义与旧抽象 `markDone` 的差异按波次5登记保留。
+- `recordRqAck_*` 与 `acknowledgedNext_*` 建模确认水位单调与表满；`retireAux_*`
+  证明全部已结算时恰好过滤为 `retireFilter`，水位内未结算整体 fail-closed。
+- `restoreModel_closed_*` 闭式覆盖完整重放、冲突、孤儿、Ack 回收/未结算、
+  段头回退、结果覆盖与 Unknown flags。
+- 复现与报告：[波次36 报告](../docs/superpowers/reports/2026-12-17-lean-wal-wave36.md)。
+  公理依赖（760 条）：39 无、370 仅 `propext`、351 `propext`+`Quot.sound`；
+  `Classical.choice`/`sorryAx`/native 0，`sorry` 0。
+- 锚：完整生命周期 `(1, some (7, some 13, some 2, 2), 0, 1)`；Ack 回收
+  `(0, [(9,2)], 1)`；16/17 条 Admit 长度 16、错误 2（tableFull）。
+
+边界：输入为已解码 `RecPayload`，未接字节字段提取、`open/create/attach`
+段级组合、实时请求 API、`acknowledge` 追加、压实与 `switch.rs`；列表不建模槽位
+索引；真实扇区/`fsync`、跨进程重启未建模。未改 Rust，DG-5 不关闭、7-G 不勾选。
 
 ### 2026-12-15 波次35：校验和尾零区的重开-发布代次生命周期
 

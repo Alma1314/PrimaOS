@@ -12768,5 +12768,703 @@ theorem openSegment_torn_checksum_zero_publish_full (h : SegmentHeader)
     rw [hmod]
   exact ⟨hopen, hmod, hnone⟩
 
+/-! ## Wave 36: precise RequestLog table and acknowledgment restore model
+
+    `requests.rs::apply_record` and `record_ack` rebuild the fixed 16-slot
+    request table and 16-slot acknowledgment table from the decoded log
+    records.  The earlier abstract `Table` collapses entries to
+    `admitted/effected/unknown/done`; this wave models the concrete entry
+    fields and error classification: duplicate Admit conflict, missing
+    Effect/Result corruption, 16-entry table-full, Result flags ->
+    Unknown/Complete with `result_epoch` overwrite, and monotone per-cookie
+    Ack watermarks.  It composes a record-list restore with the post-scan
+    retirement check and the `previous_epoch` header fallback.
+
+    Not yet wired here: byte decoding of `RecPayload`, live
+    `admit/effect/complete/unknown/query`, `acknowledge`, compaction, and
+    `switch.rs` control blocks (later waves). -/
+
+def mkReqId (cookie seq : Nat) : ReqId := ⟨cookie, seq⟩
+
+inductive RqState
+  | admitted
+  | effectPending
+  | complete (status : Nat)
+  | unknown (status : Nat)
+  deriving Repr, DecidableEq
+
+structure RqEntry where
+  id : ReqId
+  op : Nat
+  argHash : Nat
+  effectHash : Option Nat
+  resultEpoch : Option Nat
+  state : RqState
+  deriving Repr, DecidableEq
+
+abbrev RqTable := List RqEntry
+abbrev AckList := List (Nat × Nat)
+
+inductive RqErr
+  | conflict
+  | tableFull
+  | badState
+  | corrupt
+  | retired
+  deriving Repr, DecidableEq
+
+def newAdmitEntry (id : ReqId) (op argHash : Nat) : RqEntry :=
+  { id := id, op := op, argHash := argHash, effectHash := none,
+    resultEpoch := none, state := .admitted }
+
+def findRq : RqTable → ReqId → Option RqEntry
+  | [], _ => none
+  | e :: rest, id => if e.id = id then some e else findRq rest id
+
+theorem findRq_nil (id : ReqId) : findRq [] id = none := rfl
+
+theorem findRq_cons_same (e : RqEntry) (rest : RqTable) :
+    findRq (e :: rest) e.id = some e := by
+  simp [findRq]
+
+theorem findRq_cons_other (e : RqEntry) (rest : RqTable) (id : ReqId)
+    (h : e.id ≠ id) : findRq (e :: rest) id = findRq rest id := by
+  simp [findRq, h]
+
+theorem findRq_append_new (t : RqTable) (e : RqEntry)
+    (h : findRq t e.id = none) :
+    findRq (t ++ [e]) e.id = some e := by
+  induction t with
+  | nil => simp [findRq]
+  | cons x rest ih =>
+      by_cases hx : x.id = e.id
+      · simp [findRq, hx] at h
+      · rw [List.cons_append]
+        have hrest : findRq rest e.id = none := by
+          simpa [findRq, hx] using h
+        simp [findRq, hx, ih hrest]
+
+def updateRq : RqTable → ReqId → (RqEntry → RqEntry) → RqTable
+  | [], _, _ => []
+  | e :: rest, id, f => if e.id = id then f e :: rest else e :: updateRq rest id f
+
+theorem updateRq_length (t : RqTable) (id : ReqId) (f : RqEntry → RqEntry) :
+    (updateRq t id f).length = t.length := by
+  induction t with
+  | nil => rfl
+  | cons e rest ih =>
+      unfold updateRq
+      split
+      · rfl
+      · simp [ih]
+
+theorem findRq_update_same (t : RqTable) (id : ReqId) (f : RqEntry → RqEntry)
+    (hf : ∀ e, (f e).id = e.id)
+    (e : RqEntry) (h : findRq t id = some e) :
+    findRq (updateRq t id f) id = some (f e) := by
+  induction t with
+  | nil => cases h
+  | cons x rest ih =>
+      by_cases hx : x.id = id
+      · have hxe : findRq (x :: rest) id = some x := by
+          simp [findRq, hx]
+        have he : x = e := by
+          rw [hxe] at h
+          injection h
+        have hux : updateRq (x :: rest) id f = f x :: rest := by
+          simp [updateRq, hx]
+        have hfxid : (f x).id = id := by rw [hf x]; exact hx
+        rw [← he, hux]
+        simp [findRq, hfxid]
+      · have hrest : findRq rest id = some e := by
+          simpa [findRq, hx] using h
+        have hux : updateRq (x :: rest) id f = x :: updateRq rest id f := by
+          simp [updateRq, hx]
+        rw [hux, findRq_cons_other x (updateRq rest id f) id hx]
+        exact ih hrest
+
+theorem findRq_update_other (t : RqTable) (id other : ReqId)
+    (f : RqEntry → RqEntry)
+    (hf : ∀ e, (f e).id = e.id) (hne : other ≠ id) :
+    findRq (updateRq t id f) other = findRq t other := by
+  induction t with
+  | nil => rfl
+  | cons x rest ih =>
+      by_cases hx : x.id = id
+      · have hux : updateRq (x :: rest) id f = f x :: rest := by
+          simp [updateRq, hx]
+        have hxne : x.id ≠ other := fun h => hne (h.symm.trans hx)
+        have hfxne : (f x).id ≠ other := by rw [hf x]; exact hxne
+        rw [hux, findRq_cons_other (f x) rest other hfxne,
+          findRq_cons_other x rest other hxne]
+      · by_cases hxo : x.id = other
+        · have hux : updateRq (x :: rest) id f = x :: updateRq rest id f := by
+            simp [updateRq, hx]
+          rw [hux]
+          simp [findRq, hxo]
+        · have hux : updateRq (x :: rest) id f = x :: updateRq rest id f := by
+            simp [updateRq, hx]
+          rw [hux, findRq_cons_other x (updateRq rest id f) other hxo,
+            findRq_cons_other x rest other hxo]
+          exact ih
+
+def flagsUnknown (flags : Nat) : Bool := decide (flags % 2 = 1)
+
+def applyRqRecord (t : RqTable) (epoch flags : Nat) (p : RecPayload) :
+    Except RqErr RqTable :=
+  match p with
+  | .instance .. => .ok t
+  | .admit cookie seq op _flags16 argHash =>
+      let id := mkReqId cookie seq
+      match findRq t id with
+      | some e =>
+          if e.op = op ∧ e.argHash = argHash then .ok t else .error .conflict
+      | none =>
+          if t.length < maxTrackedRequests then
+            .ok (t ++ [newAdmitEntry id op argHash])
+          else .error .tableFull
+  | .effect cookie seq effectHash _data =>
+      let id := mkReqId cookie seq
+      match findRq t id with
+      | none => .error .corrupt
+      | some e =>
+          match e.state with
+          | .admitted | .effectPending =>
+              .ok (updateRq t id fun x =>
+                { x with effectHash := some effectHash, state := .effectPending })
+          | .complete _ | .unknown _ => .ok t
+  | .result cookie seq status _resultHash _data =>
+      let id := mkReqId cookie seq
+      match findRq t id with
+      | none => .error .corrupt
+      | some _ =>
+          let st := if flagsUnknown flags then RqState.unknown status
+            else RqState.complete status
+          .ok (updateRq t id fun x =>
+            { x with state := st, resultEpoch := some epoch })
+  | .ack .. => .ok t
+
+theorem applyRqRecord_instance (t : RqTable) (epoch flags prev nextSeq : Nat) :
+    applyRqRecord t epoch flags (.instance prev nextSeq) = .ok t := by
+  simp [applyRqRecord]
+
+theorem applyRqRecord_ack (t : RqTable) (epoch flags cookie nextSeq : Nat) :
+    applyRqRecord t epoch flags (.ack cookie nextSeq) = .ok t := by
+  simp [applyRqRecord]
+
+def findAck : AckList → Nat → Option Nat
+  | [], _ => none
+  | (c, n) :: rest, cookie => if c = cookie then some n else findAck rest cookie
+
+def setAck : AckList → Nat → Nat → AckList
+  | [], _, _ => []
+  | (c, n) :: rest, cookie, v =>
+      if c = cookie then (c, v) :: rest else (c, n) :: setAck rest cookie v
+
+theorem findAck_nil (cookie : Nat) : findAck [] cookie = none := rfl
+
+theorem findAck_cons_same (c n : Nat) (rest : AckList) :
+    findAck ((c, n) :: rest) c = some n := by
+  simp [findAck]
+
+theorem findAck_cons_other (c n : Nat) (rest : AckList) (cookie : Nat)
+    (h : c ≠ cookie) : findAck ((c, n) :: rest) cookie = findAck rest cookie := by
+  simp [findAck, h]
+
+theorem findAck_setAck_same (acks : AckList) (cookie cur v : Nat)
+    (h : findAck acks cookie = some cur) :
+    findAck (setAck acks cookie v) cookie = some v := by
+  induction acks with
+  | nil => cases h
+  | cons pair rest ih =>
+      obtain ⟨c, n⟩ := pair
+      by_cases hc : c = cookie
+      · subst hc
+        simp [setAck, findAck]
+      · have hrest : findAck rest cookie = some cur := by
+          simpa [findAck, hc] using h
+        simp [setAck, findAck, hc]
+        exact ih hrest
+
+theorem findAck_append_new (acks : AckList) (cookie n : Nat)
+    (h : findAck acks cookie = none) :
+    findAck (acks ++ [(cookie, n)]) cookie = some n := by
+  induction acks with
+  | nil => simp [findAck]
+  | cons pair rest ih =>
+      obtain ⟨c, m⟩ := pair
+      have hc : c ≠ cookie := by
+        intro hce
+        subst hce
+        simp [findAck] at h
+      rw [List.cons_append]
+      simp only [findAck, hc, ite_false]
+      apply ih
+      simpa [findAck, hc] using h
+
+def recordRqAck (acks : AckList) (cookie nextSeq : Nat) : Except RqErr AckList :=
+  if cookie = 0 ∨ nextSeq = 0 then .error .corrupt
+  else
+    match findAck acks cookie with
+    | some cur =>
+        if nextSeq < cur then .error .corrupt
+        else .ok (setAck acks cookie nextSeq)
+    | none =>
+        if acks.length < maxAcknowledgedClients then
+          .ok (acks ++ [(cookie, nextSeq)])
+        else .error .tableFull
+
+def acknowledgedNext (acks : AckList) (cookie : Nat) : Nat :=
+  if cookie = 0 then 1 else (findAck acks cookie).getD 1
+
+def retiredRq (acks : AckList) (e : RqEntry) : Bool :=
+  decide (e.id.seq < acknowledgedNext acks e.id.cookie)
+
+def settledState : RqState → Bool
+  | .complete _ => true
+  | .unknown _ => true
+  | .admitted => false
+  | .effectPending => false
+
+def retireAux (acks : AckList) : RqTable → Except RqErr RqTable
+  | [] => .ok []
+  | e :: rest =>
+      if retiredRq acks e then
+        if settledState e.state then retireAux acks rest
+        else .error .corrupt
+      else
+        match retireAux acks rest with
+        | .ok ts => .ok (e :: ts)
+        | .error er => .error er
+
+def previousEpochOf (headerEpoch lastEpoch : Nat) : Nat :=
+  if lastEpoch = 0 then headerEpoch else lastEpoch
+
+structure RawRec where
+  epoch : Nat
+  flags : Nat
+  payload : RecPayload
+  deriving Repr, DecidableEq
+
+def restoreStep (t : RqTable) (acks : AckList) (lastEpoch : Nat)
+    (r : RawRec) : Except RqErr (RqTable × AckList × Nat) :=
+  match r.payload with
+  | .ack cookie nextSeq =>
+      match recordRqAck acks cookie nextSeq with
+      | .ok acks' => .ok (t, acks', lastEpoch)
+      | .error e => .error e
+  | .instance .. => .ok (t, acks, max lastEpoch r.epoch)
+  | _ =>
+      match applyRqRecord t r.epoch r.flags r.payload with
+      | .ok t' => .ok (t', acks, lastEpoch)
+      | .error e => .error e
+
+def restoreScanAux (t : RqTable) (acks : AckList) (lastEpoch : Nat) :
+    List RawRec → Except RqErr (RqTable × AckList × Nat)
+  | [] => .ok (t, acks, lastEpoch)
+  | r :: rest =>
+      match restoreStep t acks lastEpoch r with
+      | .ok (t', acks', lastEpoch') => restoreScanAux t' acks' lastEpoch' rest
+      | .error e => .error e
+
+theorem restoreScanAux_nil (t : RqTable) (acks : AckList) (lastEpoch : Nat) :
+    restoreScanAux t acks lastEpoch [] = .ok (t, acks, lastEpoch) := rfl
+
+theorem restoreScanAux_cons_ok (t : RqTable) (acks : AckList) (lastEpoch : Nat)
+    (r : RawRec) (rest : List RawRec) (t' : RqTable) (acks' : AckList) (lastEpoch' : Nat)
+    (h : restoreStep t acks lastEpoch r = .ok (t', acks', lastEpoch')) :
+    restoreScanAux t acks lastEpoch (r :: rest)
+      = restoreScanAux t' acks' lastEpoch' rest := by
+  have hdef : restoreScanAux t acks lastEpoch (r :: rest)
+      = (match restoreStep t acks lastEpoch r with
+         | .ok (t', acks', lastEpoch') => restoreScanAux t' acks' lastEpoch' rest
+         | .error e => .error e) := rfl
+  rw [hdef, h]
+
+theorem restoreScanAux_cons_err (t : RqTable) (acks : AckList) (lastEpoch : Nat)
+    (r : RawRec) (rest : List RawRec) (e : RqErr)
+    (h : restoreStep t acks lastEpoch r = .error e) :
+    restoreScanAux t acks lastEpoch (r :: rest) = .error e := by
+  have hdef : restoreScanAux t acks lastEpoch (r :: rest)
+      = (match restoreStep t acks lastEpoch r with
+         | .ok (t', acks', lastEpoch') => restoreScanAux t' acks' lastEpoch' rest
+         | .error e => .error e) := rfl
+  rw [hdef, h]
+
+def finishRestore (headerEpoch : Nat) (t : RqTable) (acks : AckList)
+    (lastEpoch : Nat) : Except RqErr (RqTable × AckList × Nat) :=
+  match retireAux acks t with
+  | .ok ts => .ok (ts, acks, previousEpochOf headerEpoch lastEpoch)
+  | .error e => .error e
+
+def restoreModel (headerEpoch : Nat) (rs : List RawRec) :
+    Except RqErr (RqTable × AckList × Nat) :=
+  match restoreScanAux [] [] 0 rs with
+  | .ok (t, acks, lastEpoch) => finishRestore headerEpoch t acks lastEpoch
+  | .error e => .error e
+
+instance instDecidableEqExceptRq {ε α : Type} [DecidableEq ε] [DecidableEq α] :
+    DecidableEq (Except ε α) := by
+  intro a b
+  cases a with
+  | ok x =>
+      cases b with
+      | ok y => exact decidable_of_iff (x = y) (by simp)
+      | error e => exact isFalse (by simp)
+  | error e =>
+      cases b with
+      | ok y => exact isFalse (by simp)
+      | error e' => exact decidable_of_iff (e = e') (by simp)
+
+theorem applyRqRecord_admit_new (t : RqTable) (epoch flags cookie seq op flags16 argHash : Nat)
+    (hfind : findRq t (mkReqId cookie seq) = none)
+    (hlen : t.length < maxTrackedRequests) :
+    applyRqRecord t epoch flags (.admit cookie seq op flags16 argHash)
+      = .ok (t ++ [newAdmitEntry (mkReqId cookie seq) op argHash]) := by
+  simp [applyRqRecord, hfind, hlen]
+
+theorem applyRqRecord_admit_new_lookup (t : RqTable) (cookie seq op argHash : Nat)
+    (hfind : findRq t (mkReqId cookie seq) = none) :
+    findRq (t ++ [newAdmitEntry (mkReqId cookie seq) op argHash]) (mkReqId cookie seq)
+      = some (newAdmitEntry (mkReqId cookie seq) op argHash) := by
+  exact findRq_append_new _ _ hfind
+
+theorem applyRqRecord_admit_existing_same (t : RqTable)
+    (epoch flags cookie seq op flags16 argHash : Nat) (e : RqEntry)
+    (hfind : findRq t (mkReqId cookie seq) = some e)
+    (hop : e.op = op) (hhash : e.argHash = argHash) :
+    applyRqRecord t epoch flags (.admit cookie seq op flags16 argHash) = .ok t := by
+  simp [applyRqRecord, hfind, hop, hhash]
+
+theorem applyRqRecord_admit_existing_conflict (t : RqTable)
+    (epoch flags cookie seq op flags16 argHash : Nat) (e : RqEntry)
+    (hfind : findRq t (mkReqId cookie seq) = some e)
+    (hconf : ¬ (e.op = op ∧ e.argHash = argHash)) :
+    applyRqRecord t epoch flags (.admit cookie seq op flags16 argHash)
+      = .error .conflict := by
+  simp [applyRqRecord, hfind, hconf]
+
+theorem applyRqRecord_admit_full (t : RqTable)
+    (epoch flags cookie seq op flags16 argHash : Nat)
+    (hfind : findRq t (mkReqId cookie seq) = none)
+    (hfull : ¬ t.length < maxTrackedRequests) :
+    applyRqRecord t epoch flags (.admit cookie seq op flags16 argHash)
+      = .error .tableFull := by
+  simp [applyRqRecord, hfind, hfull]
+
+theorem applyRqRecord_effect_missing (t : RqTable)
+    (epoch flags cookie seq effectHash : Nat) (data : List Nat)
+    (hfind : findRq t (mkReqId cookie seq) = none) :
+    applyRqRecord t epoch flags (.effect cookie seq effectHash data)
+      = .error .corrupt := by
+  simp [applyRqRecord, hfind]
+
+theorem applyRqRecord_effect_open (t : RqTable)
+    (epoch flags cookie seq effectHash : Nat) (data : List Nat) (e : RqEntry)
+    (hfind : findRq t (mkReqId cookie seq) = some e)
+    (hstate : e.state = .admitted ∨ e.state = .effectPending) :
+    applyRqRecord t epoch flags (.effect cookie seq effectHash data)
+      = .ok (updateRq t (mkReqId cookie seq) fun x =>
+          { x with effectHash := some effectHash, state := .effectPending }) := by
+  rcases hstate with h | h <;> simp [applyRqRecord, hfind, h]
+
+theorem applyRqRecord_effect_complete (t : RqTable)
+    (epoch flags cookie seq effectHash status : Nat) (data : List Nat) (e : RqEntry)
+    (hfind : findRq t (mkReqId cookie seq) = some e)
+    (hstate : e.state = .complete status) :
+    applyRqRecord t epoch flags (.effect cookie seq effectHash data) = .ok t := by
+  simp [applyRqRecord, hfind, hstate]
+
+theorem applyRqRecord_effect_unknown (t : RqTable)
+    (epoch flags cookie seq effectHash status : Nat) (data : List Nat) (e : RqEntry)
+    (hfind : findRq t (mkReqId cookie seq) = some e)
+    (hstate : e.state = .unknown status) :
+    applyRqRecord t epoch flags (.effect cookie seq effectHash data) = .ok t := by
+  simp [applyRqRecord, hfind, hstate]
+
+theorem applyRqRecord_result_missing (t : RqTable)
+    (epoch flags cookie seq status resultHash : Nat) (data : List Nat)
+    (hfind : findRq t (mkReqId cookie seq) = none) :
+    applyRqRecord t epoch flags (.result cookie seq status resultHash data)
+      = .error .corrupt := by
+  simp [applyRqRecord, hfind]
+
+theorem applyRqRecord_result_present (t : RqTable)
+    (epoch flags cookie seq status resultHash : Nat) (data : List Nat) (e : RqEntry)
+    (hfind : findRq t (mkReqId cookie seq) = some e) :
+    applyRqRecord t epoch flags (.result cookie seq status resultHash data)
+      = .ok (updateRq t (mkReqId cookie seq) fun x =>
+          { x with
+            state := (if flagsUnknown flags then RqState.unknown status
+                      else RqState.complete status),
+            resultEpoch := some epoch }) := by
+  simp [applyRqRecord, hfind]
+
+theorem applyRqRecord_result_flags0 (t : RqTable)
+    (epoch cookie seq status resultHash : Nat) (data : List Nat) (e : RqEntry)
+    (hfind : findRq t (mkReqId cookie seq) = some e) :
+    applyRqRecord t epoch 0 (.result cookie seq status resultHash data)
+      = .ok (updateRq t (mkReqId cookie seq) fun x =>
+          { x with state := .complete status, resultEpoch := some epoch }) := by
+  simp [applyRqRecord, hfind, flagsUnknown]
+
+theorem applyRqRecord_result_flags1 (t : RqTable)
+    (epoch cookie seq status resultHash : Nat) (data : List Nat) (e : RqEntry)
+    (hfind : findRq t (mkReqId cookie seq) = some e) :
+    applyRqRecord t epoch 1 (.result cookie seq status resultHash data)
+      = .ok (updateRq t (mkReqId cookie seq) fun x =>
+          { x with state := .unknown status, resultEpoch := some epoch }) := by
+  simp [applyRqRecord, hfind, flagsUnknown]
+
+theorem applyRqRecord_update_find (t : RqTable) (id : ReqId)
+    (f : RqEntry → RqEntry) (hf : ∀ e, (f e).id = e.id) :
+    findRq (updateRq t id f) id = (findRq t id).map f := by
+  cases h : findRq t id with
+  | none =>
+      induction t with
+      | nil => rfl
+      | cons x rest ih =>
+          by_cases hx : x.id = id
+          · simp [findRq, hx] at h
+          · have hrest : findRq rest id = none := by simpa [findRq, hx] using h
+            have hux : updateRq (x :: rest) id f = x :: updateRq rest id f := by
+              simp [updateRq, hx]
+            rw [hux, findRq_cons_other x (updateRq rest id f) id hx]
+            exact ih hrest
+  | some e =>
+      rw [findRq_update_same t id f hf e h]
+      rfl
+
+theorem recordRqAck_zero_cookie (acks : AckList) (nextSeq : Nat) :
+    recordRqAck acks 0 nextSeq = .error .corrupt := by
+  simp [recordRqAck]
+
+theorem recordRqAck_zero_seq (acks : AckList) (cookie : Nat) :
+    recordRqAck acks cookie 0 = .error .corrupt := by
+  simp [recordRqAck]
+
+theorem recordRqAck_regress (acks : AckList) (cookie nextSeq cur : Nat)
+    (hzero : ¬ (cookie = 0 ∨ nextSeq = 0))
+    (hfind : findAck acks cookie = some cur) (hlt : nextSeq < cur) :
+    recordRqAck acks cookie nextSeq = .error .corrupt := by
+  simp [recordRqAck, hzero, hfind, hlt]
+
+theorem recordRqAck_same_ok (acks : AckList) (cookie nextSeq cur : Nat)
+    (hzero : ¬ (cookie = 0 ∨ nextSeq = 0))
+    (hfind : findAck acks cookie = some cur) (hge : ¬ nextSeq < cur) :
+    recordRqAck acks cookie nextSeq = .ok (setAck acks cookie nextSeq) := by
+  simp [recordRqAck, hzero, hfind, hge]
+
+theorem recordRqAck_new_ok (acks : AckList) (cookie nextSeq : Nat)
+    (hzero : ¬ (cookie = 0 ∨ nextSeq = 0))
+    (hfind : findAck acks cookie = none)
+    (hlen : acks.length < maxAcknowledgedClients) :
+    recordRqAck acks cookie nextSeq = .ok (acks ++ [(cookie, nextSeq)]) := by
+  simp [recordRqAck, hzero, hfind, hlen]
+
+theorem recordRqAck_full (acks : AckList) (cookie nextSeq : Nat)
+    (hzero : ¬ (cookie = 0 ∨ nextSeq = 0))
+    (hfind : findAck acks cookie = none)
+    (hfull : ¬ acks.length < maxAcknowledgedClients) :
+    recordRqAck acks cookie nextSeq = .error .tableFull := by
+  simp [recordRqAck, hzero, hfind, hfull]
+
+theorem recordRqAck_same_updates_watermark (acks : AckList) (cookie nextSeq cur : Nat)
+    (hzero : ¬ (cookie = 0 ∨ nextSeq = 0))
+    (hfind : findAck acks cookie = some cur) (hge : ¬ nextSeq < cur) :
+    findAck (match recordRqAck acks cookie nextSeq with
+             | .ok acks' => acks'
+             | .error _ => acks) cookie = some nextSeq := by
+  rw [recordRqAck_same_ok acks cookie nextSeq cur hzero hfind hge]
+  exact findAck_setAck_same acks cookie cur nextSeq hfind
+
+theorem recordRqAck_new_adds_watermark (acks : AckList) (cookie nextSeq : Nat)
+    (hzero : ¬ (cookie = 0 ∨ nextSeq = 0))
+    (hfind : findAck acks cookie = none)
+    (hlen : acks.length < maxAcknowledgedClients) :
+    findAck (match recordRqAck acks cookie nextSeq with
+             | .ok acks' => acks'
+             | .error _ => acks) cookie = some nextSeq := by
+  rw [recordRqAck_new_ok acks cookie nextSeq hzero hfind hlen]
+  exact findAck_append_new acks cookie nextSeq hfind
+
+theorem acknowledgedNext_zero (acks : AckList) : acknowledgedNext acks 0 = 1 := by
+  simp [acknowledgedNext]
+
+theorem acknowledgedNext_some (acks : AckList) (cookie cur : Nat)
+    (hne : cookie ≠ 0) (hfind : findAck acks cookie = some cur) :
+    acknowledgedNext acks cookie = cur := by
+  simp [acknowledgedNext, hne, hfind]
+
+theorem acknowledgedNext_none (acks : AckList) (cookie : Nat)
+    (hne : cookie ≠ 0) (hfind : findAck acks cookie = none) :
+    acknowledgedNext acks cookie = 1 := by
+  simp [acknowledgedNext, hne, hfind]
+
+theorem previousEpochOf_zero (headerEpoch : Nat) :
+    previousEpochOf headerEpoch 0 = headerEpoch := by
+  simp [previousEpochOf]
+
+theorem previousEpochOf_nonzero (headerEpoch lastEpoch : Nat)
+    (hne : lastEpoch ≠ 0) :
+    previousEpochOf headerEpoch lastEpoch = lastEpoch := by
+  simp [previousEpochOf, hne]
+
+theorem acknowledgedNext_nil (cookie : Nat) : acknowledgedNext [] cookie = 1 := by
+  unfold acknowledgedNext
+  by_cases hc : cookie = 0 <;> simp [hc, findAck]
+
+theorem retiredRq_nil (e : RqEntry) :
+    retiredRq [] e = decide (e.id.seq < 1) := by
+  simp [retiredRq, acknowledgedNext_nil]
+
+def retireFilter (acks : AckList) : RqTable → RqTable
+  | [] => []
+  | e :: rest =>
+      if retiredRq acks e then retireFilter acks rest else e :: retireFilter acks rest
+
+theorem retireFilter_nil (acks : AckList) : retireFilter acks [] = [] := rfl
+
+theorem retireAux_filter (acks : AckList) (t : RqTable)
+    (h : ∀ e ∈ t, retiredRq acks e = true → settledState e.state = true) :
+    retireAux acks t = .ok (retireFilter acks t) := by
+  induction t with
+  | nil => rfl
+  | cons e rest ih =>
+      have hrest : ∀ x ∈ rest, retiredRq acks x = true → settledState x.state = true :=
+        fun x hx => h x (by simp [hx])
+      have ih' := ih hrest
+      by_cases hr : retiredRq acks e = true
+      · have hs : settledState e.state = true := h e (by simp) hr
+        simp [retireAux, retireFilter, hr, hs, ih']
+      · simp [retireAux, retireFilter, hr, ih']
+
+theorem retireAux_unsettled_retired_corrupt (acks : AckList) (t : RqTable)
+    (e : RqEntry) (hmem : e ∈ t) (hr : retiredRq acks e = true)
+    (hs : settledState e.state = false) :
+    retireAux acks t = .error .corrupt := by
+  induction t with
+  | nil => cases hmem
+  | cons x rest ih =>
+      by_cases hxr : retiredRq acks x = true
+      · by_cases hxs : settledState x.state = true
+        · have hne : x ≠ e := by
+            intro hxe
+            subst hxe
+            rw [hs] at hxs
+            cases hxs
+          have hmem' : e ∈ rest := by
+            rcases List.mem_cons.mp hmem with h | h
+            · exact absurd h.symm hne
+            · exact h
+          have hrec := ih hmem'
+          simp [retireAux, hxr, hxs, hrec]
+        · have hxs' : settledState x.state = false := by
+            cases hb : settledState x.state <;> simp_all
+          simp [retireAux, hxr, hxs']
+      · have hmem' : e ∈ rest := by
+          rcases List.mem_cons.mp hmem with h | h
+          · subst h
+            rw [hr] at hxr
+            exact absurd hxr (by simp)
+          · exact h
+        have hrec := ih hmem'
+        simp [retireAux, hxr, hrec]
+
+theorem finishRestore_ok (headerEpoch : Nat) (t : RqTable) (acks : AckList)
+    (lastEpoch : Nat)
+    (h : ∀ e ∈ t, retiredRq acks e = true → settledState e.state = true) :
+    finishRestore headerEpoch t acks lastEpoch
+      = .ok (retireFilter acks t, acks, previousEpochOf headerEpoch lastEpoch) := by
+  unfold finishRestore
+  rw [retireAux_filter acks t h]
+
+theorem finishRestore_corrupt (headerEpoch : Nat) (t : RqTable) (acks : AckList)
+    (lastEpoch : Nat) (e : RqEntry) (hmem : e ∈ t)
+    (hr : retiredRq acks e = true) (hs : settledState e.state = false) :
+    finishRestore headerEpoch t acks lastEpoch = .error .corrupt := by
+  unfold finishRestore
+  rw [retireAux_unsettled_retired_corrupt acks t e hmem hr hs]
+
+theorem restoreModel_nil (headerEpoch : Nat) :
+    restoreModel headerEpoch [] = .ok ([], [], headerEpoch) := by
+  simp [restoreModel, restoreScanAux, finishRestore, retireAux, previousEpochOf]
+
+theorem restoreModel_instance_only (headerEpoch epoch : Nat) :
+    restoreModel headerEpoch [⟨epoch, 0, .instance 0 1⟩]
+      = .ok ([], [], previousEpochOf headerEpoch epoch) := by
+  simp [restoreModel, restoreScanAux, restoreStep, finishRestore, retireAux,
+    previousEpochOf]
+
+theorem restoreModel_admit_only (headerEpoch epoch cookie op argHash : Nat) :
+    restoreModel headerEpoch [⟨epoch, 0, .admit cookie 1 op 0 argHash⟩]
+      = .ok ([newAdmitEntry (mkReqId cookie 1) op argHash], [], headerEpoch) := by
+  simp [restoreModel, restoreScanAux, restoreStep, finishRestore, retireAux,
+    applyRqRecord, findRq, maxTrackedRequests, newAdmitEntry, mkReqId,
+    retiredRq, acknowledgedNext_nil, previousEpochOf]
+
+theorem restoreModel_closed_instance_previous :
+    restoreModel 7 [⟨5, 0, .instance 0 1⟩] = .ok ([], [], 5) := by
+  decide
+
+theorem restoreModel_closed_zero_instance_falls_back :
+    restoreModel 7 [⟨0, 0, .instance 0 1⟩] = .ok ([], [], 7) := by
+  decide
+
+theorem restoreModel_closed_lifecycle :
+    restoreModel 1
+      [⟨2, 0, .instance 0 1⟩,
+       ⟨2, 0, .admit 9 1 7 0 11⟩,
+       ⟨2, 0, .effect 9 1 13 [1, 2]⟩,
+       ⟨2, 0, .result 9 1 0 17 [3, 4]⟩]
+      = .ok ([{ id := mkReqId 9 1, op := 7, argHash := 11, effectHash := some 13,
+                resultEpoch := some 2, state := .complete 0 }], [], 2) := by
+  decide
+
+theorem restoreModel_closed_duplicate_conflict :
+    restoreModel 1
+      [⟨2, 0, .admit 9 1 7 0 11⟩,
+       ⟨2, 0, .admit 9 1 8 0 11⟩]
+      = .error .conflict := by
+  decide
+
+theorem restoreModel_closed_unadmitted_effect_corrupt :
+    restoreModel 1 [⟨2, 0, .effect 9 1 13 []⟩] = .error .corrupt := by
+  decide
+
+theorem restoreModel_closed_ack_retires_complete :
+    restoreModel 1
+      [⟨2, 0, .admit 9 1 7 0 11⟩,
+       ⟨2, 0, .result 9 1 0 17 [3]⟩,
+       ⟨2, 0, .ack 9 2⟩]
+      = .ok ([], [(9, 2)], 1) := by
+  decide
+
+theorem restoreModel_closed_ack_unsettled_corrupt :
+    restoreModel 1
+      [⟨2, 0, .admit 9 1 7 0 11⟩,
+       ⟨2, 0, .ack 9 2⟩]
+      = .error .corrupt := by
+  decide
+
+theorem restoreModel_closed_second_result_overwrites :
+    restoreModel 1
+      [⟨2, 0, .admit 9 1 7 0 11⟩,
+       ⟨2, 0, .result 9 1 0 17 []⟩,
+       ⟨2, 0, .result 9 1 5 19 []⟩]
+      = .ok ([{ id := mkReqId 9 1, op := 7, argHash := 11, effectHash := none,
+                resultEpoch := some 2, state := .complete 5 }], [], 1) := by
+  decide
+
+theorem restoreModel_closed_unknown_flag :
+    restoreModel 1
+      [⟨2, 0, .admit 9 1 7 0 11⟩,
+       ⟨2, 0, .effect 9 1 13 [1]⟩,
+       ⟨3, 1, .result 9 1 5 0 []⟩]
+      = .ok ([{ id := mkReqId 9 1, op := 7, argHash := 11, effectHash := some 13,
+                resultEpoch := some 3, state := .unknown 5 }], [], 1) := by
+  decide
+
+
 end RecoveryWAL
 end Formal

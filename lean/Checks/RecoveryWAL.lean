@@ -126,6 +126,70 @@ open Formal.RecoveryWAL
 #print axioms Formal.RecoveryWAL.switchCrash_torn_attach
 #print axioms Formal.RecoveryWAL.switchCrash_published_attach
 #print axioms Formal.RecoveryWAL.switchCrash_retired
+-- Wave 36 request-table and acknowledgement restore model.
+#print axioms Formal.RecoveryWAL.findRq_nil
+#print axioms Formal.RecoveryWAL.findRq_cons_same
+#print axioms Formal.RecoveryWAL.findRq_cons_other
+#print axioms Formal.RecoveryWAL.findRq_append_new
+#print axioms Formal.RecoveryWAL.updateRq_length
+#print axioms Formal.RecoveryWAL.findRq_update_same
+#print axioms Formal.RecoveryWAL.findRq_update_other
+#print axioms Formal.RecoveryWAL.applyRqRecord_instance
+#print axioms Formal.RecoveryWAL.applyRqRecord_ack
+#print axioms Formal.RecoveryWAL.findAck_nil
+#print axioms Formal.RecoveryWAL.findAck_cons_same
+#print axioms Formal.RecoveryWAL.findAck_cons_other
+#print axioms Formal.RecoveryWAL.findAck_setAck_same
+#print axioms Formal.RecoveryWAL.findAck_append_new
+#print axioms Formal.RecoveryWAL.restoreScanAux_nil
+#print axioms Formal.RecoveryWAL.restoreScanAux_cons_ok
+#print axioms Formal.RecoveryWAL.restoreScanAux_cons_err
+#print axioms Formal.RecoveryWAL.applyRqRecord_admit_new
+#print axioms Formal.RecoveryWAL.applyRqRecord_admit_new_lookup
+#print axioms Formal.RecoveryWAL.applyRqRecord_admit_existing_same
+#print axioms Formal.RecoveryWAL.applyRqRecord_admit_existing_conflict
+#print axioms Formal.RecoveryWAL.applyRqRecord_admit_full
+#print axioms Formal.RecoveryWAL.applyRqRecord_effect_missing
+#print axioms Formal.RecoveryWAL.applyRqRecord_effect_open
+#print axioms Formal.RecoveryWAL.applyRqRecord_effect_complete
+#print axioms Formal.RecoveryWAL.applyRqRecord_effect_unknown
+#print axioms Formal.RecoveryWAL.applyRqRecord_result_missing
+#print axioms Formal.RecoveryWAL.applyRqRecord_result_present
+#print axioms Formal.RecoveryWAL.applyRqRecord_result_flags0
+#print axioms Formal.RecoveryWAL.applyRqRecord_result_flags1
+#print axioms Formal.RecoveryWAL.applyRqRecord_update_find
+#print axioms Formal.RecoveryWAL.recordRqAck_zero_cookie
+#print axioms Formal.RecoveryWAL.recordRqAck_zero_seq
+#print axioms Formal.RecoveryWAL.recordRqAck_regress
+#print axioms Formal.RecoveryWAL.recordRqAck_same_ok
+#print axioms Formal.RecoveryWAL.recordRqAck_new_ok
+#print axioms Formal.RecoveryWAL.recordRqAck_full
+#print axioms Formal.RecoveryWAL.recordRqAck_same_updates_watermark
+#print axioms Formal.RecoveryWAL.recordRqAck_new_adds_watermark
+#print axioms Formal.RecoveryWAL.acknowledgedNext_zero
+#print axioms Formal.RecoveryWAL.acknowledgedNext_some
+#print axioms Formal.RecoveryWAL.acknowledgedNext_none
+#print axioms Formal.RecoveryWAL.previousEpochOf_zero
+#print axioms Formal.RecoveryWAL.previousEpochOf_nonzero
+#print axioms Formal.RecoveryWAL.acknowledgedNext_nil
+#print axioms Formal.RecoveryWAL.retiredRq_nil
+#print axioms Formal.RecoveryWAL.retireFilter_nil
+#print axioms Formal.RecoveryWAL.retireAux_filter
+#print axioms Formal.RecoveryWAL.retireAux_unsettled_retired_corrupt
+#print axioms Formal.RecoveryWAL.finishRestore_ok
+#print axioms Formal.RecoveryWAL.finishRestore_corrupt
+#print axioms Formal.RecoveryWAL.restoreModel_nil
+#print axioms Formal.RecoveryWAL.restoreModel_instance_only
+#print axioms Formal.RecoveryWAL.restoreModel_admit_only
+#print axioms Formal.RecoveryWAL.restoreModel_closed_instance_previous
+#print axioms Formal.RecoveryWAL.restoreModel_closed_zero_instance_falls_back
+#print axioms Formal.RecoveryWAL.restoreModel_closed_lifecycle
+#print axioms Formal.RecoveryWAL.restoreModel_closed_duplicate_conflict
+#print axioms Formal.RecoveryWAL.restoreModel_closed_unadmitted_effect_corrupt
+#print axioms Formal.RecoveryWAL.restoreModel_closed_ack_retires_complete
+#print axioms Formal.RecoveryWAL.restoreModel_closed_ack_unsettled_corrupt
+#print axioms Formal.RecoveryWAL.restoreModel_closed_second_result_overwrites
+#print axioms Formal.RecoveryWAL.restoreModel_closed_unknown_flag
 -- Existing crash anchors.
 def crashId : ReqId := ⟨2, 1⟩
 #eval query (rebuild (crashPrefix .preAdmit 3 crashId)) crashId
@@ -1656,3 +1720,77 @@ def junkChecksum48 : List Nat :=
             | some _ => 0))
        | .ok _ _ => none)
   | .err _ => none)
+
+
+/-! ### Wave 36 executable anchors -/
+
+def rqStateTag : Formal.RecoveryWAL.RqState → Nat
+  | .admitted => 0
+  | .effectPending => 1
+  | .complete _ => 2
+  | .unknown _ => 3
+
+def rqErrTag : Formal.RecoveryWAL.RqErr → Nat
+  | .conflict => 1
+  | .tableFull => 2
+  | .badState => 3
+  | .corrupt => 4
+  | .retired => 5
+
+def rqEntryView (e : Formal.RecoveryWAL.RqEntry) :
+    Nat × Option Nat × Option Nat × Nat :=
+  (e.op, e.effectHash, e.resultEpoch, rqStateTag e.state)
+
+#eval (match Formal.RecoveryWAL.restoreModel 1
+    [⟨2, 0, .admit 9 1 7 0 11⟩,
+     ⟨2, 0, .effect 9 1 13 [1, 2]⟩,
+     ⟨2, 0, .result 9 1 0 17 [3, 4]⟩] with
+  | .ok (t, acks, prev) => some ((t.map rqEntryView).length,
+      (t.map rqEntryView).head?, acks.length, prev)
+  | .error e => some (0, none, 0, 100 + rqErrTag e))
+#eval (match Formal.RecoveryWAL.restoreModel 1
+    [⟨2, 0, .admit 9 1 7 0 11⟩, ⟨2, 0, .admit 9 1 8 0 11⟩] with
+  | .ok _ => 0
+  | .error e => rqErrTag e)
+#eval (match Formal.RecoveryWAL.restoreModel 1
+    [⟨2, 0, .effect 9 1 13 []⟩] with
+  | .ok _ => 0
+  | .error e => rqErrTag e)
+#eval (match Formal.RecoveryWAL.restoreModel 1
+    [⟨2, 0, .admit 9 1 7 0 11⟩, ⟨2, 0, .result 9 1 0 17 [3]⟩,
+     ⟨2, 0, .ack 9 2⟩] with
+  | .ok (t, acks, prev) => some (t.length, acks, prev)
+  | .error _ => none)
+#eval (match Formal.RecoveryWAL.restoreModel 1
+    [⟨2, 0, .admit 9 1 7 0 11⟩, ⟨2, 0, .ack 9 2⟩] with
+  | .ok _ => 0
+  | .error e => rqErrTag e)
+#eval (match Formal.RecoveryWAL.restoreModel 7 [⟨5, 0, .instance 0 1⟩] with
+  | .ok (_, _, prev) => prev
+  | .error e => 100 + rqErrTag e)
+#eval (match Formal.RecoveryWAL.restoreModel 7 [⟨0, 0, .instance 0 1⟩] with
+  | .ok (_, _, prev) => prev
+  | .error e => 100 + rqErrTag e)
+#eval (match Formal.RecoveryWAL.restoreModel 1
+    [⟨2, 0, .admit 9 1 7 0 11⟩, ⟨2, 0, .result 9 1 0 17 []⟩,
+     ⟨2, 0, .result 9 1 5 19 []⟩] with
+  | .ok (t, _, _) => (t.map rqEntryView).head?
+  | .error e => some (rqErrTag e, none, none, 0))
+#eval (match Formal.RecoveryWAL.restoreModel 1
+    [⟨2, 0, .admit 9 1 7 0 11⟩, ⟨2, 0, .effect 9 1 13 [1]⟩,
+     ⟨3, 1, .result 9 1 5 0 []⟩] with
+  | .ok (t, _, _) => (t.map rqEntryView).head?
+  | .error e => some (rqErrTag e, none, none, 0))
+
+def admitMany (n : Nat) : Formal.RecoveryWAL.RqTable :=
+  (List.range n).foldl (fun t i =>
+    match Formal.RecoveryWAL.applyRqRecord t 1 0
+        (Formal.RecoveryWAL.RecPayload.admit 9 (i + 1) 7 0 11) with
+    | .ok t' => t'
+    | .error _ => t) []
+
+#eval (admitMany 16).length
+#eval (match Formal.RecoveryWAL.applyRqRecord (admitMany 16) 1 0
+    (Formal.RecoveryWAL.RecPayload.admit 9 17 7 0 11) with
+  | .ok _ => 0
+  | .error e => rqErrTag e)
