@@ -905,6 +905,9 @@ def slotLog17 : Log := (List.range 17).map (fun i => admitRecord 1 âŸ¨9, i + 1âŸ
 #print axioms Formal.RecoveryWAL.openSegment_short_tail_recovered_append_full
 #print axioms Formal.RecoveryWAL.format_appendCap_torn_short_tail_append_full
 
+#print axioms Formal.RecoveryWAL.openSegment_torn_incomplete_publish_reopen
+#print axioms Formal.RecoveryWAL.openSegment_torn_incomplete_publish_full
+
 /-! ### Wave 8 executable anchors -/
 
 /-- A structurally valid record prefix with zero-filled payload, `payloadLen`
@@ -1548,6 +1551,52 @@ def segEpochSuffix : List Nat :=
        | .err e st2 => some (errTag e, st2.used, st2.bytes.length,
            (match Formal.RecoveryWAL.appendAllCap 64 st 2 0
                [Formal.RecoveryWAL.RecPayload.instance 3 4] with
+            | none => 1
+            | some _ => 0))
+       | .ok _ _ => none)
+  | .err _ => none)
+
+
+/-! ### Wave 34 executable anchors -/
+
+def junkIncomplete : List Nat := List.take 64 (recBytes 1 100 3)
+
+def h34 : Formal.RecoveryWAL.SegmentHeader :=
+  { serviceName := 0x1122, instanceEpoch := 4, segmentBytes := 96 }
+
+#eval (match Formal.RecoveryWAL.openSegmentModel
+    Formal.RecoveryWAL.recordCrcOk Formal.RecoveryWAL.segmentHeaderCrcOk
+    ((Formal.RecoveryWAL.encodeSegmentHeader h34 ++
+      (Formal.RecoveryWAL.encodeMany 2 0 [] ++ junkIncomplete)) ++ []) with
+  | .ok next used recovered =>
+      let st : Formal.RecoveryWAL.WriterState :=
+        { bytes := recovered, used := used, nextSeq := next }
+      (match Formal.RecoveryWAL.appendAllCap 96 st 2 0
+          [Formal.RecoveryWAL.RecPayload.instance 7 next] with
+       | some stE =>
+           (match Formal.RecoveryWAL.setEpochModel stE.bytes 5 with
+            | some (bs', hdr) => some ((hdr.instanceEpoch, bs'.length),
+                openSegView (Formal.RecoveryWAL.openSegmentModel
+                  Formal.RecoveryWAL.recordCrcOk
+                  Formal.RecoveryWAL.segmentHeaderCrcOk bs'))
+            | none => none)
+       | none => none)
+  | .err _ => none)
+#eval (match Formal.RecoveryWAL.openSegmentModel
+    Formal.RecoveryWAL.recordCrcOk Formal.RecoveryWAL.segmentHeaderCrcOk
+    ((Formal.RecoveryWAL.encodeSegmentHeader
+        { serviceName := 0x1122, instanceEpoch := 4, segmentBytes := 80 } ++
+      (Formal.RecoveryWAL.encodeMany 2 0 [] ++ List.take 48 (recBytes 1 100 3))) ++
+      []) with
+  | .ok next used recovered =>
+      let st : Formal.RecoveryWAL.WriterState :=
+        { bytes := recovered, used := used, nextSeq := next }
+      let out := Formal.RecoveryWAL.appendModelCap 80 st 2 0
+        (Formal.RecoveryWAL.RecPayload.instance 7 next)
+      (match out with
+       | .err e st2 => some (errTag e, st2.used, st2.bytes.length,
+           (match Formal.RecoveryWAL.appendAllCap 80 st 2 0
+               [Formal.RecoveryWAL.RecPayload.instance 7 next] with
             | none => 1
             | some _ => 0))
        | .ok _ _ => none)
