@@ -35,6 +35,17 @@ updated: 2026-12-08
 
 ## 证据索引
 
+2026-12-15 [DG-5 WAL Lean 波次32：容量感知拒绝后的重开与扫描](docs/superpowers/reports/2026-12-15-lean-wal-wave32.md)：
+`pairFrom_append_single`；`format_appendCapTry_reject_tooLarge_reopen`/
+`_payloadError_reopen`（拒绝不改状态，前缀仍可重开）、
+`format_appendCapTry_reject_full_scan`（`.full` 拒绝后容量内扫描不变）、
+`format_appendCapTry_reject_seqExhausted_reopen`（序号耗尽部分写后重开
+`.err .badHeader`）。定理 685 → 690（+5）；审计 690 条：36 无、312 仅
+`propext`、342 `propext`+`Quot.sound`，`Classical.choice`/`sorryAx`/native 0，
+`sorry` 0；锚含 tooLarge 重开 `(2,84,200)`、payloadError `(84,2,200,3)`、full
+`(132,3,200,2)` 与扫描 `(2,100,some 2,false)`。未改 Rust，DG-5 不关闭、
+7-G 不勾选。
+
 2026-12-15 [DG-5 WAL Lean 波次31：跨带后缀段与撕裂尾的实例代次更新](docs/superpowers/reports/2026-12-15-lean-wal-wave31.md)：
 `setEpochModel_open_canon_suffix`/`setEpochModel_torn_short_tail_reopen`
 （带后缀规范段与短撕裂尾段原地更新段头后代次相关重开）、

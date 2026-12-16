@@ -24,6 +24,7 @@ updated: 2026-12-10
 
 ## 2026-12-15 形式化
 
+- [DG-5 WAL Lean 波次32：容量感知拒绝后的重开与扫描](2026-12-15-lean-wal-wave32.md)
 - [DG-5 WAL Lean 波次31：跨带后缀段与撕裂尾的实例代次更新](2026-12-15-lean-wal-wave31.md)
 - [DG-5 WAL Lean 波次30：容量内撕裂尾部与带后缀段重开](2026-12-15-lean-wal-wave30.md)
 - [DG-5 WAL Lean 波次29：容量感知拒绝路径与 format 拒绝生命周期](2026-12-15-lean-wal-wave29.md)

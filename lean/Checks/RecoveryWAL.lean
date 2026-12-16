@@ -895,6 +895,12 @@ def slotLog17 : Log := (List.range 17).map (fun i => admitRecord 1 âŸ¨9, i + 1âŸ
 #print axioms Formal.RecoveryWAL.format_appendCap_torn_short_tail_setEpoch_reopen
 #print axioms Formal.RecoveryWAL.setEpochModel_canon_suffix_scan
 
+#print axioms Formal.RecoveryWAL.pairFrom_append_single
+#print axioms Formal.RecoveryWAL.format_appendCapTry_reject_tooLarge_reopen
+#print axioms Formal.RecoveryWAL.format_appendCapTry_reject_payloadError_reopen
+#print axioms Formal.RecoveryWAL.format_appendCapTry_reject_full_scan
+#print axioms Formal.RecoveryWAL.format_appendCapTry_reject_seqExhausted_reopen
+
 /-! ### Wave 8 executable anchors -/
 
 /-- A structurally valid record prefix with zero-filled payload, `payloadLen`
@@ -1481,4 +1487,36 @@ def segEpochSuffix : List Nat :=
                 Formal.RecoveryWAL.segmentHeaderCrcOk bs')
             | none => none)
        | none => none)
+  | none => none)
+
+
+/-! ### Wave 32 executable anchors -/
+
+#eval (match Formal.RecoveryWAL.formatModel bsSuffix200 h21 with
+  | some st0 =>
+      (match Formal.RecoveryWAL.appendAllCapTry 192 st0 2 0
+          [.instance 3 4, .effect 9 5 0xAB (List.replicate 5000 0)] with
+       | (stx, _) => openSegView (Formal.RecoveryWAL.openSegmentModel
+           Formal.RecoveryWAL.recordCrcOk
+           Formal.RecoveryWAL.segmentHeaderCrcOk stx.bytes))
+  | none => none)
+#eval (match Formal.RecoveryWAL.formatModel bsSuffix200 h21 with
+  | some st0 =>
+      let r := Formal.RecoveryWAL.appendAllCapTry 192 st0 2 0
+        [.instance 3 4, .ack 0 5]
+      (match r with
+       | (stx, _) => some (tryView r,
+           openSegView (Formal.RecoveryWAL.openSegmentModel
+             Formal.RecoveryWAL.recordCrcOk
+             Formal.RecoveryWAL.segmentHeaderCrcOk stx.bytes)))
+  | none => none)
+#eval (match Formal.RecoveryWAL.formatModel bsSuffix200 h21 with
+  | some st0 =>
+      let r := Formal.RecoveryWAL.appendAllCapTry 192 st0 2 0
+        (psTwo ++ [Formal.RecoveryWAL.RecPayload.effect 9 5 0xAB (List.replicate 120 0)])
+      (match r with
+       | (stx, _) => some (tryView r,
+           scanView (Formal.RecoveryWAL.scanAux
+             Formal.RecoveryWAL.recordCrcOk (fun _ => true) 0 0 none
+             ((stx.bytes.take 192).drop 32))))
   | none => none)
