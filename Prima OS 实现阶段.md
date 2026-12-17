@@ -35,6 +35,15 @@ updated: 2026-12-08
 
 ## 证据索引
 
+2026-12-17 [DG-5 WAL Lean 波次41：RequestLog compact_into 段压实生命周期](docs/superpowers/reports/2026-12-17-lean-wal-wave41.md)：
+`payloadReqId`/`tracksPayload`/`compactTracked`/`compactStep`/`compactAux`/
+`compactAckScan`/`compactLogModel` 建模源记录跟踪保留（原 epoch/flags）、目标
+create 与序号重排、Ack 水位复制与写记录、源不变及小目标 full/badHeader。定理
+894 → 932（+38）；审计 932 条：40 无、488 仅 `propext`、404 `propext`+
+`Quot.sound`，`Classical.choice`/`sorryAx`/native 0，`sorry` 0；锚含 header
+`[7,5,768]`、9 recs/2 table/`used=530,nextSeq=10`、小目标 11/12、重开水位保留
+退休旧 Complete、Unknown flags=1 保留。未改 Rust，DG-5 不关闭、7-G 不勾选。
+
 2026-12-17 [DG-5 WAL Lean 波次40：acknowledge 确认水位生命周期](docs/superpowers/reports/2026-12-17-lean-wal-wave40.md)：
 `logAcknowledge`/`removeBelowAux`/`unresolvedBelow` 建模 `acknowledge` 的零
 cookie/回退/相等空操作、未结算原子拒绝、16 客户端表满、先追加 Ack 再更新水位

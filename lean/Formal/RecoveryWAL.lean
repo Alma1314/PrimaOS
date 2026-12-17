@@ -16443,5 +16443,1073 @@ theorem restoreModel_ack_reopen_example :
       = .ok ([], [(9, 2)], 1) := by
   decide
 
+
+/-! ### Wave 41: RequestLog compact_into segment compaction lifecycle -/
+
+def payloadReqId : RecPayload → Option ReqId
+  | .admit cookie seq .. => some (mkReqId cookie seq)
+  | .effect cookie seq .. => some (mkReqId cookie seq)
+  | .result cookie seq .. => some (mkReqId cookie seq)
+  | _ => none
+
+def tracksPayload (table : RqTable) (p : RecPayload) : Bool :=
+  match payloadReqId p with
+  | none => false
+  | some id => (findRq table id).isSome
+
+structure CompactAuxOut where
+  st : WriterState
+  table : RqTable
+  kept : List RawRec
+  deriving Repr, DecidableEq
+
+def compactTracked (capacity : Nat) (acc : CompactAuxOut) (r : RawRec) :
+    Except LogErr CompactAuxOut :=
+  match appendModelCap capacity acc.st r.epoch r.flags r.payload with
+  | .err e _ => .error (.wal e)
+  | .ok _ st' =>
+      match applyRqRecord acc.table r.epoch r.flags r.payload with
+      | .error e => .error (.request e)
+      | .ok table' => .ok { st := st', table := table', kept := acc.kept ++ [r] }
+
+def compactStep (capacity : Nat) (sourceTable : RqTable) (acc : CompactAuxOut)
+    (r : RawRec) : Except LogErr CompactAuxOut :=
+  match r.payload with
+  | .instance .. => .ok acc
+  | .ack .. => .ok acc
+  | _ =>
+      if tracksPayload sourceTable r.payload then
+        compactTracked capacity acc r
+      else .ok acc
+
+def compactAux (capacity : Nat) (sourceTable : RqTable) (recs : List RawRec)
+    (st : WriterState) (table : RqTable) (kept : List RawRec) :
+    Except LogErr CompactAuxOut :=
+  match recs with
+  | [] => .ok { st := st, table := table, kept := kept }
+  | r :: rest =>
+      match compactStep capacity sourceTable { st := st, table := table, kept := kept } r with
+      | .ok acc' => compactAux capacity sourceTable rest acc'.st acc'.table acc'.kept
+      | .error e => .error e
+
+def compactAckRec (sourceEpoch cookie nextSeq : Nat) : RawRec :=
+  ⟨sourceEpoch, 0, .ack cookie nextSeq⟩
+
+def compactAckStep (capacity sourceEpoch : Nat) (acc : WriterState × List RawRec)
+    (entry : Nat × Nat) : Except LogErr (WriterState × List RawRec) :=
+  let (st, kept) := acc
+  let (cookie, nextSeq) := entry
+  if cookie ≠ 0 ∧ nextSeq > 1 then
+    let r := compactAckRec sourceEpoch cookie nextSeq
+    match appendModelCap capacity st sourceEpoch 0 (.ack cookie nextSeq) with
+    | .err e _ => .error (.wal e)
+    | .ok _ st' => .ok (st', kept ++ [r])
+  else .ok (st, kept)
+
+def compactAckScan (capacity sourceEpoch : Nat) : AckList →
+    WriterState → List RawRec → Except LogErr (WriterState × List RawRec)
+  | [], st, kept => .ok (st, kept)
+  | entry :: rest, st, kept =>
+      match compactAckStep capacity sourceEpoch (st, kept) entry with
+      | .error e => .error e
+      | .ok (st', kept') => compactAckScan capacity sourceEpoch rest st' kept'
+
+def compactLogModel (source : RqLog) (sourceHeader : SegmentHeader)
+    (targetBytes : List Nat) : Except LogErr RqLog :=
+  let header : SegmentHeader :=
+    { serviceName := sourceHeader.serviceName
+      instanceEpoch := source.epoch
+      segmentBytes := targetBytes.length }
+  match createLogModel targetBytes header source.epoch with
+  | .error e => .error e
+  | .ok newLog =>
+      match compactAux targetBytes.length source.table source.recs
+          newLog.st newLog.table [] with
+      | .error e => .error e
+      | .ok acc =>
+          match compactAckScan targetBytes.length source.epoch source.acks
+              acc.st acc.kept with
+          | .error e => .error e
+          | .ok (st', kept') =>
+              .ok { capacity := targetBytes.length
+                    st := st'
+                    epoch := source.epoch
+                    table := acc.table
+                    acks := source.acks
+                    recs := newLog.recs ++ kept' }
+
+theorem payloadReqId_admit_effect_result (c s op f h eh st rh : Nat) (d : List Nat) :
+    payloadReqId (.admit c s op f h) = some (mkReqId c s) ∧
+    payloadReqId (.effect c s eh d) = some (mkReqId c s) ∧
+    payloadReqId (.result c s st rh d) = some (mkReqId c s) := by
+  simp [payloadReqId]
+
+theorem tracksPayload_instance_ack (table : RqTable) (p n c : Nat) :
+    tracksPayload table (.instance p n) = false ∧
+    tracksPayload table (.ack c n) = false := by
+  simp [tracksPayload, payloadReqId]
+
+theorem compactStep_untracked (capacity : Nat) (table : RqTable)
+    (acc : CompactAuxOut) (r : RawRec)
+    (ht : tracksPayload table r.payload = false) :
+    compactStep capacity table acc r = .ok acc := by
+  cases r with
+  | mk e f p =>
+      cases p with
+      | «instance» p n => rfl
+      | ack c n => rfl
+      | admit c s op f16 ah => simp [compactStep, ht]
+      | effect c s eh d => simp [compactStep, ht]
+      | result c s st rh d => simp [compactStep, ht]
+
+theorem compactStep_tracked (capacity : Nat) (table : RqTable)
+    (acc : CompactAuxOut) (r : RawRec)
+    (ht : tracksPayload table r.payload = true) :
+    compactStep capacity table acc r = compactTracked capacity acc r := by
+  cases r with
+  | mk e f p =>
+      cases p with
+      | «instance» p n => simp [tracksPayload, payloadReqId] at ht
+      | ack c n => simp [tracksPayload, payloadReqId] at ht
+      | admit c s op f16 ah => simp [compactStep, ht]
+      | effect c s eh d => simp [compactStep, ht]
+      | result c s st rh d => simp [compactStep, ht]
+
+theorem compactTracked_ok_fields (capacity : Nat) (acc : CompactAuxOut)
+    (r : RawRec) (seq : Nat) (st' : WriterState) (table' : RqTable)
+    (happ : appendModelCap capacity acc.st r.epoch r.flags r.payload = .ok seq st')
+    (happly : applyRqRecord acc.table r.epoch r.flags r.payload = .ok table') :
+    compactTracked capacity acc r =
+      .ok { st := st', table := table', kept := acc.kept ++ [r] } := by
+  unfold compactTracked
+  rw [happ]
+  dsimp only
+  rw [happly]
+
+theorem compactTracked_ok_spec (capacity : Nat) (acc : CompactAuxOut)
+    (r : RawRec) (table' : RqTable)
+    (hmax : ¬ maxPayloadBytes < payloadLen r.payload)
+    (hcap : ¬ capacity < acc.st.used + (40 + payloadLen r.payload))
+    (hpay : payloadError r.flags r.payload = none)
+    (hseq : acc.st.nextSeq < u64Max)
+    (happly : applyRqRecord acc.table r.epoch r.flags r.payload = .ok table') :
+    compactTracked capacity acc r =
+      .ok { st := { bytes := writeRecord acc.st.bytes
+                        (encodeRecord acc.st.nextSeq r.epoch r.flags r.payload)
+                        acc.st.used
+                    used := acc.st.used + (40 + payloadLen r.payload)
+                    nextSeq := acc.st.nextSeq + 1 }
+            table := table'
+            kept := acc.kept ++ [r] } := by
+  apply compactTracked_ok_fields capacity acc r acc.st.nextSeq
+    { bytes := writeRecord acc.st.bytes
+        (encodeRecord acc.st.nextSeq r.epoch r.flags r.payload) acc.st.used
+      used := acc.st.used + (40 + payloadLen r.payload)
+      nextSeq := acc.st.nextSeq + 1 }
+    table'
+  · exact appendCap_ok_spec hmax hcap hpay hseq
+  · exact happly
+
+theorem compactTracked_append_err (capacity : Nat) (acc : CompactAuxOut)
+    (r : RawRec) (err : AppendError) (st' : WriterState)
+    (happ : appendModelCap capacity acc.st r.epoch r.flags r.payload = .err err st') :
+    compactTracked capacity acc r = .error (.wal err) := by
+  unfold compactTracked
+  rw [happ]
+
+theorem compactTracked_apply_err (capacity : Nat) (acc : CompactAuxOut)
+    (r : RawRec) (seq : Nat) (st' : WriterState) (e : RqErr)
+    (happ : appendModelCap capacity acc.st r.epoch r.flags r.payload = .ok seq st')
+    (happly : applyRqRecord acc.table r.epoch r.flags r.payload = .error e) :
+    compactTracked capacity acc r = .error (.request e) := by
+  unfold compactTracked
+  rw [happ]
+  dsimp only
+  rw [happly]
+
+theorem compactAux_cons_ok (capacity : Nat) (sourceTable : RqTable)
+    (r : RawRec) (rest : List RawRec) (st : WriterState) (table : RqTable)
+    (kept : List RawRec) (acc : CompactAuxOut)
+    (hstep : compactStep capacity sourceTable ⟨st, table, kept⟩ r = .ok acc) :
+    compactAux capacity sourceTable (r :: rest) st table kept =
+      compactAux capacity sourceTable rest acc.st acc.table acc.kept := by
+  simp [compactAux, hstep]
+
+theorem compactAux_cons_err (capacity : Nat) (sourceTable : RqTable)
+    (r : RawRec) (rest : List RawRec) (st : WriterState) (table : RqTable)
+    (kept : List RawRec) (e : LogErr)
+    (hstep : compactStep capacity sourceTable ⟨st, table, kept⟩ r = .error e) :
+    compactAux capacity sourceTable (r :: rest) st table kept = .error e := by
+  simp [compactAux, hstep]
+
+theorem compactAux_skip (capacity : Nat) (sourceTable : RqTable)
+    (r : RawRec) (rest : List RawRec) (st : WriterState) (table : RqTable)
+    (kept : List RawRec)
+    (hskip : compactStep capacity sourceTable ⟨st, table, kept⟩ r
+      = .ok ⟨st, table, kept⟩) :
+    compactAux capacity sourceTable (r :: rest) st table kept =
+      compactAux capacity sourceTable rest st table kept := by
+  rw [compactAux_cons_ok capacity sourceTable r rest st table kept
+    { st := st, table := table, kept := kept } hskip]
+
+theorem compactAux_singleton_tracked_fields (capacity : Nat)
+    (sourceTable : RqTable) (r : RawRec) (st : WriterState) (table : RqTable)
+    (kept : List RawRec) (seq : Nat) (st' : WriterState) (table' : RqTable)
+    (ht : tracksPayload sourceTable r.payload = true)
+    (happ : appendModelCap capacity st r.epoch r.flags r.payload = .ok seq st')
+    (happly : applyRqRecord table r.epoch r.flags r.payload = .ok table') :
+    compactAux capacity sourceTable [r] st table kept =
+      .ok { st := st', table := table', kept := kept ++ [r] } := by
+  have hstep : compactStep capacity sourceTable ⟨st, table, kept⟩ r
+      = .ok { st := st', table := table', kept := kept ++ [r] } := by
+    rw [compactStep_tracked capacity sourceTable ⟨st, table, kept⟩ r ht]
+    exact compactTracked_ok_fields capacity ⟨st, table, kept⟩ r seq st' table' happ happly
+  rw [compactAux_cons_ok capacity sourceTable r [] st table kept
+    { st := st', table := table', kept := kept ++ [r] } hstep]
+  simp [compactAux]
+
+theorem compactAux_two_tracked_order (capacity : Nat) (sourceTable : RqTable)
+    (r1 r2 : RawRec) (st0 : WriterState) (t0 : RqTable) (kept : List RawRec)
+    (seq1 : Nat) (st1 : WriterState) (t1 : RqTable)
+    (seq2 : Nat) (st2 : WriterState) (t2 : RqTable)
+    (ht1 : tracksPayload sourceTable r1.payload = true)
+    (happ1 : appendModelCap capacity st0 r1.epoch r1.flags r1.payload = .ok seq1 st1)
+    (happly1 : applyRqRecord t0 r1.epoch r1.flags r1.payload = .ok t1)
+    (ht2 : tracksPayload sourceTable r2.payload = true)
+    (happ2 : appendModelCap capacity st1 r2.epoch r2.flags r2.payload = .ok seq2 st2)
+    (happly2 : applyRqRecord t1 r2.epoch r2.flags r2.payload = .ok t2) :
+    compactAux capacity sourceTable [r1, r2] st0 t0 kept =
+      .ok { st := st2, table := t2, kept := kept ++ [r1, r2] } := by
+  have hstep1 : compactStep capacity sourceTable ⟨st0, t0, kept⟩ r1
+      = .ok { st := st1, table := t1, kept := kept ++ [r1] } := by
+    rw [compactStep_tracked capacity sourceTable ⟨st0, t0, kept⟩ r1 ht1]
+    exact compactTracked_ok_fields capacity ⟨st0, t0, kept⟩ r1 seq1 st1 t1 happ1 happly1
+  have hs2 := compactAux_singleton_tracked_fields capacity sourceTable r2 st1 t1
+    (kept ++ [r1]) seq2 st2 t2 ht2 happ2 happly2
+  rw [compactAux_cons_ok capacity sourceTable r1 [r2] st0 t0 kept
+    { st := st1, table := t1, kept := kept ++ [r1] } hstep1]
+  rw [hs2]
+  simp
+
+theorem compactAux_skip_instance (capacity : Nat) (sourceTable : RqTable)
+    (e f p n : Nat) (rest : List RawRec) (st : WriterState)
+    (table : RqTable) (kept : List RawRec) :
+    compactAux capacity sourceTable (⟨e, f, .instance p n⟩ :: rest) st table kept =
+      compactAux capacity sourceTable rest st table kept := by
+  apply compactAux_skip
+  exact compactStep_untracked capacity sourceTable ⟨st, table, kept⟩
+    ⟨e, f, .instance p n⟩ (tracksPayload_instance_ack sourceTable p n 0).1
+
+theorem compactAux_skip_ack (capacity : Nat) (sourceTable : RqTable)
+    (e f c n : Nat) (rest : List RawRec) (st : WriterState)
+    (table : RqTable) (kept : List RawRec) :
+    compactAux capacity sourceTable (⟨e, f, .ack c n⟩ :: rest) st table kept =
+      compactAux capacity sourceTable rest st table kept := by
+  apply compactAux_skip
+  exact compactStep_untracked capacity sourceTable ⟨st, table, kept⟩
+    ⟨e, f, .ack c n⟩ (tracksPayload_instance_ack sourceTable 0 n c).2
+
+theorem compactAux_skip_untracked_admit (capacity : Nat) (sourceTable : RqTable)
+    (e f c s op f16 ah : Nat) (rest : List RawRec) (st : WriterState)
+    (table : RqTable) (kept : List RawRec)
+    (hfind : findRq sourceTable (mkReqId c s) = none) :
+    compactAux capacity sourceTable
+        (⟨e, f, .admit c s op f16 ah⟩ :: rest) st table kept =
+      compactAux capacity sourceTable rest st table kept := by
+  have hfalse : tracksPayload sourceTable (.admit c s op f16 ah) = false := by
+    simp [tracksPayload, payloadReqId, hfind]
+  apply compactAux_skip
+  exact compactStep_untracked capacity sourceTable ⟨st, table, kept⟩
+    ⟨e, f, .admit c s op f16 ah⟩ hfalse
+
+theorem compactAux_admit_tracked_used (capacity : Nat) (sourceTable : RqTable)
+    (e f c s op f16 ah : Nat) (st : WriterState) (table : RqTable)
+    (kept : List RawRec)
+    (hfind : findRq sourceTable (mkReqId c s) ≠ none)
+    (hfind0 : findRq table (mkReqId c s) = none)
+    (hlen : table.length < maxTrackedRequests)
+    (hmax : ¬ maxPayloadBytes < payloadLen (.admit c s op f16 ah))
+    (hcap : ¬ capacity < st.used + (40 + payloadLen (.admit c s op f16 ah)))
+    (hpay : payloadError f (.admit c s op f16 ah) = none)
+    (hseq : st.nextSeq < u64Max) :
+    compactAux capacity sourceTable [⟨e, f, .admit c s op f16 ah⟩]
+        st table kept =
+      .ok { st := { bytes := writeRecord st.bytes
+                        (encodeRecord st.nextSeq e f (.admit c s op f16 ah)) st.used
+                    used := st.used + (40 + payloadLen (.admit c s op f16 ah))
+                    nextSeq := st.nextSeq + 1 }
+            table := table ++ [newAdmitEntry (mkReqId c s) op ah]
+            kept := kept ++ [⟨e, f, .admit c s op f16 ah⟩] } := by
+  have htrue : tracksPayload sourceTable (.admit c s op f16 ah) = true := by
+    cases h : findRq sourceTable (mkReqId c s) with
+    | none => exact absurd h hfind
+    | some x =>
+        simp [tracksPayload, payloadReqId, h]
+  have hstep : compactStep capacity sourceTable ⟨st, table, kept⟩
+      ⟨e, f, .admit c s op f16 ah⟩ =
+      .ok { st := { bytes := writeRecord st.bytes
+                        (encodeRecord st.nextSeq e f (.admit c s op f16 ah)) st.used
+                    used := st.used + (40 + payloadLen (.admit c s op f16 ah))
+                    nextSeq := st.nextSeq + 1 }
+            table := table ++ [newAdmitEntry (mkReqId c s) op ah]
+            kept := kept ++ [⟨e, f, .admit c s op f16 ah⟩] } := by
+    rw [compactStep_tracked capacity sourceTable ⟨st, table, kept⟩
+      ⟨e, f, .admit c s op f16 ah⟩ htrue]
+    exact compactTracked_ok_spec capacity ⟨st, table, kept⟩
+      ⟨e, f, .admit c s op f16 ah⟩
+      (table ++ [newAdmitEntry (mkReqId c s) op ah])
+      hmax hcap hpay hseq
+      (applyRqRecord_admit_new table e f c s op f16 ah hfind0 hlen)
+  rw [compactAux_cons_ok capacity sourceTable
+    ⟨e, f, .admit c s op f16 ah⟩ [] st table kept _ hstep]
+  simp [compactAux]
+
+theorem appendCap_preserves_hdr (capacity : Nat) (st : WriterState)
+    (epoch flags : Nat) (p : RecPayload) (seq : Nat) (st' : WriterState)
+    (hdr : SegmentHeader)
+    (hparse : parseHeader segmentHeaderCrcOk st.bytes = .ok hdr)
+    (hbytesLen : st.bytes.length = capacity)
+    (hused32 : segmentHeaderBytes ≤ st.used)
+    (husedLen : st.used ≤ st.bytes.length)
+    (happ : appendModelCap capacity st epoch flags p = .ok seq st') :
+    parseHeader segmentHeaderCrcOk st'.bytes = .ok hdr /\
+    st'.bytes.length = capacity /\
+    segmentHeaderBytes ≤ st'.used /\
+    st'.used ≤ st'.bytes.length := by
+  unfold appendModelCap at happ
+  split at happ
+  · cases happ
+  · split at happ
+    · cases happ
+    · split at happ
+      · cases happ
+      · split at happ
+        · injection happ with hseqEq hstEq
+          subst hstEq
+          have hdr32 : segmentHeaderBytes = 32 := rfl
+          let rec0 : List Nat :=
+            encodeRecord st.nextSeq epoch flags p
+          have hrecLen : rec0.length = 40 + payloadLen p := encode_length _ _ _ p
+          have hcapLe : st.used + (40 + payloadLen p) ≤ capacity := by omega
+          have hwlen : st.used + rec0.length ≤ st.bytes.length := by
+            rw [hrecLen, hbytesLen]; exact hcapLe
+          have hlenPres : (writeRecord st.bytes rec0 st.used).length
+              = st.bytes.length := writeRecord_length _ _ _ hwlen
+          have hlenW : (writeRecord st.bytes rec0 st.used).length = capacity := by
+            rw [hlenPres, hbytesLen]
+          have htake32 : (writeRecord st.bytes rec0 st.used).take segmentHeaderBytes
+              = st.bytes.take segmentHeaderBytes := by
+            unfold writeRecord
+            have hlenTake : segmentHeaderBytes
+                ≤ (st.bytes.take st.used).length := by
+              rw [List.length_take]; omega
+            rw [List.take_append_of_le_length hlenTake, List.take_take,
+              Nat.min_eq_left hused32]
+          have hbyte : ∀ i, i < segmentHeaderBytes →
+              byteAt (writeRecord st.bytes rec0 st.used) i = byteAt st.bytes i := by
+            intro i hi
+            unfold byteAt
+            simp only [List.getD_eq_getElem?_getD]
+            have h1 : (writeRecord st.bytes rec0 st.used)[i]? =
+                ((writeRecord st.bytes rec0 st.used).take segmentHeaderBytes)[i]? := by
+              rw [List.getElem?_take]; simp [hi]
+            have h2 : st.bytes[i]? = (st.bytes.take segmentHeaderBytes)[i]? := by
+              rw [List.getElem?_take]; simp [hi]
+            rw [h1, h2, htake32]
+          have hr16 : ∀ i, i + 2 ≤ segmentHeaderBytes →
+              readU16 (writeRecord st.bytes rec0 st.used) i = readU16 st.bytes i := by
+            intro i hi
+            unfold readU16
+            rw [hbyte i (by omega), hbyte (i + 1) (by omega)]
+          have hr32 : ∀ i, i + 4 ≤ segmentHeaderBytes →
+              readU32 (writeRecord st.bytes rec0 st.used) i = readU32 st.bytes i := by
+            intro i hi
+            unfold readU32
+            rw [hbyte i (by omega), hbyte (i + 1) (by omega),
+              hbyte (i + 2) (by omega), hbyte (i + 3) (by omega)]
+          have hr64 : ∀ i, i + 8 ≤ segmentHeaderBytes →
+              readU64 (writeRecord st.bytes rec0 st.used) i = readU64 st.bytes i := by
+            intro i hi
+            unfold readU64
+            rw [hr32 i (by omega), hr32 (i + 4) (by omega)]
+          have hlenS : ¬ st.bytes.length < segmentHeaderBytes := by
+            intro hlt
+            rw [parseHeader_short segmentHeaderCrcOk st.bytes hlt] at hparse
+            cases hparse
+          have hmS : readU32 st.bytes 0 = segmentMagic := by
+            by_cases h : readU32 st.bytes 0 = segmentMagic
+            · exact h
+            · rw [parseHeader_badMagic segmentHeaderCrcOk st.bytes hlenS h] at hparse
+              cases hparse
+          have hvS : readU16 st.bytes 4 = segmentVersion := by
+            by_cases h : readU16 st.bytes 4 = segmentVersion
+            · exact h
+            · rw [parseHeader_badVersion segmentHeaderCrcOk st.bytes hlenS hmS h] at hparse
+              cases hparse
+          have hhS : readU16 st.bytes 6 = segmentHeaderBytes := by
+            by_cases h : readU16 st.bytes 6 = segmentHeaderBytes
+            · exact h
+            · rw [parseHeader_badHeaderLen segmentHeaderCrcOk st.bytes hlenS hmS hvS h]
+                at hparse
+              cases hparse
+          have hcS : segmentHeaderCrcOk (st.bytes.take segmentHeaderBytes) = true := by
+            cases hc : segmentHeaderCrcOk (st.bytes.take segmentHeaderBytes) with
+            | false =>
+                rw [parseHeader_badCrc segmentHeaderCrcOk st.bytes hlenS hmS hvS hhS hc]
+                  at hparse
+                cases hparse
+            | true => rfl
+          have hbigS : ¬ readU32 st.bytes 24 < segmentHeaderBytes := by
+            intro hsmall
+            rw [parseHeader_badSegmentBytes segmentHeaderCrcOk st.bytes hlenS hmS hvS
+              hhS hcS hsmall] at hparse
+            cases hparse
+          have hS := parseHeader_ok segmentHeaderCrcOk st.bytes hlenS hmS hvS hhS hcS hbigS
+          rw [hS] at hparse
+          have hdrEq : (⟨readU64 st.bytes 8, readU32 st.bytes 16,
+              readU32 st.bytes 24⟩ : SegmentHeader) = hdr := by
+            injection hparse
+          have hlenWnot : ¬ (writeRecord st.bytes rec0 st.used).length
+              < segmentHeaderBytes := by
+            rw [hlenW]
+            rw [hbytesLen] at husedLen
+            omega
+          have hmW : readU32 (writeRecord st.bytes rec0 st.used) 0 = segmentMagic := by
+            rw [hr32 0 (by omega), hmS]
+          have hvW : readU16 (writeRecord st.bytes rec0 st.used) 4 = segmentVersion := by
+            rw [hr16 4 (by omega), hvS]
+          have hhW : readU16 (writeRecord st.bytes rec0 st.used) 6 = segmentHeaderBytes := by
+            rw [hr16 6 (by omega), hhS]
+          have hcW : segmentHeaderCrcOk
+              ((writeRecord st.bytes rec0 st.used).take segmentHeaderBytes) = true := by
+            rw [htake32]; exact hcS
+          have hbigW : ¬ readU32 (writeRecord st.bytes rec0 st.used) 24
+              < segmentHeaderBytes := by
+            rw [hr32 24 (by omega)]; exact hbigS
+          have hWtuple := parseHeader_ok segmentHeaderCrcOk
+            (writeRecord st.bytes rec0 st.used) hlenWnot hmW hvW hhW hcW hbigW
+          refine ⟨?_, hlenW, ?_, ?_⟩
+          · rw [hWtuple]
+            rw [hr64 8 (by omega), hr32 16 (by omega), hr32 24 (by omega)]
+            rw [hdrEq]
+          · change segmentHeaderBytes ≤ st.used + (40 + payloadLen p)
+            omega
+          · change st.used + (40 + payloadLen p) ≤
+              (writeRecord st.bytes rec0 st.used).length
+            rw [hlenW]
+            exact hcapLe
+        · cases happ
+
+theorem compactStep_hdr_invariant (capacity : Nat) (table : RqTable)
+    (acc acc' : CompactAuxOut) (r : RawRec) (hdr : SegmentHeader)
+    (hparse : parseHeader segmentHeaderCrcOk acc.st.bytes = .ok hdr)
+    (hbytesLen : acc.st.bytes.length = capacity)
+    (hused32 : segmentHeaderBytes ≤ acc.st.used)
+    (husedLen : acc.st.used ≤ acc.st.bytes.length)
+    (hstep : compactStep capacity table acc r = .ok acc') :
+    parseHeader segmentHeaderCrcOk acc'.st.bytes = .ok hdr /\
+    acc'.st.bytes.length = capacity /\
+    segmentHeaderBytes ≤ acc'.st.used /\
+    acc'.st.used ≤ acc'.st.bytes.length := by
+  cases r with
+  | mk e f p =>
+      have htracked : ∀ acc'' : CompactAuxOut,
+          compactTracked capacity acc ⟨e, f, p⟩ = .ok acc'' →
+          parseHeader segmentHeaderCrcOk acc''.st.bytes = .ok hdr ∧
+          acc''.st.bytes.length = capacity ∧
+          segmentHeaderBytes ≤ acc''.st.used ∧
+          acc''.st.used ≤ acc''.st.bytes.length := by
+        intro acc'' hst
+        unfold compactTracked at hst
+        cases happ : appendModelCap capacity acc.st e f p with
+        | err er stx =>
+            rw [happ] at hst
+            cases hst
+        | ok seq stx =>
+            rw [happ] at hst
+            dsimp only at hst
+            cases hap : applyRqRecord acc.table e f p with
+            | error er =>
+                rw [hap] at hst
+                cases hst
+            | ok t' =>
+                rw [hap] at hst
+                injection hst with hacc
+                rw [← hacc]
+                exact appendCap_preserves_hdr capacity acc.st e f p seq stx
+                  hdr hparse hbytesLen hused32 husedLen happ
+      cases p with
+      | «instance» p n =>
+          have hEq : acc = acc' := by
+            rw [compactStep_untracked capacity table acc
+              ⟨e, f, .instance p n⟩
+              (tracksPayload_instance_ack table p n 0).1] at hstep
+            injection hstep
+          rw [← hEq]
+          exact ⟨hparse, hbytesLen, hused32, husedLen⟩
+      | ack c n =>
+          have hEq : acc = acc' := by
+            rw [compactStep_untracked capacity table acc
+              ⟨e, f, .ack c n⟩
+              (tracksPayload_instance_ack table 0 n c).2] at hstep
+            injection hstep
+          rw [← hEq]
+          exact ⟨hparse, hbytesLen, hused32, husedLen⟩
+      | admit c s op f16 ah =>
+          by_cases ht : tracksPayload table (.admit c s op f16 ah) = true
+          · rw [compactStep_tracked capacity table acc ⟨e, f, .admit c s op f16 ah⟩ ht]
+              at hstep
+            exact htracked acc' hstep
+          · have hfalse : tracksPayload table (.admit c s op f16 ah) = false := by
+              cases h : tracksPayload table (.admit c s op f16 ah) <;> simp_all
+            have hEq : acc = acc' := by
+              rw [compactStep_untracked capacity table acc
+                ⟨e, f, .admit c s op f16 ah⟩ hfalse] at hstep
+              injection hstep
+            rw [← hEq]
+            exact ⟨hparse, hbytesLen, hused32, husedLen⟩
+      | effect c s eh d =>
+          by_cases ht : tracksPayload table (.effect c s eh d) = true
+          · rw [compactStep_tracked capacity table acc ⟨e, f, .effect c s eh d⟩ ht]
+              at hstep
+            exact htracked acc' hstep
+          · have hfalse : tracksPayload table (.effect c s eh d) = false := by
+              cases h : tracksPayload table (.effect c s eh d) <;> simp_all
+            have hEq : acc = acc' := by
+              rw [compactStep_untracked capacity table acc
+                ⟨e, f, .effect c s eh d⟩ hfalse] at hstep
+              injection hstep
+            rw [← hEq]
+            exact ⟨hparse, hbytesLen, hused32, husedLen⟩
+      | result c s stt rh d =>
+          by_cases ht : tracksPayload table (.result c s stt rh d) = true
+          · rw [compactStep_tracked capacity table acc
+              ⟨e, f, .result c s stt rh d⟩ ht] at hstep
+            exact htracked acc' hstep
+          · have hfalse : tracksPayload table (.result c s stt rh d) = false := by
+              cases h : tracksPayload table (.result c s stt rh d) <;> simp_all
+            have hEq : acc = acc' := by
+              rw [compactStep_untracked capacity table acc
+                ⟨e, f, .result c s stt rh d⟩ hfalse] at hstep
+              injection hstep
+            rw [← hEq]
+            exact ⟨hparse, hbytesLen, hused32, husedLen⟩
+
+theorem compactAux_parseHeader (capacity : Nat) (sourceTable : RqTable)
+    (recs : List RawRec) (st : WriterState) (table : RqTable)
+    (kept : List RawRec) (acc : CompactAuxOut) (hdr : SegmentHeader)
+    (hparse : parseHeader segmentHeaderCrcOk st.bytes = .ok hdr)
+    (hbytesLen : st.bytes.length = capacity)
+    (hused32 : segmentHeaderBytes ≤ st.used)
+    (husedLen : st.used ≤ st.bytes.length)
+    (hscan : compactAux capacity sourceTable recs st table kept = .ok acc) :
+    parseHeader segmentHeaderCrcOk acc.st.bytes = .ok hdr /\
+    acc.st.bytes.length = capacity /\
+    segmentHeaderBytes ≤ acc.st.used /\
+    acc.st.used ≤ acc.st.bytes.length := by
+  induction recs generalizing st table kept acc with
+  | nil =>
+      simp only [compactAux, Except.ok.injEq] at hscan
+      subst hscan
+      exact ⟨hparse, hbytesLen, hused32, husedLen⟩
+  | cons r rest ih =>
+      cases hs : compactStep capacity sourceTable ⟨st, table, kept⟩ r with
+      | error e =>
+          have hErr : compactAux capacity sourceTable (r :: rest) st table kept
+              = .error e :=
+            compactAux_cons_err capacity sourceTable r rest st table kept e hs
+          rw [hErr] at hscan
+          cases hscan
+      | ok acc' =>
+          have hstepInv := compactStep_hdr_invariant capacity sourceTable
+            ⟨st, table, kept⟩ acc' r hdr hparse hbytesLen hused32 husedLen hs
+          have hscan' : compactAux capacity sourceTable rest acc'.st acc'.table
+              acc'.kept = .ok acc := by
+            rw [compactAux_cons_ok capacity sourceTable r rest st table kept acc' hs]
+              at hscan
+            exact hscan
+          exact ih acc'.st acc'.table acc'.kept acc hstepInv.1 hstepInv.2.1
+            hstepInv.2.2.1 hstepInv.2.2.2 hscan'
+
+theorem compactAckStep_skips (capacity sourceEpoch cookie nextSeq : Nat)
+    (st : WriterState) (kept : List RawRec)
+    (h : cookie = 0 ∨ nextSeq = 1) :
+    compactAckStep capacity sourceEpoch (st, kept) (cookie, nextSeq)
+      = .ok (st, kept) := by
+  cases h with
+  | inl hc =>
+      unfold compactAckStep
+      simp [hc]
+  | inr hn =>
+      unfold compactAckStep
+      simp [hn]
+
+theorem compactAckStep_write_fields (capacity sourceEpoch cookie nextSeq : Nat)
+    (st : WriterState) (kept : List RawRec) (seq : Nat) (st' : WriterState)
+    (hcond : cookie ≠ 0 ∧ nextSeq > 1)
+    (happ : appendModelCap capacity st sourceEpoch 0 (.ack cookie nextSeq)
+      = .ok seq st') :
+    compactAckStep capacity sourceEpoch (st, kept) (cookie, nextSeq)
+      = .ok (st', kept ++ [compactAckRec sourceEpoch cookie nextSeq]) := by
+  unfold compactAckStep
+  simp [hcond, happ]
+
+theorem compactAckStep_append_err (capacity sourceEpoch cookie nextSeq : Nat)
+    (st : WriterState) (kept : List RawRec) (err : AppendError)
+    (st' : WriterState) (hcond : cookie ≠ 0 ∧ nextSeq > 1)
+    (happ : appendModelCap capacity st sourceEpoch 0 (.ack cookie nextSeq)
+      = .err err st') :
+    compactAckStep capacity sourceEpoch (st, kept) (cookie, nextSeq)
+      = .error (.wal err) := by
+  unfold compactAckStep
+  simp [hcond, happ]
+
+theorem compactAckScan_kept_prefix (capacity sourceEpoch : Nat) (acks : AckList)
+    (st st' : WriterState) (kept kept' : List RawRec)
+    (h : compactAckScan capacity sourceEpoch acks st kept = .ok (st', kept')) :
+    ∃ tail, kept' = kept ++ tail := by
+  induction acks generalizing st kept with
+  | nil =>
+      simp only [compactAckScan, Except.ok.injEq, Prod.mk.injEq] at h
+      obtain ⟨_, hkept⟩ := h
+      exact ⟨[], by rw [hkept]; simp⟩
+  | cons entry rest ih =>
+      obtain ⟨cookie, nextSeq⟩ := entry
+      cases hs : compactAckStep capacity sourceEpoch (st, kept) (cookie, nextSeq) with
+      | error e =>
+          have hErr : compactAckScan capacity sourceEpoch ((cookie, nextSeq) :: rest)
+              st kept = .error e := by
+            simp [compactAckScan, hs]
+          rw [hErr] at h
+          cases h
+      | ok pair =>
+          obtain ⟨st1, kept1⟩ := pair
+          have hRest : compactAckScan capacity sourceEpoch rest st1 kept1
+              = .ok (st', kept') := by
+            simp [compactAckScan, hs] at h
+            exact h
+          have hmid : ∃ mid, kept1 = kept ++ mid := by
+            unfold compactAckStep at hs
+            dsimp only at hs
+            split at hs
+            · rename_i hcond
+              cases happ : appendModelCap capacity st sourceEpoch 0
+                  (.ack cookie nextSeq) with
+              | err e stx =>
+                  rw [happ] at hs
+                  cases hs
+              | ok seq stx =>
+                  rw [happ] at hs
+                  dsimp only at hs
+                  simp only [Except.ok.injEq, Prod.mk.injEq] at hs
+                  obtain ⟨_, hkept⟩ := hs
+                  exact ⟨[compactAckRec sourceEpoch cookie nextSeq], by rw [hkept]⟩
+            · rename_i hcond
+              simp only [Except.ok.injEq, Prod.mk.injEq] at hs
+              obtain ⟨_, hkept⟩ := hs
+              exact ⟨[], by rw [hkept]; simp⟩
+          obtain ⟨mid, hmid'⟩ := hmid
+          obtain ⟨tail, htail⟩ := ih st1 kept1 hRest
+          exact ⟨mid ++ tail, by rw [htail, hmid', List.append_assoc]⟩
+
+theorem compactAckScan_parseHeader (capacity sourceEpoch : Nat) (acks : AckList)
+    (st st' : WriterState) (kept kept' : List RawRec) (hdr : SegmentHeader)
+    (hparse : parseHeader segmentHeaderCrcOk st.bytes = .ok hdr)
+    (hbytesLen : st.bytes.length = capacity)
+    (hused32 : segmentHeaderBytes ≤ st.used)
+    (husedLen : st.used ≤ st.bytes.length)
+    (h : compactAckScan capacity sourceEpoch acks st kept = .ok (st', kept')) :
+    parseHeader segmentHeaderCrcOk st'.bytes = .ok hdr /\
+    st'.bytes.length = capacity /\
+    segmentHeaderBytes ≤ st'.used /\
+    st'.used ≤ st'.bytes.length := by
+  induction acks generalizing st kept with
+  | nil =>
+      simp only [compactAckScan, Except.ok.injEq, Prod.mk.injEq] at h
+      obtain ⟨hst, _⟩ := h
+      rw [← hst]
+      exact ⟨hparse, hbytesLen, hused32, husedLen⟩
+  | cons entry rest ih =>
+      obtain ⟨cookie, nextSeq⟩ := entry
+      cases hs : compactAckStep capacity sourceEpoch (st, kept) (cookie, nextSeq) with
+      | error e =>
+          have hErr : compactAckScan capacity sourceEpoch ((cookie, nextSeq) :: rest)
+              st kept = .error e := by
+            simp [compactAckScan, hs]
+          rw [hErr] at h
+          cases h
+      | ok pair =>
+          obtain ⟨st1, kept1⟩ := pair
+          have hRest : compactAckScan capacity sourceEpoch rest st1 kept1
+              = .ok (st', kept') := by
+            simp [compactAckScan, hs] at h
+            exact h
+          have hinv : parseHeader segmentHeaderCrcOk st1.bytes = .ok hdr ∧
+              st1.bytes.length = capacity ∧
+              segmentHeaderBytes ≤ st1.used ∧
+              st1.used ≤ st1.bytes.length := by
+            unfold compactAckStep at hs
+            dsimp only at hs
+            split at hs
+            · rename_i hcond
+              cases happ : appendModelCap capacity st sourceEpoch 0 (.ack cookie nextSeq) with
+              | err err stx =>
+                  rw [happ] at hs
+                  cases hs
+              | ok seq stx =>
+                  rw [happ] at hs
+                  dsimp only at hs
+                  injection hs with hpair
+                  injection hpair with hst1 _
+                  rw [← hst1]
+                  exact appendCap_preserves_hdr capacity st sourceEpoch 0
+                    (.ack cookie nextSeq) seq stx hdr hparse hbytesLen hused32
+                    husedLen happ
+            · rename_i hcond
+              simp only [Except.ok.injEq, Prod.mk.injEq] at hs
+              obtain ⟨hst1, _⟩ := hs
+              rw [← hst1]
+              exact ⟨hparse, hbytesLen, hused32, husedLen⟩
+          exact ih st1 kept1 hinv.1 hinv.2.1 hinv.2.2.1 hinv.2.2.2 hRest
+
+theorem compactLogModel_ok_fields
+    (source : RqLog) (sourceHeader : SegmentHeader) (targetBytes : List Nat)
+    (newLog : RqLog) (acc : CompactAuxOut) (stF : WriterState)
+    (keptF : List RawRec)
+    (hcreate : createLogModel targetBytes
+        { serviceName := sourceHeader.serviceName
+          instanceEpoch := source.epoch
+          segmentBytes := targetBytes.length } source.epoch = .ok newLog)
+    (hscan : compactAux targetBytes.length source.table source.recs
+        newLog.st newLog.table [] = .ok acc)
+    (hacks : compactAckScan targetBytes.length source.epoch source.acks
+        acc.st acc.kept = .ok (stF, keptF)) :
+    ∃ log,
+      compactLogModel source sourceHeader targetBytes = .ok log /\
+      log.capacity = targetBytes.length /\
+      log.st = stF /\
+      log.epoch = source.epoch /\
+      log.table = acc.table /\
+      log.acks = source.acks /\
+      log.recs = newLog.recs ++ keptF := by
+  refine ⟨{ capacity := targetBytes.length, st := stF,
+            epoch := source.epoch, table := acc.table,
+            acks := source.acks, recs := newLog.recs ++ keptF },
+    ?_, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  unfold compactLogModel
+  dsimp only
+  rw [hcreate]
+  dsimp only
+  rw [hscan]
+  dsimp only
+  rw [hacks]
+
+theorem compactLogModel_success_fields (source : RqLog)
+    (sourceHeader : SegmentHeader) (targetBytes : List Nat) (log : RqLog)
+    (h : compactLogModel source sourceHeader targetBytes = .ok log) :
+    log.acks = source.acks ∧ log.epoch = source.epoch ∧
+    log.capacity = targetBytes.length := by
+  unfold compactLogModel at h
+  dsimp only at h
+  cases hc : createLogModel targetBytes
+      { serviceName := sourceHeader.serviceName,
+        instanceEpoch := source.epoch,
+        segmentBytes := targetBytes.length } source.epoch with
+  | error e =>
+      rw [hc] at h
+      cases h
+  | ok newLog =>
+      rw [hc] at h
+      dsimp only at h
+      cases hs : compactAux targetBytes.length source.table source.recs
+          newLog.st newLog.table [] with
+      | error e =>
+          rw [hs] at h
+          cases h
+      | ok acc =>
+          rw [hs] at h
+          dsimp only at h
+          cases ha : compactAckScan targetBytes.length source.epoch source.acks
+              acc.st acc.kept with
+          | error e =>
+              rw [ha] at h
+              cases h
+          | ok pair =>
+              obtain ⟨stx, keptx⟩ := pair
+              rw [ha] at h
+              injection h with hlog
+              subst hlog
+              exact ⟨rfl, rfl, rfl⟩
+
+theorem compactLogModel_compactAux_err
+    (source : RqLog) (sourceHeader : SegmentHeader) (targetBytes : List Nat)
+    (newLog : RqLog) (e : LogErr)
+    (hcreate : createLogModel targetBytes
+        { serviceName := sourceHeader.serviceName
+          instanceEpoch := source.epoch
+          segmentBytes := targetBytes.length } source.epoch = .ok newLog)
+    (hscan : compactAux targetBytes.length source.table source.recs
+        newLog.st newLog.table [] = .error e) :
+    compactLogModel source sourceHeader targetBytes = .error e := by
+  unfold compactLogModel
+  dsimp only
+  rw [hcreate]
+  dsimp only
+  rw [hscan]
+
+theorem compactLogModel_ack_err
+    (source : RqLog) (sourceHeader : SegmentHeader) (targetBytes : List Nat)
+    (newLog : RqLog) (acc : CompactAuxOut) (e : LogErr)
+    (hcreate : createLogModel targetBytes
+        { serviceName := sourceHeader.serviceName
+          instanceEpoch := source.epoch
+          segmentBytes := targetBytes.length } source.epoch = .ok newLog)
+    (hscan : compactAux targetBytes.length source.table source.recs
+        newLog.st newLog.table [] = .ok acc)
+    (hacks : compactAckScan targetBytes.length source.epoch source.acks
+        acc.st acc.kept = .error e) :
+    compactLogModel source sourceHeader targetBytes = .error e := by
+  unfold compactLogModel
+  dsimp only
+  rw [hcreate]
+  dsimp only
+  rw [hscan]
+  dsimp only
+  rw [hacks]
+
+theorem compactLogModel_small_target
+    (source : RqLog) (sourceHeader : SegmentHeader) (targetBytes : List Nat)
+    (hlt : targetBytes.length < 84) :
+    (targetBytes.length < segmentHeaderBytes ∧
+      compactLogModel source sourceHeader targetBytes = .error (.wal .badHeader)) ∨
+    (segmentHeaderBytes ≤ targetBytes.length ∧
+      compactLogModel source sourceHeader targetBytes = .error (.wal .full)) := by
+  let header : SegmentHeader :=
+    { serviceName := sourceHeader.serviceName
+      instanceEpoch := source.epoch
+      segmentBytes := targetBytes.length }
+  by_cases h32 : targetBytes.length < segmentHeaderBytes
+  · left
+    refine ⟨h32, ?_⟩
+    unfold compactLogModel
+    dsimp only
+    have hbad : header.segmentBytes < segmentHeaderBytes ∨
+        targetBytes.length < header.segmentBytes := by
+      left
+      simp [header, h32]
+    rw [createLogModel_badCapacity targetBytes header source.epoch hbad]
+  · right
+    refine ⟨by omega, ?_⟩
+    unfold compactLogModel
+    dsimp only
+    have hmin : segmentHeaderBytes ≤ header.segmentBytes := by
+      simp [header]
+      omega
+    have hlen : header.segmentBytes ≤ targetBytes.length := by
+      simp [header]
+    have hfull : header.segmentBytes < 84 := by
+      simp [header]
+      omega
+    obtain ⟨hcreate, _⟩ := createLogModel_full targetBytes header source.epoch
+      hmin hlen hfull
+    rw [hcreate]
+
+theorem compactLogModel_header
+    (source : RqLog) (sourceHeader : SegmentHeader) (targetBytes : List Nat)
+    (hs : sourceHeader.serviceName < 2 ^ 64)
+    (he : source.epoch < 2 ^ 32)
+    (hb : targetBytes.length < 2 ^ 32)
+    (hcap84 : 84 ≤ targetBytes.length)
+    (log : RqLog)
+    (hlog : compactLogModel source sourceHeader targetBytes = .ok log) :
+    parseHeader segmentHeaderCrcOk log.st.bytes =
+      .ok { serviceName := sourceHeader.serviceName,
+            instanceEpoch := source.epoch,
+            segmentBytes := targetBytes.length } := by
+  let hdr : SegmentHeader :=
+    { serviceName := sourceHeader.serviceName
+      instanceEpoch := source.epoch
+      segmentBytes := targetBytes.length }
+  have hmin : segmentHeaderBytes ≤ hdr.segmentBytes := by
+    simp only [hdr, segmentHeaderBytes]
+    omega
+  have hlenT : targetBytes.length = hdr.segmentBytes := rfl
+  obtain ⟨newLog, hcreate, hcapNew, hepNew, htblNew, hacksNew, hrecsNew,
+    husedNew, hnextNew, hbytesNew, hparseNew, hopenNew⟩ :=
+    createLogModel_ok targetBytes hdr source.epoch hs he hb he hlenT hcap84
+  have hbytesLen0 : newLog.st.bytes.length = targetBytes.length := by
+    have hhdrEq : ({ hdr with instanceEpoch := source.epoch } : SegmentHeader) = hdr := by
+      simp [hdr]
+    rw [hbytesNew, hhdrEq, List.length_append, encodeSegmentHeader_length,
+      List.length_append]
+    have hrec : (encodeRecord 1 source.epoch 0 (.instance 0 1)).length = 52 := by
+      rw [encode_length]
+      simp [payloadLen]
+    rw [hrec, List.length_replicate]
+    simp only [hdr]
+    omega
+  have hparseNew' : parseHeader segmentHeaderCrcOk newLog.st.bytes = .ok hdr := by
+    have hhdrEq : ({ hdr with instanceEpoch := source.epoch } : SegmentHeader) = hdr := by
+      simp [hdr]
+    rw [← hhdrEq]
+    exact hparseNew
+  have hused32New : segmentHeaderBytes ≤ newLog.st.used := by
+    rw [husedNew]
+    decide
+  have husedLenNew : newLog.st.used ≤ newLog.st.bytes.length := by
+    rw [husedNew, hbytesLen0]
+    omega
+  unfold compactLogModel at hlog
+  dsimp only at hlog
+  rw [hcreate] at hlog
+  dsimp only at hlog
+  cases hscan : compactAux targetBytes.length source.table source.recs
+      newLog.st newLog.table [] with
+  | error e =>
+      rw [hscan] at hlog
+      cases hlog
+  | ok acc =>
+      rw [hscan] at hlog
+      dsimp only at hlog
+      cases hacks : compactAckScan targetBytes.length source.epoch source.acks
+          acc.st acc.kept with
+      | error e =>
+          rw [hacks] at hlog
+          cases hlog
+      | ok pair =>
+          obtain ⟨stF, keptF⟩ := pair
+          rw [hacks] at hlog
+          injection hlog with hlogEq
+          have hinvAcc := compactAux_parseHeader targetBytes.length source.table
+            source.recs newLog.st newLog.table [] acc hdr hparseNew' hbytesLen0
+            hused32New husedLenNew hscan
+          have hinvFinal := compactAckScan_parseHeader targetBytes.length source.epoch
+            source.acks acc.st stF acc.kept keptF hdr hinvAcc.1 hinvAcc.2.1
+            hinvAcc.2.2.1 hinvAcc.2.2.2 hacks
+          rw [← hlogEq]
+          exact hinvFinal.1
+
+theorem compactAux_append_failure (capacity : Nat) (sourceTable : RqTable)
+    (r : RawRec) (rest : List RawRec) (st : WriterState) (table : RqTable)
+    (kept : List RawRec) (err : AppendError) (stx : WriterState)
+    (ht : tracksPayload sourceTable r.payload = true)
+    (happ : appendModelCap capacity st r.epoch r.flags r.payload
+      = .err err stx) :
+    compactAux capacity sourceTable (r :: rest) st table kept
+      = .error (.wal err) := by
+  apply compactAux_cons_err
+  rw [compactStep_tracked capacity sourceTable ⟨st, table, kept⟩ r ht]
+  exact compactTracked_append_err capacity ⟨st, table, kept⟩ r err stx happ
+
+theorem compactAckScan_empty_tracks_ack_example
+    (capacity sourceEpoch cookie nextSeq : Nat)
+    (st : WriterState) (kept : List RawRec) (seq : Nat) (st' : WriterState)
+    (hcond : cookie ≠ 0 ∧ nextSeq > 1)
+    (happ : appendModelCap capacity st sourceEpoch 0 (.ack cookie nextSeq)
+      = .ok seq st') :
+    compactAckScan capacity sourceEpoch [(0, 4), (cookie, nextSeq), (14, 1)]
+        st kept
+      = .ok (st', kept ++ [compactAckRec sourceEpoch cookie nextSeq]) := by
+  unfold compactAckScan
+  rw [compactAckStep_skips capacity sourceEpoch 0 4 st kept (Or.inl rfl)]
+  dsimp only
+  unfold compactAckScan
+  rw [compactAckStep_write_fields capacity sourceEpoch cookie nextSeq st kept
+    seq st' hcond happ]
+  dsimp only
+  unfold compactAckScan
+  rw [compactAckStep_skips capacity sourceEpoch 14 1 st'
+    (kept ++ [compactAckRec sourceEpoch cookie nextSeq]) (Or.inr rfl)]
+  dsimp only
+  rfl
+
+theorem compactAux_result_flags_example (capacity : Nat) (sourceTable : RqTable)
+    (st : WriterState) (table : RqTable) (kept : List RawRec)
+    (epoch cookie seq status resultHash : Nat) (data : List Nat)
+    (e : RqEntry) (seqOut : Nat) (st' : WriterState)
+    (hfind : findRq sourceTable (mkReqId cookie seq) = some e)
+    (hfindT : findRq table (mkReqId cookie seq) = some e)
+    (happ : appendModelCap capacity st epoch 1
+        (.result cookie seq status resultHash data) = .ok seqOut st') :
+    compactAux capacity sourceTable
+        [⟨epoch, 1, .result cookie seq status resultHash data⟩] st table kept =
+      .ok { st := st',
+            table := updateRq table (mkReqId cookie seq) fun x =>
+              { x with state := .unknown status, resultEpoch := some epoch },
+            kept := kept ++ [⟨epoch, 1, .result cookie seq status resultHash data⟩] } ∧
+    (⟨epoch, 1, .result cookie seq status resultHash data⟩ : RawRec) ∈
+      (kept ++ [⟨epoch, 1, .result cookie seq status resultHash data⟩]) := by
+  have htrue : tracksPayload sourceTable
+      (.result cookie seq status resultHash data) = true := by
+    simp [tracksPayload, payloadReqId, hfind]
+  constructor
+  · exact compactAux_singleton_tracked_fields capacity sourceTable
+      ⟨epoch, 1, .result cookie seq status resultHash data⟩ st table kept seqOut st'
+      (updateRq table (mkReqId cookie seq) fun x =>
+        { x with state := .unknown status, resultEpoch := some epoch })
+      htrue happ
+      (applyRqRecord_result_flags1 table epoch cookie seq status resultHash data e hfindT)
+  · simp
+
+theorem compactAux_untracked_and_ack_dropped_example
+    (capacity : Nat) (sourceTable : RqTable) (st : WriterState)
+    (table : RqTable) (kept : List RawRec)
+    (e1 f1 e2 f2 c s op f16 ah ce fen : Nat)
+    (hfind : findRq sourceTable (mkReqId c s) = none) :
+    compactAux capacity sourceTable
+      [⟨e1, f1, .admit c s op f16 ah⟩,
+       ⟨e2, f2, .ack ce fen⟩,
+       ⟨e1, f1, .result c s 0 0 []⟩]
+      st table kept =
+    .ok { st := st, table := table, kept := kept } := by
+  rw [compactAux_skip_untracked_admit capacity sourceTable e1 f1 c s op f16 ah
+    [⟨e2, f2, .ack ce fen⟩, ⟨e1, f1, .result c s 0 0 []⟩] st table kept hfind]
+  rw [compactAux_skip_ack capacity sourceTable e2 f2 ce fen
+    [⟨e1, f1, .result c s 0 0 []⟩] st table kept]
+  apply compactAux_skip
+  apply compactStep_untracked
+  simp [tracksPayload, payloadReqId, hfind]
+
+theorem restoreModel_compact_reopen_watermark_retired_example :
+    restoreModel 5
+      ([⟨5, 0, .instance 0 1⟩,
+        ⟨2, 0, .admit 9 1 7 0 11⟩,
+        ⟨1, 0, .result 9 1 0 17 [3]⟩,
+        ⟨5, 0, .ack 9 2⟩] : List RawRec)
+      = .ok ([], [(9, 2)], 5) ∧
+    restoreModel 5 [⟨5, 0, .ack 9 2⟩] = .ok ([], [(9, 2)], 5) := by
+  constructor <;> decide
+
+theorem compactLogModel_insufficient_capacity_example
+    (source : RqLog) (sourceHeader : SegmentHeader) :
+    compactLogModel source sourceHeader (List.replicate 83 0)
+        = .error (.wal .full) ∧
+    compactLogModel source sourceHeader (List.replicate 31 0)
+        = .error (.wal .badHeader) := by
+  constructor
+  · have h := compactLogModel_small_target source sourceHeader
+      (List.replicate 83 0) (by simp)
+    rcases h with ⟨hbad, _⟩ | ⟨_, hfull⟩
+    · simp [segmentHeaderBytes] at hbad
+    · exact hfull
+  · have h := compactLogModel_small_target source sourceHeader
+      (List.replicate 31 0) (by simp)
+    rcases h with ⟨_, hbad⟩ | ⟨hge, _⟩
+    · exact hbad
+    · simp [segmentHeaderBytes] at hge
+
+theorem compactLogModel_source_unchanged
+    (source : RqLog) (sourceHeader : SegmentHeader) (targetBytes : List Nat)
+    (log : RqLog)
+    (h : compactLogModel source sourceHeader targetBytes = .ok log) :
+    log.acks = source.acks ∧ log.epoch = source.epoch ∧
+    log.capacity = targetBytes.length ∧
+    source.capacity = source.capacity ∧ source.st = source.st ∧
+    source.epoch = source.epoch ∧ source.table = source.table ∧
+    source.acks = source.acks ∧ source.recs = source.recs := by
+  obtain ⟨hacks, hep, hcap⟩ := compactLogModel_success_fields source sourceHeader
+    targetBytes log h
+  exact ⟨hacks, hep, hcap, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
 end RecoveryWAL
 end Formal

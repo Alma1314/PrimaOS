@@ -99,7 +99,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（418）
+## report（419）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -521,6 +521,7 @@
 | [DG-5 WAL 波次38：RequestLog 实时请求 API 状态机](../superpowers/reports/2026-12-17-lean-wal-wave38.md) | current | `docs/superpowers/reports/2026-12-17-lean-wal-wave38.md` |
 | [DG-5 WAL 波次39：RequestLog open/create/attach 生命周期](../superpowers/reports/2026-12-17-lean-wal-wave39.md) | current | `docs/superpowers/reports/2026-12-17-lean-wal-wave39.md` |
 | [DG-5 WAL 波次40：acknowledge 确认水位生命周期](../superpowers/reports/2026-12-17-lean-wal-wave40.md) | current | `docs/superpowers/reports/2026-12-17-lean-wal-wave40.md` |
+| [DG-5 WAL 波次41：RequestLog compact_into 段压实生命周期](../superpowers/reports/2026-12-17-lean-wal-wave41.md) | current | `docs/superpowers/reports/2026-12-17-lean-wal-wave41.md` |
 
 ## spec（4）
 

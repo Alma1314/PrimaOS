@@ -2308,3 +2308,161 @@ def w40SeqLog : Formal.RecoveryWAL.RqLog :=
   | .ok (t, acks, prev) => some (t.length, acks, prev)
   | .error _ => none)
 #eval ((w40A1.recs.reverse.head?).map fun r => (r.epoch, r.flags, r.payload))
+
+/-! #### Wave 41 axiom audit -/
+#print axioms Formal.RecoveryWAL.payloadReqId_admit_effect_result
+#print axioms Formal.RecoveryWAL.tracksPayload_instance_ack
+#print axioms Formal.RecoveryWAL.compactStep_untracked
+#print axioms Formal.RecoveryWAL.compactStep_tracked
+#print axioms Formal.RecoveryWAL.compactTracked_ok_fields
+#print axioms Formal.RecoveryWAL.compactTracked_ok_spec
+#print axioms Formal.RecoveryWAL.compactTracked_append_err
+#print axioms Formal.RecoveryWAL.compactTracked_apply_err
+#print axioms Formal.RecoveryWAL.compactAux_cons_ok
+#print axioms Formal.RecoveryWAL.compactAux_cons_err
+#print axioms Formal.RecoveryWAL.compactAux_skip
+#print axioms Formal.RecoveryWAL.compactAux_singleton_tracked_fields
+#print axioms Formal.RecoveryWAL.compactAux_two_tracked_order
+#print axioms Formal.RecoveryWAL.compactAux_skip_instance
+#print axioms Formal.RecoveryWAL.compactAux_skip_ack
+#print axioms Formal.RecoveryWAL.compactAux_skip_untracked_admit
+#print axioms Formal.RecoveryWAL.compactAux_admit_tracked_used
+#print axioms Formal.RecoveryWAL.appendCap_preserves_hdr
+#print axioms Formal.RecoveryWAL.compactStep_hdr_invariant
+#print axioms Formal.RecoveryWAL.compactAux_parseHeader
+#print axioms Formal.RecoveryWAL.compactAckStep_skips
+#print axioms Formal.RecoveryWAL.compactAckStep_write_fields
+#print axioms Formal.RecoveryWAL.compactAckStep_append_err
+#print axioms Formal.RecoveryWAL.compactAckScan_kept_prefix
+#print axioms Formal.RecoveryWAL.compactAckScan_parseHeader
+#print axioms Formal.RecoveryWAL.compactLogModel_ok_fields
+#print axioms Formal.RecoveryWAL.compactLogModel_success_fields
+#print axioms Formal.RecoveryWAL.compactLogModel_compactAux_err
+#print axioms Formal.RecoveryWAL.compactLogModel_ack_err
+#print axioms Formal.RecoveryWAL.compactLogModel_small_target
+#print axioms Formal.RecoveryWAL.compactLogModel_header
+#print axioms Formal.RecoveryWAL.compactAux_append_failure
+#print axioms Formal.RecoveryWAL.compactAckScan_empty_tracks_ack_example
+#print axioms Formal.RecoveryWAL.compactAux_result_flags_example
+#print axioms Formal.RecoveryWAL.compactAux_untracked_and_ack_dropped_example
+#print axioms Formal.RecoveryWAL.restoreModel_compact_reopen_watermark_retired_example
+#print axioms Formal.RecoveryWAL.compactLogModel_insufficient_capacity_example
+#print axioms Formal.RecoveryWAL.compactLogModel_source_unchanged
+
+/-! ### Wave 41 executable anchors -/
+
+def w41ErrTag : Formal.RecoveryWAL.LogErr → Nat := w38ErrTag
+
+def w41Rep (n : Nat) : List Nat := List.replicate n 0
+
+def w41PayloadView : Formal.RecoveryWAL.RecPayload → List Nat
+  | .instance p n => [1, p, n]
+  | .admit c s _ _ _ => [2, c, s]
+  | .effect c s _ d => [3, c, s, d.length]
+  | .result c s st _ d => [4, c, s, st, d.length]
+  | .ack c n => [5, c, n]
+
+def w41RecView (r : Formal.RecoveryWAL.RawRec) : List Nat :=
+  [r.epoch, r.flags] ++ w41PayloadView r.payload
+
+def w41HeaderView (bs : List Nat) : List Nat :=
+  match Formal.RecoveryWAL.parseHeader
+      Formal.RecoveryWAL.segmentHeaderCrcOk bs with
+  | .ok h => [h.serviceName, h.instanceEpoch, h.segmentBytes]
+  | .err _ => [999, 999, 999]
+
+def w41TableView (t : Formal.RecoveryWAL.RqTable) : List (List Nat) :=
+  t.map fun e =>
+    [e.id.cookie, e.id.seq, (e.resultEpoch.getD 999)] ++ w38StateList e.state
+
+def w41SourceHeader : Formal.RecoveryWAL.SegmentHeader :=
+  { serviceName := 7, instanceEpoch := 1, segmentBytes := 512 }
+
+def w41Source : Formal.RecoveryWAL.RqLog :=
+  { capacity := 512
+    st := { bytes := w41Rep 512, used := 84, nextSeq := 2 }
+    epoch := 5
+    table :=
+      [{ id := Formal.RecoveryWAL.mkReqId 9 1, op := 7, argHash := 11,
+         effectHash := some 13, resultEpoch := some 1,
+         state := .complete 0 },
+       { id := Formal.RecoveryWAL.mkReqId 10 4, op := 8, argHash := 12,
+         effectHash := some 14, resultEpoch := some 3,
+         state := .unknown 5 }]
+    acks := [(9, 2), (10, 3), (14, 1), (0, 4)]
+    recs :=
+      [⟨5, 0, .instance 0 1⟩,
+       ⟨2, 0, .admit 9 1 7 0 11⟩,
+       ⟨4, 0, .admit 10 2 9 0 22⟩,
+       ⟨2, 0, .effect 9 1 13 [1, 2]⟩,
+       ⟨4, 0, .result 10 2 0 21 [7]⟩,
+       ⟨1, 0, .result 9 1 0 17 [3, 4]⟩,
+       ⟨2, 0, .admit 10 4 8 0 12⟩,
+       ⟨2, 0, .effect 10 4 14 [5]⟩,
+       ⟨3, 1, .result 10 4 5 0 [6]⟩,
+       ⟨2, 0, .ack 9 2⟩,
+       ⟨3, 0, .ack 12 9⟩] }
+
+def w41Compact (source : Formal.RecoveryWAL.RqLog)
+    (hdr : Formal.RecoveryWAL.SegmentHeader) (cap : Nat) :
+    Except Formal.RecoveryWAL.LogErr Formal.RecoveryWAL.RqLog :=
+  Formal.RecoveryWAL.compactLogModel source hdr (w41Rep cap)
+
+def w41Log : Formal.RecoveryWAL.RqLog :=
+  match w41Compact w41Source w41SourceHeader 768 with
+  | .ok l => l
+  | .error _ => w41Source
+
+-- tracked complete kept, untracked acked records dropped; Ack watermarks written
+#eval w41HeaderView w41Log.st.bytes
+#eval w41Log.recs.map w41RecView
+#eval w41TableView w41Log.table
+#eval (w41Log.st.used, w41Log.st.nextSeq, w41Log.recs.length)
+#eval w41Log.acks
+
+-- small target: full / badHeader error tags and source fields unchanged
+#eval match w41Compact w41Source w41SourceHeader 83 with
+  | .error e => [w41ErrTag e, w41Source.table.length,
+      w41Source.recs.length, w41Source.epoch, w41Source.acks.length]
+  | .ok _ => []
+#eval match w41Compact w41Source w41SourceHeader 31 with
+  | .error e => [w41ErrTag e, w41Source.table.length,
+      w41Source.recs.length, w41Source.epoch, w41Source.acks.length]
+  | .ok _ => []
+
+-- reopen compact log: watermark retained, old Complete (9,1) retired
+#eval match Formal.RecoveryWAL.restoreModel 5 w41Log.recs with
+  | .ok (t, acks, prev) => (t.length, w41TableView t, acks, prev)
+  | .error e => ((999 : Nat), [[90 + rqErrTag e]],
+      ([] : Formal.RecoveryWAL.AckList), (0 : Nat))
+
+-- flags=1 Result (Unknown) keeps epoch 3 and flags 1 after compaction
+#eval (w41Log.recs.filter (fun r =>
+    match r.payload with
+    | .result 10 4 st _ _ => st == 5
+    | _ => false)).map w41RecView
+
+-- empty tracked table: only Ack watermarks > 1 are copied, nextSeq=1 skipped
+def w41EmptyHeader : Formal.RecoveryWAL.SegmentHeader :=
+  { serviceName := 9, instanceEpoch := 1, segmentBytes := 512 }
+
+def w41EmptySource : Formal.RecoveryWAL.RqLog :=
+  { capacity := 512
+    st := { bytes := w41Rep 512, used := 84, nextSeq := 2 }
+    epoch := 6
+    table := []
+    acks := [(9, 5), (14, 1), (0, 7), (15, 2)]
+    recs := [⟨6, 0, .instance 0 1⟩, ⟨2, 0, .admit 3 1 1 0 1⟩] }
+
+def w41EmptyLog : Formal.RecoveryWAL.RqLog :=
+  match w41Compact w41EmptySource w41EmptyHeader 512 with
+  | .ok l => l
+  | .error _ => w41EmptySource
+
+#eval match w41Compact w41EmptySource w41EmptyHeader 512 with
+  | .error e => 100 + w41ErrTag e
+  | .ok _ => 0
+#eval w41HeaderView w41EmptyLog.st.bytes
+#eval w41EmptyLog.recs.map w41RecView
+#eval (w41EmptyLog.table.length, w41EmptyLog.st.used,
+  w41EmptyLog.st.nextSeq, w41EmptyLog.acks)
