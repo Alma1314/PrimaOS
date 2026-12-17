@@ -35,6 +35,16 @@ updated: 2026-12-08
 
 ## 证据索引
 
+2026-12-17 [DG-5 WAL Lean 波次42：switch.rs PWSW 双 bank 控制块与原子切换](docs/superpowers/reports/2026-12-17-lean-wal-wave42.md)：
+`SwitchControl`/`encodeSwitchBank`/`readSwitchBank`/`publishSwitchBank`/
+`readSwitchControl`/`chooseSwitchActive`/`nextSwitchBank`/`compactAndPublishModel`/
+`attachActiveModel` 建模 PWSW 16 B 双 bank、最新代次/撕裂回退、compact→重扫→
+原子发布与 attach 选槽 fail-closed。定理 932 → 1004（+72）；审计 1004 条：41
+无、517 仅 `propext`、446 `propext`+`Quot.sound`，`Classical.choice`/`sorryAx`/
+native 0，`sorry` 0；锚含两次发布最新胜出、最新撕裂回退、双撕裂 choose none、
+代次不增 `[102,1,...]`、attachActive 槽0/槽1/torn `[101]`。未改 Rust，DG-5
+不关闭、7-G 不勾选。
+
 2026-12-17 [DG-5 WAL Lean 波次41：RequestLog compact_into 段压实生命周期](docs/superpowers/reports/2026-12-17-lean-wal-wave41.md)：
 `payloadReqId`/`tracksPayload`/`compactTracked`/`compactStep`/`compactAux`/
 `compactAckScan`/`compactLogModel` 建模源记录跟踪保留（原 epoch/flags）、目标

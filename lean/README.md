@@ -53,7 +53,7 @@ updated: 2026-12-08
 - `Formal.RecoveryDedup`（`Formal/RecoveryDedup.lean`）：DG-5 请求表的 pending/done 生命周期、重复 begin/complete 拒绝与已完成日志重放空操作（2026-12-05 增量，见文末）。
 - `Formal.RecoveryUnknown`（`Formal/RecoveryUnknown.lean`）：DG-5 的 `Unknown` 状态、只允许 unknown → done 的结算，以及查询映射（2026-12-05 增量，见文末）。
 - `Formal.Supervisor`（`Formal/Supervisor.lean`）：DG-5 监督者重启预算的可执行模型——截止期限、重启次数上限、epoch 耗尽与指数退避（2026-12-09 增量，见文末）。
-- `Formal.RecoveryWAL`（`Formal/RecoveryWAL.lean`）：DG-5 的持久日志前缀、append-only 顺序、受理/结果/确认/回复崩溃点、重放去重、`Unknown`、epoch 与副作用对象（2026-12-05 增量，见文末）；波次2 增 `KIND_ACK` 持久水位、压实视图与 `PWSW` 切换；波次3 修正双 bank 控制块读取选择、恢复时水位一致性、续发水位与确认原子性；波次4–6 重构多 cookie 表键、恢复期 fail-closed/结算迁移与请求表槽物理布局；波次7 桥接确认槽表与函数式水位表并闭合 `u64`/`u32` 数值边界；波次8 建模字节级扫描分类（全零空闲区、尾部撕裂丢弃、中部 fail-closed）与 `WalWriter::open` 重开（尾部清零、下一序号、前缀保留）；波次9 更正 32 B 段头尺寸并加入 `parseHeader`/`openSegmentModel`（2026-12-09 增量，见文末）；波次10–41 补齐位级 CRC32C、记录编码器、`WalWriter::append`、后缀无关解析、双记录扫描、任意 N 条递增记录的扫描归纳、N 条记录后的任意尾部/逐记录拒绝、append→多记录扫描的状态级集成、连续 N 次追加的最终扫描、payload 级有效性消解、段头前缀下的规范状态、重开段桥接、连续追加拒绝路径、format 生命周期、超容量缓冲/format→追加→重开、段头实例代次更新、具体拒绝分支/重开序号计算、容量参数化追加/后缀保留、带后缀重开/容量感知 format 生命周期、容量感知拒绝路径/format 拒绝生命周期、容量内撕裂尾部重开、跨带后缀/撕裂尾的实例代次更新与容量感知拒绝后的重开/扫描与撕裂尾恢复稳定性/短尾剩余容量与撕裂尾上的重开-发布代次生命周期与校验和尾零区发布生命周期与请求表/确认水位精确恢复模型与记录字段精确解码/错误分类与实时请求 API 状态机及 open/create/attach 生命周期（2026-12-10/11/15/17 增量，见文末）。
+- `Formal.RecoveryWAL`（`Formal/RecoveryWAL.lean`）：DG-5 的持久日志前缀、append-only 顺序、受理/结果/确认/回复崩溃点、重放去重、`Unknown`、epoch 与副作用对象（2026-12-05 增量，见文末）；波次2 增 `KIND_ACK` 持久水位、压实视图与 `PWSW` 切换；波次3 修正双 bank 控制块读取选择、恢复时水位一致性、续发水位与确认原子性；波次4–6 重构多 cookie 表键、恢复期 fail-closed/结算迁移与请求表槽物理布局；波次7 桥接确认槽表与函数式水位表并闭合 `u64`/`u32` 数值边界；波次8 建模字节级扫描分类（全零空闲区、尾部撕裂丢弃、中部 fail-closed）与 `WalWriter::open` 重开（尾部清零、下一序号、前缀保留）；波次9 更正 32 B 段头尺寸并加入 `parseHeader`/`openSegmentModel`（2026-12-09 增量，见文末）；波次10–42 补齐位级 CRC32C、记录编码器、`WalWriter::append`、后缀无关解析、双记录扫描、任意 N 条递增记录的扫描归纳、N 条记录后的任意尾部/逐记录拒绝、append→多记录扫描的状态级集成、连续 N 次追加的最终扫描、payload 级有效性消解、段头前缀下的规范状态、重开段桥接、连续追加拒绝路径、format 生命周期、超容量缓冲/format→追加→重开、段头实例代次更新、具体拒绝分支/重开序号计算、容量参数化追加/后缀保留、带后缀重开/容量感知 format 生命周期、容量感知拒绝路径/format 拒绝生命周期、容量内撕裂尾部重开、跨带后缀/撕裂尾的实例代次更新与容量感知拒绝后的重开/扫描与撕裂尾恢复稳定性/短尾剩余容量与撕裂尾上的重开-发布代次生命周期与校验和尾零区发布生命周期与请求表/确认水位精确恢复模型与记录字段精确解码/错误分类与实时请求 API 状态机及 open/create/attach 生命周期（2026-12-10/11/15/17 增量，见文末）。
 - `Formal.lean`（入口）：`import` 上述模块，使 `lake build` 覆盖全部 `Formal.*`；含 `smokeState` 冒烟 `#eval`。
 
 ## 构建与复现
@@ -1490,6 +1490,34 @@ header/shape/parse 结果不变，并把“一条追加记录 + 全零未写区�
 边界：尾部判决以 `classify` 前提陈述，未内联通用字节证明；`checksum` 尾部
 不建模 CRC 计算本身；成功路径仍限空/全零尾；真实扇区/`fsync`、服务身份/epoch
 未建模。本波不关闭 DG-5，不勾选 7-G。
+
+### 2026-12-17 波次42：switch.rs PWSW 双 bank 控制块与原子切换
+
+本波建模 `switch.rs` 的 16 B 双 bank 控制块、代次选择、原子发布与 attach_active，
+定理数 932 → **1004**（+72）。
+
+| Lean | host `switch.rs` |
+|---|---|
+| `switchMagic`/`encodeSwitchBank`/`readSwitchBank`/`publishSwitchBank` | PWSW 16 B bank 编解码与 32 B 双 bank 更新 |
+| `readSwitchControl`/`chooseSwitchActive`/`nextSwitchBank` | 空/有效/撕裂、最新代次胜出、最新 bank 撕裂回退上一提交 bank |
+| `compactAndPublishModel`/`SwitchPublishOut`/`SwitchErr` | 校验 activeSlot/控制块/代次严格递增 → compact → 重扫拒绝撕裂尾 → 发布 |
+| `SwitchSlot`/`attachActiveModel` | 空控制块回退槽0、valid 选活动槽、torn fail-closed、不发布新 epoch |
+
+- 编解码往返、各字段/CRC 拒绝、bank 保留与读回；控制块空白/单/双 bank/等代次
+  torn/最新损坏回退；发布 first bank0（previous=active^1）与 second bank1（写另一
+  bank）及 newest wins；compact 失败/代次不增/torn/尾部撕裂拒绝均不发布；
+  attach_active 选槽与 no-new-epoch 证明。
+- 复现与报告：[波次42 报告](../docs/superpowers/reports/2026-12-17-lean-wal-wave42.md)。
+  公理依赖（1004 条）：41 无、517 仅 `propext`、446 `propext`+`Quot.sound`；
+  `Classical.choice`/`sorryAx`/native 0，`sorry` 0；本波 1/29/42。
+- 锚：空控制块 `([0],0,0)`；两次发布读回最新与 previous；最新撕裂回退
+  `([1,1,0,1],1,...)`；双撕裂 choose none；非法控制 `[1,1,1,0]`；compact 成功
+  发布与代次不增 `[102,1,...]`/torn `[101,1,2]`；attachActive 空槽0/valid 槽1/
+  torn `[101]`。
+
+边界：控制块为 32 B 列表抽象，重扫错误使用合并 `SwitchErr`；旧槽销毁、监督者、
+服务接线、任意字节 open/撕裂尾桥、扇区/`fsync`/断电未建模。未改 Rust，DG-5
+不关闭、7-G 不勾选。
 
 ### 2026-12-17 波次41：RequestLog compact_into 段压实生命周期
 

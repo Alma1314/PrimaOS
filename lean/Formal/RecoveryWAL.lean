@@ -17511,5 +17511,1795 @@ theorem compactLogModel_source_unchanged
     targetBytes log h
   exact ⟨hacks, hep, hcap, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
+
+abbrev switchMagic : Nat := 0x57535750
+abbrev switchBankBytes : Nat := 16
+abbrev switchBanks : Nat := 2
+abbrev switchBytes : Nat := 32
+
+structure SwitchControl where
+  active : Nat
+  previous : Nat
+  generation : Nat
+  deriving Repr, DecidableEq
+
+def switchControlBad (c : SwitchControl) : Prop :=
+  c.active > 1 ∨ c.previous > 1 ∨ c.active = c.previous ∨ c.generation = 0
+
+instance instDecidableSwitchControlBad (c : SwitchControl) :
+    Decidable (switchControlBad c) := by
+  unfold switchControlBad
+  infer_instance
+
+def encodeSwitchBankBase (c : SwitchControl) : List Nat :=
+  leBytes switchMagic 4 ++ leBytes walVersion 2
+    ++ [c.active, c.previous] ++ leBytes c.generation 4
+
+def encodeSwitchBank (c : SwitchControl) : Option (List Nat) :=
+  if switchControlBad c then none
+  else
+    some (encodeSwitchBankBase c
+      ++ leBytes (crc32c (encodeSwitchBankBase c)) 4)
+
+def decodeSwitchBank (block : List Nat) : Option SwitchControl :=
+  if allZero block = true then none
+  else if readU32 block 0 ≠ switchMagic ∨ readU16 block 4 ≠ walVersion then none
+  else if crc32c (block.take 12) ≠ readU32 block 12 then none
+  else if byteAt block 6 > 1 ∨ byteAt block 7 > 1 ∨
+      byteAt block 6 = byteAt block 7 ∨ readU32 block 8 = 0 then none
+  else
+    some { active := byteAt block 6
+           previous := byteAt block 7
+           generation := readU32 block 8 }
+
+def readSwitchBank (bs : List Nat) : Option SwitchControl :=
+  if bs.length < switchBankBytes then none
+  else decodeSwitchBank (bs.take switchBankBytes)
+
+def switchBankAt (bytes : List Nat) (index : Nat) : Option SwitchControl :=
+  readSwitchBank (bytes.drop (index * switchBankBytes))
+
+inductive SwitchRead
+  | empty
+  | valid (control : SwitchControl)
+  | torn
+  deriving Repr, DecidableEq
+
+def readSwitchControl (bytes : List Nat) : SwitchRead :=
+  match switchBankAt bytes 0, switchBankAt bytes 1 with
+  | none, none =>
+      if allZero (bytes.take switchBytes) = true then .empty else .torn
+  | some control, none => .valid control
+  | none, some control => .valid control
+  | some first, some second =>
+      if first.generation > second.generation then .valid first
+      else if first.generation < second.generation then .valid second
+      else .torn
+
+def chooseSwitchActive (bytes : List Nat) (fallback : Nat) :
+    Option Nat :=
+  match readSwitchControl bytes with
+  | .valid control => some control.active
+  | .empty => some fallback
+  | .torn => none
+
+def nextSwitchBank (bytes : List Nat) : Option Nat :=
+  match switchBankAt bytes 0, switchBankAt bytes 1 with
+  | none, none => some 0
+  | some _, none => some 1
+  | none, some _ => some 0
+  | some first, some second =>
+      if first.generation > second.generation then some 1
+      else if first.generation < second.generation then some 0
+      else none
+
+def replaceSwitchBank (bytes : List Nat) (index : Nat) (bank : List Nat) :
+    Option (List Nat) :=
+  match index with
+  | 0 => some (bank ++ bytes.drop switchBankBytes)
+  | 1 => some (bytes.take switchBankBytes ++ bank)
+  | _ => none
+
+def publishSwitchBank (bytes : List Nat) (index : Nat) (c : SwitchControl) :
+    Option (List Nat) :=
+  match encodeSwitchBank c with
+  | none => none
+  | some bank => replaceSwitchBank bytes index bank
+
+inductive SwitchErr
+  | badHeader
+  | badSequence
+  | corruptTail
+  | compact (e : LogErr)
+  | scan (f : Fault)
+  | request (e : RqErr)
+  deriving Repr, DecidableEq
+
+def switchRescan (bytes : List Nat) : Except SwitchErr ScanInfo :=
+  match parseHeader segmentHeaderCrcOk bytes with
+  | .err fault => .error (.scan fault)
+  | .ok header =>
+      if bytes.length < header.segmentBytes then .error (.scan .badHeader)
+      else
+        match scanAux recordCrcOk (fun _ => true) 0 0 none
+            (recordArea header.segmentBytes bytes) with
+        | .err fault => .error (.scan fault)
+        | .ok info => .ok info
+
+structure SwitchPlan where
+  targetBank : Nat
+  previous : Nat
+  deriving Repr, DecidableEq
+
+def planSwitchPublish (control : List Nat) (activeSlot generation : Nat) :
+    Except SwitchErr SwitchPlan :=
+  if activeSlot > 1 then .error .badHeader
+  else
+    match readSwitchControl control with
+    | .empty => .ok ⟨0, activeSlot ^^^ 1⟩
+    | .valid current =>
+        if generation ≤ current.generation then .error .badSequence
+        else
+          match nextSwitchBank control with
+          | some slot => .ok ⟨slot, current.active⟩
+          | none => .error .badHeader
+    | .torn => .error .badHeader
+
+inductive SwitchPublishOut
+  | ok (log : RqLog) (control : List Nat)
+  | err (error : SwitchErr) (control : List Nat)
+  deriving Repr, DecidableEq
+
+def publishAfterCompact (control : List Nat) (activeSlot generation : Nat)
+    (compacted : Except LogErr RqLog) : SwitchPublishOut :=
+  match planSwitchPublish control activeSlot generation with
+  | .error e => .err e control
+  | .ok plan =>
+      match compacted with
+      | .error e => .err (.compact e) control
+      | .ok log =>
+          match switchRescan log.st.bytes with
+          | .error e => .err e control
+          | .ok info =>
+              if info.tail = true then .err .corruptTail control
+              else
+                match publishSwitchBank control plan.targetBank
+                    { active := activeSlot, previous := plan.previous, generation := generation } with
+                | none => .err .badHeader control
+                | some next => .ok log next
+
+def compactAndPublishModel (source : RqLog) (sourceHeader : SegmentHeader)
+    (targetBytes : List Nat) (control : List Nat)
+    (activeSlot generation : Nat) : SwitchPublishOut :=
+  publishAfterCompact control activeSlot generation
+    (compactLogModel source sourceHeader targetBytes)
+
+structure SwitchSlot where
+  header : SegmentHeader
+  st : WriterState
+  requests : List RawRec
+  deriving Repr, DecidableEq
+
+def attachSlotModel (slot : SwitchSlot) : Except SwitchErr RqLog :=
+  match attachLogModel slot.header slot.st slot.requests with
+  | .ok log => .ok log
+  | .error e => .error (.request e)
+
+def attachActiveModel (control : List Nat) (slot0 slot1 : SwitchSlot) :
+    Except SwitchErr RqLog :=
+  match chooseSwitchActive control 0 with
+  | none => .error .badHeader
+  | some active =>
+      match active with
+      | 0 => attachSlotModel slot0
+      | 1 => attachSlotModel slot1
+      | _ => .error .badHeader
+
+-- basic helpers
+
+theorem switchMagic_leBytes :
+    leBytes switchMagic 4 = [0x50, 0x57, 0x53, 0x57] := by
+  decide
+
+theorem encodeSwitchBank_rejects_bad_active (c : SwitchControl)
+    (h : c.active > 1) : encodeSwitchBank c = none := by
+  unfold encodeSwitchBank
+  rw [ite_eq_left (show switchControlBad c from Or.inl h)]
+
+theorem encodeSwitchBank_rejects_bad_previous (c : SwitchControl)
+    (h : c.previous > 1) : encodeSwitchBank c = none := by
+  unfold encodeSwitchBank
+  rw [ite_eq_left (show switchControlBad c from Or.inr (Or.inl h))]
+
+theorem encodeSwitchBank_rejects_same_slot (c : SwitchControl)
+    (h : c.active = c.previous) : encodeSwitchBank c = none := by
+  unfold encodeSwitchBank
+  rw [ite_eq_left (show switchControlBad c from Or.inr (Or.inr (Or.inl h)))]
+
+theorem encodeSwitchBank_rejects_zero_generation (c : SwitchControl)
+    (h : c.generation = 0) : encodeSwitchBank c = none := by
+  unfold encodeSwitchBank
+  rw [ite_eq_left (show switchControlBad c from Or.inr (Or.inr (Or.inr h)))]
+
+theorem encodeSwitchBankBase_length (c : SwitchControl) :
+    (encodeSwitchBankBase c).length = 12 := by
+  simp [encodeSwitchBankBase, leBytes]
+
+theorem encodeSwitchBank_length (c : SwitchControl) (bs : List Nat)
+    (h : encodeSwitchBank c = some bs) : bs.length = 16 := by
+  unfold encodeSwitchBank at h
+  split at h
+  · cases h
+  · injection h with hbs
+    subst hbs
+    rw [List.length_append, encodeSwitchBankBase_length, leBytes_length]
+
+theorem encodeSwitchBankBase_all_lt (c : SwitchControl)
+    (ha : c.active < 256) (hp : c.previous < 256) :
+    ∀ b ∈ encodeSwitchBankBase c, b < 256 := by
+  unfold encodeSwitchBankBase
+  repeat' apply all_lt_append
+  all_goals first
+    | exact leBytes_all_lt _ _
+    | intro x hx
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+      rcases hx with rfl | rfl
+      · exact ha
+      · exact hp
+
+theorem encodeSwitchBank_fields (c : SwitchControl) (bs : List Nat)
+    (h : encodeSwitchBank c = some bs) :
+    bs.length = 16 ∧
+    readU32 bs 0 = switchMagic ∧
+    readU16 bs 4 = walVersion ∧
+    byteAt bs 6 = c.active ∧
+    byteAt bs 7 = c.previous ∧
+    readU32 bs 8 = c.generation % 4294967296 ∧
+    readU32 bs 12 = crc32c (bs.take 12) := by
+  unfold encodeSwitchBank at h
+  split at h
+  · cases h
+  · rename_i hnotbad
+    injection h with hbs
+    subst hbs
+    have ha : c.active < 256 := by
+      unfold switchControlBad at hnotbad
+      simp only [not_or] at hnotbad
+      omega
+    have hp : c.previous < 256 := by
+      unfold switchControlBad at hnotbad
+      simp only [not_or] at hnotbad
+      omega
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    · simp [List.length_append, encodeSwitchBankBase_length, leBytes_length]
+    · simp [readU32, byteAt, encodeSwitchBankBase, leBytes,
+        List.getD_eq_getElem?_getD, switchMagic]
+    · simp [readU16, byteAt, encodeSwitchBankBase, leBytes,
+        List.getD_eq_getElem?_getD, walVersion]
+    · simp [byteAt, encodeSwitchBankBase, leBytes,
+        List.getD_eq_getElem?_getD]
+    · simp [byteAt, encodeSwitchBankBase, leBytes,
+        List.getD_eq_getElem?_getD]
+    · simp [readU32, byteAt, encodeSwitchBankBase, leBytes,
+        List.getD_eq_getElem?_getD]
+      have hmod := mod_expand4 c.generation
+      omega
+    · have hlenBase : (encodeSwitchBankBase c).length = 12 :=
+        encodeSwitchBankBase_length c
+      have htake :
+          (encodeSwitchBankBase c
+            ++ leBytes (crc32c (encodeSwitchBankBase c)) 4).take 12
+            = encodeSwitchBankBase c := by
+        rw [show 12 = (encodeSwitchBankBase c).length from hlenBase.symm,
+          List.take_append_of_le_length (Nat.le_refl _), List.take_length]
+      rw [htake]
+      rw [readU32_append_right _ _ 12 (by rw [hlenBase]; omega)]
+      rw [show 12 - (encodeSwitchBankBase c).length = 0 by rw [hlenBase]]
+      have hr := readU32_leBytes4 (crc32c (encodeSwitchBankBase c)) []
+      simp only [List.append_nil] at hr
+      rw [hr]
+      have hcrc : crc32c (encodeSwitchBankBase c) < 2 ^ 32 :=
+        crc32c_lt _ (encodeSwitchBankBase_all_lt c ha hp)
+      rw [Nat.mod_eq_of_lt hcrc]
+
+theorem allZero_eq_false_of_mem (x : Nat) (xs : List Nat)
+    (hx : x ∈ xs) (hx0 : x ≠ 0) : allZero xs = false := by
+  unfold allZero
+  cases hres : xs.all (fun b => b == 0) with
+  | false => rfl
+  | true =>
+      exfalso
+      have hp := List.all_eq_true.mp hres x hx
+      have hxeq : x = 0 := by simpa using hp
+      exact hx0 hxeq
+
+theorem readSwitchBank_blank (bs : List Nat)
+    (hz : allZero (bs.take switchBankBytes) = true) :
+    readSwitchBank bs = none := by
+  unfold readSwitchBank
+  by_cases hlen : bs.length < switchBankBytes
+  · rw [ite_eq_left hlen]
+  · rw [ite_eq_right hlen]
+    unfold decodeSwitchBank
+    rw [ite_eq_left hz]
+
+theorem readSwitchBank_badMagic (bs : List Nat)
+    (hlen : ¬ bs.length < switchBankBytes)
+    (hnz : allZero (bs.take switchBankBytes) = false)
+    (hm : readU32 (bs.take switchBankBytes) 0 ≠ switchMagic) :
+    readSwitchBank bs = none := by
+  have hnz' : ¬ allZero (bs.take switchBankBytes) = true := by
+    rw [hnz]
+    intro hh
+    cases hh
+  unfold readSwitchBank
+  rw [ite_eq_right hlen]
+  unfold decodeSwitchBank
+  rw [ite_eq_right hnz', ite_eq_left (Or.inl hm)]
+
+theorem readSwitchBank_badVersion (bs : List Nat)
+    (hlen : ¬ bs.length < switchBankBytes)
+    (hnz : allZero (bs.take switchBankBytes) = false)
+    (hv : readU16 (bs.take switchBankBytes) 4 ≠ walVersion) :
+    readSwitchBank bs = none := by
+  have hnz' : ¬ allZero (bs.take switchBankBytes) = true := by
+    rw [hnz]
+    intro hh
+    cases hh
+  unfold readSwitchBank
+  rw [ite_eq_right hlen]
+  unfold decodeSwitchBank
+  rw [ite_eq_right hnz', ite_eq_left (Or.inr hv)]
+
+theorem readSwitchBank_badChecksum (bs : List Nat)
+    (hlen : ¬ bs.length < switchBankBytes)
+    (hnz : allZero (bs.take switchBankBytes) = false)
+    (hm : readU32 (bs.take switchBankBytes) 0 = switchMagic)
+    (hv : readU16 (bs.take switchBankBytes) 4 = walVersion)
+    (hc : crc32c ((bs.take switchBankBytes).take 12)
+        ≠ readU32 (bs.take switchBankBytes) 12) :
+    readSwitchBank bs = none := by
+  have hnz' : ¬ allZero (bs.take switchBankBytes) = true := by
+    rw [hnz]
+    intro hh
+    cases hh
+  have hm' : ¬ readU32 (bs.take switchBankBytes) 0 ≠ switchMagic := by
+    rw [hm]
+    intro hh
+    exact hh rfl
+  have hv' : ¬ readU16 (bs.take switchBankBytes) 4 ≠ walVersion := by
+    rw [hv]
+    intro hh
+    exact hh rfl
+  have hmv : ¬ (readU32 (bs.take switchBankBytes) 0 ≠ switchMagic ∨
+      readU16 (bs.take switchBankBytes) 4 ≠ walVersion) := by
+    intro hh
+    rcases hh with hh | hh
+    · exact hm' hh
+    · exact hv' hh
+  unfold readSwitchBank
+  rw [ite_eq_right hlen]
+  unfold decodeSwitchBank
+  rw [ite_eq_right hnz', ite_eq_right hmv, ite_eq_left hc]
+
+theorem readSwitchBank_badFields (bs : List Nat)
+    (hlen : ¬ bs.length < switchBankBytes)
+    (hnz : allZero (bs.take switchBankBytes) = false)
+    (hm : readU32 (bs.take switchBankBytes) 0 = switchMagic)
+    (hv : readU16 (bs.take switchBankBytes) 4 = walVersion)
+    (hc : crc32c ((bs.take switchBankBytes).take 12)
+        = readU32 (bs.take switchBankBytes) 12)
+    (hbad : byteAt (bs.take switchBankBytes) 6 > 1 ∨
+      byteAt (bs.take switchBankBytes) 7 > 1 ∨
+      byteAt (bs.take switchBankBytes) 6 =
+        byteAt (bs.take switchBankBytes) 7 ∨
+      readU32 (bs.take switchBankBytes) 8 = 0) :
+    readSwitchBank bs = none := by
+  have hnz' : ¬ allZero (bs.take switchBankBytes) = true := by
+    rw [hnz]
+    intro hh
+    cases hh
+  have hm' : ¬ readU32 (bs.take switchBankBytes) 0 ≠ switchMagic := by
+    rw [hm]
+    intro hh
+    exact hh rfl
+  have hv' : ¬ readU16 (bs.take switchBankBytes) 4 ≠ walVersion := by
+    rw [hv]
+    intro hh
+    exact hh rfl
+  have hmv : ¬ (readU32 (bs.take switchBankBytes) 0 ≠ switchMagic ∨
+      readU16 (bs.take switchBankBytes) 4 ≠ walVersion) := by
+    intro hh
+    rcases hh with hh | hh
+    · exact hm' hh
+    · exact hv' hh
+  have hc' : ¬ crc32c ((bs.take switchBankBytes).take 12)
+      ≠ readU32 (bs.take switchBankBytes) 12 := by
+    rw [hc]
+    intro hh
+    exact hh rfl
+  unfold readSwitchBank
+  rw [ite_eq_right hlen]
+  unfold decodeSwitchBank
+  rw [ite_eq_right hnz', ite_eq_right hmv, ite_eq_right hc', ite_eq_left hbad]
+
+theorem readSwitchBank_encode (c : SwitchControl) (bs : List Nat)
+    (h : encodeSwitchBank c = some bs) (hg : c.generation < 2 ^ 32) :
+    readSwitchBank bs = some c := by
+  obtain ⟨hlen, hm, hv, hact, hprev, hgen, hcrc⟩ :=
+    encodeSwitchBank_fields c bs h
+  have henc := h
+  unfold encodeSwitchBank at henc
+  split at henc
+  · cases henc
+  · rename_i hnotbad
+    injection henc with hbs
+    subst hbs
+    obtain ⟨h1, h2, h3, h4⟩ := by
+      unfold switchControlBad at hnotbad
+      simpa only [not_or] using hnotbad
+    have hactLe : c.active ≤ 1 := by omega
+    have hprevLe : c.previous ≤ 1 := by omega
+    have hne : c.active ≠ c.previous := h3
+    have hgenNe : c.generation ≠ 0 := h4
+    have hmem : (0x50 : Nat) ∈
+        encodeSwitchBankBase c
+          ++ leBytes (crc32c (encodeSwitchBankBase c)) 4 := by
+      unfold encodeSwitchBankBase
+      rw [switchMagic_leBytes]
+      simp
+    have hz : allZero (encodeSwitchBankBase c
+        ++ leBytes (crc32c (encodeSwitchBankBase c)) 4) = false :=
+      allZero_eq_false_of_mem 0x50 _ hmem (by decide)
+    have htake : (encodeSwitchBankBase c
+        ++ leBytes (crc32c (encodeSwitchBankBase c)) 4).take switchBankBytes
+        = encodeSwitchBankBase c
+          ++ leBytes (crc32c (encodeSwitchBankBase c)) 4 := by
+      rw [show switchBankBytes =
+        (encodeSwitchBankBase c
+          ++ leBytes (crc32c (encodeSwitchBankBase c)) 4).length from hlen.symm,
+        List.take_length]
+    unfold readSwitchBank
+    have hnotlen : ¬ (encodeSwitchBankBase c
+        ++ leBytes (crc32c (encodeSwitchBankBase c)) 4).length
+        < switchBankBytes := by rw [hlen]; simp [switchBankBytes]
+    rw [ite_eq_right hnotlen, htake]
+    unfold decodeSwitchBank
+    rw [ite_eq_right (by rw [hz]; intro hh; cases hh)]
+    have hmv : ¬ (readU32 (encodeSwitchBankBase c
+          ++ leBytes (crc32c (encodeSwitchBankBase c)) 4) 0 ≠ switchMagic ∨
+        readU16 (encodeSwitchBankBase c
+          ++ leBytes (crc32c (encodeSwitchBankBase c)) 4) 4
+          ≠ walVersion) := by
+      intro hh
+      rcases hh with hh | hh
+      · rw [hm] at hh
+        exact hh rfl
+      · rw [hv] at hh
+        exact hh rfl
+    rw [ite_eq_right hmv]
+    have hcneq : ¬ crc32c ((encodeSwitchBankBase c
+          ++ leBytes (crc32c (encodeSwitchBankBase c)) 4).take 12)
+        ≠ readU32 (encodeSwitchBankBase c
+          ++ leBytes (crc32c (encodeSwitchBankBase c)) 4) 12 := by
+      rw [hcrc]
+      intro hh
+      exact hh rfl
+    rw [ite_eq_right hcneq]
+    have hgenEq : readU32 (encodeSwitchBankBase c
+        ++ leBytes (crc32c (encodeSwitchBankBase c)) 4) 8
+        = c.generation := by
+      rw [hgen, Nat.mod_eq_of_lt hg]
+    have hfieldNot : ¬ (byteAt (encodeSwitchBankBase c
+          ++ leBytes (crc32c (encodeSwitchBankBase c)) 4) 6 > 1 ∨
+        byteAt (encodeSwitchBankBase c
+          ++ leBytes (crc32c (encodeSwitchBankBase c)) 4) 7 > 1 ∨
+        byteAt (encodeSwitchBankBase c
+          ++ leBytes (crc32c (encodeSwitchBankBase c)) 4) 6 =
+          byteAt (encodeSwitchBankBase c
+          ++ leBytes (crc32c (encodeSwitchBankBase c)) 4) 7 ∨
+        readU32 (encodeSwitchBankBase c
+          ++ leBytes (crc32c (encodeSwitchBankBase c)) 4) 8 = 0) := by
+      rw [hact, hprev, hgenEq]
+      intro hh
+      rcases hh with hh | hh | hh | hh
+      · omega
+      · omega
+      · exact hne hh
+      · exact hgenNe hh
+    rw [ite_eq_right hfieldNot, hact, hprev, hgenEq]
+
+theorem readSwitchBank_prefix (a b : List Nat)
+    (ha : a.length = switchBankBytes) :
+    readSwitchBank (a ++ b) = readSwitchBank a := by
+  unfold readSwitchBank
+  have hlenA : ¬ a.length < switchBankBytes := by
+    rw [ha]
+    simp [switchBankBytes]
+  have hlenAB : ¬ (a ++ b).length < switchBankBytes := by
+    rw [List.length_append, ha]
+    simp [switchBankBytes]
+  rw [ite_eq_right hlenAB, ite_eq_right hlenA]
+  have htakeAB : (a ++ b).take switchBankBytes = a := by
+    have hle : switchBankBytes ≤ a.length := Nat.le_of_eq ha.symm
+    rw [List.take_append_of_le_length hle]
+    exact List.take_of_length_le (Nat.le_of_eq ha)
+  have htakeA : a.take switchBankBytes = a :=
+    List.take_of_length_le (Nat.le_of_eq ha)
+  rw [htakeAB, htakeA]
+
+theorem switchBankAt_zero_append (a b : List Nat)
+    (ha : a.length = switchBankBytes) :
+    switchBankAt (a ++ b) 0 = readSwitchBank a := by
+  unfold switchBankAt
+  simp only [Nat.zero_mul, List.drop_zero]
+  exact readSwitchBank_prefix a b ha
+
+theorem switchBankAt_one_append (a b : List Nat)
+    (ha : a.length = switchBankBytes) :
+    switchBankAt (a ++ b) 1 = readSwitchBank b := by
+  unfold switchBankAt
+  have hdrop : (a ++ b).drop (1 * switchBankBytes) = b := by
+    have hstart : 1 * switchBankBytes = a.length := by
+      rw [ha]
+      rfl
+    rw [hstart, List.drop_append_of_le_length (Nat.le_refl a.length)]
+    rw [List.drop_length]
+    simp
+  rw [hdrop]
+
+theorem readSwitchBank_zero16 :
+    readSwitchBank (List.replicate switchBankBytes 0) = none := by
+  apply readSwitchBank_blank
+  have htake : (List.replicate switchBankBytes 0).take switchBankBytes
+      = List.replicate switchBankBytes 0 :=
+    List.take_of_length_le (by simp)
+  rw [htake]
+  exact allZero_replicate _
+
+theorem switchBankAt_zero_blank (bytes : List Nat)
+    (hz : allZero (bytes.take switchBankBytes) = true) :
+    switchBankAt bytes 0 = none := by
+  unfold switchBankAt
+  simp only [Nat.zero_mul, List.drop_zero]
+  exact readSwitchBank_blank bytes hz
+
+theorem readSwitchControl_blank :
+    readSwitchControl (List.replicate switchBytes 0) = .empty := by
+  have hsplit : List.replicate switchBytes 0 =
+      List.replicate switchBankBytes 0
+        ++ List.replicate switchBankBytes 0 := by
+    decide
+  rw [hsplit]
+  have hb0 : switchBankAt (List.replicate switchBankBytes 0
+      ++ List.replicate switchBankBytes 0) 0 = none := by
+    rw [switchBankAt_zero_append _ _ (by simp)]
+    exact readSwitchBank_zero16
+  have hb1 : switchBankAt (List.replicate switchBankBytes 0
+      ++ List.replicate switchBankBytes 0) 1 = none := by
+    rw [switchBankAt_one_append _ _ (by simp)]
+    exact readSwitchBank_zero16
+  unfold readSwitchControl
+  rw [hb0, hb1]
+  have hz : allZero ((List.replicate switchBankBytes 0
+      ++ List.replicate switchBankBytes 0).take switchBytes) = true := by
+    decide
+  rw [ite_eq_left hz]
+
+theorem readSwitchControl_one_bank_first (c : SwitchControl)
+    (bs : List Nat) (hlen : bs.length = switchBankBytes)
+    (hread : readSwitchBank bs = some c) :
+    readSwitchControl (bs ++ List.replicate switchBankBytes 0) = .valid c := by
+  have hb0 : switchBankAt (bs ++ List.replicate switchBankBytes 0) 0
+      = some c := by
+    rw [switchBankAt_zero_append _ _ hlen, hread]
+  have hb1 : switchBankAt (bs ++ List.replicate switchBankBytes 0) 1
+      = none := by
+    rw [switchBankAt_one_append _ _ hlen]
+    exact readSwitchBank_zero16
+  unfold readSwitchControl
+  rw [hb0, hb1]
+
+theorem readSwitchControl_one_bank_second (c : SwitchControl)
+    (bs : List Nat) (hread : readSwitchBank bs = some c) :
+    readSwitchControl (List.replicate switchBankBytes 0 ++ bs)
+      = .valid c := by
+  have hb0 : switchBankAt (List.replicate switchBankBytes 0 ++ bs) 0
+      = none := by
+    rw [switchBankAt_zero_append _ _ (by simp)]
+    exact readSwitchBank_zero16
+  have hb1 : switchBankAt (List.replicate switchBankBytes 0 ++ bs) 1
+      = some c := by
+    rw [switchBankAt_one_append _ _ (by simp)]
+    exact hread
+  unfold readSwitchControl
+  rw [hb0, hb1]
+
+theorem readSwitchControl_two_banks (a b : SwitchControl)
+    (b0 b1 : List Nat) (h0len : b0.length = switchBankBytes)
+    (h0 : readSwitchBank b0 = some a)
+    (h1 : readSwitchBank b1 = some b) :
+    readSwitchControl (b0 ++ b1) =
+      if a.generation > b.generation then .valid a
+      else if a.generation < b.generation then .valid b
+      else .torn := by
+  have hb0 : switchBankAt (b0 ++ b1) 0 = some a := by
+    rw [switchBankAt_zero_append _ _ h0len, h0]
+  have hb1 : switchBankAt (b0 ++ b1) 1 = some b := by
+    rw [switchBankAt_one_append _ _ h0len]
+    exact h1
+  unfold readSwitchControl
+  rw [hb0, hb1]
+
+theorem readSwitchControl_newer_first (a b : SwitchControl)
+    (b0 b1 : List Nat) (h0len : b0.length = switchBankBytes)
+    (h0 : readSwitchBank b0 = some a)
+    (h1 : readSwitchBank b1 = some b)
+    (hg : a.generation > b.generation) :
+    readSwitchControl (b0 ++ b1) = .valid a := by
+  rw [readSwitchControl_two_banks a b b0 b1 h0len h0 h1, ite_eq_left hg]
+
+theorem readSwitchControl_newer_second (a b : SwitchControl)
+    (b0 b1 : List Nat) (h0len : b0.length = switchBankBytes)
+    (h0 : readSwitchBank b0 = some a)
+    (h1 : readSwitchBank b1 = some b)
+    (hg : a.generation < b.generation) :
+    readSwitchControl (b0 ++ b1) = .valid b := by
+  have hbad : ¬ a.generation > b.generation := by omega
+  rw [readSwitchControl_two_banks a b b0 b1 h0len h0 h1,
+    ite_eq_right hbad, ite_eq_left hg]
+
+theorem readSwitchControl_equal_generation_torn (a b : SwitchControl)
+    (b0 b1 : List Nat) (h0len : b0.length = switchBankBytes)
+    (h0 : readSwitchBank b0 = some a)
+    (h1 : readSwitchBank b1 = some b)
+    (hg : a.generation = b.generation) :
+    readSwitchControl (b0 ++ b1) = .torn := by
+  have hbad : ¬ a.generation > b.generation := by omega
+  have hbad2 : ¬ a.generation < b.generation := by omega
+  rw [readSwitchControl_two_banks a b b0 b1 h0len h0 h1,
+    ite_eq_right hbad, ite_eq_right hbad2]
+
+def switchCorruptBank : List Nat := 1 :: List.replicate 15 0
+
+theorem readSwitchBank_switchCorruptBank :
+    readSwitchBank switchCorruptBank = none := by
+  apply readSwitchBank_badMagic switchCorruptBank
+  · decide
+  · decide
+  · decide
+
+theorem readSwitchControl_torn_newest_falls_back_previous
+    (old : SwitchControl) (b0 : List Nat)
+    (h0len : b0.length = switchBankBytes)
+    (h0 : readSwitchBank b0 = some old) :
+    readSwitchControl (b0 ++ switchCorruptBank) = .valid old := by
+  have hb0 : switchBankAt (b0 ++ switchCorruptBank) 0 = some old := by
+    rw [switchBankAt_zero_append _ _ h0len, h0]
+  have hb1 : switchBankAt (b0 ++ switchCorruptBank) 1 = none := by
+    rw [switchBankAt_one_append _ _ h0len]
+    exact readSwitchBank_switchCorruptBank
+  unfold readSwitchControl
+  rw [hb0, hb1]
+
+theorem readSwitchControl_both_corrupt_torn :
+    readSwitchControl (switchCorruptBank ++ switchCorruptBank) = .torn := by
+  have hlen : switchCorruptBank.length = switchBankBytes := by
+    simp [switchCorruptBank, switchBankBytes]
+  have hb0 : switchBankAt (switchCorruptBank ++ switchCorruptBank) 0
+      = none := by
+    rw [switchBankAt_zero_append _ _ hlen, readSwitchBank_switchCorruptBank]
+  have hb1 : switchBankAt (switchCorruptBank ++ switchCorruptBank) 1
+      = none := by
+    rw [switchBankAt_one_append _ _ hlen, readSwitchBank_switchCorruptBank]
+  unfold readSwitchControl
+  rw [hb0, hb1]
+  have hz : allZero ((switchCorruptBank ++ switchCorruptBank).take switchBytes)
+      = false := by
+    decide
+  have hz' : ¬ allZero ((switchCorruptBank ++ switchCorruptBank).take switchBytes)
+      = true := by
+    rw [hz]
+    intro hh
+    cases hh
+  rw [ite_eq_right hz']
+
+theorem readSwitchControl_short (bytes : List Nat)
+    (hshort : bytes.length < switchBankBytes)
+    (hnz : allZero bytes = false) :
+    readSwitchControl bytes = .torn := by
+  have hb0 : switchBankAt bytes 0 = none := by
+    unfold switchBankAt
+    simp only [Nat.zero_mul, List.drop_zero]
+    unfold readSwitchBank
+    rw [ite_eq_left hshort]
+  have hb1 : switchBankAt bytes 1 = none := by
+    unfold switchBankAt
+    change readSwitchBank (bytes.drop switchBankBytes) = none
+    have hdrop : bytes.drop switchBankBytes = [] :=
+      List.drop_eq_nil_of_le (Nat.le_of_lt hshort)
+    rw [hdrop]
+    unfold readSwitchBank
+    rw [ite_eq_left (by simp [switchBankBytes])]
+  have htake : bytes.take switchBytes = bytes := by
+    apply List.take_of_length_le
+    have hb : switchBankBytes < switchBytes := by decide
+    exact Nat.le_of_lt (Nat.lt_trans hshort hb)
+  unfold readSwitchControl
+  rw [hb0, hb1, htake]
+  have hnz' : ¬ allZero bytes = true := by
+    rw [hnz]
+    intro hh
+    cases hh
+  rw [ite_eq_right hnz']
+
+theorem chooseSwitchActive_valid (bytes : List Nat) (fallback : Nat)
+    (c : SwitchControl) (h : readSwitchControl bytes = .valid c) :
+    chooseSwitchActive bytes fallback = some c.active := by
+  simp [chooseSwitchActive, h]
+
+theorem chooseSwitchActive_empty_fallback (bytes : List Nat) (fallback : Nat)
+    (h : readSwitchControl bytes = .empty) :
+    chooseSwitchActive bytes fallback = some fallback := by
+  simp [chooseSwitchActive, h]
+
+theorem chooseSwitchActive_torn_none (bytes : List Nat) (fallback : Nat)
+    (h : readSwitchControl bytes = .torn) :
+    chooseSwitchActive bytes fallback = none := by
+  simp [chooseSwitchActive, h]
+
+theorem nextSwitchBank_blank :
+    nextSwitchBank (List.replicate switchBytes 0) = some 0 := by
+  have hsplit : List.replicate switchBytes 0 =
+      List.replicate switchBankBytes 0
+        ++ List.replicate switchBankBytes 0 := by
+    decide
+  rw [hsplit]
+  have hb0 : switchBankAt (List.replicate switchBankBytes 0
+      ++ List.replicate switchBankBytes 0) 0 = none := by
+    rw [switchBankAt_zero_append _ _ (by simp)]
+    exact readSwitchBank_zero16
+  have hb1 : switchBankAt (List.replicate switchBankBytes 0
+      ++ List.replicate switchBankBytes 0) 1 = none := by
+    rw [switchBankAt_one_append _ _ (by simp)]
+    exact readSwitchBank_zero16
+  unfold nextSwitchBank
+  rw [hb0, hb1]
+
+theorem nextSwitchBank_first_only (c : SwitchControl) (bs : List Nat)
+    (hlen : bs.length = switchBankBytes)
+    (hread : readSwitchBank bs = some c) :
+    nextSwitchBank (bs ++ List.replicate switchBankBytes 0) = some 1 := by
+  have hb0 : switchBankAt (bs ++ List.replicate switchBankBytes 0) 0
+      = some c := by
+    rw [switchBankAt_zero_append _ _ hlen, hread]
+  have hb1 : switchBankAt (bs ++ List.replicate switchBankBytes 0) 1
+      = none := by
+    rw [switchBankAt_one_append _ _ hlen]
+    exact readSwitchBank_zero16
+  unfold nextSwitchBank
+  rw [hb0, hb1]
+
+theorem nextSwitchBank_second_only (c : SwitchControl) (bs : List Nat)
+    (hread : readSwitchBank bs = some c) :
+    nextSwitchBank (List.replicate switchBankBytes 0 ++ bs) = some 0 := by
+  have hb0 : switchBankAt (List.replicate switchBankBytes 0 ++ bs) 0
+      = none := by
+    rw [switchBankAt_zero_append _ _ (by simp)]
+    exact readSwitchBank_zero16
+  have hb1 : switchBankAt (List.replicate switchBankBytes 0 ++ bs) 1
+      = some c := by
+    rw [switchBankAt_one_append _ _ (by simp)]
+    exact hread
+  unfold nextSwitchBank
+  rw [hb0, hb1]
+
+theorem nextSwitchBank_newer_first (a b : SwitchControl)
+    (b0 b1 : List Nat) (h0len : b0.length = switchBankBytes)
+    (h0 : readSwitchBank b0 = some a)
+    (h1 : readSwitchBank b1 = some b)
+    (hg : a.generation > b.generation) :
+    nextSwitchBank (b0 ++ b1) = some 1 := by
+  have hb0 : switchBankAt (b0 ++ b1) 0 = some a := by
+    rw [switchBankAt_zero_append _ _ h0len, h0]
+  have hb1 : switchBankAt (b0 ++ b1) 1 = some b := by
+    rw [switchBankAt_one_append _ _ h0len]
+    exact h1
+  unfold nextSwitchBank
+  rw [hb0, hb1]
+  dsimp only
+  rw [ite_eq_left hg]
+
+theorem nextSwitchBank_newer_second (a b : SwitchControl)
+    (b0 b1 : List Nat) (h0len : b0.length = switchBankBytes)
+    (h0 : readSwitchBank b0 = some a)
+    (h1 : readSwitchBank b1 = some b)
+    (hg : a.generation < b.generation) :
+    nextSwitchBank (b0 ++ b1) = some 0 := by
+  have hb0 : switchBankAt (b0 ++ b1) 0 = some a := by
+    rw [switchBankAt_zero_append _ _ h0len, h0]
+  have hb1 : switchBankAt (b0 ++ b1) 1 = some b := by
+    rw [switchBankAt_one_append _ _ h0len]
+    exact h1
+  have hbad : ¬ a.generation > b.generation := by omega
+  unfold nextSwitchBank
+  rw [hb0, hb1]
+  dsimp only
+  rw [ite_eq_right hbad, ite_eq_left hg]
+
+theorem nextSwitchBank_equal_none (a b : SwitchControl)
+    (b0 b1 : List Nat) (h0len : b0.length = switchBankBytes)
+    (h0 : readSwitchBank b0 = some a)
+    (h1 : readSwitchBank b1 = some b)
+    (hg : a.generation = b.generation) :
+    nextSwitchBank (b0 ++ b1) = none := by
+  have hb0 : switchBankAt (b0 ++ b1) 0 = some a := by
+    rw [switchBankAt_zero_append _ _ h0len, h0]
+  have hb1 : switchBankAt (b0 ++ b1) 1 = some b := by
+    rw [switchBankAt_one_append _ _ h0len]
+    exact h1
+  have hbad : ¬ a.generation > b.generation := by omega
+  have hbad2 : ¬ a.generation < b.generation := by omega
+  unfold nextSwitchBank
+  rw [hb0, hb1]
+  dsimp only
+  rw [ite_eq_right hbad, ite_eq_right hbad2]
+
+theorem nextSwitchBank_valid (bytes : List Nat)
+    (current : SwitchControl)
+    (h : readSwitchControl bytes = .valid current) :
+    ∃ slot, nextSwitchBank bytes = some slot ∧
+      (slot = 0 ∨ slot = 1) ∧
+      switchBankAt bytes (1 - slot) = some current := by
+  unfold readSwitchControl at h
+  cases h0 : switchBankAt bytes 0 with
+  | none =>
+      cases h1 : switchBankAt bytes 1 with
+      | none =>
+          simp only [h0, h1] at h
+          split at h <;> cases h
+      | some c1 =>
+          simp only [h0, h1] at h
+          injection h with hc
+          subst hc
+          refine ⟨0, ?_, Or.inl rfl, ?_⟩
+          · unfold nextSwitchBank
+            rw [h0, h1]
+          · simpa only [Nat.sub_zero] using h1
+  | some c0 =>
+      cases h1 : switchBankAt bytes 1 with
+      | none =>
+          simp only [h0, h1] at h
+          injection h with hc
+          subst hc
+          refine ⟨1, ?_, Or.inr rfl, ?_⟩
+          · unfold nextSwitchBank
+            rw [h0, h1]
+          · simpa using h0
+      | some c1 =>
+          simp only [h0, h1] at h
+          by_cases hgt : c0.generation > c1.generation
+          · rw [ite_eq_left hgt] at h
+            injection h with hc
+            subst hc
+            refine ⟨1, ?_, Or.inr rfl, ?_⟩
+            · unfold nextSwitchBank
+              rw [h0, h1]
+              dsimp only
+              rw [ite_eq_left hgt]
+            · simpa using h0
+          · by_cases hlt : c0.generation < c1.generation
+            · rw [ite_eq_right hgt, ite_eq_left hlt] at h
+              injection h with hc
+              subst hc
+              refine ⟨0, ?_, Or.inl rfl, ?_⟩
+              · unfold nextSwitchBank
+                rw [h0, h1]
+                dsimp only
+                rw [ite_eq_right hgt, ite_eq_left hlt]
+              · simpa only [Nat.sub_zero] using h1
+            · rw [ite_eq_right hgt, ite_eq_right hlt] at h
+              cases h
+
+theorem readSwitchControl_empty_banks (bytes : List Nat)
+    (h : readSwitchControl bytes = .empty) :
+    switchBankAt bytes 0 = none ∧ switchBankAt bytes 1 = none := by
+  unfold readSwitchControl at h
+  cases h0 : switchBankAt bytes 0 with
+  | none =>
+      cases h1 : switchBankAt bytes 1 with
+      | none => exact ⟨rfl, rfl⟩
+      | some c1 =>
+          simp only [h0, h1] at h
+          cases h
+  | some c0 =>
+      cases h1 : switchBankAt bytes 1 with
+      | none =>
+          simp only [h0, h1] at h
+          cases h
+      | some c1 =>
+          simp only [h0, h1] at h
+          split at h
+          · cases h
+          · split at h
+            · cases h
+            · cases h
+
+theorem publishSwitchBank_invalid (bytes : List Nat) (index : Nat)
+    (c : SwitchControl) (h : encodeSwitchBank c = none) :
+    publishSwitchBank bytes index c = none := by
+  simp [publishSwitchBank, h]
+
+theorem publishSwitchBank_bank0_preserves (bytes : List Nat)
+    (c : SwitchControl) (bank : List Nat)
+    (henc : encodeSwitchBank c = some bank) :
+    publishSwitchBank bytes 0 c =
+      some (bank ++ bytes.drop switchBankBytes) ∧
+    (bank ++ bytes.drop switchBankBytes).take switchBankBytes = bank ∧
+    (bank ++ bytes.drop switchBankBytes).drop switchBankBytes
+      = bytes.drop switchBankBytes := by
+  have hlen := encodeSwitchBank_length c bank henc
+  constructor
+  · simp [publishSwitchBank, henc, replaceSwitchBank]
+  · constructor
+    · have hle : switchBankBytes ≤ bank.length := Nat.le_of_eq hlen.symm
+      rw [List.take_append_of_le_length hle,
+        List.take_of_length_le (Nat.le_of_eq hlen)]
+    · have hdropLen : bank.drop switchBankBytes = [] := by
+        rw [show switchBankBytes = bank.length from hlen.symm, List.drop_length]
+      rw [List.drop_append_of_le_length (Nat.le_of_eq hlen.symm), hdropLen]
+      simp
+
+theorem publishSwitchBank_bank1_preserves (bytes : List Nat)
+    (c : SwitchControl) (bank : List Nat)
+    (henc : encodeSwitchBank c = some bank)
+    (hlenBytes : switchBankBytes ≤ bytes.length) :
+    publishSwitchBank bytes 1 c =
+      some (bytes.take switchBankBytes ++ bank) ∧
+    (bytes.take switchBankBytes ++ bank).take switchBankBytes
+      = bytes.take switchBankBytes ∧
+    (bytes.take switchBankBytes ++ bank).drop switchBankBytes = bank := by
+  have htakeLen : (bytes.take switchBankBytes).length = switchBankBytes := by
+    rw [List.length_take, Nat.min_eq_left hlenBytes]
+  constructor
+  · simp [publishSwitchBank, henc, replaceSwitchBank]
+  · constructor
+    · rw [List.take_append_of_le_length (Nat.le_of_eq htakeLen.symm),
+        List.take_take, Nat.min_self]
+    · have hdropLen : (bytes.take switchBankBytes).drop switchBankBytes = [] := by
+        have h := List.drop_length (l := bytes.take switchBankBytes)
+        rw [htakeLen] at h
+        exact h
+      rw [List.drop_append_of_le_length (Nat.le_of_eq htakeLen.symm), hdropLen]
+      simp
+
+theorem readSwitchBank_take_prefix (bytes : List Nat)
+    (hlen : switchBankBytes ≤ bytes.length) :
+    readSwitchBank bytes = readSwitchBank (bytes.take switchBankBytes) := by
+  unfold readSwitchBank
+  have htakeLen : (bytes.take switchBankBytes).length = switchBankBytes := by
+    rw [List.length_take, Nat.min_eq_left hlen]
+  have hshortT : ¬ (bytes.take switchBankBytes).length < switchBankBytes := by
+    rw [htakeLen]
+    exact Nat.lt_irrefl switchBankBytes
+  rw [ite_eq_right (Nat.not_lt.mpr hlen), ite_eq_right hshortT,
+    List.take_take, Nat.min_self]
+
+theorem publishSwitchBank_other_unchanged (bytes : List Nat) (index : Nat)
+    (c : SwitchControl) (out : List Nat)
+    (hlenBytes : bytes.length = switchBytes)
+    (hidx : index = 0 ∨ index = 1)
+    (hp : publishSwitchBank bytes index c = some out) :
+    switchBankAt out (1 - index) = switchBankAt bytes (1 - index) := by
+  rcases hidx with rfl | rfl
+  · change switchBankAt out 1 = switchBankAt bytes 1
+    unfold publishSwitchBank at hp
+    cases henc : encodeSwitchBank c with
+    | none =>
+        rw [henc] at hp
+        cases hp
+    | some bank =>
+        rw [henc] at hp
+        unfold replaceSwitchBank at hp
+        simp only [Option.some.injEq] at hp
+        subst out
+        have hbank := encodeSwitchBank_length c bank henc
+        change switchBankAt (bank ++ bytes.drop switchBankBytes) 1
+          = switchBankAt bytes 1
+        unfold switchBankAt
+        have hdrop : (bank ++ bytes.drop switchBankBytes).drop (1 * switchBankBytes)
+            = bytes.drop switchBankBytes := by
+          have hstart : 1 * switchBankBytes = bank.length := by
+            rw [hbank]
+            rfl
+          rw [hstart, List.drop_append_of_le_length (Nat.le_refl bank.length),
+            List.drop_length]
+          simp
+        rw [hdrop]
+        have hmul : 1 * switchBankBytes = switchBankBytes := by decide
+        rw [hmul]
+  · change switchBankAt out 0 = switchBankAt bytes 0
+    unfold publishSwitchBank at hp
+    cases henc : encodeSwitchBank c with
+    | none =>
+        rw [henc] at hp
+        cases hp
+    | some bank =>
+        rw [henc] at hp
+        unfold replaceSwitchBank at hp
+        simp only [Option.some.injEq] at hp
+        subst out
+        have htakeLen : (bytes.take switchBankBytes).length = switchBankBytes := by
+          have hlenGe : switchBankBytes ≤ bytes.length := by
+            rw [hlenBytes]
+            decide
+          rw [List.length_take, Nat.min_eq_left hlenGe]
+        have hlenGe : switchBankBytes ≤ bytes.length := by
+          rw [hlenBytes]
+          decide
+        change switchBankAt (bytes.take switchBankBytes ++ bank) 0
+          = switchBankAt bytes 0
+        unfold switchBankAt
+        simp only [Nat.zero_mul, List.drop_zero]
+        rw [readSwitchBank_prefix (bytes.take switchBankBytes) bank htakeLen]
+        rw [← readSwitchBank_take_prefix bytes hlenGe]
+
+theorem publishSwitchBank_readback
+    (bytes : List Nat) (index : Nat) (c : SwitchControl) (bank : List Nat)
+    (hlen : bytes.length = switchBytes)
+    (hidx : index = 0 ∨ index = 1)
+    (henc : encodeSwitchBank c = some bank)
+    (hg : c.generation < 2 ^ 32)
+    (hother : switchBankAt bytes (1 - index) = none ∨
+      ∃ old, switchBankAt bytes (1 - index) = some old ∧
+        old.generation < c.generation) :
+    ∃ out, publishSwitchBank bytes index c = some out ∧
+      readSwitchControl out = .valid c := by
+  have hlenBank := encodeSwitchBank_length c bank henc
+  have hreadEnc : readSwitchBank bank = some c :=
+    readSwitchBank_encode c bank henc hg
+  have hlenGe : switchBankBytes ≤ bytes.length := by
+    rw [hlen]
+    decide
+  have htakeLen : (bytes.take switchBankBytes).length = switchBankBytes := by
+    rw [List.length_take, Nat.min_eq_left hlenGe]
+  rcases hidx with rfl | rfl
+  · have hother1 : switchBankAt bytes 1 = none ∨
+        ∃ old, switchBankAt bytes 1 = some old ∧ old.generation < c.generation := by
+      simpa using hother
+    refine ⟨bank ++ bytes.drop switchBankBytes, ?_, ?_⟩
+    · simp [publishSwitchBank, henc, replaceSwitchBank]
+    · have hout0 : switchBankAt (bank ++ bytes.drop switchBankBytes) 0
+          = some c := by
+        unfold switchBankAt
+        simp only [Nat.zero_mul, List.drop_zero]
+        rw [readSwitchBank_prefix bank (bytes.drop switchBankBytes) hlenBank,
+          hreadEnc]
+      have hout1 : switchBankAt (bank ++ bytes.drop switchBankBytes) 1
+          = switchBankAt bytes 1 := by
+        unfold switchBankAt
+        have hdrop : (bank ++ bytes.drop switchBankBytes).drop (1 * switchBankBytes)
+            = bytes.drop switchBankBytes := by
+          have hstart : 1 * switchBankBytes = bank.length := by
+            rw [hlenBank]
+            rfl
+          rw [hstart, List.drop_append_of_le_length (Nat.le_refl bank.length),
+            List.drop_length]
+          simp
+        rw [hdrop]
+        have hmul : 1 * switchBankBytes = switchBankBytes := by decide
+        rw [hmul]
+      unfold readSwitchControl
+      rw [hout0, hout1]
+      rcases hother1 with hn | ⟨old, hold, hlt⟩
+      · rw [hn]
+      · rw [hold]
+        dsimp only
+        have hgt : c.generation > old.generation := by omega
+        rw [ite_eq_left hgt]
+  · have hother0 : switchBankAt bytes 0 = none ∨
+        ∃ old, switchBankAt bytes 0 = some old ∧ old.generation < c.generation := by
+      simpa using hother
+    refine ⟨bytes.take switchBankBytes ++ bank, ?_, ?_⟩
+    · simp [publishSwitchBank, henc, replaceSwitchBank]
+    · have hout1 : switchBankAt (bytes.take switchBankBytes ++ bank) 1
+          = some c := by
+        unfold switchBankAt
+        have hdrop : (bytes.take switchBankBytes ++ bank).drop (1 * switchBankBytes)
+            = bank := by
+          have hstart : 1 * switchBankBytes = (bytes.take switchBankBytes).length := by
+            rw [htakeLen]
+            rfl
+          rw [hstart, List.drop_append_of_le_length (Nat.le_refl _),
+            List.drop_length]
+          simp
+        rw [hdrop, hreadEnc]
+      have hout0 : switchBankAt (bytes.take switchBankBytes ++ bank) 0
+          = switchBankAt bytes 0 := by
+        unfold switchBankAt
+        simp only [Nat.zero_mul, List.drop_zero]
+        rw [readSwitchBank_prefix (bytes.take switchBankBytes) bank htakeLen]
+        rw [← readSwitchBank_take_prefix bytes hlenGe]
+      unfold readSwitchControl
+      rw [hout0, hout1]
+      rcases hother0 with hn | ⟨old, hold, hlt⟩
+      · rw [hn]
+      · rw [hold]
+        dsimp only
+        have hbad : ¬ old.generation > c.generation := by omega
+        have hlt' : old.generation < c.generation := hlt
+        rw [ite_eq_right hbad, ite_eq_left hlt']
+
+theorem readSwitchBank_some_props (bs : List Nat) (c : SwitchControl)
+    (h : readSwitchBank bs = some c) :
+    c.active ≤ 1 ∧ c.previous ≤ 1 ∧ c.active ≠ c.previous ∧
+      c.generation ≠ 0 := by
+  unfold readSwitchBank at h
+  split at h
+  · cases h
+  · unfold decodeSwitchBank at h
+    split at h
+    · cases h
+    · split at h
+      · cases h
+      · split at h
+        · cases h
+        · split at h
+          · cases h
+          · rename_i hfield
+            injection h with hc
+            subst hc
+            obtain ⟨h1, h2, h3, h4⟩ := by
+              simp only [not_or] at hfield
+              exact hfield
+            refine ⟨?_, ?_, ?_, ?_⟩
+            · simpa using Nat.le_of_not_gt h1
+            · simpa using Nat.le_of_not_gt h2
+            · simpa using h3
+            · simpa using h4
+
+theorem switchOther_le_one (slot : Nat) (h : slot ≤ 1) :
+    (slot ^^^ 1) ≤ 1 := by
+  have hs : slot = 0 ∨ slot = 1 :=
+    (Nat.le_one_iff_eq_zero_or_eq_one).mp h
+  rcases hs with rfl | rfl <;> decide
+
+theorem switchOther_ne (slot : Nat) (h : slot ≤ 1) :
+    (slot ^^^ 1) ≠ slot := by
+  have hs : slot = 0 ∨ slot = 1 :=
+    (Nat.le_one_iff_eq_zero_or_eq_one).mp h
+  rcases hs with rfl | rfl <;> decide
+
+theorem compactAndPublish_badActiveSlot
+    (source : RqLog) (sourceHeader : SegmentHeader)
+    (targetBytes : List Nat) (control : List Nat)
+    (activeSlot generation : Nat) (hactive : activeSlot > 1) :
+    compactAndPublishModel source sourceHeader targetBytes
+        control activeSlot generation
+      = .err .badHeader control := by
+  have hplan : planSwitchPublish control activeSlot generation
+      = .error .badHeader := by
+    unfold planSwitchPublish
+    rw [ite_eq_left hactive]
+  unfold compactAndPublishModel publishAfterCompact
+  rw [hplan]
+
+theorem compactAndPublish_torn
+    (source : RqLog) (sourceHeader : SegmentHeader)
+    (targetBytes : List Nat) (control : List Nat)
+    (activeSlot generation : Nat)
+    (h : readSwitchControl control = .torn) :
+    compactAndPublishModel source sourceHeader targetBytes
+        control activeSlot generation
+      = .err .badHeader control := by
+  have hplan : planSwitchPublish control activeSlot generation
+      = .error .badHeader := by
+    unfold planSwitchPublish
+    by_cases ha : activeSlot > 1
+    · rw [ite_eq_left ha]
+    · rw [ite_eq_right ha]
+      simp [h]
+  unfold compactAndPublishModel publishAfterCompact
+  rw [hplan]
+
+theorem compactAndPublish_generationNotIncreasing
+    (source : RqLog) (sourceHeader : SegmentHeader)
+    (targetBytes : List Nat) (control : List Nat)
+    (activeSlot generation : Nat) (current : SwitchControl)
+    (hactive : ¬ activeSlot > 1)
+    (hread : readSwitchControl control = .valid current)
+    (hle : generation ≤ current.generation) :
+    compactAndPublishModel source sourceHeader targetBytes
+        control activeSlot generation
+      = .err .badSequence control := by
+  have hplan : planSwitchPublish control activeSlot generation
+      = .error .badSequence := by
+    unfold planSwitchPublish
+    rw [ite_eq_right hactive]
+    simp [hread, hle]
+  unfold compactAndPublishModel publishAfterCompact
+  rw [hplan]
+
+theorem compactAndPublish_compactError
+    (source : RqLog) (sourceHeader : SegmentHeader)
+    (targetBytes : List Nat) (control : List Nat)
+    (activeSlot generation : Nat) (e : LogErr)
+    (current : SwitchControl)
+    (hplan : ∃ plan,
+      planSwitchPublish control activeSlot generation = .ok plan)
+    (hread : readSwitchControl control = .valid current)
+    (hcompact : compactLogModel source sourceHeader targetBytes = .error e) :
+    compactAndPublishModel source sourceHeader targetBytes
+        control activeSlot generation
+      = .err (.compact e) control ∧
+    chooseSwitchActive control 0 = some current.active := by
+  constructor
+  · obtain ⟨plan, hplan⟩ := hplan
+    unfold compactAndPublishModel publishAfterCompact
+    rw [hplan]
+    dsimp only
+    rw [hcompact]
+  · exact chooseSwitchActive_valid control 0 current hread
+
+def switchTornHeader : SegmentHeader :=
+  { serviceName := 1, instanceEpoch := 1, segmentBytes := 36 }
+
+def switchTornTail : List Nat := [0x50, 0x57, 0x4C, 0x47]
+
+def switchTornBytes : List Nat :=
+  encodeSegmentHeader switchTornHeader ++ switchTornTail
+
+theorem switchRescan_tornBytes :
+    switchRescan switchTornBytes =
+      .ok { records := 0, used := 0, lastSeq := none, tail := true } := by
+  have hparse : parseHeader segmentHeaderCrcOk switchTornBytes
+      = .ok switchTornHeader := by
+    unfold switchTornBytes
+    exact parseHeader_encode_prefix switchTornHeader switchTornTail
+      (by decide) (by decide) (by decide) (by decide)
+  have hlen : switchTornBytes.length = 36 := by
+    unfold switchTornBytes switchTornTail
+    rw [List.length_append, encodeSegmentHeader_length]
+    rfl
+  have hdrop : switchTornBytes.drop 32 = switchTornTail := by
+    unfold switchTornBytes
+    rw [show 32 = (encodeSegmentHeader switchTornHeader).length from
+      (encodeSegmentHeader_length switchTornHeader).symm]
+    exact List.drop_left
+  have harea : recordArea switchTornHeader.segmentBytes switchTornBytes
+      = switchTornTail := by
+    unfold recordArea
+    have htake : switchTornBytes.take 36 = switchTornBytes :=
+      List.take_of_length_le (Nat.le_of_eq hlen)
+    rw [show switchTornHeader.segmentBytes = 36 from rfl, htake,
+      show segmentHeaderBytes = 32 from rfl, hdrop]
+  have hcls : classify recordCrcOk switchTornTail = .short := by
+    apply classify_short_of
+    · simp [switchTornTail]
+    · decide
+    · decide
+  unfold switchRescan
+  rw [hparse]
+  dsimp only
+  have hnotshort : ¬ switchTornBytes.length < switchTornHeader.segmentBytes := by
+    rw [hlen]
+    decide
+  rw [ite_eq_right hnotshort]
+  rw [harea,
+    scanAux_short recordCrcOk (fun _ => true) 0 0 none switchTornTail hcls]
+
+theorem compactAndPublish_tailTruncated_rejected
+    (control : List Nat) (activeSlot generation : Nat) (log : RqLog)
+    (info : ScanInfo)
+    (hplan : ∃ plan,
+      planSwitchPublish control activeSlot generation = .ok plan)
+    (hrescan : switchRescan log.st.bytes = .ok info)
+    (htail : info.tail = true) :
+    publishAfterCompact control activeSlot generation (.ok log)
+      = .err .corruptTail control := by
+  obtain ⟨plan, hplan⟩ := hplan
+  unfold publishAfterCompact
+  rw [hplan]
+  dsimp only
+  rw [hrescan]
+  dsimp only
+  rw [ite_eq_left htail]
+
+theorem compactAndPublish_tailTruncated_rejected_example
+    (control : List Nat) (activeSlot generation : Nat)
+    (hplan : ∃ plan,
+      planSwitchPublish control activeSlot generation = .ok plan) :
+    publishAfterCompact control activeSlot generation
+        (.ok { capacity := 36
+               st := { bytes := switchTornBytes, used := 32, nextSeq := 1 }
+               epoch := 1
+               table := []
+               acks := []
+               recs := [] })
+      = .err .corruptTail control := by
+  exact compactAndPublish_tailTruncated_rejected control activeSlot generation
+    _ _ hplan switchRescan_tornBytes rfl
+
+theorem compactAndPublish_empty_publishes
+    (source : RqLog) (sourceHeader : SegmentHeader)
+    (targetBytes : List Nat) (activeSlot generation : Nat)
+    (log : RqLog) (info : ScanInfo)
+    (hactive : activeSlot ≤ 1) (hgen0 : generation ≠ 0)
+    (hgen32 : generation < 2 ^ 32)
+    (hcompact : compactLogModel source sourceHeader targetBytes = .ok log)
+    (hrescan : switchRescan log.st.bytes = .ok info)
+    (htail : info.tail = false) :
+    ∃ plan out bank,
+      planSwitchPublish (List.replicate switchBytes 0)
+          activeSlot generation = .ok plan ∧
+      plan.targetBank = 0 ∧ plan.previous = activeSlot ^^^ 1 ∧
+      encodeSwitchBank { active := activeSlot, previous := activeSlot ^^^ 1, generation := generation } = some bank ∧
+      compactAndPublishModel source sourceHeader targetBytes
+          (List.replicate switchBytes 0) activeSlot generation = .ok log out ∧
+      switchBankAt out 0 = some { active := activeSlot, previous := activeSlot ^^^ 1, generation := generation } ∧
+      switchBankAt out 1 = none ∧
+      readSwitchControl out = .valid { active := activeSlot, previous := activeSlot ^^^ 1, generation := generation } ∧
+      chooseSwitchActive out 0 = some activeSlot := by
+  let newC : SwitchControl := { active := activeSlot, previous := activeSlot ^^^ 1, generation := generation }
+  have hblankRead : readSwitchControl (List.replicate switchBytes 0)
+      = .empty := readSwitchControl_blank
+  have hactiveNot : ¬ activeSlot > 1 := by omega
+  have hplan : planSwitchPublish (List.replicate switchBytes 0)
+      activeSlot generation = .ok { targetBank := 0, previous := activeSlot ^^^ 1 } := by
+    unfold planSwitchPublish
+    rw [ite_eq_right hactiveNot]
+    simp [hblankRead]
+  have hnotbad : ¬ switchControlBad newC := by
+    unfold switchControlBad
+    dsimp only [newC]
+    rintro (h1 | h2 | h3 | h4)
+    · omega
+    · have := switchOther_le_one activeSlot hactive
+      omega
+    · exact switchOther_ne activeSlot hactive h3.symm
+    · exact hgen0 h4
+  have henc : encodeSwitchBank newC =
+      some (encodeSwitchBankBase newC
+        ++ leBytes (crc32c (encodeSwitchBankBase newC)) 4) := by
+    unfold encodeSwitchBank
+    rw [ite_eq_right hnotbad]
+  have hbankLen : (encodeSwitchBankBase newC
+      ++ leBytes (crc32c (encodeSwitchBankBase newC)) 4).length
+      = switchBankBytes := encodeSwitchBank_length newC _ henc
+  have hreadNew : readSwitchBank (encodeSwitchBankBase newC
+      ++ leBytes (crc32c (encodeSwitchBankBase newC)) 4) = some newC :=
+    readSwitchBank_encode newC _ henc hgen32
+  have hdropZero : (List.replicate switchBytes 0).drop switchBankBytes
+      = List.replicate switchBankBytes 0 := by decide
+  let out : List Nat :=
+    (encodeSwitchBankBase newC
+      ++ leBytes (crc32c (encodeSwitchBankBase newC)) 4)
+      ++ List.replicate switchBankBytes 0
+  have hpublish : publishSwitchBank (List.replicate switchBytes 0) 0 newC
+      = some out := by
+    simp [publishSwitchBank, replaceSwitchBank, henc, hdropZero, out]
+  have hout0 : switchBankAt out 0 = some newC := by
+    unfold switchBankAt
+    simp only [Nat.zero_mul, List.drop_zero]
+    unfold out
+    rw [readSwitchBank_prefix _ (List.replicate switchBankBytes 0) hbankLen]
+    exact hreadNew
+  have hout1 : switchBankAt out 1 = none := by
+    unfold switchBankAt
+    have hdrop : out.drop (1 * switchBankBytes)
+        = List.replicate switchBankBytes 0 := by
+      unfold out
+      have hstart : 1 * switchBankBytes = (encodeSwitchBankBase newC
+          ++ leBytes (crc32c (encodeSwitchBankBase newC)) 4).length := by
+        rw [hbankLen]
+        rfl
+      rw [hstart, List.drop_append_of_le_length (Nat.le_refl _),
+        List.drop_length]
+      simp
+    rw [hdrop]
+    exact readSwitchBank_zero16
+  have hreadOut : readSwitchControl out = .valid newC := by
+    have h1 := readSwitchControl_one_bank_first newC
+      (encodeSwitchBankBase newC
+        ++ leBytes (crc32c (encodeSwitchBankBase newC)) 4)
+      hbankLen hreadNew
+    simpa [out] using h1
+  have hmodel : compactAndPublishModel source sourceHeader targetBytes
+      (List.replicate switchBytes 0) activeSlot generation
+      = .ok log out := by
+    unfold compactAndPublishModel publishAfterCompact
+    rw [hcompact, hplan]
+    dsimp only
+    rw [hrescan]
+    dsimp only
+    have htail' : ¬ info.tail = true := by
+      rw [htail]
+      intro hh
+      cases hh
+    rw [ite_eq_right htail']
+    change (match publishSwitchBank (List.replicate switchBytes 0) 0 newC with
+      | none => SwitchPublishOut.err SwitchErr.badHeader (List.replicate switchBytes 0)
+      | some next => SwitchPublishOut.ok log next) = .ok log out
+    rw [hpublish]
+  have hchoose : chooseSwitchActive out 0 = some activeSlot := by
+    have := chooseSwitchActive_valid out 0 newC hreadOut
+    simpa [newC] using this
+  exact ⟨{ targetBank := 0, previous := activeSlot ^^^ 1 }, out,
+    encodeSwitchBankBase newC
+      ++ leBytes (crc32c (encodeSwitchBankBase newC)) 4,
+    hplan, rfl, rfl, henc, hmodel,
+    by simpa [newC] using hout0, hout1,
+    by simpa [newC] using hreadOut, hchoose⟩
+
+theorem compactAndPublish_zeroGeneration_rejected
+    (source : RqLog) (sourceHeader : SegmentHeader)
+    (targetBytes : List Nat) (activeSlot : Nat)
+    (log : RqLog) (info : ScanInfo)
+    (hactive : activeSlot ≤ 1)
+    (hcompact : compactLogModel source sourceHeader targetBytes = .ok log)
+    (hrescan : switchRescan log.st.bytes = .ok info)
+    (htail : info.tail = false) :
+    compactAndPublishModel source sourceHeader targetBytes
+        (List.replicate switchBytes 0) activeSlot 0
+      = .err .badHeader (List.replicate switchBytes 0) := by
+  have hblankRead : readSwitchControl (List.replicate switchBytes 0)
+      = .empty := readSwitchControl_blank
+  have hactiveNot : ¬ activeSlot > 1 := by omega
+  have hplan : planSwitchPublish (List.replicate switchBytes 0)
+      activeSlot 0 = .ok { targetBank := 0, previous := activeSlot ^^^ 1 } := by
+    unfold planSwitchPublish
+    rw [ite_eq_right hactiveNot]
+    simp [hblankRead]
+  have hbadEnc : encodeSwitchBank { active := activeSlot, previous := activeSlot ^^^ 1, generation := 0 } = none :=
+    encodeSwitchBank_rejects_zero_generation _ rfl
+  unfold compactAndPublishModel publishAfterCompact
+  rw [hcompact, hplan]
+  dsimp only
+  rw [hrescan]
+  dsimp only
+  have htail' : ¬ info.tail = true := by
+    rw [htail]
+    intro hh
+    cases hh
+  rw [ite_eq_right htail']
+  change (match publishSwitchBank (List.replicate switchBytes 0) 0
+      { active := activeSlot, previous := activeSlot ^^^ 1, generation := 0 } with
+    | none => SwitchPublishOut.err SwitchErr.badHeader (List.replicate switchBytes 0)
+    | some next => SwitchPublishOut.ok log next)
+    = .err .badHeader (List.replicate switchBytes 0)
+  rw [publishSwitchBank_invalid _ 0 _ hbadEnc]
+
+theorem compactAndPublish_valid_publishes
+    (source : RqLog) (sourceHeader : SegmentHeader)
+    (targetBytes : List Nat) (control : List Nat)
+    (activeSlot generation : Nat) (log : RqLog) (info : ScanInfo)
+    (current : SwitchControl)
+    (hlenControl : control.length = switchBytes)
+    (hread : readSwitchControl control = .valid current)
+    (hgenGt : generation > current.generation)
+    (hactive : activeSlot ≤ 1)
+    (hactiveNe : activeSlot ≠ current.active)
+    (hgen32 : generation < 2 ^ 32)
+    (hcompact : compactLogModel source sourceHeader targetBytes = .ok log)
+    (hrescan : switchRescan log.st.bytes = .ok info)
+    (htail : info.tail = false) :
+    ∃ plan slot out bank,
+      nextSwitchBank control = some slot ∧
+      (slot = 0 ∨ slot = 1) ∧
+      planSwitchPublish control activeSlot generation = .ok plan ∧
+      plan.targetBank = slot ∧
+      plan.previous = current.active ∧
+      encodeSwitchBank { active := activeSlot, previous := current.active, generation := generation } = some bank ∧
+      compactAndPublishModel source sourceHeader targetBytes
+          control activeSlot generation = .ok log out ∧
+      readSwitchControl out = .valid { active := activeSlot, previous := current.active, generation := generation } ∧
+      chooseSwitchActive out 0 = some activeSlot ∧
+      switchBankAt out (1 - slot) = switchBankAt control (1 - slot) ∧
+      switchBankAt out (1 - slot) = some current := by
+  obtain ⟨slot, hnext, hslot, hbankcur⟩ :=
+    nextSwitchBank_valid control current hread
+  let newC : SwitchControl := { active := activeSlot, previous := current.active, generation := generation }
+  have hcurProps : current.active ≤ 1 ∧ current.previous ≤ 1 ∧
+      current.active ≠ current.previous ∧ current.generation ≠ 0 := by
+    apply readSwitchBank_some_props
+    simpa [switchBankAt] using hbankcur
+  have hcurActiveLe : current.active ≤ 1 := hcurProps.1
+  have hactiveNot : ¬ activeSlot > 1 := by omega
+  have hnotle : ¬ generation ≤ current.generation := by omega
+  have hplan : planSwitchPublish control activeSlot generation
+      = .ok { targetBank := slot, previous := current.active } := by
+    unfold planSwitchPublish
+    rw [ite_eq_right hactiveNot, hread]
+    dsimp only
+    rw [ite_eq_right hnotle, hnext]
+  have hgenNe : generation ≠ 0 := by omega
+  have hnotbad : ¬ switchControlBad newC := by
+    unfold switchControlBad
+    dsimp only [newC]
+    rintro (h1 | h2 | h3 | h4)
+    · omega
+    · omega
+    · exact hactiveNe h3
+    · exact hgenNe h4
+  have henc : encodeSwitchBank newC =
+      some (encodeSwitchBankBase newC
+        ++ leBytes (crc32c (encodeSwitchBankBase newC)) 4) := by
+    unfold encodeSwitchBank
+    rw [ite_eq_right hnotbad]
+  have hother : switchBankAt control (1 - slot) = none ∨
+      ∃ old, switchBankAt control (1 - slot) = some old ∧
+        old.generation < newC.generation :=
+    Or.inr ⟨current, hbankcur, by simpa [newC] using hgenGt⟩
+  obtain ⟨out, hpublish, hreadOut⟩ :=
+    publishSwitchBank_readback control slot newC _
+      hlenControl hslot henc hgen32 hother
+  have hpres : switchBankAt out (1 - slot)
+      = switchBankAt control (1 - slot) :=
+    publishSwitchBank_other_unchanged control slot newC out
+      hlenControl hslot hpublish
+  have hpresCur : switchBankAt out (1 - slot) = some current := by
+    rw [hpres]
+    exact hbankcur
+  have hmodel : compactAndPublishModel source sourceHeader targetBytes
+      control activeSlot generation = .ok log out := by
+    unfold compactAndPublishModel publishAfterCompact
+    rw [hcompact, hplan]
+    dsimp only
+    rw [hrescan]
+    dsimp only
+    have htail' : ¬ info.tail = true := by
+      rw [htail]
+      intro hh
+      cases hh
+    rw [ite_eq_right htail']
+    change (match publishSwitchBank control slot newC with
+      | none => SwitchPublishOut.err SwitchErr.badHeader control
+      | some next => SwitchPublishOut.ok log next) = .ok log out
+    rw [hpublish]
+  have hchoose : chooseSwitchActive out 0 = some activeSlot := by
+    have := chooseSwitchActive_valid out 0 newC hreadOut
+    simpa [newC] using this
+  exact ⟨{ targetBank := slot, previous := current.active }, slot,
+    out, encodeSwitchBankBase newC
+      ++ leBytes (crc32c (encodeSwitchBankBase newC)) 4,
+    hnext, hslot, hplan, rfl, rfl, henc, hmodel,
+    by simpa [newC] using hreadOut, hchoose, hpres, hpresCur⟩
+
+theorem publishSwitchBank_two_banks_newest_wins
+    (c1 c2 : SwitchControl) (b1 b2 : List Nat)
+    (h1 : encodeSwitchBank c1 = some b1)
+    (h2 : encodeSwitchBank c2 = some b2)
+    (h1g : c1.generation < 2 ^ 32)
+    (h2g : c2.generation < 2 ^ 32)
+    (hg : c1.generation < c2.generation) :
+    ∃ out1 out2,
+      publishSwitchBank (List.replicate switchBytes 0) 0 c1 = some out1 ∧
+      publishSwitchBank out1 1 c2 = some out2 ∧
+      readSwitchControl out1 = .valid c1 ∧
+      readSwitchControl out2 = .valid c2 ∧
+      out2 = b1 ++ b2 := by
+  have hb1len := encodeSwitchBank_length c1 b1 h1
+  have hread1 := readSwitchBank_encode c1 b1 h1 h1g
+  have hread2 := readSwitchBank_encode c2 b2 h2 h2g
+  have hdropZero : (List.replicate switchBytes 0).drop switchBankBytes
+      = List.replicate switchBankBytes 0 := by decide
+  let out1 : List Nat := b1 ++ List.replicate switchBankBytes 0
+  let out2 : List Nat := b1 ++ b2
+  have hp1 : publishSwitchBank (List.replicate switchBytes 0) 0 c1
+      = some out1 := by
+    simp [publishSwitchBank, replaceSwitchBank, h1, hdropZero, out1]
+  have hp2 : publishSwitchBank out1 1 c2 = some out2 := by
+    simp [publishSwitchBank, replaceSwitchBank, h2, out1, out2]
+    rw [List.take_append_of_le_length (Nat.le_of_eq hb1len.symm),
+      List.take_of_length_le (Nat.le_of_eq hb1len)]
+  have hreadOut1 : readSwitchControl out1 = .valid c1 := by
+    unfold out1
+    exact readSwitchControl_one_bank_first c1 b1 hb1len hread1
+  have hreadOut2 : readSwitchControl out2 = .valid c2 := by
+    unfold out2
+    have h2a := readSwitchControl_two_banks c1 c2 b1 b2 hb1len
+      hread1 hread2
+    have hbad : ¬ c1.generation > c2.generation := by omega
+    rw [h2a, ite_eq_right hbad, ite_eq_left hg]
+  exact ⟨out1, out2, hp1, hp2, hreadOut1, hreadOut2, rfl⟩
+
+theorem attachLogModel_fields (header : SegmentHeader) (st : WriterState)
+    (requests : List RawRec) (log : RqLog)
+    (h : attachLogModel header st requests = .ok log) :
+    log.st = st ∧ log.recs = requests ∧
+      log.capacity = header.segmentBytes := by
+  unfold attachLogModel at h
+  cases hr : restoreModel header.instanceEpoch requests with
+  | error e =>
+      rw [hr] at h
+      cases h
+  | ok triple =>
+      obtain ⟨table, acks, previous⟩ := triple
+      rw [hr] at h
+      dsimp only at h
+      injection h with hlog
+      subst hlog
+      exact ⟨rfl, rfl, rfl⟩
+
+theorem attachSlotModel_ok (slot : SwitchSlot) (log : RqLog)
+    (h : attachLogModel slot.header slot.st slot.requests = .ok log) :
+    attachSlotModel slot = .ok log := by
+  simp [attachSlotModel, h]
+
+theorem attachActiveModel_empty_selects_zero
+    (control : List Nat) (slot0 slot1 : SwitchSlot)
+    (h : readSwitchControl control = .empty) :
+    attachActiveModel control slot0 slot1 = attachSlotModel slot0 := by
+  unfold attachActiveModel
+  rw [chooseSwitchActive_empty_fallback control 0 h]
+  rfl
+
+theorem attachActiveModel_valid_selects_active
+    (control : List Nat) (slot0 slot1 : SwitchSlot)
+    (c : SwitchControl)
+    (h : readSwitchControl control = .valid c) :
+    attachActiveModel control slot0 slot1 =
+      match c.active with
+      | 0 => attachSlotModel slot0
+      | 1 => attachSlotModel slot1
+      | _ => .error .badHeader := by
+  unfold attachActiveModel
+  rw [chooseSwitchActive_valid control 0 c h]
+
+theorem attachActiveModel_torn_fails
+    (control : List Nat) (slot0 slot1 : SwitchSlot)
+    (h : readSwitchControl control = .torn) :
+    attachActiveModel control slot0 slot1 = .error .badHeader := by
+  unfold attachActiveModel
+  rw [chooseSwitchActive_torn_none control 0 h]
+
+theorem attachActiveModel_matches_attachLogModel
+    (control : List Nat) (slot0 slot1 : SwitchSlot) (log : RqLog)
+    (h : attachActiveModel control slot0 slot1 = .ok log) :
+    ∃ slot, (slot = slot0 ∨ slot = slot1) ∧
+      attachLogModel slot.header slot.st slot.requests = .ok log ∧
+      log.st = slot.st ∧ log.recs = slot.requests ∧
+      log.capacity = slot.header.segmentBytes := by
+  unfold attachActiveModel at h
+  cases hc : chooseSwitchActive control 0 with
+  | none =>
+      rw [hc] at h
+      cases h
+  | some active =>
+      rw [hc] at h
+      cases active with
+      | zero =>
+          dsimp only at h
+          unfold attachSlotModel at h
+          cases ha : attachLogModel slot0.header slot0.st slot0.requests with
+          | error e =>
+              rw [ha] at h
+              cases h
+          | ok log0 =>
+              rw [ha] at h
+              injection h with hlog
+              subst hlog
+              have hf := attachLogModel_fields slot0.header slot0.st
+                slot0.requests log0 ha
+              exact ⟨slot0, Or.inl rfl, ha, hf.1, hf.2.1, hf.2.2⟩
+      | succ n =>
+          cases n with
+          | zero =>
+              dsimp only at h
+              unfold attachSlotModel at h
+              cases ha : attachLogModel slot1.header slot1.st slot1.requests with
+              | error e =>
+                  rw [ha] at h
+                  cases h
+              | ok log1 =>
+                  rw [ha] at h
+                  injection h with hlog
+                  subst hlog
+                  have hf := attachLogModel_fields slot1.header slot1.st
+                    slot1.requests log1 ha
+                  exact ⟨slot1, Or.inr rfl, ha, hf.1, hf.2.1, hf.2.2⟩
+          | succ m =>
+              dsimp only at h
+              cases h
+
+theorem attachActiveModel_no_new_epoch
+    (control : List Nat) (slot0 slot1 : SwitchSlot) (log : RqLog)
+    (h : attachActiveModel control slot0 slot1 = .ok log) :
+    ∃ slot, (slot = slot0 ∨ slot = slot1) ∧
+      ∃ table acks previous,
+        restoreModel slot.header.instanceEpoch slot.requests =
+          .ok (table, acks, previous) ∧
+        log.epoch = previous ∧
+        log.st = slot.st ∧ log.recs = slot.requests := by
+  obtain ⟨slot, hslot, hatt, hst, hrecs, _⟩ :=
+    attachActiveModel_matches_attachLogModel control slot0 slot1 log h
+  unfold attachLogModel at hatt
+  cases hr : restoreModel slot.header.instanceEpoch slot.requests with
+  | error e =>
+      rw [hr] at hatt
+      cases hatt
+  | ok triple =>
+      obtain ⟨table, acks, previous⟩ := triple
+      rw [hr] at hatt
+      dsimp only at hatt
+      refine ⟨slot, hslot, table, acks, previous, hr, ?_, hst, hrecs⟩
+      injection hatt with hlog
+      subst hlog
+      rfl
+
+theorem attachActiveModel_torn_newest_falls_back_previous
+    (old : SwitchControl) (b0 : List Nat) (slot0 slot1 : SwitchSlot)
+    (h0len : b0.length = switchBankBytes)
+    (h0 : readSwitchBank b0 = some old) :
+    attachActiveModel (b0 ++ switchCorruptBank) slot0 slot1 =
+      match old.active with
+      | 0 => attachSlotModel slot0
+      | 1 => attachSlotModel slot1
+      | _ => .error .badHeader := by
+  have hread := readSwitchControl_torn_newest_falls_back_previous
+    old b0 h0len h0
+  exact attachActiveModel_valid_selects_active _ slot0 slot1 old hread
+
+theorem compactAndPublish_success_publishes
+    (source : RqLog) (sourceHeader : SegmentHeader)
+    (targetBytes : List Nat) (control : List Nat)
+    (activeSlot generation : Nat) (log : RqLog) (info : ScanInfo)
+    (hlenControl : control.length = switchBytes)
+    (hactive : activeSlot ≤ 1) (hgen0 : generation ≠ 0)
+    (hgen32 : generation < 2 ^ 32)
+    (hcompact : compactLogModel source sourceHeader targetBytes = .ok log)
+    (hrescan : switchRescan log.st.bytes = .ok info)
+    (htail : info.tail = false)
+    (hstate : readSwitchControl control = .empty ∨
+      ∃ cur, readSwitchControl control = .valid cur ∧
+        generation > cur.generation ∧ activeSlot ≠ cur.active)
+    (hblank : readSwitchControl control = .empty →
+      control = List.replicate switchBytes 0) :
+    ∃ plan out newControl,
+      planSwitchPublish control activeSlot generation = .ok plan ∧
+      newControl = { active := activeSlot, previous := plan.previous, generation := generation } ∧
+      (readSwitchControl control = .empty →
+        plan.previous = activeSlot ^^^ 1 ∧ plan.targetBank = 0) ∧
+      (∀ cur, readSwitchControl control = .valid cur →
+        plan.previous = cur.active) ∧
+      compactAndPublishModel source sourceHeader targetBytes
+          control activeSlot generation = .ok log out ∧
+      readSwitchControl out = .valid newControl ∧
+      chooseSwitchActive out 0 = some activeSlot := by
+  rcases hstate with hempty | ⟨cur0, hvalid0, hgenGt, hactiveNe⟩
+  · have hctrl : control = List.replicate switchBytes 0 := hblank hempty
+    subst control
+    obtain ⟨plan, out, _bank, hplan, htarget, hprev, _henc,
+      hmodel, _hbank0, _hbank1, hreadOut, hchoose⟩ :=
+      compactAndPublish_empty_publishes source sourceHeader targetBytes
+        activeSlot generation log info hactive hgen0 hgen32
+        hcompact hrescan htail
+    refine ⟨plan, out,
+      { active := activeSlot, previous := plan.previous, generation := generation },
+      hplan, rfl, ?_, ?_, hmodel, ?_, hchoose⟩
+    · intro _
+      exact ⟨hprev, htarget⟩
+    · intro cur hcur
+      rw [hcur] at hempty
+      cases hempty
+    · simpa [hprev] using hreadOut
+  · obtain ⟨plan, _slot, out, _bank, _hnext, _hslot, hplan, _htarget,
+      hprev, _henc, hmodel, hreadOut, hchoose, _hpres, _hpresCur⟩ :=
+      compactAndPublish_valid_publishes source sourceHeader targetBytes
+        control activeSlot generation log info cur0 hlenControl hvalid0
+        hgenGt hactive hactiveNe hgen32 hcompact hrescan htail
+    refine ⟨plan, out,
+      { active := activeSlot, previous := plan.previous, generation := generation },
+      hplan, rfl, ?_, ?_, hmodel, ?_, hchoose⟩
+    · intro he
+      rw [hvalid0] at he
+      cases he
+    · intro cur hcur
+      rw [hvalid0] at hcur
+      injection hcur with hc
+      subst hc
+      exact hprev
+    · simpa [hprev] using hreadOut
+
 end RecoveryWAL
 end Formal

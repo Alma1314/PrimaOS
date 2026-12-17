@@ -2466,3 +2466,227 @@ def w41EmptyLog : Formal.RecoveryWAL.RqLog :=
 #eval w41EmptyLog.recs.map w41RecView
 #eval (w41EmptyLog.table.length, w41EmptyLog.st.used,
   w41EmptyLog.st.nextSeq, w41EmptyLog.acks)
+
+#print axioms Formal.RecoveryWAL.switchMagic_leBytes
+#print axioms Formal.RecoveryWAL.encodeSwitchBank_rejects_bad_active
+#print axioms Formal.RecoveryWAL.encodeSwitchBank_rejects_bad_previous
+#print axioms Formal.RecoveryWAL.encodeSwitchBank_rejects_same_slot
+#print axioms Formal.RecoveryWAL.encodeSwitchBank_rejects_zero_generation
+#print axioms Formal.RecoveryWAL.encodeSwitchBankBase_length
+#print axioms Formal.RecoveryWAL.encodeSwitchBank_length
+#print axioms Formal.RecoveryWAL.encodeSwitchBankBase_all_lt
+#print axioms Formal.RecoveryWAL.encodeSwitchBank_fields
+#print axioms Formal.RecoveryWAL.allZero_eq_false_of_mem
+#print axioms Formal.RecoveryWAL.readSwitchBank_blank
+#print axioms Formal.RecoveryWAL.readSwitchBank_badMagic
+#print axioms Formal.RecoveryWAL.readSwitchBank_badVersion
+#print axioms Formal.RecoveryWAL.readSwitchBank_badChecksum
+#print axioms Formal.RecoveryWAL.readSwitchBank_badFields
+#print axioms Formal.RecoveryWAL.readSwitchBank_encode
+#print axioms Formal.RecoveryWAL.readSwitchBank_prefix
+#print axioms Formal.RecoveryWAL.switchBankAt_zero_append
+#print axioms Formal.RecoveryWAL.switchBankAt_one_append
+#print axioms Formal.RecoveryWAL.readSwitchBank_zero16
+#print axioms Formal.RecoveryWAL.switchBankAt_zero_blank
+#print axioms Formal.RecoveryWAL.readSwitchControl_blank
+#print axioms Formal.RecoveryWAL.readSwitchControl_one_bank_first
+#print axioms Formal.RecoveryWAL.readSwitchControl_one_bank_second
+#print axioms Formal.RecoveryWAL.readSwitchControl_two_banks
+#print axioms Formal.RecoveryWAL.readSwitchControl_newer_first
+#print axioms Formal.RecoveryWAL.readSwitchControl_newer_second
+#print axioms Formal.RecoveryWAL.readSwitchControl_equal_generation_torn
+#print axioms Formal.RecoveryWAL.readSwitchBank_switchCorruptBank
+#print axioms Formal.RecoveryWAL.readSwitchControl_torn_newest_falls_back_previous
+#print axioms Formal.RecoveryWAL.readSwitchControl_both_corrupt_torn
+#print axioms Formal.RecoveryWAL.readSwitchControl_short
+#print axioms Formal.RecoveryWAL.chooseSwitchActive_valid
+#print axioms Formal.RecoveryWAL.chooseSwitchActive_empty_fallback
+#print axioms Formal.RecoveryWAL.chooseSwitchActive_torn_none
+#print axioms Formal.RecoveryWAL.nextSwitchBank_blank
+#print axioms Formal.RecoveryWAL.nextSwitchBank_first_only
+#print axioms Formal.RecoveryWAL.nextSwitchBank_second_only
+#print axioms Formal.RecoveryWAL.nextSwitchBank_newer_first
+#print axioms Formal.RecoveryWAL.nextSwitchBank_newer_second
+#print axioms Formal.RecoveryWAL.nextSwitchBank_equal_none
+#print axioms Formal.RecoveryWAL.nextSwitchBank_valid
+#print axioms Formal.RecoveryWAL.readSwitchControl_empty_banks
+#print axioms Formal.RecoveryWAL.publishSwitchBank_invalid
+#print axioms Formal.RecoveryWAL.publishSwitchBank_bank0_preserves
+#print axioms Formal.RecoveryWAL.publishSwitchBank_bank1_preserves
+#print axioms Formal.RecoveryWAL.readSwitchBank_take_prefix
+#print axioms Formal.RecoveryWAL.publishSwitchBank_other_unchanged
+#print axioms Formal.RecoveryWAL.publishSwitchBank_readback
+#print axioms Formal.RecoveryWAL.readSwitchBank_some_props
+#print axioms Formal.RecoveryWAL.switchOther_le_one
+#print axioms Formal.RecoveryWAL.switchOther_ne
+#print axioms Formal.RecoveryWAL.compactAndPublish_badActiveSlot
+#print axioms Formal.RecoveryWAL.compactAndPublish_torn
+#print axioms Formal.RecoveryWAL.compactAndPublish_generationNotIncreasing
+#print axioms Formal.RecoveryWAL.compactAndPublish_compactError
+#print axioms Formal.RecoveryWAL.switchRescan_tornBytes
+#print axioms Formal.RecoveryWAL.compactAndPublish_tailTruncated_rejected
+#print axioms Formal.RecoveryWAL.compactAndPublish_tailTruncated_rejected_example
+#print axioms Formal.RecoveryWAL.compactAndPublish_empty_publishes
+#print axioms Formal.RecoveryWAL.compactAndPublish_zeroGeneration_rejected
+#print axioms Formal.RecoveryWAL.compactAndPublish_valid_publishes
+#print axioms Formal.RecoveryWAL.publishSwitchBank_two_banks_newest_wins
+#print axioms Formal.RecoveryWAL.attachLogModel_fields
+#print axioms Formal.RecoveryWAL.attachSlotModel_ok
+#print axioms Formal.RecoveryWAL.attachActiveModel_empty_selects_zero
+#print axioms Formal.RecoveryWAL.attachActiveModel_valid_selects_active
+#print axioms Formal.RecoveryWAL.attachActiveModel_torn_fails
+#print axioms Formal.RecoveryWAL.attachActiveModel_matches_attachLogModel
+#print axioms Formal.RecoveryWAL.attachActiveModel_no_new_epoch
+#print axioms Formal.RecoveryWAL.attachActiveModel_torn_newest_falls_back_previous
+#print axioms Formal.RecoveryWAL.compactAndPublish_success_publishes
+
+/-! ### Wave 42 executable anchors -/
+
+def w42ControlView (c : Formal.RecoveryWAL.SwitchControl) : List Nat :=
+  [c.active, c.previous, c.generation]
+
+def w42ReadView : Formal.RecoveryWAL.SwitchRead → List Nat
+  | .empty => [0]
+  | .valid c => 1 :: w42ControlView c
+  | .torn => [2]
+
+def w42BankView (ctl : List Nat) (index : Nat) : List Nat :=
+  match Formal.RecoveryWAL.switchBankAt ctl index with
+  | none => [0]
+  | some c => 1 :: w42ControlView c
+
+def w42SwitchErrTag : Formal.RecoveryWAL.SwitchErr → Nat
+  | .badHeader => 1
+  | .badSequence => 2
+  | .corruptTail => 3
+  | .compact _ => 4
+  | .scan _ => 5
+  | .request _ => 6
+
+def w42PublishView (o : Formal.RecoveryWAL.SwitchPublishOut) : List Nat :=
+  match o with
+  | .ok log ctl =>
+      [1, ctl.length, log.capacity, log.table.length, log.recs.length,
+        log.st.used, log.st.nextSeq, log.epoch] ++ ctl.take 12 ++
+        w42BankView ctl 0 ++ w42BankView ctl 1
+  | .err e ctl => [100 + w42SwitchErrTag e, ctl.length]
+
+def w42ErrOutView (o : Formal.RecoveryWAL.SwitchPublishOut)
+    (expected : List Nat) : List Nat :=
+  match o with
+  | .ok _ _ => [0]
+  | .err e ctl =>
+      [100 + w42SwitchErrTag e,
+        (if ctl = expected then 1 else 0)] ++
+        w42ReadView (Formal.RecoveryWAL.readSwitchControl ctl)
+
+def w42AttachView
+    (o : Except Formal.RecoveryWAL.SwitchErr Formal.RecoveryWAL.RqLog) :
+    List Nat :=
+  match o with
+  | .ok log => [1, log.capacity, log.epoch, log.recs.length,
+      log.st.used, log.st.nextSeq]
+  | .error e => [100 + w42SwitchErrTag e]
+
+def w42Blank : List Nat :=
+  List.replicate Formal.RecoveryWAL.switchBytes 0
+
+def w42C1 : Formal.RecoveryWAL.SwitchControl :=
+  { active := 1, previous := 0, generation := 1 }
+
+def w42C2 : Formal.RecoveryWAL.SwitchControl :=
+  { active := 0, previous := 1, generation := 2 }
+
+def w42Ctl1 : List Nat :=
+  (Formal.RecoveryWAL.publishSwitchBank w42Blank 0 w42C1).getD []
+
+def w42Ctl2 : List Nat :=
+  (Formal.RecoveryWAL.publishSwitchBank w42Ctl1 1 w42C2).getD []
+
+def w42NewestTorn : List Nat :=
+  w42Ctl1 ++ Formal.RecoveryWAL.switchCorruptBank
+
+def w42BothTorn : List Nat :=
+  Formal.RecoveryWAL.switchCorruptBank ++
+    Formal.RecoveryWAL.switchCorruptBank
+
+def w42CompactRun : Formal.RecoveryWAL.SwitchPublishOut :=
+  Formal.RecoveryWAL.compactAndPublishModel w41Source w41SourceHeader
+    (w41Rep 768) w42Blank 1 1
+
+def w42CompactCtl : List Nat :=
+  match w42CompactRun with
+  | .ok _ ctl => ctl
+  | .err _ _ => []
+
+def w42GenFailRun : Formal.RecoveryWAL.SwitchPublishOut :=
+  Formal.RecoveryWAL.compactAndPublishModel w41Source w41SourceHeader
+    (w41Rep 768) w42CompactCtl 0 1
+
+def w42TornRun : Formal.RecoveryWAL.SwitchPublishOut :=
+  Formal.RecoveryWAL.compactAndPublishModel w41Source w41SourceHeader
+    (w41Rep 768) w42BothTorn 0 5
+
+def w42Slot0 : Formal.RecoveryWAL.SwitchSlot :=
+  { header := { serviceName := 11, instanceEpoch := 7, segmentBytes := 40 }
+    st := { bytes := List.replicate 40 0, used := 32, nextSeq := 1 }
+    requests := [] }
+
+def w42Slot1 : Formal.RecoveryWAL.SwitchSlot :=
+  { header := { serviceName := 12, instanceEpoch := 9, segmentBytes := 40 }
+    st := { bytes := List.replicate 40 5, used := 35, nextSeq := 1 }
+    requests := [] }
+
+def w42EncodeRejected (c : Formal.RecoveryWAL.SwitchControl) : Nat :=
+  if Formal.RecoveryWAL.encodeSwitchBank c = none then 1 else 0
+
+-- blank control: read empty, fallback active 0, next bank 0
+#eval (w42ReadView (Formal.RecoveryWAL.readSwitchControl w42Blank),
+  (Formal.RecoveryWAL.chooseSwitchActive w42Blank 0).getD 99,
+  (Formal.RecoveryWAL.nextSwitchBank w42Blank).getD 99)
+
+-- first publish writes bank0; read/readback selects slot 1 and next bank 1
+#eval (w42ReadView (Formal.RecoveryWAL.readSwitchControl w42Ctl1),
+  w42BankView w42Ctl1 0, w42BankView w42Ctl1 1,
+  (Formal.RecoveryWAL.chooseSwitchActive w42Ctl1 0).getD 99,
+  (Formal.RecoveryWAL.nextSwitchBank w42Ctl1).getD 99)
+
+-- second publish writes bank1; newest generation wins and selects slot 0
+#eval (w42ReadView (Formal.RecoveryWAL.readSwitchControl w42Ctl2),
+  w42BankView w42Ctl2 0, w42BankView w42Ctl2 1,
+  (Formal.RecoveryWAL.chooseSwitchActive w42Ctl2 0).getD 99,
+  (Formal.RecoveryWAL.nextSwitchBank w42Ctl2).getD 99)
+
+-- torn newest bank falls back to previous committed bank (slot 1)
+#eval (w42ReadView (Formal.RecoveryWAL.readSwitchControl w42NewestTorn),
+  (Formal.RecoveryWAL.chooseSwitchActive w42NewestTorn 0).getD 99,
+  w42BankView w42NewestTorn 0, w42BankView w42NewestTorn 1)
+
+-- both banks corrupt: torn, fail closed (choose none)
+#eval (w42ReadView (Formal.RecoveryWAL.readSwitchControl w42BothTorn),
+  (Formal.RecoveryWAL.chooseSwitchActive w42BothTorn 0).getD 99)
+
+-- write_bank rejects zero generation, bad active, same slot; accepts valid
+#eval [w42EncodeRejected { active := 0, previous := 1, generation := 0 },
+  w42EncodeRejected { active := 2, previous := 0, generation := 1 },
+  w42EncodeRejected { active := 1, previous := 1, generation := 1 },
+  w42EncodeRejected w42C1]
+
+-- compactAndPublish success: control head, both banks and returned log
+#eval w42PublishView w42CompactRun
+
+-- generation not increasing: BadSequence tag, control unchanged, still valid
+#eval w42ErrOutView w42GenFailRun w42CompactCtl
+
+-- torn control: BadHeader tag, control unchanged, still torn
+#eval w42ErrOutView w42TornRun w42BothTorn
+
+-- attachActive: empty selects slot 0; valid selects active slot; torn fails
+#eval w42AttachView
+  (Formal.RecoveryWAL.attachActiveModel w42Blank w42Slot0 w42Slot1)
+#eval w42AttachView
+  (Formal.RecoveryWAL.attachActiveModel w42Ctl1 w42Slot0 w42Slot1)
+#eval w42AttachView
+  (Formal.RecoveryWAL.attachActiveModel w42Ctl2 w42Slot0 w42Slot1)
+#eval w42AttachView
+  (Formal.RecoveryWAL.attachActiveModel w42BothTorn w42Slot0 w42Slot1)
