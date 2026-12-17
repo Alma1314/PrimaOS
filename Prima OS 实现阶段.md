@@ -35,6 +35,14 @@ updated: 2026-12-08
 
 ## 证据索引
 
+2026-12-17 [DG-5 WAL Lean 波次39：RequestLog open/create/attach 生命周期](docs/superpowers/reports/2026-12-17-lean-wal-wave39.md)：
+`createLogModel`/`openLogModel`/`attachLogModel` 与 `publishEpochChecked` 建模
+format→Instance→段头代次、单调代次发布与 u32 溢出拒绝、full 保留状态、attach
+不发布。定理 843 → 871（+28）；审计 871 条：39 无、444 仅 `propext`、388
+`propext`+`Quot.sound`，`Classical.choice`/`sorryAx`/native 0，`sorry` 0；锚含
+create `[0,5,84,2,256,1,5,2,84,5,0]`、open 6→7、attach `[0,5,256,2,1,84,2]`。
+未改 Rust，DG-5 不关闭、7-G 不勾选。
+
 2026-12-17 [DG-5 WAL Lean 波次38：RequestLog 实时请求 API 状态机](docs/superpowers/reports/2026-12-17-lean-wal-wave38.md)：
 `RqLog`/`logAdmit`/`logEffect`/`logComplete`/`logUnknown`/`queryLog` 建模
 `requests.rs` 实时 API 的状态检查、`appendModelCap` 真实追加、追加失败保留内存、

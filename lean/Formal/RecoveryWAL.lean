@@ -14868,5 +14868,1040 @@ theorem logQuery_complete_last_match (log : RqLog) (id : ReqId)
   simp [queryLog, hfind, hstate, hrecs, hres]
 
 
+/-! ### Wave 39: RequestLog open / create / attach lifecycle
+
+    Models `prima-runtime/src/recovery/requests.rs`'s `RequestLog::create`,
+    `open` and `attach` on top of the byte segment model.  `create` formats
+    an empty segment, appends the first `Instance` record and publishes the
+    requested epoch in the segment header.  `open` restores the request
+    table, publishes a monotone checked instance epoch, appends an `Instance`
+    record carrying `previous_epoch` and the next writer sequence, then
+    updates the segment header epoch.  `attach` restores without appending
+    or rewriting the header. -/
+
+inductive OpenLogOut
+  | ok (log : RqLog)
+  | err (error : LogErr) (log : RqLog)
+  deriving Repr, DecidableEq
+
+def createLogModel (bs : List Nat) (header : SegmentHeader)
+    (instanceEpoch : Nat) : Except LogErr RqLog :=
+  match formatModel bs header with
+  | none => .error (.wal .badHeader)
+  | some st0 =>
+      let p := RecPayload.instance 0 st0.nextSeq
+      match appendModelCap header.segmentBytes st0 instanceEpoch 0 p with
+      | .err e _ => .error (.wal e)
+      | .ok _ st1 =>
+          match setEpochModel st1.bytes instanceEpoch with
+          | none => .error (.wal .badHeader)
+          | some (bs', _) =>
+              .ok
+                { capacity := header.segmentBytes
+                  st := { st1 with bytes := bs' }
+                  epoch := instanceEpoch
+                  table := []
+                  acks := []
+                  recs := [⟨instanceEpoch, 0, p⟩] }
+
+def openLogModel (header : SegmentHeader) (st : WriterState)
+    (requests : List RawRec) (requestedEpoch : Nat) : OpenLogOut :=
+  match restoreModel header.instanceEpoch requests with
+  | .error e =>
+      .err (.request e)
+        { capacity := header.segmentBytes
+          st := st
+          epoch := 0
+          table := []
+          acks := []
+          recs := requests }
+  | .ok (table, acks, previous) =>
+      match publishEpochChecked requestedEpoch previous with
+      | none =>
+          .err (.wal .badHeader)
+            { capacity := header.segmentBytes
+              st := st
+              epoch := previous
+              table := table
+              acks := acks
+              recs := requests }
+      | some published =>
+          let p := RecPayload.instance previous st.nextSeq
+          match appendModelCap header.segmentBytes st published 0 p with
+          | .err e st' =>
+              .err (.wal e)
+                { capacity := header.segmentBytes
+                  st := st'
+                  epoch := previous
+                  table := table
+                  acks := acks
+                  recs := requests }
+          | .ok _ st1 =>
+              match setEpochModel st1.bytes published with
+              | none =>
+                  .err (.wal .badHeader)
+                    { capacity := header.segmentBytes
+                      st := st1
+                      epoch := previous
+                      table := table
+                      acks := acks
+                      recs := requests }
+              | some (bs', _) =>
+                  .ok
+                    { capacity := header.segmentBytes
+                      st := { st1 with bytes := bs' }
+                      epoch := published
+                      table := table
+                      acks := acks
+                      recs := requests ++ [⟨published, 0, p⟩] }
+
+def attachLogModel (header : SegmentHeader) (st : WriterState)
+    (requests : List RawRec) : Except RqErr RqLog :=
+  match restoreModel header.instanceEpoch requests with
+  | .error e => .error e
+  | .ok (table, acks, previous) =>
+      .ok
+        { capacity := header.segmentBytes
+          st := st
+          epoch := previous
+          table := table
+          acks := acks
+          recs := requests }
+
+theorem instancePayload_valid (previous next : Nat) :
+    payloadValid (.instance previous next) := by
+  simp [payloadValid, payloadLen, maxPayloadBytes, dataOf]
+
+theorem payloadError_instance_zero (previous next : Nat) :
+    payloadError 0 (.instance previous next) = none := by
+  simp [payloadError]
+
+theorem appendCap_instance_ok {capacity : Nat} {st : WriterState}
+    {epoch previous next : Nat}
+    (hcap : st.used + 52 ≤ capacity) (hseq : st.nextSeq < u64Max) :
+    appendModelCap capacity st epoch 0 (.instance previous next)
+      = .ok st.nextSeq
+          { bytes := writeRecord st.bytes
+              (encodeRecord st.nextSeq epoch 0 (.instance previous next)) st.used
+            used := st.used + 52
+            nextSeq := st.nextSeq + 1 } := by
+  have h1 : ¬ maxPayloadBytes < payloadLen (.instance previous next) := by
+    simp [payloadLen, maxPayloadBytes]
+  have h2 : ¬ capacity < st.used + (40 + payloadLen (.instance previous next)) := by
+    simp [payloadLen]
+    omega
+  have h3 : payloadError 0 (.instance previous next) = none :=
+    payloadError_instance_zero previous next
+  have h4 := appendCap_ok_spec (capacity := capacity) (st := st)
+    (epoch := epoch) (flags := 0) (p := .instance previous next)
+    h1 h2 h3 hseq
+  simpa [payloadLen] using h4
+
+theorem appendCap_instance_full {capacity : Nat} {st : WriterState}
+    {epoch previous next : Nat}
+    (hcap : capacity < st.used + 52) :
+    appendModelCap capacity st epoch 0 (.instance previous next) = .err .full st := by
+  have h1 : ¬ maxPayloadBytes < payloadLen (.instance previous next) := by
+    simp [payloadLen, maxPayloadBytes]
+  have h2 : capacity < st.used + (40 + payloadLen (.instance previous next)) := by
+    simp [payloadLen]
+    omega
+  exact appendCap_full h1 h2
+
+theorem appendCap_instance_seqExhausted {capacity : Nat} {st : WriterState}
+    {epoch previous next : Nat}
+    (hcap : st.used + 52 ≤ capacity) (hseq : ¬ st.nextSeq < u64Max) :
+    appendModelCap capacity st epoch 0 (.instance previous next)
+      = .err .badHeader
+          { bytes := writeRecord st.bytes
+              (encodeRecord st.nextSeq epoch 0 (.instance previous next)) st.used
+            used := st.used + 52
+            nextSeq := st.nextSeq } := by
+  have h1 : ¬ maxPayloadBytes < payloadLen (.instance previous next) := by
+    simp [payloadLen, maxPayloadBytes]
+  have h2 : ¬ capacity < st.used + (40 + payloadLen (.instance previous next)) := by
+    simp [payloadLen]
+    omega
+  have h3 : payloadError 0 (.instance previous next) = none :=
+    payloadError_instance_zero previous next
+  have h4 := appendCap_seqExhausted (capacity := capacity) (st := st)
+    (epoch := epoch) (flags := 0) (p := .instance previous next)
+    h1 h2 h3 hseq
+  simpa [payloadLen] using h4
+
+theorem previousEpochOf_self (e : Nat) : previousEpochOf e e = e := by
+  by_cases h : e = 0
+  · subst h
+    simp [previousEpochOf]
+  · simp [previousEpochOf, h]
+
+theorem restoreModel_two_instances (headerEpoch a b : Nat) :
+    restoreModel headerEpoch
+      [⟨a, 0, .instance 0 1⟩, ⟨b, 0, .instance 0 1⟩]
+      = .ok ([], [], previousEpochOf headerEpoch (max a b)) := by
+  have hs1 : restoreStep [] [] 0 ⟨a, 0, .instance 0 1⟩
+      = .ok ([], [], a) := by
+    simp [restoreStep]
+  have hs2 : restoreStep [] [] a ⟨b, 0, .instance 0 1⟩
+      = .ok ([], [], max a b) := rfl
+  have hscan : restoreScanAux [] [] 0
+      [⟨a, 0, .instance 0 1⟩, ⟨b, 0, .instance 0 1⟩]
+      = .ok ([], [], max a b) := by
+    rw [restoreScanAux_cons_ok [] [] 0 _ _ [] [] a hs1]
+    rw [restoreScanAux_cons_ok [] [] a _ [] [] [] (max a b) hs2]
+    rfl
+  unfold restoreModel
+  rw [hscan]
+  dsimp only
+  rw [finishRestore_ok headerEpoch [] [] (max a b) (by intro e he; cases he)]
+  rfl
+
+theorem createLogModel_badCapacity (bs : List Nat) (header : SegmentHeader)
+    (instanceEpoch : Nat)
+    (hbad : header.segmentBytes < segmentHeaderBytes ∨
+      bs.length < header.segmentBytes) :
+    createLogModel bs header instanceEpoch = .error (.wal .badHeader) := by
+  unfold createLogModel
+  rw [formatModel_badCapacity bs header hbad]
+
+theorem createLogModel_full (bs : List Nat) (header : SegmentHeader)
+    (instanceEpoch : Nat)
+    (hmin : segmentHeaderBytes ≤ header.segmentBytes)
+    (hlen : header.segmentBytes ≤ bs.length)
+    (hfull : header.segmentBytes < 84) :
+    createLogModel bs header instanceEpoch = .error (.wal .full) ∧
+    formatModel bs header = some
+      { bytes := formattedBytes header.segmentBytes bs header
+        used := segmentHeaderBytes, nextSeq := 1 } := by
+  have hfmt := formatModel_ok_ge bs header hmin hlen
+  constructor
+  · unfold createLogModel
+    rw [hfmt]
+    dsimp only
+    have hlt : header.segmentBytes < segmentHeaderBytes + 52 := by
+      rw [show segmentHeaderBytes = 32 from rfl]
+      omega
+    have happ := appendCap_instance_full (capacity := header.segmentBytes)
+      (st := { bytes := formattedBytes header.segmentBytes bs header
+               used := segmentHeaderBytes, nextSeq := 1 })
+      (epoch := instanceEpoch) (previous := 0) (next := 1) hlt
+    rw [happ]
+  · exact hfmt
+
+theorem createLogModel_ok (bs : List Nat) (header : SegmentHeader)
+    (instanceEpoch : Nat)
+    (hs : header.serviceName < 2 ^ 64)
+    (he : header.instanceEpoch < 2 ^ 32)
+    (hb : header.segmentBytes < 2 ^ 32)
+    (hi : instanceEpoch < 2 ^ 32)
+    (hlen : bs.length = header.segmentBytes)
+    (hcap84 : 84 ≤ header.segmentBytes) :
+    ∃ log,
+      createLogModel bs header instanceEpoch = .ok log ∧
+      log.capacity = header.segmentBytes ∧
+      log.epoch = instanceEpoch ∧
+      log.table = [] ∧
+      log.acks = [] ∧
+      log.recs = [⟨instanceEpoch, 0, .instance 0 1⟩] ∧
+      log.st.used = 84 ∧
+      log.st.nextSeq = 2 ∧
+      log.st.bytes =
+        encodeSegmentHeader { header with instanceEpoch := instanceEpoch } ++
+          (encodeRecord 1 instanceEpoch 0 (.instance 0 1) ++
+            List.replicate (header.segmentBytes - 84) 0) ∧
+      parseHeader segmentHeaderCrcOk log.st.bytes =
+        .ok { header with instanceEpoch := instanceEpoch } ∧
+      openSegmentModel recordCrcOk segmentHeaderCrcOk log.st.bytes =
+        .ok 2 84 log.st.bytes := by
+  have hmin : segmentHeaderBytes ≤ header.segmentBytes := by
+    simp only [segmentHeaderBytes] at hcap84 ⊢
+    omega
+  let st0 : WriterState :=
+    { bytes := encodeSegmentHeader header ++
+        List.replicate (header.segmentBytes - segmentHeaderBytes) 0,
+      used := segmentHeaderBytes, nextSeq := 1 }
+  have hfmt0 : formatModel bs header = some st0 := by
+    unfold st0
+    exact formatModel_ok bs header hmin hlen
+  let p : RecPayload := .instance 0 1
+  have hcapApp : st0.used + 52 ≤ header.segmentBytes := by
+    change segmentHeaderBytes + 52 ≤ header.segmentBytes
+    rw [show segmentHeaderBytes = 32 from rfl]
+    omega
+  have hseqApp : st0.nextSeq < u64Max := by
+    unfold u64Max
+    change 1 < 2 ^ 64 - 1
+    omega
+  let st1 : WriterState :=
+    { bytes := writeRecord st0.bytes (encodeRecord 1 instanceEpoch 0 p) 32
+      used := 84, nextSeq := 2 }
+  have happ1 : appendModelCap header.segmentBytes st0 instanceEpoch 0 p
+      = .ok 1 st1 := by
+    have h := appendCap_instance_ok (capacity := header.segmentBytes)
+      (st := st0) (epoch := instanceEpoch) (previous := 0) (next := 1)
+      hcapApp hseqApp
+    simpa [st0, st1, p, segmentHeaderBytes] using h
+  have hsub : header.segmentBytes - segmentHeaderBytes - 52
+      = header.segmentBytes - 84 := by
+    simp only [segmentHeaderBytes]
+    omega
+  have hrec : writeRecord
+      (List.replicate (header.segmentBytes - segmentHeaderBytes) 0)
+      (encodeRecord 1 instanceEpoch 0 p) 0
+      = encodeRecord 1 instanceEpoch 0 p ++
+        List.replicate (header.segmentBytes - 84) 0 := by
+    have hw := writeRecord_encodeMany (epoch := instanceEpoch) (flags := 0)
+      (rs := []) (seq0 := 1) (p := p)
+      (k := header.segmentBytes - segmentHeaderBytes)
+    simp only [encodeMany, totalOf, List.nil_append, List.append_nil,
+      p, payloadLen] at hw
+    rw [hsub] at hw
+    exact hw
+  have hbytes1 : st1.bytes =
+      encodeSegmentHeader header ++
+        (encodeRecord 1 instanceEpoch 0 p ++
+          List.replicate (header.segmentBytes - 84) 0) := by
+    have hpre := writeRecord_prefix (encodeSegmentHeader header)
+      (List.replicate (header.segmentBytes - segmentHeaderBytes) 0)
+      (encodeRecord 1 instanceEpoch 0 p) 0
+    have hstart : (encodeSegmentHeader header).length + 0
+        = segmentHeaderBytes := by
+      rw [encodeSegmentHeader_length]
+      rfl
+    rw [hstart] at hpre
+    calc
+      st1.bytes = writeRecord st0.bytes
+          (encodeRecord 1 instanceEpoch 0 p) 32 := rfl
+      _ = writeRecord
+            (encodeSegmentHeader header ++
+              List.replicate (header.segmentBytes - segmentHeaderBytes) 0)
+            (encodeRecord 1 instanceEpoch 0 p) 32 := by
+            simp [st0, segmentHeaderBytes]
+      _ = encodeSegmentHeader header ++ writeRecord
+            (List.replicate (header.segmentBytes - segmentHeaderBytes) 0)
+            (encodeRecord 1 instanceEpoch 0 p) 0 := hpre
+      _ = encodeSegmentHeader header ++
+            (encodeRecord 1 instanceEpoch 0 p ++
+              List.replicate (header.segmentBytes - 84) 0) := by
+            rw [hrec]
+  have hparse1 : parseHeader segmentHeaderCrcOk st1.bytes = .ok header := by
+    rw [hbytes1]
+    exact parseHeader_encode_prefix header
+      (encodeRecord 1 instanceEpoch 0 p ++
+        List.replicate (header.segmentBytes - 84) 0)
+      hs he hb hmin
+  let h' : SegmentHeader := { header with instanceEpoch := instanceEpoch }
+  let rest : List Nat := encodeRecord 1 instanceEpoch 0 p ++
+    List.replicate (header.segmentBytes - 84) 0
+  let bs' : List Nat := encodeSegmentHeader h' ++ rest
+  have hdrop : st1.bytes.drop segmentHeaderBytes = rest := by
+    rw [hbytes1]
+    change List.drop (encodeSegmentHeader header).length
+      (encodeSegmentHeader header ++ rest) = rest
+    exact List.drop_left
+  have hset : setEpochModel st1.bytes instanceEpoch = some (bs', h') := by
+    have hset0 := setEpochModel_ok st1.bytes instanceEpoch header hparse1
+    have hEq : encodeSegmentHeader h' ++ st1.bytes.drop segmentHeaderBytes = bs' := by
+      rw [hdrop]
+    rw [hEq] at hset0
+    exact hset0
+  have hcreate : createLogModel bs header instanceEpoch = .ok
+      { capacity := header.segmentBytes
+        st := { st1 with bytes := bs' }
+        epoch := instanceEpoch
+        table := []
+        acks := []
+        recs := [⟨instanceEpoch, 0, p⟩] } := by
+    unfold createLogModel
+    rw [hfmt0]
+    dsimp only
+    rw [show (RecPayload.instance 0 st0.nextSeq) = p by simp [p, st0]]
+    rw [happ1]
+    dsimp only
+    rw [hset]
+  have hs' : h'.serviceName < 2 ^ 64 := by simpa [h'] using hs
+  have he' : h'.instanceEpoch < 2 ^ 32 := by simpa [h'] using hi
+  have hb' : h'.segmentBytes < 2 ^ 32 := by simpa [h'] using hb
+  have hmin' : segmentHeaderBytes ≤ h'.segmentBytes := by simpa [h'] using hmin
+  have hparseFinal : parseHeader segmentHeaderCrcOk bs' = .ok h' :=
+    parseHeader_encode_prefix h' rest hs' he' hb' hmin'
+  have hcapOpen : (encodeSegmentHeader h').length +
+      (encodeMany instanceEpoch 0 [(1, p)] ++
+        List.replicate (header.segmentBytes - 84) 0).length
+      = h'.segmentBytes := by
+    have hlenH' : (encodeSegmentHeader h').length = 32 := encodeSegmentHeader_length h'
+    have hlenMany : (encodeMany instanceEpoch 0 [(1, p)]).length = 52 := by
+      rw [length_encodeMany]
+      simp [totalOf, payloadLen, p]
+    rw [hlenH', List.length_append, hlenMany, List.length_replicate]
+    change 32 + (52 + (header.segmentBytes - 84)) = header.segmentBytes
+    omega
+  have hnextOpen : appendSeq (lastUniv none [(1, p)]) = some 2 := by
+    have h := appendSeq_lastUniv_pairFrom_cons 1 p []
+      (by
+        simp only [List.length_cons, List.length_nil]
+        unfold u64Max
+        omega)
+    simpa [pairFrom] using h
+  have hparseOpen : ∀ (seq : Nat) (q : RecPayload) (tail : List Nat),
+      (seq, q) ∈ [(1, p)] →
+        parseRecord recordCrcOk
+          (encodeRecord seq instanceEpoch 0 q ++ tail)
+          = .ok (40 + payloadLen q) seq := by
+    intro seq q tail hmem
+    simp only [List.mem_singleton, Prod.mk.injEq] at hmem
+    obtain ⟨hseq, hq⟩ := hmem
+    rw [hseq, hq]
+    exact parseRecord_encode_valid_append 1 instanceEpoch 0 p tail
+      (by omega) (instancePayload_valid 0 1)
+      (by
+        have hu : u64Max < 2 ^ 64 := by unfold u64Max; omega
+        omega)
+  have hopen := openSegment_ok_canon h' instanceEpoch 0 [(1, p)]
+    (header.segmentBytes - 84) 2 hs' he' hb' hcapOpen hnextOpen
+    hparseOpen (by simp)
+  have hbytesOpen : (encodeSegmentHeader h' ++
+      (encodeMany instanceEpoch 0 [(1, p)] ++
+        List.replicate (header.segmentBytes - 84) 0)) = bs' := by
+    simp [bs', rest, p, encodeMany]
+  have husedOpen : segmentHeaderBytes + totalOf [(1, p)] = 84 := by
+    simp [totalOf, payloadLen, p, segmentHeaderBytes]
+  have hopen' : openSegmentModel recordCrcOk segmentHeaderCrcOk bs'
+      = .ok 2 84 bs' := by
+    rw [← hbytesOpen]
+    rw [husedOpen] at hopen
+    exact hopen
+  refine ⟨{ capacity := header.segmentBytes
+            st := { st1 with bytes := bs' }
+            epoch := instanceEpoch
+            table := []
+            acks := []
+            recs := [⟨instanceEpoch, 0, p⟩] },
+    hcreate, rfl, rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · rfl
+  · rfl
+  · rfl
+  · rfl
+  · exact hparseFinal
+  · exact hopen'
+
+theorem formatModel_nextSeq_eq (bs : List Nat) (header : SegmentHeader)
+    (st : WriterState) (h : formatModel bs header = some st) : st.nextSeq = 1 := by
+  unfold formatModel at h
+  split at h
+  · cases h
+  · rename_i _
+    injection h with hst
+    subst hst
+    rfl
+
+theorem createLogModel_restore_previous (bs : List Nat) (header : SegmentHeader)
+    (instanceEpoch : Nat) (log : RqLog)
+    (h : createLogModel bs header instanceEpoch = .ok log) :
+    restoreModel instanceEpoch log.recs = .ok ([], [], instanceEpoch) := by
+  unfold createLogModel at h
+  split at h
+  · cases h
+  · rename_i st0 hfmt
+    dsimp only at h
+    split at h
+    · cases h
+    · split at h
+      · cases h
+      · injection h with hlog
+        subst hlog
+        have hrecs : ([⟨instanceEpoch, 0, RecPayload.instance 0 st0.nextSeq⟩] :
+              List RawRec)
+            = [⟨instanceEpoch, 0, RecPayload.instance 0 1⟩] := by
+          rw [formatModel_nextSeq_eq bs header st0 hfmt]
+        rw [hrecs, restoreModel_instance_only instanceEpoch instanceEpoch,
+          previousEpochOf_self]
+
+theorem openLogModel_restore_error (header : SegmentHeader) (st : WriterState)
+    (requests : List RawRec) (requestedEpoch : Nat) (e : RqErr)
+    (hrest : restoreModel header.instanceEpoch requests = .error e) :
+    ∃ log,
+      openLogModel header st requests requestedEpoch = .err (.request e) log ∧
+      log.capacity = header.segmentBytes ∧
+      log.st = st ∧
+      log.epoch = 0 ∧
+      log.table = [] ∧
+      log.acks = [] ∧
+      log.recs = requests := by
+  refine ⟨{ capacity := header.segmentBytes, st := st, epoch := 0,
+            table := [], acks := [], recs := requests },
+    ?_, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  unfold openLogModel
+  rw [hrest]
+
+theorem openLogModel_epoch_overflow (header : SegmentHeader) (st : WriterState)
+    (requests : List RawRec) (requestedEpoch : Nat)
+    (table : RqTable) (acks : AckList) (previous : Nat)
+    (hrest : restoreModel header.instanceEpoch requests = .ok (table, acks, previous))
+    (hmax : u32Max ≤ previous) :
+    ∃ log,
+      openLogModel header st requests requestedEpoch
+        = .err (.wal .badHeader) log ∧
+      log.capacity = header.segmentBytes ∧
+      log.st = st ∧
+      log.epoch = previous ∧
+      log.table = table ∧
+      log.acks = acks ∧
+      log.recs = requests := by
+  have hnone : publishEpochChecked requestedEpoch previous = none :=
+    (publishEpochChecked_none_iff requestedEpoch previous).mpr hmax
+  refine ⟨{ capacity := header.segmentBytes, st := st, epoch := previous,
+            table := table, acks := acks, recs := requests },
+    ?_, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  unfold openLogModel
+  rw [hrest]
+  dsimp only
+  rw [hnone]
+
+theorem openLogModel_publishes_month (header : SegmentHeader) (st : WriterState)
+    (requests : List RawRec) (requestedEpoch : Nat) (table : RqTable) (acks : AckList)
+    (previous published : Nat)
+    (hrest : restoreModel header.instanceEpoch requests = .ok (table, acks, previous))
+    (hpub : publishEpochChecked requestedEpoch previous = some published) :
+    previous < published ∧ requestedEpoch ≤ published ∧ published ≠ previous ∧
+      ∀ log, openLogModel header st requests requestedEpoch = .ok log →
+        log.epoch = published := by
+  refine ⟨publishEpochChecked_some_gt requestedEpoch previous published hpub,
+    publishEpochChecked_some_ge_requested requestedEpoch previous published hpub,
+    publishEpochChecked_never_reuses requestedEpoch previous published hpub, ?_⟩
+  intro log hlog
+  unfold openLogModel at hlog
+  rw [hrest] at hlog
+  dsimp only at hlog
+  rw [hpub] at hlog
+  dsimp only at hlog
+  cases happ : appendModelCap header.segmentBytes st published 0
+      (RecPayload.instance previous st.nextSeq) with
+  | err e st' =>
+      rw [happ] at hlog
+      cases hlog
+  | ok seq st1 =>
+      rw [happ] at hlog
+      dsimp only at hlog
+      cases hset : setEpochModel st1.bytes published with
+      | none =>
+          rw [hset] at hlog
+          cases hlog
+      | some pair =>
+          obtain ⟨bs', hdr⟩ := pair
+          rw [hset] at hlog
+          injection hlog with h
+          rw [← h]
+
+theorem openLogModel_success_fields
+    (header : SegmentHeader) (st : WriterState) (requests : List RawRec)
+    (requestedEpoch : Nat) (table : RqTable) (acks : AckList)
+    (previous published seq : Nat)
+    (st1 : WriterState) (bs' : List Nat) (h' : SegmentHeader)
+    (hrest : restoreModel header.instanceEpoch requests = .ok (table, acks, previous))
+    (hpub : publishEpochChecked requestedEpoch previous = some published)
+    (happ : appendModelCap header.segmentBytes st published 0
+        (.instance previous st.nextSeq) = .ok seq st1)
+    (hset : setEpochModel st1.bytes published = some (bs', h')) :
+    ∃ log,
+      openLogModel header st requests requestedEpoch = .ok log ∧
+      log.capacity = header.segmentBytes ∧
+      log.epoch = published ∧
+      log.table = table ∧
+      log.acks = acks ∧
+      log.recs = requests ++ [⟨published, 0, .instance previous st.nextSeq⟩] ∧
+      log.st = { st1 with bytes := bs' } ∧
+      log.st.bytes = bs' ∧
+      log.st.used = st1.used ∧
+      log.st.nextSeq = st1.nextSeq := by
+  refine ⟨{ capacity := header.segmentBytes
+            st := { st1 with bytes := bs' }
+            epoch := published
+            table := table
+            acks := acks
+            recs := requests ++ [⟨published, 0, .instance previous st.nextSeq⟩] },
+    ?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  unfold openLogModel
+  rw [hrest]
+  dsimp only
+  rw [hpub]
+  dsimp only
+  rw [happ]
+  dsimp only
+  rw [hset]
+
+theorem setEpochModel_some_spec (bs : List Nat) (newEpoch : Nat)
+    (bs' : List Nat) (h' : SegmentHeader)
+    (h : setEpochModel bs newEpoch = some (bs', h')) :
+    ∃ h0, parseHeader segmentHeaderCrcOk bs = .ok h0 ∧
+      h' = { h0 with instanceEpoch := newEpoch } ∧
+      bs' = encodeSegmentHeader h' ++ bs.drop segmentHeaderBytes := by
+  unfold setEpochModel at h
+  split at h
+  · cases h
+  · rename_i h0 hp
+    injection h with hpair
+    injection hpair with hbs hh
+    refine ⟨h0, hp, hh.symm, ?_⟩
+    rw [← hh]
+    exact hbs.symm
+
+theorem openLogModel_success_header
+    (header : SegmentHeader) (st : WriterState) (requests : List RawRec)
+    (requestedEpoch : Nat) (table : RqTable) (acks : AckList)
+    (previous published seq : Nat)
+    (st1 : WriterState) (bs' : List Nat) (h' : SegmentHeader)
+    (hs : header.serviceName < 2 ^ 64) (hi : published < 2 ^ 32)
+    (hb : header.segmentBytes < 2 ^ 32)
+    (hmin : segmentHeaderBytes ≤ header.segmentBytes)
+    (hrest : restoreModel header.instanceEpoch requests = .ok (table, acks, previous))
+    (hpub : publishEpochChecked requestedEpoch previous = some published)
+    (happ : appendModelCap header.segmentBytes st published 0
+        (.instance previous st.nextSeq) = .ok seq st1)
+    (hparse : parseHeader segmentHeaderCrcOk st1.bytes = .ok header)
+    (hset : setEpochModel st1.bytes published = some (bs', h')) :
+    ∃ log,
+      openLogModel header st requests requestedEpoch = .ok log ∧
+      h' = { header with instanceEpoch := published } ∧
+      parseHeader segmentHeaderCrcOk log.st.bytes =
+        .ok { header with instanceEpoch := published } := by
+  obtain ⟨log, hopen, _, _, _, _, _, hst, hbytes, _, _⟩ :=
+    openLogModel_success_fields header st requests requestedEpoch table acks
+      previous published seq st1 bs' h' hrest hpub happ hset
+  have hEqH : h' = { header with instanceEpoch := published } := by
+    have hset' := setEpochModel_ok st1.bytes published header hparse
+    rw [hset'] at hset
+    have hpair := Option.some.inj hset
+    exact (congrArg Prod.snd hpair).symm
+  obtain ⟨_, _, _, hbs0⟩ := setEpochModel_some_spec st1.bytes published bs' h' hset
+  have hparseHeader : parseHeader segmentHeaderCrcOk bs' =
+      .ok { header with instanceEpoch := published } := by
+    rw [hbs0, hEqH]
+    exact parseHeader_encode_prefix { header with instanceEpoch := published }
+      (st1.bytes.drop segmentHeaderBytes) hs hi hb hmin
+  refine ⟨log, hopen, hEqH, ?_⟩
+  rw [hbytes]
+  exact hparseHeader
+
+theorem openLogModel_full_preserves
+    (header : SegmentHeader) (st : WriterState) (requests : List RawRec)
+    (requestedEpoch : Nat) (table : RqTable) (acks : AckList)
+    (previous published : Nat)
+    (hrest : restoreModel header.instanceEpoch requests = .ok (table, acks, previous))
+    (hpub : publishEpochChecked requestedEpoch previous = some published)
+    (hfold : header.segmentBytes < st.used + 52) :
+    ∃ log,
+      openLogModel header st requests requestedEpoch = .err (.wal .full) log ∧
+      log.capacity = header.segmentBytes ∧
+      log.st = st ∧
+      log.st.bytes = st.bytes ∧
+      log.st.used = st.used ∧
+      log.st.nextSeq = st.nextSeq ∧
+      log.epoch = previous ∧
+      log.table = table ∧
+      log.acks = acks ∧
+      log.recs = requests := by
+  have happ : appendModelCap header.segmentBytes st published 0
+      (.instance previous st.nextSeq) = .err .full st :=
+    appendCap_instance_full (capacity := header.segmentBytes) (st := st)
+      (epoch := published) (previous := previous) (next := st.nextSeq) hfold
+  refine ⟨{ capacity := header.segmentBytes, st := st, epoch := previous,
+            table := table, acks := acks, recs := requests },
+    ?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  unfold openLogModel
+  rw [hrest]
+  dsimp only
+  rw [hpub]
+  dsimp only
+  rw [happ]
+
+theorem openLogModel_seqExhausted
+    (header : SegmentHeader) (st : WriterState) (requests : List RawRec)
+    (requestedEpoch : Nat) (table : RqTable) (acks : AckList)
+    (previous published : Nat)
+    (hrest : restoreModel header.instanceEpoch requests = .ok (table, acks, previous))
+    (hpub : publishEpochChecked requestedEpoch previous = some published)
+    (hcap : st.used + 52 ≤ header.segmentBytes)
+    (hseq : ¬ st.nextSeq < u64Max)
+    (hlen : st.used ≤ st.bytes.length)
+    (hused32 : segmentHeaderBytes ≤ st.used) :
+    ∃ log,
+      openLogModel header st requests requestedEpoch
+        = .err (.wal .badHeader) log ∧
+      log.capacity = header.segmentBytes ∧
+      log.st.used = st.used + 52 ∧
+      log.st.nextSeq = st.nextSeq ∧
+      log.st.bytes = writeRecord st.bytes
+        (encodeRecord st.nextSeq published 0
+          (.instance previous st.nextSeq)) st.used ∧
+      log.epoch = previous ∧
+      log.table = table ∧
+      log.acks = acks ∧
+      log.recs = requests ∧
+      log.st.bytes.take segmentHeaderBytes =
+        st.bytes.take segmentHeaderBytes := by
+  let st' : WriterState :=
+    { bytes := writeRecord st.bytes
+        (encodeRecord st.nextSeq published 0
+          (.instance previous st.nextSeq)) st.used
+      used := st.used + 52
+      nextSeq := st.nextSeq }
+  have happ : appendModelCap header.segmentBytes st published 0
+      (.instance previous st.nextSeq) = .err .badHeader st' :=
+    appendCap_instance_seqExhausted (capacity := header.segmentBytes) (st := st)
+      (epoch := published) (previous := previous) (next := st.nextSeq)
+      hcap hseq
+  refine ⟨{ capacity := header.segmentBytes, st := st', epoch := previous,
+            table := table, acks := acks, recs := requests },
+    ?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
+  · unfold openLogModel
+    rw [hrest]
+    dsimp only
+    rw [hpub]
+    dsimp only
+    rw [happ]
+  · have htake := writeRecord_take st.bytes
+      (encodeRecord st.nextSeq published 0
+        (.instance previous st.nextSeq)) st.used hlen
+    have h32 := congrArg (List.take segmentHeaderBytes) htake
+    rw [List.take_take, List.take_take] at h32
+    simp only [Nat.min_eq_left hused32] at h32
+    simpa [st'] using h32
+
+theorem openLogModel_previous_uses_instance_max :
+    ∃ log1 log2,
+      openLogModel { serviceName := 1, instanceEpoch := 7, segmentBytes := 40 }
+        { bytes := List.replicate 40 0, used := 32, nextSeq := 1 }
+        [⟨3, 0, .instance 0 1⟩, ⟨5, 0, .instance 0 1⟩] 1
+        = .err (.wal .full) log1 ∧
+      log1.epoch = 5 ∧
+      openLogModel { serviceName := 1, instanceEpoch := 7, segmentBytes := 40 }
+        { bytes := List.replicate 40 0, used := 32, nextSeq := 1 }
+        [] 1 = .err (.wal .full) log2 ∧
+      log2.epoch = 7 := by
+  let hd : SegmentHeader :=
+    { serviceName := 1, instanceEpoch := 7, segmentBytes := 40 }
+  let st : WriterState :=
+    { bytes := List.replicate 40 0, used := 32, nextSeq := 1 }
+  let recsMulti : List RawRec :=
+    [⟨3, 0, .instance 0 1⟩, ⟨5, 0, .instance 0 1⟩]
+  change ∃ log1 log2,
+    openLogModel hd st recsMulti 1 = .err (.wal .full) log1 ∧
+    log1.epoch = 5 ∧
+    openLogModel hd st [] 1 = .err (.wal .full) log2 ∧
+    log2.epoch = 7
+  have hrestMulti : restoreModel hd.instanceEpoch recsMulti =
+      .ok (([], [], 5) : RqTable × AckList × Nat) := by
+    have h := restoreModel_two_instances 7 3 5
+    have hm : max 3 5 = 5 := by decide
+    rw [hm] at h
+    simpa [hd, recsMulti, previousEpochOf] using h
+  have hrestNil : restoreModel hd.instanceEpoch [] =
+      .ok (([], [], 7) : RqTable × AckList × Nat) := by
+    simpa [hd] using restoreModel_nil 7
+  have hpubMulti : publishEpochChecked 1 5 = some 6 := by
+    rw [publishEpochChecked_eq 1 5 (by unfold u32Max; omega)]
+    rfl
+  have hpubNil : publishEpochChecked 1 7 = some 8 := by
+    rw [publishEpochChecked_eq 1 7 (by unfold u32Max; omega)]
+    rfl
+  have hfold : hd.segmentBytes < st.used + 52 := by
+    simp [hd, st]
+  obtain ⟨log1, hopen1, _, _, _, _, _, hep1, _, _, _⟩ :=
+    openLogModel_full_preserves hd st recsMulti 1 [] [] 5 6
+      hrestMulti hpubMulti hfold
+  obtain ⟨log2, hopen2, _, _, _, _, _, hep2, _, _, _⟩ :=
+    openLogModel_full_preserves hd st [] 1 [] [] 7 8
+      hrestNil hpubNil hfold
+  exact ⟨log1, log2, hopen1, hep1, hopen2, hep2⟩
+
+theorem attachLogModel_ok (header : SegmentHeader) (st : WriterState)
+    (requests : List RawRec) (table : RqTable) (acks : AckList)
+    (previous : Nat)
+    (hrest : restoreModel header.instanceEpoch requests = .ok (table, acks, previous)) :
+    ∃ log,
+      attachLogModel header st requests = .ok log ∧
+      log.capacity = header.segmentBytes ∧
+      log.st = st ∧
+      log.epoch = previous ∧
+      log.table = table ∧
+      log.acks = acks ∧
+      log.recs = requests := by
+  refine ⟨{ capacity := header.segmentBytes, st := st, epoch := previous,
+            table := table, acks := acks, recs := requests },
+    ?_, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  unfold attachLogModel
+  rw [hrest]
+
+theorem attachLogModel_no_publish (header : SegmentHeader) (st : WriterState)
+    (requests : List RawRec) (table : RqTable) (acks : AckList)
+    (previous : Nat)
+    (hrest : restoreModel header.instanceEpoch requests = .ok (table, acks, previous)) :
+    ∃ log,
+      attachLogModel header st requests = .ok log ∧
+      log.st.bytes = st.bytes ∧
+      log.st.used = st.used ∧
+      log.st.nextSeq = st.nextSeq ∧
+      log.recs = requests ∧
+      log.epoch = previous := by
+  obtain ⟨log, hatt, _, hst, hep, _, _, hrecs⟩ :=
+    attachLogModel_ok header st requests table acks previous hrest
+  refine ⟨log, hatt, ?_, ?_, ?_, hrecs, hep⟩
+  · rw [hst]
+  · rw [hst]
+  · rw [hst]
+
+theorem attachLogModel_error (header : SegmentHeader) (st : WriterState)
+    (requests : List RawRec) (e : RqErr)
+    (hrest : restoreModel header.instanceEpoch requests = .error e) :
+    attachLogModel header st requests = .error e := by
+  unfold attachLogModel
+  rw [hrest]
+
+theorem attachLogModel_previous_uses_instance_max :
+    (∃ log1,
+      attachLogModel { serviceName := 1, instanceEpoch := 7, segmentBytes := 40 }
+        { bytes := List.replicate 40 0, used := 32, nextSeq := 1 }
+        [⟨3, 0, .instance 0 1⟩, ⟨5, 0, .instance 0 1⟩] = .ok log1 ∧
+      log1.epoch = 5) ∧
+    (∃ log2,
+      attachLogModel { serviceName := 1, instanceEpoch := 7, segmentBytes := 40 }
+        { bytes := List.replicate 40 0, used := 32, nextSeq := 1 } []
+        = .ok log2 ∧
+      log2.epoch = 7) := by
+  constructor
+  · have hrestMulti : restoreModel 7
+        ([⟨3, 0, .instance 0 1⟩, ⟨5, 0, .instance 0 1⟩] : List RawRec)
+        = .ok (([], [], 5) : RqTable × AckList × Nat) := by
+      have h := restoreModel_two_instances 7 3 5
+      have hm : max 3 5 = 5 := by decide
+      rw [hm] at h
+      simpa [previousEpochOf] using h
+    obtain ⟨log1, hatt1, _, _, hep1, _, _, _⟩ :=
+      attachLogModel_ok { serviceName := 1, instanceEpoch := 7, segmentBytes := 40 }
+        { bytes := List.replicate 40 0, used := 32, nextSeq := 1 }
+        [⟨3, 0, .instance 0 1⟩, ⟨5, 0, .instance 0 1⟩] [] [] 5 hrestMulti
+    exact ⟨log1, hatt1, hep1⟩
+  · have hrestNil : restoreModel 7 ([] : List RawRec)
+        = .ok (([], [], 7) : RqTable × AckList × Nat) :=
+      restoreModel_nil 7
+    obtain ⟨log2, hatt2, _, _, hep2, _, _, _⟩ :=
+      attachLogModel_ok { serviceName := 1, instanceEpoch := 7, segmentBytes := 40 }
+        { bytes := List.replicate 40 0, used := 32, nextSeq := 1 } [] [] [] 7 hrestNil
+    exact ⟨log2, hatt2, hep2⟩
+
+theorem formatModel_some_eq (bs : List Nat) (header : SegmentHeader)
+    (st : WriterState) (h : formatModel bs header = some st) :
+    st = { bytes := formattedBytes header.segmentBytes bs header
+           used := segmentHeaderBytes
+           nextSeq := 1 } := by
+  unfold formatModel at h
+  split at h
+  · cases h
+  · exact (Option.some.inj h).symm
+
+theorem restoreModel_instance_payload (headerEpoch epoch prev next : Nat) :
+    restoreModel headerEpoch [⟨epoch, 0, .instance prev next⟩]
+      = .ok ([], [], previousEpochOf headerEpoch epoch) := by
+  simp [restoreModel, restoreScanAux, restoreStep, finishRestore, retireAux,
+    previousEpochOf]
+
+theorem openLogModel_reopen_next (bs : List Nat) (header : SegmentHeader)
+    (requestedEpoch published : Nat)
+    (hs : header.serviceName < 2 ^ 64)
+    (he : header.instanceEpoch < 2 ^ 32)
+    (hb : header.segmentBytes < 2 ^ 32)
+    (hreq : requestedEpoch ≤ u32Max)
+    (hmin : segmentHeaderBytes ≤ header.segmentBytes)
+    (hlen : bs.length = header.segmentBytes)
+    (hcap84 : 84 ≤ header.segmentBytes)
+    (hpub : publishEpochChecked requestedEpoch header.instanceEpoch = some published) :
+    ∃ st0 log,
+      formatModel bs header = some st0 ∧
+      openLogModel header st0 [] requestedEpoch = .ok log ∧
+      log.epoch = published ∧
+      log.st.used = 84 ∧
+      log.st.nextSeq = 2 ∧
+      openSegmentModel recordCrcOk segmentHeaderCrcOk log.st.bytes
+        = .ok 2 84 log.st.bytes ∧
+      parseHeader segmentHeaderCrcOk log.st.bytes
+        = .ok { header with instanceEpoch := published } ∧
+      restoreModel published log.recs = .ok ([], [], published) := by
+  let p : RecPayload := .instance header.instanceEpoch 1
+  have heLe : header.instanceEpoch ≤ u32Max := by
+    unfold u32Max
+    omega
+  have hp32 : published < 2 ^ 32 := by
+    have hbnd := publishEpochChecked_bounded requestedEpoch header.instanceEpoch
+      published hreq heLe hpub
+    unfold u32Max at hbnd
+    omega
+  have hpne : published ≠ 0 := by
+    have hgt := publishEpochChecked_some_gt requestedEpoch header.instanceEpoch
+      published hpub
+    omega
+  have hflags : (0 : Nat) ≤ 1 := by omega
+  have hk : sumPayloads [p] ≤ header.segmentBytes - segmentHeaderBytes := by
+    simp [sumPayloads, payloadLen, p, segmentHeaderBytes]
+    omega
+  have hvalidPs : ∀ q ∈ [p], payloadValid q := by
+    intro q hq
+    simp only [List.mem_singleton] at hq
+    subst hq
+    exact instancePayload_valid header.instanceEpoch 1
+  have hnext64 : 1 + [p].length ≤ u64Max := by
+    simp only [List.length_singleton]
+    unfold u64Max
+    omega
+  obtain ⟨st0, st', bs', h', hfmt, hall, hset, hhdr, hopenSeg⟩ :=
+    format_appendCap_setEpoch_reopen_cons_next bs header published 0 published p []
+      hs he hb hp32 hmin (by omega) hflags hk hvalidPs hnext64
+  have hst0eq := formatModel_some_eq bs header st0 hfmt
+  have hst0next : st0.nextSeq = 1 := formatModel_nextSeq_eq bs header st0 hfmt
+  have hst0used : st0.used = segmentHeaderBytes := by
+    rw [hst0eq]
+  have hst0bytes : st0.bytes = encodeSegmentHeader header ++
+      List.replicate (header.segmentBytes - segmentHeaderBytes) 0 := by
+    rw [hst0eq]
+    exact formattedBytes_eq bs header hlen
+  have hcapSt0 : st0.used + 52 ≤ header.segmentBytes := by
+    rw [hst0used]
+    simp only [segmentHeaderBytes] at hcap84 ⊢
+    omega
+  have hseqSt0 : st0.nextSeq < u64Max := by
+    rw [hst0next]
+    unfold u64Max
+    omega
+  -- compute st' from appendAllCap_state over the single instance record
+  have hbytesState : st0.bytes =
+      ((encodeSegmentHeader header ++ encodeMany published 0
+          ([] : List (Nat × RecPayload))) ++
+        List.replicate (header.segmentBytes - segmentHeaderBytes) 0) ++ [] := by
+    simp [hst0bytes, encodeMany]
+  have husedState : st0.used =
+      (encodeSegmentHeader header).length + totalOf [] := by
+    rw [hst0used, encodeSegmentHeader_length]
+    simp [totalOf, segmentHeaderBytes]
+  have hcapState : header.segmentBytes =
+      (encodeSegmentHeader header).length + totalOf []
+        + (header.segmentBytes - segmentHeaderBytes) := by
+    rw [encodeSegmentHeader_length]
+    simp only [totalOf, segmentHeaderBytes]
+    omega
+  have hplmax : ∀ q ∈ [p], ¬ maxPayloadBytes < payloadLen q := by
+    intro q hq
+    simp only [List.mem_singleton] at hq
+    subst hq
+    simp [payloadLen, maxPayloadBytes, p]
+  have hpayload : ∀ q ∈ [p], payloadError 0 q = none := by
+    intro q hq
+    simp only [List.mem_singleton] at hq
+    subst hq
+    exact payloadError_instance_zero header.instanceEpoch 1
+  have hnext64State : st0.nextSeq + [p].length ≤ u64Max := by
+    rw [hst0next]
+    simp only [List.length_singleton]
+    unfold u64Max
+    omega
+  obtain ⟨st'', hall'', _, hu'', hn''⟩ :=
+    appendAllCap_state (capacity := header.segmentBytes)
+      (pre := encodeSegmentHeader header) (suf := []) (epoch := published)
+      (flags := 0) (rs := []) (ps := [p])
+      (k := header.segmentBytes - segmentHeaderBytes) (st := st0)
+      hbytesState husedState hcapState hk hplmax hpayload hnext64State
+  have hst'eq : st' = st'' := by
+    rw [hall''] at hall
+    injection hall with h
+    exact h.symm
+  have hst'used : st'.used = 84 := by
+    rw [hst'eq, hu'']
+    simp [hst0next, encodeSegmentHeader_length, totalOf, pairFrom,
+      payloadLen, p]
+  have hst'next : st'.nextSeq = 2 := by
+    rw [hst'eq, hn'']
+    rw [hst0next]
+    simp
+  -- single-step append equation for openLogModel unfolding
+  have hstep : ∃ seq, appendModelCap header.segmentBytes st0 published 0 p
+      = .ok seq st' := by
+    cases hm : appendModelCap header.segmentBytes st0 published 0 p with
+    | err e stx =>
+        have hnone : appendAllCap header.segmentBytes st0 published 0 [p] = none := by
+          simp [appendAllCap, hm]
+        rw [hnone] at hall
+        cases hall
+    | ok seq stx =>
+        have hsome : appendAllCap header.segmentBytes st0 published 0 [p]
+            = some stx := by
+          simp [appendAllCap, hm]
+        rw [hsome] at hall
+        injection hall with hst
+        rw [← hst]
+        exact ⟨seq, rfl⟩
+  have hopenLog : openLogModel header st0 [] requestedEpoch = .ok
+      { capacity := header.segmentBytes
+        st := { st' with bytes := bs' }
+        epoch := published
+        table := []
+        acks := []
+        recs := [⟨published, 0, p⟩] } := by
+    unfold openLogModel
+    rw [restoreModel_nil header.instanceEpoch]
+    dsimp only
+    rw [hpub]
+    dsimp only
+    have hpEq : RecPayload.instance header.instanceEpoch st0.nextSeq = p := by
+      rw [hst0next]
+    rw [hpEq]
+    obtain ⟨seq, hm⟩ := hstep
+    rw [hm]
+    dsimp only
+    rw [hset]
+    simp [List.nil_append]
+  -- derive final fields
+  have hbs0 : bs' = encodeSegmentHeader h' ++ st'.bytes.drop segmentHeaderBytes := by
+    obtain ⟨_, _, _, hbs0⟩ := setEpochModel_some_spec st'.bytes published bs' h' hset
+    exact hbs0
+  have hparseFinal : parseHeader segmentHeaderCrcOk bs' =
+      .ok { header with instanceEpoch := published } := by
+    rw [hbs0, hhdr]
+    have hs' : ({ header with instanceEpoch := published } : SegmentHeader).serviceName
+        < 2 ^ 64 := by simpa using hs
+    have he' : ({ header with instanceEpoch := published } : SegmentHeader).instanceEpoch
+        < 2 ^ 32 := by simpa using hp32
+    have hb' : ({ header with instanceEpoch := published } : SegmentHeader).segmentBytes
+        < 2 ^ 32 := by simpa using hb
+    exact parseHeader_encode_prefix { header with instanceEpoch := published }
+      (st'.bytes.drop segmentHeaderBytes) hs' he' hb' (by simpa using hmin)
+  have husedSeg : segmentHeaderBytes + totalOf (pairFrom 1 [p]) = 84 := by
+    simp [pairFrom, totalOf, payloadLen, p, segmentHeaderBytes]
+  have hopenSeg84 : openSegmentModel recordCrcOk segmentHeaderCrcOk bs'
+      = .ok 2 84 bs' := by
+    rw [husedSeg] at hopenSeg
+    exact hopenSeg
+  have hrestNew : restoreModel published [⟨published, 0, p⟩]
+      = .ok ([], [], published) := by
+    rw [restoreModel_instance_payload published published header.instanceEpoch 1,
+      previousEpochOf_self]
+  refine ⟨st0,
+    { capacity := header.segmentBytes
+      st := { st' with bytes := bs' }
+      epoch := published
+      table := []
+      acks := []
+      recs := [⟨published, 0, p⟩] },
+    hfmt, hopenLog, rfl, ?_, ?_, ?_, ?_, ?_⟩
+  · change st'.used = 84
+    exact hst'used
+  · change st'.nextSeq = 2
+    exact hst'next
+  · change openSegmentModel recordCrcOk segmentHeaderCrcOk bs'
+        = .ok 2 84 bs'
+    exact hopenSeg84
+  · change parseHeader segmentHeaderCrcOk bs'
+        = .ok { header with instanceEpoch := published }
+    exact hparseFinal
+  · exact hrestNew
+
 end RecoveryWAL
 end Formal

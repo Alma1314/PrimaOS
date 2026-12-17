@@ -2085,3 +2085,163 @@ def w38LSeq := { w38Base 2048 1 with
   | .ok _ l => (0, l.st.used,
       l.st.nextSeq == Formal.RecoveryWAL.u64Max,
       l.table.length, l.recs.length, l.st.bytes.length))
+
+/-! #### Wave 39 axiom audit -/
+
+#print axioms Formal.RecoveryWAL.appendCap_instance_full
+#print axioms Formal.RecoveryWAL.appendCap_instance_ok
+#print axioms Formal.RecoveryWAL.appendCap_instance_seqExhausted
+#print axioms Formal.RecoveryWAL.attachLogModel_error
+#print axioms Formal.RecoveryWAL.attachLogModel_no_publish
+#print axioms Formal.RecoveryWAL.attachLogModel_ok
+#print axioms Formal.RecoveryWAL.attachLogModel_previous_uses_instance_max
+#print axioms Formal.RecoveryWAL.createLogModel_badCapacity
+#print axioms Formal.RecoveryWAL.createLogModel_full
+#print axioms Formal.RecoveryWAL.createLogModel_ok
+#print axioms Formal.RecoveryWAL.createLogModel_restore_previous
+#print axioms Formal.RecoveryWAL.formatModel_nextSeq_eq
+#print axioms Formal.RecoveryWAL.formatModel_some_eq
+#print axioms Formal.RecoveryWAL.instancePayload_valid
+#print axioms Formal.RecoveryWAL.openLogModel_epoch_overflow
+#print axioms Formal.RecoveryWAL.openLogModel_full_preserves
+#print axioms Formal.RecoveryWAL.openLogModel_previous_uses_instance_max
+#print axioms Formal.RecoveryWAL.openLogModel_publishes_month
+#print axioms Formal.RecoveryWAL.openLogModel_reopen_next
+#print axioms Formal.RecoveryWAL.openLogModel_restore_error
+#print axioms Formal.RecoveryWAL.openLogModel_seqExhausted
+#print axioms Formal.RecoveryWAL.openLogModel_success_fields
+#print axioms Formal.RecoveryWAL.openLogModel_success_header
+#print axioms Formal.RecoveryWAL.payloadError_instance_zero
+#print axioms Formal.RecoveryWAL.previousEpochOf_self
+#print axioms Formal.RecoveryWAL.restoreModel_instance_payload
+#print axioms Formal.RecoveryWAL.restoreModel_two_instances
+#print axioms Formal.RecoveryWAL.setEpochModel_some_spec
+
+/-! ### Wave 39 executable anchors -/
+
+def w39ErrTag : Formal.RecoveryWAL.LogErr → Nat := w38ErrTag
+
+def w39HdrEpoch (bs : List Nat) : Nat :=
+  match Formal.RecoveryWAL.parseHeader
+      Formal.RecoveryWAL.segmentHeaderCrcOk bs with
+  | .ok h => h.instanceEpoch
+  | .err _ => 999
+
+def w39HeaderOf (bs : List Nat) : Formal.RecoveryWAL.SegmentHeader :=
+  match Formal.RecoveryWAL.parseHeader
+      Formal.RecoveryWAL.segmentHeaderCrcOk bs with
+  | .ok h => h
+  | .err _ => { serviceName := 0, instanceEpoch := 0, segmentBytes := 0 }
+
+def w39Hdr (cap : Nat) : Formal.RecoveryWAL.SegmentHeader :=
+  { serviceName := 7, instanceEpoch := 1, segmentBytes := cap }
+
+def w39Zero (cap : Nat) : List Nat := List.replicate cap 0
+
+def w39St : Formal.RecoveryWAL.WriterState :=
+  { bytes := List.replicate 256 0, used := 84, nextSeq := 2 }
+
+def w39CreateErr (r : Except Formal.RecoveryWAL.LogErr
+    Formal.RecoveryWAL.RqLog) : Nat :=
+  match r with
+  | .ok _ => 0
+  | .error e => w39ErrTag e
+
+def w39CreateView (r : Except Formal.RecoveryWAL.LogErr
+    Formal.RecoveryWAL.RqLog) : List Nat :=
+  match r with
+  | .error e => [100 + w39ErrTag e]
+  | .ok l =>
+      let openPair :=
+        match Formal.RecoveryWAL.openSegmentModel
+            Formal.RecoveryWAL.recordCrcOk
+            Formal.RecoveryWAL.segmentHeaderCrcOk l.st.bytes with
+        | .ok nxt used _ => [nxt, used]
+        | .err _ => [999, 999]
+      let last := match l.recs.reverse.head? with
+        | some x => [x.epoch, x.flags]
+        | none => [999, 999]
+      [0, l.epoch, l.st.used, l.st.nextSeq, l.capacity,
+        l.recs.length, w39HdrEpoch l.st.bytes] ++ openPair ++ last
+
+def w39OpenStats (l : Formal.RecoveryWAL.RqLog) : List Nat :=
+  [l.epoch, l.st.used, l.st.nextSeq, l.recs.length,
+    w39HdrEpoch l.st.bytes]
+
+def w39OpenView : Formal.RecoveryWAL.OpenLogOut → List Nat
+  | .ok l => 0 :: w39OpenStats l
+  | .err e l => (100 + w39ErrTag e) :: w39OpenStats l
+
+def w39AttachView (st : Formal.RecoveryWAL.WriterState)
+    (r : Except Formal.RecoveryWAL.RqErr Formal.RecoveryWAL.RqLog) :
+    List Nat :=
+  match r with
+  | .error e => [100 + rqErrTag e]
+  | .ok l =>
+      [0, l.epoch, l.capacity, l.recs.length,
+        (if l.st.bytes == st.bytes then 1 else 0),
+        l.st.used, l.st.nextSeq]
+
+-- create: empty segment, format + Instance + header epoch publication
+#eval w39CreateView
+  (Formal.RecoveryWAL.createLogModel (w39Zero 256) (w39Hdr 256) 5)
+#eval w39CreateErr
+  (Formal.RecoveryWAL.createLogModel (w39Zero 31) (w39Hdr 31) 5)
+#eval w39CreateErr
+  (Formal.RecoveryWAL.createLogModel (w39Zero 60) (w39Hdr 60) 5)
+
+-- open: one existing Instance epoch 5, requested 1 publishes 6, then 7
+#eval match Formal.RecoveryWAL.createLogModel (w39Zero 256) (w39Hdr 256) 5 with
+  | .error e => [100 + w39ErrTag e]
+  | .ok c =>
+      let h := w39HeaderOf c.st.bytes
+      match Formal.RecoveryWAL.openLogModel h c.st c.recs 1 with
+      | .err e l => [100 + w39ErrTag e, l.epoch]
+      | .ok o1 =>
+          let h1 := w39HeaderOf o1.st.bytes
+          match Formal.RecoveryWAL.openLogModel h1 o1.st o1.recs 1 with
+          | .err e l => [200 + w39ErrTag e, l.epoch]
+          | .ok o2 =>
+              [0, o1.epoch, o1.st.used, o1.st.nextSeq, o1.recs.length,
+                w39HdrEpoch o1.st.bytes,
+                o2.epoch, o2.st.used, o2.st.nextSeq, o2.recs.length,
+                w39HdrEpoch o2.st.bytes]
+
+-- open: requested epoch 9 above previous 5 publishes 9
+#eval match Formal.RecoveryWAL.createLogModel (w39Zero 256) (w39Hdr 256) 5 with
+  | .error e => [100 + w39ErrTag e]
+  | .ok c =>
+      w39OpenView (Formal.RecoveryWAL.openLogModel
+        (w39HeaderOf c.st.bytes) c.st c.recs 9)
+
+-- open full: remaining 44 < 52, no header update
+#eval match Formal.RecoveryWAL.createLogModel (w39Zero 128) (w39Hdr 128) 5 with
+  | .error e => [100 + w39ErrTag e]
+  | .ok c =>
+      w39OpenView (Formal.RecoveryWAL.openLogModel
+        (w39HeaderOf c.st.bytes) c.st c.recs 1)
+
+-- open epoch overflow: previous = u32Max fails closed
+#eval match Formal.RecoveryWAL.createLogModel (w39Zero 256) (w39Hdr 256)
+    Formal.RecoveryWAL.u32Max with
+  | .error e => [100 + w39ErrTag e]
+  | .ok c =>
+      w39OpenView (Formal.RecoveryWAL.openLogModel
+        (w39HeaderOf c.st.bytes) c.st c.recs 1)
+
+-- attach: no publish, bytes unchanged, epoch from old Instance max
+#eval w39AttachView w39St
+  (Formal.RecoveryWAL.attachLogModel
+    { serviceName := 7, instanceEpoch := 7, segmentBytes := 256 } w39St
+    [⟨3, 0, .instance 0 1⟩, ⟨5, 0, .instance 0 1⟩])
+
+-- attach: empty segment falls back to header instance epoch
+#eval w39AttachView w39St
+  (Formal.RecoveryWAL.attachLogModel
+    { serviceName := 7, instanceEpoch := 9, segmentBytes := 256 } w39St [])
+
+-- attach: restore error propagates unchanged
+#eval w39AttachView w39St
+  (Formal.RecoveryWAL.attachLogModel
+    { serviceName := 7, instanceEpoch := 7, segmentBytes := 256 } w39St
+    [⟨2, 0, .admit 9 1 7 0 11⟩, ⟨2, 0, .admit 9 1 8 0 11⟩])
