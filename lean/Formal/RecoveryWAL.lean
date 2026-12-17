@@ -15903,5 +15903,545 @@ theorem openLogModel_reopen_next (bs : List Nat) (header : SegmentHeader)
     exact hparseFinal
   · exact hrestNew
 
+
+/-! ### Wave 40: RequestLog acknowledge lifecycle, watermark and reopen
+
+    Models `prima-runtime/src/recovery/requests.rs`'s `acknowledge`,
+    `acknowledged` and `watermark` over the live `RqLog`.  `acknowledge`
+    validates the cookie, monotonic watermark, unsettled entries below the
+    new watermark and acknowledgment slot budget before appending a real
+    `Ack` record.  An append failure leaves the request table, acknowledgment
+    table and accepted record list intact while retaining the writer state
+    returned by `appendModelCap`.  Success persists the `Ack` record into
+    `recs`, updates the acknowledgment watermark and removes exactly the
+    settled rows of the same cookie below the new watermark. -/
+
+def belowSeq (e : RqEntry) (cookie nextSeq : Nat) : Bool :=
+  decide (e.id.cookie = cookie ∧ e.id.seq < nextSeq)
+
+def removeBelowAux : RqTable → Nat → Nat → RqTable
+  | [], _, _ => []
+  | e :: rest, cookie, nextSeq =>
+      if belowSeq e cookie nextSeq then
+        removeBelowAux rest cookie nextSeq
+      else
+        e :: removeBelowAux rest cookie nextSeq
+
+def removeBelow (t : RqTable) (cookie nextSeq : Nat) : RqTable :=
+  removeBelowAux t cookie nextSeq
+
+def unresolvedBelow (e : RqEntry) (cookie nextSeq : Nat) : Bool :=
+  decide (e.id.cookie = cookie ∧ e.id.seq < nextSeq ∧
+    settledState e.state = false)
+
+def hasUnresolvedBelow : RqTable → Nat → Nat → Bool
+  | [], _, _ => false
+  | e :: rest, cookie, nextSeq =>
+      if unresolvedBelow e cookie nextSeq then true
+      else hasUnresolvedBelow rest cookie nextSeq
+
+def rqMaxSeq : RqTable → Nat → Nat
+  | [], _ => 0
+  | e :: rest, cookie =>
+      if e.id.cookie = cookie then max e.id.seq (rqMaxSeq rest cookie)
+      else rqMaxSeq rest cookie
+
+def rqWatermark (log : RqLog) (cookie : Nat) : Nat :=
+  max (satNext (rqMaxSeq log.table cookie)) (acknowledgedNext log.acks cookie)
+
+def finishAcknowledge (log : RqLog) (cookie nextSeq : Nat) (acks' : AckList) :
+    LiveOut Nat :=
+  let p : RecPayload := .ack cookie nextSeq
+  let tbl := removeBelowAux log.table cookie nextSeq
+  match appendModelCap log.capacity log.st log.epoch 0 p with
+  | .ok _ st' =>
+      .ok (log.table.length - tbl.length)
+        { log with
+          st := st'
+          table := tbl
+          acks := acks'
+          recs := log.recs ++ [⟨log.epoch, 0, p⟩] }
+  | .err e st' => .err (.wal e) { log with st := st' }
+
+def logAcknowledge (log : RqLog) (cookie nextSeq : Nat) : LiveOut Nat :=
+  if cookie = 0 then
+    .err (.request .badState) log
+  else
+    let current := acknowledgedNext log.acks cookie
+    if nextSeq < current then
+      .err (.request .conflict) log
+    else if nextSeq = current then
+      .ok 0 log
+    else if hasUnresolvedBelow log.table cookie nextSeq then
+      .err (.request .badState) log
+    else
+      match findAck log.acks cookie with
+      | some _ => finishAcknowledge log cookie nextSeq (setAck log.acks cookie nextSeq)
+      | none =>
+          if log.acks.length < maxAcknowledgedClients then
+            finishAcknowledge log cookie nextSeq (log.acks ++ [(cookie, nextSeq)])
+          else
+            .err (.request .tableFull) log
+
+theorem belowSeq_true_iff (e : RqEntry) (cookie nextSeq : Nat) :
+    belowSeq e cookie nextSeq = true ↔
+      e.id.cookie = cookie ∧ e.id.seq < nextSeq := by
+  unfold belowSeq
+  simp [decide_eq_true_eq]
+
+theorem belowSeq_false_iff (e : RqEntry) (cookie nextSeq : Nat) :
+    belowSeq e cookie nextSeq = false ↔
+      ¬ (e.id.cookie = cookie ∧ e.id.seq < nextSeq) := by
+  unfold belowSeq
+  constructor
+  · intro hd hc
+    have ht : decide (e.id.cookie = cookie ∧ e.id.seq < nextSeq) = true :=
+      decide_eq_true hc
+    rw [hd] at ht
+    cases ht
+  · intro hnc
+    exact decide_eq_false hnc
+
+theorem setAck_length (acks : AckList) (cookie v : Nat) :
+    (setAck acks cookie v).length = acks.length := by
+  induction acks with
+  | nil => rfl
+  | cons pair rest ih =>
+      obtain ⟨c, n⟩ := pair
+      unfold setAck
+      by_cases hc : c = cookie
+      · simp [hc]
+      · simp [hc, ih]
+
+theorem findAck_setAck_other (acks : AckList) (cookie other v : Nat)
+    (hne : other ≠ cookie) :
+    findAck (setAck acks cookie v) other = findAck acks other := by
+  induction acks with
+  | nil => rfl
+  | cons pair rest ih =>
+      obtain ⟨c, n⟩ := pair
+      by_cases hc : c = cookie
+      · subst hc
+        have hco : c ≠ other := fun h => hne h.symm
+        simp [setAck, findAck, hco]
+      · simp only [setAck, hc, ite_false]
+        by_cases hco : c = other
+        · simp [findAck, hco]
+        · simp [findAck, hco, ih]
+
+theorem removeBelowAux_mem_iff (t : RqTable) (cookie nextSeq : Nat) (e : RqEntry) :
+    e ∈ removeBelowAux t cookie nextSeq ↔
+      e ∈ t ∧ ¬ (e.id.cookie = cookie ∧ e.id.seq < nextSeq) := by
+  induction t with
+  | nil => simp [removeBelowAux]
+  | cons x rest ih =>
+      by_cases hx : x.id.cookie = cookie ∧ x.id.seq < nextSeq
+      · have hb : belowSeq x cookie nextSeq = true :=
+          (belowSeq_true_iff x cookie nextSeq).mpr hx
+        simp only [removeBelowAux, hb, ite_true]
+        constructor
+        · intro hm
+          obtain ⟨hm', hnc⟩ := ih.mp hm
+          exact ⟨List.mem_cons_of_mem x hm', hnc⟩
+        · intro h
+          obtain ⟨hm, hnc⟩ := h
+          rcases List.mem_cons.mp hm with rfl | hm'
+          · exact absurd hx hnc
+          · exact ih.mpr ⟨hm', hnc⟩
+      · have hb : belowSeq x cookie nextSeq = false :=
+          (belowSeq_false_iff x cookie nextSeq).mpr hx
+        simp only [removeBelowAux, hb, Bool.false_eq_true, ite_false]
+        constructor
+        · intro hm
+          rcases List.mem_cons.mp hm with rfl | hm'
+          · exact ⟨by simp, hx⟩
+          · obtain ⟨hrest, hnc⟩ := ih.mp hm'
+            exact ⟨List.mem_cons_of_mem x hrest, hnc⟩
+        · intro h
+          obtain ⟨hm, hnc⟩ := h
+          rcases List.mem_cons.mp hm with rfl | hm'
+          · exact List.mem_cons_self
+          · exact List.mem_cons_of_mem x (ih.mpr ⟨hm', hnc⟩)
+
+theorem removeBelowAux_length_le (t : RqTable) (cookie nextSeq : Nat) :
+    (removeBelowAux t cookie nextSeq).length ≤ t.length := by
+  induction t with
+  | nil => simp [removeBelowAux]
+  | cons x rest ih =>
+      by_cases hx : belowSeq x cookie nextSeq = true
+      · simp [removeBelowAux, hx, List.length_cons]
+        omega
+      · have hxf : belowSeq x cookie nextSeq = false := by
+          cases hb : belowSeq x cookie nextSeq <;> simp_all
+        simp [removeBelowAux, hxf, List.length_cons]
+        omega
+
+theorem removeBelowAux_findRq_removed (t : RqTable) (cookie nextSeq : Nat)
+    (id : ReqId) (hcid : id.cookie = cookie) (hseq : id.seq < nextSeq) :
+    findRq (removeBelowAux t cookie nextSeq) id = none := by
+  induction t with
+  | nil => rfl
+  | cons x rest ih =>
+      by_cases hbx : belowSeq x cookie nextSeq = true
+      · simp only [removeBelowAux, hbx, ite_true]
+        exact ih
+      · have hbx' : belowSeq x cookie nextSeq = false := by
+          cases hb : belowSeq x cookie nextSeq <;> simp_all
+        have hxnc : ¬ (x.id.cookie = cookie ∧ x.id.seq < nextSeq) :=
+          (belowSeq_false_iff x cookie nextSeq).mp hbx'
+        have hne : x.id ≠ id := by
+          intro h
+          apply hxnc
+          rw [h]
+          exact ⟨hcid, hseq⟩
+        simp [removeBelowAux, hbx, findRq, hne, ih]
+
+theorem removeBelowAux_findRq_kept (t : RqTable) (cookie nextSeq : Nat)
+    (id : ReqId) (hkeep : ¬ (id.cookie = cookie ∧ id.seq < nextSeq)) :
+    findRq (removeBelowAux t cookie nextSeq) id = findRq t id := by
+  induction t with
+  | nil => rfl
+  | cons x rest ih =>
+      by_cases hbx : belowSeq x cookie nextSeq = true
+      · have hx : x.id.cookie = cookie ∧ x.id.seq < nextSeq :=
+          (belowSeq_true_iff x cookie nextSeq).mp hbx
+        have hne : x.id ≠ id := by
+          intro h
+          apply hkeep
+          rw [← h]
+          exact hx
+        simp [removeBelowAux, hbx, findRq, hne, ih]
+      · have hbx' : belowSeq x cookie nextSeq = false := by
+          cases hb : belowSeq x cookie nextSeq <;> simp_all
+        by_cases heq : x.id = id
+        · simp [removeBelowAux, hbx, findRq, heq]
+        · simp [removeBelowAux, hbx, findRq, heq, ih]
+
+theorem recordRqAck_ok_findAck (acks : AckList) (cookie nextSeq : Nat)
+    (acks' : AckList)
+    (h : recordRqAck acks cookie nextSeq = .ok acks') :
+    findAck acks' cookie = some nextSeq := by
+  by_cases hz : cookie = 0 ∨ nextSeq = 0
+  · simp [recordRqAck, hz] at h
+  · cases hf : findAck acks cookie with
+    | some cur =>
+        by_cases hlt : nextSeq < cur
+        · simp [recordRqAck, hz, hf, hlt] at h
+        · have hopen := recordRqAck_same_ok acks cookie nextSeq cur hz hf hlt
+          rw [hopen] at h
+          cases h
+          exact findAck_setAck_same acks cookie cur nextSeq hf
+    | none =>
+        by_cases hlen : acks.length < maxAcknowledgedClients
+        · have hopen := recordRqAck_new_ok acks cookie nextSeq hz hf hlen
+          rw [hopen] at h
+          cases h
+          exact findAck_append_new acks cookie nextSeq hf
+        · simp [recordRqAck, hz, hf, hlen] at h
+
+theorem logAcknowledge_zero_cookie (log : RqLog) (nextSeq : Nat) :
+    logAcknowledge log 0 nextSeq = .err (.request .badState) log := by
+  simp [logAcknowledge]
+
+theorem logAcknowledge_regression (log : RqLog) (cookie nextSeq : Nat)
+    (hne : cookie ≠ 0)
+    (hlt : nextSeq < acknowledgedNext log.acks cookie) :
+    logAcknowledge log cookie nextSeq = .err (.request .conflict) log := by
+  simp [logAcknowledge, hne, hlt]
+
+theorem logAcknowledge_noop_equal (log : RqLog) (cookie nextSeq : Nat)
+    (hne : cookie ≠ 0)
+    (heq : nextSeq = acknowledgedNext log.acks cookie) :
+    logAcknowledge log cookie nextSeq = .ok 0 log := by
+  simp [logAcknowledge, hne, heq]
+
+theorem logAcknowledge_unresolved_below (log : RqLog) (cookie nextSeq : Nat)
+    (hne : cookie ≠ 0)
+    (hgt : acknowledgedNext log.acks cookie < nextSeq)
+    (huns : hasUnresolvedBelow log.table cookie nextSeq = true) :
+    logAcknowledge log cookie nextSeq = .err (.request .badState) log := by
+  have hnot : ¬ nextSeq < acknowledgedNext log.acks cookie := by omega
+  have hneq : ¬ nextSeq = acknowledgedNext log.acks cookie := by omega
+  simp [logAcknowledge, hne, hnot, hneq, huns]
+
+theorem logAcknowledge_unresolved_admitted_example :
+    let log : RqLog :=
+      { capacity := 128, st := { bytes := [], used := 32, nextSeq := 1 },
+        epoch := 2,
+        table := [newAdmitEntry (mkReqId 9 1) 7 11],
+        acks := [], recs := [] }
+    logAcknowledge log 9 2 = .err (.request .badState) log := by
+  decide
+
+theorem logAcknowledge_unresolved_effectPending_example :
+    let log : RqLog :=
+      { capacity := 128, st := { bytes := [], used := 32, nextSeq := 1 },
+        epoch := 2,
+        table := [{ newAdmitEntry (mkReqId 9 1) 7 11 with
+                    state := .effectPending }],
+        acks := [], recs := [] }
+    logAcknowledge log 9 2 = .err (.request .badState) log := by
+  decide
+
+theorem logAcknowledge_tableFull (log : RqLog) (cookie nextSeq : Nat)
+    (hne : cookie ≠ 0)
+    (hgt : acknowledgedNext log.acks cookie < nextSeq)
+    (huns : hasUnresolvedBelow log.table cookie nextSeq = false)
+    (hfind : findAck log.acks cookie = none)
+    (hfull : ¬ log.acks.length < maxAcknowledgedClients) :
+    logAcknowledge log cookie nextSeq = .err (.request .tableFull) log := by
+  have hnot : ¬ nextSeq < acknowledgedNext log.acks cookie := by omega
+  have hneq : ¬ nextSeq = acknowledgedNext log.acks cookie := by omega
+  simp [logAcknowledge, hne, hnot, hneq, huns, hfind, hfull]
+
+theorem logAcknowledge_append_err_preserves (log : RqLog) (cookie nextSeq : Nat)
+    (err : AppendError) (st' : WriterState)
+    (hne : cookie ≠ 0)
+    (hgt : acknowledgedNext log.acks cookie < nextSeq)
+    (huns : hasUnresolvedBelow log.table cookie nextSeq = false)
+    (hslot : findAck log.acks cookie ≠ none ∨
+      log.acks.length < maxAcknowledgedClients)
+    (happ : appendModelCap log.capacity log.st log.epoch 0
+      (.ack cookie nextSeq) = .err err st') :
+    logAcknowledge log cookie nextSeq = .err (.wal err) { log with st := st' } ∧
+    ({ log with st := st' } : RqLog).table = log.table ∧
+    ({ log with st := st' } : RqLog).acks = log.acks ∧
+    ({ log with st := st' } : RqLog).recs = log.recs ∧
+    ({ log with st := st' } : RqLog).capacity = log.capacity ∧
+    ({ log with st := st' } : RqLog).epoch = log.epoch := by
+  have hnot : ¬ nextSeq < acknowledgedNext log.acks cookie := by omega
+  have hneq : ¬ nextSeq = acknowledgedNext log.acks cookie := by omega
+  cases hfind : findAck log.acks cookie with
+  | some cur =>
+      have hlog : logAcknowledge log cookie nextSeq
+          = .err (.wal err) { log with st := st' } := by
+        simp [logAcknowledge, hne, hnot, hneq, huns, hfind,
+          finishAcknowledge, happ]
+      exact ⟨hlog, rfl, rfl, rfl, rfl, rfl⟩
+  | none =>
+      have hlen : log.acks.length < maxAcknowledgedClients := by
+        rcases hslot with h | h
+        · exact absurd hfind h
+        · exact h
+      have hlog : logAcknowledge log cookie nextSeq
+          = .err (.wal err) { log with st := st' } := by
+        simp [logAcknowledge, hne, hnot, hneq, huns, hfind, hlen,
+          finishAcknowledge, happ]
+      exact ⟨hlog, rfl, rfl, rfl, rfl, rfl⟩
+
+theorem logAcknowledge_append_full_preserves (log : RqLog) (cookie nextSeq : Nat)
+    (hne : cookie ≠ 0)
+    (hgt : acknowledgedNext log.acks cookie < nextSeq)
+    (huns : hasUnresolvedBelow log.table cookie nextSeq = false)
+    (hslot : findAck log.acks cookie ≠ none ∨
+      log.acks.length < maxAcknowledgedClients)
+    (hcap : log.capacity < log.st.used + 48) :
+    logAcknowledge log cookie nextSeq = .err (.wal .full) log := by
+  have hmax : ¬ maxPayloadBytes < payloadLen (.ack cookie nextSeq) := by
+    simp [payloadLen, maxPayloadBytes]
+  have hcap' : log.capacity <
+      log.st.used + (40 + payloadLen (.ack cookie nextSeq)) := by
+    simpa [payloadLen] using hcap
+  have happ : appendModelCap log.capacity log.st log.epoch 0
+      (.ack cookie nextSeq) = .err .full log.st :=
+    appendCap_full hmax hcap'
+  obtain ⟨hlog, _, _, _, _, _⟩ :=
+    logAcknowledge_append_err_preserves log cookie nextSeq .full log.st
+      hne hgt huns hslot happ
+  simpa using hlog
+
+theorem logAcknowledge_seqExhausted (log : RqLog) (cookie nextSeq : Nat)
+    (hne : cookie ≠ 0)
+    (hgt : acknowledgedNext log.acks cookie < nextSeq)
+    (huns : hasUnresolvedBelow log.table cookie nextSeq = false)
+    (hslot : findAck log.acks cookie ≠ none ∨
+      log.acks.length < maxAcknowledgedClients)
+    (hcap : ¬ log.capacity < log.st.used + 48)
+    (hnext : ¬ log.st.nextSeq < u64Max) :
+    ∃ log',
+      logAcknowledge log cookie nextSeq = .err (.wal .badHeader) log' ∧
+      log'.st = {
+        bytes := writeRecord log.st.bytes
+          (encodeRecord log.st.nextSeq log.epoch 0 (.ack cookie nextSeq))
+          log.st.used
+        used := log.st.used + 48
+        nextSeq := log.st.nextSeq } ∧
+      log'.table = log.table ∧
+      log'.acks = log.acks ∧
+      log'.recs = log.recs ∧
+      log'.capacity = log.capacity ∧
+      log'.epoch = log.epoch := by
+  have hmax : ¬ maxPayloadBytes < payloadLen (.ack cookie nextSeq) := by
+    simp [payloadLen, maxPayloadBytes]
+  have hcap' : ¬ log.capacity <
+      log.st.used + (40 + payloadLen (.ack cookie nextSeq)) := by
+    simpa [payloadLen] using hcap
+  have hns : nextSeq ≠ 0 := by omega
+  have hpay : payloadError 0 (.ack cookie nextSeq) = none := by
+    simp [payloadError, hne, hns]
+  have happ : appendModelCap log.capacity log.st log.epoch 0
+      (.ack cookie nextSeq) = .err .badHeader {
+        bytes := writeRecord log.st.bytes
+          (encodeRecord log.st.nextSeq log.epoch 0 (.ack cookie nextSeq))
+          log.st.used
+        used := log.st.used + (40 + payloadLen (.ack cookie nextSeq))
+        nextSeq := log.st.nextSeq } :=
+    appendCap_seqExhausted hmax hcap' hpay hnext
+  have happ' : appendModelCap log.capacity log.st log.epoch 0
+      (.ack cookie nextSeq) = .err .badHeader {
+        bytes := writeRecord log.st.bytes
+          (encodeRecord log.st.nextSeq log.epoch 0 (.ack cookie nextSeq))
+          log.st.used
+        used := log.st.used + 48
+        nextSeq := log.st.nextSeq } := by
+    simpa [payloadLen] using happ
+  obtain ⟨hlog, _, _, _, _, _⟩ :=
+    logAcknowledge_append_err_preserves log cookie nextSeq .badHeader
+      { bytes := writeRecord log.st.bytes
+          (encodeRecord log.st.nextSeq log.epoch 0 (.ack cookie nextSeq))
+          log.st.used
+        used := log.st.used + 48
+        nextSeq := log.st.nextSeq }
+      hne hgt huns hslot happ'
+  exact ⟨_, hlog, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+theorem logAcknowledge_success_fields (log : RqLog) (cookie nextSeq : Nat)
+    (hne : cookie ≠ 0)
+    (hgt : acknowledgedNext log.acks cookie < nextSeq)
+    (huns : hasUnresolvedBelow log.table cookie nextSeq = false)
+    (hslot : findAck log.acks cookie ≠ none ∨
+      log.acks.length < maxAcknowledgedClients)
+    (hcap : ¬ log.capacity < log.st.used + 48)
+    (hseq : log.st.nextSeq < u64Max) :
+    ∃ log' removed,
+      logAcknowledge log cookie nextSeq = .ok removed log' ∧
+      log'.table = removeBelowAux log.table cookie nextSeq ∧
+      log'.recs = log.recs ++ [⟨log.epoch, 0, .ack cookie nextSeq⟩] ∧
+      log'.capacity = log.capacity ∧
+      log'.epoch = log.epoch ∧
+      log'.st.used = log.st.used + 48 ∧
+      log'.st.nextSeq = log.st.nextSeq + 1 ∧
+      log'.st.bytes = writeRecord log.st.bytes
+        (encodeRecord log.st.nextSeq log.epoch 0 (.ack cookie nextSeq))
+        log.st.used ∧
+      findAck log'.acks cookie = some nextSeq ∧
+      removed = log.table.length -
+        (removeBelowAux log.table cookie nextSeq).length ∧
+      ((findAck log.acks cookie ≠ none ∧
+          log'.acks = setAck log.acks cookie nextSeq ∧
+          log'.acks.length = log.acks.length) ∨
+       (findAck log.acks cookie = none ∧
+          log'.acks = log.acks ++ [(cookie, nextSeq)] ∧
+          log'.acks.length = log.acks.length + 1)) := by
+  have hmax : ¬ maxPayloadBytes < payloadLen (.ack cookie nextSeq) := by
+    simp [payloadLen, maxPayloadBytes]
+  have hcap' : ¬ log.capacity <
+      log.st.used + (40 + payloadLen (.ack cookie nextSeq)) := by
+    simpa [payloadLen] using hcap
+  have hns : nextSeq ≠ 0 := by omega
+  have hpay : payloadError 0 (.ack cookie nextSeq) = none := by
+    simp [payloadError, hne, hns]
+  have happ : appendModelCap log.capacity log.st log.epoch 0
+      (.ack cookie nextSeq) = .ok log.st.nextSeq {
+        bytes := writeRecord log.st.bytes
+          (encodeRecord log.st.nextSeq log.epoch 0 (.ack cookie nextSeq))
+          log.st.used
+        used := log.st.used + (40 + payloadLen (.ack cookie nextSeq))
+        nextSeq := log.st.nextSeq + 1 } :=
+    appendCap_ok_spec hmax hcap' hpay hseq
+  have happ' : appendModelCap log.capacity log.st log.epoch 0
+      (.ack cookie nextSeq) = .ok log.st.nextSeq {
+        bytes := writeRecord log.st.bytes
+          (encodeRecord log.st.nextSeq log.epoch 0 (.ack cookie nextSeq))
+          log.st.used
+        used := log.st.used + 48
+        nextSeq := log.st.nextSeq + 1 } := by
+    simpa [payloadLen] using happ
+  have hnot : ¬ nextSeq < acknowledgedNext log.acks cookie := by omega
+  have hneq : ¬ nextSeq = acknowledgedNext log.acks cookie := by omega
+  cases hfind : findAck log.acks cookie with
+  | some cur =>
+      let log' : RqLog := {
+        log with
+        st := { bytes := writeRecord log.st.bytes
+                  (encodeRecord log.st.nextSeq log.epoch 0 (.ack cookie nextSeq))
+                  log.st.used
+                used := log.st.used + 48
+                nextSeq := log.st.nextSeq + 1 }
+        table := removeBelowAux log.table cookie nextSeq
+        acks := setAck log.acks cookie nextSeq
+        recs := log.recs ++ [⟨log.epoch, 0, .ack cookie nextSeq⟩] }
+      have hok : logAcknowledge log cookie nextSeq
+          = .ok (log.table.length -
+              (removeBelowAux log.table cookie nextSeq).length) log' := by
+        simp [logAcknowledge, hne, hnot, hneq, huns, hfind,
+          finishAcknowledge, happ', log']
+      have hfindNew : findAck log'.acks cookie = some nextSeq := by
+        exact findAck_setAck_same log.acks cookie cur nextSeq hfind
+      refine ⟨log', log.table.length -
+          (removeBelowAux log.table cookie nextSeq).length,
+        hok, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hfindNew, rfl, ?_⟩
+      exact Or.inl ⟨by simp, rfl,
+        setAck_length log.acks cookie nextSeq⟩
+  | none =>
+      have hlen : log.acks.length < maxAcknowledgedClients := by
+        rcases hslot with h | h
+        · exact absurd hfind h
+        · exact h
+      let log' : RqLog := {
+        log with
+        st := { bytes := writeRecord log.st.bytes
+                  (encodeRecord log.st.nextSeq log.epoch 0 (.ack cookie nextSeq))
+                  log.st.used
+                used := log.st.used + 48
+                nextSeq := log.st.nextSeq + 1 }
+        table := removeBelowAux log.table cookie nextSeq
+        acks := log.acks ++ [(cookie, nextSeq)]
+        recs := log.recs ++ [⟨log.epoch, 0, .ack cookie nextSeq⟩] }
+      have hok : logAcknowledge log cookie nextSeq
+          = .ok (log.table.length -
+              (removeBelowAux log.table cookie nextSeq).length) log' := by
+        simp [logAcknowledge, hne, hnot, hneq, huns, hfind, hlen,
+          finishAcknowledge, happ', log']
+      have hfindNew : findAck log'.acks cookie = some nextSeq :=
+        findAck_append_new log.acks cookie nextSeq hfind
+      refine ⟨log', log.table.length -
+          (removeBelowAux log.table cookie nextSeq).length,
+        hok, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hfindNew, rfl, ?_⟩
+      exact Or.inr ⟨rfl, rfl, by rw [List.length_append]; rfl⟩
+
+theorem logAcknowledge_success_retained_iff (log : RqLog) (cookie nextSeq : Nat)
+    (hne : cookie ≠ 0)
+    (hgt : acknowledgedNext log.acks cookie < nextSeq)
+    (huns : hasUnresolvedBelow log.table cookie nextSeq = false)
+    (hslot : findAck log.acks cookie ≠ none ∨
+      log.acks.length < maxAcknowledgedClients)
+    (hcap : ¬ log.capacity < log.st.used + 48)
+    (hseq : log.st.nextSeq < u64Max) :
+    ∃ log' removed,
+      logAcknowledge log cookie nextSeq = .ok removed log' ∧
+      removed = log.table.length - (removeBelowAux log.table cookie nextSeq).length ∧
+      (∀ e, e ∈ log'.table ↔
+        e ∈ log.table ∧ ¬ (e.id.cookie = cookie ∧ e.id.seq < nextSeq)) := by
+  obtain ⟨log', removed, hok, htbl, hrecs, hcap', hepoch', hused',
+    hnext', hbytes', hfindNew, hremoved, hacks⟩ :=
+    logAcknowledge_success_fields log cookie nextSeq
+      hne hgt huns hslot hcap hseq
+  refine ⟨log', removed, hok, hremoved, ?_⟩
+  intro e
+  rw [htbl]
+  exact removeBelowAux_mem_iff log.table cookie nextSeq e
+
+theorem restoreModel_ack_only_example :
+    restoreModel 1 [⟨1, 0, .ack 9 2⟩] = .ok ([], [(9, 2)], 1) := by
+  decide
+
+theorem restoreModel_ack_reopen_example :
+    restoreModel 1
+      [⟨1, 0, .admit 9 1 7 0 11⟩, ⟨1, 0, .result 9 1 0 17 [3]⟩,
+       ⟨1, 0, .ack 9 2⟩]
+      = .ok ([], [(9, 2)], 1) := by
+  decide
+
 end RecoveryWAL
 end Formal

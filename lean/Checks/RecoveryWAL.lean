@@ -2245,3 +2245,66 @@ def w39AttachView (st : Formal.RecoveryWAL.WriterState)
   (Formal.RecoveryWAL.attachLogModel
     { serviceName := 7, instanceEpoch := 7, segmentBytes := 256 } w39St
     [⟨2, 0, .admit 9 1 7 0 11⟩, ⟨2, 0, .admit 9 1 8 0 11⟩])
+
+/-! #### Wave 40 axiom audit -/
+#print axioms Formal.RecoveryWAL.belowSeq_true_iff
+#print axioms Formal.RecoveryWAL.belowSeq_false_iff
+#print axioms Formal.RecoveryWAL.setAck_length
+#print axioms Formal.RecoveryWAL.findAck_setAck_other
+#print axioms Formal.RecoveryWAL.removeBelowAux_mem_iff
+#print axioms Formal.RecoveryWAL.removeBelowAux_length_le
+#print axioms Formal.RecoveryWAL.removeBelowAux_findRq_removed
+#print axioms Formal.RecoveryWAL.removeBelowAux_findRq_kept
+#print axioms Formal.RecoveryWAL.recordRqAck_ok_findAck
+#print axioms Formal.RecoveryWAL.logAcknowledge_zero_cookie
+#print axioms Formal.RecoveryWAL.logAcknowledge_regression
+#print axioms Formal.RecoveryWAL.logAcknowledge_noop_equal
+#print axioms Formal.RecoveryWAL.logAcknowledge_unresolved_below
+#print axioms Formal.RecoveryWAL.logAcknowledge_unresolved_admitted_example
+#print axioms Formal.RecoveryWAL.logAcknowledge_unresolved_effectPending_example
+#print axioms Formal.RecoveryWAL.logAcknowledge_tableFull
+#print axioms Formal.RecoveryWAL.logAcknowledge_append_err_preserves
+#print axioms Formal.RecoveryWAL.logAcknowledge_append_full_preserves
+#print axioms Formal.RecoveryWAL.logAcknowledge_seqExhausted
+#print axioms Formal.RecoveryWAL.logAcknowledge_success_fields
+#print axioms Formal.RecoveryWAL.logAcknowledge_success_retained_iff
+#print axioms Formal.RecoveryWAL.restoreModel_ack_only_example
+#print axioms Formal.RecoveryWAL.restoreModel_ack_reopen_example
+
+/-! ### Wave 40 executable anchors -/
+
+def w40NatVal (n : Nat) : List Nat := [n]
+
+-- zero cookie / regression / equal watermark no-op
+#eval w38LiveView w40NatVal (Formal.RecoveryWAL.logAcknowledge w38L3 0 2)
+def w40A1 := w38OutLog (Formal.RecoveryWAL.logAcknowledge w38L3 9 2)
+#eval w38LiveView w40NatVal (Formal.RecoveryWAL.logAcknowledge w38L3 9 2)
+#eval w38LiveView w40NatVal (Formal.RecoveryWAL.logAcknowledge w40A1 9 1)
+#eval w38LiveView w40NatVal (Formal.RecoveryWAL.logAcknowledge w40A1 9 2)
+
+-- unsettled Admitted / EffectPending below watermark reject
+#eval w38LiveView w40NatVal (Formal.RecoveryWAL.logAcknowledge w38L1 9 2)
+#eval w38LiveView w40NatVal (Formal.RecoveryWAL.logAcknowledge w38L2 9 2)
+
+-- 16-client acknowledgment table full (no free slot)
+def w40FullAcks : Formal.RecoveryWAL.RqLog :=
+  { w38L3 with acks := (List.range 16).map (fun i => (100 + i, 1)) }
+#eval w38LiveView w40NatVal (Formal.RecoveryWAL.logAcknowledge w40FullAcks 9 2)
+
+-- new cookie success and subsequent retired admit
+def w40NewAck := w38OutLog (Formal.RecoveryWAL.logAcknowledge w38L0 9 2)
+#eval w38LiveView w40NatVal (Formal.RecoveryWAL.logAcknowledge w38L0 9 2)
+#eval w38LiveView w38AdmitVal (Formal.RecoveryWAL.logAdmit w40NewAck w38Id1 7 0 11)
+
+-- full capacity preserves state; seq exhaustion partially writes writer only
+#eval w38LiveView w40NatVal
+  (Formal.RecoveryWAL.logAcknowledge { w38L3 with capacity := 177 } 9 2)
+def w40SeqLog : Formal.RecoveryWAL.RqLog :=
+  { w38L3 with st := { w38L3.st with nextSeq := Formal.RecoveryWAL.u64Max } }
+#eval w38LiveView w40NatVal (Formal.RecoveryWAL.logAcknowledge w40SeqLog 9 2)
+
+-- durable Ack record reopens with watermark retained and Complete retired
+#eval (match Formal.RecoveryWAL.restoreModel 1 w40A1.recs with
+  | .ok (t, acks, prev) => some (t.length, acks, prev)
+  | .error _ => none)
+#eval ((w40A1.recs.reverse.head?).map fun r => (r.epoch, r.flags, r.payload))

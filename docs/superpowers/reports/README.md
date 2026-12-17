@@ -24,6 +24,7 @@ updated: 2026-12-10
 
 ## 2026-12-17 形式化
 
+- [DG-5 WAL Lean 波次40：acknowledge 确认水位生命周期](2026-12-17-lean-wal-wave40.md)
 - [DG-5 WAL Lean 波次39：RequestLog open/create/attach 生命周期](2026-12-17-lean-wal-wave39.md)
 - [DG-5 WAL Lean 波次38：RequestLog 实时请求 API 状态机](2026-12-17-lean-wal-wave38.md)
 - [DG-5 WAL Lean 波次37：精确记录字段解码与错误分类](2026-12-17-lean-wal-wave37.md)

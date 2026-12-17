@@ -35,6 +35,15 @@ updated: 2026-12-08
 
 ## 证据索引
 
+2026-12-17 [DG-5 WAL Lean 波次40：acknowledge 确认水位生命周期](docs/superpowers/reports/2026-12-17-lean-wal-wave40.md)：
+`logAcknowledge`/`removeBelowAux`/`unresolvedBelow` 建模 `acknowledge` 的零
+cookie/回退/相等空操作、未结算原子拒绝、16 客户端表满、先追加 Ack 再更新水位
+回收、append full/seq 耗尽保留状态与重开一致性。定理 871 → 894（+23）；审计
+894 条：40 无、458 仅 `propext`、396 `propext`+`Quot.sound`，`Classical.choice`/
+`sorryAx`/native 0，`sorry` 0；锚含回收 `([1],0,4,225,5,1)`、新 cookie 后
+admit Retired、full/seq 耗尽错误 11/12、`restoreModel` 重开 `(0,[(9,2)],1)`。
+未改 Rust，DG-5 不关闭、7-G 不勾选。
+
 2026-12-17 [DG-5 WAL Lean 波次39：RequestLog open/create/attach 生命周期](docs/superpowers/reports/2026-12-17-lean-wal-wave39.md)：
 `createLogModel`/`openLogModel`/`attachLogModel` 与 `publishEpochChecked` 建模
 format→Instance→段头代次、单调代次发布与 u32 溢出拒绝、full 保留状态、attach
