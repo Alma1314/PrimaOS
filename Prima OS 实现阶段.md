@@ -35,6 +35,13 @@ updated: 2026-12-08
 
 ## 证据索引
 
+2026-12-17 [DG-5 WAL Lean 波次43：scan_segment 短缓冲、WalWriter 访问器与 RequestLog 只读视图](docs/superpowers/reports/2026-12-17-lean-wal-wave43.md)：
+`scanSegmentModel`、`openWriterModel`/`WalWriterModel` 与 `logWatermark`/
+`logAcknowledged`/`logState`/`logCompletedEpoch`/`logUsed` 等访问器建模短缓冲
+扫描、tail_truncated 零区与只读水位/状态视图。定理 1004 → 1044（+40）；审计
+1044 条：46 无、526 仅 `propext`、472 `propext`+`Quot.sound`，`Classical.choice`/
+`sorryAx`/native 0，`sorry` 0；本波 5/9/26。未改 Rust，DG-5 不关闭、7-G 不勾选。
+
 2026-12-17 [DG-5 WAL Lean 波次42：switch.rs PWSW 双 bank 控制块与原子切换](docs/superpowers/reports/2026-12-17-lean-wal-wave42.md)：
 `SwitchControl`/`encodeSwitchBank`/`readSwitchBank`/`publishSwitchBank`/
 `readSwitchControl`/`chooseSwitchActive`/`nextSwitchBank`/`compactAndPublishModel`/

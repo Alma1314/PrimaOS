@@ -19301,5 +19301,708 @@ theorem compactAndPublish_success_publishes
       exact hprev
     · simpa [hprev] using hreadOut
 
+/-! ### Wave 43: scan_segment short buffers, WalWriter accessors and RequestLog read-only views
+
+    `recovery.rs::scan_segment` parses the segment header and then scans
+    `bytes[32..min(segment_bytes, bytes.len())]`, so unlike `WalWriter::open`
+    it accepts a buffer shorter than the declared segment capacity and scans
+    only the bytes that actually exist.  `WalWriter::open` rejects a short
+    buffer (`BadHeader`), exposes `used/capacity/next_seq/bytes/tail_truncated`
+    accessors and reports whether reopening dropped a torn tail.  On the
+    request side, `requests.rs` exposes read-only `acknowledged`, `watermark`,
+    per-id state/result epoch and the writer-backed `used/capacity/bytes`
+    views. -/
+
+inductive ScanSegOut
+  | ok (header : SegmentHeader) (info : ScanInfo)
+  | err (fault : Fault)
+  deriving Repr, DecidableEq
+
+def scanSegmentModel (recordCrc headerCrc : List Nat → Bool)
+    (bs : List Nat) : ScanSegOut :=
+  match parseHeader headerCrc bs with
+  | .err f => .err f
+  | .ok h =>
+      match scanAux recordCrc (fun _ => true) 0 0 none
+          (recordArea (min h.segmentBytes bs.length) bs) with
+      | .ok info => .ok h info
+      | .err f => .err f
+
+theorem scanSegmentModel_headerError (recordCrc headerCrc : List Nat → Bool)
+    (bs : List Nat) (fault : Fault)
+    (h : parseHeader headerCrc bs = .err fault) :
+    scanSegmentModel recordCrc headerCrc bs = .err fault := by
+  unfold scanSegmentModel
+  rw [h]
+
+theorem scanSegmentModel_spec (recordCrc headerCrc : List Nat → Bool)
+    (bs : List Nat) (header : SegmentHeader)
+    (h : parseHeader headerCrc bs = .ok header) :
+    scanSegmentModel recordCrc headerCrc bs
+      = (match scanAux recordCrc (fun _ => true) 0 0 none
+            (recordArea (min header.segmentBytes bs.length) bs) with
+         | .ok info => .ok header info
+         | .err f => .err f) := by
+  unfold scanSegmentModel
+  rw [h]
+
+theorem scanSegmentModel_shortBuffer_ok (recordCrc headerCrc : List Nat → Bool)
+    (bs : List Nat) (header : SegmentHeader) (info : ScanInfo)
+    (hhdr : parseHeader headerCrc bs = .ok header)
+    (hshort : bs.length < header.segmentBytes)
+    (hscan : scanAux recordCrc (fun _ => true) 0 0 none
+      (recordArea bs.length bs) = .ok info) :
+    scanSegmentModel recordCrc headerCrc bs = .ok header info := by
+  rw [scanSegmentModel_spec recordCrc headerCrc bs header hhdr]
+  have hmin : min header.segmentBytes bs.length = bs.length :=
+    Nat.min_eq_right (by omega)
+  rw [hmin, hscan]
+
+theorem scanSegmentModel_shortBuffer_err (recordCrc headerCrc : List Nat → Bool)
+    (bs : List Nat) (header : SegmentHeader) (fault : Fault)
+    (hhdr : parseHeader headerCrc bs = .ok header)
+    (hshort : bs.length < header.segmentBytes)
+    (hscan : scanAux recordCrc (fun _ => true) 0 0 none
+      (recordArea bs.length bs) = .err fault) :
+    scanSegmentModel recordCrc headerCrc bs = .err fault := by
+  rw [scanSegmentModel_spec recordCrc headerCrc bs header hhdr]
+  have hmin : min header.segmentBytes bs.length = bs.length :=
+    Nat.min_eq_right (by omega)
+  rw [hmin, hscan]
+
+theorem scanSegmentModel_bounds (recordCrc headerCrc : List Nat → Bool)
+    (bs : List Nat) (header : SegmentHeader) (info : ScanInfo)
+    (hhdr : parseHeader headerCrc bs = .ok header)
+    (hscan : scanAux recordCrc (fun _ => true) 0 0 none
+      (recordArea (min header.segmentBytes bs.length) bs) = .ok info) :
+    info.used + segmentHeaderBytes ≤ min header.segmentBytes bs.length ∧
+      info.used + segmentHeaderBytes ≤ bs.length := by
+  have hb := scanAux_ok_used_bound recordCrc (fun _ => true) 0 0 none
+    (recordArea (min header.segmentBytes bs.length) bs) info hscan
+  have hlen32 : ¬ bs.length < segmentHeaderBytes := by
+    unfold parseHeader at hhdr
+    split at hhdr
+    · cases hhdr
+    · rename_i hge
+      exact hge
+  have hsb := parseHeader_ok_bounds headerCrc bs header hhdr
+  have hmin32 : segmentHeaderBytes ≤ min header.segmentBytes bs.length := by
+    omega
+  have hlen : (recordArea (min header.segmentBytes bs.length) bs).length
+      = min header.segmentBytes bs.length - segmentHeaderBytes := by
+    unfold recordArea
+    rw [List.length_drop, List.length_take]
+    have htake : min (min header.segmentBytes bs.length) bs.length
+        = min header.segmentBytes bs.length :=
+      Nat.min_eq_left (Nat.min_le_right _ _)
+    rw [htake]
+  rw [hlen] at hb
+  have h1 : info.used ≤ min header.segmentBytes bs.length - segmentHeaderBytes := by
+    simpa using hb
+  constructor <;> omega
+
+theorem scanSegmentModel_short_tail_true (recordCrc headerCrc : List Nat → Bool)
+    (bs : List Nat) (header : SegmentHeader)
+    (hhdr : parseHeader headerCrc bs = .ok header)
+    (hcls : classify recordCrc
+      (recordArea (min header.segmentBytes bs.length) bs) = .short) :
+    scanSegmentModel recordCrc headerCrc bs
+      = .ok header ⟨0, 0, none, true⟩ := by
+  rw [scanSegmentModel_spec recordCrc headerCrc bs header hhdr]
+  rw [scanAux_short recordCrc (fun _ => true) 0 0 none
+    (recordArea (min header.segmentBytes bs.length) bs) hcls]
+
+theorem scanSegmentModel_matches_openSegment
+    (recordCrc headerCrc : List Nat → Bool)
+    (bs : List Nat) (header : SegmentHeader) (info : ScanInfo) (next : Nat)
+    (hhdr : parseHeader headerCrc bs = .ok header)
+    (hfit : ¬ bs.length < header.segmentBytes)
+    (hscan : scanAux recordCrc (fun _ => true) 0 0 none
+      (recordArea header.segmentBytes bs) = .ok info)
+    (hnext : appendSeq info.lastSeq = some next) :
+    scanSegmentModel recordCrc headerCrc bs = .ok header info ∧
+      openSegmentModel recordCrc headerCrc bs
+        = .ok next (segmentHeaderBytes + info.used)
+            (if info.tail then
+              zeroFrom (bs.take header.segmentBytes)
+                  (segmentHeaderBytes + info.used)
+                ++ bs.drop header.segmentBytes
+             else bs) := by
+  constructor
+  · have hmin : min header.segmentBytes bs.length = header.segmentBytes :=
+      Nat.min_eq_left (by omega)
+    rw [scanSegmentModel_spec recordCrc headerCrc bs header hhdr, hmin, hscan]
+  · exact openSegment_ok_spec recordCrc headerCrc bs header info next
+      hhdr hfit hscan hnext
+
+structure WalWriterModel where
+  st : WriterState
+  capacity : Nat
+  tailTruncated : Bool
+  deriving Repr, DecidableEq
+
+def openWriterModel (recordCrc headerCrc : List Nat → Bool)
+    (bs : List Nat) : Option WalWriterModel :=
+  match parseHeader headerCrc bs with
+  | .err _ => none
+  | .ok header =>
+      if header.segmentBytes > bs.length then none
+      else
+        match scanAux recordCrc (fun _ => true) 0 0 none
+            (recordArea header.segmentBytes bs) with
+        | .err _ => none
+        | .ok info =>
+            match appendSeq info.lastSeq with
+            | none => none
+            | some next =>
+                let used := segmentHeaderBytes + info.used
+                let bytes := if info.tail then
+                    zeroFrom (bs.take header.segmentBytes) used
+                      ++ bs.drop header.segmentBytes
+                  else bs
+                some { st := { bytes := bytes, used := used, nextSeq := next },
+                       capacity := header.segmentBytes,
+                       tailTruncated := info.tail }
+
+def writerTailTruncated (w : WalWriterModel) : Bool := w.tailTruncated
+def writerUsed (w : WalWriterModel) : Nat := w.st.used
+def writerCapacity (w : WalWriterModel) : Nat := w.capacity
+def writerNextSeq (w : WalWriterModel) : Nat := w.st.nextSeq
+def writerBytes (w : WalWriterModel) : List Nat := w.st.bytes
+
+theorem openWriterModel_none_headerError (recordCrc headerCrc : List Nat → Bool)
+    (bs : List Nat) (fault : Fault)
+    (h : parseHeader headerCrc bs = .err fault) :
+    openWriterModel recordCrc headerCrc bs = none := by
+  unfold openWriterModel
+  rw [h]
+
+theorem openWriterModel_none_badLength (recordCrc headerCrc : List Nat → Bool)
+    (bs : List Nat) (header : SegmentHeader)
+    (hhdr : parseHeader headerCrc bs = .ok header)
+    (hshort : bs.length < header.segmentBytes) :
+    openWriterModel recordCrc headerCrc bs = none := by
+  unfold openWriterModel
+  rw [hhdr]
+  dsimp only
+  have hgt : header.segmentBytes > bs.length := hshort
+  rw [ite_eq_left hgt]
+
+theorem openWriterModel_none_scanError (recordCrc headerCrc : List Nat → Bool)
+    (bs : List Nat) (header : SegmentHeader) (fault : Fault)
+    (hhdr : parseHeader headerCrc bs = .ok header)
+    (hfit : ¬ bs.length < header.segmentBytes)
+    (hscan : scanAux recordCrc (fun _ => true) 0 0 none
+      (recordArea header.segmentBytes bs) = .err fault) :
+    openWriterModel recordCrc headerCrc bs = none := by
+  unfold openWriterModel
+  rw [hhdr]
+  dsimp only
+  have hnot : ¬ header.segmentBytes > bs.length := by omega
+  rw [ite_eq_right hnot, hscan]
+
+theorem openWriterModel_none_seqExhausted (recordCrc headerCrc : List Nat → Bool)
+    (bs : List Nat) (header : SegmentHeader) (info : ScanInfo)
+    (hhdr : parseHeader headerCrc bs = .ok header)
+    (hfit : ¬ bs.length < header.segmentBytes)
+    (hscan : scanAux recordCrc (fun _ => true) 0 0 none
+      (recordArea header.segmentBytes bs) = .ok info)
+    (hnext : appendSeq info.lastSeq = none) :
+    openWriterModel recordCrc headerCrc bs = none := by
+  unfold openWriterModel
+  rw [hhdr]
+  dsimp only
+  have hnot : ¬ header.segmentBytes > bs.length := by omega
+  rw [ite_eq_right hnot, hscan]
+  dsimp only
+  rw [hnext]
+
+theorem openWriterModel_ok_spec (recordCrc headerCrc : List Nat → Bool)
+    (bs : List Nat) (header : SegmentHeader) (info : ScanInfo) (next : Nat)
+    (hhdr : parseHeader headerCrc bs = .ok header)
+    (hfit : ¬ bs.length < header.segmentBytes)
+    (hscan : scanAux recordCrc (fun _ => true) 0 0 none
+      (recordArea header.segmentBytes bs) = .ok info)
+    (hnext : appendSeq info.lastSeq = some next) :
+    openWriterModel recordCrc headerCrc bs
+      = some { st := {
+                  bytes := if info.tail then
+                    zeroFrom (bs.take header.segmentBytes)
+                        (segmentHeaderBytes + info.used)
+                      ++ bs.drop header.segmentBytes
+                    else bs
+                  used := segmentHeaderBytes + info.used
+                  nextSeq := next },
+               capacity := header.segmentBytes,
+               tailTruncated := info.tail } := by
+  unfold openWriterModel
+  rw [hhdr]
+  dsimp only
+  have hnot : ¬ header.segmentBytes > bs.length := by omega
+  rw [ite_eq_right hnot, hscan]
+  dsimp only
+  rw [hnext]
+
+theorem openWriterModel_ok_matches_openSegmentModel
+    (recordCrc headerCrc : List Nat → Bool) (bs : List Nat) (w : WalWriterModel)
+    (h : openWriterModel recordCrc headerCrc bs = some w) :
+    openSegmentModel recordCrc headerCrc bs
+      = .ok w.st.nextSeq w.st.used w.st.bytes := by
+  unfold openWriterModel at h
+  cases hh : parseHeader headerCrc bs with
+  | err f =>
+      rw [hh] at h
+      cases h
+  | ok header =>
+      rw [hh] at h
+      dsimp only at h
+      by_cases hshort : header.segmentBytes > bs.length
+      · rw [ite_eq_left hshort] at h
+        cases h
+      · rw [ite_eq_right hshort] at h
+        cases hs : scanAux recordCrc (fun _ => true) 0 0 none
+            (recordArea header.segmentBytes bs) with
+        | err f =>
+            rw [hs] at h
+            cases h
+        | ok info =>
+            rw [hs] at h
+            dsimp only at h
+            cases hn : appendSeq info.lastSeq with
+            | none =>
+                rw [hn] at h
+                cases h
+            | some next =>
+                rw [hn] at h
+                dsimp only at h
+                injection h with hw
+                subst hw
+                have hfit : ¬ bs.length < header.segmentBytes := hshort
+                exact openSegment_ok_spec recordCrc headerCrc bs header
+                  info next hh hfit hs hn
+
+theorem writerTailTruncated_open_true
+    (recordCrc headerCrc : List Nat → Bool)
+    (bs : List Nat) (header : SegmentHeader) (info : ScanInfo) (next : Nat)
+    (hhdr : parseHeader headerCrc bs = .ok header)
+    (hfit : ¬ bs.length < header.segmentBytes)
+    (hscan : scanAux recordCrc (fun _ => true) 0 0 none
+      (recordArea header.segmentBytes bs) = .ok info)
+    (hnext : appendSeq info.lastSeq = some next)
+    (htail : info.tail = true) :
+    ∃ w, openWriterModel recordCrc headerCrc bs = some w ∧
+      writerTailTruncated w = true := by
+  refine ⟨_, openWriterModel_ok_spec recordCrc headerCrc bs header info
+    next hhdr hfit hscan hnext, ?_⟩
+  simp [writerTailTruncated, htail]
+
+theorem writerTailTruncated_open_false
+    (recordCrc headerCrc : List Nat → Bool)
+    (bs : List Nat) (header : SegmentHeader) (info : ScanInfo) (next : Nat)
+    (hhdr : parseHeader headerCrc bs = .ok header)
+    (hfit : ¬ bs.length < header.segmentBytes)
+    (hscan : scanAux recordCrc (fun _ => true) 0 0 none
+      (recordArea header.segmentBytes bs) = .ok info)
+    (hnext : appendSeq info.lastSeq = some next)
+    (htail : info.tail = false) :
+    ∃ w, openWriterModel recordCrc headerCrc bs = some w ∧
+      writerTailTruncated w = false := by
+  refine ⟨_, openWriterModel_ok_spec recordCrc headerCrc bs header info
+    next hhdr hfit hscan hnext, ?_⟩
+  simp [writerTailTruncated, htail]
+
+theorem writerUsed_eq (recordCrc headerCrc : List Nat → Bool)
+    (bs : List Nat) (header : SegmentHeader) (info : ScanInfo) (next : Nat)
+    (hhdr : parseHeader headerCrc bs = .ok header)
+    (hfit : ¬ bs.length < header.segmentBytes)
+    (hscan : scanAux recordCrc (fun _ => true) 0 0 none
+      (recordArea header.segmentBytes bs) = .ok info)
+    (hnext : appendSeq info.lastSeq = some next) :
+    ∃ w, openWriterModel recordCrc headerCrc bs = some w ∧
+      writerUsed w = segmentHeaderBytes + info.used := by
+  refine ⟨_, openWriterModel_ok_spec recordCrc headerCrc bs header info
+    next hhdr hfit hscan hnext, ?_⟩
+  simp [writerUsed]
+
+theorem writerCapacity_eq_header (recordCrc headerCrc : List Nat → Bool)
+    (bs : List Nat) (header : SegmentHeader) (info : ScanInfo) (next : Nat)
+    (hhdr : parseHeader headerCrc bs = .ok header)
+    (hfit : ¬ bs.length < header.segmentBytes)
+    (hscan : scanAux recordCrc (fun _ => true) 0 0 none
+      (recordArea header.segmentBytes bs) = .ok info)
+    (hnext : appendSeq info.lastSeq = some next) :
+    ∃ w, openWriterModel recordCrc headerCrc bs = some w ∧
+      writerCapacity w = header.segmentBytes := by
+  refine ⟨_, openWriterModel_ok_spec recordCrc headerCrc bs header info
+    next hhdr hfit hscan hnext, ?_⟩
+  simp [writerCapacity]
+
+theorem writerNextSeq_eq (recordCrc headerCrc : List Nat → Bool)
+    (bs : List Nat) (header : SegmentHeader) (info : ScanInfo) (next : Nat)
+    (hhdr : parseHeader headerCrc bs = .ok header)
+    (hfit : ¬ bs.length < header.segmentBytes)
+    (hscan : scanAux recordCrc (fun _ => true) 0 0 none
+      (recordArea header.segmentBytes bs) = .ok info)
+    (hnext : appendSeq info.lastSeq = some next) :
+    ∃ w, openWriterModel recordCrc headerCrc bs = some w ∧
+      writerNextSeq w = next := by
+  refine ⟨_, openWriterModel_ok_spec recordCrc headerCrc bs header info
+    next hhdr hfit hscan hnext, ?_⟩
+  simp [writerNextSeq]
+
+theorem writerBytes_tail_true_zeros (recordCrc headerCrc : List Nat → Bool)
+    (bs : List Nat) (header : SegmentHeader) (info : ScanInfo) (next : Nat)
+    (hhdr : parseHeader headerCrc bs = .ok header)
+    (hfit : ¬ bs.length < header.segmentBytes)
+    (hscan : scanAux recordCrc (fun _ => true) 0 0 none
+      (recordArea header.segmentBytes bs) = .ok info)
+    (hnext : appendSeq info.lastSeq = some next)
+    (htail : info.tail = true) :
+    ∃ w, openWriterModel recordCrc headerCrc bs = some w ∧
+      writerBytes w
+        = zeroFrom (bs.take header.segmentBytes)
+            (segmentHeaderBytes + info.used)
+          ++ bs.drop header.segmentBytes := by
+  refine ⟨_, openWriterModel_ok_spec recordCrc headerCrc bs header info
+    next hhdr hfit hscan hnext, ?_⟩
+  simp [writerBytes, htail]
+
+theorem writerBytes_tail_false_unchanged (recordCrc headerCrc : List Nat → Bool)
+    (bs : List Nat) (header : SegmentHeader) (info : ScanInfo) (next : Nat)
+    (hhdr : parseHeader headerCrc bs = .ok header)
+    (hfit : ¬ bs.length < header.segmentBytes)
+    (hscan : scanAux recordCrc (fun _ => true) 0 0 none
+      (recordArea header.segmentBytes bs) = .ok info)
+    (hnext : appendSeq info.lastSeq = some next)
+    (htail : info.tail = false) :
+    ∃ w, openWriterModel recordCrc headerCrc bs = some w ∧
+      writerBytes w = bs := by
+  refine ⟨_, openWriterModel_ok_spec recordCrc headerCrc bs header info
+    next hhdr hfit hscan hnext, ?_⟩
+  simp [writerBytes, htail]
+
+def logAcknowledged (log : RqLog) (cookie : Nat) : Nat :=
+  acknowledgedNext log.acks cookie
+
+def logWatermark (log : RqLog) (cookie : Nat) : Nat :=
+  rqWatermark log cookie
+
+def logState (log : RqLog) (id : ReqId) : Option RqState :=
+  (findRq log.table id).map (fun e => e.state)
+
+def logCompletedEpoch (log : RqLog) (id : ReqId) : Option Nat :=
+  (findRq log.table id).bind (fun e => e.resultEpoch)
+
+def logUsed (log : RqLog) : Nat := log.st.used
+def logCapacity (log : RqLog) : Nat := log.capacity
+def logSegmentBytes (log : RqLog) : List Nat := log.st.bytes
+
+theorem rqMaxSeq_mem_ge (t : RqTable) (cookie : Nat) (e : RqEntry)
+    (hmem : e ∈ t) (hc : e.id.cookie = cookie) :
+    e.id.seq ≤ rqMaxSeq t cookie := by
+  induction t with
+  | nil => cases hmem
+  | cons x rest ih =>
+      rcases List.mem_cons.mp hmem with hxe | hrest
+      · subst hxe
+        have hrep : rqMaxSeq (e :: rest) cookie
+            = max e.id.seq (rqMaxSeq rest cookie) := by
+          simp only [rqMaxSeq, hc, ite_true]
+        rw [hrep]
+        exact Nat.le_max_left _ _
+      · by_cases hx : x.id.cookie = cookie
+        · have hrep : rqMaxSeq (x :: rest) cookie
+              = max x.id.seq (rqMaxSeq rest cookie) := by
+            simp only [rqMaxSeq, hx, ite_true]
+          rw [hrep]
+          exact Nat.le_trans (ih hrest) (Nat.le_max_right _ _)
+        · have hrep : rqMaxSeq (x :: rest) cookie
+              = rqMaxSeq rest cookie := by
+            simp only [rqMaxSeq, hx, ite_false]
+          rw [hrep]
+          exact ih hrest
+
+theorem logAcknowledged_zero (log : RqLog) : logAcknowledged log 0 = 1 := by
+  unfold logAcknowledged
+  exact acknowledgedNext_zero log.acks
+
+theorem logAcknowledge_after_ack (log : RqLog) (cookie nextSeq : Nat)
+    (hne : cookie ≠ 0)
+    (hgt : acknowledgedNext log.acks cookie < nextSeq)
+    (huns : hasUnresolvedBelow log.table cookie nextSeq = false)
+    (hslot : findAck log.acks cookie ≠ none ∨
+      log.acks.length < maxAcknowledgedClients)
+    (hcap : ¬ log.capacity < log.st.used + 48)
+    (hseq : log.st.nextSeq < u64Max) :
+    ∃ log' removed,
+      logAcknowledge log cookie nextSeq = .ok removed log' ∧
+      logAcknowledged log' cookie = nextSeq ∧
+      nextSeq ≤ logWatermark log' cookie := by
+  obtain ⟨log', removed, hok, _, _, _, _, _, _, _, hfindNew, _, _⟩ :=
+    logAcknowledge_success_fields log cookie nextSeq
+      hne hgt huns hslot hcap hseq
+  refine ⟨log', removed, hok, ?_, ?_⟩
+  · unfold logAcknowledged
+    exact acknowledgedNext_some log'.acks cookie nextSeq hne hfindNew
+  · unfold logWatermark rqWatermark
+    rw [acknowledgedNext_some log'.acks cookie nextSeq hne hfindNew]
+    exact Nat.le_max_right _ _
+
+theorem logWatermark_ge_ack (log : RqLog) (cookie : Nat) :
+    acknowledgedNext log.acks cookie ≤ logWatermark log cookie := by
+  unfold logWatermark rqWatermark
+  exact Nat.le_max_right _ _
+
+theorem logWatermark_ge_maxSeq (log : RqLog) (cookie : Nat)
+    (h : rqMaxSeq log.table cookie ≤ u64Max) :
+    rqMaxSeq log.table cookie ≤ logWatermark log cookie := by
+  unfold logWatermark rqWatermark
+  exact Nat.le_trans (satNext_ge _ h) (Nat.le_max_left _ _)
+
+theorem logWatermark_ge_one (log : RqLog) (cookie : Nat) :
+    1 ≤ logWatermark log cookie := by
+  unfold logWatermark rqWatermark
+  have h := satNext_never_zero (rqMaxSeq log.table cookie)
+  exact Nat.le_trans (Nat.succ_le_of_lt h) (Nat.le_max_left _ _)
+
+theorem logWatermark_no_entries (log : RqLog) (cookie : Nat)
+    (h : rqMaxSeq log.table cookie = 0) :
+    logWatermark log cookie
+      = max 1 (acknowledgedNext log.acks cookie) := by
+  unfold logWatermark rqWatermark
+  rw [h]
+  have hsat : satNext 0 = 1 := by
+    unfold satNext
+    exact Nat.min_eq_left (by decide : 1 ≤ u64Max)
+  rw [hsat]
+
+theorem logWatermark_after_admit (log : RqLog) (id : ReqId)
+    (op flags16 argHash : Nat)
+    (hnr : ¬ id.seq < acknowledgedNext log.acks id.cookie)
+    (hfind : findRq log.table id = none)
+    (hlen : log.table.length < maxTrackedRequests)
+    (hmax : ¬ maxPayloadBytes <
+      payloadLen (admitRecPayload id op flags16 argHash))
+    (hcap : ¬ log.capacity < log.st.used +
+      (40 + payloadLen (admitRecPayload id op flags16 argHash)))
+    (hpay : payloadError 0 (admitRecPayload id op flags16 argHash) = none)
+    (hseq : log.st.nextSeq < u64Max)
+    (hseqmax : id.seq < u64Max) :
+    ∃ log',
+      logAdmit log id op flags16 argHash = .ok .new log' ∧
+      id.seq < logWatermark log' id.cookie := by
+  obtain ⟨log', hok, hfind', htbl, _, _, _, _, _, _, _⟩ :=
+    logAdmit_success_fields log id op flags16 argHash
+      hnr hfind hlen hmax hcap hpay hseq
+  refine ⟨log', hok, ?_⟩
+  have hmem : newAdmitEntry id op argHash ∈ log'.table := by
+    rw [htbl]
+    simp
+  have hge : id.seq ≤ rqMaxSeq log'.table id.cookie := by
+    have hm := rqMaxSeq_mem_ge log'.table id.cookie
+      (newAdmitEntry id op argHash) hmem rfl
+    simpa [newAdmitEntry] using hm
+  have hlt : id.seq < satNext (rqMaxSeq log'.table id.cookie) := by
+    unfold satNext
+    by_cases hs : rqMaxSeq log'.table id.cookie < u64Max
+    · rw [Nat.min_eq_left (by omega)]
+      omega
+    · rw [Nat.min_eq_right (by omega)]
+      exact hseqmax
+  have hwm : satNext (rqMaxSeq log'.table id.cookie)
+      ≤ logWatermark log' id.cookie := by
+    unfold logWatermark rqWatermark
+    exact Nat.le_max_left _ _
+  exact Nat.lt_of_lt_of_le hlt hwm
+
+theorem logState_none_iff (log : RqLog) (id : ReqId) :
+    logState log id = none ↔ findRq log.table id = none := by
+  unfold logState
+  cases findRq log.table id <;> simp
+
+theorem logState_some_iff (log : RqLog) (id : ReqId) (s : RqState) :
+    logState log id = some s ↔
+      ∃ e, findRq log.table id = some e ∧ e.state = s := by
+  unfold logState
+  cases h : findRq log.table id with
+  | none => simp
+  | some e => simp
+
+theorem logState_after_complete (log : RqLog) (id : ReqId)
+    (status : Nat) (data : List Nat) (e : RqEntry)
+    (hfind : findRq log.table id = some e)
+    (hstate : e.state = .admitted)
+    (hmax : ¬ maxPayloadBytes <
+      payloadLen (resultRecPayload id status (crc32c data) data))
+    (hcap : ¬ log.capacity < log.st.used +
+      (40 + payloadLen (resultRecPayload id status (crc32c data) data)))
+    (hpay : payloadError 0 (resultRecPayload id status (crc32c data) data) = none)
+    (hseq : log.st.nextSeq < u64Max) :
+    ∃ log', logComplete log id status data = .ok () log' ∧
+      logState log' id = some (.complete status) := by
+  let log' : RqLog := { log with
+    st := { bytes := writeRecord log.st.bytes
+              (encodeRecord log.st.nextSeq log.epoch 0
+                (resultRecPayload id status (crc32c data) data)) log.st.used
+            used := log.st.used +
+              (40 + payloadLen (resultRecPayload id status (crc32c data) data))
+            nextSeq := log.st.nextSeq + 1 }
+    table := updateRq log.table id fun x =>
+      { x with state := .complete status, resultEpoch := some log.epoch }
+    recs := log.recs ++
+      [⟨log.epoch, 0, resultRecPayload id status (crc32c data) data⟩] }
+  refine ⟨log', ?_, ?_⟩
+  · simpa [log'] using logComplete_success_admitted log id status data e
+      hfind hstate hmax hcap hpay hseq
+  · have hf : findRq (updateRq log.table id fun x =>
+        { x with state := .complete status, resultEpoch := some log.epoch }) id
+        = some { e with state := .complete status, resultEpoch := some log.epoch } :=
+      findRq_update_same log.table id
+        (fun x => { x with state := .complete status, resultEpoch := some log.epoch })
+        (fun x => rfl) e hfind
+    unfold logState
+    simp [log', hf]
+
+theorem logState_after_unknown (log : RqLog) (id : ReqId)
+    (status : Nat) (e : RqEntry)
+    (hfind : findRq log.table id = some e)
+    (hstate : e.state = .effectPending)
+    (hmax : ¬ maxPayloadBytes <
+      payloadLen (resultRecPayload id status 0 []))
+    (hcap : ¬ log.capacity < log.st.used +
+      (40 + payloadLen (resultRecPayload id status 0 [])))
+    (hseq : log.st.nextSeq < u64Max) :
+    ∃ log', logUnknown log id status = .ok () log' ∧
+      logState log' id = some (.unknown status) := by
+  let log' : RqLog := { log with
+    st := { bytes := writeRecord log.st.bytes
+              (encodeRecord log.st.nextSeq log.epoch 1
+                (resultRecPayload id status 0 [])) log.st.used
+            used := log.st.used +
+              (40 + payloadLen (resultRecPayload id status 0 []))
+            nextSeq := log.st.nextSeq + 1 }
+    table := updateRq log.table id fun x =>
+      { x with state := .unknown status, resultEpoch := some log.epoch }
+    recs := log.recs ++
+      [⟨log.epoch, 1, resultRecPayload id status 0 []⟩] }
+  refine ⟨log', ?_, ?_⟩
+  · simpa [log'] using logUnknown_success log id status e
+      hfind hstate hmax hcap hseq
+  · have hf : findRq (updateRq log.table id fun x =>
+        { x with state := .unknown status, resultEpoch := some log.epoch }) id
+        = some { e with state := .unknown status, resultEpoch := some log.epoch } :=
+      findRq_update_same log.table id
+        (fun x => { x with state := .unknown status, resultEpoch := some log.epoch })
+        (fun x => rfl) e hfind
+    unfold logState
+    simp [log', hf]
+
+theorem logCompletedEpoch_none_of_absent (log : RqLog) (id : ReqId)
+    (h : findRq log.table id = none) :
+    logCompletedEpoch log id = none := by
+  unfold logCompletedEpoch
+  rw [h]
+  rfl
+
+theorem logCompletedEpoch_after_complete (log : RqLog) (id : ReqId)
+    (status : Nat) (data : List Nat) (e : RqEntry)
+    (hfind : findRq log.table id = some e)
+    (hstate : e.state = .admitted)
+    (hmax : ¬ maxPayloadBytes <
+      payloadLen (resultRecPayload id status (crc32c data) data))
+    (hcap : ¬ log.capacity < log.st.used +
+      (40 + payloadLen (resultRecPayload id status (crc32c data) data)))
+    (hpay : payloadError 0 (resultRecPayload id status (crc32c data) data) = none)
+    (hseq : log.st.nextSeq < u64Max) :
+    ∃ log', logComplete log id status data = .ok () log' ∧
+      logCompletedEpoch log' id = some log.epoch := by
+  let log' : RqLog := { log with
+    st := { bytes := writeRecord log.st.bytes
+              (encodeRecord log.st.nextSeq log.epoch 0
+                (resultRecPayload id status (crc32c data) data)) log.st.used
+            used := log.st.used +
+              (40 + payloadLen (resultRecPayload id status (crc32c data) data))
+            nextSeq := log.st.nextSeq + 1 }
+    table := updateRq log.table id fun x =>
+      { x with state := .complete status, resultEpoch := some log.epoch }
+    recs := log.recs ++
+      [⟨log.epoch, 0, resultRecPayload id status (crc32c data) data⟩] }
+  refine ⟨log', ?_, ?_⟩
+  · simpa [log'] using logComplete_success_admitted log id status data e
+      hfind hstate hmax hcap hpay hseq
+  · have hf : findRq (updateRq log.table id fun x =>
+        { x with state := .complete status, resultEpoch := some log.epoch }) id
+        = some { e with state := .complete status, resultEpoch := some log.epoch } :=
+      findRq_update_same log.table id
+        (fun x => { x with state := .complete status, resultEpoch := some log.epoch })
+        (fun x => rfl) e hfind
+    unfold logCompletedEpoch
+    simp [log', hf]
+
+theorem logCompletedEpoch_after_unknown (log : RqLog) (id : ReqId)
+    (status : Nat) (e : RqEntry)
+    (hfind : findRq log.table id = some e)
+    (hstate : e.state = .effectPending)
+    (hmax : ¬ maxPayloadBytes <
+      payloadLen (resultRecPayload id status 0 []))
+    (hcap : ¬ log.capacity < log.st.used +
+      (40 + payloadLen (resultRecPayload id status 0 [])))
+    (hseq : log.st.nextSeq < u64Max) :
+    ∃ log', logUnknown log id status = .ok () log' ∧
+      logCompletedEpoch log' id = some log.epoch := by
+  let log' : RqLog := { log with
+    st := { bytes := writeRecord log.st.bytes
+              (encodeRecord log.st.nextSeq log.epoch 1
+                (resultRecPayload id status 0 [])) log.st.used
+            used := log.st.used +
+              (40 + payloadLen (resultRecPayload id status 0 []))
+            nextSeq := log.st.nextSeq + 1 }
+    table := updateRq log.table id fun x =>
+      { x with state := .unknown status, resultEpoch := some log.epoch }
+    recs := log.recs ++
+      [⟨log.epoch, 1, resultRecPayload id status 0 []⟩] }
+  refine ⟨log', ?_, ?_⟩
+  · simpa [log'] using logUnknown_success log id status e
+      hfind hstate hmax hcap hseq
+  · have hf : findRq (updateRq log.table id fun x =>
+        { x with state := .unknown status, resultEpoch := some log.epoch }) id
+        = some { e with state := .unknown status, resultEpoch := some log.epoch } :=
+      findRq_update_same log.table id
+        (fun x => { x with state := .unknown status, resultEpoch := some log.epoch })
+        (fun x => rfl) e hfind
+    unfold logCompletedEpoch
+    simp [log', hf]
+
+theorem logCompletedEpoch_none_of_unsettled (log : RqLog) (id : ReqId)
+    (e : RqEntry)
+    (hfind : findRq log.table id = some e)
+    (hnone : e.resultEpoch = none) :
+    logCompletedEpoch log id = none := by
+  unfold logCompletedEpoch
+  rw [hfind]
+  simp [hnone]
+
+theorem logUsed_eq (log : RqLog) : logUsed log = log.st.used := rfl
+theorem logCapacity_eq (log : RqLog) : logCapacity log = log.capacity := rfl
+theorem logSegmentBytes_eq (log : RqLog) : logSegmentBytes log = log.st.bytes := rfl
+
+theorem logUsed_after_ack (log : RqLog) (cookie nextSeq : Nat)
+    (hne : cookie ≠ 0)
+    (hgt : acknowledgedNext log.acks cookie < nextSeq)
+    (huns : hasUnresolvedBelow log.table cookie nextSeq = false)
+    (hslot : findAck log.acks cookie ≠ none ∨
+      log.acks.length < maxAcknowledgedClients)
+    (hcap : ¬ log.capacity < log.st.used + 48)
+    (hseq : log.st.nextSeq < u64Max) :
+    ∃ log' removed,
+      logAcknowledge log cookie nextSeq = .ok removed log' ∧
+      logUsed log' = logUsed log + 48 := by
+  obtain ⟨log', removed, hok, _, _, _, _, hused, _, _, _, _, _⟩ :=
+    logAcknowledge_success_fields log cookie nextSeq
+      hne hgt huns hslot hcap hseq
+  refine ⟨log', removed, hok, ?_⟩
+  unfold logUsed
+  rw [hused]
+
 end RecoveryWAL
 end Formal

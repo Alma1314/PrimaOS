@@ -2690,3 +2690,245 @@ def w42EncodeRejected (c : Formal.RecoveryWAL.SwitchControl) : Nat :=
   (Formal.RecoveryWAL.attachActiveModel w42Ctl2 w42Slot0 w42Slot1)
 #eval w42AttachView
   (Formal.RecoveryWAL.attachActiveModel w42BothTorn w42Slot0 w42Slot1)
+
+/-! ### Wave 43 executable anchors -/
+
+#print axioms Formal.RecoveryWAL.scanSegmentModel_headerError
+#print axioms Formal.RecoveryWAL.scanSegmentModel_spec
+#print axioms Formal.RecoveryWAL.scanSegmentModel_shortBuffer_ok
+#print axioms Formal.RecoveryWAL.scanSegmentModel_shortBuffer_err
+#print axioms Formal.RecoveryWAL.scanSegmentModel_bounds
+#print axioms Formal.RecoveryWAL.scanSegmentModel_short_tail_true
+#print axioms Formal.RecoveryWAL.scanSegmentModel_matches_openSegment
+#print axioms Formal.RecoveryWAL.openWriterModel_none_headerError
+#print axioms Formal.RecoveryWAL.openWriterModel_none_badLength
+#print axioms Formal.RecoveryWAL.openWriterModel_none_scanError
+#print axioms Formal.RecoveryWAL.openWriterModel_none_seqExhausted
+#print axioms Formal.RecoveryWAL.openWriterModel_ok_spec
+#print axioms Formal.RecoveryWAL.openWriterModel_ok_matches_openSegmentModel
+#print axioms Formal.RecoveryWAL.writerTailTruncated_open_true
+#print axioms Formal.RecoveryWAL.writerTailTruncated_open_false
+#print axioms Formal.RecoveryWAL.writerUsed_eq
+#print axioms Formal.RecoveryWAL.writerCapacity_eq_header
+#print axioms Formal.RecoveryWAL.writerNextSeq_eq
+#print axioms Formal.RecoveryWAL.writerBytes_tail_true_zeros
+#print axioms Formal.RecoveryWAL.writerBytes_tail_false_unchanged
+#print axioms Formal.RecoveryWAL.rqMaxSeq_mem_ge
+#print axioms Formal.RecoveryWAL.logAcknowledged_zero
+#print axioms Formal.RecoveryWAL.logAcknowledge_after_ack
+#print axioms Formal.RecoveryWAL.logWatermark_ge_ack
+#print axioms Formal.RecoveryWAL.logWatermark_ge_maxSeq
+#print axioms Formal.RecoveryWAL.logWatermark_ge_one
+#print axioms Formal.RecoveryWAL.logWatermark_no_entries
+#print axioms Formal.RecoveryWAL.logWatermark_after_admit
+#print axioms Formal.RecoveryWAL.logState_none_iff
+#print axioms Formal.RecoveryWAL.logState_some_iff
+#print axioms Formal.RecoveryWAL.logState_after_complete
+#print axioms Formal.RecoveryWAL.logState_after_unknown
+#print axioms Formal.RecoveryWAL.logCompletedEpoch_none_of_absent
+#print axioms Formal.RecoveryWAL.logCompletedEpoch_after_complete
+#print axioms Formal.RecoveryWAL.logCompletedEpoch_after_unknown
+#print axioms Formal.RecoveryWAL.logCompletedEpoch_none_of_unsettled
+#print axioms Formal.RecoveryWAL.logUsed_eq
+#print axioms Formal.RecoveryWAL.logCapacity_eq
+#print axioms Formal.RecoveryWAL.logSegmentBytes_eq
+#print axioms Formal.RecoveryWAL.logUsed_after_ack
+
+def w43Hdr : Formal.RecoveryWAL.SegmentHeader :=
+  { serviceName := 17, instanceEpoch := 4, segmentBytes := 160 }
+
+def w43Admit : Formal.RecoveryWAL.RecPayload := .admit 9 5 1 0 7
+
+def w43Base : List Nat :=
+  Formal.RecoveryWAL.encodeSegmentHeader w43Hdr ++
+    (Formal.RecoveryWAL.encodeMany 2 0 [(1, w43Admit)] ++
+      List.replicate 72 0)
+
+def w43Suffix : List Nat := w43Base ++ [9, 9, 9, 9]
+
+def w43HdrShort : Formal.RecoveryWAL.SegmentHeader :=
+  { serviceName := 18, instanceEpoch := 5, segmentBytes := 108 }
+
+def w43TornFull : List Nat :=
+  Formal.RecoveryWAL.encodeSegmentHeader w43HdrShort ++
+    (Formal.RecoveryWAL.encodeMany 2 0 [(1, w43Admit)] ++
+      (1 :: List.replicate 19 0))
+
+def w43ShortBuf : List Nat := w43TornFull.take 98
+
+def w43BadHdrSeg : List Nat :=
+  (Formal.RecoveryWAL.encodeSegmentHeader w43Hdr).set 0 0 ++
+    (Formal.RecoveryWAL.encodeMany 2 0 [(1, w43Admit)] ++
+      List.replicate 72 0)
+
+def w43SeqMaxHdr : Formal.RecoveryWAL.SegmentHeader :=
+  { serviceName := 19, instanceEpoch := 6, segmentBytes := 80 }
+
+def w43SeqMaxSeg : List Nat :=
+  Formal.RecoveryWAL.encodeSegmentHeader w43SeqMaxHdr ++
+    Formal.RecoveryWAL.encodeRecord Formal.RecoveryWAL.u64Max 0 0
+      (.ack 9 7)
+
+def w43ScanView : Formal.RecoveryWAL.ScanSegOut → List Nat
+  | .ok h info =>
+      [1, h.serviceName, h.instanceEpoch, h.segmentBytes,
+        info.records, info.used,
+        (match info.lastSeq with | none => 0 | some s => s),
+        (if info.tail then 1 else 0)]
+  | .err f =>
+      [0, (match f with
+        | .badMagic => 1
+        | .badVersion => 7
+        | .badSequence => 2
+        | .checksum => 3
+        | .visit => 4
+        | .badHeader => 5
+        | .other => 6)]
+
+def w43WriterView : Option Formal.RecoveryWAL.WalWriterModel → List Nat
+  | none => [0]
+  | some w =>
+      [1, Formal.RecoveryWAL.writerUsed w,
+        Formal.RecoveryWAL.writerNextSeq w,
+        Formal.RecoveryWAL.writerCapacity w,
+        (if Formal.RecoveryWAL.writerTailTruncated w then 1 else 0),
+        (Formal.RecoveryWAL.writerBytes w).length,
+        (if ((Formal.RecoveryWAL.writerBytes w).drop
+              (Formal.RecoveryWAL.writerUsed w)).all (fun b => b == 0)
+          then 1 else 0)]
+
+def w43St : Formal.RecoveryWAL.WriterState :=
+  { bytes := List.replicate 512 0, used := 32, nextSeq := 2 }
+
+def w43LogEmpty : Formal.RecoveryWAL.RqLog :=
+  { capacity := 512, st := w43St, epoch := 3, table := [], acks := [],
+    recs := [] }
+
+def w43Id : Formal.RecoveryWAL.ReqId := Formal.RecoveryWAL.mkReqId 9 5
+
+def w43EntryAdmit : Formal.RecoveryWAL.RqEntry :=
+  Formal.RecoveryWAL.newAdmitEntry w43Id 1 7
+
+def w43LogPending : Formal.RecoveryWAL.RqLog :=
+  { w43LogEmpty with table :=
+      [{ w43EntryAdmit with state := .effectPending }] }
+
+def w43LogComplete : Formal.RecoveryWAL.RqLog :=
+  { w43LogEmpty with table :=
+      [{ w43EntryAdmit with state := .complete 42, resultEpoch := some 4 }] }
+
+def w43LogUnknown : Formal.RecoveryWAL.RqLog :=
+  { w43LogEmpty with table :=
+      [{ w43EntryAdmit with state := .unknown 7, resultEpoch := some 5 }] }
+
+def w43LogAckOld : Formal.RecoveryWAL.RqLog :=
+  { w43LogEmpty with
+    table := [{ w43EntryAdmit with state := .complete 42, resultEpoch := some 4 }] }
+
+def w43StateTag : Option Formal.RecoveryWAL.RqState → Nat
+  | none => 0
+  | some .admitted => 1
+  | some .effectPending => 2
+  | some (.complete s) => 10 + s
+  | some (.unknown s) => 20 + s
+
+def w43EpochTag : Option Nat → Nat
+  | none => 0
+  | some e => 100 + e
+
+def w43WatermarkPair (log : Formal.RecoveryWAL.RqLog) : List Nat :=
+  [Formal.RecoveryWAL.logAcknowledged log 9,
+   Formal.RecoveryWAL.logWatermark log 9]
+
+def w43AdmitOutView
+    (o : Formal.RecoveryWAL.LiveOut Formal.RecoveryWAL.AdmitOutcome) :
+    List Nat :=
+  match o with
+  | .ok outcome log =>
+      [1, (match outcome with | .new => 0 | .existing _ => 1),
+        log.table.length, Formal.RecoveryWAL.logWatermark log 9,
+        Formal.RecoveryWAL.logUsed log]
+  | .err _ log => [0, log.table.length]
+
+def w43UnitView (o : Formal.RecoveryWAL.LiveOut Unit)
+    (id : Formal.RecoveryWAL.ReqId) : List Nat :=
+  match o with
+  | .ok _ log =>
+      [1, w43StateTag (Formal.RecoveryWAL.logState log id),
+        w43EpochTag (Formal.RecoveryWAL.logCompletedEpoch log id),
+        Formal.RecoveryWAL.logUsed log]
+  | .err _ log => [0, log.table.length]
+
+def w43AckOutView (o : Formal.RecoveryWAL.LiveOut Nat) : List Nat :=
+  match o with
+  | .ok removed log =>
+      [1, removed, Formal.RecoveryWAL.logAcknowledged log 9,
+        Formal.RecoveryWAL.logWatermark log 9, log.table.length,
+        log.acks.length, Formal.RecoveryWAL.logUsed log,
+        Formal.RecoveryWAL.logCapacity log,
+        (Formal.RecoveryWAL.logSegmentBytes log).length]
+  | .err _ log => [0, log.table.length, log.acks.length]
+
+-- scan_segment: normal, suffix ignored, short buffer, bad header, torn tail
+#eval w43ScanView (Formal.RecoveryWAL.scanSegmentModel
+  Formal.RecoveryWAL.recordCrcOk Formal.RecoveryWAL.segmentHeaderCrcOk
+  w43Base)
+#eval w43ScanView (Formal.RecoveryWAL.scanSegmentModel
+  Formal.RecoveryWAL.recordCrcOk Formal.RecoveryWAL.segmentHeaderCrcOk
+  w43Suffix)
+#eval w43ScanView (Formal.RecoveryWAL.scanSegmentModel
+  Formal.RecoveryWAL.recordCrcOk Formal.RecoveryWAL.segmentHeaderCrcOk
+  w43ShortBuf)
+#eval w43ScanView (Formal.RecoveryWAL.scanSegmentModel
+  Formal.RecoveryWAL.recordCrcOk Formal.RecoveryWAL.segmentHeaderCrcOk
+  w43BadHdrSeg)
+#eval w43ScanView (Formal.RecoveryWAL.scanSegmentModel
+  Formal.RecoveryWAL.recordCrcOk Formal.RecoveryWAL.segmentHeaderCrcOk
+  w43TornFull)
+
+-- WalWriter::open: tail=false (plain/suffix), tail=true zeroing, rejects
+#eval w43WriterView (Formal.RecoveryWAL.openWriterModel
+  Formal.RecoveryWAL.recordCrcOk Formal.RecoveryWAL.segmentHeaderCrcOk
+  w43Base)
+#eval w43WriterView (Formal.RecoveryWAL.openWriterModel
+  Formal.RecoveryWAL.recordCrcOk Formal.RecoveryWAL.segmentHeaderCrcOk
+  w43Suffix)
+#eval w43WriterView (Formal.RecoveryWAL.openWriterModel
+  Formal.RecoveryWAL.recordCrcOk Formal.RecoveryWAL.segmentHeaderCrcOk
+  w43TornFull)
+#eval w43WriterView (Formal.RecoveryWAL.openWriterModel
+  Formal.RecoveryWAL.recordCrcOk Formal.RecoveryWAL.segmentHeaderCrcOk
+  w43ShortBuf)
+#eval w43WriterView (Formal.RecoveryWAL.openWriterModel
+  Formal.RecoveryWAL.recordCrcOk Formal.RecoveryWAL.segmentHeaderCrcOk
+  w43BadHdrSeg)
+#eval w43WriterView (Formal.RecoveryWAL.openWriterModel
+  Formal.RecoveryWAL.recordCrcOk Formal.RecoveryWAL.segmentHeaderCrcOk
+  w43SeqMaxSeg)
+
+-- RequestLog accessors: empty watermark, admit, acknowledge, old row removed
+#eval w43WatermarkPair w43LogEmpty
+#eval w43AdmitOutView
+  (Formal.RecoveryWAL.logAdmit w43LogEmpty w43Id 1 0 7)
+#eval w43AckOutView
+  (Formal.RecoveryWAL.logAcknowledge w43LogAckOld 9 6)
+#eval (match Formal.RecoveryWAL.logAcknowledge w43LogAckOld 9 6 with
+  | .ok removed log => [removed, log.table.length]
+  | .err _ _ => [99])
+
+-- state/completedEpoch representatives and writer-backed accessors
+#eval w43StateTag (Formal.RecoveryWAL.logState w43LogEmpty w43Id)
+#eval w43EpochTag (Formal.RecoveryWAL.logCompletedEpoch w43LogEmpty w43Id)
+#eval w43StateTag (Formal.RecoveryWAL.logState
+  { w43LogEmpty with table := [w43EntryAdmit] } w43Id)
+#eval w43StateTag (Formal.RecoveryWAL.logState w43LogPending w43Id)
+#eval w43StateTag (Formal.RecoveryWAL.logState w43LogComplete w43Id)
+#eval w43EpochTag (Formal.RecoveryWAL.logCompletedEpoch w43LogComplete w43Id)
+#eval w43StateTag (Formal.RecoveryWAL.logState w43LogUnknown w43Id)
+#eval w43EpochTag (Formal.RecoveryWAL.logCompletedEpoch w43LogUnknown w43Id)
+#eval w43UnitView (Formal.RecoveryWAL.logComplete
+  { w43LogEmpty with table := [w43EntryAdmit] } w43Id 42 [3]) w43Id
+#eval w43UnitView (Formal.RecoveryWAL.logUnknown w43LogPending w43Id 7) w43Id
+#eval [Formal.RecoveryWAL.logUsed w43LogEmpty,
+  Formal.RecoveryWAL.logCapacity w43LogEmpty,
+  (Formal.RecoveryWAL.logSegmentBytes w43LogEmpty).length]
