@@ -356,6 +356,13 @@ const SERVICES: usize = 6;
 const BASE_FIRST: usize = 2;
 const LOG_SLOT: usize = BASE_FIRST;
 const STORE_SLOT: usize = BASE_FIRST + 2;
+/// Store 控制段页数（状态 + staging + 切换控制块 + 两个 WAL 槽）。
+const STORE_SEGMENT_PAGES: u64 = 26;
+/// DG-5-4e：持久卷由 3 个 128 页 Segment 组成，管理器保留根能力并派生移交。
+#[cfg(feature = "store-restart")]
+const STORE_VOLUME_CHUNKS: usize = 3;
+#[cfg(feature = "store-restart")]
+const STORE_VOLUME_CHUNK_PAGES: u64 = 128;
 /// SPEC-114：**基础服务**（日志/Namespace/存储）的表项数——§15 的定序状态探针**只打这三个**，
 /// 用户态驱动走自己的受控端口握手。
 const BASE_COUNT: usize = 3;
@@ -558,6 +565,16 @@ pub extern "C" fn _start(
     let mut file_sessions: [Option<FileClient>; MAX_CLIENTS] = [None; MAX_CLIENTS];
     let mut signal_caps: [Option<Capability>; MAX_CLIENTS] = [None; MAX_CLIENTS];
     let mut store_manager: Option<Capability> = None;
+    #[cfg(feature = "store-restart")]
+    let mut store_segment: Option<Capability> = None;
+    #[cfg(feature = "store-restart")]
+    let mut store_volume: [Option<Capability>; STORE_VOLUME_CHUNKS] = [None; STORE_VOLUME_CHUNKS];
+    #[cfg(feature = "store-restart")]
+    let mut store_stack: Option<Capability> = None;
+    #[cfg(feature = "store-restart")]
+    let mut store_data: Option<Capability> = None;
+    #[cfg(feature = "store-restart")]
+    let mut restart_probe_cookie: u64 = 0;
     let mut file_client: Option<u32> = None;
     // M19：loopback UDP 端点表（仅首次 socket 请求后才被使用）。
     let mut net = NetState::new();
@@ -691,6 +708,96 @@ pub extern "C" fn _start(
             && tty_irq.is_some_and(|(_, source)| message.payload == (u64::from(source) | (7 << 16)))
         {
             tty_drain = true;
+            continue;
+        }
+        #[cfg(feature = "store-restart")]
+        if message.payload >> 48 == prima_runtime::protocol::SERVICE_RECOVERY_RESTART_TAG >> 48
+            && restart_probe_cookie != 0
+            && source_cookie == restart_probe_cookie
+            && file_authorized
+            && registry[STORE_SLOT].is_some()
+        {
+            // DG-5-4e 测试控制：销毁旧 Store 任务，用保留的同一持久段重建新实例。
+            if let Some(endpoint) = registry[STORE_SLOT].take() {
+                let _ = runtime.cap_drop(endpoint.authority);
+            }
+            if let Some(old) = store_manager.take() {
+                let _ = runtime.task_destroy(old);
+                let _ = runtime.cap_drop(old);
+            }
+            if let Some(cap) = store_stack.take() {
+                let _ = runtime.cap_drop(cap);
+            }
+            if let Some(cap) = store_data.take() {
+                let _ = runtime.cap_drop(cap);
+            }
+            file_client = None;
+            created_slot[STORE_SLOT] = false;
+            let recreated = if let (Some(parent_ns), Some(spec), Some(segment_root)) =
+                (isolated_ns, pending[STORE_SLOT], store_segment)
+            {
+                create_service(
+                    &runtime,
+                    &self_cap,
+                    parent_ns,
+                    &spec,
+                    STORE_SLOT,
+                    &mut created_slot,
+                    false,
+                    None,
+                    None,
+                    None,
+                    service_group,
+                    true,
+                )
+                .map(|created| (created, segment_root))
+            } else {
+                None
+            };
+            if let Some(((_token, manager, _entry, stack, data), segment_root)) = recreated {
+                #[cfg(feature = "service-group")]
+                let _ = supervisor.add_member(manager.as_raw());
+                store_manager = Some(manager);
+                store_stack = Some(stack);
+                store_data = data;
+                stack_segs[STORE_SLOT] = stack.as_raw();
+                if let Ok(send) = runtime.cap_derive(manager, TASK_SEND_RIGHTS)
+                    && let Ok(cookie) = runtime.send_target_cookie(manager)
+                {
+                    let task = TaskId::from_raw(cookie as u32);
+                    let _ = runtime.send(task, send, SERVICE_WAKE_TAG, &[]);
+                    for (index, chunk) in store_volume.iter().enumerate() {
+                        if let Some(root) = *chunk
+                            && let Ok(copy) = runtime.cap_derive(root, RW_DERIVE)
+                        {
+                            let _ = runtime.send(
+                                task,
+                                send,
+                                prima_runtime::protocol::SERVICE_STORE_VOLUME_TAG | index as u64,
+                                &[copy],
+                            );
+                        }
+                    }
+                    if let Ok(copy) = runtime.cap_derive(segment_root, RW_DERIVE) {
+                        let _ = runtime.send(task, send, SERVICE_SEG_TAG, &[copy]);
+                    }
+                }
+                if let Some(ack) = c_send {
+                    let _ = runtime.send(
+                        TaskId::from_raw(source_cookie as u32),
+                        ack,
+                        prima_runtime::protocol::SERVICE_RECOVERY_RESTART_TAG | 1,
+                        &[],
+                    );
+                }
+            } else if let Some(ack) = c_send {
+                let _ = runtime.send(
+                    TaskId::from_raw(source_cookie as u32),
+                    ack,
+                    prima_runtime::protocol::SERVICE_RECOVERY_RESTART_TAG | 2,
+                    &[],
+                );
+            }
             continue;
         }
         if message.payload >> 48 == SERVICE_SESSION_REGISTER_TAG >> 48
@@ -1475,7 +1582,7 @@ pub extern "C" fn _start(
                 };
                 if !created_slot[slot]
                     && let Some(spec) = pending[slot]
-                    && let Some((_token, manager, _entry, stack, _data)) = create_service(
+                    && let Some((_token, manager, _entry, stack, data)) = create_service(
                         &runtime,
                         &self_cap,
                         parent_ns,
@@ -1501,6 +1608,7 @@ pub extern "C" fn _start(
                         },
                         None,
                         service_group,
+                        false,
                     )
                 {
                     #[cfg(feature = "service-group")]
@@ -1510,7 +1618,13 @@ pub extern "C" fn _start(
                     }
                     if slot == STORE_SLOT {
                         store_manager = Some(manager);
+                        #[cfg(feature = "store-restart")]
+                        {
+                            store_stack = Some(stack);
+                            store_data = data;
+                        }
                     }
+                    let _ = data;
                     created += 1;
                     stack_segs[slot] = stack.as_raw();
                     let _ = runtime
@@ -1534,6 +1648,7 @@ pub extern "C" fn _start(
                     None,
                     None,
                     service_group,
+                    false,
                 );
                 #[cfg(feature = "service-group")]
                 if let Some((_token, manager, _entry, _stack, _data)) = created {
@@ -1569,6 +1684,7 @@ pub extern "C" fn _start(
                             None
                         },
                         service_group,
+                        false,
                     )
                     .and_then(|(_token, manager, _entry, _stack, _data)| {
                         #[cfg(feature = "service-group")]
@@ -1690,8 +1806,14 @@ pub extern "C" fn _start(
             while slot < BASE_FIRST + BASE_COUNT {
                 if slot != NS_SLOT
                     && let Some(endpoint) = registry[slot]
-                    && let Ok(storage) =
-                        runtime.memseg_create(if slot == STORE_SLOT { 26 } else { 1 }, RW)
+                    && let Ok(storage) = runtime.memseg_create(
+                        if slot == STORE_SLOT {
+                            STORE_SEGMENT_PAGES
+                        } else {
+                            1
+                        },
+                        RW,
+                    )
                 {
                     if let Some(seg) = segment {
                         let _ = runtime.write_user_bytes(
@@ -1700,9 +1822,40 @@ pub extern "C" fn _start(
                         );
                         let _ = seg;
                     }
+                    #[cfg(feature = "store-restart")]
+                    if slot == STORE_SLOT {
+                        store_segment = Some(storage);
+                    }
                     let task = TaskId::from_raw(endpoint.id as u32);
                     let _ = runtime.send(task, endpoint.authority, SERVICE_WAKE_TAG, &[]);
-                    let _ = runtime.send(task, endpoint.authority, SERVICE_SEG_TAG, &[storage]);
+                    #[cfg(feature = "store-restart")]
+                    if slot == STORE_SLOT {
+                        for (index, slot_chunk) in store_volume.iter_mut().enumerate() {
+                            if let Ok(chunk) = runtime.memseg_create(STORE_VOLUME_CHUNK_PAGES, RW) {
+                                *slot_chunk = Some(chunk);
+                                if let Ok(copy) = runtime.cap_derive(chunk, RW_DERIVE) {
+                                    let _ = runtime.send(
+                                        task,
+                                        endpoint.authority,
+                                        prima_runtime::protocol::SERVICE_STORE_VOLUME_TAG
+                                            | index as u64,
+                                        &[copy],
+                                    );
+                                }
+                            }
+                        }
+                    }
+                    #[cfg(feature = "store-restart")]
+                    let forward = if slot == STORE_SLOT {
+                        runtime.cap_derive(storage, RW_DERIVE).ok()
+                    } else {
+                        Some(storage)
+                    };
+                    #[cfg(not(feature = "store-restart"))]
+                    let forward = Some(storage);
+                    if let Some(seg) = forward {
+                        let _ = runtime.send(task, endpoint.authority, SERVICE_SEG_TAG, &[seg]);
+                    }
                 }
                 slot += 1;
             }
@@ -1838,6 +1991,7 @@ pub extern "C" fn _start(
                         None,
                         None,
                         service_group,
+                        false,
                     ) {
                         #[cfg(feature = "service-group")]
                         let _ = supervisor.add_member(manager.as_raw());
@@ -1876,6 +2030,10 @@ pub extern "C" fn _start(
                         // M4：派生「管理器 → C 任务」的发送凭据，供文件应答回送；C 退出时回收。
                         if let Ok(send) = runtime.cap_derive(manager, TASK_SEND_RIGHTS) {
                             c_send = Some(send);
+                        }
+                        #[cfg(feature = "store-restart")]
+                        {
+                            restart_probe_cookie = runtime.send_target_cookie(manager).unwrap_or(0);
                         }
                         capacity_probe = Some((manager, entry, stack, data));
                     } else {
@@ -2253,6 +2411,7 @@ fn create_service(
     stack_override: Option<(u64, u64)>,
     root_rights: Option<Rights>,
     group: Option<Capability>,
+    reclaim_dead: bool,
 ) -> Option<(Capability, Capability, u64, Capability, Option<Capability>)> {
     created_slot[slot] = true;
     let (Ok(initial0), Ok(initial1)) = (
@@ -2403,7 +2562,7 @@ fn create_service(
         return None;
     };
     let entry = ENDPOINT_CODE_VA + e_entry;
-    let Ok(manager) = runtime.task_create(&TaskSpec {
+    let task_spec = TaskSpec {
         code_segment: spec.code,
         code_offset: spec.offset_pages,
         code_pages: spec.pages,
@@ -2414,7 +2573,13 @@ fn create_service(
         root_rights: root_rights.unwrap_or(NS_RESOLVE_RIGHTS),
         initial_capabilities: [Some(initial0), Some(initial1)],
         name: spec.name,
-    }) else {
+    };
+    let create_result = if reclaim_dead {
+        runtime.task_create_reclaim(&task_spec)
+    } else {
+        runtime.task_create(&task_spec)
+    };
+    let Ok(manager) = create_result else {
         let _ = runtime.memseg_destroy(stack);
         let _ = runtime.cap_drop(stack);
         let _ = runtime.cap_drop(initial0);

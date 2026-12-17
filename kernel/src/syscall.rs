@@ -51,13 +51,13 @@ pub use prima_abi::syscall::{
     SYS_NS_CREATE, SYS_NS_DESTROY, SYS_NS_MOUNT, SYS_NS_RESOLVE, SYS_NS_UNBIND, SYS_NS_UNMOUNT,
     SYS_PROCESS_EXIT, SYS_PROCESS_ID, SYS_PROCESS_TERMINATE, SYS_RECV, SYS_RECV_META, SYS_SEND,
     SYS_SIGACTION, SYS_SIGNAL, SYS_SIGRETURN, SYS_SUM4, SYS_TASK_CONTEXT_AUTHORITY,
-    SYS_TASK_CREATE, SYS_TASK_CREATE_HELD, SYS_TASK_DESTROY, SYS_TASK_ID, SYS_TASK_INFO,
-    SYS_TASK_LOAD_IMAGE, SYS_TASK_SET_FS_BASE, SYS_TASK_SET_GS_BASE, SYS_TASK_SET_TLS,
-    SYS_TASK_START, SYS_TASK_WAIT_DEADLINE, SYS_THREAD_CLEAR_TID, SYS_THREAD_CREATE,
-    SYS_THREAD_EXIT, SYS_THREAD_EXIT_UNMAP, SYS_TIME_ENABLE, SYS_TIME_NOW, SYS_TIME_TICKS,
-    SYS_TIMER_CANCEL, SYS_TIMER_DESTROY, SYS_TIMER_SET, SYS_TRAP, SYS_UPCALL_CONTROL,
-    SYS_VSPACE_ACCESS_ENABLE, SYS_WAIT_CREATE, SYS_WAIT_DESTROY, SYS_WAIT_OBJECTS,
-    SYS_WAIT_OBSERVE, SYS_WAIT_SIGNAL, SYS_WAIT_WORD, SYS_WAIT4, SYS_YIELD,
+    SYS_TASK_CREATE, SYS_TASK_CREATE_HELD, SYS_TASK_CREATE_RECLAIM, SYS_TASK_DESTROY, SYS_TASK_ID,
+    SYS_TASK_INFO, SYS_TASK_LOAD_IMAGE, SYS_TASK_SET_FS_BASE, SYS_TASK_SET_GS_BASE,
+    SYS_TASK_SET_TLS, SYS_TASK_START, SYS_TASK_WAIT_DEADLINE, SYS_THREAD_CLEAR_TID,
+    SYS_THREAD_CREATE, SYS_THREAD_EXIT, SYS_THREAD_EXIT_UNMAP, SYS_TIME_ENABLE, SYS_TIME_NOW,
+    SYS_TIME_TICKS, SYS_TIMER_CANCEL, SYS_TIMER_DESTROY, SYS_TIMER_SET, SYS_TRAP,
+    SYS_UPCALL_CONTROL, SYS_VSPACE_ACCESS_ENABLE, SYS_WAIT_CREATE, SYS_WAIT_DESTROY,
+    SYS_WAIT_OBJECTS, SYS_WAIT_OBSERVE, SYS_WAIT_SIGNAL, SYS_WAIT_WORD, SYS_WAIT4, SYS_YIELD,
 };
 
 /// SPEC-082：`timer_cancel` 的状态返回编码。
@@ -3898,15 +3898,21 @@ fn task_state() -> TaskState {
 
 /// `SYS_TASK_CREATE`：§8.1 完整成功动作 + 调度登记。
 fn task_create_call(req_ptr: u64) -> u64 {
-    create_task_call(req_ptr, false).unwrap_or_else(encode_errno)
+    create_task_call(req_ptr, false, false).unwrap_or_else(encode_errno)
 }
 
-fn create_task_call(req_ptr: u64, held: bool) -> Result<u64, Errno> {
+fn task_create_reclaim_call(req_ptr: u64) -> u64 {
+    create_task_call(req_ptr, false, true).unwrap_or_else(encode_errno)
+}
+
+fn create_task_call(req_ptr: u64, held: bool, reclaim_dead: bool) -> Result<u64, Errno> {
     let caller = sched::current();
     let req = read_task_req(req_ptr)?;
     let (boot_root, offset) = crate::cow::root_and_offset().ok_or(Errno::Fault)?;
     let outcome = if held {
         bootstrap::task_create_held(caller, &req, boot_root, offset)
+    } else if reclaim_dead {
+        bootstrap::task_create_reclaim(caller, &req, boot_root, offset)
     } else {
         bootstrap::task_create(caller, &req, boot_root, offset)
     }
@@ -4520,7 +4526,7 @@ fn gate_control_operation(task: u32, num: u64, args: &[u64; MAX_ARGS]) -> Result
         if num == SYS_TASK_CREATE_HELD {
             // Reuse the normal constructor's error mapping; the held variant
             // publishes Prepared before returning from this native entry.
-            return create_task_call(args[0], true);
+            return create_task_call(args[0], true, false);
         }
         let cap = decode_caller_handle(args[0]).map_err(auth_errno)?;
         match num {
@@ -5104,6 +5110,8 @@ fn serve(num: u64, args: &[u64; MAX_ARGS], flags: u64) -> u64 {
         recv_call(args[0], 1)
     } else if num == SYS_TASK_CREATE {
         task_create_call(args[0])
+    } else if num == SYS_TASK_CREATE_RECLAIM {
+        task_create_reclaim_call(args[0])
     } else if num == SYS_TASK_DESTROY {
         task_destroy_call(args[0])
     } else if num == SYS_NS_CREATE {

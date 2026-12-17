@@ -200,6 +200,16 @@ impl<T: SyscallTransport> Runtime<T> {
         Capability::from_raw(raw)
     }
 
+    /// DG-5-4e：与 [`Self::task_create`] 相同，但正常 id 用尽时允许回收 Dead Task 槽。
+    pub fn task_create_reclaim(&self, spec: &TaskSpec) -> Result<Capability> {
+        let words = TaskCreateRequest(task_create_words(spec));
+        let raw = self.call(
+            syscall::TASK_CREATE_RECLAIM,
+            [words.0.as_ptr() as usize as u64, 0, 0, 0, 0, 0],
+        )?;
+        Capability::from_raw(raw)
+    }
+
     /// Terminate all threads in the Process named by its leader capability.
     pub fn process_terminate(&self, leader: Capability, status: u8) -> Result<()> {
         self.call_unit(

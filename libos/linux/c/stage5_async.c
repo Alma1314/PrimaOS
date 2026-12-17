@@ -22,6 +22,9 @@ extern int prima_async_probe_death(int fd);
 extern int prima_async_probe_recovery(void);
 extern int prima_async_probe_recovery_controls(void);
 extern int prima_async_probe_recovery_reconnect(void);
+#ifdef PRIMA_STORE_RESTART_PROBE
+extern int prima_async_probe_recovery_restart(void);
+#endif
 extern int prima_async_probe_close(void);
 #endif
 
@@ -55,15 +58,24 @@ int main(void) {
     CASE("recovery", prima_async_probe_recovery());
     CASE("recovery_controls", prima_async_probe_recovery_controls());
     CASE("recovery_reconnect", prima_async_probe_recovery_reconnect());
+#ifdef PRIMA_STORE_RESTART_PROBE
+    CASE("recovery_restart", prima_async_probe_recovery_restart());
+#endif
     CASE("close", prima_async_probe_close());
 #else
     puts("S9ASYNC|case=build;status=1");
     failed = 1;
 #endif
     printf("S9ASYNCDONE|fail=%d\n", failed);
+#ifdef PRIMA_STORE_RESTART_PROBE
+    /* The Store process is replaced in this image; the old local fd and path
+     * cleanup belong to the pre-restart instance and are not asserted here. */
+    (void)fd;
+#else
     if (close(fd) != 0)
         failed = 1;
     if (unlink(ASYNC_PATH) != 0)
         failed = 1;
+#endif
     return failed;
 }

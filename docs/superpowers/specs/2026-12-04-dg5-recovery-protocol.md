@@ -4,7 +4,7 @@ kind: specification
 authority: scoped-design-contract
 status: accepted-scoped
 lifecycle: current
-updated: 2026-12-04
+updated: 2026-12-18
 ---
 
 # DG-5-0：用户态组件恢复的请求身份、故障窗口与协议框架
@@ -21,8 +21,9 @@ updated: 2026-12-04
 **WAL + 结果缓存**与**最小外部监督任务**，DG-5-1 的记录格式在本文件后续章节
 冻结。DG-5-2a…2e 已交付 WAL 编解码/写入器、请求表、bulk v2 包装、重启预算、
 对账首规则、客户端决策、确认回收、段压实、Store 段/WAL 初始化、服务 opt-in
-数据面、QUERY 与 V5 去重/查询探针；**进程重启、外部监督者与默认客户端接入
-未开始**，不勾选 7-G。
+数据面、QUERY 与 V5 去重/查询探针；`store-restart` feature 镜像已用 QEMU 验证
+Store 进程替换、持久卷/WAL 重开与客户端重连；**外部监督者、管理器重启与默认
+客户端接入未开始**，不勾选 7-G。
 
 ## 现状审计
 
@@ -365,10 +366,14 @@ updated: 2026-12-04
    持久段所有权尚未实现，内核不得代替它做用户策略。
 4. 已交付：WAL 编解码/写入器、固定 16 项请求表、bulk v2 包装、重启预算状态机、
    对账首规则、客户端查询决策、确认水位回收、目标段压实、Store 26 页段与 WAL
-   初始化、服务长期句柄、`ASYNC_CONFIRM`/`ASYNC_QUERY`、opt-in 数据面，以及 V5
-   重连去重与 QUERY 的机器证据。未完成：进程重启与外部监督者、默认客户端发送
-   请求 id/确认、压实自动触发与两段切换、Gate 投递 wire 的稳定请求 id、按 fd
-   操作的文件身份记录（对账仍受限）、多批查询与保留窗口。
+   初始化、服务长期句柄、`ASYNC_CONFIRM`/`ASYNC_QUERY`、opt-in 数据面、V5
+   重连去重与 QUERY 的机器证据，以及 `store-restart` feature 下的 Store 任务
+   替换/持久卷与 WAL 重开/同 Task cookie 客户端重连 QEMU 证据（临时由管理器
+   持有 26 页控制段 + 3×128 页卷块根，而非监督者所有权；显式
+   `SYS_TASK_CREATE_RECLAIM=100` 无空闲 id 时回收 Dead 槽，默认 task_create
+   不变）。未完成：外部监督者启动与管理器重启、段所有权迁移到
+   监督者、默认客户端发送请求 id/确认、崩溃点注入与断电、Gate 投递 wire 的
+   稳定请求 id、按 fd 操作的文件身份记录（对账仍受限）、多批查询与保留窗口。
 5. 段“持久”只指服务重启后可读；整机断电一致性与 `fsync` 属 7-F/FS-R3。
 6. Linux/Windows LibOS 进程内状态不跨组件重启；只保证应用可观察结果的端到端
    协议，不保证进程镜像/堆自动迁移。

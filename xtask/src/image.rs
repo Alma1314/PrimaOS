@@ -621,6 +621,9 @@ fn build_ramdisk(path: &Path, program: Stage5Program<'_>) -> Result<(), String> 
     }
     if matches!(program, Stage5Program::Async) {
         clang.arg("-DPRIMA_ASYNC_PROBE");
+        if cfg!(feature = "store-restart") {
+            clang.arg("-DPRIMA_STORE_RESTART_PROBE");
+        }
     }
     clang.arg(format!(
         "-Wl,--version-script={}",

@@ -1231,6 +1231,19 @@ impl TaskTable {
         None
     }
 
+    /// 回滚时恢复被回收的 Dead 记录（仅 `task_create` 死槽复用失败路径使用）。
+    pub fn restore(&mut self, record: TaskRecord) -> bool {
+        if self.count >= MAX_TASKS || self.find(record.id).is_some() {
+            return false;
+        }
+        self.entries[self.count] = Some(record);
+        self.count += 1;
+        if record.id < 32 {
+            self.dead |= 1u32 << record.id;
+        }
+        true
+    }
+
     /// S2-D4：移除 Task 记录（仅供 `task_create` 的回滚路径；正常销毁走 `finish_destroy` 保留
     /// `Dead` 记录，使 id 不复用）。
     pub fn remove(&mut self, task_id: u32) -> bool {
@@ -8474,6 +8487,28 @@ impl BootstrapState {
         boot_root: u64,
         phys_offset: u64,
     ) -> Result<TaskCreateOutcome, TaskCreateError> {
+        self.task_create_mode(caller, req, boot_root, phys_offset, false)
+    }
+
+    /// DG-5-4e：与 [`Self::task_create`] 相同，但正常 id 用尽时回收一个 Dead Task 槽。
+    pub fn task_create_reclaim(
+        &mut self,
+        caller: u32,
+        req: &TaskCreateRequest,
+        boot_root: u64,
+        phys_offset: u64,
+    ) -> Result<TaskCreateOutcome, TaskCreateError> {
+        self.task_create_mode(caller, req, boot_root, phys_offset, true)
+    }
+
+    fn task_create_mode(
+        &mut self,
+        caller: u32,
+        req: &TaskCreateRequest,
+        boot_root: u64,
+        phys_offset: u64,
+        reclaim_dead: bool,
+    ) -> Result<TaskCreateOutcome, TaskCreateError> {
         // ---- 前置 1：代码 Segment Capability ----
         if self.slots.check(req.code_seg_cap) != SlotState::Live {
             return Err(TaskCreateError::NoSuchCapability);
@@ -8581,10 +8616,14 @@ impl BootstrapState {
         {
             return Err(TaskCreateError::CapacityExceeded);
         }
-        let new_id = self
-            .tasks
-            .next_free_id()
-            .ok_or(TaskCreateError::CapacityExceeded)?;
+        let free_id = self.tasks.next_free_id();
+        let new_id = match free_id {
+            Some(id) => id,
+            None if reclaim_dead => self
+                .reclaimable_dead_task()
+                .ok_or(TaskCreateError::CapacityExceeded)?,
+            None => return Err(TaskCreateError::CapacityExceeded),
+        };
         if self.slots.normal_free_count() < 3
             || self.cap_history_count + 3 > MAX_CAPABILITY_HISTORY
             || self.next_cap_id.checked_add(3).is_none()
@@ -8657,7 +8696,17 @@ impl BootstrapState {
             }
         }
         // ---- 成功动作 1：Task 记录 ----
+        let dead_backup = if reclaim_dead && free_id.is_none() {
+            let backup = self.tasks.find(new_id).copied();
+            self.tasks.remove(new_id);
+            backup
+        } else {
+            None
+        };
         if self.create_task_record(new_id, req.entry).is_err() {
+            if let Some(record) = dead_backup {
+                self.tasks.restore(record);
+            }
             rollback(&fresh_tables, fresh_count);
             return Err(TaskCreateError::CapacityExceeded);
         }
@@ -8683,7 +8732,10 @@ impl BootstrapState {
                     let va = req.load_base + vspace_count * crate::mem::FRAME_SIZE;
                     let _ = self.vspace.remove(new_id, va);
                 }
-                self.tasks.remove(new_id);
+                let _ = self.tasks.remove(new_id);
+                if let Some(record) = dead_backup {
+                    self.tasks.restore(record);
+                }
                 rollback(&fresh_tables, fresh_count);
                 return Err(TaskCreateError::CapacityExceeded);
             }
@@ -8693,7 +8745,10 @@ impl BootstrapState {
         let Ok(manager_cap) =
             self.mint_root_capability(caller, MANAGER_TASK_RIGHTS, ObjectRef::Task(new_id))
         else {
-            self.tasks.remove(new_id);
+            let _ = self.tasks.remove(new_id);
+            if let Some(record) = dead_backup {
+                self.tasks.restore(record);
+            }
             rollback(&fresh_tables, fresh_count);
             return Err(TaskCreateError::CapacityExceeded);
         };
@@ -8709,7 +8764,10 @@ impl BootstrapState {
             self.derive_capability_to_holder(caller, manager_cap, MANAGER_TASK_RIGHTS, new_id)
         else {
             self.retire_capability(manager_cap);
-            self.tasks.remove(new_id);
+            let _ = self.tasks.remove(new_id);
+            if let Some(record) = dead_backup {
+                self.tasks.restore(record);
+            }
             rollback(&fresh_tables, fresh_count);
             return Err(TaskCreateError::CapacityExceeded);
         };
@@ -8720,7 +8778,10 @@ impl BootstrapState {
         else {
             self.retire_capability(self_cap);
             self.retire_capability(manager_cap);
-            self.tasks.remove(new_id);
+            let _ = self.tasks.remove(new_id);
+            if let Some(record) = dead_backup {
+                self.tasks.restore(record);
+            }
             rollback(&fresh_tables, fresh_count);
             return Err(TaskCreateError::CapacityExceeded);
         };
@@ -8728,7 +8789,10 @@ impl BootstrapState {
             self.retire_capability(root_ns_cap);
             self.retire_capability(self_cap);
             self.retire_capability(manager_cap);
-            self.tasks.remove(new_id);
+            let _ = self.tasks.remove(new_id);
+            if let Some(record) = dead_backup {
+                self.tasks.restore(record);
+            }
             rollback(&fresh_tables, fresh_count);
             return Err(TaskCreateError::CapacityExceeded);
         }
@@ -11329,6 +11393,19 @@ pub fn task_create(
     })
 }
 
+/// DG-5-4e：允许回收 Dead 槽的 `task_create` 变体（仅显式调用方使用）。
+pub fn task_create_reclaim(
+    caller: u32,
+    req: &TaskCreateRequest,
+    boot_root: u64,
+    phys_offset: u64,
+) -> Result<TaskCreateOutcome, TaskCreateError> {
+    BOOTSTRAP_STATE.with_mut(|slot| match slot.as_mut() {
+        Some(state) => state.task_create_reclaim(caller, req, boot_root, phys_offset),
+        None => Err(TaskCreateError::NoSuchCapability),
+    })
+}
+
 pub fn task_create_held(
     caller: u32,
     req: &TaskCreateRequest,
@@ -12141,7 +12218,8 @@ impl BootstrapState {
 
     /// 线程/fork专用槽位分配；Dead且不再支撑waitable zombie时才可复用。
     ///
-    /// 只用于 `thread_create`：`task_create` 必须保留“表满 → ENOSPC”的负例语义。
+    /// `thread_create` 与 `task_create` 都可在正常 id 用尽时回收 Dead 槽；
+    /// 仅有存活/等待者槽位时仍保持“表满 → ENOSPC”的负例语义。
     fn ensure_thread_slot(&mut self) -> Option<u32> {
         if let Some(id) = self.tasks.next_free_id() {
             return Some(id);
@@ -12171,6 +12249,34 @@ impl BootstrapState {
         let dead = fallback?;
         self.tasks.remove(dead);
         Some(dead)
+    }
+
+    /// 可复用的 Dead Task 槽：没有 Process 僵尸等待者且不被任何 live cap 指向优先；
+    /// 若全部仍被旧 token 指向，退而选最小 Dead 槽（旧 token 随 incarnation 失效）。
+    fn reclaimable_dead_task(&self) -> Option<u32> {
+        let mut fallback = None;
+        for index in 0..self.tasks.count {
+            let Some(task) = self.tasks.entries[index] else {
+                continue;
+            };
+            if task.status != TaskStatus::Dead {
+                continue;
+            }
+            if self
+                .processes
+                .entries
+                .iter()
+                .flatten()
+                .any(|p| p.leader == task.id && p.thread_count == 0)
+            {
+                continue;
+            }
+            if !self.cap_targets_task(task.id) {
+                return Some(task.id);
+            }
+            fallback.get_or_insert(task.id);
+        }
+        fallback
     }
 
     fn cap_targets_task(&self, task_id: u32) -> bool {
@@ -20278,6 +20384,38 @@ mod tests {
         assert!(table.remove(2));
         assert_eq!(table.next_free_id(), Some(2));
         assert!(!table.remove(9));
+    }
+
+    #[test]
+    fn task_create_reclaims_a_dead_slot_only_when_no_free_id_remains() {
+        let (mut state, code_cap, _) = task_state();
+        for id in 3..super::MAX_TASKS as u32 {
+            state.tasks.create(id).unwrap();
+        }
+        assert_eq!(state.tasks.next_free_id(), None);
+        assert_eq!(state.reclaimable_dead_task(), None);
+        let before = state;
+        assert_eq!(
+            state.task_create(INIT_TASK_ID, &create_request(code_cap), 0x2000, 0),
+            Err(super::TaskCreateError::CapacityExceeded)
+        );
+        assert_eq!(state, before);
+        state.tasks.find_mut(17).unwrap().status = super::TaskStatus::Dead;
+        assert_eq!(state.reclaimable_dead_task(), Some(17));
+        let before = state;
+        assert_eq!(
+            state.task_create(INIT_TASK_ID, &create_request(code_cap), 0x2000, 0),
+            Err(super::TaskCreateError::CapacityExceeded),
+            "default task_create must still reject a full table with Dead records"
+        );
+        assert_eq!(state, before);
+        // The explicit reclaim variant reaches real frame allocation (NoMemory
+        // in the host harness); fallback rollback keeps state intact.
+        assert_eq!(
+            state.task_create_reclaim(INIT_TASK_ID, &create_request(code_cap), 0x2000, 0),
+            Err(super::TaskCreateError::NoMemory)
+        );
+        assert_eq!(state, before);
     }
 
     #[test]

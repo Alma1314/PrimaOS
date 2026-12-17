@@ -338,6 +338,16 @@ fn run() -> Result<(), String> {
             println!("PASS GROUPPROBE manager=1 joins=all");
             Ok(())
         }
+        // DG-5-4e：Store 进程重启、持久段重开与客户端重连（专用 feature 镜像）。
+        "test-restart" => {
+            require_no_args(&rest)?;
+            if !cfg!(feature = "store-restart") {
+                return Err(
+                    "test-restart requires --features store-restart at cargo build time".to_owned(),
+                );
+            }
+            test_restart_slice()
+        }
         // DG-7-1b：启动早期在真实 QEMU 内经授权 `IOPortRange` 能力枚举 PCI bus 0。
         "test-pci" => {
             require_no_args(&rest)?;
@@ -582,6 +592,15 @@ fn test_process_slice(case: Option<&str>) -> Result<(), String> {
 
 /// P3-3：v2 直连会话正反例矩阵；Prima-only，故断言 case 行而不是 Linux 差分。
 fn test_async_slice() -> Result<(), String> {
+    async_slice(false)
+}
+
+/// DG-5-4e：同一矩阵附加 Store 进程重启/重连用例（`store-restart` feature 镜像）。
+fn test_restart_slice() -> Result<(), String> {
+    async_slice(true)
+}
+
+fn async_slice(restart: bool) -> Result<(), String> {
     const CASES: &[&str] = &[
         "S9ASYNC|case=open;status=0",
         "S9ASYNC|case=merged;status=0",
@@ -598,6 +617,7 @@ fn test_async_slice() -> Result<(), String> {
         "S9ASYNC|case=close;status=0",
         "S9ASYNCDONE|fail=0",
     ];
+    let extra = ["S9ASYNC|case=recovery_restart;status=0"];
     let images = image::build_images_for_async()?;
     let mut baseline: Option<Vec<String>> = None;
     for run in 1..=2 {
@@ -608,6 +628,15 @@ fn test_async_slice() -> Result<(), String> {
                 return Err(format!(
                     "P3 async run {run} missing witness {expected:?};\n{output}"
                 ));
+            }
+        }
+        if restart {
+            for expected in extra {
+                if !output.contains(expected) {
+                    return Err(format!(
+                        "DG-5 restart run {run} missing witness {expected:?};\n{output}"
+                    ));
+                }
             }
         }
         let cases: Vec<String> = output
@@ -629,7 +658,11 @@ fn test_async_slice() -> Result<(), String> {
         }
         println!("PASS qemu bios V5 run={run}");
     }
-    println!("PASS P3ASYNC cases=13 runs=2");
+    if restart {
+        println!("PASS DG5RESTART cases=14 runs=2");
+    } else {
+        println!("PASS P3ASYNC cases=13 runs=2");
+    }
     Ok(())
 }
 

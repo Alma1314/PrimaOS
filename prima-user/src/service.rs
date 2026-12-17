@@ -93,6 +93,17 @@ const RW: Rights = Rights::from_bits((1 << 1) | (1 << 2));
 const BOOTSTRAP_TASK: u32 = 1;
 /// Store 持久段页数：1 页状态 + 会话 staging + 切换控制块 + 两个 WAL 槽。
 const SERVICE_STORE_PAGES: u64 = 26;
+/// DG-5-4e：持久卷由 3 个 128 页 Segment 连续映射（每段低于 MAX_SEGMENT_FRAMES）。
+/// 仅 `store-restart` 且非 `disk-store` 构建启用；默认镜像保持进程私有卷。
+#[cfg(all(feature = "store-restart", not(feature = "disk-store")))]
+const SERVICE_VOLUME_CHUNK_PAGES: u64 = 128;
+#[cfg(all(feature = "store-restart", not(feature = "disk-store")))]
+const SERVICE_VOLUME_CHUNKS: usize = 3;
+#[cfg(all(feature = "store-restart", not(feature = "disk-store")))]
+const SERVICE_VOLUME_PAGES: usize = (SERVICE_VOLUME_CHUNK_PAGES as usize) * SERVICE_VOLUME_CHUNKS;
+/// 持久卷三个连续块的固定 VA，避开端点/数据/bulk/场景栈区域。
+#[cfg(all(feature = "store-restart", not(feature = "disk-store")))]
+const SERVICE_VOLUME_VA: u64 = 0x0000_0B00_0100_0000;
 /// Store 会话 staging 起点（`MAX_CLIENTS × SESSION_WIRE_BYTES` 从这里开始）。
 const SERVICE_STAGING_BASE: u64 = 4096;
 /// PWSW 段切换控制块起点：staging 之后的 896 B 对齐空洞首个 32 B（两个银行）。
@@ -116,11 +127,21 @@ const _: () = assert!(
     SERVICE_WAL_OFFSET + SERVICE_WAL_SLOTS as u64 * SERVICE_WAL_SLOT_BYTES as u64
         <= SERVICE_STORE_PAGES * 4096
 );
+/// 状态页偏移 16 之后的持久卷头：magic u32 | 最近 VFS 实例代次 u32。
+#[cfg(all(feature = "store-restart", not(feature = "disk-store")))]
+const SERVICE_VOLUME_MAGIC: u32 = 0x5652_5031;
+#[cfg(all(feature = "store-restart", not(feature = "disk-store")))]
+const SERVICE_VOLUME_EPOCH_OFFSET: u64 = 16;
+#[cfg(all(feature = "store-restart", not(feature = "disk-store")))]
+const _: () = assert!(SERVICE_VOLUME_PAGES * 4096 == prima_redoxfs::memory::VOLUME_BYTES);
 /// M8：文件/目录服务端句柄的编号起点。
 const SERVICE_FILE_FIRST_FD: u64 = 3;
 
 #[cfg(not(feature = "disk-store"))]
+#[cfg(not(feature = "store-restart"))]
 type StoreDisk = prima_redoxfs::memory::CompactDisk;
+#[cfg(all(feature = "store-restart", not(feature = "disk-store")))]
+type StoreDisk = prima_redoxfs::memory::MemoryDisk<&'static mut [u8]>;
 #[cfg(feature = "disk-store")]
 type StoreDisk = prima_redoxfs::remote::RemoteDisk;
 type Backend = prima_redoxfs::RedoxBackend<StoreDisk>;
@@ -154,6 +175,73 @@ unsafe fn wal_region(slot: u8) -> &'static mut [u8] {
                 as *mut u8,
             SERVICE_WAL_SLOT_BYTES,
         )
+    }
+}
+
+/// 返回 Store 持久卷区（3×128 页连续映射）的可写切片。
+///
+/// # Safety
+/// 仅在 `store-restart` 且非 `disk-store` 构建中、三个卷块已全部映射到
+/// [`SERVICE_VOLUME_VA`]、且本服务单线程独占时调用；卷区不与任何控制段重叠，
+/// 整个进程生命周期只构造一次并移入 `BACKEND`。
+#[cfg(all(feature = "store-restart", not(feature = "disk-store")))]
+#[allow(unsafe_code)]
+unsafe fn store_volume() -> &'static mut [u8] {
+    // SAFETY: 由调用方保证映射、长度与独占；地址/长度是编译期常量。
+    unsafe {
+        core::slice::from_raw_parts_mut(SERVICE_VOLUME_VA as *mut u8, SERVICE_VOLUME_PAGES * 4096)
+    }
+}
+
+/// 写入持久卷头（magic + VFS 实例代次）；先于卷字节被新实例打开。
+#[cfg(all(feature = "store-restart", not(feature = "disk-store")))]
+fn write_volume_epoch(runtime: &Runtime<impl SyscallTransport>, epoch: u32) {
+    let mut header = [0u8; 8];
+    header[..4].copy_from_slice(&SERVICE_VOLUME_MAGIC.to_le_bytes());
+    header[4..].copy_from_slice(&epoch.to_le_bytes());
+    let _ = runtime.write_user_bytes(SERVICE_DATA_VA + SERVICE_VOLUME_EPOCH_OFFSET, &header);
+}
+
+/// 打开/初始化持久卷：首次使用从种子展开并写代次 1；已有卷按持久代次 +1
+/// 重开，不重新 mkfs。返回 `(disk, next_epoch)`；任一步失败返回 `(None, None)`，
+/// 调用方不得静默回退到空的进程私有卷。
+#[cfg(all(feature = "store-restart", not(feature = "disk-store")))]
+#[allow(unsafe_code)]
+fn persistent_store_disk(
+    runtime: &Runtime<impl SyscallTransport>,
+    backend: &mut Option<Backend>,
+    instance_epoch: u32,
+) -> (Option<StoreDisk>, Option<u32>) {
+    if let Some(previous) = backend.take() {
+        let Some(next_epoch) = instance_epoch.checked_add(1) else {
+            return (None, None);
+        };
+        write_volume_epoch(runtime, next_epoch);
+        return (Some(previous.into_disk()), Some(next_epoch));
+    }
+    let mut header = [0u8; 8];
+    let persisted = runtime
+        .read_user_bytes(SERVICE_DATA_VA + SERVICE_VOLUME_EPOCH_OFFSET, &mut header)
+        .is_ok()
+        && u32::from_le_bytes([header[0], header[1], header[2], header[3]]) == SERVICE_VOLUME_MAGIC;
+    // SAFETY: 持久段已映射、单线程；切片在本函数内唯一构造并移入返回的盘。
+    let volume = unsafe { store_volume() };
+    if persisted {
+        let previous = u32::from_le_bytes([header[4], header[5], header[6], header[7]]);
+        let Some(next_epoch) = previous.checked_add(1) else {
+            return (None, None);
+        };
+        write_volume_epoch(runtime, next_epoch);
+        (
+            Some(prima_redoxfs::memory::MemoryDisk(volume)),
+            Some(next_epoch),
+        )
+    } else {
+        if prima_redoxfs::memory::load_seed(ROOTFS_SEED, volume).is_err() {
+            return (None, None);
+        }
+        write_volume_epoch(runtime, 1);
+        (Some(prima_redoxfs::memory::MemoryDisk(volume)), Some(1))
     }
 }
 
@@ -1249,7 +1337,12 @@ pub fn run<const KIND: u64>(
     let manager_cookie = runtime.task_cookie(peer).unwrap_or(0);
     // M8：rootfs 是否已在该段内成功格式化/挂载。
     let mut vfs_ready = false;
+    // DG-5-4e：持久卷三个块（管理器移交后映射到连续 VA）。
+    #[cfg(all(feature = "store-restart", not(feature = "disk-store")))]
+    let mut volume_segs: [Option<Capability>; SERVICE_VOLUME_CHUNKS] =
+        [None; SERVICE_VOLUME_CHUNKS];
     #[cfg(not(feature = "disk-store"))]
+    #[cfg(not(feature = "store-restart"))]
     let mut volume_seen = false;
     #[cfg(feature = "disk-store")]
     let mut remote_disk = None;
@@ -2138,6 +2231,26 @@ pub fn run<const KIND: u64>(
             let _ = runtime.read_user_bytes(address, &mut wire);
             decode_session(&wire, &mut staged, &mut pair, &mut link);
         }
+        #[cfg(all(feature = "store-restart", not(feature = "disk-store")))]
+        if tag == prima_runtime::protocol::SERVICE_STORE_VOLUME_TAG >> 48 && from_manager {
+            let chunk = message.payload as usize & 0xff;
+            if chunk < SERVICE_VOLUME_CHUNKS
+                && let Some(seg) = message.capabilities[0]
+                && runtime
+                    .memseg_map(
+                        seg,
+                        self_cap,
+                        0,
+                        SERVICE_VOLUME_VA + chunk as u64 * SERVICE_VOLUME_CHUNK_PAGES * 4096,
+                        SERVICE_VOLUME_CHUNK_PAGES,
+                        RW,
+                    )
+                    .is_ok()
+            {
+                volume_segs[chunk] = Some(seg);
+            }
+            continue;
+        }
         if tag == SERVICE_NS_CAP_TAG >> 48 {
             // SPEC-111：接管移交的只读 Namespace 副本（带 cap 消息）。
             if let Some(cap) = message.capabilities[0] {
@@ -2165,6 +2278,10 @@ pub fn run<const KIND: u64>(
                 data_seg = Some(seg);
                 // M8：存储服务在自己的段上格式化 rootfs；日志服务继续只用 0..8 的状态字。
                 if kind == SERVICE_BEHAVIOR_STORE {
+                    #[cfg(all(feature = "store-restart", not(feature = "disk-store")))]
+                    if volume_segs.iter().any(Option::is_none) {
+                        continue;
+                    }
                     // Load a host-built seed only for the first private volume.
                     // Existing bytes reopen with a fresh epoch; errors never mkfs.
                     let mut backend = BACKEND.lock();
@@ -2173,7 +2290,15 @@ pub fn run<const KIND: u64>(
                         .take()
                         .map(Backend::into_disk)
                         .or_else(|| remote_disk.take());
-                    #[cfg(not(feature = "disk-store"))]
+                    #[cfg(all(feature = "store-restart", not(feature = "disk-store")))]
+                    let (disk, next_epoch_override) = {
+                        let (disk, next) =
+                            persistent_store_disk(&runtime, &mut backend, instance_epoch);
+                        (disk, next)
+                    };
+                    #[cfg(not(all(feature = "store-restart", not(feature = "disk-store"))))]
+                    let next_epoch_override: Option<u32> = None;
+                    #[cfg(all(not(feature = "disk-store"), not(feature = "store-restart")))]
                     let disk = match backend.take() {
                         Some(previous) => Some(previous.into_disk()),
                         None if !volume_seen => {
@@ -2183,8 +2308,9 @@ pub fn run<const KIND: u64>(
                         None => None, // A failed mount never re-seeds this instance.
                     };
                     vfs_ready = false;
+                    let next_epoch = next_epoch_override.or_else(|| instance_epoch.checked_add(1));
                     if let Some(disk) = disk
-                        && let Some(next_epoch) = instance_epoch.checked_add(1)
+                        && let Some(next_epoch) = next_epoch
                         && let Ok(mounted) = Backend::open(disk, vfs::InstanceEpoch(next_epoch))
                     {
                         *backend = Some(mounted);

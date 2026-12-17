@@ -1079,6 +1079,13 @@ pub const SERVICE_SESSION_PREPARED_FLAG: u64 = 1 << 47;
 /// Trusted manager announcement: generation(8..39), Task id(0..7).
 pub const SERVICE_SESSION_ROUTE_TAG: u64 = 0x5F19_0000_0000_0000;
 
+/// DG-5-4e opt-in test control: an authorized probe asks the manager to crash
+/// and recreate the Store task while keeping its persistent segment. Only
+/// compiled into images built with the `store-restart` feature.
+pub const SERVICE_RECOVERY_RESTART_TAG: u64 = 0x5F3A_0000_0000_0000;
+/// Manager → Store: one 128-page chunk of the persistent volume (index in low 8 bits).
+pub const SERVICE_STORE_VOLUME_TAG: u64 = 0x5F3B_0000_0000_0000;
+
 /// A registered LibOS client asks the manager to bind an application Task to it.
 /// Carries the application's Task authority and the proxy's reply authority.
 pub const SERVICE_SESSION_PROXY_REGISTER_TAG: u64 = 0x5F1A_0000_0000_0000;

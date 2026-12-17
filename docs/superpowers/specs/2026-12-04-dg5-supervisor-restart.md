@@ -4,7 +4,7 @@ kind: specification
 authority: scoped-design-contract
 status: accepted-scoped
 lifecycle: current
-updated: 2026-12-04
+updated: 2026-12-18
 ---
 
 # DG-5-4b/4c：外部监督、管理器重启与持久段再移交
@@ -104,11 +104,13 @@ updated: 2026-12-04
 | DG-5-4b-3 受管组终止（G1） | 管理器组与组销毁；重启前清空（G1-b/c/d 组表、syscall 与管理器接入已交付，G1-d 以 feature 交付；G1-e 监督者销毁未完成） | 内核组/配额 |
 | DG-5-4c 管理器重启注入 | 崩溃/重复崩溃/预算耗尽 | 4b-1..3 |
 | DG-5-4d 监督者崩溃 | 显式降级 | 4b-1 |
-| DG-5-4e Store 重启与客户端重连 | 段重开、请求表重建、水位续发 | 4b-2、DG-5-2d |
+| DG-5-4e Store 重启与客户端重连 | 段重开、请求表重建、水位续发；`store-restart` feature 的 Store 任务替换 QEMU 片已交付（管理器持段，监督者所有权/4b-2 仍未做） | 4b-2、DG-5-2d |
 
 ## 偏差与未决
 
-1. 当前无监督任务、无管理器重启；Store 段由管理器创建且不保留。
+1. 当前无监督任务、无管理器重启；`store-restart` feature 下管理器已保留 Store
+   控制段与 3×128 页卷块根并支持同段重建（QEMU `recovery_restart`），但持久段
+   所有权仍属管理器、尚未迁移到监督者。
 2. G1 已选定（2026-12-04）；组表、内核 create/join/destroy syscall 与管理器接入已由
    G1-c/G1-d 交付（[内核报告](../reports/2026-12-04-dg5-group-kernel.md)、
    [管理器报告](../reports/2026-12-04-dg5-group-manager.md)），但管理器接入目前只在

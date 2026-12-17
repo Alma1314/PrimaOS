@@ -4,7 +4,7 @@ kind: reference
 authority: current-status
 status: maintained
 lifecycle: current
-updated: 2026-12-08
+updated: 2026-12-18
 ---
 
 # Prima OS 实现阶段
@@ -34,6 +34,16 @@ updated: 2026-12-08
 | TCB/容量 | 以对应版本测量为准 | 当前值运行 `cargo xtask tcb`；内核零 unsafe 规则不变 |
 
 ## 证据索引
+
+2026-12-18 [DG-5-4e Store 进程重启、持久段重开与客户端重连（QEMU）](docs/superpowers/reports/2026-12-18-dg5-store-restart-qemu.md)：
+`store-restart` feature 镜像内管理器销毁旧 Store 任务并以同一 26 页控制段与
+3×128 页持久卷重建；VFS 代次持久递增、WAL 重开新实例；C 探针用同 Task cookie
+重连验证持久 Ack（seq3 NOT_FOUND）、旧结果查询 COMPLETE、旧 OPEN 重发 ESTALE、
+旧 fd 失败、重启前文件读回 `persist` 与新批次确认。新增显式
+`SYS_TASK_CREATE_RECLAIM=100` 在无空闲 id 时回收 Dead 槽（默认 `task_create`
+仍表满 ENOSPC；含 host 测试）。`test-restart` 14 case×2 轮、kernel
+636 passed、prima-user 45 passed、clippy/fmt 通过；默认 `test-async` 13×2 通过，
+完整默认 36/72 回归见提交摘要。未接监督者/管理器重启，DG-5 不关闭、7-G 不勾选。
 
 2026-12-17 [DG-5 WAL Lean 波次45：单遍字节恢复错误优先级与字节查询桥](docs/superpowers/reports/2026-12-17-lean-wal-wave45.md)：
 `restoreBytesAux`/`restoreBytesModel` 与 `queryBytesModel`/`lastCompleteResultBytes`

@@ -578,4 +578,223 @@ int prima_async_probe_recovery_reconnect(void) {
     return 0;
 }
 
+#ifdef PRIMA_STORE_RESTART_PROBE
+#include <fcntl.h>
+#include <unistd.h>
+
+static void prima_async_probe_zero_page(uint64_t ordinal) {
+    volatile unsigned char *page = prima_async_probe_page(ordinal);
+    for (unsigned i = 0; i < 4096; i++) page[i] = 0;
+    __asm__ volatile("" ::: "memory");
+}
+
+/* Probe-only reconnect after a Store process replacement: drop every local
+ * token of the dead instance before re-registering the same Task cookie. */
+static void prima_async_probe_forget_store(void) {
+    struct prima_session *session = prima_session_current();
+    if (!session) return;
+    if (session->async_cap) {
+        (void)prima_raw(PRIMA_SYS_MEMSEG_UNMAP, session->self_cap,
+                        prima_async_address(session), PRIMA_ASYNC_PAGES, 0, 0, 0);
+        (void)prima_raw(PRIMA_SYS_CAP_DROP, session->async_cap, 0, 0, 0, 0, 0);
+    }
+    if (session->store_cap)
+        (void)prima_raw(PRIMA_SYS_CAP_DROP, session->store_cap, 0, 0, 0, 0, 0);
+    session->cookie = 0;
+    session->store_cookie = 0;
+    session->store_cap = 0;
+    session->async_cap = 0;
+    session->async_generation = 0;
+    session->async_tail = 0;
+    session->async_desync = 0;
+}
+
+static int prima_async_probe_wait_restart_ack(void) {
+    uint64_t manager_cookie =
+        (uint64_t)prima_raw(PRIMA_SYS_TASK_INFO, 4, (long)prima_ctx.send_cap,
+                            0, 0, 0, 0);
+    for (;;) {
+        uint64_t out[5] = {0};
+        long raw = prima_receive_meta(out, 0, 0);
+        if (raw < 0) return 1;
+        for (unsigned i = 0; i < out[2] && i < 2; i++)
+            (void)prima_raw(PRIMA_SYS_CAP_DROP, out[i], 0, 0, 0, 0, 0);
+        if (((uint64_t)raw >> 48) == (PRIMA_RECOVERY_RESTART >> 48) &&
+            out[3] == manager_cookie) {
+            uint64_t status = (uint64_t)raw & 0xff;
+            if (status == 1) return 0;
+            if (status != 0) return 2;
+        }
+    }
+}
+
+static long prima_async_probe_reopen_recovery(void) {
+    for (unsigned attempt = 0; attempt < 4000; attempt++) {
+        prima_async_probe_forget_store();
+        long opened = prima_async_open_recovery();
+        if (opened == 0) return 0;
+        if (opened != -PRIMA_ERRNO_ENOENT && opened != -PRIMA_ERRNO_EAGAIN &&
+            opened != -PRIMA_ERRNO_ESTALE)
+            return opened;
+        for (unsigned spin = 0; spin < 64; spin++)
+            (void)prima_raw(PRIMA_SYS_YIELD, 0, 0, 0, 0, 0, 0);
+    }
+    return -PRIMA_ERRNO_EAGAIN;
+}
+
+static void prima_async_probe_write_page_at(uint64_t ordinal, unsigned char fd,
+                                            uint64_t offset, const char *bytes,
+                                            unsigned len) {
+    volatile unsigned char *page = prima_async_probe_page(ordinal);
+    for (unsigned i = 0; i < 4096; i++) page[i] = 0;
+    page[0] = 'P'; page[1] = 'B'; page[2] = 'I'; page[3] = 'O'; page[4] = 1;
+    prima_bulk_put(page + 8, ordinal + 1, 8);
+    prima_bulk_put(page + 16, 1, 4);
+    page[32] = 8; /* PRIMA_FILE_OP_WRITE_AT */
+    page[33] = fd;
+    prima_bulk_put(page + 40, offset, 8);
+    prima_bulk_put(page + 48, len, 4);
+    prima_bulk_put(page + 52, PRIMA_BULK_DATA, 4);
+    for (unsigned i = 0; i < len; i++)
+        page[PRIMA_BULK_DATA + i] = (unsigned char)bytes[i];
+    __asm__ volatile("" ::: "memory");
+}
+
+static void prima_async_probe_open_page_at(uint64_t ordinal, const char *path,
+                                           unsigned len, uint64_t flags) {
+    volatile unsigned char *page = prima_async_probe_page(ordinal);
+    for (unsigned i = 0; i < 4096; i++) page[i] = 0;
+    page[0] = 'P'; page[1] = 'B'; page[2] = 'I'; page[3] = 'O'; page[4] = 1;
+    prima_bulk_put(page + 8, ordinal + 1, 8);
+    prima_bulk_put(page + 16, 1, 4);
+    page[32] = 3; /* PRIMA_FILE_OP_OPEN */
+    page[33] = 0xff; /* DIRFD_ROOT */
+    prima_bulk_put(page + 40, flags, 8);
+    prima_bulk_put(page + 48, len, 4);
+    prima_bulk_put(page + 52, PRIMA_BULK_DATA, 4);
+    for (unsigned i = 0; i < len; i++)
+        page[PRIMA_BULK_DATA + i] = (unsigned char)path[i];
+    __asm__ volatile("" ::: "memory");
+}
+
+static void prima_async_probe_read_page_at(uint64_t ordinal, unsigned char fd,
+                                           uint64_t offset, unsigned len) {
+    volatile unsigned char *page = prima_async_probe_page(ordinal);
+    for (unsigned i = 0; i < 4096; i++) page[i] = 0;
+    page[0] = 'P'; page[1] = 'B'; page[2] = 'I'; page[3] = 'O'; page[4] = 1;
+    prima_bulk_put(page + 8, ordinal + 1, 8);
+    prima_bulk_put(page + 16, 1, 4);
+    page[32] = 7; /* PRIMA_FILE_OP_READ_AT */
+    page[33] = fd;
+    prima_bulk_put(page + 40, offset, 8);
+    prima_bulk_put(page + 48, len, 4);
+    prima_bulk_put(page + 52, PRIMA_BULK_DATA, 4);
+    __asm__ volatile("" ::: "memory");
+}
+
+/* DG-5-4e: real Store process replacement.
+ *
+ * The probe (authorized test client) writes a file through the sync path,
+ * asks the manager to destroy the Store task and recreate it with the same
+ * persistent segment, then reconnects with the same Task cookie:
+ *  - the acknowledged seq 3 is still NOT_FOUND (persisted Ack),
+ *  - seq 4's recorded completion is still COMPLETE (WAL replay),
+ *  - resubmitting seq 4 with OPEN reports ESTALE, not a second execution,
+ *  - the old fd number from the old instance does not resolve to a live OFD,
+ *  - a new sequence opens a new file and the sync file content survived. */
+int prima_async_probe_recovery_restart(void) {
+    if (prima_async_close_owned() < 0) return 1;
+    prima_async_probe_forget_store();
+
+    int wfd = open("/tmp/restart-persist", O_CREAT | O_WRONLY | O_TRUNC, 0600);
+    if (wfd < 0) return 2;
+    if (write(wfd, "persist", 7) != 7) {
+        (void)close(wfd);
+        return 3;
+    }
+    if (close(wfd) != 0) return 4;
+
+    if (prima_raw(PRIMA_SYS_SEND, (long)prima_ctx.manager_id,
+                  (long)prima_ctx.send_cap, (long)PRIMA_RECOVERY_RESTART,
+                  0, 0, 0) < 0) return 5;
+    if (prima_async_probe_wait_restart_ack()) return 6;
+    if (prima_async_probe_reopen_recovery() < 0) return 7;
+
+    if (prima_async_probe_query_status(3, PRIMA_QUERY_NOT_FOUND)) return 8;
+    if (prima_async_probe_query_status(4, PRIMA_QUERY_COMPLETE)) return 9;
+    volatile unsigned char *page = prima_async_probe_page(0);
+    if (prima_bulk_get(page + 56) != 0) return 10;
+    unsigned char old_fd = (unsigned char)prima_bulk_get(page + 60);
+    if (old_fd < PRIMA_FILE_FIRST_FD) return 11;
+
+    /* Rebuild seq 4 at ordinal 3 (path /tmp/recconn2) after the query wrote
+     * its page into ordinal 0; ordinals 0..2 stay empty and fail validation. */
+    for (uint64_t ordinal = 0; ordinal < 3; ordinal++)
+        prima_async_probe_zero_page(ordinal);
+    prima_async_probe_recovery_page_at(3, "/tmp/recconn2", 13);
+    prima_async_probe_set_tail(4);
+    if (prima_async_probe_doorbell(4) < 0) return 12;
+    int ack = -1;
+    if (prima_async_probe_wait(3, &ack) != 2) return 13;
+    if (prima_bulk_get(prima_async_probe_page(3) + 56) != PRIMA_ERRNO_ESTALE)
+        return 14;
+
+    /* seq 5 at ordinal 4: old fd must not resolve in the new Store. */
+    prima_async_probe_write_page_at(4, old_fd, 0, "X", 1);
+    prima_async_probe_set_tail(5);
+    if (prima_async_probe_doorbell(5) < 0) return 15;
+    if (prima_async_probe_wait(4, &ack) != 2) return 16;
+    if (prima_bulk_get(prima_async_probe_page(4) + 56) == 0) return 17;
+
+    /* Acknowledge the replayed old epoch and the failed old-fd attempt; the
+     * next batch compacts away their result pages before the log fills. */
+    struct prima_session *session = prima_session_current();
+    uint64_t route =
+        ((session->async_generation & PRIMA_ASYNC_GENERATION_MASK)
+         << PRIMA_ASYNC_GENERATION_SHIFT) |
+        (prima_async_slot(session) << PRIMA_ASYNC_SLOT_SHIFT);
+    if (prima_async_probe_control_status(PRIMA_ASYNC_CONFIRM | route | 6, 0))
+        return 42;
+
+    /* seq 6 at ordinal 5: a fresh OPEN succeeds in the new instance. */
+    prima_async_probe_zero_page(5);
+    prima_async_probe_recovery_page_at(5, "/tmp/afterrestart", 16);
+    prima_async_probe_set_tail(6);
+    if (prima_async_probe_doorbell(6) < 0) return 18;
+    if (prima_async_probe_wait(5, &ack) != 2) return 19;
+    page = prima_async_probe_page(5);
+    if (prima_bulk_get(page + 56) != 0) return 20;
+    if (prima_bulk_get(page + 60) < PRIMA_FILE_FIRST_FD) return 21;
+
+    /* seq 7 at ordinal 6: open the pre-restart sync file and read its bytes. */
+    prima_async_probe_zero_page(6);
+    prima_async_probe_open_page_at(6, "/tmp/restart-persist", 20, 2);
+    prima_async_probe_set_tail(7);
+    if (prima_async_probe_doorbell(7) < 0) return 22;
+    if (prima_async_probe_wait(6, &ack) != 2) return 23;
+    page = prima_async_probe_page(6);
+    if (prima_bulk_get(page + 56) != 0) return 24;
+    unsigned char persisted_fd = (unsigned char)prima_bulk_get(page + 60);
+    if (persisted_fd < PRIMA_FILE_FIRST_FD) return 25;
+
+    prima_async_probe_zero_page(7);
+    prima_async_probe_read_page_at(7, persisted_fd, 0, 7);
+    prima_async_probe_set_tail(8);
+    if (prima_async_probe_doorbell(8) < 0) return 26;
+    if (prima_async_probe_wait(7, &ack) != 2) return 27;
+    page = prima_async_probe_page(7);
+    if (prima_bulk_get(page + 56) != 0 ||
+        prima_bulk_get(page + 60) != 7)
+        return 28;
+    for (unsigned i = 0; i < 7; i++)
+        if (page[PRIMA_BULK_DATA + i] != (unsigned char)"persist"[i])
+            return 29;
+
+    if (prima_async_probe_control_status(PRIMA_ASYNC_CONFIRM | route | 9, 0))
+        return 30;
+    if (prima_async_close_owned() < 0) return 31;
+    return 0;
+}
+#endif
+
 #endif
