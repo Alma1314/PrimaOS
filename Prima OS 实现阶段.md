@@ -35,6 +35,15 @@ updated: 2026-12-08
 
 ## 证据索引
 
+2026-12-17 [DG-5 WAL Lean 波次38：RequestLog 实时请求 API 状态机](docs/superpowers/reports/2026-12-17-lean-wal-wave38.md)：
+`RqLog`/`logAdmit`/`logEffect`/`logComplete`/`logUnknown`/`queryLog` 建模
+`requests.rs` 实时 API 的状态检查、`appendModelCap` 真实追加、追加失败保留内存、
+effect 幂等、Query 最后匹配与 corrupt。定理 808 → 843（+35）；审计 843 条：39
+无、425 仅 `propext`、379 `propext`+`Quot.sound`，`Classical.choice`/`sorryAx`/
+native 0，`sorry` 0；锚含生命周期 used/nextSeq 56/2→115/3→177/4、重复 effect
+不增长、满表/Retired/wal full 与 seq 耗尽部分写 `(12,56,true,0,0,2048)`。未改
+Rust，DG-5 不关闭、7-G 不勾选。
+
 2026-12-17 [DG-5 WAL Lean 波次37：精确记录字段解码与错误分类](docs/superpowers/reports/2026-12-17-lean-wal-wave37.md)：
 `DecodeFault`/`DecodedRecord`/`parseRecordExact` 建模 `parse_record` 的字段提取与
 精确错误优先级（badMagic/badVersion/badKind/badHeader/tooLarge/incomplete/checksum），

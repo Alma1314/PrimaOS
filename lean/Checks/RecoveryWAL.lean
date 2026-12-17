@@ -1921,3 +1921,167 @@ def reCrc (bs : List Nat) : List Nat :=
   (reCrc (((Formal.RecoveryWAL.encodeRecord 7 0 0 (.result 9 5 0 0xAB [1, 2, 3])).set 56 0))))
 #eval exactErrView (Formal.RecoveryWAL.parseRecordExact
   (reCrc (((Formal.RecoveryWAL.encodeRecord 7 0 0 (.ack 9 5)).set 40 0))))
+
+/-! #### Wave 38 axiom audit -/
+
+#print axioms Formal.RecoveryWAL.lastCompleteResult_single
+#print axioms Formal.RecoveryWAL.lastCompleteResult_two_matches
+#print axioms Formal.RecoveryWAL.logAdmit_append_err_preserves
+#print axioms Formal.RecoveryWAL.logAdmit_append_full_preserves
+#print axioms Formal.RecoveryWAL.logAdmit_conflict
+#print axioms Formal.RecoveryWAL.logAdmit_existing
+#print axioms Formal.RecoveryWAL.logAdmit_retired
+#print axioms Formal.RecoveryWAL.logAdmit_seqExhausted_partial_write
+#print axioms Formal.RecoveryWAL.logAdmit_success_fields
+#print axioms Formal.RecoveryWAL.logAdmit_tableFull
+#print axioms Formal.RecoveryWAL.logComplete_append_full_preserves
+#print axioms Formal.RecoveryWAL.logComplete_missing_badState
+#print axioms Formal.RecoveryWAL.logComplete_success_admitted
+#print axioms Formal.RecoveryWAL.logComplete_success_pending
+#print axioms Formal.RecoveryWAL.logComplete_terminal_conflict
+#print axioms Formal.RecoveryWAL.logEffect_admitted_pending
+#print axioms Formal.RecoveryWAL.logEffect_admitted_success
+#print axioms Formal.RecoveryWAL.logEffect_append_full_preserves
+#print axioms Formal.RecoveryWAL.logEffect_complete_conflict
+#print axioms Formal.RecoveryWAL.logEffect_missing_badState
+#print axioms Formal.RecoveryWAL.logEffect_pending_conflict
+#print axioms Formal.RecoveryWAL.logEffect_pending_same_idempotent
+#print axioms Formal.RecoveryWAL.logEffect_unknown_conflict
+#print axioms Formal.RecoveryWAL.logQuery_complete_finds_result
+#print axioms Formal.RecoveryWAL.logQuery_complete_ignores_unknown_flag
+#print axioms Formal.RecoveryWAL.logQuery_complete_last_match
+#print axioms Formal.RecoveryWAL.logQuery_complete_missing_corrupt
+#print axioms Formal.RecoveryWAL.logQuery_effectPending_unknown
+#print axioms Formal.RecoveryWAL.logQuery_explicit_unknown
+#print axioms Formal.RecoveryWAL.logQuery_inProgress
+#print axioms Formal.RecoveryWAL.logQuery_notFound
+#print axioms Formal.RecoveryWAL.logUnknown_admitted_badState
+#print axioms Formal.RecoveryWAL.logUnknown_missing_badState
+#print axioms Formal.RecoveryWAL.logUnknown_success
+#print axioms Formal.RecoveryWAL.logUnknown_terminal_conflict
+
+/-! ### Wave 38 executable anchors -/
+
+def w38ErrTag : Formal.RecoveryWAL.LogErr → Nat
+  | .request e => rqErrTag e
+  | .wal e =>
+      match e with
+      | .tooLarge => 10
+      | .full => 11
+      | .badHeader => 12
+
+def w38StateList : Formal.RecoveryWAL.RqState → List Nat
+  | .admitted => [0]
+  | .effectPending => [1]
+  | .complete s => [2, s]
+  | .unknown s => [3, s]
+
+def w38AdmitVal : Formal.RecoveryWAL.AdmitOutcome → List Nat
+  | .new => [0]
+  | .existing s => 1 :: w38StateList s
+
+def w38Stats (l : Formal.RecoveryWAL.RqLog) : Nat × Nat × Nat × Nat × Nat :=
+  (l.table.length, l.recs.length, l.st.used, l.st.nextSeq, l.acks.length)
+
+def w38LiveView {α : Type} (vf : α → List Nat)
+    (o : Formal.RecoveryWAL.LiveOut α) :
+    List Nat × (Nat × Nat × Nat × Nat × Nat) :=
+  match o with
+  | .ok v l => (vf v, w38Stats l)
+  | .err e l => ([98, w38ErrTag e], w38Stats l)
+
+def w38UnitVal : Unit → List Nat := fun _ => []
+
+def w38OutLog {α : Type} : Formal.RecoveryWAL.LiveOut α →
+    Formal.RecoveryWAL.RqLog
+  | .ok _ l => l
+  | .err _ l => l
+
+def w38QueryView : Formal.RecoveryWAL.QueryLiveOut → Nat × Nat × List Nat
+  | .corrupt => (9, 0, [])
+  | .ok q =>
+      match q with
+      | .notFound => (0, 0, [])
+      | .inProgress => (1, 0, [])
+      | .unknown none => (2, 0, [])
+      | .unknown (some s) => (2, 1, [s])
+      | .complete st data => (3, st, data)
+
+def w38Base (cap epoch : Nat) : Formal.RecoveryWAL.RqLog :=
+  { capacity := cap
+    st := { bytes := List.replicate cap 0, used := 0, nextSeq := 1 }
+    epoch := epoch
+    table := []
+    acks := []
+    recs := [] }
+
+def w38Id1 : Formal.RecoveryWAL.ReqId := Formal.RecoveryWAL.mkReqId 9 1
+
+def w38L0 := w38Base 2048 1
+def w38L1 := w38OutLog (Formal.RecoveryWAL.logAdmit w38L0 w38Id1 7 0 11)
+def w38L2 := w38OutLog (Formal.RecoveryWAL.logEffect w38L1 w38Id1 [1, 2, 3])
+def w38L3 := w38OutLog (Formal.RecoveryWAL.logComplete w38L2 w38Id1 5 [4, 5])
+
+-- admit -> effect -> complete lifecycle and query states
+#eval w38LiveView w38AdmitVal (Formal.RecoveryWAL.logAdmit w38L0 w38Id1 7 0 11)
+#eval w38QueryView (Formal.RecoveryWAL.queryLog w38L0 w38Id1)
+#eval w38QueryView (Formal.RecoveryWAL.queryLog w38L1 w38Id1)
+#eval (w38L1.st.bytes.take 56) ==
+  Formal.RecoveryWAL.encodeRecord 1 1 0 (.admit 9 1 7 0 11)
+#eval w38LiveView w38UnitVal (Formal.RecoveryWAL.logEffect w38L1 w38Id1 [1, 2, 3])
+#eval w38QueryView (Formal.RecoveryWAL.queryLog w38L2 w38Id1)
+#eval w38LiveView w38UnitVal (Formal.RecoveryWAL.logComplete w38L2 w38Id1 5 [4, 5])
+#eval w38QueryView (Formal.RecoveryWAL.queryLog w38L3 w38Id1)
+
+-- repeated effect with same data is idempotent and does not grow used
+#eval (match Formal.RecoveryWAL.logEffect w38L2 w38Id1 [1, 2, 3] with
+  | .ok _ l => (w38L2.st.used, l.st.used, l.recs.length, l.st.nextSeq)
+  | .err e _ => (w38L2.st.used, 0, 0, w38ErrTag e))
+
+-- unknown allowed only from effectPending
+#eval w38LiveView w38UnitVal (Formal.RecoveryWAL.logUnknown w38L1 w38Id1 3)
+#eval w38LiveView w38UnitVal (Formal.RecoveryWAL.logUnknown w38L2 w38Id1 3)
+#eval w38LiveView w38UnitVal (Formal.RecoveryWAL.logUnknown w38L3 w38Id1 3)
+def w38LU := w38OutLog (Formal.RecoveryWAL.logUnknown w38L2 w38Id1 3)
+#eval w38QueryView (Formal.RecoveryWAL.queryLog w38LU w38Id1)
+#eval ((w38LU.recs.reverse.head?).map fun r => (r.epoch, r.flags, r.payload))
+
+-- admit duplicate, conflict, retired and table full
+#eval w38LiveView w38AdmitVal (Formal.RecoveryWAL.logAdmit w38L3 w38Id1 7 0 11)
+#eval w38LiveView w38AdmitVal (Formal.RecoveryWAL.logAdmit w38L3 w38Id1 8 0 11)
+#eval w38LiveView w38AdmitVal
+  (Formal.RecoveryWAL.logAdmit { w38L0 with acks := [(9, 2)] } w38Id1 7 0 11)
+#eval w38LiveView w38AdmitVal
+  (Formal.RecoveryWAL.logAdmit { w38L0 with table := admitMany 16 }
+    (Formal.RecoveryWAL.mkReqId 9 17) 7 0 11)
+
+-- query Complete takes the last matching result and ignores unknown-flagged records
+def w38LMulti := { w38L3 with recs := w38L3.recs ++
+  ([{ epoch := 1, flags := 0,
+      payload := Formal.RecoveryWAL.RecPayload.result 9 1 5 0 [7, 8] }] :
+    List Formal.RecoveryWAL.RawRec) }
+#eval w38QueryView (Formal.RecoveryWAL.queryLog w38LMulti w38Id1)
+def w38LUnknownOnly := { w38L3 with recs :=
+  ([{ epoch := 1, flags := 1,
+      payload := Formal.RecoveryWAL.RecPayload.result 9 1 5 0 [9] }] :
+    List Formal.RecoveryWAL.RawRec) }
+#eval w38QueryView (Formal.RecoveryWAL.queryLog w38LUnknownOnly w38Id1)
+
+-- capacity full leaves table and records unchanged
+#eval w38LiveView w38AdmitVal
+  (Formal.RecoveryWAL.logAdmit (w38Base 10 1) w38Id1 7 0 11)
+def w38L1Full := { w38L1 with capacity := 56 }
+#eval w38LiveView w38UnitVal
+  (Formal.RecoveryWAL.logEffect w38L1Full w38Id1 [1])
+
+-- seq exhausted: partial write updates bytes/used but not nextSeq or table
+def w38LSeq := { w38Base 2048 1 with
+  st := { bytes := List.replicate 2048 0, used := 0,
+          nextSeq := Formal.RecoveryWAL.u64Max } }
+#eval (match Formal.RecoveryWAL.logAdmit w38LSeq w38Id1 7 0 11 with
+  | .err e l => (w38ErrTag e, l.st.used,
+      l.st.nextSeq == Formal.RecoveryWAL.u64Max,
+      l.table.length, l.recs.length, l.st.bytes.length)
+  | .ok _ l => (0, l.st.used,
+      l.st.nextSeq == Formal.RecoveryWAL.u64Max,
+      l.table.length, l.recs.length, l.st.bytes.length))

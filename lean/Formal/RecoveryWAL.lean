@@ -14245,5 +14245,628 @@ theorem parseRecordExact_badHeader_ack_seq (bs : List Nat)
     hkind, hflags, hplenmax', hlen', hcrc', hplen, hcookie, hseq]
 
 
+/-! ### Wave 38: live `RequestLog` API over the record writer
+
+    Models `prima-runtime/src/recovery/requests.rs`'s live
+    `admit/effect/complete/unknown/query` state machine.  Each mutating
+    operation validates request state, table budget and conflicts first, then
+    appends the real encoded record through `appendModelCap`.  A WAL error
+    leaves the request table, ack watermarks and accepted record list
+    untouched while retaining the writer state returned by `appendModelCap`
+    (including the seq-exhausted partial write).  A successful append updates
+    writer state, table and record list together. -/
+
+inductive LogErr
+  | request (e : RqErr)
+  | wal (e : AppendError)
+  deriving Repr, DecidableEq
+
+structure RqLog where
+  capacity : Nat
+  st : WriterState
+  epoch : Nat
+  table : RqTable
+  acks : AckList
+  recs : List RawRec
+  deriving Repr, DecidableEq
+
+inductive AdmitOutcome
+  | new
+  | existing (state : RqState)
+  deriving Repr, DecidableEq
+
+inductive RqQuery
+  | complete (status : Nat) (data : List Nat)
+  | inProgress
+  | unknown (status : Option Nat)
+  | notFound
+  deriving Repr, DecidableEq
+
+inductive QueryLiveOut
+  | ok (q : RqQuery)
+  | corrupt
+  deriving Repr, DecidableEq
+
+inductive LiveOut (α : Type)
+  | ok (value : α) (log : RqLog)
+  | err (error : LogErr) (log : RqLog)
+  deriving Repr, DecidableEq
+
+def admitRecPayload (id : ReqId) (op flags16 argHash : Nat) : RecPayload :=
+  .admit id.cookie id.seq op flags16 argHash
+
+def effectRecPayload (id : ReqId) (effectHash : Nat) (data : List Nat) : RecPayload :=
+  .effect id.cookie id.seq effectHash data
+
+def resultRecPayload (id : ReqId) (status resultHash : Nat) (data : List Nat) : RecPayload :=
+  .result id.cookie id.seq status resultHash data
+
+def logAdmit (log : RqLog) (id : ReqId) (op flags16 argHash : Nat) :
+    LiveOut AdmitOutcome :=
+  if id.seq < acknowledgedNext log.acks id.cookie then
+    .err (.request .retired) log
+  else
+    match findRq log.table id with
+    | some e =>
+        if e.op = op ∧ e.argHash = argHash then
+          .ok (.existing e.state) log
+        else
+          .err (.request .conflict) log
+    | none =>
+        if log.table.length < maxTrackedRequests then
+          let p := admitRecPayload id op flags16 argHash
+          match appendModelCap log.capacity log.st log.epoch 0 p with
+          | .ok _ st' =>
+              .ok .new { log with
+                st := st'
+                table := log.table ++ [newAdmitEntry id op argHash]
+                recs := log.recs ++ [⟨log.epoch, 0, p⟩] }
+          | .err e st' => .err (.wal e) { log with st := st' }
+        else
+          .err (.request .tableFull) log
+
+def logEffect (log : RqLog) (id : ReqId) (data : List Nat) : LiveOut Unit :=
+  let effectHash := crc32c data
+  match findRq log.table id with
+  | none => .err (.request .badState) log
+  | some e =>
+      match e.state with
+      | .admitted =>
+          let p := effectRecPayload id effectHash data
+          match appendModelCap log.capacity log.st log.epoch 0 p with
+          | .ok _ st' =>
+              .ok () { log with
+                st := st'
+                table := updateRq log.table id fun x =>
+                  { x with effectHash := some effectHash, state := .effectPending }
+                recs := log.recs ++ [⟨log.epoch, 0, p⟩] }
+          | .err e st' => .err (.wal e) { log with st := st' }
+      | .effectPending =>
+          if e.effectHash = some effectHash then .ok () log
+          else .err (.request .conflict) log
+      | .complete _ => .err (.request .conflict) log
+      | .unknown _ => .err (.request .conflict) log
+
+def logComplete (log : RqLog) (id : ReqId) (status : Nat) (data : List Nat) :
+    LiveOut Unit :=
+  let resultHash := crc32c data
+  match findRq log.table id with
+  | none => .err (.request .badState) log
+  | some e =>
+      match e.state with
+      | .admitted | .effectPending =>
+          let p := resultRecPayload id status resultHash data
+          match appendModelCap log.capacity log.st log.epoch 0 p with
+          | .ok _ st' =>
+              .ok () { log with
+                st := st'
+                table := updateRq log.table id fun x =>
+                  { x with state := .complete status, resultEpoch := some log.epoch }
+                recs := log.recs ++ [⟨log.epoch, 0, p⟩] }
+          | .err e st' => .err (.wal e) { log with st := st' }
+      | .complete _ => .err (.request .conflict) log
+      | .unknown _ => .err (.request .conflict) log
+
+def logUnknown (log : RqLog) (id : ReqId) (status : Nat) : LiveOut Unit :=
+  match findRq log.table id with
+  | none => .err (.request .badState) log
+  | some e =>
+      match e.state with
+      | .effectPending =>
+          let p := resultRecPayload id status 0 []
+          match appendModelCap log.capacity log.st log.epoch 1 p with
+          | .ok _ st' =>
+              .ok () { log with
+                st := st'
+                table := updateRq log.table id fun x =>
+                  { x with state := .unknown status, resultEpoch := some log.epoch }
+                recs := log.recs ++ [⟨log.epoch, 1, p⟩] }
+          | .err e st' => .err (.wal e) { log with st := st' }
+      | .admitted => .err (.request .badState) log
+      | .complete _ => .err (.request .conflict) log
+      | .unknown _ => .err (.request .conflict) log
+
+def matchesComplete (r : RawRec) (id : ReqId) (expected : Nat) :
+    Option (Nat × List Nat) :=
+  if flagsUnknown r.flags = false then
+    match r.payload with
+    | .result cookie seq status _ data =>
+        if cookie = id.cookie ∧ seq = id.seq ∧ status = expected then
+          some (status, data)
+        else none
+    | _ => none
+  else none
+
+def lastCompleteResult (recs : List RawRec) (id : ReqId) (expected : Nat) :
+    Option (Nat × List Nat) :=
+  match recs with
+  | [] => none
+  | r :: rest =>
+      match lastCompleteResult rest id expected with
+      | some res => some res
+      | none => matchesComplete r id expected
+
+def queryLog (log : RqLog) (id : ReqId) : QueryLiveOut :=
+  match findRq log.table id with
+  | none => .ok .notFound
+  | some e =>
+      match e.state with
+      | .admitted => .ok .inProgress
+      | .effectPending => .ok (.unknown none)
+      | .unknown s => .ok (.unknown (some s))
+      | .complete s =>
+          match lastCompleteResult log.recs id s with
+          | some (status, data) => .ok (.complete status data)
+          | none => .corrupt
+
+theorem lastCompleteResult_single (r : RawRec) (id : ReqId) (expected : Nat) :
+    lastCompleteResult [r] id expected = matchesComplete r id expected := by
+  simp [lastCompleteResult]
+
+theorem lastCompleteResult_two_matches (id : ReqId)
+    (expected epoch1 epoch2 status1 status2 resultHash1 resultHash2 flags1 flags2 : Nat)
+    (data1 data2 : List Nat)
+    (hf1 : flagsUnknown flags1 = false) (hf2 : flagsUnknown flags2 = false)
+    (hst1 : status1 = expected) (hst2 : status2 = expected) :
+    lastCompleteResult
+      [⟨epoch1, flags1, .result id.cookie id.seq status1 resultHash1 data1⟩,
+       ⟨epoch2, flags2, .result id.cookie id.seq status2 resultHash2 data2⟩]
+      id expected = some (status2, data2) := by
+  have htail : lastCompleteResult
+      [⟨epoch2, flags2, .result id.cookie id.seq status2 resultHash2 data2⟩]
+      id expected = some (status2, data2) := by
+    simp [lastCompleteResult_single, matchesComplete, hf2, hst2]
+  have _hm1 : matchesComplete
+      ⟨epoch1, flags1, .result id.cookie id.seq status1 resultHash1 data1⟩
+      id expected = some (status1, data1) := by
+    simp [matchesComplete, hf1, hst1]
+  have hstep : lastCompleteResult
+      [⟨epoch1, flags1, .result id.cookie id.seq status1 resultHash1 data1⟩,
+       ⟨epoch2, flags2, .result id.cookie id.seq status2 resultHash2 data2⟩]
+      id expected
+      = (match lastCompleteResult
+          [⟨epoch2, flags2, .result id.cookie id.seq status2 resultHash2 data2⟩]
+          id expected with
+         | some res => some res
+         | none => matchesComplete
+            ⟨epoch1, flags1, .result id.cookie id.seq status1 resultHash1 data1⟩
+            id expected) := rfl
+  rw [hstep, htail]
+
+theorem logAdmit_retired (log : RqLog) (id : ReqId) (op flags16 argHash : Nat)
+    (hret : id.seq < acknowledgedNext log.acks id.cookie) :
+    logAdmit log id op flags16 argHash = .err (.request .retired) log := by
+  simp [logAdmit, hret]
+
+theorem logAdmit_existing (log : RqLog) (id : ReqId) (op flags16 argHash : Nat)
+    (e : RqEntry)
+    (hnr : ¬ id.seq < acknowledgedNext log.acks id.cookie)
+    (hfind : findRq log.table id = some e)
+    (hop : e.op = op) (hhash : e.argHash = argHash) :
+    logAdmit log id op flags16 argHash = .ok (.existing e.state) log := by
+  simp [logAdmit, hnr, hfind, hop, hhash]
+
+theorem logAdmit_conflict (log : RqLog) (id : ReqId) (op flags16 argHash : Nat)
+    (e : RqEntry)
+    (hnr : ¬ id.seq < acknowledgedNext log.acks id.cookie)
+    (hfind : findRq log.table id = some e)
+    (hconf : ¬ (e.op = op ∧ e.argHash = argHash)) :
+    logAdmit log id op flags16 argHash = .err (.request .conflict) log := by
+  simp [logAdmit, hnr, hfind, hconf]
+
+theorem logAdmit_tableFull (log : RqLog) (id : ReqId) (op flags16 argHash : Nat)
+    (hnr : ¬ id.seq < acknowledgedNext log.acks id.cookie)
+    (hfind : findRq log.table id = none)
+    (hfull : ¬ log.table.length < maxTrackedRequests) :
+    logAdmit log id op flags16 argHash = .err (.request .tableFull) log := by
+  simp [logAdmit, hnr, hfind, hfull]
+
+theorem logAdmit_append_full_preserves (log : RqLog) (id : ReqId)
+    (op flags16 argHash : Nat)
+    (hnr : ¬ id.seq < acknowledgedNext log.acks id.cookie)
+    (hfind : findRq log.table id = none)
+    (hlen : log.table.length < maxTrackedRequests)
+    (hmax : ¬ maxPayloadBytes < payloadLen (admitRecPayload id op flags16 argHash))
+    (hcap : log.capacity <
+      log.st.used + (40 + payloadLen (admitRecPayload id op flags16 argHash))) :
+    logAdmit log id op flags16 argHash = .err (.wal .full) log := by
+  have happ := appendCap_full (capacity := log.capacity) (st := log.st)
+    (epoch := log.epoch) (flags := 0)
+    (p := admitRecPayload id op flags16 argHash) hmax hcap
+  simp [logAdmit, hnr, hfind, hlen, happ]
+
+theorem logAdmit_append_err_preserves (log : RqLog) (id : ReqId)
+    (op flags16 argHash : Nat) (err : AppendError) (st' : WriterState)
+    (hnr : ¬ id.seq < acknowledgedNext log.acks id.cookie)
+    (hfind : findRq log.table id = none)
+    (hlen : log.table.length < maxTrackedRequests)
+    (happ : appendModelCap log.capacity log.st log.epoch 0
+      (admitRecPayload id op flags16 argHash) = .err err st') :
+    logAdmit log id op flags16 argHash = .err (.wal err) { log with st := st' } ∧
+    ({ log with st := st' } : RqLog).table = log.table ∧
+    ({ log with st := st' } : RqLog).acks = log.acks ∧
+    ({ log with st := st' } : RqLog).recs = log.recs ∧
+    ({ log with st := st' } : RqLog).capacity = log.capacity ∧
+    ({ log with st := st' } : RqLog).epoch = log.epoch := by
+  have hlog : logAdmit log id op flags16 argHash
+      = .err (.wal err) { log with st := st' } := by
+    simp [logAdmit, hnr, hfind, hlen, happ]
+  exact ⟨hlog, rfl, rfl, rfl, rfl, rfl⟩
+
+theorem logAdmit_seqExhausted_partial_write (log : RqLog) (id : ReqId)
+    (op flags16 argHash : Nat)
+    (hnr : ¬ id.seq < acknowledgedNext log.acks id.cookie)
+    (hfind : findRq log.table id = none)
+    (hlen : log.table.length < maxTrackedRequests)
+    (hmax : ¬ maxPayloadBytes < payloadLen (admitRecPayload id op flags16 argHash))
+    (hcap : ¬ log.capacity <
+      log.st.used + (40 + payloadLen (admitRecPayload id op flags16 argHash)))
+    (hpay : payloadError 0 (admitRecPayload id op flags16 argHash) = none)
+    (hnext : ¬ log.st.nextSeq < u64Max) :
+    ∃ log',
+      logAdmit log id op flags16 argHash = .err (.wal .badHeader) log' ∧
+      log'.st = {
+        bytes := writeRecord log.st.bytes
+          (encodeRecord log.st.nextSeq log.epoch 0
+            (admitRecPayload id op flags16 argHash)) log.st.used
+        used := log.st.used + (40 + payloadLen (admitRecPayload id op flags16 argHash))
+        nextSeq := log.st.nextSeq } ∧
+      log'.table = log.table ∧
+      log'.acks = log.acks ∧
+      log'.recs = log.recs ∧
+      log'.capacity = log.capacity ∧
+      log'.epoch = log.epoch := by
+  have happ := appendCap_seqExhausted (capacity := log.capacity) (st := log.st)
+    (epoch := log.epoch) (flags := 0)
+    (p := admitRecPayload id op flags16 argHash) hmax hcap hpay hnext
+  have hlog : logAdmit log id op flags16 argHash = .err (.wal .badHeader) {
+      log with st := {
+        bytes := writeRecord log.st.bytes
+          (encodeRecord log.st.nextSeq log.epoch 0
+            (admitRecPayload id op flags16 argHash)) log.st.used
+        used := log.st.used + (40 + payloadLen (admitRecPayload id op flags16 argHash))
+        nextSeq := log.st.nextSeq } } := by
+    simp [logAdmit, hnr, hfind, hlen, happ]
+  refine ⟨_, hlog, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+theorem logAdmit_success_fields (log : RqLog) (id : ReqId) (op flags16 argHash : Nat)
+    (hnr : ¬ id.seq < acknowledgedNext log.acks id.cookie)
+    (hfind : findRq log.table id = none)
+    (hlen : log.table.length < maxTrackedRequests)
+    (hmax : ¬ maxPayloadBytes < payloadLen (admitRecPayload id op flags16 argHash))
+    (hcap : ¬ log.capacity <
+      log.st.used + (40 + payloadLen (admitRecPayload id op flags16 argHash)))
+    (hpay : payloadError 0 (admitRecPayload id op flags16 argHash) = none)
+    (hseq : log.st.nextSeq < u64Max) :
+    ∃ log',
+      logAdmit log id op flags16 argHash = .ok .new log' ∧
+      findRq log'.table id = some (newAdmitEntry id op argHash) ∧
+      log'.table = log.table ++ [newAdmitEntry id op argHash] ∧
+      log'.recs = log.recs ++
+        [⟨log.epoch, 0, admitRecPayload id op flags16 argHash⟩] ∧
+      log'.acks = log.acks ∧
+      log'.capacity = log.capacity ∧
+      log'.epoch = log.epoch ∧
+      log'.st.used = log.st.used +
+        (40 + payloadLen (admitRecPayload id op flags16 argHash)) ∧
+      log'.st.nextSeq = log.st.nextSeq + 1 ∧
+      log'.st.bytes = writeRecord log.st.bytes
+        (encodeRecord log.st.nextSeq log.epoch 0
+          (admitRecPayload id op flags16 argHash)) log.st.used := by
+  have happ := appendCap_ok_spec (capacity := log.capacity) (st := log.st)
+    (epoch := log.epoch) (flags := 0)
+    (p := admitRecPayload id op flags16 argHash) hmax hcap hpay hseq
+  have hlog : logAdmit log id op flags16 argHash
+      = .ok .new { log with
+          st := { bytes := writeRecord log.st.bytes
+                    (encodeRecord log.st.nextSeq log.epoch 0
+                      (admitRecPayload id op flags16 argHash)) log.st.used
+                  used := log.st.used +
+                    (40 + payloadLen (admitRecPayload id op flags16 argHash))
+                  nextSeq := log.st.nextSeq + 1 }
+          table := log.table ++ [newAdmitEntry id op argHash]
+          recs := log.recs ++
+            [⟨log.epoch, 0, admitRecPayload id op flags16 argHash⟩] } := by
+    simp [logAdmit, hnr, hfind, hlen, happ]
+  refine ⟨_, hlog, ?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  exact findRq_append_new log.table (newAdmitEntry id op argHash) hfind
+
+theorem logEffect_missing_badState (log : RqLog) (id : ReqId) (data : List Nat)
+    (hfind : findRq log.table id = none) :
+    logEffect log id data = .err (.request .badState) log := by
+  simp [logEffect, hfind]
+
+theorem logEffect_complete_conflict (log : RqLog) (id : ReqId) (data : List Nat)
+    (e : RqEntry) (status : Nat)
+    (hfind : findRq log.table id = some e) (hstate : e.state = .complete status) :
+    logEffect log id data = .err (.request .conflict) log := by
+  simp [logEffect, hfind, hstate]
+
+theorem logEffect_unknown_conflict (log : RqLog) (id : ReqId) (data : List Nat)
+    (e : RqEntry) (status : Nat)
+    (hfind : findRq log.table id = some e) (hstate : e.state = .unknown status) :
+    logEffect log id data = .err (.request .conflict) log := by
+  simp [logEffect, hfind, hstate]
+
+theorem logEffect_pending_same_idempotent (log : RqLog) (id : ReqId) (data : List Nat)
+    (e : RqEntry)
+    (hfind : findRq log.table id = some e)
+    (hstate : e.state = .effectPending)
+    (heff : e.effectHash = some (crc32c data)) :
+    logEffect log id data = .ok () log := by
+  simp [logEffect, hfind, hstate, heff]
+
+theorem logEffect_pending_conflict (log : RqLog) (id : ReqId) (data : List Nat)
+    (e : RqEntry)
+    (hfind : findRq log.table id = some e)
+    (hstate : e.state = .effectPending)
+    (hconf : e.effectHash ≠ some (crc32c data)) :
+    logEffect log id data = .err (.request .conflict) log := by
+  simp [logEffect, hfind, hstate, hconf]
+
+theorem logEffect_admitted_pending (log : RqLog) (id : ReqId) (data : List Nat)
+    (e : RqEntry)
+    (hfind : findRq log.table id = some e) :
+    findRq (updateRq log.table id fun x =>
+        { x with effectHash := some (crc32c data), state := .effectPending }) id
+      = some { e with effectHash := some (crc32c data), state := .effectPending } := by
+  apply findRq_update_same log.table id _
+  · intro x; rfl
+  · exact hfind
+
+theorem logEffect_admitted_success (log : RqLog) (id : ReqId) (data : List Nat)
+    (e : RqEntry)
+    (hfind : findRq log.table id = some e)
+    (hstate : e.state = .admitted)
+    (hmax : ¬ maxPayloadBytes <
+      payloadLen (effectRecPayload id (crc32c data) data))
+    (hcap : ¬ log.capacity < log.st.used +
+      (40 + payloadLen (effectRecPayload id (crc32c data) data)))
+    (hpay : payloadError 0 (effectRecPayload id (crc32c data) data) = none)
+    (hseq : log.st.nextSeq < u64Max) :
+    logEffect log id data = .ok () { log with
+      st := { bytes := writeRecord log.st.bytes
+                (encodeRecord log.st.nextSeq log.epoch 0
+                  (effectRecPayload id (crc32c data) data)) log.st.used
+              used := log.st.used +
+                (40 + payloadLen (effectRecPayload id (crc32c data) data))
+              nextSeq := log.st.nextSeq + 1 }
+      table := updateRq log.table id fun x =>
+        { x with effectHash := some (crc32c data), state := .effectPending }
+      recs := log.recs ++
+        [⟨log.epoch, 0, effectRecPayload id (crc32c data) data⟩] } := by
+  have happ := appendCap_ok_spec (capacity := log.capacity) (st := log.st)
+    (epoch := log.epoch) (flags := 0)
+    (p := effectRecPayload id (crc32c data) data) hmax hcap hpay hseq
+  simp [logEffect, hfind, hstate, happ]
+
+theorem logEffect_append_full_preserves (log : RqLog) (id : ReqId)
+    (data : List Nat) (e : RqEntry)
+    (hfind : findRq log.table id = some e)
+    (hstate : e.state = .admitted)
+    (hmax : ¬ maxPayloadBytes <
+      payloadLen (effectRecPayload id (crc32c data) data))
+    (hcap : log.capacity < log.st.used +
+      (40 + payloadLen (effectRecPayload id (crc32c data) data))) :
+    logEffect log id data = .err (.wal .full) log := by
+  have happ := appendCap_full (capacity := log.capacity) (st := log.st)
+    (epoch := log.epoch) (flags := 0)
+    (p := effectRecPayload id (crc32c data) data) hmax hcap
+  simp [logEffect, hfind, hstate, happ]
+
+theorem logComplete_missing_badState (log : RqLog) (id : ReqId)
+    (status : Nat) (data : List Nat)
+    (hfind : findRq log.table id = none) :
+    logComplete log id status data = .err (.request .badState) log := by
+  simp [logComplete, hfind]
+
+theorem logComplete_terminal_conflict (log : RqLog) (id : ReqId)
+    (status : Nat) (data : List Nat) (e : RqEntry)
+    (hfind : findRq log.table id = some e)
+    (hterm : (∃ s, e.state = .complete s) ∨ (∃ s, e.state = .unknown s)) :
+    logComplete log id status data = .err (.request .conflict) log := by
+  rcases hterm with ⟨s, hs⟩ | ⟨s, hs⟩ <;> simp [logComplete, hfind, hs]
+
+theorem logComplete_success_admitted (log : RqLog) (id : ReqId)
+    (status : Nat) (data : List Nat) (e : RqEntry)
+    (hfind : findRq log.table id = some e)
+    (hstate : e.state = .admitted)
+    (hmax : ¬ maxPayloadBytes <
+      payloadLen (resultRecPayload id status (crc32c data) data))
+    (hcap : ¬ log.capacity < log.st.used +
+      (40 + payloadLen (resultRecPayload id status (crc32c data) data)))
+    (hpay : payloadError 0 (resultRecPayload id status (crc32c data) data) = none)
+    (hseq : log.st.nextSeq < u64Max) :
+    logComplete log id status data = .ok () { log with
+      st := { bytes := writeRecord log.st.bytes
+                (encodeRecord log.st.nextSeq log.epoch 0
+                  (resultRecPayload id status (crc32c data) data)) log.st.used
+              used := log.st.used +
+                (40 + payloadLen (resultRecPayload id status (crc32c data) data))
+              nextSeq := log.st.nextSeq + 1 }
+      table := updateRq log.table id fun x =>
+        { x with state := .complete status, resultEpoch := some log.epoch }
+      recs := log.recs ++
+        [⟨log.epoch, 0, resultRecPayload id status (crc32c data) data⟩] } := by
+  have happ := appendCap_ok_spec (capacity := log.capacity) (st := log.st)
+    (epoch := log.epoch) (flags := 0)
+    (p := resultRecPayload id status (crc32c data) data) hmax hcap hpay hseq
+  simp [logComplete, hfind, hstate, happ]
+
+theorem logComplete_success_pending (log : RqLog) (id : ReqId)
+    (status : Nat) (data : List Nat) (e : RqEntry)
+    (hfind : findRq log.table id = some e)
+    (hstate : e.state = .effectPending)
+    (hmax : ¬ maxPayloadBytes <
+      payloadLen (resultRecPayload id status (crc32c data) data))
+    (hcap : ¬ log.capacity < log.st.used +
+      (40 + payloadLen (resultRecPayload id status (crc32c data) data)))
+    (hpay : payloadError 0 (resultRecPayload id status (crc32c data) data) = none)
+    (hseq : log.st.nextSeq < u64Max) :
+    logComplete log id status data = .ok () { log with
+      st := { bytes := writeRecord log.st.bytes
+                (encodeRecord log.st.nextSeq log.epoch 0
+                  (resultRecPayload id status (crc32c data) data)) log.st.used
+              used := log.st.used +
+                (40 + payloadLen (resultRecPayload id status (crc32c data) data))
+              nextSeq := log.st.nextSeq + 1 }
+      table := updateRq log.table id fun x =>
+        { x with state := .complete status, resultEpoch := some log.epoch }
+      recs := log.recs ++
+        [⟨log.epoch, 0, resultRecPayload id status (crc32c data) data⟩] } := by
+  have happ := appendCap_ok_spec (capacity := log.capacity) (st := log.st)
+    (epoch := log.epoch) (flags := 0)
+    (p := resultRecPayload id status (crc32c data) data) hmax hcap hpay hseq
+  simp [logComplete, hfind, hstate, happ]
+
+theorem logComplete_append_full_preserves (log : RqLog) (id : ReqId)
+    (status : Nat) (data : List Nat) (e : RqEntry)
+    (hfind : findRq log.table id = some e)
+    (hstate : e.state = .admitted)
+    (hmax : ¬ maxPayloadBytes <
+      payloadLen (resultRecPayload id status (crc32c data) data))
+    (hcap : log.capacity < log.st.used +
+      (40 + payloadLen (resultRecPayload id status (crc32c data) data))) :
+    logComplete log id status data = .err (.wal .full) log := by
+  have happ := appendCap_full (capacity := log.capacity) (st := log.st)
+    (epoch := log.epoch) (flags := 0)
+    (p := resultRecPayload id status (crc32c data) data) hmax hcap
+  simp [logComplete, hfind, hstate, happ]
+
+theorem logUnknown_missing_badState (log : RqLog) (id : ReqId) (status : Nat)
+    (hfind : findRq log.table id = none) :
+    logUnknown log id status = .err (.request .badState) log := by
+  simp [logUnknown, hfind]
+
+theorem logUnknown_admitted_badState (log : RqLog) (id : ReqId) (status : Nat)
+    (e : RqEntry)
+    (hfind : findRq log.table id = some e) (hstate : e.state = .admitted) :
+    logUnknown log id status = .err (.request .badState) log := by
+  simp [logUnknown, hfind, hstate]
+
+theorem logUnknown_terminal_conflict (log : RqLog) (id : ReqId) (status : Nat)
+    (e : RqEntry)
+    (hfind : findRq log.table id = some e)
+    (hterm : (∃ s, e.state = .complete s) ∨ (∃ s, e.state = .unknown s)) :
+    logUnknown log id status = .err (.request .conflict) log := by
+  rcases hterm with ⟨s, hs⟩ | ⟨s, hs⟩ <;> simp [logUnknown, hfind, hs]
+
+theorem logUnknown_success (log : RqLog) (id : ReqId) (status : Nat)
+    (e : RqEntry)
+    (hfind : findRq log.table id = some e)
+    (hstate : e.state = .effectPending)
+    (hmax : ¬ maxPayloadBytes <
+      payloadLen (resultRecPayload id status 0 []))
+    (hcap : ¬ log.capacity < log.st.used +
+      (40 + payloadLen (resultRecPayload id status 0 [])))
+    (hseq : log.st.nextSeq < u64Max) :
+    logUnknown log id status = .ok () { log with
+      st := { bytes := writeRecord log.st.bytes
+                (encodeRecord log.st.nextSeq log.epoch 1
+                  (resultRecPayload id status 0 [])) log.st.used
+              used := log.st.used +
+                (40 + payloadLen (resultRecPayload id status 0 []))
+              nextSeq := log.st.nextSeq + 1 }
+      table := updateRq log.table id fun x =>
+        { x with state := .unknown status, resultEpoch := some log.epoch }
+      recs := log.recs ++
+        [⟨log.epoch, 1, resultRecPayload id status 0 []⟩] } := by
+  have hpay : payloadError 1 (resultRecPayload id status 0 []) = none := by
+    simp [resultRecPayload, payloadError]
+  have happ := appendCap_ok_spec (capacity := log.capacity) (st := log.st)
+    (epoch := log.epoch) (flags := 1)
+    (p := resultRecPayload id status 0 []) hmax hcap hpay hseq
+  simp [logUnknown, hfind, hstate, happ]
+
+theorem logQuery_notFound (log : RqLog) (id : ReqId)
+    (hfind : findRq log.table id = none) :
+    queryLog log id = .ok .notFound := by
+  simp [queryLog, hfind]
+
+theorem logQuery_inProgress (log : RqLog) (id : ReqId) (e : RqEntry)
+    (hfind : findRq log.table id = some e) (hstate : e.state = .admitted) :
+    queryLog log id = .ok .inProgress := by
+  simp [queryLog, hfind, hstate]
+
+theorem logQuery_effectPending_unknown (log : RqLog) (id : ReqId) (e : RqEntry)
+    (hfind : findRq log.table id = some e) (hstate : e.state = .effectPending) :
+    queryLog log id = .ok (.unknown none) := by
+  simp [queryLog, hfind, hstate]
+
+theorem logQuery_explicit_unknown (log : RqLog) (id : ReqId) (e : RqEntry)
+    (status : Nat)
+    (hfind : findRq log.table id = some e) (hstate : e.state = .unknown status) :
+    queryLog log id = .ok (.unknown (some status)) := by
+  simp [queryLog, hfind, hstate]
+
+theorem logQuery_complete_finds_result (log : RqLog) (id : ReqId)
+    (e : RqEntry) (expected status : Nat) (data : List Nat)
+    (hfind : findRq log.table id = some e)
+    (hstate : e.state = .complete expected)
+    (hres : lastCompleteResult log.recs id expected = some (status, data)) :
+    queryLog log id = .ok (.complete status data) := by
+  simp [queryLog, hfind, hstate, hres]
+
+theorem logQuery_complete_missing_corrupt (log : RqLog) (id : ReqId)
+    (e : RqEntry) (expected : Nat)
+    (hfind : findRq log.table id = some e)
+    (hstate : e.state = .complete expected)
+    (hres : lastCompleteResult log.recs id expected = none) :
+    queryLog log id = .corrupt := by
+  simp [queryLog, hfind, hstate, hres]
+
+theorem logQuery_complete_ignores_unknown_flag (log : RqLog) (id : ReqId)
+    (e : RqEntry) (expected epoch resultHash : Nat) (data : List Nat)
+    (hfind : findRq log.table id = some e)
+    (hstate : e.state = .complete expected)
+    (hrecs : log.recs =
+      [⟨epoch, 1, .result id.cookie id.seq expected resultHash data⟩]) :
+    queryLog log id = .corrupt := by
+  have hmatch : matchesComplete
+      ⟨epoch, 1, .result id.cookie id.seq expected resultHash data⟩ id expected
+      = none := by
+    simp [matchesComplete, flagsUnknown]
+  have hres : lastCompleteResult
+      [⟨epoch, 1, .result id.cookie id.seq expected resultHash data⟩] id expected
+      = none := by
+    simp [lastCompleteResult_single, hmatch]
+  simp [queryLog, hfind, hstate, hrecs, hres]
+
+theorem logQuery_complete_last_match (log : RqLog) (id : ReqId)
+    (e : RqEntry) (expected epoch1 epoch2 status1 status2 resultHash1 resultHash2
+      flags1 flags2 : Nat) (data1 data2 : List Nat)
+    (hfind : findRq log.table id = some e)
+    (hstate : e.state = .complete expected)
+    (hrecs : log.recs =
+      [⟨epoch1, flags1, .result id.cookie id.seq status1 resultHash1 data1⟩,
+       ⟨epoch2, flags2, .result id.cookie id.seq status2 resultHash2 data2⟩])
+    (hf1 : flagsUnknown flags1 = false) (hf2 : flagsUnknown flags2 = false)
+    (hst1 : status1 = expected) (hst2 : status2 = expected) :
+    queryLog log id = .ok (.complete status2 data2) := by
+  have hres := lastCompleteResult_two_matches id expected epoch1 epoch2 status1 status2
+    resultHash1 resultHash2 flags1 flags2 data1 data2 hf1 hf2 hst1 hst2
+  simp [queryLog, hfind, hstate, hrecs, hres]
+
+
 end RecoveryWAL
 end Formal
