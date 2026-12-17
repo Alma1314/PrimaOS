@@ -24,6 +24,7 @@ updated: 2026-12-10
 
 ## 2026-12-17 形式化
 
+- [DG-5 WAL Lean 波次44：整段字节解码与 restore/open/attach 桥](2026-12-17-lean-wal-wave44.md)
 - [DG-5 WAL Lean 波次43：scan_segment 短缓冲、WalWriter 访问器与 RequestLog 只读视图](2026-12-17-lean-wal-wave43.md)
 - [DG-5 WAL Lean 波次42：switch.rs PWSW 双 bank 控制块与原子切换](2026-12-17-lean-wal-wave42.md)
 - [DG-5 WAL Lean 波次41：RequestLog compact_into 段压实生命周期](2026-12-17-lean-wal-wave41.md)

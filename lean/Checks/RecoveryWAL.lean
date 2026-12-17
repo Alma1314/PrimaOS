@@ -2733,6 +2733,89 @@ def w42EncodeRejected (c : Formal.RecoveryWAL.SwitchControl) : Nat :=
 #print axioms Formal.RecoveryWAL.logCapacity_eq
 #print axioms Formal.RecoveryWAL.logSegmentBytes_eq
 #print axioms Formal.RecoveryWAL.logUsed_after_ack
+#print axioms Formal.RecoveryWAL.encodable_payloadLen_lt
+#print axioms Formal.RecoveryWAL.payloadValid_of_encodable
+#print axioms Formal.RecoveryWAL.parseRecordExact_encode_any
+#print axioms Formal.RecoveryWAL.recordTotal_encode_append
+#print axioms Formal.RecoveryWAL.encode_take_recordTotal
+#print axioms Formal.RecoveryWAL.parseRecordExact_encode_take
+#print axioms Formal.RecoveryWAL.decodeScanAux_zero
+#print axioms Formal.RecoveryWAL.decodeScanAux_short
+#print axioms Formal.RecoveryWAL.decodeScanAux_ok
+#print axioms Formal.RecoveryWAL.decodeScanAux_badSequence
+#print axioms Formal.RecoveryWAL.decodeScanAux_incomplete
+#print axioms Formal.RecoveryWAL.decodeScanAux_checksum_zero
+#print axioms Formal.RecoveryWAL.decodeScanAux_checksum_err
+#print axioms Formal.RecoveryWAL.decodeScanAux_err
+#print axioms Formal.RecoveryWAL.decodeScanAux_encode_cons
+#print axioms Formal.RecoveryWAL.decodeScan_encode_zeroTail
+#print axioms Formal.RecoveryWAL.decodeScan_encode_shortTail
+#print axioms Formal.RecoveryWAL.decodeScan_encode_incompleteTail
+#print axioms Formal.RecoveryWAL.decodeScan_encode_checksumZeroTail
+#print axioms Formal.RecoveryWAL.decodeScan_encode_checksumBadTail
+#print axioms Formal.RecoveryWAL.decodeScanAux_encodeMany_some
+#print axioms Formal.RecoveryWAL.decodeScanAux_encodeMany_none
+#print axioms Formal.RecoveryWAL.decodeScan_encodeMany_zero
+#print axioms Formal.RecoveryWAL.decodeScan_encodeMany_shortTail
+#print axioms Formal.RecoveryWAL.decodeScan_encodeMany_incompleteTail
+#print axioms Formal.RecoveryWAL.decodeScan_encodeMany_checksumZeroTail
+#print axioms Formal.RecoveryWAL.decodeScan_encodeMany_checksumBadTail
+#print axioms Formal.RecoveryWAL.decodeScan_encodeMany_fault
+#print axioms Formal.RecoveryWAL.decodeScan_encode_badSequence
+#print axioms Formal.RecoveryWAL.decodeScan_mid_badMagic
+#print axioms Formal.RecoveryWAL.decodeScan_mid_badVersion
+#print axioms Formal.RecoveryWAL.decodeScan_mid_badKind
+#print axioms Formal.RecoveryWAL.decodeScan_mid_badHeader
+#print axioms Formal.RecoveryWAL.decodeScan_mid_tooLarge
+#print axioms Formal.RecoveryWAL.decodeSegmentModel_headerError
+#print axioms Formal.RecoveryWAL.decodeSegmentModel_spec
+#print axioms Formal.RecoveryWAL.decodeSegmentModel_shortBuffer
+#print axioms Formal.RecoveryWAL.decodeSegmentModel_encodeMany
+#print axioms Formal.RecoveryWAL.decodeSegmentModel_matches_scanSegment_canon
+#print axioms Formal.RecoveryWAL.decodeSegmentModel_matches_scanSegment_shortTail
+#print axioms Formal.RecoveryWAL.restoreDecoded_eq_restoreModel
+#print axioms Formal.RecoveryWAL.map_decodedToRaw_decodedMany
+#print axioms Formal.RecoveryWAL.restoreDecoded_decodedMany
+#print axioms Formal.RecoveryWAL.openWriterModel_encodeMany_canon
+#print axioms Formal.RecoveryWAL.openLogFromBytesModel_spec
+#print axioms Formal.RecoveryWAL.openLogFromBytesModel_ok
+#print axioms Formal.RecoveryWAL.openLogFromBytesModel_headerError
+#print axioms Formal.RecoveryWAL.openLogFromBytesModel_shortBuffer
+#print axioms Formal.RecoveryWAL.attachLogFromBytesModel_spec
+#print axioms Formal.RecoveryWAL.attachLogFromBytesModel_headerError
+#print axioms Formal.RecoveryWAL.attachLogFromBytesModel_shortBuffer
+#print axioms Formal.RecoveryWAL.attachLogFromBytesModel_ok
+#print axioms Formal.RecoveryWAL.createLogModel_decode
+#print axioms Formal.RecoveryWAL.wave44LifecycleRecs_val
+#print axioms Formal.RecoveryWAL.wave44LifecycleRecs_total
+#print axioms Formal.RecoveryWAL.wave44LifecycleRecs_length
+#print axioms Formal.RecoveryWAL.wave44LifecycleRecs_last
+#print axioms Formal.RecoveryWAL.wave44Lifecycle_bytes_cap
+#print axioms Formal.RecoveryWAL.wave44LifecycleRecs_pw
+#print axioms Formal.RecoveryWAL.wave44_lifecycle_decode
+#print axioms Formal.RecoveryWAL.wave44_lifecycle_restore
+#print axioms Formal.RecoveryWAL.wave44_lifecycle_restore_from_bytes
+#print axioms Formal.RecoveryWAL.wave44AckRecs_val
+#print axioms Formal.RecoveryWAL.wave44AckRecs_total
+#print axioms Formal.RecoveryWAL.wave44AckRecs_length
+#print axioms Formal.RecoveryWAL.wave44AckRecs_last
+#print axioms Formal.RecoveryWAL.wave44Ack_bytes_cap
+#print axioms Formal.RecoveryWAL.wave44AckRecs_pw
+#print axioms Formal.RecoveryWAL.wave44_ack_decode
+#print axioms Formal.RecoveryWAL.wave44_ack_restore
+#print axioms Formal.RecoveryWAL.decodeSegmentModel_encodeMany_fault
+#print axioms Formal.RecoveryWAL.openLogFromBytesModel_scanError
+#print axioms Formal.RecoveryWAL.openLogFromBytesModel_writerError
+#print axioms Formal.RecoveryWAL.openLogFromBytesModel_openError
+#print axioms Formal.RecoveryWAL.openLogFromBytesModel_epochOverflow
+#print axioms Formal.RecoveryWAL.openLogFromBytesModel_full
+#print axioms Formal.RecoveryWAL.openLogFromBytesModel_seqExhausted
+#print axioms Formal.RecoveryWAL.attachLogFromBytesModel_restoreError
+#print axioms Formal.RecoveryWAL.attachLogFromBytesModel_noPublish
+#print axioms Formal.RecoveryWAL.attachLogFromBytesModel_scanError
+#print axioms Formal.RecoveryWAL.attachLogFromBytesModel_writerError
+#print axioms Formal.RecoveryWAL.openLogFromBytesModel_canon
+#print axioms Formal.RecoveryWAL.attachLogFromBytesModel_canon
 
 def w43Hdr : Formal.RecoveryWAL.SegmentHeader :=
   { serviceName := 17, instanceEpoch := 4, segmentBytes := 160 }
@@ -2932,3 +3015,249 @@ def w43AckOutView (o : Formal.RecoveryWAL.LiveOut Nat) : List Nat :=
 #eval [Formal.RecoveryWAL.logUsed w43LogEmpty,
   Formal.RecoveryWAL.logCapacity w43LogEmpty,
   (Formal.RecoveryWAL.logSegmentBytes w43LogEmpty).length]
+
+/-! ### Wave 44 executable anchors -/
+
+def w44FaultTag : Formal.RecoveryWAL.FullFault → Nat
+  | .badSequence => 9
+  | .decode f =>
+      match f with
+      | .incomplete => 1
+      | .badMagic => 2
+      | .badVersion => 3
+      | .badKind => 4
+      | .badHeader => 5
+      | .tooLarge => 6
+      | .checksum => 7
+
+def w44HeaderFaultTag : Formal.RecoveryWAL.Fault → Nat
+  | .badMagic => 1
+  | .badVersion => 2
+  | .badSequence => 3
+  | .checksum => 4
+  | .visit => 5
+  | .badHeader => 6
+  | .other => 7
+
+def w44RecView (r : Formal.RecoveryWAL.DecodedRecord) : List Nat :=
+  [r.seq, r.epoch, r.flags,
+    Formal.RecoveryWAL.kindByte r.payload,
+    Formal.RecoveryWAL.payloadLen r.payload,
+    Formal.RecoveryWAL.clientCookie r.payload]
+
+def w44ScanView : Formal.RecoveryWAL.DecodeScanOut → List Nat
+  | .ok recs info =>
+      [1, recs.length, info.records, info.used,
+        (match info.lastSeq with | none => 0 | some s => s),
+        (if info.tail then 1 else 0)] ++
+        (recs.flatMap w44RecView)
+  | .err f => [0, w44FaultTag f]
+
+def w44SegView : Formal.RecoveryWAL.DecodeSegOut → List Nat
+  | .ok h recs info =>
+      [1, h.serviceName, h.instanceEpoch, h.segmentBytes,
+        recs.length, info.records, info.used,
+        (match info.lastSeq with | none => 0 | some s => s),
+        (if info.tail then 1 else 0)] ++
+        (recs.flatMap w44RecView)
+  | .err f => [0, w44HeaderFaultTag f]
+  | .errDecode f => [2, w44FaultTag f]
+
+def w44RqErrTag : Formal.RecoveryWAL.RqErr → Nat
+  | .conflict => 1
+  | .tableFull => 2
+  | .badState => 3
+  | .corrupt => 4
+  | .retired => 5
+
+def w44LogErrTag : Formal.RecoveryWAL.LogErr → Nat
+  | .request e => 10 + w44RqErrTag e
+  | .wal e =>
+      match e with
+      | .tooLarge => 1
+      | .full => 2
+      | .badHeader => 3
+
+def w44EntryView (e : Formal.RecoveryWAL.RqEntry) : List Nat :=
+  [e.id.cookie, e.id.seq, e.op, e.argHash,
+    (match e.effectHash with | none => 0 | some x => x),
+    (match e.resultEpoch with | none => 0 | some x => x),
+    (match e.state with
+      | .admitted => 1
+      | .effectPending => 2
+      | .complete s => 100 + s
+      | .unknown s => 200 + s)]
+
+def w44RestoreView :
+    Except Formal.RecoveryWAL.RqErr
+      (Formal.RecoveryWAL.RqTable × Formal.RecoveryWAL.AckList × Nat) →
+      List Nat
+  | .ok (t, acks, prev) =>
+      [1, prev, t.length, acks.length] ++
+        (t.flatMap w44EntryView) ++
+        (acks.flatMap fun p => [p.1, p.2])
+  | .error e => [0, w44RqErrTag e]
+
+def w44SegRestoreView (bs : List Nat) (headerEpoch : Nat) : List Nat :=
+  match Formal.RecoveryWAL.decodeSegmentModel
+      Formal.RecoveryWAL.segmentHeaderCrcOk bs with
+  | .ok _ recs info =>
+      [1, recs.length, info.records, info.used,
+        (match info.lastSeq with | none => 0 | some s => s),
+        (if info.tail then 1 else 0)] ++
+        (recs.flatMap w44RecView) ++
+        w44RestoreView (Formal.RecoveryWAL.restoreDecoded headerEpoch recs) ++
+        w44RestoreView
+          (Formal.RecoveryWAL.restoreModel headerEpoch
+            (recs.map Formal.RecoveryWAL.decodedToRaw))
+  | .err f => [0, w44HeaderFaultTag f]
+  | .errDecode f => [2, w44FaultTag f]
+
+def w44HeaderEpochFromBytes (bs : List Nat) : Nat :=
+  match Formal.RecoveryWAL.parseHeader
+      Formal.RecoveryWAL.segmentHeaderCrcOk bs with
+  | .ok h => h.instanceEpoch
+  | .err _ => 999999
+
+def w44LogView : Formal.RecoveryWAL.LogBytesOut → List Nat
+  | .ok log =>
+      [1, log.capacity, log.epoch,
+        w44HeaderEpochFromBytes log.st.bytes,
+        log.table.length, log.acks.length, log.recs.length,
+        log.st.used, log.st.nextSeq, log.st.bytes.length,
+        (if (log.st.bytes.drop log.st.used).all (fun b => b == 0)
+          then 1 else 0)]
+  | .err e => [0, w44LogErrTag e]
+
+def w44HdrS : Formal.RecoveryWAL.SegmentHeader :=
+  { serviceName := 44, instanceEpoch := 9, segmentBytes := 160 }
+
+def w44SegSingle (p : Formal.RecoveryWAL.RecPayload) : List Nat :=
+  Formal.RecoveryWAL.encodeSegmentHeader w44HdrS ++
+    (Formal.RecoveryWAL.encodeMany 9 0 [(1, p)] ++
+      List.replicate
+        (160 - 32 - (40 + Formal.RecoveryWAL.payloadLen p)) 0)
+
+def w44SinglePayloads : List Formal.RecoveryWAL.RecPayload :=
+  [.instance 3 4,
+   .admit 21 7 2 0 99,
+   .effect 21 7 5 [1, 2],
+   .result 21 7 0 6 [3],
+   .ack 21 8]
+
+def w44AdmitP : Formal.RecoveryWAL.RecPayload := .admit 9 5 1 0 7
+
+def w44ShortTailHdr : Formal.RecoveryWAL.SegmentHeader :=
+  { serviceName := 55, instanceEpoch := 4, segmentBytes := 98 }
+
+def w44ShortTail : List Nat :=
+  Formal.RecoveryWAL.encodeSegmentHeader w44ShortTailHdr ++
+    (Formal.RecoveryWAL.encodeMany 2 0 [(1, w44AdmitP)] ++
+      (1 :: List.replicate 9 0))
+
+def w44TornPrefix : List Nat :=
+  (Formal.RecoveryWAL.encodeRecord 2 2 0 (.effect 9 1 13 [1, 2])).take 45
+
+def w44IncTailHdr : Formal.RecoveryWAL.SegmentHeader :=
+  { serviceName := 56, instanceEpoch := 4, segmentBytes := 133 }
+
+def w44IncompleteTail : List Nat :=
+  Formal.RecoveryWAL.encodeSegmentHeader w44IncTailHdr ++
+    (Formal.RecoveryWAL.encodeMany 2 0 [(1, w44AdmitP)] ++ w44TornPrefix)
+
+def w44CorruptAdmit : List Nat :=
+  (Formal.RecoveryWAL.encodeRecord 2 2 0 (.admit 9 5 1 0 7)).set 55 1
+
+def w44ChecksumZeroHdr : Formal.RecoveryWAL.SegmentHeader :=
+  { serviceName := 57, instanceEpoch := 4, segmentBytes := 152 }
+
+def w44ChecksumZeroTail : List Nat :=
+  Formal.RecoveryWAL.encodeSegmentHeader w44ChecksumZeroHdr ++
+    (Formal.RecoveryWAL.encodeMany 2 0 [(1, w44AdmitP)] ++
+      (w44CorruptAdmit ++ List.replicate 8 0))
+
+def w44ChecksumBadHdr : Formal.RecoveryWAL.SegmentHeader :=
+  { serviceName := 58, instanceEpoch := 4, segmentBytes := 148 }
+
+def w44ChecksumBadTail : List Nat :=
+  Formal.RecoveryWAL.encodeSegmentHeader w44ChecksumBadHdr ++
+    (Formal.RecoveryWAL.encodeMany 2 0 [(1, w44AdmitP)] ++
+      (w44CorruptAdmit ++ [7, 7, 7, 7]))
+
+def w44BadMagicMidHdr : Formal.RecoveryWAL.SegmentHeader :=
+  { serviceName := 59, instanceEpoch := 4, segmentBytes := 128 }
+
+def w44BadMagicMid : List Nat :=
+  Formal.RecoveryWAL.encodeSegmentHeader w44BadMagicMidHdr ++
+    (Formal.RecoveryWAL.encodeMany 2 0 [(1, w44AdmitP)] ++
+      List.replicate 40 1)
+
+def w44ShortBuf : List Nat :=
+  Formal.RecoveryWAL.wave44LifecycleBytes.take 64
+
+def w44BadHdrBytes : List Nat :=
+  Formal.RecoveryWAL.wave44LifecycleBytes.set 0 0
+
+def w44CreateHdr : Formal.RecoveryWAL.SegmentHeader :=
+  { serviceName := 31, instanceEpoch := 0, segmentBytes := 256 }
+
+def w44CreateBytes : List Nat :=
+  match Formal.RecoveryWAL.createLogModel (List.replicate 256 0) w44CreateHdr 5 with
+  | .ok log => log.st.bytes
+  | .error _ => []
+
+def w44TornPrefix2 : List Nat :=
+  (Formal.RecoveryWAL.encodeRecord 5 5 0 (.admit 9 1 7 0 11)).take 45
+
+def w44TornCreateBytes : List Nat :=
+  Formal.RecoveryWAL.encodeSegmentHeader
+      { serviceName := 31, instanceEpoch := 5, segmentBytes := 256 } ++
+    (Formal.RecoveryWAL.encodeRecord 1 5 0 (.instance 0 1) ++
+      (w44TornPrefix2 ++ List.replicate (256 - 32 - 52 - 45) 0))
+
+-- single record of each kind: decodeSegmentModel and decodeScan
+#eval w44SinglePayloads.map fun p =>
+  w44SegView (Formal.RecoveryWAL.decodeSegmentModel
+    Formal.RecoveryWAL.segmentHeaderCrcOk (w44SegSingle p))
+#eval w44SinglePayloads.map fun p =>
+  w44ScanView (Formal.RecoveryWAL.decodeScan
+    (Formal.RecoveryWAL.encodeRecord 1 9 0 p ++ List.replicate 8 0))
+
+-- canonical multi-record segments plus restoreDecoded/restoreModel
+#eval w44SegRestoreView Formal.RecoveryWAL.wave44LifecycleBytes 1
+#eval w44SegRestoreView Formal.RecoveryWAL.wave44AckBytes 1
+
+-- tails: short, incomplete, checksum+zero, checksum+nonzero, badMagic
+#eval w44SegView (Formal.RecoveryWAL.decodeSegmentModel
+  Formal.RecoveryWAL.segmentHeaderCrcOk w44ShortTail)
+#eval w44SegView (Formal.RecoveryWAL.decodeSegmentModel
+  Formal.RecoveryWAL.segmentHeaderCrcOk w44IncompleteTail)
+#eval w44SegView (Formal.RecoveryWAL.decodeSegmentModel
+  Formal.RecoveryWAL.segmentHeaderCrcOk w44ChecksumZeroTail)
+#eval w44SegView (Formal.RecoveryWAL.decodeSegmentModel
+  Formal.RecoveryWAL.segmentHeaderCrcOk w44ChecksumBadTail)
+#eval w44SegView (Formal.RecoveryWAL.decodeSegmentModel
+  Formal.RecoveryWAL.segmentHeaderCrcOk w44BadMagicMid)
+
+-- short buffer and bad segment header
+#eval w44SegView (Formal.RecoveryWAL.decodeSegmentModel
+  Formal.RecoveryWAL.segmentHeaderCrcOk w44ShortBuf)
+#eval w44LogView (Formal.RecoveryWAL.openLogFromBytesModel w44ShortBuf 0)
+#eval w44LogView (Formal.RecoveryWAL.attachLogFromBytesModel w44ShortBuf)
+#eval w44SegView (Formal.RecoveryWAL.decodeSegmentModel
+  Formal.RecoveryWAL.segmentHeaderCrcOk w44BadHdrBytes)
+#eval w44LogView (Formal.RecoveryWAL.openLogFromBytesModel w44BadHdrBytes 0)
+#eval w44LogView (Formal.RecoveryWAL.attachLogFromBytesModel w44BadHdrBytes)
+
+-- create bytes: open publishes next epoch, attach keeps epoch and appends nothing
+#eval w44LogView (Formal.RecoveryWAL.openLogFromBytesModel w44CreateBytes 0)
+#eval w44LogView (Formal.RecoveryWAL.attachLogFromBytesModel w44CreateBytes)
+
+-- torn tail: decode tail=true, writer zeroes and flags, open recovers + publishes
+#eval w44SegView (Formal.RecoveryWAL.decodeSegmentModel
+  Formal.RecoveryWAL.segmentHeaderCrcOk w44TornCreateBytes)
+#eval w43WriterView (Formal.RecoveryWAL.openWriterModel
+  Formal.RecoveryWAL.recordCrcOk Formal.RecoveryWAL.segmentHeaderCrcOk
+  w44TornCreateBytes)
+#eval w44LogView (Formal.RecoveryWAL.openLogFromBytesModel w44TornCreateBytes 0)
+#eval w44LogView (Formal.RecoveryWAL.attachLogFromBytesModel w44TornCreateBytes)

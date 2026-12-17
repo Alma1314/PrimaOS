@@ -99,7 +99,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（421）
+## report（422）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -524,6 +524,7 @@
 | [DG-5 WAL 波次41：RequestLog compact_into 段压实生命周期](../superpowers/reports/2026-12-17-lean-wal-wave41.md) | current | `docs/superpowers/reports/2026-12-17-lean-wal-wave41.md` |
 | [DG-5 WAL 波次42：switch.rs PWSW 双 bank 控制块与原子切换](../superpowers/reports/2026-12-17-lean-wal-wave42.md) | current | `docs/superpowers/reports/2026-12-17-lean-wal-wave42.md` |
 | [DG-5 WAL 波次43：scan_segment 短缓冲、WalWriter 访问器与 RequestLog 只读视图](../superpowers/reports/2026-12-17-lean-wal-wave43.md) | current | `docs/superpowers/reports/2026-12-17-lean-wal-wave43.md` |
+| [DG-5 WAL 波次44：整段字节解码与 restore/open/attach 桥](../superpowers/reports/2026-12-17-lean-wal-wave44.md) | current | `docs/superpowers/reports/2026-12-17-lean-wal-wave44.md` |
 
 ## spec（4）
 
