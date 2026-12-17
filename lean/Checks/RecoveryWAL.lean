@@ -190,6 +190,55 @@ open Formal.RecoveryWAL
 #print axioms Formal.RecoveryWAL.restoreModel_closed_ack_unsettled_corrupt
 #print axioms Formal.RecoveryWAL.restoreModel_closed_second_result_overwrites
 #print axioms Formal.RecoveryWAL.restoreModel_closed_unknown_flag
+-- Wave 37 exact field decoding and error classification.
+#print axioms Formal.RecoveryWAL.readU16_leBytes2
+#print axioms Formal.RecoveryWAL.readU64_leBytes8
+#print axioms Formal.RecoveryWAL.readU32_body_instance
+#print axioms Formal.RecoveryWAL.readU64_body_instance
+#print axioms Formal.RecoveryWAL.readU64_body_admit_0
+#print axioms Formal.RecoveryWAL.readU16_body_admit_8
+#print axioms Formal.RecoveryWAL.readU16_body_admit_10
+#print axioms Formal.RecoveryWAL.readU32_body_admit_12
+#print axioms Formal.RecoveryWAL.readU64_body_effect_0
+#print axioms Formal.RecoveryWAL.readU32_body_effect_12
+#print axioms Formal.RecoveryWAL.drop16_body_effect
+#print axioms Formal.RecoveryWAL.readU64_body_result_0
+#print axioms Formal.RecoveryWAL.readU32_body_result_8
+#print axioms Formal.RecoveryWAL.readU32_body_result_12
+#print axioms Formal.RecoveryWAL.drop20_body_result
+#print axioms Formal.RecoveryWAL.decodeRecordPayload_encode_instance
+#print axioms Formal.RecoveryWAL.decodeRecordPayload_encode_admit
+#print axioms Formal.RecoveryWAL.decodeRecordPayload_encode_effect
+#print axioms Formal.RecoveryWAL.decodeRecordPayload_encode_result
+#print axioms Formal.RecoveryWAL.decodeRecordPayload_encode_ack
+#print axioms Formal.RecoveryWAL.parseRecordExact_encode
+#print axioms Formal.RecoveryWAL.parseRecordExact_encode_instance
+#print axioms Formal.RecoveryWAL.parseRecordExact_encode_admit
+#print axioms Formal.RecoveryWAL.parseRecordExact_encode_effect
+#print axioms Formal.RecoveryWAL.parseRecordExact_encode_result
+#print axioms Formal.RecoveryWAL.parseRecordExact_encode_ack
+#print axioms Formal.RecoveryWAL.parseRecordExact_ok_bounds
+#print axioms Formal.RecoveryWAL.parseRecordExact_encode_matches_parseRecord
+#print axioms Formal.RecoveryWAL.parseRecordExact_incomplete_short
+#print axioms Formal.RecoveryWAL.parseRecordExact_badMagic
+#print axioms Formal.RecoveryWAL.parseRecordExact_badVersion
+#print axioms Formal.RecoveryWAL.parseRecordExact_badKind
+#print axioms Formal.RecoveryWAL.parseRecordExact_badFlags
+#print axioms Formal.RecoveryWAL.parseRecordExact_tooLarge
+#print axioms Formal.RecoveryWAL.parseRecordExact_incomplete_total
+#print axioms Formal.RecoveryWAL.parseRecordExact_checksum
+#print axioms Formal.RecoveryWAL.parseRecordExact_badHeader_instance_len
+#print axioms Formal.RecoveryWAL.parseRecordExact_badHeader_instance_cookie
+#print axioms Formal.RecoveryWAL.parseRecordExact_badHeader_admit_len
+#print axioms Formal.RecoveryWAL.parseRecordExact_badHeader_effect_short
+#print axioms Formal.RecoveryWAL.parseRecordExact_badHeader_effect_tooLarge
+#print axioms Formal.RecoveryWAL.parseRecordExact_badHeader_effect_len
+#print axioms Formal.RecoveryWAL.parseRecordExact_badHeader_result_short
+#print axioms Formal.RecoveryWAL.parseRecordExact_badHeader_result_tooLarge
+#print axioms Formal.RecoveryWAL.parseRecordExact_badHeader_result_len
+#print axioms Formal.RecoveryWAL.parseRecordExact_badHeader_ack_len
+#print axioms Formal.RecoveryWAL.parseRecordExact_badHeader_ack_cookie
+#print axioms Formal.RecoveryWAL.parseRecordExact_badHeader_ack_seq
 -- Existing crash anchors.
 def crashId : ReqId := ⟨2, 1⟩
 #eval query (rebuild (crashPrefix .preAdmit 3 crashId)) crashId
@@ -1794,3 +1843,81 @@ def admitMany (n : Nat) : Formal.RecoveryWAL.RqTable :=
     (Formal.RecoveryWAL.RecPayload.admit 9 17 7 0 11) with
   | .ok _ => 0
   | .error e => rqErrTag e)
+
+
+/-! ### Wave 37 executable anchors -/
+
+def exactFaultTag : Formal.RecoveryWAL.DecodeFault → Nat
+  | .incomplete => 1
+  | .badMagic => 2
+  | .badVersion => 3
+  | .badKind => 4
+  | .badHeader => 5
+  | .tooLarge => 6
+  | .checksum => 7
+
+def exactPayloadView : Formal.RecoveryWAL.RecPayload → Nat × List Nat
+  | .instance previousEpoch nextSeq => (1, [previousEpoch, nextSeq])
+  | .admit cookie reqSeq op flags16 argHash =>
+      (2, [cookie, reqSeq, op, flags16, argHash])
+  | .effect cookie reqSeq effectHash data =>
+      (3, [cookie, reqSeq, effectHash, data.length])
+  | .result cookie reqSeq status resultHash data =>
+      (4, [cookie, reqSeq, status, resultHash, data.length])
+  | .ack cookie nextSeq => (5, [cookie, nextSeq])
+
+def exactView : Formal.RecoveryWAL.ExactParseOut →
+    Option (Nat × Nat × Nat × Nat × List Nat × Nat)
+  | .ok rec total =>
+      match exactPayloadView rec.payload with
+      | (kind, fields) =>
+          some (rec.seq, rec.epoch, rec.flags, kind, fields, total)
+  | .err _ => none
+
+def exactErrView : Formal.RecoveryWAL.ExactParseOut → Nat
+  | .ok _ _ => 0
+  | .err fault => exactFaultTag fault
+
+def reCrc (bs : List Nat) : List Nat :=
+  let crc := Formal.RecoveryWAL.crc32c
+    (bs.take 36 ++ [0, 0, 0, 0] ++ bs.drop 40)
+  bs.take 36 ++ Formal.RecoveryWAL.leBytes crc 4 ++ bs.drop 40
+
+#eval exactView (Formal.RecoveryWAL.parseRecordExact
+  (Formal.RecoveryWAL.encodeRecord 1 2 0 (.instance 3 4)))
+#eval exactView (Formal.RecoveryWAL.parseRecordExact
+  (Formal.RecoveryWAL.encodeRecord 7 0 0 (.admit 9 5 1 0 0xAB)))
+#eval exactView (Formal.RecoveryWAL.parseRecordExact
+  (Formal.RecoveryWAL.encodeRecord 7 0 0 (.effect 9 5 0xAB [1, 2, 3])))
+#eval exactView (Formal.RecoveryWAL.parseRecordExact
+  (Formal.RecoveryWAL.encodeRecord 7 0 0 (.result 9 5 0 0xAB [1, 2, 3])))
+#eval exactView (Formal.RecoveryWAL.parseRecordExact
+  (Formal.RecoveryWAL.encodeRecord 7 0 0 (.ack 9 5)))
+
+#eval exactErrView (Formal.RecoveryWAL.parseRecordExact
+  ((Formal.RecoveryWAL.encodeRecord 1 2 0 (.instance 3 4)).set 0 1))
+#eval exactErrView (Formal.RecoveryWAL.parseRecordExact
+  ((Formal.RecoveryWAL.encodeRecord 1 2 0 (.instance 3 4)).set 4 9))
+#eval exactErrView (Formal.RecoveryWAL.parseRecordExact
+  ((Formal.RecoveryWAL.encodeRecord 1 2 0 (.instance 3 4)).set 6 9))
+#eval exactErrView (Formal.RecoveryWAL.parseRecordExact
+  ((Formal.RecoveryWAL.encodeRecord 1 2 0 (.instance 3 4)).set 7 2))
+#eval exactErrView (Formal.RecoveryWAL.parseRecordExact
+  (((Formal.RecoveryWAL.encodeRecord 1 2 0 (.instance 3 4)).set 8 21).set 9 16))
+#eval exactErrView (Formal.RecoveryWAL.parseRecordExact
+  ((Formal.RecoveryWAL.encodeRecord 1 2 0 (.instance 3 4)).set 36 0))
+#eval exactErrView (Formal.RecoveryWAL.parseRecordExact
+  ((Formal.RecoveryWAL.encodeRecord 1 2 0 (.instance 3 4)).take 39))
+#eval exactErrView (Formal.RecoveryWAL.parseRecordExact
+  ((Formal.RecoveryWAL.encodeRecord 1 2 0 (.instance 3 4)).set 8 60))
+
+#eval exactErrView (Formal.RecoveryWAL.parseRecordExact
+  (reCrc ((Formal.RecoveryWAL.encodeRecord 7 0 0 (.instance 3 4)).set 28 1)))
+#eval exactErrView (Formal.RecoveryWAL.parseRecordExact
+  (reCrc ((Formal.RecoveryWAL.encodeRecord 7 0 0 (.instance 3 4)).set 6 2)))
+#eval exactErrView (Formal.RecoveryWAL.parseRecordExact
+  (reCrc ((((Formal.RecoveryWAL.encodeRecord 7 0 0 (.effect 9 5 0xAB [1, 2, 3])).set 48 1).set 49 16))))
+#eval exactErrView (Formal.RecoveryWAL.parseRecordExact
+  (reCrc (((Formal.RecoveryWAL.encodeRecord 7 0 0 (.result 9 5 0 0xAB [1, 2, 3])).set 56 0))))
+#eval exactErrView (Formal.RecoveryWAL.parseRecordExact
+  (reCrc (((Formal.RecoveryWAL.encodeRecord 7 0 0 (.ack 9 5)).set 40 0))))

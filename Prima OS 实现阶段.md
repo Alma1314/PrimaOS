@@ -35,6 +35,14 @@ updated: 2026-12-08
 
 ## 证据索引
 
+2026-12-17 [DG-5 WAL Lean 波次37：精确记录字段解码与错误分类](docs/superpowers/reports/2026-12-17-lean-wal-wave37.md)：
+`DecodeFault`/`DecodedRecord`/`parseRecordExact` 建模 `parse_record` 的字段提取与
+精确错误优先级（badMagic/badVersion/badKind/badHeader/tooLarge/incomplete/checksum），
+五种负载编码精确往返并与旧 `parseRecord` 对齐。定理 760 → 808（+48）；审计 808
+条：39 无、390 仅 `propext`、379 `propext`+`Quot.sound`，`Classical.choice`/
+`sorryAx`/native 0，`sorry` 0；错误 tag badMagic 2…checksum 7、形状错误 5。
+未改 Rust，DG-5 不关闭、7-G 不勾选。
+
 2026-12-17 [DG-5 WAL Lean 波次36：请求表精确重建与确认水位恢复模型](docs/superpowers/reports/2026-12-17-lean-wal-wave36.md)：
 `applyRqRecord`/`recordRqAck`/`retireAux`/`restoreModel` 建模 `requests.rs`
 记录级恢复的精确错误分类、16 项请求表满、Result flags/代次覆盖与确认水位

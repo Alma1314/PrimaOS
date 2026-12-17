@@ -13466,5 +13466,784 @@ theorem restoreModel_closed_unknown_flag :
   decide
 
 
+/-! ## Wave 37: exact field decoding and error classification -/
+
+inductive DecodeFault
+  | incomplete
+  | badMagic
+  | badVersion
+  | badKind
+  | badHeader
+  | tooLarge
+  | checksum
+  deriving Repr, DecidableEq
+
+structure DecodedRecord where
+  seq : Nat
+  epoch : Nat
+  flags : Nat
+  payload : RecPayload
+  deriving Repr, DecidableEq
+
+inductive ExactParseOut
+  | ok (rec : DecodedRecord) (total : Nat)
+  | err (fault : DecodeFault)
+  deriving Repr, DecidableEq
+
+def decodeRecordPayload (bs : List Nat) (kind plen : Nat) : Option RecPayload :=
+  let body := bs.drop recordHeaderBytes
+  if kind = 1 then
+    if plen = 12 ∧ readU64 bs 28 = 0 then
+      some (.instance (readU32 body 0) (readU64 body 4))
+    else none
+  else if kind = 2 then
+    if plen = 16 then
+      some (.admit (readU64 bs 28) (readU64 body 0)
+        (readU16 body 8) (readU16 body 10) (readU32 body 12))
+    else none
+  else if kind = 3 then
+    if 16 ≤ plen ∧ readU32 body 8 ≤ maxDataBytes ∧
+        16 + readU32 body 8 = plen then
+      some (.effect (readU64 bs 28) (readU64 body 0)
+        (readU32 body 12) (body.drop 16))
+    else none
+  else if kind = 4 then
+    if 20 ≤ plen ∧ readU32 body 16 ≤ maxDataBytes ∧
+        20 + readU32 body 16 = plen then
+      some (.result (readU64 bs 28) (readU64 body 0) (readU32 body 8)
+        (readU32 body 12) (body.drop 20))
+    else none
+  else if kind = 5 then
+    if plen = 8 ∧ readU64 bs 28 ≠ 0 ∧ readU64 body 0 ≠ 0 then
+      some (.ack (readU64 bs 28) (readU64 body 0))
+    else none
+  else none
+
+def parseRecordExact (bs : List Nat) : ExactParseOut :=
+  if bs.length < recordHeaderBytes then .err .incomplete
+  else if readU32 bs 0 ≠ recordMagic then .err .badMagic
+  else if readU16 bs 4 ≠ walVersion then .err .badVersion
+  else
+    let kind := byteAt bs 6
+    if kind < 1 ∨ 5 < kind then .err .badKind
+    else
+      let flags := byteAt bs 7
+      if 1 < flags then .err .badHeader
+      else
+        let plen := readU32 bs 8
+        if maxPayloadBytes < plen then .err .tooLarge
+        else
+          let total := recordHeaderBytes + plen
+          if bs.length < total then .err .incomplete
+          else if recordCrcOk (bs.take total) ≠ true then .err .checksum
+          else
+            match decodeRecordPayload bs kind plen with
+            | some payload =>
+                .ok { seq := readU64 bs 12, epoch := readU32 bs 20,
+                      flags := flags, payload := payload } total
+            | none => .err .badHeader
+
+def decodeRecordExact (bs : List Nat) : Option (DecodedRecord × Nat) :=
+  match parseRecordExact bs with
+  | .ok rec total => some (rec, total)
+  | .err _ => none
+
+-- Field-width read-backs for payload bodies.
+
+theorem readU16_leBytes2 (v : Nat) (rest : List Nat) :
+    readU16 (leBytes v 2 ++ rest) 0 = v % 65536 := by
+  unfold readU16
+  rw [byteAt_append_left _ _ 0 (by simp [leBytes]),
+      byteAt_append_left _ _ 1 (by simp [leBytes]),
+      byteAt_leBytes _ _ 0 (by decide), byteAt_leBytes _ _ 1 (by decide)]
+  simp only [Nat.reducePow]
+  rw [Nat.div_one, mod_expand2]
+
+theorem readU64_leBytes8 (v : Nat) :
+    readU64 (leBytes v 8) 0 = v % 18446744073709551616 := by
+  simp [leBytes, readU64, readU32, byteAt, List.getD_eq_getElem?_getD]
+  have h1 := Nat.div_add_mod v 256
+  have h2 := Nat.div_add_mod (v / 256) 256
+  have h3 := Nat.div_add_mod (v / 256 / 256) 256
+  have h4 := Nat.div_add_mod (v / 256 / 256 / 256) 256
+  have h5 := Nat.div_add_mod (v / 256 / 256 / 256 / 256) 256
+  have h6 := Nat.div_add_mod (v / 256 / 256 / 256 / 256 / 256) 256
+  have h7 := Nat.div_add_mod (v / 256 / 256 / 256 / 256 / 256 / 256) 256
+  have h8 := Nat.div_add_mod (v / 256 / 256 / 256 / 256 / 256 / 256 / 256) 256
+  have h9 := Nat.div_add_mod
+    (v / 256 / 256 / 256 / 256 / 256 / 256 / 256 / 256) 256
+  omega
+
+theorem readU32_body_instance (previousEpoch nextSeq : Nat) :
+    readU32 (bodyBytes (.instance previousEpoch nextSeq)) 0
+      = previousEpoch % 4294967296 := by
+  unfold bodyBytes
+  exact readU32_leBytes4 previousEpoch (leBytes nextSeq 8)
+
+theorem readU64_body_instance (previousEpoch nextSeq : Nat) :
+    readU64 (bodyBytes (.instance previousEpoch nextSeq)) 4
+      = nextSeq % 18446744073709551616 := by
+  unfold bodyBytes
+  rw [readU64_append_right _ _ 4 (by rw [leBytes_length]; omega)]
+  rw [leBytes_length, Nat.sub_self]
+  exact readU64_leBytes8 nextSeq
+
+theorem readU64_body_admit_0 (cookie reqSeq op flags16 argHash : Nat) :
+    readU64 (bodyBytes (.admit cookie reqSeq op flags16 argHash)) 0
+      = reqSeq % 18446744073709551616 := by
+  unfold bodyBytes
+  rw [readU64_append_left _ _ 0 (by rw [leBytes_length]; omega)]
+  exact readU64_leBytes8 reqSeq
+
+theorem readU16_body_admit_8 (cookie reqSeq op flags16 argHash : Nat) :
+    readU16 (bodyBytes (.admit cookie reqSeq op flags16 argHash)) 8
+      = op % 65536 := by
+  unfold bodyBytes
+  rw [readU16_append_right _ _ 8 (by rw [leBytes_length]; omega)]
+  rw [leBytes_length, Nat.sub_self]
+  exact readU16_leBytes2 op (leBytes flags16 2 ++ leBytes argHash 4)
+
+theorem readU16_body_admit_10 (cookie reqSeq op flags16 argHash : Nat) :
+    readU16 (bodyBytes (.admit cookie reqSeq op flags16 argHash)) 10
+      = flags16 % 65536 := by
+  unfold bodyBytes
+  rw [readU16_append_right _ _ 10 (by rw [leBytes_length]; omega)]
+  rw [leBytes_length]
+  rw [readU16_append_right _ _ 2 (by rw [leBytes_length]; omega)]
+  rw [leBytes_length, Nat.sub_self]
+  exact readU16_leBytes2 flags16 (leBytes argHash 4)
+
+theorem readU32_body_admit_12 (cookie reqSeq op flags16 argHash : Nat) :
+    readU32 (bodyBytes (.admit cookie reqSeq op flags16 argHash)) 12
+      = argHash % 4294967296 := by
+  unfold bodyBytes
+  rw [readU32_append_right _ _ 12 (by rw [leBytes_length]; omega)]
+  rw [leBytes_length]
+  rw [readU32_append_right _ _ 4 (by rw [leBytes_length]; omega)]
+  rw [leBytes_length]
+  rw [readU32_append_right _ _ 2 (by rw [leBytes_length]; omega)]
+  rw [leBytes_length, Nat.sub_self]
+  exact readU32_leBytes4 argHash []
+
+theorem readU64_body_effect_0 (cookie reqSeq effectHash : Nat) (data : List Nat) :
+    readU64 (bodyBytes (.effect cookie reqSeq effectHash data)) 0
+      = reqSeq % 18446744073709551616 := by
+  unfold bodyBytes
+  rw [readU64_append_left _ _ 0 (by rw [leBytes_length]; omega)]
+  exact readU64_leBytes8 reqSeq
+
+theorem readU32_body_effect_12 (cookie reqSeq effectHash : Nat) (data : List Nat) :
+    readU32 (bodyBytes (.effect cookie reqSeq effectHash data)) 12
+      = effectHash % 4294967296 := by
+  unfold bodyBytes
+  rw [readU32_append_right _ _ 12 (by rw [leBytes_length]; omega)]
+  rw [leBytes_length]
+  rw [readU32_append_right _ _ 4 (by rw [leBytes_length]; omega)]
+  rw [leBytes_length, Nat.sub_self]
+  exact readU32_leBytes4 effectHash data
+
+theorem drop16_body_effect (cookie reqSeq effectHash : Nat) (data : List Nat) :
+    (bodyBytes (.effect cookie reqSeq effectHash data)).drop 16 = data := by
+  simp only [bodyBytes]
+  rw [show leBytes reqSeq 8 ++ (leBytes data.length 4 ++ (leBytes effectHash 4 ++ data))
+      = (leBytes reqSeq 8 ++ leBytes data.length 4 ++ leBytes effectHash 4) ++ data by
+        simp [List.append_assoc]]
+  rw [List.drop_append_of_le_length (by simp [leBytes])]
+  rw [List.drop_eq_nil_of_le (as := leBytes reqSeq 8 ++ leBytes data.length 4
+      ++ leBytes effectHash 4) (i := 16) (by simp [leBytes])]
+  simp
+
+theorem readU64_body_result_0 (cookie reqSeq status resultHash : Nat)
+    (data : List Nat) :
+    readU64 (bodyBytes (.result cookie reqSeq status resultHash data)) 0
+      = reqSeq % 18446744073709551616 := by
+  unfold bodyBytes
+  rw [readU64_append_left _ _ 0 (by rw [leBytes_length]; omega)]
+  exact readU64_leBytes8 reqSeq
+
+theorem readU32_body_result_8 (cookie reqSeq status resultHash : Nat)
+    (data : List Nat) :
+    readU32 (bodyBytes (.result cookie reqSeq status resultHash data)) 8
+      = status % 4294967296 := by
+  unfold bodyBytes
+  rw [readU32_append_right _ _ 8 (by rw [leBytes_length]; omega)]
+  rw [leBytes_length, Nat.sub_self]
+  exact readU32_leBytes4 status (leBytes resultHash 4 ++ (leBytes data.length 4 ++ data))
+
+theorem readU32_body_result_12 (cookie reqSeq status resultHash : Nat)
+    (data : List Nat) :
+    readU32 (bodyBytes (.result cookie reqSeq status resultHash data)) 12
+      = resultHash % 4294967296 := by
+  unfold bodyBytes
+  rw [readU32_append_right _ _ 12 (by rw [leBytes_length]; omega)]
+  rw [leBytes_length]
+  rw [readU32_append_right _ _ 4 (by rw [leBytes_length]; omega)]
+  rw [leBytes_length, Nat.sub_self]
+  exact readU32_leBytes4 resultHash (leBytes data.length 4 ++ data)
+
+theorem drop20_body_result (cookie reqSeq status resultHash : Nat)
+    (data : List Nat) :
+    (bodyBytes (.result cookie reqSeq status resultHash data)).drop 20 = data := by
+  simp only [bodyBytes]
+  rw [show leBytes reqSeq 8 ++ (leBytes status 4 ++ (leBytes resultHash 4 ++
+        (leBytes data.length 4 ++ data)))
+      = (leBytes reqSeq 8 ++ leBytes status 4 ++ leBytes resultHash 4
+          ++ leBytes data.length 4) ++ data by
+        simp [List.append_assoc]]
+  rw [List.drop_append_of_le_length (by simp [leBytes])]
+  rw [List.drop_eq_nil_of_le (as := leBytes reqSeq 8 ++ leBytes status 4
+      ++ leBytes resultHash 4 ++ leBytes data.length 4) (i := 20) (by simp [leBytes])]
+  simp
+
+theorem decodeRecordPayload_encode_instance (seq epoch flags previousEpoch nextSeq : Nat)
+    (hprev : previousEpoch < 2 ^ 32) (hnext : nextSeq < 2 ^ 64) :
+    decodeRecordPayload (encodeRecord seq epoch flags (.instance previousEpoch nextSeq))
+      (kindByte (.instance previousEpoch nextSeq))
+      (payloadLen (.instance previousEpoch nextSeq))
+      = some (.instance previousEpoch nextSeq) := by
+  unfold decodeRecordPayload recordHeaderBytes
+  dsimp only [kindByte, payloadLen]
+  rw [readU64_enc_28, encode_drop40]
+  rw [show clientCookie (.instance previousEpoch nextSeq) = 0 from rfl]
+  rw [readU32_body_instance, Nat.mod_eq_of_lt hprev,
+      readU64_body_instance, Nat.mod_eq_of_lt hnext]
+  simp
+
+theorem decodeRecordPayload_encode_admit (seq epoch flags cookie reqSeq op flags16 argHash : Nat)
+    (hcookie : cookie < 2 ^ 64) (hreq : reqSeq < 2 ^ 64)
+    (hop : op < 2 ^ 16) (hflags16 : flags16 < 2 ^ 16)
+    (harg : argHash < 2 ^ 32) :
+    decodeRecordPayload (encodeRecord seq epoch flags
+        (.admit cookie reqSeq op flags16 argHash))
+      (kindByte (.admit cookie reqSeq op flags16 argHash))
+      (payloadLen (.admit cookie reqSeq op flags16 argHash))
+      = some (.admit cookie reqSeq op flags16 argHash) := by
+  unfold decodeRecordPayload recordHeaderBytes
+  dsimp only [kindByte, payloadLen]
+  rw [readU64_enc_28, encode_drop40]
+  rw [show clientCookie (.admit cookie reqSeq op flags16 argHash) = cookie from rfl]
+  rw [Nat.mod_eq_of_lt hcookie]
+  rw [readU64_body_admit_0, Nat.mod_eq_of_lt hreq,
+      readU16_body_admit_8, Nat.mod_eq_of_lt hop,
+      readU16_body_admit_10, Nat.mod_eq_of_lt hflags16,
+      readU32_body_admit_12, Nat.mod_eq_of_lt harg]
+  simp
+
+theorem decodeRecordPayload_encode_effect (seq epoch flags cookie reqSeq effectHash : Nat)
+    (data : List Nat) (hcookie : cookie < 2 ^ 64) (hreq : reqSeq < 2 ^ 64)
+    (heffect : effectHash < 2 ^ 32)
+    (hlen : data.length ≤ maxDataBytes) :
+    decodeRecordPayload (encodeRecord seq epoch flags
+        (.effect cookie reqSeq effectHash data))
+      (kindByte (.effect cookie reqSeq effectHash data))
+      (payloadLen (.effect cookie reqSeq effectHash data))
+      = some (.effect cookie reqSeq effectHash data) := by
+  have hdata32 : data.length < 2 ^ 32 := by
+    have h := hlen; simp [maxDataBytes] at h; omega
+  unfold decodeRecordPayload recordHeaderBytes
+  dsimp only [kindByte, payloadLen]
+  rw [readU64_enc_28, encode_drop40]
+  rw [show clientCookie (.effect cookie reqSeq effectHash data) = cookie from rfl]
+  rw [Nat.mod_eq_of_lt hcookie]
+  rw [readU64_body_effect_0, Nat.mod_eq_of_lt hreq,
+      readU32_body_effect_12, Nat.mod_eq_of_lt heffect,
+      readU32_body_effect, Nat.mod_eq_of_lt hdata32,
+      drop16_body_effect]
+  simp [hlen]
+
+theorem decodeRecordPayload_encode_result (seq epoch flags cookie reqSeq status resultHash : Nat)
+    (data : List Nat) (hcookie : cookie < 2 ^ 64) (hreq : reqSeq < 2 ^ 64)
+    (hstatus : status < 2 ^ 32) (hresult : resultHash < 2 ^ 32)
+    (hlen : data.length ≤ maxDataBytes) :
+    decodeRecordPayload (encodeRecord seq epoch flags
+        (.result cookie reqSeq status resultHash data))
+      (kindByte (.result cookie reqSeq status resultHash data))
+      (payloadLen (.result cookie reqSeq status resultHash data))
+      = some (.result cookie reqSeq status resultHash data) := by
+  have hdata32 : data.length < 2 ^ 32 := by
+    have h := hlen; simp [maxDataBytes] at h; omega
+  unfold decodeRecordPayload recordHeaderBytes
+  dsimp only [kindByte, payloadLen]
+  rw [readU64_enc_28, encode_drop40]
+  rw [show clientCookie (.result cookie reqSeq status resultHash data) = cookie from rfl]
+  rw [Nat.mod_eq_of_lt hcookie]
+  rw [readU64_body_result_0, Nat.mod_eq_of_lt hreq,
+      readU32_body_result_8, Nat.mod_eq_of_lt hstatus,
+      readU32_body_result_12, Nat.mod_eq_of_lt hresult,
+      readU32_body_result, Nat.mod_eq_of_lt hdata32,
+      drop20_body_result]
+  simp [hlen]
+
+theorem decodeRecordPayload_encode_ack (seq epoch flags cookie nextSeq : Nat)
+    (hcookie : cookie < 2 ^ 64) (hnext : nextSeq < 2 ^ 64)
+    (hcnon : cookie ≠ 0) (hnnon : nextSeq ≠ 0) :
+    decodeRecordPayload (encodeRecord seq epoch flags (.ack cookie nextSeq))
+      (kindByte (.ack cookie nextSeq))
+      (payloadLen (.ack cookie nextSeq))
+      = some (.ack cookie nextSeq) := by
+  unfold decodeRecordPayload recordHeaderBytes
+  dsimp only [kindByte, payloadLen]
+  rw [readU64_enc_28, encode_drop40]
+  rw [show clientCookie (.ack cookie nextSeq) = cookie from rfl]
+  rw [Nat.mod_eq_of_lt hcookie]
+  rw [readU64_body_ack, Nat.mod_eq_of_lt hnext]
+  simp [hcnon, hnnon]
+
+theorem parseRecordExact_encode (seq epoch flags : Nat) (p : RecPayload)
+    (hflags : flags ≤ 1) (hseq : seq < 2 ^ 64) (hepoch : epoch < 2 ^ 32)
+    (hpl32 : payloadLen p < 2 ^ 32) (hmax : payloadLen p ≤ maxPayloadBytes)
+    (hd : ∀ b ∈ dataOf p, b < 256)
+    (hdecode : decodeRecordPayload (encodeRecord seq epoch flags p)
+      (kindByte p) (payloadLen p) = some p) :
+    parseRecordExact (encodeRecord seq epoch flags p)
+      = .ok { seq := seq, epoch := epoch, flags := flags, payload := p }
+          (40 + payloadLen p) := by
+  have hlen := encode_length seq epoch flags p
+  have hmagic := readU32_enc_0 seq epoch flags p
+  have hver := readU16_enc_4 seq epoch flags p
+  have hkind := byteAt_enc_6 seq epoch flags p
+  have hflagsB := byteAt_enc_7 seq epoch flags p
+  have hr8 : readU32 (encodeRecord seq epoch flags p) 8 = payloadLen p := by
+    rw [readU32_enc_8, Nat.mod_eq_of_lt hpl32]
+  have hseqread : readU64 (encodeRecord seq epoch flags p) 12 = seq := by
+    rw [readU64_enc_12, Nat.mod_eq_of_lt hseq]
+  have hepochread : readU32 (encodeRecord seq epoch flags p) 20 = epoch := by
+    rw [readU32_enc_20, Nat.mod_eq_of_lt hepoch]
+  have htake : (encodeRecord seq epoch flags p).take
+        (recordHeaderBytes + readU32 (encodeRecord seq epoch flags p) 8)
+      = encodeRecord seq epoch flags p := by
+    unfold recordHeaderBytes
+    rw [hr8, ← hlen, List.take_length]
+  have hcrc : recordCrcOk ((encodeRecord seq epoch flags p).take
+        (recordHeaderBytes + readU32 (encodeRecord seq epoch flags p) 8)) = true := by
+    rw [htake]
+    exact recordCrcOk_encode seq epoch flags p (kindByte_lt p) (by omega) hd
+  unfold parseRecordExact
+  dsimp only
+  rw [ite_eq_right (by unfold recordHeaderBytes; rw [hlen]; omega)]
+  rw [ite_eq_right (by rw [hmagic]; simp)]
+  rw [ite_eq_right (by rw [hver]; simp)]
+  rw [ite_eq_right (by
+    rw [hkind]
+    rintro (h | h)
+    · have := kindByte_ge_one p; omega
+    · have := kindByte_le_five p; omega)]
+  rw [ite_eq_right (by rw [hflagsB]; omega)]
+  rw [ite_eq_right (by rw [hr8]; omega)]
+  rw [ite_eq_right (by rw [hlen, hr8]; unfold recordHeaderBytes; omega)]
+  rw [ite_eq_right (by rw [hcrc]; simp)]
+  rw [hkind, hr8, hdecode, hseqread, hepochread, hflagsB]
+  unfold recordHeaderBytes
+  rfl
+
+theorem parseRecordExact_encode_instance (seq epoch flags previousEpoch nextSeq : Nat)
+    (hflags : flags ≤ 1) (hseq : seq < 2 ^ 64) (hepoch : epoch < 2 ^ 32)
+    (hprev : previousEpoch < 2 ^ 32) (hnext : nextSeq < 2 ^ 64) :
+    parseRecordExact (encodeRecord seq epoch flags (.instance previousEpoch nextSeq))
+      = .ok { seq := seq, epoch := epoch, flags := flags,
+              payload := .instance previousEpoch nextSeq } (40 + 12) :=
+  parseRecordExact_encode seq epoch flags (.instance previousEpoch nextSeq)
+    hflags hseq hepoch (by simp [payloadLen])
+    (by simp [payloadLen, maxPayloadBytes])
+    (by intro b hb; simp [dataOf] at hb)
+    (decodeRecordPayload_encode_instance seq epoch flags previousEpoch nextSeq hprev hnext)
+
+theorem parseRecordExact_encode_admit
+    (seq epoch flags cookie reqSeq op flags16 argHash : Nat)
+    (hflags : flags ≤ 1) (hseq : seq < 2 ^ 64) (hepoch : epoch < 2 ^ 32)
+    (hcookie : cookie < 2 ^ 64) (hreq : reqSeq < 2 ^ 64)
+    (hop : op < 2 ^ 16) (hflags16 : flags16 < 2 ^ 16)
+    (harg : argHash < 2 ^ 32) :
+    parseRecordExact (encodeRecord seq epoch flags
+        (.admit cookie reqSeq op flags16 argHash))
+      = .ok { seq := seq, epoch := epoch, flags := flags,
+              payload := .admit cookie reqSeq op flags16 argHash } (40 + 16) :=
+  parseRecordExact_encode seq epoch flags (.admit cookie reqSeq op flags16 argHash)
+    hflags hseq hepoch (by simp [payloadLen])
+    (by simp [payloadLen, maxPayloadBytes])
+    (by intro b hb; simp [dataOf] at hb)
+    (decodeRecordPayload_encode_admit seq epoch flags cookie reqSeq op flags16 argHash
+      hcookie hreq hop hflags16 harg)
+
+theorem parseRecordExact_encode_effect
+    (seq epoch flags cookie reqSeq effectHash : Nat) (data : List Nat)
+    (hflags : flags ≤ 1) (hseq : seq < 2 ^ 64) (hepoch : epoch < 2 ^ 32)
+    (hcookie : cookie < 2 ^ 64) (hreq : reqSeq < 2 ^ 64)
+    (heffect : effectHash < 2 ^ 32)
+    (hlen : data.length ≤ maxDataBytes) (hd : ∀ b ∈ data, b < 256) :
+    parseRecordExact (encodeRecord seq epoch flags
+        (.effect cookie reqSeq effectHash data))
+      = .ok { seq := seq, epoch := epoch, flags := flags,
+              payload := .effect cookie reqSeq effectHash data }
+          (40 + (16 + data.length)) :=
+  parseRecordExact_encode seq epoch flags (.effect cookie reqSeq effectHash data)
+    hflags hseq hepoch
+    (by have h := hlen; simp [payloadLen, maxDataBytes] at h ⊢; omega)
+    (by have h := hlen; simp [payloadLen, maxDataBytes, maxPayloadBytes] at h ⊢; omega)
+    (by simpa [dataOf] using hd)
+    (decodeRecordPayload_encode_effect seq epoch flags cookie reqSeq effectHash data
+      hcookie hreq heffect hlen)
+
+theorem parseRecordExact_encode_result
+    (seq epoch flags cookie reqSeq status resultHash : Nat) (data : List Nat)
+    (hflags : flags ≤ 1) (hseq : seq < 2 ^ 64) (hepoch : epoch < 2 ^ 32)
+    (hcookie : cookie < 2 ^ 64) (hreq : reqSeq < 2 ^ 64)
+    (hstatus : status < 2 ^ 32) (hresult : resultHash < 2 ^ 32)
+    (hlen : data.length ≤ maxDataBytes) (hd : ∀ b ∈ data, b < 256) :
+    parseRecordExact (encodeRecord seq epoch flags
+        (.result cookie reqSeq status resultHash data))
+      = .ok { seq := seq, epoch := epoch, flags := flags,
+              payload := .result cookie reqSeq status resultHash data }
+          (40 + (20 + data.length)) :=
+  parseRecordExact_encode seq epoch flags (.result cookie reqSeq status resultHash data)
+    hflags hseq hepoch
+    (by have h := hlen; simp [payloadLen, maxDataBytes] at h ⊢; omega)
+    (by have h := hlen; simp [payloadLen, maxDataBytes, maxPayloadBytes] at h ⊢; omega)
+    (by simpa [dataOf] using hd)
+    (decodeRecordPayload_encode_result seq epoch flags cookie reqSeq status resultHash data
+      hcookie hreq hstatus hresult hlen)
+
+theorem parseRecordExact_encode_ack (seq epoch flags cookie nextSeq : Nat)
+    (hflags : flags ≤ 1) (hseq : seq < 2 ^ 64) (hepoch : epoch < 2 ^ 32)
+    (hcookie : cookie < 2 ^ 64) (hnext : nextSeq < 2 ^ 64)
+    (hcnon : cookie ≠ 0) (hnnon : nextSeq ≠ 0) :
+    parseRecordExact (encodeRecord seq epoch flags (.ack cookie nextSeq))
+      = .ok { seq := seq, epoch := epoch, flags := flags,
+              payload := .ack cookie nextSeq } (40 + 8) :=
+  parseRecordExact_encode seq epoch flags (.ack cookie nextSeq)
+    hflags hseq hepoch (by simp [payloadLen])
+    (by simp [payloadLen, maxPayloadBytes])
+    (by intro b hb; simp [dataOf] at hb)
+    (decodeRecordPayload_encode_ack seq epoch flags cookie nextSeq
+      hcookie hnext hcnon hnnon)
+
+
+theorem parseRecordExact_ok_bounds {bs : List Nat} {r : DecodedRecord} {total : Nat}
+    (h : parseRecordExact bs = .ok r total) :
+    recordHeaderBytes ≤ total ∧ total ≤ bs.length := by
+  unfold parseRecordExact at h
+  dsimp only at h
+  by_cases h1 : bs.length < recordHeaderBytes
+  · rw [ite_eq_left h1] at h; cases h
+  rw [ite_eq_right h1] at h
+  by_cases h2 : readU32 bs 0 ≠ recordMagic
+  · rw [ite_eq_left h2] at h; cases h
+  rw [ite_eq_right h2] at h
+  by_cases h3 : readU16 bs 4 ≠ walVersion
+  · rw [ite_eq_left h3] at h; cases h
+  rw [ite_eq_right h3] at h
+  by_cases h4 : byteAt bs 6 < 1 ∨ 5 < byteAt bs 6
+  · rw [ite_eq_left h4] at h; cases h
+  rw [ite_eq_right h4] at h
+  by_cases h5 : 1 < byteAt bs 7
+  · rw [ite_eq_left h5] at h; cases h
+  rw [ite_eq_right h5] at h
+  by_cases h6 : maxPayloadBytes < readU32 bs 8
+  · rw [ite_eq_left h6] at h; cases h
+  rw [ite_eq_right h6] at h
+  by_cases h7 : bs.length < recordHeaderBytes + readU32 bs 8
+  · rw [ite_eq_left h7] at h; cases h
+  rw [ite_eq_right h7] at h
+  by_cases h8 : recordCrcOk (bs.take (recordHeaderBytes + readU32 bs 8)) ≠ true
+  · rw [ite_eq_left h8] at h; cases h
+  rw [ite_eq_right h8] at h
+  cases hdec : decodeRecordPayload bs (byteAt bs 6) (readU32 bs 8) with
+  | none =>
+      rw [hdec] at h
+      cases h
+  | some payload =>
+      rw [hdec] at h
+      injection h with hrec htot
+      rw [← htot]
+      constructor <;> omega
+
+theorem parseRecordExact_encode_matches_parseRecord
+    (seq epoch flags : Nat) (p : RecPayload)
+    (hflags : flags ≤ 1) (hseq : seq < 2 ^ 64) (hepoch : epoch < 2 ^ 32)
+    (hpl32 : payloadLen p < 2 ^ 32) (hmax : payloadLen p ≤ maxPayloadBytes)
+    (hd : ∀ b ∈ dataOf p, b < 256)
+    (hdecode : decodeRecordPayload (encodeRecord seq epoch flags p)
+      (kindByte p) (payloadLen p) = some p)
+    (hshape : shapeValid (encodeRecord seq epoch flags p) = true) :
+    parseRecordExact (encodeRecord seq epoch flags p)
+      = .ok { seq := seq, epoch := epoch, flags := flags, payload := p }
+          (40 + payloadLen p) ∧
+    parseRecord recordCrcOk (encodeRecord seq epoch flags p)
+      = .ok (40 + payloadLen p) seq := by
+  constructor
+  · exact parseRecordExact_encode seq epoch flags p hflags hseq hepoch hpl32 hmax hd hdecode
+  · exact parseRecord_encode seq epoch flags p hflags hpl32 hmax
+      (kindByte_lt p) hd hseq hshape
+
+-- Early classification branches, each isolated behind the failing check.
+
+theorem parseRecordExact_incomplete_short (bs : List Nat)
+    (h : bs.length < recordHeaderBytes) :
+    parseRecordExact bs = .err .incomplete := by
+  simp [parseRecordExact, h]
+
+theorem parseRecordExact_badMagic (bs : List Nat)
+    (hshort : ¬ bs.length < recordHeaderBytes)
+    (hmagic : readU32 bs 0 ≠ recordMagic) :
+    parseRecordExact bs = .err .badMagic := by
+  simp [parseRecordExact, hshort, hmagic]
+
+theorem parseRecordExact_badVersion (bs : List Nat)
+    (hshort : ¬ bs.length < recordHeaderBytes)
+    (hmagic : readU32 bs 0 = recordMagic)
+    (hversion : readU16 bs 4 ≠ walVersion) :
+    parseRecordExact bs = .err .badVersion := by
+  simp [parseRecordExact, hshort, hmagic, hversion]
+
+theorem parseRecordExact_badKind (bs : List Nat)
+    (hshort : ¬ bs.length < recordHeaderBytes)
+    (hmagic : readU32 bs 0 = recordMagic)
+    (hversion : readU16 bs 4 = walVersion)
+    (hkind : byteAt bs 6 < 1 ∨ 5 < byteAt bs 6) :
+    parseRecordExact bs = .err .badKind := by
+  unfold parseRecordExact
+  dsimp only
+  rw [ite_eq_right hshort]
+  rw [ite_eq_right (by rw [hmagic]; simp)]
+  rw [ite_eq_right (by rw [hversion]; simp)]
+  rw [ite_eq_left hkind]
+
+theorem parseRecordExact_badFlags (bs : List Nat)
+    (hshort : ¬ bs.length < recordHeaderBytes)
+    (hmagic : readU32 bs 0 = recordMagic)
+    (hversion : readU16 bs 4 = walVersion)
+    (hk1 : ¬ byteAt bs 6 < 1) (hk5 : ¬ 5 < byteAt bs 6)
+    (hflags : 1 < byteAt bs 7) :
+    parseRecordExact bs = .err .badHeader := by
+  simp [parseRecordExact, hshort, hmagic, hversion, hk1, hk5, hflags]
+
+theorem parseRecordExact_tooLarge (bs : List Nat)
+    (hshort : ¬ bs.length < recordHeaderBytes)
+    (hmagic : readU32 bs 0 = recordMagic)
+    (hversion : readU16 bs 4 = walVersion)
+    (hk1 : ¬ byteAt bs 6 < 1) (hk5 : ¬ 5 < byteAt bs 6)
+    (hflags : ¬ 1 < byteAt bs 7)
+    (hplen : maxPayloadBytes < readU32 bs 8) :
+    parseRecordExact bs = .err .tooLarge := by
+  simp [parseRecordExact, hshort, hmagic, hversion, hk1, hk5, hflags, hplen]
+
+theorem parseRecordExact_incomplete_total (bs : List Nat)
+    (hshort : ¬ bs.length < recordHeaderBytes)
+    (hmagic : readU32 bs 0 = recordMagic)
+    (hversion : readU16 bs 4 = walVersion)
+    (hk1 : ¬ byteAt bs 6 < 1) (hk5 : ¬ 5 < byteAt bs 6)
+    (hflags : ¬ 1 < byteAt bs 7)
+    (hplenmax : ¬ maxPayloadBytes < readU32 bs 8)
+    (hlen : bs.length < recordHeaderBytes + readU32 bs 8) :
+    parseRecordExact bs = .err .incomplete := by
+  simp [parseRecordExact, hshort, hmagic, hversion, hk1, hk5, hflags, hplenmax, hlen]
+
+theorem parseRecordExact_checksum (bs : List Nat)
+    (hshort : ¬ bs.length < recordHeaderBytes)
+    (hmagic : readU32 bs 0 = recordMagic)
+    (hversion : readU16 bs 4 = walVersion)
+    (hk1 : ¬ byteAt bs 6 < 1) (hk5 : ¬ 5 < byteAt bs 6)
+    (hflags : ¬ 1 < byteAt bs 7)
+    (hplenmax : ¬ maxPayloadBytes < readU32 bs 8)
+    (hlen : ¬ bs.length < recordHeaderBytes + readU32 bs 8)
+    (hcrc : recordCrcOk (bs.take (recordHeaderBytes + readU32 bs 8)) ≠ true) :
+    parseRecordExact bs = .err .checksum := by
+  simp [parseRecordExact, hshort, hmagic, hversion, hk1, hk5, hflags,
+    hplenmax, hlen, hcrc]
+
+
+-- Shape (post-checksum) rejections, one per kind-specific failure.
+
+theorem parseRecordExact_badHeader_instance_len (bs : List Nat)
+    (hshort : ¬ bs.length < recordHeaderBytes)
+    (hmagic : readU32 bs 0 = recordMagic)
+    (hversion : readU16 bs 4 = walVersion)
+    (hkind : byteAt bs 6 = 1)
+    (hflags : ¬ 1 < byteAt bs 7)
+    (hplenmax : ¬ maxPayloadBytes < readU32 bs 8)
+    (hlen : ¬ bs.length < recordHeaderBytes + readU32 bs 8)
+    (hcrc : recordCrcOk (bs.take (recordHeaderBytes + readU32 bs 8)) = true)
+    (hplen : readU32 bs 8 ≠ 12) :
+    parseRecordExact bs = .err .badHeader := by
+  simp [parseRecordExact, decodeRecordPayload, hshort, hmagic, hversion,
+    hkind, hflags, hplenmax, hlen, hcrc, hplen]
+
+theorem parseRecordExact_badHeader_instance_cookie (bs : List Nat)
+    (hshort : ¬ bs.length < recordHeaderBytes)
+    (hmagic : readU32 bs 0 = recordMagic)
+    (hversion : readU16 bs 4 = walVersion)
+    (hkind : byteAt bs 6 = 1)
+    (hflags : ¬ 1 < byteAt bs 7)
+    (hplenmax : ¬ maxPayloadBytes < readU32 bs 8)
+    (hlen : ¬ bs.length < recordHeaderBytes + readU32 bs 8)
+    (hcrc : recordCrcOk (bs.take (recordHeaderBytes + readU32 bs 8)) = true)
+    (hplen : readU32 bs 8 = 12)
+    (hcookie : readU64 bs 28 ≠ 0) :
+    parseRecordExact bs = .err .badHeader := by
+  have hplenmax' : ¬ maxPayloadBytes < 12 := by simpa [hplen] using hplenmax
+  have hlen' : ¬ bs.length < recordHeaderBytes + 12 := by simpa [hplen] using hlen
+  have hcrc' : recordCrcOk (bs.take (recordHeaderBytes + 12)) = true := by
+    simpa [hplen] using hcrc
+  simp [parseRecordExact, decodeRecordPayload, hshort, hmagic, hversion,
+    hkind, hflags, hplenmax', hlen', hcrc', hplen, hcookie]
+
+theorem parseRecordExact_badHeader_admit_len (bs : List Nat)
+    (hshort : ¬ bs.length < recordHeaderBytes)
+    (hmagic : readU32 bs 0 = recordMagic)
+    (hversion : readU16 bs 4 = walVersion)
+    (hkind : byteAt bs 6 = 2)
+    (hflags : ¬ 1 < byteAt bs 7)
+    (hplenmax : ¬ maxPayloadBytes < readU32 bs 8)
+    (hlen : ¬ bs.length < recordHeaderBytes + readU32 bs 8)
+    (hcrc : recordCrcOk (bs.take (recordHeaderBytes + readU32 bs 8)) = true)
+    (hplen : readU32 bs 8 ≠ 16) :
+    parseRecordExact bs = .err .badHeader := by
+  simp [parseRecordExact, decodeRecordPayload, hshort, hmagic, hversion,
+    hkind, hflags, hplenmax, hlen, hcrc, hplen]
+
+theorem parseRecordExact_badHeader_effect_short (bs : List Nat)
+    (hshort : ¬ bs.length < recordHeaderBytes)
+    (hmagic : readU32 bs 0 = recordMagic)
+    (hversion : readU16 bs 4 = walVersion)
+    (hkind : byteAt bs 6 = 3)
+    (hflags : ¬ 1 < byteAt bs 7)
+    (hplenmax : ¬ maxPayloadBytes < readU32 bs 8)
+    (hlen : ¬ bs.length < recordHeaderBytes + readU32 bs 8)
+    (hcrc : recordCrcOk (bs.take (recordHeaderBytes + readU32 bs 8)) = true)
+    (hplen : ¬ 16 ≤ readU32 bs 8) :
+    parseRecordExact bs = .err .badHeader := by
+  simp [parseRecordExact, decodeRecordPayload, hshort, hmagic, hversion,
+    hkind, hflags, hplenmax, hlen, hcrc, hplen]
+
+theorem parseRecordExact_badHeader_effect_tooLarge (bs : List Nat)
+    (hshort : ¬ bs.length < recordHeaderBytes)
+    (hmagic : readU32 bs 0 = recordMagic)
+    (hversion : readU16 bs 4 = walVersion)
+    (hkind : byteAt bs 6 = 3)
+    (hflags : ¬ 1 < byteAt bs 7)
+    (hplenmax : ¬ maxPayloadBytes < readU32 bs 8)
+    (hlen : ¬ bs.length < recordHeaderBytes + readU32 bs 8)
+    (hcrc : recordCrcOk (bs.take (recordHeaderBytes + readU32 bs 8)) = true)
+    (hplen : 16 ≤ readU32 bs 8)
+    (hdata : ¬ readU32 (bs.drop recordHeaderBytes) 8 ≤ maxDataBytes) :
+    parseRecordExact bs = .err .badHeader := by
+  simp [parseRecordExact, decodeRecordPayload, hshort, hmagic, hversion,
+    hkind, hflags, hplenmax, hlen, hcrc, hplen, hdata]
+
+theorem parseRecordExact_badHeader_effect_len (bs : List Nat)
+    (hshort : ¬ bs.length < recordHeaderBytes)
+    (hmagic : readU32 bs 0 = recordMagic)
+    (hversion : readU16 bs 4 = walVersion)
+    (hkind : byteAt bs 6 = 3)
+    (hflags : ¬ 1 < byteAt bs 7)
+    (hplenmax : ¬ maxPayloadBytes < readU32 bs 8)
+    (hlen : ¬ bs.length < recordHeaderBytes + readU32 bs 8)
+    (hcrc : recordCrcOk (bs.take (recordHeaderBytes + readU32 bs 8)) = true)
+    (hplen : 16 ≤ readU32 bs 8)
+    (hdata : readU32 (bs.drop recordHeaderBytes) 8 ≤ maxDataBytes)
+    (hmis : 16 + readU32 (bs.drop recordHeaderBytes) 8 ≠ readU32 bs 8) :
+    parseRecordExact bs = .err .badHeader := by
+  simp [parseRecordExact, decodeRecordPayload, hshort, hmagic, hversion,
+    hkind, hflags, hplenmax, hlen, hcrc, hplen, hdata, hmis]
+
+theorem parseRecordExact_badHeader_result_short (bs : List Nat)
+    (hshort : ¬ bs.length < recordHeaderBytes)
+    (hmagic : readU32 bs 0 = recordMagic)
+    (hversion : readU16 bs 4 = walVersion)
+    (hkind : byteAt bs 6 = 4)
+    (hflags : ¬ 1 < byteAt bs 7)
+    (hplenmax : ¬ maxPayloadBytes < readU32 bs 8)
+    (hlen : ¬ bs.length < recordHeaderBytes + readU32 bs 8)
+    (hcrc : recordCrcOk (bs.take (recordHeaderBytes + readU32 bs 8)) = true)
+    (hplen : ¬ 20 ≤ readU32 bs 8) :
+    parseRecordExact bs = .err .badHeader := by
+  simp [parseRecordExact, decodeRecordPayload, hshort, hmagic, hversion,
+    hkind, hflags, hplenmax, hlen, hcrc, hplen]
+
+theorem parseRecordExact_badHeader_result_tooLarge (bs : List Nat)
+    (hshort : ¬ bs.length < recordHeaderBytes)
+    (hmagic : readU32 bs 0 = recordMagic)
+    (hversion : readU16 bs 4 = walVersion)
+    (hkind : byteAt bs 6 = 4)
+    (hflags : ¬ 1 < byteAt bs 7)
+    (hplenmax : ¬ maxPayloadBytes < readU32 bs 8)
+    (hlen : ¬ bs.length < recordHeaderBytes + readU32 bs 8)
+    (hcrc : recordCrcOk (bs.take (recordHeaderBytes + readU32 bs 8)) = true)
+    (hplen : 20 ≤ readU32 bs 8)
+    (hdata : ¬ readU32 (bs.drop recordHeaderBytes) 16 ≤ maxDataBytes) :
+    parseRecordExact bs = .err .badHeader := by
+  simp [parseRecordExact, decodeRecordPayload, hshort, hmagic, hversion,
+    hkind, hflags, hplenmax, hlen, hcrc, hplen, hdata]
+
+theorem parseRecordExact_badHeader_result_len (bs : List Nat)
+    (hshort : ¬ bs.length < recordHeaderBytes)
+    (hmagic : readU32 bs 0 = recordMagic)
+    (hversion : readU16 bs 4 = walVersion)
+    (hkind : byteAt bs 6 = 4)
+    (hflags : ¬ 1 < byteAt bs 7)
+    (hplenmax : ¬ maxPayloadBytes < readU32 bs 8)
+    (hlen : ¬ bs.length < recordHeaderBytes + readU32 bs 8)
+    (hcrc : recordCrcOk (bs.take (recordHeaderBytes + readU32 bs 8)) = true)
+    (hplen : 20 ≤ readU32 bs 8)
+    (hdata : readU32 (bs.drop recordHeaderBytes) 16 ≤ maxDataBytes)
+    (hmis : 20 + readU32 (bs.drop recordHeaderBytes) 16 ≠ readU32 bs 8) :
+    parseRecordExact bs = .err .badHeader := by
+  simp [parseRecordExact, decodeRecordPayload, hshort, hmagic, hversion,
+    hkind, hflags, hplenmax, hlen, hcrc, hplen, hdata, hmis]
+
+theorem parseRecordExact_badHeader_ack_len (bs : List Nat)
+    (hshort : ¬ bs.length < recordHeaderBytes)
+    (hmagic : readU32 bs 0 = recordMagic)
+    (hversion : readU16 bs 4 = walVersion)
+    (hkind : byteAt bs 6 = 5)
+    (hflags : ¬ 1 < byteAt bs 7)
+    (hplenmax : ¬ maxPayloadBytes < readU32 bs 8)
+    (hlen : ¬ bs.length < recordHeaderBytes + readU32 bs 8)
+    (hcrc : recordCrcOk (bs.take (recordHeaderBytes + readU32 bs 8)) = true)
+    (hplen : readU32 bs 8 ≠ 8) :
+    parseRecordExact bs = .err .badHeader := by
+  simp [parseRecordExact, decodeRecordPayload, hshort, hmagic, hversion,
+    hkind, hflags, hplenmax, hlen, hcrc, hplen]
+
+theorem parseRecordExact_badHeader_ack_cookie (bs : List Nat)
+    (hshort : ¬ bs.length < recordHeaderBytes)
+    (hmagic : readU32 bs 0 = recordMagic)
+    (hversion : readU16 bs 4 = walVersion)
+    (hkind : byteAt bs 6 = 5)
+    (hflags : ¬ 1 < byteAt bs 7)
+    (hplenmax : ¬ maxPayloadBytes < readU32 bs 8)
+    (hlen : ¬ bs.length < recordHeaderBytes + readU32 bs 8)
+    (hcrc : recordCrcOk (bs.take (recordHeaderBytes + readU32 bs 8)) = true)
+    (hplen : readU32 bs 8 = 8)
+    (hcookie : readU64 bs 28 = 0) :
+    parseRecordExact bs = .err .badHeader := by
+  have hplenmax' : ¬ maxPayloadBytes < 8 := by simpa [hplen] using hplenmax
+  have hlen' : ¬ bs.length < recordHeaderBytes + 8 := by simpa [hplen] using hlen
+  have hcrc' : recordCrcOk (bs.take (recordHeaderBytes + 8)) = true := by
+    simpa [hplen] using hcrc
+  simp [parseRecordExact, decodeRecordPayload, hshort, hmagic, hversion,
+    hkind, hflags, hplenmax', hlen', hcrc', hplen, hcookie]
+
+theorem parseRecordExact_badHeader_ack_seq (bs : List Nat)
+    (hshort : ¬ bs.length < recordHeaderBytes)
+    (hmagic : readU32 bs 0 = recordMagic)
+    (hversion : readU16 bs 4 = walVersion)
+    (hkind : byteAt bs 6 = 5)
+    (hflags : ¬ 1 < byteAt bs 7)
+    (hplenmax : ¬ maxPayloadBytes < readU32 bs 8)
+    (hlen : ¬ bs.length < recordHeaderBytes + readU32 bs 8)
+    (hcrc : recordCrcOk (bs.take (recordHeaderBytes + readU32 bs 8)) = true)
+    (hplen : readU32 bs 8 = 8)
+    (hcookie : readU64 bs 28 ≠ 0)
+    (hseq : readU64 (bs.drop recordHeaderBytes) 0 = 0) :
+    parseRecordExact bs = .err .badHeader := by
+  have hplenmax' : ¬ maxPayloadBytes < 8 := by simpa [hplen] using hplenmax
+  have hlen' : ¬ bs.length < recordHeaderBytes + 8 := by simpa [hplen] using hlen
+  have hcrc' : recordCrcOk (bs.take (recordHeaderBytes + 8)) = true := by
+    simpa [hplen] using hcrc
+  simp [parseRecordExact, decodeRecordPayload, hshort, hmagic, hversion,
+    hkind, hflags, hplenmax', hlen', hcrc', hplen, hcookie, hseq]
+
+
 end RecoveryWAL
 end Formal
