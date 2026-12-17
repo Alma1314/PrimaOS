@@ -3261,3 +3261,176 @@ def w44TornCreateBytes : List Nat :=
   w44TornCreateBytes)
 #eval w44LogView (Formal.RecoveryWAL.openLogFromBytesModel w44TornCreateBytes 0)
 #eval w44LogView (Formal.RecoveryWAL.attachLogFromBytesModel w44TornCreateBytes)
+
+
+/-! #### Wave 45 axiom audit -/
+
+#print axioms Formal.RecoveryWAL.restoreBytesAux_tail_stop
+#print axioms Formal.RecoveryWAL.restoreBytesAux_parse_err
+#print axioms Formal.RecoveryWAL.restoreBytesAux_badSequence
+#print axioms Formal.RecoveryWAL.restoreBytesAux_ok
+#print axioms Formal.RecoveryWAL.precedesAll_head_false
+#print axioms Formal.RecoveryWAL.restoreBytesAux_encodeMany
+#print axioms Formal.RecoveryWAL.restoreBytesModel_encodeMany_tailStop
+#print axioms Formal.RecoveryWAL.restoreBytesModel_encodeMany_scanErr
+#print axioms Formal.RecoveryWAL.restoreBytesModel_encode_badSequence
+#print axioms Formal.RecoveryWAL.restoreBytesModel_visitor_error_preempts_later_scan_error
+#print axioms Formal.RecoveryWAL.restoreBytesModel_dupConflict_preempts_tail
+#print axioms Formal.RecoveryWAL.restoreBytesModel_ackRegression_preempts_tail
+#print axioms Formal.RecoveryWAL.wave45AdmitRun_ge
+#print axioms Formal.RecoveryWAL.wave45AdmitRun_pw
+#print axioms Formal.RecoveryWAL.wave45AdmitRun_val
+#print axioms Formal.RecoveryWAL.restoreBytesModel_tableFull_preempts_tail
+#print axioms Formal.RecoveryWAL.restoreBytesModel_ackTableFull_preempts_tail
+#print axioms Formal.RecoveryWAL.restoreBytesModel_effectMissing_preempts_tail
+#print axioms Formal.RecoveryWAL.restoreStep_ack_zero_cookie
+#print axioms Formal.RecoveryWAL.restoreStep_ack_zero_seq
+#print axioms Formal.RecoveryWAL.restoreStep_ack_regress
+#print axioms Formal.RecoveryWAL.restoreBytesModel_shortTail_retires_complete
+#print axioms Formal.RecoveryWAL.restoreBytesModel_shortTail_unsettled_corrupt
+#print axioms Formal.RecoveryWAL.restoreBytesModel_attach_agrees
+#print axioms Formal.RecoveryWAL.queryBytesScanAux_ok
+#print axioms Formal.RecoveryWAL.queryBytesScanAux_tail_stop
+#print axioms Formal.RecoveryWAL.queryBytesScanAux_badSequence
+#print axioms Formal.RecoveryWAL.queryBytesScanAux_err
+#print axioms Formal.RecoveryWAL.queryBytesScanAux_encodeMany
+#print axioms Formal.RecoveryWAL.scanMatchList_eq_lastCompleteResult_or
+#print axioms Formal.RecoveryWAL.lastCompleteResultBytes_encodeMany_tailStop
+#print axioms Formal.RecoveryWAL.lastCompleteResultBytes_encodeMany_err
+#print axioms Formal.RecoveryWAL.queryLog_eq_queryBytesModel_canon
+#print axioms Formal.RecoveryWAL.lastCompleteResultBytes_selects_last_ignoring_unknown
+#print axioms Formal.RecoveryWAL.queryBytesModel_complete_missing_corrupt
+
+/-! ### Wave 45 executable anchors -/
+
+def w45RestoreView :
+    Except Formal.RecoveryWAL.RestoreByteFault
+      (Formal.RecoveryWAL.RqTable × Formal.RecoveryWAL.AckList × Nat) →
+      List Nat
+  | .ok (t, acks, prev) =>
+      [1, prev, t.length, acks.length] ++
+        (t.flatMap w44EntryView) ++
+        (acks.flatMap fun p => [p.1, p.2])
+  | .error (.request e) => [0, 10 + w44RqErrTag e]
+  | .error (.scan f) => [0, 100 + w44FaultTag f]
+
+def w45QueryView : Formal.RecoveryWAL.QueryLiveOut → List Nat
+  | .ok q =>
+      match q with
+      | .complete s d => [1, s, d.length] ++ d
+      | .inProgress => [2]
+      | .unknown none => [3]
+      | .unknown (some s) => [4, s]
+      | .notFound => [5]
+  | .corrupt => [0]
+
+def w45BadMagicRecord : List Nat := List.replicate 40 1
+
+def w45CorruptAdmit : List Nat :=
+  (Formal.RecoveryWAL.encodeRecord 3 2 0 (.admit 9 5 1 0 7)).set 55 1
+
+def w45BadChecksumTail : List Nat := w45CorruptAdmit ++ [7, 7, 7, 7]
+
+def w45ShortJunk : List Nat := 1 :: List.replicate 9 0
+
+def w45TornJunk : List Nat :=
+  (Formal.RecoveryWAL.encodeRecord 4 2 0 (.effect 9 1 13 [1, 2])).take 45
+
+def w45ChecksumZeroJunk : List Nat := w45CorruptAdmit ++ List.replicate 8 0
+
+def w45MixedRecs : List (Nat × Formal.RecoveryWAL.RecPayload) :=
+  [(1, .instance 0 1),
+   (2, .admit 9 1 7 0 11),
+   (3, .effect 9 1 13 [1]),
+   (4, .result 9 1 0 17 [3]),
+   (5, .ack 9 2)]
+
+def w45RetireRecs : List (Nat × Formal.RecoveryWAL.RecPayload) :=
+  [(1, .admit 9 1 7 0 11),
+   (2, .result 9 1 0 17 [3]),
+   (3, .ack 9 2)]
+
+def w45QueryRecs : List (Nat × Formal.RecoveryWAL.RecPayload) :=
+  [(1, .admit 9 1 7 0 11),
+   (2, .result 9 1 0 17 [3]),
+   (3, .result 9 1 0 19 [4])]
+
+def w45QueryBytes : List Nat :=
+  Formal.RecoveryWAL.encodeMany 2 0 w45QueryRecs ++ List.replicate 8 0
+
+def w45QueryUnknownBytes : List Nat :=
+  Formal.RecoveryWAL.encodeMany 2 1
+    [(1, .result 9 1 0 17 [3])] ++ List.replicate 8 0
+
+def w45QueryShortTailBytes : List Nat :=
+  Formal.RecoveryWAL.encodeMany 2 0
+    [(1, .admit 9 1 7 0 11), (2, .result 9 1 0 17 [3])] ++ w45ShortJunk
+
+def w45QueryMissingBytes : List Nat :=
+  Formal.RecoveryWAL.encodeMany 2 0
+    [(1, .admit 9 1 7 0 11)] ++ List.replicate 8 0
+
+def w45QueryTable : Formal.RecoveryWAL.RqTable :=
+  [{ id := Formal.RecoveryWAL.mkReqId 9 1, op := 7, argHash := 11,
+     effectHash := none, resultEpoch := some 2, state := .complete 0 }]
+
+def w45QueryId : Formal.RecoveryWAL.ReqId :=
+  Formal.RecoveryWAL.mkReqId 9 1
+
+def w45AnchorLog : Formal.RecoveryWAL.RqLog :=
+  { capacity := 256,
+    st := { bytes := w45QueryBytes, used := 0, nextSeq := 4 },
+    epoch := 2,
+    table := w45QueryTable,
+    acks := [],
+    recs := w45QueryRecs.map fun q =>
+      (⟨2, 0, q.2⟩ : Formal.RecoveryWAL.RawRec) }
+
+-- single-pass restore: mixed instance/admit/effect/result/ack retires the table
+#eval w45RestoreView (Formal.RecoveryWAL.restoreBytesModel 7
+  (Formal.RecoveryWAL.encodeMany 2 0 w45MixedRecs ++ List.replicate 8 0))
+
+-- error priority: earlier visitor errors preempt later bad bytes
+#eval w45RestoreView (Formal.RecoveryWAL.restoreBytesModel 1
+  (Formal.RecoveryWAL.encodeMany 2 0 Formal.RecoveryWAL.w45DupRecs ++ w45BadMagicRecord))
+#eval w45RestoreView (Formal.RecoveryWAL.restoreBytesModel 1
+  (Formal.RecoveryWAL.encodeMany 2 0 Formal.RecoveryWAL.w45DupRecs ++ w45BadChecksumTail))
+#eval w45RestoreView (Formal.RecoveryWAL.restoreBytesModel 1
+  (Formal.RecoveryWAL.encodeRecord 1 2 0 (.ack 0 5) ++ w45BadMagicRecord))
+#eval w45RestoreView (Formal.RecoveryWAL.restoreBytesModel 1
+  (Formal.RecoveryWAL.encodeMany 2 0 Formal.RecoveryWAL.w45AckRegRecs ++ w45BadMagicRecord))
+#eval w45RestoreView (Formal.RecoveryWAL.restoreBytesModel 1
+  (Formal.RecoveryWAL.encodeMany 2 0
+    (Formal.RecoveryWAL.w45AdmitRun 17 1) ++ w45BadMagicRecord))
+#eval w45RestoreView (Formal.RecoveryWAL.restoreBytesModel 1
+  (Formal.RecoveryWAL.encodeMany 2 0
+    (Formal.RecoveryWAL.w45AckRun 17 1) ++ w45BadMagicRecord))
+
+-- tail truncation stops and still applies the ack-watermark retirement
+#eval w45RestoreView (Formal.RecoveryWAL.restoreBytesModel 1
+  (Formal.RecoveryWAL.encodeMany 2 0 w45RetireRecs ++ w45ShortJunk))
+#eval w45RestoreView (Formal.RecoveryWAL.restoreBytesModel 1
+  (Formal.RecoveryWAL.encodeMany 2 0 w45RetireRecs ++ w45TornJunk))
+#eval w45RestoreView (Formal.RecoveryWAL.restoreBytesModel 1
+  (Formal.RecoveryWAL.encodeMany 2 0 w45RetireRecs ++ w45ChecksumZeroJunk))
+
+-- non-zero checksum tail and interior bad record are scan errors
+#eval w45RestoreView (Formal.RecoveryWAL.restoreBytesModel 1
+  (Formal.RecoveryWAL.encodeMany 2 0 w45RetireRecs ++ w45BadChecksumTail))
+#eval w45RestoreView (Formal.RecoveryWAL.restoreBytesModel 1
+  (Formal.RecoveryWAL.encodeMany 2 0
+    [(1, Formal.RecoveryWAL.RecPayload.admit 9 1 7 0 11)] ++ w45BadMagicRecord))
+
+-- byte-level query: last Complete match, FLAG_UNKNOWN ignored, missing corrupt,
+-- short tail still finds the scanned match, and agreement with queryLog
+#eval w45QueryView (Formal.RecoveryWAL.queryBytesModel w45QueryTable
+  w45QueryBytes w45QueryId)
+#eval w45QueryView (Formal.RecoveryWAL.queryBytesModel w45QueryTable
+  w45QueryUnknownBytes w45QueryId)
+#eval w45QueryView (Formal.RecoveryWAL.queryBytesModel w45QueryTable
+  w45QueryMissingBytes w45QueryId)
+#eval w45QueryView (Formal.RecoveryWAL.queryBytesModel w45QueryTable
+  w45QueryShortTailBytes w45QueryId)
+#eval [w45QueryView (Formal.RecoveryWAL.queryLog w45AnchorLog w45QueryId),
+  w45QueryView (Formal.RecoveryWAL.queryBytesModel w45QueryTable
+    w45QueryBytes w45QueryId)]

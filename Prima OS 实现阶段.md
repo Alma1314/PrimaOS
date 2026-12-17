@@ -35,6 +35,15 @@ updated: 2026-12-08
 
 ## 证据索引
 
+2026-12-17 [DG-5 WAL Lean 波次45：单遍字节恢复错误优先级与字节查询桥](docs/superpowers/reports/2026-12-17-lean-wal-wave45.md)：
+`restoreBytesAux`/`restoreBytesModel` 与 `queryBytesModel`/`lastCompleteResultBytes`
+建模 host 单遍字节恢复（visitor 冲突/表满/Ack 错误先于后续扫描错误、尾部截断
+退休检查）与 Complete 字节重扫桥（最后匹配忽略 UNKNOWN、缺失 corrupt，与
+`queryLog` 一致）。定理 1127 → 1162（+35）；审计 1162 条：54 无、531 仅
+`propext`、577 `propext`+`Quot.sound`，`Classical.choice`/`sorryAx`/native 0，
+`sorry` 0；锚含冲突优先 `[0,11]`、Ack 回退 `[0,14]`、TableFull `[0,12]`、尾截断
+`[1,1,0,1,9,2]`、query `[1,0,1,4]`。未改 Rust，DG-5 不关闭、7-G 不勾选。
+
 2026-12-17 [DG-5 WAL Lean 波次44：整段字节解码与 restore/open/attach 桥](docs/superpowers/reports/2026-12-17-lean-wal-wave44.md)：
 `FullFault`/`decodeScan`/`decodeSegmentModel`/`restoreDecoded`/`openLogFromBytesModel`/
 `attachLogFromBytesModel` 建模整段字节解码为 `List DecodedRecord`、尾部截断/错误
