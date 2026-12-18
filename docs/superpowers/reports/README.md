@@ -28,7 +28,9 @@ updated: 2026-12-18
 
 ## 2026-12-18 恢复
 
+- [DG-5 恢复路径 Segment 孤儿回收与配额/审计对账（宿主/QEMU）](2026-12-18-dg5-recovery-quota-reclaim.md)
 - [DG-5 Store 恢复批冻结崩溃点故障注入与结果查询出口（host/QEMU）](2026-12-18-dg5-crash-points-qemu.md)
+- [阶段 7 子轨 7-G（透明恢复与监督）退出就绪评估](2026-12-18-stage7-g-exit-readiness.md)
 - [DG-5 监督者放弃重启时的 Store 段根释放与段移交失败注入（QEMU）](2026-12-18-dg5-supervisor-release-qemu.md)
 - [DG-5-4c 管理器重启后的服务重建、稳定名字再授权与客户端重连（QEMU）](2026-12-18-dg5-manager-recovery-qemu.md)
 - [DG-5-4b-2 + 4c 管理器重启后 Store 段根保留与再派生（QEMU）](2026-12-18-dg5-supervisor-store-restart-qemu.md)

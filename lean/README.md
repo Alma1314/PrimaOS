@@ -56,6 +56,12 @@ updated: 2026-12-08
 - `Formal.RecoveryWAL`（`Formal/RecoveryWAL.lean`）：DG-5 的持久日志前缀、append-only 顺序、受理/结果/确认/回复崩溃点、重放去重、`Unknown`、epoch 与副作用对象（2026-12-05 增量，见文末）；波次2 增 `KIND_ACK` 持久水位、压实视图与 `PWSW` 切换；波次3 修正双 bank 控制块读取选择、恢复时水位一致性、续发水位与确认原子性；波次4–6 重构多 cookie 表键、恢复期 fail-closed/结算迁移与请求表槽物理布局；波次7 桥接确认槽表与函数式水位表并闭合 `u64`/`u32` 数值边界；波次8 建模字节级扫描分类（全零空闲区、尾部撕裂丢弃、中部 fail-closed）与 `WalWriter::open` 重开（尾部清零、下一序号、前缀保留）；波次9 更正 32 B 段头尺寸并加入 `parseHeader`/`openSegmentModel`（2026-12-09 增量，见文末）；波次10–45 补齐位级 CRC32C、记录编码器、`WalWriter::append`、后缀无关解析、双记录扫描、任意 N 条递增记录的扫描归纳、N 条记录后的任意尾部/逐记录拒绝、append→多记录扫描的状态级集成、连续 N 次追加的最终扫描、payload 级有效性消解、段头前缀下的规范状态、重开段桥接、连续追加拒绝路径、format 生命周期、超容量缓冲/format→追加→重开、段头实例代次更新、具体拒绝分支/重开序号计算、容量参数化追加/后缀保留、带后缀重开/容量感知 format 生命周期、容量感知拒绝路径/format 拒绝生命周期、容量内撕裂尾部重开、跨带后缀/撕裂尾的实例代次更新与容量感知拒绝后的重开/扫描与撕裂尾恢复稳定性/短尾剩余容量与撕裂尾上的重开-发布代次生命周期与校验和尾零区发布生命周期与请求表/确认水位精确恢复模型与记录字段精确解码/错误分类与实时请求 API 状态机及 open/create/attach 生命周期（2026-12-10/11/15/17 增量，见文末）。
 - `Formal.lean`（入口）：`import` 上述模块，使 `lake build` 覆盖全部 `Formal.*`；含 `smokeState` 冒烟 `#eval`。
 
+7-G 退出就绪映射（2026-12-18）见
+[7-G 退出就绪评估](../docs/superpowers/reports/2026-12-18-stage7-g-exit-readiness.md)：
+它把 `Formal.Quota/QuotaPool`、`Revoke`、`RecoveryWAL`、`RecoveryDedup`、
+`RecoveryUnknown`、`Supervisor`、`Audit/AuditQuery` 与实现路径、QEMU/host 故障注入
+和未覆盖项对齐；该评估不新增 Lean 定理，不改变证据等级，也不勾选 7-G。
+
 ## 构建与复现
 
 `lean-toolchain` 固定 `leanprover/lean4:v4.35.0`；模型只用 Lean 自带库，无外部 Git package。Lake 对库模块启用 `autoImplicit=false` 与 `warningAsError=true`，拒绝未声明隐式变量与含警告的证明构建。已安装该版本后，模型构建本身不需要下载第三方依赖。在 `lean/` 运行：

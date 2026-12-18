@@ -99,7 +99,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（434）
+## report（436）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -528,6 +528,7 @@
 | [DG-5 WAL 波次45：单遍字节恢复错误优先级与字节查询桥](../superpowers/reports/2026-12-17-lean-wal-wave45.md) | current | `docs/superpowers/reports/2026-12-17-lean-wal-wave45.md` |
 | [DG-5：Store 恢复批冻结崩溃点故障注入与结果查询出口（host/QEMU）](../superpowers/reports/2026-12-18-dg5-crash-points-qemu.md) | current | `docs/superpowers/reports/2026-12-18-dg5-crash-points-qemu.md` |
 | [DG-5-4c：管理器重启后的服务重建、稳定名字再授权与客户端重连（QEMU）](../superpowers/reports/2026-12-18-dg5-manager-recovery-qemu.md) | current | `docs/superpowers/reports/2026-12-18-dg5-manager-recovery-qemu.md` |
+| [DG-5：恢复路径 Segment 孤儿回收与配额/审计对账（宿主/QEMU）](../superpowers/reports/2026-12-18-dg5-recovery-quota-reclaim.md) | current | `docs/superpowers/reports/2026-12-18-dg5-recovery-quota-reclaim.md` |
 | [DG-5-4e：Store 进程重启、持久段重开与客户端重连（QEMU）](../superpowers/reports/2026-12-18-dg5-store-restart-qemu.md) | current | `docs/superpowers/reports/2026-12-18-dg5-store-restart-qemu.md` |
 | [DG-5-4b-1：外部监督任务启动接线（QEMU）](../superpowers/reports/2026-12-18-dg5-supervisor-boot-wiring-qemu.md) | current | `docs/superpowers/reports/2026-12-18-dg5-supervisor-boot-wiring-qemu.md` |
 | [DG-5-4d：监督者崩溃注入与显式降级（QEMU）](../superpowers/reports/2026-12-18-dg5-supervisor-crash-qemu.md) | current | `docs/superpowers/reports/2026-12-18-dg5-supervisor-crash-qemu.md` |
@@ -537,6 +538,7 @@
 | [DG-5-4b-2：Store 持久段所有权迁移到监督者（QEMU）](../superpowers/reports/2026-12-18-dg5-supervisor-store-qemu.md) | current | `docs/superpowers/reports/2026-12-18-dg5-supervisor-store-qemu.md` |
 | [DG-5-4b-2 + 4c：管理器重启后 Store 段根保留与再派生（QEMU）](../superpowers/reports/2026-12-18-dg5-supervisor-store-restart-qemu.md) | current | `docs/superpowers/reports/2026-12-18-dg5-supervisor-store-restart-qemu.md` |
 | [阶段 6 出口签署（SPEC-153）](../superpowers/reports/2026-12-18-stage6-exit-signoff.md) | current | `docs/superpowers/reports/2026-12-18-stage6-exit-signoff.md` |
+| [阶段 7 子轨 7-G（透明恢复与监督）退出就绪评估](../superpowers/reports/2026-12-18-stage7-g-exit-readiness.md) | current | `docs/superpowers/reports/2026-12-18-stage7-g-exit-readiness.md` |
 
 ## spec（4）
 

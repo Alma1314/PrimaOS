@@ -35,6 +35,20 @@ updated: 2026-12-18
 
 ## 证据索引
 
+2026-12-18 [DG-5 恢复路径 Segment 孤儿回收与配额/审计对账（宿主/QEMU）](docs/superpowers/reports/2026-12-18-dg5-recovery-quota-reclaim.md)：
+内核新增零引用用户 Segment 回收（无活动 Capability、无 vspace 映射、无 DMA
+登记，排除平台/内核与私有 exec 段；审计容量不足或帧回收失败时保留对象），在
+`cap_drop`/`memseg_unmap`/任务销毁后触发，回收崩溃 Store 自建异步通道根段并
+追加内核 `ObjectDestroyed`；host 新增孤儿判定与回收状态测试，`cargo test
+--workspace`、`test-crash-points`、`test-restart`、`test-manager-recovery`、
+`test-async` 两轮通过。调试期能力历史 1280 项预算仍限制同一启动的 Store 重建
+次数（未放宽）；默认客户端/驱动/LibOS 恢复与断电持久未做，DG-5 不关闭、7-G 不勾选。
+
+2026-12-18 [阶段 7 子轨 7-G（透明恢复与监督）退出就绪评估](docs/superpowers/reports/2026-12-18-stage7-g-exit-readiness.md)：
+按退出观察映射现有 QEMU/host/Lean 证据与缺口，明确 7-G 仍在默认客户端/驱动/LibOS
+恢复、7-E/7-F 动态应用与设备持久化依赖、并发/期限证据及组织级独立复核上未满足，
+不勾选 7-G。
+
 2026-12-18 [DG-5 Store 恢复批冻结崩溃点故障注入与结果查询出口（host/QEMU）](docs/superpowers/reports/2026-12-18-dg5-crash-points-qemu.md)：
 `store-restart` feature 的 `BatchPhase` 回调使真实 Store 在受理前、受理后、Effect 后、
 执行后、Result 后自毁，管理器以同一持久段替换 Store、探针同 Task cookie 重连；
@@ -1739,7 +1753,7 @@ D14仅单核双人格桩探索与模型，不冒充7-A完整交付。前序构�
 | 7-D | 完整选择性撤销 | P1 | 能力、会话、映射、DMA及未决请求分别定义完成点；旧授权不能再访问或因重启复活，无关域不受影响 | [ ] |
 | 7-E | 双 personality 动态链接 | P2 | Linux未修改动态ELF与Prima原生/POSIX动态应用分别通过冻结程序/库白名单 | [ ] |
 | 7-F | IOMMU、用户态驱动与持久化 | P2 | 块设备与网络驱动、DMA隔离、从盘启动、跨重启文件持久化分别验收 | [ ] |
-| 7-G | 用户态组件透明恢复 | P2 | 冻结端到端协议内，LibOS/服务/驱动崩溃后应用继续执行，请求不丢失、不重复产生副作用；配额/审计一致 | [ ] |
+| 7-G | 用户态组件透明恢复 | P2 | 冻结端到端协议内，LibOS/服务/驱动崩溃后应用继续执行，请求不丢失、不重复产生副作用；配额/审计一致（[退出就绪评估](docs/superpowers/reports/2026-12-18-stage7-g-exit-readiness.md)：7-E/7-F 与独立复核未满足） | [ ] |
 | 7-H | AArch64 单核机制验证 | P2（后期） | 同一POSIR契约下能力隔离、内存、调度、IPC的对应 `COMPAT-TEST`；不要求完整应用或设备对等 | [ ] |
 
 顺序：`7-0 → 7-A → 7-B → 7-C/D → 7-G → 7-E/F → 7-H`。D14 按启动记录调整为在 S6-M1 正式架构评审前完成一次 7-A 的**有界探索原型**（单核、≤2 人周、不勾选任何条件）；本轮[ring3 人格桩探索](docs/superpowers/reports/2026-10-29-stage6-m1-blocker-closure.md)已双轮通过，未否定该有界假设；仍不构成完整多 LibOS 或 7-A 退出。若后继原型否定，暂停阶段 6 并回到架构假设评审。SMP 不在白皮书成功标准内，但它是可信度门槛（D15）。

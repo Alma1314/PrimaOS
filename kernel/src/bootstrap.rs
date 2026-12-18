@@ -5596,6 +5596,7 @@ impl BootstrapState {
         if !prepared_ticket && !self.preflight_gate_cap_loss(gate_loss, 1, caller, kernel) {
             return Err(DropError::AuditFull);
         }
+        let dropped_segment = matches!(self.target_of(cap), Some(ObjectRef::Segment(_)));
         if self.retire_capability(cap) {
             if kernel {
                 self.audit_append_kernel(AuditEvent::CapabilityDropped { cap });
@@ -5604,6 +5605,9 @@ impl BootstrapState {
             }
         }
         self.commit_gate_cap_loss(gate_loss);
+        if dropped_segment {
+            self.reclaim_orphaned_segments();
+        }
         Ok(())
     }
 
@@ -8168,6 +8172,7 @@ impl BootstrapState {
             self.audit_append(AuditEvent::CapabilityDropped { cap });
         }
         self.commit_gate_cap_loss(gate_loss);
+        self.reclaim_orphaned_segments();
         Ok(count)
     }
 
@@ -9311,6 +9316,7 @@ impl BootstrapState {
                 .expect("dead task record")
                 .generation,
         });
+        self.reclaim_orphaned_segments();
         Ok(())
     }
 
@@ -10430,6 +10436,7 @@ impl BootstrapState {
             }
             let _ = self.vspace.remove(task_id, va);
         }
+        self.reclaim_orphaned_segments();
         Ok(())
     }
 
@@ -10739,6 +10746,72 @@ impl BootstrapState {
             index += 1;
         }
         false
+    }
+
+    /// 该 Segment 是否仍有任何活动 Capability 指向（记录表含内核持有根）。
+    fn segment_has_capability(&self, seg_id: u32) -> bool {
+        (0..MAX_CAPABILITY_SLOTS).any(|index| {
+            self.records.get_index(index).is_some_and(|record| {
+                record.target == ObjectRef::Segment(seg_id)
+                    && self.slots.check(record.handle) == SlotState::Live
+            })
+        })
+    }
+
+    /// 首个已无任何 Capability/映射/DMA 引用的用户 Segment 槽。
+    ///
+    /// 内核/平台段（id 低于用户段起点）与私有 exec 段不参与；私有 exec 段由
+    /// `reclaim_exec_segments` 按 staged/映射状态单独回收。
+    fn orphan_segment_slot(&self) -> Option<usize> {
+        (0..self.segment_count).find(|&index| {
+            let Some(segment) = self.segment_at(index) else {
+                return false;
+            };
+            segment.active
+                && segment.id >= USER_SEGMENT_ID_FIRST
+                && self.private_exec_segments & (1 << index) == 0
+                && !self.vspace.references_segment(segment.id)
+                && !self.dma.any_for_segment(segment.id)
+                && !self.segment_has_capability(segment.id)
+        })
+    }
+
+    /// 回收已完成最后一次引用释放的用户 Segment。
+    ///
+    /// 崩溃任务自建的会话段在任务销毁后可能仅剩派生 Capability；等最后一个
+    /// 引用经 `cap_drop`/`memseg_unmap`/任务销毁消失后归还对象槽与帧，保证恢复
+    /// 路径的 Segment 配额可对账。审计容量不足或帧回收失败时保留对象（不静默
+    /// 销毁、不追加无记录事件）。
+    fn reclaim_orphaned_segments(&mut self) {
+        self.reclaim_orphaned_segments_with(|id| crate::frames::release_segment_frames(id).is_ok());
+    }
+
+    fn reclaim_orphaned_segments_with(&mut self, mut release: impl FnMut(u32) -> bool) {
+        while let Some(index) = self.orphan_segment_slot() {
+            let Some(segment) = self.segment_at(index) else {
+                break;
+            };
+            if !self.audit_can_append_kernel(1) {
+                break;
+            }
+            if !release(segment.id) {
+                break;
+            }
+            segment.frames.clear_external();
+            self.set_segment_at(
+                index,
+                Some(SegmentObject {
+                    active: false,
+                    generation: segment.generation.wrapping_add(1).max(1),
+                    ..segment
+                }),
+            );
+            self.private_exec_segments &= !(1 << index);
+            self.audit_append_kernel(AuditEvent::ObjectDestroyed {
+                object_id: segment.id,
+                kind: ObjectKind::Segment,
+            });
+        }
     }
 
     /// §7.4 `memseg_destroy`：无活动映射时删除 Segment 并把全部帧归还来源池。
@@ -19419,6 +19492,106 @@ mod tests {
         });
         assert_eq!(moved, 13);
         assert_eq!(state.validate_authority(), Ok(()));
+    }
+
+    #[test]
+    fn orphan_segment_reclamation_destroys_unreferenced_user_segment() {
+        let mut state = fresh_state();
+        let id = USER_SEGMENT_ID_FIRST;
+        let generation = INITIAL_CAP_GENERATION;
+        state.set_segment_at(
+            1,
+            Some(SegmentObject {
+                id,
+                generation,
+                creator: INIT_TASK_ID,
+                owner_space: INIT_TASK_ID,
+                pool: crate::frames::Pool::Cpu,
+                frames: SegmentFrames::Vector {
+                    frames: [0; MAX_SEGMENT_FRAMES],
+                    count: 0,
+                },
+                allowed_access: rights("SegMapR"),
+                active: true,
+            }),
+        );
+        state.segment_count = 2;
+        let audit_before = state.audit.count;
+        let mut released = std::vec::Vec::new();
+        state.reclaim_orphaned_segments_with(|segment| {
+            released.push(segment);
+            true
+        });
+        assert_eq!(released, std::vec![id]);
+        let cleared = state.segment_at(1).unwrap();
+        assert!(!cleared.active);
+        assert_eq!(cleared.generation, generation.wrapping_add(1).max(1));
+        assert_eq!(state.audit.count, audit_before + 1);
+        assert_eq!(state.orphan_segment_slot(), None);
+
+        // 帧回收失败时保留对象且不追加销毁事件。
+        state.set_segment_at(
+            1,
+            Some(SegmentObject {
+                id,
+                generation: INITIAL_CAP_GENERATION,
+                creator: INIT_TASK_ID,
+                owner_space: INIT_TASK_ID,
+                pool: crate::frames::Pool::Cpu,
+                frames: SegmentFrames::Vector {
+                    frames: [0; MAX_SEGMENT_FRAMES],
+                    count: 0,
+                },
+                allowed_access: rights("SegMapR"),
+                active: true,
+            }),
+        );
+        let audit_before = state.audit.count;
+        state.reclaim_orphaned_segments_with(|_| false);
+        assert!(state.segment_at(1).unwrap().active);
+        assert_eq!(state.audit.count, audit_before);
+    }
+
+    #[test]
+    fn orphan_segment_slot_requires_no_capability_mapping_or_exec_mark() {
+        let mut state = fresh_state();
+        let id = USER_SEGMENT_ID_FIRST;
+        state.set_segment_at(
+            1,
+            Some(SegmentObject {
+                id,
+                generation: INITIAL_CAP_GENERATION,
+                creator: INIT_TASK_ID,
+                owner_space: INIT_TASK_ID,
+                pool: crate::frames::Pool::Cpu,
+                frames: SegmentFrames::Vector {
+                    frames: [0; MAX_SEGMENT_FRAMES],
+                    count: 0,
+                },
+                allowed_access: rights("SegMapR"),
+                active: true,
+            }),
+        );
+        state.segment_count = 2;
+        assert_eq!(state.orphan_segment_slot(), Some(1));
+        let cap = state
+            .mint_root_capability(INIT_TASK_ID, rights("SegMapR"), ObjectRef::Segment(id))
+            .unwrap();
+        assert!(state.segment_has_capability(id));
+        assert_eq!(state.orphan_segment_slot(), None);
+        state.retire_capability(cap);
+        assert_eq!(state.orphan_segment_slot(), Some(1));
+        state.private_exec_segments |= 1 << 1;
+        assert_eq!(state.orphan_segment_slot(), None);
+        state.private_exec_segments &= !(1 << 1);
+        assert_eq!(state.orphan_segment_slot(), Some(1));
+        // 平台段 id 与本状态中的 image 段永不进入用户孤儿回收。
+        state.set_segment_at(0, None);
+        assert_eq!(state.orphan_segment_slot(), Some(1));
+        let mut platform = state.segment_at(1).unwrap();
+        platform.id = crate::frames::SEG_TASK1_CODE;
+        state.set_segment_at(1, Some(platform));
+        assert_eq!(state.orphan_segment_slot(), None);
     }
 
     #[test]
