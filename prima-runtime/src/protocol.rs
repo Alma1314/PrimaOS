@@ -58,6 +58,8 @@ pub use prima_abi::boot_image::{
 pub const SERVICE_IMAGE_KIND_SERVICEMGR: u64 = 0x100;
 /// DG-5-4b-1：最小外部监督者任务在服务映像目录中的 opaque kind。
 pub const SERVICE_IMAGE_KIND_SUPERVISOR: u64 = 0x108;
+/// DG-5-4b-1 测试控制：C probe 请求管理器在已发送共享段后退出（仅专用死亡检测镜像）。
+pub const SERVICE_SUPERVISOR_TEST_EXIT_TAG: u64 = 0x5F4D_0000_0000_0000;
 /// 阶段 5：无 libc C 探针在服务映像目录中的 opaque kind。
 pub const SERVICE_IMAGE_KIND_C_PROBE: u64 = 0x101;
 /// 阶段 5 片 C：用户态 tty 字节流服务在服务映像目录中的 opaque kind。

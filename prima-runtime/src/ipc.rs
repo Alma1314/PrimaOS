@@ -54,6 +54,19 @@ impl<T: SyscallTransport> Runtime<T> {
         )?;
         decode_message(raw_payload, out)
     }
+
+    /// 非阻塞接收：队列为空时返回 `Ok(None)` 而不阻塞（内核 `EAGAIN`）。
+    pub fn try_receive(&self) -> Result<Option<Message>> {
+        let mut out = [0u64; 5];
+        match self.call(
+            syscall::RECV_NONBLOCK,
+            [out.as_mut_ptr() as usize as u64, 0, 0, 0, 0, 0],
+        ) {
+            Ok(raw_payload) => decode_message(raw_payload, out).map(Some),
+            Err(Error::Again) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
 }
 
 fn decode_message(payload: u64, out: [u64; 5]) -> Result<Message> {

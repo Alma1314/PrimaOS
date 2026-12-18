@@ -359,6 +359,17 @@ fn run() -> Result<(), String> {
             }
             test_supervisor_slice()
         }
+        // DG-5-4b-1：监督者检测管理器死亡（manager 自毁→监督者合成 FINISH 标记）。
+        "test-supervisor-death" => {
+            require_no_args(&rest)?;
+            if !cfg!(feature = "service-supervisor") {
+                return Err(
+                    "test-supervisor-death requires --features service-supervisor at cargo build time"
+                        .to_owned(),
+                );
+            }
+            test_supervisor_death_slice()
+        }
         // DG-7-1b：启动早期在真实 QEMU 内经授权 `IOPortRange` 能力枚举 PCI bus 0。
         "test-pci" => {
             require_no_args(&rest)?;
@@ -740,36 +751,104 @@ fn test_supervisor_slice() -> Result<(), String> {
     Ok(())
 }
 
-fn supervisor_witness(output: &str) -> Result<(u64, u64), String> {
-    const SERVICEMGR_HELLO_TAG: u64 = 0x5E56_0000_0000_0000;
-    const EVENT_SERVICEMGR: u64 = 5;
-    let yline = output
-        .lines()
-        .find(|line| line.trim_end_matches('\r').starts_with("YBYTES|data="))
-        .ok_or_else(|| "missing Y page bytes for supervisor witness".to_owned())?
-        .trim_end_matches('\r');
-    let yhex = yline
-        .strip_prefix("YBYTES|data=")
-        .ok_or_else(|| "invalid Y page bytes line".to_owned())?;
-    let y_u64 = |offset: usize| -> Result<u64, String> {
-        let slice = yhex
-            .get(offset * 2..offset * 2 + 16)
-            .ok_or_else(|| format!("Y hex too short at offset {offset}"))?;
-        let mut bytes = [0u8; 8];
-        for (index, byte) in bytes.iter_mut().enumerate() {
-            *byte = u8::from_str_radix(&slice[index * 2..index * 2 + 2], 16)
-                .map_err(|error| format!("invalid Y hex byte: {error}"))?;
+/// DG-5-4b-1：管理器在异步矩阵完成后按 C probe 请求自毁；监督者检测 cookie 死亡
+/// 并向 init 合成带 `0xDEAD` 标记的 FINISH（低 48 位含监督者 id），init 将其存入
+/// 既有回执槽 Y+760 后正常陷入内核。
+fn test_supervisor_death_slice() -> Result<(), String> {
+    let images = image::build_images_for_async_supervisor_death()?;
+    let mut baseline: Option<Vec<String>> = None;
+    let mut witness: Option<(u64, u64)> = None;
+    for run in 1..=2 {
+        let output = qemu::run_bios_probe_capture(&images.bios)
+            .map_err(|error| format!("DG-5 supervisor death run {run} failed: {error}"))?;
+        for expected in ASYNC_CASES {
+            if !output.contains(expected) {
+                return Err(format!(
+                    "DG-5 supervisor death run {run} missing witness {expected:?};\n{output}"
+                ));
+            }
         }
-        Ok(u64::from_le_bytes(bytes))
-    };
-    let hello = y_u64(792)?;
+        let (manager_id, supervisor_id) = supervisor_hello(&output)?;
+        let finish = parse_y_u64(&output, 760)?;
+        if finish & 0xffff_0000_0000_0000 != 0x5E59_0000_0000_0000
+            || (finish >> 32) & 0xffff != 0xDEAD
+            || (finish >> 8) & 0xff != supervisor_id
+        {
+            return Err(format!(
+                "DG-5 supervisor death FINISH marker 0x{finish:x} must encode tag/finish, 0xDEAD and supervisor id {supervisor_id}"
+            ));
+        }
+        let taskcap = supervisor_taskcap(&output)?;
+        if !taskcap.contains("dead=0")
+            || !taskcap.contains("root_cleared=0")
+            || !taskcap.contains("tasks=13")
+        {
+            return Err(format!(
+                "DG-5 supervisor death TASKCAP must show live C probe after manager death: {taskcap}"
+            ));
+        }
+        if let Some(old) = witness {
+            if old != (manager_id, supervisor_id) {
+                return Err(format!(
+                    "DG-5 supervisor death ids differ across runs: {old:?} vs ({manager_id}, {supervisor_id})"
+                ));
+            }
+        } else {
+            witness = Some((manager_id, supervisor_id));
+        }
+        let cases: Vec<String> = output
+            .lines()
+            .filter(|line| line.trim_start().starts_with("S9ASYNC"))
+            .map(str::to_owned)
+            .collect();
+        if let Some(previous) = &baseline {
+            if previous != &cases {
+                return Err(format!(
+                    "DG-5 supervisor death case stream differs across runs: {previous:?} vs {cases:?}"
+                ));
+            }
+        } else {
+            baseline = Some(cases);
+        }
+        if output.contains("S6PANIC|") || output.contains("|event=panic|") {
+            return Err(format!(
+                "DG-5 supervisor death run {run} panicked;\n{output}"
+            ));
+        }
+        println!("PASS qemu bios supervisor-death run={run}");
+    }
+    let (manager_id, supervisor_id) = witness.unwrap_or((0, 0));
+    println!(
+        "PASS DG5SUPERVISORDEATH cases=13 runs=2 manager={manager_id} supervisor={supervisor_id} tasks=13"
+    );
+    Ok(())
+}
+
+fn supervisor_witness(output: &str) -> Result<(u64, u64), String> {
+    let ids = supervisor_identity(output)?;
+    let taskcap = supervisor_taskcap(output)?;
+    if !taskcap.contains("tasks=13") {
+        return Err(format!(
+            "supervisor feature must leave 13 live tasks (default 12 + supervisor): {taskcap}"
+        ));
+    }
+    Ok(ids)
+}
+
+fn supervisor_hello(output: &str) -> Result<(u64, u64), String> {
+    const SERVICEMGR_HELLO_TAG: u64 = 0x5E56_0000_0000_0000;
+    let hello = parse_y_u64(output, 792)?;
     if hello & 0xffff_0000_0000_0000 != SERVICEMGR_HELLO_TAG {
         return Err(format!(
             "supervisor HELLO payload 0x{hello:x} lacks SERVICEMGR_HELLO_TAG"
         ));
     }
-    let manager_id = hello & 0xff;
-    let supervisor_id = (hello >> 16) & 0xff;
+    Ok((hello & 0xff, (hello >> 16) & 0xff))
+}
+
+fn supervisor_identity(output: &str) -> Result<(u64, u64), String> {
+    const EVENT_SERVICEMGR: u64 = 5;
+    let (manager_id, supervisor_id) = supervisor_hello(output)?;
     let trace = output
         .lines()
         .find(|line| {
@@ -809,22 +888,36 @@ fn supervisor_witness(output: &str) -> Result<(u64, u64), String> {
             "supervisor HELLO manager id {manager_id} != traced servicemgr self_id {traced_manager}"
         ));
     }
-    let taskcap = output
+    Ok((manager_id, supervisor_id))
+}
+
+fn parse_y_u64(output: &str, offset: usize) -> Result<u64, String> {
+    let yline = output
+        .lines()
+        .find(|line| line.trim_end_matches('\r').starts_with("YBYTES|data="))
+        .ok_or_else(|| "missing Y page bytes for supervisor witness".to_owned())?
+        .trim_end_matches('\r');
+    let yhex = yline
+        .strip_prefix("YBYTES|data=")
+        .ok_or_else(|| "invalid Y page bytes line".to_owned())?;
+    let slice = yhex
+        .get(offset * 2..offset * 2 + 16)
+        .ok_or_else(|| format!("Y hex too short at offset {offset}"))?;
+    let mut bytes = [0u8; 8];
+    for (index, byte) in bytes.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&slice[index * 2..index * 2 + 2], 16)
+            .map_err(|error| format!("invalid Y hex byte: {error}"))?;
+    }
+    Ok(u64::from_le_bytes(bytes))
+}
+
+fn supervisor_taskcap(output: &str) -> Result<String, String> {
+    Ok(output
         .lines()
         .find(|line| line.trim_end_matches('\r').starts_with("TASKCAP|"))
         .ok_or_else(|| "missing TASKCAP line".to_owned())?
-        .trim_end_matches('\r');
-    let tasks = taskcap
-        .split(';')
-        .find_map(|field| field.strip_prefix("tasks="))
-        .and_then(|value| value.parse::<u64>().ok())
-        .ok_or_else(|| "TASKCAP missing tasks count".to_owned())?;
-    if tasks != 13 {
-        return Err(format!(
-            "supervisor feature must leave 13 live tasks (default 12 + supervisor), got {tasks}"
-        ));
-    }
-    Ok((manager_id, supervisor_id))
+        .trim_end_matches('\r')
+        .to_owned())
 }
 
 fn test_program_twice(images: image::Images, name: &str, stdout: &[u8]) -> Result<(), String> {
@@ -1255,6 +1348,7 @@ fn usage() -> String {
      \x20      cargo xtask test-async\n\
      \x20      cargo run -p xtask --features service-group -- test-group\n\
      \x20      cargo run -p xtask --features service-supervisor -- test-supervisor\n\
+     \x20      cargo run -p xtask --features service-supervisor -- test-supervisor-death\n\
      \x20      cargo run -p xtask --features pci-probe -- test-pci\n\
      \x20      PRIMA_LINUX_ELF=/path/to/pinned-busybox cargo run -p xtask --features linux-probe -- <build-linux|test-linux|test-linux-proxy>\n\
      \x20      PRIMA_LINUX_ELF=/path/to/pinned-busybox cargo run -p xtask --features libos-bench -- test-libos-bench\n\

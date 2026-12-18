@@ -24,6 +24,7 @@ updated: 2026-12-18
 
 ## 2026-12-18 恢复
 
+- [DG-5-4b-1 监督者管理器死亡检测（QEMU）](2026-12-18-dg5-supervisor-death-detection-qemu.md)
 - [DG-5-4b-1 外部监督任务启动接线（QEMU）](2026-12-18-dg5-supervisor-boot-wiring-qemu.md)
 - [DG-5-4e Store 进程重启、持久段重开与客户端重连（QEMU）](2026-12-18-dg5-store-restart-qemu.md)
 

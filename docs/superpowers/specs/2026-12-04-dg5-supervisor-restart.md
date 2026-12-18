@@ -111,9 +111,12 @@ updated: 2026-12-18
 1. `service-supervisor` feature 已交付真实监督任务启动接线：`init` 先建
    `prima-supervisor`（服务映像 kind 0x108），监督者解析管理器入口、自建栈并
    `task_create` 管理器，转发 HELLO/wake/seg/finish；QEMU `test-supervisor`
-   通过 V5 异步矩阵并核验管理器/监督者 id 与存活任务数。监督者尚无死亡检测、
-   预算时钟、`GroupDestroy` 副本或管理器重启；结构性根仅为 `task_create` 父项
-   保留 `Derive|NsResolve` 两条 Namespace 权限。`store-restart` feature 下管理器
+   通过 V5 异步矩阵并核验管理器/监督者 id 与存活任务数。监督者已以
+   `SYS_RECV_NONBLOCK=101` 轮询管理器 Task cookie 检测真实死亡，并在 QEMU
+   `test-supervisor-death` 中合成带 `0xDEAD` 标记的 FINISH 帧写入 init Y+760；
+   尚无重启预算、`GroupDestroy` 副本、旧组销毁或管理器重启；结构性根仅为
+   `task_create` 父项保留 `Derive|NsResolve` 两条 Namespace 权限。`store-restart`
+   feature 下管理器
    已保留 Store 控制段与 3×128 页卷块根并支持同段重建（QEMU
    `recovery_restart`），但持久段所有权仍属管理器、尚未迁移到监督者。
 2. G1 已选定（2026-12-04）；组表、内核 create/join/destroy syscall 与管理器接入已由

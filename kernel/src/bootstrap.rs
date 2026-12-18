@@ -9459,6 +9459,19 @@ impl BootstrapState {
     }
 
     pub fn receive_message(&mut self, receiver: u32) -> Result<IpcMessage, IpcError> {
+        self.receive_message_mode(receiver, true)
+    }
+
+    /// DG-5-4b-1：非阻塞接收；空队列时不把任务置为 `BlockedRecv`。
+    pub fn receive_message_nonblock(&mut self, receiver: u32) -> Result<IpcMessage, IpcError> {
+        self.receive_message_mode(receiver, false)
+    }
+
+    fn receive_message_mode(
+        &mut self,
+        receiver: u32,
+        block_on_empty: bool,
+    ) -> Result<IpcMessage, IpcError> {
         if !self.tasks.is_live(receiver) {
             return Err(IpcError::NoSuchTask);
         }
@@ -9513,6 +9526,9 @@ impl BootstrapState {
                 Ok(message)
             }
             Err(IpcError::QueueEmpty) => {
+                if !block_on_empty {
+                    return Err(IpcError::QueueEmpty);
+                }
                 // STAB-2/N1：kill 的 `interrupt_for_upcall` 只在目标已
                 // `BlockedRecv` 时唤醒；若信号在本任务进入阻塞前已 pending
                 // （用户态被抢断后才发起 `recvfrom`），进入阻塞将再无唤醒源。
@@ -14624,6 +14640,13 @@ pub fn send_message_with_capabilities(
 pub fn receive_message(receiver: u32) -> Result<IpcMessage, IpcError> {
     BOOTSTRAP_STATE.with_mut(|slot| match slot.as_mut() {
         Some(state) => state.receive_message(receiver),
+        None => Err(IpcError::NoSuchTask),
+    })
+}
+
+pub fn receive_message_nonblock(receiver: u32) -> Result<IpcMessage, IpcError> {
+    BOOTSTRAP_STATE.with_mut(|slot| match slot.as_mut() {
+        Some(state) => state.receive_message_nonblock(receiver),
         None => Err(IpcError::NoSuchTask),
     })
 }

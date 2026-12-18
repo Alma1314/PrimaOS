@@ -9,6 +9,8 @@ license = "GPL-3.0-or-later"
 windows-pe-probe = ["dep:prima-windows", "prima-windows/winpe-probe"]
 # DG-5-4b-3d：受管服务组的管理器接入（默认关闭，保持既有启动事件冻结）。
 service-group = []
+# DG-5-4b-1：外部监督者启动与死亡检测的 feature 映像接线（默认关闭）。
+service-supervisor = []
 # DG-5-4e：Store 进程重启与持久段重开（默认关闭，专用 test-restart 构建）。
 store-restart = []
 # DG-7-1b：启动早期在真实 QEMU 内经授权端口能力枚举 PCI 总线（专用 test-pci 构建）。

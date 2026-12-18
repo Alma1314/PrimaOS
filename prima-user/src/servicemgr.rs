@@ -679,6 +679,25 @@ pub extern "C" fn _start(
         let source_cookie = message.sender.map_or(0, |task| {
             u64::from(task.as_raw()) | (u64::from(message.sender_generation) << 32)
         });
+        #[cfg(feature = "service-supervisor")]
+        if message.payload >> 48 == prima_runtime::protocol::SERVICE_SUPERVISOR_TEST_EXIT_TAG >> 48
+            && capacity_probe.is_some_and(|(manager, _, _, _)| {
+                runtime.send_target_cookie(manager).ok() == Some(source_cookie)
+            })
+        {
+            // DG-5-4b-1 测试控制（仅 service-supervisor 镜像）：把共享段交给 init
+            // 映射后自毁，供监督者死亡检测 QEMU 见证；不发送正常 FINISH。
+            let _ = runtime.send(init_id, init_cap, SERVICEMGR_WAKE_TAG, &[]);
+            if let Some(seg) = segment
+                && let Ok(read_only) = runtime.cap_derive(seg, R_DERIVE)
+            {
+                let _ = runtime.send(init_id, init_cap, SERVICEMGR_SEG_TAG, &[read_only]);
+            }
+            let _ = runtime.task_destroy(self_cap);
+            loop {
+                let _ = runtime.receive();
+            }
+        }
         for cookie in net.client_cookies().into_iter().filter(|c| *c != 0) {
             if runtime.task_cookie(TaskId::from_raw(cookie as u32)).ok() != Some(cookie) {
                 net.drop_client(cookie);

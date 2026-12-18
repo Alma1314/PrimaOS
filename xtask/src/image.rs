@@ -119,6 +119,8 @@ enum Stage5Program<'a> {
     FileExt,
     /// P3-3：直连 v2 异步会话正反例矩阵（仅验收镜像）。
     Async,
+    /// DG-5-4b-1：同一矩阵结束后触发管理器自毁，验证监督者死亡检测。
+    AsyncSupervisorDeath,
     /// M19：用户态 loopback IPv4/UDP 探针。
     Net,
     /// M14：fd 0 tty 输入（canonical/raw/EOF/termios）探针。
@@ -210,6 +212,11 @@ pub(crate) fn build_images_for_file_ext() -> Result<Images, String> {
 /// P3-3：v2 队列/取消/拒绝矩阵的验收镜像（只跑 Prima，无 Linux 参考）。
 pub(crate) fn build_images_for_async() -> Result<Images, String> {
     build_images_with_program(Stage5Program::Async)
+}
+
+/// DG-5-4b-1：异步矩阵结束后触发管理器自毁，验证监督者死亡检测。
+pub(crate) fn build_images_for_async_supervisor_death() -> Result<Images, String> {
+    build_images_with_program(Stage5Program::AsyncSupervisorDeath)
 }
 
 /// M19：用 loopback UDP 探针替换 C 探针映像并跑同一双轮验证。
@@ -485,6 +492,11 @@ fn build_ramdisk(path: &Path, program: Stage5Program<'_>) -> Result<(), String> 
             vec![c_dir.join("stage5_async.c")],
             "stage5 v2 async probe",
         ),
+        Stage5Program::AsyncSupervisorDeath => (
+            path.with_file_name("stage5-async-supervisor-death.elf"),
+            vec![c_dir.join("stage5_async.c")],
+            "stage5 v2 async supervisor death probe",
+        ),
         Stage5Program::Net => (
             path.with_file_name("stage5-net.elf"),
             vec![c_dir.join("stage5_net.c")],
@@ -631,10 +643,16 @@ fn build_ramdisk(path: &Path, program: Stage5Program<'_>) -> Result<(), String> 
     if matches!(program, Stage5Program::FileExt) {
         clang.arg("-DPRIMA_BULK_PROBE");
     }
-    if matches!(program, Stage5Program::Async) {
+    if matches!(
+        program,
+        Stage5Program::Async | Stage5Program::AsyncSupervisorDeath
+    ) {
         clang.arg("-DPRIMA_ASYNC_PROBE");
-        if cfg!(feature = "store-restart") {
+        if matches!(program, Stage5Program::Async) && cfg!(feature = "store-restart") {
             clang.arg("-DPRIMA_STORE_RESTART_PROBE");
+        }
+        if matches!(program, Stage5Program::AsyncSupervisorDeath) {
+            clang.arg("-DPRIMA_SUPERVISOR_DEATH_PROBE");
         }
     }
     clang.arg(format!(
@@ -719,7 +737,9 @@ fn build_ramdisk(path: &Path, program: Stage5Program<'_>) -> Result<(), String> 
         Stage5Program::Vfs2 => Some((&["stage5-vfs2"], &[])),
         Stage5Program::Vfs3 => Some((&["stage5-vfs3"], &[])),
         Stage5Program::FileExt => Some((&["stage5-file-ext"], &[])),
-        Stage5Program::Async => Some((&["stage5-async"], &[])),
+        Stage5Program::Async | Stage5Program::AsyncSupervisorDeath => {
+            Some((&["stage5-async"], &[]))
+        }
         Stage5Program::Net => Some((&["stage5-net"], &[])),
         Stage5Program::Ttyin => Some((&["stage5-ttyin"], &[])),
         Stage5Program::Wait => Some((&["stage5-wait"], &[])),

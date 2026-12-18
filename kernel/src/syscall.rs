@@ -49,15 +49,16 @@ pub use prima_abi::syscall::{
     SYS_GATE_WAIT, SYS_GROUP_CREATE, SYS_GROUP_DESTROY, SYS_GROUP_JOIN, SYS_MEMSEG_CREATE,
     SYS_MEMSEG_DESTROY, SYS_MEMSEG_MAP, SYS_MEMSEG_PROTECT, SYS_MEMSEG_UNMAP, SYS_NS_BIND,
     SYS_NS_CREATE, SYS_NS_DESTROY, SYS_NS_MOUNT, SYS_NS_RESOLVE, SYS_NS_UNBIND, SYS_NS_UNMOUNT,
-    SYS_PROCESS_EXIT, SYS_PROCESS_ID, SYS_PROCESS_TERMINATE, SYS_RECV, SYS_RECV_META, SYS_SEND,
-    SYS_SIGACTION, SYS_SIGNAL, SYS_SIGRETURN, SYS_SUM4, SYS_TASK_CONTEXT_AUTHORITY,
-    SYS_TASK_CREATE, SYS_TASK_CREATE_HELD, SYS_TASK_CREATE_RECLAIM, SYS_TASK_DESTROY, SYS_TASK_ID,
-    SYS_TASK_INFO, SYS_TASK_LOAD_IMAGE, SYS_TASK_SET_FS_BASE, SYS_TASK_SET_GS_BASE,
-    SYS_TASK_SET_TLS, SYS_TASK_START, SYS_TASK_WAIT_DEADLINE, SYS_THREAD_CLEAR_TID,
-    SYS_THREAD_CREATE, SYS_THREAD_EXIT, SYS_THREAD_EXIT_UNMAP, SYS_TIME_ENABLE, SYS_TIME_NOW,
-    SYS_TIME_TICKS, SYS_TIMER_CANCEL, SYS_TIMER_DESTROY, SYS_TIMER_SET, SYS_TRAP,
-    SYS_UPCALL_CONTROL, SYS_VSPACE_ACCESS_ENABLE, SYS_WAIT_CREATE, SYS_WAIT_DESTROY,
-    SYS_WAIT_OBJECTS, SYS_WAIT_OBSERVE, SYS_WAIT_SIGNAL, SYS_WAIT_WORD, SYS_WAIT4, SYS_YIELD,
+    SYS_PROCESS_EXIT, SYS_PROCESS_ID, SYS_PROCESS_TERMINATE, SYS_RECV, SYS_RECV_META,
+    SYS_RECV_NONBLOCK, SYS_SEND, SYS_SIGACTION, SYS_SIGNAL, SYS_SIGRETURN, SYS_SUM4,
+    SYS_TASK_CONTEXT_AUTHORITY, SYS_TASK_CREATE, SYS_TASK_CREATE_HELD, SYS_TASK_CREATE_RECLAIM,
+    SYS_TASK_DESTROY, SYS_TASK_ID, SYS_TASK_INFO, SYS_TASK_LOAD_IMAGE, SYS_TASK_SET_FS_BASE,
+    SYS_TASK_SET_GS_BASE, SYS_TASK_SET_TLS, SYS_TASK_START, SYS_TASK_WAIT_DEADLINE,
+    SYS_THREAD_CLEAR_TID, SYS_THREAD_CREATE, SYS_THREAD_EXIT, SYS_THREAD_EXIT_UNMAP,
+    SYS_TIME_ENABLE, SYS_TIME_NOW, SYS_TIME_TICKS, SYS_TIMER_CANCEL, SYS_TIMER_DESTROY,
+    SYS_TIMER_SET, SYS_TRAP, SYS_UPCALL_CONTROL, SYS_VSPACE_ACCESS_ENABLE, SYS_WAIT_CREATE,
+    SYS_WAIT_DESTROY, SYS_WAIT_OBJECTS, SYS_WAIT_OBSERVE, SYS_WAIT_SIGNAL, SYS_WAIT_WORD,
+    SYS_WAIT4, SYS_YIELD,
 };
 
 /// SPEC-082：`timer_cancel` 的状态返回编码。
@@ -3667,7 +3668,7 @@ pub fn complete_pending_recv(task: u32) {
     }
 }
 
-fn recv_call(out_ptr: u64, format: u64) -> u64 {
+fn recv_call(out_ptr: u64, format: u64, nonblock: bool) -> u64 {
     if format > 1 {
         return encode_errno(Errno::Invalid);
     }
@@ -3682,13 +3683,22 @@ fn recv_call(out_ptr: u64, format: u64) -> u64 {
     // 锁内直投的发送方总能验证到输出缓冲。
     sched::set_recv_out(cur, out_ptr);
     write_recv_out(cur, &out, None);
-    match bootstrap::receive_message(cur) {
+    let received = if nonblock {
+        bootstrap::receive_message_nonblock(cur)
+    } else {
+        bootstrap::receive_message(cur)
+    };
+    match received {
         Ok(message) => {
             write_recv_out(cur, &out, Some(&message));
             sched::clear_recv_out(cur);
             message.payload
         }
         Err(bootstrap::IpcError::QueueEmpty) => {
+            if nonblock {
+                sched::clear_recv_out(cur);
+                return encode_errno(Errno::Again);
+            }
             let mut frame = current_context();
             frame.rax = 0;
             sched::set_frame(cur, frame);
@@ -5105,9 +5115,11 @@ fn serve(num: u64, args: &[u64; MAX_ARGS], flags: u64) -> u64 {
     } else if num == SYS_SEND {
         send_call(args[0], args[1], args[2], args[3], args[4], args[5])
     } else if num == SYS_RECV {
-        recv_call(args[0], 0)
+        recv_call(args[0], 0, false)
     } else if num == SYS_RECV_META {
-        recv_call(args[0], 1)
+        recv_call(args[0], 1, false)
+    } else if num == SYS_RECV_NONBLOCK {
+        recv_call(args[0], 1, true)
     } else if num == SYS_TASK_CREATE {
         task_create_call(args[0])
     } else if num == SYS_TASK_CREATE_RECLAIM {

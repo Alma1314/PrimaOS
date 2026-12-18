@@ -379,6 +379,9 @@ pub mod syscall {
         /// DG-5-4e：与 `SYS_TASK_CREATE` 相同，但正常 id 用尽时允许回收 Dead Task 槽
         /// （跳过等待者并依赖 incarnation cookie 使旧 token stale）；默认创建语义不变。
         SYS_TASK_CREATE_RECLAIM = 100,
+        /// DG-5-4b-1：非阻塞元数据接收 `recv_nonblock(out_ptr)`；空队列返回 `EAGAIN`，
+        /// 不把调用者置为 `BlockedRecv`（供监督者轮询死亡）。
+        SYS_RECV_NONBLOCK = 101,
     }
 
     /// 按号查名称；未实现、保留号或越界号返回 `None`。
@@ -521,7 +524,7 @@ mod tests {
     /// 这张表**故意与实现分开写**：宏生成的 [`syscall::NUMBERS`] 若被重编号（例如把
     /// `SYS_WAIT4` 从 53 挪到 73），实现内部仍然自洽，只有本表会失败。改号必须同时改
     /// 这里，并按 D17 留下裁决与迁移记录。
-    const FROZEN: [(u64, &str); 99] = [
+    const FROZEN: [(u64, &str); 100] = [
         (1, "SYS_ECHO"),
         (2, "SYS_SUM4"),
         (3, "SYS_COPY_IN"),
@@ -621,6 +624,7 @@ mod tests {
         (98, "SYS_DEV_DMA_UNREGISTER"),
         (99, "SYS_DEV_IRQ_STATUS"),
         (100, "SYS_TASK_CREATE_RECLAIM"),
+        (101, "SYS_RECV_NONBLOCK"),
     ];
 
     /// 台账本身必须是严格升序且无重复，否则 [`syscall::name`] 的线性查找与证据工具
@@ -664,7 +668,7 @@ mod tests {
         }
         assert_eq!(syscall::name(1), Some("SYS_ECHO"));
         assert_eq!(syscall::name(72), Some("SYS_TASK_WAIT_DEADLINE"));
-        assert!(syscall::name(101).is_none());
+        assert!(syscall::name(102).is_none());
     }
 }
 

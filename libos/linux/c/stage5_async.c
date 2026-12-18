@@ -25,6 +25,9 @@ extern int prima_async_probe_recovery_reconnect(void);
 #ifdef PRIMA_STORE_RESTART_PROBE
 extern int prima_async_probe_recovery_restart(void);
 #endif
+#ifdef PRIMA_SUPERVISOR_DEATH_PROBE
+extern int prima_async_probe_supervisor_death(void);
+#endif
 extern int prima_async_probe_close(void);
 #endif
 
@@ -67,7 +70,11 @@ int main(void) {
     failed = 1;
 #endif
     printf("S9ASYNCDONE|fail=%d\n", failed);
-#ifdef PRIMA_STORE_RESTART_PROBE
+#ifdef PRIMA_SUPERVISOR_DEATH_PROBE
+    /* Manager self-destructs; supervisor death detection completes init. */
+    (void)fd;
+    return prima_async_probe_supervisor_death();
+#elif defined(PRIMA_STORE_RESTART_PROBE)
     /* The Store process is replaced in this image; the old local fd and path
      * cleanup belong to the pre-restart instance and are not asserted here. */
     (void)fd;

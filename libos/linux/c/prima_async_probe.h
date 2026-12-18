@@ -797,4 +797,20 @@ int prima_async_probe_recovery_restart(void) {
 }
 #endif
 
+#ifdef PRIMA_SUPERVISOR_DEATH_PROBE
+/* Tell the manager this probe is done and ask it to self-destruct without the
+ * normal FINISH; the supervisor must detect the manager cookie death and send
+ * init a marked FINISH frame. The probe then parks so its task stays alive. */
+int prima_async_probe_supervisor_death(void) {
+    long sent = prima_raw(PRIMA_SYS_SEND, (long)prima_ctx.manager_id,
+                          (long)prima_ctx.send_cap,
+                          (long)PRIMA_SUPERVISOR_TEST_EXIT_TAG, 0, 0, 0);
+    if (sent != 0) return 2;
+    for (;;) {
+        uint64_t out[5] = {0};
+        (void)prima_receive_meta(out, 0, 0);
+    }
+}
+#endif
+
 #endif

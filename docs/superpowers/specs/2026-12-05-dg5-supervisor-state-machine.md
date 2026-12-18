@@ -86,9 +86,10 @@ host 证据覆盖：单次崩溃重启、重启中（就绪前）再次崩溃耗
 1. **真实监督任务未驱动本状态机与时钟源**：`service-supervisor` feature 已有真实
    监督 Task 完成启动接线（创建管理器并转发引导流量，见
    [启动接线报告](../reports/2026-12-18-dg5-supervisor-boot-wiring-qemu.md)），但
-   该任务尚未运行 `ManagerSupervisor` 决策、无统一单调时钟，也未观察管理器死亡；
-   `on_manager_death`/`poll` 仍只由 host 测试驱动。DG-1 时间域与死亡/组销毁接线
-   为其前置。
+   该任务尚未运行 `ManagerSupervisor` 决策、无统一单调时钟；已有 cookie 轮询死亡
+   检测并在发现死亡后向 init 合成带标记 FINISH（`test-supervisor-death`），但尚未
+   驱动 `on_manager_death`/`poll` 决策或组销毁/重启；这两者仍只由 host 测试驱动。
+   DG-1 时间域与组销毁/重启接线为其前置。
 2. **段所有权未迁移**：Store 持久段仍由管理器创建并直接移交，重启后段会丢失；
    监督者持有并派生移交属 DG-5-4b-2。
 3. **无真实重启注入**：崩溃/重复崩溃/预算耗尽的 QEMU 观察属 DG-5-4c 的机器片，

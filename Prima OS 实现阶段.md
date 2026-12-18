@@ -35,6 +35,16 @@ updated: 2026-12-18
 
 ## 证据索引
 
+2026-12-18 [DG-5-4b-1 监督者管理器死亡检测（QEMU）](docs/superpowers/reports/2026-12-18-dg5-supervisor-death-detection-qemu.md)：
+新增 `SYS_RECV_NONBLOCK=101`（非阻塞接收不置 `BlockedRecv`）与 `Runtime::try_receive`；
+监督者创建管理器后保存完整 Task cookie，非阻塞排空邮箱转发并以物理 tick 期限休眠，
+cookie 不匹配即判定死亡并向 init 发送带 `0xDEAD` 标记的 FINISH 帧（init 写入
+Y+760 后正常退出）。`test-supervisor-death` 令 C probe 触发管理器自毁，13 case×2
+轮通过并断言 Y760 标记、Y792 管理器/监督者 id（8/5）与 TASKCAP 13 存活/C probe
+存活；`test-supervisor`、默认 `test-async`、kernel 636、runtime 5、prima-abi 9、
+clippy/fmt 通过。仍未接重启预算/组销毁/管理器重启与段所有权迁移，DG-5 不关闭、
+7-G 不勾选。
+
 2026-12-18 [DG-5-4b-1 外部监督任务启动接线（QEMU）](docs/superpowers/reports/2026-12-18-dg5-supervisor-boot-wiring-qemu.md)：
 `service-supervisor` feature 下 `init` 先建独立 `prima-supervisor`（新服务映像 kind
 0x108），监督者解析管理器入口、自建栈并 `task_create` 管理器，转发 HELLO/wake/

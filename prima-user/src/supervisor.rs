@@ -55,32 +55,82 @@ pub extern "C" fn _start(
     let Some(manager_cap) = spawn_manager(&runtime, self_cap, image_cap) else {
         idle();
     };
+    let Ok(manager_cookie) = runtime.send_target_cookie(manager_cap) else {
+        idle();
+    };
+    let manager_id = TaskId::from_raw(manager_cookie as u32);
+    let timed = runtime.physical_time_enable().is_ok();
     let mut announced = false;
     loop {
-        let Ok(message) = runtime.receive() else {
+        loop {
+            match runtime.try_receive() {
+                Ok(Some(message)) => relay(
+                    &runtime,
+                    &mut announced,
+                    init_id,
+                    init_cap,
+                    self_id,
+                    manager_cap,
+                    message,
+                ),
+                Ok(None) => break,
+                Err(_) => idle(),
+            }
+        }
+        if !manager_alive(&runtime, manager_id, manager_cookie) {
+            // 复用 FINISH 帧格式（init 只看高 16 位）；低 48 位携带死亡检测标记与监督者 id。
+            let payload = SERVICEMGR_FINISH_TAG | (0xDEADu64 << 32) | ((self_id & 0xff) << 8);
+            let _ = runtime.send(init_id, init_cap, payload, &[]);
+            loop {
+                let _ = runtime.receive();
+            }
+        }
+        if timed {
+            let now = runtime.physical_ticks().unwrap_or(0);
+            let _ = runtime.wait_physical_deadline(now.saturating_add(1));
+        } else {
+            let _ = runtime.yield_task();
+        }
+    }
+}
+
+fn manager_alive(
+    runtime: &Runtime<impl SyscallTransport>,
+    manager_id: TaskId,
+    expected_cookie: u64,
+) -> bool {
+    matches!(runtime.task_cookie(manager_id), Ok(cookie) if cookie == expected_cookie)
+}
+
+fn relay(
+    runtime: &Runtime<impl SyscallTransport>,
+    announced: &mut bool,
+    init_id: TaskId,
+    init_cap: Capability,
+    self_id: u64,
+    manager_cap: Capability,
+    message: prima_runtime::Message,
+) {
+    let tag = message.payload >> 48;
+    if tag == SERVICEMGR_HELLO_TAG >> 48 && !*announced {
+        let Ok(send_cap) = runtime.cap_derive(manager_cap, TASK_DERIVE_SEND_RIGHTS) else {
             idle();
         };
-        let tag = message.payload >> 48;
-        if tag == SERVICEMGR_HELLO_TAG >> 48 && !announced {
-            let Ok(send_cap) = runtime.cap_derive(manager_cap, TASK_DERIVE_SEND_RIGHTS) else {
-                idle();
-            };
-            let payload = (message.payload & !0x00ff_0000) | ((self_id & 0xff) << 16);
-            if runtime
-                .send(init_id, init_cap, payload, &[send_cap])
-                .is_err()
-            {
-                idle();
-            }
-            announced = true;
-        } else if tag == SERVICEMGR_WAKE_TAG >> 48 || tag == SERVICEMGR_FINISH_TAG >> 48 {
+        let payload = (message.payload & !0x00ff_0000) | ((self_id & 0xff) << 16);
+        if runtime
+            .send(init_id, init_cap, payload, &[send_cap])
+            .is_err()
+        {
+            idle();
+        }
+        *announced = true;
+    } else if tag == SERVICEMGR_WAKE_TAG >> 48 || tag == SERVICEMGR_FINISH_TAG >> 48 {
+        let _ = runtime.send(init_id, init_cap, message.payload, &[]);
+    } else if tag == SERVICEMGR_SEG_TAG >> 48 {
+        if let Some(cap) = message.capabilities[0] {
+            let _ = runtime.send(init_id, init_cap, message.payload, &[cap]);
+        } else {
             let _ = runtime.send(init_id, init_cap, message.payload, &[]);
-        } else if tag == SERVICEMGR_SEG_TAG >> 48 {
-            if let Some(cap) = message.capabilities[0] {
-                let _ = runtime.send(init_id, init_cap, message.payload, &[cap]);
-            } else {
-                let _ = runtime.send(init_id, init_cap, message.payload, &[]);
-            }
         }
     }
 }
