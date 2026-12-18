@@ -357,11 +357,12 @@ const BASE_FIRST: usize = 2;
 const LOG_SLOT: usize = BASE_FIRST;
 const STORE_SLOT: usize = BASE_FIRST + 2;
 /// Store 控制段页数（状态 + staging + 切换控制块 + 两个 WAL 槽）。
+#[cfg(not(all(feature = "store-restart", feature = "service-supervisor")))]
 const STORE_SEGMENT_PAGES: u64 = 26;
 /// DG-5-4e：持久卷由 3 个 128 页 Segment 组成，管理器保留根能力并派生移交。
 #[cfg(feature = "store-restart")]
 const STORE_VOLUME_CHUNKS: usize = 3;
-#[cfg(feature = "store-restart")]
+#[cfg(all(feature = "store-restart", not(feature = "service-supervisor")))]
 const STORE_VOLUME_CHUNK_PAGES: u64 = 128;
 /// SPEC-114：**基础服务**（日志/Namespace/存储）的表项数——§15 的定序状态探针**只打这三个**，
 /// 用户态驱动走自己的受控端口握手。
@@ -586,6 +587,10 @@ pub extern "C" fn _start(
     let mut store_data: Option<Capability> = None;
     #[cfg(feature = "store-restart")]
     let mut restart_probe_cookie: u64 = 0;
+    #[cfg(all(feature = "service-supervisor", feature = "store-restart"))]
+    let mut supervisor_store_received = false;
+    #[cfg(all(feature = "service-supervisor", feature = "store-restart"))]
+    let mut supervisor_store_restart_reseg = false;
     let mut file_client: Option<u32> = None;
     // M19：loopback UDP 端点表（仅首次 socket 请求后才被使用）。
     let mut net = NetState::new();
@@ -792,6 +797,50 @@ pub extern "C" fn _start(
             }
             continue;
         }
+        #[cfg(all(feature = "service-supervisor", feature = "store-restart"))]
+        if message.payload >> 48 == prima_runtime::protocol::SERVICEMGR_STORE_SEGMENT_TAG >> 48
+            && supervisor_cookie.is_some_and(|cookie| source_cookie == cookie)
+            && let Some(cap) = message.capabilities[0]
+        {
+            // DG-5-4b-2：监督者只移交仅映射派生副本；管理器不保留根。
+            let index = (message.payload & 0xff) as usize;
+            let mut stored = false;
+            if index == 0 && store_segment.is_none() {
+                store_segment = Some(cap);
+                supervisor_store_received = true;
+                stored = true;
+            } else if (1..=STORE_VOLUME_CHUNKS).contains(&index)
+                && store_volume[index - 1].is_none()
+            {
+                store_volume[index - 1] = Some(cap);
+                supervisor_store_received = true;
+                stored = true;
+            }
+            if !stored {
+                let _ = runtime.cap_drop(cap);
+            }
+            continue;
+        }
+        #[cfg(all(feature = "service-supervisor", feature = "store-restart"))]
+        if message.payload >> 48
+            == prima_runtime::protocol::SERVICE_SUPERVISOR_STORE_PROBE_TAG >> 48
+            && capacity_probe.is_some_and(|(manager, _, _, _)| {
+                runtime.send_target_cookie(manager).ok() == Some(source_cookie)
+            })
+        {
+            // DG-5-4b-2 测试控制：签认初始移交与重启再派生均来自监督者根。
+            let ok = supervisor_store_received && supervisor_store_restart_reseg;
+            if let Some(send) = c_send {
+                let _ = runtime.send(
+                    TaskId::from_raw(source_cookie as u32),
+                    send,
+                    prima_runtime::protocol::SERVICE_SUPERVISOR_STORE_PROBE_TAG
+                        | u64::from(u8::from(!ok)),
+                    &[],
+                );
+            }
+            continue;
+        }
         for cookie in net.client_cookies().into_iter().filter(|c| *c != 0) {
             if runtime.task_cookie(TaskId::from_raw(cookie as u32)).ok() != Some(cookie) {
                 net.drop_client(cookie);
@@ -846,6 +895,18 @@ pub extern "C" fn _start(
             }
             file_client = None;
             created_slot[STORE_SLOT] = false;
+            #[cfg(all(feature = "service-supervisor", feature = "store-restart"))]
+            {
+                // DG-5-4b-2：Store 重启前向监督者请求从保留根重新派生四个段副本。
+                supervisor_store_restart_reseg = fetch_supervisor_store_segments(
+                    &runtime,
+                    init_id,
+                    init_cap,
+                    supervisor_cookie,
+                    &mut store_segment,
+                    &mut store_volume,
+                );
+            }
             let recreated = if let (Some(parent_ns), Some(spec), Some(segment_root)) =
                 (isolated_ns, pending[STORE_SLOT], store_segment)
             {
@@ -879,6 +940,7 @@ pub extern "C" fn _start(
                 {
                     let task = TaskId::from_raw(cookie as u32);
                     let _ = runtime.send(task, send, SERVICE_WAKE_TAG, &[]);
+                    #[cfg(all(feature = "store-restart", not(feature = "service-supervisor")))]
                     for (index, chunk) in store_volume.iter().enumerate() {
                         if let Some(root) = *chunk
                             && let Ok(copy) = runtime.cap_derive(root, RW_DERIVE)
@@ -891,8 +953,25 @@ pub extern "C" fn _start(
                             );
                         }
                     }
+                    #[cfg(all(feature = "store-restart", feature = "service-supervisor"))]
+                    for (index, chunk) in store_volume.iter_mut().enumerate() {
+                        if let Some(chunk) = chunk.take() {
+                            let _ = runtime.send(
+                                task,
+                                send,
+                                prima_runtime::protocol::SERVICE_STORE_VOLUME_TAG | index as u64,
+                                &[chunk],
+                            );
+                        }
+                    }
+                    #[cfg(all(feature = "store-restart", not(feature = "service-supervisor")))]
                     if let Ok(copy) = runtime.cap_derive(segment_root, RW_DERIVE) {
                         let _ = runtime.send(task, send, SERVICE_SEG_TAG, &[copy]);
+                    }
+                    #[cfg(all(feature = "store-restart", feature = "service-supervisor"))]
+                    {
+                        store_segment = None;
+                        let _ = runtime.send(task, send, SERVICE_SEG_TAG, &[segment_root]);
                     }
                 }
                 if let Some(ack) = c_send {
@@ -1919,55 +1998,85 @@ pub extern "C" fn _start(
             while slot < BASE_FIRST + BASE_COUNT {
                 if slot != NS_SLOT
                     && let Some(endpoint) = registry[slot]
-                    && let Ok(storage) = runtime.memseg_create(
-                        if slot == STORE_SLOT {
-                            STORE_SEGMENT_PAGES
-                        } else {
-                            1
-                        },
-                        RW,
-                    )
                 {
-                    if let Some(seg) = segment {
-                        let _ = runtime.write_user_bytes(
-                            USER_SEG_VA + base_seg_offset(slot),
-                            &storage.as_raw().to_le_bytes(),
-                        );
-                        let _ = seg;
-                    }
-                    #[cfg(feature = "store-restart")]
-                    if slot == STORE_SLOT {
-                        store_segment = Some(storage);
-                    }
-                    let task = TaskId::from_raw(endpoint.id as u32);
-                    let _ = runtime.send(task, endpoint.authority, SERVICE_WAKE_TAG, &[]);
-                    #[cfg(feature = "store-restart")]
-                    if slot == STORE_SLOT {
-                        for (index, slot_chunk) in store_volume.iter_mut().enumerate() {
-                            if let Ok(chunk) = runtime.memseg_create(STORE_VOLUME_CHUNK_PAGES, RW) {
-                                *slot_chunk = Some(chunk);
-                                if let Ok(copy) = runtime.cap_derive(chunk, RW_DERIVE) {
+                    #[cfg(all(feature = "store-restart", feature = "service-supervisor"))]
+                    let storage = if slot == STORE_SLOT {
+                        store_segment.take()
+                    } else {
+                        runtime.memseg_create(1, RW).ok()
+                    };
+                    #[cfg(not(all(feature = "store-restart", feature = "service-supervisor")))]
+                    let storage = runtime
+                        .memseg_create(
+                            if slot == STORE_SLOT {
+                                STORE_SEGMENT_PAGES
+                            } else {
+                                1
+                            },
+                            RW,
+                        )
+                        .ok();
+                    if let Some(storage) = storage {
+                        if let Some(seg) = segment {
+                            let _ = runtime.write_user_bytes(
+                                USER_SEG_VA + base_seg_offset(slot),
+                                &storage.as_raw().to_le_bytes(),
+                            );
+                            let _ = seg;
+                        }
+                        #[cfg(all(feature = "store-restart", not(feature = "service-supervisor")))]
+                        if slot == STORE_SLOT {
+                            store_segment = Some(storage);
+                        }
+                        let task = TaskId::from_raw(endpoint.id as u32);
+                        let _ = runtime.send(task, endpoint.authority, SERVICE_WAKE_TAG, &[]);
+                        #[cfg(all(feature = "store-restart", not(feature = "service-supervisor")))]
+                        if slot == STORE_SLOT {
+                            for (index, slot_chunk) in store_volume.iter_mut().enumerate() {
+                                if let Ok(chunk) =
+                                    runtime.memseg_create(STORE_VOLUME_CHUNK_PAGES, RW)
+                                {
+                                    *slot_chunk = Some(chunk);
+                                    if let Ok(copy) = runtime.cap_derive(chunk, RW_DERIVE) {
+                                        let _ = runtime.send(
+                                            task,
+                                            endpoint.authority,
+                                            prima_runtime::protocol::SERVICE_STORE_VOLUME_TAG
+                                                | index as u64,
+                                            &[copy],
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                        #[cfg(all(feature = "store-restart", feature = "service-supervisor"))]
+                        if slot == STORE_SLOT {
+                            for (index, slot_chunk) in store_volume.iter_mut().enumerate() {
+                                if let Some(chunk) = slot_chunk.take() {
                                     let _ = runtime.send(
                                         task,
                                         endpoint.authority,
                                         prima_runtime::protocol::SERVICE_STORE_VOLUME_TAG
                                             | index as u64,
-                                        &[copy],
+                                        &[chunk],
                                     );
                                 }
                             }
                         }
-                    }
-                    #[cfg(feature = "store-restart")]
-                    let forward = if slot == STORE_SLOT {
-                        runtime.cap_derive(storage, RW_DERIVE).ok()
-                    } else {
-                        Some(storage)
-                    };
-                    #[cfg(not(feature = "store-restart"))]
-                    let forward = Some(storage);
-                    if let Some(seg) = forward {
-                        let _ = runtime.send(task, endpoint.authority, SERVICE_SEG_TAG, &[seg]);
+                        #[cfg(all(feature = "store-restart", not(feature = "service-supervisor")))]
+                        let forward = if slot == STORE_SLOT {
+                            runtime.cap_derive(storage, RW_DERIVE).ok()
+                        } else {
+                            Some(storage)
+                        };
+                        #[cfg(any(
+                            not(feature = "store-restart"),
+                            all(feature = "store-restart", feature = "service-supervisor")
+                        ))]
+                        let forward = Some(storage);
+                        if let Some(seg) = forward {
+                            let _ = runtime.send(task, endpoint.authority, SERVICE_SEG_TAG, &[seg]);
+                        }
                     }
                 }
                 slot += 1;
@@ -2416,6 +2525,65 @@ pub extern "C" fn _start(
             finished = true;
         }
     }
+}
+
+/// DG-5-4b-2：请求监督者从保留根重新派生 Store 控制段与三个卷块副本并等待全部到达。
+#[cfg(all(feature = "service-supervisor", feature = "store-restart"))]
+fn fetch_supervisor_store_segments(
+    runtime: &Runtime<impl SyscallTransport>,
+    supervisor_id: TaskId,
+    supervisor_cap: Capability,
+    expected_cookie: Option<u64>,
+    store_segment: &mut Option<Capability>,
+    store_volume: &mut [Option<Capability>; STORE_VOLUME_CHUNKS],
+) -> bool {
+    let Some(expected) = expected_cookie else {
+        return false;
+    };
+    if runtime
+        .send(
+            supervisor_id,
+            supervisor_cap,
+            prima_runtime::protocol::SERVICEMGR_STORE_RESEG_TAG,
+            &[],
+        )
+        .is_err()
+    {
+        return false;
+    }
+    let needed = 1 + STORE_VOLUME_CHUNKS as u32;
+    let mut got = 0u32;
+    for _ in 0..128 {
+        if got == needed {
+            break;
+        }
+        let Ok(message) = runtime.receive() else {
+            continue;
+        };
+        if message.payload >> 48 != prima_runtime::protocol::SERVICEMGR_STORE_SEGMENT_TAG >> 48 {
+            continue;
+        }
+        let source_cookie = message.sender.map_or(0, |task| {
+            u64::from(task.as_raw()) | (u64::from(message.sender_generation) << 32)
+        });
+        if source_cookie != expected {
+            continue;
+        }
+        let Some(cap) = message.capabilities[0] else {
+            continue;
+        };
+        let index = (message.payload & 0xff) as usize;
+        if index == 0 && store_segment.is_none() {
+            *store_segment = Some(cap);
+            got += 1;
+        } else if (1..=STORE_VOLUME_CHUNKS).contains(&index) && store_volume[index - 1].is_none() {
+            store_volume[index - 1] = Some(cap);
+            got += 1;
+        } else {
+            let _ = runtime.cap_drop(cap);
+        }
+    }
+    got == needed
 }
 
 /// SPEC-109：映射映像段**首页目录**（只读）读出服务表——名字 → 段内页偏移/页数。

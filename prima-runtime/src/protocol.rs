@@ -74,6 +74,13 @@ pub const SERVICEMGR_SUPERVISOR_CRASH_TAG: u64 = 0x5E5D_0000_0000_0000;
 pub const SERVICEMGR_INIT_FALLBACK_TAG: u64 = 0x5E5E_0000_0000_0000;
 /// DG-5-4d：监督者降级后管理器直发 init 的 FINISH 帧标记（bits 32..47）。
 pub const SERVICEMGR_DEGRADED_MARKER: u64 = 0xDE6D;
+/// DG-5-4b-2：监督者向管理器移交 Store 持久段/卷块的仅映射派生副本；
+/// payload 低 8 位为段索引（0 = 26 页控制段，1..3 = 3×128 页卷块）。
+pub const SERVICEMGR_STORE_SEGMENT_TAG: u64 = 0x5E60_0000_0000_0000;
+/// DG-5-4b-2：Store 进程重启前管理器请求监督者从保留根重新派生四个段副本。
+pub const SERVICEMGR_STORE_RESEG_TAG: u64 = 0x5E61_0000_0000_0000;
+/// DG-5-4b-2 测试控制：C probe 查询管理器“监督者持有 Store 段根”见证。
+pub const SERVICE_SUPERVISOR_STORE_PROBE_TAG: u64 = 0x5F4F_0000_0000_0000;
 /// 阶段 5：无 libc C 探针在服务映像目录中的 opaque kind。
 pub const SERVICE_IMAGE_KIND_C_PROBE: u64 = 0x101;
 /// 阶段 5 片 C：用户态 tty 字节流服务在服务映像目录中的 opaque kind。

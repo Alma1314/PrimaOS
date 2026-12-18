@@ -98,6 +98,8 @@ fn run_relay(
     init_id: TaskId,
     self_id: u64,
 ) -> ! {
+    #[cfg(feature = "store-restart")]
+    let store_roots = create_store_roots(runtime).unwrap_or_else(|| idle());
     let Some(manager_cap) = spawn_manager(runtime, self_cap, image_cap) else {
         idle();
     };
@@ -105,6 +107,10 @@ fn run_relay(
         idle();
     };
     let manager_id = TaskId::from_raw(manager_cookie as u32);
+    #[cfg(feature = "store-restart")]
+    if send_store_segments(runtime, manager_id, manager_cap, &store_roots).is_err() {
+        idle();
+    }
     let timed = runtime.physical_time_enable().is_ok();
     let mut announced = false;
     loop {
@@ -137,6 +143,19 @@ fn run_relay(
                             let _ = runtime.receive();
                         }
                     }
+                    #[cfg(feature = "store-restart")]
+                    if tag == prima_runtime::protocol::SERVICEMGR_STORE_RESEG_TAG >> 48
+                        && source_cookie != 0
+                        && source_cookie == manager_cookie
+                    {
+                        // DG-5-4b-2：Store 重启前从监督者保留的根重新派生仅映射副本。
+                        if send_store_segments(runtime, manager_id, manager_cap, &store_roots)
+                            .is_err()
+                        {
+                            idle();
+                        }
+                        continue;
+                    }
                     relay(
                         runtime,
                         &mut announced,
@@ -166,6 +185,59 @@ fn run_relay(
             let _ = runtime.yield_task();
         }
     }
+}
+
+#[cfg(feature = "store-restart")]
+const STORE_CONTROL_PAGES: u64 = 26;
+#[cfg(feature = "store-restart")]
+const STORE_VOLUME_PAGES: u64 = 128;
+
+/// DG-5-4b-2：监督者在启动管理器前创建 Store 的 26 页控制段与三个 128 页卷块，
+/// 保留根 Capability；只派生仅映射副本交给管理器。
+#[cfg(feature = "store-restart")]
+fn create_store_roots(runtime: &Runtime<impl SyscallTransport>) -> Option<[Capability; 4]> {
+    let control = runtime.memseg_create(STORE_CONTROL_PAGES, RW).ok()?;
+    let mut roots = [control; 4];
+    for slot in roots.iter_mut().skip(1) {
+        *slot = runtime.memseg_create(STORE_VOLUME_PAGES, RW).ok()?;
+    }
+    Some(roots)
+}
+
+/// DG-5-4b-2：从保留根派生 `{Derive, SegMapR, SegMapW}`（无销毁权）并移交管理器。
+#[cfg(feature = "store-restart")]
+fn send_store_segments(
+    runtime: &Runtime<impl SyscallTransport>,
+    manager_id: TaskId,
+    manager_cap: Capability,
+    roots: &[Capability; 4],
+) -> Result<(), ()> {
+    const MAP_DERIVE: Rights = Rights::from_bits((1 << 0) | (1 << 1) | (1 << 2));
+    let send = runtime
+        .cap_derive(manager_cap, TASK_SEND_RIGHTS)
+        .map_err(|_| ())?;
+    let mut outcome = Ok(());
+    for (index, root) in roots.iter().copied().enumerate() {
+        match runtime.cap_derive(root, MAP_DERIVE) {
+            Ok(copy) => {
+                if runtime
+                    .send(
+                        manager_id,
+                        send,
+                        prima_runtime::protocol::SERVICEMGR_STORE_SEGMENT_TAG | index as u64,
+                        &[copy],
+                    )
+                    .is_err()
+                {
+                    let _ = runtime.cap_drop(copy);
+                    outcome = Err(());
+                }
+            }
+            Err(_) => outcome = Err(()),
+        }
+    }
+    let _ = runtime.cap_drop(send);
+    outcome
 }
 
 fn manager_alive(

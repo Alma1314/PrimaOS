@@ -393,6 +393,17 @@ fn run() -> Result<(), String> {
             }
             test_supervisor_crash_slice()
         }
+        // DG-5-4b-2：监督者持有 Store 段根、只映射派生移交，Store 重启再派生。
+        "test-supervisor-store" => {
+            require_no_args(&rest)?;
+            if !cfg!(feature = "supervisor-store") {
+                return Err(
+                    "test-supervisor-store requires --features supervisor-store (service-supervisor + store-restart) at cargo build time"
+                        .to_owned(),
+                );
+            }
+            test_supervisor_store_slice()
+        }
         // DG-7-1b：启动早期在真实 QEMU 内经授权 `IOPortRange` 能力枚举 PCI bus 0。
         "test-pci" => {
             require_no_args(&rest)?;
@@ -932,6 +943,77 @@ fn test_supervisor_crash_slice() -> Result<(), String> {
     let (manager_id, supervisor_id) = witness.unwrap_or((0, 0));
     println!(
         "PASS DG5SUPERVISORCRASH cases=13 runs=2 manager={manager_id} supervisor={supervisor_id} tasks=12"
+    );
+    Ok(())
+}
+
+/// DG-5-4b-2：监督者持有 Store 26 页控制段与 3×128 页卷块根，只派生仅映射
+/// 副本移交管理器；Store 任务替换时管理器请求监督者从同一根再派生。V5 矩阵
+/// 追加 `recovery_restart`（持久卷/WAL/旧句柄规则）与 `supervisor_store` 所有权签认。
+fn test_supervisor_store_slice() -> Result<(), String> {
+    let images = image::build_images_for_async_supervisor_store()?;
+    let mut baseline: Option<Vec<String>> = None;
+    let mut witness: Option<(u64, u64)> = None;
+    for run in 1..=2 {
+        let output = qemu::run_bios_probe_capture(&images.bios)
+            .map_err(|error| format!("DG-5 supervisor store run {run} failed: {error}"))?;
+        for expected in ASYNC_CASES {
+            if !output.contains(expected) {
+                return Err(format!(
+                    "DG-5 supervisor store run {run} missing witness {expected:?};\n{output}"
+                ));
+            }
+        }
+        for expected in [
+            "S9ASYNC|case=recovery_restart;status=0",
+            "S9ASYNC|case=supervisor_store;status=0",
+        ] {
+            if !output.contains(expected) {
+                return Err(format!(
+                    "DG-5 supervisor store run {run} missing witness {expected:?};\n{output}"
+                ));
+            }
+        }
+        let (manager_id, supervisor_id) = supervisor_hello(&output)?;
+        let taskcap = supervisor_taskcap(&output)?;
+        if !taskcap.contains("tasks=13") {
+            return Err(format!(
+                "DG-5 supervisor store TASKCAP must keep 13 live tasks (supervisor + services): {taskcap}"
+            ));
+        }
+        if let Some(old) = witness {
+            if old != (manager_id, supervisor_id) {
+                return Err(format!(
+                    "DG-5 supervisor store ids differ across runs: {old:?} vs ({manager_id}, {supervisor_id})"
+                ));
+            }
+        } else {
+            witness = Some((manager_id, supervisor_id));
+        }
+        let cases: Vec<String> = output
+            .lines()
+            .filter(|line| line.trim_start().starts_with("S9ASYNC"))
+            .map(str::to_owned)
+            .collect();
+        if let Some(previous) = &baseline {
+            if previous != &cases {
+                return Err(format!(
+                    "DG-5 supervisor store case stream differs across runs: {previous:?} vs {cases:?}"
+                ));
+            }
+        } else {
+            baseline = Some(cases);
+        }
+        if output.contains("S6PANIC|") || output.contains("|event=panic|") {
+            return Err(format!(
+                "DG-5 supervisor store run {run} panicked;\n{output}"
+            ));
+        }
+        println!("PASS qemu bios supervisor-store run={run}");
+    }
+    let (manager_id, supervisor_id) = witness.unwrap_or((0, 0));
+    println!(
+        "PASS DG5SUPERVISORSTORE cases=15 runs=2 manager={manager_id} supervisor={supervisor_id} tasks=13"
     );
     Ok(())
 }
@@ -1649,6 +1731,7 @@ fn usage() -> String {
      \x20      cargo run -p xtask --features service-supervisor -- test-supervisor\n\
      \x20      cargo run -p xtask --features service-supervisor -- test-supervisor-death\n\
      \x20      cargo run -p xtask --features service-supervisor -- test-supervisor-crash\n\
+     \x20      cargo run -p xtask --features supervisor-store -- test-supervisor-store\n\
      \x20      cargo run -p xtask --features supervisor-restart -- test-supervisor-restart\n\
      \x20      cargo run -p xtask --features pci-probe -- test-pci\n\
      \x20      PRIMA_LINUX_ELF=/path/to/pinned-busybox cargo run -p xtask --features linux-probe -- <build-linux|test-linux|test-linux-proxy>\n\

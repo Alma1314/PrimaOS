@@ -822,6 +822,30 @@ int prima_async_probe_supervisor_crash(void) {
 }
 #endif
 
+#if defined(PRIMA_SUPERVISOR_STORE_PROBE)
+/* Ask the manager whether the Store control segment and volume chunks came
+ * from supervisor-owned roots (initial handoff and restart re-derivation). */
+int prima_async_probe_supervisor_store(void) {
+    uint64_t manager_cookie =
+        (uint64_t)prima_raw(PRIMA_SYS_TASK_INFO, 4, (long)prima_ctx.send_cap,
+                            0, 0, 0, 0);
+    long sent = prima_raw(PRIMA_SYS_SEND, (long)prima_ctx.manager_id,
+                          (long)prima_ctx.send_cap,
+                          (long)PRIMA_SUPERVISOR_STORE_PROBE_TAG, 0, 0, 0);
+    if (sent != 0) return 2;
+    for (;;) {
+        uint64_t out[5] = {0};
+        long raw = prima_receive_meta(out, 0, 0);
+        if (raw < 0) return 3;
+        for (unsigned i = 0; i < out[2] && i < 2; i++)
+            (void)prima_raw(PRIMA_SYS_CAP_DROP, out[i], 0, 0, 0, 0, 0);
+        if (((uint64_t)raw >> 48) == (PRIMA_SUPERVISOR_STORE_PROBE_TAG >> 48) &&
+            out[3] == manager_cookie)
+            return ((uint64_t)raw & 0xff) == 0 ? 0 : 4;
+    }
+}
+#endif
+
 #if defined(PRIMA_SUPERVISOR_DEATH_PROBE) || defined(PRIMA_SUPERVISOR_RESTART_PROBE) || defined(PRIMA_SUPERVISOR_BUDGET_PROBE)
 /* Tell the manager this probe is done and ask it to self-destruct without the
  * normal FINISH; the supervisor observes the manager cookie death. The low

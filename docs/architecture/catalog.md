@@ -99,7 +99,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（429）
+## report（430）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -531,6 +531,7 @@
 | [DG-5-4d：监督者崩溃注入与显式降级（QEMU）](../superpowers/reports/2026-12-18-dg5-supervisor-crash-qemu.md) | current | `docs/superpowers/reports/2026-12-18-dg5-supervisor-crash-qemu.md` |
 | [DG-5-4b-1：监督者管理器死亡检测（QEMU）](../superpowers/reports/2026-12-18-dg5-supervisor-death-detection-qemu.md) | current | `docs/superpowers/reports/2026-12-18-dg5-supervisor-death-detection-qemu.md` |
 | [DG-5-4c：管理器重启注入与预算耗尽（QEMU）](../superpowers/reports/2026-12-18-dg5-supervisor-restart-qemu.md) | current | `docs/superpowers/reports/2026-12-18-dg5-supervisor-restart-qemu.md` |
+| [DG-5-4b-2：Store 持久段所有权迁移到监督者（QEMU）](../superpowers/reports/2026-12-18-dg5-supervisor-store-qemu.md) | current | `docs/superpowers/reports/2026-12-18-dg5-supervisor-store-qemu.md` |
 | [阶段 6 出口签署（SPEC-153）](../superpowers/reports/2026-12-18-stage6-exit-signoff.md) | current | `docs/superpowers/reports/2026-12-18-stage6-exit-signoff.md` |
 
 ## spec（4）

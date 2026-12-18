@@ -100,7 +100,7 @@ updated: 2026-12-18
 |---|---|---|
 | DG-5-4b 本契约 | 启动/能力/段所有权/终止选项/重启顺序 | DG-5-1 |
 | DG-5-4b-1 监督者镜像与启动接线 | 内核启动固定监督任务，只持管理器创建/死亡预算；`service-supervisor` feature 已交付 init 建监督者→监督者建管理器的真实启动接线与 QEMU 启动见证，死亡预算/管理器重启仍未接 | 本契约、内核启动 |
-| DG-5-4b-2 段所有权迁移 | 监督者创建/持有 Store 段，派生移交 | 4b-1 |
+| DG-5-4b-2 段所有权迁移 | 监督者创建/持有 Store 26 页控制段与 3×128 页卷块根，只派生 `{Derive,SegMapR,SegMapW}` 副本移交管理器；Store 重启时管理器请求监督者从同一根再派生（`supervisor-store` QEMU 片 `test-supervisor-store` 覆盖初始移交、重启再派生与 `recovery_restart` 持久性；未与 `service-group` 管理器重启组合） | 4b-1 |
 | DG-5-4b-3 受管组终止（G1） | 管理器组与组销毁；重启前清空（G1-b/c/d 组表、syscall 与管理器接入已交付，G1-d 以 feature 交付；G1-e 监督者销毁副本移交与销毁已在 `supervisor-restart` QEMU 片验证） | 内核组/配额 |
 | DG-5-4c 管理器重启注入 | 崩溃/重复崩溃/预算耗尽（`supervisor-restart` QEMU 片以测试注入覆盖单次重启与新 epoch、重复崩溃预算耗尽有界停止；重启后服务重建/名字发布未接） | 4b-1..3 |
 | DG-5-4d 监督者崩溃 | 显式降级（`service-supervisor` QEMU 片 `test-supervisor-crash`：矩阵中途按 C probe 请求注入监督者自毁，管理器确认 cookie 失效后剩余用例继续通过；监督者临终移交 init 回发凭据，管理器直发带 `0xDE6D` 标记的 FINISH，`TASKCAP tasks=12` 无替代监督者） | 4b-1 |
@@ -123,8 +123,15 @@ updated: 2026-12-18
    **限制**：`init` 的一次性 setup 握手使重启后的新管理器尚未重建服务/发布名字，
    `manager_ready` 仅以转发的 WAKE 近似；结构性根仍只为 `task_create` 父项保留
    `Derive|NsResolve` 两条 Namespace 权限。`store-restart` feature 下管理器已保留
-   Store 控制段与 3×128 页卷块根并支持同段重建（QEMU `recovery_restart`），但持久段
-   所有权仍属管理器、尚未迁移到监督者。
+   Store 控制段与 3×128 页卷块根并支持同段重建（QEMU `recovery_restart`）。
+   在 `supervisor-store`（`service-supervisor`+`store-restart`）feature 下所有权
+   已迁移到监督者：监督者在启动管理器前创建 26 页控制段与三个 128 页卷块根，
+   只派生 `{Derive,SegMapR,SegMapW}`（无 `SegDestroy`）副本移交管理器并转发给
+   Store；Store 任务替换时管理器经 `SERVICEMGR_STORE_RESEG_TAG` 请求监督者从同一根
+   再派生，QEMU `test-supervisor-store` 以 `recovery_restart` 持久性（文件 `persist`
+   读回、确认水位/完成页/旧句柄规则）与 `supervisor_store` 所有权签认两轮通过。
+   **限制**：尚未与 `service-group` 管理器重启组合，监督者放弃重启时的段释放与
+   失败注入未实现。
 2. G1 已选定（2026-12-04）；组表、内核 create/join/destroy syscall 与管理器接入已由
    G1-c/G1-d 交付（[内核报告](../reports/2026-12-04-dg5-group-kernel.md)、
    [管理器报告](../reports/2026-12-04-dg5-group-manager.md)），G1-e 的 Destroy 副本

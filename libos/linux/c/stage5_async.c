@@ -37,6 +37,9 @@ extern int prima_async_probe_supervisor_budget(void);
 #ifdef PRIMA_SUPERVISOR_CRASH_PROBE
 extern int prima_async_probe_supervisor_crash(void);
 #endif
+#ifdef PRIMA_SUPERVISOR_STORE_PROBE
+extern int prima_async_probe_supervisor_store(void);
+#endif
 extern int prima_async_probe_close(void);
 #endif
 
@@ -75,6 +78,9 @@ int main(void) {
     CASE("recovery_reconnect", prima_async_probe_recovery_reconnect());
 #ifdef PRIMA_STORE_RESTART_PROBE
     CASE("recovery_restart", prima_async_probe_recovery_restart());
+#endif
+#ifdef PRIMA_SUPERVISOR_STORE_PROBE
+    CASE("supervisor_store", prima_async_probe_supervisor_store());
 #endif
     CASE("close", prima_async_probe_close());
 #else

@@ -35,6 +35,20 @@ updated: 2026-12-18
 
 ## 证据索引
 
+2026-12-18 [DG-5-4b-2 Store 持久段所有权迁移到监督者（QEMU）](docs/superpowers/reports/2026-12-18-dg5-supervisor-store-qemu.md)：
+`supervisor-store`（`service-supervisor`+`store-restart`）feature 下监督者在
+创建管理器前创建 Store 26 页控制段与 3×128 页卷块根，只派生
+`{Derive,SegMapR,SegMapW}`（无 `SegDestroy`）副本移交管理器并转发给 Store；
+Store 任务替换时管理器经新 `SERVICEMGR_STORE_RESEG_TAG` 请求监督者从同一根
+再派生四个副本，自身不创建/不保留段根。`test-supervisor-store` 两轮通过
+V5 矩阵追加 `recovery_restart`（文件 `persist` 读回、确认水位/完成页/旧句柄
+规则）与 `supervisor_store` 所有权签认，15 条 case 流一致、`TASKCAP tasks=13`；
+`test-restart`、`test-supervisor`、`test-supervisor-crash`、
+`test-supervisor-death`、`test-supervisor-restart`、默认 `test-async`、
+kernel 636、组合 feature host 测试、clippy/fmt/lint 通过。与管理器重启
+（`service-group`）组合、重启后服务重建/名字发布、放弃重启时的段释放与断电
+未做，DG-5 不关闭、7-G 不勾选。
+
 2026-12-18 [DG-5-4d 监督者崩溃注入与显式降级（QEMU）](docs/superpowers/reports/2026-12-18-dg5-supervisor-crash-qemu.md)：
 `service-supervisor` feature 下 C probe 在异步矩阵 `open` 后经新 feature-only
 tag 请求管理器转发监督者崩溃；监督者只接受当前管理器 cookie，把 `init` 回发
