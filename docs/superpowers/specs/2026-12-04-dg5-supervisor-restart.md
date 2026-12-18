@@ -99,7 +99,7 @@ updated: 2026-12-18
 | 切片 | 交付 | 依赖 |
 |---|---|---|
 | DG-5-4b 本契约 | 启动/能力/段所有权/终止选项/重启顺序 | DG-5-1 |
-| DG-5-4b-1 监督者镜像与启动接线 | 内核启动固定监督任务，只持管理器创建/死亡预算 | 本契约、内核启动 |
+| DG-5-4b-1 监督者镜像与启动接线 | 内核启动固定监督任务，只持管理器创建/死亡预算；`service-supervisor` feature 已交付 init 建监督者→监督者建管理器的真实启动接线与 QEMU 启动见证，死亡预算/管理器重启仍未接 | 本契约、内核启动 |
 | DG-5-4b-2 段所有权迁移 | 监督者创建/持有 Store 段，派生移交 | 4b-1 |
 | DG-5-4b-3 受管组终止（G1） | 管理器组与组销毁；重启前清空（G1-b/c/d 组表、syscall 与管理器接入已交付，G1-d 以 feature 交付；G1-e 监督者销毁未完成） | 内核组/配额 |
 | DG-5-4c 管理器重启注入 | 崩溃/重复崩溃/预算耗尽 | 4b-1..3 |
@@ -108,9 +108,14 @@ updated: 2026-12-18
 
 ## 偏差与未决
 
-1. 当前无监督任务、无管理器重启；`store-restart` feature 下管理器已保留 Store
-   控制段与 3×128 页卷块根并支持同段重建（QEMU `recovery_restart`），但持久段
-   所有权仍属管理器、尚未迁移到监督者。
+1. `service-supervisor` feature 已交付真实监督任务启动接线：`init` 先建
+   `prima-supervisor`（服务映像 kind 0x108），监督者解析管理器入口、自建栈并
+   `task_create` 管理器，转发 HELLO/wake/seg/finish；QEMU `test-supervisor`
+   通过 V5 异步矩阵并核验管理器/监督者 id 与存活任务数。监督者尚无死亡检测、
+   预算时钟、`GroupDestroy` 副本或管理器重启；结构性根仅为 `task_create` 父项
+   保留 `Derive|NsResolve` 两条 Namespace 权限。`store-restart` feature 下管理器
+   已保留 Store 控制段与 3×128 页卷块根并支持同段重建（QEMU
+   `recovery_restart`），但持久段所有权仍属管理器、尚未迁移到监督者。
 2. G1 已选定（2026-12-04）；组表、内核 create/join/destroy syscall 与管理器接入已由
    G1-c/G1-d 交付（[内核报告](../reports/2026-12-04-dg5-group-kernel.md)、
    [管理器报告](../reports/2026-12-04-dg5-group-manager.md)），但管理器接入目前只在

@@ -25,6 +25,9 @@ pub use code::{USER_CODE_LEN, USER_CODE_VA, USER_CODE2_VA, USER_Y_VA, generate};
 pub struct Manifest {
     pub alpha_index: usize,
     pub servicemgr_index: usize,
+    /// DG-5-4b-1：`service-supervisor` 镜像里监督者条目在 manifest 中的下标；
+    /// `None` 保持既有 init-manager 启动路径与生成字节不变。
+    pub supervisor_index: Option<usize>,
 }
 
 #[cfg(test)]
@@ -37,6 +40,7 @@ mod tests {
         Manifest {
             alpha_index: 1,
             servicemgr_index: 3,
+            supervisor_index: None,
         }
     }
 

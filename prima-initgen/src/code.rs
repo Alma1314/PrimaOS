@@ -162,6 +162,9 @@ pub const SERVICEMGR_BINARY_MARKER: u64 = 0x5345_5256_4D47_5203;
 /// SPEC-104：`TaskSend` 权限位（`Right::TaskSend` 为枚举第 5 项）——init 从管理器的管理 cap
 /// 派生出指向管理器的发送凭据（移交端点/客户端作 `initial_cap0`）。
 const ACCESS_TASKSEND_BITS: u64 = 1 << 5;
+/// DG-5-4b-1：监督者结构性根只需给 `task_create` 作父 Namespace 的 `Derive|NsResolve`，
+/// 不授予绑定/挂载/销毁能力。
+const SUPERVISOR_ROOT_RIGHTS_BITS: u64 = (1 << 0) | (1 << 8);
 /// SPEC-092：服务端点把自己的 task id 写入共享段的偏移（`160 + (behavior-1)*8`；与 `prima-user` 一致）。
 pub const SERVICE_ENDPOINT_OFFSET: u64 = 160;
 /// SPEC-092：`ALPHA` 端点（第一个服务任务）自报 id 的共享段偏移。
@@ -1465,6 +1468,20 @@ pub fn generate(manifest: &Manifest) -> [u8; USER_CODE_LEN] {
     // 决策见设计 `docs/superpowers/specs/2026-10-13-stage4-ring3-service-manager-design.md`。
     // prima-servicemgr 负责注册、按名解析与路由；init 收回共享段只读副本供内核读回见证。
     // 本块位于第二代码页起始，须建立后续回执共用的 Y 页基址 rcx，并完整填写创建请求。
+    // DG-5-4b-1：`service-supervisor` 镜像改为创建监督者任务（同一创建/栈映射路径），
+    // 由监督者派生并创建服务管理器；其余 init 代码把收到的管理器 cap 当作既有回执。
+    let supervisor = manifest.supervisor_index;
+    let launcher_index = supervisor.unwrap_or(manifest.servicemgr_index);
+    let launcher_send_cap = if supervisor.is_some() {
+        boot_abi::OFF_SUPERVISOR_SEND_CAP
+    } else {
+        boot_abi::OFF_SERVICEMGR_SEND_CAP
+    };
+    let launcher_stack_cap = if supervisor.is_some() {
+        boot_abi::OFF_SUPERVISOR_STACK_CAP
+    } else {
+        boot_abi::OFF_SERVICE3_STACK_CAP
+    };
     put_imm64(&mut code, at, 0x48, 0xB9, USER_Y_VA); // rcx = Y（回执页）
     at += 10;
     put_imm64(&mut code, at, 0x48, 0xBA, TASK_REQ_VA); // rdx = 请求块
@@ -1477,7 +1494,7 @@ pub fn generate(manifest: &Manifest) -> [u8; USER_CODE_LEN] {
         &mut code,
         at,
         BootReg::Rax,
-        boot_abi::entry_field(manifest.servicemgr_index, boot_abi::ENTRY_OFF_OFFSET_PAGES),
+        boot_abi::entry_field(launcher_index, boot_abi::ENTRY_OFF_OFFSET_PAGES),
     ); // code_offset
     at += 10;
     put(&mut code, at, &[0x48, 0x89, 0x42, 0x08]);
@@ -1486,7 +1503,7 @@ pub fn generate(manifest: &Manifest) -> [u8; USER_CODE_LEN] {
         &mut code,
         at,
         BootReg::Rax,
-        boot_abi::entry_field(manifest.servicemgr_index, boot_abi::ENTRY_OFF_PAGES),
+        boot_abi::entry_field(launcher_index, boot_abi::ENTRY_OFF_PAGES),
     ); // code_pages
     at += 10;
     put(&mut code, at, &[0x48, 0x89, 0x42, 0x10]);
@@ -1495,17 +1512,12 @@ pub fn generate(manifest: &Manifest) -> [u8; USER_CODE_LEN] {
         &mut code,
         at,
         BootReg::Rax,
-        boot_abi::entry_field(manifest.servicemgr_index, boot_abi::ENTRY_OFF_ENTRY_VA),
+        boot_abi::entry_field(launcher_index, boot_abi::ENTRY_OFF_ENTRY_VA),
     );
     at += 10;
     put(&mut code, at, &[0x48, 0x89, 0x42, 0x20]); // mov [rdx+0x20], rax（entry）
     at += 4;
-    put_boot_load(
-        &mut code,
-        at,
-        BootReg::Rax,
-        boot_abi::OFF_SERVICEMGR_SEND_CAP,
-    );
+    put_boot_load(&mut code, at, BootReg::Rax, launcher_send_cap);
     at += 10;
     put(&mut code, at, &[0x48, 0x89, 0x42, 0x40]); // mov [rdx+0x40], rax（initial_cap0：→init 回发凭据）
     at += 4;
@@ -1522,21 +1534,31 @@ pub fn generate(manifest: &Manifest) -> [u8; USER_CODE_LEN] {
     at += 10;
     put(&mut code, at, &[0x48, 0x89, 0x42, 0x50]);
     at += 4;
+    if supervisor.is_some() {
+        // 监督者需以 `Derive`+`NsResolve` 的根 Namespace 作为管理器创建的父项。
+        put_imm64(&mut code, at, 0x48, 0xB8, SUPERVISOR_ROOT_RIGHTS_BITS);
+        at += 10;
+        put(&mut code, at, &[0x48, 0x89, 0x42, 0x38]);
+        at += 4;
+    }
     put(&mut code, at, &[0x48, 0x89, 0xD7]); // mov rdi, rdx
     at += 3;
-    put_syscall(&mut code, at, SYS_TASK_CREATE);
+    put_syscall(
+        &mut code,
+        at,
+        if supervisor.is_some() {
+            SYS_TASK_CREATE_RECLAIM
+        } else {
+            SYS_TASK_CREATE
+        },
+    );
     at += 5;
     put(&mut code, at, &[0xCD, 0x80]);
     at += 2;
     put_store_rax(&mut code, at, SERVICEMGR_RECEIPT_MGR as u32);
     at += 7;
-    // 管理器栈向下增长：8 页连续映射（栈段容量见内核），栈顶仍为 USER3_STACK_VA+4K。
-    put_boot_load(
-        &mut code,
-        at,
-        BootReg::Rdi,
-        boot_abi::OFF_SERVICE3_STACK_CAP,
-    );
+    // 管理器/监督者栈向下增长：8 页连续映射（栈段容量见内核），栈顶仍为 USER3_STACK_VA+4K。
+    put_boot_load(&mut code, at, BootReg::Rdi, launcher_stack_cap);
     at += 10;
     put_load_reg(
         &mut code,
@@ -1591,6 +1613,13 @@ pub fn generate(manifest: &Manifest) -> [u8; USER_CODE_LEN] {
     at += 6;
     put_store_rax(&mut code, at, SERVICEMGR_RECEIPT_HELLO as u32);
     at += 7;
+    if supervisor.is_some() {
+        // 监督者转发的 HELLO 自带管理器 task cap（cap0）：保存为后续派生/发送的管理器句柄。
+        put_load_reg(&mut code, at, 0x48, 0x81, (SVC_RECV_BUF - USER_Y_VA) as u32);
+        at += 7;
+        put_store_rax(&mut code, at, SERVICEMGR_RECEIPT_MGR as u32);
+        at += 7;
+    }
 
     // SPEC-087：创建存活的 Rust 客户端，由服务管理器处理握手。
     // rcx = Y（回执页），rdx = 请求块（用户栈页内，可写）。
@@ -1598,6 +1627,18 @@ pub fn generate(manifest: &Manifest) -> [u8; USER_CODE_LEN] {
     at += 10;
     put_imm64(&mut code, at, 0x48, 0xBA, TASK_REQ_VA);
     at += 10;
+    if supervisor.is_some() {
+        // 客户端仍按既有最小根权限创建（恢复共享请求块字段）。
+        put_boot_load(
+            &mut code,
+            at,
+            BootReg::Rax,
+            boot_abi::OFF_TASK_CREATE_ROOT_NS_RIGHTS,
+        );
+        at += 10;
+        put(&mut code, at, &[0x48, 0x89, 0x42, 0x38]);
+        at += 4;
+    }
     // SPEC-104：页 1 起始处的服务管理器块已改写共享请求块，故此处**显式**写回本客户端
     // （`prima-smoke` 映像）的代码段字段，避免误用管理器的代码段。
     put_boot_load(&mut code, at, BootReg::Rax, boot_abi::OFF_SERVICE_IMAGE_CAP);

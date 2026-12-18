@@ -8617,12 +8617,17 @@ impl BootstrapState {
             return Err(TaskCreateError::CapacityExceeded);
         }
         let free_id = self.tasks.next_free_id();
-        let new_id = match free_id {
-            Some(id) => id,
-            None if reclaim_dead => self
-                .reclaimable_dead_task()
-                .ok_or(TaskCreateError::CapacityExceeded)?,
-            None => return Err(TaskCreateError::CapacityExceeded),
+        // DG-5-4b-1：监督者镜像在首任管理器之前多建一个 Task；让显式 reclaim 变体
+        // 提前复用 Dead 槽，使固定 18 槽表仍能容纳既有服务（默认语义不变）。
+        let prefer_dead =
+            reclaim_dead && (cfg!(feature = "service-supervisor") || free_id.is_none());
+        let new_id = if prefer_dead {
+            match self.reclaimable_dead_task() {
+                Some(id) => id,
+                None => free_id.ok_or(TaskCreateError::CapacityExceeded)?,
+            }
+        } else {
+            free_id.ok_or(TaskCreateError::CapacityExceeded)?
         };
         if self.slots.normal_free_count() < 3
             || self.cap_history_count + 3 > MAX_CAPABILITY_HISTORY
@@ -8696,7 +8701,7 @@ impl BootstrapState {
             }
         }
         // ---- 成功动作 1：Task 记录 ----
-        let dead_backup = if reclaim_dead && free_id.is_none() {
+        let dead_backup = if reclaim_dead && self.tasks.find(new_id).is_some() {
             let backup = self.tasks.find(new_id).copied();
             self.tasks.remove(new_id);
             backup

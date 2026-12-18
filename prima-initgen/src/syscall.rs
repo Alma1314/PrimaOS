@@ -172,6 +172,7 @@ pub use prima_abi::syscall::SYS_RECV;
 pub use prima_abi::syscall::SYS_SEND;
 pub use prima_abi::syscall::SYS_SUM4;
 pub use prima_abi::syscall::SYS_TASK_CREATE;
+pub use prima_abi::syscall::SYS_TASK_CREATE_RECLAIM;
 pub use prima_abi::syscall::SYS_TASK_DESTROY;
 pub use prima_abi::syscall::SYS_TASK_ID;
 pub use prima_abi::syscall::SYS_TIME_NOW;

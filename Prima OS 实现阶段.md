@@ -35,6 +35,15 @@ updated: 2026-12-18
 
 ## 证据索引
 
+2026-12-18 [DG-5-4b-1 外部监督任务启动接线（QEMU）](docs/superpowers/reports/2026-12-18-dg5-supervisor-boot-wiring-qemu.md)：
+`service-supervisor` feature 下 `init` 先建独立 `prima-supervisor`（新服务映像 kind
+0x108），监督者解析管理器入口、自建栈并 `task_create` 管理器，转发 HELLO/wake/
+只读段/finish；boot info 新偏移交付监督者回发凭据与栈段，feature 下显式 reclaim
+提前复用 Dead 槽容纳监督者；`test-supervisor` 在 V5 异步矩阵 13 case×2 通过并核验
+HELLO 管理器/监督者 id（8/5）与存活任务 13；默认 `test-async` 13×2、kernel 636、
+clippy/fmt/lint 通过。监督者尚无死亡预算/组销毁/重启，段所有权未迁移，DG-5 不关闭、
+7-G 不勾选。
+
 2026-12-18 [DG-5-4e Store 进程重启、持久段重开与客户端重连（QEMU）](docs/superpowers/reports/2026-12-18-dg5-store-restart-qemu.md)：
 `store-restart` feature 镜像内管理器销毁旧 Store 任务并以同一 26 页控制段与
 3×128 页持久卷重建；VFS 代次持久递增、WAL 重开新实例；C 探针用同 Task cookie

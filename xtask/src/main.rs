@@ -348,6 +348,17 @@ fn run() -> Result<(), String> {
             }
             test_restart_slice()
         }
+        // DG-5-4b-1：外部监督者启动接线（init 建监督者、监督者建管理器）的机器见证。
+        "test-supervisor" => {
+            require_no_args(&rest)?;
+            if !cfg!(feature = "service-supervisor") {
+                return Err(
+                    "test-supervisor requires --features service-supervisor at cargo build time"
+                        .to_owned(),
+                );
+            }
+            test_supervisor_slice()
+        }
         // DG-7-1b：启动早期在真实 QEMU 内经授权 `IOPortRange` 能力枚举 PCI bus 0。
         "test-pci" => {
             require_no_args(&rest)?;
@@ -600,23 +611,25 @@ fn test_restart_slice() -> Result<(), String> {
     async_slice(true)
 }
 
+const ASYNC_CASES: &[&str] = &[
+    "S9ASYNC|case=open;status=0",
+    "S9ASYNC|case=merged;status=0",
+    "S9ASYNC|case=full;status=0",
+    "S9ASYNC|case=replay;status=0",
+    "S9ASYNC|case=rewind;status=0",
+    "S9ASYNC|case=reserved;status=0",
+    "S9ASYNC|case=cancel;status=0",
+    "S9ASYNC|case=fair;status=0",
+    "S9ASYNC|case=death;status=0",
+    "S9ASYNC|case=recovery;status=0",
+    "S9ASYNC|case=recovery_controls;status=0",
+    "S9ASYNC|case=recovery_reconnect;status=0",
+    "S9ASYNC|case=close;status=0",
+    "S9ASYNCDONE|fail=0",
+];
+
 fn async_slice(restart: bool) -> Result<(), String> {
-    const CASES: &[&str] = &[
-        "S9ASYNC|case=open;status=0",
-        "S9ASYNC|case=merged;status=0",
-        "S9ASYNC|case=full;status=0",
-        "S9ASYNC|case=replay;status=0",
-        "S9ASYNC|case=rewind;status=0",
-        "S9ASYNC|case=reserved;status=0",
-        "S9ASYNC|case=cancel;status=0",
-        "S9ASYNC|case=fair;status=0",
-        "S9ASYNC|case=death;status=0",
-        "S9ASYNC|case=recovery;status=0",
-        "S9ASYNC|case=recovery_controls;status=0",
-        "S9ASYNC|case=recovery_reconnect;status=0",
-        "S9ASYNC|case=close;status=0",
-        "S9ASYNCDONE|fail=0",
-    ];
+    const CASES: &[&str] = ASYNC_CASES;
     let extra = ["S9ASYNC|case=recovery_restart;status=0"];
     let images = image::build_images_for_async()?;
     let mut baseline: Option<Vec<String>> = None;
@@ -664,6 +677,154 @@ fn async_slice(restart: bool) -> Result<(), String> {
         println!("PASS P3ASYNC cases=13 runs=2");
     }
     Ok(())
+}
+
+/// DG-5-4b-1：监督者启动接线。复用 V5 异步矩阵证明完整服务栈仍可用，并校验
+/// `init` 收到的 HELLO 携带监督者下发的 manager cap：低 8 位是共享 trace 中的管理器
+/// self_id，bits 16..23 是监督者 Task id；TASKCAP 多出的 live Task 即监督者本身。
+fn test_supervisor_slice() -> Result<(), String> {
+    let images = image::build_images_for_async()?;
+    let mut baseline: Option<Vec<String>> = None;
+    let mut witness: Option<(u64, u64)> = None;
+    for run in 1..=2 {
+        let output = qemu::run_bios_probe_capture(&images.bios)
+            .map_err(|error| format!("DG-5 supervisor run {run} failed: {error}"))?;
+        for expected in ASYNC_CASES {
+            if !output.contains(expected) {
+                return Err(format!(
+                    "DG-5 supervisor run {run} missing witness {expected:?};\n{output}"
+                ));
+            }
+        }
+        let (manager_id, supervisor_id) = supervisor_witness(&output)?;
+        if supervisor_id <= 1 || manager_id <= 1 || supervisor_id == manager_id {
+            return Err(format!(
+                "DG-5 supervisor ids invalid: manager={manager_id} supervisor={supervisor_id}"
+            ));
+        }
+        if supervisor_id >= manager_id {
+            return Err(format!(
+                "DG-5 supervisor id {supervisor_id} must precede manager id {manager_id} in creation order"
+            ));
+        }
+        if let Some(old) = witness {
+            if old != (manager_id, supervisor_id) {
+                return Err(format!(
+                    "DG-5 supervisor ids differ across runs: {old:?} vs ({manager_id}, {supervisor_id})"
+                ));
+            }
+        } else {
+            witness = Some((manager_id, supervisor_id));
+        }
+        let cases: Vec<String> = output
+            .lines()
+            .filter(|line| line.trim_start().starts_with("S9ASYNC"))
+            .map(str::to_owned)
+            .collect();
+        if let Some(previous) = &baseline {
+            if previous != &cases {
+                return Err(format!(
+                    "DG-5 supervisor case stream differs across runs: {previous:?} vs {cases:?}"
+                ));
+            }
+        } else {
+            baseline = Some(cases);
+        }
+        if output.contains("S6PANIC|") || output.contains("|event=panic|") {
+            return Err(format!("DG-5 supervisor run {run} panicked;\n{output}"));
+        }
+        println!("PASS qemu bios supervisor run={run}");
+    }
+    let (manager_id, supervisor_id) = witness.unwrap_or((0, 0));
+    println!("PASS DG5SUPERVISOR cases=13 runs=2 manager={manager_id} supervisor={supervisor_id}");
+    Ok(())
+}
+
+fn supervisor_witness(output: &str) -> Result<(u64, u64), String> {
+    const SERVICEMGR_HELLO_TAG: u64 = 0x5E56_0000_0000_0000;
+    const EVENT_SERVICEMGR: u64 = 5;
+    let yline = output
+        .lines()
+        .find(|line| line.trim_end_matches('\r').starts_with("YBYTES|data="))
+        .ok_or_else(|| "missing Y page bytes for supervisor witness".to_owned())?
+        .trim_end_matches('\r');
+    let yhex = yline
+        .strip_prefix("YBYTES|data=")
+        .ok_or_else(|| "invalid Y page bytes line".to_owned())?;
+    let y_u64 = |offset: usize| -> Result<u64, String> {
+        let slice = yhex
+            .get(offset * 2..offset * 2 + 16)
+            .ok_or_else(|| format!("Y hex too short at offset {offset}"))?;
+        let mut bytes = [0u8; 8];
+        for (index, byte) in bytes.iter_mut().enumerate() {
+            *byte = u8::from_str_radix(&slice[index * 2..index * 2 + 2], 16)
+                .map_err(|error| format!("invalid Y hex byte: {error}"))?;
+        }
+        Ok(u64::from_le_bytes(bytes))
+    };
+    let hello = y_u64(792)?;
+    if hello & 0xffff_0000_0000_0000 != SERVICEMGR_HELLO_TAG {
+        return Err(format!(
+            "supervisor HELLO payload 0x{hello:x} lacks SERVICEMGR_HELLO_TAG"
+        ));
+    }
+    let manager_id = hello & 0xff;
+    let supervisor_id = (hello >> 16) & 0xff;
+    let trace = output
+        .lines()
+        .find(|line| {
+            line.trim_end_matches('\r')
+                .starts_with("TRACEBYTES|slot=1;")
+        })
+        .ok_or_else(|| "missing shared trace bytes for supervisor witness".to_owned())?
+        .trim_end_matches('\r');
+    let hex = trace
+        .split_once(";data=")
+        .ok_or_else(|| "invalid shared trace bytes line".to_owned())?
+        .1;
+    let mut bytes = vec![0u8; hex.len() / 2];
+    for (index, byte) in bytes.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&hex[index * 2..index * 2 + 2], 16)
+            .map_err(|error| format!("invalid trace hex byte: {error}"))?;
+    }
+    if bytes.len() < 48 {
+        return Err("shared trace bytes too short".to_owned());
+    }
+    let mut traced_manager = None;
+    for index in 0..bytes.len() / 48 {
+        let record = bytes
+            .get(index * 48..(index + 1) * 48)
+            .ok_or_else(|| "shared trace record truncated".to_owned())?;
+        let id = u64::from_le_bytes(record[..8].try_into().expect("eight bytes"));
+        let self_id = u64::from_le_bytes(record[8..16].try_into().expect("eight bytes"));
+        if id == EVENT_SERVICEMGR {
+            traced_manager = Some(self_id);
+            break;
+        }
+    }
+    let traced_manager =
+        traced_manager.ok_or_else(|| "shared trace missing EVENT_SERVICEMGR".to_owned())?;
+    if traced_manager & 0xff != manager_id {
+        return Err(format!(
+            "supervisor HELLO manager id {manager_id} != traced servicemgr self_id {traced_manager}"
+        ));
+    }
+    let taskcap = output
+        .lines()
+        .find(|line| line.trim_end_matches('\r').starts_with("TASKCAP|"))
+        .ok_or_else(|| "missing TASKCAP line".to_owned())?
+        .trim_end_matches('\r');
+    let tasks = taskcap
+        .split(';')
+        .find_map(|field| field.strip_prefix("tasks="))
+        .and_then(|value| value.parse::<u64>().ok())
+        .ok_or_else(|| "TASKCAP missing tasks count".to_owned())?;
+    if tasks != 13 {
+        return Err(format!(
+            "supervisor feature must leave 13 live tasks (default 12 + supervisor), got {tasks}"
+        ));
+    }
+    Ok((manager_id, supervisor_id))
 }
 
 fn test_program_twice(images: image::Images, name: &str, stdout: &[u8]) -> Result<(), String> {
@@ -1093,6 +1254,7 @@ fn usage() -> String {
      \x20      cargo xtask test-vfs [V1|V2|V3]\n\
      \x20      cargo xtask test-async\n\
      \x20      cargo run -p xtask --features service-group -- test-group\n\
+     \x20      cargo run -p xtask --features service-supervisor -- test-supervisor\n\
      \x20      cargo run -p xtask --features pci-probe -- test-pci\n\
      \x20      PRIMA_LINUX_ELF=/path/to/pinned-busybox cargo run -p xtask --features linux-probe -- <build-linux|test-linux|test-linux-proxy>\n\
      \x20      PRIMA_LINUX_ELF=/path/to/pinned-busybox cargo run -p xtask --features libos-bench -- test-libos-bench\n\

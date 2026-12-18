@@ -92,6 +92,11 @@ pub mod boot_abi {
     pub const OFF_PLATFORM_TASK2_CODE_CAP: u32 = OFF_PLATFORM_TASK1_X_CAP + 8;
     pub const OFF_TASK_CREATE_ROOT_NS_RIGHTS: u32 = OFF_PLATFORM_TASK2_CODE_CAP + 8;
 
+    /// DG-5-4b-1：监督者回发凭据（目标 `Task(1)` + `TaskSend`）的 boot-info 偏移。
+    pub const OFF_SUPERVISOR_SEND_CAP: u32 = OFF_TASK_CREATE_ROOT_NS_RIGHTS + 8;
+    /// DG-5-4b-1：监督者 8 页独立栈段的根 Capability boot-info 偏移。
+    pub const OFF_SUPERVISOR_STACK_CAP: u32 = OFF_SUPERVISOR_SEND_CAP + 8;
+
     pub const fn entry_field(index: usize, field: u32) -> u32 {
         OFF_ENTRIES + (index as u32) * ENTRY_SIZE + field
     }

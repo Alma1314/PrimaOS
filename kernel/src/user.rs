@@ -27,6 +27,8 @@ use crate::bootstrap::{
     SERVICEMGR_SEND_CAP_HANDLE, SegmentFrames, TASK_CAP_HANDLE, TASK_CREATE_ROOT_NS_RIGHTS,
     TASK_CREATE_SEND_CAP_HANDLE, TASK2_SEND_CAP_HANDLE, TASK4_SEND_CAP_HANDLE,
 };
+#[cfg(feature = "service-supervisor")]
+use crate::bootstrap::{SUPERVISOR_SEND_CAP_HANDLE, SUPERVISOR_STACK_CAP_HANDLE};
 use crate::exc::SretFrame;
 use crate::frames;
 use crate::gdt::{USER_CS, USER_DS};
@@ -1599,6 +1601,17 @@ pub fn install_boot_info(offset: u64) -> Result<(), VspaceError> {
         prima_abi::boot_abi::OFF_TASK_CREATE_ROOT_NS_RIGHTS,
         TASK_CREATE_ROOT_NS_RIGHTS.bits(),
     );
+    #[cfg(feature = "service-supervisor")]
+    {
+        write_u64(
+            prima_abi::boot_abi::OFF_SUPERVISOR_SEND_CAP,
+            SUPERVISOR_SEND_CAP_HANDLE.encode(),
+        );
+        write_u64(
+            prima_abi::boot_abi::OFF_SUPERVISOR_STACK_CAP,
+            SUPERVISOR_STACK_CAP_HANDLE.encode(),
+        );
+    }
     Ok(())
 }
 

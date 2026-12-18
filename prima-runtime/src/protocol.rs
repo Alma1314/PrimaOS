@@ -56,6 +56,8 @@ pub use prima_abi::boot_image::{
 /// 服务 kind 复用既有 `SERVICE_BEHAVIOR_*`（`ALPHA=1`…`DRIVER=6`），故服务管理器只按
 /// `kind` 建端点，不再依赖目录顺序或内核预排。
 pub const SERVICE_IMAGE_KIND_SERVICEMGR: u64 = 0x100;
+/// DG-5-4b-1：最小外部监督者任务在服务映像目录中的 opaque kind。
+pub const SERVICE_IMAGE_KIND_SUPERVISOR: u64 = 0x108;
 /// 阶段 5：无 libc C 探针在服务映像目录中的 opaque kind。
 pub const SERVICE_IMAGE_KIND_C_PROBE: u64 = 0x101;
 /// 阶段 5 片 C：用户态 tty 字节流服务在服务映像目录中的 opaque kind。

@@ -99,7 +99,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（424）
+## report（425）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -527,6 +527,7 @@
 | [DG-5 WAL 波次44：整段字节解码与 restore/open/attach 桥](../superpowers/reports/2026-12-17-lean-wal-wave44.md) | current | `docs/superpowers/reports/2026-12-17-lean-wal-wave44.md` |
 | [DG-5 WAL 波次45：单遍字节恢复错误优先级与字节查询桥](../superpowers/reports/2026-12-17-lean-wal-wave45.md) | current | `docs/superpowers/reports/2026-12-17-lean-wal-wave45.md` |
 | [DG-5-4e：Store 进程重启、持久段重开与客户端重连（QEMU）](../superpowers/reports/2026-12-18-dg5-store-restart-qemu.md) | current | `docs/superpowers/reports/2026-12-18-dg5-store-restart-qemu.md` |
+| [DG-5-4b-1：外部监督任务启动接线（QEMU）](../superpowers/reports/2026-12-18-dg5-supervisor-boot-wiring-qemu.md) | current | `docs/superpowers/reports/2026-12-18-dg5-supervisor-boot-wiring-qemu.md` |
 
 ## spec（4）
 

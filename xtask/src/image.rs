@@ -374,6 +374,18 @@ fn build_ramdisk(path: &Path, program: Stage5Program<'_>) -> Result<(), String> 
                 .map_err(|error| format!("failed to read {}: {error}", packaged.display()))?,
         ));
     }
+    #[cfg(feature = "service-supervisor")]
+    {
+        let source = PathBuf::from(env!("CARGO_BIN_FILE_PRIMA_USER_prima-supervisor"));
+        ensure_non_empty(&source, "boot image binary")?;
+        let packaged = path.with_file_name("boot-service-supervisor.elf");
+        strip_debug(&source, &packaged)?;
+        manifest.push((
+            prima_runtime::protocol::SERVICE_IMAGE_KIND_SUPERVISOR,
+            fs::read(&packaged)
+                .map_err(|error| format!("failed to read {}: {error}", packaged.display()))?,
+        ));
+    }
     // M3：从锁定快照构建静态 musl 基座（脚本按补丁/快照哈希缓存）。
     let workspace = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -738,7 +750,14 @@ fn build_ramdisk(path: &Path, program: Stage5Program<'_>) -> Result<(), String> 
         &manifest,
         prima_runtime::protocol::SERVICE_IMAGE_KIND_SERVICEMGR,
     )?;
-    manifest[0].1 = build_init_elf(alpha_index, servicemgr_index)?;
+    #[cfg(feature = "service-supervisor")]
+    let supervisor_index = Some(manifest_index(
+        &manifest,
+        prima_runtime::protocol::SERVICE_IMAGE_KIND_SUPERVISOR,
+    )?);
+    #[cfg(not(feature = "service-supervisor"))]
+    let supervisor_index = None;
+    manifest[0].1 = build_init_elf(alpha_index, servicemgr_index, supervisor_index)?;
 
     write_manifest(path, manifest)
 }
@@ -2346,10 +2365,12 @@ fn manifest_index(manifest: &[(u64, Vec<u8>)], kind: u64) -> Result<usize, Strin
 pub(crate) fn build_init_elf(
     alpha_index: usize,
     servicemgr_index: usize,
+    supervisor_index: Option<usize>,
 ) -> Result<Vec<u8>, String> {
     let manifest = prima_initgen::Manifest {
         alpha_index,
         servicemgr_index,
+        supervisor_index,
     };
     let code = prima_initgen::generate(&manifest);
     Ok(encode_init_elf(&code))

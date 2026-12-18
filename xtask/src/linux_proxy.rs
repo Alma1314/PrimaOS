@@ -152,7 +152,7 @@ fn run_round(linux_kind: u64) -> Result<String, String> {
     };
     let alpha_index = index(SERVICE_BEHAVIOR_ALPHA)?;
     let servicemgr_index = index(SERVICE_IMAGE_KIND_SERVICEMGR)?;
-    manifest[0].1 = image::build_init_elf(alpha_index, servicemgr_index)?;
+    manifest[0].1 = image::build_init_elf(alpha_index, servicemgr_index, None)?;
     // The init image is initgen's historical two-page program, which expects
     // the platform witness task reserved by the version-2 manifest layout.
     let images = image::package_images(|target| image::write_manifest(target, manifest))?;
