@@ -60,6 +60,12 @@ pub const SERVICE_IMAGE_KIND_SERVICEMGR: u64 = 0x100;
 pub const SERVICE_IMAGE_KIND_SUPERVISOR: u64 = 0x108;
 /// DG-5-4b-1 测试控制：C probe 请求管理器在已发送共享段后退出（仅专用死亡检测镜像）。
 pub const SERVICE_SUPERVISOR_TEST_EXIT_TAG: u64 = 0x5F4D_0000_0000_0000;
+/// DG-5-4c：管理器把受管组的 `GroupDestroy` 派生副本移交给监督者的消息 tag。
+pub const SERVICEMGR_GROUP_TAG: u64 = 0x5E5A_0000_0000_0000;
+/// DG-5-4c 测试控制：管理器把 C probe 的注入模式（低 8 位）转告监督者。
+pub const SERVICEMGR_TEST_MODE_TAG: u64 = 0x5E5B_0000_0000_0000;
+/// DG-5-4c 测试控制：监督者要求重启出的管理器在就绪前自毁（预算耗尽注入）。
+pub const SERVICEMGR_TEST_CRASH_TAG: u64 = 0x5E5C_0000_0000_0000;
 /// 阶段 5：无 libc C 探针在服务映像目录中的 opaque kind。
 pub const SERVICE_IMAGE_KIND_C_PROBE: u64 = 0x101;
 /// 阶段 5 片 C：用户态 tty 字节流服务在服务映像目录中的 opaque kind。

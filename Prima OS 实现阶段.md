@@ -35,6 +35,18 @@ updated: 2026-12-18
 
 ## 证据索引
 
+2026-12-18 [DG-5-4c 管理器重启注入与预算耗尽（QEMU）](docs/superpowers/reports/2026-12-18-dg5-supervisor-restart-qemu.md)：
+`supervisor-restart`（`service-supervisor`+`service-group`）feature 下管理器把仅含
+`GroupDestroy` 的组销毁副本移交监督者；监督者以 `SupervisorLoop` 驱动
+`ManagerSupervisor`，在管理器 cookie 死亡后 `group_destroy` 终止旧组 8 个成员、
+按预算退避并以 `SYS_TASK_CREATE_RECLAIM` 回收 Dead 槽创建新 epoch 管理器。
+`test-supervisor-restart` 两组镜像各两轮：单次崩溃后 epoch 2（管理器 id 8→10，
+`TASKCAP dead=1;root_cleared=1;tasks=6`）与重复崩溃预算耗尽（epoch 2..6 后
+`RestartsExhausted`，`tasks=5`，无第 7 实例）通过，13 case 流一致；`test-supervisor`、
+`test-supervisor-death`、默认 `test-async`、kernel 636（两种 feature）、
+prima-user 45/runtime 5/abi 9、clippy/fmt/lint 通过。重启后的服务重建/名字发布、
+段所有权迁移（4b-2）、监督者崩溃（4d）与断电未做，DG-5 不关闭、7-G 不勾选。
+
 2026-12-18 [DG-5-4b-1 监督者管理器死亡检测（QEMU）](docs/superpowers/reports/2026-12-18-dg5-supervisor-death-detection-qemu.md)：
 新增 `SYS_RECV_NONBLOCK=101`（非阻塞接收不置 `BlockedRecv`）与 `Runtime::try_receive`；
 监督者创建管理器后保存完整 Task cookie，非阻塞排空邮箱转发并以物理 tick 期限休眠，

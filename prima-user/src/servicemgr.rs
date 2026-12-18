@@ -508,8 +508,19 @@ pub extern "C" fn _start(
         let Some(group) = runtime.group_create().ok() else {
             idle();
         };
-        // G1-e 的监督者尚未接入：销毁副本先由管理器保留，届时移交。
-        let _destroy = runtime.cap_derive(group, GROUP_DESTROY_RIGHTS).ok();
+        let destroy = runtime.cap_derive(group, GROUP_DESTROY_RIGHTS).ok();
+        #[cfg(feature = "service-supervisor")]
+        if let Some(destroy) = destroy {
+            // G1-e：把销毁副本移交监督者；组销毁只能由监督者发起。
+            let _ = runtime.send(
+                init_id,
+                init_cap,
+                prima_runtime::protocol::SERVICEMGR_GROUP_TAG,
+                &[destroy],
+            );
+        }
+        #[cfg(not(feature = "service-supervisor"))]
+        let _ = destroy;
         Some(group)
     };
     #[cfg(not(feature = "service-group"))]
@@ -679,6 +690,16 @@ pub extern "C" fn _start(
         let source_cookie = message.sender.map_or(0, |task| {
             u64::from(task.as_raw()) | (u64::from(message.sender_generation) << 32)
         });
+        #[cfg(all(feature = "service-supervisor", feature = "service-group"))]
+        if message.payload >> 48 == prima_runtime::protocol::SERVICEMGR_TEST_CRASH_TAG >> 48
+            && runtime.send_target_cookie(init_cap).ok() == Some(source_cookie)
+        {
+            // DG-5-4c 测试控制：监督者要求重启出的管理器在服务重建前自毁。
+            let _ = runtime.task_destroy(self_cap);
+            loop {
+                let _ = runtime.receive();
+            }
+        }
         #[cfg(feature = "service-supervisor")]
         if message.payload >> 48 == prima_runtime::protocol::SERVICE_SUPERVISOR_TEST_EXIT_TAG >> 48
             && capacity_probe.is_some_and(|(manager, _, _, _)| {
@@ -687,6 +708,13 @@ pub extern "C" fn _start(
         {
             // DG-5-4b-1 测试控制（仅 service-supervisor 镜像）：把共享段交给 init
             // 映射后自毁，供监督者死亡检测 QEMU 见证；不发送正常 FINISH。
+            #[cfg(feature = "service-group")]
+            let _ = runtime.send(
+                init_id,
+                init_cap,
+                prima_runtime::protocol::SERVICEMGR_TEST_MODE_TAG | (message.payload & 0xff),
+                &[],
+            );
             let _ = runtime.send(init_id, init_cap, SERVICEMGR_WAKE_TAG, &[]);
             if let Some(seg) = segment
                 && let Ok(read_only) = runtime.cap_derive(seg, R_DERIVE)

@@ -101,8 +101,8 @@ updated: 2026-12-18
 | DG-5-4b 本契约 | 启动/能力/段所有权/终止选项/重启顺序 | DG-5-1 |
 | DG-5-4b-1 监督者镜像与启动接线 | 内核启动固定监督任务，只持管理器创建/死亡预算；`service-supervisor` feature 已交付 init 建监督者→监督者建管理器的真实启动接线与 QEMU 启动见证，死亡预算/管理器重启仍未接 | 本契约、内核启动 |
 | DG-5-4b-2 段所有权迁移 | 监督者创建/持有 Store 段，派生移交 | 4b-1 |
-| DG-5-4b-3 受管组终止（G1） | 管理器组与组销毁；重启前清空（G1-b/c/d 组表、syscall 与管理器接入已交付，G1-d 以 feature 交付；G1-e 监督者销毁未完成） | 内核组/配额 |
-| DG-5-4c 管理器重启注入 | 崩溃/重复崩溃/预算耗尽 | 4b-1..3 |
+| DG-5-4b-3 受管组终止（G1） | 管理器组与组销毁；重启前清空（G1-b/c/d 组表、syscall 与管理器接入已交付，G1-d 以 feature 交付；G1-e 监督者销毁副本移交与销毁已在 `supervisor-restart` QEMU 片验证） | 内核组/配额 |
+| DG-5-4c 管理器重启注入 | 崩溃/重复崩溃/预算耗尽（`supervisor-restart` QEMU 片以测试注入覆盖单次重启与新 epoch、重复崩溃预算耗尽有界停止；重启后服务重建/名字发布未接） | 4b-1..3 |
 | DG-5-4d 监督者崩溃 | 显式降级 | 4b-1 |
 | DG-5-4e Store 重启与客户端重连 | 段重开、请求表重建、水位续发；`store-restart` feature 的 Store 任务替换 QEMU 片已交付（管理器持段，监督者所有权/4b-2 仍未做） | 4b-2、DG-5-2d |
 
@@ -113,18 +113,28 @@ updated: 2026-12-18
    `task_create` 管理器，转发 HELLO/wake/seg/finish；QEMU `test-supervisor`
    通过 V5 异步矩阵并核验管理器/监督者 id 与存活任务数。监督者已以
    `SYS_RECV_NONBLOCK=101` 轮询管理器 Task cookie 检测真实死亡，并在 QEMU
-   `test-supervisor-death` 中合成带 `0xDEAD` 标记的 FINISH 帧写入 init Y+760；
-   尚无重启预算、`GroupDestroy` 副本、旧组销毁或管理器重启；结构性根仅为
-   `task_create` 父项保留 `Derive|NsResolve` 两条 Namespace 权限。`store-restart`
-   feature 下管理器
-   已保留 Store 控制段与 3×128 页卷块根并支持同段重建（QEMU
-   `recovery_restart`），但持久段所有权仍属管理器、尚未迁移到监督者。
+   `test-supervisor-death` 中合成带 `0xDEAD` 标记的 FINISH 帧写入 init Y+760。
+   在 `supervisor-restart`（`service-supervisor`+`service-group`）feature 下管理器
+   把仅含 `GroupDestroy` 的组销毁副本移交监督者，监督者以真实 `SupervisorLoop`
+   驱动 `ManagerSupervisor`：管理器 cookie 死亡后 `group_destroy` 终止旧组全部成员、
+   按预算退避并以 `SYS_TASK_CREATE_RECLAIM` 创建新 epoch 管理器；QEMU
+   `test-supervisor-restart` 见证单次崩溃（epoch 2、旧组 8 成员全终止、无双重绑定）
+   与重启前重复崩溃的预算耗尽有界停止（5 次重启后 `RestartsExhausted`）。
+   **限制**：`init` 的一次性 setup 握手使重启后的新管理器尚未重建服务/发布名字，
+   `manager_ready` 仅以转发的 WAKE 近似；结构性根仍只为 `task_create` 父项保留
+   `Derive|NsResolve` 两条 Namespace 权限。`store-restart` feature 下管理器已保留
+   Store 控制段与 3×128 页卷块根并支持同段重建（QEMU `recovery_restart`），但持久段
+   所有权仍属管理器、尚未迁移到监督者。
 2. G1 已选定（2026-12-04）；组表、内核 create/join/destroy syscall 与管理器接入已由
    G1-c/G1-d 交付（[内核报告](../reports/2026-12-04-dg5-group-kernel.md)、
-   [管理器报告](../reports/2026-12-04-dg5-group-manager.md)），但管理器接入目前只在
-   `service-group` feature 下启用，默认镜像保持原事件；监督者启动、Destroy 副本移交
-   与管理器重启尚未实现。完成前不得实施自动重启+绑定发布。
-3. 死亡通知机制（upcall 或周期唤醒）未冻结；预算参数沿用 5 次/10 ms 起/10 s。
+   [管理器报告](../reports/2026-12-04-dg5-group-manager.md)），G1-e 的 Destroy 副本
+   移交与监督者销毁在 `supervisor-restart` QEMU 片交付
+   （[重启注入报告](../reports/2026-12-18-dg5-supervisor-restart-qemu.md)）；管理器
+   接入仍只在 `service-group` feature 下启用，默认镜像保持原事件；重启后的服务重建
+   与绑定发布尚未接，不得把本片计作完整自动重启+绑定发布。
+3. 死亡通知机制（upcall 或周期唤醒）未冻结；监督者仍以 `SYS_RECV_NONBLOCK` 轮询
+   cookie + 物理 tick 期限；预算参数沿用 5 次/10 ms 起/10 s。重启注入的 C 探针模式、
+   crash tag 为 feature-only 测试控制面。
 4. 监督者崩溃不自动恢复；该窗口显式排除。
 5. 恢复期限、双管理器竞态与段移交错误的机器证据待实现片。
 6. 整机断电不属于本契约；跨启动持久化仍属 7-F。

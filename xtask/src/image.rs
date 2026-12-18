@@ -121,6 +121,10 @@ enum Stage5Program<'a> {
     Async,
     /// DG-5-4b-1：同一矩阵结束后触发管理器自毁，验证监督者死亡检测。
     AsyncSupervisorDeath,
+    /// DG-5-4c：同一矩阵结束后触发管理器自毁，监督者销毁旧组并重启管理器。
+    AsyncSupervisorRestart,
+    /// DG-5-4c：重启出的管理器在就绪前反复自毁，验证预算耗尽有界停止。
+    AsyncSupervisorBudget,
     /// M19：用户态 loopback IPv4/UDP 探针。
     Net,
     /// M14：fd 0 tty 输入（canonical/raw/EOF/termios）探针。
@@ -217,6 +221,16 @@ pub(crate) fn build_images_for_async() -> Result<Images, String> {
 /// DG-5-4b-1：异步矩阵结束后触发管理器自毁，验证监督者死亡检测。
 pub(crate) fn build_images_for_async_supervisor_death() -> Result<Images, String> {
     build_images_with_program(Stage5Program::AsyncSupervisorDeath)
+}
+
+/// DG-5-4c：管理器崩溃后由监督者销毁旧组并重启（单次）。
+pub(crate) fn build_images_for_async_supervisor_restart() -> Result<Images, String> {
+    build_images_with_program(Stage5Program::AsyncSupervisorRestart)
+}
+
+/// DG-5-4c：重启出的管理器就绪前再次自毁，直到重启预算耗尽。
+pub(crate) fn build_images_for_async_supervisor_budget() -> Result<Images, String> {
+    build_images_with_program(Stage5Program::AsyncSupervisorBudget)
 }
 
 /// M19：用 loopback UDP 探针替换 C 探针映像并跑同一双轮验证。
@@ -497,6 +511,16 @@ fn build_ramdisk(path: &Path, program: Stage5Program<'_>) -> Result<(), String> 
             vec![c_dir.join("stage5_async.c")],
             "stage5 v2 async supervisor death probe",
         ),
+        Stage5Program::AsyncSupervisorRestart => (
+            path.with_file_name("stage5-async-supervisor-restart.elf"),
+            vec![c_dir.join("stage5_async.c")],
+            "stage5 v2 async supervisor restart probe",
+        ),
+        Stage5Program::AsyncSupervisorBudget => (
+            path.with_file_name("stage5-async-supervisor-budget.elf"),
+            vec![c_dir.join("stage5_async.c")],
+            "stage5 v2 async supervisor budget probe",
+        ),
         Stage5Program::Net => (
             path.with_file_name("stage5-net.elf"),
             vec![c_dir.join("stage5_net.c")],
@@ -645,7 +669,10 @@ fn build_ramdisk(path: &Path, program: Stage5Program<'_>) -> Result<(), String> 
     }
     if matches!(
         program,
-        Stage5Program::Async | Stage5Program::AsyncSupervisorDeath
+        Stage5Program::Async
+            | Stage5Program::AsyncSupervisorDeath
+            | Stage5Program::AsyncSupervisorRestart
+            | Stage5Program::AsyncSupervisorBudget
     ) {
         clang.arg("-DPRIMA_ASYNC_PROBE");
         if matches!(program, Stage5Program::Async) && cfg!(feature = "store-restart") {
@@ -653,6 +680,12 @@ fn build_ramdisk(path: &Path, program: Stage5Program<'_>) -> Result<(), String> 
         }
         if matches!(program, Stage5Program::AsyncSupervisorDeath) {
             clang.arg("-DPRIMA_SUPERVISOR_DEATH_PROBE");
+        }
+        if matches!(program, Stage5Program::AsyncSupervisorRestart) {
+            clang.arg("-DPRIMA_SUPERVISOR_RESTART_PROBE");
+        }
+        if matches!(program, Stage5Program::AsyncSupervisorBudget) {
+            clang.arg("-DPRIMA_SUPERVISOR_BUDGET_PROBE");
         }
     }
     clang.arg(format!(
@@ -737,9 +770,10 @@ fn build_ramdisk(path: &Path, program: Stage5Program<'_>) -> Result<(), String> 
         Stage5Program::Vfs2 => Some((&["stage5-vfs2"], &[])),
         Stage5Program::Vfs3 => Some((&["stage5-vfs3"], &[])),
         Stage5Program::FileExt => Some((&["stage5-file-ext"], &[])),
-        Stage5Program::Async | Stage5Program::AsyncSupervisorDeath => {
-            Some((&["stage5-async"], &[]))
-        }
+        Stage5Program::Async
+        | Stage5Program::AsyncSupervisorDeath
+        | Stage5Program::AsyncSupervisorRestart
+        | Stage5Program::AsyncSupervisorBudget => Some((&["stage5-async"], &[])),
         Stage5Program::Net => Some((&["stage5-net"], &[])),
         Stage5Program::Ttyin => Some((&["stage5-ttyin"], &[])),
         Stage5Program::Wait => Some((&["stage5-wait"], &[])),

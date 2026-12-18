@@ -359,6 +359,18 @@ fn run() -> Result<(), String> {
             }
             test_supervisor_slice()
         }
+        // DG-5-4c：管理器崩溃后监督者销毁旧受管组并重启新 epoch；重启中再次崩溃
+        // 在预算耗尽后有界停止（专用 supervisor-restart 镜像）。
+        "test-supervisor-restart" => {
+            require_no_args(&rest)?;
+            if !cfg!(feature = "supervisor-restart") {
+                return Err(
+                    "test-supervisor-restart requires --features supervisor-restart (service-supervisor + service-group) at cargo build time"
+                        .to_owned(),
+                );
+            }
+            test_supervisor_restart_slice()
+        }
         // DG-5-4b-1：监督者检测管理器死亡（manager 自毁→监督者合成 FINISH 标记）。
         "test-supervisor-death" => {
             require_no_args(&rest)?;
@@ -820,6 +832,193 @@ fn test_supervisor_death_slice() -> Result<(), String> {
     let (manager_id, supervisor_id) = witness.unwrap_or((0, 0));
     println!(
         "PASS DG5SUPERVISORDEATH cases=13 runs=2 manager={manager_id} supervisor={supervisor_id} tasks=13"
+    );
+    Ok(())
+}
+
+/// DG-5-4c：管理器重启注入。两组专用镜像各跑两轮：
+/// - restart：V5 矩阵后管理器自毁；监督者销毁旧受管组（C probe 为成员），按预算
+///   以新 epoch 创建新管理器；Y+760 记录重启标记（epoch 2/新管理器 id/重启次数 1）。
+/// - budget：重启出的管理器在服务重建前再次自毁，直到 5 次重启预算耗尽；
+///   Y+760 记录有界停止标记（RestartsExhausted，最后 epoch 6），不再发布第 7 个实例。
+fn test_supervisor_restart_slice() -> Result<(), String> {
+    const FINISH_TAG: u64 = 0x5E59_0000_0000_0000;
+    const RESTART_MARKER: u64 = 0x5245;
+    const STOP_MARKER: u64 = 0x5B70;
+    let restart_images = image::build_images_for_async_supervisor_restart()?;
+    let mut baseline: Option<Vec<String>> = None;
+    let mut witness: Option<(u64, u64)> = None;
+    let mut restart_summary: Option<(u64, u64, u64)> = None;
+    for run in 1..=2 {
+        let output = qemu::run_bios_probe_capture(&restart_images.bios)
+            .map_err(|error| format!("DG-5 supervisor restart run {run} failed: {error}"))?;
+        for expected in ASYNC_CASES {
+            if !output.contains(expected) {
+                return Err(format!(
+                    "DG-5 supervisor restart run {run} missing witness {expected:?};\n{output}"
+                ));
+            }
+        }
+        let (manager_id, supervisor_id) = supervisor_hello(&output)?;
+        let finish = parse_y_u64(&output, 760)?;
+        if finish & 0xffff_0000_0000_0000 != FINISH_TAG {
+            return Err(format!(
+                "DG-5 supervisor restart FINISH payload 0x{finish:x} lacks FINISH tag"
+            ));
+        }
+        let marker = (finish >> 32) & 0xffff;
+        let epoch = (finish >> 24) & 0xff;
+        let new_manager = (finish >> 16) & 0xff;
+        let supervisor = (finish >> 8) & 0xff;
+        let restarts = finish & 0xff;
+        if marker != RESTART_MARKER
+            || epoch != 2
+            || restarts != 1
+            || supervisor != supervisor_id
+            || new_manager <= 1
+            || new_manager == supervisor
+        {
+            return Err(format!(
+                "DG-5 supervisor restart marker 0x{finish:x} must encode marker=0x{RESTART_MARKER:x} epoch=2 restarts=1 supervisor={supervisor_id} and a live new manager id"
+            ));
+        }
+        let taskcap = supervisor_taskcap(&output)?;
+        if !taskcap.contains("dead=1")
+            || !taskcap.contains("root_cleared=1")
+            || !taskcap.contains("tasks=6")
+        {
+            return Err(format!(
+                "DG-5 supervisor restart TASKCAP must destroy the old group (C probe dead=1, tasks=6 after one new manager): {taskcap}"
+            ));
+        }
+        if let Some(old) = witness {
+            if old != (manager_id, supervisor_id) {
+                return Err(format!(
+                    "DG-5 supervisor restart ids differ across runs: {old:?} vs ({manager_id}, {supervisor_id})"
+                ));
+            }
+        } else {
+            witness = Some((manager_id, supervisor_id));
+        }
+        if let Some(old) = restart_summary {
+            if old != (manager_id, new_manager, supervisor_id) {
+                return Err(format!(
+                    "DG-5 supervisor restart marker differs across runs: {old:?} vs ({manager_id}, {new_manager}, {supervisor_id})"
+                ));
+            }
+        } else {
+            restart_summary = Some((manager_id, new_manager, supervisor_id));
+        }
+        let cases: Vec<String> = output
+            .lines()
+            .filter(|line| line.trim_start().starts_with("S9ASYNC"))
+            .map(str::to_owned)
+            .collect();
+        if let Some(previous) = &baseline {
+            if previous != &cases {
+                return Err(format!(
+                    "DG-5 supervisor restart case stream differs across runs: {previous:?} vs {cases:?}"
+                ));
+            }
+        } else {
+            baseline = Some(cases);
+        }
+        if output.contains("S6PANIC|") || output.contains("|event=panic|") {
+            return Err(format!(
+                "DG-5 supervisor restart run {run} panicked;\n{output}"
+            ));
+        }
+        println!("PASS qemu bios supervisor-restart run={run}");
+    }
+    let budget_images = image::build_images_for_async_supervisor_budget()?;
+    let mut budget_baseline: Option<Vec<String>> = None;
+    let mut budget_witness: Option<(u64, u64)> = None;
+    let mut budget_summary: Option<(u64, u64, u64)> = None;
+    for run in 1..=2 {
+        let output = qemu::run_bios_probe_capture(&budget_images.bios)
+            .map_err(|error| format!("DG-5 supervisor budget run {run} failed: {error}"))?;
+        for expected in ASYNC_CASES {
+            if !output.contains(expected) {
+                return Err(format!(
+                    "DG-5 supervisor budget run {run} missing witness {expected:?};\n{output}"
+                ));
+            }
+        }
+        let (manager_id, supervisor_id) = supervisor_hello(&output)?;
+        let finish = parse_y_u64(&output, 760)?;
+        if finish & 0xffff_0000_0000_0000 != FINISH_TAG {
+            return Err(format!(
+                "DG-5 supervisor budget FINISH payload 0x{finish:x} lacks FINISH tag"
+            ));
+        }
+        let marker = (finish >> 32) & 0xffff;
+        let epoch = (finish >> 24) & 0xff;
+        let last_manager = (finish >> 16) & 0xff;
+        let supervisor = (finish >> 8) & 0xff;
+        let reason = finish & 0xff;
+        if marker != STOP_MARKER
+            || epoch != 6
+            || last_manager <= 1
+            || last_manager == supervisor
+            || supervisor != supervisor_id
+            || reason != 1
+        {
+            return Err(format!(
+                "DG-5 supervisor budget marker 0x{finish:x} must encode marker=0x{STOP_MARKER:x} epoch=6 supervisor={supervisor_id} reason=RestartsExhausted(1)"
+            ));
+        }
+        let taskcap = supervisor_taskcap(&output)?;
+        if !taskcap.contains("dead=1")
+            || !taskcap.contains("root_cleared=1")
+            || !taskcap.contains("tasks=5")
+        {
+            return Err(format!(
+                "DG-5 supervisor budget TASKCAP must leave no manager after exhaustion (C probe dead=1, tasks=5): {taskcap}"
+            ));
+        }
+        if let Some(old) = budget_witness {
+            if old != (manager_id, supervisor_id) {
+                return Err(format!(
+                    "DG-5 supervisor budget ids differ across runs: {old:?} vs ({manager_id}, {supervisor_id})"
+                ));
+            }
+        } else {
+            budget_witness = Some((manager_id, supervisor_id));
+        }
+        if let Some(old) = budget_summary {
+            if old != (manager_id, last_manager, supervisor_id) {
+                return Err(format!(
+                    "DG-5 supervisor budget marker differs across runs: {old:?} vs ({manager_id}, {last_manager}, {supervisor_id})"
+                ));
+            }
+        } else {
+            budget_summary = Some((manager_id, last_manager, supervisor_id));
+        }
+        let cases: Vec<String> = output
+            .lines()
+            .filter(|line| line.trim_start().starts_with("S9ASYNC"))
+            .map(str::to_owned)
+            .collect();
+        if let Some(previous) = &budget_baseline {
+            if previous != &cases {
+                return Err(format!(
+                    "DG-5 supervisor budget case stream differs across runs: {previous:?} vs {cases:?}"
+                ));
+            }
+        } else {
+            budget_baseline = Some(cases);
+        }
+        if output.contains("S6PANIC|") || output.contains("|event=panic|") {
+            return Err(format!(
+                "DG-5 supervisor budget run {run} panicked;\n{output}"
+            ));
+        }
+        println!("PASS qemu bios supervisor-budget run={run}");
+    }
+    let (old_manager, new_manager, supervisor) = restart_summary.unwrap_or((0, 0, 0));
+    let (budget_manager, last_manager, budget_supervisor) = budget_summary.unwrap_or((0, 0, 0));
+    println!(
+        "PASS DG5SUPERVISORRESTART restart=1 budget=1 runs=2 manager={old_manager}->{new_manager} supervisor={supervisor} budget_manager={budget_manager} last={last_manager} budget_supervisor={budget_supervisor}"
     );
     Ok(())
 }
@@ -1349,6 +1548,7 @@ fn usage() -> String {
      \x20      cargo run -p xtask --features service-group -- test-group\n\
      \x20      cargo run -p xtask --features service-supervisor -- test-supervisor\n\
      \x20      cargo run -p xtask --features service-supervisor -- test-supervisor-death\n\
+     \x20      cargo run -p xtask --features supervisor-restart -- test-supervisor-restart\n\
      \x20      cargo run -p xtask --features pci-probe -- test-pci\n\
      \x20      PRIMA_LINUX_ELF=/path/to/pinned-busybox cargo run -p xtask --features linux-probe -- <build-linux|test-linux|test-linux-proxy>\n\
      \x20      PRIMA_LINUX_ELF=/path/to/pinned-busybox cargo run -p xtask --features libos-bench -- test-libos-bench\n\

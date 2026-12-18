@@ -4,7 +4,7 @@ kind: specification
 authority: scoped-design-contract
 status: accepted-scoped
 lifecycle: current
-updated: 2026-12-05
+updated: 2026-12-18
 ---
 
 # DG-5-4c：监督者状态机与管理器重启顺序（host 片）
@@ -83,17 +83,21 @@ host 证据覆盖：单次崩溃重启、重启中（就绪前）再次崩溃耗
 
 ## 兼容偏差与后继
 
-1. **真实监督任务未驱动本状态机与时钟源**：`service-supervisor` feature 已有真实
-   监督 Task 完成启动接线（创建管理器并转发引导流量，见
-   [启动接线报告](../reports/2026-12-18-dg5-supervisor-boot-wiring-qemu.md)），但
-   该任务尚未运行 `ManagerSupervisor` 决策、无统一单调时钟；已有 cookie 轮询死亡
-   检测并在发现死亡后向 init 合成带标记 FINISH（`test-supervisor-death`），但尚未
-   驱动 `on_manager_death`/`poll` 决策或组销毁/重启；这两者仍只由 host 测试驱动。
-   DG-1 时间域与组销毁/重启接线为其前置。
+1. **真实监督任务已驱动本状态机（重启 feature）**：`service-supervisor` feature
+   已有真实监督 Task 完成启动接线与死亡检测（见
+   [启动接线报告](../reports/2026-12-18-dg5-supervisor-boot-wiring-qemu.md)、
+   [死亡检测报告](../reports/2026-12-18-dg5-supervisor-death-detection-qemu.md)）；
+   在 `supervisor-restart`（`service-supervisor`+`service-group`）下监督者以
+   `SupervisorLoop` 真实驱动 `ManagerSupervisor`：cookie 死亡→`destroy_group`→退避
+   →`spawn_manager` 发布新 epoch（见
+   [重启注入报告](../reports/2026-12-18-dg5-supervisor-restart-qemu.md)）。限制：
+   时间源为物理 tick；`manager_ready` 仅以转发的 WAKE 近似；`init` 一次性 setup
+   握手使重启后的新管理器未重建服务/发布名字，就绪点清零仍只有 host 逐步证据。
 2. **段所有权未迁移**：Store 持久段仍由管理器创建并直接移交，重启后段会丢失；
    监督者持有并派生移交属 DG-5-4b-2。
-3. **无真实重启注入**：崩溃/重复崩溃/预算耗尽的 QEMU 观察属 DG-5-4c 的机器片，
-   本片不声称。
+3. **QEMU 重启注入为 feature-only 测试控制**：单次崩溃与重启前重复崩溃（预算耗尽）
+   已在 `test-supervisor-restart` 观察；崩溃点限于任务消息边界自毁，未覆盖系统调用/
+   Effect/Result 中途崩溃、重启后服务重建与监督者崩溃（4d）。
 4. **预算成功点细化**：见上文；达到就绪后再次崩溃会按 DG-5-4a 重置预算，因此
    “稳定运行→崩溃”循环不受本预算次数约束，只有“就绪前反复崩溃”有界。这是沿用
    已冻结预算的已知限制，后续若要覆盖需在预算层另裁。

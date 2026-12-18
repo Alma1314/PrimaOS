@@ -17,7 +17,7 @@ pub mod sessions;
 
 pub mod domain_probe;
 
-#[cfg(any(test, feature = "service-group"))]
+#[cfg(any(test, feature = "service-group", feature = "service-supervisor"))]
 pub mod supervision {
     //! 监督者与管理器重启的纯策略状态机（DG-5-4c，host 片）。
     //!

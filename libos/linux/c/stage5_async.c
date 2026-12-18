@@ -28,6 +28,12 @@ extern int prima_async_probe_recovery_restart(void);
 #ifdef PRIMA_SUPERVISOR_DEATH_PROBE
 extern int prima_async_probe_supervisor_death(void);
 #endif
+#ifdef PRIMA_SUPERVISOR_RESTART_PROBE
+extern int prima_async_probe_supervisor_restart(void);
+#endif
+#ifdef PRIMA_SUPERVISOR_BUDGET_PROBE
+extern int prima_async_probe_supervisor_budget(void);
+#endif
 extern int prima_async_probe_close(void);
 #endif
 
@@ -74,6 +80,12 @@ int main(void) {
     /* Manager self-destructs; supervisor death detection completes init. */
     (void)fd;
     return prima_async_probe_supervisor_death();
+#elif defined(PRIMA_SUPERVISOR_RESTART_PROBE)
+    (void)fd;
+    return prima_async_probe_supervisor_restart();
+#elif defined(PRIMA_SUPERVISOR_BUDGET_PROBE)
+    (void)fd;
+    return prima_async_probe_supervisor_budget();
 #elif defined(PRIMA_STORE_RESTART_PROBE)
     /* The Store process is replaced in this image; the old local fd and path
      * cleanup belong to the pre-restart instance and are not asserted here. */
