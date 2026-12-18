@@ -305,6 +305,10 @@ mod restart {
         announced: bool,
         ready: bool,
         crashed_epoch: u32,
+        #[cfg(feature = "store-restart")]
+        store_roots: [Capability; 4],
+        #[cfg(feature = "store-restart")]
+        store_ready: bool,
     }
 
     impl GuestHost {
@@ -350,6 +354,10 @@ mod restart {
             self.manager_cookie = 0;
             self.group_epoch = 0;
             self.ready = false;
+            #[cfg(feature = "store-restart")]
+            {
+                self.store_ready = false;
+            }
             true
         }
 
@@ -360,6 +368,21 @@ mod restart {
             else {
                 return false;
             };
+            #[cfg(feature = "store-restart")]
+            if send_store_segments(
+                &runtime,
+                TaskId::from_raw(cookie as u32),
+                manager,
+                &self.store_roots,
+            )
+            .is_err()
+            {
+                let _ = runtime.task_destroy(manager);
+                let _ = runtime.memseg_destroy(stack);
+                let _ = runtime.cap_drop(stack);
+                let _ = runtime.cap_drop(manager);
+                return false;
+            }
             self.manager_cap = Some(manager);
             self.manager_cookie = cookie;
             self.last_manager_id = (cookie as u32 & 0xff) as u64;
@@ -368,6 +391,10 @@ mod restart {
             self.group_epoch = 0;
             self.ready = false;
             self.crashed_epoch = 0;
+            #[cfg(feature = "store-restart")]
+            {
+                self.store_ready = false;
+            }
             true
         }
     }
@@ -383,11 +410,24 @@ mod restart {
         let Some(image) = find_manager_entry(runtime, self_cap, image_cap) else {
             idle();
         };
+        #[cfg(feature = "store-restart")]
+        let store_roots = create_store_roots(runtime).unwrap_or_else(|| idle());
         let Some((manager_cap, stack_cap, cookie)) =
             spawn_manager_from(runtime, self_cap, image_cap, image, false)
         else {
             idle();
         };
+        #[cfg(feature = "store-restart")]
+        if send_store_segments(
+            runtime,
+            TaskId::from_raw(cookie as u32),
+            manager_cap,
+            &store_roots,
+        )
+        .is_err()
+        {
+            idle();
+        }
         let host = GuestHost {
             self_cap,
             image_cap,
@@ -402,6 +442,10 @@ mod restart {
             announced: false,
             ready: false,
             crashed_epoch: 0,
+            #[cfg(feature = "store-restart")]
+            store_roots,
+            #[cfg(feature = "store-restart")]
+            store_ready: false,
         };
         let mut supervisor = SupervisorLoop::new(host);
         let timed = runtime.physical_time_enable().is_ok();
@@ -447,6 +491,34 @@ mod restart {
                         } else if tag == SERVICEMGR_TEST_MODE_TAG >> 48 {
                             if from_manager {
                                 test_mode = (message.payload & 0xff) as u32;
+                            }
+                        } else if from_manager
+                            && tag == prima_runtime::protocol::SERVICEMGR_STORE_RESEG_TAG >> 48
+                        {
+                            #[cfg(feature = "store-restart")]
+                            {
+                                let Some(manager_cap) = supervisor.host().manager_cap else {
+                                    idle();
+                                };
+                                let manager_id =
+                                    TaskId::from_raw(supervisor.host().manager_cookie as u32);
+                                if send_store_segments(
+                                    runtime,
+                                    manager_id,
+                                    manager_cap,
+                                    &supervisor.host().store_roots,
+                                )
+                                .is_err()
+                                {
+                                    idle();
+                                }
+                            }
+                        } else if from_manager
+                            && tag == prima_runtime::protocol::SERVICEMGR_STORE_READY_TAG >> 48
+                        {
+                            #[cfg(feature = "store-restart")]
+                            {
+                                supervisor.host_mut().store_ready = true;
                             }
                         } else if from_manager
                             && (tag == SERVICEMGR_WAKE_TAG >> 48
@@ -495,8 +567,19 @@ mod restart {
             let now_ms = runtime.physical_ticks().unwrap_or(0).saturating_mul(10);
             match supervisor.tick(now_ms) {
                 SupervisorTick::Running { epoch } => {
-                    if test_mode == 1 && epoch >= 2 && supervisor.host().group_epoch == epoch {
+                    #[cfg(feature = "store-restart")]
+                    let store_ready = supervisor.host().store_ready;
+                    #[cfg(not(feature = "store-restart"))]
+                    let store_ready = true;
+                    if test_mode == 1
+                        && epoch >= 2
+                        && supervisor.host().group_epoch == epoch
+                        && store_ready
+                    {
                         let manager_id = (supervisor.host().manager_cookie as u32) & 0xff;
+                        #[cfg(feature = "store-restart")]
+                        let restarts = (supervisor.model().restarts() & 0x7f) | 0x80;
+                        #[cfg(not(feature = "store-restart"))]
                         let restarts = supervisor.model().restarts() & 0xff;
                         let payload = SERVICEMGR_FINISH_TAG
                             | (0x5245u64 << 32)

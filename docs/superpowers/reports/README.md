@@ -28,6 +28,7 @@ updated: 2026-12-18
 
 ## 2026-12-18 恢复
 
+- [DG-5-4b-2 + 4c 管理器重启后 Store 段根保留与再派生（QEMU）](2026-12-18-dg5-supervisor-store-restart-qemu.md)
 - [DG-5-4b-2 Store 持久段所有权迁移到监督者（QEMU）](2026-12-18-dg5-supervisor-store-qemu.md)
 - [DG-5-4d 监督者崩溃注入与显式降级（QEMU）](2026-12-18-dg5-supervisor-crash-qemu.md)
 - [DG-5-4c 管理器重启注入与预算耗尽（QEMU）](2026-12-18-dg5-supervisor-restart-qemu.md)

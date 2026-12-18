@@ -404,6 +404,17 @@ fn run() -> Result<(), String> {
             }
             test_supervisor_store_slice()
         }
+        // DG-5-4b-2 + 4c：管理器重启后监督者保留 Store 段根并向新 epoch 再派生。
+        "test-supervisor-store-restart" => {
+            require_no_args(&rest)?;
+            if !cfg!(feature = "supervisor-store-restart") {
+                return Err(
+                    "test-supervisor-store-restart requires --features supervisor-store-restart (supervisor-restart + store-restart) at cargo build time"
+                        .to_owned(),
+                );
+            }
+            test_supervisor_store_restart_slice()
+        }
         // DG-7-1b：启动早期在真实 QEMU 内经授权 `IOPortRange` 能力枚举 PCI bus 0。
         "test-pci" => {
             require_no_args(&rest)?;
@@ -1014,6 +1025,102 @@ fn test_supervisor_store_slice() -> Result<(), String> {
     let (manager_id, supervisor_id) = witness.unwrap_or((0, 0));
     println!(
         "PASS DG5SUPERVISORSTORE cases=15 runs=2 manager={manager_id} supervisor={supervisor_id} tasks=13"
+    );
+    Ok(())
+}
+
+/// DG-5-4b-2 + 4c：restart 镜像同时启用 supervisor-store。旧 epoch 1 的矩阵
+/// （含 recovery_restart 的监督者再派生）通过后管理器自毁；监督者销毁旧组、
+/// 保留 Store 段根并启动 epoch 2，向新管理器重新派生四个段副本。新管理器收齐
+/// 后签认，监督者 FINISH 标记 restarts 字节置高位 `0x81`（1 次重启 + 已再派生）。
+fn test_supervisor_store_restart_slice() -> Result<(), String> {
+    const FINISH_TAG: u64 = 0x5E59_0000_0000_0000;
+    const RESTART_MARKER: u64 = 0x5245;
+    let images = image::build_images_for_async_supervisor_store_restart()?;
+    let mut baseline: Option<Vec<String>> = None;
+    let mut witness: Option<(u64, u64, u64)> = None;
+    for run in 1..=2 {
+        let output = qemu::run_bios_probe_capture(&images.bios)
+            .map_err(|error| format!("DG-5 supervisor store-restart run {run} failed: {error}"))?;
+        for expected in ASYNC_CASES {
+            if !output.contains(expected) {
+                return Err(format!(
+                    "DG-5 supervisor store-restart run {run} missing witness {expected:?};\n{output}"
+                ));
+            }
+        }
+        let expected_extra = "S9ASYNC|case=recovery_restart;status=0";
+        if !output.contains(expected_extra) {
+            return Err(format!(
+                "DG-5 supervisor store-restart run {run} missing witness {expected_extra:?};\n{output}"
+            ));
+        }
+        let (manager_id, supervisor_id) = supervisor_hello(&output)?;
+        let finish = parse_y_u64(&output, 760)?;
+        if finish & 0xffff_0000_0000_0000 != FINISH_TAG {
+            return Err(format!(
+                "DG-5 supervisor store-restart FINISH payload 0x{finish:x} lacks FINISH tag"
+            ));
+        }
+        let marker = (finish >> 32) & 0xffff;
+        let epoch = (finish >> 24) & 0xff;
+        let new_manager = (finish >> 16) & 0xff;
+        let supervisor = (finish >> 8) & 0xff;
+        let restarts = finish & 0xff;
+        if marker != RESTART_MARKER
+            || epoch != 2
+            || restarts != 0x81
+            || supervisor != supervisor_id
+            || new_manager <= 1
+            || new_manager == manager_id
+            || new_manager == supervisor
+        {
+            return Err(format!(
+                "DG-5 supervisor store-restart marker 0x{finish:x} must encode marker=0x{RESTART_MARKER:x} epoch=2 restarts=0x81 (1 restart + supervisor store ready) supervisor={supervisor_id} and a new manager id != {manager_id}"
+            ));
+        }
+        let taskcap = supervisor_taskcap(&output)?;
+        if !taskcap.contains("dead=1")
+            || !taskcap.contains("root_cleared=1")
+            || !taskcap.contains("tasks=6")
+        {
+            return Err(format!(
+                "DG-5 supervisor store-restart TASKCAP must destroy the old group (C probe dead=1, tasks=6 after one new manager): {taskcap}"
+            ));
+        }
+        if let Some(old) = witness {
+            if old != (manager_id, new_manager, supervisor_id) {
+                return Err(format!(
+                    "DG-5 supervisor store-restart ids differ across runs: {old:?} vs ({manager_id}, {new_manager}, {supervisor_id})"
+                ));
+            }
+        } else {
+            witness = Some((manager_id, new_manager, supervisor_id));
+        }
+        let cases: Vec<String> = output
+            .lines()
+            .filter(|line| line.trim_start().starts_with("S9ASYNC"))
+            .map(str::to_owned)
+            .collect();
+        if let Some(previous) = &baseline {
+            if previous != &cases {
+                return Err(format!(
+                    "DG-5 supervisor store-restart case stream differs across runs: {previous:?} vs {cases:?}"
+                ));
+            }
+        } else {
+            baseline = Some(cases);
+        }
+        if output.contains("S6PANIC|") || output.contains("|event=panic|") {
+            return Err(format!(
+                "DG-5 supervisor store-restart run {run} panicked;\n{output}"
+            ));
+        }
+        println!("PASS qemu bios supervisor-store-restart run={run}");
+    }
+    let (manager_id, new_manager, supervisor_id) = witness.unwrap_or((0, 0, 0));
+    println!(
+        "PASS DG5SUPERVISORSTORERESTART cases=14 runs=2 manager={manager_id}->{new_manager} supervisor={supervisor_id} tasks=6"
     );
     Ok(())
 }
@@ -1732,6 +1839,7 @@ fn usage() -> String {
      \x20      cargo run -p xtask --features service-supervisor -- test-supervisor-death\n\
      \x20      cargo run -p xtask --features service-supervisor -- test-supervisor-crash\n\
      \x20      cargo run -p xtask --features supervisor-store -- test-supervisor-store\n\
+     \x20      cargo run -p xtask --features supervisor-store-restart -- test-supervisor-store-restart\n\
      \x20      cargo run -p xtask --features supervisor-restart -- test-supervisor-restart\n\
      \x20      cargo run -p xtask --features pci-probe -- test-pci\n\
      \x20      PRIMA_LINUX_ELF=/path/to/pinned-busybox cargo run -p xtask --features linux-probe -- <build-linux|test-linux|test-linux-proxy>\n\

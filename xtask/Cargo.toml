@@ -24,6 +24,7 @@ service-supervisor = ["prima-user/service-supervisor", "kernel/service-superviso
 supervisor-restart = ["service-supervisor", "service-group"]
 store-restart = ["prima-user/store-restart"]
 supervisor-store = ["service-supervisor", "store-restart"]
+supervisor-store-restart = ["supervisor-restart", "store-restart"]
 pci-probe = ["prima-user/pci-probe"]
 blk-probe = ["prima-user/blk-probe"]
 disk-store = ["prima-user/disk-store", "prima-initgen/rootfs"]

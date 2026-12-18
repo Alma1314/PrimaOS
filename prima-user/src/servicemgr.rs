@@ -591,6 +591,8 @@ pub extern "C" fn _start(
     let mut supervisor_store_received = false;
     #[cfg(all(feature = "service-supervisor", feature = "store-restart"))]
     let mut supervisor_store_restart_reseg = false;
+    #[cfg(all(feature = "service-supervisor", feature = "store-restart"))]
+    let mut store_ready_sent = false;
     let mut file_client: Option<u32> = None;
     // M19：loopback UDP 端点表（仅首次 socket 请求后才被使用）。
     let mut net = NetState::new();
@@ -818,6 +820,19 @@ pub extern "C" fn _start(
             }
             if !stored {
                 let _ = runtime.cap_drop(cap);
+            }
+            #[cfg(all(feature = "service-supervisor", feature = "store-restart"))]
+            if !store_ready_sent
+                && store_segment.is_some()
+                && store_volume.iter().all(Option::is_some)
+            {
+                let _ = runtime.send(
+                    init_id,
+                    init_cap,
+                    prima_runtime::protocol::SERVICEMGR_STORE_READY_TAG,
+                    &[],
+                );
+                store_ready_sent = true;
             }
             continue;
         }

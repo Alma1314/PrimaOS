@@ -35,6 +35,19 @@ updated: 2026-12-18
 
 ## 证据索引
 
+2026-12-18 [DG-5-4b-2 + 4c 管理器重启后 Store 段根保留与再派生（QEMU）](docs/superpowers/reports/2026-12-18-dg5-supervisor-store-restart-qemu.md)：
+`supervisor-store-restart`（`service-supervisor`+`service-group`+`store-restart`）
+feature 把 Store 段所有权与管理器重启组合：监督者在重启模式创建 epoch 1 管理器
+前建 Store 四段根并派生移交，旧组销毁后保留根、向新 epoch 管理器再派生四个
+副本；管理器收齐后发送新 `SERVICEMGR_STORE_READY_TAG`，监督者 FINISH 标记
+`restarts` 字节高位 `0x80` 签认（值 `0x81`）。`test-supervisor-store-restart`
+两轮 14 case 流（含 `recovery_restart` 持久性）通过、旧组清空
+（`TASKCAP dead=1;root_cleared=1;tasks=6`）、新管理器 id 8→10；未组合
+`store-restart` 的 `test-supervisor-restart` 仍为 `0x01`，`test-supervisor-store`、
+`test-restart`、默认 `test-async`、kernel 636、组合 host 测试、clippy/fmt/lint
+通过。新管理器尚未重建服务/名字发布或创建 Store 服务，段释放策略与断电未做，
+DG-5 不关闭、7-G 不勾选。
+
 2026-12-18 [DG-5-4b-2 Store 持久段所有权迁移到监督者（QEMU）](docs/superpowers/reports/2026-12-18-dg5-supervisor-store-qemu.md)：
 `supervisor-store`（`service-supervisor`+`store-restart`）feature 下监督者在
 创建管理器前创建 Store 26 页控制段与 3×128 页卷块根，只派生
