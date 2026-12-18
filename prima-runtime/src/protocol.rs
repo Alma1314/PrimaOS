@@ -81,6 +81,10 @@ pub const SERVICEMGR_STORE_SEGMENT_TAG: u64 = 0x5E60_0000_0000_0000;
 pub const SERVICEMGR_STORE_RESEG_TAG: u64 = 0x5E61_0000_0000_0000;
 /// DG-5-4b-2：管理器收齐监督者派生的四个 Store 段副本后向监督者签认。
 pub const SERVICEMGR_STORE_READY_TAG: u64 = 0x5E62_0000_0000_0000;
+/// DG-5-4c：幸存客户端完成重启后的重连/查询/续发后通知管理器。
+pub const SERVICE_RECOVERY_FINISHED_TAG: u64 = 0x5F50_0000_0000_0000;
+/// DG-5-4c：管理器向监督者转告幸存客户端恢复完成（监督者据此发送 FINISH 标记）。
+pub const SERVICEMGR_RECOVERY_READY_TAG: u64 = 0x5E63_0000_0000_0000;
 /// DG-5-4b-2 测试控制：C probe 查询管理器“监督者持有 Store 段根”见证。
 pub const SERVICE_SUPERVISOR_STORE_PROBE_TAG: u64 = 0x5F4F_0000_0000_0000;
 /// 阶段 5：无 libc C 探针在服务映像目录中的 opaque kind。

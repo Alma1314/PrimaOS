@@ -28,6 +28,9 @@ pub struct Manifest {
     /// DG-5-4b-1：`service-supervisor` 镜像里监督者条目在 manifest 中的下标；
     /// `None` 保持既有 init-manager 启动路径与生成字节不变。
     pub supervisor_index: Option<usize>,
+    /// DG-5-4c：管理器重启后允许 init 在收尾循环中再次接收 HELLO 并移交
+    /// Namespace 派生副本，使新 epoch 管理器能重建服务与发布名字。
+    pub manager_recovery: bool,
 }
 
 #[cfg(test)]
@@ -41,7 +44,22 @@ mod tests {
             alpha_index: 1,
             servicemgr_index: 3,
             supervisor_index: None,
+            manager_recovery: false,
         }
+    }
+
+    #[test]
+    fn manager_recovery_generates_within_two_pages() {
+        let mut manifest = manifest();
+        manifest.supervisor_index = Some(4);
+        manifest.manager_recovery = true;
+        let code = generate(&manifest);
+        let setup_tag = crate::code::SERVICE_SETUP_TAG.to_le_bytes();
+        let count = code
+            .windows(10)
+            .filter(|window| window[0] == 0x48 && window[1] == 0xBA && window[2..] == setup_tag)
+            .count();
+        assert!(count >= 2, "initial and repeated setup messages must exist");
     }
 
     #[test]

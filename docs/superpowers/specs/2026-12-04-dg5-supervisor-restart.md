@@ -102,7 +102,7 @@ updated: 2026-12-18
 | DG-5-4b-1 监督者镜像与启动接线 | 内核启动固定监督任务，只持管理器创建/死亡预算；`service-supervisor` feature 已交付 init 建监督者→监督者建管理器的真实启动接线与 QEMU 启动见证，死亡预算/管理器重启仍未接 | 本契约、内核启动 |
 | DG-5-4b-2 段所有权迁移 | 监督者创建/持有 Store 26 页控制段与 3×128 页卷块根，只派生 `{Derive,SegMapR,SegMapW}` 副本移交管理器；Store 重启时管理器请求监督者从同一根再派生（`supervisor-store` QEMU 片 `test-supervisor-store` 覆盖初始移交、重启再派生与 `recovery_restart` 持久性；`supervisor-store-restart` QEMU 片 `test-supervisor-store-restart` 覆盖跨管理器死亡保留根并向新 epoch 再派生与 `STORE_READY` 签认；新管理器尚未重建服务） | 4b-1 |
 | DG-5-4b-3 受管组终止（G1） | 管理器组与组销毁；重启前清空（G1-b/c/d 组表、syscall 与管理器接入已交付，G1-d 以 feature 交付；G1-e 监督者销毁副本移交与销毁已在 `supervisor-restart` QEMU 片验证） | 内核组/配额 |
-| DG-5-4c 管理器重启注入 | 崩溃/重复崩溃/预算耗尽（`supervisor-restart` QEMU 片以测试注入覆盖单次重启与新 epoch、重复崩溃预算耗尽有界停止；`supervisor-store-restart` 片组合段根保留/再派生与就绪签认；重启后服务重建/名字发布未接） | 4b-1..3 |
+| DG-5-4c 管理器重启注入 | 崩溃/重复崩溃/预算耗尽（`supervisor-restart` QEMU 片以测试注入覆盖单次重启与新 epoch、重复崩溃预算耗尽有界停止；`supervisor-store-restart` 片组合段根保留/再派生与就绪签认；`manager-recovery` 片组合 init 再 setup、新 epoch 重建 log/ns/store+tty、根 Namespace `fs` 重绑与幸存客户端同 cookie 查询/ESTALE/去重/文件读回，`restarts=0xC0`；默认客户端与驱动/LibOS 范围未接） | 4b-1..3 |
 | DG-5-4d 监督者崩溃 | 显式降级（`service-supervisor` QEMU 片 `test-supervisor-crash`：矩阵中途按 C probe 请求注入监督者自毁，管理器确认 cookie 失效后剩余用例继续通过；监督者临终移交 init 回发凭据，管理器直发带 `0xDE6D` 标记的 FINISH，`TASKCAP tasks=12` 无替代监督者） | 4b-1 |
 | DG-5-4e Store 重启与客户端重连 | 段重开、请求表重建、水位续发；`store-restart` feature 的 Store 任务替换 QEMU 片已交付（管理器持段，监督者所有权/4b-2 仍未做） | 4b-2、DG-5-2d |
 
@@ -133,8 +133,18 @@ updated: 2026-12-18
    **限制**：`supervisor-store-restart`（`service-supervisor`+`service-group`+
    `store-restart`）组合片 `test-supervisor-store-restart` 已验证监督者跨管理器
    死亡保留段根、向新 epoch 管理器再派生四个副本并以 FINISH `restarts` 高位
-   `0x80` 签认收齐；但新管理器尚未重建服务/名字发布也未创建 Store 服务，
-   监督者放弃重启时的段释放与失败注入未实现。
+   `0x80` 签认收齐；该组合片本身尚未重建服务/名字发布。`manager-recovery`
+   （`supervisor-store-restart`+`prima-user/manager-recovery`）后继片让监督者按
+   epoch 转发 HELLO、`init` 收尾循环再移交根 Namespace 副本、恢复模式管理器
+   （`TaskSpec.name=epoch`）重建 log/ns/store 与 tty 并在 Store 探针就绪后撤销
+   旧 `fs`/`svc`、重绑 `fs` 才发送 `STORE_READY`；受管组外幸存 C 探针重新解析
+   `fs` 得新授权，同 Task cookie 查询旧 seq9 `COMPLETE`、重放旧 OPEN 得 `ESTALE`、
+   旧 fd 失败、新独占 OPEN 跨重连去重、旧文件读回并确认水位；监督者 FINISH
+   `restarts` 字节 `0xC0`（0x80 Store 就绪 + 0x40 客户端恢复完成，低 6 位因
+   管理器就绪预算清零为 0），`test-manager-recovery` 两轮 15 case 通过。
+   **限制**：重建仅基础服务+tty（alpha/beta/driver 未重建）；客户端为 feature-only
+   探针，默认客户端未接入；授权依据限于根 Namespace 新 `fs` 绑定与存活发送者；
+   监督者放弃重启时的段释放与失败注入、多客户端/并发崩溃与断电未实现。
 2. G1 已选定（2026-12-04）；组表、内核 create/join/destroy syscall 与管理器接入已由
    G1-c/G1-d 交付（[内核报告](../reports/2026-12-04-dg5-group-kernel.md)、
    [管理器报告](../reports/2026-12-04-dg5-group-manager.md)），G1-e 的 Destroy 副本

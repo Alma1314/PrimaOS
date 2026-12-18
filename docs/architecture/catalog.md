@@ -99,7 +99,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（431）
+## report（432）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -526,6 +526,7 @@
 | [DG-5 WAL 波次43：scan_segment 短缓冲、WalWriter 访问器与 RequestLog 只读视图](../superpowers/reports/2026-12-17-lean-wal-wave43.md) | current | `docs/superpowers/reports/2026-12-17-lean-wal-wave43.md` |
 | [DG-5 WAL 波次44：整段字节解码与 restore/open/attach 桥](../superpowers/reports/2026-12-17-lean-wal-wave44.md) | current | `docs/superpowers/reports/2026-12-17-lean-wal-wave44.md` |
 | [DG-5 WAL 波次45：单遍字节恢复错误优先级与字节查询桥](../superpowers/reports/2026-12-17-lean-wal-wave45.md) | current | `docs/superpowers/reports/2026-12-17-lean-wal-wave45.md` |
+| [DG-5-4c：管理器重启后的服务重建、稳定名字再授权与客户端重连（QEMU）](../superpowers/reports/2026-12-18-dg5-manager-recovery-qemu.md) | current | `docs/superpowers/reports/2026-12-18-dg5-manager-recovery-qemu.md` |
 | [DG-5-4e：Store 进程重启、持久段重开与客户端重连（QEMU）](../superpowers/reports/2026-12-18-dg5-store-restart-qemu.md) | current | `docs/superpowers/reports/2026-12-18-dg5-store-restart-qemu.md` |
 | [DG-5-4b-1：外部监督任务启动接线（QEMU）](../superpowers/reports/2026-12-18-dg5-supervisor-boot-wiring-qemu.md) | current | `docs/superpowers/reports/2026-12-18-dg5-supervisor-boot-wiring-qemu.md` |
 | [DG-5-4d：监督者崩溃注入与显式降级（QEMU）](../superpowers/reports/2026-12-18-dg5-supervisor-crash-qemu.md) | current | `docs/superpowers/reports/2026-12-18-dg5-supervisor-crash-qemu.md` |

@@ -415,6 +415,17 @@ fn run() -> Result<(), String> {
             }
             test_supervisor_store_restart_slice()
         }
+        // DG-5-4c：管理器重启后新 epoch 重建服务/发布稳定名字，幸存客户端重连。
+        "test-manager-recovery" => {
+            require_no_args(&rest)?;
+            if !cfg!(feature = "manager-recovery") {
+                return Err(
+                    "test-manager-recovery requires --features manager-recovery at cargo build time"
+                        .to_owned(),
+                );
+            }
+            test_manager_recovery_slice()
+        }
         // DG-7-1b：启动早期在真实 QEMU 内经授权 `IOPortRange` 能力枚举 PCI bus 0。
         "test-pci" => {
             require_no_args(&rest)?;
@@ -1121,6 +1132,115 @@ fn test_supervisor_store_restart_slice() -> Result<(), String> {
     let (manager_id, new_manager, supervisor_id) = witness.unwrap_or((0, 0, 0));
     println!(
         "PASS DG5SUPERVISORSTORERESTART cases=14 runs=2 manager={manager_id}->{new_manager} supervisor={supervisor_id} tasks=6"
+    );
+    Ok(())
+}
+
+/// DG-5-4c：管理器重启后新 epoch 重建服务栈并在 Store 就绪后发布稳定名字；
+/// 幸存客户端重新解析新授权、同 Task cookie 重连、查询旧结果、重放旧 OPEN 得
+/// ESTALE、旧 fd 失效、新批成功、重复提交去重且旧文件内容保留。监督者只在
+/// 客户端完成且 Store 就绪后发送 FINISH 标记（restarts 高位 0xC0）。
+fn test_manager_recovery_slice() -> Result<(), String> {
+    const FINISH_TAG: u64 = 0x5E59_0000_0000_0000;
+    const RESTART_MARKER: u64 = 0x5245;
+    let images = image::build_images_for_async_manager_recovery()?;
+    let mut baseline: Option<Vec<String>> = None;
+    let mut witness: Option<(u64, u64, u64)> = None;
+    for run in 1..=2 {
+        let output = qemu::run_bios_probe_capture(&images.bios)
+            .map_err(|error| format!("DG-5 manager recovery run {run} failed: {error}"))?;
+        for expected in ASYNC_CASES {
+            if !output.contains(expected) {
+                return Err(format!(
+                    "DG-5 manager recovery run {run} missing witness {expected:?};\n{output}"
+                ));
+            }
+        }
+        for expected in [
+            "S9ASYNC|case=recovery_restart;status=0",
+            "S9ASYNC|case=manager_restart;status=0",
+        ] {
+            if !output.contains(expected) {
+                return Err(format!(
+                    "DG-5 manager recovery run {run} missing witness {expected:?};\n{output}"
+                ));
+            }
+        }
+        let (manager_id, supervisor_id) = supervisor_hello(&output)?;
+        let finish = parse_y_u64(&output, 760)?;
+        if finish & 0xffff_0000_0000_0000 != FINISH_TAG {
+            return Err(format!(
+                "DG-5 manager recovery FINISH payload 0x{finish:x} lacks FINISH tag"
+            ));
+        }
+        let marker = (finish >> 32) & 0xffff;
+        let epoch = (finish >> 24) & 0xff;
+        let new_manager = (finish >> 16) & 0xff;
+        let supervisor = (finish >> 8) & 0xff;
+        let restarts = finish & 0xff;
+        if marker != RESTART_MARKER
+            || epoch != 2
+            || restarts != 0xc0
+            || supervisor != supervisor_id
+            || new_manager <= 1
+            || new_manager == manager_id
+            || new_manager == supervisor
+        {
+            return Err(format!(
+                "DG-5 manager recovery marker 0x{finish:x} must encode marker=0x{RESTART_MARKER:x} epoch=2 restarts=0xc0 (store ready + recovery done, budget reset) supervisor={supervisor_id} and a new manager id != {manager_id};\n{output}"
+            ));
+        }
+        let taskcap = supervisor_taskcap(&output)?;
+        if !taskcap.contains("dead=0") || !taskcap.contains("root_cleared=0") {
+            return Err(format!(
+                "DG-5 manager recovery must keep the surviving client task alive (TASKCAP dead=0 root_cleared=0): {taskcap}"
+            ));
+        }
+        let tasks = taskcap
+            .split_once("tasks=")
+            .and_then(|(_, rest)| rest.split(';').next())
+            .and_then(|value| value.parse::<u64>().ok())
+            .ok_or_else(|| {
+                format!("DG-5 manager recovery missing TASKCAP tasks count: {taskcap}")
+            })?;
+        if tasks != 11 {
+            return Err(format!(
+                "DG-5 manager recovery must rebuild the base services + tty and keep the client alive (TASKCAP tasks=11): {taskcap}"
+            ));
+        }
+        if let Some(old) = witness {
+            if old != (manager_id, new_manager, supervisor_id) {
+                return Err(format!(
+                    "DG-5 manager recovery ids differ across runs: {old:?} vs ({manager_id}, {new_manager}, {supervisor_id})"
+                ));
+            }
+        } else {
+            witness = Some((manager_id, new_manager, supervisor_id));
+        }
+        let cases: Vec<String> = output
+            .lines()
+            .filter(|line| line.trim_start().starts_with("S9ASYNC"))
+            .map(str::to_owned)
+            .collect();
+        if let Some(previous) = &baseline {
+            if previous != &cases {
+                return Err(format!(
+                    "DG-5 manager recovery case stream differs across runs: {previous:?} vs {cases:?}"
+                ));
+            }
+        } else {
+            baseline = Some(cases);
+        }
+        if output.contains("S6PANIC|") || output.contains("|event=panic|") {
+            return Err(format!(
+                "DG-5 manager recovery run {run} panicked;\n{output}"
+            ));
+        }
+        println!("PASS qemu bios manager-recovery run={run}");
+    }
+    let (manager_id, new_manager, supervisor_id) = witness.unwrap_or((0, 0, 0));
+    println!(
+        "PASS DG5MANAGERRECOVERY cases=15 runs=2 manager={manager_id}->{new_manager} supervisor={supervisor_id}"
     );
     Ok(())
 }

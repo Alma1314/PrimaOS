@@ -486,6 +486,11 @@ pub extern "C" fn _start(
     ) else {
         idle();
     };
+    // DG-5-4c：监督者以 TaskSpec.name 携带新 epoch（>=2）；非零即恢复模式管理器。
+    #[cfg(feature = "manager-recovery")]
+    let recovery_mode = _name_raw != 0;
+    #[cfg(not(feature = "manager-recovery"))]
+    let recovery_mode = false;
     // SPEC-109：`initial_cap1` 是内核打包的**单一服务映像段**（零 IPC 移交）。
     let Ok(image_cap) = Capability::from_raw(image_cap_raw) else {
         idle();
@@ -593,6 +598,10 @@ pub extern "C" fn _start(
     let mut supervisor_store_restart_reseg = false;
     #[cfg(all(feature = "service-supervisor", feature = "store-restart"))]
     let mut store_ready_sent = false;
+    #[cfg(feature = "manager-recovery")]
+    let mut recovery_ready = false;
+    #[cfg(feature = "manager-recovery")]
+    let mut recovery_client: u64 = 0;
     let mut file_client: Option<u32> = None;
     // M19：loopback UDP 端点表（仅首次 socket 请求后才被使用）。
     let mut net = NetState::new();
@@ -799,6 +808,21 @@ pub extern "C" fn _start(
             }
             continue;
         }
+        #[cfg(feature = "manager-recovery")]
+        if message.payload >> 48 == prima_runtime::protocol::SERVICE_RECOVERY_FINISHED_TAG >> 48
+            && recovery_mode
+            && recovery_client != 0
+            && source_cookie == recovery_client
+        {
+            // DG-5-4c：幸存客户端完成重连/查询/续发后转发监督者，由其收尾。
+            let _ = runtime.send(
+                init_id,
+                init_cap,
+                prima_runtime::protocol::SERVICEMGR_RECOVERY_READY_TAG,
+                &[],
+            );
+            continue;
+        }
         #[cfg(all(feature = "service-supervisor", feature = "store-restart"))]
         if message.payload >> 48 == prima_runtime::protocol::SERVICEMGR_STORE_SEGMENT_TAG >> 48
             && supervisor_cookie.is_some_and(|cookie| source_cookie == cookie)
@@ -823,6 +847,7 @@ pub extern "C" fn _start(
             }
             #[cfg(all(feature = "service-supervisor", feature = "store-restart"))]
             if !store_ready_sent
+                && !recovery_mode
                 && store_segment.is_some()
                 && store_volume.iter().all(Option::is_some)
             {
@@ -1063,13 +1088,24 @@ pub extern "C" fn _start(
             });
             // P2b-4：场景客户端由管理器从签名镜像目录创建，其 Task id 在
             // 创建时登记；这里按内核 cookie 的后代关系再核一次发送者。
+            let recovery_authorized = {
+                #[cfg(feature = "manager-recovery")]
+                {
+                    recovery_mode && recovery_ready && !preparing
+                }
+                #[cfg(not(feature = "manager-recovery"))]
+                {
+                    false
+                }
+            };
             let authorized = scenario.authorized(u64::from(subject as u32))
                 || (file_authorized
                     && (root
                         || file_sessions
                             .iter()
                             .flatten()
-                            .any(|c| c.process == process || c.process == parent)));
+                            .any(|c| c.process == process || c.process == parent)))
+                || recovery_authorized;
             let forwarded = if authorized
                 && let (Some(manager), Some(store)) = (store_manager, registry[STORE_SLOT])
             {
@@ -1115,6 +1151,10 @@ pub extern "C" fn _start(
             } else {
                 false
             };
+            #[cfg(feature = "manager-recovery")]
+            if recovery_authorized && forwarded {
+                recovery_client = subject;
+            }
             if forwarded && (task.as_raw() as usize) < MAX_CLIENTS {
                 let index = task.as_raw() as usize;
                 if let Some(old) = file_sessions[index] {
@@ -1438,6 +1478,7 @@ pub extern "C" fn _start(
                     );
                 }
                 if !echo_mode
+                    && !recovery_mode
                     && tty_write_count == 2
                     && let Some(serial) = mgr_serial
                 {
@@ -1775,10 +1816,16 @@ pub extern "C" fn _start(
         }
 
         // ⓪' SPEC-105/106：cap、参数与共享段齐全即创建端点（表驱动）——建端点证据写回共享段，故
-        // 须待客户端 Hello 把段映射进本根之后。
-        if let (Some(parent_ns), Some(_)) = (isolated_ns, segment) {
-            let mut slot = 0;
-            while slot < SERVICES {
+        // 须待客户端 Hello 把段映射进本根之后。DG-5-4c 恢复模式无新共享段，仍按表重建基础服务。
+        let service_parent = isolated_ns.filter(|_| segment.is_some() || recovery_mode);
+        if let Some(parent_ns) = service_parent {
+            let mut slot = if recovery_mode { BASE_FIRST } else { 0 };
+            let slot_limit = if recovery_mode {
+                BASE_FIRST + BASE_COUNT
+            } else {
+                SERVICES
+            };
+            while slot < slot_limit {
                 let parent_ns = if prima_user::domain_probe::ENABLED && slot < 2 {
                     if domain_roots[slot].is_none() {
                         domain_roots[slot] = runtime.namespace_create().ok();
@@ -1815,7 +1862,7 @@ pub extern "C" fn _start(
                         },
                         None,
                         service_group,
-                        false,
+                        recovery_mode,
                     )
                 {
                     #[cfg(feature = "service-group")]
@@ -1834,8 +1881,12 @@ pub extern "C" fn _start(
                     let _ = data;
                     created += 1;
                     stack_segs[slot] = stack.as_raw();
-                    let _ = runtime
-                        .write_user_bytes(USER_SEG_VA + OFF_MGR_CREATED, &created.to_le_bytes());
+                    if segment.is_some() {
+                        let _ = runtime.write_user_bytes(
+                            USER_SEG_VA + OFF_MGR_CREATED,
+                            &created.to_le_bytes(),
+                        );
+                    }
                 }
                 slot += 1;
             }
@@ -1855,7 +1906,7 @@ pub extern "C" fn _start(
                     None,
                     None,
                     service_group,
-                    false,
+                    recovery_mode,
                 );
                 #[cfg(feature = "service-group")]
                 if let Some((_token, manager, _entry, _stack, _data)) = created {
@@ -1911,73 +1962,74 @@ pub extern "C" fn _start(
             }
         }
 
-        let Some(seg) = segment else {
-            continue;
-        };
-
-        // ④ 首次转发：`ALPHA` 行为（既有 `service_negotiated` 见证的产出方）。以注册表就绪为准，
-        // 与基础服务的注册互不耦合。
-        if registry[0].is_some() && registry[1].is_some() && !alpha_forwarded {
-            if let Some(alpha) = registry[0]
-                && let Ok(copy) = runtime.cap_derive(seg, RW_DERIVE)
-            {
-                forward(&runtime, &alpha, copy);
+        // DG-5-4c：恢复模式没有新的客户端共享段，跳过仅用于首次协商的旧流程；
+        // 基础服务交接（probe_sent）与名字发布仍在下方执行。
+        if let Some(seg) = segment {
+            // ④ 首次转发：`ALPHA` 行为（既有 `service_negotiated` 见证的产出方）。以注册表就绪为准，
+            // 与基础服务的注册互不耦合。
+            if registry[0].is_some() && registry[1].is_some() && !alpha_forwarded {
+                if let Some(alpha) = registry[0]
+                    && let Ok(copy) = runtime.cap_derive(seg, RW_DERIVE)
+                {
+                    forward(&runtime, &alpha, copy);
+                }
+                alpha_forwarded = true;
             }
-            alpha_forwarded = true;
-        }
 
-        // ⑤ 读客户端写入共享段的**请求名**并按名解析，再二次转发到解析到的行为。
-        if alpha_done && !beta_forwarded {
-            let requested = runtime
-                .read_user_u64(USER_SEG_VA + SERVICE_NAME_OFFSET)
-                .unwrap_or(0);
-            let resolved = behavior_for(requested);
-            let selected_unknown = behavior_for(SERVICE_NAME_UNKNOWN);
-            let _ = runtime.write_user_bytes(USER_SEG_VA + OFF_RESOLVED, &resolved.to_le_bytes());
-            let _ = runtime
-                .write_user_bytes(USER_SEG_VA + OFF_UNKNOWN, &selected_unknown.to_le_bytes());
-            let slot = resolved.wrapping_sub(1) as usize;
-            if resolved != SERVICE_BEHAVIOR_NONE
-                && slot < SERVICES
-                && let Some(endpoint) = registry[slot]
-                && let Ok(copy) = runtime.cap_derive(seg, RW_DERIVE)
-            {
-                forward(&runtime, &endpoint, copy);
-            } else {
-                // 未注册名（`NONE`）被拒绝、不转发：无第二个 done，直接允许收尾。
-                beta_done = true;
+            // ⑤ 读客户端写入共享段的**请求名**并按名解析，再二次转发到解析到的行为。
+            if alpha_done && !beta_forwarded {
+                let requested = runtime
+                    .read_user_u64(USER_SEG_VA + SERVICE_NAME_OFFSET)
+                    .unwrap_or(0);
+                let resolved = behavior_for(requested);
+                let selected_unknown = behavior_for(SERVICE_NAME_UNKNOWN);
+                let _ =
+                    runtime.write_user_bytes(USER_SEG_VA + OFF_RESOLVED, &resolved.to_le_bytes());
+                let _ = runtime
+                    .write_user_bytes(USER_SEG_VA + OFF_UNKNOWN, &selected_unknown.to_le_bytes());
+                let slot = resolved.wrapping_sub(1) as usize;
+                if resolved != SERVICE_BEHAVIOR_NONE
+                    && slot < SERVICES
+                    && let Some(endpoint) = registry[slot]
+                    && let Ok(copy) = runtime.cap_derive(seg, RW_DERIVE)
+                {
+                    forward(&runtime, &endpoint, copy);
+                } else {
+                    // 未注册名（`NONE`）被拒绝、不转发：无第二个 done，直接允许收尾。
+                    beta_done = true;
+                }
+                beta_forwarded = true;
             }
-            beta_forwarded = true;
-        }
 
-        // ⑤' SPEC-106/110：三个基础服务都已注册即各发**定序三条**请求（推进 A、推进 B、查询，
-        // 只发一次）。同一发送者保序，故服务按推进→推进→查询处理，应答依序落位各自的状态槽。
-        #[cfg(feature = "disk-store")]
-        if !disk_connected
-            && beta_done
-            && let (Some(beta), Some(store)) = (registry[1], registry[STORE_SLOT])
-            && let (Some(beta_root), Some(store_root)) = (domain_managers[1], store_manager)
-            && let Ok(reply) = runtime.cap_derive(store_root, TASK_SEND_RIGHTS)
-            && let Ok(send) = runtime.cap_derive(beta_root, TASK_SEND_RIGHTS)
-            && let Ok(buffer) = runtime.memseg_create(2, RW_DERIVE)
-            && let Ok(copy) = runtime.cap_derive(buffer, RW_DERIVE)
-        {
-            #[cfg(feature = "disk-test")]
-            prima_user::disk_witness::diagnostic(10);
-            use prima_runtime::device::block::{ATTACH, CONNECT};
-            let _ = runtime.send(
-                TaskId::from_raw(beta.id as u32),
-                beta.authority,
-                CONNECT | store.id,
-                &[buffer, reply],
-            );
-            let _ = runtime.send(
-                TaskId::from_raw(store.id as u32),
-                store.authority,
-                ATTACH | beta.id,
-                &[send, copy],
-            );
-            disk_connected = true;
+            // ⑤' SPEC-106/110：三个基础服务都已注册即各发**定序三条**请求（推进 A、推进 B、查询，
+            // 只发一次）。同一发送者保序，故服务按推进→推进→查询处理，应答依序落位各自的状态槽。
+            #[cfg(feature = "disk-store")]
+            if !disk_connected
+                && beta_done
+                && let (Some(beta), Some(store)) = (registry[1], registry[STORE_SLOT])
+                && let (Some(beta_root), Some(store_root)) = (domain_managers[1], store_manager)
+                && let Ok(reply) = runtime.cap_derive(store_root, TASK_SEND_RIGHTS)
+                && let Ok(send) = runtime.cap_derive(beta_root, TASK_SEND_RIGHTS)
+                && let Ok(buffer) = runtime.memseg_create(2, RW_DERIVE)
+                && let Ok(copy) = runtime.cap_derive(buffer, RW_DERIVE)
+            {
+                #[cfg(feature = "disk-test")]
+                prima_user::disk_witness::diagnostic(10);
+                use prima_runtime::device::block::{ATTACH, CONNECT};
+                let _ = runtime.send(
+                    TaskId::from_raw(beta.id as u32),
+                    beta.authority,
+                    CONNECT | store.id,
+                    &[buffer, reply],
+                );
+                let _ = runtime.send(
+                    TaskId::from_raw(store.id as u32),
+                    store.authority,
+                    ATTACH | beta.id,
+                    &[send, copy],
+                );
+                disk_connected = true;
+            }
         }
         if !probe_sent
             && (!cfg!(feature = "disk-store") || beta_done)
@@ -2167,6 +2219,59 @@ pub extern "C" fn _start(
             driver_sent = true;
         }
 
+        #[cfg(feature = "manager-recovery")]
+        if recovery_mode
+            && !recovery_ready
+            && probe_sent
+            && reply_count[STORE_SLOT] >= probes_for(STORE_SLOT)
+        {
+            // DG-5-4c：新 epoch 管理器在 Store 重建并处理完段/探针之后才发布稳定名字。
+            // 先撤销旧 epoch 的绑定，再把本实例的发送凭据重新绑定到根 Namespace 的 `fs`，
+            // 幸存客户端据此获得面向新实例的授权；旧绑定/旧句柄不再解析到新实例。
+            if let Some(ns_cap) = ns {
+                for stale in [SERVICE_VFS_ROOT_PATH, "svc"] {
+                    if let Ok(old) = runtime.namespace_unbind(ns_cap, stale) {
+                        let _ = runtime.cap_drop(old);
+                    }
+                }
+                if let Ok(copy) = runtime.cap_derive(self_cap, TASK_SEND_DERIVE) {
+                    if runtime
+                        .namespace_bind(ns_cap, SERVICE_VFS_ROOT_PATH, copy)
+                        .is_ok()
+                    {
+                        rootfs_bound = true;
+                        if let Ok(resolve) = runtime.cap_derive(ns_cap, NS_RESOLVE_RIGHTS) {
+                            let resolved = runtime.namespace_resolve(
+                                resolve,
+                                SERVICE_VFS_ROOT_PATH,
+                                TASK_SEND_RIGHTS,
+                            );
+                            let _ = runtime.cap_drop(resolve);
+                            file_authorized = match resolved {
+                                Ok(cap) => {
+                                    let _ = runtime.cap_drop(cap);
+                                    true
+                                }
+                                Err(_) => false,
+                            };
+                        }
+                    } else {
+                        let _ = runtime.cap_drop(copy);
+                    }
+                }
+            }
+            recovery_ready = file_authorized;
+            if recovery_ready && !store_ready_sent {
+                let _ = runtime.send(
+                    init_id,
+                    init_cap,
+                    prima_runtime::protocol::SERVICEMGR_STORE_READY_TAG,
+                    &[],
+                );
+                store_ready_sent = true;
+            }
+        }
+
         // ⑥ 两轮转发、三个基础服务探针与**用户态驱动的两条受控端口应答**都完成：应答客户端
         // （`PONG`），并把共享段只读副本交回 init。
         //
@@ -2215,7 +2320,15 @@ pub extern "C" fn _start(
                 // 参数块的存在即表示走托管程序通道；解析失败会让 create_service
                 // 返回 None，从而让本轮确定地失败，而不是退回固定探针参数。
                 echo_mode = echo_args_pending.is_some();
-                if let (Some(spec), Some(parent_ns)) = (c_probe, isolated_ns) {
+                #[cfg(feature = "manager-recovery")]
+                let probe_parent = ns;
+                #[cfg(not(feature = "manager-recovery"))]
+                let probe_parent = isolated_ns;
+                #[cfg(feature = "manager-recovery")]
+                let probe_group = None;
+                #[cfg(not(feature = "manager-recovery"))]
+                let probe_group = service_group;
+                if let (Some(spec), Some(parent_ns)) = (c_probe, probe_parent) {
                     if let Some((_token, manager, entry, stack, data)) = create_service(
                         &runtime,
                         &self_cap,
@@ -2227,7 +2340,7 @@ pub extern "C" fn _start(
                         c_args,
                         None,
                         None,
-                        service_group,
+                        probe_group,
                         false,
                     ) {
                         #[cfg(feature = "service-group")]
@@ -2237,8 +2350,14 @@ pub extern "C" fn _start(
                         // 一个 cap 槽会让 `task_create` 的 `live + 3 + initial` 越过上限而返回
                         // ENOSPC。授权只在创建时建立；后续 VFS 操作沿用该授权，不逐次解析文件
                         // 路径（Namespace 是授权入口，文件树在用户态存储服务里）。
+                        // DG-5-4c 恢复镜像把 C 探针留在受管组外并让其根指向 init 根 Namespace，
+                        // 以便管理器重启后按稳定名字重新解析服务。
+                        #[cfg(feature = "manager-recovery")]
+                        let bind_ns = ns;
+                        #[cfg(not(feature = "manager-recovery"))]
+                        let bind_ns = isolated_ns;
                         if !rootfs_bound
-                            && let Some(ns_cap) = isolated_ns
+                            && let Some(ns_cap) = bind_ns
                             && let Ok(copy) = runtime.cap_derive(self_cap, TASK_SEND_DERIVE)
                         {
                             let result =
@@ -2505,7 +2624,9 @@ pub extern "C" fn _start(
             #[cfg(not(feature = "service-supervisor"))]
             {
                 let _ = runtime.send(init_id, init_cap, SERVICEMGR_WAKE_TAG, &[]);
-                if let Ok(read_only) = runtime.cap_derive(seg, R_DERIVE) {
+                if let Some(seg) = segment
+                    && let Ok(read_only) = runtime.cap_derive(seg, R_DERIVE)
+                {
                     let _ = runtime.send(init_id, init_cap, SERVICEMGR_SEG_TAG, &[read_only]);
                 }
                 let _ = runtime.send(init_id, init_cap, SERVICEMGR_FINISH_TAG, &[]);
@@ -2524,7 +2645,9 @@ pub extern "C" fn _start(
                     target = (task, cap);
                     degraded = true;
                 }
-                if let Ok(read_only) = runtime.cap_derive(seg, R_DERIVE) {
+                if let Some(seg) = segment
+                    && let Ok(read_only) = runtime.cap_derive(seg, R_DERIVE)
+                {
                     let _ = runtime.send(target.0, target.1, SERVICEMGR_SEG_TAG, &[read_only]);
                 }
                 let finish = if degraded {

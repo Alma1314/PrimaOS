@@ -1821,6 +1821,31 @@ pub fn generate(manifest: &Manifest) -> [u8; USER_CODE_LEN] {
     // 保存 payload（`rax`），供映射后判断 finish tag（映射会把 `rax` 覆盖成回执）。
     put_store_rax(&mut code, at, CLIENT_RECEIPT_RECV as u32);
     at += 7;
+    let mut hello_jump: Option<usize> = None;
+    if manifest.manager_recovery {
+        // DG-5-4c：重启后的新管理器自报 HELLO 时，在收尾循环中再次移交
+        // Namespace 派生副本，使其能重建服务栈并重新发布名字。
+        put_load_reg(
+            &mut code,
+            at,
+            0x48,
+            NS_MODRM_RDX,
+            CLIENT_RECEIPT_RECV as u32,
+        );
+        at += 7;
+        put(&mut code, at, &[0x48, 0xC1, 0xEA, 0x30]);
+        at += 4;
+        put(&mut code, at, &[0x81, 0xFA]);
+        put(
+            &mut code,
+            at + 2,
+            &((SERVICEMGR_HELLO_TAG >> 48) as u32).to_le_bytes(),
+        );
+        at += 6;
+        hello_jump = Some(at);
+        put(&mut code, at, &[0x0F, 0x84]);
+        at += 6;
+    }
     put(&mut code, at, &[0x48, 0x83, 0xB9]); // cmp qword [rcx+disp32], 0（cap_count）
     put(
         &mut code,
@@ -1893,6 +1918,102 @@ pub fn generate(manifest: &Manifest) -> [u8; USER_CODE_LEN] {
         &((mgr_loop as i64 - (at as i64 + 6)) as i32).to_le_bytes(),
     );
     at += 6;
+    if manifest.manager_recovery {
+        let skip_jump = at;
+        put(&mut code, at, &[0xE9]);
+        put(&mut code, at + 1, &0u32.to_le_bytes());
+        at += 5;
+        let hello_at = at;
+        if let Some(jump) = hello_jump {
+            put(
+                &mut code,
+                jump + 2,
+                &((hello_at as i64 - (jump as i64 + 6)) as i32).to_le_bytes(),
+            );
+        }
+        // 保存新管理器 cap0（send cap）；payload 已存于回执槽，保持初始 HELLO 见证不被覆盖。
+        put_load_reg(
+            &mut code,
+            at,
+            0x48,
+            NS_MODRM_RDI,
+            (CLIENT_RECV_BUF - USER_Y_VA) as u32,
+        );
+        at += 7;
+        put(&mut code, at, &[0x48, 0x89, 0xF8]); // mov rax, rdi
+        at += 3;
+        put_store_rax(&mut code, at, SERVICEMGR_RECEIPT_MGR as u32);
+        at += 7;
+        // 唤醒新管理器（manager id = payload 低 8 位）。
+        put_load_reg(
+            &mut code,
+            at,
+            0x48,
+            NS_MODRM_RDI,
+            CLIENT_RECEIPT_RECV as u32,
+        );
+        at += 7;
+        put(&mut code, at, &[0x48, 0x81, 0xE7, 0xFF, 0x00, 0x00, 0x00]);
+        at += 7;
+        put_load_reg(
+            &mut code,
+            at,
+            0x48,
+            NS_MODRM_RSI,
+            SERVICEMGR_RECEIPT_MGR as u32,
+        );
+        at += 7;
+        at = emit_send(&mut code, at, SERVICE_WAKE_TAG, 0, 0, 0);
+        // 派生 init 结构根的副本并作为 SERVICE_SETUP_TAG cap0 移交。
+        put_boot_load(&mut code, at, BootReg::Rdi, boot_abi::OFF_NAMESPACE_CAP);
+        at += 10;
+        put_imm64(&mut code, at, 0x48, 0xBE, NS_ROOT_RIGHTS_BITS);
+        at += 10;
+        put_imm64(&mut code, at, 0x48, 0xB8, SYS_CAP_DERIVE);
+        at += 10;
+        put(&mut code, at, &[0xCD, 0x80]);
+        at += 2;
+        put(&mut code, at, &[0x49, 0x89, 0xC0]); // mov r8, rax
+        at += 3;
+        put_load_reg(
+            &mut code,
+            at,
+            0x48,
+            NS_MODRM_RDI,
+            CLIENT_RECEIPT_RECV as u32,
+        );
+        at += 7;
+        put(&mut code, at, &[0x48, 0x81, 0xE7, 0xFF, 0x00, 0x00, 0x00]);
+        at += 7;
+        put_load_reg(
+            &mut code,
+            at,
+            0x48,
+            NS_MODRM_RSI,
+            SERVICEMGR_RECEIPT_MGR as u32,
+        );
+        at += 7;
+        put_imm64(&mut code, at, 0x48, 0xBA, SERVICE_SETUP_TAG);
+        at += 10;
+        put_imm64(&mut code, at, 0x49, 0xBA, 1);
+        at += 10;
+        put_imm64(&mut code, at, 0x49, 0xB9, 0);
+        at += 10;
+        put_syscall(&mut code, at, SYS_SEND);
+        at += 5;
+        put(&mut code, at, &[0xCD, 0x80]);
+        at += 2;
+        let rel = mgr_loop as i64 - (at as i64 + 5);
+        put(&mut code, at, &[0xE9]);
+        put(&mut code, at + 1, &(rel as i32).to_le_bytes());
+        at += 5;
+        let exit_at = at;
+        put(
+            &mut code,
+            skip_jump + 1,
+            &((exit_at as i64 - (skip_jump as i64 + 5)) as i32).to_le_bytes(),
+        );
+    }
 
     // 收尾的抢占阶段需要 Ready 任务可轮转：本块的两次让出已把 task 2 排空成 `BlockedRecv`
     // （同 S2-D4 块末尾的情形），故末尾再做一次直投唤醒 `send(2, TASK2_SEND_CAP,

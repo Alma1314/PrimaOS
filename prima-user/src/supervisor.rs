@@ -309,6 +309,8 @@ mod restart {
         store_roots: [Capability; 4],
         #[cfg(feature = "store-restart")]
         store_ready: bool,
+        #[cfg(feature = "manager-recovery")]
+        recovery_done: bool,
     }
 
     impl GuestHost {
@@ -358,14 +360,27 @@ mod restart {
             {
                 self.store_ready = false;
             }
+            #[cfg(feature = "manager-recovery")]
+            {
+                self.recovery_done = false;
+            }
             true
         }
 
         fn spawn_manager(&mut self, epoch: u32) -> bool {
             let runtime = Runtime::x86_64();
-            let Some((manager, stack, cookie)) =
-                spawn_manager_from(&runtime, self.self_cap, self.image_cap, self.image, true)
-            else {
+            #[cfg(feature = "manager-recovery")]
+            let task_name = u64::from(epoch);
+            #[cfg(not(feature = "manager-recovery"))]
+            let task_name = 0u64;
+            let Some((manager, stack, cookie)) = spawn_manager_from(
+                &runtime,
+                self.self_cap,
+                self.image_cap,
+                self.image,
+                true,
+                task_name,
+            ) else {
                 return false;
             };
             #[cfg(feature = "store-restart")]
@@ -395,6 +410,10 @@ mod restart {
             {
                 self.store_ready = false;
             }
+            #[cfg(feature = "manager-recovery")]
+            {
+                self.recovery_done = false;
+            }
             true
         }
     }
@@ -413,7 +432,7 @@ mod restart {
         #[cfg(feature = "store-restart")]
         let store_roots = create_store_roots(runtime).unwrap_or_else(|| idle());
         let Some((manager_cap, stack_cap, cookie)) =
-            spawn_manager_from(runtime, self_cap, image_cap, image, false)
+            spawn_manager_from(runtime, self_cap, image_cap, image, false, 0)
         else {
             idle();
         };
@@ -446,6 +465,8 @@ mod restart {
             store_roots,
             #[cfg(feature = "store-restart")]
             store_ready: false,
+            #[cfg(feature = "manager-recovery")]
+            recovery_done: false,
         };
         let mut supervisor = SupervisorLoop::new(host);
         let timed = runtime.physical_time_enable().is_ok();
@@ -461,7 +482,11 @@ mod restart {
                             source_cookie != 0 && source_cookie == supervisor.host().manager_cookie;
                         let tag = message.payload >> 48;
                         if tag == SERVICEMGR_HELLO_TAG >> 48 {
-                            if from_manager && !supervisor.host().announced {
+                            #[cfg(feature = "manager-recovery")]
+                            let accept_hello = from_manager;
+                            #[cfg(not(feature = "manager-recovery"))]
+                            let accept_hello = from_manager && !supervisor.host().announced;
+                            if accept_hello {
                                 let Some(manager_cap) = supervisor.host().manager_cap else {
                                     idle();
                                 };
@@ -520,6 +545,17 @@ mod restart {
                             {
                                 supervisor.host_mut().store_ready = true;
                             }
+                            #[cfg(feature = "manager-recovery")]
+                            {
+                                supervisor.host_mut().ready = true;
+                            }
+                        } else if from_manager
+                            && tag == prima_runtime::protocol::SERVICEMGR_RECOVERY_READY_TAG >> 48
+                        {
+                            #[cfg(feature = "manager-recovery")]
+                            {
+                                supervisor.host_mut().recovery_done = true;
+                            }
                         } else if from_manager
                             && (tag == SERVICEMGR_WAKE_TAG >> 48
                                 || tag == SERVICEMGR_SEG_TAG >> 48
@@ -571,13 +607,20 @@ mod restart {
                     let store_ready = supervisor.host().store_ready;
                     #[cfg(not(feature = "store-restart"))]
                     let store_ready = true;
+                    #[cfg(feature = "manager-recovery")]
+                    let recovery_done = supervisor.host().recovery_done;
+                    #[cfg(not(feature = "manager-recovery"))]
+                    let recovery_done = true;
                     if test_mode == 1
                         && epoch >= 2
                         && supervisor.host().group_epoch == epoch
                         && store_ready
+                        && recovery_done
                     {
                         let manager_id = (supervisor.host().manager_cookie as u32) & 0xff;
-                        #[cfg(feature = "store-restart")]
+                        #[cfg(feature = "manager-recovery")]
+                        let restarts = (supervisor.model().restarts() & 0x3f) | 0xc0;
+                        #[cfg(all(feature = "store-restart", not(feature = "manager-recovery")))]
                         let restarts = (supervisor.model().restarts() & 0x7f) | 0x80;
                         #[cfg(not(feature = "store-restart"))]
                         let restarts = supervisor.model().restarts() & 0xff;
@@ -645,7 +688,7 @@ fn spawn_manager(
     image_cap: Capability,
 ) -> Option<Capability> {
     let image = find_manager_entry(runtime, self_cap, image_cap)?;
-    spawn_manager_from(runtime, self_cap, image_cap, image, false)
+    spawn_manager_from(runtime, self_cap, image_cap, image, false, 0)
         .map(|(manager, _stack, _cookie)| manager)
 }
 
@@ -655,6 +698,7 @@ fn spawn_manager_from(
     image_cap: Capability,
     image: ManagerImage,
     reclaim: bool,
+    task_name: u64,
 ) -> Option<(Capability, Capability, u64)> {
     let (offset_pages, pages, e_entry) = image;
     let ns_cap = runtime.root_namespace().ok()?;
@@ -671,7 +715,7 @@ fn spawn_manager_from(
         parent_namespace: Some(ns_cap),
         root_rights: NS_RESOLVE_RIGHTS,
         initial_capabilities: [Some(initial0), Some(initial1)],
-        name: 0,
+        name: task_name,
     };
     let created = if reclaim {
         runtime.task_create_reclaim(&spec)

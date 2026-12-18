@@ -371,9 +371,14 @@ Store 进程替换、持久卷/WAL 重开与客户端重连；**外部监督者�
    替换/持久卷与 WAL 重开/同 Task cookie 客户端重连 QEMU 证据（临时由管理器
    持有 26 页控制段 + 3×128 页卷块根，而非监督者所有权；显式
    `SYS_TASK_CREATE_RECLAIM=100` 无空闲 id 时回收 Dead 槽，默认 task_create
-   不变）。未完成：外部监督者启动与管理器重启、段所有权迁移到
-   监督者、默认客户端发送请求 id/确认、崩溃点注入与断电、Gate 投递 wire 的
-   稳定请求 id、按 fd 操作的文件身份记录（对账仍受限）、多批查询与保留窗口。
+   不变）。2026-12-18 后继：`supervisor-restart`/`supervisor-store`/
+   `supervisor-store-restart`/`manager-recovery` QEMU 片已交付监督者启动与死亡检测、
+   管理器按预算重启与受管组销毁、Store 四段根归监督者与跨重启再派生、监督者崩溃
+   显式降级，以及 `manager-recovery` 片的管理器重启后 base 服务+tty 重建、根
+   Namespace `fs` 重绑与幸存客户端同 cookie 查询/ESTALE/去重/文件读回。未完成：
+   默认客户端发送请求 id/确认、驱动/LibOS 完整恢复、监督者放弃重启的段释放与
+   失败注入、崩溃点注入与断电、Gate 投递 wire 的稳定请求 id、按 fd 操作的文件
+   身份记录（对账仍受限）、多批查询与保留窗口。
 5. 段“持久”只指服务重启后可读；整机断电一致性与 `fsync` 属 7-F/FS-R3。
 6. Linux/Windows LibOS 进程内状态不跨组件重启；只保证应用可观察结果的端到端
    协议，不保证进程镜像/堆自动迁移。

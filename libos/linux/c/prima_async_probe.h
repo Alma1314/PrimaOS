@@ -797,6 +797,228 @@ int prima_async_probe_recovery_restart(void) {
 }
 #endif
 
+#if defined(PRIMA_MANAGER_RECOVERY_PROBE)
+#if !defined(PRIMA_STORE_RESTART_PROBE)
+#error "PRIMA_MANAGER_RECOVERY_PROBE requires PRIMA_STORE_RESTART_PROBE helpers"
+#endif
+
+/* DG-5-4c: manager restart re-authorization. After the manager dies and the
+ * supervisor creates a fresh epoch, resolve the stable root Namespace name
+ * "fs" (published only after the new manager rebuilt Store and its base
+ * services) to obtain a new TaskSend capability to the new manager. */
+static const char prima_mgr_recovery_fs[] = "fs";
+
+static long prima_async_probe_resolve_new_manager(void) {
+    uint64_t old_cookie =
+        (uint64_t)prima_raw(PRIMA_SYS_TASK_INFO, 4, (long)prima_ctx.send_cap,
+                            0, 0, 0, 0);
+    for (unsigned attempt = 0; attempt < 20000; attempt++) {
+        long ns = prima_raw(PRIMA_SYS_TASK_INFO, 8, 0, 0, 0, 0, 0);
+        if (ns >= 0) {
+            long cap = prima_raw(PRIMA_SYS_NS_RESOLVE, ns,
+                                 (long)prima_mgr_recovery_fs, 2,
+                                 (long)(1u << 5), 0, 0);
+            if (cap >= 0) {
+                uint64_t cookie =
+                    (uint64_t)prima_raw(PRIMA_SYS_TASK_INFO, 4, cap, 0, 0, 0, 0);
+                if (cookie > 0 && cookie != old_cookie) {
+                    (void)prima_raw(PRIMA_SYS_CAP_DROP, (long)prima_ctx.send_cap,
+                                    0, 0, 0, 0, 0);
+                    prima_ctx.send_cap = (uint64_t)cap;
+                    prima_ctx.manager_id = (uint32_t)cookie;
+                    return 0;
+                }
+                (void)prima_raw(PRIMA_SYS_CAP_DROP, cap, 0, 0, 0, 0, 0);
+            }
+        }
+        for (unsigned spin = 0; spin < 64; spin++)
+            (void)prima_raw(PRIMA_SYS_YIELD, 0, 0, 0, 0, 0, 0);
+    }
+    return -1;
+}
+
+static int prima_async_probe_confirm(uint32_t watermark) {
+    struct prima_session *session = prima_session_current();
+    uint64_t route =
+        ((session->async_generation & PRIMA_ASYNC_GENERATION_MASK)
+         << PRIMA_ASYNC_GENERATION_SHIFT) |
+        (prima_async_slot(session) << PRIMA_ASYNC_SLOT_SHIFT);
+    return prima_async_probe_control_status(PRIMA_ASYNC_CONFIRM | route | watermark, 0);
+}
+
+/* DG-5-4c: end-to-end recovery across a manager crash/restart.
+ *
+ * The surviving probe asks the manager to self-destruct, waits for the
+ * supervisor's new epoch manager to republish the stable name "fs", resolves
+ * it for a fresh send capability, reconnects the same Task cookie to the new
+ * Store instance, then verifies: persisted Ack/result queries, old OPEN
+ * replay returns ESTALE, an old fd does not resolve, a fresh exclusive OPEN
+ * succeeds, a duplicate submission after reconnect returns the recorded
+ * completion (same fd, no second OPEN), and a pre-restart file reads back. */
+int prima_async_probe_manager_recovery(void) {
+    if (prima_async_close_owned() < 0) return 1;
+    prima_async_probe_forget_store();
+
+    /* Prepare an unconfirmed OPEN result (seq 9 = ordinal 8) and WRITE
+     * (seq 10 = ordinal 9) before the manager dies. The previous Store-restart
+     * case confirmed watermark 9, so seq 1..8 are retired and seq 9 is the
+     * next fresh sequence. */
+    if (prima_async_open_recovery() < 0) return 2;
+    int ack = -1;
+    for (uint64_t ordinal = 0; ordinal < 4; ordinal++)
+        prima_async_probe_zero_page(ordinal);
+    prima_async_probe_set_tail(4);
+    if (prima_async_probe_doorbell(4) < 0) return 3;
+    if (prima_async_probe_wait(3, &ack) != 2) return 4;
+    for (uint64_t ordinal = 4; ordinal < 8; ordinal++)
+        prima_async_probe_zero_page(ordinal);
+    prima_async_probe_set_tail(8);
+    if (prima_async_probe_doorbell(8) < 0) return 5;
+    if (prima_async_probe_wait(7, &ack) != 2) return 6;
+    prima_async_probe_zero_page(8);
+    prima_async_probe_recovery_page_at(8, "/tmp/mgr-persist", 16);
+    prima_async_probe_set_tail(9);
+    if (prima_async_probe_doorbell(9) < 0) return 7;
+    if (prima_async_probe_wait(8, &ack) != 2) return 8;
+    volatile unsigned char *page = prima_async_probe_page(8);
+    if (prima_bulk_get(page + 56) != 0) return 9;
+    unsigned char old_fd = (unsigned char)prima_bulk_get(page + 60);
+    if (old_fd < PRIMA_FILE_FIRST_FD) return 10;
+    prima_async_probe_write_page_at(9, old_fd, 0, "persist", 7);
+    prima_async_probe_set_tail(10);
+    if (prima_async_probe_doorbell(10) < 0) return 11;
+    if (prima_async_probe_wait(9, &ack) != 2) return 12;
+    if (prima_bulk_get(prima_async_probe_page(9) + 56) != 0) return 13;
+    if (prima_async_close_owned() < 0) return 14;
+
+    if (prima_raw(PRIMA_SYS_SEND, (long)prima_ctx.manager_id,
+                  (long)prima_ctx.send_cap,
+                  (long)(PRIMA_SUPERVISOR_TEST_EXIT_TAG | 1), 0, 0, 0) != 0)
+        return 15;
+
+    if (prima_async_probe_resolve_new_manager() != 0) return 16;
+    if (prima_async_probe_reopen_recovery() < 0) return 17;
+
+    /* Persisted acknowledgement watermark and completed result survive the
+     * manager+Store restart for the same Task cookie. */
+    if (prima_async_probe_query_status(3, PRIMA_QUERY_NOT_FOUND)) return 18;
+    if (prima_async_probe_query_status(9, PRIMA_QUERY_COMPLETE)) return 19;
+    page = prima_async_probe_page(0);
+    if (prima_bulk_get(page + 56) != 0) return 20;
+    if (prima_bulk_get(page + 60) != old_fd) return 21;
+
+    /* Replay the old OPEN batch (seq 9) after the restart: the stored result
+     * belongs to an older instance and contains OPEN -> ESTALE, no re-exec. */
+    for (uint64_t ordinal = 0; ordinal < 4; ordinal++)
+        prima_async_probe_zero_page(ordinal);
+    prima_async_probe_set_tail(4);
+    if (prima_async_probe_doorbell(4) < 0) return 22;
+    if (prima_async_probe_wait(3, &ack) != 2) return 23;
+    for (uint64_t ordinal = 4; ordinal < 8; ordinal++)
+        prima_async_probe_zero_page(ordinal);
+    prima_async_probe_set_tail(8);
+    if (prima_async_probe_doorbell(8) < 0) return 24;
+    if (prima_async_probe_wait(7, &ack) != 2) return 25;
+    prima_async_probe_zero_page(8);
+    prima_async_probe_recovery_page_at(8, "/tmp/mgr-persist", 16);
+    prima_async_probe_set_tail(9);
+    if (prima_async_probe_doorbell(9) < 0) return 26;
+    if (prima_async_probe_wait(8, &ack) != 2) return 27;
+    if (prima_bulk_get(prima_async_probe_page(8) + 56) != PRIMA_ERRNO_ESTALE)
+        return 28;
+    if (prima_async_probe_confirm(11)) return 56;
+
+    /* seq 11 at ordinal 10: the old fd must not resolve in the new instance. */
+    prima_async_probe_zero_page(9);
+    prima_async_probe_write_page_at(10, old_fd, 0, "X", 1);
+    prima_async_probe_set_tail(11);
+    if (prima_async_probe_doorbell(11) < 0) return 29;
+    if (prima_async_probe_wait(10, &ack) != 2) return 30;
+    if (prima_bulk_get(prima_async_probe_page(10) + 56) == 0) return 31;
+    if (prima_async_probe_confirm(12)) return 57;
+
+    /* seq 12 at ordinal 11: fresh exclusive OPEN succeeds in the new instance. */
+    prima_async_probe_zero_page(11);
+    prima_async_probe_open_page_at(11, "/tmp/mgr-after", 14, 1 | 4 | 8);
+    prima_async_probe_set_tail(12);
+    if (prima_async_probe_doorbell(12) < 0) return 32;
+    if (prima_async_probe_wait(11, &ack) != 2) return 33;
+    page = prima_async_probe_page(11);
+    if (prima_bulk_get(page + 56) != 0) return 34;
+    unsigned char new_fd = (unsigned char)prima_bulk_get(page + 60);
+    if (new_fd < PRIMA_FILE_FIRST_FD) return 35;
+
+    /* Reconnect again (new generation) and resubmit seq 12: the Store must
+     * return the recorded completion page (same fd) without executing again. */
+    if (prima_async_close_owned() < 0) return 36;
+    if (prima_async_open_recovery() < 0) return 37;
+    for (uint64_t ordinal = 0; ordinal < 4; ordinal++)
+        prima_async_probe_zero_page(ordinal);
+    prima_async_probe_set_tail(4);
+    if (prima_async_probe_doorbell(4) < 0) return 38;
+    if (prima_async_probe_wait(3, &ack) != 2) return 39;
+    for (uint64_t ordinal = 4; ordinal < 8; ordinal++)
+        prima_async_probe_zero_page(ordinal);
+    prima_async_probe_set_tail(8);
+    if (prima_async_probe_doorbell(8) < 0) return 40;
+    if (prima_async_probe_wait(7, &ack) != 2) return 41;
+    prima_async_probe_zero_page(8);
+    prima_async_probe_zero_page(9);
+    prima_async_probe_zero_page(10);
+    prima_async_probe_open_page_at(11, "/tmp/mgr-after", 14, 1 | 4 | 8);
+    prima_async_probe_set_tail(12);
+    if (prima_async_probe_doorbell(12) < 0) return 42;
+    if (prima_async_probe_wait(11, &ack) != 2) return 43;
+    page = prima_async_probe_page(11);
+    if (prima_bulk_get(page + 56) != 0) return 44;
+    if (prima_bulk_get(page + 60) != new_fd) return 45;
+    if (prima_async_probe_confirm(13)) return 58;
+
+    /* Read back the file written before the manager restart. */
+    prima_async_probe_zero_page(12);
+    prima_async_probe_open_page_at(12, "/tmp/mgr-persist", 16, 2);
+    prima_async_probe_set_tail(13);
+    if (prima_async_probe_doorbell(13) < 0) return 46;
+    if (prima_async_probe_wait(12, &ack) != 2) return 47;
+    page = prima_async_probe_page(12);
+    if (prima_bulk_get(page + 56) != 0)
+        return 1000 + (int)(prima_bulk_get(page + 56) & 0xff);
+    unsigned char persisted_fd = (unsigned char)prima_bulk_get(page + 60);
+    if (persisted_fd < PRIMA_FILE_FIRST_FD) return 49;
+    if (prima_async_probe_confirm(14)) return 59;
+
+    prima_async_probe_zero_page(13);
+    prima_async_probe_read_page_at(13, persisted_fd, 0, 7);
+    prima_async_probe_set_tail(14);
+    if (prima_async_probe_doorbell(14) < 0) return 50;
+    if (prima_async_probe_wait(13, &ack) != 2) return 51;
+    page = prima_async_probe_page(13);
+    if (prima_bulk_get(page + 56) != 0 ||
+        prima_bulk_get(page + 60) != 7)
+        return 52;
+    for (unsigned i = 0; i < 7; i++)
+        if (page[PRIMA_BULK_DATA + i] != (unsigned char)"persist"[i])
+            return 53;
+
+    if (prima_async_probe_confirm(15)) return 54;
+    if (prima_async_close_owned() < 0) return 55;
+    return 0;
+}
+
+/* Tell the new manager this surviving client finished its recovery checks;
+ * the manager relays to the supervisor, which then releases init with the
+ * FINISH marker. */
+int prima_async_probe_manager_recovery_done(void) {
+    (void)prima_raw(PRIMA_SYS_SEND, (long)prima_ctx.manager_id,
+                    (long)prima_ctx.send_cap,
+                    (long)PRIMA_RECOVERY_FINISHED_TAG, 0, 0, 0);
+    for (;;) {
+        uint64_t out[5] = {0};
+        (void)prima_receive_meta(out, 0, 0);
+    }
+}
+#endif
+
 #if defined(PRIMA_SUPERVISOR_CRASH_PROBE)
 /* Ask the manager to inject a supervisor crash, then wait for the manager's
  * acknowledgement (which it only sends after observing the supervisor cookie

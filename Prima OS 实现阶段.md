@@ -35,6 +35,22 @@ updated: 2026-12-18
 
 ## 证据索引
 
+2026-12-18 [DG-5-4c 管理器重启后的服务重建、稳定名字再授权与客户端重连（QEMU）](docs/superpowers/reports/2026-12-18-dg5-manager-recovery-qemu.md)：
+`manager-recovery`（`supervisor-store-restart` + `prima-user/manager-recovery`）feature
+让监督者按 epoch 转发 HELLO、`init` 在收尾循环再派生根 Namespace 副本并重发
+`SERVICE_SETUP_TAG`；恢复模式管理器（`TaskSpec.name=epoch`）重建 log/ns/store+tty
+（回收 Dead 槽）、从监督者段根重开 Store，Store 探针就绪后撤销旧 `fs`/`svc` 并
+重新绑定 `fs` 后才发 `STORE_READY`；受管组外幸存 C 探针重新解析 `fs` 取得新授权，
+同 Task cookie 重连，验证重启前未确认 seq9 结果 `QUERY COMPLETE`、旧 OPEN 重放
+`ESTALE`、旧 fd 失败、新独占 OPEN 成功并跨重连去重、旧文件读回 `persist` 与确认
+水位。`test-manager-recovery` 两轮 15 case 流通过（`TASKCAP id=17;dead=0;
+root_cleared=0;tasks=11`），Y+760 标记 `0x5245`/epoch 2/restarts `0xC0`（Store
+就绪+恢复完成，预算因管理器就绪清零）且新管理器 id 8→10；`test-async`、
+`test-restart`、`test-supervisor-store`、`test-supervisor-store-restart`、
+`test-supervisor-restart`、initgen 3、组合 host 45、clippy/fmt/lint 通过。重建
+范围仅基础服务+tty，默认客户端接入、驱动/LibOS 恢复、段释放与失败注入、断电持久
+未做，DG-5 不关闭、7-G 不勾选。
+
 2026-12-18 [DG-5-4b-2 + 4c 管理器重启后 Store 段根保留与再派生（QEMU）](docs/superpowers/reports/2026-12-18-dg5-supervisor-store-restart-qemu.md)：
 `supervisor-store-restart`（`service-supervisor`+`service-group`+`store-restart`）
 feature 把 Store 段所有权与管理器重启组合：监督者在重启模式创建 epoch 1 管理器

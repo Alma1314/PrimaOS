@@ -14,12 +14,13 @@
 
 #[cfg(target_os = "none")]
 use core::panic::PanicInfo;
+#[cfg(not(feature = "manager-recovery"))]
+use prima_runtime::protocol::{IOPORT_MAGIC, IOPORT_OUT_OF_RANGE, IOPORT_SCRATCH};
 use prima_runtime::{
     Capability, Rights, Runtime, TaskId,
     protocol::{
-        IOPORT_BASE, IOPORT_MAGIC, IOPORT_OUT_OF_RANGE, IOPORT_SCRATCH, SERVICE_DEV_CAP_TAG,
-        STAGE5_ECHO_WRITE_TAG, STAGE5_TTY_ACK_TAG, STAGE5_TTY_READY_TAG, STAGE5_TTY_SYNC_ACK_TAG,
-        STAGE5_TTY_SYNC_TAG, STAGE5_TTY_WRITE_TAG,
+        IOPORT_BASE, SERVICE_DEV_CAP_TAG, STAGE5_ECHO_WRITE_TAG, STAGE5_TTY_ACK_TAG,
+        STAGE5_TTY_READY_TAG, STAGE5_TTY_SYNC_ACK_TAG, STAGE5_TTY_SYNC_TAG, STAGE5_TTY_WRITE_TAG,
     },
 };
 
@@ -58,6 +59,7 @@ pub extern "C" fn _start(
 
     let mut dev: Option<Capability> = None;
     let mut received = 0u64;
+    #[cfg(not(feature = "manager-recovery"))]
     let mut wire = [(0u8, 0u8); 2];
     loop {
         let Ok(message) = runtime.receive() else {
@@ -92,6 +94,7 @@ pub extern "C" fn _start(
             };
             let fd = ((message.payload >> 16) & 0xff) as u8;
             let byte = ((message.payload >> 24) & 0xff) as u8;
+            #[cfg(not(feature = "manager-recovery"))]
             let sender = (message.payload >> 32) & 0xff;
             if fd != 1 && fd != 2 {
                 continue;
@@ -100,35 +103,39 @@ pub extern "C" fn _start(
                 continue;
             }
             // 字节流不设上限；只有前两条进入固定探针的 TTYIN 见证。
+            #[cfg(not(feature = "manager-recovery"))]
             if received < 2 {
                 wire[received as usize] = (fd, byte);
             }
             received += 1;
             if received == 2 {
-                let out_ok = runtime
-                    .dev_ioport_out(cap, IOPORT_SCRATCH, IOPORT_MAGIC)
-                    .is_ok();
-                let in_magic = out_ok
-                    && matches!(runtime.dev_ioport_in(cap, IOPORT_SCRATCH), Ok(byte) if byte == IOPORT_MAGIC);
-                let out_of_range = runtime.dev_ioport_out(cap, IOPORT_OUT_OF_RANGE, 0).is_err();
-                // 数据字节本身已写进串口；先换行，避免 'h'/'i' 粘到见证行首。
-                let _ = puts(&runtime, cap, b"\r\nTTYIN|task=");
-                let _ = write_dec(&runtime, cap, sender);
-                for (fd, byte) in wire {
-                    let _ = puts(&runtime, cap, b";fd=");
-                    let _ = write_dec(&runtime, cap, fd as u64);
-                    let _ = puts(&runtime, cap, b";ch=");
-                    let _ = write_dec(&runtime, cap, byte as u64);
+                #[cfg(not(feature = "manager-recovery"))]
+                {
+                    let out_ok = runtime
+                        .dev_ioport_out(cap, IOPORT_SCRATCH, IOPORT_MAGIC)
+                        .is_ok();
+                    let in_magic = out_ok
+                        && matches!(runtime.dev_ioport_in(cap, IOPORT_SCRATCH), Ok(byte) if byte == IOPORT_MAGIC);
+                    let out_of_range = runtime.dev_ioport_out(cap, IOPORT_OUT_OF_RANGE, 0).is_err();
+                    // 数据字节本身已写进串口；先换行，避免 'h'/'i' 粘到见证行首。
+                    let _ = puts(&runtime, cap, b"\r\nTTYIN|task=");
+                    let _ = write_dec(&runtime, cap, sender);
+                    for (fd, byte) in wire {
+                        let _ = puts(&runtime, cap, b";fd=");
+                        let _ = write_dec(&runtime, cap, fd as u64);
+                        let _ = puts(&runtime, cap, b";ch=");
+                        let _ = write_dec(&runtime, cap, byte as u64);
+                    }
+                    let _ = puts(&runtime, cap, b"\r\nTTYOUT|task=");
+                    let _ = write_dec(&runtime, cap, sender);
+                    let _ = puts(&runtime, cap, b";in_magic=");
+                    let _ = write_dec(&runtime, cap, u64::from(in_magic));
+                    let _ = puts(&runtime, cap, b";out_of_range=");
+                    let _ = write_dec(&runtime, cap, u64::from(out_of_range));
+                    let _ = puts(&runtime, cap, b";out_ok=");
+                    let _ = write_dec(&runtime, cap, u64::from(out_ok));
+                    let _ = puts(&runtime, cap, b"\r\n");
                 }
-                let _ = puts(&runtime, cap, b"\r\nTTYOUT|task=");
-                let _ = write_dec(&runtime, cap, sender);
-                let _ = puts(&runtime, cap, b";in_magic=");
-                let _ = write_dec(&runtime, cap, u64::from(in_magic));
-                let _ = puts(&runtime, cap, b";out_of_range=");
-                let _ = write_dec(&runtime, cap, u64::from(out_of_range));
-                let _ = puts(&runtime, cap, b";out_ok=");
-                let _ = write_dec(&runtime, cap, u64::from(out_ok));
-                let _ = puts(&runtime, cap, b"\r\n");
                 let _ = runtime.send(peer, send_cap, STAGE5_TTY_ACK_TAG, &[]);
             }
         }
@@ -136,6 +143,7 @@ pub extern "C" fn _start(
 }
 
 /// 经受控端口路径把字节串写到 COM1 数据寄存器。
+#[cfg(not(feature = "manager-recovery"))]
 fn puts(
     runtime: &Runtime<impl prima_runtime::SyscallTransport>,
     cap: Capability,
@@ -148,6 +156,7 @@ fn puts(
 }
 
 /// 十进制输出；避免为见证行引入格式化设施。
+#[cfg(not(feature = "manager-recovery"))]
 fn write_dec(
     runtime: &Runtime<impl prima_runtime::SyscallTransport>,
     cap: Capability,
