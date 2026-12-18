@@ -99,7 +99,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（436）
+## report（437）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -539,6 +539,7 @@
 | [DG-5-4b-2 + 4c：管理器重启后 Store 段根保留与再派生（QEMU）](../superpowers/reports/2026-12-18-dg5-supervisor-store-restart-qemu.md) | current | `docs/superpowers/reports/2026-12-18-dg5-supervisor-store-restart-qemu.md` |
 | [阶段 6 出口签署（SPEC-153）](../superpowers/reports/2026-12-18-stage6-exit-signoff.md) | current | `docs/superpowers/reports/2026-12-18-stage6-exit-signoff.md` |
 | [阶段 7 子轨 7-G（透明恢复与监督）退出就绪评估](../superpowers/reports/2026-12-18-stage7-g-exit-readiness.md) | current | `docs/superpowers/reports/2026-12-18-stage7-g-exit-readiness.md` |
+| [7-A 双 personality 并存：真实白名单、单侧故障与额度耗尽隔离（QEMU/宿主）](../superpowers/reports/2026-12-19-7a-dual-personality-isolation-whitelist.md) | current | `docs/superpowers/reports/2026-12-19-7a-dual-personality-isolation-whitelist.md` |
 
 ## spec（4）
 
@@ -549,7 +550,7 @@
 | [musl 静态移植：调用边界、fd 控制与可重放构建](../superpowers/specs/2026-10-24-musl-port-boundary-design.md) | current | `docs/superpowers/specs/2026-10-24-musl-port-boundary-design.md` |
 | [原生运行时与服务：握手和分片事务边界](../superpowers/specs/2026-10-24-native-runtime-service-design.md) | current | `docs/superpowers/specs/2026-10-24-native-runtime-service-design.md` |
 
-## specification（144）
+## specification（145）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -697,6 +698,7 @@
 | [7-0 G6 门槛冻结协议（数值待定）](../superpowers/specs/2026-12-05-stage7-g6-freeze-protocol.md) | current | `docs/superpowers/specs/2026-12-05-stage7-g6-freeze-protocol.md` |
 | [Redox 工程资产与架构借鉴评估](../superpowers/specs/2026-12-06-redox-engineering-adoption.md) | current | `docs/superpowers/specs/2026-12-06-redox-engineering-adoption.md` |
 | [FS-R3 / DRV-4：RedoxFS 用户态块服务与持久化](../superpowers/specs/2026-12-06-redoxfs-block-persistence.md) | current | `docs/superpowers/specs/2026-12-06-redoxfs-block-persistence.md` |
+| [阶段 7 子轨 7-A：双 personality profile、视图与隔离契约](../superpowers/specs/2026-12-19-stage7-7a-dual-personality-profile.md) | current | `docs/superpowers/specs/2026-12-19-stage7-7a-dual-personality-profile.md` |
 
 ## template（4）
 

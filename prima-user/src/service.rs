@@ -27,12 +27,13 @@
 use prima_runtime::protocol::{
     SERVICE_ROOT_SERVICE, SERVICE_SESSION_ACK_INDEX_SHIFT, SERVICE_SESSION_ACK_TAG,
     SERVICE_SESSION_ADD_TAG, SERVICE_SESSION_CLOSE_TAG, SERVICE_SESSION_FORK_ACK_TAG,
-    SERVICE_SESSION_PREPARED_FLAG, SERVICE_SESSION_PROXY_ADD_TAG, SERVICE_SESSION_PROXY_CLOSE_TAG,
+    SERVICE_SESSION_POLICY_MASK, SERVICE_SESSION_POLICY_SHIFT, SERVICE_SESSION_PREPARED_FLAG,
+    SERVICE_SESSION_PROXY_ADD_TAG, SERVICE_SESSION_PROXY_CLOSE_TAG,
     SERVICE_SESSION_PROXY_SELECT_TAG, SERVICE_SESSION_PUBLISH_TAG, SERVICE_SESSION_RELEASE_TAG,
     SERVICE_SESSION_RESERVE_TAG,
 };
 use prima_user::proxy::{self, Table as ProxyTable};
-use prima_user::sessions::Sessions;
+use prima_user::sessions::{MAX_CLIENTS, Sessions};
 use prima_user::staging::{
     LinkTarget, OpenStaging, PairStaging, SESSION_WIRE_BYTES, STAGED_CHMOD, STAGED_MKDIR,
     STAGED_RMDIR, STAGED_UNLINK, decode_session, encode_session,
@@ -1349,6 +1350,7 @@ pub fn run<const KIND: u64>(
     // 控制路径 owner 0 未绑定空间，不受每空间上限。
     files.set_space_limit(prima_runtime::protocol::SERVICE_FILE_HANDLES_PER_OWNER);
     let mut sessions = Sessions::new();
+    let mut session_policies = [SERVICE_ROOT_SERVICE; MAX_CLIENTS];
     let mut bulk_channels = [BulkChannel::EMPTY; prima_user::sessions::MAX_CLIENTS];
     let mut proxies = ProxyTable::new();
     let mut proxy_channels = [BulkChannel::EMPTY; proxy::MAX_PROXIES];
@@ -1460,6 +1462,10 @@ pub fn run<const KIND: u64>(
                         != Some(client.cookie)
                 {
                     let _ = runtime.cap_drop(client.reply);
+                    let index = client.cookie as u32 as usize;
+                    if index < MAX_CLIENTS {
+                        session_policies[index] = SERVICE_ROOT_SERVICE;
+                    }
                     *slot = None;
                 }
             }
@@ -1559,8 +1565,14 @@ pub fn run<const KIND: u64>(
                         .map(|owner| (owner, space))
                 });
             let accepted = accepted_owner.is_some();
+            let session_policy = ((message.payload >> SERVICE_SESSION_POLICY_SHIFT)
+                & SERVICE_SESSION_POLICY_MASK) as u8;
             if let Some((owner, space)) = accepted_owner {
                 let _ = files.set_owner_space(owner, space);
+                let index = task.as_raw() as usize;
+                if index < MAX_CLIENTS {
+                    session_policies[index] = session_policy;
+                }
             }
             let status = if accepted {
                 if let Some(old) = old {
@@ -1696,6 +1708,24 @@ pub fn run<const KIND: u64>(
             reply_send = client.reply;
             staging_slot = client.cookie as u32 as usize;
             let _ = files.set_owner(client.owner);
+            let session_policy = session_policies
+                .get(staging_slot)
+                .copied()
+                .unwrap_or(SERVICE_ROOT_SERVICE);
+            if session_policy != SERVICE_ROOT_SERVICE {
+                view = match policy_views.get(session_policy as usize).copied().flatten() {
+                    Some(view) => view,
+                    None => match prepare_policy(&runtime, session_policy) {
+                        Ok(view) => {
+                            if let Some(slot) = policy_views.get_mut(session_policy as usize) {
+                                *slot = Some(view);
+                            }
+                            view
+                        }
+                        Err(_) => vfs::View::ROOT,
+                    },
+                };
+            }
             #[cfg(all(feature = "store-restart", not(feature = "disk-store")))]
             if message.payload >> 48 == prima_runtime::protocol::SERVICE_STORE_CRASH_POINT_TAG >> 48
             {

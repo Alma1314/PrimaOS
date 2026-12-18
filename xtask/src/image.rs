@@ -339,7 +339,25 @@ pub(crate) fn build_images_for_ls(args: &[&str]) -> Result<Images, String> {
 }
 
 fn build_images_with_program(program: Stage5Program<'_>) -> Result<Images, String> {
-    package_images(|path| build_ramdisk(path, program))
+    build_images_with_extra(program, None, false)
+}
+
+fn build_images_with_extra(
+    program: Stage5Program<'_>,
+    linux_kind: Option<u64>,
+    minimal: bool,
+) -> Result<Images, String> {
+    package_images(|path| build_ramdisk_with_linux(path, program, linux_kind, minimal))
+}
+
+/// 7-A：原生/POSIX sbase 白名单与 Linux 代理白名单在同一镜像中运行。
+#[cfg(any(feature = "linux-probe", feature = "linux-proxy-lean"))]
+pub(crate) fn build_images_for_dual_cat(args: &[&str]) -> Result<Images, String> {
+    build_images_with_extra(
+        Stage5Program::Cat(args),
+        Some(prima_runtime::protocol::SERVICE_IMAGE_KIND_LINUX_MATRIX),
+        true,
+    )
 }
 
 pub(crate) fn package_images(
@@ -421,10 +439,21 @@ pub(crate) fn strip_debug(source: &Path, destination: &Path) -> Result<(), Strin
 ///
 /// 格式只含 magic/version/count + `(offset, len)` 表；内核不解释块名，块里的 ELF
 /// program header 由内核通用解析器读取。
-fn build_ramdisk(path: &Path, program: Stage5Program<'_>) -> Result<(), String> {
-    let mut manifest = Vec::with_capacity(SERVICE_IMAGES.len() + 1);
+fn build_ramdisk_with_linux(
+    path: &Path,
+    program: Stage5Program<'_>,
+    linux_kind: Option<u64>,
+    minimal: bool,
+) -> Result<(), String> {
+    let mut manifest = Vec::with_capacity(SERVICE_IMAGES.len() + 2);
     manifest.push((prima_abi::boot_image::KIND_INIT, Vec::new()));
     for (binary, kind) in SERVICE_IMAGES {
+        if minimal
+            && (kind == prima_runtime::protocol::SERVICE_BEHAVIOR_BETA
+                || kind == prima_runtime::protocol::SERVICE_BEHAVIOR_DRIVER)
+        {
+            continue;
+        }
         let source = PathBuf::from(binary);
         ensure_non_empty(&source, "boot image binary")?;
         // DWARF is not loaded by the ELF loader. Keep it in Cargo's original
@@ -907,6 +936,22 @@ fn build_ramdisk(path: &Path, program: Stage5Program<'_>) -> Result<(), String> 
         ));
     }
 
+    if let Some(kind) = linux_kind {
+        #[cfg(any(feature = "linux-probe", feature = "linux-proxy-lean"))]
+        {
+            let source = PathBuf::from(env!("CARGO_BIN_FILE_PRIMA_LINUX_prima-linux-proxy"));
+            ensure_non_empty(&source, "linux proxy image binary")?;
+            let packaged = path.with_file_name("boot-linux-proxy.elf");
+            strip_debug(&source, &packaged)?;
+            manifest.push((
+                kind,
+                fs::read(&packaged)
+                    .map_err(|error| format!("failed to read {}: {error}", packaged.display()))?,
+            ));
+        }
+        #[cfg(not(any(feature = "linux-probe", feature = "linux-proxy-lean")))]
+        let _ = kind;
+    }
     // EXO-2D：manifest 条目带 opaque `kind`。内核只按 kind 找 init，其余条目按
     // manifest 顺序做通用页打包/目录；服务语义只在用户态解释。
     let alpha_index = manifest_index(&manifest, prima_runtime::protocol::SERVICE_BEHAVIOR_ALPHA)?;

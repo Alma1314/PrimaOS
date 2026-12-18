@@ -45,9 +45,9 @@ use core::panic::PanicInfo;
 use prima_runtime::protocol::SERVICE_NET_REQUEST_TAG;
 use prima_runtime::protocol::SERVICE_SESSION_ROUTE_TAG;
 use prima_runtime::protocol::{
-    SERVICE_ROOT_SERVICE, SERVICE_SESSION_FORK_ACK_TAG, SERVICE_SESSION_FORK_REGISTER_TAG,
-    SERVICE_SESSION_PREPARED_FLAG, SERVICE_SESSION_PROXY_ADD_TAG,
-    SERVICE_SESSION_PROXY_REGISTER_TAG,
+    SERVICE_ROOT_NATIVE, SERVICE_ROOT_SERVICE, SERVICE_SESSION_FORK_ACK_TAG,
+    SERVICE_SESSION_FORK_REGISTER_TAG, SERVICE_SESSION_POLICY_SHIFT, SERVICE_SESSION_PREPARED_FLAG,
+    SERVICE_SESSION_PROXY_ADD_TAG, SERVICE_SESSION_PROXY_REGISTER_TAG,
 };
 use prima_runtime::protocol::{
     SERVICE_SESSION_ACK_TAG, SERVICE_SESSION_ADD_TAG, SERVICE_SESSION_REGISTER_TAG,
@@ -62,32 +62,33 @@ use prima_runtime::{
         IOPORT_COUNT, NATIVE_APP_BAD_LENGTH, NATIVE_APP_BYTES, NATIVE_APP_CANCELLED,
         NATIVE_APP_DATA_VA, NATIVE_APP_DONE_TAG, NATIVE_APP_OK, NATIVE_APP_OP_CANCEL,
         NATIVE_APP_OP_DATA, NATIVE_APP_OP_EXECUTE, NATIVE_APP_OP_SUBMIT, NATIVE_APP_QUEUED,
-        NATIVE_APP_REQUEST_TAG, SERVICE_BEHAVIOR_ALPHA, SERVICE_BEHAVIOR_BETA,
-        SERVICE_BEHAVIOR_DRIVER, SERVICE_BEHAVIOR_LOG, SERVICE_BEHAVIOR_NONE, SERVICE_BEHAVIOR_NS,
-        SERVICE_BEHAVIOR_STORE, SERVICE_DEV_CAP_TAG, SERVICE_ECHO_ARGS_OFFSET,
-        SERVICE_FILE_CLIENT_SHIFT, SERVICE_FILE_ENOENT, SERVICE_FILE_FD_SHIFT,
-        SERVICE_FILE_OP_OPEN, SERVICE_FILE_OP_SHIFT, SERVICE_FILE_REPLY_TAG,
+        NATIVE_APP_REQUEST_TAG, SERVICE_ABI_ISOLATION_TAG, SERVICE_BEHAVIOR_ALPHA,
+        SERVICE_BEHAVIOR_BETA, SERVICE_BEHAVIOR_DRIVER, SERVICE_BEHAVIOR_LOG,
+        SERVICE_BEHAVIOR_NONE, SERVICE_BEHAVIOR_NS, SERVICE_BEHAVIOR_STORE, SERVICE_DEV_CAP_TAG,
+        SERVICE_ECHO_ARGS_OFFSET, SERVICE_FILE_CLIENT_SHIFT, SERVICE_FILE_ENOENT,
+        SERVICE_FILE_FD_SHIFT, SERVICE_FILE_OP_OPEN, SERVICE_FILE_OP_SHIFT, SERVICE_FILE_REPLY_TAG,
         SERVICE_FILE_REQUEST_TAG, SERVICE_IMAGE_DIR_HEADER, SERVICE_IMAGE_ENTRY_LEN,
+        SERVICE_IMAGE_KIND_ABI_ISOLATION_FAULT, SERVICE_IMAGE_KIND_ABI_ISOLATION_QUOTA,
         SERVICE_IMAGE_KIND_C_PROBE, SERVICE_IMAGE_KIND_ECHO_ARGS, SERVICE_IMAGE_KIND_LINUX,
         SERVICE_IMAGE_KIND_LINUX_MATRIX, SERVICE_IMAGE_KIND_NATIVE_APP,
         SERVICE_IMAGE_KIND_SERVICEMGR, SERVICE_IMAGE_KIND_TTY, SERVICE_IMAGE_MAGIC,
-        SERVICE_MARKER_KIND_SHIFT, SERVICE_MARKER_MASK, SERVICE_MARKER_TAG, SERVICE_NAME_ALPHA,
-        SERVICE_NAME_BETA, SERVICE_NAME_DRIVER, SERVICE_NAME_LINUX_MATRIX,
-        SERVICE_NAME_LINUX_SCENARIO, SERVICE_NAME_LOG, SERVICE_NAME_MASK,
-        SERVICE_NAME_NATIVE_SCENARIO, SERVICE_NAME_NS, SERVICE_NAME_OFFSET, SERVICE_NAME_STORE,
-        SERVICE_NS_CAP_TAG, SERVICE_PROXY_DONE_TAG, SERVICE_SEG_TAG, SERVICE_SERVE_ARG_A,
-        SERVICE_SERVE_ARG_B, SERVICE_SERVE_OP_ADVANCE, SERVICE_SERVE_OP_IOPORT_OOR,
-        SERVICE_SERVE_OP_IOPORT_RW, SERVICE_SERVE_OP_QUERY, SERVICE_SERVE_OP_RESOLVE,
-        SERVICE_SERVE_PROBES, SERVICE_SERVE_TAG, SERVICE_SETUP_TAG, SERVICE_VFS_CHMOD_TAG,
-        SERVICE_VFS_COMMIT_CLIENT_SHIFT, SERVICE_VFS_COMMIT_TAG, SERVICE_VFS_LINK_CLIENT_SHIFT,
-        SERVICE_VFS_LINK_OFFSET_SHIFT, SERVICE_VFS_LINK_READ_TAG, SERVICE_VFS_LINK_REPLY_TAG,
-        SERVICE_VFS_MUTATE_TAG, SERVICE_VFS_OPEN_TAG, SERVICE_VFS_PAIR_COMMIT_TAG,
-        SERVICE_VFS_PAIR_OP_MASK, SERVICE_VFS_PAIR_OP_SHIFT, SERVICE_VFS_PAIR_REPLY_TAG,
-        SERVICE_VFS_PAIR_TAG, SERVICE_VFS_PATH_TAG, SERVICE_VFS_ROOT_PATH,
-        SERVICE_VFS_STATUS_CLIENT_SHIFT, SERVICE_VFS_STATUS_COUNT_MASK, SERVICE_VFS_STATUS_TAG,
-        SERVICE_VMA_CAP_REQUEST_TAG, SERVICE_VMA_CLIENT_SHIFT, SERVICE_WAKE_TAG,
-        SERVICEMGR_HELLO_TAG, STAGE5_C_PROBE_TAG, STAGE5_ECHO_WRITE_TAG, STAGE5_TTY_ACK_TAG,
-        STAGE5_TTY_LINE_MAX, STAGE5_TTY_MODE_TAG, STAGE5_TTY_READ_CHUNK,
+        SERVICE_MARKER_KIND_SHIFT, SERVICE_MARKER_MASK, SERVICE_MARKER_TAG, SERVICE_NAME_ABI_FAULT,
+        SERVICE_NAME_ABI_QUOTA, SERVICE_NAME_ALPHA, SERVICE_NAME_BETA, SERVICE_NAME_DRIVER,
+        SERVICE_NAME_LINUX_MATRIX, SERVICE_NAME_LINUX_SCENARIO, SERVICE_NAME_LINUX_SHARED,
+        SERVICE_NAME_LOG, SERVICE_NAME_MASK, SERVICE_NAME_NATIVE_SCENARIO, SERVICE_NAME_NS,
+        SERVICE_NAME_OFFSET, SERVICE_NAME_STORE, SERVICE_NS_CAP_TAG, SERVICE_PROXY_DONE_TAG,
+        SERVICE_SEG_TAG, SERVICE_SERVE_ARG_A, SERVICE_SERVE_ARG_B, SERVICE_SERVE_OP_ADVANCE,
+        SERVICE_SERVE_OP_IOPORT_OOR, SERVICE_SERVE_OP_IOPORT_RW, SERVICE_SERVE_OP_QUERY,
+        SERVICE_SERVE_OP_RESOLVE, SERVICE_SERVE_PROBES, SERVICE_SERVE_TAG, SERVICE_SETUP_TAG,
+        SERVICE_VFS_CHMOD_TAG, SERVICE_VFS_COMMIT_CLIENT_SHIFT, SERVICE_VFS_COMMIT_TAG,
+        SERVICE_VFS_LINK_CLIENT_SHIFT, SERVICE_VFS_LINK_OFFSET_SHIFT, SERVICE_VFS_LINK_READ_TAG,
+        SERVICE_VFS_LINK_REPLY_TAG, SERVICE_VFS_MUTATE_TAG, SERVICE_VFS_OPEN_TAG,
+        SERVICE_VFS_PAIR_COMMIT_TAG, SERVICE_VFS_PAIR_OP_MASK, SERVICE_VFS_PAIR_OP_SHIFT,
+        SERVICE_VFS_PAIR_REPLY_TAG, SERVICE_VFS_PAIR_TAG, SERVICE_VFS_PATH_TAG,
+        SERVICE_VFS_ROOT_PATH, SERVICE_VFS_STATUS_CLIENT_SHIFT, SERVICE_VFS_STATUS_COUNT_MASK,
+        SERVICE_VFS_STATUS_TAG, SERVICE_VMA_CAP_REQUEST_TAG, SERVICE_VMA_CLIENT_SHIFT,
+        SERVICE_WAKE_TAG, SERVICEMGR_HELLO_TAG, STAGE5_C_PROBE_TAG, STAGE5_ECHO_WRITE_TAG,
+        STAGE5_TTY_ACK_TAG, STAGE5_TTY_LINE_MAX, STAGE5_TTY_MODE_TAG, STAGE5_TTY_READ_CHUNK,
         STAGE5_TTY_READ_COUNT_SHIFT, STAGE5_TTY_READ_MAX_SHIFT, STAGE5_TTY_READ_REPLY_TAG,
         STAGE5_TTY_READ_TAG, STAGE5_TTY_READY_TAG, STAGE5_TTY_SYNC_ACK_TAG, STAGE5_TTY_SYNC_TAG,
         STAGE5_TTY_WRITE_TAG, native_app_hash, native_app_reply, pack_file_reply,
@@ -148,6 +149,37 @@ fn serial_dec(
         }
     }
     serial_puts(runtime, cap, &buf[index..])
+}
+
+/// 7-A 双白名单收尾：打印原生/POSIX sbase `cat` 的 ECHO 见证与双路径结果，再从
+/// QEMU 退出端口结束。Linux 侧失败或 sbase 非零退出都落入 status=1。
+fn finish_whitelist(
+    runtime: &Runtime<impl SyscallTransport>,
+    exit_status: u64,
+    echo_len: u64,
+    echo_hash: u32,
+    ok: bool,
+) {
+    if let Ok(serial) = runtime.dev_ioport_create(IOPORT_BASE, IOPORT_COUNT) {
+        let _ = serial_puts(runtime, serial, b"\r\nECHO|status=");
+        let _ = serial_dec(runtime, serial, exit_status);
+        let _ = serial_puts(runtime, serial, b";len=");
+        let _ = serial_dec(runtime, serial, echo_len);
+        let _ = serial_puts(runtime, serial, b";hash=");
+        let _ = serial_dec(runtime, serial, echo_hash as u64);
+        let _ = serial_puts(runtime, serial, b"\r\n");
+        let _ = serial_puts(
+            runtime,
+            serial,
+            b"S7WHL|linux=1;native=1;shared=1;proxy=1;status=",
+        );
+        let _ = serial_dec(runtime, serial, if ok { 0 } else { 1 });
+        let _ = serial_puts(runtime, serial, b"\n");
+        let _ = runtime.cap_drop(serial);
+    }
+    if let Ok(exit) = runtime.dev_ioport_create(0xf4, 1) {
+        let _ = runtime.dev_ioport_out(exit, 0xf4, if ok { 16 } else { 17 });
+    }
 }
 
 /// 客户端把 `PONG` 的 payload 写回共享段内的偏移（与 `prima-user`/内核一致）。
@@ -304,6 +336,7 @@ const SERVICE_NAME_UNKNOWN: u64 = pack_service_name(b"ghost");
 const SERVICEMGR_WAKE_TAG: u64 = 0x5E57_0000_0000_0000;
 const SERVICEMGR_SEG_TAG: u64 = 0x5E58_0000_0000_0000;
 const SERVICEMGR_FINISH_TAG: u64 = 0x5E59_0000_0000_0000;
+const SERVICEMGR_ABI_RELEASE_TAG: u64 = 0x5E64_0000_0000_0000;
 
 /// 本映像编译进二进制的标记（见证按共享段偏移读回，证明字段来自**本独立映像**）。
 const SERVICEMGR_BINARY_MARKER: u64 = 0x5345_5256_4D47_5203;
@@ -414,8 +447,19 @@ struct Scenario {
     /// 第二个 Linux 场景（共享授权与 fork 限额），与 `linux` 分属不同启动镜像。
     linux_matrix: Option<Pending>,
     native: Option<Pending>,
+    /// 7-A：隔离探针（配额耗尽 / 单侧故障）与对应 Linux 场景共存。
+    isolation_quota: Option<Pending>,
+    isolation_fault: Option<Pending>,
     linux_id: Option<u64>,
     native_id: Option<u64>,
+    isolation_id: Option<u64>,
+    linux_cookie: u64,
+    linux_task: Option<Capability>,
+    isolation_cookie: u64,
+    isolation_reply: Option<Capability>,
+    isolation_stage: u8,
+    /// 7-A：Linux 代理 + 原生/POSIX C 白名单（sbase）组合镜像。
+    whitelist: bool,
     done: u32,
     reported: u32,
 }
@@ -425,20 +469,47 @@ impl Scenario {
         linux: None,
         linux_matrix: None,
         native: None,
+        isolation_quota: None,
+        isolation_fault: None,
         linux_id: None,
         native_id: None,
+        isolation_id: None,
+        linux_cookie: 0,
+        linux_task: None,
+        isolation_cookie: 0,
+        isolation_reply: None,
+        isolation_stage: 0,
+        whitelist: false,
         done: 0,
         reported: 0,
     };
     fn enabled(&self) -> bool {
-        self.linux.is_some() || self.linux_matrix.is_some()
+        self.linux.is_some()
+            || self.linux_matrix.is_some()
+            || self.isolation_quota.is_some()
+            || self.isolation_fault.is_some()
+    }
+    fn isolation_mode(&self) -> u8 {
+        if self.isolation_quota.is_some() {
+            1
+        } else if self.isolation_fault.is_some() {
+            2
+        } else {
+            0
+        }
     }
     /// Both clients have reported; the request id is stable.
     fn complete(&self) -> bool {
-        self.reported & 0b11 == 0b11
+        if self.isolation_mode() != 0 {
+            self.isolation_stage == 3
+        } else {
+            self.reported & 0b11 == 0b11
+        }
     }
     fn authorized(&self, task: u64) -> bool {
-        self.linux_id == Some(task) || self.native_id == Some(task)
+        self.linux_id == Some(task)
+            || self.native_id == Some(task)
+            || self.isolation_id == Some(task)
     }
 }
 
@@ -647,6 +718,8 @@ pub extern "C" fn _start(
         &mut echo_args_pending,
         &mut scenario,
     );
+    scenario.whitelist =
+        (scenario.linux.is_some() || scenario.linux_matrix.is_some()) && c_probe.is_some();
     #[cfg(feature = "windows-pe-probe")]
     if option_env!("PRIMA_WINPE_PROBE").is_some() {
         prima_windows::winpe::run_or_exit(&runtime);
@@ -1110,6 +1183,19 @@ pub extern "C" fn _start(
                             .flatten()
                             .any(|c| c.process == process || c.process == parent)))
                 || recovery_authorized;
+            // 7-A：双 personality 镜像中的原生/POSIX 白名单 C 任务（manager 的
+            // capacity_probe）使用独立的 `/native` + `/shared` 策略视图；普通 C
+            // 探针的 policy 为 0（服务根）。policy 由管理器固定，客户端不能选择。
+            let session_policy = if scenario.enabled()
+                && scenario.native_id.is_none()
+                && scenario.isolation_id.is_none()
+                && capacity_probe.is_some_and(|(probe, _, _, _)| {
+                    runtime.send_target_cookie(probe).ok() == Some(subject)
+                }) {
+                SERVICE_ROOT_NATIVE
+            } else {
+                SERVICE_ROOT_SERVICE
+            };
             let forwarded = if authorized
                 && let (Some(manager), Some(store)) = (store_manager, registry[STORE_SLOT])
             {
@@ -1132,7 +1218,10 @@ pub extern "C" fn _start(
                             .send(
                                 TaskId::from_raw(store.id as u32),
                                 store.authority,
-                                SERVICE_SESSION_ADD_TAG | flags | (message.payload & 0xffff_ffff),
+                                SERVICE_SESSION_ADD_TAG
+                                    | flags
+                                    | ((u64::from(session_policy)) << SERVICE_SESSION_POLICY_SHIFT)
+                                    | (message.payload & 0xffff_ffff),
                                 &[client_reply, store_send],
                             )
                             .is_ok()
@@ -1244,6 +1333,93 @@ pub extern "C" fn _start(
             }
             continue;
         }
+        if scenario.enabled() && message.payload >> 48 == SERVICE_ABI_ISOLATION_TAG >> 48 {
+            let id = u64::from(source_cookie as u32);
+            if scenario.isolation_id == Some(id) && scenario.isolation_cookie == source_cookie {
+                let stage = (message.payload & 0xff) as u8;
+                let ok = (message.payload >> 8) & 0xff != 0;
+                let mode = scenario.isolation_mode();
+                if stage == 1 && mode == 1 && scenario.isolation_stage == 0 {
+                    if let Some(cap) = message.capabilities[0]
+                        && runtime.send_target_cookie(cap).ok() == Some(source_cookie)
+                    {
+                        scenario.isolation_reply = Some(cap);
+                        scenario.isolation_stage = 1;
+                        if !ok {
+                            scenario.done |= 0x4000_0000;
+                        }
+                    } else {
+                        for cap in message.capabilities.into_iter().flatten() {
+                            let _ = runtime.cap_drop(cap);
+                        }
+                        scenario.done |= 0x4000_0000;
+                    }
+                } else if stage == 0x10 && mode == 2 && scenario.isolation_stage == 0 {
+                    if let Some(cap) = message.capabilities[0]
+                        && runtime.send_target_cookie(cap).ok() == Some(source_cookie)
+                    {
+                        let mut killed = false;
+                        if let Some(task) = scenario.linux_task.take() {
+                            let _ = runtime.task_destroy(task);
+                            let _ = runtime.cap_drop(task);
+                            killed = scenario.linux_id.is_none_or(|linux_id| {
+                                runtime.task_cookie(TaskId::from_raw(linux_id as u32)).ok()
+                                    != Some(scenario.linux_cookie)
+                            });
+                        }
+                        if !killed {
+                            scenario.done |= 0x4000_0000;
+                        }
+                        scenario.isolation_stage = 0x11;
+                        let _ = runtime.send(
+                            TaskId::from_raw(id as u32),
+                            cap,
+                            SERVICEMGR_ABI_RELEASE_TAG | u64::from(u8::from(killed)),
+                            &[],
+                        );
+                    } else {
+                        for cap in message.capabilities.into_iter().flatten() {
+                            let _ = runtime.cap_drop(cap);
+                        }
+                        scenario.done |= 0x4000_0000;
+                    }
+                } else if (stage == 2 && mode == 1 && scenario.isolation_stage == 2)
+                    || (stage == 0x12 && mode == 2 && scenario.isolation_stage == 0x11)
+                {
+                    scenario.isolation_stage = 3;
+                    if !ok {
+                        scenario.done |= 0x4000_0000;
+                    }
+                } else {
+                    for cap in message.capabilities.into_iter().flatten() {
+                        let _ = runtime.cap_drop(cap);
+                    }
+                }
+                if scenario.isolation_stage == 3 {
+                    let ok = scenario.done == 0;
+                    if let Ok(serial) = runtime.dev_ioport_create(IOPORT_BASE, IOPORT_COUNT) {
+                        let line: &[u8] = if mode == 1 {
+                            b"S7ISO|mode=quota;exhausted=native;other=linux;progress=1;status="
+                        } else {
+                            b"S7ISO|mode=fault;fault=linux;survivor=native;progress=1;status="
+                        };
+                        let _ = serial_puts(&runtime, serial, line);
+                        let _ = serial_dec(&runtime, serial, if ok { 0 } else { 1 });
+                        let _ = serial_puts(&runtime, serial, b"\n");
+                        let _ = runtime.cap_drop(serial);
+                    }
+                    if let Ok(exit) = runtime.dev_ioport_create(0xf4, 1) {
+                        let _ = runtime.dev_ioport_out(exit, 0xf4, if ok { 16 } else { 17 });
+                    }
+                }
+            } else {
+                for cap in message.capabilities.into_iter().flatten() {
+                    let _ = runtime.cap_drop(cap);
+                }
+            }
+            // 7-A：配额阶跃必须继续流到下方服务创建块，由 stage=1 触发 Linux 侧创建；
+            // 其余隔离消息同样不丢弃本轮尾部处理。
+        }
         if scenario.enabled() && message.payload >> 48 == SERVICE_PROXY_DONE_TAG >> 48 {
             let id = u64::from(source_cookie as u32);
             let bit = if scenario.linux_id == Some(id) {
@@ -1259,34 +1435,73 @@ pub extern "C" fn _start(
                 if message.payload & 0xff != 0 {
                     scenario.done |= 0x8000_0000;
                 }
-                // P2b-5：记录单侧先退出；另一侧仍继续，直到两侧都报告。
-                if first
-                    && !scenario.complete()
-                    && let Ok(serial) = runtime.dev_ioport_create(IOPORT_BASE, IOPORT_COUNT)
+                if scenario.whitelist {
+                    if scenario.reported == 0b11 && capacity_done && echo_mode && tty_sync_ack {
+                        let ok = scenario.done == 0;
+                        finish_whitelist(&runtime, capacity_exit_status, echo_len, echo_hash, ok);
+                    }
+                } else if scenario.isolation_mode() == 0 {
+                    // P2b-5：记录单侧先退出；另一侧仍继续，直到两侧都报告。
+                    if first
+                        && !scenario.complete()
+                        && let Ok(serial) = runtime.dev_ioport_create(IOPORT_BASE, IOPORT_COUNT)
+                    {
+                        let _ = serial_puts(
+                            &runtime,
+                            serial,
+                            if bit == 0b01 {
+                                b"S7HALF|first=linux\n"
+                            } else {
+                                b"S7HALF|first=native\n"
+                            },
+                        );
+                        let _ = runtime.cap_drop(serial);
+                    }
+                    if scenario.complete() {
+                        let ok = scenario.done == 0;
+                        if let Ok(serial) = runtime.dev_ioport_create(IOPORT_BASE, IOPORT_COUNT) {
+                            let _ = serial_puts(
+                                &runtime,
+                                serial,
+                                b"S7ABI|linux=1;native=1;proxy=1;status=",
+                            );
+                            let _ = serial_dec(&runtime, serial, if ok { 0 } else { 1 });
+                            let _ = serial_puts(&runtime, serial, b"\n");
+                            let _ = runtime.cap_drop(serial);
+                        }
+                        if let Ok(exit) = runtime.dev_ioport_create(0xf4, 1) {
+                            let _ = runtime.dev_ioport_out(exit, 0xf4, if ok { 16 } else { 17 });
+                        }
+                    }
+                } else if scenario.isolation_mode() == 1
+                    && scenario.isolation_stage == 1
+                    && bit == 0b01
                 {
-                    let _ = serial_puts(
-                        &runtime,
-                        serial,
-                        if bit == 0b01 {
-                            b"S7HALF|first=linux\n"
-                        } else {
-                            b"S7HALF|first=native\n"
-                        },
-                    );
-                    let _ = runtime.cap_drop(serial);
-                }
-            }
-            if scenario.complete() {
-                let ok = scenario.done == 0;
-                if let Ok(serial) = runtime.dev_ioport_create(IOPORT_BASE, IOPORT_COUNT) {
-                    let _ =
-                        serial_puts(&runtime, serial, b"S7ABI|linux=1;native=1;proxy=1;status=");
-                    let _ = serial_dec(&runtime, serial, if ok { 0 } else { 1 });
-                    let _ = serial_puts(&runtime, serial, b"\n");
-                    let _ = runtime.cap_drop(serial);
-                }
-                if let Ok(exit) = runtime.dev_ioport_create(0xf4, 1) {
-                    let _ = runtime.dev_ioport_out(exit, 0xf4, if ok { 16 } else { 17 });
+                    // 7-A 配额隔离：Linux 一侧在原生侧配额保持耗尽时完成真实白名单读取，
+                    // 管理器签认后用放行消息结束保持窗口。
+                    let ok = scenario.done == 0 && message.payload & 0xff == 0;
+                    if let Ok(serial) = runtime.dev_ioport_create(IOPORT_BASE, IOPORT_COUNT) {
+                        let _ = serial_puts(
+                            &runtime,
+                            serial,
+                            b"S7ISOQ|case=quota;exhausted=native;other=linux;progress=1;status=",
+                        );
+                        let _ = serial_dec(&runtime, serial, if ok { 0 } else { 1 });
+                        let _ = serial_puts(&runtime, serial, b"\n");
+                        let _ = runtime.cap_drop(serial);
+                    }
+                    if let Some(reply) = scenario.isolation_reply.take() {
+                        let _ = runtime.send(
+                            TaskId::from_raw(scenario.isolation_id.unwrap_or(0) as u32),
+                            reply,
+                            SERVICEMGR_ABI_RELEASE_TAG | u64::from(u8::from(ok)),
+                            &[],
+                        );
+                    }
+                    if !ok {
+                        scenario.done |= 0x4000_0000;
+                    }
+                    scenario.isolation_stage = 2;
                 }
             }
             continue;
@@ -1927,7 +2142,10 @@ pub extern "C" fn _start(
                 && reply_count[STORE_SLOT] >= probes_for(STORE_SLOT)
             {
                 scenario_attempted = true;
-                let mut id = |spec: Pending| {
+                let mut create_client = |mut spec: Pending| -> Option<(u64, u64, Capability)> {
+                    if scenario.whitelist && spec.name == SERVICE_NAME_LINUX_MATRIX {
+                        spec.name = SERVICE_NAME_LINUX_SHARED;
+                    }
                     create_service(
                         &runtime,
                         &self_cap,
@@ -1940,6 +2158,7 @@ pub extern "C" fn _start(
                         Some((SCENARIO_STACK_PAGES, SCENARIO_STACK_VA)),
                         if spec.name == SERVICE_NAME_LINUX_SCENARIO
                             || spec.name == SERVICE_NAME_LINUX_MATRIX
+                            || spec.name == SERVICE_NAME_LINUX_SHARED
                         {
                             Some(SCENARIO_ROOT_RIGHTS)
                         } else {
@@ -1951,17 +2170,129 @@ pub extern "C" fn _start(
                     .and_then(|(_token, manager, _entry, _stack, _data)| {
                         #[cfg(feature = "service-group")]
                         let _ = supervisor.add_member(manager.as_raw());
-                        runtime
-                            .send_target_cookie(manager)
-                            .ok()
-                            .map(|cookie| u64::from(cookie as u32))
+                        let cookie = runtime.send_target_cookie(manager).ok()?;
+                        Some((u64::from(cookie as u32), cookie, manager))
                     })
                 };
-                if let Some(spec) = scenario.linux.or(scenario.linux_matrix) {
-                    scenario.linux_id = id(spec);
+                if scenario.isolation_mode() == 1 {
+                    if let Some(spec) = scenario.isolation_quota
+                        && let Some((id, cookie, _task)) = create_client(spec)
+                    {
+                        scenario.isolation_id = Some(id);
+                        scenario.isolation_cookie = cookie;
+                    }
+                } else {
+                    if let Some(spec) = scenario.linux.or(scenario.linux_matrix)
+                        && let Some((id, cookie, task)) = create_client(spec)
+                    {
+                        scenario.linux_id = Some(id);
+                        scenario.linux_cookie = cookie;
+                        scenario.linux_task = Some(task);
+                    }
+                    if let Some(spec) = scenario.native
+                        && let Some((id, _cookie, _task)) = create_client(spec)
+                    {
+                        scenario.native_id = Some(id);
+                    }
+                    if let Some(spec) = scenario.isolation_fault
+                        && let Some((id, cookie, _task)) = create_client(spec)
+                    {
+                        scenario.isolation_id = Some(id);
+                        scenario.isolation_cookie = cookie;
+                    }
                 }
-                if let Some(spec) = scenario.native {
-                    scenario.native_id = id(spec);
+            }
+            // 7-A 配额隔离：原生侧报告自身能力空间耗尽并保持后，才创建 Linux 侧；
+            // 这样另一侧在耗尽窗口内的进展是确定的，不依赖调度顺序。
+            if scenario.isolation_mode() == 1
+                && scenario.isolation_stage == 1
+                && scenario.linux_id.is_none()
+                && let Some(spec) = scenario.linux.or(scenario.linux_matrix)
+                && let Some((_token, manager, _entry, _stack, _data)) = create_service(
+                    &runtime,
+                    &self_cap,
+                    parent_ns,
+                    &spec,
+                    0,
+                    &mut scenario_slot,
+                    false,
+                    None,
+                    Some((SCENARIO_STACK_PAGES, SCENARIO_STACK_VA)),
+                    Some(SCENARIO_ROOT_RIGHTS),
+                    service_group,
+                    false,
+                )
+                && let Ok(cookie) = runtime.send_target_cookie(manager)
+            {
+                #[cfg(feature = "service-group")]
+                let _ = supervisor.add_member(manager.as_raw());
+                scenario.linux_id = Some(u64::from(cookie as u32));
+                scenario.linux_cookie = cookie;
+                scenario.linux_task = Some(manager);
+            }
+            // 7-A：双白名单镜像的最小服务集——等待 tty 就绪后创建原生/POSIX
+            // C 白名单任务（sbase cat），使用与常规托管程序相同的 C 栈/参数
+            // 通道，但该会话在 Store 固定绑定 `/native` 策略视图（管理器在
+            // SERVICE_SESSION_REGISTER 时按 capacity_probe 主体下发 policy）。
+            if scenario.whitelist
+                && tty.is_some()
+                && capacity_probe.is_none()
+                && !capacity_done
+                && let Some(spec) = c_probe
+            {
+                let c_args = echo_args_pending.map(|(offset_pages, pages)| ArgsImage {
+                    image: image_cap,
+                    offset_pages,
+                    pages,
+                });
+                echo_mode = echo_args_pending.is_some();
+                if let Some((_token, manager, entry, stack, data)) = create_service(
+                    &runtime,
+                    &self_cap,
+                    parent_ns,
+                    &spec,
+                    DRIVER_SLOT,
+                    &mut created_slot,
+                    true,
+                    c_args,
+                    None,
+                    None,
+                    service_group,
+                    false,
+                ) {
+                    #[cfg(feature = "service-group")]
+                    let _ = supervisor.add_member(manager.as_raw());
+                    if !rootfs_bound
+                        && let Ok(copy) = runtime.cap_derive(self_cap, TASK_SEND_DERIVE)
+                    {
+                        let result = runtime.namespace_bind(parent_ns, SERVICE_VFS_ROOT_PATH, copy);
+                        rootfs_bound = result.is_ok();
+                        if !rootfs_bound {
+                            let _ = runtime.cap_drop(copy);
+                        } else if let Ok(resolve) = runtime.cap_derive(parent_ns, NS_RESOLVE_RIGHTS)
+                        {
+                            let resolved = runtime.namespace_resolve(
+                                resolve,
+                                SERVICE_VFS_ROOT_PATH,
+                                TASK_SEND_RIGHTS,
+                            );
+                            let _ = runtime.cap_drop(resolve);
+                            file_authorized = match resolved {
+                                Ok(cap) => {
+                                    let _ = runtime.cap_drop(cap);
+                                    true
+                                }
+                                Err(_) => false,
+                            };
+                        }
+                    }
+                    if let Ok(send) = runtime.cap_derive(manager, TASK_SEND_RIGHTS) {
+                        c_send = Some(send);
+                    }
+                    capacity_probe = Some((manager, entry, stack, data));
+                    c_probe = None;
+                } else {
+                    capacity_done = true;
                 }
             }
         }
@@ -2286,6 +2617,21 @@ pub extern "C" fn _start(
         // 最小 Ready 任务，驱动再不被选中（实测：`task_status(15)` 恒为 `Ready`、`driver_io0/io1`
         // 恒为 0——这正是本片第一版的行为）。把驱动应答并入本条件后，管理器在等待期间只是阻塞在
         // `receive`，驱动因而成为唯一 Ready 任务而被调度。
+        if scenario.whitelist
+            && capacity_done
+            && echo_mode
+            && tty_sync_ack
+            && scenario.reported & 0b10 == 0
+        {
+            if capacity_exit_status != 0 {
+                scenario.done |= 0x4000_0000;
+            }
+            scenario.reported |= 0b10;
+            if scenario.reported & 0b01 == 0b01 {
+                let ok = scenario.done == 0;
+                finish_whitelist(&runtime, capacity_exit_status, echo_len, echo_hash, ok);
+            }
+        }
         if beta_done
             && served == BASE_COUNT as u64
             && reply_count[DRIVER_SLOT] >= DRIVER_PROBES
@@ -2796,6 +3142,20 @@ fn read_image_directory(
                     offset_pages,
                     pages,
                     name: SERVICE_NAME_NATIVE_SCENARIO,
+                });
+            } else if kind == SERVICE_IMAGE_KIND_ABI_ISOLATION_QUOTA && pages != 0 {
+                scenario.isolation_quota = Some(Pending {
+                    code: image,
+                    offset_pages,
+                    pages,
+                    name: SERVICE_NAME_ABI_QUOTA,
+                });
+            } else if kind == SERVICE_IMAGE_KIND_ABI_ISOLATION_FAULT && pages != 0 {
+                scenario.isolation_fault = Some(Pending {
+                    code: image,
+                    offset_pages,
+                    pages,
+                    name: SERVICE_NAME_ABI_FAULT,
                 });
             } else if kind != SERVICE_IMAGE_KIND_SERVICEMGR && pages != 0 {
                 let Some(slot) = (kind as usize).checked_sub(1) else {

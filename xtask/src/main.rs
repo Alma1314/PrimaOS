@@ -6,7 +6,7 @@ mod image;
 mod libos_bench;
 mod lint;
 mod linux;
-#[cfg(feature = "linux-probe")]
+#[cfg(any(feature = "linux-probe", feature = "linux-proxy-lean"))]
 mod linux_proxy;
 mod protocol;
 mod qemu;
@@ -85,13 +85,38 @@ fn run() -> Result<(), String> {
         }
         "test-linux-proxy" => {
             require_no_args(&rest)?;
-            #[cfg(feature = "linux-probe")]
+            #[cfg(any(feature = "linux-probe", feature = "linux-proxy-lean"))]
             {
                 linux_proxy::test()
             }
-            #[cfg(not(feature = "linux-probe"))]
+            #[cfg(not(any(feature = "linux-probe", feature = "linux-proxy-lean")))]
             {
                 Err("set PRIMA_LINUX_ELF and use --features linux-probe".into())
+            }
+        }
+        "test-abi-isolation" => {
+            require_no_args(&rest)?;
+            #[cfg(any(feature = "linux-probe", feature = "linux-proxy-lean"))]
+            {
+                linux_proxy::test_isolation()
+            }
+            #[cfg(not(any(feature = "linux-probe", feature = "linux-proxy-lean")))]
+            {
+                Err("set PRIMA_LINUX_ELF and use --features linux-probe".into())
+            }
+        }
+        "test-abi-whitelist" => {
+            require_no_args(&rest)?;
+            #[cfg(feature = "linux-proxy-lean")]
+            {
+                linux_proxy::test_whitelist()
+            }
+            #[cfg(not(feature = "linux-proxy-lean"))]
+            {
+                Err(
+                    "test-abi-whitelist requires --features linux-proxy-lean (lean proxy image)"
+                        .into(),
+                )
             }
         }
         "test-gate" => {
@@ -2142,7 +2167,7 @@ fn usage() -> String {
      \x20      cargo run -p xtask --features supervisor-store-restart -- test-supervisor-store-restart\n\
      \x20      cargo run -p xtask --features supervisor-restart -- test-supervisor-restart\n\
      \x20      cargo run -p xtask --features pci-probe -- test-pci\n\
-     \x20      PRIMA_LINUX_ELF=/path/to/pinned-busybox cargo run -p xtask --features linux-probe -- <build-linux|test-linux|test-linux-proxy>\n\
+     \x20      PRIMA_LINUX_ELF=/path/to/pinned-busybox cargo run -p xtask --features linux-probe -- <build-linux|test-linux|test-linux-proxy|test-abi-isolation|test-abi-whitelist>\n\
      \x20      PRIMA_LINUX_ELF=/path/to/pinned-busybox cargo run -p xtask --features libos-bench -- test-libos-bench\n\
      \x20      cargo run -p xtask --features gate-probe -- test-gate\n\
      \x20      PRIMA_GATE_AUDIT_SITE=<site> cargo run -p xtask --features gate-audit-probe -- test-gate-audit\n\

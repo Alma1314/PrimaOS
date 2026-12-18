@@ -4,12 +4,14 @@ use prima_linux::linux::{
     signal::{Completion, Signals},
     thread::{Call, ThreadGroup},
 };
-use prima_linux::linux_store::{Local, Remote, Store};
+#[cfg(feature = "local-store")]
+use prima_linux::linux_store::Local;
+use prima_linux::linux_store::{Remote, Store};
 use prima_runtime::{
     Capability, Error, Rights, Runtime, TaskId, TaskSpec, X86_64Transport,
     protocol::{
-        SERVICE_NAME_LINUX_MATRIX, SERVICE_NAME_LINUX_SCENARIO, SERVICE_PROXY_DONE_TAG,
-        SERVICE_ROOT_LINUX,
+        SERVICE_NAME_LINUX_MATRIX, SERVICE_NAME_LINUX_SCENARIO, SERVICE_NAME_LINUX_SHARED,
+        SERVICE_PROXY_DONE_TAG, SERVICE_ROOT_LINUX,
     },
 };
 
@@ -153,7 +155,9 @@ pub fn run<const PROXY_ONLY: bool>(
     // 一律经真实 Store，会话与根视图由管理器签发。
     let proxy = PROXY_ONLY
         || selection == SERVICE_NAME_LINUX_SCENARIO
-        || selection == SERVICE_NAME_LINUX_MATRIX;
+        || selection == SERVICE_NAME_LINUX_MATRIX
+        || selection == SERVICE_NAME_LINUX_SHARED;
+    #[cfg(feature = "local-store")]
     if !proxy && prima_redoxfs::guest::initialize_heap(&prima_redoxfs::guest::HEAP).is_err() {
         quit(&rt, 0x11);
     }
@@ -167,6 +171,8 @@ pub fn run<const PROXY_ONLY: bool>(
         &["cat", "M4-fork"][..]
     } else if selection == SERVICE_NAME_LINUX_MATRIX {
         &["cat-shared", "fork-limit"][..]
+    } else if selection == SERVICE_NAME_LINUX_SHARED {
+        &["cat-shared"][..]
     } else if selection == 0 {
         &CASES[..]
     } else if cfg!(feature = "libos-bench") && selection == 12 {
@@ -301,7 +307,10 @@ pub fn run<const PROXY_ONLY: bool>(
         let mut family = Family::new(process).unwrap();
         // The differential suite keeps the in-process store; the proxy scenario
         // submits every batch through the manager-issued Store session.
-        let mut local = if proxy {
+        #[cfg(feature = "local-store")]
+        let mut local: Option<Local> = if PROXY_ONLY {
+            None
+        } else if proxy {
             None
         } else {
             Some(Local::new().unwrap())
@@ -317,11 +326,14 @@ pub fn run<const PROXY_ONLY: bool>(
         } else {
             None
         };
+        #[cfg(feature = "local-store")]
         let store: &mut dyn Store = match (local.as_mut(), remote.as_mut()) {
             (Some(local), _) => local,
             (_, Some(remote)) => remote,
             _ => unreachable!(),
         };
+        #[cfg(not(feature = "local-store"))]
+        let store: &mut dyn Store = remote.as_mut().expect("proxy session");
         if proxy {
             emit(&rt, serial, b"S7LXP|phase=serve\n");
         }

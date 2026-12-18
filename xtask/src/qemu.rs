@@ -1349,7 +1349,7 @@ pub(crate) fn run_bios_capture(image: &Path) -> Result<String, String> {
 
 /// The Linux image has its own strict protocol in stage6, rather than the
 /// ordinary native-service acceptance traces checked by run_bios_capture.
-#[cfg(feature = "linux-probe")]
+#[cfg(any(feature = "linux-probe", feature = "linux-proxy-lean"))]
 pub(crate) fn run_bios_linux_capture(image: &Path) -> Result<String, String> {
     let output = run_captured(image)?;
     validate_exit_code(output.status.code(), SUCCESS_EXIT_CODE)

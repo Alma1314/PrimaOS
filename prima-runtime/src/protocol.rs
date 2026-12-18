@@ -103,13 +103,27 @@ pub const SERVICE_IMAGE_KIND_NATIVE_APP: u64 = 0x106;
 /// P2b-5：共享授权与 fork 限额的第二个 Linux 场景 kind。内核 Task 表只留两个
 /// `create_held` 空闲 id（已销毁记录不复用），故矩阵分两次启动。
 pub const SERVICE_IMAGE_KIND_LINUX_MATRIX: u64 = 0x107;
+/// 7-A：单侧配额耗尽隔离探针（原生/POSIX ABI；自身能力空间耗尽后另一侧继续）。
+pub const SERVICE_IMAGE_KIND_ABI_ISOLATION_QUOTA: u64 = 0x109;
+/// 7-A：单侧故障隔离探针（管理器销毁 Linux 一侧后原生侧继续访问共享 Store）。
+pub const SERVICE_IMAGE_KIND_ABI_ISOLATION_FAULT: u64 = 0x10A;
 /// P2b-4：场景客户端运行期名（≤5 字节）。Linux personality 据此识别代理模式。
 /// `"lxsc"`/`"nasc"`/`"lxmx"` 不是 `SERVICE_TABLE` 条目，不会自报或参与既有探针。
 pub const SERVICE_NAME_LINUX_SCENARIO: u64 = pack_service_name(b"lxsc");
 pub const SERVICE_NAME_NATIVE_SCENARIO: u64 = pack_service_name(b"nasc");
 pub const SERVICE_NAME_LINUX_MATRIX: u64 = pack_service_name(b"lxmx");
+/// 7-A 双白名单：单用例 `cat-shared` 的 Linux 场景名。
+pub const SERVICE_NAME_LINUX_SHARED: u64 = pack_service_name(b"lxsh");
+/// 7-A 隔离探针名：`abiq` = 配额耗尽，`abif` = 单侧故障。
+pub const SERVICE_NAME_ABI_QUOTA: u64 = pack_service_name(b"abiq");
+pub const SERVICE_NAME_ABI_FAULT: u64 = pack_service_name(b"abif");
 /// P2b-4：场景客户端向管理器报告完成。低 8 位是状态（0 = 成功）。
 pub const SERVICE_PROXY_DONE_TAG: u64 = 0x5F2E_0000_0000_0000;
+/// 7-A 隔离探针 → 管理器：低 8 位阶段（1 配额耗尽并保持、2 完成、
+/// 0x10 故障注入就绪）；阶段 1/0x10 携带探针自身的 TaskSend 回发能力。
+pub const SERVICE_ABI_ISOLATION_TAG: u64 = 0x5F52_0000_0000_0000;
+/// 7-A 管理器 → 隔离探针：配额保持期结束 / 故障已注入的放行确认。
+pub const SERVICEMGR_ABI_RELEASE_TAG: u64 = 0x5E64_0000_0000_0000;
 /// M5：argv 块在参数载体页内的偏移。内核要求每个 manifest 条目都是合法 ELF，
 /// 故参数块包在一个单页 `PT_LOAD` 的 ET_DYN 头之后；读方只看这个固定偏移。
 pub const SERVICE_ECHO_ARGS_OFFSET: u64 = 0x100;
@@ -1108,6 +1122,9 @@ pub const SERVICE_SESSION_FORK_ACK_TAG: u64 = 0x5F17_0000_0000_0000;
 /// Parent registers the prepared child's reply authority before kernel publication.
 pub const SERVICE_SESSION_FORK_REGISTER_TAG: u64 = 0x5F18_0000_0000_0000;
 pub const SERVICE_SESSION_PREPARED_FLAG: u64 = 1 << 47;
+/// Manager → store: optional root policy for a direct session (bits 40..46).
+pub const SERVICE_SESSION_POLICY_SHIFT: u64 = 40;
+pub const SERVICE_SESSION_POLICY_MASK: u64 = 0x7f;
 
 /// Trusted manager announcement: generation(8..39), Task id(0..7).
 pub const SERVICE_SESSION_ROUTE_TAG: u64 = 0x5F19_0000_0000_0000;

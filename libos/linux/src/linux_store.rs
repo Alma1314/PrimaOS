@@ -7,17 +7,19 @@
 //! legacy differential. `Direct` keeps the plain direct-session client, which
 //! the P2b-5 scenario no longer selects in favor of a policy view.
 
+#[cfg(feature = "local-store")]
+use prima_runtime::protocol::SERVICE_FILE_HANDLES;
+#[cfg(feature = "local-store")]
+use prima_runtime::vfs::{self, OpenFiles, VfsError, View};
 use prima_runtime::{
     Capability, Rights, Runtime, SyscallTransport, TaskId,
     async_batch::Producer,
     bulk::{self, MAX_PATH, NEUTRAL_STAT_BYTES, PAGE_BYTES, Request, WIRE_FD_BASE},
     protocol::{
-        SERVICE_FILE_HANDLES, SERVICE_FILE_HANDLES_PER_OWNER, SERVICE_SESSION_ACK_TAG,
-        SERVICE_SESSION_FORK_ACK_TAG, SERVICE_SESSION_PROXY_CLOSE_TAG,
-        SERVICE_SESSION_PROXY_REGISTER_TAG, SERVICE_SESSION_REGISTER_TAG,
-        SERVICE_SESSION_ROUTE_TAG,
+        SERVICE_FILE_HANDLES_PER_OWNER, SERVICE_SESSION_ACK_TAG, SERVICE_SESSION_FORK_ACK_TAG,
+        SERVICE_SESSION_PROXY_CLOSE_TAG, SERVICE_SESSION_PROXY_REGISTER_TAG,
+        SERVICE_SESSION_REGISTER_TAG, SERVICE_SESSION_ROUTE_TAG,
     },
-    vfs::{self, OpenFiles, VfsError, View},
 };
 
 /// One store session transport. `page` carries a validated batch whose header
@@ -366,6 +368,7 @@ impl Session {
     }
 }
 
+#[cfg(feature = "local-store")]
 fn status(error: VfsError) -> u32 {
     match error {
         VfsError::NoEnt => 2,
@@ -382,8 +385,10 @@ fn status(error: VfsError) -> u32 {
     }
 }
 
+#[cfg(feature = "local-store")]
 const LOCAL_OWNERS: usize = 32;
 
+#[cfg(feature = "local-store")]
 #[derive(Clone, Copy)]
 struct Slot {
     key: u32,
@@ -395,6 +400,7 @@ struct Slot {
 /// In-process store used until the manager-issued session transport is wired.
 /// It executes the same RedoxFS backend and OFD semantics as the store service, including
 /// owner inheritance, reservation keys and exit close.
+#[cfg(feature = "local-store")]
 pub struct Local {
     pub(crate) ram: Ram,
     files: OpenFiles<SERVICE_FILE_HANDLES>,
@@ -402,6 +408,7 @@ pub struct Local {
     next_key: u32,
 }
 
+#[cfg(feature = "local-store")]
 impl Local {
     pub fn new() -> Result<Self, i64> {
         #[cfg(target_os = "none")]
@@ -435,6 +442,7 @@ impl Local {
     }
 }
 
+#[cfg(feature = "local-store")]
 impl Store for Local {
     fn exchange(
         &mut self,
@@ -1374,6 +1382,7 @@ impl<'a, T: SyscallTransport> Direct<'a, T> {
     }
 }
 
+#[cfg(feature = "local-store")]
 fn prima_user_store_execute(
     files: &mut OpenFiles<SERVICE_FILE_HANDLES>,
     ram: &mut Ram,
@@ -1383,11 +1392,13 @@ fn prima_user_store_execute(
     prima_runtime::bulk_exec::execute(files, ram, View::ROOT, page, sequence, status)
 }
 
+#[cfg(feature = "local-store")]
 static ROOTFS_SEED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rootfs.lz4"));
-#[cfg(target_os = "none")]
+#[cfg(all(feature = "local-store", target_os = "none"))]
 type LocalDisk = prima_redoxfs::memory::CompactDisk;
-#[cfg(not(target_os = "none"))]
+#[cfg(all(feature = "local-store", not(target_os = "none")))]
 type LocalDisk = prima_redoxfs::memory::MemoryDisk<alloc::boxed::Box<[u8]>>;
+#[cfg(feature = "local-store")]
 type Ram = prima_redoxfs::RedoxBackend<LocalDisk>;
 
 #[cfg(test)]

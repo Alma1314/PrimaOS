@@ -109,10 +109,11 @@ pub fn decode_async_confirm(payload: u64) -> Option<AsyncConfirm> {
         watermark: payload as u32,
     })
 }
-/// Proxy-scoped v2 sessions use the next six tags, so a direct client's
-/// Task-slot encoding can never be mistaken for a proxy index. The offset is
-/// applied to the 16-bit tag field, not the payload bits.
-pub const ASYNC_PROXY_OFFSET: u64 = 0x0006_0000_0000_0000;
+/// Proxy-scoped v2 sessions live in a disjoint tag block (0x5f60..0x5f68)
+/// after the direct session tags, so a proxy message can never be mistaken for
+/// a direct tag such as `ASYNC_CONFIRM`. The offset is applied to the 16-bit
+/// tag field, not the payload bits.
+pub const ASYNC_PROXY_OFFSET: u64 = 0x0030_0000_0000_0000;
 pub const ASYNC_CREDITS: usize = crate::async_batch::CREDITS as usize;
 /// The control page followed by one page per credit.
 pub const ASYNC_PAGES: usize = ASYNC_CREDITS + 1;
@@ -393,6 +394,41 @@ mod tests {
             validate_version_2(&page, MAX_SEQUENCE),
             Err(Invalid::Sequence)
         );
+    }
+
+    #[test]
+    fn proxy_async_tags_are_disjoint_from_direct_session_tags() {
+        let direct = [
+            ASYNC_OPEN,
+            ASYNC_ACK,
+            ASYNC_DOORBELL,
+            ASYNC_COMPLETE,
+            ASYNC_CANCEL,
+            ASYNC_CLOSE,
+            ASYNC_CONFIRM,
+            ASYNC_OPEN_RECOVERY,
+            ASYNC_QUERY,
+        ];
+        for tag in direct {
+            let proxy = tag + ASYNC_PROXY_OFFSET;
+            assert!(
+                !direct.contains(&proxy),
+                "proxy tag 0x{proxy:x} collides with a direct async tag"
+            );
+            assert_eq!(proxy >> 48, (tag >> 48) + 0x0030);
+        }
+        let mut seen = [0u64; 18];
+        let mut count = 0;
+        for tag in direct {
+            seen[count] = tag;
+            seen[count + 1] = tag + ASYNC_PROXY_OFFSET;
+            count += 2;
+        }
+        for i in 0..count {
+            for j in i + 1..count {
+                assert_ne!(seen[i], seen[j]);
+            }
+        }
     }
 
     #[test]

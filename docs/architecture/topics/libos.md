@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-07
+updated: 2026-12-19
 ---
 
 # LibOS 布局、personality 边界与验证入口
@@ -71,6 +71,17 @@ M0/M4 门禁、D4 与 GS 运行期要求保持；具体设计尚待逐片冻结�
 `disk-test` 提供跨 QEMU 启动、提交窗口与只读/坏盘负例。默认 RAM、专用真实盘和
 完整 personality/profile 验收分别解释，进度只查阶段跟踪。
 
+## 7-A 双路径并存证据
+
+[7-A 契约](../../superpowers/specs/2026-12-19-stage7-7a-dual-personality-profile.md)与
+[隔离/白名单报告](../../superpowers/reports/2026-12-19-7a-dual-personality-isolation-whitelist.md)
+记录：同一镜像内 Linux D12 busybox `cat-shared` 与原生/POSIX 冻结 sbase
+`cat /shared/note` 分别经 `/linux`、`/native` 策略视图读取显式共享 Store；
+原生侧占满每 owner OFD 配额时 Linux 侧仍完成白名单，管理器销毁 Linux 任务后
+原生侧仍可读共享资源。代理 v2 tag 偏移改为 `0x30` 以免与直连确认/查询 tag
+冲突；Linux 代理以 `local-store` feature 裁剪进程内 RedoxFS/Local 以满足既有
+boot service 1024 页预算。7-A 仍未签署，默认 LibOS 客户端与 7-E/7-F 范围不变。
+
 ## crate 与资产归属
 
 [RedoxFS 迁移路线](../../superpowers/specs/2026-12-01-redoxfs-migration.md)保持文件系统后端与
@@ -100,7 +111,7 @@ Linux/Windows personality 分离，复用授权 Store；格式切换不自动扩
 
 - `cargo test --workspace`：crate 内联测试，含 PE/ABI、Linux 语义与 S6-X3 personality 边界。
 - `PRIMA_WINPE_PROBE=1 cargo run -p xtask --features windows-pe-probe -- test-winpe`：两轮 QEMU，WIN-M2 见证。
-- `PRIMA_LINUX_ELF=<pinned busybox> cargo run -p xtask --features linux-probe -- test-linux`；同族还有 `test-linux-proxy` 与 `test-libos-bench`。缺少冻结输入时保持未验证，不用 host 测试替代。
+- `PRIMA_LINUX_ELF=<pinned busybox> cargo run -p xtask --features linux-probe -- test-linux`；同族还有 `test-linux-proxy` 与 `test-libos-bench`。双白名单与隔离场景用 `--features linux-proxy-lean -- test-abi-whitelist` / `test-abi-isolation`（lean 代理不嵌入 Local RedoxFS）。缺少冻结输入时保持未验证，不用 host 测试替代。
 - `cargo xtask test`：完整 BIOS 36 程序/72 轮，含 Linux 同源参考与 C 探针。
 - `cargo xtask test-musl [--host-only]`、`cargo xtask lint`、docs 自检。
 

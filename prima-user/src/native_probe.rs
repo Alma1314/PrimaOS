@@ -13,9 +13,12 @@
 
 use prima_linux::linux_store::{Remote, Session};
 use prima_runtime::{
-    Capability, Runtime, TaskId, X86_64Transport,
+    Capability, Message, Rights, Runtime, TaskId, X86_64Transport,
     bulk::{self, DIRFD_ROOT},
-    protocol::{SERVICE_PROXY_DONE_TAG, SERVICE_ROOT_NATIVE},
+    protocol::{
+        SERVICE_ABI_ISOLATION_TAG, SERVICE_NAME_ABI_FAULT, SERVICE_NAME_ABI_QUOTA,
+        SERVICE_PROXY_DONE_TAG, SERVICE_ROOT_NATIVE, SERVICEMGR_ABI_RELEASE_TAG,
+    },
 };
 
 type Native = Runtime<X86_64Transport>;
@@ -78,6 +81,168 @@ fn negative(
     }
 }
 
+const TASK_SEND: Rights = Rights::from_bits(1 << 5);
+
+fn sender_cookie(message: &Message) -> u64 {
+    message.sender.map_or(0, |task| {
+        u64::from(task.as_raw()) | (u64::from(message.sender_generation) << 32)
+    })
+}
+
+fn drop_caps(rt: &Native, message: &Message) {
+    for cap in message.capabilities.into_iter().flatten() {
+        let _ = rt.cap_drop(cap);
+    }
+}
+
+fn wait_manager(rt: &Native, manager_cookie: u64, tag: u64) -> bool {
+    loop {
+        let Ok(message) = rt.receive() else {
+            continue;
+        };
+        if sender_cookie(&message) == manager_cookie && message.payload >> 48 == tag >> 48 {
+            drop_caps(rt, &message);
+            return true;
+        }
+        drop_caps(rt, &message);
+    }
+}
+
+fn send_stage(
+    rt: &Native,
+    manager: Capability,
+    manager_cookie: u64,
+    stage: u64,
+    ok: bool,
+    reply: Option<Capability>,
+) {
+    let payload = SERVICE_ABI_ISOLATION_TAG | stage | (u64::from(ok) << 8);
+    let _ = match reply {
+        Some(cap) => rt.send(
+            TaskId::from_raw(manager_cookie as u32),
+            manager,
+            payload,
+            &[cap],
+        ),
+        None => rt.send(
+            TaskId::from_raw(manager_cookie as u32),
+            manager,
+            payload,
+            &[],
+        ),
+    };
+}
+
+fn connect_and_read(rt: &Native, manager: Capability) -> Result<bool, i64> {
+    let mut remote = Remote::connect(rt, manager, SERVICE_ROOT_NATIVE)?;
+    let self_cap = rt.self_capability().map_err(|_| -13)?;
+    remote.register_owner(1, self_cap)?;
+    let mut session = Session::new();
+    session.set_owner(1);
+    let mut note = [0u8; 16];
+    let ok = session
+        .open(&mut remote, DIRFD_ROOT, b"/shared/note", 0)
+        .and_then(|fd| {
+            let count = session.read(&mut remote, fd, &mut note)?;
+            let _ = session.close(&mut remote, fd);
+            Ok(count)
+        })
+        .is_ok_and(|count| &note[..count] == b"shared\n");
+    Ok(ok)
+}
+
+/// 7-A quota isolation: fill this task's Store OFD owner quota (8 of the
+/// global 9 slots) and hold it while the Linux side runs, then release and
+/// verify an authorized shared-service read still succeeds.
+fn quota_isolation(rt: &Native, serial: Capability, manager: Capability, manager_cookie: u64) -> ! {
+    let self_cap = rt.self_capability().ok();
+    let reply = self_cap.and_then(|cap| rt.cap_derive(cap, TASK_SEND).ok());
+    let mut remote = Remote::connect(rt, manager, SERVICE_ROOT_NATIVE).ok();
+    let mut session = Session::new();
+    session.set_owner(1);
+    let mut setup_ok = false;
+    if let (Some(remote), Some(self_cap)) = (remote.as_mut(), self_cap)
+        && remote.register_owner(1, self_cap).is_ok()
+    {
+        setup_ok = true;
+    }
+    let mut fds = [0u8; 16];
+    let mut held = 0usize;
+    let mut quota_err = 0i64;
+    if setup_ok && let Some(remote) = remote.as_mut() {
+        while held < fds.len() {
+            match session.open(remote, DIRFD_ROOT, b"/README", 0) {
+                Ok(fd) => {
+                    fds[held] = fd;
+                    held += 1;
+                }
+                Err(error) => {
+                    quota_err = error;
+                    break;
+                }
+            }
+        }
+    }
+    let exhausted = setup_ok && held == 8 && quota_err == -24;
+    emit(rt, serial, b"S7QEX|side=native;errno=");
+    number(rt, serial, (-quota_err) as u64);
+    emit(rt, serial, b";held=");
+    number(rt, serial, held as u64);
+    emit(rt, serial, b";status=");
+    number(rt, serial, u64::from(!exhausted));
+    emit(rt, serial, b"\n");
+    send_stage(rt, manager, manager_cookie, 1, exhausted, reply);
+    let _ = wait_manager(rt, manager_cookie, SERVICEMGR_ABI_RELEASE_TAG);
+    for fd in fds.iter().take(held) {
+        if let Some(remote) = remote.as_mut() {
+            let _ = session.close(remote, *fd);
+        }
+    }
+    let read_ok = setup_ok
+        && remote.as_mut().is_some_and(|remote| {
+            let mut note = [0u8; 16];
+            session
+                .open(remote, DIRFD_ROOT, b"/shared/note", 0)
+                .and_then(|fd| {
+                    let count = session.read(remote, fd, &mut note)?;
+                    let _ = session.close(remote, fd);
+                    Ok(count)
+                })
+                .is_ok_and(|count| &note[..count] == b"shared\n")
+        });
+    let ok = setup_ok && exhausted && read_ok;
+    emit(rt, serial, b"S7QOK|read=");
+    number(rt, serial, u64::from(read_ok));
+    emit(rt, serial, b";status=");
+    number(rt, serial, u64::from(!ok));
+    emit(rt, serial, b"\n");
+    send_stage(rt, manager, manager_cookie, 2, ok, None);
+    loop {
+        let _ = rt.receive();
+    }
+}
+
+/// 7-A fault isolation: wait for the manager to destroy the Linux side, then
+/// prove this side still obtains its own Store view and reads `/shared`.
+fn fault_isolation(rt: &Native, serial: Capability, manager: Capability, manager_cookie: u64) -> ! {
+    let reply = rt
+        .self_capability()
+        .ok()
+        .and_then(|cap| rt.cap_derive(cap, TASK_SEND).ok());
+    send_stage(rt, manager, manager_cookie, 0x10, false, reply);
+    let _ = wait_manager(rt, manager_cookie, SERVICEMGR_ABI_RELEASE_TAG);
+    let read_ok = connect_and_read(rt, manager).unwrap_or(false);
+    emit(rt, serial, b"S7FOK|side=native;read=");
+    number(rt, serial, u64::from(read_ok));
+    emit(rt, serial, b";status=");
+    number(rt, serial, u64::from(!read_ok));
+    emit(rt, serial, b"\n");
+    send_stage(rt, manager, manager_cookie, 0x12, read_ok, None);
+    loop {
+        let _ = rt.receive();
+    }
+}
+
 fn open_errno(session: &mut Session, remote: &mut Remote<'_, X86_64Transport>, path: &[u8]) -> i64 {
     match session.open(remote, DIRFD_ROOT, path, 0) {
         Ok(fd) => {
@@ -94,12 +259,19 @@ pub extern "C" fn _start(
     _self_cap: u64,
     send_cap_raw: u64,
     _initial_cap1: u64,
-    _name: u64,
+    name: u64,
     _peer: u64,
 ) -> ! {
     let rt = Runtime::x86_64();
     let serial = rt.dev_ioport_create(0x3f8, 8).unwrap();
     let manager = Capability::from_raw(send_cap_raw).expect("manager send capability");
+    let manager_cookie = rt.send_target_cookie(manager).unwrap_or(0);
+    if name == SERVICE_NAME_ABI_QUOTA {
+        quota_isolation(&rt, serial, manager, manager_cookie);
+    }
+    if name == SERVICE_NAME_ABI_FAULT {
+        fault_isolation(&rt, serial, manager, manager_cookie);
+    }
     let mut read = 0usize;
     let mut ok = false;
     let mut failures = 0u32;

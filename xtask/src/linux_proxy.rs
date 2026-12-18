@@ -9,6 +9,7 @@
 use crate::{image, qemu};
 use prima_runtime::protocol::{
     SERVICE_BEHAVIOR_ALPHA, SERVICE_BEHAVIOR_LOG, SERVICE_BEHAVIOR_NS, SERVICE_BEHAVIOR_STORE,
+    SERVICE_IMAGE_KIND_ABI_ISOLATION_FAULT, SERVICE_IMAGE_KIND_ABI_ISOLATION_QUOTA,
     SERVICE_IMAGE_KIND_LINUX, SERVICE_IMAGE_KIND_LINUX_MATRIX, SERVICE_IMAGE_KIND_NATIVE_APP,
     SERVICE_IMAGE_KIND_SERVICEMGR,
 };
@@ -159,6 +160,188 @@ fn run_round(linux_kind: u64) -> Result<String, String> {
     let output = qemu::run_bios_linux_capture(&images.bios)?;
     fs::write(
         directory.join(format!("S7PROXY-{linux_kind:#x}.log")),
+        &output,
+    )
+    .map_err(|error| error.to_string())?;
+    Ok(output)
+}
+
+/// 7-A 隔离矩阵：同一双 personality 镜像里，一侧耗尽自身能力配额或故障死亡，
+/// 另一侧仍完成真实白名单读取与共享 Store 访问。
+pub(crate) fn test_isolation() -> Result<(), String> {
+    for (kind, mode, expected, ordered) in [
+        (
+            SERVICE_IMAGE_KIND_ABI_ISOLATION_QUOTA,
+            "quota",
+            [
+                "S7QEX|side=native;errno=24;held=8;status=0",
+                "S7ISOQ|case=quota;exhausted=native;other=linux;progress=1;status=0",
+                "S7QOK|read=1;status=0",
+                "S7LX|read=1;proxy=1;status=0",
+                "S7ISO|mode=quota;exhausted=native;other=linux;progress=1;status=0",
+            ]
+            .as_slice(),
+            ["S7QEX|", "S7LX|", "S7ISOQ|", "S7QOK|"].as_slice(),
+        ),
+        (
+            SERVICE_IMAGE_KIND_ABI_ISOLATION_FAULT,
+            "fault",
+            [
+                "S7ISO|mode=fault;fault=linux;survivor=native;progress=1;status=0",
+                "S7FOK|side=native;read=1;status=0",
+            ]
+            .as_slice(),
+            ["S7FOK|"].as_slice(),
+        ),
+    ] {
+        for run in 1..=2 {
+            let output = run_isolation_round(kind)?;
+            for witness in expected {
+                if !output.contains(witness) {
+                    return Err(format!(
+                        "7-A isolation {mode} run {run} missing witness {witness:?}\n{}",
+                        tail(&output)
+                    ));
+                }
+            }
+            if mode == "quota" {
+                let mut last = 0usize;
+                for marker in ordered {
+                    let at = output.find(marker).ok_or_else(|| {
+                        format!("7-A isolation quota missing ordering marker {marker:?}")
+                    })?;
+                    if at < last {
+                        return Err(format!(
+                            "7-A isolation quota ordering violated at {marker:?}\n{}",
+                            tail(&output)
+                        ));
+                    }
+                    last = at;
+                }
+                if !output.contains("S6EXIT|case=cat;status=0") {
+                    return Err(format!(
+                        "7-A isolation quota did not run the Linux whitelist cat case\n{}",
+                        tail(&output)
+                    ));
+                }
+            } else if !output.contains("S7FOK|side=native;read=1;status=0") {
+                return Err(format!(
+                    "7-A isolation fault survivor did not confirm its read\n{}",
+                    tail(&output)
+                ));
+            }
+            if output.contains("S6PANIC|") || output.contains("|event=panic|") {
+                return Err(format!(
+                    "7-A isolation {mode} run {run} panicked\n{}",
+                    tail(&output)
+                ));
+            }
+            println!("PASS qemu bios abi-isolation mode={mode} run={run}");
+        }
+    }
+    println!("PASS S7ISOLATION quota=1 fault=1 runs=2");
+    Ok(())
+}
+
+/// 7-A 白名单并存：同一镜像中 Linux D12 `cat-shared` 与原生/POSIX 冻结
+/// sbase `cat /shared/note` 各自经独立 Store 策略视图读取显式共享资源。
+pub(crate) fn test_whitelist() -> Result<(), String> {
+    for run in 1..=2 {
+        let images = image::build_images_for_dual_cat(&["cat", "/shared/note"])?;
+        let output = qemu::run_bios_linux_capture(&images.bios)?;
+        let directory = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .join("target/prima-os");
+        let _ = fs::write(directory.join(format!("S7WHITELIST-{run}.log")), &output);
+        for witness in [
+            "S6EXIT|case=cat-shared;status=0",
+            "S7LX|read=1;proxy=1;status=0",
+            "ECHO|status=0;len=7;hash=",
+        ] {
+            if !output.contains(witness) {
+                return Err(format!(
+                    "7-A whitelist run {run} missing witness {witness:?}\n{}",
+                    tail(&output)
+                ));
+            }
+        }
+        if !output.contains("shared\n") {
+            return Err(format!(
+                "7-A whitelist run {run} missing sbase cat shared stdout\n{}",
+                tail(&output)
+            ));
+        }
+        if output.contains("S6PANIC|") || output.contains("|event=panic|") {
+            return Err(format!(
+                "7-A whitelist run {run} panicked\n{}",
+                tail(&output)
+            ));
+        }
+        println!("PASS qemu bios abi-whitelist run={run}");
+    }
+    println!("PASS S7WHITELIST linux=cat-shared native=sbase_cat shared=1 runs=2");
+    Ok(())
+}
+
+fn run_isolation_round(isolation_kind: u64) -> Result<String, String> {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .join("target/prima-os");
+    fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+    let mut manifest: Vec<(u64, Vec<u8>)> = vec![(prima_abi::boot_image::KIND_INIT, Vec::new())];
+    for (kind, binary) in [
+        (
+            SERVICE_BEHAVIOR_ALPHA,
+            env!("CARGO_BIN_FILE_PRIMA_USER_prima-smoke"),
+        ),
+        (
+            SERVICE_BEHAVIOR_LOG,
+            env!("CARGO_BIN_FILE_PRIMA_USER_prima-log"),
+        ),
+        (
+            SERVICE_BEHAVIOR_NS,
+            env!("CARGO_BIN_FILE_PRIMA_USER_prima-ns"),
+        ),
+        (
+            SERVICE_BEHAVIOR_STORE,
+            env!("CARGO_BIN_FILE_PRIMA_USER_prima-store"),
+        ),
+        (
+            SERVICE_IMAGE_KIND_LINUX,
+            env!("CARGO_BIN_FILE_PRIMA_LINUX_prima-linux-proxy"),
+        ),
+        (
+            isolation_kind,
+            env!("CARGO_BIN_FILE_PRIMA_USER_prima-native-scenario"),
+        ),
+        (
+            SERVICE_IMAGE_KIND_SERVICEMGR,
+            env!("CARGO_BIN_FILE_PRIMA_USER_prima-servicemgr"),
+        ),
+    ] {
+        let packaged = directory.join(format!("stage7-iso-{isolation_kind:#x}-{kind:#x}.elf"));
+        image::strip_debug(Path::new(binary), &packaged)?;
+        let bytes = fs::read(&packaged).map_err(|error| error.to_string())?;
+        if bytes.is_empty() {
+            return Err(format!("empty isolation image for kind {kind:#x}"));
+        }
+        manifest.push((kind, bytes));
+    }
+    let index = |kind: u64| -> Result<usize, String> {
+        manifest
+            .iter()
+            .position(|entry| entry.0 == kind)
+            .ok_or_else(|| format!("isolation manifest missing kind {kind:#x}"))
+    };
+    let alpha_index = index(SERVICE_BEHAVIOR_ALPHA)?;
+    let servicemgr_index = index(SERVICE_IMAGE_KIND_SERVICEMGR)?;
+    manifest[0].1 = image::build_init_elf(alpha_index, servicemgr_index, None)?;
+    let images = image::package_images(|target| image::write_manifest(target, manifest))?;
+    let output = qemu::run_bios_linux_capture(&images.bios)?;
+    fs::write(
+        directory.join(format!("S7ISO-{isolation_kind:#x}.log")),
         &output,
     )
     .map_err(|error| error.to_string())?;

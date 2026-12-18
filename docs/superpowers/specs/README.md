@@ -4,7 +4,7 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-12-07
+updated: 2026-12-19
 ---
 
 # Specs 索引
@@ -32,6 +32,7 @@ updated: 2026-12-07
 
 | 日期 | 文档 |
 |---|---|
+| 2026-12-19 | [阶段 7 子轨 7-A：双 personality profile、视图与隔离契约](2026-12-19-stage7-7a-dual-personality-profile.md) |
 | 2026-12-05 | [DG-7-2：IRQ 与 DMA 归属契约（DRV-0 平台）](2026-12-05-dg7-irq-dma-contract.md) |
 | 2026-12-05 | [DG-7-1c：MMIO 窗口授权与受限映射](2026-12-05-dg7-mmio-authorization.md) |
 | 2026-12-04 | [DG-5-4b-3a：受管服务组（G1）](2026-12-04-dg5-service-group.md) |

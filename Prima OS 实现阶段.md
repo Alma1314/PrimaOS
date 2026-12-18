@@ -4,7 +4,7 @@ kind: reference
 authority: current-status
 status: maintained
 lifecycle: current
-updated: 2026-12-18
+updated: 2026-12-19
 ---
 
 # Prima OS 实现阶段
@@ -34,6 +34,16 @@ updated: 2026-12-18
 | TCB/容量 | 以对应版本测量为准 | 当前值运行 `cargo xtask tcb`；内核零 unsafe 规则不变 |
 
 ## 证据索引
+
+2026-12-19 [7-A 双 personality 并存：真实白名单、单侧故障与额度耗尽隔离（QEMU/宿主）](docs/superpowers/reports/2026-12-19-7a-dual-personality-isolation-whitelist.md)：
+同一镜像运行 Linux D12 `busybox cat-shared` 与原生/POSIX 冻结 sbase
+`cat /shared/note`，各自经 `/linux`、`/native` 策略视图读取 `/shared`；原生侧
+占满 Store 每 owner OFD 配额（8/全局 9）时 Linux 侧完成 `cat-shared`，管理器销毁
+Linux 任务后原生侧继续读共享资源；修复代理 v2 `ASYNC_PROXY_OFFSET` 与直连
+`ASYNC_CONFIRM`/查询 tag 的冲突，并为 Linux 代理新增 `local-store` 裁剪的 lean
+构建（846→770 页，守住 1024 页 boot 镜像预算）。`test-abi-isolation` 与
+`test-abi-whitelist` 两轮通过，`test-linux-proxy` 恢复通过；7-A 仍需组织级独立
+复核，勾选保持 `[ ]`；默认客户端、7-E/7-F 与其它额度维度未覆盖。
 
 2026-12-18 [DG-5 恢复路径 Segment 孤儿回收与配额/审计对账（宿主/QEMU）](docs/superpowers/reports/2026-12-18-dg5-recovery-quota-reclaim.md)：
 内核新增零引用用户 Segment 回收（无活动 Capability、无 vspace 映射、无 DMA
@@ -1747,7 +1757,7 @@ D14仅单核双人格桩探索与模型，不冒充7-A完整交付。前序构�
 | ID | 子轨 | 优先级 | 退出条件（摘要） | 勾选 |
 |---|---|---|---|---|
 | 7-0 | 工程底座（CI、验收分组、基准、发布工件） | P0 | `test/lint/tcb/docs check` 在 CI 通过；5项基准及制品可复核；基线后冻结的性能门槛通过 | [ ] |
-| 7-A | Linux + Prima 原生/POSIX 并存 | P0 | 真实白名单、独立语义状态/根/能力视图、显式共享服务；未授权跨域拒绝；单侧故障和耗尽后另一域持续进展 | [ ] |
+| 7-A | Linux + Prima 原生/POSIX 并存 | P0 | 真实白名单、独立语义状态/根/能力视图、显式共享服务；未授权跨域拒绝；单侧故障和耗尽后另一域持续进展（[证据与边界](docs/superpowers/reports/2026-12-19-7a-dual-personality-isolation-whitelist.md)：隔离与双白名单 QEMU 通过，组织级独立复核未做） | [ ] |
 | 7-B | x86_64 SMP（先做状态按 CPU 分区） | P0 | 2/4 vCPU；并行 fork/exec 无丢唤醒；TLB shootdown 正确；扩展性曲线 | [ ] |
 | 7-C | 核心资源及I/O配额 | P1 | CPU/内存/Task/句柄/队列/审计及磁盘空间/I/O请求/网络带宽逐项计量；超限隔离与生命周期对账 | [ ] |
 | 7-D | 完整选择性撤销 | P1 | 能力、会话、映射、DMA及未决请求分别定义完成点；旧授权不能再访问或因重启复活，无关域不受影响 | [ ] |

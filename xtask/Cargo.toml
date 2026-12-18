@@ -17,7 +17,8 @@ tlb-probe = ["kernel/tlb-probe"]
 shootdown-probe = ["kernel/shootdown-probe"]
 entry-percpu-probe = ["kernel/entry-percpu-probe"]
 sched-percpu-probe = ["kernel/sched-percpu-probe"]
-linux-probe = ["prima-linux/linux-probe"]
+linux-probe = ["prima-linux/linux-probe", "prima-linux/local-store"]
+linux-proxy-lean = ["prima-linux/linux-probe"]
 windows-pe-probe = ["prima-user/windows-pe-probe"]
 service-group = ["prima-user/service-group"]
 service-supervisor = ["prima-user/service-supervisor", "kernel/service-supervisor"]
@@ -39,5 +40,5 @@ prima-runtime = { path = "../prima-runtime" }
 bootloader = "=0.11.17"
 llvm-tools = "=0.1.1"
 prima-user = { path = "../prima-user", artifact = "bin", lib = true, target = "x86_64-unknown-none" }
-prima-linux = { path = "../libos/linux", artifact = "bin", lib = true, target = "x86_64-unknown-none" }
+prima-linux = { path = "../libos/linux", artifact = "bin", lib = true, target = "x86_64-unknown-none", default-features = false }
 kernel = { path = "../kernel", artifact = "bin", target = "x86_64-unknown-none" }

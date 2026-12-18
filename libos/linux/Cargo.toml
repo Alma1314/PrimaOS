@@ -9,13 +9,16 @@ license = "GPL-3.0-or-later"
 path = "src/lib.rs"
 
 [features]
+default = ["local-store"]
+# Local RedoxFS-backed in-process store (main differential binary and tests).
+local-store = ["dep:prima-redoxfs"]
 linux-probe = []
 libos-bench = ["linux-probe"]
 
 [[bin]]
 name = "prima-linux"
 path = "src/main.rs"
-required-features = ["linux-probe"]
+required-features = ["linux-probe", "local-store"]
 test = false
 bench = false
 
@@ -30,7 +33,7 @@ bench = false
 
 [dependencies]
 prima-runtime = { path = "../../prima-runtime" }
-prima-redoxfs = { path = "../../prima-redoxfs" }
+prima-redoxfs = { path = "../../prima-redoxfs", optional = true }
 
 [build-dependencies]
 prima-initgen = { path = "../../prima-initgen", features = ["rootfs"] }
