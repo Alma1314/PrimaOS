@@ -34,6 +34,9 @@ extern int prima_async_probe_supervisor_restart(void);
 #ifdef PRIMA_SUPERVISOR_BUDGET_PROBE
 extern int prima_async_probe_supervisor_budget(void);
 #endif
+#ifdef PRIMA_SUPERVISOR_CRASH_PROBE
+extern int prima_async_probe_supervisor_crash(void);
+#endif
 extern int prima_async_probe_close(void);
 #endif
 
@@ -56,6 +59,9 @@ int main(void) {
         failed = 1;
 #ifdef PRIMA_ASYNC_PROBE
     CASE("open", prima_async_probe_open());
+#ifdef PRIMA_SUPERVISOR_CRASH_PROBE
+    CASE("supervisor_crash", prima_async_probe_supervisor_crash());
+#endif
     CASE("merged", prima_async_probe_merged(fd));
     CASE("full", prima_async_probe_full());
     CASE("replay", prima_async_probe_replay());

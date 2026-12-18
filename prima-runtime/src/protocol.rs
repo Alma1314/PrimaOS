@@ -66,6 +66,14 @@ pub const SERVICEMGR_GROUP_TAG: u64 = 0x5E5A_0000_0000_0000;
 pub const SERVICEMGR_TEST_MODE_TAG: u64 = 0x5E5B_0000_0000_0000;
 /// DG-5-4c 测试控制：监督者要求重启出的管理器在就绪前自毁（预算耗尽注入）。
 pub const SERVICEMGR_TEST_CRASH_TAG: u64 = 0x5E5C_0000_0000_0000;
+/// DG-5-4d 测试控制：C probe 请求管理器触发监督者自毁（仅专用崩溃镜像）。
+pub const SERVICE_SUPERVISOR_CRASH_PROBE_TAG: u64 = 0x5F4E_0000_0000_0000;
+/// DG-5-4d 测试控制：管理器把崩溃注入转发给监督者。
+pub const SERVICEMGR_SUPERVISOR_CRASH_TAG: u64 = 0x5E5D_0000_0000_0000;
+/// DG-5-4d：监督者临终把 init 回发凭据移交管理器（显式降级路径）。
+pub const SERVICEMGR_INIT_FALLBACK_TAG: u64 = 0x5E5E_0000_0000_0000;
+/// DG-5-4d：监督者降级后管理器直发 init 的 FINISH 帧标记（bits 32..47）。
+pub const SERVICEMGR_DEGRADED_MARKER: u64 = 0xDE6D;
 /// 阶段 5：无 libc C 探针在服务映像目录中的 opaque kind。
 pub const SERVICE_IMAGE_KIND_C_PROBE: u64 = 0x101;
 /// 阶段 5 片 C：用户态 tty 字节流服务在服务映像目录中的 opaque kind。

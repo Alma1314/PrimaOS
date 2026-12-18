@@ -103,7 +103,7 @@ updated: 2026-12-18
 | DG-5-4b-2 段所有权迁移 | 监督者创建/持有 Store 段，派生移交 | 4b-1 |
 | DG-5-4b-3 受管组终止（G1） | 管理器组与组销毁；重启前清空（G1-b/c/d 组表、syscall 与管理器接入已交付，G1-d 以 feature 交付；G1-e 监督者销毁副本移交与销毁已在 `supervisor-restart` QEMU 片验证） | 内核组/配额 |
 | DG-5-4c 管理器重启注入 | 崩溃/重复崩溃/预算耗尽（`supervisor-restart` QEMU 片以测试注入覆盖单次重启与新 epoch、重复崩溃预算耗尽有界停止；重启后服务重建/名字发布未接） | 4b-1..3 |
-| DG-5-4d 监督者崩溃 | 显式降级 | 4b-1 |
+| DG-5-4d 监督者崩溃 | 显式降级（`service-supervisor` QEMU 片 `test-supervisor-crash`：矩阵中途按 C probe 请求注入监督者自毁，管理器确认 cookie 失效后剩余用例继续通过；监督者临终移交 init 回发凭据，管理器直发带 `0xDE6D` 标记的 FINISH，`TASKCAP tasks=12` 无替代监督者） | 4b-1 |
 | DG-5-4e Store 重启与客户端重连 | 段重开、请求表重建、水位续发；`store-restart` feature 的 Store 任务替换 QEMU 片已交付（管理器持段，监督者所有权/4b-2 仍未做） | 4b-2、DG-5-2d |
 
 ## 偏差与未决
@@ -135,7 +135,13 @@ updated: 2026-12-18
 3. 死亡通知机制（upcall 或周期唤醒）未冻结；监督者仍以 `SYS_RECV_NONBLOCK` 轮询
    cookie + 物理 tick 期限；预算参数沿用 5 次/10 ms 起/10 s。重启注入的 C 探针模式、
    crash tag 为 feature-only 测试控制面。
-4. 监督者崩溃不自动恢复；该窗口显式排除。
+4. 监督者崩溃不自动恢复；`service-supervisor` QEMU 片 `test-supervisor-crash`
+   已提供显式降级证据：矩阵中途按 C probe 请求（仅当前 C probe cookie 有效）
+   由管理器转发崩溃 tag（仅当前管理器 cookie 有效），监督者把 `init` 回发凭据
+   移交管理器后自毁；管理器确认监督者 cookie 失效才签认并继续剩余用例，收尾
+   改经移交凭据直发 init，FINISH 帧带 `0xDE6D` 降级标记与管理器/监督者 id，
+   `TASKCAP tasks=12` 表明无替代监督者任务。崩溃 tag/探针为 feature-only 测试
+   控制面；`supervisor-restart` 模式未实现该注入分支；监督者自动恢复仍不在范围。
 5. 恢复期限、双管理器竞态与段移交错误的机器证据待实现片。
 6. 整机断电不属于本契约；跨启动持久化仍属 7-F。
 

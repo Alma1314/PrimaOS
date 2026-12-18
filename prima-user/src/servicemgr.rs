@@ -595,6 +595,12 @@ pub extern "C" fn _start(
     let mut tty_irq: Option<(Capability, u32)> = None;
     let mut tty_drain = false;
     let mut c_send: Option<Capability> = None;
+    #[cfg(feature = "service-supervisor")]
+    let mut fallback_init: Option<Capability> = None;
+    #[cfg(feature = "service-supervisor")]
+    let mut fallback_init_task: Option<TaskId> = None;
+    #[cfg(feature = "service-supervisor")]
+    let supervisor_cookie = runtime.send_target_cookie(init_cap).ok();
     // SPEC-105/106：建端点状态。
     let mut ns: Option<Capability> = None;
     let mut isolated_ns: Option<Capability> = None;
@@ -725,6 +731,66 @@ pub extern "C" fn _start(
             loop {
                 let _ = runtime.receive();
             }
+        }
+        #[cfg(feature = "service-supervisor")]
+        if message.payload >> 48 == prima_runtime::protocol::SERVICEMGR_INIT_FALLBACK_TAG >> 48
+            && fallback_init.is_none()
+            && supervisor_cookie.is_some_and(|cookie| source_cookie == cookie)
+            && let Some(cap) = message.capabilities[0]
+        {
+            // DG-5-4d：监督者临终移交的 init 回发凭据，供降级路径直发 FINISH。
+            if let Ok(cookie) = runtime.send_target_cookie(cap) {
+                fallback_init = Some(cap);
+                fallback_init_task = Some(TaskId::from_raw(cookie as u32));
+            } else {
+                let _ = runtime.cap_drop(cap);
+            }
+            continue;
+        }
+        #[cfg(feature = "service-supervisor")]
+        if message.payload >> 48
+            == prima_runtime::protocol::SERVICE_SUPERVISOR_CRASH_PROBE_TAG >> 48
+            && capacity_probe.is_some_and(|(manager, _, _, _)| {
+                runtime.send_target_cookie(manager).ok() == Some(source_cookie)
+            })
+        {
+            // DG-5-4d 测试控制：转发监督者自毁请求，确认其 cookie 失效后签认。
+            let expected = runtime.send_target_cookie(init_cap).ok();
+            let mut died = false;
+            if runtime
+                .send(
+                    init_id,
+                    init_cap,
+                    prima_runtime::protocol::SERVICEMGR_SUPERVISOR_CRASH_TAG,
+                    &[],
+                )
+                .is_ok()
+                && let Some(cookie) = expected
+            {
+                let timed = runtime.physical_time_enable().is_ok();
+                for _ in 0..200 {
+                    if runtime.task_cookie(init_id).ok() != Some(cookie) {
+                        died = true;
+                        break;
+                    }
+                    if timed {
+                        let now = runtime.physical_ticks().unwrap_or(0);
+                        let _ = runtime.wait_physical_deadline(now.saturating_add(1));
+                    } else {
+                        let _ = runtime.yield_task();
+                    }
+                }
+            }
+            if let Some(send) = c_send {
+                let _ = runtime.send(
+                    TaskId::from_raw(source_cookie as u32),
+                    send,
+                    prima_runtime::protocol::SERVICE_SUPERVISOR_CRASH_PROBE_TAG
+                        | u64::from(u8::from(!died)),
+                    &[],
+                );
+            }
+            continue;
         }
         for cookie in net.client_cookies().into_iter().filter(|c| *c != 0) {
             if runtime.task_cookie(TaskId::from_raw(cookie as u32)).ok() != Some(cookie) {
@@ -2312,11 +2378,41 @@ pub extern "C" fn _start(
                 0,
             );
             // 三段**连发**（中间不让出）：唤醒先于带 cap 消息，宿主的 `BlockedRecv` 约束不触发。
-            let _ = runtime.send(init_id, init_cap, SERVICEMGR_WAKE_TAG, &[]);
-            if let Ok(read_only) = runtime.cap_derive(seg, R_DERIVE) {
-                let _ = runtime.send(init_id, init_cap, SERVICEMGR_SEG_TAG, &[read_only]);
+            #[cfg(not(feature = "service-supervisor"))]
+            {
+                let _ = runtime.send(init_id, init_cap, SERVICEMGR_WAKE_TAG, &[]);
+                if let Ok(read_only) = runtime.cap_derive(seg, R_DERIVE) {
+                    let _ = runtime.send(init_id, init_cap, SERVICEMGR_SEG_TAG, &[read_only]);
+                }
+                let _ = runtime.send(init_id, init_cap, SERVICEMGR_FINISH_TAG, &[]);
             }
-            let _ = runtime.send(init_id, init_cap, SERVICEMGR_FINISH_TAG, &[]);
+            #[cfg(feature = "service-supervisor")]
+            {
+                let mut degraded = false;
+                let mut target = (init_id, init_cap);
+                if runtime
+                    .send(init_id, init_cap, SERVICEMGR_WAKE_TAG, &[])
+                    .is_err()
+                    && let (Some(cap), Some(task)) = (fallback_init, fallback_init_task)
+                {
+                    // DG-5-4d：监督者已死亡时走其移交的 init 回发凭据并带显式降级标记。
+                    let _ = runtime.send(task, cap, SERVICEMGR_WAKE_TAG, &[]);
+                    target = (task, cap);
+                    degraded = true;
+                }
+                if let Ok(read_only) = runtime.cap_derive(seg, R_DERIVE) {
+                    let _ = runtime.send(target.0, target.1, SERVICEMGR_SEG_TAG, &[read_only]);
+                }
+                let finish = if degraded {
+                    SERVICEMGR_FINISH_TAG
+                        | (prima_runtime::protocol::SERVICEMGR_DEGRADED_MARKER << 32)
+                        | ((self_id & 0xff) << 16)
+                        | (((init_id.as_raw() as u64) & 0xff) << 8)
+                } else {
+                    SERVICEMGR_FINISH_TAG
+                };
+                let _ = runtime.send(target.0, target.1, finish, &[]);
+            }
             finished = true;
         }
     }

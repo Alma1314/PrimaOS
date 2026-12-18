@@ -35,6 +35,18 @@ updated: 2026-12-18
 
 ## 证据索引
 
+2026-12-18 [DG-5-4d 监督者崩溃注入与显式降级（QEMU）](docs/superpowers/reports/2026-12-18-dg5-supervisor-crash-qemu.md)：
+`service-supervisor` feature 下 C probe 在异步矩阵 `open` 后经新 feature-only
+tag 请求管理器转发监督者崩溃；监督者只接受当前管理器 cookie，把 `init` 回发
+凭据移交管理器后 `task_destroy` 自毁。管理器以物理 tick 期限等待监督者 cookie
+失效才签认，其余 12 个用例随后在监督者已死亡时继续通过；收尾时管理器改用移交
+凭据直发 init，FINISH 帧带 `0xDE6D` 降级标记与管理器/监督者 id（Y+792 为 8/5），
+`TASKCAP tasks=12` 证明无替代监督者。`test-supervisor-crash` 两轮 13 case 流
+一致通过；`test-supervisor`、`test-supervisor-death`、`test-supervisor-restart`、
+默认 `test-async`、kernel 636（两种 feature）、prima-user 45/runtime 多组/abi 9/
+initgen 2、clippy/fmt/lint 通过。重启后服务重建/名字发布、段所有权迁移（4b-2）
+与断电未做，DG-5 不关闭、7-G 不勾选。
+
 2026-12-18 [DG-5-4c 管理器重启注入与预算耗尽（QEMU）](docs/superpowers/reports/2026-12-18-dg5-supervisor-restart-qemu.md)：
 `supervisor-restart`（`service-supervisor`+`service-group`）feature 下管理器把仅含
 `GroupDestroy` 的组销毁副本移交监督者；监督者以 `SupervisorLoop` 驱动

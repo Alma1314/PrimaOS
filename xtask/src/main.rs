@@ -382,6 +382,17 @@ fn run() -> Result<(), String> {
             }
             test_supervisor_death_slice()
         }
+        // DG-5-4d：矩阵中途注入监督者崩溃——已运行组件继续，管理器显式降级收尾。
+        "test-supervisor-crash" => {
+            require_no_args(&rest)?;
+            if !cfg!(feature = "service-supervisor") {
+                return Err(
+                    "test-supervisor-crash requires --features service-supervisor at cargo build time"
+                        .to_owned(),
+                );
+            }
+            test_supervisor_crash_slice()
+        }
         // DG-7-1b：启动早期在真实 QEMU 内经授权 `IOPortRange` 能力枚举 PCI bus 0。
         "test-pci" => {
             require_no_args(&rest)?;
@@ -832,6 +843,95 @@ fn test_supervisor_death_slice() -> Result<(), String> {
     let (manager_id, supervisor_id) = witness.unwrap_or((0, 0));
     println!(
         "PASS DG5SUPERVISORDEATH cases=13 runs=2 manager={manager_id} supervisor={supervisor_id} tasks=13"
+    );
+    Ok(())
+}
+
+/// DG-5-4d：矩阵中途注入监督者崩溃。管理器确认监督者 cookie 失效后才签认，
+/// 其余异步用例随后在监督者已死亡时继续通过；收尾时管理器用监督者临终移交的
+/// init 回发凭据直发带 `0xDE6D` 降级标记的 FINISH，且没有重启监督者或管理器。
+fn test_supervisor_crash_slice() -> Result<(), String> {
+    const FINISH_TAG: u64 = 0x5E59_0000_0000_0000;
+    const DEGRADED_MARKER: u64 = 0xDE6D;
+    let images = image::build_images_for_async_supervisor_crash()?;
+    let mut baseline: Option<Vec<String>> = None;
+    let mut witness: Option<(u64, u64)> = None;
+    for run in 1..=2 {
+        let output = qemu::run_bios_probe_capture(&images.bios)
+            .map_err(|error| format!("DG-5 supervisor crash run {run} failed: {error}"))?;
+        for expected in ASYNC_CASES {
+            if !output.contains(expected) {
+                return Err(format!(
+                    "DG-5 supervisor crash run {run} missing witness {expected:?};\n{output}"
+                ));
+            }
+        }
+        let crash_case = "S9ASYNC|case=supervisor_crash;status=0";
+        let Some(crash_at) = output.find(crash_case) else {
+            return Err(format!(
+                "DG-5 supervisor crash run {run} missing {crash_case:?};\n{output}"
+            ));
+        };
+        let Some(merged_at) = output.find("S9ASYNC|case=merged;status=0") else {
+            return Err(format!(
+                "DG-5 supervisor crash run {run} missing post-crash merged case;\n{output}"
+            ));
+        };
+        if crash_at >= merged_at {
+            return Err(
+                "DG-5 supervisor crash injection must precede remaining async cases".to_owned(),
+            );
+        }
+        let (manager_id, supervisor_id) = supervisor_hello(&output)?;
+        let finish = parse_y_u64(&output, 760)?;
+        if finish & 0xffff_0000_0000_0000 != FINISH_TAG
+            || (finish >> 32) & 0xffff != DEGRADED_MARKER
+            || (finish >> 16) & 0xff != manager_id
+            || (finish >> 8) & 0xff != supervisor_id
+        {
+            return Err(format!(
+                "DG-5 supervisor crash FINISH marker 0x{finish:x} must encode tag/finish, 0x{DEGRADED_MARKER:x} degraded marker, manager id {manager_id} and supervisor id {supervisor_id}"
+            ));
+        }
+        let taskcap = supervisor_taskcap(&output)?;
+        if !taskcap.contains("tasks=12") {
+            return Err(format!(
+                "DG-5 supervisor crash TASKCAP must leave 12 live tasks (no restarted supervisor): {taskcap}"
+            ));
+        }
+        if let Some(old) = witness {
+            if old != (manager_id, supervisor_id) {
+                return Err(format!(
+                    "DG-5 supervisor crash ids differ across runs: {old:?} vs ({manager_id}, {supervisor_id})"
+                ));
+            }
+        } else {
+            witness = Some((manager_id, supervisor_id));
+        }
+        let cases: Vec<String> = output
+            .lines()
+            .filter(|line| line.trim_start().starts_with("S9ASYNC"))
+            .map(str::to_owned)
+            .collect();
+        if let Some(previous) = &baseline {
+            if previous != &cases {
+                return Err(format!(
+                    "DG-5 supervisor crash case stream differs across runs: {previous:?} vs {cases:?}"
+                ));
+            }
+        } else {
+            baseline = Some(cases);
+        }
+        if output.contains("S6PANIC|") || output.contains("|event=panic|") {
+            return Err(format!(
+                "DG-5 supervisor crash run {run} panicked;\n{output}"
+            ));
+        }
+        println!("PASS qemu bios supervisor-crash run={run}");
+    }
+    let (manager_id, supervisor_id) = witness.unwrap_or((0, 0));
+    println!(
+        "PASS DG5SUPERVISORCRASH cases=13 runs=2 manager={manager_id} supervisor={supervisor_id} tasks=12"
     );
     Ok(())
 }
@@ -1548,6 +1648,7 @@ fn usage() -> String {
      \x20      cargo run -p xtask --features service-group -- test-group\n\
      \x20      cargo run -p xtask --features service-supervisor -- test-supervisor\n\
      \x20      cargo run -p xtask --features service-supervisor -- test-supervisor-death\n\
+     \x20      cargo run -p xtask --features service-supervisor -- test-supervisor-crash\n\
      \x20      cargo run -p xtask --features supervisor-restart -- test-supervisor-restart\n\
      \x20      cargo run -p xtask --features pci-probe -- test-pci\n\
      \x20      PRIMA_LINUX_ELF=/path/to/pinned-busybox cargo run -p xtask --features linux-probe -- <build-linux|test-linux|test-linux-proxy>\n\

@@ -28,6 +28,7 @@ updated: 2026-12-18
 
 ## 2026-12-18 恢复
 
+- [DG-5-4d 监督者崩溃注入与显式降级（QEMU）](2026-12-18-dg5-supervisor-crash-qemu.md)
 - [DG-5-4c 管理器重启注入与预算耗尽（QEMU）](2026-12-18-dg5-supervisor-restart-qemu.md)
 - [DG-5-4b-1 监督者管理器死亡检测（QEMU）](2026-12-18-dg5-supervisor-death-detection-qemu.md)
 - [DG-5-4b-1 外部监督任务启动接线（QEMU）](2026-12-18-dg5-supervisor-boot-wiring-qemu.md)

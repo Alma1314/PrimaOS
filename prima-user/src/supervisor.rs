@@ -110,15 +110,43 @@ fn run_relay(
     loop {
         loop {
             match runtime.try_receive() {
-                Ok(Some(message)) => relay(
-                    runtime,
-                    &mut announced,
-                    init_id,
-                    init_cap,
-                    self_id,
-                    manager_cap,
-                    message,
-                ),
+                Ok(Some(message)) => {
+                    let tag = message.payload >> 48;
+                    let source_cookie = message.sender.map_or(0, |task| {
+                        u64::from(task.as_raw()) | (u64::from(message.sender_generation) << 32)
+                    });
+                    if tag == prima_runtime::protocol::SERVICEMGR_SUPERVISOR_CRASH_TAG >> 48
+                        && source_cookie != 0
+                        && source_cookie == manager_cookie
+                    {
+                        // DG-5-4d 测试控制：显式降级——把 init 回发凭据移交管理器后自毁。
+                        if let Ok(send_cap) =
+                            runtime.cap_derive(manager_cap, TASK_DERIVE_SEND_RIGHTS)
+                        {
+                            let _ = runtime.send(
+                                manager_id,
+                                send_cap,
+                                prima_runtime::protocol::SERVICEMGR_INIT_FALLBACK_TAG
+                                    | ((self_id & 0xff) << 8),
+                                &[init_cap],
+                            );
+                            let _ = runtime.cap_drop(send_cap);
+                        }
+                        let _ = runtime.task_destroy(self_cap);
+                        loop {
+                            let _ = runtime.receive();
+                        }
+                    }
+                    relay(
+                        runtime,
+                        &mut announced,
+                        init_id,
+                        init_cap,
+                        self_id,
+                        manager_cap,
+                        message,
+                    );
+                }
                 Ok(None) => break,
                 Err(_) => idle(),
             }
