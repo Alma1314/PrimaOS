@@ -4,10 +4,14 @@ kind: compatibility
 authority: frozen-bounded-syscall-profile
 status: frozen-with-partial-coverage
 lifecycle: current
-updated: 2026-12-06
+updated: 2026-12-18
 ---
 
 # Linux LibOS profile v1（有界冻结）
+
+> 出口签署（2026-12-18，SPEC-153）：[阶段 6 出口签署](../reports/2026-12-18-stage6-exit-signoff.md)
+> 按本页有界范围与 D12 八成员确认阶段 6 退出；不扩张本表 API/变体，不改变后续 RedoxFS
+> 文件后端输入，不宣称完整 Linux 兼容，不勾选阶段 7 任何条件。
 
 > 文件后端输入后继（2026-12-06）：默认 Store 与 Linux Local 已切换 RedoxFS，
 > [替换报告](../reports/2026-12-06-redoxfs-default-replacement.md)列明实际回归、范围和失败。此变更不扩张本表
