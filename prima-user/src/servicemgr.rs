@@ -734,7 +734,7 @@ pub extern "C" fn _start(
             let _ = runtime.send(
                 init_id,
                 init_cap,
-                prima_runtime::protocol::SERVICEMGR_TEST_MODE_TAG | (message.payload & 0xff),
+                prima_runtime::protocol::SERVICEMGR_TEST_MODE_TAG | (message.payload & 0xffff),
                 &[],
             );
             let _ = runtime.send(init_id, init_cap, SERVICEMGR_WAKE_TAG, &[]);

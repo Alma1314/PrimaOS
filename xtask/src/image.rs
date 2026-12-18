@@ -133,6 +133,8 @@ enum Stage5Program<'a> {
     AsyncSupervisorStoreRestart,
     /// DG-5-4c：管理器重启后新 epoch 重建服务、发布稳定名字，幸存客户端重连。
     AsyncManagerRecovery,
+    /// DG-5：重启后的 Store 段移交失败注入（预算耗尽后释放段根）。
+    AsyncSupervisorHandoffFail,
     /// M19：用户态 loopback IPv4/UDP 探针。
     Net,
     /// M14：fd 0 tty 输入（canonical/raw/EOF/termios）探针。
@@ -259,6 +261,11 @@ pub(crate) fn build_images_for_async_supervisor_store_restart() -> Result<Images
 /// DG-5-4c：管理器重启后新 epoch 重建服务并发布稳定名字，幸存客户端重连。
 pub(crate) fn build_images_for_async_manager_recovery() -> Result<Images, String> {
     build_images_with_program(Stage5Program::AsyncManagerRecovery)
+}
+
+/// DG-5：重启实例 Store 段移交失败注入。
+pub(crate) fn build_images_for_async_supervisor_handoff_fail() -> Result<Images, String> {
+    build_images_with_program(Stage5Program::AsyncSupervisorHandoffFail)
 }
 
 /// M19：用 loopback UDP 探针替换 C 探针映像并跑同一双轮验证。
@@ -569,6 +576,11 @@ fn build_ramdisk(path: &Path, program: Stage5Program<'_>) -> Result<(), String> 
             vec![c_dir.join("stage5_async.c")],
             "stage5 v2 async manager recovery probe",
         ),
+        Stage5Program::AsyncSupervisorHandoffFail => (
+            path.with_file_name("stage5-async-supervisor-handoff-fail.elf"),
+            vec![c_dir.join("stage5_async.c")],
+            "stage5 v2 async supervisor handoff fail probe",
+        ),
         Stage5Program::Net => (
             path.with_file_name("stage5-net.elf"),
             vec![c_dir.join("stage5_net.c")],
@@ -725,6 +737,7 @@ fn build_ramdisk(path: &Path, program: Stage5Program<'_>) -> Result<(), String> 
             | Stage5Program::AsyncSupervisorStore
             | Stage5Program::AsyncSupervisorStoreRestart
             | Stage5Program::AsyncManagerRecovery
+            | Stage5Program::AsyncSupervisorHandoffFail
     ) {
         clang.arg("-DPRIMA_ASYNC_PROBE");
         if matches!(
@@ -751,6 +764,9 @@ fn build_ramdisk(path: &Path, program: Stage5Program<'_>) -> Result<(), String> 
         }
         if matches!(program, Stage5Program::AsyncSupervisorBudget) {
             clang.arg("-DPRIMA_SUPERVISOR_BUDGET_PROBE");
+        }
+        if matches!(program, Stage5Program::AsyncSupervisorHandoffFail) {
+            clang.arg("-DPRIMA_SUPERVISOR_HANDOFF_FAIL_PROBE");
         }
         if matches!(program, Stage5Program::AsyncSupervisorCrash) {
             clang.arg("-DPRIMA_SUPERVISOR_CRASH_PROBE");
@@ -848,7 +864,8 @@ fn build_ramdisk(path: &Path, program: Stage5Program<'_>) -> Result<(), String> 
         | Stage5Program::AsyncSupervisorCrash
         | Stage5Program::AsyncSupervisorStore
         | Stage5Program::AsyncSupervisorStoreRestart
-        | Stage5Program::AsyncManagerRecovery => Some((&["stage5-async"], &[])),
+        | Stage5Program::AsyncManagerRecovery
+        | Stage5Program::AsyncSupervisorHandoffFail => Some((&["stage5-async"], &[])),
         Stage5Program::Net => Some((&["stage5-net"], &[])),
         Stage5Program::Ttyin => Some((&["stage5-ttyin"], &[])),
         Stage5Program::Wait => Some((&["stage5-wait"], &[])),

@@ -34,6 +34,9 @@ extern int prima_async_probe_supervisor_restart(void);
 #ifdef PRIMA_SUPERVISOR_BUDGET_PROBE
 extern int prima_async_probe_supervisor_budget(void);
 #endif
+#ifdef PRIMA_SUPERVISOR_HANDOFF_FAIL_PROBE
+extern int prima_async_probe_supervisor_handoff_fail(void);
+#endif
 #ifdef PRIMA_SUPERVISOR_CRASH_PROBE
 extern int prima_async_probe_supervisor_crash(void);
 #endif
@@ -105,6 +108,9 @@ int main(void) {
 #elif defined(PRIMA_SUPERVISOR_BUDGET_PROBE)
     (void)fd;
     return prima_async_probe_supervisor_budget();
+#elif defined(PRIMA_SUPERVISOR_HANDOFF_FAIL_PROBE)
+    (void)fd;
+    return prima_async_probe_supervisor_handoff_fail();
 #elif defined(PRIMA_MANAGER_RECOVERY_PROBE)
     /* The manager already restarted; notify the new manager and park while the
      * supervisor releases init with the FINISH marker. */

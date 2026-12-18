@@ -99,7 +99,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（432）
+## report（433）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -531,6 +531,7 @@
 | [DG-5-4b-1：外部监督任务启动接线（QEMU）](../superpowers/reports/2026-12-18-dg5-supervisor-boot-wiring-qemu.md) | current | `docs/superpowers/reports/2026-12-18-dg5-supervisor-boot-wiring-qemu.md` |
 | [DG-5-4d：监督者崩溃注入与显式降级（QEMU）](../superpowers/reports/2026-12-18-dg5-supervisor-crash-qemu.md) | current | `docs/superpowers/reports/2026-12-18-dg5-supervisor-crash-qemu.md` |
 | [DG-5-4b-1：监督者管理器死亡检测（QEMU）](../superpowers/reports/2026-12-18-dg5-supervisor-death-detection-qemu.md) | current | `docs/superpowers/reports/2026-12-18-dg5-supervisor-death-detection-qemu.md` |
+| [DG-5：监督者放弃重启时的 Store 段根释放与段移交失败注入（QEMU）](../superpowers/reports/2026-12-18-dg5-supervisor-release-qemu.md) | current | `docs/superpowers/reports/2026-12-18-dg5-supervisor-release-qemu.md` |
 | [DG-5-4c：管理器重启注入与预算耗尽（QEMU）](../superpowers/reports/2026-12-18-dg5-supervisor-restart-qemu.md) | current | `docs/superpowers/reports/2026-12-18-dg5-supervisor-restart-qemu.md` |
 | [DG-5-4b-2：Store 持久段所有权迁移到监督者（QEMU）](../superpowers/reports/2026-12-18-dg5-supervisor-store-qemu.md) | current | `docs/superpowers/reports/2026-12-18-dg5-supervisor-store-qemu.md` |
 | [DG-5-4b-2 + 4c：管理器重启后 Store 段根保留与再派生（QEMU）](../superpowers/reports/2026-12-18-dg5-supervisor-store-restart-qemu.md) | current | `docs/superpowers/reports/2026-12-18-dg5-supervisor-store-restart-qemu.md` |

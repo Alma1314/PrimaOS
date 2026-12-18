@@ -1068,7 +1068,7 @@ int prima_async_probe_supervisor_store(void) {
 }
 #endif
 
-#if defined(PRIMA_SUPERVISOR_DEATH_PROBE) || defined(PRIMA_SUPERVISOR_RESTART_PROBE) || defined(PRIMA_SUPERVISOR_BUDGET_PROBE)
+#if defined(PRIMA_SUPERVISOR_DEATH_PROBE) || defined(PRIMA_SUPERVISOR_RESTART_PROBE) || defined(PRIMA_SUPERVISOR_BUDGET_PROBE) || defined(PRIMA_SUPERVISOR_HANDOFF_FAIL_PROBE)
 /* Tell the manager this probe is done and ask it to self-destruct without the
  * normal FINISH; the supervisor observes the manager cookie death. The low
  * bits carry the supervisor test mode and the probe then parks so its task
@@ -1098,6 +1098,13 @@ int prima_async_probe_supervisor_restart(void) {
 #ifdef PRIMA_SUPERVISOR_BUDGET_PROBE
 int prima_async_probe_supervisor_budget(void) {
     return prima_async_probe_supervisor_exit(2);
+}
+#endif
+#ifdef PRIMA_SUPERVISOR_HANDOFF_FAIL_PROBE
+/* Mode low byte 1 requests a normal restart; high byte 1 tells the supervisor
+ * to fail the Store segment handoff for respawned managers. */
+int prima_async_probe_supervisor_handoff_fail(void) {
+    return prima_async_probe_supervisor_exit((1u << 8) | 1u);
 }
 #endif
 

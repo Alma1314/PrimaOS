@@ -35,6 +35,16 @@ updated: 2026-12-18
 
 ## 证据索引
 
+2026-12-18 [DG-5 监督者放弃重启时的 Store 段根释放与段移交失败注入（QEMU）](docs/superpowers/reports/2026-12-18-dg5-supervisor-release-qemu.md)：
+`supervisor-store-restart` 构建下监督者在 `Stopped`（预算耗尽等）对保留的 Store
+26 页控制段与 3×128 页卷块根逐个 `memseg_destroy`+`cap_drop`，全部成功才在停止
+FINISH 标记 manager 字段置高位 `0x80`；管理器转告测试模式高位失败字节，置位时
+重启实例的段移交模拟失败并立即清理新管理器/栈/句柄、交由预算有界停止。
+`test-supervisor-release` 两轮通过：budget 镜像 epoch 6/last 14、handoff-fail 镜像
+epoch 1/last 8 均 `released=1`，`dead=1;root_cleared=1`；`test-supervisor-store-restart`、
+`test-supervisor-restart`、`test-manager-recovery`、clippy/fmt 通过。再派生/Store
+重启失败注入、断电与默认客户端未做，DG-5 不关闭、7-G 不勾选。
+
 2026-12-18 [DG-5-4c 管理器重启后的服务重建、稳定名字再授权与客户端重连（QEMU）](docs/superpowers/reports/2026-12-18-dg5-manager-recovery-qemu.md)：
 `manager-recovery`（`supervisor-store-restart` + `prima-user/manager-recovery`）feature
 让监督者按 epoch 转发 HELLO、`init` 在收尾循环再派生根 Namespace 副本并重发

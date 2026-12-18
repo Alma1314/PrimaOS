@@ -426,6 +426,17 @@ fn run() -> Result<(), String> {
             }
             test_manager_recovery_slice()
         }
+        // DG-5：监督者放弃重启/段移交失败后显式销毁 Store 四段根。
+        "test-supervisor-release" => {
+            require_no_args(&rest)?;
+            if !cfg!(feature = "supervisor-store-restart") {
+                return Err(
+                    "test-supervisor-release requires --features supervisor-store-restart at cargo build time"
+                        .to_owned(),
+                );
+            }
+            test_supervisor_release_slice()
+        }
         // DG-7-1b：启动早期在真实 QEMU 内经授权 `IOPortRange` 能力枚举 PCI bus 0。
         "test-pci" => {
             require_no_args(&rest)?;
@@ -1241,6 +1252,111 @@ fn test_manager_recovery_slice() -> Result<(), String> {
     let (manager_id, new_manager, supervisor_id) = witness.unwrap_or((0, 0, 0));
     println!(
         "PASS DG5MANAGERRECOVERY cases=15 runs=2 manager={manager_id}->{new_manager} supervisor={supervisor_id}"
+    );
+    Ok(())
+}
+
+/// DG-5：监督者停止后显式销毁 Store 四段根。两组专用镜像各跑两轮：
+/// - budget：管理器反复自毁耗尽重启预算；
+/// - handoff_fail：重启实例的 Store 段移交被注入失败，按预算有界停止。
+///   两种停止标记的 manager 字段置高位 `0x80` 表示四段根全部销毁成功。
+fn test_supervisor_release_slice() -> Result<(), String> {
+    let budget_images = image::build_images_for_async_supervisor_budget()?;
+    check_supervisor_release_image("budget", &budget_images, 6, 5)?;
+    let fail_images = image::build_images_for_async_supervisor_handoff_fail()?;
+    check_supervisor_release_image("handoff-fail", &fail_images, 1, 0)?;
+    Ok(())
+}
+
+fn check_supervisor_release_image(
+    label: &str,
+    images: &image::Images,
+    expect_epoch: u64,
+    expect_tasks: u64,
+) -> Result<(), String> {
+    const FINISH_TAG: u64 = 0x5E59_0000_0000_0000;
+    const STOP_MARKER: u64 = 0x5B70;
+    let mut baseline: Option<Vec<String>> = None;
+    let mut witness: Option<(u64, u64, u64)> = None;
+    for run in 1..=2 {
+        let output = qemu::run_bios_probe_capture(&images.bios).map_err(|error| {
+            format!("DG-5 supervisor release {label} run {run} failed: {error}")
+        })?;
+        for expected in ASYNC_CASES {
+            if !output.contains(expected) {
+                return Err(format!(
+                    "DG-5 supervisor release {label} run {run} missing witness {expected:?};\n{output}"
+                ));
+            }
+        }
+        let (manager_id, supervisor_id) = supervisor_hello(&output)?;
+        let finish = parse_y_u64(&output, 760)?;
+        if finish & 0xffff_0000_0000_0000 != FINISH_TAG {
+            return Err(format!(
+                "DG-5 supervisor release {label} FINISH payload 0x{finish:x} lacks FINISH tag"
+            ));
+        }
+        let marker = (finish >> 32) & 0xffff;
+        let epoch = (finish >> 24) & 0xff;
+        let manager_field = (finish >> 16) & 0xff;
+        let supervisor = (finish >> 8) & 0xff;
+        let reason = finish & 0xff;
+        if marker != STOP_MARKER
+            || epoch != expect_epoch
+            || manager_field & 0x80 == 0
+            || manager_field & 0x7f <= 1
+            || supervisor != supervisor_id
+            || reason != 1
+        {
+            return Err(format!(
+                "DG-5 supervisor release {label} marker 0x{finish:x} must encode marker=0x{STOP_MARKER:x} epoch={expect_epoch} released=0x80 manager>1 supervisor={supervisor_id} reason=RestartsExhausted(1);\n{output}"
+            ));
+        }
+        let taskcap = supervisor_taskcap(&output)?;
+        if !taskcap.contains("dead=1") || !taskcap.contains("root_cleared=1") {
+            return Err(format!(
+                "DG-5 supervisor release {label} must destroy the old group: {taskcap}"
+            ));
+        }
+        if expect_tasks != 0 && !taskcap.contains(&format!("tasks={expect_tasks}")) {
+            return Err(format!(
+                "DG-5 supervisor release {label} TASKCAP must keep tasks={expect_tasks}: {taskcap}"
+            ));
+        }
+        let last_manager = manager_field & 0x7f;
+        if let Some(old) = witness {
+            if old != (manager_id, last_manager, supervisor_id) {
+                return Err(format!(
+                    "DG-5 supervisor release {label} ids differ across runs: {old:?} vs ({manager_id}, {last_manager}, {supervisor_id})"
+                ));
+            }
+        } else {
+            witness = Some((manager_id, last_manager, supervisor_id));
+        }
+        let observed: Vec<String> = output
+            .lines()
+            .filter(|line| line.trim_start().starts_with("S9ASYNC"))
+            .map(str::to_owned)
+            .collect();
+        if let Some(previous) = &baseline {
+            if previous != &observed {
+                return Err(format!(
+                    "DG-5 supervisor release {label} case stream differs across runs: {previous:?} vs {observed:?}"
+                ));
+            }
+        } else {
+            baseline = Some(observed);
+        }
+        if output.contains("S6PANIC|") || output.contains("|event=panic|") {
+            return Err(format!(
+                "DG-5 supervisor release {label} run {run} panicked;\n{output}"
+            ));
+        }
+        println!("PASS qemu bios supervisor-release-{label} run={run}");
+    }
+    let (manager_id, last_manager, supervisor_id) = witness.unwrap_or((0, 0, 0));
+    println!(
+        "PASS DG5SUPERVISORRELEASE kind={label} runs=2 manager={manager_id} last={last_manager} supervisor={supervisor_id} released=1"
     );
     Ok(())
 }

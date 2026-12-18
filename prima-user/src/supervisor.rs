@@ -309,6 +309,8 @@ mod restart {
         store_roots: [Capability; 4],
         #[cfg(feature = "store-restart")]
         store_ready: bool,
+        #[cfg(feature = "store-restart")]
+        test_fail: u8,
         #[cfg(feature = "manager-recovery")]
         recovery_done: bool,
     }
@@ -324,6 +326,22 @@ mod restart {
                 TaskId::from_raw(self.manager_cookie as u32),
                 self.manager_cookie,
             )
+        }
+
+        /// DG-5：放弃自动重启后显式销毁监督者保留的四段根（仅此处释放）。
+        #[cfg(feature = "store-restart")]
+        fn release_store_roots(&mut self) -> bool {
+            let runtime = Runtime::x86_64();
+            let mut ok = true;
+            for root in self.store_roots {
+                if runtime.memseg_destroy(root).is_err() {
+                    ok = false;
+                }
+                if runtime.cap_drop(root).is_err() {
+                    ok = false;
+                }
+            }
+            ok
         }
     }
 
@@ -383,6 +401,15 @@ mod restart {
             ) else {
                 return false;
             };
+            #[cfg(feature = "store-restart")]
+            if self.test_fail & 1 != 0 {
+                // DG-5 测试注入：重启实例的段移交失败；销毁新管理器与栈并按预算记账。
+                let _ = runtime.task_destroy(manager);
+                let _ = runtime.memseg_destroy(stack);
+                let _ = runtime.cap_drop(stack);
+                let _ = runtime.cap_drop(manager);
+                return false;
+            }
             #[cfg(feature = "store-restart")]
             if send_store_segments(
                 &runtime,
@@ -465,6 +492,8 @@ mod restart {
             store_roots,
             #[cfg(feature = "store-restart")]
             store_ready: false,
+            #[cfg(feature = "store-restart")]
+            test_fail: 0,
             #[cfg(feature = "manager-recovery")]
             recovery_done: false,
         };
@@ -516,6 +545,11 @@ mod restart {
                         } else if tag == SERVICEMGR_TEST_MODE_TAG >> 48 {
                             if from_manager {
                                 test_mode = (message.payload & 0xff) as u32;
+                                #[cfg(feature = "store-restart")]
+                                {
+                                    supervisor.host_mut().test_fail =
+                                        ((message.payload >> 8) & 0xff) as u8;
+                                }
                             }
                         } else if from_manager
                             && tag == prima_runtime::protocol::SERVICEMGR_STORE_RESEG_TAG >> 48
@@ -654,11 +688,17 @@ mod restart {
                         StopReason::UnexpectedState => 5,
                     };
                     let epoch = supervisor.model().epoch();
-                    let manager_id = supervisor.host().last_manager_id & 0xff;
+                    #[cfg(feature = "store-restart")]
+                    let released = supervisor.host_mut().release_store_roots();
+                    #[cfg(not(feature = "store-restart"))]
+                    let released = false;
+                    // 位 7 标记 Store 四段根已在放弃重启后显式销毁（仅 store-restart 构建）。
+                    let manager_field = (supervisor.host().last_manager_id & 0x7f)
+                        | (u64::from(u8::from(released)) << 7);
                     let payload = SERVICEMGR_FINISH_TAG
                         | (0x5B70u64 << 32)
                         | ((u64::from(epoch) & 0xff) << 24)
-                        | ((manager_id & 0xff) << 16)
+                        | (manager_field << 16)
                         | ((self_id & 0xff) << 8)
                         | code;
                     let _ = runtime.send(init_id, init_cap, payload, &[]);

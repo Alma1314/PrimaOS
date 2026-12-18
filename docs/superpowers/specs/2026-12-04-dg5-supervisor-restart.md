@@ -144,7 +144,10 @@ updated: 2026-12-18
    管理器就绪预算清零为 0），`test-manager-recovery` 两轮 15 case 通过。
    **限制**：重建仅基础服务+tty（alpha/beta/driver 未重建）；客户端为 feature-only
    探针，默认客户端未接入；授权依据限于根 Namespace 新 `fs` 绑定与存活发送者；
-   监督者放弃重启时的段释放与失败注入、多客户端/并发崩溃与断电未实现。
+   多客户端/并发崩溃与断电未实现。`test-supervisor-release`
+   （`supervisor-store-restart`）进一步验证监督者在 `Stopped`（预算耗尽等）显式销毁
+   四段根（停止标记 manager 字段高位 `0x80`），并以失败注入覆盖重启实例段移交
+   失败后的有界停止与清理；再派生/Store 重启失败注入仍未实现。
 2. G1 已选定（2026-12-04）；组表、内核 create/join/destroy syscall 与管理器接入已由
    G1-c/G1-d 交付（[内核报告](../reports/2026-12-04-dg5-group-kernel.md)、
    [管理器报告](../reports/2026-12-04-dg5-group-manager.md)），G1-e 的 Destroy 副本
