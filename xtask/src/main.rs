@@ -348,6 +348,17 @@ fn run() -> Result<(), String> {
             }
             test_restart_slice()
         }
+        // DG-5-2d：Store 恢复批冻结崩溃点故障注入（专用 store-restart 验收镜像）。
+        "test-crash-points" => {
+            require_no_args(&rest)?;
+            if !cfg!(feature = "store-restart") {
+                return Err(
+                    "test-crash-points requires --features store-restart at cargo build time"
+                        .to_owned(),
+                );
+            }
+            test_crash_points_slice()
+        }
         // DG-5-4b-1：外部监督者启动接线（init 建监督者、监督者建管理器）的机器见证。
         "test-supervisor" => {
             require_no_args(&rest)?;
@@ -754,6 +765,58 @@ fn async_slice(restart: bool) -> Result<(), String> {
     } else {
         println!("PASS P3ASYNC cases=13 runs=2");
     }
+    Ok(())
+}
+
+/// DG-5-2d：Store 恢复批冻结崩溃点故障注入（QEMU）。
+///
+/// 镜像在同一 Store 持久段上依次崩溃于五个冻结窗口：受理前、受理后副作用前、
+/// Effect 后执行前、执行后结果前、Result 后回复前。每轮重启后探针以同一 Task
+/// cookie 重连，按窗口断言查询出口（NotFound/InProgress/Unknown/Complete）、
+/// 重试结局（执行一次/Unknown 不重放/StaleHandle ESTALE）与副作用是否存在。
+fn test_crash_points_slice() -> Result<(), String> {
+    const WINDOWS: [&str; 5] = [
+        "S9ASYNC|case=crash_before_admit;status=0",
+        "S9ASYNC|case=crash_after_admit;status=0",
+        "S9ASYNC|case=crash_after_effect;status=0",
+        "S9ASYNC|case=crash_after_exec;status=0",
+        "S9ASYNC|case=crash_after_result;status=0",
+    ];
+    let images = image::build_images_for_async_crash_points()?;
+    let mut baseline: Option<Vec<String>> = None;
+    for run in 1..=2 {
+        let output = qemu::run_bios_probe_capture(&images.bios)
+            .map_err(|error| format!("DG-5 crash points run {run} failed: {error}"))?;
+        for expected in std::iter::once("S9ASYNC|case=crash_points;status=0")
+            .chain(WINDOWS)
+            .chain(std::iter::once("S9ASYNCDONE|fail=0"))
+        {
+            if !output.contains(expected) {
+                return Err(format!(
+                    "DG-5 crash points run {run} missing witness {expected:?};\n{output}"
+                ));
+            }
+        }
+        let cases: Vec<String> = output
+            .lines()
+            .filter(|line| line.trim_start().starts_with("S9ASYNC"))
+            .map(str::to_owned)
+            .collect();
+        if let Some(previous) = &baseline {
+            if previous != &cases {
+                return Err(format!(
+                    "DG-5 crash points case stream differs across runs: {previous:?} vs {cases:?}"
+                ));
+            }
+        } else {
+            baseline = Some(cases);
+        }
+        if output.contains("S6PANIC|") || output.contains("|event=panic|") {
+            return Err(format!("DG-5 crash points run {run} panicked;\n{output}"));
+        }
+        println!("PASS qemu bios crash-points run={run}");
+    }
+    println!("PASS DG5CRASHPOINTS cases=6 runs=2");
     Ok(())
 }
 
@@ -2071,6 +2134,7 @@ fn usage() -> String {
      \x20      cargo xtask test-vfs [V1|V2|V3]\n\
      \x20      cargo xtask test-async\n\
      \x20      cargo run -p xtask --features service-group -- test-group\n\
+     \x20      cargo run -p xtask --features store-restart -- test-crash-points\n\
      \x20      cargo run -p xtask --features service-supervisor -- test-supervisor\n\
      \x20      cargo run -p xtask --features service-supervisor -- test-supervisor-death\n\
      \x20      cargo run -p xtask --features service-supervisor -- test-supervisor-crash\n\

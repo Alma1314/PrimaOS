@@ -25,6 +25,9 @@ extern int prima_async_probe_recovery_reconnect(void);
 #ifdef PRIMA_STORE_RESTART_PROBE
 extern int prima_async_probe_recovery_restart(void);
 #endif
+#ifdef PRIMA_CRASH_POINT_PROBE
+extern int prima_async_probe_crash_points(void);
+#endif
 #ifdef PRIMA_SUPERVISOR_DEATH_PROBE
 extern int prima_async_probe_supervisor_death(void);
 #endif
@@ -68,6 +71,9 @@ int main(void) {
     if (write(fd, "abcdef", 6) != 6)
         failed = 1;
 #ifdef PRIMA_ASYNC_PROBE
+#ifdef PRIMA_CRASH_POINT_PROBE
+    CASE("crash_points", prima_async_probe_crash_points());
+#else
     CASE("open", prima_async_probe_open());
 #ifdef PRIMA_SUPERVISOR_CRASH_PROBE
     CASE("supervisor_crash", prima_async_probe_supervisor_crash());
@@ -93,6 +99,7 @@ int main(void) {
     CASE("supervisor_store", prima_async_probe_supervisor_store());
 #endif
     CASE("close", prima_async_probe_close());
+#endif
 #else
     puts("S9ASYNC|case=build;status=1");
     failed = 1;

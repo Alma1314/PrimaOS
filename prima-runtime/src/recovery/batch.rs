@@ -32,6 +32,30 @@ pub enum RecoveredBatch {
     StaleHandle { status: i32 },
 }
 
+/// DG-5 冻结故障窗口对应的批次相位；feature-only 测试控制面在命中时终止
+/// 服务进程，模拟该窗口处的崩溃。生产调用方传空回调。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BatchPhase {
+    BeforeAdmit,
+    AfterAdmit,
+    AfterEffect,
+    AfterExecution,
+    AfterResult,
+}
+
+impl BatchPhase {
+    /// 与 C 测试控制面约定的稳定编号（1..=5）。
+    pub const fn code(self) -> u8 {
+        match self {
+            Self::BeforeAdmit => 1,
+            Self::AfterAdmit => 2,
+            Self::AfterEffect => 3,
+            Self::AfterExecution => 4,
+            Self::AfterResult => 5,
+        }
+    }
+}
+
 /// 批次恢复错误。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BatchError {
@@ -63,6 +87,33 @@ pub fn execute_version_2<S: NodeBackend, const N: usize>(
     page: &mut [u8; PAGE_BYTES],
     error_status: impl Fn(VfsError) -> u32,
 ) -> Result<RecoveredBatch, BatchError> {
+    execute_version_2_with_checkpoint(
+        log,
+        files,
+        storage,
+        view,
+        client_cookie,
+        sequence,
+        page,
+        error_status,
+        |_| {},
+    )
+}
+
+/// 与 [`execute_version_2`] 相同，但在每个冻结崩溃窗口的边界调用 `checkpoint`。
+/// 回调在受理前、受理后副作用前、Effect 后执行前、执行后结果前、Result 后各触发一次。
+#[allow(clippy::too_many_arguments)]
+pub fn execute_version_2_with_checkpoint<S: NodeBackend, const N: usize>(
+    log: &mut RequestLog<'_>,
+    files: &mut OpenFiles<N>,
+    storage: &mut S,
+    view: View,
+    client_cookie: u64,
+    sequence: u64,
+    page: &mut [u8; PAGE_BYTES],
+    error_status: impl Fn(VfsError) -> u32,
+    mut checkpoint: impl FnMut(BatchPhase),
+) -> Result<RecoveredBatch, BatchError> {
     let (requests, count) =
         bulk::validate_version_2(page, sequence).map_err(BatchError::Invalid)?;
     let id = ClientRequestId {
@@ -72,13 +123,22 @@ pub fn execute_version_2<S: NodeBackend, const N: usize>(
     let opened = requests[..count]
         .iter()
         .any(|request| request.op == Request::OPEN);
+    checkpoint(BatchPhase::BeforeAdmit);
     match log
         .admit(id, BULK_BATCH_OP, 0, crc32c(page))
         .map_err(BatchError::Request)?
     {
-        AdmitOutcome::New | AdmitOutcome::Existing(RequestState::Admitted) => {
-            run(log, files, storage, view, id, sequence, page, error_status)
-        }
+        AdmitOutcome::New | AdmitOutcome::Existing(RequestState::Admitted) => run(
+            log,
+            files,
+            storage,
+            view,
+            id,
+            sequence,
+            page,
+            error_status,
+            &mut checkpoint,
+        ),
         AdmitOutcome::Existing(RequestState::EffectPending) => {
             Ok(RecoveredBatch::Unknown { status: None })
         }
@@ -117,17 +177,26 @@ fn run<S: NodeBackend, const N: usize>(
     sequence: u64,
     page: &mut [u8; PAGE_BYTES],
     error_status: impl Fn(VfsError) -> u32,
+    checkpoint: &mut impl FnMut(BatchPhase),
 ) -> Result<RecoveredBatch, BatchError> {
+    // 受理已落段但副作用尚未开始的窗口。
+    checkpoint(BatchPhase::AfterAdmit);
     // Effect 先于副作用；失败则本次没有任何副作用。
     log.effect(id, page).map_err(BatchError::Request)?;
+    // Effect 已落段但副作用尚未执行的窗口。
+    checkpoint(BatchPhase::AfterEffect);
     // 预验证已成功；此处再次验证失败只可能来自实现错误，且批量验证是原子的。
     if let Err(invalid) =
         bulk_exec::execute_version_2(files, storage, view, page, sequence, error_status)
     {
         return Err(BatchError::Invalid(invalid));
     }
+    // 副作用已执行但 Result 尚未落段的窗口。
+    checkpoint(BatchPhase::AfterExecution);
     // 结果必须先落段才能回复；失败时副作用已发生，只能按 Unknown 结算。
     log.complete(id, 0, page)
         .map_err(BatchError::ResultNotRecorded)?;
+    // Result 已落段但回复尚未送达的窗口。
+    checkpoint(BatchPhase::AfterResult);
     Ok(RecoveredBatch::Executed)
 }

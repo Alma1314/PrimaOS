@@ -9,6 +9,7 @@
  * The sequencing is deliberate: some cases reset the Store session, so they
  * abandon and re-open their own mapping before returning. */
 #ifdef PRIMA_ASYNC_PROBE
+extern int printf(const char *, ...);
 
 static volatile unsigned char *prima_async_probe_control(void) {
     struct prima_session *session = prima_session_current();
@@ -795,6 +796,176 @@ int prima_async_probe_recovery_restart(void) {
     if (prima_async_close_owned() < 0) return 31;
     return 0;
 }
+static int prima_async_probe_confirm(uint32_t watermark) {
+    struct prima_session *session = prima_session_current();
+    uint64_t route =
+        ((session->async_generation & PRIMA_ASYNC_GENERATION_MASK)
+         << PRIMA_ASYNC_GENERATION_SHIFT) |
+        (prima_async_slot(session) << PRIMA_ASYNC_SLOT_SHIFT);
+    return prima_async_probe_control_status(PRIMA_ASYNC_CONFIRM | route | watermark, 0);
+}
+
+#if defined(PRIMA_CRASH_POINT_PROBE)
+/* DG-5-2d: crash-point injection over the frozen failure windows.
+ *
+ * After recovery_restart the Store confirmed watermark 9, so seq 1..8 are
+ * retired and seq 9 is the next fresh sequence. Each window arms a batch
+ * phase code on the live Store session, publishes one exclusive-OPEN batch,
+ * waits for the Store Task cookie to die, asks the manager to replace Store
+ * on the same persistent segment, then reconnects with the same Task cookie
+ * and checks the query/retry outcome before printing its case line. */
+static int prima_async_probe_skip_to(uint64_t ordinal) {
+    volatile unsigned char *control = prima_async_probe_control();
+    int ack = -1;
+    for (;;) {
+        uint64_t head = prima_bulk_get64(control + PRIMA_ASYNC_HEAD_OFFSET);
+        if (head >= ordinal) return 0;
+        uint64_t next = head + PRIMA_ASYNC_CREDITS;
+        if (next > ordinal) next = ordinal;
+        for (uint64_t o = head; o < next; o++)
+            prima_async_probe_zero_page(o);
+        prima_async_probe_set_tail(next);
+        if (prima_async_probe_doorbell(next) < 0) return 1;
+        if (prima_async_probe_wait(next - 1, &ack) != 2) return 2;
+    }
+}
+
+static int prima_async_probe_arm_crash(unsigned code) {
+    struct prima_session *session = prima_session_current();
+    if (!session || !session->store_cap) return 1;
+    uint64_t payload = PRIMA_STORE_CRASH_POINT | (uint64_t)code;
+    if (prima_raw(PRIMA_SYS_SEND, (long)(uint32_t)session->store_cookie,
+                  (long)session->store_cap, (long)payload, 0, 0, 0) < 0)
+        return 2;
+    long reply = prima_session_receive(PRIMA_STORE_CRASH_POINT);
+    if (reply < 0) return 3;
+    return ((uint64_t)reply & 0xff) == 0 ? 0 : 4;
+}
+
+static int prima_async_probe_crash_and_wait_death(uint64_t sequence) {
+    struct prima_session *session = prima_session_current();
+    uint64_t old = session->store_cookie;
+    prima_async_probe_set_tail(sequence);
+    if (prima_async_probe_doorbell(sequence) < 0) return 1;
+    for (unsigned spin = 0; spin < 100000; spin++) {
+        long live = prima_raw(PRIMA_SYS_TASK_INFO, 1,
+                              (long)(uint32_t)old, 0, 0, 0, 0);
+        if (live < 0 || (uint64_t)live != old) return 0;
+        (void)prima_raw(PRIMA_SYS_YIELD, 0, 0, 0, 0, 0, 0);
+    }
+    return 2;
+}
+
+static int prima_async_probe_restart_store(void) {
+    if (prima_raw(PRIMA_SYS_SEND, (long)prima_ctx.manager_id,
+                  (long)prima_ctx.send_cap,
+                  (long)PRIMA_RECOVERY_RESTART, 0, 0, 0) < 0)
+        return 1;
+    if (prima_async_probe_wait_restart_ack()) return 2;
+    if (prima_async_probe_reopen_recovery() < 0) return 3;
+    return 0;
+}
+
+static int prima_async_probe_crash_open(uint64_t sequence, const char *path,
+                                        unsigned path_len, unsigned flags,
+                                        unsigned point) {
+    if (prima_async_probe_skip_to(sequence - 1)) return 1;
+    prima_async_probe_open_page_at(sequence - 1, path, path_len, flags);
+    if (prima_async_probe_arm_crash(point)) return 2;
+    if (prima_async_probe_crash_and_wait_death(sequence)) return 3;
+    return 0;
+}
+
+static int prima_async_probe_fill_open(uint64_t sequence, const char *path,
+                                       unsigned path_len, unsigned flags) {
+    if (prima_async_probe_skip_to(sequence - 1)) return 1;
+    prima_async_probe_open_page_at(sequence - 1, path, path_len, flags);
+    prima_async_probe_set_tail(sequence);
+    if (prima_async_probe_doorbell(sequence) < 0) return 2;
+    int ack = -1;
+    if (prima_async_probe_wait(sequence - 1, &ack) != 2) return 3;
+    return 0;
+}
+
+int prima_async_probe_crash_points(void) {
+    if (prima_async_close_owned() < 0) return 1;
+    prima_async_probe_forget_store();
+    if (prima_async_open_recovery() < 0) return 2;
+
+    /* Window 1 (seq 1): crash before Admit. */
+    if (prima_async_probe_crash_open(1, "/tmp/cp-before", 14, 1 | 4 | 8, 1))
+        return 10;
+    if (prima_async_probe_restart_store()) return 11;
+    if (prima_async_probe_query_status(1, PRIMA_QUERY_NOT_FOUND)) return 12;
+    if (prima_async_probe_fill_open(1, "/tmp/cp-before", 14, 1 | 4 | 8))
+        return 13;
+    if (prima_bulk_get(prima_async_probe_page(0) + 56) != 0) return 14;
+    if (prima_bulk_get(prima_async_probe_page(0) + 60) < PRIMA_FILE_FIRST_FD)
+        return 15;
+    if (prima_async_probe_query_status(1, PRIMA_QUERY_COMPLETE)) return 16;
+    if (prima_async_probe_confirm(2)) return 17;
+    printf("S9ASYNC|case=crash_before_admit;status=0\n");
+
+    /* Window 2 (seq 2): Admit recorded, crash before Effect. */
+    if (prima_async_probe_crash_open(2, "/tmp/cp-admit", 13, 1 | 4 | 8, 2))
+        return 20;
+    if (prima_async_probe_restart_store()) return 21;
+    if (prima_async_probe_query_status(2, PRIMA_QUERY_IN_PROGRESS)) return 22;
+    if (prima_async_probe_fill_open(2, "/tmp/cp-admit", 13, 1 | 4 | 8))
+        return 23;
+    if (prima_bulk_get(prima_async_probe_page(1) + 56) != 0) return 24;
+    if (prima_bulk_get(prima_async_probe_page(1) + 60) < PRIMA_FILE_FIRST_FD)
+        return 25;
+    if (prima_async_probe_query_status(2, PRIMA_QUERY_COMPLETE)) return 26;
+    if (prima_async_probe_confirm(3)) return 27;
+    printf("S9ASYNC|case=crash_after_admit;status=0\n");
+
+    /* Window 3 (seq 3): Effect recorded, crash before execution. */
+    if (prima_async_probe_crash_open(3, "/tmp/cp-effect", 14, 1 | 4 | 8, 3))
+        return 30;
+    if (prima_async_probe_restart_store()) return 31;
+    if (prima_async_probe_query_status(3, PRIMA_QUERY_UNKNOWN)) return 32;
+    if (prima_async_probe_fill_open(3, "/tmp/cp-effect", 14, 1 | 4 | 8))
+        return 33;
+    if (prima_bulk_get(prima_async_probe_page(2) + 56) != PRIMA_ERRNO_EAGAIN)
+        return 34;
+    if (prima_async_probe_fill_open(4, "/tmp/cp-effect", 14, 2)) return 35;
+    if (prima_bulk_get(prima_async_probe_page(3) + 56) != PRIMA_ERRNO_ENOENT)
+        return 36;
+    printf("S9ASYNC|case=crash_after_effect;status=0\n");
+
+    /* Window 4 (seq 5): side effect executed, crash before Result. */
+    if (prima_async_probe_crash_open(5, "/tmp/cp-exec", 12, 1 | 4 | 8, 4))
+        return 40;
+    if (prima_async_probe_restart_store()) return 41;
+    if (prima_async_probe_query_status(5, PRIMA_QUERY_UNKNOWN)) return 42;
+    if (prima_async_probe_fill_open(5, "/tmp/cp-exec", 12, 1 | 4 | 8))
+        return 43;
+    if (prima_bulk_get(prima_async_probe_page(4) + 56) != PRIMA_ERRNO_EAGAIN)
+        return 44;
+    if (prima_async_probe_fill_open(6, "/tmp/cp-exec", 12, 2)) return 45;
+    if (prima_bulk_get(prima_async_probe_page(5) + 56) != 0) return 46;
+    if (prima_bulk_get(prima_async_probe_page(5) + 60) < PRIMA_FILE_FIRST_FD)
+        return 47;
+    printf("S9ASYNC|case=crash_after_exec;status=0\n");
+
+    /* Window 5 (seq 7): Result recorded, crash before reply. */
+    if (prima_async_probe_crash_open(7, "/tmp/cp-result", 14, 1 | 4 | 8, 5))
+        return 50;
+    if (prima_async_probe_restart_store()) return 51;
+    if (prima_async_probe_query_status(7, PRIMA_QUERY_COMPLETE)) return 52;
+    volatile unsigned char *page = prima_async_probe_page(0);
+    if (prima_bulk_get(page + 60) < PRIMA_FILE_FIRST_FD) return 53;
+    if (prima_async_probe_fill_open(7, "/tmp/cp-result", 14, 1 | 4 | 8))
+        return 54;
+    if (prima_bulk_get(prima_async_probe_page(6) + 56) != PRIMA_ERRNO_ESTALE)
+        return 55;
+    printf("S9ASYNC|case=crash_after_result;status=0\n");
+
+    if (prima_async_close_owned() < 0) return 56;
+    return 0;
+}
+#endif
 #endif
 
 #if defined(PRIMA_MANAGER_RECOVERY_PROBE)
@@ -837,14 +1008,7 @@ static long prima_async_probe_resolve_new_manager(void) {
     return -1;
 }
 
-static int prima_async_probe_confirm(uint32_t watermark) {
-    struct prima_session *session = prima_session_current();
-    uint64_t route =
-        ((session->async_generation & PRIMA_ASYNC_GENERATION_MASK)
-         << PRIMA_ASYNC_GENERATION_SHIFT) |
-        (prima_async_slot(session) << PRIMA_ASYNC_SLOT_SHIFT);
-    return prima_async_probe_control_status(PRIMA_ASYNC_CONFIRM | route | watermark, 0);
-}
+
 
 /* DG-5-4c: end-to-end recovery across a manager crash/restart.
  *

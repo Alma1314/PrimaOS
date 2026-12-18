@@ -81,6 +81,8 @@ pub const SERVICEMGR_STORE_SEGMENT_TAG: u64 = 0x5E60_0000_0000_0000;
 pub const SERVICEMGR_STORE_RESEG_TAG: u64 = 0x5E61_0000_0000_0000;
 /// DG-5-4b-2：管理器收齐监督者派生的四个 Store 段副本后向监督者签认。
 pub const SERVICEMGR_STORE_READY_TAG: u64 = 0x5E62_0000_0000_0000;
+/// DG-5 故障注入：测试控制面向 Store 设置下一个恢复批的崩溃点（低 8 位 = 相位）。
+pub const SERVICE_STORE_CRASH_POINT_TAG: u64 = 0x5F51_0000_0000_0000;
 /// DG-5-4c：幸存客户端完成重启后的重连/查询/续发后通知管理器。
 pub const SERVICE_RECOVERY_FINISHED_TAG: u64 = 0x5F50_0000_0000_0000;
 /// DG-5-4c：管理器向监督者转告幸存客户端恢复完成（监督者据此发送 FINISH 标记）。

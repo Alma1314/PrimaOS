@@ -146,6 +146,10 @@ type StoreDisk = prima_redoxfs::memory::MemoryDisk<&'static mut [u8]>;
 type StoreDisk = prima_redoxfs::remote::RemoteDisk;
 type Backend = prima_redoxfs::RedoxBackend<StoreDisk>;
 static BACKEND: spinning_top::Spinlock<Option<Backend>> = spinning_top::Spinlock::new(None);
+/// DG-5 故障注入（仅 store-restart 验收构建）：下一次恢复批的崩溃点代码；
+/// 0 表示未武装。命中后由处理器自毁，模拟对应冻结窗口的组件崩溃。
+#[cfg(all(feature = "store-restart", not(feature = "disk-store")))]
+static STORE_CRASH_POINT: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
 #[cfg(not(feature = "disk-store"))]
 static ROOTFS_SEED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rootfs.lz4"));
 
@@ -864,6 +868,7 @@ fn async_drain<const N: usize, T: SyscallTransport, F: Fn(usize) -> u64 + Copy>(
     wal_slot: &mut u8,
     address: F,
     offset: u64,
+    _self_cap: Capability,
 ) {
     loop {
         let advanced = store.round(&mut |index, session, claim| {
@@ -896,22 +901,26 @@ fn async_drain<const N: usize, T: SyscallTransport, F: Fn(usize) -> u64 + Copy>(
                         if near_full && !compact_store_wal(wal, wal_slot) {
                             failure = Some(SERVICE_FILE_EAGAIN as u32);
                         } else {
-                            let mut outcome = prima_runtime::recovery::execute_version_2(
-                                wal.as_mut().expect("wal present"),
-                                files,
-                                &mut *storage,
-                                channel.view,
-                                channel.cookie,
-                                ordinal.wrapping_add(1),
-                                &mut page,
-                                |error| proxy_status(error) as u32,
-                            );
-                            // 段满发生在受理/Effect 追加前，请求页与副作用都未变；
-                            // 压实切换后以同一序号重试一次是首次执行，不是重放。
-                            if matches!(&outcome, Err(error) if recovery_wal_full(error))
-                                && compact_store_wal(wal, wal_slot)
-                            {
-                                outcome = prima_runtime::recovery::execute_version_2(
+                            let mut checkpoint = |phase: prima_runtime::recovery::BatchPhase| {
+                                #[cfg(all(feature = "store-restart", not(feature = "disk-store")))]
+                                {
+                                    use core::sync::atomic::Ordering;
+                                    if STORE_CRASH_POINT.load(Ordering::SeqCst) == phase.code() {
+                                        STORE_CRASH_POINT.store(0, Ordering::SeqCst);
+                                        let _ = rt.task_destroy(_self_cap);
+                                        loop {
+                                            let _ = rt.receive();
+                                        }
+                                    }
+                                }
+                                #[cfg(not(all(
+                                    feature = "store-restart",
+                                    not(feature = "disk-store")
+                                )))]
+                                let _ = phase;
+                            };
+                            let mut outcome =
+                                prima_runtime::recovery::execute_version_2_with_checkpoint(
                                     wal.as_mut().expect("wal present"),
                                     files,
                                     &mut *storage,
@@ -920,7 +929,25 @@ fn async_drain<const N: usize, T: SyscallTransport, F: Fn(usize) -> u64 + Copy>(
                                     ordinal.wrapping_add(1),
                                     &mut page,
                                     |error| proxy_status(error) as u32,
+                                    &mut checkpoint,
                                 );
+                            // 段满发生在受理/Effect 追加前，请求页与副作用都未变；
+                            // 压实切换后以同一序号重试一次是首次执行，不是重放。
+                            if matches!(&outcome, Err(error) if recovery_wal_full(error))
+                                && compact_store_wal(wal, wal_slot)
+                            {
+                                outcome =
+                                    prima_runtime::recovery::execute_version_2_with_checkpoint(
+                                        wal.as_mut().expect("wal present"),
+                                        files,
+                                        &mut *storage,
+                                        channel.view,
+                                        channel.cookie,
+                                        ordinal.wrapping_add(1),
+                                        &mut page,
+                                        |error| proxy_status(error) as u32,
+                                        &mut checkpoint,
+                                    );
                             }
                             match outcome {
                                 Ok(
@@ -1669,6 +1696,22 @@ pub fn run<const KIND: u64>(
             reply_send = client.reply;
             staging_slot = client.cookie as u32 as usize;
             let _ = files.set_owner(client.owner);
+            #[cfg(all(feature = "store-restart", not(feature = "disk-store")))]
+            if message.payload >> 48 == prima_runtime::protocol::SERVICE_STORE_CRASH_POINT_TAG >> 48
+            {
+                // DG-5 测试控制：为下一恢复批武装崩溃点并签认；仅专用验收构建。
+                STORE_CRASH_POINT.store(
+                    (message.payload & 0xff) as u8,
+                    core::sync::atomic::Ordering::SeqCst,
+                );
+                let _ = runtime.send(
+                    reply_peer,
+                    reply_send,
+                    prima_runtime::protocol::SERVICE_STORE_CRASH_POINT_TAG,
+                    &[],
+                );
+                continue;
+            }
             if matches!(
                 message.payload & 0xffff_0000_0000_0000,
                 bulk::ASYNC_OPEN
@@ -1708,6 +1751,7 @@ pub fn run<const KIND: u64>(
                         &mut wal_slot,
                         AsyncChannel::direct_address,
                         0,
+                        self_cap,
                     );
                 }
                 continue;
@@ -2058,6 +2102,7 @@ pub fn run<const KIND: u64>(
                         &mut wal_slot,
                         AsyncChannel::proxy_address,
                         bulk::ASYNC_PROXY_OFFSET,
+                        self_cap,
                     );
                 }
                 continue;

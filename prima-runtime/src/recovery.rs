@@ -15,7 +15,10 @@ mod reconcile;
 mod requests;
 mod supervisor;
 mod switch;
-pub use batch::{BULK_BATCH_OP, BatchError, RecoveredBatch, execute_version_2};
+pub use batch::{
+    BULK_BATCH_OP, BatchError, BatchPhase, RecoveredBatch, execute_version_2,
+    execute_version_2_with_checkpoint,
+};
 pub use client::{
     ClientAction, OPEN_WATERMARK_MASK, OPEN_WATERMARK_SHIFT, decide, decode_open_watermark,
     encode_open_watermark,

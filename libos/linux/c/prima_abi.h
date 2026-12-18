@@ -289,6 +289,9 @@
 #define PRIMA_ASYNC_OPEN_RECOVERY UINT64_C(0x5f37000000000000)
 #define PRIMA_ASYNC_QUERY UINT64_C(0x5f38000000000000)
 #define PRIMA_RECOVERY_RESTART UINT64_C(0x5f3a000000000000)
+/* DG-5 fault injection: arm the next Store recovery-batch crash point
+ * (low 8 bits = phase 1..5, see prima-runtime BatchPhase). */
+#define PRIMA_STORE_CRASH_POINT UINT64_C(0x5f51000000000000)
 #define PRIMA_QUERY_COMPLETE 0
 #define PRIMA_QUERY_IN_PROGRESS 1
 #define PRIMA_QUERY_UNKNOWN 2

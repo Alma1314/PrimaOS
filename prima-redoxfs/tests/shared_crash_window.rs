@@ -17,10 +17,11 @@ use prima_runtime::bulk::{
 };
 use prima_runtime::bulk_exec;
 use prima_runtime::recovery::{
-    AdmitOutcome, BULK_BATCH_OP, BatchError, ClientRequestId, ControlRead, QueryResult,
+    AdmitOutcome, BULK_BATCH_OP, BatchError, BatchPhase, ClientRequestId, ControlRead, QueryResult,
     RecoveredBatch, RequestError, RequestLog, RequestState, SWITCH_BANK_BYTES, SWITCH_BYTES,
     SegmentHeader, SwitchControl, WalError, attach_active, choose_active, compact_and_publish,
-    crc32c, decode_open_watermark, encode_open_watermark, execute_version_2, read_control,
+    crc32c, decode_open_watermark, encode_open_watermark, execute_version_2,
+    execute_version_2_with_checkpoint, read_control,
 };
 use prima_runtime::vfs::{self, OpenFiles, View};
 
@@ -185,6 +186,63 @@ fn compacted_target_reopen_does_not_treat_acked_id_as_new() {
 // ---------------------------------------------------------------------------
 // 崩溃窗口：受理、执行、结果、回复、确认各点前后
 // ---------------------------------------------------------------------------
+
+#[test]
+fn checkpoint_hook_fires_at_each_frozen_crash_window_in_order() {
+    let mut segment = vec![0u8; 16384];
+    let mut ram = store();
+    let mut files = OpenFiles::<8>::new();
+    let mut log = create_log(&mut segment, 1);
+    let mut page = create_page(1, b"/x");
+    let mut phases = Vec::new();
+    assert_eq!(
+        execute_version_2_with_checkpoint(
+            &mut log,
+            &mut files,
+            &mut ram,
+            View::ROOT,
+            COOKIE,
+            1,
+            &mut page,
+            |_| 5,
+            |phase| phases.push(phase),
+        ),
+        Ok(RecoveredBatch::Executed)
+    );
+    assert_eq!(
+        phases,
+        vec![
+            BatchPhase::BeforeAdmit,
+            BatchPhase::AfterAdmit,
+            BatchPhase::AfterEffect,
+            BatchPhase::AfterExecution,
+            BatchPhase::AfterResult,
+        ]
+    );
+    assert_eq!(
+        phases.iter().map(|phase| phase.code()).collect::<Vec<_>>(),
+        vec![1, 2, 3, 4, 5]
+    );
+
+    // Invalid input is rejected before admit and must not reach any window.
+    let mut invalid = [0u8; PAGE_BYTES];
+    let mut phases = Vec::new();
+    assert!(matches!(
+        execute_version_2_with_checkpoint(
+            &mut log,
+            &mut files,
+            &mut ram,
+            View::ROOT,
+            COOKIE,
+            2,
+            &mut invalid,
+            |_| 5,
+            |phase| phases.push(phase),
+        ),
+        Err(BatchError::Invalid(_))
+    ));
+    assert!(phases.is_empty());
+}
 
 #[test]
 fn crash_before_admit_retries_once_without_duplicate_side_effect() {

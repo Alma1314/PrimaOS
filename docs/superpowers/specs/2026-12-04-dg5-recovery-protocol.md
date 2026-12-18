@@ -330,6 +330,16 @@ Store 进程替换、持久卷/WAL 重开与客户端重连；**外部监督者�
 | 撤销与崩溃并发 | host | 已提交结算、未提交不执行、旧授权不复活 | DG-2 + DG-5-5 |
 | 外部对端未参与协议 | host | 显式排除，不宣称保证 | DG-5-5 |
 
+2026-12-18 QEMU 崩溃点片（`store-restart` feature，`test-crash-points` 两轮 PASS）：
+`BatchPhase` 回调在受理前/受理后/Effect 后/执行后/Result 后五边界触发，Store 命中
+即自毁，管理器用同一持久段替换 Store 后客户端以同一 Task cookie 重连，验证
+`NOT_FOUND`→重试执行一次、`IN_PROGRESS`→重试执行一次、`UNKNOWN`→重试 `EAGAIN`
+不重放且目标未创建/已存在（区分 Effect 后与执行后）、`COMPLETE`→旧 OPEN 重放
+`ESTALE`。该镜像只跑自包含窗口序列（完整异步矩阵仍由 `test-restart` 覆盖）；
+管理器 Store 替换现会销毁旧栈/数据段避免 Segment 对象泄漏；崩溃 Store 自建的
+异步通道根段（5 页）随任务死亡仍泄漏一个 Segment 对象，未放宽 64 对象与 1280
+项能力历史预算。
+
 ## 实现切片
 
 | 切片 | 交付 | 依赖 |
@@ -350,6 +360,7 @@ Store 进程替换、持久卷/WAL 重开与客户端重连；**外部监督者�
 | DG-5-2d-3c 确认水位与表项回收（已交付 host） | 按 cookie 单调确认、只回收已结算表项、`Retired` 拒绝复用；水位不持久 | DG-5-2d-3b-1 |
 | DG-5-2d-3d 段压实（已交付 host） | `compact_into` 把仍跟踪的记录重建到独立目标段；丢弃已回收记录；容量不足显式失败；不含段切换/崩溃安全 | DG-5-2d-3c |
 | DG-5-3a 对账首规则（已交付 host） | 单操作独占创建按存在性判定 Applied/NotApplied；其余 Unknown；不伪造完成页 | DG-5-2d-1 |
+| DG-5-2d/3b 崩溃点故障注入（已交付 host+QEMU） | `BatchPhase` 五窗口回调与 `store-restart` feature 测试控制面；真实 Store 在受理/Effect/执行/Result 边界自毁、同段替换、同 cookie 重连查询/重试出口；host 回调顺序单测 | DG-5-2d-1、DG-5-4e |
 | DG-5-4a 重启预算状态机（已交付 host） | 连续失败计数、指数退避/上限、总期限、成功重置、epoch 耗尽 fail-closed；不创建 Task | DG-5-1 |
 | DG-5-2 单服务透明恢复 | 一个共享服务（优先 Store）的受理/结果查询/去重，客户端重连续执行；段分配、`QUERY` 协议与 Gate 投递 id 另片 | DG-5-2d-1、DG-5-2d-2、DG-5-2d-3、DG-4-2 |
 | DG-5-3 副作用对账 | 存储实际状态与结果日志的对账规则与 `Unknown` 出口 | DG-5-2 |
@@ -377,9 +388,12 @@ Store 进程替换、持久卷/WAL 重开与客户端重连；**外部监督者�
    显式降级，以及 `manager-recovery` 片的管理器重启后 base 服务+tty 重建、根
    Namespace `fs` 重绑与幸存客户端同 cookie 查询/ESTALE/去重/文件读回；
    `supervisor-release` 片验证放弃重启时显式销毁 Store 四段根，以及重启段移交
-   失败注入后的有界停止与清理。未完成：默认客户端发送请求 id/确认、驱动/LibOS
-   完整恢复、再派生/Store 重启失败注入、崩溃点注入与断电、Gate 投递 wire 的稳定
-   请求 id、按 fd 操作的文件身份记录（对账仍受限）、多批查询与保留窗口。
+   失败注入后的有界停止与清理；`test-crash-points` 片以 `BatchPhase` 回调与
+   Store 自毁覆盖五个冻结崩溃窗口的 QEMU 查询/重试出口，并修复管理器 Store 替换
+   未销毁旧栈/数据段的泄漏。未完成：默认客户端发送请求 id/确认、驱动/LibOS
+   完整恢复、再派生/Store 重启失败注入、整机断电、崩溃 Store 异步通道根段的
+   创建者死亡回收、Gate 投递 wire 的稳定请求 id、按 fd 操作的文件身份记录（对账仍受限）、
+   多批查询与保留窗口。
 5. 段“持久”只指服务重启后可读；整机断电一致性与 `fsync` 属 7-F/FS-R3。
 6. Linux/Windows LibOS 进程内状态不跨组件重启；只保证应用可观察结果的端到端
    协议，不保证进程镜像/堆自动迁移。

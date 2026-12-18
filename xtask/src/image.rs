@@ -135,6 +135,8 @@ enum Stage5Program<'a> {
     AsyncManagerRecovery,
     /// DG-5：重启后的 Store 段移交失败注入（预算耗尽后释放段根）。
     AsyncSupervisorHandoffFail,
+    /// DG-5-2d：Store 恢复批冻结崩溃点故障注入（受理/Effect/执行/结果边界）。
+    AsyncCrashPoints,
     /// M19：用户态 loopback IPv4/UDP 探针。
     Net,
     /// M14：fd 0 tty 输入（canonical/raw/EOF/termios）探针。
@@ -266,6 +268,11 @@ pub(crate) fn build_images_for_async_manager_recovery() -> Result<Images, String
 /// DG-5：重启实例 Store 段移交失败注入。
 pub(crate) fn build_images_for_async_supervisor_handoff_fail() -> Result<Images, String> {
     build_images_with_program(Stage5Program::AsyncSupervisorHandoffFail)
+}
+
+/// DG-5-2d：Store 恢复批冻结崩溃点故障注入（专用于 store-restart 验收构建）。
+pub(crate) fn build_images_for_async_crash_points() -> Result<Images, String> {
+    build_images_with_program(Stage5Program::AsyncCrashPoints)
 }
 
 /// M19：用 loopback UDP 探针替换 C 探针映像并跑同一双轮验证。
@@ -581,6 +588,11 @@ fn build_ramdisk(path: &Path, program: Stage5Program<'_>) -> Result<(), String> 
             vec![c_dir.join("stage5_async.c")],
             "stage5 v2 async supervisor handoff fail probe",
         ),
+        Stage5Program::AsyncCrashPoints => (
+            path.with_file_name("stage5-async-crash-points.elf"),
+            vec![c_dir.join("stage5_async.c")],
+            "stage5 v2 async crash points probe",
+        ),
         Stage5Program::Net => (
             path.with_file_name("stage5-net.elf"),
             vec![c_dir.join("stage5_net.c")],
@@ -738,6 +750,7 @@ fn build_ramdisk(path: &Path, program: Stage5Program<'_>) -> Result<(), String> 
             | Stage5Program::AsyncSupervisorStoreRestart
             | Stage5Program::AsyncManagerRecovery
             | Stage5Program::AsyncSupervisorHandoffFail
+            | Stage5Program::AsyncCrashPoints
     ) {
         clang.arg("-DPRIMA_ASYNC_PROBE");
         if matches!(
@@ -746,9 +759,13 @@ fn build_ramdisk(path: &Path, program: Stage5Program<'_>) -> Result<(), String> 
                 | Stage5Program::AsyncSupervisorStore
                 | Stage5Program::AsyncSupervisorStoreRestart
                 | Stage5Program::AsyncManagerRecovery
+                | Stage5Program::AsyncCrashPoints
         ) && cfg!(feature = "store-restart")
         {
             clang.arg("-DPRIMA_STORE_RESTART_PROBE");
+        }
+        if matches!(program, Stage5Program::AsyncCrashPoints) {
+            clang.arg("-DPRIMA_CRASH_POINT_PROBE");
         }
         if matches!(program, Stage5Program::AsyncManagerRecovery) {
             clang.arg("-DPRIMA_MANAGER_RECOVERY_PROBE");
@@ -865,7 +882,8 @@ fn build_ramdisk(path: &Path, program: Stage5Program<'_>) -> Result<(), String> 
         | Stage5Program::AsyncSupervisorStore
         | Stage5Program::AsyncSupervisorStoreRestart
         | Stage5Program::AsyncManagerRecovery
-        | Stage5Program::AsyncSupervisorHandoffFail => Some((&["stage5-async"], &[])),
+        | Stage5Program::AsyncSupervisorHandoffFail
+        | Stage5Program::AsyncCrashPoints => Some((&["stage5-async"], &[])),
         Stage5Program::Net => Some((&["stage5-net"], &[])),
         Stage5Program::Ttyin => Some((&["stage5-ttyin"], &[])),
         Stage5Program::Wait => Some((&["stage5-wait"], &[])),

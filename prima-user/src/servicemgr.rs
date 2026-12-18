@@ -928,9 +928,13 @@ pub extern "C" fn _start(
                 let _ = runtime.cap_drop(old);
             }
             if let Some(cap) = store_stack.take() {
+                // 旧实例地址空间已拆除；显式销毁其栈/数据段，避免每次重启
+                // 占用全局 Segment 对象配额（崩溃自毁时同样遗留根 cap）。
+                let _ = runtime.memseg_destroy(cap);
                 let _ = runtime.cap_drop(cap);
             }
             if let Some(cap) = store_data.take() {
+                let _ = runtime.memseg_destroy(cap);
                 let _ = runtime.cap_drop(cap);
             }
             file_client = None;

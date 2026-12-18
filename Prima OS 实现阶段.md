@@ -35,6 +35,17 @@ updated: 2026-12-18
 
 ## 证据索引
 
+2026-12-18 [DG-5 Store 恢复批冻结崩溃点故障注入与结果查询出口（host/QEMU）](docs/superpowers/reports/2026-12-18-dg5-crash-points-qemu.md)：
+`store-restart` feature 的 `BatchPhase` 回调使真实 Store 在受理前、受理后、Effect 后、
+执行后、Result 后自毁，管理器以同一持久段替换 Store、探针同 Task cookie 重连；
+`test-crash-points` 两轮通过（`DG5CRASHPOINTS cases=6 runs=2`：五窗口与
+`crash_points`，查询/重试出口为 NotFound→执行一次、InProgress→执行一次、
+Unknown→EAGAIN 不重放且目标不存在/存在、Complete→ESTALE），host 回调顺序单测
+与 `test-restart`/`test-manager-recovery`/`test-async` 回归通过；修复管理器 Store
+替换未销毁旧栈/数据段的 Segment 泄漏。镜像自包含（完整矩阵由 test-restart 覆盖），
+崩溃 Store 异步通道根段随任务死亡仍泄漏 1 个 Segment 对象，64 对象/1280 能力
+历史预算未放宽；默认客户端、驱动/LibOS 恢复、断电持久未做，DG-5 不关闭、7-G 不勾选。
+
 2026-12-18 [DG-5 监督者放弃重启时的 Store 段根释放与段移交失败注入（QEMU）](docs/superpowers/reports/2026-12-18-dg5-supervisor-release-qemu.md)：
 `supervisor-store-restart` 构建下监督者在 `Stopped`（预算耗尽等）对保留的 Store
 26 页控制段与 3×128 页卷块根逐个 `memseg_destroy`+`cap_drop`，全部成功才在停止
