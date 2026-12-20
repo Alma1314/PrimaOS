@@ -114,6 +114,15 @@ mod queues {
 
     /// 读取队首（不消费）。`skip` 用于排除正在运行的任务（通常不在队列里）。
     pub fn peek(cpu: usize, skip: u32) -> Option<u32> {
+        peek_matching(cpu, skip, &mut |_| true)
+    }
+
+    /// 读取首个满足过滤条件的候选（不消费）。
+    pub fn peek_matching(
+        cpu: usize,
+        skip: u32,
+        allow: &mut impl FnMut(u32) -> bool,
+    ) -> Option<u32> {
         STATE.with(|state| {
             if cpu >= MAX_CPUS {
                 return None;
@@ -121,7 +130,7 @@ mod queues {
             state.items[cpu][..state.len[cpu] as usize]
                 .iter()
                 .copied()
-                .find(|task| *task != skip)
+                .find(|task| *task != skip && allow(*task))
         })
     }
 
@@ -731,10 +740,25 @@ pub fn pick_next(cur: u32) -> Option<u32> {
 /// P5-3b-3：只从本 CPU 队列选择；不在本 CPU 所有者名下的任务永不被看到。
 #[cfg(feature = "sched-percpu-probe")]
 pub fn pick_next(cur: u32) -> Option<u32> {
+    pick_next_where(cur, |_| true)
+}
+
+/// DG-3-4：带候选过滤的调度选择（CPU 配额节流用）。过滤只影响选择，不丢弃任务。
+#[cfg(not(feature = "sched-percpu-probe"))]
+pub fn pick_next_where(cur: u32, mut allow: impl FnMut(u32) -> bool) -> Option<u32> {
+    bootstrap::gate_audit::enforce_stop("pick-next");
+    (0..MAX_TASKS as u32)
+        .filter(|task_id| *task_id != cur && allow(*task_id))
+        .find(|task_id| bootstrap::task_status(*task_id) == Some(bootstrap::TaskStatus::Ready))
+}
+
+/// DG-3-4：每 CPU 队列的过滤选择；被拒绝的候选保留在队列中，不改变队列状态。
+#[cfg(feature = "sched-percpu-probe")]
+pub fn pick_next_where(cur: u32, mut allow: impl FnMut(u32) -> bool) -> Option<u32> {
     bootstrap::gate_audit::enforce_stop("pick-next");
     let cpu = crate::cpu::local::current_index();
     loop {
-        let task = queues::peek(cpu, cur)?;
+        let task = queues::peek_matching(cpu, cur, &mut allow)?;
         if bootstrap::task_status(task) == Some(bootstrap::TaskStatus::Ready)
             && !is_terminating(task)
         {

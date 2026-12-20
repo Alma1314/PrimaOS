@@ -122,6 +122,20 @@ impl<const N: usize> OpenFiles<N> {
         mask
     }
 
+    /// 当前 owner 绑定的能力空间域；未绑定/控制路径为内核域 0。
+    pub fn charge_domain(&self) -> u64 {
+        u64::from(
+            self.owner_space
+                .get(self.owner as usize)
+                .copied()
+                .unwrap_or(0),
+        )
+    }
+
+    fn bind_storage_domain<S: NodeBackend>(&self, storage: &mut S) {
+        storage.set_charge_domain(self.charge_domain());
+    }
+
     /// `mask` 中任一 owner 可访问的 OFD 数（共享 OFD 只计一次）。
     pub fn count_for_owners(&self, mask: u32) -> usize {
         self.files
@@ -286,6 +300,7 @@ impl<const N: usize> OpenFiles<N> {
         if self.owner_len(self.owner) >= self.owner_limit || !self.space_headroom() {
             return Err(VfsError::TooManyOpen);
         }
+        storage.set_charge_domain(self.charge_domain());
         let handle = (0..self.owner_limit.min(N))
             .find(|id| self.slot(HandleId(*id)).is_err())
             .ok_or(VfsError::TooManyOpen)?;
@@ -366,6 +381,7 @@ impl<const N: usize> OpenFiles<N> {
         if node.kind == NodeKind::Null {
             return Ok(bytes.len());
         }
+        self.bind_storage_domain(storage);
         let offset = if file.append { node.size } else { file.offset };
         let count = fs::write(storage, file.node, &mut node, offset, bytes)?;
         if count != 0 {
@@ -439,6 +455,7 @@ impl<const N: usize> OpenFiles<N> {
         if node.kind != NodeKind::File {
             return Err(VfsError::Invalid);
         }
+        self.bind_storage_domain(storage);
         fs::write(storage, file.node, &mut node, offset, bytes)
     }
 
@@ -454,6 +471,7 @@ impl<const N: usize> OpenFiles<N> {
             return Err(VfsError::BadHandle);
         }
         let mut node = fs::read_node(storage, file.node)?;
+        self.bind_storage_domain(storage);
         fs::resize(storage, file.node, &mut node, size)
     }
 

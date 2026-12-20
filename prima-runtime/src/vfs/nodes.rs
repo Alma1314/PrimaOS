@@ -6,6 +6,8 @@ pub trait NodeBackend {
     fn instance_epoch(&self) -> Option<InstanceEpoch> {
         None
     }
+    /// 绑定当前操作的请求域（供实现把新分配块记到创建者域）；默认忽略。
+    fn set_charge_domain(&mut self, _domain: u64) {}
     fn object_id(&self, node: NodeId) -> BackendObjectId {
         node.into()
     }

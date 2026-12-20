@@ -2386,7 +2386,13 @@ pub fn run<const KIND: u64>(
                     let next_epoch = next_epoch_override.or_else(|| instance_epoch.checked_add(1));
                     if let Some(disk) = disk
                         && let Some(next_epoch) = next_epoch
-                        && let Ok(mounted) = Backend::open(disk, vfs::InstanceEpoch(next_epoch))
+                        && let Ok(mut mounted) = Backend::open(disk, vfs::InstanceEpoch(next_epoch))
+                        && mounted
+                            .enable_space_quota(prima_runtime::device::SpaceQuotaLimits::new(
+                                prima_runtime::protocol::SERVICE_DISK_SPACE_PER_DOMAIN,
+                                prima_runtime::protocol::SERVICE_DISK_SPACE_GLOBAL,
+                            ))
+                            .is_ok()
                     {
                         *backend = Some(mounted);
                         instance_epoch = next_epoch;
@@ -2467,7 +2473,13 @@ pub fn run<const KIND: u64>(
             // M8/M9：解析暂存路径。stat 只回元数据；open 成功时再分配服务端句柄。
             let reply = if vfs_ready {
                 if staged.op != 0 {
-                    mutate_staged(&runtime, &mut staged, message.payload, view)
+                    mutate_staged(
+                        &runtime,
+                        &mut staged,
+                        message.payload,
+                        view,
+                        files.charge_domain(),
+                    )
                 } else if staged.flags & SERVICE_VFS_FLAG_STAT as u8 != 0 {
                     stat_staged(&runtime, &mut staged, view)
                 } else {
@@ -2531,7 +2543,9 @@ pub fn run<const KIND: u64>(
             let reply = if vfs_ready {
                 match pair.commit(op, slot) {
                     Ok(false) => pack_vfs_pair_reply(op as u64, 0, 0),
-                    Ok(true) => pair_staged(&runtime, &mut pair, &mut link, view),
+                    Ok(true) => {
+                        pair_staged(&runtime, &mut pair, &mut link, view, files.charge_domain())
+                    }
                     Err(status) => pack_vfs_pair_reply(op as u64, status, 0),
                 }
             } else {
@@ -2629,6 +2643,7 @@ fn mutate_staged<T: SyscallTransport>(
     staged: &mut OpenStaging,
     commit: u64,
     view: vfs::View,
+    charge_domain: u64,
 ) -> u64 {
     let reply = |status: u64| pack_file_reply(SERVICE_FILE_OP_OPEN, 0, status, 0);
     if !staged.active || staged.got != staged.len {
@@ -2640,6 +2655,7 @@ fn mutate_staged<T: SyscallTransport>(
     let len = staged.len as usize;
     staged.active = false;
     let mut storage = store_backend();
+    storage.set_charge_domain(charge_domain);
     let path = &staged.path[..len];
     if op == STAGED_CHMOD {
         let mode = (commit >> SERVICE_VFS_CHMOD_MODE_SHIFT) & SERVICE_VFS_CHMOD_MODE_MASK;
@@ -2752,6 +2768,7 @@ fn pair_staged<T: SyscallTransport>(
     pair: &mut PairStaging,
     link: &mut LinkTarget,
     view: vfs::View,
+    charge_domain: u64,
 ) -> u64 {
     let op = pair.op as u64;
     let reply = |status: u64, data: u64| pack_vfs_pair_reply(op, status, data);
@@ -2760,6 +2777,7 @@ fn pair_staged<T: SyscallTransport>(
         return reply(SERVICE_FILE_EINVAL, 0);
     }
     let mut storage = store_backend();
+    storage.set_charge_domain(charge_domain);
     let first_len = pair.lens[0] as usize;
     if op == SERVICE_VFS_PAIR_OP_READLINK {
         let id =

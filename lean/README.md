@@ -2299,3 +2299,35 @@ elan run leanprover/lean4:v4.35.0 lake env lean -j 1 \
 `Nat` 加 `min(max)` 表达（当 `max_delay ≤ u32::MAX` 时与 host 饱和乘法一致），
 不建模机器字回绕。真实监督 Task 启动、段所有权迁移、崩溃注入与恢复仍按 7-G 的
 其他证据链解释；本片不关闭 DG-5、不勾选 7-G。
+
+## 2026-12-20 7-C CPU 时间配额与磁盘/块/网络账本边界
+
+[7-C 全部维度收口](../docs/superpowers/reports/2026-12-20-7c-quota-completion.md)
+新增 `Formal.CpuQuota`（[Formal/CpuQuota.lean](Formal/CpuQuota.lean)）：两个用户域
+共享周期与每域预算，`chargeA/chargeB` 计费并累计实际时间；`throttledA/B` 为
+`budget < used`；`refill` 清零周期用量；`pick` 在未节流域间选择候选。
+
+17 条定理（`Checks/CpuQuota.lean` 公理审计全部通过，无 `sorryAx`）：
+
+- 边界与计费：`chargeA_within_not_throttled`、`chargeA_over_throttled`、
+  `chargeA_accounting`、`throttle_monotone`、`non_throttled_within_budget`。
+- 跨域隔离：`chargeA_leaves_B`、`chargeA_preserves_B_throttle`、
+  `chargeA_preserves_B_budget`、`throttled_A_other_domain_runs`、
+  `both_throttled_no_candidate`、`pick_prefers_unthrottled_A`。
+- 补给：`refill_clears_usage`、`refill_preserves_budget_and_charges`、
+  `refill_wellformed`、`refill_not_throttled`、`throttled_A_refill_recovers`。
+- 零态：`empty_wellformed`。
+
+复现：
+
+```sh
+cd lean
+elan run leanprover/lean4:v4.35.0 lake env lean Formal/CpuQuota.lean
+elan run leanprover/lean4:v4.35.0 lake env lean Checks/CpuQuota.lean
+```
+
+映照边界：生产 `kernel/src/quota.rs` 的静态账本、TSC→ns 换算、`task_domain`
+归属、周期 epoch 补给和调度器过滤实现同一状态机，但本模型未做逐步细化/并发
+交错；`Formal.CpuQuota` 只表达两个用户域的预算与选择，不含内核域豁免、动态域表
+与多核并发 tick。磁盘空间/块请求/网络带宽由 `Quota`/`QuotaPool` 的通用计数形状
+部分覆盖，没有独立预算周期或生产字段细化。本切片不勾选 7-C 或替代组织级复核。

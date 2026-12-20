@@ -99,7 +99,12 @@ impl<D: Disk> RedoxBackend<D> {
             return Err(VfsError::NoEnt);
         }
         let name = name(bytes)?;
-        let inode = self.tx(|tx| {
+        // DG-3-4：在创建任何节点/目录项块之前按创建域预留空间上界。
+        let domain = self.charge_domain;
+        let parent_before = self.blocks_of(ptr)?;
+        let bound_blocks = Self::block_bound(content.len() as u64).saturating_add(2);
+        let charge = self.reserve_space(domain, bound_blocks.saturating_mul(BLOCK_SIZE))?;
+        let inode = match self.tx(|tx| {
             if !tx.read_tree(ptr)?.data().is_dir() {
                 return Err(Error::new(error::ENOTDIR));
             }
@@ -109,8 +114,22 @@ impl<D: Disk> RedoxBackend<D> {
                 tx.write_node(inode, 0, content, 0, 0)?;
             }
             Ok(inode.id())
-        })?;
-        self.link(inode, parent_id, bytes)?;
+        }) {
+            Ok(inode) => inode,
+            Err(error) => {
+                self.drop_space(charge);
+                return Err(error);
+            }
+        };
+        if let Err(error) = self.link(inode, parent_id, bytes) {
+            self.drop_space(charge);
+            return Err(error);
+        }
+        let node_after = self.blocks_of(TreePtr::new(inode))?;
+        let parent_after = self.blocks_of(ptr)?;
+        let actual_blocks = node_after.saturating_add(parent_after.saturating_sub(parent_before));
+        self.settle_space(charge, actual_blocks.saturating_mul(BLOCK_SIZE))?;
+        self.owners.insert(inode, domain);
         Ok(FileObjectId::new(
             self.instance,
             BackendObjectId::new(u64::from(inode)),
@@ -133,6 +152,7 @@ impl<D: Disk> RedoxBackend<D> {
             .is_some_and(|link| link.parent == ORPHAN)
         {
             self.retire_link(inode);
+            self.finish_release(inode);
         }
     }
 
@@ -145,12 +165,18 @@ impl<D: Disk> RedoxBackend<D> {
         self.check_current(parent)?;
         let ptr = pointer(parent.object)?;
         let name = name(bytes)?;
-        let inode = self.tx(|tx| {
+        let (inode, blocks, links) = self.tx(|tx| {
             if !tx.read_tree(ptr)?.data().is_dir() {
                 return Err(Error::new(error::ENOTDIR));
             }
             let node = tx.find_node(ptr, name.as_ref())?;
             let inode = node.ptr().id();
+            let tree = tx.read_tree(node.ptr())?;
+            let blocks = tree.data().blocks();
+            let links = tree.data().links();
+            Ok((inode, blocks, links))
+        })?;
+        self.tx(|tx| {
             tx.remove_node(
                 ptr,
                 name.as_ref(),
@@ -160,8 +186,12 @@ impl<D: Disk> RedoxBackend<D> {
                     Node::MODE_FILE
                 },
             )?;
-            Ok(inode)
+            Ok(())
         })?;
+        if links <= 1 {
+            let owner = self.owner_of(inode);
+            self.release_removed(inode, blocks, owner);
+        }
         self.retire_link(inode);
         Ok(())
     }
@@ -188,14 +218,25 @@ impl<D: Disk> RedoxBackend<D> {
             }
             let inode = tx.find_node(from, source.as_ref())?.ptr().id();
             let target = match tx.find_node(to, destination_str.as_ref()) {
-                Ok(node) => Some(node.ptr().id()),
+                Ok(node) => {
+                    let tree = tx.read_tree(node.ptr())?;
+                    if node.ptr().id() != inode {
+                        Some((node.ptr().id(), tree.data().blocks(), tree.data().links()))
+                    } else {
+                        None
+                    }
+                }
                 Err(err) if err.errno == error::ENOENT => None,
                 Err(err) => return Err(err),
             };
             tx.rename_node(from, source.as_ref(), to, destination_str.as_ref())?;
             Ok((inode, target))
         })?;
-        if let Some(target) = target.filter(|target| *target != inode) {
+        if let Some((target, blocks, links)) = target {
+            if links <= 1 {
+                let owner = self.owner_of(target);
+                self.release_removed(target, blocks, owner);
+            }
             self.retire_link(target);
         }
         self.link(inode, policy_id(to.id())?, destination)
@@ -205,6 +246,9 @@ impl<D: Disk> RedoxBackend<D> {
 impl<D: Disk> NodeBackend for RedoxBackend<D> {
     fn instance_epoch(&self) -> Option<InstanceEpoch> {
         Some(self.instance)
+    }
+    fn set_charge_domain(&mut self, domain: u64) {
+        self.charge_domain = domain;
     }
     fn object_id(&self, id: NodeId) -> BackendObjectId {
         BackendObjectId::new(u64::from(id) + 1)

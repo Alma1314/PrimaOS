@@ -117,6 +117,8 @@ pub struct Witness {
     pub task_quota: u32,
     pub queue_quota: u32,
     pub table_quota: u32,
+    /// DG-3-4 / 7-C：CPU 时间配额账本的周期预算、局部节流、跨域隔离、补给与内核豁免。
+    pub cpu_quota: u32,
     /// DG-1：时间源已校准，等待由物理截止而非迭代上限返回未确认。
     pub ack_deadline: u32,
 }
@@ -139,6 +141,7 @@ pub fn evidence_ok(w: &Witness) -> bool {
         && w.task_quota == 1
         && w.queue_quota == 1
         && w.table_quota == 1
+        && w.cpu_quota == 1
         && w.ack_deadline == 1
 }
 
@@ -780,6 +783,8 @@ pub fn run(offset: u64) -> Result<Witness, &'static str> {
     })
     .map_err(|_| "table-quota-domain")?;
     let table_quota = crate::frames::probe_table_quota(space, other_space)?;
+    // DG-3-4 / 7-C：用 guest 的真实域 id 在独立 CPU 账本上验证预算/节流/隔离/补给。
+    let cpu_quota = crate::quota::probe_cpu_quota(space, other_space)?;
 
     let rounds = aps;
     Ok(Witness {
@@ -802,6 +807,7 @@ pub fn run(offset: u64) -> Result<Witness, &'static str> {
         task_quota,
         queue_quota,
         table_quota,
+        cpu_quota,
         ack_deadline,
     })
 }

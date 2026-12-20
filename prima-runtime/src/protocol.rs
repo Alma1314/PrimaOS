@@ -593,6 +593,21 @@ pub const SERVICE_FILE_HANDLES: usize = 9;
 /// 每个认证 owner 的 OFD 上限；句柄为 owner 局部号，不暴露全局槽位。
 pub const SERVICE_FILE_HANDLES_PER_OWNER: usize = 8;
 const _: () = assert!(SERVICE_FILE_HANDLES_PER_OWNER < SERVICE_FILE_HANDLES);
+/// DG-3-4：Store 卷（384×4 KiB）的已分配块空间配额。每能力空间 1/2 卷，
+/// 全局等于卷容量；内核域基线占用量随卷格式确定，用户域在剩余空间内准入。
+pub const SERVICE_DISK_SPACE_PER_DOMAIN: u64 = 192 * 4096;
+pub const SERVICE_DISK_SPACE_GLOBAL: u64 = 384 * 4096;
+/// DG-3-4：原生网络服务的默认按域/全局配额（线字节与报文）。数值覆盖既有
+/// loopback/代理矩阵的发送规模，同时给单域耗尽留出可测边界。
+pub const SERVICE_NET_QUOTA_PER_DOMAIN_WIRE: u64 = 1024 * 1024;
+pub const SERVICE_NET_QUOTA_PER_DOMAIN_PACKETS: u64 = 4096;
+pub const SERVICE_NET_QUOTA_GLOBAL_WIRE: u64 = 4 * 1024 * 1024;
+pub const SERVICE_NET_QUOTA_GLOBAL_PACKETS: u64 = 16384;
+/// DG-3-4：块服务在途 I/O 字节与请求数默认配额（单域/全局）。
+pub const SERVICE_BLOCK_QUOTA_PER_DOMAIN_BYTES: u64 = 16 * 1024 * 1024;
+pub const SERVICE_BLOCK_QUOTA_PER_DOMAIN_REQUESTS: u64 = 4096;
+pub const SERVICE_BLOCK_QUOTA_GLOBAL_BYTES: u64 = 64 * 1024 * 1024;
+pub const SERVICE_BLOCK_QUOTA_GLOBAL_REQUESTS: u64 = 16384;
 
 /// M10：C 任务向服务管理器申请 arena Segment 的派生映射授权。
 ///

@@ -63,6 +63,9 @@ pub fn timestamp_hz() -> Option<u64> {
 }
 /// 各任务被时钟抢占的次数（索引即 Task id）。
 static PREEMPTS: [AtomicU64; 3] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
+/// DG-3-4：上次时钟 tick 的 TSC 采样（单核 PIT 路径）；首次 tick 只建立基线。
+static LAST_QUOTA_TSC: AtomicU64 = AtomicU64::new(0);
+
 /// 各任务在时钟入口观测到的 CR3 根物理地址。
 static OBS_CR3: [AtomicU64; 3] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
 /// 各任务在时钟入口观测到的内核栈 rsp（证明 per-task 内核栈）。
@@ -182,6 +185,19 @@ pub fn init_timer() {
     prima_ostd::arch::outb(PIT_CH0, (PIT_DIVISOR >> 8) as u8);
 }
 
+/// 两次 PIT tick 之间的纳秒差；未校准或首次 tick 返回 0（只建立基线）。
+fn quota_tick_ns() -> u64 {
+    let now = prima_ostd::arch::timestamp_counter();
+    let last = LAST_QUOTA_TSC.swap(now, Ordering::Relaxed);
+    if last == 0 {
+        return 0;
+    }
+    let Some(hz) = timestamp_hz() else {
+        return 0;
+    };
+    crate::time::ns_from_cycles(last, now, hz).unwrap_or(0)
+}
+
 /// 时钟 tick 的内核侧处理（由框架裸入口 `timer_entry` 经注册回调调用）。
 ///
 /// `frame` 是裸入口 15-GPR 保存块的类型化视图；`entry_rsp` 是进入时的内核栈 rsp。仅 CPL3
@@ -209,7 +225,14 @@ extern "C" fn preempt_tick(frame: SaveBlock, entry_rsp: u64) {
         OBS_RSP[idx].store(entry_rsp, Ordering::Relaxed);
     }
 
-    let Some(next) = sched::pick_next(cur) else {
+    // DG-3-4：按域计入本次 tick 的实际执行时间；超限域从候选过滤，另一域继续。
+    let delta_ns = quota_tick_ns();
+    if delta_ns != 0 {
+        let domain = crate::quota::task_domain(cur);
+        crate::quota::tick(domain, delta_ns);
+    }
+    let Some(next) = sched::pick_next_where(cur, |task| !crate::quota::task_throttled(task)) else {
+        // 全部候选都被节流：保留当前帧等待下一 tick/周期补给；不误判为可运行空集。
         return;
     };
 

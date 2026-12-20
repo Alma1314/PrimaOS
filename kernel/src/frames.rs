@@ -75,10 +75,15 @@ pub const MAX_SEGMENTS: usize = crate::bootstrap::MAX_SEGMENT_OBJECTS;
 /// frames, and privatize all 96 retained heap pages: 320+149+96+3=568 entries.
 /// S6-M2: allow the 526-page file source and old/new 534-page images alongside
 /// the bounded base services and retained pages: 320+526+534+534+96=2010.
-/// The global 2048-entry quota still rejects excess concurrent allocations.
+/// The global quota still rejects excess concurrent allocations.
 /// Image IDs live outside the value so the larger recycle stack still fits
 /// the unchanged 32 KiB FrameRegistry guard.
-pub const MAX_FRAME_OWNERS: usize = 2048;
+///
+/// 2026-12-20 (7-C): CPU/磁盘/I/O/网络配额实现使 boot 服务二进制增长
+/// （约 20 余帧），W7 在 2048 上限下于第 6 个 pressure Segment 中途触顶而
+/// 偏离预期 ENOSPC 路径。元数据容量扩到 2304（+2 KiB 静态/启动栈），物理
+/// 帧全局配额不变；W7 仍在 6×149 压力后令 large exec 部分分配失败并回滚。
+pub const MAX_FRAME_OWNERS: usize = 2304;
 /// SPEC-068：image 帧向量容量（§5.1 的 `frames: Vector<FrameId>`）。
 ///
 /// image 帧数随内核镜像体积增长（实测 663→778 帧），远超任何内联进 `BootstrapState`

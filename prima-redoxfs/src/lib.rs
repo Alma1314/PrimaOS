@@ -13,6 +13,7 @@ pub mod remote;
 pub mod test_support;
 
 use alloc::{borrow::Cow, collections::BTreeMap, string::String, vec::Vec};
+use prima_runtime::device::{KERNEL_DOMAIN, SpaceCharge, SpaceQuota, SpaceQuotaLimits};
 use prima_runtime::vfs::{BackendObjectId, FileBackend, FileObjectId, InstanceEpoch, VfsError};
 use redoxfs::Transaction;
 pub use redoxfs::{BLOCK_SIZE, Disk, FileSystem, Header, Node, TreePtr, VERSION};
@@ -28,6 +29,14 @@ pub struct RedoxBackend<D: Disk> {
     instance: InstanceEpoch,
     failed: bool,
     links: BTreeMap<u32, nodes::Link>,
+    /// DG-3-4：已分配块空间的按域配额；默认禁用，启用后由下方路径维护。
+    space: SpaceQuota,
+    /// 当前操作请求域（新建对象归属快照来源；0 为内核/控制域）。
+    charge_domain: u64,
+    /// 对象创建时的归属域快照（inode → domain）；既有对象缺省归内核域。
+    owners: BTreeMap<u32, u64>,
+    /// 已 unlink 但仍被打开引用的对象：blocks/owner 待最后 close 回收时退费。
+    pending_release: BTreeMap<u32, (u64, u64)>,
 }
 
 // Upstream call sites do not consistently check short transfers. Reject them
@@ -238,6 +247,10 @@ impl<D: Disk> RedoxBackend<D> {
             instance,
             failed: false,
             links: BTreeMap::new(),
+            space: SpaceQuota::disabled(),
+            charge_domain: KERNEL_DOMAIN,
+            owners: BTreeMap::new(),
+            pending_release: BTreeMap::new(),
         };
         backend.index_tree()?;
         Ok(backend)
@@ -258,6 +271,10 @@ impl<D: Disk> RedoxBackend<D> {
             instance,
             failed: false,
             links: BTreeMap::new(),
+            space: SpaceQuota::disabled(),
+            charge_domain: KERNEL_DOMAIN,
+            owners: BTreeMap::new(),
+            pending_release: BTreeMap::new(),
         };
         backend.index_tree()?;
         Ok(backend)
@@ -265,6 +282,98 @@ impl<D: Disk> RedoxBackend<D> {
 
     pub fn root(&self) -> FileObjectId {
         FileObjectId::new(self.instance, BackendObjectId::new(1))
+    }
+
+    /// DG-3-4：启用已分配块空间配额，并把当前已有对象的块作为内核域基线入账。
+    pub fn enable_space_quota(&mut self, limits: SpaceQuotaLimits) -> Result<(), VfsError> {
+        if self.space.is_enabled() {
+            return Ok(());
+        }
+        self.space = SpaceQuota::with_limits(limits);
+        let inodes: Vec<u32> = self.links.keys().map(|id| id + 1).collect();
+        let mut baseline = 0u64;
+        for inode in inodes {
+            let ptr: TreePtr<Node> = TreePtr::new(inode);
+            let blocks = self.tx(|tx| Ok(tx.read_tree(ptr)?.data().blocks()))?;
+            baseline = baseline
+                .checked_add(blocks.saturating_mul(BLOCK_SIZE))
+                .ok_or(VfsError::NoSpace)?;
+        }
+        if baseline != 0 {
+            self.space
+                .add_committed(KERNEL_DOMAIN, baseline)
+                .map_err(|_| VfsError::NoSpace)?;
+        }
+        Ok(())
+    }
+
+    /// 当前空间配额账本（只读检查/宿主测试）。
+    pub fn space_quota(&self) -> &SpaceQuota {
+        &self.space
+    }
+
+    /// 设置后续新建对象的归属域（服务层按认证 Process 的能力空间设置）。
+    pub fn set_charge_domain(&mut self, domain: u64) {
+        self.charge_domain = domain;
+    }
+
+    fn owner_of(&self, inode: u32) -> u64 {
+        self.owners.get(&inode).copied().unwrap_or(KERNEL_DOMAIN)
+    }
+
+    fn reserve_space(&mut self, domain: u64, bytes: u64) -> Result<SpaceCharge, VfsError> {
+        if !self.space.is_enabled() || bytes == 0 {
+            return Ok(SpaceCharge::inactive());
+        }
+        self.space
+            .reserve(domain, bytes)
+            .map_err(|_| VfsError::NoSpace)
+    }
+
+    fn settle_space(&mut self, charge: SpaceCharge, actual_bytes: u64) -> Result<(), VfsError> {
+        if !charge.is_active() {
+            return Ok(());
+        }
+        if self.space.commit(charge, actual_bytes).is_err() {
+            // 预留上界不足属于实现缺陷；毒化实例，避免在账目不一致时继续。
+            self.failed = true;
+            return Err(VfsError::Io);
+        }
+        Ok(())
+    }
+
+    fn drop_space(&mut self, charge: SpaceCharge) {
+        let _ = self.space.abort(charge);
+    }
+
+    fn blocks_of(&mut self, ptr: TreePtr<Node>) -> Result<u64, VfsError> {
+        self.tx(|tx| Ok(tx.read_tree(ptr)?.data().blocks()))
+    }
+
+    /// 文件增长到 `new_end` 的保守块上界（含节点/记录元数据）。返回总块数。
+    fn block_bound(new_end: u64) -> u64 {
+        let data_blocks = new_end.div_ceil(BLOCK_SIZE);
+        2 + data_blocks.saturating_mul(2) + new_end.div_ceil(BLOCK_SIZE * 64)
+    }
+
+    /// 记录一个被删除名字的对象：无打开引用则立即回收配额；仍被打开则待 close 回收。
+    fn release_removed(&mut self, inode: u32, blocks: u64, owner: u64) {
+        let bytes = blocks.saturating_mul(BLOCK_SIZE);
+        let usages = self.fs.node_usages.get(&inode).copied().unwrap_or(0);
+        if usages == 0 {
+            self.space.free(owner, bytes);
+            self.owners.remove(&inode);
+            self.pending_release.remove(&inode);
+        } else {
+            self.pending_release.insert(inode, (owner, blocks));
+        }
+    }
+
+    fn finish_release(&mut self, inode: u32) {
+        if let Some((owner, blocks)) = self.pending_release.remove(&inode) {
+            self.space.free(owner, blocks.saturating_mul(BLOCK_SIZE));
+        }
+        self.owners.remove(&inode);
     }
 
     /// Persist prior successful operations; an uncertain barrier poisons this instance.
@@ -382,7 +491,26 @@ impl<D: Disk> FileBackend for RedoxBackend<D> {
         if !data.is_empty() && offset + data.len() as u64 > self.fs.header.size() {
             return Err(VfsError::NoSpace);
         }
-        self.tx(|tx| {
+        if data.is_empty() {
+            return self.tx(|tx| {
+                let node = tx.read_tree(ptr)?;
+                if node.data().is_dir() {
+                    return Err(Error::new(error::EISDIR));
+                }
+                if !node.data().is_file() {
+                    return Err(Error::new(error::ENOTDIR));
+                }
+                Ok(0)
+            });
+        }
+        // DG-3-4：按对象创建域在写入前预留最大块增长，完成后只结算实际增长。
+        let inode = ptr.id();
+        let owner = self.owner_of(inode);
+        let old_blocks = self.blocks_of(ptr)?;
+        let new_end = offset + data.len() as u64;
+        let bound = Self::block_bound(new_end).saturating_sub(old_blocks);
+        let charge = self.reserve_space(owner, bound.saturating_mul(BLOCK_SIZE))?;
+        let written = match self.tx(|tx| {
             let node = tx.read_tree(ptr)?;
             if node.data().is_dir() {
                 return Err(Error::new(error::EISDIR));
@@ -390,11 +518,18 @@ impl<D: Disk> FileBackend for RedoxBackend<D> {
             if !node.data().is_file() {
                 return Err(Error::new(error::ENOTDIR));
             }
-            if data.is_empty() {
-                return Ok(0);
-            }
             tx.write_node(ptr, offset, data, 0, 0)
-        })
+        }) {
+            Ok(count) => count,
+            Err(error) => {
+                self.drop_space(charge);
+                return Err(error);
+            }
+        };
+        let new_blocks = self.blocks_of(ptr)?;
+        let grown = new_blocks.saturating_sub(old_blocks);
+        self.settle_space(charge, grown.saturating_mul(BLOCK_SIZE))?;
+        Ok(written)
     }
 
     fn close(&mut self, object: FileObjectId) -> Result<(), VfsError> {
@@ -438,11 +573,40 @@ impl<D: Disk> FileBackend for RedoxBackend<D> {
             return Err(VfsError::NoSpace);
         }
         let ptr = pointer(object.object)?;
-        self.tx(|tx| {
+        let inode = ptr.id();
+        let owner = self.owner_of(inode);
+        let (old_size, old_blocks) = self.tx(|tx| {
+            let node = tx.read_tree(ptr)?;
+            if node.data().mode() & Node::MODE_TYPE != Node::MODE_FILE {
+                return Err(Error::new(error::EINVAL));
+            }
+            Ok((node.data().size(), node.data().blocks()))
+        })?;
+        let charge = if size > old_size {
+            let bound = Self::block_bound(size).saturating_sub(old_blocks);
+            self.reserve_space(owner, bound.saturating_mul(BLOCK_SIZE))?
+        } else {
+            SpaceCharge::inactive()
+        };
+        if let Err(error) = self.tx(|tx| {
             if tx.read_tree(ptr)?.data().mode() & Node::MODE_TYPE != Node::MODE_FILE {
                 return Err(Error::new(error::EINVAL));
             }
             tx.truncate_node(ptr, size, 0, 0)
-        })
+        }) {
+            self.drop_space(charge);
+            return Err(error);
+        }
+        let new_blocks = self.blocks_of(ptr)?;
+        if size >= old_size {
+            let grown = new_blocks.saturating_sub(old_blocks);
+            self.settle_space(charge, grown.saturating_mul(BLOCK_SIZE))?;
+        } else {
+            let shrunk = old_blocks.saturating_sub(new_blocks);
+            if shrunk != 0 {
+                self.space.free(owner, shrunk.saturating_mul(BLOCK_SIZE));
+            }
+        }
+        Ok(())
     }
 }

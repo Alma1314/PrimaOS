@@ -6881,10 +6881,11 @@ pub(crate) fn validate_shootdown(output: &str, smp: u8) -> Result<(), String> {
                 mut task_quota,
                 mut queue_quota,
                 mut table_quota,
+                mut cpu_quota,
                 mut ack_deadline,
             ) = (
                 None, None, None, None, None, None, None, None, None, None, None, None, None, None,
-                None,
+                None, None,
             );
             let mut passed = false;
             for field in rest.split(';') {
@@ -6916,6 +6917,7 @@ pub(crate) fn validate_shootdown(output: &str, smp: u8) -> Result<(), String> {
                     "task_quota" => task_quota = Some(parsed),
                     "queue_quota" => queue_quota = Some(parsed),
                     "table_quota" => table_quota = Some(parsed),
+                    "cpu_quota" => cpu_quota = Some(parsed),
                     "ack_deadline" => ack_deadline = Some(parsed),
                     _ => return Err(format!("unknown shootdown field: {key}")),
                 }
@@ -6940,6 +6942,7 @@ pub(crate) fn validate_shootdown(output: &str, smp: u8) -> Result<(), String> {
                 || task_quota != Some(1)
                 || queue_quota != Some(1)
                 || table_quota != Some(1)
+                || cpu_quota != Some(1)
                 || ack_deadline != Some(1)
             {
                 return Err("shootdown witness does not match the required counts".to_owned());

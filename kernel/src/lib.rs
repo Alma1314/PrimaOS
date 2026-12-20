@@ -32,6 +32,7 @@ pub mod namespace;
 #[cfg(feature = "gs-probe")]
 pub mod nmi_probe;
 pub mod preempt;
+pub mod quota;
 pub mod rights;
 pub mod sched;
 #[cfg(feature = "sched-percpu-probe")]
