@@ -9,7 +9,7 @@ updated: 2026-12-20
 
 # Specs 索引
 
-[Redox 资产复用与架构借鉴评估（提案）](2026-12-06-redox-engineering-adoption.md) · [FS-R3 / DRV-4 真实盘契约](2026-12-06-redoxfs-block-persistence.md)
+[Theseus 架构借鉴评估（提案）](2026-12-20-theseus-architecture-adoption.md) · [Redox 资产复用与架构借鉴评估（提案）](2026-12-06-redox-engineering-adoption.md) · [FS-R3 / DRV-4 真实盘契约](2026-12-06-redoxfs-block-persistence.md)
 
 本目录保存预期语义、接口与设计约束。先读各文档的 status、适用范围及后继修订；规格不表示实现完成。**当前阶段、退出条件与阻塞只查[阶段跟踪](../../../Prima%20OS%20实现阶段.md)**，实跑结果查[报告索引](../reports/README.md)。本页按问题路由，不重复维护实现进度、测试计数或待办快照。
 
@@ -39,6 +39,7 @@ updated: 2026-12-20
 
 | 日期 | 文档 |
 |---|---|
+| 2026-12-20 | [Theseus OS 架构借鉴评估（提案）](2026-12-20-theseus-architecture-adoption.md) |
 | 2026-12-20 | [7-B 非探针 SMP 运行配置与运行期并发契约](2026-12-20-stage7-7b-smp-runtime.md) |
 | 2026-12-19 | [阶段 7 子轨 7-A：双 personality profile、视图与隔离契约](2026-12-19-stage7-7a-dual-personality-profile.md) |
 | 2026-12-05 | [DG-7-2：IRQ 与 DMA 归属契约（DRV-0 平台）](2026-12-05-dg7-irq-dma-contract.md) |

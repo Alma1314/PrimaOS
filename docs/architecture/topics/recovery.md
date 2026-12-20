@@ -23,6 +23,7 @@ updated: 2026-12-20
 2. [DG-5 请求身份、WAL 与恢复协议](../../superpowers/specs/2026-12-04-dg5-recovery-protocol.md)：身份、实例代次、受理/副作用/结果窗口及 Unknown 出口。
 3. [Store WAL 段访问](../../superpowers/specs/2026-12-04-dg5-wal-segment-access.md)：当前布局、安全不变量与映射权限；结合下表的段扩容报告理解早期布局修订。
 4. [外部监督与重启顺序](../../superpowers/specs/2026-12-04-dg5-supervisor-restart.md) → [受管服务组 G1](../../superpowers/specs/2026-12-04-dg5-service-group.md)：持久段归属、旧组终止、重新授权和发布顺序。
+5. [Theseus 架构借鉴评估](../../superpowers/specs/2026-12-20-theseus-architecture-adoption.md)：服务清单与依赖图、状态归属账本、计划内热替换候选；仍为提案，不替代 DG-5 协议与现有证据。
 
 ## 实现与证据链
 

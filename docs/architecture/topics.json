@@ -267,6 +267,7 @@
       "外部帧向量"
     ],
     "sources": [
+"docs/superpowers/specs/2026-12-20-theseus-architecture-adoption.md",
       "docs/superpowers/reports/2026-12-04-dg3-remaining-quotas.md",
       "docs/superpowers/specs/2026-12-03-dg3-quota-audit.md",
       "COSIR 原语规范.md",
@@ -564,6 +565,7 @@
       "DRV-0"
     ],
     "sources": [
+"docs/superpowers/specs/2026-12-20-theseus-architecture-adoption.md",
       "docs/superpowers/specs/2026-12-06-redox-engineering-adoption.md",
       "docs/superpowers/specs/2026-10-31-stage7-scope-decisions.md",
       "Prima OS.md",
@@ -1250,6 +1252,7 @@
       "撤销"
     ],
     "sources": [
+"docs/superpowers/specs/2026-12-20-theseus-architecture-adoption.md",
       "docs/superpowers/plans/2026-12-01-design-gap-closure.md",
       "docs/superpowers/specs/2026-12-03-dg0-resource-lifecycle.md",
       "docs/superpowers/reports/2026-12-03-dg0-lock-order.md",
@@ -1299,6 +1302,7 @@
       "恢复"
     ],
     "sources": [
+"docs/superpowers/specs/2026-12-20-theseus-architecture-adoption.md",
       "docs/superpowers/plans/2026-12-01-design-gap-closure.md",
       "docs/superpowers/specs/2026-12-04-dg5-recovery-protocol.md",
       "docs/superpowers/specs/2026-12-04-dg5-wal-segment-access.md",

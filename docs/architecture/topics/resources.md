@@ -34,6 +34,7 @@ updated: 2026-12-20
 - 内存计量：分别读[映射页](../../superpowers/reports/2026-12-03-stab4d-mapped-pages.md)、[共享段物理帧](../../superpowers/reports/2026-12-03-stab4f-segment-frames.md)、[按根归属的页表帧](../../superpowers/reports/2026-12-04-dg3-page-table-frames.md)，不要把三个单位合并。
 - 消息和文件资源：[IPC 队列](../../superpowers/reports/2026-12-03-stab4e-ipc-queue-quota.md)、[能力空间 OFD 聚合首片](../../superpowers/reports/2026-12-04-dg3-session-ofd.md)，再读上表的 DG-3 后继/合并链。
 - 文件对象寿命与持久化读 [vfs](vfs.md)，服务请求与重启读 [recovery](recovery.md)，DMA 静默和设备计费依赖读 [devices](devices.md)。
+- 状态归属视角：[Theseus 架构借鉴评估](../../superpowers/specs/2026-12-20-theseus-architecture-adoption.md)建议在资源生命周期表之外补 state spill 账本；仍为提案，不替代 DG-0。
 
 ## 源码与测试定位
 

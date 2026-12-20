@@ -99,7 +99,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（439）
+## report（440）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -542,6 +542,7 @@
 | [7-A 双 personality 并存：真实白名单、单侧故障与额度耗尽隔离（QEMU/宿主）](../superpowers/reports/2026-12-19-7a-dual-personality-isolation-whitelist.md) | current | `docs/superpowers/reports/2026-12-19-7a-dual-personality-isolation-whitelist.md` |
 | [7-C 配额维度收口：CPU 时间、磁盘空间、块请求与网络带宽（QEMU/宿主/Lean）](../superpowers/reports/2026-12-20-7c-quota-completion.md) | current | `docs/superpowers/reports/2026-12-20-7c-quota-completion.md` |
 | [7-D 选择性撤销收口：死会话槽回收机证、重启规则与 Incarnation 模型](../superpowers/reports/2026-12-20-7d-revocation-completion.md) | current | `docs/superpowers/reports/2026-12-20-7d-revocation-completion.md` |
+| [7-B 非探针 SMP 运行镜像：2/4 vCPU 启动、并行 fork/exec、运行期 TLB 与扩展曲线](../superpowers/reports/2026-12-20-stage7-7b-smp-runtime.md) | current | `docs/superpowers/reports/2026-12-20-stage7-7b-smp-runtime.md` |
 
 ## spec（4）
 
@@ -552,7 +553,7 @@
 | [musl 静态移植：调用边界、fd 控制与可重放构建](../superpowers/specs/2026-10-24-musl-port-boundary-design.md) | current | `docs/superpowers/specs/2026-10-24-musl-port-boundary-design.md` |
 | [原生运行时与服务：握手和分片事务边界](../superpowers/specs/2026-10-24-native-runtime-service-design.md) | current | `docs/superpowers/specs/2026-10-24-native-runtime-service-design.md` |
 
-## specification（147）
+## specification（149）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -703,6 +704,8 @@
 | [阶段 7 子轨 7-A：双 personality profile、视图与隔离契约](../superpowers/specs/2026-12-19-stage7-7a-dual-personality-profile.md) | current | `docs/superpowers/specs/2026-12-19-stage7-7a-dual-personality-profile.md` |
 | [7-C：核心资源及 I/O 配额的全部维度口径（补充冻结）](../superpowers/specs/2026-12-20-7c-quota-full-dimensions.md) | current | `docs/superpowers/specs/2026-12-20-7c-quota-full-dimensions.md` |
 | [7-D：选择性撤销全部维度的完成点、结算与重启规则（补充冻结）](../superpowers/specs/2026-12-20-7d-selective-revocation-completion.md) | current | `docs/superpowers/specs/2026-12-20-7d-selective-revocation-completion.md` |
+| [7-B 非探针 SMP 运行配置与运行期并发契约](../superpowers/specs/2026-12-20-stage7-7b-smp-runtime.md) | current | `docs/superpowers/specs/2026-12-20-stage7-7b-smp-runtime.md` |
+| [Theseus OS 架构借鉴评估（提案）](../superpowers/specs/2026-12-20-theseus-architecture-adoption.md) | current | `docs/superpowers/specs/2026-12-20-theseus-architecture-adoption.md` |
 
 ## template（4）
 
