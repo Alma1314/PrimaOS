@@ -1161,6 +1161,9 @@ pub const SERVICE_SESSION_PROXY_ADD_TAG: u64 = 0x5F1B_0000_0000_0000;
 pub const SERVICE_SESSION_PROXY_CLOSE_TAG: u64 = 0x5F1C_0000_0000_0000;
 /// Proxy → store: select the proxy slot for following path operations.
 pub const SERVICE_SESSION_PROXY_SELECT_TAG: u64 = 0x5F1D_0000_0000_0000;
+/// 7-D：仅 `revoke-probe` 验收构建启用的 Store 会话表占用查询。
+/// 仅接受已认证会话的请求；回复低位依次携带 `(clients, owners, active_channels)`。
+pub const SERVICE_SESSION_DIAG_TAG: u64 = 0x5F1E_0000_0000_0000;
 
 /// ACK bits 8..15 carry the allocated proxy slot; low 8 bits remain the status.
 pub const SERVICE_SESSION_ACK_INDEX_SHIFT: u64 = 8;

@@ -1272,4 +1272,109 @@ int prima_async_probe_supervisor_handoff_fail(void) {
 }
 #endif
 
+#if defined(PRIMA_REVOKE_PROBE)
+/* 7-D: Store-side dead-session slot reclamation.
+ *
+ * The main Task keeps one authenticated direct session and asks the Store for
+ * the live session/channel occupancy via the test-only diag tag. Each round
+ * creates a worker Task that opens its own session, then exits without CLOSE
+ * (local mapping is abandoned, the Store is not told). The Store must retire
+ * the dead client, owner count and async channel on its next poll; otherwise
+ * the occupancy never returns to baseline and after nine rounds (> the 8
+ * sessions per Process budget) a new session would be refused. No idle
+ * unrelated session is touched. */
+struct prima_async_probe_revoke_counts {
+    unsigned clients;
+    unsigned owners;
+    unsigned active;
+};
+
+struct prima_async_probe_revoke_worker {
+    volatile int ready;
+    volatile int go;
+    int result;
+};
+
+static int prima_async_probe_revoke_diag(struct prima_async_probe_revoke_counts *counts) {
+    struct prima_session *session = prima_session_current();
+    if (!session || !session->store_cap || !session->store_cookie) return 1;
+    if (prima_raw(PRIMA_SYS_SEND, (long)(uint32_t)session->store_cookie,
+                  (long)session->store_cap, (long)PRIMA_SESSION_DIAG, 0, 0, 0) < 0)
+        return 2;
+    long reply = prima_session_receive(PRIMA_SESSION_DIAG);
+    if (reply < 0) return 3;
+    uint64_t value = (uint64_t)reply;
+    counts->clients = (unsigned)((value >> 16) & 0xff);
+    counts->owners = (unsigned)((value >> 24) & 0xff);
+    counts->active = (unsigned)((value >> 32) & 0xff);
+    return 0;
+}
+
+static void *prima_async_probe_revoke_thread(void *arg) {
+    struct prima_async_probe_revoke_worker *state = arg;
+    long opened = prima_async_open();
+    if (opened == 0) {
+        struct prima_session *session = prima_session_current();
+        __atomic_store_n(&state->ready, 1, __ATOMIC_RELEASE);
+        while (!__atomic_load_n(&state->go, __ATOMIC_ACQUIRE))
+            (void)prima_raw(PRIMA_SYS_YIELD, 0, 0, 0, 0, 0, 0);
+        /* Drop only the local mapping/cap; never send CLOSE to the Store. */
+        prima_async_abandon(session);
+        state->result = 0;
+    } else {
+        state->result = (int)(-opened);
+        __atomic_store_n(&state->ready, 1, __ATOMIC_RELEASE);
+    }
+    return 0;
+}
+
+int prima_async_probe_revoke(void) {
+    if (prima_async_open() < 0) return 1;
+    struct prima_async_probe_revoke_counts base;
+    if (prima_async_probe_revoke_diag(&base)) return 2;
+    if (base.clients < 1 || base.owners < 1 || base.active < 1) return 3;
+    /* Nine rounds exceed MAX_SESSIONS_PER_PROCESS (8) if slots are not reclaimed. */
+    for (int round = 0; round < 10; round++) {
+        struct prima_async_probe_revoke_worker state = {0, 0, 0};
+        pthread_t thread;
+        if (pthread_create(&thread, 0, prima_async_probe_revoke_thread, &state) != 0)
+            return 10 + round;
+        unsigned spin = 0;
+        while (!__atomic_load_n(&state.ready, __ATOMIC_ACQUIRE) && spin < 2000000) {
+            (void)prima_raw(PRIMA_SYS_YIELD, 0, 0, 0, 0, 0, 0);
+            spin++;
+        }
+        if (!__atomic_load_n(&state.ready, __ATOMIC_ACQUIRE)) {
+            __atomic_store_n(&state.go, 1, __ATOMIC_RELEASE);
+            (void)pthread_join(thread, 0);
+            return 20 + round;
+        }
+        if (state.result != 0) {
+            (void)pthread_join(thread, 0);
+            return 30 + round;
+        }
+        __atomic_store_n(&state.go, 1, __ATOMIC_RELEASE);
+        struct prima_async_probe_revoke_counts now;
+        int settled = 0;
+        for (int poll = 0; poll < 64; poll++) {
+            if (prima_async_probe_revoke_diag(&now)) {
+                (void)pthread_join(thread, 0);
+                return 40 + round;
+            }
+            if (now.clients == base.clients && now.owners == base.owners &&
+                now.active == base.active) {
+                settled = 1;
+                break;
+            }
+            for (unsigned yield = 0; yield < 8; yield++)
+                (void)prima_raw(PRIMA_SYS_YIELD, 0, 0, 0, 0, 0, 0);
+        }
+        (void)pthread_join(thread, 0);
+        if (!settled) return 60 + round;
+    }
+    if (prima_async_close_owned() < 0) return 80;
+    return 0;
+}
+#endif
+
 #endif

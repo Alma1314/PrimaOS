@@ -22,8 +22,11 @@ updated: 2026-12-20
 | PCI、DMA、驱动与存储 I/O | [设备与驱动](../../architecture/topics/devices.md)：平台冻结、解析模型与机器证据边界 |
 | 文档清理与导航维护 | [2026-11-27 合并压缩](2026-11-27-documentation-consolidation.md) → [2026-12-04 索引与主题整理](2026-12-04-documentation-routing-cleanup.md) |
 
-## 2026-12-20 7-C
+## 2026-12-20 7-D
 
+- [7-D 选择性撤销收口：死会话槽回收机证、重启规则与 Incarnation 模型](2026-12-20-7d-revocation-completion.md)
+
+## 2026-12-20 7-C
 - [7-C 配额维度收口：CPU 时间、磁盘空间、块请求与网络带宽（QEMU/宿主/Lean）](2026-12-20-7c-quota-completion.md)
 
 ## 2026-12-19 7-A

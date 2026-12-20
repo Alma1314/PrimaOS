@@ -49,3 +49,14 @@ updated: 2026-12-20
 上表指向报告记录，不是本页重新执行的测试。按资源确认 owner、共享计费单位、拒绝时点与释放完成点；局部耗尽和真正全局 fail-stop 分别验收。数值上限只在具体契约中维护。
 
 CPU 时间、磁盘/I/O/网络计量及审计可信导出不能从已存在的内存/句柄配额推导完成；共享能力空间聚合须连读 DG-3 合并链。2026-12-20 补充契约与报告已接入 CPU 周期时间、RedoxFS 已分配空间、块请求与网络默认配额，并登记单核 PIT 钩子、网络接收方向、无生产转移及设备耗尽 host 覆盖等限制；组织级复核未做，仍不勾选 7-C。Lean 覆盖范围以 [Lean 映照](../../../lean/README.md)为准，host、guest 探针和定理不能互相替代；本页不签署 7-C/7-D。
+
+
+2026-12-20 [7-D 选择性撤销收口](../../superpowers/reports/2026-12-20-7d-revocation-completion.md)
+补齐死会话槽回收的 Store 侧计数诊断（仅 `revoke-probe`）与 `test-revoke` 十轮 QEMU
+敏感探针，复跑 2/4 vCPU `test-shootdown`、`test-restart`、`test-crash-points` 与
+`test-storage`，新增 `Formal.Incarnation` 覆盖槽 generation/退休容器/Task 与会话
+cookie 不复活（12 定理）。DMA 完成点在本实现中为块服务自持固定 virtio-blk 队列的
+`Device::drop` reset 确认前保留缓冲；无 IOMMU/每域 DMA 授权映射（7-F/DRV-1）。会话
+证据覆盖 client/direct channel 槽回收，owner 槽耗尽仍为 host 范围；`ns_destroy` 活动
+cap 不收槽偏差保留；组织级独立复核未做，7-D 仍不勾选。契约见
+[7-D 冻结](../../superpowers/specs/2026-12-20-7d-selective-revocation-completion.md)。

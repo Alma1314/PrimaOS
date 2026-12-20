@@ -1726,6 +1726,22 @@ pub fn run<const KIND: u64>(
                     },
                 };
             }
+            #[cfg(feature = "revoke-probe")]
+            if message.payload >> 48 == prima_runtime::protocol::SERVICE_SESSION_DIAG_TAG >> 48 {
+                // 7-D 测试控制：在扫描之后报告会话表占用；仅验收构建可达。
+                let clients = sessions.clients.iter().flatten().count() as u64;
+                let owners = sessions.owners.iter().flatten().count() as u64;
+                let active = async_direct_channels
+                    .iter()
+                    .filter(|channel| channel.active)
+                    .count() as u64;
+                let payload = prima_runtime::protocol::SERVICE_SESSION_DIAG_TAG
+                    | (clients << 16)
+                    | (owners << 24)
+                    | (active << 32);
+                let _ = runtime.send(reply_peer, reply_send, payload, &[]);
+                continue;
+            }
             #[cfg(all(feature = "store-restart", not(feature = "disk-store")))]
             if message.payload >> 48 == prima_runtime::protocol::SERVICE_STORE_CRASH_POINT_TAG >> 48
             {

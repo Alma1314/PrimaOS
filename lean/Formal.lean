@@ -19,6 +19,7 @@ import Formal.Drop
 import Formal.Quota
 import Formal.QuotaPool
 import Formal.CpuQuota
+import Formal.Incarnation
 import Formal.RecoveryDedup
 import Formal.RecoveryUnknown
 import Formal.RecoveryWAL

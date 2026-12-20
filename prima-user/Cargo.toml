@@ -13,6 +13,8 @@ service-group = []
 service-supervisor = []
 # DG-5-4e：Store 进程重启与持久段重开（默认关闭，专用 test-restart 构建）。
 store-restart = []
+# 7-D：Store 死会话槽回收探针与诊断 tag（默认关闭，专用 test-revoke 构建）。
+revoke-probe = []
 # DG-5-4c：管理器重启后重建服务栈、重新发布稳定名字并允许幸存客户端重连（专用镜像）。
 manager-recovery = ["service-group", "service-supervisor", "store-restart"]
 # DG-7-1b：启动早期在真实 QEMU 内经授权端口能力枚举 PCI 总线（专用 test-pci 构建）。

@@ -2331,3 +2331,38 @@ elan run leanprover/lean4:v4.35.0 lake env lean Checks/CpuQuota.lean
 交错；`Formal.CpuQuota` 只表达两个用户域的预算与选择，不含内核域豁免、动态域表
 与多核并发 tick。磁盘空间/块请求/网络带宽由 `Quota`/`QuotaPool` 的通用计数形状
 部分覆盖，没有独立预算周期或生产字段细化。本切片不勾选 7-C 或替代组织级复核。
+
+
+## 2026-12-20 7-D Incarnation 生命周期与死会话校验模型
+
+[7-D 选择性撤销收口](../docs/superpowers/reports/2026-12-20-7d-revocation-completion.md)
+新增 [Formal/Incarnation.lean](Formal/Incarnation.lean) 与
+[Checks/Incarnation.lean](Checks/Incarnation.lean)：能力槽 `alloc`/`freeSlot` 的
+generation 递增与退休句柄拒绝、容器释放不改表、Task cookie `(generation, id)` 复用
+不复活旧 cookie、会话 client 表按完整 cookie 选择且旧 client 未清出前拒绝同一 id 的
+新 cookie、死亡清出后新 cookie 可注册而旧 cookie 不可选取。
+
+12 条定理（`Checks/Incarnation.lean` 审计无 `sorryAx`/`native`）：
+
+- 槽生命周期：`alloc_check`、`freed_handle_rejected`、`free_other_slot_preserved`、
+  `free_idempotent`、`free_then_alloc_no_revival`、`container_release_keeps_token`。
+- Task 代次：`spawn_valid`、`reused_task_id_rejects_old_cookie`、`valid_unique_generation`。
+- 会话选择：`register_rejects_new_cookie_while_old_present`、
+  `register_after_death_retires_old_cookie`、`select_client_requires_cookie`。
+
+复现：
+
+```sh
+cd lean
+elan run leanprover/lean4:v4.35.0 lake build Formal.Incarnation
+elan run leanprover/lean4:v4.35.0 lake env lean Checks/Incarnation.lean
+```
+
+公理依赖：`freed_handle_rejected`/`free_idempotent` 使用 `propext`、
+`Classical.choice`、`Quot.sound`；`free_then_alloc_no_revival` 与
+`register_after_death_retires_old_cookie` 使用 `propext`/`Quot.sound`；其余仅
+`propext`。`#eval` 锚覆盖槽复用后旧句柄拒绝、Task id 复用旧 cookie 失效、死亡清出
+前后会话选择。边界：模型不覆盖子树遍历（见 `Formal.Revoke`）、审计容量、owner 槽
+配额、Gate 请求、TLB/DMA 硬件确认或 Rust 逐步细化；整套 `lake build` 在本机仍受既有
+`RecoveryDedup`/`RecoveryWAL` 线程创建上限环境失败影响，未声称整套通过。本切片不
+勾选 7-D 或替代组织级复核。
