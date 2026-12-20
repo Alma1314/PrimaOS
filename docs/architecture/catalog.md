@@ -50,7 +50,7 @@
 |---|---|---|
 | [阶段 6 静态 ELF 白名单（D12 冻结）](../superpowers/compat/stage6-static-whitelist.md) | current | `docs/superpowers/compat/stage6-static-whitelist.md` |
 
-## plan（30）
+## plan（31）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -84,6 +84,7 @@
 | [用户态驱动补齐与磁盘网络闭环计划](../superpowers/plans/2026-12-01-user-drivers-roadmap.md) | current | `docs/superpowers/plans/2026-12-01-user-drivers-roadmap.md` |
 | [RedoxFS 稳定版全面替换 PVFS](../superpowers/plans/2026-12-05-redoxfs-full-replacement.md) | current | `docs/superpowers/plans/2026-12-05-redoxfs-full-replacement.md` |
 | [RedoxFS 真实盘闭环执行计划](../superpowers/plans/2026-12-06-redoxfs-block-persistence.md) | historical | `docs/superpowers/plans/2026-12-06-redoxfs-block-persistence.md` |
+| [Fuchsia 借鉴实施计划与 Zircon 兼容实验](../superpowers/plans/2026-12-20-fuchsia-adoption-roadmap.md) | current | `docs/superpowers/plans/2026-12-20-fuchsia-adoption-roadmap.md` |
 
 ## reference（9）
 
@@ -553,7 +554,7 @@
 | [musl 静态移植：调用边界、fd 控制与可重放构建](../superpowers/specs/2026-10-24-musl-port-boundary-design.md) | current | `docs/superpowers/specs/2026-10-24-musl-port-boundary-design.md` |
 | [原生运行时与服务：握手和分片事务边界](../superpowers/specs/2026-10-24-native-runtime-service-design.md) | current | `docs/superpowers/specs/2026-10-24-native-runtime-service-design.md` |
 
-## specification（149）
+## specification（150）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -704,6 +705,7 @@
 | [阶段 7 子轨 7-A：双 personality profile、视图与隔离契约](../superpowers/specs/2026-12-19-stage7-7a-dual-personality-profile.md) | current | `docs/superpowers/specs/2026-12-19-stage7-7a-dual-personality-profile.md` |
 | [7-C：核心资源及 I/O 配额的全部维度口径（补充冻结）](../superpowers/specs/2026-12-20-7c-quota-full-dimensions.md) | current | `docs/superpowers/specs/2026-12-20-7c-quota-full-dimensions.md` |
 | [7-D：选择性撤销全部维度的完成点、结算与重启规则（补充冻结）](../superpowers/specs/2026-12-20-7d-selective-revocation-completion.md) | current | `docs/superpowers/specs/2026-12-20-7d-selective-revocation-completion.md` |
+| [Fuchsia 架构借鉴与 Zircon LibOS 立项评估](../superpowers/specs/2026-12-20-fuchsia-architecture-adoption.md) | current | `docs/superpowers/specs/2026-12-20-fuchsia-architecture-adoption.md` |
 | [7-B 非探针 SMP 运行配置与运行期并发契约](../superpowers/specs/2026-12-20-stage7-7b-smp-runtime.md) | current | `docs/superpowers/specs/2026-12-20-stage7-7b-smp-runtime.md` |
 | [Theseus OS 架构借鉴评估（提案）](../superpowers/specs/2026-12-20-theseus-architecture-adoption.md) | current | `docs/superpowers/specs/2026-12-20-theseus-architecture-adoption.md` |
 

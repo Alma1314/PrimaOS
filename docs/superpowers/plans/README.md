@@ -4,10 +4,12 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-12-07
+updated: 2026-12-20
 ---
 
 # Plans 索引
+
+[Fuchsia 借鉴实施计划与 Zircon 兼容实验（提案）](2026-12-20-fuchsia-adoption-roadmap.md)
 
 [RedoxFS 真实盘闭环](2026-12-06-redoxfs-block-persistence.md)
 
