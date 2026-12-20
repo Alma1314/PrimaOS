@@ -1,8 +1,13 @@
 //! Independent BETA task's authenticated block service (disk-store configuration).
 use core::sync::atomic::{Ordering, fence};
+use prima_runtime::device::{BlockIoOutcome, IoQuotaLedger, IoQuotaLimits};
 use prima_runtime::{Capability, Message, Runtime, TaskId, X86_64Transport, device::block::*};
 
 type Rt = Runtime<X86_64Transport>;
+/// DG-3-4：块服务单线程；账本放静态区，避免把约 6 KiB 账本放到 4 页服务栈上。
+static BLOCK_QUOTA: spinning_top::Spinlock<Option<IoQuotaLedger>> =
+    spinning_top::Spinlock::new(None);
+
 pub struct Server {
     manager: u64,
     client: u64,
@@ -11,6 +16,8 @@ pub struct Server {
     sequence: u32,
     device: Option<Device>,
     failed: bool,
+    /// DG-3-4：是否启用按认证客户端域的在途块请求配额。
+    quota: bool,
 }
 impl Server {
     pub const fn new(manager: u64) -> Self {
@@ -22,7 +29,32 @@ impl Server {
             sequence: 0,
             device: None,
             failed: false,
+            quota: false,
         }
+    }
+
+    /// DG-3-4：在块服务提交点启用域配额（默认构造不变）。
+    pub fn with_io_quota(mut self, limits: IoQuotaLimits) -> Self {
+        *BLOCK_QUOTA.lock() = Some(IoQuotaLedger::new(limits));
+        self.quota = true;
+        self
+    }
+
+    /// 当前是否启用块请求配额（宿主/探针检查）。
+    pub fn quota_enabled(&self) -> bool {
+        self.quota
+    }
+
+    fn quota_error_reply(&mut self, rt: &Rt, seq: u32, ctl: u64) -> bool {
+        #[cfg(feature = "disk-test")]
+        crate::disk_witness::diagnostic(42);
+        let _ = rt.write_user_u32(ctl + 20, 1);
+        fence(Ordering::Release);
+        let _ = rt.write_user_u32(ctl + 16, seq);
+        if let Some(reply) = self.reply {
+            let _ = rt.yield_to(reply);
+        }
+        true
     }
 
     pub fn handle(&mut self, rt: &Rt, manager: TaskId, message: Message) -> bool {
@@ -66,6 +98,23 @@ impl Server {
         self.sequence = seq;
         fence(Ordering::Acquire);
         let ctl = SERVER_VA + CONTROL;
+        // DG-3-4：在读取设备/提交队列前按受理快照（客户端域）预留本次块请求。
+        let op_hint = rt.read_user_u32(ctl + 4).unwrap_or(0);
+        let request_bytes = match op_hint {
+            READ | WRITE => BLOCK_BYTES as u64 + 16,
+            _ => 16,
+        };
+        let lease = if self.quota {
+            match BLOCK_QUOTA.lock().as_mut() {
+                Some(quota) => match quota.admit_block(self.client, request_bytes) {
+                    Ok(lease) => Some(lease),
+                    Err(_) => return self.quota_error_reply(rt, seq, ctl),
+                },
+                None => None,
+            }
+        } else {
+            None
+        };
         let result = (|| {
             if rt.read_user_u32(ctl)? != seq {
                 return Err(prima_runtime::Error::InvalidInput);
@@ -106,6 +155,21 @@ impl Server {
             #[cfg(feature = "disk-test")]
             crate::disk_witness::diagnostic(41);
             self.failed = true;
+        }
+        if let Some(lease) = lease
+            && let Some(quota) = BLOCK_QUOTA.lock().as_mut()
+        {
+            let actual = if matches!(op_hint, READ | WRITE) && result.is_ok() {
+                BLOCK_BYTES as u64
+            } else {
+                0
+            };
+            let outcome = if result.is_ok() {
+                BlockIoOutcome::Completed(actual)
+            } else {
+                BlockIoOutcome::Failed
+            };
+            let _ = quota.settle_block(lease, outcome);
         }
         let _ = rt.write_user_u32(ctl + 20, u32::from(result.is_err()));
         fence(Ordering::Release);

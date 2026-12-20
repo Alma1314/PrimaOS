@@ -311,8 +311,7 @@ fn run() -> Result<(), String> {
             require_no_args(&rest)?;
             if !cfg!(feature = "smp-stress") {
                 return Err(
-                    "test-smp-stress requires --features smp-stress at cargo build time"
-                        .to_owned(),
+                    "test-smp-stress requires --features smp-stress at cargo build time".to_owned(),
                 );
             }
             let images = build_and_report()?;
@@ -395,6 +394,16 @@ fn run() -> Result<(), String> {
         "test-async" => {
             require_no_args(&rest)?;
             test_async_slice()
+        }
+        // 7-D：Store 死会话槽回收（专用 revoke-probe 验收镜像）。
+        "test-revoke" => {
+            require_no_args(&rest)?;
+            if !cfg!(feature = "revoke-probe") {
+                return Err(
+                    "test-revoke requires --features revoke-probe at cargo build time".to_owned(),
+                );
+            }
+            test_revoke_slice()
         }
         // DG-5-4b-3d：受管组管理器接入的机器见证。建组或任一服务 join 失败都会
         // 阻止端点创建，V5 恢复矩阵不可能通过；默认镜像不启用该 feature。
@@ -764,6 +773,45 @@ fn test_process_slice(case: Option<&str>) -> Result<(), String> {
 /// P3-3：v2 直连会话正反例矩阵；Prima-only，故断言 case 行而不是 Linux 差分。
 fn test_async_slice() -> Result<(), String> {
     async_slice(false)
+}
+
+/// 7-D：Store 死会话槽回收。每一轮让一个独立 Task 打开自己的直连会话后
+/// 不发送 CLOSE 直接退出；Store 的死亡扫描必须把 client/owner/async channel
+/// 归还并允许超过每 Process 上限（8）的下一轮重新注册。
+fn test_revoke_slice() -> Result<(), String> {
+    let images = image::build_images_for_revoke()?;
+    let expected = "S9REVOKE|case=session_slots;status=0";
+    let done = "S9REVOKEDONE|fail=0";
+    let mut baseline: Option<Vec<String>> = None;
+    for run in 1..=2 {
+        let output = qemu::run_bios_probe_capture(&images.bios)
+            .map_err(|error| format!("7-D revoke run {run} failed: {error}"))?;
+        if !output.contains(expected) || !output.contains(done) {
+            return Err(format!(
+                "7-D revoke run {run} missing witness {expected:?}/{done:?};\n{output}"
+            ));
+        }
+        if output.contains("S6PANIC|") || output.contains("|event=panic|") {
+            return Err(format!("7-D revoke run {run} panicked;\n{output}"));
+        }
+        let cases: Vec<String> = output
+            .lines()
+            .filter(|line| line.trim_start().starts_with("S9REVOKE"))
+            .map(str::to_owned)
+            .collect();
+        if let Some(previous) = &baseline {
+            if previous != &cases {
+                return Err(format!(
+                    "7-D revoke case stream differs across runs: {previous:?} vs {cases:?}"
+                ));
+            }
+        } else {
+            baseline = Some(cases);
+        }
+        println!("PASS qemu bios REVOKE run={run}");
+    }
+    println!("PASS 7DREVOKE cases=1 runs=2");
+    Ok(())
 }
 
 /// DG-5-4e：同一矩阵附加 Store 进程重启/重连用例（`store-restart` feature 镜像）。
@@ -2191,7 +2239,7 @@ fn require_no_args(args: &[String]) -> Result<(), String> {
 }
 
 fn usage() -> String {
-    "usage: cargo xtask <build|run|test|test-domains|test-smp|test-smp-ap|test-gs|test-gs3|test-ipi|test-tlb|test-entry|test-sched|test-winpe|test-vfs|test-process|test-async|test-pci|run-storage|test-storage|test-rust|test-tty|test-net|test-musl|compat|linux-trace|lint|tcb>\n\
+    "usage: cargo xtask <build|run|test|test-domains|test-smp|test-smp-ap|test-gs|test-gs3|test-ipi|test-tlb|test-entry|test-sched|test-winpe|test-vfs|test-process|test-async|test-revoke|test-pci|run-storage|test-storage|test-rust|test-tty|test-net|test-musl|compat|linux-trace|lint|tcb>\n\
      \x20      cargo run -p xtask --features smp-probe -- test-smp\n\
      \x20      cargo run -p xtask --features smp-ap -- test-smp-ap\n\
      \x20      cargo run -p xtask --features gs-probe -- test-gs\n\
@@ -2204,6 +2252,7 @@ fn usage() -> String {
      \x20      PRIMA_WINPE_PROBE=1 cargo run -p xtask --features windows-pe-probe -- test-winpe\n\
      \x20      cargo xtask test-vfs [V1|V2|V3]\n\
      \x20      cargo xtask test-async\n\
+     \x20      cargo run -p xtask --features revoke-probe -- test-revoke\n\
      \x20      cargo run -p xtask --features service-group -- test-group\n\
      \x20      cargo run -p xtask --features store-restart -- test-crash-points\n\
      \x20      cargo run -p xtask --features service-supervisor -- test-supervisor\n\

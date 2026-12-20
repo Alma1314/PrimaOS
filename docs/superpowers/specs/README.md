@@ -15,6 +15,13 @@ updated: 2026-12-20
 
 按任务进入：[资源生命周期、配额与撤销](../../architecture/topics/resources.md) · [组件恢复与监督](../../architecture/topics/recovery.md) · [设备与驱动](../../architecture/topics/devices.md) · [全部主题](../../architecture/topics/README.md)。新增文档同步本页、主题路由并运行文档校验；规则见[维护手册](../../architecture/documentation-maintenance.md)，总入口见[文档中心](../../README.md)。
 
+## 2026-12-20 7-C 配额
+
+| 日期 | 文档 |
+|---|---|
+| 2026-12-20 | [7-C 核心资源及 I/O 配额全部维度补充冻结](2026-12-20-7c-quota-full-dimensions.md) |
+| 2026-12-20 | [7-D 选择性撤销全部维度完成点、结算与重启规则](2026-12-20-7d-selective-revocation-completion.md) |
+
 ## 2026-12-05 并行批次
 
 | 日期 | 文档 |

@@ -12,10 +12,6 @@
 
 #![cfg_attr(not(test), no_std)]
 #![deny(unsafe_op_in_unsafe_fn)]
-// 入口 handler（`breakpoint_handler`）用 `extern "x86-interrupt"` ABI；该 feature 只在本
-// 框架层打开，上层内核因此不再需要它。
-#![feature(abi_x86_interrupt)]
-
 pub mod align;
 pub mod arch;
 pub mod entry;

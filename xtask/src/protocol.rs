@@ -6881,10 +6881,11 @@ pub(crate) fn validate_shootdown(output: &str, smp: u8) -> Result<(), String> {
                 mut task_quota,
                 mut queue_quota,
                 mut table_quota,
+                mut cpu_quota,
                 mut ack_deadline,
             ) = (
                 None, None, None, None, None, None, None, None, None, None, None, None, None, None,
-                None,
+                None, None,
             );
             let mut passed = false;
             for field in rest.split(';') {
@@ -6916,6 +6917,7 @@ pub(crate) fn validate_shootdown(output: &str, smp: u8) -> Result<(), String> {
                     "task_quota" => task_quota = Some(parsed),
                     "queue_quota" => queue_quota = Some(parsed),
                     "table_quota" => table_quota = Some(parsed),
+                    "cpu_quota" => cpu_quota = Some(parsed),
                     "ack_deadline" => ack_deadline = Some(parsed),
                     _ => return Err(format!("unknown shootdown field: {key}")),
                 }
@@ -6940,6 +6942,7 @@ pub(crate) fn validate_shootdown(output: &str, smp: u8) -> Result<(), String> {
                 || task_quota != Some(1)
                 || queue_quota != Some(1)
                 || table_quota != Some(1)
+                || cpu_quota != Some(1)
                 || ack_deadline != Some(1)
             {
                 return Err("shootdown witness does not match the required counts".to_owned());
@@ -7813,9 +7816,13 @@ pub(crate) fn smp_runtime_summary(output: &str, smp: u8) -> Result<String, Strin
         || records[3] != "SMP|PASS"
         || !records[4].starts_with("SMP|runtime=")
     {
-        return Err("smp-runtime requires begin, discovery, AP, PASS and one runtime line".to_owned());
+        return Err(
+            "smp-runtime requires begin, discovery, AP, PASS and one runtime line".to_owned(),
+        );
     }
-    let discovery = records[1].strip_prefix("SMP|").ok_or("malformed discovery")?;
+    let discovery = records[1]
+        .strip_prefix("SMP|")
+        .ok_or("malformed discovery")?;
     let mut cpus = None;
     let mut online = None;
     let mut bsp_apic = None;
@@ -7905,7 +7912,9 @@ pub(crate) fn smp_runtime_summary(output: &str, smp: u8) -> Result<String, Strin
     for (cpu, count) in resumes.iter().enumerate().take(smp as usize) {
         let count = count.ok_or_else(|| format!("missing per-CPU resume count r{cpu}"))?;
         if count == 0 {
-            return Err(format!("CPU{cpu} never resumed a user task under -smp {smp}"));
+            return Err(format!(
+                "CPU{cpu} never resumed a user task under -smp {smp}"
+            ));
         }
         counts.push(count as u32);
     }
@@ -8041,7 +8050,8 @@ pub(crate) fn smp_curve_cycles(output: &str, smp: u8) -> Result<u64, String> {
     if cycles == 0 {
         return Err("smp curve cycles must be non-zero".to_owned());
     }
-    if !smps[0].contains("ok=1") || !smps[0].contains("workers=4") || !smps[0].contains("rounds=4") {
+    if !smps[0].contains("ok=1") || !smps[0].contains("workers=4") || !smps[0].contains("rounds=4")
+    {
         return Err("smp curve SMPS witness incomplete".to_owned());
     }
     Ok(cycles)
@@ -8066,7 +8076,10 @@ mod smp_runtime_tests {
             VALID.replace("aps=1", "aps=0"),
             VALID.replace("SMP|PASS", "SMP|FAIL"),
             VALID.replace("r0=5", "r0=0"),
-            VALID.replace("shootdowns=3;targets=4;confirmed=3", "shootdowns=0;targets=0;confirmed=0"),
+            VALID.replace(
+                "shootdowns=3;targets=4;confirmed=3",
+                "shootdowns=0;targets=0;confirmed=0",
+            ),
             VALID.replace("confirmed=3", "confirmed=2"),
             format!("{VALID}SMP|runtime=cpus=2;online=3;r0=1;r1=1;r2=0;r3=0\n"),
         ] {
@@ -8076,7 +8089,7 @@ mod smp_runtime_tests {
 
     #[test]
     fn smp_stress_requires_witness_and_kernel_counters() {
-        let stress = "SMP|begin\nSMP|rsdp=2;xsdt=1;cpus=2;bsp_apic=0;bsp_index=0;lapic=0xfee00000;lapic_id=0;x2apic=0;online=1\nSMP|aps=1;online=2;percpu=1;tss=distinct\nSMP|PASS\nSMP|runtime=cpus=2;online=3;r0=5;r1=2;r2=0;r3=0;shootdowns=3;targets=4;confirmed=3;activations=0;retired=1;forks=16;execs=16;wakes=2\nSMPS|workers=4;rounds=4;ok=1;cycles=12345\n".to_owned();
+        let stress = "boot|event=boot_complete|status=ok\nSMP|begin\nSMP|rsdp=2;xsdt=1;cpus=2;bsp_apic=0;bsp_index=0;lapic=0xfee00000;lapic_id=0;x2apic=0;online=1\nSMP|aps=1;online=2;percpu=1;tss=distinct\nSMP|PASS\nSMP|runtime=cpus=2;online=3;r0=5;r1=2;r2=0;r3=0;shootdowns=3;targets=4;confirmed=3;activations=0;retired=1;forks=16;execs=16;wakes=2\nSMPS|workers=4;rounds=4;ok=1;cycles=12345\n".to_owned();
         assert!(validate_smp_stress(&stress, 2).is_ok());
         for bad in [
             stress.replace("SMPS|workers=4;rounds=4;ok=1;cycles=12345\n", ""),

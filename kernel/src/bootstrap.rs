@@ -21699,5 +21699,8 @@ mod quota_mapping_tests {
         assert_eq!(MAX_AUDIT_EVENTS, 16384);
         assert_eq!(AUDIT_KERNEL_RESERVE, 1024);
         assert_eq!(AUDIT_DOMAIN_LIMIT, 14336);
+        // DG-3-4 / 7-C：CPU 时间配额周期/预算与 `Formal.CpuQuota` 的冻结常量。
+        assert_eq!(crate::quota::CPU_PERIOD_NS, 100_000_000);
+        assert_eq!(crate::quota::CPU_BUDGET_NS, 50_000_000);
     }
 }

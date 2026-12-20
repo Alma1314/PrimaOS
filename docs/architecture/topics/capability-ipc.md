@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-10-24
+updated: 2026-12-20
 ---
 
 # Capability、句柄、Task 与 IPC
@@ -88,3 +88,17 @@ updated: 2026-10-24
 2026-11-25 [§13.1/W13 审计日志核心最小模型](../../superpowers/reports/2026-11-25-lean-audit.md)在 [Formal.Audit](../../../lean/Formal/Audit.lean) 中建模信封、追加式日志、严格递增 EventId、Capability 位置历史、created_at 与受审计 move/drop/mint；[公理审计](../../../lean/Checks/Audit.lean)仅 `propext`/`Quot.sound`。载荷完整性与 audit 父链查询不覆盖。
 
 2026-11-25 [§13.2 audit 查询最小模型](../../superpowers/reports/2026-11-25-lean-audit-query.md)在 [Formal.AuditQuery](../../../lean/Formal/AuditQuery.lean) 中建模 parent 链、created_at 列表、位置历史、对象事件与 InvalidCap/NotHeld 错误语义；[公理审计](../../../lean/Checks/AuditQuery.lean)仅 `propext`/`Quot.sound`。`WellFormed` 下燃料完备性已证；完整载荷不覆盖。
+
+
+2026-12-20 [7-D 选择性撤销收口](../../superpowers/reports/2026-12-20-7d-revocation-completion.md)
+在 Store 仅 `revoke-probe` 构建中加入会话占用诊断 tag 与 `test-revoke` 十轮 QEMU 探针：
+独立 Task 打开会话后不发送 `CLOSE` 退出，死亡扫描必须回收 client、owner 计数与直接异步
+通道段并允许超过每 Process 8 条预算的后续注册；临时移除 client 退休循环的敏感实验
+返回 `status=60`/`fail=1`，恢复后两轮通过。新增 `Formal.Incarnation` 12 条定理覆盖
+能力槽 generation 递增、退休容器句柄不授权、同 Task id 新代次拒绝旧 cookie、会话选择
+要求完整 cookie 及死亡清出前拒绝新 cookie/清出后旧 cookie 不可选取；公理审计无
+`sorryAx`/`native`。补充契约见
+[7-D 选择性撤销冻结](../../superpowers/specs/2026-12-20-7d-selective-revocation-completion.md)。
+仍不新增用户可调 `cap_revoke`；owner 槽耗尽仅 host 覆盖、无多 CPU 同时撤销压力、
+DMA 仅服务自持固定队列且无 IOMMU/每域映射、`ns_destroy` 活动 cap 不收槽偏差保留；
+7-D 组织级独立复核未完成，勾选保持 `[ ]`。

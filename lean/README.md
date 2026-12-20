@@ -2299,3 +2299,70 @@ elan run leanprover/lean4:v4.35.0 lake env lean -j 1 \
 `Nat` 加 `min(max)` 表达（当 `max_delay ≤ u32::MAX` 时与 host 饱和乘法一致），
 不建模机器字回绕。真实监督 Task 启动、段所有权迁移、崩溃注入与恢复仍按 7-G 的
 其他证据链解释；本片不关闭 DG-5、不勾选 7-G。
+
+## 2026-12-20 7-C CPU 时间配额与磁盘/块/网络账本边界
+
+[7-C 全部维度收口](../docs/superpowers/reports/2026-12-20-7c-quota-completion.md)
+新增 `Formal.CpuQuota`（[Formal/CpuQuota.lean](Formal/CpuQuota.lean)）：两个用户域
+共享周期与每域预算，`chargeA/chargeB` 计费并累计实际时间；`throttledA/B` 为
+`budget < used`；`refill` 清零周期用量；`pick` 在未节流域间选择候选。
+
+17 条定理（`Checks/CpuQuota.lean` 公理审计全部通过，无 `sorryAx`）：
+
+- 边界与计费：`chargeA_within_not_throttled`、`chargeA_over_throttled`、
+  `chargeA_accounting`、`throttle_monotone`、`non_throttled_within_budget`。
+- 跨域隔离：`chargeA_leaves_B`、`chargeA_preserves_B_throttle`、
+  `chargeA_preserves_B_budget`、`throttled_A_other_domain_runs`、
+  `both_throttled_no_candidate`、`pick_prefers_unthrottled_A`。
+- 补给：`refill_clears_usage`、`refill_preserves_budget_and_charges`、
+  `refill_wellformed`、`refill_not_throttled`、`throttled_A_refill_recovers`。
+- 零态：`empty_wellformed`。
+
+复现：
+
+```sh
+cd lean
+elan run leanprover/lean4:v4.35.0 lake env lean Formal/CpuQuota.lean
+elan run leanprover/lean4:v4.35.0 lake env lean Checks/CpuQuota.lean
+```
+
+映照边界：生产 `kernel/src/quota.rs` 的静态账本、TSC→ns 换算、`task_domain`
+归属、周期 epoch 补给和调度器过滤实现同一状态机，但本模型未做逐步细化/并发
+交错；`Formal.CpuQuota` 只表达两个用户域的预算与选择，不含内核域豁免、动态域表
+与多核并发 tick。磁盘空间/块请求/网络带宽由 `Quota`/`QuotaPool` 的通用计数形状
+部分覆盖，没有独立预算周期或生产字段细化。本切片不勾选 7-C 或替代组织级复核。
+
+
+## 2026-12-20 7-D Incarnation 生命周期与死会话校验模型
+
+[7-D 选择性撤销收口](../docs/superpowers/reports/2026-12-20-7d-revocation-completion.md)
+新增 [Formal/Incarnation.lean](Formal/Incarnation.lean) 与
+[Checks/Incarnation.lean](Checks/Incarnation.lean)：能力槽 `alloc`/`freeSlot` 的
+generation 递增与退休句柄拒绝、容器释放不改表、Task cookie `(generation, id)` 复用
+不复活旧 cookie、会话 client 表按完整 cookie 选择且旧 client 未清出前拒绝同一 id 的
+新 cookie、死亡清出后新 cookie 可注册而旧 cookie 不可选取。
+
+12 条定理（`Checks/Incarnation.lean` 审计无 `sorryAx`/`native`）：
+
+- 槽生命周期：`alloc_check`、`freed_handle_rejected`、`free_other_slot_preserved`、
+  `free_idempotent`、`free_then_alloc_no_revival`、`container_release_keeps_token`。
+- Task 代次：`spawn_valid`、`reused_task_id_rejects_old_cookie`、`valid_unique_generation`。
+- 会话选择：`register_rejects_new_cookie_while_old_present`、
+  `register_after_death_retires_old_cookie`、`select_client_requires_cookie`。
+
+复现：
+
+```sh
+cd lean
+elan run leanprover/lean4:v4.35.0 lake build Formal.Incarnation
+elan run leanprover/lean4:v4.35.0 lake env lean Checks/Incarnation.lean
+```
+
+公理依赖：`freed_handle_rejected`/`free_idempotent` 使用 `propext`、
+`Classical.choice`、`Quot.sound`；`free_then_alloc_no_revival` 与
+`register_after_death_retires_old_cookie` 使用 `propext`/`Quot.sound`；其余仅
+`propext`。`#eval` 锚覆盖槽复用后旧句柄拒绝、Task id 复用旧 cookie 失效、死亡清出
+前后会话选择。边界：模型不覆盖子树遍历（见 `Formal.Revoke`）、审计容量、owner 槽
+配额、Gate 请求、TLB/DMA 硬件确认或 Rust 逐步细化；整套 `lake build` 在本机仍受既有
+`RecoveryDedup`/`RecoveryWAL` 线程创建上限环境失败影响，未声称整套通过。本切片不
+勾选 7-D 或替代组织级复核。

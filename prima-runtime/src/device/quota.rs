@@ -912,3 +912,410 @@ impl IoQuotaLedger {
         }
     }
 }
+
+/// 磁盘**已分配**空间的配额维度（DG-3-4）：按域记账对象占用的物理块字节。
+///
+/// 与 [`IoQuotaLedger`] 的 `DiskBytes`（在途设备 I/O 字节）不同：本维度统计
+/// 文件系统已提交分配（RedoxFS `Node::blocks() × BLOCK_SIZE`），创建/扩展前预留，
+/// 提交后只结算实际块，删除或截断回收后退费。归属在对象创建时快照到创建域，
+/// 之后其它域读写同一对象仍记原所有者；共享块不重复计费。
+pub const MAX_SPACE_DOMAINS: usize = 16;
+/// 同时在途的空间预留上限（模型/服务容量）。
+pub const MAX_SPACE_RESERVATIONS: usize = 64;
+
+/// 磁盘空间每域/全局上限（字节，建议为块字节整数倍）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SpaceQuotaLimits {
+    /// 用户域（id ≥ 1）每域可占用的已分配字节；内核域 0 不受此限。
+    pub per_domain: u64,
+    /// 所有域合计的已分配字节上限。
+    pub global: u64,
+}
+
+impl SpaceQuotaLimits {
+    /// 构造一组上限。
+    pub const fn new(per_domain: u64, global: u64) -> Self {
+        Self { per_domain, global }
+    }
+}
+
+/// 空间配额错误。局部/全局与其它配额维度保持同一区分。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpaceQuotaError {
+    /// 该域剩余空间不足，全局仍有余量。
+    DomainExhausted { domain: u64, requested: u64 },
+    /// 全局剩余空间不足；账本不锁存，后续释放后可继续。
+    GlobalExhausted { requested: u64 },
+    /// 域槽用尽（固定数组容量）。
+    DomainTableFull,
+    /// 预留槽用尽。
+    ReservationTableFull,
+    /// 预留不存在或已结算/释放。
+    UnknownReservation { id: u64 },
+    /// 结算量超过预留；账目不变。
+    InvalidActual,
+    /// 零字节预留不接受。
+    Empty,
+}
+
+/// 空间配额预留回执。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SpaceCharge {
+    active: bool,
+    id: u64,
+    domain: u64,
+    reserved: u64,
+}
+
+impl SpaceCharge {
+    /// 非活动的占位回执（禁用配额或零字节操作）。
+    pub const fn inactive() -> Self {
+        Self {
+            active: false,
+            id: 0,
+            domain: 0,
+            reserved: 0,
+        }
+    }
+    /// 是否实际占用预留（未启用配额时为假）。
+    pub const fn is_active(self) -> bool {
+        self.active
+    }
+    /// 预留编号。
+    pub const fn id(self) -> u64 {
+        self.id
+    }
+    /// 归属域快照。
+    pub const fn domain(self) -> u64 {
+        self.domain
+    }
+    /// 预留字节数。
+    pub const fn reserved(self) -> u64 {
+        self.reserved
+    }
+}
+
+/// 单域已分配空间用量与累计统计。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SpaceUsage {
+    /// 已提交的分配字节（含对象元数据块）。
+    pub committed: u64,
+    /// 正在预留（尚未提交）的字节。
+    pub reserved: u64,
+    /// 提交成功的分配字节累计。
+    pub allocated_bytes: u64,
+    /// 回收的分配字节累计。
+    pub freed_bytes: u64,
+    /// 预留失败/取消次数（含异常退出回收）。
+    pub abandoned_reservations: u64,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct SpaceDomain {
+    id: u64,
+    usage: SpaceUsage,
+}
+
+impl SpaceDomain {
+    const EMPTY: Self = Self {
+        id: 0,
+        usage: SpaceUsage {
+            committed: 0,
+            reserved: 0,
+            allocated_bytes: 0,
+            freed_bytes: 0,
+            abandoned_reservations: 0,
+        },
+    };
+}
+
+/// 按域记账的磁盘已分配空间配额（用于 RedoxFS/Store 数据面）。
+#[derive(Clone, Copy, Debug)]
+pub struct SpaceQuota {
+    enabled: bool,
+    limits: SpaceQuotaLimits,
+    domains: [SpaceDomain; MAX_SPACE_DOMAINS],
+    domain_count: usize,
+    global_committed: u64,
+    global_reserved: u64,
+    reservations: [Option<SpaceCharge>; MAX_SPACE_RESERVATIONS],
+    next_id: u64,
+}
+
+impl SpaceQuota {
+    /// 禁用配额：所有操作成功且不记账（默认/宿主模型的既有行为）。
+    pub const fn disabled() -> Self {
+        Self {
+            enabled: false,
+            limits: SpaceQuotaLimits::new(0, 0),
+            domains: [SpaceDomain::EMPTY; MAX_SPACE_DOMAINS],
+            domain_count: 0,
+            global_committed: 0,
+            global_reserved: 0,
+            reservations: [None; MAX_SPACE_RESERVATIONS],
+            next_id: 1,
+        }
+    }
+
+    /// 启用配额并指定上线。
+    pub const fn with_limits(limits: SpaceQuotaLimits) -> Self {
+        Self {
+            enabled: true,
+            limits,
+            ..Self::disabled()
+        }
+    }
+
+    /// 是否启用。
+    pub const fn is_enabled(&self) -> bool {
+        self.enabled
+    }
+
+    /// 当前上限。
+    pub const fn limits(&self) -> SpaceQuotaLimits {
+        self.limits
+    }
+
+    /// 全局已提交/预留字节。
+    pub const fn global_usage(&self) -> (u64, u64) {
+        (self.global_committed, self.global_reserved)
+    }
+
+    /// 某域用量；未登记返回 `None`。
+    pub fn usage(&self, domain: u64) -> Option<SpaceUsage> {
+        self.find_domain(domain)
+            .map(|index| self.domains[index].usage)
+    }
+
+    /// 当前在途预留数。
+    pub fn active_reservations(&self) -> usize {
+        self.reservations.iter().flatten().count()
+    }
+
+    /// 为 `domain` 的即将分配预留 `bytes`。先全局后每域；失败不改变账目。
+    ///
+    /// 内核域（0）跳过每域上限但仍占全局额度；未启用时返回非活动回执。
+    pub fn reserve(&mut self, domain: u64, bytes: u64) -> Result<SpaceCharge, SpaceQuotaError> {
+        let inactive = SpaceCharge {
+            active: false,
+            id: 0,
+            domain,
+            reserved: 0,
+        };
+        if !self.enabled {
+            return Ok(inactive);
+        }
+        if bytes == 0 {
+            return Err(SpaceQuotaError::Empty);
+        }
+        let global_used = self
+            .global_committed
+            .checked_add(self.global_reserved)
+            .ok_or(SpaceQuotaError::GlobalExhausted { requested: bytes })?;
+        let global_next = global_used
+            .checked_add(bytes)
+            .ok_or(SpaceQuotaError::GlobalExhausted { requested: bytes })?;
+        if global_next > self.limits.global {
+            return Err(SpaceQuotaError::GlobalExhausted { requested: bytes });
+        }
+        let (index, fresh) = match self.find_domain(domain) {
+            Some(index) => (index, false),
+            None if self.domain_count < MAX_SPACE_DOMAINS => (self.domain_count, true),
+            None => match self.idle_domain() {
+                Some(index) => (index, true),
+                None => return Err(SpaceQuotaError::DomainTableFull),
+            },
+        };
+        if domain != KERNEL_DOMAIN {
+            let usage = self.domains[index].usage;
+            let used = usage.committed.checked_add(usage.reserved).ok_or(
+                SpaceQuotaError::DomainExhausted {
+                    domain,
+                    requested: bytes,
+                },
+            )?;
+            let next = used
+                .checked_add(bytes)
+                .ok_or(SpaceQuotaError::DomainExhausted {
+                    domain,
+                    requested: bytes,
+                })?;
+            if next > self.limits.per_domain {
+                return Err(SpaceQuotaError::DomainExhausted {
+                    domain,
+                    requested: bytes,
+                });
+            }
+        }
+        let Some(slot) = self.reservations.iter().position(Option::is_none) else {
+            return Err(SpaceQuotaError::ReservationTableFull);
+        };
+        if fresh {
+            self.domains[index] = SpaceDomain::EMPTY;
+            self.domains[index].id = domain;
+            if index == self.domain_count {
+                self.domain_count += 1;
+            }
+        }
+        self.global_reserved += bytes;
+        self.domains[index].usage.reserved += bytes;
+        let id = self.next_id;
+        self.next_id += 1;
+        let charge = SpaceCharge {
+            active: true,
+            id,
+            domain,
+            reserved: bytes,
+        };
+        self.reservations[slot] = Some(charge);
+        Ok(charge)
+    }
+
+    /// 提交预留：只把 `actual` 字节计入已分配，余额退回；`actual` 不得超过预留。
+    pub fn commit(&mut self, charge: SpaceCharge, actual: u64) -> Result<(), SpaceQuotaError> {
+        if !charge.active {
+            return Ok(());
+        }
+        let Some(slot) = self.reservation_slot(charge) else {
+            return Err(SpaceQuotaError::UnknownReservation { id: charge.id });
+        };
+        if actual > charge.reserved {
+            return Err(SpaceQuotaError::InvalidActual);
+        }
+        self.reservations[slot] = None;
+        self.global_reserved = self.global_reserved.saturating_sub(charge.reserved);
+        if let Some(index) = self.find_domain(charge.domain) {
+            let usage = &mut self.domains[index].usage;
+            usage.reserved = usage.reserved.saturating_sub(charge.reserved);
+            usage.committed += actual;
+            usage.allocated_bytes += actual;
+        }
+        self.global_committed += actual;
+        Ok(())
+    }
+
+    /// 放弃预留（失败/取消）：释放预留，不计分配量。
+    pub fn abort(&mut self, charge: SpaceCharge) -> Result<(), SpaceQuotaError> {
+        if !charge.active {
+            return Ok(());
+        }
+        let Some(slot) = self.reservation_slot(charge) else {
+            return Err(SpaceQuotaError::UnknownReservation { id: charge.id });
+        };
+        self.reservations[slot] = None;
+        self.global_reserved = self.global_reserved.saturating_sub(charge.reserved);
+        if let Some(index) = self.find_domain(charge.domain) {
+            let usage = &mut self.domains[index].usage;
+            usage.reserved = usage.reserved.saturating_sub(charge.reserved);
+            usage.abandoned_reservations += 1;
+        }
+        Ok(())
+    }
+
+    /// 已提交分配的直接扣减（初始化基线/兼容旧调用）；受上限约束。
+    pub fn add_committed(&mut self, domain: u64, bytes: u64) -> Result<(), SpaceQuotaError> {
+        if !self.enabled || bytes == 0 {
+            return Ok(());
+        }
+        let global_next = self
+            .global_committed
+            .checked_add(bytes)
+            .ok_or(SpaceQuotaError::GlobalExhausted { requested: bytes })?;
+        if global_next > self.limits.global {
+            return Err(SpaceQuotaError::GlobalExhausted { requested: bytes });
+        }
+        let (index, fresh) = match self.find_domain(domain) {
+            Some(index) => (index, false),
+            None if self.domain_count < MAX_SPACE_DOMAINS => (self.domain_count, true),
+            None => match self.idle_domain() {
+                Some(index) => (index, true),
+                None => return Err(SpaceQuotaError::DomainTableFull),
+            },
+        };
+        if domain != KERNEL_DOMAIN {
+            let used = self.domains[index].usage.committed + self.domains[index].usage.reserved;
+            if used
+                .checked_add(bytes)
+                .is_none_or(|next| next > self.limits.per_domain)
+            {
+                return Err(SpaceQuotaError::DomainExhausted {
+                    domain,
+                    requested: bytes,
+                });
+            }
+        }
+        if fresh {
+            self.domains[index] = SpaceDomain::EMPTY;
+            self.domains[index].id = domain;
+            if index == self.domain_count {
+                self.domain_count += 1;
+            }
+        }
+        self.domains[index].usage.committed += bytes;
+        self.domains[index].usage.allocated_bytes += bytes;
+        self.global_committed += bytes;
+        Ok(())
+    }
+
+    /// 回收已提交空间（截断/删除/孤儿回收）：按域已提交量截断，不会透支其它域。
+    /// 返回实际回收字节；未启用时无操作。
+    pub fn free(&mut self, domain: u64, bytes: u64) -> u64 {
+        if !self.enabled || bytes == 0 {
+            return 0;
+        }
+        let Some(index) = self.find_domain(domain) else {
+            return 0;
+        };
+        let available = self.domains[index]
+            .usage
+            .committed
+            .min(self.global_committed);
+        let freed = bytes.min(available);
+        self.domains[index].usage.committed -= freed;
+        self.domains[index].usage.freed_bytes += freed;
+        self.global_committed -= freed;
+        freed
+    }
+
+    /// 域异常退出：撤销该域全部未提交预留（已提交对象仍归其所有者，直到对象删除）。
+    /// 返回回收的预留数。
+    pub fn reclaim_domain(&mut self, domain: u64) -> usize {
+        let mut reclaimed = 0usize;
+        for slot in 0..MAX_SPACE_RESERVATIONS {
+            let Some(charge) = self.reservations[slot] else {
+                continue;
+            };
+            if charge.domain != domain {
+                continue;
+            }
+            self.reservations[slot] = None;
+            self.global_reserved = self.global_reserved.saturating_sub(charge.reserved);
+            if let Some(index) = self.find_domain(domain) {
+                let usage = &mut self.domains[index].usage;
+                usage.reserved = usage.reserved.saturating_sub(charge.reserved);
+                usage.abandoned_reservations += 1;
+            }
+            reclaimed += 1;
+        }
+        reclaimed
+    }
+
+    fn find_domain(&self, domain: u64) -> Option<usize> {
+        self.domains[..self.domain_count]
+            .iter()
+            .position(|entry| entry.id == domain)
+    }
+
+    fn idle_domain(&self) -> Option<usize> {
+        (0..self.domain_count).find(|&index| {
+            self.domains[index].usage.committed == 0 && self.domains[index].usage.reserved == 0
+        })
+    }
+
+    fn reservation_slot(&self, charge: SpaceCharge) -> Option<usize> {
+        self.reservations.iter().position(|slot| {
+            slot.as_ref()
+                .is_some_and(|stored| stored.id == charge.id && stored.domain == charge.domain)
+        })
+    }
+}

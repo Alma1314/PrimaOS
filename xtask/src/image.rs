@@ -137,6 +137,8 @@ enum Stage5Program<'a> {
     AsyncSupervisorHandoffFail,
     /// DG-5-2d：Store 恢复批冻结崩溃点故障注入（受理/Effect/执行/结果边界）。
     AsyncCrashPoints,
+    /// 7-D：Store 死会话槽回收探针（仅 `revoke-probe` 验收镜像）。
+    Revoke,
     /// M19：用户态 loopback IPv4/UDP 探针。
     Net,
     /// M14：fd 0 tty 输入（canonical/raw/EOF/termios）探针。
@@ -273,6 +275,11 @@ pub(crate) fn build_images_for_async_supervisor_handoff_fail() -> Result<Images,
 /// DG-5-2d：Store 恢复批冻结崩溃点故障注入（专用于 store-restart 验收构建）。
 pub(crate) fn build_images_for_async_crash_points() -> Result<Images, String> {
     build_images_with_program(Stage5Program::AsyncCrashPoints)
+}
+
+/// 7-D：死会话槽回收探针（仅 `revoke-probe` 验收构建）。
+pub(crate) fn build_images_for_revoke() -> Result<Images, String> {
+    build_images_with_program(Stage5Program::Revoke)
 }
 
 /// M19：用 loopback UDP 探针替换 C 探针映像并跑同一双轮验证。
@@ -622,6 +629,11 @@ fn build_ramdisk_with_linux(
             vec![c_dir.join("stage5_async.c")],
             "stage5 v2 async crash points probe",
         ),
+        Stage5Program::Revoke => (
+            path.with_file_name("stage5-revoke.elf"),
+            vec![c_dir.join("stage5_revoke.c")],
+            "stage5 7-D revoke session probe",
+        ),
         Stage5Program::Net => (
             path.with_file_name("stage5-net.elf"),
             vec![c_dir.join("stage5_net.c")],
@@ -780,8 +792,12 @@ fn build_ramdisk_with_linux(
             | Stage5Program::AsyncManagerRecovery
             | Stage5Program::AsyncSupervisorHandoffFail
             | Stage5Program::AsyncCrashPoints
+            | Stage5Program::Revoke
     ) {
         clang.arg("-DPRIMA_ASYNC_PROBE");
+        if matches!(program, Stage5Program::Revoke) {
+            clang.arg("-DPRIMA_REVOKE_PROBE");
+        }
         if matches!(
             program,
             Stage5Program::Async
@@ -926,6 +942,7 @@ fn build_ramdisk_with_linux(
         | Stage5Program::AsyncManagerRecovery
         | Stage5Program::AsyncSupervisorHandoffFail
         | Stage5Program::AsyncCrashPoints => Some((&["stage5-async"], &[])),
+        Stage5Program::Revoke => Some((&["stage5-revoke"], &[])),
         Stage5Program::Net => Some((&["stage5-net"], &[])),
         Stage5Program::Ttyin => Some((&["stage5-ttyin"], &[])),
         Stage5Program::Wait => Some((&["stage5-wait"], &[])),

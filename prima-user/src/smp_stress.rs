@@ -498,10 +498,8 @@ fn write_serial_byte(
     self_id: u64,
     byte: u8,
 ) -> bool {
-    let payload = STAGE5_TTY_WRITE_TAG
-        | (1u64 << 16)
-        | (u64::from(byte) << 24)
-        | ((self_id & 0xff) << 32);
+    let payload =
+        STAGE5_TTY_WRITE_TAG | (1u64 << 16) | (u64::from(byte) << 24) | ((self_id & 0xff) << 32);
     // 4 vCPU 下驱动与管理器并发推进，IPC 队列可能瞬时满：让出并重试直至受理。
     while runtime.send(manager_id, send_cap, payload, &[]).is_err() {
         let _ = runtime.yield_task();
@@ -663,7 +661,7 @@ pub extern "C" fn _start(
     // 排空后才写 SMPS 行，避免诊断输出插入见证行中间；即使个别填充字节受队列压力
     // 丢弃，剩余填充仍可触发自检。
     for _ in 0..2 {
-        for byte in [b'\r', b'\n'] {
+        for byte in *b"\r\n" {
             if !write_serial_byte(&runtime, manager_id, send_cap, self_id, byte) {
                 park(&runtime);
             }

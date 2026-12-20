@@ -48,6 +48,7 @@ static ACTIVATION_WAITS: AtomicU64 = AtomicU64::new(0);
 static RETIRED_ROOTS_FREED: AtomicU64 = AtomicU64::new(0);
 
 /// 运行期 TLB 统计快照：`(批次数, 目标通知数, 确认批次数, 激活等待, 回收退休根)`。
+#[cfg(feature = "smp-runtime")]
 pub(crate) fn runtime_stats() -> [u64; 5] {
     [
         SHOOTDOWN_BATCHES.load(Ordering::Relaxed),

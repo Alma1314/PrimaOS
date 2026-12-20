@@ -61,7 +61,22 @@ pub extern "C" fn _start(
     let peer = TaskId::from_raw(peer_raw as u32);
     #[cfg(feature = "disk-store")]
     let mut disk_server =
-        prima_user::disk_service::Server::new(runtime.task_cookie(peer).unwrap_or(0));
+        prima_user::disk_service::Server::new(runtime.task_cookie(peer).unwrap_or(0))
+            .with_io_quota(prima_runtime::device::IoQuotaLimits::new(
+                [
+                    prima_runtime::protocol::SERVICE_BLOCK_QUOTA_PER_DOMAIN_BYTES,
+                    prima_runtime::protocol::SERVICE_BLOCK_QUOTA_PER_DOMAIN_REQUESTS,
+                    0,
+                    0,
+                ],
+                [
+                    prima_runtime::protocol::SERVICE_BLOCK_QUOTA_GLOBAL_BYTES,
+                    prima_runtime::protocol::SERVICE_BLOCK_QUOTA_GLOBAL_REQUESTS,
+                    0,
+                    0,
+                ],
+            ));
+
     // DG-7-1b：专用构建在握手前做一次真实 PCI 枚举（结果写到 COM1）。
     // 放在 BETA 而非首个服务映像：平台自毁夹具要求首个服务 ELF 在
     // `TASK4_CODE_OFFSET` 保留一个未被 PT_LOAD 覆盖的洞。

@@ -21,7 +21,9 @@ mod quota;
 pub use quota::{
     BlockIoOutcome, IoActual, IoCharges, IoDimension, IoLease, IoQuotaError, IoQuotaLedger,
     IoQuotaLimits, IoRequest, IoStats, KERNEL_DOMAIN, MAX_IO_DOMAINS, MAX_IO_LEASES,
-    MAX_SERVICE_QUOTA_DOMAINS, NetworkCharge, NetworkQuota, NetworkQuotaUsage,
+    MAX_SERVICE_QUOTA_DOMAINS, MAX_SPACE_DOMAINS, MAX_SPACE_RESERVATIONS, NetworkCharge,
+    NetworkQuota, NetworkQuotaUsage, SpaceCharge, SpaceQuota, SpaceQuotaError, SpaceQuotaLimits,
+    SpaceUsage,
 };
 
 /// DG-7-2d：IRQ 线观测值。

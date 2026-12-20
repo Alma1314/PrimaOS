@@ -3739,9 +3739,7 @@ fn recv_call(out_ptr: u64, format: u64, nonblock: bool) -> u64 {
                     clear_blocked_call(cur);
                     finish(message)
                 }
-                Err(bootstrap::IpcError::QueueEmpty) => {
-                    sched::block_current()
-                }
+                Err(bootstrap::IpcError::QueueEmpty) => sched::block_current(),
                 Err(error) => {
                     IPC_PATHS.with_mut(|paths| paths.blocks -= 1);
                     clear_blocked_call(cur);
@@ -3986,19 +3984,17 @@ fn create_task_call(req_ptr: u64, held: bool, reclaim_dead: bool) -> Result<u64,
     // 经 `memseg_map` 给子任务映射栈/数据段，提前在另一核运行会在准备完成前缺页。
     // 失败即回收，不留半发布任务。
     #[cfg(feature = "percpu-sched")]
-    if !held
-        && {
-            #[cfg(feature = "smp-runtime")]
-            {
-                crate::sched::reserve_task_creation(outcome.task_id, caller).is_err()
-            }
-            #[cfg(not(feature = "smp-runtime"))]
-            {
-                crate::sched::publish_placed(outcome.task_id, crate::cpu::local::current_index())
-                    .is_err()
-            }
+    if !held && {
+        #[cfg(feature = "smp-runtime")]
+        {
+            crate::sched::reserve_task_creation(outcome.task_id, caller).is_err()
         }
-    {
+        #[cfg(not(feature = "smp-runtime"))]
+        {
+            crate::sched::publish_placed(outcome.task_id, crate::cpu::local::current_index())
+                .is_err()
+        }
+    } {
         let _ = bootstrap::task_destroy(caller, outcome.task_id, Some(outcome.root_phys), offset);
         crate::sched::clear_task(outcome.task_id);
         return Err(Errno::NoSpace);

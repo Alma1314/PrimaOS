@@ -99,7 +99,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（437）
+## report（439）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -540,6 +540,8 @@
 | [阶段 6 出口签署（SPEC-153）](../superpowers/reports/2026-12-18-stage6-exit-signoff.md) | current | `docs/superpowers/reports/2026-12-18-stage6-exit-signoff.md` |
 | [阶段 7 子轨 7-G（透明恢复与监督）退出就绪评估](../superpowers/reports/2026-12-18-stage7-g-exit-readiness.md) | current | `docs/superpowers/reports/2026-12-18-stage7-g-exit-readiness.md` |
 | [7-A 双 personality 并存：真实白名单、单侧故障与额度耗尽隔离（QEMU/宿主）](../superpowers/reports/2026-12-19-7a-dual-personality-isolation-whitelist.md) | current | `docs/superpowers/reports/2026-12-19-7a-dual-personality-isolation-whitelist.md` |
+| [7-C 配额维度收口：CPU 时间、磁盘空间、块请求与网络带宽（QEMU/宿主/Lean）](../superpowers/reports/2026-12-20-7c-quota-completion.md) | current | `docs/superpowers/reports/2026-12-20-7c-quota-completion.md` |
+| [7-D 选择性撤销收口：死会话槽回收机证、重启规则与 Incarnation 模型](../superpowers/reports/2026-12-20-7d-revocation-completion.md) | current | `docs/superpowers/reports/2026-12-20-7d-revocation-completion.md` |
 
 ## spec（4）
 
@@ -550,7 +552,7 @@
 | [musl 静态移植：调用边界、fd 控制与可重放构建](../superpowers/specs/2026-10-24-musl-port-boundary-design.md) | current | `docs/superpowers/specs/2026-10-24-musl-port-boundary-design.md` |
 | [原生运行时与服务：握手和分片事务边界](../superpowers/specs/2026-10-24-native-runtime-service-design.md) | current | `docs/superpowers/specs/2026-10-24-native-runtime-service-design.md` |
 
-## specification（145）
+## specification（147）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -699,6 +701,8 @@
 | [Redox 工程资产与架构借鉴评估](../superpowers/specs/2026-12-06-redox-engineering-adoption.md) | current | `docs/superpowers/specs/2026-12-06-redox-engineering-adoption.md` |
 | [FS-R3 / DRV-4：RedoxFS 用户态块服务与持久化](../superpowers/specs/2026-12-06-redoxfs-block-persistence.md) | current | `docs/superpowers/specs/2026-12-06-redoxfs-block-persistence.md` |
 | [阶段 7 子轨 7-A：双 personality profile、视图与隔离契约](../superpowers/specs/2026-12-19-stage7-7a-dual-personality-profile.md) | current | `docs/superpowers/specs/2026-12-19-stage7-7a-dual-personality-profile.md` |
+| [7-C：核心资源及 I/O 配额的全部维度口径（补充冻结）](../superpowers/specs/2026-12-20-7c-quota-full-dimensions.md) | current | `docs/superpowers/specs/2026-12-20-7c-quota-full-dimensions.md` |
+| [7-D：选择性撤销全部维度的完成点、结算与重启规则（补充冻结）](../superpowers/specs/2026-12-20-7d-selective-revocation-completion.md) | current | `docs/superpowers/specs/2026-12-20-7d-selective-revocation-completion.md` |
 
 ## template（4）
 

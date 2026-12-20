@@ -4,7 +4,7 @@ kind: reference
 authority: current-status
 status: maintained
 lifecycle: current
-updated: 2026-12-19
+updated: 2026-12-20
 ---
 
 # Prima OS 实现阶段
@@ -34,6 +34,35 @@ updated: 2026-12-19
 | TCB/容量 | 以对应版本测量为准 | 当前值运行 `cargo xtask tcb`；内核零 unsafe 规则不变 |
 
 ## 证据索引
+
+2026-12-20 [7-D 选择性撤销收口：死会话槽回收机证、重启规则与 Incarnation 模型](docs/superpowers/reports/2026-12-20-7d-revocation-completion.md)：
+新增 Store 测试诊断 tag（仅 `revoke-probe` 构建）与 QEMU `test-revoke`：十轮让独立 Task
+打开会话后不发送 `CLOSE` 退出，Store 扫描必须回收 client/owner/async channel，超过每
+Process 8 条会话预算后仍可继续注册；临时移除 Store client 退休循环的敏感实验返回
+`status=60`/`fail=1`，恢复后两轮 PASS。`sessions.rs` 新增同 Task id 新 generation 的
+host 反例（workspace 1512 passed/0 failed/1 ignored），`cargo xtask lint` 通过；
+`test-async` 13×2、`test-restart` 14×2、`test-crash-points` 6×2、2/4 vCPU
+`test-shootdown` 两轮与 `test-storage` 24 条复跑通过。新增 `Formal.Incarnation` 12 条
+定理通过 `Checks/Incarnation.lean` 公理审计（无 `sorryAx`/`native`；整套 `lake build`
+仍受既有 Recovery 线程上限环境失败影响）。补充冻结 7-D 全部撤销域完成点/结算/重启规则。
+保留限制：owner 槽耗尽仅 host 覆盖、无多 CPU 同时撤销压力、DMA 仅服务自持固定队列
+（无 IOMMU/每域映射，依赖 7-F/DRV-1）、`ns_destroy` 活动 cap 不收槽偏差；**7-D 的
+组织级独立复核未完成，勾选保持 `[ ]`**。
+
+2026-12-20 [7-C 配额维度收口：CPU 时间、磁盘空间、块请求与网络带宽（QEMU/宿主/Lean）](docs/superpowers/reports/2026-12-20-7c-quota-completion.md)：
+新增内核 `quota.rs` 周期 CPU 时间账本（100 ms 周期/每域 50 ms，PIT TSC 计费、
+`pick_next_where` 局部节流、跨周期补给、内核域豁免）并接入 `preempt_tick`；
+`SpaceQuota` 接入真实 RedoxFS 创建/写入/截断/删除/最后 close 退费与 Store 默认启用；
+块服务提交/完成接入 `IoQuotaLedger`（账本移静态锁避免 4 页服务栈溢出）；网络服务默认
+启用 `NetworkQuota`。host 1511 passed/0 failed/1 ignored（+14 反例）、`cargo xtask lint`
+通过；`test-shootdown` 2/4 vCPU 各两轮 witness 含 `cpu_quota=1`；`test-net` 两轮通过；
+`test-storage` 24 条 storage 用例通过（真实 virtio-blk）；首次完整 Linux/BIOS 套件
+129 条 PASS、仅 W7 因配额代码增大服务 ELF 使帧所有者元数据 2048 触顶而失败；将
+`MAX_FRAME_OWNERS` 扩到 2304（物理帧配额不变）后 focused W7 双轮通过，未整套复跑；
+`Formal.CpuQuota` 17 定理通过 `Checks/CpuQuota.lean` 公理审计（整套 `lake build`
+受环境线程上限影响，既有 Recovery 模块未复验）。CPU 仅单核 PIT 钩子、磁盘/块/网络
+耗尽仅 host 反例、无生产额度转移与网络接收方向；**7-C 的组织级独立复核未完成，勾选
+保持 `[ ]`**。
 
 2026-12-19 [7-A 双 personality 并存：真实白名单、单侧故障与额度耗尽隔离（QEMU/宿主）](docs/superpowers/reports/2026-12-19-7a-dual-personality-isolation-whitelist.md)：
 同一镜像运行 Linux D12 `busybox cat-shared` 与原生/POSIX 冻结 sbase
@@ -1759,8 +1788,8 @@ D14仅单核双人格桩探索与模型，不冒充7-A完整交付。前序构�
 | 7-0 | 工程底座（CI、验收分组、基准、发布工件） | P0 | `test/lint/tcb/docs check` 在 CI 通过；5项基准及制品可复核；基线后冻结的性能门槛通过 | [ ] |
 | 7-A | Linux + Prima 原生/POSIX 并存 | P0 | 真实白名单、独立语义状态/根/能力视图、显式共享服务；未授权跨域拒绝；单侧故障和耗尽后另一域持续进展（[证据与边界](docs/superpowers/reports/2026-12-19-7a-dual-personality-isolation-whitelist.md)：隔离与双白名单 QEMU 通过，组织级独立复核未做） | [ ] |
 | 7-B | x86_64 SMP（先做状态按 CPU 分区） | P0 | 2/4 vCPU；并行 fork/exec 无丢唤醒；TLB shootdown 正确；扩展性曲线 | [ ] |
-| 7-C | 核心资源及I/O配额 | P1 | CPU/内存/Task/句柄/队列/审计及磁盘空间/I/O请求/网络带宽逐项计量；超限隔离与生命周期对账 | [ ] |
-| 7-D | 完整选择性撤销 | P1 | 能力、会话、映射、DMA及未决请求分别定义完成点；旧授权不能再访问或因重启复活，无关域不受影响 | [ ] |
+| 7-C | 核心资源及I/O配额 | P1 | CPU/内存/Task/句柄/队列/审计及磁盘空间/I/O请求/网络带宽逐项计量；超限隔离与生命周期对账（[实现与范围](docs/superpowers/reports/2026-12-20-7c-quota-completion.md)：全部维度已有实现与范围化证据；首次完整套件仅 W7 帧所有者元数据触顶，扩至 2304 后 focused W7 双轮通过；CPU 仅单核 PIT、设备/网络耗尽为 host 反例；组织级独立复核未做） | [ ] |
+| 7-D | 完整选择性撤销 | P1 | 能力、会话、映射、DMA及未决请求分别定义完成点；旧授权不能再访问或因重启复活，无关域不受影响（[实现与范围](docs/superpowers/reports/2026-12-20-7d-revocation-completion.md)：死会话槽回收 QEMU 探针与敏感反例、重启旧句柄/会话失配、`Formal.Incarnation`；DMA 仅服务自持固定队列、owner 槽耗尽仅 host、无多 CPU 同时撤销压力；组织级独立复核未做） | [ ] |
 | 7-E | 双 personality 动态链接 | P2 | Linux未修改动态ELF与Prima原生/POSIX动态应用分别通过冻结程序/库白名单 | [ ] |
 | 7-F | IOMMU、用户态驱动与持久化 | P2 | 块设备与网络驱动、DMA隔离、从盘启动、跨重启文件持久化分别验收 | [ ] |
 | 7-G | 用户态组件透明恢复 | P2 | 冻结端到端协议内，LibOS/服务/驱动崩溃后应用继续执行，请求不丢失、不重复产生副作用；配额/审计一致（[退出就绪评估](docs/superpowers/reports/2026-12-18-stage7-g-exit-readiness.md)：7-E/7-F 与独立复核未满足） | [ ] |

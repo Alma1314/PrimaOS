@@ -674,8 +674,21 @@ pub extern "C" fn _start(
     #[cfg(feature = "manager-recovery")]
     let mut recovery_client: u64 = 0;
     let mut file_client: Option<u32> = None;
-    // M19：loopback UDP 端点表（仅首次 socket 请求后才被使用）。
-    let mut net = NetState::new();
+    // M19：loopback UDP 端点表；DG-3-4 起默认启用按域线字节/报文配额。
+    let mut net = NetState::with_network_quota(prima_runtime::device::IoQuotaLimits::new(
+        [
+            0,
+            0,
+            prima_runtime::protocol::SERVICE_NET_QUOTA_PER_DOMAIN_WIRE,
+            prima_runtime::protocol::SERVICE_NET_QUOTA_PER_DOMAIN_PACKETS,
+        ],
+        [
+            0,
+            0,
+            prima_runtime::protocol::SERVICE_NET_QUOTA_GLOBAL_WIRE,
+            prima_runtime::protocol::SERVICE_NET_QUOTA_GLOBAL_PACKETS,
+        ],
+    ));
     // M14：fd 0 的行规程状态。
     let mut tty_input = TtyInput::new();
     let mut tty_reads = TtyReads::new();

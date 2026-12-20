@@ -294,6 +294,34 @@ mod tests {
         assert!(sessions.release_external(parent_owner));
         assert!(sessions.release_external(child_owner));
     }
+    /// 7-D：同一 Task id 被新代次复用时，旧 client 未清出前拒绝新 cookie；
+    /// 死亡回收清出后新 cookie 才可注册，旧 cookie 始终不能被选取。
+    #[test]
+    fn same_task_id_new_generation_requires_dead_client_retirement() {
+        let mut sessions = Sessions::new();
+        let old_cookie = (4 << 32) | 2;
+        let new_cookie = (5 << 32) | 2;
+        assert!(
+            sessions
+                .register(old_cookie, old_cookie, 0, cap(), 0)
+                .is_some()
+        );
+        assert!(sessions.client(old_cookie).is_some());
+        // 同一 task id 槽位仍被旧 cookie 占用：新代次注册直接拒绝。
+        assert_eq!(sessions.register(new_cookie, new_cookie, 0, cap(), 0), None);
+        assert!(sessions.client(old_cookie).is_some());
+        assert!(sessions.client(new_cookie).is_none());
+        // Store 死亡扫描清出旧 client 后，新代次可注册且旧 cookie 不再被选取。
+        sessions.clients[2] = None;
+        assert!(
+            sessions
+                .register(new_cookie, new_cookie, 0, cap(), 0)
+                .is_some()
+        );
+        assert!(sessions.client(old_cookie).is_none());
+        assert!(sessions.client(new_cookie).is_some());
+    }
+
     #[test]
     fn a_released_owner_slot_cannot_authorize_an_old_client_after_reuse() {
         let mut sessions = Sessions::new();

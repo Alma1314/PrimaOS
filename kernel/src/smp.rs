@@ -322,7 +322,8 @@ pub(crate) fn lapic_base() -> u64 {
 #[cfg(feature = "smp-ap")]
 pub(crate) fn shootdown_cpu(cpu: usize) -> bool {
     let lapic = lapic_base();
-    if lapic == 0 || cpu >= crate::cpu::local::MAX_CPUS
+    if lapic == 0
+        || cpu >= crate::cpu::local::MAX_CPUS
         || APIC_VALID.load(Ordering::Acquire) & (1u32 << cpu) == 0
     {
         return false;
@@ -345,7 +346,8 @@ pub fn inherit_lapic_window(dst_root: u64, src_root: u64, phys_offset: u64) {
 #[cfg(any(feature = "shootdown-probe", feature = "percpu-sched"))]
 pub(crate) fn stop_cpu(cpu: usize) -> bool {
     let lapic = lapic_base();
-    if lapic == 0 || cpu >= crate::cpu::local::MAX_CPUS
+    if lapic == 0
+        || cpu >= crate::cpu::local::MAX_CPUS
         || APIC_VALID.load(Ordering::Acquire) & (1u32 << cpu) == 0
     {
         return false;

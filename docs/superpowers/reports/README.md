@@ -26,6 +26,14 @@ updated: 2026-12-20
 
 - [7-B 非探针 SMP 运行镜像：2/4 vCPU 启动、并行 fork/exec、运行期 TLB 与扩展曲线](2026-12-20-stage7-7b-smp-runtime.md)
 
+## 2026-12-20 7-D
+
+- [7-D 选择性撤销收口：死会话槽回收机证、重启规则与 Incarnation 模型](2026-12-20-7d-revocation-completion.md)
+
+## 2026-12-20 7-C
+
+- [7-C 配额维度收口：CPU 时间、磁盘空间、块请求与网络带宽（QEMU/宿主/Lean）](2026-12-20-7c-quota-completion.md)
+
 ## 2026-12-19 7-A
 
 - [7-A 双 personality 并存：真实白名单、单侧故障与额度耗尽隔离（QEMU/宿主）](2026-12-19-7a-dual-personality-isolation-whitelist.md)

@@ -4,9 +4,9 @@
 //! 它只在正常启动路径中协调 AP 等待 BSP 完成内核根/引导状态之后进入每 CPU 调度空闲
 //! 循环，并汇总每 CPU 恢复计数供 `test-smp-runtime` 校验。
 
-use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 #[cfg(feature = "smp-stress")]
 use core::sync::atomic::AtomicU64;
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use crate::cpu::local::MAX_CPUS;
 
@@ -83,8 +83,8 @@ impl RuntimeWitness {
                 .iter()
                 .all(|count| *count > 0);
         // 多核时运行期路径必须实际发出并确认过 TLB shootdown；单核无远端目标。
-        let tlb_ok = self.cpus < 2
-            || (self.tlb[0] > 0 && self.tlb[1] > 0 && self.tlb[0] == self.tlb[2]);
+        let tlb_ok =
+            self.cpus < 2 || (self.tlb[0] > 0 && self.tlb[1] > 0 && self.tlb[0] == self.tlb[2]);
         base && tlb_ok
     }
 

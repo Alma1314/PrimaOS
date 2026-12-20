@@ -32,6 +32,7 @@ pub mod namespace;
 #[cfg(feature = "gs-probe")]
 pub mod nmi_probe;
 pub mod preempt;
+pub mod quota;
 pub mod rights;
 pub mod sched;
 #[cfg(feature = "sched-percpu-probe")]
@@ -42,10 +43,10 @@ pub mod shootdown_probe;
 pub mod signal;
 #[cfg(feature = "smp-ap")]
 pub mod smp;
-#[cfg(feature = "smp-runtime")]
-pub mod smp_runtime;
 #[cfg(feature = "smp-probe")]
 pub mod smp_probe;
+#[cfg(feature = "smp-runtime")]
+pub mod smp_runtime;
 #[cfg(any(feature = "shootdown-probe", feature = "percpu-sched"))]
 pub mod stop;
 pub mod syscall;
