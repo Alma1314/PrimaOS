@@ -61,7 +61,7 @@ create 使用 create_new，不覆盖既有文件、设备或符号链接；完�
 
 `prima-runtime::vfs::NodeBackend` 只提供实际需要的节点/目录/引用/数据操作，
 原路径、共享视图、权限和 owner/能力域/fork 算法共用。`legacy_nodes` 是待移除的字节
-后端迁移桥；`prima-redoxfs/src/nodes.rs` 实现真实 RedoxFS 操作，不保存嵌套 PVFS 镜像。
+后端迁移桥；`fs/redoxfs/src/nodes.rs` 实现真实 RedoxFS 操作，不保存嵌套 PVFS 镜像。
 
 - `Node` 增加编号、size 改为 u64，PVFS 旧 36 B 节点编码仍维持原范围；
   RedoxFS 的目录 metadata size 转为原 Prima 的 0，文件实际长度不截断。

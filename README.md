@@ -4,7 +4,7 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-11-27
+updated: 2026-12-20
 ---
 
 # Prima OS
@@ -35,6 +35,7 @@ PrimaOS 是研究型操作系统项目，探索以小型对象能力内核支撑
 | `prima-abi/` | 实验性原生 syscall、boot/trace 共享布局 |
 | `prima-runtime/` | 原生用户态 API、传输抽象、服务协议 |
 | `prima-user/` | 原生 ring3 服务、应用与驱动 |
+| `fs/redoxfs/` | RedoxFS v8 + Prima v1 文件系统后端（`prima-redoxfs`）与宿主镜像工具 |
 | `libos/linux/`、`libos/windows/` | Linux C/musl 适配与探针、Windows PE/ABI 模型与原型 |
 | `prima-initgen/` | init 可执行启动输入生成 |
 | `xtask/` | 镜像构建、QEMU 验收、差分与门禁 |

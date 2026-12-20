@@ -4,7 +4,7 @@ kind: specification
 authority: storage-route-decision-and-design
 status: scope-confirmed-design-pending
 lifecycle: current
-updated: 2026-12-05
+updated: 2026-12-20
 ---
 
 # RedoxFS 替换 PVFS 与长期 Btrfs 路线
@@ -134,3 +134,13 @@ Btrfs 在实际需要子卷/快照/增量管理且原生可写实现可评估时
 上游升级、磁盘格式变更、共享或权限模型改变、缓存/提交顺序改变、加密/压缩启用、
 多核或真实块设备接入都触发复核。对无效镜像、未知版本、旧对象引用和撤销分别给反例，
 不得用自动重建、静默回退 PVFS 或重发请求掩盖失败。
+
+## 7. 多文件系统布局
+
+2026-12-20 将 `prima-redoxfs` 迁至 `fs/redoxfs`（包名与二进制名不变），确定文件系统
+后端按 `fs/<format>/` 归组，与 `libos/<personality>/` 对称；根目录保留平台核心 crate。
+与文件系统无关的块/卷层服务（分区、RAID、卷管理、块加密等）未来放入
+`storage/<service>/`，位于文件系统之下、块服务之上，当前没有此类服务，不预建目录或
+抽象。冗余由通用卷层还是 Btrfs 原生多设备负责须先裁决，不叠加两层；格式探测与选择
+在用户态 Store/卷服务，未知或损坏格式明确失败，不自动格式化或回退。该布局约定不新增
+后端、依赖、profile 或格式转换承诺；边界与分层见[VFS 主题](../../architecture/topics/vfs.md#文件系统后端与-storage-分层)。

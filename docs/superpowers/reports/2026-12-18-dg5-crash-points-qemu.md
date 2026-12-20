@@ -43,7 +43,7 @@ DG-5 不关闭、7-G 不勾选。
 | `prima-runtime/src/protocol.rs`、`libos/linux/c/prima_abi.h` | 新测试控制 tag `SERVICE_STORE_CRASH_POINT_TAG` / `PRIMA_STORE_CRASH_POINT` |
 | `libos/linux/c/prima_async_probe.h`、`stage5_async.c` | `PRIMA_CRASH_POINT_PROBE`：自包含五窗口探针；崩溃后轮询旧 Store cookie 失效，经管理器 `PRIMA_RECOVERY_RESTART` 重建并 `ASYNC_OPEN_RECOVERY` 重连；每窗打印 `S9ASYNC|case=crash_*;status=0` |
 | `xtask/src/image.rs`、`main.rs` | 新镜像 `AsyncCrashPoints`（`stage5-async-crash-points.elf`）与 `test-crash-points`（需 `store-restart`）；镜像只运行 fixture 同步写与崩溃窗口序列，两轮断言窗格行、`crash_points`、`S9ASYNCDONE|fail=0` 与跨轮 case 流一致 |
-| `prima-redoxfs/tests/shared_crash_window.rs` | 新 host 测试验证五相位按序触发且编号 1..5、无效输入不触发任何窗口；既有 host 崩溃窗口语义测试保持 |
+| `fs/redoxfs/tests/shared_crash_window.rs` | 新 host 测试验证五相位按序触发且编号 1..5、无效输入不触发任何窗口；既有 host 崩溃窗口语义测试保持 |
 
 ## 验证
 

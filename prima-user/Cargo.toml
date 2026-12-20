@@ -93,7 +93,7 @@ bench = false
 [dependencies]
 prima-abi = { path = "../prima-abi" }
 prima-runtime = { path = "../prima-runtime" }
-prima-redoxfs = { path = "../prima-redoxfs" }
+prima-redoxfs = { path = "../fs/redoxfs" }
 spinning_top = "=0.2.5"
 prima-ostd = { path = "../prima-ostd" }
 prima-linux = { path = "../libos/linux", default-features = false }
@@ -103,4 +103,4 @@ prima-windows = { path = "../libos/windows", optional = true }
 prima-initgen = { path = "../prima-initgen", features = ["rootfs"] }
 
 [dev-dependencies]
-prima-redoxfs = { path = "../prima-redoxfs", features = ["host"] }
+prima-redoxfs = { path = "../fs/redoxfs", features = ["host"] }

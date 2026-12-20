@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-07
+updated: 2026-12-20
 ---
 
 # 用户态 VFS、文件描述符与路径
@@ -15,7 +15,7 @@ updated: 2026-12-07
 
 fd 表与服务句柄如何关联？路径/dirfd/cwd 怎么解释？符号链接、rename、权限和 stdio 各有哪些证据？
 
-检索别名：rootfs, fd, OFD, openat, statx, cwd, rename, symlink, stdio, chmod, umask, LibOS, OpenFiles, orphan, 稀疏写。
+检索别名：rootfs, fd, OFD, openat, statx, cwd, rename, symlink, stdio, chmod, umask, LibOS, OpenFiles, orphan, 稀疏写, 文件系统后端, storage, RAID, 卷管理。
 
 ## 权威章节与阅读顺序
 
@@ -40,7 +40,7 @@ DG-4 后端接口已落地为 host 片：[后端 trait 与身份宽化](../../su
 2026-12-05 作者要求最终移除 PVFS、优先使用最新稳定版。根 workspace 新增
 [稳定版真实后端与镜像工具](../../superpowers/reports/2026-12-05-redoxfs-stable-backend.md)，
 执行见[全面替换计划](../../superpowers/plans/2026-12-05-redoxfs-full-replacement.md)。
-`prima-redoxfs/src/lib.rs` 是 RedoxFS 0.9.1 适配，`src/image.rs` 为显式宿主工具；
+`fs/redoxfs/src/lib.rs` 是 RedoxFS 0.9.1 适配，`src/image.rs` 为显式宿主工具；
 路径/OFD、proxy/bulk/WAL 共用 `NodeBackend`。
 [2026-12-06 默认替换](../../superpowers/reports/2026-12-06-redoxfs-default-replacement.md)已将 Store/Linux 本地会话切到
 RedoxFS 并删除 PVFS；guest 卷逐块压缩驻内存，暂存映射在挂载前释放，
@@ -54,6 +54,28 @@ bulk STAT64 保留 u64；不能外推为完整大文件 POSIX 兼容。
 `disk-store` 下 Store 经独立 BETA 块服务访问 virtio-blk，数据与提交头分别同步；
 `disk-test` 提供跨 QEMU 启动、提交窗口与只读/坏盘负例。默认 RAM、专用真实盘和
 完整 personality/profile 验收分别解释，进度只查阶段跟踪。
+
+## 文件系统后端与 storage/ 分层
+
+多文件系统按 `fs/<format>/` 归组，和 `libos/<personality>/` 对称：目录名表示实现域，
+Cargo 包名保留 `prima-*`（如 `fs/redoxfs` → `prima-redoxfs`）。根目录只保留平台核心
+crate 与 `libos/`、`fs/`、`third-party/` 等领域目录。2026-12-20 已将 `prima-redoxfs`
+移至 `fs/redoxfs`，包名与二进制名不变。
+
+```text
+fs/redoxfs              文件系统格式后端（FileBackend / NodeBackend）与宿主镜像工具
+fs/<format>             未来格式，按实际需求新增
+storage/<service>       可选：文件系统之下的块/卷服务（分区、RAID、卷管理、块加密）
+prima-runtime/src/vfs/  中立接口、对象身份、实例 epoch、OFD 与配额
+prima-user/             Store 策略、会话、根视图与后端选择
+third-party/redoxfs/    上游 vendored 源码与 provenance
+```
+
+- **`fs/`** 只放理解目录、文件、对象号、事务、提交头与名字映射的格式实现；不承载块组装或冗余策略。
+- **`storage/`** 只在出现与文件系统无关的块/卷层服务时创建（如分区表、软件 RAID、逻辑卷、块加密、多路径），对上仍暴露块卷；不得依赖 VFS/OFD 语义，Store 不直接持有成员盘能力。当前没有此类服务，不预建目录或抽象。
+- **冗余归属先定**：通用 `storage/` RAID 位于文件系统之下，服务所有单卷后端；若选择 Btrfs 原生多设备/RAID，则冗余归 `fs/btrfs`，下面只接裸块服务，不叠加通用 RAID，避免双层冗余与屏障顺序冲突。
+- **格式探测与选择** 在用户态 Store/卷服务，不在内核；未知或损坏格式明确失败，不自动格式化或回退。多格式的 profile、加密/压缩/快照等特性按格式分别冻结。
+- **`prima-initgen`** 不积累对每个后端的依赖；rootfs 种子由各后端 host API 或镜像工具生成。
 
 ## 契约、计划与证据入口
 
@@ -95,8 +117,8 @@ bulk STAT64 保留 u64；不能外推为完整大文件 POSIX 兼容。
 
 ## 测试与观察入口
 
-- [shared_paths.rs](../../../prima-redoxfs/tests/shared_paths.rs) — 真实 RedoxFS 上的路径与 OFD 回归
-- [backend.rs](../../../prima-redoxfs/tests/backend.rs) — 块错误、镜像、配置与后端回归
+- [shared_paths.rs](../../../fs/redoxfs/tests/shared_paths.rs) — 真实 RedoxFS 上的路径与 OFD 回归
+- [backend.rs](../../../fs/redoxfs/tests/backend.rs) — 块错误、镜像、配置与后端回归
 - [stage5_fd.c](../../../libos/linux/c/stage5_fd.c)
 - [stage5_vfs.c](../../../libos/linux/c/stage5_vfs.c)
 - [stage5_meta.c](../../../libos/linux/c/stage5_meta.c)

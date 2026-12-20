@@ -33,7 +33,7 @@ bench = false
 
 [dependencies]
 prima-runtime = { path = "../../prima-runtime" }
-prima-redoxfs = { path = "../../prima-redoxfs", optional = true }
+prima-redoxfs = { path = "../../fs/redoxfs", optional = true }
 
 [build-dependencies]
 prima-initgen = { path = "../../prima-initgen", features = ["rootfs"] }

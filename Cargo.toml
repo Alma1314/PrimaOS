@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["kernel", "prima-abi", "prima-ostd", "prima-runtime", "prima-redoxfs", "prima-user", "libos/linux", "libos/windows", "prima-initgen", "xtask", "cosir"]
+members = ["kernel", "prima-abi", "prima-ostd", "prima-runtime", "fs/redoxfs", "prima-user", "libos/linux", "libos/windows", "prima-initgen", "xtask", "cosir"]
 default-members = ["xtask"]
 exclude = ["third-party/redoxfs"]
 

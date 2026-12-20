@@ -4,7 +4,7 @@ kind: guide
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-11-27
+updated: 2026-12-20
 ---
 
 # 系统层次与源码地图
@@ -40,6 +40,7 @@ flowchart TD
 | prima-abi | 原生号段、boot manifest、boot info、trace 布局 | [lib.rs](../../prima-abi/src/lib.rs) | 实验性 ABI，号段只追加、不复用空洞 |
 | prima-runtime | 原生 safe API、传输抽象、服务协议、批量执行与 VFS 辅助 | [lib.rs](../../prima-runtime/src/lib.rs)、[transport.rs](../../prima-runtime/src/transport.rs)、[protocol.rs](../../prima-runtime/src/protocol.rs)、[bulk_exec.rs](../../prima-runtime/src/bulk_exec.rs) | 包装检查不替代内核授权 |
 | prima-user | 原生 ring3 服务、驱动与应用（含管理器代理会话表）；不承载 personality 语义 | [servicemgr.rs](../../prima-user/src/servicemgr.rs)、[service.rs](../../prima-user/src/service.rs)、[proxy.rs](../../prima-user/src/proxy.rs) | 按 Task 授权、协议与探针边界 |
+| fs/redoxfs（prima-redoxfs） | RedoxFS v8 + Prima v1 格式后端：节点/OFD 映射、内存与远程 Disk、宿主镜像工具 | [lib.rs](../../fs/redoxfs/src/lib.rs)、[nodes.rs](../../fs/redoxfs/src/nodes.rs)、[remote.rs](../../fs/redoxfs/src/remote.rs)、[image.rs](../../fs/redoxfs/src/image.rs) | 保留 Store 授权、根视图与 OFD；默认 RAM，真实盘走 `disk-store` |
 | libos/linux（prima-linux） | Linux x86_64 personality：号/errno/stat/dirent、代理 Store 会话、C 适配与 musl 补丁 | [linux.rs](../../libos/linux/src/linux.rs)、[linux_store.rs](../../libos/linux/src/linux_store.rs)、[prima_syscall.c](../../libos/linux/c/prima_syscall.c)、[musl 构建](../../libos/linux/musl/build.sh) | 语义映射范围、探针边界与 Linux 差分证据 |
 | libos/windows（prima-windows） | Windows personality：PE32+ 解析/映射计划、平铺重定位与 WIN-M2 ring3 原型 | [pe.rs](../../libos/windows/src/pe.rs)、[load.rs](../../libos/windows/src/load.rs)、[winpe.rs](../../libos/windows/src/winpe.rs) | PE 边界检查、未决 WIN-D 门与参考差分缺口 |
 | prima-initgen | 构造 init 可执行输入与原生调用编码 | [lib.rs](../../prima-initgen/src/lib.rs)、[code.rs](../../prima-initgen/src/code.rs) | 与 boot ABI 保持一致 |
@@ -65,6 +66,15 @@ prima-user（原生服务/程序、代理会话表）→ libos/linux 仅作代�
 - 中立层 `prima-runtime`/`prima-abi`/`prima-ostd`/`kernel` 不解释 personality；`cargo xtask lint` 的 S6-X3 检查会拒绝 personality 策略与 fixture 词。
 - 共享批量执行器与容量常量留在中立层；含根策略的代理会话表留在 `prima-user`。
 - `libos/*` 不得反向依赖 `prima-user`；内核不识别 Linux 号或 PE。
+
+## 文件系统与块/卷分层
+
+文件系统后端按格式归组在 `fs/<format>/`（当前 `fs/redoxfs`，包名 `prima-redoxfs`）；
+中立接口在 `prima-runtime/src/vfs/`，Store 策略、会话与后端选择在 `prima-user`。
+块服务与驱动能力在 `prima-runtime::device` 与 `prima-user` 服务中。未来与文件系统无关的
+分区、卷管理、软件 RAID 或块加密服务如需独立实现，放入 `storage/<service>/`，位于
+文件系统之下、块服务之上；当前没有此类服务，不预建目录或抽象。冗余由通用卷层还是
+Btrfs 原生多设备负责须先裁决，不叠加两层。详见 [VFS 主题](topics/vfs.md)。
 
 ## 启动路径
 

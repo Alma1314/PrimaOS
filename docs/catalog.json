@@ -729,18 +729,18 @@
         "libos/linux/c/prima_bulk.h",
         "prima-user/src/proxy.rs",
         "prima-user/src/sessions.rs",
-        "prima-redoxfs/src/lib.rs",
-        "prima-redoxfs/src/image.rs",
+        "fs/redoxfs/src/lib.rs",
+        "fs/redoxfs/src/image.rs",
         "prima-runtime/src/vfs/nodes.rs",
         "prima-runtime/src/vfs/policy_io.rs",
-        "prima-redoxfs/src/nodes.rs",
-        "prima-redoxfs/src/heap.rs",
-        "prima-redoxfs/src/memory.rs",
-        "prima-redoxfs/src/guest.rs",
+        "fs/redoxfs/src/nodes.rs",
+        "fs/redoxfs/src/heap.rs",
+        "fs/redoxfs/src/memory.rs",
+        "fs/redoxfs/src/guest.rs",
         "prima-initgen/src/rootfs.rs",
         "libos/linux/src/linux_store.rs",
         "prima-runtime/src/device/block.rs",
-        "prima-redoxfs/src/remote.rs",
+        "fs/redoxfs/src/remote.rs",
         "prima-user/src/disk_service.rs"
       ],
       "tests": [
@@ -752,14 +752,14 @@
         "libos/linux/c/stage5_vfs3.c",
         "prima-user/src/staging.rs",
         "tools/redoxfs-probe/migration.rs",
-        "prima-redoxfs/tests/backend.rs",
-        "prima-redoxfs/tests/file_contract.rs",
-        "prima-redoxfs/tests/shared_paths.rs",
-        "prima-redoxfs/tests/shared_bulk.rs",
-        "prima-redoxfs/tests/shared_crash_window.rs",
-        "prima-redoxfs/tests/shared_recovery_batch.rs",
-        "prima-redoxfs/tests/shared_reconcile.rs",
-        "prima-redoxfs/tests/persistence.rs",
+        "fs/redoxfs/tests/backend.rs",
+        "fs/redoxfs/tests/file_contract.rs",
+        "fs/redoxfs/tests/shared_paths.rs",
+        "fs/redoxfs/tests/shared_bulk.rs",
+        "fs/redoxfs/tests/shared_crash_window.rs",
+        "fs/redoxfs/tests/shared_recovery_batch.rs",
+        "fs/redoxfs/tests/shared_reconcile.rs",
+        "fs/redoxfs/tests/persistence.rs",
         "prima-user/src/disk_witness.rs"
       ],
       "guide": "docs/architecture/topics/vfs.md"
@@ -1061,7 +1061,7 @@
         "xtask/Cargo.toml",
         "xtask/src/image.rs",
         "prima-runtime/src/device/block.rs",
-        "prima-redoxfs/src/remote.rs",
+        "fs/redoxfs/src/remote.rs",
         "prima-user/src/disk_service.rs"
       ],
       "tests": [
@@ -1071,7 +1071,7 @@
         "xtask/src/lint.rs",
         "xtask/src/qemu.rs",
         "xtask/src/protocol.rs",
-        "prima-redoxfs/tests/persistence.rs",
+        "fs/redoxfs/tests/persistence.rs",
         "prima-user/src/disk_witness.rs"
       ],
       "guide": "docs/architecture/topics/libos.md"
@@ -1380,7 +1380,7 @@
         "prima-user/src/servicemgr.rs",
         "prima-ostd/src",
         "prima-runtime/src/device/block.rs",
-        "prima-redoxfs/src/remote.rs",
+        "fs/redoxfs/src/remote.rs",
         "prima-user/src/disk_service.rs",
         "prima-abi/src/lib.rs",
         "prima-runtime/src/transport.rs",
@@ -1389,7 +1389,7 @@
       "tests": [
         "prima-runtime/src/device/pci.rs",
         "xtask/src/qemu.rs",
-        "prima-redoxfs/tests/persistence.rs",
+        "fs/redoxfs/tests/persistence.rs",
         "prima-user/src/disk_witness.rs",
         "prima-runtime/src/transport.rs"
       ],
@@ -1560,8 +1560,8 @@
       "status": "maintained",
       "status_class": "maintained",
       "abstract": "This is a Rust workspace for a research OS. cosir/ contains the executable, platform-independent model; kernel/ implements x86_64 mechanisms; prima-ostd/ owns privileged hardware support. Shared syscall definitions live in prima-abi/; native user APIs plus shared batch/proxy pro…",
-      "date": "2026-11-27",
-      "sha256": "aa58f17e89eebf17bc70b8df2ba4f5e432e23c99ee10278211d54f55263621f8",
+      "date": "2026-12-20",
+      "sha256": "3da05c36a835834352fa5d8bc47b217ee8e46116fc7cfa8119cd6571694aaf17",
       "topic_ids": [
         "libos"
       ],
@@ -6000,17 +6000,17 @@
       "status": "maintained",
       "status_class": "maintained",
       "abstract": "PrimaOS 是研究型操作系统项目，探索以小型对象能力内核支撑可替换的用户态 OS personality。仓库包含 POSIR 抽象规范、cosir 可执行模型、Lean 工件、Rust x86_64 内核、原生运行时与 C/musl 适配原型。模型、测试、QEMU 执行和证明各有不同范围。 版本 1.0.0 之前不承诺向后兼容；prima-abi 仍是实验性机器接口。",
-      "date": "2026-11-27",
-      "sha256": "edeb058b96a2960364d50f148fdcc24c996bc626bb9bebbf1e7462cac96b2dd7",
+      "date": "2026-12-20",
+      "sha256": "e093a286cfde06e544cd2ca21722818e9f01d1cb4813d79986ebb58b3f95230a",
       "topic_ids": [],
-      "lines": 60,
+      "lines": 61,
       "sections": [
         {
           "level": 1,
           "title": "Prima OS",
           "line": 10,
           "anchor": "prima-os",
-          "end_line": 60
+          "end_line": 61
         },
         {
           "level": 2,
@@ -6024,14 +6024,14 @@
           "title": "仓库结构",
           "line": 28,
           "anchor": "仓库结构",
-          "end_line": 43
+          "end_line": 44
         },
         {
           "level": 2,
           "title": "常用命令",
-          "line": 44,
+          "line": 45,
           "anchor": "常用命令",
-          "end_line": 60
+          "end_line": 61
         }
       ],
       "mentioned_ids": [],
@@ -6085,11 +6085,11 @@
           "target": "docs/catalog.json"
         },
         {
-          "line": 41,
+          "line": 42,
           "target": "lean/README.md"
         },
         {
-          "line": 58,
+          "line": 59,
           "target": "docs/architecture/development.md"
         }
       ]
@@ -7301,19 +7301,19 @@
       "status": "maintained",
       "status_class": "maintained",
       "abstract": "本页解释代码归属，架构约束以白皮书和原语规范为准。实现进度只查阶段跟踪。",
-      "date": "2026-11-27",
-      "sha256": "4009097234217f3392e4119c03a67be00ca12acb2709cf08cfff329b3e393dc1",
+      "date": "2026-12-20",
+      "sha256": "7d2357667b1c3614e40cc3de9a01e4a6529d4301fb5cf7ea45cf979c5feed25b",
       "topic_ids": [
         "libos"
       ],
-      "lines": 92,
+      "lines": 102,
       "sections": [
         {
           "level": 1,
           "title": "系统层次与源码地图",
           "line": 10,
           "anchor": "系统层次与源码地图",
-          "end_line": 92
+          "end_line": 102
         },
         {
           "level": 2,
@@ -7327,35 +7327,42 @@
           "title": "crate 与入口",
           "line": 33,
           "anchor": "crate-与入口",
-          "end_line": 54
+          "end_line": 55
         },
         {
           "level": 2,
           "title": "LibOS 分区与依赖",
-          "line": 55,
+          "line": 56,
           "anchor": "libos-分区与依赖",
-          "end_line": 68
+          "end_line": 69
+        },
+        {
+          "level": 2,
+          "title": "文件系统与块/卷分层",
+          "line": 70,
+          "anchor": "文件系统与块卷分层",
+          "end_line": 78
         },
         {
           "level": 2,
           "title": "启动路径",
-          "line": 69,
+          "line": 79,
           "anchor": "启动路径",
-          "end_line": 74
+          "end_line": 84
         },
         {
           "level": 2,
           "title": "调用与错误路径",
-          "line": 75,
+          "line": 85,
           "anchor": "调用与错误路径",
-          "end_line": 80
+          "end_line": 90
         },
         {
           "level": 2,
           "title": "改动影响检查",
-          "line": 81,
+          "line": 91,
           "anchor": "改动影响检查",
-          "end_line": 92
+          "end_line": 102
         }
       ],
       "mentioned_ids": [
@@ -7456,86 +7463,106 @@
         },
         {
           "line": 43,
+          "target": "../../fs/redoxfs/src/lib.rs"
+        },
+        {
+          "line": 43,
+          "target": "../../fs/redoxfs/src/nodes.rs"
+        },
+        {
+          "line": 43,
+          "target": "../../fs/redoxfs/src/remote.rs"
+        },
+        {
+          "line": 43,
+          "target": "../../fs/redoxfs/src/image.rs"
+        },
+        {
+          "line": 44,
           "target": "../../libos/linux/src/linux.rs"
         },
         {
-          "line": 43,
+          "line": 44,
           "target": "../../libos/linux/src/linux_store.rs"
         },
         {
-          "line": 43,
+          "line": 44,
           "target": "../../libos/linux/c/prima_syscall.c"
         },
         {
-          "line": 43,
+          "line": 44,
           "target": "../../libos/linux/musl/build.sh"
         },
         {
-          "line": 44,
+          "line": 45,
           "target": "../../libos/windows/src/pe.rs"
         },
         {
-          "line": 44,
+          "line": 45,
           "target": "../../libos/windows/src/load.rs"
         },
         {
-          "line": 44,
+          "line": 45,
           "target": "../../libos/windows/src/winpe.rs"
         },
         {
-          "line": 45,
+          "line": 46,
           "target": "../../prima-initgen/src/lib.rs"
         },
         {
-          "line": 45,
+          "line": 46,
           "target": "../../prima-initgen/src/code.rs"
         },
         {
-          "line": 46,
+          "line": 47,
           "target": "../../xtask/src/main.rs"
         },
         {
-          "line": 46,
+          "line": 47,
           "target": "../../xtask/src/image.rs"
         },
         {
-          "line": 46,
+          "line": 47,
           "target": "../../xtask/src/protocol.rs"
         },
         {
-          "line": 47,
+          "line": 48,
           "target": "../../lean/README.md"
         },
         {
-          "line": 47,
+          "line": 48,
           "target": "../../lean/Formal.lean"
         },
         {
-          "line": 49,
+          "line": 50,
           "target": "../superpowers/specs/2026-11-24-heterogeneous-isa-hybrid-execution-design.md#2-总体结构"
         },
         {
-          "line": 57,
+          "line": 58,
           "target": "topics/libos.md"
         },
         {
-          "line": 73,
+          "line": 77,
+          "target": "topics/vfs.md"
+        },
+        {
+          "line": 83,
           "target": "topics/boot.md"
         },
         {
-          "line": 73,
+          "line": 83,
           "target": "topics/runtime.md"
         },
         {
-          "line": 79,
+          "line": 89,
           "target": "topics/process.md"
         },
         {
-          "line": 92,
+          "line": 102,
           "target": "asterinas-provenance.md"
         },
         {
-          "line": 92,
+          "line": 102,
           "target": "../superpowers/specs/2026-10-24-asterinas-reuse-design.md"
         }
       ]
@@ -11624,19 +11651,19 @@
       "status": "maintained",
       "status_class": "maintained",
       "abstract": "返回主题地图 · AI 检索协议 · 当前阶段",
-      "date": "2026-12-07",
-      "sha256": "fbc45be3c31058d3a9370f6e850f0aff26c3a8873286c820e72c1addcbcc51f2",
+      "date": "2026-12-20",
+      "sha256": "37c17dc9086b0812dfeaf41aa555551e6d73ac7decb6ce1b013e4e986a59adde",
       "topic_ids": [
         "vfs"
       ],
-      "lines": 121,
+      "lines": 143,
       "sections": [
         {
           "level": 1,
           "title": "用户态 VFS、文件描述符与路径",
           "line": 10,
           "anchor": "用户态-vfs文件描述符与路径",
-          "end_line": 121
+          "end_line": 143
         },
         {
           "level": 2,
@@ -11661,38 +11688,45 @@
         },
         {
           "level": 2,
-          "title": "契约、计划与证据入口",
+          "title": "文件系统后端与 storage/ 分层",
           "line": 58,
+          "anchor": "文件系统后端与-storage-分层",
+          "end_line": 79
+        },
+        {
+          "level": 2,
+          "title": "契约、计划与证据入口",
+          "line": 80,
           "anchor": "契约计划与证据入口",
-          "end_line": 81
+          "end_line": 103
         },
         {
           "level": 2,
           "title": "源码定位",
-          "line": 82,
+          "line": 104,
           "anchor": "源码定位",
-          "end_line": 95
+          "end_line": 117
         },
         {
           "level": 2,
           "title": "测试与观察入口",
-          "line": 96,
+          "line": 118,
           "anchor": "测试与观察入口",
-          "end_line": 108
+          "end_line": 130
         },
         {
           "level": 2,
           "title": "限制与修改注意",
-          "line": 109,
+          "line": 131,
           "anchor": "限制与修改注意",
-          "end_line": 114
+          "end_line": 136
         },
         {
           "level": 2,
           "title": "DG-3 现有资源配额后继",
-          "line": 115,
+          "line": 137,
           "anchor": "dg-3-现有资源配额后继",
-          "end_line": 121
+          "end_line": 143
         }
       ],
       "mentioned_ids": [],
@@ -11762,187 +11796,187 @@
           "target": "../../superpowers/reports/2026-12-06-redoxfs-block-persistence.md"
         },
         {
-          "line": 60,
+          "line": 82,
           "target": "../../superpowers/specs/2026-10-24-native-runtime-service-design.md"
         },
         {
-          "line": 61,
+          "line": 83,
           "target": "../../superpowers/reports/2026-10-24-native-runtime-service-report.md"
         },
         {
-          "line": 63,
+          "line": 85,
           "target": "../../superpowers/specs/2026-10-23-vfs-libos-foundation-design.md"
         },
         {
-          "line": 64,
+          "line": 86,
           "target": "../../superpowers/specs/2026-10-23-vfs-libos-foundation-design.md#执行顺序历史记录"
         },
         {
-          "line": 65,
+          "line": 87,
           "target": "../../superpowers/reports/2026-10-23-vfs-libos-foundation-report.md"
         },
         {
-          "line": 66,
+          "line": 88,
           "target": "../../superpowers/specs/2026-11-10-libos-data-path.md"
         },
         {
-          "line": 67,
+          "line": 89,
           "target": "../../superpowers/plans/2026-11-10-libos-data-path.md"
         },
         {
-          "line": 68,
+          "line": 90,
           "target": "../../superpowers/reports/2026-11-16-stage7-proxy-session.md"
         },
         {
-          "line": 69,
+          "line": 91,
           "target": "../../superpowers/plans/2026-11-16-p2b-holder-model-slices.md"
         },
         {
-          "line": 70,
+          "line": 92,
           "target": "../../superpowers/specs/2026-10-20-stage5-user-vfs-design.md"
         },
         {
-          "line": 71,
+          "line": 93,
           "target": "../../superpowers/specs/2026-10-20-stage5-profile-v1.md"
         },
         {
-          "line": 72,
+          "line": 94,
           "target": "../../superpowers/specs/2026-10-22-stage5-m11-file-mutation-design.md"
         },
         {
-          "line": 73,
+          "line": 95,
           "target": "../../superpowers/specs/2026-10-22-stage5-m13a-vfs-links-design.md"
         },
         {
-          "line": 74,
+          "line": 96,
           "target": "../../superpowers/specs/2026-10-22-stage5-m13b-permissions-stdio-design.md"
         },
         {
-          "line": 75,
+          "line": 97,
           "target": "../../superpowers/reports/2026-10-20-stage5-m8-user-vfs.md"
         },
         {
-          "line": 76,
+          "line": 98,
           "target": "../../superpowers/reports/2026-10-21-stage5-m9-metadata-cwd.md"
         },
         {
-          "line": 77,
+          "line": 99,
           "target": "../../superpowers/reports/2026-10-22-stage5-m11-file-mutation.md"
         },
         {
-          "line": 78,
+          "line": 100,
           "target": "../../superpowers/reports/2026-10-22-stage5-m13a-vfs-links.md"
         },
         {
-          "line": 79,
+          "line": 101,
           "target": "../../superpowers/reports/2026-10-22-stage5-m13b-permissions-stdio.md"
         },
         {
-          "line": 80,
+          "line": 102,
           "target": "../../superpowers/compat/compat-state.md"
         },
         {
-          "line": 84,
+          "line": 106,
           "target": "../../../prima-user/src/staging.rs"
         },
         {
-          "line": 86,
+          "line": 108,
           "target": "../../../prima-runtime/src/vfs.rs"
         },
         {
-          "line": 87,
+          "line": 109,
           "target": "../../../prima-runtime/src/vfs/handles.rs"
         },
         {
-          "line": 88,
+          "line": 110,
           "target": "../../../prima-user/src/service.rs"
         },
         {
-          "line": 89,
+          "line": 111,
           "target": "../../../prima-user/src/store.rs"
         },
         {
-          "line": 90,
+          "line": 112,
           "target": "../../../prima-user/src/ns.rs"
         },
         {
-          "line": 91,
+          "line": 113,
           "target": "../../../prima-user/src/servicemgr.rs"
         },
         {
-          "line": 92,
+          "line": 114,
           "target": "../../../prima-user/src/proxy.rs"
         },
         {
-          "line": 93,
+          "line": 115,
           "target": "../../../prima-user/src/sessions.rs"
         },
         {
-          "line": 94,
+          "line": 116,
           "target": "../../../libos/linux/c/prima_syscall.c"
         },
         {
-          "line": 98,
-          "target": "../../../prima-redoxfs/tests/shared_paths.rs"
-        },
-        {
-          "line": 99,
-          "target": "../../../prima-redoxfs/tests/backend.rs"
-        },
-        {
-          "line": 100,
-          "target": "../../../libos/linux/c/stage5_fd.c"
-        },
-        {
-          "line": 101,
-          "target": "../../../libos/linux/c/stage5_vfs.c"
-        },
-        {
-          "line": 102,
-          "target": "../../../libos/linux/c/stage5_meta.c"
-        },
-        {
-          "line": 103,
-          "target": "../../../libos/linux/c/stage5_mut.c"
-        },
-        {
-          "line": 104,
-          "target": "../../../libos/linux/c/stage5_vfs2.c"
-        },
-        {
-          "line": 105,
-          "target": "../../../libos/linux/c/stage5_vfs3.c"
-        },
-        {
-          "line": 107,
-          "target": "../development.md"
-        },
-        {
-          "line": 107,
-          "target": "../evidence.md"
-        },
-        {
-          "line": 113,
-          "target": "../../superpowers/reports/2026-11-18-p2b-closeout.md"
-        },
-        {
-          "line": 113,
-          "target": "../../superpowers/reports/2026-11-25-p3-closeout.md"
-        },
-        {
-          "line": 117,
-          "target": "../../superpowers/specs/2026-12-03-dg3-quota-audit.md"
-        },
-        {
-          "line": 118,
-          "target": "../../superpowers/reports/2026-12-04-dg3-remaining-quotas.md"
-        },
-        {
-          "line": 119,
-          "target": "../../superpowers/reports/2026-12-04-codex-dg3-merge.md"
+          "line": 120,
+          "target": "../../../fs/redoxfs/tests/shared_paths.rs"
         },
         {
           "line": 121,
+          "target": "../../../fs/redoxfs/tests/backend.rs"
+        },
+        {
+          "line": 122,
+          "target": "../../../libos/linux/c/stage5_fd.c"
+        },
+        {
+          "line": 123,
+          "target": "../../../libos/linux/c/stage5_vfs.c"
+        },
+        {
+          "line": 124,
+          "target": "../../../libos/linux/c/stage5_meta.c"
+        },
+        {
+          "line": 125,
+          "target": "../../../libos/linux/c/stage5_mut.c"
+        },
+        {
+          "line": 126,
+          "target": "../../../libos/linux/c/stage5_vfs2.c"
+        },
+        {
+          "line": 127,
+          "target": "../../../libos/linux/c/stage5_vfs3.c"
+        },
+        {
+          "line": 129,
+          "target": "../development.md"
+        },
+        {
+          "line": 129,
+          "target": "../evidence.md"
+        },
+        {
+          "line": 135,
+          "target": "../../superpowers/reports/2026-11-18-p2b-closeout.md"
+        },
+        {
+          "line": 135,
+          "target": "../../superpowers/reports/2026-11-25-p3-closeout.md"
+        },
+        {
+          "line": 139,
+          "target": "../../superpowers/specs/2026-12-03-dg3-quota-audit.md"
+        },
+        {
+          "line": 140,
+          "target": "../../superpowers/reports/2026-12-04-dg3-remaining-quotas.md"
+        },
+        {
+          "line": 141,
+          "target": "../../superpowers/reports/2026-12-04-codex-dg3-merge.md"
+        },
+        {
+          "line": 143,
           "target": "resources.md"
         }
       ]
@@ -54983,7 +55017,7 @@
       "status_class": "partial",
       "abstract": "后继：2026-12-06 默认 Store/Linux 替换与 PVFS 删除。 下列“默认仍用旧后端”及测试计数描述本片 2026-12-05 的验证基线，不能覆盖后继实现。",
       "date": "2026-12-06",
-      "sha256": "93372d555e3c6421aa4cbfb85f14aecace935c64d797c704a7fb4240e59d598e",
+      "sha256": "03081d39c9d19f30335a40b0d8b7d6fdb9ad72e2273720758067707556547bf0",
       "topic_ids": [
         "vfs"
       ],
@@ -55340,7 +55374,7 @@
       "status_class": "partial",
       "abstract": "承接稳定发布包与共享路径接线，落实作者的 全面替换要求。默认 Store、Linux 本地 会话及原生/proxy/bulk/WAL 共同执行器均采用 RedoxFS；删除 PVFS 字节布局、格式化、 压实、搬移、Storage 迁移桥及专属适配层，不提供旧格式运行开关。 V4 专用 bulk 探针从 512 B 扩到 4096 B，跨越旧内容区及 inline 边界；其机器判决与 超时不能仅凭 FILEEXT 自报升级为 PASS。 当前卷仍是进程内的原始 RedoxFS 内存盘，不是 virtio 数据盘。物理设备写入、flush、 跨整机重启、…",
       "date": "2026-12-06",
-      "sha256": "75cbeaa5116a8810730669280155543b8a62b7015d4e3d031d0c0b0e4c1ff941",
+      "sha256": "4ae07efa04d8a2c8bf1b348b1001fc31f60303b0d72c750b56eb2b9ec0adc712",
       "topic_ids": [
         "vfs"
       ],
@@ -58324,7 +58358,7 @@
       "status_class": "verified",
       "abstract": "按 DG-5 恢复契约 的故障窗口表，把 bulk v2 批恢复的五个边界暴露为可在测试构建中命中的崩溃点，并在 QEMU 中让真实 Store 任务在对应位置自毁、管理器以同一持久段重建 Store、客户端以同一 Task cookie 重连后核对查询与重试出口： prima-runtime::recovery 新增 BatchPhase（BeforeAdmit/AfterAdmit/ AfterEffect/AfterExecution/AfterResult，稳定编号 1..5）与 execute_version_2_with_checkpoin…",
       "date": "2026-12-18",
-      "sha256": "2b6c56969e08ae02820b463fc1c84c894dcd1ec2240c42716e23edc82c899ed2",
+      "sha256": "bf0fe02f1ba09ce7d9abe48c4bbc64da302680dbed8bba8679197cf8466b8d4d",
       "topic_ids": [],
       "lines": 91,
       "sections": [
@@ -75398,21 +75432,21 @@
       "status": "scope-confirmed-design-pending",
       "status_class": "proposed",
       "abstract": "近期将 Store 的文件系统后端从 PVFS 迁向 RedoxFS，保留 Prima 的认证、根视图、 打开对象和 LibOS 适配边界；长期考虑 Btrfs。迁移按宿主验证、用户态 RAM 接线、 真实磁盘与恢复验收分片，默认后端切换必须有机器证据。",
-      "date": "2026-12-05",
-      "sha256": "dc905334a854146f57a672a6a94c86d46d441fdf4ee65080b4cebd1d65cbcc56",
+      "date": "2026-12-20",
+      "sha256": "1037a7f8ae781180362f1015f8486d51736583512354227400a76826342d7f4b",
       "topic_ids": [
         "vfs",
         "libos",
         "devices"
       ],
-      "lines": 136,
+      "lines": 146,
       "sections": [
         {
           "level": 1,
           "title": "RedoxFS 替换 PVFS 与长期 Btrfs 路线",
           "line": 10,
           "anchor": "redoxfs-替换-pvfs-与长期-btrfs-路线",
-          "end_line": 136
+          "end_line": 146
         },
         {
           "level": 2,
@@ -75454,7 +75488,14 @@
           "title": "6. 验证、登记与重审",
           "line": 125,
           "anchor": "6-验证登记与重审",
-          "end_line": 136
+          "end_line": 137
+        },
+        {
+          "level": 2,
+          "title": "7. 多文件系统布局",
+          "line": 138,
+          "anchor": "7-多文件系统布局",
+          "end_line": 146
         }
       ],
       "mentioned_ids": [],
@@ -75526,6 +75567,10 @@
         {
           "line": 129,
           "target": "../reports/2026-11-25-p3-closeout.md"
+        },
+        {
+          "line": 146,
+          "target": "../../architecture/topics/vfs.md#文件系统后端与-storage-分层"
         }
       ]
     },
@@ -78815,99 +78860,120 @@
       "authority": "engineering-adoption-proposal",
       "status": "proposal",
       "status_class": "proposed",
-      "abstract": "作者要求考察 Redox 可直接使用或借鉴的部分，随后要求先写文档并完成真实盘闭环， 并将架构借鉴建议归档。本评估对照 Prima 的用户态服务、Capability 与多 LibOS 边界； FS-R3 / DRV-4 的已实现范围与限制见 实施报告，其余资产和下述架构建议 仍为候选。归档与合并不等于批准实施，不新增依赖、profile 或阶段承诺。 上游观察来自官方 book 与 GitHub 镜像，正式取用前须固定 提交、许可、依赖图和本地补丁，不能把滚动镜像等同于经过编译验证的输入。",
-      "date": "2026-12-07",
-      "sha256": "6757895b75fe91ce787785dd05d1b2f8e2ef4f7a7c81f37bf10d3ec1257b9f4f",
+      "abstract": "作者要求考察 Redox 可直接使用或借鉴的部分，随后要求先写文档并完成真实盘闭环， 并将架构借鉴建议归档。本评估对照 Prima 的用户态服务、Capability 与多 LibOS 边界； FS-R3 / DRV-4 的已实现范围与限制见 实施报告，其余资产和下述架构建议 仍为候选。归档与合并不等于批准实施，不新增依赖、profile 或阶段承诺。 2026-12-20 按作者要求补充哲学与实现吸收清单及“是否做成独立 LibOS”的评估， 结论仍为提案，不新增依赖、profile 或阶段承诺。 上游观察来自官方 book、GitHub 镜像与 r…",
+      "date": "2026-12-20",
+      "sha256": "a37cbea5724883e08dafd3c8569169e149157e1a0d412a2ab551fb0fa2beeb6a",
       "topic_ids": [
         "runtime",
         "libos",
         "devices"
       ],
-      "lines": 148,
+      "lines": 204,
       "sections": [
         {
           "level": 1,
           "title": "Redox 工程资产与架构借鉴评估",
           "line": 10,
           "anchor": "redox-工程资产与架构借鉴评估",
-          "end_line": 148
+          "end_line": 204
         },
         {
           "level": 2,
           "title": "来源与效力",
           "line": 12,
           "anchor": "来源与效力",
-          "end_line": 21
+          "end_line": 23
+        },
+        {
+          "level": 2,
+          "title": "是否做成独立 LibOS",
+          "line": 24,
+          "anchor": "是否做成独立-libos",
+          "end_line": 45
+        },
+        {
+          "level": 2,
+          "title": "哲学借鉴",
+          "line": 46,
+          "anchor": "哲学借鉴",
+          "end_line": 58
         },
         {
           "level": 2,
           "title": "复用顺序与边界",
-          "line": 22,
+          "line": 59,
           "anchor": "复用顺序与边界",
-          "end_line": 33
+          "end_line": 75
         },
         {
           "level": 2,
           "title": "架构借鉴的目标与边界",
-          "line": 34,
+          "line": 76,
           "anchor": "架构借鉴的目标与边界",
-          "end_line": 118
+          "end_line": 160
         },
         {
           "level": 3,
           "title": "1. 统一服务处理请求与事件的规则",
-          "line": 46,
+          "line": 88,
           "anchor": "1-统一服务处理请求与事件的规则",
-          "end_line": 61
-        },
-        {
-          "level": 3,
-          "title": "2. 显式启动依赖与服务就绪",
-          "line": 62,
-          "anchor": "2-显式启动依赖与服务就绪",
-          "end_line": 75
-        },
-        {
-          "level": 3,
-          "title": "3. 设备发现和资源分配与具体驱动分工",
-          "line": 76,
-          "anchor": "3-设备发现和资源分配与具体驱动分工",
-          "end_line": 89
-        },
-        {
-          "level": 3,
-          "title": "4. 按设备类别统一服务接口",
-          "line": 90,
-          "anchor": "4-按设备类别统一服务接口",
           "end_line": 103
         },
         {
           "level": 3,
-          "title": "5. 一致的服务发现与连接体验",
+          "title": "2. 显式启动依赖与服务就绪",
           "line": 104,
+          "anchor": "2-显式启动依赖与服务就绪",
+          "end_line": 117
+        },
+        {
+          "level": 3,
+          "title": "3. 设备发现和资源分配与具体驱动分工",
+          "line": 118,
+          "anchor": "3-设备发现和资源分配与具体驱动分工",
+          "end_line": 131
+        },
+        {
+          "level": 3,
+          "title": "4. 按设备类别统一服务接口",
+          "line": 132,
+          "anchor": "4-按设备类别统一服务接口",
+          "end_line": 145
+        },
+        {
+          "level": 3,
+          "title": "5. 一致的服务发现与连接体验",
+          "line": 146,
           "anchor": "5-一致的服务发现与连接体验",
-          "end_line": 118
+          "end_line": 160
+        },
+        {
+          "level": 2,
+          "title": "不吸收清单",
+          "line": 161,
+          "anchor": "不吸收清单",
+          "end_line": 169
         },
         {
           "level": 2,
           "title": "建议顺序与实施触发",
-          "line": 119,
+          "line": 170,
           "anchor": "建议顺序与实施触发",
-          "end_line": 130
+          "end_line": 182
         },
         {
           "level": 2,
           "title": "取用实现的限制",
-          "line": 131,
+          "line": 183,
           "anchor": "取用实现的限制",
-          "end_line": 136
+          "end_line": 188
         },
         {
           "level": 2,
           "title": "官方来源与后继",
-          "line": 137,
+          "line": 189,
           "anchor": "官方来源与后继",
-          "end_line": 148
+          "end_line": 204
         }
       ],
       "mentioned_ids": [],
@@ -78921,123 +78987,143 @@
           "target": "../reports/2026-12-06-redoxfs-block-persistence.md"
         },
         {
-          "line": 48,
+          "line": 43,
+          "target": "2026-10-31-stage7-scope-decisions.md"
+        },
+        {
+          "line": 90,
           "target": "https://github.com/redox-os/book/blob/master/src/scheme-operation.md"
         },
         {
-          "line": 52,
+          "line": 94,
           "target": "2026-10-24-native-runtime-service-design.md"
         },
         {
-          "line": 53,
+          "line": 95,
           "target": "../../architecture/topics/runtime.md"
         },
         {
-          "line": 57,
+          "line": 99,
           "target": "../reports/2026-12-06-redoxfs-block-persistence.md"
         },
         {
-          "line": 64,
+          "line": 106,
           "target": "https://github.com/redox-os/book/blob/master/src/boot-process.md"
         },
         {
-          "line": 68,
+          "line": 110,
           "target": "../../../prima-user/src/servicemgr.rs"
         },
         {
-          "line": 78,
+          "line": 120,
           "target": "https://github.com/redox-os/drivers/blob/master/pcid/src/main.rs"
         },
         {
-          "line": 80,
+          "line": 122,
           "target": "../../architecture/topics/devices.md"
         },
         {
-          "line": 92,
+          "line": 134,
           "target": "https://github.com/redox-os/drivers/blob/master/storage/driver-block/src/lib.rs"
-        },
-        {
-          "line": 106,
-          "target": "https://github.com/redox-os/book/blob/master/src/schemes.md"
-        },
-        {
-          "line": 111,
-          "target": "../../../prima-user/src/ns.rs"
-        },
-        {
-          "line": 111,
-          "target": "../../../prima-runtime/src/protocol.rs"
-        },
-        {
-          "line": 112,
-          "target": "../../../prima-user/src/sessions.rs"
-        },
-        {
-          "line": 128,
-          "target": "../../../Prima%20OS%20实现阶段.md"
-        },
-        {
-          "line": 139,
-          "target": "https://github.com/redox-os/relibc/blob/master/tests/Makefile.tests.mk"
-        },
-        {
-          "line": 140,
-          "target": "https://github.com/redox-os/netstack/blob/master/Cargo.toml"
-        },
-        {
-          "line": 140,
-          "target": "https://github.com/smoltcp-rs/smoltcp"
-        },
-        {
-          "line": 141,
-          "target": "https://github.com/redox-os/drivers/blob/master/Cargo.toml"
-        },
-        {
-          "line": 141,
-          "target": "https://github.com/redox-os/drivers/blob/master/virtio-core/Cargo.toml"
-        },
-        {
-          "line": 141,
-          "target": "https://github.com/redox-os/drivers/blob/master/storage/virtio-blkd/src/scheme.rs"
-        },
-        {
-          "line": 142,
-          "target": "https://github.com/redox-os/drivers/blob/master/pcid/src/main.rs"
-        },
-        {
-          "line": 142,
-          "target": "https://github.com/redox-os/drivers/blob/master/storage/driver-block/src/lib.rs"
-        },
-        {
-          "line": 143,
-          "target": "https://github.com/redox-os/orbclient/blob/master/src/lib.rs"
-        },
-        {
-          "line": 144,
-          "target": "https://github.com/redox-os/cookbook"
-        },
-        {
-          "line": 144,
-          "target": "https://github.com/redox-os/book/blob/master/src/boot-process.md"
-        },
-        {
-          "line": 144,
-          "target": "https://github.com/redox-os/book/blob/master/src/scheme-operation.md"
-        },
-        {
-          "line": 145,
-          "target": "https://github.com/redox-os/book/blob/master/src/schemes.md"
-        },
-        {
-          "line": 145,
-          "target": "https://github.com/redox-os/book/blob/master/src/security.md"
-        },
-        {
-          "line": 147,
-          "target": "../plans/2026-12-06-redoxfs-block-persistence.md"
         },
         {
           "line": 148,
+          "target": "https://github.com/redox-os/book/blob/master/src/schemes.md"
+        },
+        {
+          "line": 153,
+          "target": "../../../prima-user/src/ns.rs"
+        },
+        {
+          "line": 153,
+          "target": "../../../prima-runtime/src/protocol.rs"
+        },
+        {
+          "line": 154,
+          "target": "../../../prima-user/src/sessions.rs"
+        },
+        {
+          "line": 180,
+          "target": "../../../Prima%20OS%20实现阶段.md"
+        },
+        {
+          "line": 191,
+          "target": "https://github.com/redox-os/relibc/blob/master/tests/Makefile.tests.mk"
+        },
+        {
+          "line": 192,
+          "target": "https://github.com/redox-os/netstack/blob/master/Cargo.toml"
+        },
+        {
+          "line": 192,
+          "target": "https://github.com/smoltcp-rs/smoltcp"
+        },
+        {
+          "line": 193,
+          "target": "https://github.com/redox-os/drivers/blob/master/Cargo.toml"
+        },
+        {
+          "line": 193,
+          "target": "https://github.com/redox-os/drivers/blob/master/virtio-core/Cargo.toml"
+        },
+        {
+          "line": 193,
+          "target": "https://github.com/redox-os/drivers/blob/master/storage/virtio-blkd/src/scheme.rs"
+        },
+        {
+          "line": 194,
+          "target": "https://github.com/redox-os/drivers/blob/master/pcid/src/main.rs"
+        },
+        {
+          "line": 194,
+          "target": "https://github.com/redox-os/drivers/blob/master/storage/driver-block/src/lib.rs"
+        },
+        {
+          "line": 195,
+          "target": "https://github.com/redox-os/orbclient/blob/master/src/lib.rs"
+        },
+        {
+          "line": 196,
+          "target": "https://github.com/redox-os/cookbook"
+        },
+        {
+          "line": 196,
+          "target": "https://github.com/redox-os/book/blob/master/src/boot-process.md"
+        },
+        {
+          "line": 196,
+          "target": "https://github.com/redox-os/book/blob/master/src/scheme-operation.md"
+        },
+        {
+          "line": 197,
+          "target": "https://github.com/redox-os/book/blob/master/src/schemes.md"
+        },
+        {
+          "line": 197,
+          "target": "https://github.com/redox-os/book/blob/master/src/security.md"
+        },
+        {
+          "line": 198,
+          "target": "https://www.redox-os.org/news/this-month-260531"
+        },
+        {
+          "line": 199,
+          "target": "https://www.redox-os.org/news/this-month-260831"
+        },
+        {
+          "line": 200,
+          "target": "https://www.redox-os.org/news/this-month-260930"
+        },
+        {
+          "line": 201,
+          "target": "https://www.redox-os.org/news/this-month-261031"
+        },
+        {
+          "line": 203,
+          "target": "../plans/2026-12-06-redoxfs-block-persistence.md"
+        },
+        {
+          "line": 204,
           "target": "../../../Prima%20OS%20实现阶段.md"
         }
       ]

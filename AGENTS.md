@@ -4,14 +4,14 @@ kind: agent-instructions
 authority: operational
 status: maintained
 lifecycle: current
-updated: 2026-11-27
+updated: 2026-12-20
 ---
 
 # Repository Guidelines
 
 ## Project Structure & Module Organization
 
-This is a Rust workspace for a research OS. `cosir/` contains the executable, platform-independent model; `kernel/` implements x86_64 mechanisms; `prima-ostd/` owns privileged hardware support. Shared syscall definitions live in `prima-abi/`; native user APIs plus shared batch/proxy protocol in `prima-runtime/`; native ring3 programs and services in `prima-user/`. OS personalities are separate crates under `libos/`: `libos/linux/` (`prima-linux`: Linux front-end, C adapter, musl port and probes) and `libos/windows/` (`prima-windows`: PE model, WIN-M2 loader and probes). `prima-initgen/` builds boot inputs, while `xtask/` provides build and validation commands. Formal models are in `lean/`; plans, specifications, and evidence reports are under `docs/superpowers/`. Rust tests sit beside their modules and in crate-level `tests/` directories. Boot images are generated artifacts, not source assets.
+This is a Rust workspace for a research OS. `cosir/` contains the executable, platform-independent model; `kernel/` implements x86_64 mechanisms; `prima-ostd/` owns privileged hardware support. Shared syscall definitions live in `prima-abi/`; native user APIs plus shared batch/proxy protocol in `prima-runtime/`; native ring3 programs and services in `prima-user/`. OS personalities are separate crates under `libos/`: `libos/linux/` (`prima-linux`: Linux front-end, C adapter, musl port and probes) and `libos/windows/` (`prima-windows`: PE model, WIN-M2 loader and probes). `prima-initgen/` builds boot inputs, while `xtask/` provides build and validation commands. `fs/redoxfs/` (`prima-redoxfs`) holds the RedoxFS v8 + Prima v1 filesystem backend and host image tool; filesystem formats belong under `fs/<format>/`. Block/volume services below filesystems (partitioning, RAID, volume management, block encryption) would belong under `storage/<service>/` and are not created until such a service exists. Formal models are in `lean/`; plans, specifications, and evidence reports are under `docs/superpowers/`. Rust tests sit beside their modules and in crate-level `tests/` directories. Boot images are generated artifacts, not source assets.
 
 ## How to Read the Documentation
 

@@ -117,7 +117,7 @@ CompactDisk 省略全零块，其他块逐块使用已有 LZ4 编解码；原始
 
 ## 测试迁移与历史源码恢复
 
-35 项路径/OFD 测试移到 `prima-redoxfs/tests/shared_paths.rs`，7 项批处理、6 项 WAL
+35 项路径/OFD 测试移到 `fs/redoxfs/tests/shared_paths.rs`，7 项批处理、6 项 WAL
 执行器、3 项 reconcile 与 19 项崩溃窗口测试也改用真实 RedoxFS，继续统计块写次数证明
 重复请求不重放。另有真实后端 18 项、FileBackend 契约五项、堆一项及 CompactDisk 字节等价测试，共 95 项 host 测试。
 新增引用上限测试还捕获并补齐了直接 FileBackend 打开路径的 255 引用准入。
