@@ -637,6 +637,32 @@
       ],
       "revision": "5ebf2791fcf01f21cf6e396227483e74ef1b2dd9",
       "sha256": "4923bf4e3563771fa31f23408484f70c13b39f080722f076d15626115bcf4baa"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-08-07-exc-resume-slice.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/plans/2026-08-07-exc-resume-slice.md",
+      "updated": "2026-12-20",
+      "reason": "初建 host 状态机的一次性步骤，无独立实跑。九类测试目标、旧帧与授权缺陷、纠偏和后继入口并入异常恢复历史设计。",
+      "replacements": [
+        "docs/superpowers/specs/2026-08-07-exc-resume-design.md",
+        "docs/superpowers/reports/2026-12-20-documentation-consolidation.md"
+      ],
+      "revision": "f37a13d88ef0e0810c8986ef4042989263985481",
+      "sha256": "718357bdc093fe66196563d4f60abbc656e418e4dd072d48e8f94d8918d76b39"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-12-06-redoxfs-block-persistence.md",
+      "lifecycle": "removed",
+      "id": "plan-redoxfs-block-persistence",
+      "updated": "2026-12-20",
+      "reason": "真实盘五步执行顺序与后端主计划重复。将基线、接线顺序和验收边界并入主计划，原契约和实跑报告独立保留。",
+      "replacements": [
+        "docs/superpowers/plans/2026-12-05-redoxfs-full-replacement.md",
+        "docs/superpowers/reports/2026-12-20-documentation-consolidation.md"
+      ],
+      "revision": "f37a13d88ef0e0810c8986ef4042989263985481",
+      "sha256": "60966e71a82d70d190652fe588fca37b670e4931c35ab97b21ab87507e590fa8"
     }
   ]
 }

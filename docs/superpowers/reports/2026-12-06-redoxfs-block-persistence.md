@@ -14,7 +14,7 @@ updated: 2026-12-07
 按作者“先写文档并完成真实盘闭环”的指令，先记录
 [Redox 复用评估](../specs/2026-12-06-redox-engineering-adoption.md)，再按
 [持久化契约](../specs/2026-12-06-redoxfs-block-persistence.md)及
-[执行计划](../plans/2026-12-06-redoxfs-block-persistence.md)接通：
+[执行计划](../plans/2026-12-05-redoxfs-full-replacement.md#真实盘闭环执行顺序)（[旧计划已合并](../../lifecycle.json)）接通：
 
 ```text
 Store 的共同路径/OFD 与 RedoxFS

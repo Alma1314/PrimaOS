@@ -1,7 +1,5 @@
 # exc_resume Security Remediation Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** 在阶段一审查通过后，补全 `exc_resume` host 模型的 Capability、订阅、恢复帧验证、清零、Audit 和失败原子性。
 
 **Architecture:** 扩展现有 `state.rs` 的最小状态，不实现通用 Capability 系统；`ops.rs` 将恢复拆成纯验证与严格原子提交。该提交在模型内不产生可恢复的 `ResumeError`；无界 host `Vec` 的 allocator abort/OOM 不在模型内。`SretFrame` 使用固定 little-endian wire format，从 Segment 字节读取 RIP/RSP/CS/SS/RFLAGS，不保留绕过授权的兼容接口。

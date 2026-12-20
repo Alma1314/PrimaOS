@@ -50,21 +50,20 @@
 |---|---|---|
 | [阶段 6 静态 ELF 白名单（D12 冻结）](../superpowers/compat/stage6-static-whitelist.md) | current | `docs/superpowers/compat/stage6-static-whitelist.md` |
 
-## plan（31）
+## plan（29）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
 | [Prima OS 阶段 1 启动闭环 Implementation Plan](../superpowers/plans/2026-08-04-stage1-boot-slice.md) | historical | `docs/superpowers/plans/2026-08-04-stage1-boot-slice.md` |
 | [BLK-002 x86_64 细化草案实现计划](../superpowers/plans/2026-08-07-blk002-refinement-slice.md) | historical | `docs/superpowers/plans/2026-08-07-blk002-refinement-slice.md` |
-| [exception 恢复细化 exc_resume 实现计划](../superpowers/plans/2026-08-07-exc-resume-slice.md) | historical | `docs/superpowers/plans/2026-08-07-exc-resume-slice.md` |
 | [BLK-002 细化续：MemorySegment 页表↔vspace 细化实现计划](../superpowers/plans/2026-08-12-memseg-pagewalk-refinement-slice.md) | deprecated | `docs/superpowers/plans/2026-08-12-memseg-pagewalk-refinement-slice.md` |
 | [MemorySegment Refinement Remediation Implementation Plan](../superpowers/plans/2026-08-12-memseg-refinement-remediation.md) | historical | `docs/superpowers/plans/2026-08-12-memseg-refinement-remediation.md` |
 | [exc_resume Security Remediation Implementation Plan](../superpowers/plans/2026-08-13-exc-resume-security-remediation.md) | historical | `docs/superpowers/plans/2026-08-13-exc-resume-security-remediation.md` |
 | [COW fork 组合协议细化实现计划](../superpowers/plans/2026-08-14-cow-refinement-slice.md) | historical | `docs/superpowers/plans/2026-08-14-cow-refinement-slice.md` |
 | [tlb_refine Implementation Plan](../superpowers/plans/2026-08-15-tlb-refine.md) | historical | `docs/superpowers/plans/2026-08-15-tlb-refine.md` |
 | [PrimaOS Audit Remediation Implementation Plan](../superpowers/plans/2026-08-16-primaos-audit-remediation.md) | historical | `docs/superpowers/plans/2026-08-16-primaos-audit-remediation.md` |
-| [页表/GDT/IDT/trap 框架（S1-D4，切片 B）Implementation Plan](../superpowers/plans/2026-08-17-page-gdt-idt-trap.md) | historical | `docs/superpowers/plans/2026-08-17-page-gdt-idt-trap.md` |
-| [Physical Memory Discovery (S1-D3) Implementation Plan](../superpowers/plans/2026-08-17-physmem-discovery.md) | historical | `docs/superpowers/plans/2026-08-17-physmem-discovery.md` |
+| [页表、GDT、IDT 与 trap（S1-D4，切片 B）历史计划](../superpowers/plans/2026-08-17-page-gdt-idt-trap.md) | historical | `docs/superpowers/plans/2026-08-17-page-gdt-idt-trap.md` |
+| [物理内存发现（S1-D3，切片 A）历史计划](../superpowers/plans/2026-08-17-physmem-discovery.md) | historical | `docs/superpowers/plans/2026-08-17-physmem-discovery.md` |
 | [BLK-001 Lean 4 形式化模型工件 Implementation Plan](../superpowers/plans/2026-08-18-blk001-lean-formal-model.md) | historical | `docs/superpowers/plans/2026-08-18-blk001-lean-formal-model.md` |
 | [PF error-code capture + write-protect semantics (slice C continuation) Implementation Plan](../superpowers/plans/2026-09-05-pf-error-code-semantics.md) | historical | `docs/superpowers/plans/2026-09-05-pf-error-code-semantics.md` |
 | [Linux trace + bounded COMPAT-TEST (cow-write-fault) Implementation Plan](../superpowers/plans/2026-09-15-linux-trace-compat.md) | historical | `docs/superpowers/plans/2026-09-15-linux-trace-compat.md` |
@@ -83,7 +82,6 @@
 | [系统可用性与命令行任务闭环计划](../superpowers/plans/2026-12-01-usable-system-roadmap.md) | current | `docs/superpowers/plans/2026-12-01-usable-system-roadmap.md` |
 | [用户态驱动补齐与磁盘网络闭环计划](../superpowers/plans/2026-12-01-user-drivers-roadmap.md) | current | `docs/superpowers/plans/2026-12-01-user-drivers-roadmap.md` |
 | [RedoxFS 稳定版全面替换 PVFS](../superpowers/plans/2026-12-05-redoxfs-full-replacement.md) | current | `docs/superpowers/plans/2026-12-05-redoxfs-full-replacement.md` |
-| [RedoxFS 真实盘闭环执行计划](../superpowers/plans/2026-12-06-redoxfs-block-persistence.md) | historical | `docs/superpowers/plans/2026-12-06-redoxfs-block-persistence.md` |
 | [Fuchsia 借鉴实施计划与 Zircon 兼容实验](../superpowers/plans/2026-12-20-fuchsia-adoption-roadmap.md) | current | `docs/superpowers/plans/2026-12-20-fuchsia-adoption-roadmap.md` |
 
 ## reference（9）
@@ -100,7 +98,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（440）
+## report（441）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -543,6 +541,7 @@
 | [7-A 双 personality 并存：真实白名单、单侧故障与额度耗尽隔离（QEMU/宿主）](../superpowers/reports/2026-12-19-7a-dual-personality-isolation-whitelist.md) | current | `docs/superpowers/reports/2026-12-19-7a-dual-personality-isolation-whitelist.md` |
 | [7-C 配额维度收口：CPU 时间、磁盘空间、块请求与网络带宽（QEMU/宿主/Lean）](../superpowers/reports/2026-12-20-7c-quota-completion.md) | current | `docs/superpowers/reports/2026-12-20-7c-quota-completion.md` |
 | [7-D 选择性撤销收口：死会话槽回收机证、重启规则与 Incarnation 模型](../superpowers/reports/2026-12-20-7d-revocation-completion.md) | current | `docs/superpowers/reports/2026-12-20-7d-revocation-completion.md` |
+| [历史计划合并、启动模板压缩与 WAL 导航整理](../superpowers/reports/2026-12-20-documentation-consolidation.md) | historical | `docs/superpowers/reports/2026-12-20-documentation-consolidation.md` |
 | [7-B 非探针 SMP 运行镜像：2/4 vCPU 启动、并行 fork/exec、运行期 TLB 与扩展曲线](../superpowers/reports/2026-12-20-stage7-7b-smp-runtime.md) | current | `docs/superpowers/reports/2026-12-20-stage7-7b-smp-runtime.md` |
 
 ## spec（4）
@@ -753,3 +752,5 @@
 - `docs/architecture/README.md`：重复目录导航；手册与模板入口已由文档中心及维护手册承接，所链接正文继续保留。
 - `docs/superpowers/README.md`：重复工件类型/权威/追溯与维护说明；合并到文档中心、AI检索协议及维护手册，四类档案索引保留。
 - `docs/superpowers/plans/2026-10-23-vfs-libos-foundation-plan.md`：五步一次性操作顺序已完整合入既有VFS设计；没有独立决定或实跑，原报告的失败和范围不变。
+- `docs/superpowers/plans/2026-08-07-exc-resume-slice.md`：初建 host 状态机的一次性步骤，无独立实跑。九类测试目标、旧帧与授权缺陷、纠偏和后继入口并入异常恢复历史设计。
+- `docs/superpowers/plans/2026-12-06-redoxfs-block-persistence.md`：真实盘五步执行顺序与后端主计划重复。将基线、接线顺序和验收边界并入主计划，原契约和实跑报告独立保留。

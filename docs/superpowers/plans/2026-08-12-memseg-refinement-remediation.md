@@ -1,7 +1,5 @@
 # MemorySegment Refinement Remediation Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** 修复 MemorySegment/pagewalk host 模型的地址、整数、物理叶和帧集合问题，并把 SPEC-014 证据表述校准到实际证明等级。
 
 **Architecture:** 保留现有 `pagewalk.rs` 四级索引树和 `memseg_refine.rs` 双视图结构；在 pagewalk 边界统一验证地址，在 memseg 迁移提交前完成全部 checked 验证，在 α 中直接遍历完整 PTE。阶段追踪器是 ISSUE 状态的唯一事实源。

@@ -20,7 +20,7 @@ updated: 2026-12-20
 | 所有权、配额、审计与撤销 | [资源生命周期](../../architecture/topics/resources.md)：契约、首片、后继与合并口径 |
 | WAL、请求去重、查询与监督 | [组件恢复](../../architecture/topics/recovery.md)：host、会话重连与进程重启边界 |
 | PCI、DMA、驱动与存储 I/O | [设备与驱动](../../architecture/topics/devices.md)：平台冻结、解析模型与机器证据边界 |
-| 文档清理与导航维护 | [2026-11-27 合并压缩](2026-11-27-documentation-consolidation.md) → [2026-12-04 索引与主题整理](2026-12-04-documentation-routing-cleanup.md) |
+| 文档清理与导航维护 | [2026-11-27 合并压缩](2026-11-27-documentation-consolidation.md) → [2026-12-04 索引与主题整理](2026-12-04-documentation-routing-cleanup.md) → [计划合并与模板清理](2026-12-20-documentation-consolidation.md) |
 
 ## 2026-12-20 7-B
 
@@ -57,67 +57,21 @@ updated: 2026-12-20
 - [DG-5-4b-1 外部监督任务启动接线（QEMU）](2026-12-18-dg5-supervisor-boot-wiring-qemu.md)
 - [DG-5-4e Store 进程重启、持久段重开与客户端重连（QEMU）](2026-12-18-dg5-store-restart-qemu.md)
 
-## 2026-12-17 形式化
+## DG-5 WAL 形式化与监督
 
-- [DG-5 WAL Lean 波次45：单遍字节恢复错误优先级与字节查询桥](2026-12-17-lean-wal-wave45.md)
-- [DG-5 WAL Lean 波次44：整段字节解码与 restore/open/attach 桥](2026-12-17-lean-wal-wave44.md)
-- [DG-5 WAL Lean 波次43：scan_segment 短缓冲、WalWriter 访问器与 RequestLog 只读视图](2026-12-17-lean-wal-wave43.md)
-- [DG-5 WAL Lean 波次42：switch.rs PWSW 双 bank 控制块与原子切换](2026-12-17-lean-wal-wave42.md)
-- [DG-5 WAL Lean 波次41：RequestLog compact_into 段压实生命周期](2026-12-17-lean-wal-wave41.md)
-- [DG-5 WAL Lean 波次40：acknowledge 确认水位生命周期](2026-12-17-lean-wal-wave40.md)
-- [DG-5 WAL Lean 波次39：RequestLog open/create/attach 生命周期](2026-12-17-lean-wal-wave39.md)
-- [DG-5 WAL Lean 波次38：RequestLog 实时请求 API 状态机](2026-12-17-lean-wal-wave38.md)
-- [DG-5 WAL Lean 波次37：精确记录字段解码与错误分类](2026-12-17-lean-wal-wave37.md)
-- [DG-5 WAL Lean 波次36：请求表精确重建与确认水位恢复模型](2026-12-17-lean-wal-wave36.md)
+从[初始模型扩展](2026-12-05-lean-wal-recovery.md)进入。按研究问题选择波次，数字链接指向完整证明报告。监督预算另见[监督者重启模型](2026-12-09-lean-supervisor-restart.md)。
 
-## 2026-12-15 形式化
-
-- [DG-5 WAL Lean 波次35：校验和尾零区的重开-发布代次生命周期](2026-12-15-lean-wal-wave35.md)
-- [DG-5 WAL Lean 波次34：撕裂尾上的重开-发布代次生命周期](2026-12-15-lean-wal-wave34.md)
-- [DG-5 WAL Lean 波次33：撕裂尾恢复稳定性与短尾剩余容量](2026-12-15-lean-wal-wave33.md)
-- [DG-5 WAL Lean 波次32：容量感知拒绝后的重开与扫描](2026-12-15-lean-wal-wave32.md)
-- [DG-5 WAL Lean 波次31：跨带后缀段与撕裂尾的实例代次更新](2026-12-15-lean-wal-wave31.md)
-- [DG-5 WAL Lean 波次30：容量内撕裂尾部与带后缀段重开](2026-12-15-lean-wal-wave30.md)
-- [DG-5 WAL Lean 波次29：容量感知拒绝路径与 format 拒绝生命周期](2026-12-15-lean-wal-wave29.md)
-- [DG-5 WAL Lean 波次28：带后缀段的重开与容量感知 format 生命周期](2026-12-15-lean-wal-wave28.md)
-- [DG-5 WAL Lean 波次27：容量参数化追加与缓冲后缀保留](2026-12-15-lean-wal-wave27.md)
-- [DG-5 WAL Lean 波次26：具体拒绝分支与重开序号计算](2026-12-15-lean-wal-wave26.md)
-- [DG-5 WAL Lean 波次25：原地更新段头实例代次](2026-12-15-lean-wal-wave25.md)
-- [DG-5 WAL Lean 波次24：超容量缓冲后缀与 format→追加→重开](2026-12-15-lean-wal-wave24.md)
-- [DG-5 WAL Lean 波次23：format、连续追加与扫描生命周期](2026-12-15-lean-wal-wave23.md)
-- [DG-5 WAL Lean 波次22：连续追加的拒绝路径](2026-12-15-lean-wal-wave22.md)
-- [DG-5 WAL Lean 波次21：重开段与前缀规范状态的桥接](2026-12-15-lean-wal-wave21.md)
-- [DG-5 WAL Lean 波次20：段头前缀下的规范状态与连续追加](2026-12-15-lean-wal-wave20.md)
-- [DG-5 WAL Lean 波次19：payload 级有效性消解追加与扫描前提](2026-12-15-lean-wal-wave19.md)
-- [DG-5 WAL Lean 波次18：连续 N 次追加与最终扫描](2026-12-15-lean-wal-wave18.md)
-
-## 2026-12-11 形式化
-
-- [DG-5 WAL Lean 波次17：append 与 N 条记录扫描的状态级集成](2026-12-11-lean-wal-wave17.md)
-
-## 2026-12-10 形式化
-
-- [DG-5 WAL Lean 波次10：CRC32C 实现与段头编码往返](2026-12-10-lean-wal-wave10.md)
-- [DG-5 WAL Lean 波次11：记录编码器与五种负载往返](2026-12-10-lean-wal-wave11.md)
-- [DG-5 WAL Lean 波次12：WalWriter::append 容量、错误与状态更新](2026-12-10-lean-wal-wave12.md)
-- [DG-5 WAL Lean 波次13：追加尾部解析与单记录扫描（choice-free 审计修复）](2026-12-10-lean-wal-wave13.md)
-- [DG-5 WAL Lean 波次14：多记录扫描与损坏/截断尾部](2026-12-10-lean-wal-wave14.md)
-- [DG-5 WAL Lean 波次15：任意 N 条递增记录的扫描归纳](2026-12-10-lean-wal-wave15.md)
-- [DG-5 WAL Lean 波次16：N 条记录后的任意尾部与逐记录拒绝](2026-12-10-lean-wal-wave16.md)
-
-## 2026-12-09 形式化与监督
-
-- [DG-5 监督者重启预算：Lean 模型](2026-12-09-lean-supervisor-restart.md)
-- [DG-5 WAL Lean 波次9：32 B 段头解析与 open 段头尺寸更正](2026-12-09-lean-wal-wave9.md)
-- [DG-5 WAL Lean 波次8：字节级尾部丢弃与中部 fail-closed](2026-12-09-lean-wal-wave8.md)
-- [DG-5 WAL Lean 波次7：确认槽表一致性与数值边界](2026-12-09-lean-wal-wave7.md)
-
-## 2026-12-08 形式化
-
-- [DG-5 WAL Lean 波次6：请求表槽物理布局](2026-12-08-lean-wal-wave6.md)
-- [DG-5 WAL Lean 波次5：恢复期 fail-closed 与结算迁移对齐](2026-12-08-lean-wal-wave5.md)
-- [DG-5 WAL Lean 波次4：多 cookie 请求表键重构](2026-12-08-lean-wal-wave4.md)
-- [DG-5 WAL Lean 波次3：双 bank 控制块、恢复一致性与确认原子性](2026-12-08-lean-wal-wave3.md)
+| 问题 | 波次（按依赖演进顺序） |
+|---|---|
+| 双 bank、请求键、结算与槽布局 | [3](2026-12-08-lean-wal-wave3.md) · [4](2026-12-08-lean-wal-wave4.md) · [5](2026-12-08-lean-wal-wave5.md) · [6](2026-12-08-lean-wal-wave6.md) · [7](2026-12-09-lean-wal-wave7.md) |
+| 尾部损坏、段头尺寸纠偏、CRC32C 与编码 | [8](2026-12-09-lean-wal-wave8.md) · [9](2026-12-09-lean-wal-wave9.md) · [10](2026-12-10-lean-wal-wave10.md) · [11](2026-12-10-lean-wal-wave11.md) |
+| 追加、扫描、审计修复与尾部拒绝 | [12](2026-12-10-lean-wal-wave12.md) · [13](2026-12-10-lean-wal-wave13.md) · [14](2026-12-10-lean-wal-wave14.md) · [15](2026-12-10-lean-wal-wave15.md) · [16](2026-12-10-lean-wal-wave16.md) |
+| 连续追加、规范状态与拒绝路径 | [17](2026-12-11-lean-wal-wave17.md) · [18](2026-12-15-lean-wal-wave18.md) · [19](2026-12-15-lean-wal-wave19.md) · [20](2026-12-15-lean-wal-wave20.md) · [21](2026-12-15-lean-wal-wave21.md) · [22](2026-12-15-lean-wal-wave22.md) |
+| 格式化、后缀保留、代次与容量 | [23](2026-12-15-lean-wal-wave23.md) · [24](2026-12-15-lean-wal-wave24.md) · [25](2026-12-15-lean-wal-wave25.md) · [26](2026-12-15-lean-wal-wave26.md) · [27](2026-12-15-lean-wal-wave27.md) |
+| 容量受限的格式化、重开与撕裂尾 | [28](2026-12-15-lean-wal-wave28.md) · [29](2026-12-15-lean-wal-wave29.md) · [30](2026-12-15-lean-wal-wave30.md) · [31](2026-12-15-lean-wal-wave31.md) · [32](2026-12-15-lean-wal-wave32.md) |
+| 尾部稳定性、代次发布、请求表重建与解码 | [33](2026-12-15-lean-wal-wave33.md) · [34](2026-12-15-lean-wal-wave34.md) · [35](2026-12-15-lean-wal-wave35.md) · [36](2026-12-17-lean-wal-wave36.md) · [37](2026-12-17-lean-wal-wave37.md) |
+| 请求、确认、压实和双 bank 切换 | [38](2026-12-17-lean-wal-wave38.md) · [39](2026-12-17-lean-wal-wave39.md) · [40](2026-12-17-lean-wal-wave40.md) · [41](2026-12-17-lean-wal-wave41.md) · [42](2026-12-17-lean-wal-wave42.md) |
+| 短缓冲、整段解码与单遍错误优先级 | [43](2026-12-17-lean-wal-wave43.md) · [44](2026-12-17-lean-wal-wave44.md) · [45](2026-12-17-lean-wal-wave45.md) |
 
 ## 2026-12-06 后端替换
 

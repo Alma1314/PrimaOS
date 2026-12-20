@@ -10,8 +10,6 @@
 >
 > Deprecated assumptions: `proving T1`、`for_write: bool`、硬件 TLB 外推和独立状态手工同步。
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Historical plan for a per-Task TLB host model with non-coherent refresh semantics (map/unmap never auto-invalidate) and explicit invalidation primitives. `proving T1` was historical wording; current evidence is limited `MODEL-TEST` observation of the stale-read-only-cache scenario.
 
 **Architecture:** Historical API sketch. The current implementation instead uses `AccessKind::{Read, Write, Execute}`, authoritative live-Task lifecycle checks, and `CowSliceState` composition; it does not manually synchronize independent state.

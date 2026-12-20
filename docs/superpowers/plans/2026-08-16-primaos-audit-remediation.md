@@ -1,7 +1,5 @@
 # PrimaOS Audit Remediation Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** 修复规范治理、COW 前态、单核调度、TLB R/W/X 与生命周期、跨模型手工同步和 MemorySegment 裸授权入口，同时保持证据等级不被放大。
 
 **Architecture:** 保留 `RefineState`、`ops::State`、`TlbState` 三个局部机制模型，以新增 `CowSliceState` 作为唯一组合状态和 COW 迁移入口。Capability adapter 在组合边界完成 Authority 验证，低层 MemorySegment 函数只接受已经验证的对象 ID；所有组合迁移采用“完整验证—clone/pending state—单次提交—组合不变量复核”。

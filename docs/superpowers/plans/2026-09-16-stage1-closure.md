@@ -1,7 +1,5 @@
 # Stage 1 closure: frame ownership + initial Authority Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
->
 > 本文件是 2026-09-16 已执行计划的记录（与实现同批落盘）；所有步骤均已实际运行。
 
 **Goal:** 为阶段 1 的两个未勾选退出条件补齐真实内核实现与可复查证据：S1-X3（活动 Segment

@@ -102,3 +102,11 @@ cosir/src/main.rs   // host MODEL-TEST（含 #[cfg(test)] 测试）
 ## 5. 层归属
 
 `Faulted`、pending exception、kernel resume frame 与 x86_64 帧布局是 COSIR 细化状态；POSIR 不观察这些内部表示。`exc_resume` 的授权和状态转换由 COSIR §12.10 定义。其他架构必须另行定义各自帧 ABI，并经反例检验；本文不据此声称跨架构实现已经成立。
+
+## 初建计划与纠偏
+
+合并自 2026-08-07 的 host 计划（[旧路径与恢复](../../lifecycle.json)）。原顺序为先定义契约，再建立独立 cosir 状态机与反例，最后检查 workspace 和 BIOS 双轮回归。计划仅拟登记 SPEC-012、S0-D1/D2，不含独立实跑，不关闭 BLK-001/002。最初 978 行模板及压缩历史见[前次整理](../reports/2026-11-27-documentation-consolidation.md)。
+
+当时九类目标为异常触发后进入 Faulted、成功恢复到 Ready、无 pending、重复消费、DoubleFault 不恢复且不销毁、坏帧地址、不可执行目标、Faulted 调度不重播及 Ready 正常调度。调度只让 Ready 进入 Running；成功恢复才清 pending。
+
+旧模型以 pending 代替订阅检查，以 `seg_ok/exec_ok` 布尔值代替真实校验，并使用独立 `resume_vaddr` 与 0x88 字节短帧。[纠偏设计](2026-08-12-refinement-audit-remediation-design.md)改为 0xA0 字节帧内 RIP。不可从早期占位实现推断完整失败原子性、真实 trap 或 iretq。另见[阶段 2 机器证据](../reports/2026-09-24-stage2-exc-resume-report.md)和[Lean 映照](../../../lean/README.md)。

@@ -1,7 +1,5 @@
 # PF error-code capture + write-protect semantics (slice C continuation) Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Upgrade the vector-14 #PF capture from "CR2 + skip" to a structured fault classifier — capture and decode the hardware #PF error code into a disjoint semantics (`NotPresent` vs `WriteProtection` vs `Other`), add a `read_cr0_wp()` gate, and generalize the `page_fault_ready` event to carry `err` + `class`.
 
 **Architecture:** Pure decoder lives in new `kernel/src/fault.rs` (no asm → fully host-unit-testable). `page_fault_entry` in `idt.rs` saves the hardware error code (currently popped-and-dropped) into a new static read by `last_fault_err()`. `cpu.rs` gains a one-instruction `read_cr0_wp()` (the real total-switch for whether a supervisor write to a read-only page faults). Event `data` changes from `not_mapped=<0|1>` to `addr=<hex>;err=<hex>;class=<name>`; xtask re-parses and asserts.

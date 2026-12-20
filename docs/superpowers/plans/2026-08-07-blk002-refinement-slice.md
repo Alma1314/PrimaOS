@@ -1,7 +1,5 @@
 # BLK-002 x86_64 细化草案实现计划
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** 补齐阶段 0 交付项 S0-D4 / 阻塞项 BLK-002：在 COSIR 规范中定义 x86_64 `MachineState` 与抽象函数 `abstract`，并在 `cosir` 探针中用可执行代码验证 Bootstrap 的细化对应（静态不变量 + 动态机器步骤映射 + 幂等）。
 
 **Architecture:** 分两部分。(1) 修改 `COSIR 原语规范.md`，在末部新增 §20「细化层：MachineState 与抽象函数」，定义 `MachineState` 数据结构、抽象函数 `abstract`、Bootstrap 细化对应表与细化不变量，更新实施文档的 BLK-002 状态。(2) 扩展现有 `cosir` crate：新增 `machine.rs`（MachineState 数据类型）与 `abstract.rs`（α 抽象函数 + bootstrap 迁移 + 静态/动态/幂等测试），α 复用 `cosir::state::State` 作为协域，与已验证的 exc_resume 探针语义一致。

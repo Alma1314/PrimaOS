@@ -9,10 +9,6 @@ updated: 2026-12-20
 
 # Plans 索引
 
-[Fuchsia 借鉴实施计划与 Zircon 兼容实验（提案）](2026-12-20-fuchsia-adoption-roadmap.md)
-
-[RedoxFS 真实盘闭环](2026-12-06-redoxfs-block-persistence.md)
-
 按任务选择：[跨层设计与资源](../../architecture/topics/resources.md) · [组件恢复](../../architecture/topics/recovery.md) · [设备与驱动](../../architecture/topics/devices.md)。
 Windows 的 [M0–M10 计划](2026-10-31-windows-libos-roadmap.md)与[后续扩展路线](../specs/2026-12-01-native-windows-libos-expansion.md)分别阅读，门禁及当前实现以原契约和阶段跟踪为准。
 
@@ -20,13 +16,14 @@ Windows 的 [M0–M10 计划](2026-10-31-windows-libos-roadmap.md)与[后续扩�
 
 阶段 7 范围以[综合交付裁决](../specs/2026-10-31-stage7-scope-decisions.md)为准；Windows 路线需连读[计划审计](../reports/2026-11-27-windows-plan-audit.md)及[阻塞裁决](../specs/2026-11-27-windows-blocker-decisions.md)，不能从旧索引“未启动”推断现状。阶段 5 已由 [SPEC-152](../reports/2026-10-27-stage5-exit-signoff.md)签署，旧完成路线图不再承担当前进度。
 
-VFS 五步短计划已合入[设计的历史执行顺序](../specs/2026-10-23-vfs-libos-foundation-design.md#执行顺序历史记录)；三份早期大计划压缩保留原路径/身份、关键选择与失败观察，原文恢复见[整理记录](../reports/2026-11-27-documentation-consolidation.md)。deprecated 计划保留纠偏关系，禁止照旧执行。
+VFS 五步短计划已合入[设计的历史执行顺序](../specs/2026-10-23-vfs-libos-foundation-design.md#执行顺序历史记录)；早期大计划压缩、合并与原文恢复见[首次整理](../reports/2026-11-27-documentation-consolidation.md)及[后续整理](../reports/2026-12-20-documentation-consolidation.md)。deprecated 计划保留纠偏关系，禁止照旧执行。
 
 ## 阶段 6–7（路线与切片）
 
 | 日期 | 文档 |
 |---|---|
-| 2026-12-05 | [RedoxFS 稳定版全面替换 PVFS](2026-12-05-redoxfs-full-replacement.md) |
+| 2026-12-20 | [Fuchsia 借鉴与 Zircon 兼容实验（提案）](2026-12-20-fuchsia-adoption-roadmap.md) |
+| 2026-12-05 | [RedoxFS 稳定版全面替换 PVFS](2026-12-05-redoxfs-full-replacement.md) · [真实盘闭环](2026-12-05-redoxfs-full-replacement.md#真实盘闭环执行顺序) |
 | 2026-12-01 | [系统可用性与命令行任务闭环计划](2026-12-01-usable-system-roadmap.md) |
 | 2026-12-01 | [跨层设计缺口收口计划](2026-12-01-design-gap-closure.md) |
 | 2026-12-01 | [用户态驱动补齐与磁盘网络闭环计划](2026-12-01-user-drivers-roadmap.md) |
@@ -58,15 +55,15 @@ VFS 五步短计划已合入[设计的历史执行顺序](../specs/2026-10-23-vf
 | 日期 | 文档 |
 |---|---|
 | 2026-09-05 | [PF error-code capture + write-protect semantics (slice C continuation) Implementation Plan](2026-09-05-pf-error-code-semantics.md) |
-| 2026-08-17 | [Physical Memory Discovery (S1-D3) Implementation Plan](2026-08-17-physmem-discovery.md) |
-| 2026-08-17 | [页表/GDT/IDT/trap 框架（S1-D4，切片 B）Implementation Plan](2026-08-17-page-gdt-idt-trap.md) |
+| 2026-08-17 | [物理内存发现（S1-D3）](2026-08-17-physmem-discovery.md) |
+| 2026-08-17 | [页表、GDT、IDT 与 trap（S1-D4）](2026-08-17-page-gdt-idt-trap.md) |
 | 2026-08-16 | [PrimaOS Audit Remediation Implementation Plan](2026-08-16-primaos-audit-remediation.md) |
 | 2026-08-15 | [tlb_refine Implementation Plan](2026-08-15-tlb-refine.md) |
 | 2026-08-14 | [COW fork 组合协议细化实现计划](2026-08-14-cow-refinement-slice.md) |
 | 2026-08-13 | [exc_resume Security Remediation Implementation Plan](2026-08-13-exc-resume-security-remediation.md) |
 | 2026-08-12 | [MemorySegment Refinement Remediation Implementation Plan](2026-08-12-memseg-refinement-remediation.md) |
 | 2026-08-12 | [BLK-002 细化续：MemorySegment 页表↔vspace 细化实现计划](2026-08-12-memseg-pagewalk-refinement-slice.md)（deprecated；纠偏入口见正文） |
-| 2026-08-07 | [exception 恢复细化 exc_resume 实现计划](2026-08-07-exc-resume-slice.md) |
+| 2026-08-07 | [exc_resume 初建与纠偏（并入历史设计）](../specs/2026-08-07-exc-resume-design.md#初建计划与纠偏) |
 | 2026-08-07 | [BLK-002 x86_64 细化草案实现计划](2026-08-07-blk002-refinement-slice.md) |
 
 ## 跨阶段

@@ -37,7 +37,7 @@ updated: 2026-11-28
 | 计划 | 压缩前行数 | 必须保留的内容 |
 |---|---:|---|
 | [首个 BIOS 启动闭环](../plans/2026-08-04-stage1-boot-slice.md) | 1844 | BIOS/UEFI 范围区别、协议/退出、readonly/no-shutdown 两项例外、kill/reap/reader 失败清理、Task 6 RED/GREEN、Task 7 原 10 秒超时/100% CPU/7.079 秒/17.156 秒观察、TEST-001/002/003 与阶段边界 |
-| [exc_resume 初建](../plans/2026-08-07-exc-resume-slice.md) | 978 | 纯 host 范围、状态迁移和九类原测试目标、旧独立恢复地址/短帧/布尔授权 stub 的缺陷、2026-08-12 后继纠偏及现行契约入口；不把预期输出改成实测 |
+| [exc_resume 初建](../specs/2026-08-07-exc-resume-design.md#初建计划与纠偏)（[旧计划已合并](../../lifecycle.json)） | 978 | 纯 host 范围、状态迁移和九类原测试目标、旧独立恢复地址/短帧/布尔授权 stub 的缺陷、2026-08-12 后继纠偏及现行契约入口；不把预期输出改成实测 |
 | [BLK-001 Lean 初建](../plans/2026-08-18-blk001-lean-formal-model.md) | 803 | 独立 Lake 包、函数式投影、cosir bin+lib 的用户选择、原 WellFormed=True 与仅授权 excResume 的证明局限、手工对拍边界、tlb/memseg/cow 后继与独立审查要求 |
 
 原计划含失败和设计纠偏价值，故保留压缩正文而非退役整份。初建 Lean 草稿的占位、浮动 stable/std4 main、旧异常帧不能继续作为实现蓝本。三份合计从 3625 行压缩为 196 行（减少 3429 行，约 94.6%）。原文完整内容及下表哈希可从固定提交恢复；本次不修改这些计划的上位设计或任何 Lean 模型。

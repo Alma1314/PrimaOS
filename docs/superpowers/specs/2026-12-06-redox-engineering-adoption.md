@@ -200,5 +200,5 @@ Redox 的 [scheme 架构](https://github.com/redox-os/book/blob/master/src/schem
 - [Redox 2026-09 进展（图形驱动向 Linux DRM 迁移、initnsmgr/procmgr）](https://www.redox-os.org/news/this-month-260930)
 - [Redox 2026-10 进展（DRM 事件、无 root 包安装、NUMA 报告）](https://www.redox-os.org/news/this-month-261031)
 
-真实盘实施按[执行计划](../plans/2026-12-06-redoxfs-block-persistence.md)；证据与剩余范围
+真实盘实施按[执行计划](../plans/2026-12-05-redoxfs-full-replacement.md#真实盘闭环执行顺序)（[旧计划已合并](../../lifecycle.json)）；证据与剩余范围
 归实施报告，当前进度只由[阶段跟踪](../../../Prima%20OS%20实现阶段.md)维护。

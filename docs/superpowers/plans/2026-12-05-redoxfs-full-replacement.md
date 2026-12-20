@@ -4,7 +4,7 @@ kind: plan
 authority: execution-plan
 status: in-progress
 lifecycle: current
-updated: 2026-12-07
+updated: 2026-12-20
 ---
 
 # RedoxFS 稳定版全面替换 PVFS
@@ -51,3 +51,9 @@ updated: 2026-12-07
 
 不自动升级旧 PVFS 数据；需要迁移时按文件与元数据显式导出/导入并核对。
 版本、格式、缓存提交顺序、分配器或共享模型变动时重跑相关正反例与机器回归。
+
+## 真实盘闭环执行顺序
+
+合并自 2026-12-06 短计划（[恢复台账](../../lifecycle.json)），原基线 `fbd5f67b4fbda78eeae114a19ad1dfc24eb0e602`。按 [FS-R3 / DRV-4 契约](../specs/2026-12-06-redoxfs-block-persistence.md)先落实事务双屏障、失败实例检查与第三方补丁来源，再复用 VirtQueue 建立用户态块设备和认证共享缓冲。管理器连接 BETA 与真实盘 Store，无设备时保留 RAM 配置。
+
+原计划分开验证 host 崩溃窗口与独立 QEMU 的跨块写、flush、两次启动读回和故障，最后回归 workspace、lint 和默认 QEMU 并更新索引。host `sync_all` 不替代 guest `T_FLUSH`。原短计划记录有界交付，实际失败、整改和未覆盖项以[实施报告](../reports/2026-12-06-redoxfs-block-persistence.md)为准，不据此关闭 7-F、IOMMU、实机断电或受管 Store 透明重启。

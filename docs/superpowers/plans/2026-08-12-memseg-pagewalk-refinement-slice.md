@@ -2,8 +2,6 @@
 
 > **历史执行记录（已由后续纠偏取代）：** 本文保留 2026-08-12 的计划、历史代码块和当时的验收预期，不能作为当前可执行指令。证据等级、术语和模型边界以 [`../specs/2026-08-12-refinement-audit-remediation-design.md`](../specs/2026-08-12-refinement-audit-remediation-design.md) 为准：SPEC-014 仅为 host `MODEL-TEST + REFINEMENT-DESIGN`，不是实际 x86_64 kernel refinement。
 >
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Historical Goal (superseded):** 在 BLK-002 Bootstrap 细化基础上，曾计划把 MemorySegment 的 CR3/四级页表↔vspace 对应写进 COSIR 规范 §20。现行表述是：`cosir` 探针提供 host 四级索引树的 `MODEL-TEST + REFINEMENT-DESIGN`，不是 S1-D4/S2 真实内核蓝本的实现证据。
 
 **Historical Architecture (superseded):** 本计划曾把 `pagewalk.rs` 描述为真实四级页表机制、把 `Pte` 字段描述为真实硬件位，并将 `memseg_alpha` 叙为 W6/W7/W8 的完整验证。现行边界是：它们是 host 四级索引树与 x86_64-inspired candidate encoding；直接检查 W6/W7，并仅以 `memseg_unmap` 的 entry 页 guard 覆盖有限 W8 检查。它们不表示真实 CR3/PTE，也不覆盖完整 W8 α、非叶权限合成、页表页物理身份、TLB/多核或原子更新窗口。

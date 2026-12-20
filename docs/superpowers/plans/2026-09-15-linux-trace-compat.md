@@ -1,7 +1,5 @@
 # Linux trace + bounded COMPAT-TEST (cow-write-fault) Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
->
 > 本文件是 2026-09-15 已执行计划的记录（与实现同批落盘）；所有步骤已实际运行并记录结果。
 
 **Goal:** 为已冻结切片的最后节点建立"真实内核 trace ↔ 参考 Linux trace"的可审查对应：在

@@ -10,8 +10,6 @@
 >
 > Deprecated assumptions: “证明完整 COW fork”、无条件“无需新增内核机制”、副本复用原物理帧、测试手工同步双状态。
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **历史 Goal（已弃用，非当前结论）：** 本计划曾拟新增 `cow_refine` 验证层，以测试 §12.8 声明的原语组合；“精确表达 COW fork”与“无需新增内核机制”均为已弃用的强主张，不能由本计划或 host `MODEL-TEST` 支持。成功路径与反例边界的当前证据范围以权威设计和 tracker 为准。
 
 **Architecture:** 新增 `cosir/src/cow_refine.rs`，同时持用既有 `memseg_refine::RefineState`（四级索引树/PTE/segment/帧池）与 `ops::State`（`Faulted`/`pending_exc`/`exc_resume`/Audit），以 `TaskId` 对齐；不修改两个既有模型。公开 `probe_write`（纯查询）、`write_fault`（组合动作，`Wrote|Faulted`）、`cow_state_consistent`（跨模型一致性断言）。TDD：先写失败测试，再最小实现，独立提交。
