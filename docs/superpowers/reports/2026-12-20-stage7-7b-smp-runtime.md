@@ -102,7 +102,7 @@ guest TSC 曲线样本。
    发送重试/逐字节排空/四填充字节先完成 tty 自检。
 6. **压力脚本中保留的失败复现**：4 vCPU 手动验证曾因与同机其他 7-C 构建/QEMU 争用
    镜像锁或宿主 CPU 而超时（日志停在 seq11 或 QEMU 报 `Failed to get "write" lock`），
-   不是内核死锁；复测前应等待同工作区其他写入结束并串行运行 QEMU。
+   当时推测与宿主争用有关；复测前应等待同工作区其他写入结束并串行运行 QEMU。
 
 ## 命令与结果
 
@@ -111,16 +111,41 @@ guest TSC 曲线样本。
 | `cargo run -q -p xtask --features smp-runtime -- test-smp-runtime` | 2/4 vCPU 各两轮 PASS；每 CPU 均实际恢复用户任务，`SMP|runtime=` 报 `shootdowns>0;targets>0;confirmed==shootdowns` | QEMU 非探针运行镜像 |
 | `cargo run -q -p xtask --features smp-stress -- test-smp-stress` | 2/4 vCPU 各两轮 PASS；`SMPS|workers=4;rounds=4;ok=1;cycles>0`，内核 `forks=16;execs=16;wakes>0`，`shootdowns` 全部确认 | QEMU 非探针运行+专用压测 |
 | `cargo run -q -p xtask --features smp-stress -- bench-smp-runtime` | 1/2/4 vCPU 各 5 轮原始样本见下表 | QEMU 非探针运行+压测夹具 |
-| `cargo test --workspace` | 见下方记录 | host |
-| `cargo xtask lint` | 见下方记录 | host/静态/裸机编译 |
-| `python3 scripts/docs.py self-test && build && check` | 见下方记录 | docs |
+| `cargo test --workspace` | 退出 0，1516 通过、1 忽略 | host |
+| `cargo xtask lint` | 退出 0 | host/静态/裸机编译 |
+| `python3 scripts/docs.py` 依次执行 self-test、build、check | 退出 0（另含 check --base 4cccda6） | docs |
 
 ### 1/2/4 vCPU 曲线原始样本
 
 驱动观测的 guest TSC 周期（从创建 4 worker 到收齐 4 份完成汇总；同一 `smp-stress`
 镜像与 `qemu_args_sched` MTTCG 参数；每配置 5 轮）：
 
-<!--CURVE-->
+| vCPU | 第 1 轮 | 第 2 轮 | 第 3 轮 | 第 4 轮 | 第 5 轮 | 中位数 |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 6122736123 | 6046020813 | 6094598685 | 6039946311 | 6218465358 | 6094598685 |
+| 2 | 6608472906 | 5696932521 | 5639600106 | 5853002421 | 6000465366 | 5853002421 |
+| 4 | 6878917458 | 6608348985 | 7052018862 | 7681979802 | 7450241883 | 7052018862 |
+
+以上来自合并后最后一次独立执行 bench-smp-runtime（退出 0，15/15）。
+2 核中位数略低于单核，4 核高于单核。两次未完成的运行单列如下，不混合样本。
+一次完整通过不排除间歇性超时。
+
+## 合并后回归与修复
+
+合并后首次执行 `cargo run -q -p xtask --features shootdown-probe -- test-shootdown`
+退出 1。2 核启动时先出现 `SMP|PASS`，随后 `SMP|FAIL|shootdown-arm-timeout`。
+`tlb-runtime` 引入 `percpu-sched` 后，AP 进入调度分支的停放循环，无法到达
+`shootdown_probe::ap_run`。现在共享根探针单独进入原有 LAPIC 初始化与 AP 观察路径，
+BSP 仅在完整矩阵通过后签发 PASS。调度队列的延迟预留函数只在 smp-runtime 编译。
+同命令复测退出 0，2/4 核各两轮通过，旧/新翻译观察次数分别为 1/3，
+超时反例与退休保持各 1。见[配额复测](2026-12-20-7c-quota-completion.md)。
+
+曲线与压测共用数值校验，按契约要求 fork 和 exec 各至少 16，驱动恰好 4×4。
+拒绝重复字段、未完成启动、缺失确认与多核零唤醒。单核曲线允许无跨核唤醒。
+首次合并后曲线复跑在第 4 组 4 核启动时超时（180 秒，最后记录 cow_ready，退出 1），
+前 11 次成功不计入完整曲线。该次与完整 BIOS 套件并行。随后单独运行也在第 5 组 4 核超时
+（180 秒，退出 1，最后记录仍为 cow_ready）。此前 14 次通过。仅凭该串口位置无法
+确定停滞点或排除内核问题，不能将两次超时都归因于并跑。
 
 ## 失败、限制与未覆盖
 

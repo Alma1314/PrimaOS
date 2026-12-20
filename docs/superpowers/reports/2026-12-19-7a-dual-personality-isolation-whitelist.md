@@ -95,3 +95,16 @@ boot service 镜像预算。
 - 更新阶段跟踪证据索引与 7-A 行链接；**7-A 仍为 `[ ]`**，不改变 7-G 待签署状态。
 - 更新 [LibOS 主题](../../architecture/topics/libos.md)、
   [reports/README](../reports/README.md) 与本报告契约链接。
+
+## 2026-12-20 合并后复测
+
+收紧双白名单与故障、耗尽的验收。此前 ECHO 只查到哈希前缀，未核对最终
+`S7WHL`。现在逐行核对 Linux stdout 十六进制、原生 stdout、ECHO 长度与哈希、
+两侧结果和管理器签认。隔离场景按顺序核对耗尽、Linux 读取和原生恢复，拒绝重复或
+冲突的进展记录。保留 Linux 退出行的 requests/unsupported 统计。
+
+在独立构建目录用 `PRIMA_LINUX_ELF=/usr/bin/busybox` 和 LLVM 18 运行
+`cargo run -q -p xtask --features linux-proxy-lean -- test-abi-isolation`
+及同特性 `test-abi-whitelist`，均退出 0。quota、fault、双白名单各两轮通过。
+同环境 `cargo test -p xtask --features linux-proxy-lean` 退出 0，242 项通过。
+本轮未扩大白名单或改变默认镜像。

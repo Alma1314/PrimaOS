@@ -138,3 +138,21 @@ Host 新增反例范围：
   证据索引（勾选保持 `[ ]`，原因：组织级独立复核与上述限制）。
 - 更新 `docs/architecture/topics/resources.md` 的入口与限制说明。
 - Lean 映射新增 CPU 配额切片说明（`lean/README.md`）。
+
+## 2026-12-20 合并后复测
+
+合并后 `shootdown-probe` 继承了每 CPU 调度能力，AP 提前停放，首次复测
+`shootdown-arm-timeout`，且 BSP 已提前打印 PASS。分离 AP 入口并延后成功标记后，
+`cargo run -q -p xtask --features shootdown-probe -- test-shootdown` 退出 0，
+2/4 vCPU 各两轮均报告 cap/task/queue/table/cpu 五项 quota 为 1，ack_deadline 为 1。
+验收拒绝重复字段覆盖失败、提前或重复 PASS。详见[7-B 复测](2026-12-20-stage7-7b-smp-runtime.md)。
+在 lean 目录执行 `LEAN_NUM_THREADS=2 ~/.elan/bin/lake build` 退出 0（29 jobs，含缓存重放）。
+以上不代表 AP 定时器计费已经验证。
+
+合并后使用 LLVM 18（将 /usr/lib/llvm-18/bin 加入 PATH），运行
+`PRIMA_LINUX_ELF=/usr/bin/busybox cargo run -q -p xtask --features linux-probe -- test`。
+首次环境缺 llvm-ar 且 R3 宿主操作受限；补齐 PATH 并在沙箱外重跑后退出 1，
+W7、W7b 各两轮通过，E1–E4 与 V3 各有启动超时（30 秒），其余组通过。
+在独立副本中将同命令入口临时限于 ECHO_CASES 前四项和 V3，调用原镜像构建函数与
+`test_program_twice`，无其他 QEMU 并跑，退出 0，十轮通过。未改超时或放宽验证，
+未取得单次完整全绿。全套启动时尚未修复共享根探针，普通镜像不启用该特性。

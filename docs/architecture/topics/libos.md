@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-19
+updated: 2026-12-20
 ---
 
 # LibOS 布局、personality 边界与验证入口
@@ -75,7 +75,7 @@ M0/M4 门禁、D4 与 GS 运行期要求保持；具体设计尚待逐片冻结�
 
 [7-A 契约](../../superpowers/specs/2026-12-19-stage7-7a-dual-personality-profile.md)与
 [隔离/白名单报告](../../superpowers/reports/2026-12-19-7a-dual-personality-isolation-whitelist.md)
-记录：同一镜像内 Linux D12 busybox `cat-shared` 与原生/POSIX 冻结 sbase
+记录双侧 stdout、原生 ECHO 哈希、管理器签认和隔离事件顺序。同一镜像内 Linux D12 busybox `cat-shared` 与原生/POSIX 冻结 sbase
 `cat /shared/note` 分别经 `/linux`、`/native` 策略视图读取显式共享 Store；
 原生侧占满每 owner OFD 配额时 Linux 侧仍完成白名单，管理器销毁 Linux 任务后
 原生侧仍可读共享资源。代理 v2 tag 偏移改为 `0x30` 以免与直连确认/查询 tag

@@ -6887,15 +6887,15 @@ pub(crate) fn validate_shootdown(output: &str, smp: u8) -> Result<(), String> {
                 None, None, None, None, None, None, None, None, None, None, None, None, None, None,
                 None, None,
             );
-            let mut passed = false;
-            for field in rest.split(';') {
-                if field == "PASS" {
-                    passed = true;
-                    continue;
+            let mut seen = std::collections::BTreeSet::new();
+            let fields = rest
+                .strip_suffix(";PASS")
+                .ok_or("missing final shootdown PASS")?;
+            for field in fields.split(';') {
+                let (key, value) = field.split_once('=').ok_or("malformed shootdown field")?;
+                if !seen.insert(key) {
+                    return Err(format!("duplicate shootdown field: {key}"));
                 }
-                let (key, value) = field
-                    .split_once('=')
-                    .ok_or_else(|| "malformed shootdown field".to_owned())?;
                 let parsed = parse_decimal(value, key)?;
                 match key {
                     "cpus" => cpus = Some(parsed),
@@ -6922,8 +6922,7 @@ pub(crate) fn validate_shootdown(output: &str, smp: u8) -> Result<(), String> {
                     _ => return Err(format!("unknown shootdown field: {key}")),
                 }
             }
-            if !passed
-                || cpus != Some(u64::from(smp))
+            if cpus != Some(u64::from(smp))
                 || got_rounds != Some(rounds)
                 || stale != Some(rounds)
                 || fresh != Some(rounds)
@@ -6949,10 +6948,12 @@ pub(crate) fn validate_shootdown(output: &str, smp: u8) -> Result<(), String> {
             }
             found = true;
         } else if line == "SMP|PASS" {
-            if !found {
-                return Err("shootdown witness must precede final PASS".to_owned());
+            if !found || final_pass {
+                return Err("shootdown requires one PASS after the witness".to_owned());
             }
             final_pass = true;
+        } else if line.starts_with("SMP|FAIL") {
+            return Err(line.to_owned());
         }
     }
     if !found || !final_pass {
@@ -7806,6 +7807,10 @@ pub(crate) fn smp_runtime_summary(output: &str, smp: u8) -> Result<String, Strin
     if !matches!(smp, 2 | 4) {
         return Err("smp-runtime supports only 2/4 vCPUs".to_owned());
     }
+    runtime_witness(output, smp, false)
+}
+
+fn runtime_witness(output: &str, smp: u8, stress: bool) -> Result<String, String> {
     let records: Vec<_> = output
         .lines()
         .map(str::trim)
@@ -7827,8 +7832,12 @@ pub(crate) fn smp_runtime_summary(output: &str, smp: u8) -> Result<String, Strin
     let mut online = None;
     let mut bsp_apic = None;
     let mut lapic_id = None;
+    let mut seen = std::collections::BTreeSet::new();
     for field in discovery.split(';') {
         let (key, value) = field.split_once('=').ok_or("malformed discovery field")?;
+        if !seen.insert(key) {
+            return Err(format!("duplicate SMP field: {key}"));
+        }
         match key {
             "cpus" => cpus = Some(parse_decimal(value, key)?),
             "online" => online = Some(parse_decimal(value, key)?),
@@ -7853,8 +7862,12 @@ pub(crate) fn smp_runtime_summary(output: &str, smp: u8) -> Result<String, Strin
     let mut ap_online = None;
     let mut percpu = None;
     let mut tss = None;
+    let mut seen = std::collections::BTreeSet::new();
     for field in ap_line.split(';') {
         let (key, value) = field.split_once('=').ok_or("malformed AP field")?;
+        if !seen.insert(key) {
+            return Err(format!("duplicate SMP field: {key}"));
+        }
         match key {
             "aps" => aps = Some(parse_decimal(value, key)?),
             "online" => ap_online = Some(parse_decimal(value, key)?),
@@ -7884,8 +7897,12 @@ pub(crate) fn smp_runtime_summary(output: &str, smp: u8) -> Result<String, Strin
     let mut forks = None;
     let mut execs = None;
     let mut wakes = None;
+    let mut seen = std::collections::BTreeSet::new();
     for field in runtime.split(';') {
         let (key, value) = field.split_once('=').ok_or("malformed runtime field")?;
+        if !seen.insert(key) {
+            return Err(format!("duplicate SMP field: {key}"));
+        }
         match key {
             "cpus" => runtime_cpus = Some(parse_decimal(value, key)?),
             "online" => runtime_online = Some(parse_decimal(value, key)?),
@@ -7926,7 +7943,12 @@ pub(crate) fn smp_runtime_summary(output: &str, smp: u8) -> Result<String, Strin
     let forks = forks.ok_or("missing smp-runtime forks count")?;
     let execs = execs.ok_or("missing smp-runtime execs count")?;
     let wakes = wakes.ok_or("missing smp-runtime wakes count")?;
-    if smp >= 2 && (shootdowns == 0 || targets == 0 || confirmed != shootdowns) {
+    if stress && (forks < 16 || execs < 16 || (smp > 1 && wakes == 0)) {
+        return Err(format!(
+            "insufficient stress counters: forks={forks} execs={execs} wakes={wakes}"
+        ));
+    }
+    if confirmed != shootdowns || (smp >= 2 && (shootdowns == 0 || targets == 0)) {
         return Err(format!(
             "smp-runtime must complete every non-empty TLB shootdown (batches={shootdowns}, targets={targets}, confirmed={confirmed})"
         ));
@@ -7940,13 +7962,21 @@ pub(crate) fn smp_runtime_summary(output: &str, smp: u8) -> Result<String, Strin
 /// 7-B 压测镜像：除运行期见证外还要求驱动打印唯一 `SMPS|` 成功行，并与内核
 /// 观测到的 fork/exec/跨核唤醒计数一致（4 worker × 4 轮）。
 pub(crate) fn validate_smp_stress(output: &str, smp: u8) -> Result<String, String> {
-    if !output
-        .lines()
-        .any(|line| line.contains("event=boot_complete|status=ok"))
-    {
+    if !matches!(smp, 2 | 4) {
+        return Err("smp-stress requires 2/4 vCPUs".to_owned());
+    }
+    let (summary, cycles) = stress_witness(output, smp)?;
+    Ok(format!("{summary} cycles={cycles}"))
+}
+
+fn stress_witness(output: &str, smp: u8) -> Result<(String, u64), String> {
+    if !output.lines().any(|line| {
+        line.split('|').any(|f| f == "event=boot_complete")
+            && line.split('|').any(|f| f == "status=ok")
+    }) {
         return Err("smp-stress requires boot_complete status=ok".to_owned());
     }
-    let summary = smp_runtime_summary(output, smp)?;
+    let summary = runtime_witness(output, smp, true)?;
     let lines: Vec<_> = output
         .lines()
         .map(str::trim)
@@ -7962,8 +7992,12 @@ pub(crate) fn validate_smp_stress(output: &str, smp: u8) -> Result<String, Strin
     let mut rounds = None;
     let mut ok = None;
     let mut cycles = None;
+    let mut seen = std::collections::BTreeSet::new();
     for field in lines[0].strip_prefix("SMPS|").unwrap().split(';') {
         let (key, value) = field.split_once('=').ok_or("malformed SMPS field")?;
+        if !seen.insert(key) {
+            return Err(format!("duplicate SMP field: {key}"));
+        }
         match key {
             "workers" => workers = Some(parse_decimal(value, key)?),
             "rounds" => rounds = Some(parse_decimal(value, key)?),
@@ -7982,26 +8016,7 @@ pub(crate) fn validate_smp_stress(output: &str, smp: u8) -> Result<String, Strin
     if cycles == 0 {
         return Err("SMPS witness cycles must be non-zero".to_owned());
     }
-    let expect_forks = 4 * 4;
-    if !summary.contains(&format!("forks={expect_forks}"))
-        || !summary.contains(&format!("execs={expect_forks}"))
-    {
-        return Err(format!(
-            "smp-stress kernel counters must show forks={expect_forks} and execs={expect_forks}: {summary}"
-        ));
-    }
-    if smp >= 2 {
-        let wakes = summary
-            .split("wakes=")
-            .nth(1)
-            .and_then(|rest| rest.split_whitespace().next())
-            .and_then(|value| value.parse::<u64>().ok())
-            .unwrap_or(0);
-        if wakes == 0 {
-            return Err("smp-stress requires cross-CPU wakeups on multi-vCPU".to_owned());
-        }
-    }
-    Ok(format!("{summary} cycles={cycles}"))
+    Ok((summary, cycles))
 }
 
 /// 7-B 曲线样本：接受 1/2/4 vCPU 的同一非探针压测镜像，返回 guest TSC 周期。
@@ -8009,52 +8024,7 @@ pub(crate) fn smp_curve_cycles(output: &str, smp: u8) -> Result<u64, String> {
     if !matches!(smp, 1 | 2 | 4) {
         return Err("smp curve supports only 1/2/4 vCPUs".to_owned());
     }
-    let lines: Vec<_> = output.lines().map(str::trim).collect();
-    if !lines.contains(&"SMP|begin") || !lines.contains(&"SMP|PASS") {
-        return Err("smp curve missing SMP begin/PASS".to_owned());
-    }
-    let runtime = lines
-        .iter()
-        .copied()
-        .find(|line| line.starts_with("SMP|runtime="))
-        .ok_or("smp curve missing runtime line")?;
-    let expected_online = (1u64 << smp) - 1;
-    if !runtime.contains(&format!("cpus={smp}"))
-        || !runtime.contains(&format!("online={expected_online}"))
-        || !runtime.contains("forks=16")
-        || !runtime.contains("execs=16")
-        || (!runtime.contains("shootdowns=0") && !runtime.contains("confirmed="))
-    {
-        return Err(format!("smp curve runtime counters mismatch: {runtime}"));
-    }
-    if smp >= 2 && !runtime.contains("shootdowns=") {
-        return Err("smp curve missing shootdown counter".to_owned());
-    }
-    let smps: Vec<_> = lines
-        .iter()
-        .copied()
-        .filter(|line| line.starts_with("SMPS|"))
-        .collect();
-    if smps.len() != 1 {
-        return Err("smp curve requires one SMPS| line".to_owned());
-    }
-    let cycles = smps[0]
-        .strip_prefix("SMPS|")
-        .and_then(|rest| {
-            rest.split(';')
-                .find_map(|field| field.strip_prefix("cycles="))
-        })
-        .ok_or("smp curve missing cycles")?
-        .parse::<u64>()
-        .map_err(|_| "invalid cycles")?;
-    if cycles == 0 {
-        return Err("smp curve cycles must be non-zero".to_owned());
-    }
-    if !smps[0].contains("ok=1") || !smps[0].contains("workers=4") || !smps[0].contains("rounds=4")
-    {
-        return Err("smp curve SMPS witness incomplete".to_owned());
-    }
-    Ok(cycles)
+    stress_witness(output, smp).map(|(_, cycles)| cycles)
 }
 
 #[cfg(test)]
@@ -8091,15 +8061,46 @@ mod smp_runtime_tests {
     fn smp_stress_requires_witness_and_kernel_counters() {
         let stress = "boot|event=boot_complete|status=ok\nSMP|begin\nSMP|rsdp=2;xsdt=1;cpus=2;bsp_apic=0;bsp_index=0;lapic=0xfee00000;lapic_id=0;x2apic=0;online=1\nSMP|aps=1;online=2;percpu=1;tss=distinct\nSMP|PASS\nSMP|runtime=cpus=2;online=3;r0=5;r1=2;r2=0;r3=0;shootdowns=3;targets=4;confirmed=3;activations=0;retired=1;forks=16;execs=16;wakes=2\nSMPS|workers=4;rounds=4;ok=1;cycles=12345\n".to_owned();
         assert!(validate_smp_stress(&stress, 2).is_ok());
+        assert_eq!(smp_curve_cycles(&stress, 2), Ok(12345));
+        let single = stress
+            .replace("cpus=2", "cpus=1")
+            .replace("aps=1;online=2;percpu=1", "aps=0;online=1;percpu=0")
+            .replace("online=3", "online=1")
+            .replace("r1=2", "r1=0")
+            .replace(
+                "shootdowns=3;targets=4;confirmed=3",
+                "shootdowns=0;targets=0;confirmed=0",
+            )
+            .replace("wakes=2", "wakes=0");
+        assert_eq!(smp_curve_cycles(&single, 1), Ok(12345));
+        assert!(validate_smp_stress(&single, 1).is_err());
+        assert!(validate_smp_stress(&stress.replace("forks=16", "forks=17"), 2).is_ok());
         for bad in [
             stress.replace("SMPS|workers=4;rounds=4;ok=1;cycles=12345\n", ""),
             stress.replace("ok=1", "ok=0"),
+            stress.replace("workers=4", "workers=40"),
+            stress.replace("confirmed=3", "confirmed=2"),
+            stress.replace("online=3", "online=31"),
+            stress.replace("status=ok", "status=okay"),
+            stress.replace("forks=16", "forks=0;forks=16"),
+            stress.replace("cycles=12345", "cycles=0;cycles=12345"),
             stress.replace("forks=16", "forks=15"),
             stress.replace("execs=16", "execs=15"),
             stress.replace("wakes=2", "wakes=0"),
             stress.replace("cycles=12345", "cycles=0"),
         ] {
+            assert!(smp_curve_cycles(&bad, 2).is_err());
             assert!(validate_smp_stress(&bad, 2).is_err(), "accepted {bad}");
         }
     }
+}
+
+#[test]
+fn shootdown_rejects_overwritten_quota_failure() {
+    let ok = "SMP|shootdown=cpus=2;rounds=1;stale_pre=1;fresh_post=1;late_ack=1;duplicate_ignored=1;ack_timeout=1;switch_safe=1;activate_wait=1;retire_safe=1;stop_safe=1;cs_gate=1;output_cow=1;retire_hold=1;replace_order=1;cap_quota=1;task_quota=1;queue_quota=1;table_quota=1;cpu_quota=1;ack_deadline=1;PASS\nSMP|PASS";
+    assert!(validate_shootdown(ok, 2).is_ok());
+    assert!(validate_shootdown(&format!("SMP|PASS\n{ok}"), 2).is_err());
+    assert!(validate_shootdown(&format!("{ok}\nSMP|PASS"), 2).is_err());
+    assert!(validate_shootdown(&format!("SMP|FAIL|shootdown-arm-timeout\n{ok}"), 2).is_err());
+    assert!(validate_shootdown(&ok.replace("cpu_quota=1", "cpu_quota=0;cpu_quota=1"), 2).is_err());
 }

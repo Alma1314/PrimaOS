@@ -271,6 +271,7 @@ mod queues {
     }
 
     /// 7-B：只登记 owner，不立即入队（等待创建者完成栈/数据映射或主动让出）。
+    #[cfg(feature = "smp-runtime")]
     pub fn reserve(task: u32, cpu: usize) -> Result<(), ()> {
         place(task, cpu, false).map(|()| {
             PLACED.fetch_add(1, Ordering::Relaxed);

@@ -255,7 +255,8 @@ extern "C" fn ap_entry(index: u32) -> ! {
     }
     // 每 CPU 调度：AP 进入真实调度。先置在线位，再等待 BSP 完成启动准备；
     // 随后只消费本 CPU 队列（`idle_for` 不返回）。
-    #[cfg(feature = "percpu-sched")]
+    // shootdown-probe 复用每 CPU 调度数据，但 AP 必须进入下方共享根探针。
+    #[cfg(all(feature = "percpu-sched", not(feature = "shootdown-probe")))]
     if ready {
         // Enable this CPU's LAPIC before publishing online: the BSP may issue a
         // real shootdown as soon as start_aps returns.

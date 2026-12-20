@@ -279,7 +279,8 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                                         }
                                                         #[cfg(not(any(
                                                             feature = "gs3-probe",
-                                                            feature = "entry-percpu-probe"
+                                                            feature = "entry-percpu-probe",
+                                                            feature = "shootdown-probe"
                                                         )))]
                                                         protocol::smp_pass();
                                                     }

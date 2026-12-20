@@ -169,64 +169,35 @@ fn run_round(linux_kind: u64) -> Result<String, String> {
 /// 7-A 隔离矩阵：同一双 personality 镜像里，一侧耗尽自身能力配额或故障死亡，
 /// 另一侧仍完成真实白名单读取与共享 Store 访问。
 pub(crate) fn test_isolation() -> Result<(), String> {
-    for (kind, mode, expected, ordered) in [
+    for (kind, mode, expected) in [
         (
             SERVICE_IMAGE_KIND_ABI_ISOLATION_QUOTA,
             "quota",
             [
                 "S7QEX|side=native;errno=24;held=8;status=0",
+                "S6EXIT|case=cat;status=0",
+                LINUX_WITNESS,
                 "S7ISOQ|case=quota;exhausted=native;other=linux;progress=1;status=0",
                 "S7QOK|read=1;status=0",
-                "S7LX|read=1;proxy=1;status=0",
                 "S7ISO|mode=quota;exhausted=native;other=linux;progress=1;status=0",
             ]
             .as_slice(),
-            ["S7QEX|", "S7LX|", "S7ISOQ|", "S7QOK|"].as_slice(),
         ),
         (
             SERVICE_IMAGE_KIND_ABI_ISOLATION_FAULT,
             "fault",
             [
-                "S7ISO|mode=fault;fault=linux;survivor=native;progress=1;status=0",
                 "S7FOK|side=native;read=1;status=0",
+                "S7ISO|mode=fault;fault=linux;survivor=native;progress=1;status=0",
             ]
             .as_slice(),
-            ["S7FOK|"].as_slice(),
         ),
     ] {
         for run in 1..=2 {
             let output = run_isolation_round(kind)?;
-            for witness in expected {
-                if !output.contains(witness) {
-                    return Err(format!(
-                        "7-A isolation {mode} run {run} missing witness {witness:?}\n{}",
-                        tail(&output)
-                    ));
-                }
-            }
-            if mode == "quota" {
-                let mut last = 0usize;
-                for marker in ordered {
-                    let at = output.find(marker).ok_or_else(|| {
-                        format!("7-A isolation quota missing ordering marker {marker:?}")
-                    })?;
-                    if at < last {
-                        return Err(format!(
-                            "7-A isolation quota ordering violated at {marker:?}\n{}",
-                            tail(&output)
-                        ));
-                    }
-                    last = at;
-                }
-                if !output.contains("S6EXIT|case=cat;status=0") {
-                    return Err(format!(
-                        "7-A isolation quota did not run the Linux whitelist cat case\n{}",
-                        tail(&output)
-                    ));
-                }
-            } else if !output.contains("S7FOK|side=native;read=1;status=0") {
+            if !isolation_passed(&output, expected) {
                 return Err(format!(
-                    "7-A isolation fault survivor did not confirm its read\n{}",
+                    "7-A isolation {mode} run {run} invalid witness sequence\n{}",
                     tail(&output)
                 ));
             }
@@ -254,27 +225,9 @@ pub(crate) fn test_whitelist() -> Result<(), String> {
             .unwrap()
             .join("target/prima-os");
         let _ = fs::write(directory.join(format!("S7WHITELIST-{run}.log")), &output);
-        for witness in [
-            "S6EXIT|case=cat-shared;status=0",
-            "S7LX|read=1;proxy=1;status=0",
-            "ECHO|status=0;len=7;hash=",
-        ] {
-            if !output.contains(witness) {
-                return Err(format!(
-                    "7-A whitelist run {run} missing witness {witness:?}\n{}",
-                    tail(&output)
-                ));
-            }
-        }
-        if !output.contains("shared\n") {
+        if !whitelist_passed(&output) {
             return Err(format!(
-                "7-A whitelist run {run} missing sbase cat shared stdout\n{}",
-                tail(&output)
-            ));
-        }
-        if output.contains("S6PANIC|") || output.contains("|event=panic|") {
-            return Err(format!(
-                "7-A whitelist run {run} panicked\n{}",
+                "7-A whitelist run {run} invalid witness\n{}",
                 tail(&output)
             ));
         }
@@ -346,4 +299,82 @@ fn run_isolation_round(isolation_kind: u64) -> Result<String, String> {
     )
     .map_err(|error| error.to_string())?;
     Ok(output)
+}
+
+fn exit_status(line: &str) -> &str {
+    line.split_once(";requests=")
+        .map_or(line, |(status, _)| status)
+}
+
+fn isolation_passed(output: &str, expected: &[&str]) -> bool {
+    output
+        .lines()
+        .map(str::trim)
+        .filter_map(|line| {
+            if line.starts_with("S6EXIT|case=cat;") {
+                return Some(exit_status(line));
+            }
+            let (tag, _) = line.split_once('|')?;
+            matches!(
+                tag,
+                "S7QEX" | "S7LX" | "S7ISOQ" | "S7QOK" | "S7FOK" | "S7ISO"
+            )
+            .then_some(line)
+        })
+        .eq(expected.iter().copied())
+}
+
+#[test]
+fn isolation_rejects_reordered_or_conflicting_progress() {
+    let expected = ["S7QEX|status=0", "S6EXIT|case=cat;status=0", LINUX_WITNESS];
+    let ok = expected.join("\n");
+    assert!(isolation_passed(&ok, &expected));
+    assert!(!isolation_passed(
+        &format!("S7QEX|status=1\n{ok}"),
+        &expected
+    ));
+    assert!(!isolation_passed(
+        &ok,
+        &[expected[1], expected[0], expected[2]]
+    ));
+}
+
+fn whitelist_passed(output: &str) -> bool {
+    !output.contains("S6PANIC|")
+        && !output.contains("|event=panic|")
+        && output.lines().any(|line| line == "shared")
+        && output
+            .lines()
+            .filter(|line| line.starts_with("S6WRITE|fd=1;"))
+            .eq(SHARED_BYTES.iter().copied())
+        && output
+            .lines()
+            .filter(|line| line.starts_with("S6EXIT|"))
+            .map(exit_status)
+            .eq(["S6EXIT|case=cat-shared;status=0"])
+        && [
+            ("S7LX|", LINUX_WITNESS),
+            ("ECHO|", "ECHO|status=0;len=7;hash=2429839738"),
+            ("S7WHL|", "S7WHL|linux=1;native=1;shared=1;proxy=1;status=0"),
+        ]
+        .iter()
+        .all(|(prefix, expected)| {
+            output
+                .lines()
+                .map(str::trim)
+                .filter(|line| line.starts_with(prefix))
+                .eq([*expected])
+        })
+}
+
+#[test]
+fn whitelist_checks_payload_and_both_personalities() {
+    let ok = "S6WRITE|fd=1;hex=7368617265640a\nS6EXIT|case=cat-shared;status=0;requests=26;unsupported=8\nS7LX|read=1;proxy=1;status=0\nshared\nECHO|status=0;len=7;hash=2429839738\nS7WHL|linux=1;native=1;shared=1;proxy=1;status=0\n";
+    assert!(whitelist_passed(ok));
+    assert!(!whitelist_passed(&ok.replace("7368617265640a", "00")));
+    assert!(!whitelist_passed(&ok.replace("2429839738", "0")));
+    assert!(!whitelist_passed(&ok.replace("native=1", "native=0")));
+    assert!(!whitelist_passed(
+        &ok.replace("shared\nECHO", "unshared\nECHO")
+    ));
 }

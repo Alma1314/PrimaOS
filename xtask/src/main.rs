@@ -780,38 +780,40 @@ fn test_async_slice() -> Result<(), String> {
 /// 归还并允许超过每 Process 上限（8）的下一轮重新注册。
 fn test_revoke_slice() -> Result<(), String> {
     let images = image::build_images_for_revoke()?;
-    let expected = "S9REVOKE|case=session_slots;status=0";
-    let done = "S9REVOKEDONE|fail=0";
-    let mut baseline: Option<Vec<String>> = None;
     for run in 1..=2 {
         let output = qemu::run_bios_probe_capture(&images.bios)
             .map_err(|error| format!("7-D revoke run {run} failed: {error}"))?;
-        if !output.contains(expected) || !output.contains(done) {
-            return Err(format!(
-                "7-D revoke run {run} missing witness {expected:?}/{done:?};\n{output}"
-            ));
-        }
-        if output.contains("S6PANIC|") || output.contains("|event=panic|") {
-            return Err(format!("7-D revoke run {run} panicked;\n{output}"));
-        }
-        let cases: Vec<String> = output
-            .lines()
-            .filter(|line| line.trim_start().starts_with("S9REVOKE"))
-            .map(str::to_owned)
-            .collect();
-        if let Some(previous) = &baseline {
-            if previous != &cases {
-                return Err(format!(
-                    "7-D revoke case stream differs across runs: {previous:?} vs {cases:?}"
-                ));
-            }
-        } else {
-            baseline = Some(cases);
+        if !revoke_passed(&output) {
+            return Err(format!("7-D revoke run {run} invalid witness;\n{output}"));
         }
         println!("PASS qemu bios REVOKE run={run}");
     }
     println!("PASS 7DREVOKE cases=1 runs=2");
     Ok(())
+}
+
+fn revoke_passed(output: &str) -> bool {
+    !output.contains("S6PANIC|")
+        && !output.contains("|event=panic|")
+        && output
+            .lines()
+            .map(str::trim)
+            .filter(|line| line.starts_with("S9REVOKE"))
+            .eq([
+                "S9REVOKE|case=session_slots;status=0",
+                "S9REVOKEDONE|fail=0",
+            ])
+}
+
+#[test]
+fn revoke_requires_one_ordered_success_pair() {
+    let ok = "S9REVOKE|case=session_slots;status=0\nS9REVOKEDONE|fail=0\n";
+    assert!(revoke_passed(ok));
+    assert!(!revoke_passed(&ok.repeat(2)));
+    assert!(!revoke_passed(&ok.replace("fail=0", "fail=01")));
+    assert!(!revoke_passed(&format!(
+        "S9REVOKE|case=session_slots;status=1\n{ok}"
+    )));
 }
 
 /// DG-5-4e：同一矩阵附加 Store 进程重启/重连用例（`store-restart` feature 镜像）。

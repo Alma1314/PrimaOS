@@ -143,3 +143,13 @@ ERROR 7-D revoke run 1 missing witness "S9REVOKE|case=session_slots;status=0"/"S
   `Prima OS 实现阶段.md` 证据索引与 7-D 行说明（勾选保持 `[ ]`）。
 - 更新 `docs/architecture/topics/capability-ipc.md`、`resources.md`、`recovery.md`、
   `lean/README.md` 与两份 README 索引；`scripts/docs.py build/check` 通过。
+
+## 2026-12-20 合并后复测
+
+旧检查只要求成功子串和两次相同输出，可能接受两轮都含冲突记录的串口流。
+现在每轮必须恰好依次出现一次 session_slots 成功与 fail=0 结束记录，
+并继续拒绝 panic。新增重复、矛盾、数值后缀反例。
+`cargo run -q -p xtask --features revoke-probe -- test-revoke` 退出 0，
+`PASS 7DREVOKE cases=1 runs=2`。在 lean 目录执行
+`LEAN_NUM_THREADS=2 ~/.elan/bin/lake build` 退出 0（29 jobs），含缓存重放。
+此前线程上限失败保留，未增加并发撤销或设备直通证据。
