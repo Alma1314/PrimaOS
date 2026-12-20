@@ -314,7 +314,11 @@ pub static KSTACK_TASK2: StaticCell<KStack> = StaticCell::new(KStack([0; KSTACK_
 /// SPEC-092：第 5 次 create 的**第二个**服务端点拿到 id 10，故 7→8 扩到 id 3..10。
 /// SPEC-103：第 6 次 create 的 ring3 服务管理器拿到 id 11，故 8→9 扩到 id 3..11。
 /// SPEC-106：S4-D3 的五个服务端点占 id 10..14，故 9→**16** 扩到 id 3..18（留 4 个余量）。
+#[cfg(not(feature = "smp-stress"))]
 pub const USER_TASK_KSTACK_COUNT: usize = 16;
+/// 与 `bootstrap::MAX_TASKS` 对齐：覆盖 id 3..26。
+#[cfg(feature = "smp-stress")]
+pub const USER_TASK_KSTACK_COUNT: usize = 24;
 
 pub static KSTACK_TASKS: StaticCell<[KStack; USER_TASK_KSTACK_COUNT]> =
     StaticCell::new([const { KStack([0; KSTACK_STORAGE_SIZE]) }; USER_TASK_KSTACK_COUNT]);
@@ -2063,6 +2067,19 @@ pub fn enter() -> ! {
     crate::sched::init();
     crate::sched::set_frame(crate::bootstrap::INIT_TASK_ID, task1_frame());
     crate::sched::set_frame(TASK2_ID, task2_frame());
+    // 7-B：每 CPU 队列调度下先按 owner 发布两个启动任务；两者同驻 BSP 队列以保持
+    // 既有协作式见证次序，服务子任务再由创建路径按在线 CPU 放置。
+    #[cfg(feature = "percpu-sched")]
+    {
+        crate::sched::publish_placed(crate::bootstrap::INIT_TASK_ID, crate::cpu::local::BSP)
+            .expect("initial task placement");
+        crate::sched::publish_placed(TASK2_ID, crate::cpu::local::BSP)
+            .expect("second boot task placement");
+        assert!(
+            crate::sched::take_placed(crate::bootstrap::INIT_TASK_ID, crate::cpu::local::BSP),
+            "initial task must be queued for the BSP"
+        );
+    }
     crate::sched::resume(crate::bootstrap::INIT_TASK_ID)
 }
 

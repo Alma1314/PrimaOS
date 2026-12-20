@@ -403,6 +403,10 @@ pub fn run() -> ! {
     sched::set_frame(TASK2_ID, f2);
     init_timer();
     PREEMPT_ENABLE.store(true, Ordering::Relaxed);
+    // 7-B：每 CPU 队列调度下把两个抢占任务重绑到 BSP 队列（task2 就绪、task1 运行），
+    // 使时钟抢占的 `pick_next`/`switch_to` 走同一队列协议。
+    #[cfg(feature = "percpu-sched")]
+    sched::prepare_spin_tasks(crate::cpu::local::BSP, INIT_TASK_ID, TASK2_ID);
     sched::resume(INIT_TASK_ID)
 }
 

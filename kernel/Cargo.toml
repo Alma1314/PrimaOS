@@ -13,18 +13,31 @@ gate-probe = []
 gs-probe = []
 smp-ap = ["smp-probe"]
 smp-probe = []
-# GS-3：每 CPU GS 区与经 `%gs` 的 CPU 索引；隐含 smp-ap，绝不出现在默认镜像。
-gs3-probe = ["smp-ap"]
+# 7-B 能力特性（不含探针夹具/输出；默认镜像不启用）。
+# GC：每 CPU GS 区与经 `%gs` 的 CPU 索引。
+percpu-gs = []
+# 每 CPU 入口现场（CPL0/CPL3 `int 0x80`/#PF、快路径与恢复跳板）。
+percpu-entry = ["percpu-gs", "prima-ostd/percpu-entry"]
+# 每 CPU 可运行队列、创建时放置与唯一运行者。
+percpu-sched = ["percpu-entry"]
+# 运行期跨 CPU TLB shootdown、失效确认与停核屏障。
+tlb-runtime = ["percpu-sched"]
+# 7-B：非探针 SMP 运行镜像（AP 启动 + 每 CPU 入口/GS/调度 + 运行期 shootdown）。
+smp-runtime = ["smp-ap", "percpu-gs", "percpu-entry", "percpu-sched", "tlb-runtime"]
+# 7-B：在非探针 SMP 运行镜像上执行并行 fork/exec + TLB 压测工作负载；仅专用测试。
+smp-stress = ["smp-runtime"]
+# GS-3：每 CPU GS 区探针（隐含 smp-ap 与每 CPU GS 能力，绝不出现在默认镜像）。
+gs3-probe = ["smp-ap", "percpu-gs"]
 # P5-4-1: isolated CPL0 directed IPI round trip, no scheduler/shootdown.
 ipi-probe = ["gs3-probe"]
 # P5-4-2: bounded single-page TLB shootdown with generation/ack; borrows IRQ15.
 tlb-probe = ["gs3-probe"]
 # STAB-1d: controlled shared-root matrix for the real mapping/COW paths.
-shootdown-probe = ["gs3-probe"]
-# P5-3b-1：CPL0 `int 0x80`/#PF 现场按 CPU 分区探针；隐含 gs3-probe，绝不出现在默认镜像。
-entry-percpu-probe = ["gs3-probe", "prima-ostd/entry-percpu-probe"]
+shootdown-probe = ["tlb-runtime", "smp-ap"]
+# P5-3b-1：CPL0 `int 0x80`/#PF 现场按 CPU 分区探针；隐含 smp-ap 与入口能力。
+entry-percpu-probe = ["smp-ap", "percpu-entry"]
 # P5-3b-3：每 CPU 可运行队列、创建时放置与真实双核负载；隐含入口分区，绝不出现在默认镜像。
-sched-percpu-probe = ["entry-percpu-probe"]
+sched-percpu-probe = ["entry-percpu-probe", "percpu-sched"]
 timestamp-probe = []
 # DG-5-4b-1：最小外部监督者的启动凭据铸造（默认关闭，绝不出现在默认镜像）。
 service-supervisor = []

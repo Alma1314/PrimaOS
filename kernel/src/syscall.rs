@@ -1286,7 +1286,7 @@ pub(crate) fn inject_wait_wakes(wakes: &bootstrap::WaitWake) {
     for (task, result) in wakes.tasks[..wakes.count].iter().flatten() {
         sched::set_frame_rax(*task, result.code());
         // P5-3b-3：等待被唤醒后按 owner 入队，避免在队列调度下丢失唤醒。
-        #[cfg(feature = "sched-percpu-probe")]
+        #[cfg(feature = "percpu-sched")]
         sched::wake_enqueue(*task);
     }
 }
@@ -1437,7 +1437,7 @@ fn fork_call(prepared: bool) -> u64 {
         return encode_errno(Errno::Invalid);
     }
     // P5-3b-3：子任务按父 CPU 发布并立刻入队（不迁移、不 work stealing）。
-    #[cfg(feature = "sched-percpu-probe")]
+    #[cfg(feature = "percpu-sched")]
     if !prepared && sched::publish_fork(child, caller).is_err() {
         bootstrap::fork_abort(child);
         sched::clear_task(child);
@@ -1455,6 +1455,8 @@ fn fork_call(prepared: bool) -> u64 {
         encode_caller_handle(ticket)
     } else {
         crate::fork_tx::forget(caller);
+        #[cfg(feature = "smp-stress")]
+        crate::smp_runtime::note_fork();
         child as u64
     }
 }
@@ -1472,8 +1474,10 @@ fn fork_transaction_call(selector: u64, raw_ticket: u64) -> u64 {
             Ok(child) => {
                 // P5-3b-4：prepared fork 子任务随父 CPU 发布；子任务此前只有 Prepared
                 // 状态，发布与入队在此一次完成。
-                #[cfg(feature = "sched-percpu-probe")]
+                #[cfg(feature = "percpu-sched")]
                 crate::sched::publish_fork(child, parent).expect("prepared fork placement");
+                #[cfg(feature = "smp-stress")]
+                crate::smp_runtime::note_fork();
                 child as u64
             }
             Err(error) => encode_errno(task_destroy_errno(error)),
@@ -2061,6 +2065,8 @@ fn exec_call(
         })
         .expect("validated exec commit");
     sched::set_root(cur, new_root);
+    #[cfg(feature = "smp-stress")]
+    crate::smp_runtime::note_exec();
     let mut frame = current_context();
     frame.rip = plan.entry;
     frame.rsp = rsp;
@@ -2502,7 +2508,7 @@ fn finish_process(leader: u32, status: bootstrap::ProcessExit) -> u64 {
         return encode_errno(Errno::Fault);
     };
     // STAB-1i：先标记成员并将仍在其它 CPU 上运行的成员停到安全点，再持锁拆除。
-    #[cfg(feature = "sched-percpu-probe")]
+    #[cfg(feature = "percpu-sched")]
     let quiesced = bootstrap::process_members(leader).map(|members| {
         sched::mark_terminating(members);
         (
@@ -2510,7 +2516,7 @@ fn finish_process(leader: u32, status: bootstrap::ProcessExit) -> u64 {
             crate::stop::quiesce(members, crate::stop::QUIESCE_SPINS),
         )
     });
-    #[cfg(feature = "sched-percpu-probe")]
+    #[cfg(feature = "percpu-sched")]
     if let Some((members, false)) = quiesced {
         sched::clear_terminating(members);
         return encode_errno(Errno::Again);
@@ -2519,7 +2525,7 @@ fn finish_process(leader: u32, status: bootstrap::ProcessExit) -> u64 {
         match bootstrap::terminate_process(leader, status, sched::root(leader), offset, active) {
             Ok(outcome) => outcome,
             Err(error) => {
-                #[cfg(feature = "sched-percpu-probe")]
+                #[cfg(feature = "percpu-sched")]
                 if let Some((members, _)) = quiesced {
                     sched::clear_terminating(members);
                 }
@@ -2530,13 +2536,15 @@ fn finish_process(leader: u32, status: bootstrap::ProcessExit) -> u64 {
         let ptr = bootstrap::wait_status_ptr(*task);
         sched::set_pending_status(*task, ptr, status);
         sched::set_frame_rax(*task, leader as u64);
+        #[cfg(feature = "percpu-sched")]
+        sched::wake_enqueue(*task);
     }
     for id in 1..sched::MAX_TASKS as u32 {
         if outcome.members & (1 << id) != 0 {
             sched::clear_task(id);
         }
     }
-    #[cfg(feature = "sched-percpu-probe")]
+    #[cfg(feature = "percpu-sched")]
     if let Some((members, _)) = quiesced {
         sched::clear_terminating(members);
     }
@@ -2660,7 +2668,7 @@ fn clone_call(flags: u64, stack_top: u64, parent_tid: u64, child_tid: u64, tls: 
             .expect("clone output preflight");
     }
     // P5-3b-4：线程与调用者共享 root，随调用者 CPU 发布并入队。
-    #[cfg(feature = "sched-percpu-probe")]
+    #[cfg(feature = "percpu-sched")]
     sched::publish_placed(thread, crate::cpu::local::current_index())
         .expect("clone thread placement");
     thread as u64
@@ -2734,7 +2742,7 @@ fn thread_create_call(entry: u64, stack_top: u64, tls: u64) -> u64 {
     }
     crate::signal::bind_thread(caller, thread);
     // P5-3b-4：线程随调用者 CPU 发布；线程共享 root，不迁移。
-    #[cfg(feature = "sched-percpu-probe")]
+    #[cfg(feature = "percpu-sched")]
     sched::publish_placed(thread, crate::cpu::local::current_index()).expect("thread placement");
     thread as u64
 }
@@ -3196,9 +3204,15 @@ fn exc_wait_state() -> ExcWaitState {
 /// 保存帧的 `rax`，使其 `SYS_EXC_WAIT` 在恢复时直接返回 payload。
 pub(crate) fn complete_irq_wakes(outcome: &bootstrap::RaiseOutcome) {
     for task in 1..sched::MAX_TASKS as u32 {
-        if outcome.woken_tasks & (1 << task) != 0 && sched::recv_out(task).is_none() {
-            let _ = bootstrap::take_pending_global(task);
-            sched::set_frame_rax(task, outcome.payload);
+        if outcome.woken_tasks & (1 << task) != 0 {
+            if sched::recv_out(task).is_none() {
+                let _ = bootstrap::take_pending_global(task);
+                sched::set_frame_rax(task, outcome.payload);
+            }
+            // 7-B：异常通知把阻塞者从 BlockedRecv 唤醒为 Ready 后必须按 owner 入队，
+            // 否则每 CPU 队列调度下该任务永远不会被重新选中。
+            #[cfg(feature = "percpu-sched")]
+            sched::wake_enqueue(task);
         }
     }
 }
@@ -3260,7 +3274,7 @@ fn yield_call(raw_target: Option<u64>) -> u64 {
         if bootstrap::task_status(target) != Some(bootstrap::TaskStatus::Ready) {
             return encode_errno(Errno::Again);
         }
-        #[cfg(feature = "sched-percpu-probe")]
+        #[cfg(feature = "percpu-sched")]
         if sched::owner(target) != Some(crate::cpu::local::current_index())
             || sched::is_terminating(target)
         {
@@ -3274,6 +3288,8 @@ fn yield_call(raw_target: Option<u64>) -> u64 {
     let mut frame = current_context();
     frame.rax = 0;
     sched::set_frame(cur, frame);
+    #[cfg(feature = "smp-runtime")]
+    sched::flush_pending_children(cur);
     let Some(next) = directed.or_else(|| sched::pick_next(cur)) else {
         return 0;
     };
@@ -3560,8 +3576,12 @@ fn send_call(
                 sched::clear_recv_out(receiver);
                 sched::set_frame_rax(receiver, payload);
                 // P5-3b-3：唤醒按目标 owner 入队；目标 CPU 的空闲循环轮询自有队列。
-                #[cfg(feature = "sched-percpu-probe")]
+                #[cfg(feature = "percpu-sched")]
                 sched::wake_enqueue(receiver);
+                #[cfg(feature = "smp-stress")]
+                if sched::owner(receiver) != Some(crate::cpu::local::current_index()) {
+                    crate::smp_runtime::note_cross_cpu_wake();
+                }
             }
             ipc_path_record(direct);
             0
@@ -3683,28 +3703,52 @@ fn recv_call(out_ptr: u64, format: u64, nonblock: bool) -> u64 {
     // 锁内直投的发送方总能验证到输出缓冲。
     sched::set_recv_out(cur, out_ptr);
     write_recv_out(cur, &out, None);
-    let received = if nonblock {
-        bootstrap::receive_message_nonblock(cur)
-    } else {
-        bootstrap::receive_message(cur)
+    let finish = |message: bootstrap::IpcMessage| -> u64 {
+        write_recv_out(cur, &out, Some(&message));
+        sched::clear_recv_out(cur);
+        message.payload
     };
-    match received {
-        Ok(message) => {
-            write_recv_out(cur, &out, Some(&message));
-            sched::clear_recv_out(cur);
-            message.payload
-        }
-        Err(bootstrap::IpcError::QueueEmpty) => {
-            if nonblock {
+    if nonblock {
+        return match bootstrap::receive_message_nonblock(cur) {
+            Ok(message) => finish(message),
+            Err(bootstrap::IpcError::QueueEmpty) => {
                 sched::clear_recv_out(cur);
-                return encode_errno(Errno::Again);
+                encode_errno(Errno::Again)
             }
+            Err(error) => {
+                sched::clear_recv_out(cur);
+                encode_errno(ipc_errno(error))
+            }
+        };
+    }
+    // 7-B：阻塞接收分两段。先无锁地探测一次；确需阻塞时在宣告 `BlockedRecv`
+    // 之前把 rax=0 与阻塞调用号写入保存帧，再进入原子的「重查或置 BlockedRecv」。
+    // 这样跨核直投在置位后写入的 payload 不会被本 CPU 随后的帧覆盖（旧顺序会在
+    // 两核间把已直投的返回值改回 0，造成接收者死等）。
+    match bootstrap::receive_message_nonblock(cur) {
+        Ok(message) => finish(message),
+        Err(bootstrap::IpcError::QueueEmpty) => {
             let mut frame = current_context();
             frame.rax = 0;
             sched::set_frame(cur, frame);
             mark_blocked_call(cur, if format == 1 { SYS_RECV_META } else { SYS_RECV });
             IPC_PATHS.with_mut(|paths| paths.blocks += 1);
-            sched::block_current()
+            match bootstrap::receive_message(cur) {
+                Ok(message) => {
+                    IPC_PATHS.with_mut(|paths| paths.blocks -= 1);
+                    clear_blocked_call(cur);
+                    finish(message)
+                }
+                Err(bootstrap::IpcError::QueueEmpty) => {
+                    sched::block_current()
+                }
+                Err(error) => {
+                    IPC_PATHS.with_mut(|paths| paths.blocks -= 1);
+                    clear_blocked_call(cur);
+                    sched::clear_recv_out(cur);
+                    encode_errno(ipc_errno(error))
+                }
+            }
         }
         Err(error) => {
             sched::clear_recv_out(cur);
@@ -3937,11 +3981,23 @@ fn create_task_call(req_ptr: u64, held: bool, reclaim_dead: bool) -> Result<u64,
         req.name,
     )
     .map_err(|_| Errno::NoSpace)?;
-    // P5-3b-3：非 held 的 `SYS_TASK_CREATE` 随调用者 CPU 发布；失败即回收，不留半发布任务。
-    #[cfg(feature = "sched-percpu-probe")]
+    // 7-B：非 held 的 `SYS_TASK_CREATE` 是独立根任务，按在线 CPU 负载放置（平衡并行）；
+    // SMP 运行镜像下先登记目标 owner，待创建者让出/阻塞后再入队——调用方通常随后
+    // 经 `memseg_map` 给子任务映射栈/数据段，提前在另一核运行会在准备完成前缺页。
+    // 失败即回收，不留半发布任务。
+    #[cfg(feature = "percpu-sched")]
     if !held
-        && crate::sched::publish_placed(outcome.task_id, crate::cpu::local::current_index())
-            .is_err()
+        && {
+            #[cfg(feature = "smp-runtime")]
+            {
+                crate::sched::reserve_task_creation(outcome.task_id, caller).is_err()
+            }
+            #[cfg(not(feature = "smp-runtime"))]
+            {
+                crate::sched::publish_placed(outcome.task_id, crate::cpu::local::current_index())
+                    .is_err()
+            }
+        }
     {
         let _ = bootstrap::task_destroy(caller, outcome.task_id, Some(outcome.root_phys), offset);
         crate::sched::clear_task(outcome.task_id);
@@ -3989,7 +4045,31 @@ fn task_destroy_call(raw_cap: u64) -> u64 {
     } else {
         crate::sched::root(task_id)
     };
-    match bootstrap::task_destroy(caller, task_id, root, offset) {
+    // STAB-1i / 7-B：目标可在另一 CPU 上处于 Running（SMP 下创建者唤醒后与子任务
+    // 并发）。先标记终止并用 CS 感知停核 IPI 将其停到安全点，再拆地址空间；超时则
+    // 撤回标记并返回 EAGAIN，不拆仍可能被目标使用的根。
+    #[cfg(feature = "percpu-sched")]
+    let quiesced = if !self_destroy
+        && bootstrap::task_status(task_id) == Some(bootstrap::TaskStatus::Running)
+    {
+        let mask = 1u32 << task_id;
+        crate::sched::mark_terminating(mask);
+        if !crate::stop::quiesce(mask, crate::stop::QUIESCE_SPINS) {
+            crate::sched::clear_terminating(mask);
+            return encode_errno(Errno::Again);
+        }
+        true
+    } else {
+        false
+    };
+    let result = bootstrap::task_destroy(caller, task_id, root, offset);
+    #[cfg(feature = "percpu-sched")]
+    if result.is_err() && quiesced {
+        crate::sched::clear_terminating(1u32 << task_id);
+    }
+    #[cfg(not(feature = "percpu-sched"))]
+    let _ = ();
+    match result {
         Ok(()) if self_destroy => {
             crate::sched::clear_task(caller);
             crate::sched::exit_current()
@@ -4618,7 +4698,7 @@ fn gate_control_operation(task: u32, num: u64, args: &[u64; MAX_ARGS]) -> Result
                 .map_err(gate_errno)?;
                 // P5-3b-4：held-launch 在发布时指定在线 CPU（队列最短者）并一次置
                 // owner+入队。任务 id 刚创建、owner 未设，故放置不会失败。
-                #[cfg(feature = "sched-percpu-probe")]
+                #[cfg(feature = "percpu-sched")]
                 crate::sched::publish_placed(target, crate::sched::placement_cpu())
                     .expect("held launch placement");
                 Ok(if started.is_zero() {
@@ -4891,7 +4971,7 @@ fn gate_validate_frame(client: u32, root: u64, frame: &SretFrame) -> Result<(), 
 ///
 /// 门线程与客户共享 root、门 fork 子任务由父 COW 派生，两者都必须与该 root 的
 /// 执行 CPU 一致（§5.1 禁止跨 CPU 共享 root）。客户在门 trap 前已发布，故必有 owner。
-#[cfg(feature = "sched-percpu-probe")]
+#[cfg(feature = "percpu-sched")]
 fn publish_gate_child(child: u32, client: u32) {
     let cpu = sched::owner(client).expect("gate client owner");
     sched::publish_placed(child, cpu).expect("gate child placement");
@@ -4938,7 +5018,7 @@ fn gate_spawn_call(service: u32, cap: Handle, args: &[u64; MAX_ARGS]) -> Result<
             .map_err(gate_errno)?;
     let child = bootstrap::task_of_cap(manager).expect("spawn manager target");
     // P5-3b-5：门创建的子线程与客户共享 root，随客户进程的 owner CPU 发布。
-    #[cfg(feature = "sched-percpu-probe")]
+    #[cfg(feature = "percpu-sched")]
     publish_gate_child(child, request.client);
     let (_, offset) = crate::cow::root_and_offset().expect("spawn output root");
     for output in outputs.into_iter().flatten() {
@@ -4962,7 +5042,7 @@ fn gate_fork_call(service: u32, cap: Handle, args: &[u64; MAX_ARGS]) -> Result<u
     match result {
         Ok(manager) => {
             // P5-3b-5：门 fork 子任务随父客户 CPU 发布（子 root 由父 COW 派生）。
-            #[cfg(feature = "sched-percpu-probe")]
+            #[cfg(feature = "percpu-sched")]
             if let Some(child) = bootstrap::task_of_cap(manager) {
                 publish_gate_child(child, request.client);
             }
@@ -5291,6 +5371,18 @@ pub extern "C" fn handle_fast(frame: AbiFrame) -> u64 {
 /// 快路径调用使用的参数（可识别，便于与 `int 0x80` 路径对账）。
 pub const FAST_ARG: u64 = 0x0FED_CBA9_8765_4321;
 
+/// 7-B：每 CPU 入口能力启用时，快路径入口按 `%gs` 索引本 CPU 槽；普通镜像保持全局入口。
+fn syscall_fast_entry_addr() -> u64 {
+    #[cfg(feature = "percpu-entry")]
+    {
+        prima_ostd::entry::syscall_fast_entry_percpu_addr()
+    }
+    #[cfg(not(feature = "percpu-entry"))]
+    {
+        prima_ostd::entry::syscall_fast_entry_addr()
+    }
+}
+
 /// 配置 x86-64 `syscall`/`sysret` 快路径所需的 MSR。
 ///
 /// 置 EFER.SCE、装 STAR（内核/用户选择子）、LSTAR（入口地址）、FMASK（屏蔽 IF/TF/DF）。
@@ -5307,10 +5399,7 @@ pub fn configure_fast_path() {
     // 硬件帧的 SS 槽）。
     prima_ostd::entry::set_fast_syscall_cs(USER_CS as u64);
     prima_ostd::entry::set_fast_syscall_ss(crate::gdt::USER_DS as u64);
-    crate::msr::wrmsr(
-        crate::msr::IA32_LSTAR,
-        prima_ostd::entry::syscall_fast_entry_addr(),
-    );
+    crate::msr::wrmsr(crate::msr::IA32_LSTAR, syscall_fast_entry_addr());
     crate::msr::wrmsr(crate::msr::IA32_FMASK, crate::msr::SYSCALL_FMASK);
 }
 
@@ -5375,7 +5464,7 @@ pub fn fast_witness() -> FastWitness {
         efer_sce: (efer & crate::msr::EFER_SCE != 0) as u32,
         star,
         fmask,
-        lstar_ok: (lstar == prima_ostd::entry::syscall_fast_entry_addr()) as u32,
+        lstar_ok: (lstar == syscall_fast_entry_addr()) as u32,
         stack_canary: prima_ostd::entry::syscall_stack_canary_intact() as u32,
         stack_guard: syscall_guard_unmapped() as u32,
     }
@@ -6754,7 +6843,7 @@ mod tests {
     }
 
     /// P5-3b-5：门创建的子任务必须落到客户进程的 owner CPU，而不是调用者。
-    #[cfg(feature = "sched-percpu-probe")]
+    #[cfg(feature = "percpu-sched")]
     #[test]
     fn gate_child_is_placed_on_the_client_owner_cpu() {
         let client = 15;

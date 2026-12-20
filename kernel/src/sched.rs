@@ -19,7 +19,7 @@ pub const MAX_TASKS: usize = bootstrap::MAX_TASKS;
 /// 状态全部在一个 IRQ-safe 自旋锁内维护；调用方**不得**在持有本锁时再取
 /// `BOOTSTRAP_STATE`（锁序固定为 bootstrap → 本队列），故这里的操作都不查任务状态，
 /// 由调用方在释放后经 `bootstrap` 校验。
-#[cfg(feature = "sched-percpu-probe")]
+#[cfg(feature = "percpu-sched")]
 mod queues {
     use super::MAX_TASKS;
     use crate::cpu::local::MAX_CPUS;
@@ -121,7 +121,8 @@ mod queues {
             state.items[cpu][..state.len[cpu] as usize]
                 .iter()
                 .copied()
-                .find(|task| *task != skip)
+                .filter(|task| *task != skip)
+                .min()
         })
     }
 
@@ -187,6 +188,33 @@ mod queues {
         })
     }
 
+    /// 7-B：把 BSP 抢占见证的两个任务重绑到指定 CPU 队列（一个运行、一个就绪）。
+    pub fn reset_spin(cpu: usize, running: u32, queued: u32) {
+        if cpu >= MAX_CPUS || !valid(running, cpu) || !valid(queued, cpu) {
+            return;
+        }
+        STATE.with_mut(|state| {
+            for task in [running, queued] {
+                let slot = task as usize;
+                if state.queued[slot] {
+                    let old = state.owner[slot] as usize;
+                    remove_locked(state, old, task);
+                }
+                state.owner[slot] = cpu as u8;
+                state.queued[slot] = false;
+                state.running[slot] = false;
+            }
+            state.running[running as usize] = true;
+            let len = state.len[cpu] as usize;
+            if len < MAX_TASKS {
+                state.items[cpu][len] = queued;
+                state.len[cpu] = (len + 1) as u8;
+                state.queued[queued as usize] = true;
+                ENQ[cpu].fetch_add(1, Ordering::Relaxed);
+            }
+        });
+    }
+
     /// 任务销毁/清理：撤销 owner、运行时与队列项。
     pub fn forget(task: u32) {
         STATE.with_mut(|state| {
@@ -203,23 +231,41 @@ mod queues {
         });
     }
 
-    /// 选择放置 CPU：在线 CPU 中队列最短者（BSP 兜底）。
-    pub fn placement_cpu() -> usize {
+    /// 选择放置 CPU：在线 CPU 中已归属任务最少者（并列取队列更短、再取低索引）。
+    pub fn placement_cpu_with_extra(extra: &[u32; MAX_CPUS]) -> usize {
         let online = crate::smp::online_mask();
-        let mut best = crate::cpu::local::BSP;
-        let mut best_len = u8::MAX;
+        let mut owned = *extra;
         STATE.with(|state| {
-            for cpu in 0..MAX_CPUS {
-                if online & (1 << cpu) == 0 {
-                    continue;
-                }
-                if state.len[cpu] < best_len {
-                    best = cpu;
-                    best_len = state.len[cpu];
+            for slot in 0..MAX_TASKS {
+                let owner = state.owner[slot];
+                if owner != NO_CPU && (owner as usize) < MAX_CPUS {
+                    owned[owner as usize] += 1;
                 }
             }
+            for cpu in 0..MAX_CPUS {
+                owned[cpu] += u32::from(state.len[cpu]);
+            }
         });
+        let mut best = crate::cpu::local::BSP;
+        let mut best_key = (u32::MAX, u8::MAX);
+        for cpu in 0..MAX_CPUS {
+            if online & (1 << cpu) == 0 {
+                continue;
+            }
+            let key = (owned[cpu], STATE.with(|state| state.len[cpu]));
+            if key < best_key {
+                best = cpu;
+                best_key = key;
+            }
+        }
         best
+    }
+
+    /// 7-B：只登记 owner，不立即入队（等待创建者完成栈/数据映射或主动让出）。
+    pub fn reserve(task: u32, cpu: usize) -> Result<(), ()> {
+        place(task, cpu, false).map(|()| {
+            PLACED.fetch_add(1, Ordering::Relaxed);
+        })
     }
 
     pub fn stats() -> (u32, u32, u32, u32, u32) {
@@ -257,11 +303,108 @@ mod queues {
     }
 }
 
+/// 7-B：`SYS_TASK_CREATE` 的子任务先登记 owner/目标 CPU 与待发布表，等创建者
+/// 首次让出/阻塞/退出时再入队。现有用户服务在创建后经 `memseg_map` 映射栈与数据段；
+/// 若子任务立刻在另一核运行，会在这段准备完成前取指/读 GOT 缺页。单核协作式调度自然
+/// 把子任务排在创建者之后，这里在 SMP 下显式保持同一可见顺序并仍按目标 CPU 放置。
+#[cfg(feature = "smp-runtime")]
+mod deferred {
+    use super::MAX_TASKS;
+    use crate::cpu::local::MAX_CPUS;
+    use prima_ostd::sync::StaticCell;
+
+    const EMPTY: u32 = u32::MAX;
+
+    struct Pending {
+        task: [u32; MAX_TASKS],
+        creator: [u32; MAX_TASKS],
+        target: [u8; MAX_TASKS],
+        count: usize,
+    }
+
+    impl Pending {
+        const fn new() -> Self {
+            Self {
+                task: [EMPTY; MAX_TASKS],
+                creator: [EMPTY; MAX_TASKS],
+                target: [0; MAX_TASKS],
+                count: 0,
+            }
+        }
+    }
+
+    static PENDING: StaticCell<Pending> = StaticCell::new(Pending::new());
+
+    pub fn target_counts() -> [u32; MAX_CPUS] {
+        let mut counts = [0u32; MAX_CPUS];
+        PENDING.with(|pending| {
+            for index in 0..pending.count {
+                let cpu = pending.target[index] as usize;
+                if cpu < MAX_CPUS && pending.task[index] != EMPTY {
+                    counts[cpu] += 1;
+                }
+            }
+        });
+        counts
+    }
+
+    pub fn reserve(task: u32, creator: u32, target: usize) -> Result<(), ()> {
+        PENDING.with_mut(|pending| {
+            if pending.count >= MAX_TASKS || target >= MAX_CPUS {
+                return Err(());
+            }
+            let index = pending.count;
+            pending.task[index] = task;
+            pending.creator[index] = creator;
+            pending.target[index] = target as u8;
+            pending.count += 1;
+            Ok(())
+        })
+    }
+
+    pub fn cancel(task: u32) {
+        PENDING.with_mut(|pending| {
+            for index in 0..pending.count {
+                if pending.task[index] == task {
+                    pending.task[index] = EMPTY;
+                }
+            }
+        });
+    }
+
+    pub fn take_for(creator: u32, out: &mut [(u32, u8); MAX_TASKS]) -> usize {
+        let mut len = 0;
+        PENDING.with_mut(|pending| {
+            for index in 0..pending.count {
+                if pending.task[index] != EMPTY && pending.creator[index] == creator {
+                    if len < MAX_TASKS {
+                        out[len] = (pending.task[index], pending.target[index]);
+                        len += 1;
+                    }
+                    pending.task[index] = EMPTY;
+                }
+            }
+        });
+        len
+    }
+}
+
 /// STAB-1i：正在被进程组退出停止的 Task 位图；置位后不得再次进入用户态。
 static TERMINATING: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 
+/// 7-B：每 CPU 成功进入用户态的次数（运行期 SMP 见证/扩展性观察用）。
+static RESUMES: [core::sync::atomic::AtomicU32; crate::cpu::local::MAX_CPUS] =
+    [const { core::sync::atomic::AtomicU32::new(0) }; crate::cpu::local::MAX_CPUS];
+
+/// 指定 CPU 已恢复进入用户态的次数。
+pub fn resumes_on(cpu: usize) -> u32 {
+    RESUMES
+        .get(cpu)
+        .map_or(0, |slot| slot.load(core::sync::atomic::Ordering::Relaxed))
+}
+
 /// 标记一组 Task 进入停止/退出流程；之后的调度与唤醒都拒绝它们。
-#[cfg(feature = "sched-percpu-probe")]
+#[cfg(feature = "percpu-sched")]
 pub(crate) fn mark_terminating(mask: u32) {
     TERMINATING.fetch_or(mask, core::sync::atomic::Ordering::SeqCst);
 }
@@ -270,7 +413,7 @@ pub(crate) fn clear_terminating(mask: u32) {
     TERMINATING.fetch_and(!mask, core::sync::atomic::Ordering::SeqCst);
 }
 
-#[cfg(feature = "sched-percpu-probe")]
+#[cfg(feature = "percpu-sched")]
 pub(crate) fn is_terminating(task: u32) -> bool {
     task != 0
         && (task as usize) < MAX_TASKS
@@ -627,7 +770,7 @@ pub fn gs_base(task_id: u32) -> Option<u64> {
 /// 与 [`activate_fs`] 一样是“强制覆盖”：进入用户态前 `GS_BASE` 必须是该任务的值。
 /// 同时把 `KERNEL_GS_BASE` 置 0，使其在 `syscall` 入口 `swapgs` 后落入内核可见侧；
 /// GS-3 之前内核不读 `%gs`，0 即可。开关关闭时整个函数是 no-op（普通镜像不触碰 GS MSR）。
-#[cfg(not(feature = "sched-percpu-probe"))]
+#[cfg(not(feature = "percpu-sched"))]
 fn activate_gs(task_id: u32) {
     if !prima_ostd::entry::gs_swap_enabled() {
         return;
@@ -700,6 +843,8 @@ fn activate_fs(task_id: u32) {
 ///
 /// 清理 root、内核栈、FS base、保存帧及阻塞接收缓冲指针。
 pub fn clear_task(task_id: u32) {
+    #[cfg(feature = "smp-runtime")]
+    deferred::cancel(task_id);
     if (task_id as usize) < MAX_TASKS {
         clear_terminating(1u32 << task_id);
     }
@@ -714,13 +859,13 @@ pub fn clear_task(task_id: u32) {
         FRAMES.with_mut(|frames| frames[task_id as usize] = SretFrame::ZERO);
         crate::syscall::end_pending_recv(task_id, crate::syscall::RecvEnd::Retired);
         PENDING_STATUS.with_mut(|slots| slots[task_id as usize] = None);
-        #[cfg(feature = "sched-percpu-probe")]
+        #[cfg(feature = "percpu-sched")]
         queues::forget(task_id);
     }
 }
 
 /// 选择下一个 Ready 任务（最小 id，排除 `cur`）。
-#[cfg(not(feature = "sched-percpu-probe"))]
+#[cfg(not(feature = "percpu-sched"))]
 pub fn pick_next(cur: u32) -> Option<u32> {
     bootstrap::gate_audit::enforce_stop("pick-next");
     (0..MAX_TASKS as u32)
@@ -729,7 +874,7 @@ pub fn pick_next(cur: u32) -> Option<u32> {
 }
 
 /// P5-3b-3：只从本 CPU 队列选择；不在本 CPU 所有者名下的任务永不被看到。
-#[cfg(feature = "sched-percpu-probe")]
+#[cfg(feature = "percpu-sched")]
 pub fn pick_next(cur: u32) -> Option<u32> {
     bootstrap::gate_audit::enforce_stop("pick-next");
     let cpu = crate::cpu::local::current_index();
@@ -745,63 +890,110 @@ pub fn pick_next(cur: u32) -> Option<u32> {
 }
 
 /// P5-3b-3：发布失败（容量或 owner 冲突）；不留下半发布状态。
-#[cfg(feature = "sched-percpu-probe")]
+#[cfg(feature = "percpu-sched")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlaceError;
 
 /// P5-3b-3：发布一个尚未运行的任务到指定 CPU（owner 与入队一次完成）。
-#[cfg(feature = "sched-percpu-probe")]
+#[cfg(feature = "percpu-sched")]
 pub fn publish_placed(task: u32, cpu: usize) -> Result<(), PlaceError> {
     queues::place(task, cpu, true).map_err(|_| PlaceError)?;
     queues::count_placed();
     Ok(())
 }
 
+/// 7-B：从指定 CPU 队列取出一个已发布任务并建立运行时守卫（初始进入用）。
+pub fn take_placed(task: u32, cpu: usize) -> bool {
+    queues::take(task, cpu)
+}
+
+/// 7-B：为抢占收尾把 init/task2 重绑到 BSP 队列（task2 就绪、init 运行）。
+pub fn prepare_spin_tasks(cpu: usize, running: u32, queued: u32) {
+    queues::reset_spin(cpu, running, queued);
+}
+
 /// P5-3b-3：fork 子任务随父 CPU 发布（不迁移、不 work stealing）。
-#[cfg(feature = "sched-percpu-probe")]
+#[cfg(feature = "percpu-sched")]
 pub fn publish_fork(child: u32, parent: u32) -> Result<(), PlaceError> {
     let cpu = queues::owner(parent).ok_or(PlaceError)?;
     publish_placed(child, cpu)
 }
 
 /// P5-3b-3：为尚未运行的独立任务选择在线 CPU（队列最短者）。
-#[cfg(feature = "sched-percpu-probe")]
+#[cfg(feature = "percpu-sched")]
 pub fn placement_cpu() -> usize {
-    queues::placement_cpu()
+    #[cfg(feature = "smp-runtime")]
+    {
+        queues::placement_cpu_with_extra(&deferred::target_counts())
+    }
+    #[cfg(not(feature = "smp-runtime"))]
+    {
+        queues::placement_cpu_with_extra(&[0; crate::cpu::local::MAX_CPUS])
+    }
+}
+
+/// 7-B：为 `SYS_TASK_CREATE` 预留目标 CPU 并延迟到创建者让出/阻塞时入队。
+#[cfg(feature = "smp-runtime")]
+pub fn reserve_task_creation(task: u32, creator: u32) -> Result<(), PlaceError> {
+    let target = placement_cpu();
+    deferred::reserve(task, creator, target).map_err(|_| PlaceError)?;
+    if queues::reserve(task, target).is_err() {
+        deferred::cancel(task);
+        return Err(PlaceError);
+    }
+    Ok(())
+}
+
+/// 7-B：把 `creator` 之前预留的子任务按其目标 CPU 入队。
+#[cfg(feature = "smp-runtime")]
+pub fn flush_pending_children(creator: u32) {
+    let mut entries = [(0u32, 0u8); MAX_TASKS];
+    let count = deferred::take_for(creator, &mut entries);
+    for (task, target) in entries[..count].iter().copied() {
+        if bootstrap::task_status(task) != Some(bootstrap::TaskStatus::Ready)
+            || is_terminating(task)
+        {
+            continue;
+        }
+        if queues::owner(task) != Some(target as usize) {
+            continue;
+        }
+        queues::wake(task);
+    }
 }
 
 /// P5-3b-3：把已 Ready 的目标按 owner 重新入队（阻塞唤醒路由）。
-#[cfg(feature = "sched-percpu-probe")]
+#[cfg(feature = "percpu-sched")]
 pub fn wake_enqueue(task: u32) {
     queues::wake(task);
 }
 
 /// P5-3b-3：任务的所有者（未发布返回 `None`）。
-#[cfg(feature = "sched-percpu-probe")]
+#[cfg(feature = "percpu-sched")]
 pub fn owner(task: u32) -> Option<usize> {
     queues::owner(task)
 }
 
 /// P5-3b-3：队列/单运行者见证计数。
-#[cfg(feature = "sched-percpu-probe")]
+#[cfg(feature = "percpu-sched")]
 pub fn queue_stats() -> (u32, u32, u32, u32, u32) {
     queues::stats()
 }
 
 /// P5-3b-3：每 CPU 当前队列长度（诊断）。
-#[cfg(feature = "sched-percpu-probe")]
+#[cfg(feature = "percpu-sched")]
 pub fn queue_lengths() -> [u8; crate::cpu::local::MAX_CPUS] {
     queues::queue_lens()
 }
 
 /// P5-3b-3：指定 CPU 的（入队, 出队）计数。
-#[cfg(feature = "sched-percpu-probe")]
+#[cfg(feature = "percpu-sched")]
 pub fn queue_cpu_stats(cpu: usize) -> (u32, u32) {
     queues::cpu_stats(cpu)
 }
 
 /// P5-3b-3：停放当前任务（调用方已把它置为阻塞态）并进入本 CPU 空闲循环。
-#[cfg(feature = "sched-percpu-probe")]
+#[cfg(feature = "percpu-sched")]
 pub fn park_current(cpu: usize) -> ! {
     queues::release(current());
     idle_for(cpu)
@@ -809,7 +1001,7 @@ pub fn park_current(cpu: usize) -> ! {
 
 /// STAB-1i：把一个已置 terminating 的当前任务撤出本 CPU 后进入空闲循环。
 /// 被放弃的内核现场属于正在退出的任务，不再恢复。
-#[cfg(feature = "sched-percpu-probe")]
+#[cfg(feature = "percpu-sched")]
 pub fn park_terminating(cpu: usize) -> ! {
     let cur = current();
     queues::release(cur);
@@ -819,7 +1011,7 @@ pub fn park_terminating(cpu: usize) -> ! {
 /// 协作切换到 `next`：先把 TaskTable 的 Running/Ready 原子迁移成功，再更新当前 id 并恢复。
 ///
 /// 迁移失败即 `panic`——绝不带着不一致的身份继续 `resume`，否则 `authorize` 会用错调用者。
-#[cfg(not(feature = "sched-percpu-probe"))]
+#[cfg(not(feature = "percpu-sched"))]
 pub fn switch_to(next: u32) -> ! {
     let cur = current();
     assert_ne!(cur, next, "switch_to must target a different task");
@@ -831,10 +1023,12 @@ pub fn switch_to(next: u32) -> ! {
 }
 
 /// P5-3b-3：让出当前任务——先按 owner 入队，再由本 CPU 队列取出 `next`。
-#[cfg(feature = "sched-percpu-probe")]
+#[cfg(feature = "percpu-sched")]
 pub fn switch_to(next: u32) -> ! {
     let cur = current();
     let cpu = crate::cpu::local::current_index();
+    #[cfg(feature = "smp-runtime")]
+    flush_pending_children(cur);
     assert_ne!(cur, next, "switch_to must target a different task");
     bootstrap::yield_task_global(cur).expect("current task must be Running to yield");
     queues::wake(cur);
@@ -851,7 +1045,7 @@ pub fn switch_to(next: u32) -> ! {
 /// 切片 N：当前任务已由调用方置 `BlockedRecv`，调度 `next`（Ready→Running）并切走。
 ///
 /// 与 [`switch_to`] 的区别：不把当前任务置回 Ready（它保持阻塞，等待 raise 唤醒）。
-#[cfg(not(feature = "sched-percpu-probe"))]
+#[cfg(not(feature = "percpu-sched"))]
 pub fn block_to(next: u32) -> ! {
     let cur = current();
     assert_ne!(cur, next, "block_to must target a different task");
@@ -862,7 +1056,7 @@ pub fn block_to(next: u32) -> ! {
 }
 
 /// P5-3b-3：阻塞切走——当前任务不回到队列，`next` 必须在本 CPU 队列中。
-#[cfg(feature = "sched-percpu-probe")]
+#[cfg(feature = "percpu-sched")]
 pub fn block_to(next: u32) -> ! {
     let cur = current();
     let cpu = crate::cpu::local::current_index();
@@ -879,7 +1073,7 @@ pub fn block_to(next: u32) -> ! {
 
 /// The caller is already blocked and its frame saved. Keep its kernel stack
 /// while idle; IRQ callbacks only wake Tasks and return, never schedule here.
-#[cfg(not(feature = "sched-percpu-probe"))]
+#[cfg(not(feature = "percpu-sched"))]
 pub fn block_current() -> ! {
     if let Some(next) = pick_next(current()) {
         block_to(next);
@@ -889,8 +1083,10 @@ pub fn block_current() -> ! {
 }
 
 /// P5-3b-3：阻塞当前任务；本 CPU 无后继时进入本 CPU 空闲循环（轮询自有队列）。
-#[cfg(feature = "sched-percpu-probe")]
+#[cfg(feature = "percpu-sched")]
 pub fn block_current() -> ! {
+    #[cfg(feature = "smp-runtime")]
+    flush_pending_children(current());
     if let Some(next) = pick_next(current()) {
         block_to(next);
     }
@@ -902,7 +1098,7 @@ pub fn block_current() -> ! {
 
 /// Retain the retiring Task's deferred root until another root is activated.
 /// Its static kernel stack and shared supervisor mappings remain valid in idle.
-#[cfg(not(feature = "sched-percpu-probe"))]
+#[cfg(not(feature = "percpu-sched"))]
 pub fn exit_current() -> ! {
     if let Some(next) = pick_next(current()) {
         exit_to(next);
@@ -911,8 +1107,10 @@ pub fn exit_current() -> ! {
 }
 
 /// P5-3b-3：退出当前任务；本 CPU 无后继时进入本 CPU 空闲循环。
-#[cfg(feature = "sched-percpu-probe")]
+#[cfg(feature = "percpu-sched")]
 pub fn exit_current() -> ! {
+    #[cfg(feature = "smp-runtime")]
+    flush_pending_children(current());
     if let Some(next) = pick_next(current()) {
         exit_to(next);
     }
@@ -920,7 +1118,7 @@ pub fn exit_current() -> ! {
     idle_for(crate::cpu::local::current_index())
 }
 
-#[cfg(not(feature = "sched-percpu-probe"))]
+#[cfg(not(feature = "percpu-sched"))]
 fn idle_until_ready() -> ! {
     loop {
         crate::irq::retry_pending();
@@ -939,7 +1137,7 @@ fn idle_until_ready() -> ! {
 ///
 /// 单线程 TCG 下跨核唤醒无法靠 `hlt`/IPI（P5-4 才引入）送达，故以自旋轮询队列；
 /// 这是探针范围的取舍，报告已登记。
-#[cfg(feature = "sched-percpu-probe")]
+#[cfg(feature = "percpu-sched")]
 pub fn idle_for(cpu: usize) -> ! {
     // 根快照为零会允许远端回收用户根；必须先让硬件 CR3 真正离开它。
     let kernel_root = crate::user::kernel_root().expect("idle requires kernel root");
@@ -959,6 +1157,7 @@ pub fn idle_for(cpu: usize) -> ! {
     crate::tlb::drain_retired_roots();
     loop {
         crate::tlb::service_pending();
+        #[cfg(feature = "sched-percpu-probe")]
         if cpu == crate::cpu::local::BSP && crate::sched_probe::complete() {
             // STAB-1j/1k：全部原有阶段完成后跑跨 CPU 组退出的正例与超时负例，再收尾。
             crate::sched_probe::advance_exit();
@@ -973,50 +1172,72 @@ pub fn idle_for(cpu: usize) -> ! {
                 crate::sched_probe::finalize();
             }
         }
+        #[cfg(feature = "sched-percpu-probe")]
         crate::sched_probe::note_stage(cpu, 20);
         if let Some(next) = queues::peek(cpu, 0) {
-            crate::sched_probe::note_stage(cpu, 21);
-            crate::sched_probe::note_task(cpu, next);
+            #[cfg(feature = "sched-percpu-probe")]
+            {
+                crate::sched_probe::note_stage(cpu, 21);
+                crate::sched_probe::note_task(cpu, next);
+            }
             let ready = bootstrap::task_status(next) == Some(bootstrap::TaskStatus::Ready)
                 && !is_terminating(next);
+            #[cfg(feature = "sched-percpu-probe")]
             crate::sched_probe::note_stage(cpu, 22);
             if ready && queues::take(next, cpu) {
+                #[cfg(feature = "sched-percpu-probe")]
                 crate::sched_probe::note_stage(cpu, 23);
                 match bootstrap::schedule_task_global(next) {
                     Ok(()) => {
+                        #[cfg(feature = "sched-percpu-probe")]
                         crate::sched_probe::note_stage(cpu, 24);
                         set_current(next);
                         resume(next);
                     }
                     Err(error) => {
-                        let status = match bootstrap::task_status(next) {
-                            Some(bootstrap::TaskStatus::Running) => 1,
-                            Some(bootstrap::TaskStatus::Ready) => 2,
-                            Some(bootstrap::TaskStatus::Faulted) => 3,
-                            Some(bootstrap::TaskStatus::BlockedRecv) => 4,
-                            Some(bootstrap::TaskStatus::BlockedWait) => 5,
-                            Some(bootstrap::TaskStatus::Dead) => 6,
-                            _ => 7,
-                        };
-                        crate::sched_probe::note_sched_err(
-                            cpu,
-                            match error {
-                                bootstrap::TaskError::NoSuchTask => 7,
-                                bootstrap::TaskError::AlreadyRunning => 10 + status,
-                                bootstrap::TaskError::NotReady => 20 + status,
-                                bootstrap::TaskError::AuditFull => 6,
-                                _ => 90 + status,
-                            },
-                        );
+                        #[cfg(feature = "sched-percpu-probe")]
+                        {
+                            let status = match bootstrap::task_status(next) {
+                                Some(bootstrap::TaskStatus::Running) => 1,
+                                Some(bootstrap::TaskStatus::Ready) => 2,
+                                Some(bootstrap::TaskStatus::Faulted) => 3,
+                                Some(bootstrap::TaskStatus::BlockedRecv) => 4,
+                                Some(bootstrap::TaskStatus::BlockedWait) => 5,
+                                Some(bootstrap::TaskStatus::Dead) => 6,
+                                _ => 7,
+                            };
+                            crate::sched_probe::note_sched_err(
+                                cpu,
+                                match error {
+                                    bootstrap::TaskError::NoSuchTask => 7,
+                                    bootstrap::TaskError::AlreadyRunning => 10 + status,
+                                    bootstrap::TaskError::NotReady => 20 + status,
+                                    bootstrap::TaskError::AuditFull => 6,
+                                    _ => 90 + status,
+                                },
+                            );
+                        }
+                        let _ = error;
                     }
                 }
                 queues::release(next);
             } else {
+                #[cfg(feature = "sched-percpu-probe")]
                 crate::sched_probe::note_sched_err(cpu, if ready { 2 } else { 3 });
                 queues::discard(next);
             }
         }
+        #[cfg(feature = "sched-percpu-probe")]
         crate::sched_probe::tick(cpu);
+        // 空闲循环必须在自旋中短暂开放中断：物理期限（PIT IRQ0）与 shootdown/停核
+        // IPI 才能在内核空闲态送达并唤醒等待者；窗口内不持任何锁、不切任务。
+        #[cfg(not(feature = "sched-percpu-probe"))]
+        {
+            prima_ostd::arch::sti();
+            core::hint::spin_loop();
+            prima_ostd::arch::cli();
+        }
+        #[cfg(feature = "sched-percpu-probe")]
         core::hint::spin_loop();
     }
 }
@@ -1025,7 +1246,7 @@ pub fn idle_for(cpu: usize) -> ! {
 ///
 /// 与 [`block_to`]/[`switch_to`] 的区别：不触碰 `cur` 的 TaskTable 记录——自毁者已 Dead，
 /// `yield_task_global` 会拒绝。调用方（syscall 层）必须先确认存在 Ready 后继。
-#[cfg(not(feature = "sched-percpu-probe"))]
+#[cfg(not(feature = "percpu-sched"))]
 pub fn exit_to(next: u32) -> ! {
     let cur = current();
     assert_ne!(cur, next, "exit_to must target a different task");
@@ -1035,7 +1256,7 @@ pub fn exit_to(next: u32) -> ! {
 }
 
 /// P5-3b-3：退出切走——当前任务不回到队列。
-#[cfg(feature = "sched-percpu-probe")]
+#[cfg(feature = "percpu-sched")]
 pub fn exit_to(next: u32) -> ! {
     let cur = current();
     let cpu = crate::cpu::local::current_index();
@@ -1050,7 +1271,7 @@ pub fn exit_to(next: u32) -> ! {
 }
 
 /// 硬件故障后的切换：当前任务已经是 Faulted，不可重新置 Ready。
-#[cfg(not(feature = "sched-percpu-probe"))]
+#[cfg(not(feature = "percpu-sched"))]
 pub fn fault_to(next: u32) -> ! {
     let cur = current();
     assert_ne!(cur, next, "fault_to must target a different task");
@@ -1061,7 +1282,7 @@ pub fn fault_to(next: u32) -> ! {
 }
 
 /// P5-3b-3：故障切走——当前任务保持 Faulted，`next` 必须在本 CPU 队列中。
-#[cfg(feature = "sched-percpu-probe")]
+#[cfg(feature = "percpu-sched")]
 pub fn fault_to(next: u32) -> ! {
     let cur = current();
     let cpu = crate::cpu::local::current_index();
@@ -1074,6 +1295,18 @@ pub fn fault_to(next: u32) -> ! {
     bootstrap::schedule_task_global(next).expect("fault successor must be Ready");
     set_current(next);
     resume(next)
+}
+
+/// 7-B：故障任务在本 CPU 队列中无后继时释放运行位并进入空闲，等待新任务发布。
+///
+/// 每 CPU 队列下 AP 可能只持有一个任务；故障后不能假设同队列存在 Ready 后继。
+#[cfg(feature = "percpu-sched")]
+pub fn fault_idle() -> ! {
+    let cur = current();
+    let cpu = crate::cpu::local::current_index();
+    queues::release(cur);
+    save_fpu(cur);
+    idle_for(cpu)
 }
 
 /// 切片 V：延迟帧队列已满。
@@ -1120,7 +1353,7 @@ pub fn flush_deferred_frames() {
 /// （CPL3→CPL0 硬件换栈用），再写 CR3。写 CR3 安全的前提是新根已由
 /// [`crate::vspace::clone_root`] 复制了 bootloader 根的全部 PML4 项，故内核高半区
 /// （本函数所在代码、当前栈、直映射）在新根下仍然可见。
-#[cfg(not(feature = "sched-percpu-probe"))]
+#[cfg(not(feature = "percpu-sched"))]
 pub fn resume(task_id: u32) -> ! {
     bootstrap::gate_audit::enforce_stop("resume");
     // G5: entry timestamp for the service (5) and client (7) resumes; other
@@ -1161,12 +1394,15 @@ pub fn resume(task_id: u32) -> ! {
 /// 与普通路径的差别：(1) 只写本 CPU 的 `rsp0`；(2) 不经 `activate_gs`（那会清掉
 /// `KERNEL_GS_BASE`，而下一条 iretq 跳板要保存内核 GS 到该 MSR）；(3) 入口基址由
 /// `%gs:0` 索引本 CPU 槽。
-#[cfg(feature = "sched-percpu-probe")]
+#[cfg(feature = "percpu-sched")]
 pub fn resume(task_id: u32) -> ! {
     bootstrap::gate_audit::enforce_stop("resume");
     let cpu = crate::cpu::local::current_index();
-    crate::sched_probe::note_resume(cpu);
-    crate::sched_probe::note_stage(cpu, 6);
+    #[cfg(feature = "sched-percpu-probe")]
+    {
+        crate::sched_probe::note_resume(cpu);
+        crate::sched_probe::note_stage(cpu, 6);
+    }
     assert_eq!(current(), task_id, "resume target must be the current task");
     if is_terminating(task_id) {
         // STAB-1i：组退出已置位；即使此前的内核路径仍尝试恢复，也不得再进用户态。
@@ -1189,6 +1425,7 @@ pub fn resume(task_id: u32) -> ! {
         set_frame(task_id, frame);
     }
     flush_deferred_frames();
+    RESUMES[cpu].fetch_add(1, core::sync::atomic::Ordering::Relaxed);
     let user_gs = gs_base(task_id).unwrap_or(0);
     prima_ostd::entry::resume_percpu_user(cpu, &frame, user_gs)
 }
@@ -1201,7 +1438,7 @@ mod tests {
     static DEFERRED_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     /// STAB-1i：成员位图置位后拒绝调度/唤醒，清除后恢复正常。
-    #[cfg(feature = "sched-percpu-probe")]
+    #[cfg(feature = "percpu-sched")]
     #[test]
     fn terminating_mask_marks_only_the_requested_tasks_and_clears() {
         mark_terminating(1 << 3);

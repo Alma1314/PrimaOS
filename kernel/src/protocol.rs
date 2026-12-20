@@ -145,6 +145,38 @@ pub(crate) fn smp_pass() {
     serial::write_bytes(b"SMP|PASS\r\n");
 }
 
+/// 7-B：非探针 SMP 运行镜像收尾见证（每 CPU 实际恢复进入用户态次数）。
+#[cfg(feature = "smp-runtime")]
+pub(crate) fn smp_runtime_ready(witness: &kernel::smp_runtime::RuntimeWitness) {
+    serial::write_bytes(b"SMP|runtime=cpus=");
+    write_u32(witness.cpus);
+    serial::write_bytes(b";online=");
+    write_u32(witness.online);
+    for (cpu, count) in witness.resumes.iter().enumerate() {
+        serial::write_bytes(b";r");
+        write_u32(cpu as u32);
+        serial::write_bytes(b"=");
+        write_u32(*count);
+    }
+    serial::write_bytes(b";shootdowns=");
+    write_u64(witness.tlb[0]);
+    serial::write_bytes(b";targets=");
+    write_u64(witness.tlb[1]);
+    serial::write_bytes(b";confirmed=");
+    write_u64(witness.tlb[2]);
+    serial::write_bytes(b";activations=");
+    write_u64(witness.tlb[3]);
+    serial::write_bytes(b";retired=");
+    write_u64(witness.tlb[4]);
+    serial::write_bytes(b";forks=");
+    write_u64(witness.forks);
+    serial::write_bytes(b";execs=");
+    write_u64(witness.execs);
+    serial::write_bytes(b";wakes=");
+    write_u64(witness.wakes);
+    serial::write_bytes(b"\r\n");
+}
+
 /// GS-3：每 CPU GS 区的 `-smp` 见证（四个计数 + PASS）。
 #[cfg(all(
     feature = "gs3-probe",

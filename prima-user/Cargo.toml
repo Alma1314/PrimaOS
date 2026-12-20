@@ -90,6 +90,13 @@ path = "src/tty.rs"
 test = false
 bench = false
 
+# 7-B：非探针 SMP 运行镜像的并行 fork/exec + TLB 压测驱动（仅 smp-stress 专用镜像）。
+[[bin]]
+name = "prima-smp-stress"
+path = "src/smp_stress.rs"
+test = false
+bench = false
+
 [dependencies]
 prima-abi = { path = "../prima-abi" }
 prima-runtime = { path = "../prima-runtime" }

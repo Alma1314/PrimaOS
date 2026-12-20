@@ -23,7 +23,7 @@ use crate::cpu::local::MAX_CPUS;
 pub(crate) const SHOOTDOWN_VECTOR: u32 = 0x2f;
 /// LAPIC EOI 寄存器偏移。
 #[cfg(all(
-    feature = "sched-percpu-probe",
+    feature = "percpu-sched",
     not(feature = "tlb-probe"),
     not(feature = "ipi-probe")
 ))]
@@ -39,6 +39,25 @@ static CURRENT_ROOT: [AtomicU64; MAX_CPUS] = [const { AtomicU64::new(0) }; MAX_C
 static NEXT_TICKET: AtomicU64 = AtomicU64::new(0);
 /// 在线 CPU 位图；bit0 = BSP（上电即在线）。
 static ONLINE: AtomicU32 = AtomicU32::new(1);
+/// 7-B 运行期统计（`smp-runtime` 见证）：非空发布的批次数、目标通知数、
+/// 全部确认的批次数、激活等待次数与退休根回收数。
+static SHOOTDOWN_BATCHES: AtomicU64 = AtomicU64::new(0);
+static SHOOTDOWN_TARGETS: AtomicU64 = AtomicU64::new(0);
+static SHOOTDOWN_CONFIRMED: AtomicU64 = AtomicU64::new(0);
+static ACTIVATION_WAITS: AtomicU64 = AtomicU64::new(0);
+static RETIRED_ROOTS_FREED: AtomicU64 = AtomicU64::new(0);
+
+/// 运行期 TLB 统计快照：`(批次数, 目标通知数, 确认批次数, 激活等待, 回收退休根)`。
+pub(crate) fn runtime_stats() -> [u64; 5] {
+    [
+        SHOOTDOWN_BATCHES.load(Ordering::Relaxed),
+        SHOOTDOWN_TARGETS.load(Ordering::Relaxed),
+        SHOOTDOWN_CONFIRMED.load(Ordering::Relaxed),
+        ACTIVATION_WAITS.load(Ordering::Relaxed),
+        RETIRED_ROOTS_FREED.load(Ordering::Relaxed),
+    ]
+}
+
 /// 每 CPU 待处理请求 ticket；目标在此发布后由 IPI 或自旋钩子服务。
 static REQUEST: [AtomicU64; MAX_CPUS] = [const { AtomicU64::new(0) }; MAX_CPUS];
 /// 已服务到的 ticket。
@@ -97,6 +116,9 @@ pub(crate) fn activate_current(cpu: usize, task: u32, root: u64) {
     }
     fence(Ordering::SeqCst);
     let mut spins = 0u32;
+    if MUTATION_ROOT.load(Ordering::SeqCst) == root {
+        ACTIVATION_WAITS.fetch_add(1, Ordering::Relaxed);
+    }
     while MUTATION_ROOT.load(Ordering::SeqCst) == root {
         service_pending();
         if spins >= POLL_LIMIT {
@@ -138,6 +160,7 @@ pub(crate) fn drain_retired_roots() {
                 (0..MAX_CPUS).any(|cpu| online & (1u32 << cpu) != 0 && current_root(cpu) == frame)
             },
             |frame| {
+                RETIRED_ROOTS_FREED.fetch_add(1, Ordering::Relaxed);
                 let _ = crate::frames::release_table_frame(frame);
             },
         );
@@ -301,7 +324,7 @@ pub fn service_pending() {
 
 /// IPI handler：先 EOI，再按 ticket 服务；重复投递只重读 ticket。
 #[cfg(all(
-    feature = "sched-percpu-probe",
+    feature = "percpu-sched",
     not(feature = "tlb-probe"),
     not(feature = "ipi-probe")
 ))]
@@ -382,6 +405,8 @@ fn publish_wait(mask: u32, base: u64, pages: usize, limit: u32) -> (bool, u64) {
         "tlb shootdown range invalid"
     );
     let ticket = next_ticket();
+    SHOOTDOWN_BATCHES.fetch_add(1, Ordering::Relaxed);
+    SHOOTDOWN_TARGETS.fetch_add(u64::from(mask.count_ones()), Ordering::Relaxed);
     for cpu in 0..MAX_CPUS {
         if mask & (1u32 << cpu) == 0 {
             continue;
@@ -422,6 +447,9 @@ fn publish_wait(mask: u32, base: u64, pages: usize, limit: u32) -> (bool, u64) {
         core::hint::spin_loop();
         spins += 1;
     };
+    if complete {
+        SHOOTDOWN_CONFIRMED.fetch_add(1, Ordering::Relaxed);
+    }
     (complete, ticket)
 }
 

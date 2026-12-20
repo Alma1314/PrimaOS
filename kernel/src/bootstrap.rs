@@ -115,7 +115,11 @@ pub const GROUP_ROOT_RIGHTS: Rights =
 // Fork's inherited tokens and authenticated two-cap service handoff coexist.
 // The 160-slot build peaks at 153 while reserved internal slots make both
 // handoff derivations fail. Keep the 13 KiB BootstrapState guard unchanged.
+#[cfg(not(feature = "smp-stress"))]
 pub const MAX_CAPABILITY_SLOTS: usize = 192;
+/// 7-B 压测镜像：4 worker + 并行 fork/exec 与 TLB 段/凭据峰值需要额外槽位。
+#[cfg(feature = "smp-stress")]
+pub const MAX_CAPABILITY_SLOTS: usize = 256;
 /// 兼容别名：历史上该常量用于 positions 表容量，现等于槽位数。
 const MAX_CAPABILITY_POSITIONS: usize = MAX_CAPABILITY_SLOTS;
 
@@ -139,7 +143,11 @@ pub const INTERNAL_TASK_ROOT_SLOT_COUNT: u32 = 8;
 /// 阶段 5 片 C：tty 服务占 id 16，C 探针因此改占 id 17，表容量 17→**18**；内核栈数组
 /// （`user::USER_TASK_KSTACK_COUNT = 16`，覆盖 id 3..18）仍足用。
 /// `sched` 复用此常量。
+#[cfg(not(feature = "smp-stress"))]
 pub(crate) const MAX_TASKS: usize = 18;
+/// 7-B 压测镜像：额外 8 槽容纳 4 worker + 各自 fork 子任务（默认镜像仍为 18）。
+#[cfg(feature = "smp-stress")]
+pub(crate) const MAX_TASKS: usize = 26;
 /// STAB-4a：单个能力空间的准入上限。
 ///
 /// 单位是 `Process.cap_space`（线程与 fork 子共享）。Task 上限按 live Task 计；
@@ -1278,7 +1286,7 @@ impl TaskTable {
         // P5-3b-3：单核镜像保持「全系统至多一个 Running」；每 CPU 分区镜像改为
         // 「同一任务不得重复 Running」，跨 CPU 的同时运行由 `sched` 的 owner 与
         // 单运行者守卫约束（每个 Task 仍只在一个 CPU 上执行）。
-        #[cfg(not(feature = "sched-percpu-probe"))]
+        #[cfg(not(feature = "percpu-sched"))]
         if self.entries[..self.count]
             .iter()
             .flatten()
@@ -1287,7 +1295,7 @@ impl TaskTable {
             return Err(TaskError::AlreadyRunning);
         }
         let task = self.find_mut(task_id).ok_or(TaskError::NoSuchTask)?;
-        #[cfg(feature = "sched-percpu-probe")]
+        #[cfg(feature = "percpu-sched")]
         if task.status == TaskStatus::Running {
             return Err(TaskError::AlreadyRunning);
         }
@@ -1345,7 +1353,9 @@ impl TaskTable {
             return Err(TaskError::CannotDestroyInit);
         }
         let task = self.find(task_id).ok_or(TaskError::NoSuchTask)?;
-        if task.status == TaskStatus::Running {
+        if task.status == TaskStatus::Running
+            && !(cfg!(feature = "percpu-sched") && crate::sched::is_terminating(task_id))
+        {
             return Err(TaskError::CannotDestroyRunning);
         }
         Ok(())
@@ -4765,7 +4775,11 @@ pub struct BootstrapState {
 
 // The same layout guard applies to production builds, before a large state can
 // enter the 32 KiB syscall stack. Keep the descriptive host regression as well.
+#[cfg(not(feature = "smp-stress"))]
 const _: () = assert!(core::mem::size_of::<BootstrapState>() <= 13 * 1024);
+/// 压测镜像任务表/队列从 18 扩至 26、能力槽 192 扩至 256（仅专用测试镜像）。
+#[cfg(feature = "smp-stress")]
+const _: () = assert!(core::mem::size_of::<BootstrapState>() <= 22 * 1024);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BootstrapError {

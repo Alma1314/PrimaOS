@@ -292,6 +292,52 @@ fn run() -> Result<(), String> {
             }
             Ok(())
         }
+        "test-smp-runtime" => {
+            require_no_args(&rest)?;
+            if !cfg!(feature = "smp-runtime") {
+                return Err(
+                    "test-smp-runtime requires --features smp-runtime at cargo build time"
+                        .to_owned(),
+                );
+            }
+            let images = build_and_report()?;
+            for round in 1..=2 {
+                qemu::run_bios_smp_runtime(&images.bios, 2, round)?;
+                qemu::run_bios_smp_runtime(&images.bios, 4, round)?;
+            }
+            Ok(())
+        }
+        "test-smp-stress" => {
+            require_no_args(&rest)?;
+            if !cfg!(feature = "smp-stress") {
+                return Err(
+                    "test-smp-stress requires --features smp-stress at cargo build time"
+                        .to_owned(),
+                );
+            }
+            let images = build_and_report()?;
+            for round in 1..=2 {
+                qemu::run_bios_smp_stress(&images.bios, 2, round)?;
+                qemu::run_bios_smp_stress(&images.bios, 4, round)?;
+            }
+            Ok(())
+        }
+        "bench-smp-runtime" => {
+            require_no_args(&rest)?;
+            if !cfg!(feature = "smp-stress") {
+                return Err(
+                    "bench-smp-runtime requires --features smp-stress at cargo build time"
+                        .to_owned(),
+                );
+            }
+            let images = build_and_report()?;
+            for run in 1..=5u32 {
+                for smp in [1u8, 2, 4] {
+                    qemu::run_bios_smp_curve(&images.bios, smp, run)?;
+                }
+            }
+            Ok(())
+        }
         "run" => {
             require_no_args(&rest)?;
             let images = build_and_report()?;

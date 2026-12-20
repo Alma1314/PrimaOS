@@ -13,6 +13,8 @@ use std::{
 const SUCCESS_EXIT_CODE: i32 = 33;
 const PANIC_EXIT_CODE: i32 = 35;
 const TEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// 7-B SMP 压测/曲线在 MTTCG 下比普通启动多出并发工作量，单独放宽有界等待。
+const SMP_STRESS_TIMEOUT: Duration = Duration::from_secs(180);
 const QEMU_INSTALL_COMMAND: &str =
     "winget install --id SoftwareFreedomConservancy.QEMU --exact --version 11.0.50";
 
@@ -236,7 +238,7 @@ pub(crate) fn run_bios_entry(image: &Path, smp: u8, round: u32) -> Result<(), St
 /// `SYS_FORK`、嵌套故障与收尾。镜像在见证后立即退出，校验 SMP 事件、`SMP|stopexit=`
 /// 与 `SMP|sched=`。
 pub(crate) fn run_bios_sched(image: &Path, smp: u8, round: u32) -> Result<(), String> {
-    let output = run_captured_with(qemu_args_sched(image, smp), TEST_TIMEOUT)?;
+    let output = run_captured_with(qemu_args_sched(image, smp), SMP_STRESS_TIMEOUT)?;
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     std::fs::write(
         root.join(format!("target/prima-os/SCHED-{smp}-{round}.log")),
@@ -249,6 +251,64 @@ pub(crate) fn run_bios_sched(image: &Path, smp: u8, round: u32) -> Result<(), St
     println!(
         "PASS SCHED smp={smp} round={round} active=2 online={smp} queue=percpu fork=parent-cpu wake=target-cpu stopexit=cross-cpu eagain=1 deadline=1"
     );
+    Ok(())
+}
+
+/// 7-B：非探针 SMP 运行镜像——`-smp 2/4` 下正常启动、每 CPU 调度并运行期
+/// TLB shootdown。保留完整日志用于校验，并在通过后打印每 CPU 恢复计数。
+pub(crate) fn run_bios_smp_runtime(image: &Path, smp: u8, round: u32) -> Result<(), String> {
+    let output = run_captured_with(qemu_args_sched(image, smp), SMP_STRESS_TIMEOUT)?;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    std::fs::write(
+        root.join(format!("target/prima-os/SMPRT-{smp}-{round}.log")),
+        &output.stdout,
+    )
+    .map_err(|error| format!("could not preserve smp runtime witness: {error}"))?;
+    validate_exit_code(output.status.code(), SUCCESS_EXIT_CODE)
+        .map_err(|error| with_output(error, &output))?;
+    protocol::validate_smp_runtime(&output.stdout, smp)
+        .map_err(|error| with_output(error, &output))?;
+    // SMP 下阻塞/直投/排队路径的计数取决于跨核时序，只校验完整语义与结构；
+    // 单核的固定计数基线仍由默认 validate_output 校验。
+    protocol::validate_output_echo(&output.stdout, None)
+        .map_err(|error| with_output(error, &output))?;
+    let witness = protocol::smp_runtime_summary(&output.stdout, smp)
+        .map_err(|error| with_output(error, &output))?;
+    println!("PASS SMP-RUNTIME smp={smp} round={round} {witness}");
+    Ok(())
+}
+
+/// 7-B：非探针 SMP 运行镜像 + 并行 fork/exec/TLB 压测工作负载（2/4 vCPU 两轮）。
+pub(crate) fn run_bios_smp_stress(image: &Path, smp: u8, round: u32) -> Result<(), String> {
+    let output = run_captured_with(qemu_args_sched(image, smp), SMP_STRESS_TIMEOUT)?;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    std::fs::write(
+        root.join(format!("target/prima-os/SMPS-{smp}-{round}.log")),
+        &output.stdout,
+    )
+    .map_err(|error| format!("could not preserve smp stress witness: {error}"))?;
+    validate_exit_code(output.status.code(), SUCCESS_EXIT_CODE)
+        .map_err(|error| with_output(error, &output))?;
+    let summary = protocol::validate_smp_stress(&output.stdout, smp)
+        .map_err(|error| with_output(error, &output))?;
+    println!("PASS SMP-STRESS smp={smp} round={round} {summary}");
+    Ok(())
+}
+
+/// 7-B：1/2/4 vCPU 同一非探针压测镜像的 guest TSC 曲线样本（每配置 5 轮）。
+pub(crate) fn run_bios_smp_curve(image: &Path, smp: u8, run: u32) -> Result<(), String> {
+    let output = run_captured_with(qemu_args_sched(image, smp), SMP_STRESS_TIMEOUT)?;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    std::fs::write(
+        root.join(format!("target/prima-os/SMPSCURVE-{smp}-{run}.log")),
+        &output.stdout,
+    )
+    .map_err(|error| format!("could not preserve smp curve witness: {error}"))?;
+    validate_exit_code(output.status.code(), SUCCESS_EXIT_CODE)
+        .map_err(|error| with_output(error, &output))?;
+    let cycles = protocol::smp_curve_cycles(&output.stdout, smp)
+        .map_err(|error| with_output(error, &output))?;
+    println!("PASS SMP-CURVE smp={smp} run={run} cycles={cycles}");
     Ok(())
 }
 

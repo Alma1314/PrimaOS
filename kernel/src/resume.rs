@@ -96,6 +96,8 @@ extern "C" fn after_resume() -> ! {
         Some(witness) => protocol::resume_ready(&witness),
         None => protocol::panic_event(),
     }
+    #[cfg(feature = "smp-runtime")]
+    protocol::smp_runtime_ready(&kernel::smp_runtime::witness());
     protocol::stage5_capacity_dump();
     protocol::boot_complete();
     protocol::user_fault_dump();

@@ -11,7 +11,7 @@
 //! 仍是 8 字节、仍走 `rdi`，ABI 与原裸指针参数逐字节一致。信任调用方，不宣称 sound。
 
 use core::arch::asm;
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 use core::cell::UnsafeCell;
 use core::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering};
 
@@ -590,13 +590,13 @@ pub fn user_frame() -> UserFrame {
 ///
 /// P5-3b-3：每 CPU 入口把基址写入本 CPU 槽；此时按 `%gs:0` 索引读取，避免 AP 的真实
 /// 系统调用读到 BSP 的旧现场。普通镜像仍读全局单槽。
-#[cfg(all(feature = "entry-percpu-probe", not(test)))]
+#[cfg(all(feature = "percpu-entry", not(test)))]
 pub fn context_base() -> Option<SaveBlock> {
     percpu_context_base(crate::arch::read_gs_u32::<0>() as usize)
 }
 
 /// 读取当前 syscall 保存块基址；未处于 `int 0x80` 现场时为 `None`。
-#[cfg(any(not(feature = "entry-percpu-probe"), test))]
+#[cfg(any(not(feature = "percpu-entry"), test))]
 pub fn context_base() -> Option<SaveBlock> {
     let raw = CONTEXT_BASE.load(Ordering::Relaxed);
     if raw == 0 {
@@ -725,7 +725,7 @@ pub fn resume_landing_addr() -> u64 {
 
 /// breakpoint handler 地址（IDT vector 3，DPL3 门）。
 pub fn breakpoint_handler_addr() -> u64 {
-    breakpoint_handler as *const () as u64
+    breakpoint_entry as *const () as u64
 }
 
 // ---------------------------------------------------------------------------
@@ -930,10 +930,17 @@ unsafe extern "C" fn page_fault_entry() -> ! {
 // retain that extra word and tag the callback so it decodes the shifted frame.
 // The callback checks CS before reading user-only RSP/SS, and never returns.
 macro_rules! cpu_exception_entry {
-    ($name:ident, $vector:expr, $tag:expr, $error:literal) => {
+    ($name:ident, $vector:expr, $tag:expr, $error:literal, $cs_off:literal) => {
         #[unsafe(naked)]
         unsafe extern "C" fn $name() -> ! {
             core::arch::naked_asm!(
+                // GS-2：CPL3 来源先交换到内核 GS；处理器回调不返回。
+                "cmp byte ptr [rip + {gs}], 0",
+                "je 0f",
+                "test byte ptr [rsp + {cs_off}], 3",
+                "jz 0f",
+                "swapgs",
+                "0:",
                 "push r15", "push r14", "push r13", "push r12", "push r11",
                 "push r10", "push r9", "push r8", "push rbp", "push rdi",
                 "push rsi", "push rdx", "push rcx", "push rbx", "push rax",
@@ -945,31 +952,35 @@ macro_rules! cpu_exception_entry {
                 "call qword ptr [rip + {handler}]",
                 "ud2",
                 vector = const ($vector | $tag), handler = sym CPU_EXCEPTION_HANDLER,
+                gs = sym GS_SWAP, cs_off = const $cs_off,
             )
         }
     }
 }
-cpu_exception_entry!(divide_entry, 0, 0, "xor edx, edx");
-cpu_exception_entry!(invalid_opcode_entry, 6, 0, "xor edx, edx");
-cpu_exception_entry!(x87_entry, 16, 0, "xor edx, edx");
-cpu_exception_entry!(simd_entry, 19, 0, "xor edx, edx");
+cpu_exception_entry!(divide_entry, 0, 0, "xor edx, edx", 8);
+cpu_exception_entry!(invalid_opcode_entry, 6, 0, "xor edx, edx", 8);
+cpu_exception_entry!(x87_entry, 16, 0, "xor edx, edx", 8);
+cpu_exception_entry!(simd_entry, 19, 0, "xor edx, edx", 8);
 cpu_exception_entry!(
     stack_fault_entry,
     12,
     0x100,
-    "mov rdx, qword ptr [rsi + 0x78]"
+    "mov rdx, qword ptr [rsi + 0x78]",
+    0x10
 );
 cpu_exception_entry!(
     protection_entry,
     13,
     0x100,
-    "mov rdx, qword ptr [rsi + 0x78]"
+    "mov rdx, qword ptr [rsi + 0x78]",
+    0x10
 );
 cpu_exception_entry!(
     alignment_entry,
     17,
     0x100,
-    "mov rdx, qword ptr [rsi + 0x78]"
+    "mov rdx, qword ptr [rsi + 0x78]",
+    0x10
 );
 
 pub fn cpu_exception_entry_addr(vector: u8) -> Option<u64> {
@@ -1396,11 +1407,11 @@ pub struct InterruptStackFrame {
 unsafe impl crate::pod::Pod for InterruptStackFrame {}
 const _: () = assert!(size_of::<InterruptStackFrame>() == 3 * 8);
 
-/// vector 3（breakpoint）handler。
+/// vector 3（breakpoint）分派：登记已触发的向量号；若已注册用户收尾回调则调用。
 ///
-/// 若已注册用户收尾回调（进入用户态前注册），则调用它（不返回）；否则按普通 int3
-/// 记录触发，返回后 iretq 回到 int3 之后。
-extern "x86-interrupt" fn breakpoint_handler(_frame: &mut InterruptStackFrame) {
+/// 若已注册用户收尾回调（进入用户态前注册），调用它（不返回）；否则记录触发并返回，
+/// 由裸入口 iretq 回到 int3 之后。
+extern "C" fn breakpoint_dispatch(_frame: *const InterruptStackFrame) {
     let raw = USER_TRAP_HANDLER.load(Ordering::Relaxed);
     if raw != 0 {
         // SAFETY: 由 `set_user_trap_handler` 保证该槽登记的是同类型 `fn` 地址。
@@ -1408,6 +1419,41 @@ extern "x86-interrupt" fn breakpoint_handler(_frame: &mut InterruptStackFrame) {
         handler();
     }
     TRAP_VECTOR_SEEN.store(3, Ordering::Relaxed);
+}
+
+/// vector 3（breakpoint）裸入口：CPL3 来源按 GS-2 判据 swapgs，保存/恢复完整 GPR。
+#[unsafe(naked)]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn breakpoint_entry() -> ! {
+    core::arch::naked_asm!(
+        "cmp byte ptr [rip + {gs}], 0",
+        "je 2f",
+        "test byte ptr [rsp + 8], 3",
+        "jz 2f",
+        "swapgs",
+        "2:",
+        "push r15", "push r14", "push r13", "push r12", "push r11",
+        "push r10", "push r9", "push r8", "push rbp", "push rdi",
+        "push rsi", "push rdx", "push rcx", "push rbx", "push rax",
+        "cld",
+        "lea rdi, [rsp + 120]",
+        "mov rbp, rsp",
+        "and rsp, -16",
+        "call {handler}",
+        "mov rsp, rbp",
+        "pop rax", "pop rbx", "pop rcx", "pop rdx", "pop rsi", "pop rdi",
+        "pop rbp", "pop r8", "pop r9", "pop r10", "pop r11", "pop r12",
+        "pop r13", "pop r14", "pop r15",
+        "cmp byte ptr [rip + {gs}], 0",
+        "je 3f",
+        "test byte ptr [rsp + 8], 3",
+        "jz 3f",
+        "swapgs",
+        "3:",
+        "iretq",
+        handler = sym breakpoint_dispatch,
+        gs = sym GS_SWAP,
+    )
 }
 
 /// NMI（vector 2）计数（GS-2 探针）。只由 [`nmi_entry`] 增长。
@@ -1515,38 +1561,38 @@ pub fn trigger_page_fault(addr: u64) {
 // 必须已在每个参与 CPU 上安装 GS 区。
 
 /// 每 CPU 入口现场槽上限；必须与内核 `cpu::local::MAX_CPUS` 一致。
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 pub const PERCPU_MAX: usize = 4;
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 const PERCPU_STRIDE: usize = 0x100;
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 const PERCPU_CTX_OFF: usize = 0x00;
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 const PERCPU_FAULT_ADDR_OFF: usize = 0x08;
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 const PERCPU_FAULT_ERROR_OFF: usize = 0x10;
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 const PERCPU_FRAME_OFF: usize = 0x20;
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 const PERCPU_RESUME_OFF: usize = 0xC0;
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 const PERCPU_USER_FRAME_OFF: usize = 0xC8;
 /// P5-3b-3：恢复跳板写入的用户 `%gs` 基址（`resume_percpu_user` 用）。
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 const PERCPU_USER_GS_OFF: usize = 0xF0;
 
 /// 每 CPU GS 区中由入口汇编直接读写的字段偏移（内核 `cpu::local::CpuLocal` 必须按此布局）。
 ///
 /// 快路径入口不得在保存用户 GPR 之前破坏任何寄存器，故 `USER_RSP` 与栈顶经 `%gs`
 /// 直接寻址；槽基址同样放在 GS 区，供压栈后的 `ctx` 写入使用。
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 pub const GS_SYSCALL_STACK_TOP_OFF: usize = 0x10;
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 pub const GS_USER_RSP_OFF: usize = 0x18;
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 pub const GS_ENTRY_SLOT_OFF: usize = 0x20;
 
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 #[repr(C)]
 struct PerCpuEntry {
     context_base: AtomicU64,
@@ -1563,7 +1609,7 @@ struct PerCpuEntry {
     pad: [u8; 0x08],
 }
 
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 impl PerCpuEntry {
     const fn new() -> Self {
         Self {
@@ -1587,45 +1633,45 @@ impl PerCpuEntry {
 }
 
 // 裸入口用 `shl rax, 8` 索引槽；步长必须与结构长度一致。
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 const _: () = assert!(size_of::<PerCpuEntry>() == PERCPU_STRIDE);
 
 // SAFETY: 每槽只由本 CPU 在 CPL0 入口写入、由同一 CPU（或在其停放后由 BSP）读取；
 // `UnsafeCell` 仅经 `get()` 裸访问，不形成跨 CPU 的 `&mut`。
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 unsafe impl Sync for PerCpuEntry {}
 
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 static PERCPU: [PerCpuEntry; PERCPU_MAX] = [const { PerCpuEntry::new() }; PERCPU_MAX];
 
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 fn percpu(cpu: usize) -> &'static PerCpuEntry {
     assert!(cpu < PERCPU_MAX, "cpu index out of range");
     &PERCPU[cpu]
 }
 
 /// 指定 CPU 的入口槽地址（供内核写入 GS 区，快路径 `ctx` 写入用）。
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 pub fn percpu_slot_addr(cpu: usize) -> u64 {
     percpu(cpu) as *const PerCpuEntry as u64
 }
 
 /// 指定 CPU 最近一次 CPL3 #PF 的返回现场。
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 pub fn percpu_user_frame(cpu: usize) -> UserFrame {
     // SAFETY: 见 [`percpu_fault_frame`] 的访问契约——每次读本 CPU 独立槽的 POD 值。
     unsafe { *percpu(cpu).user_frame.get() }
 }
 
 /// 指定 CPU 已由恢复跳板消费的帧指针（未消费或已清为 0 返回 `None`）。
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 pub fn percpu_resume_frame(cpu: usize) -> Option<u64> {
     let raw = percpu(cpu).resume_frame.load(Ordering::Relaxed);
     if raw == 0 { None } else { Some(raw) }
 }
 
 /// 指定 CPU 最近一次 `int 0x80` 保存块基址（未进入过为 `None`）。
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 pub fn percpu_context_base(cpu: usize) -> Option<SaveBlock> {
     let raw = percpu(cpu).context_base.load(Ordering::Relaxed);
     if raw == 0 {
@@ -1636,13 +1682,13 @@ pub fn percpu_context_base(cpu: usize) -> Option<SaveBlock> {
 }
 
 /// 指定 CPU 最近一次 #PF 的 CR2。
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 pub fn percpu_fault_addr(cpu: usize) -> u64 {
     percpu(cpu).fault_addr.load(Ordering::Relaxed)
 }
 
 /// 指定 CPU 最近一次 #PF 的 error code。
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 pub fn percpu_fault_error(cpu: usize) -> u64 {
     percpu(cpu).fault_error.load(Ordering::Relaxed)
 }
@@ -1650,7 +1696,7 @@ pub fn percpu_fault_error(cpu: usize) -> u64 {
 /// 指定 CPU 最近一次 #PF 捕获的完整现场帧。
 ///
 /// 契约：仅在该 CPU 已停放（或本 CPU 自身）时读取；入口写入期间不得并发读取同一槽。
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 pub fn percpu_fault_frame(cpu: usize) -> SretFrame {
     // SAFETY: 见函数契约——每次按 CPU 访问独立槽，读取 0xA0 字节的 POD 值。
     unsafe { *percpu(cpu).fault_frame.get() }
@@ -1660,7 +1706,7 @@ pub fn percpu_fault_frame(cpu: usize) -> SretFrame {
 ///
 /// 契约：本 CPU 已安装 GS 区，vector 0x80 门指向 [`syscall_entry_percpu_addr`]，且入口
 /// 回调不阻塞、不切换任务。
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 pub fn int80_probe(number: u64, args: [u64; 6]) -> u64 {
     let result: u64;
     // SAFETY: 见函数契约；入口恢复全部 GPR 与 RFLAGS，只有 RAX 作为返回值有意不同。
@@ -1682,13 +1728,13 @@ pub fn int80_probe(number: u64, args: [u64; 6]) -> u64 {
 }
 
 /// 每 CPU `int 0x80` 入口地址（CPL0 探针）。
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 pub fn syscall_entry_percpu_addr() -> u64 {
     syscall_entry_percpu as *const () as u64
 }
 
 /// 每 CPU #PF 入口地址（CPL0 探针）。
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 pub fn page_fault_entry_percpu_addr() -> u64 {
     page_fault_entry_percpu as *const () as u64
 }
@@ -1698,7 +1744,7 @@ pub fn page_fault_entry_percpu_addr() -> u64 {
 /// 与 [`syscall_entry`] 的差别只有保存块基址写入的位置：`r12` 从 `%gs:0` 索引本模块的
 /// 每 CPU 槽。GS 交换沿用 GS-2 的开关与 `CS.RPL` 判据，仅在受控镜像启用；CPL0 探针
 /// 不交换（此时 `%gs` 已是内核 GS 区）。
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 #[unsafe(naked)]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn syscall_entry_percpu() -> ! {
@@ -1788,7 +1834,7 @@ unsafe extern "C" fn syscall_entry_percpu() -> ! {
 /// CPL0 路径与 [`page_fault_entry`] 的 CPL0 分支逐槽相同；CPL3 路径按 GS-2 判据交换 GS，
 /// 并把返回现场写入本 CPU 的 `USER_FRAME`。两条路径的现场基址都由 `r12`（`%gs:0`
 /// 索引）给出，不再引用全局单槽。
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 #[unsafe(naked)]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn page_fault_entry_percpu() -> ! {
@@ -2018,7 +2064,7 @@ unsafe extern "C" fn page_fault_entry_percpu() -> ! {
 }
 
 /// 每 CPU `syscall` 快路径入口地址（IA32_LSTAR，受控探针）。
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 pub fn syscall_fast_entry_percpu_addr() -> u64 {
     syscall_fast_entry_percpu as *const () as u64
 }
@@ -2028,7 +2074,7 @@ pub fn syscall_fast_entry_percpu_addr() -> u64 {
 /// 快路径在保存用户 GPR 之前不得破坏任何寄存器，故 `USER_RSP` 与栈顶经 `%gs` 直接读写
 /// （GS 区布局见 [`GS_USER_RSP_OFF`]/[`GS_SYSCALL_STACK_TOP_OFF`]）。出口用户 `rsp`
 /// 暂存到模拟帧的 `ss` 槽，弹完 GPR 后从栈上取回，避免依赖已被恢复的 `r12`。
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 #[unsafe(naked)]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn syscall_fast_entry_percpu() -> ! {
@@ -2126,7 +2172,7 @@ unsafe extern "C" fn syscall_fast_entry_percpu() -> ! {
 /// 消费，并在 `iretq` 前把 GS 切到"已交换"侧（`GS_BASE=0`、`KERNEL_GS_BASE=旧 GS`）。
 ///
 /// 契约：仅在 `cpu` 上、CPL0、本 CPU GS 区已安装且即将 iret 到 CPL3 时调用。
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 pub fn resume_percpu(cpu: usize, frame: &SretFrame) -> ! {
     percpu(cpu)
         .resume_frame
@@ -2141,7 +2187,7 @@ pub fn resume_percpu(cpu: usize, frame: &SretFrame) -> ! {
 /// 内核侧原 GS 基址仍保存到 `KERNEL_GS_BASE`。`user_gs` 为 0 时与旧跳板等价。
 ///
 /// 契约同 [`resume_percpu`]；`user_gs` 必须是已校验的低半区规范地址（调用方负责）。
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 pub fn resume_percpu_user(cpu: usize, frame: &SretFrame, user_gs: u64) -> ! {
     let slot = percpu(cpu);
     slot.resume_frame
@@ -2152,14 +2198,14 @@ pub fn resume_percpu_user(cpu: usize, frame: &SretFrame, user_gs: u64) -> ! {
 }
 
 /// 指定 CPU 最近一次恢复跳板写入的用户 GS 基址（测试/诊断用）。
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 pub fn percpu_user_gs(cpu: usize) -> u64 {
     percpu(cpu).user_gs.load(Ordering::Relaxed)
 }
 
 /// 每 CPU 恢复跳板：从 `%gs:0` 索引的槽读取帧指针，加载完整 `iretq` 帧与 GPR，
 /// 并把两根 GS MSR 切到用户态（`GS_BASE=0`、`KERNEL_GS_BASE=原 GS`）后 `iretq`。
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 #[unsafe(naked)]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn exc_resume_entry_percpu() -> ! {
@@ -2215,7 +2261,7 @@ unsafe extern "C" fn exc_resume_entry_percpu() -> ! {
 ///
 /// 与 [`exc_resume_entry_percpu`] 相同，只把 `GS_BASE` 从 0 改为本槽的 `user_gs`；
 /// `KERNEL_GS_BASE` 仍保存内核侧原 GS，供入口 `swapgs` 配对。
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 #[unsafe(naked)]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn exc_resume_entry_percpu_user() -> ! {
@@ -2466,7 +2512,7 @@ mod tests {
     }
 
     /// P5-3b-1/2：每 CPU 槽的步长/偏移是裸入口与访问器的共同契约，必须钉住。
-    #[cfg(feature = "entry-percpu-probe")]
+    #[cfg(feature = "percpu-entry")]
     #[test]
     fn percpu_entry_layout_is_pinned_and_slots_are_distinct() {
         use core::mem::offset_of;
@@ -2495,7 +2541,7 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "entry-percpu-probe")]
+    #[cfg(feature = "percpu-entry")]
     #[test]
     #[should_panic(expected = "cpu index out of range")]
     fn percpu_accessor_rejects_out_of_range_cpu() {

@@ -47,9 +47,12 @@ const APIC_BASE_ENABLE: u64 = 1 << 11;
 
 /// LAPIC MMIO 窗口基址（`start_aps` 映射后发布，AP 与 shootdown 发送共用）。
 static LAPIC_BASE: AtomicU64 = AtomicU64::new(0);
-/// 每 CPU APIC ID（MADT/BSP 来源），定向 IPI 的目标。
+/// 每 CPU APIC ID（MADT/BSP 来源），定向 IPI 的目标；APIC ID 0 是合法 BSP，
+/// 故有效位由 [`APIC_VALID`] 单独记录，不能以 ID 非零判断“已登记”。
 static APIC_IDS: [AtomicU32; crate::cpu::local::MAX_CPUS] =
     [const { AtomicU32::new(0) }; crate::cpu::local::MAX_CPUS];
+/// 已登记 APIC ID 的 CPU 位图（bit `cpu`）。
+static APIC_VALID: AtomicU32 = AtomicU32::new(0);
 /// 诊断：最近一次触碰的地址（panic 时由 panic handler 打印）。
 static LAST_ADDR: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 
@@ -123,7 +126,7 @@ pub fn gs_progress() -> (
 }
 
 /// GS-3：从 CPUID leaf 1 EBX[31:24] 读本 CPU 的初始 APIC ID（AP 自识别）。
-#[cfg(feature = "gs3-probe")]
+#[cfg(feature = "percpu-gs")]
 fn cpuid_apic_id() -> u32 {
     (prima_ostd::arch::cpuid(1, 0)[1] >> 24) & 0xff
 }
@@ -193,7 +196,7 @@ fn stack_top(index: u32) -> u64 {
 }
 
 /// 指定 AP 的内核栈区间 `[base, top)`（入口探针核对保存块基址用）。
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 pub fn ap_stack_bounds(index: u32) -> (u64, u64) {
     let base = core::ptr::addr_of!(AP_STACKS[index as usize]) as u64;
     (base, base + AP_STACK_SIZE as u64)
@@ -209,20 +212,23 @@ extern "C" fn ap_entry(index: u32) -> ! {
         let slot = apic.min(crate::cpu::local::MAX_CPUS - 1);
         crate::sched_probe::note_ap_entry(slot, index);
     }
-    // GS-3：先安装本 CPU 的 GS 区，再经 `%gs` 自测。测量放在启动入口而非等 BSP
-    // 会合：单线程 TCG 下忙等的 vCPU 不保证被再次调度，入口执行则是确定的。
-    #[cfg(feature = "gs3-probe")]
+    // 每 CPU GS 区：先安装本 CPU 的 GS 区，再经 `%gs` 自测。测量放在启动入口而非等
+    // BSP 会合：单线程 TCG 下忙等的 vCPU 不保证被再次调度，入口执行则是确定的。
+    #[cfg(feature = "percpu-gs")]
     {
         let cpu = index as usize;
         let cpuid_apic = cpuid_apic_id();
         crate::cpu::local::install_gs(cpu, cpuid_apic);
-        GS_IDX_SEEN[cpu].store(crate::cpu::local::current_index() as u32, Ordering::Relaxed);
-        GS_BASE_SEEN[cpu].store(
-            crate::msr::rdmsr(crate::msr::IA32_GS_BASE),
-            Ordering::Relaxed,
-        );
-        GS_APIC_SEEN[cpu].store(crate::cpu::local::local_apic_id(), Ordering::Relaxed);
-        GS_CPUID_SEEN[cpu].store(cpuid_apic, Ordering::Relaxed);
+        #[cfg(feature = "gs3-probe")]
+        {
+            GS_IDX_SEEN[cpu].store(crate::cpu::local::current_index() as u32, Ordering::Relaxed);
+            GS_BASE_SEEN[cpu].store(
+                crate::msr::rdmsr(crate::msr::IA32_GS_BASE),
+                Ordering::Relaxed,
+            );
+            GS_APIC_SEEN[cpu].store(crate::cpu::local::local_apic_id(), Ordering::Relaxed);
+            GS_CPUID_SEEN[cpu].store(cpuid_apic, Ordering::Relaxed);
+        }
     }
     crate::cpu::enable_sse();
     let mut ready = false;
@@ -247,16 +253,23 @@ extern "C" fn ap_entry(index: u32) -> ! {
         let offset = AP_PHYS_OFFSET.load(Ordering::SeqCst);
         crate::entry_probe::run_user_local(index as usize, offset, 0);
     }
-    // P5-3b-3：AP 进入真实调度。先置在线位，再等待 BSP 发布任务；随后只消费本 CPU
-    // 队列（`idle_for` 不返回）。
-    #[cfg(feature = "sched-percpu-probe")]
+    // 每 CPU 调度：AP 进入真实调度。先置在线位，再等待 BSP 完成启动准备；
+    // 随后只消费本 CPU 队列（`idle_for` 不返回）。
+    #[cfg(feature = "percpu-sched")]
     if ready {
         // Enable this CPU's LAPIC before publishing online: the BSP may issue a
         // real shootdown as soon as start_aps returns.
         enable_lapic(LAPIC_BASE.load(Ordering::Relaxed));
         crate::tlb::mark_online(index as usize);
         prima_ostd::entry::enable_gs_swap();
+        #[cfg(feature = "sched-percpu-probe")]
         crate::sched_probe::ap_enter(index as usize);
+        #[cfg(all(feature = "smp-runtime", not(feature = "sched-percpu-probe")))]
+        crate::smp_runtime::ap_enter(index as usize);
+        #[cfg(not(any(feature = "sched-percpu-probe", feature = "smp-runtime")))]
+        loop {
+            prima_ostd::arch::hlt();
+        }
     }
     #[cfg(feature = "ipi-probe")]
     if ready {
@@ -290,13 +303,12 @@ extern "C" fn ap_entry(index: u32) -> ! {
 }
 
 /// P5-3b-3/P5-4-2：在线 CPU 位图（bit0 = BSP）。
-#[cfg(any(feature = "sched-percpu-probe", feature = "tlb-probe"))]
+#[cfg(any(feature = "percpu-sched", feature = "tlb-probe"))]
 pub fn online_mask() -> u32 {
     crate::tlb::online_mask()
 }
 
 /// P5-3b-2：AP 用户探针收尾时置在线位（由 `entry_probe::finish` 调用）。
-#[cfg(feature = "entry-percpu-probe")]
 pub fn mark_online(index: u32) {
     crate::tlb::mark_online(index as usize);
 }
@@ -310,8 +322,13 @@ pub(crate) fn lapic_base() -> u64 {
 #[cfg(feature = "smp-ap")]
 pub(crate) fn shootdown_cpu(cpu: usize) -> bool {
     let lapic = lapic_base();
-    let apic = APIC_IDS.get(cpu).map_or(0, |id| id.load(Ordering::Relaxed));
-    lapic != 0 && apic != 0 && send_ipi(lapic, apic, crate::tlb::SHOOTDOWN_VECTOR).is_ok()
+    if lapic == 0 || cpu >= crate::cpu::local::MAX_CPUS
+        || APIC_VALID.load(Ordering::Acquire) & (1u32 << cpu) == 0
+    {
+        return false;
+    }
+    let apic = APIC_IDS[cpu].load(Ordering::Relaxed);
+    send_ipi(lapic, apic, crate::tlb::SHOOTDOWN_VECTOR).is_ok()
 }
 
 /// 把引导根中已建立的 LAPIC 窗口 PML4 项复制进自建内核根，使后续任务根
@@ -325,15 +342,20 @@ pub fn inherit_lapic_window(dst_root: u64, src_root: u64, phys_offset: u64) {
 }
 
 /// STAB-1g：向 `cpu` 发送停核 IPI。
-#[cfg(any(feature = "shootdown-probe", feature = "sched-percpu-probe"))]
+#[cfg(any(feature = "shootdown-probe", feature = "percpu-sched"))]
 pub(crate) fn stop_cpu(cpu: usize) -> bool {
     let lapic = lapic_base();
-    let apic = APIC_IDS.get(cpu).map_or(0, |id| id.load(Ordering::Relaxed));
-    lapic != 0 && apic != 0 && send_ipi(lapic, apic, crate::stop::VECTOR).is_ok()
+    if lapic == 0 || cpu >= crate::cpu::local::MAX_CPUS
+        || APIC_VALID.load(Ordering::Acquire) & (1u32 << cpu) == 0
+    {
+        return false;
+    }
+    let apic = APIC_IDS[cpu].load(Ordering::Relaxed);
+    send_ipi(lapic, apic, crate::stop::VECTOR).is_ok()
 }
 
 /// P5-3b-2：AP 用户页构建用的物理直映射偏移（由 [`start_aps`] 写入）。
-#[cfg(feature = "entry-percpu-probe")]
+#[cfg(feature = "percpu-entry")]
 static AP_PHYS_OFFSET: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 
 /// 校验 BSP+已上线 AP 的 TSS 基址互异，且每个 AP 从自身 GDTR/TR 读回本槽描述符基址。
@@ -537,7 +559,7 @@ pub fn start_aps(
     if report.x2apic {
         return Err(ApError::X2apicUnsupported);
     }
-    #[cfg(feature = "entry-percpu-probe")]
+    #[cfg(feature = "percpu-entry")]
     AP_PHYS_OFFSET.store(phys_offset, Ordering::SeqCst);
     // P5-4-2：共享测试窗口必须先于 AP 根创建，才能被 AP 根复制到同一张页表。
     #[cfg(feature = "tlb-probe")]
@@ -571,6 +593,7 @@ pub fn start_aps(
     note("lapic-enabled");
     LAPIC_BASE.store(lapic, Ordering::Release);
     APIC_IDS[crate::cpu::local::BSP].store(report.bsp_apic_id, Ordering::Relaxed);
+    APIC_VALID.fetch_or(1u32 << crate::cpu::local::BSP, Ordering::Release);
     crate::tlb::mark_online(crate::cpu::local::BSP);
 
     let vector = (tramp_phys >> 12) as u8;
@@ -585,6 +608,7 @@ pub fn start_aps(
             return Err(ApError::TooManyCpus);
         }
         APIC_IDS[index as usize].store(apic_id, Ordering::Relaxed);
+        APIC_VALID.fetch_or(1u32 << index, Ordering::Release);
         #[cfg(feature = "gs3-probe")]
         EXPECTED_APIC[index as usize].store(apic_id, Ordering::Relaxed);
         note("tramp");

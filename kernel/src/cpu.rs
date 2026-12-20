@@ -276,24 +276,44 @@ pub mod local {
     /// P5-3b-2：指定 CPU 快路径入口最近写入的 `USER_RSP`（未进入过为 0）。
     ///
     /// 仅供受控探针见证；普通镜像不写该槽。
-    #[cfg(feature = "entry-percpu-probe")]
+    #[cfg(feature = "percpu-entry")]
     pub fn user_rsp_on(cpu: usize) -> u64 {
         assert!(cpu < MAX_CPUS, "cpu index out of range");
         LOCALS[cpu].user_rsp.load(Ordering::Relaxed)
     }
 
     /// P5-3b-2：指定 CPU GS 区记录的快路径栈顶（诊断/断言用）。
-    #[cfg(feature = "entry-percpu-probe")]
+    #[cfg(feature = "percpu-entry")]
     pub fn syscall_stack_top_on(cpu: usize) -> u64 {
         assert!(cpu < MAX_CPUS, "cpu index out of range");
         LOCALS[cpu].syscall_stack_top.load(Ordering::Relaxed)
     }
 
     /// P5-3b-2：把指定 CPU 的快路径栈顶改指向探针显式映射的内核栈。
-    #[cfg(feature = "entry-percpu-probe")]
+    #[cfg(feature = "percpu-entry")]
     pub fn set_syscall_stack_top(cpu: usize, top: u64) {
         assert!(cpu < MAX_CPUS, "cpu index out of range");
         LOCALS[cpu].syscall_stack_top.store(top, Ordering::Relaxed);
+    }
+
+    /// 7-B：每 CPU 快路径内核栈（32 KiB、16 字节对齐）。仅非探针 SMP 运行镜像使用；
+    /// 探针镜像仍在各自根内显式映射并调用 `set_syscall_stack_top`。
+    #[cfg(all(feature = "percpu-entry", not(feature = "entry-percpu-probe")))]
+    #[repr(align(16))]
+    struct SyscallStack(#[allow(dead_code)] [u8; 32 * 1024]);
+
+    #[cfg(all(feature = "percpu-entry", not(feature = "entry-percpu-probe")))]
+    static SYSCALL_STACKS: [SyscallStack; MAX_CPUS] = [
+        const { SyscallStack([0; 32 * 1024]) },
+        const { SyscallStack([0; 32 * 1024]) },
+        const { SyscallStack([0; 32 * 1024]) },
+        const { SyscallStack([0; 32 * 1024]) },
+    ];
+
+    #[cfg(all(feature = "percpu-entry", not(feature = "entry-percpu-probe")))]
+    fn syscall_stack_top(cpu: usize) -> u64 {
+        assert!(cpu < MAX_CPUS, "cpu index out of range");
+        core::ptr::addr_of!(SYSCALL_STACKS[cpu]) as u64 + 32 * 1024
     }
 
     /// GS-3：把本 CPU 的 GS 基址指向 [`LOCALS`] 中自己的槽位。
@@ -301,14 +321,19 @@ pub mod local {
     /// 契约：调用方正在 `cpu` 上执行且处于 CPL0；`KERNEL_GS_BASE` 一并清零，使
     /// `%gs` 在未交换态下就指向本区。P5-3b-2 的受控镜像会在此后进入 CPL3，届时由
     /// 恢复跳板把两根 MSR 切到用户侧，入口再按 GS-1 判据交换。
-    #[cfg(all(feature = "gs3-probe", not(test)))]
+    #[cfg(all(feature = "percpu-gs", not(test)))]
     pub fn install_gs(cpu: usize, apic_id: u32) {
         assert!(cpu < MAX_CPUS, "cpu index out of range");
         LOCALS[cpu].apic_id.store(apic_id, Ordering::Relaxed);
-        #[cfg(feature = "entry-percpu-probe")]
+        #[cfg(feature = "percpu-entry")]
         {
-            // 探针在当前根显式映射本 CPU 的快路径栈后再写入真实栈顶。
-            LOCALS[cpu].syscall_stack_top.store(0, Ordering::Relaxed);
+            // 探针镜像稍后在当前根显式映射本 CPU 的快路径栈并写入真实栈顶；
+            // 非探针 SMP 运行镜像直接使用独立的每 CPU 快路径内核栈。
+            #[cfg(feature = "entry-percpu-probe")]
+            let top = 0;
+            #[cfg(not(feature = "entry-percpu-probe"))]
+            let top = syscall_stack_top(cpu);
+            LOCALS[cpu].syscall_stack_top.store(top, Ordering::Relaxed);
             LOCALS[cpu].user_rsp.store(0, Ordering::Relaxed);
             LOCALS[cpu]
                 .entry_slot
@@ -319,34 +344,34 @@ pub mod local {
     }
 
     /// host 测试桩：只记录 APIC ID，不写 GS MSR。
-    #[cfg(all(feature = "gs3-probe", test))]
+    #[cfg(all(feature = "percpu-gs", test))]
     pub fn install_gs(cpu: usize, apic_id: u32) {
         assert!(cpu < MAX_CPUS, "cpu index out of range");
         LOCALS[cpu].apic_id.store(apic_id, Ordering::Relaxed);
     }
 
     /// GS-3：经 `%gs` 读本 CPU 区记录的 APIC ID。
-    #[cfg(all(feature = "gs3-probe", not(test)))]
+    #[cfg(all(feature = "percpu-gs", not(test)))]
     pub fn local_apic_id() -> u32 {
         prima_ostd::arch::read_gs_u32::<4>()
     }
 
     /// host 测试桩：不读 `%gs`，返回本 CPU 槽记录的 APIC ID。
-    #[cfg(all(feature = "gs3-probe", test))]
+    #[cfg(all(feature = "percpu-gs", test))]
     pub fn local_apic_id() -> u32 {
         LOCALS[BSP].apic_id.load(Ordering::Relaxed)
     }
 
     /// 本 CPU 的索引。GS-3 探针镜像经每 CPU GS 区读取；普通镜像与 host 测试恒为 BSP
     /// （AP 上线前唯一在线 CPU，且内核未安装 GS 区）。
-    #[cfg(all(feature = "gs3-probe", not(test)))]
+    #[cfg(all(feature = "percpu-gs", not(test)))]
     pub fn current_index() -> usize {
         let index = prima_ostd::arch::read_gs_u32::<0>() as usize;
         assert!(index < MAX_CPUS, "gs cpu index out of range");
         index
     }
 
-    #[cfg(any(not(feature = "gs3-probe"), test))]
+    #[cfg(any(not(feature = "percpu-gs"), test))]
     pub fn current_index() -> usize {
         BSP
     }
@@ -355,7 +380,7 @@ pub mod local {
     ///
     /// 早期 boot（GS 区尚未安装、`IA32_GS_BASE` 为 0）必须能安全定位 #PF 现场；
     /// 此时返回 BSP。`%gs:0` 版本在这是不可读的（基址 0 可能未映射低页）。
-    #[cfg(feature = "sched-percpu-probe")]
+    #[cfg(feature = "percpu-gs")]
     pub fn index_from_gs_base() -> usize {
         let base = crate::msr::rdmsr(crate::msr::IA32_GS_BASE);
         (0..MAX_CPUS)
@@ -413,7 +438,7 @@ pub mod local {
             assert_eq!(offset_of!(CpuLocal, index), 0);
             assert_eq!(offset_of!(CpuLocal, apic_id), 4);
             // P5-3b-2：入口汇编经 `%gs` 直接读写的字段必须与 prima-ostd 常量一致。
-            #[cfg(feature = "entry-percpu-probe")]
+            #[cfg(feature = "percpu-entry")]
             {
                 use prima_ostd::entry::{
                     GS_ENTRY_SLOT_OFF, GS_SYSCALL_STACK_TOP_OFF, GS_USER_RSP_OFF,

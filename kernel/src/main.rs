@@ -160,7 +160,7 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                             if let Some(report) = smp_report {
                                                 // GS-3：BSP 先安装自己的 GS 区，再启动 AP；
                                                 // 此后 `current_index()` 经 `%gs` 读取。
-                                                #[cfg(feature = "gs3-probe")]
+                                                #[cfg(feature = "percpu-gs")]
                                                 kernel::cpu::local::install_gs(
                                                     kernel::cpu::local::BSP,
                                                     report.bsp_apic_id,
@@ -172,6 +172,8 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                                 ) {
                                                     Ok(aps) => {
                                                         protocol::smp_aps(aps, aps + 1);
+                                                        #[cfg(feature = "smp-runtime")]
+                                                        kernel::smp_runtime::note_aps(aps);
                                                         #[cfg(all(
                                                             feature = "gs3-probe",
                                                             not(feature = "entry-percpu-probe"),
@@ -282,7 +284,12 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                                         protocol::smp_pass();
                                                     }
                                                     Err(error) => {
-                                                        protocol::smp_fail(error.as_str())
+                                                        protocol::smp_fail(error.as_str());
+                                                        #[cfg(feature = "smp-runtime")]
+                                                        {
+                                                            serial::flush();
+                                                            qemu::exit(qemu::PANIC)
+                                                        }
                                                     }
                                                 }
                                                 serial::flush();
@@ -552,6 +559,25 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                             serial::flush();
                                             qemu::exit(qemu::PANIC)
                                         }
+                                    }
+                                    // 7-B：非探针 SMP 运行镜像——在引导状态、内核根与任务根
+                                    // 就绪后启用运行期 TLB/停核协议，再放行等待中的 AP。
+                                    #[cfg(all(
+                                        feature = "smp-runtime",
+                                        not(feature = "sched-percpu-probe"),
+                                        not(feature = "shootdown-probe")
+                                    ))]
+                                    {
+                                        if !kernel::preempt::start_time_counter() {
+                                            protocol::smp_fail("smp-runtime-time-domain");
+                                            serial::flush();
+                                            qemu::exit(qemu::PANIC)
+                                        }
+                                        kernel::tlb::activate();
+                                        prima_ostd::sync::set_spin_hook(
+                                            kernel::tlb::service_pending,
+                                        );
+                                        kernel::smp_runtime::release_aps();
                                     }
                                     #[cfg(feature = "gate-audit-probe")]
                                     kernel::bootstrap::gate_audit_probe::set_observer(

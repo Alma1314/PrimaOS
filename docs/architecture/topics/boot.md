@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-04
+updated: 2026-12-20
 ---
 
 # 启动、硬件与可信边界
@@ -111,3 +111,12 @@ get 无等待；set 争用返回原值；递归初始化仍禁止。self_root_re
 与 [IRQ 分派](../../../kernel/src/irq.rs)；验收命令为
 `cargo run -p xtask --features ipi-probe -- test-ipi`。该命令只证明 CPL0 的定向往返与
 有界缺确认处理，不证明 TLB shootdown、帧回收或运行期跨核唤醒。
+
+2026-12-20 的 7-B 运行配置把非探针 `smp-runtime`（每 CPU GS/入口/队列/运行期 TLB）
+接入正常启动与调度，并配套专用 `smp-stress` 并行 fork/exec/TLB 压测及 1/2/4 vCPU
+曲线。契约见[7-B 非探针 SMP 运行契约](../../superpowers/specs/2026-12-20-stage7-7b-smp-runtime.md)，
+实现、命令与曲线见[7-B 报告](../../superpowers/reports/2026-12-20-stage7-7b-smp-runtime.md)。
+验收入口为 `cargo run -p xtask --features smp-runtime -- test-smp-runtime`、
+`--features smp-stress -- test-smp-stress` 与 `bench-smp-runtime`；生产运行期镜像不
+替代 `sched-percpu-probe`/`shootdown-probe` 的受控共享根反例矩阵，后者仍用于验证
+共享根跨 CPU 失效顺序与负例。

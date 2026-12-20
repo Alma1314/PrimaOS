@@ -7791,3 +7791,302 @@ mod domain_tests {
         }
     }
 }
+
+/// 7-B：非探针 SMP 运行镜像见证——`begin`、发现行、AP 行、`PASS` 与收尾
+/// `SMP|runtime=` 行；要求 -smp 对应的全部 CPU 上线且每个 CPU 至少恢复进入用户态一次。
+pub(crate) fn validate_smp_runtime(output: &str, smp: u8) -> Result<(), String> {
+    let _ = smp_runtime_summary(output, smp)?;
+    Ok(())
+}
+
+pub(crate) fn smp_runtime_summary(output: &str, smp: u8) -> Result<String, String> {
+    if !matches!(smp, 2 | 4) {
+        return Err("smp-runtime supports only 2/4 vCPUs".to_owned());
+    }
+    let records: Vec<_> = output
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with("SMP|") && !line.starts_with("SMP|stage="))
+        .collect();
+    if records.len() != 5
+        || records[0] != "SMP|begin"
+        || records[3] != "SMP|PASS"
+        || !records[4].starts_with("SMP|runtime=")
+    {
+        return Err("smp-runtime requires begin, discovery, AP, PASS and one runtime line".to_owned());
+    }
+    let discovery = records[1].strip_prefix("SMP|").ok_or("malformed discovery")?;
+    let mut cpus = None;
+    let mut online = None;
+    let mut bsp_apic = None;
+    let mut lapic_id = None;
+    for field in discovery.split(';') {
+        let (key, value) = field.split_once('=').ok_or("malformed discovery field")?;
+        match key {
+            "cpus" => cpus = Some(parse_decimal(value, key)?),
+            "online" => online = Some(parse_decimal(value, key)?),
+            "bsp_apic" => bsp_apic = Some(parse_decimal(value, key)?),
+            "lapic_id" => lapic_id = Some(parse_decimal(value, key)?),
+            "rsdp" | "xsdt" | "bsp_index" | "x2apic" => {
+                parse_decimal(value, key)?;
+            }
+            "lapic" if value.starts_with("0x") => {}
+            _ => return Err(format!("unknown smp-runtime discovery field: {key}")),
+        }
+    }
+    if cpus != Some(u64::from(smp))
+        || online != Some(1)
+        || bsp_apic.is_none()
+        || lapic_id != bsp_apic
+    {
+        return Err("smp-runtime discovery must match -smp with BSP online".to_owned());
+    }
+    let ap_line = records[2].strip_prefix("SMP|").ok_or("malformed AP line")?;
+    let mut aps = None;
+    let mut ap_online = None;
+    let mut percpu = None;
+    let mut tss = None;
+    for field in ap_line.split(';') {
+        let (key, value) = field.split_once('=').ok_or("malformed AP field")?;
+        match key {
+            "aps" => aps = Some(parse_decimal(value, key)?),
+            "online" => ap_online = Some(parse_decimal(value, key)?),
+            "percpu" => percpu = Some(parse_decimal(value, key)?),
+            "tss" => tss = Some(value),
+            _ => return Err(format!("unknown smp-runtime AP field: {key}")),
+        }
+    }
+    if aps != Some(u64::from(smp) - 1)
+        || ap_online != Some(u64::from(smp))
+        || percpu != aps
+        || tss != Some("distinct")
+    {
+        return Err("smp-runtime AP line must report every AP online with distinct TSS".to_owned());
+    }
+    let runtime = records[4]
+        .strip_prefix("SMP|runtime=")
+        .ok_or("malformed runtime line")?;
+    let mut runtime_cpus = None;
+    let mut runtime_online = None;
+    let mut resumes = [None; 4];
+    let mut shootdowns = None;
+    let mut targets = None;
+    let mut confirmed = None;
+    let mut activations = None;
+    let mut retired = None;
+    let mut forks = None;
+    let mut execs = None;
+    let mut wakes = None;
+    for field in runtime.split(';') {
+        let (key, value) = field.split_once('=').ok_or("malformed runtime field")?;
+        match key {
+            "cpus" => runtime_cpus = Some(parse_decimal(value, key)?),
+            "online" => runtime_online = Some(parse_decimal(value, key)?),
+            "r0" | "r1" | "r2" | "r3" => {
+                let index = (key.as_bytes()[1] - b'0') as usize;
+                resumes[index] = Some(parse_decimal(value, key)?);
+            }
+            "shootdowns" => shootdowns = Some(parse_decimal(value, key)?),
+            "targets" => targets = Some(parse_decimal(value, key)?),
+            "confirmed" => confirmed = Some(parse_decimal(value, key)?),
+            "activations" => activations = Some(parse_decimal(value, key)?),
+            "retired" => retired = Some(parse_decimal(value, key)?),
+            "forks" => forks = Some(parse_decimal(value, key)?),
+            "execs" => execs = Some(parse_decimal(value, key)?),
+            "wakes" => wakes = Some(parse_decimal(value, key)?),
+            _ => return Err(format!("unknown smp-runtime field: {key}")),
+        }
+    }
+    let expected_online = (1u64 << smp) - 1;
+    if runtime_cpus != Some(u64::from(smp)) || runtime_online != Some(expected_online) {
+        return Err("smp-runtime must report every requested CPU online at exit".to_owned());
+    }
+    let mut counts = Vec::new();
+    for (cpu, count) in resumes.iter().enumerate().take(smp as usize) {
+        let count = count.ok_or_else(|| format!("missing per-CPU resume count r{cpu}"))?;
+        if count == 0 {
+            return Err(format!("CPU{cpu} never resumed a user task under -smp {smp}"));
+        }
+        counts.push(count as u32);
+    }
+    let shootdowns = shootdowns.ok_or("missing smp-runtime shootdowns count")?;
+    let targets = targets.ok_or("missing smp-runtime targets count")?;
+    let confirmed = confirmed.ok_or("missing smp-runtime confirmed count")?;
+    let activations = activations.ok_or("missing smp-runtime activations count")?;
+    let retired = retired.ok_or("missing smp-runtime retired count")?;
+    let forks = forks.ok_or("missing smp-runtime forks count")?;
+    let execs = execs.ok_or("missing smp-runtime execs count")?;
+    let wakes = wakes.ok_or("missing smp-runtime wakes count")?;
+    if smp >= 2 && (shootdowns == 0 || targets == 0 || confirmed != shootdowns) {
+        return Err(format!(
+            "smp-runtime must complete every non-empty TLB shootdown (batches={shootdowns}, targets={targets}, confirmed={confirmed})"
+        ));
+    }
+    Ok(format!(
+        "online={expected_online} resumes={counts:?} shootdowns={shootdowns} targets={targets} \
+         activations={activations} retired={retired} forks={forks} execs={execs} wakes={wakes}"
+    ))
+}
+
+/// 7-B 压测镜像：除运行期见证外还要求驱动打印唯一 `SMPS|` 成功行，并与内核
+/// 观测到的 fork/exec/跨核唤醒计数一致（4 worker × 4 轮）。
+pub(crate) fn validate_smp_stress(output: &str, smp: u8) -> Result<String, String> {
+    if !output
+        .lines()
+        .any(|line| line.contains("event=boot_complete|status=ok"))
+    {
+        return Err("smp-stress requires boot_complete status=ok".to_owned());
+    }
+    let summary = smp_runtime_summary(output, smp)?;
+    let lines: Vec<_> = output
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with("SMPS|"))
+        .collect();
+    if lines.len() != 1 {
+        return Err(format!(
+            "smp-stress requires exactly one SMPS| witness line, got {}",
+            lines.len()
+        ));
+    }
+    let mut workers = None;
+    let mut rounds = None;
+    let mut ok = None;
+    let mut cycles = None;
+    for field in lines[0].strip_prefix("SMPS|").unwrap().split(';') {
+        let (key, value) = field.split_once('=').ok_or("malformed SMPS field")?;
+        match key {
+            "workers" => workers = Some(parse_decimal(value, key)?),
+            "rounds" => rounds = Some(parse_decimal(value, key)?),
+            "ok" => ok = Some(parse_decimal(value, key)?),
+            "cycles" => cycles = Some(parse_decimal(value, key)?),
+            _ => return Err(format!("unknown SMPS field: {key}")),
+        }
+    }
+    if workers != Some(4) || rounds != Some(4) || ok != Some(1) {
+        return Err(format!(
+            "SMPS witness must report workers=4;rounds=4;ok=1, got {:?}",
+            lines[0]
+        ));
+    }
+    let cycles = cycles.ok_or("SMPS witness missing cycles")?;
+    if cycles == 0 {
+        return Err("SMPS witness cycles must be non-zero".to_owned());
+    }
+    let expect_forks = 4 * 4;
+    if !summary.contains(&format!("forks={expect_forks}"))
+        || !summary.contains(&format!("execs={expect_forks}"))
+    {
+        return Err(format!(
+            "smp-stress kernel counters must show forks={expect_forks} and execs={expect_forks}: {summary}"
+        ));
+    }
+    if smp >= 2 {
+        let wakes = summary
+            .split("wakes=")
+            .nth(1)
+            .and_then(|rest| rest.split_whitespace().next())
+            .and_then(|value| value.parse::<u64>().ok())
+            .unwrap_or(0);
+        if wakes == 0 {
+            return Err("smp-stress requires cross-CPU wakeups on multi-vCPU".to_owned());
+        }
+    }
+    Ok(format!("{summary} cycles={cycles}"))
+}
+
+/// 7-B 曲线样本：接受 1/2/4 vCPU 的同一非探针压测镜像，返回 guest TSC 周期。
+pub(crate) fn smp_curve_cycles(output: &str, smp: u8) -> Result<u64, String> {
+    if !matches!(smp, 1 | 2 | 4) {
+        return Err("smp curve supports only 1/2/4 vCPUs".to_owned());
+    }
+    let lines: Vec<_> = output.lines().map(str::trim).collect();
+    if !lines.contains(&"SMP|begin") || !lines.contains(&"SMP|PASS") {
+        return Err("smp curve missing SMP begin/PASS".to_owned());
+    }
+    let runtime = lines
+        .iter()
+        .copied()
+        .find(|line| line.starts_with("SMP|runtime="))
+        .ok_or("smp curve missing runtime line")?;
+    let expected_online = (1u64 << smp) - 1;
+    if !runtime.contains(&format!("cpus={smp}"))
+        || !runtime.contains(&format!("online={expected_online}"))
+        || !runtime.contains("forks=16")
+        || !runtime.contains("execs=16")
+        || (!runtime.contains("shootdowns=0") && !runtime.contains("confirmed="))
+    {
+        return Err(format!("smp curve runtime counters mismatch: {runtime}"));
+    }
+    if smp >= 2 && !runtime.contains("shootdowns=") {
+        return Err("smp curve missing shootdown counter".to_owned());
+    }
+    let smps: Vec<_> = lines
+        .iter()
+        .copied()
+        .filter(|line| line.starts_with("SMPS|"))
+        .collect();
+    if smps.len() != 1 {
+        return Err("smp curve requires one SMPS| line".to_owned());
+    }
+    let cycles = smps[0]
+        .strip_prefix("SMPS|")
+        .and_then(|rest| {
+            rest.split(';')
+                .find_map(|field| field.strip_prefix("cycles="))
+        })
+        .ok_or("smp curve missing cycles")?
+        .parse::<u64>()
+        .map_err(|_| "invalid cycles")?;
+    if cycles == 0 {
+        return Err("smp curve cycles must be non-zero".to_owned());
+    }
+    if !smps[0].contains("ok=1") || !smps[0].contains("workers=4") || !smps[0].contains("rounds=4") {
+        return Err("smp curve SMPS witness incomplete".to_owned());
+    }
+    Ok(cycles)
+}
+
+#[cfg(test)]
+mod smp_runtime_tests {
+    use super::*;
+
+    const VALID: &str = "SMP|begin\nSMP|rsdp=2;xsdt=1;cpus=2;bsp_apic=0;bsp_index=0;lapic=0xfee00000;lapic_id=0;x2apic=0;online=1\nSMP|aps=1;online=2;percpu=1;tss=distinct\nSMP|PASS\nSMP|runtime=cpus=2;online=3;r0=5;r1=2;r2=0;r3=0;shootdowns=3;targets=4;confirmed=3;activations=0;retired=1;forks=0;execs=0;wakes=0\n";
+
+    #[test]
+    fn smp_runtime_accepts_full_boot_witness() {
+        assert_eq!(
+            smp_runtime_summary(VALID, 2),
+            Ok("online=3 resumes=[5, 2] shootdowns=3 targets=4 activations=0 retired=1 forks=0 execs=0 wakes=0".to_owned())
+        );
+        assert!(validate_smp_runtime(VALID, 4).is_err());
+        for bad in [
+            VALID.replace("r1=2", "r1=0"),
+            VALID.replace("online=3", "online=1"),
+            VALID.replace("aps=1", "aps=0"),
+            VALID.replace("SMP|PASS", "SMP|FAIL"),
+            VALID.replace("r0=5", "r0=0"),
+            VALID.replace("shootdowns=3;targets=4;confirmed=3", "shootdowns=0;targets=0;confirmed=0"),
+            VALID.replace("confirmed=3", "confirmed=2"),
+            format!("{VALID}SMP|runtime=cpus=2;online=3;r0=1;r1=1;r2=0;r3=0\n"),
+        ] {
+            assert!(validate_smp_runtime(&bad, 2).is_err(), "accepted {bad}");
+        }
+    }
+
+    #[test]
+    fn smp_stress_requires_witness_and_kernel_counters() {
+        let stress = "SMP|begin\nSMP|rsdp=2;xsdt=1;cpus=2;bsp_apic=0;bsp_index=0;lapic=0xfee00000;lapic_id=0;x2apic=0;online=1\nSMP|aps=1;online=2;percpu=1;tss=distinct\nSMP|PASS\nSMP|runtime=cpus=2;online=3;r0=5;r1=2;r2=0;r3=0;shootdowns=3;targets=4;confirmed=3;activations=0;retired=1;forks=16;execs=16;wakes=2\nSMPS|workers=4;rounds=4;ok=1;cycles=12345\n".to_owned();
+        assert!(validate_smp_stress(&stress, 2).is_ok());
+        for bad in [
+            stress.replace("SMPS|workers=4;rounds=4;ok=1;cycles=12345\n", ""),
+            stress.replace("ok=1", "ok=0"),
+            stress.replace("forks=16", "forks=15"),
+            stress.replace("execs=16", "execs=15"),
+            stress.replace("wakes=2", "wakes=0"),
+            stress.replace("cycles=12345", "cycles=0"),
+        ] {
+            assert!(validate_smp_stress(&bad, 2).is_err(), "accepted {bad}");
+        }
+    }
+}

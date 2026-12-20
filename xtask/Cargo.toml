@@ -17,6 +17,10 @@ tlb-probe = ["kernel/tlb-probe"]
 shootdown-probe = ["kernel/shootdown-probe"]
 entry-percpu-probe = ["kernel/entry-percpu-probe"]
 sched-percpu-probe = ["kernel/sched-percpu-probe"]
+# 7-B：非探针 SMP 运行镜像（2/4 vCPU 启动、每 CPU 调度与运行期 shootdown）。
+smp-runtime = ["kernel/smp-runtime"]
+# 7-B：同一非探针运行镜像上的并行 fork/exec + TLB 压测/曲线专用工作负载。
+smp-stress = ["smp-runtime", "kernel/smp-stress"]
 linux-probe = ["prima-linux/linux-probe", "prima-linux/local-store"]
 linux-proxy-lean = ["prima-linux/linux-probe"]
 windows-pe-probe = ["prima-user/windows-pe-probe"]

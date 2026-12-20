@@ -26,7 +26,7 @@ static CPL3S: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
 #[cfg(feature = "shootdown-probe")]
 static PASSED: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
 /// STAB-1j：sched 镜像中按成员位图停放的次数（见证用）。
-#[cfg(feature = "sched-percpu-probe")]
+#[cfg(feature = "percpu-sched")]
 static MEMBER_STOPS: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
 
 /// 向 `mask` 中的 CPU 发布停核请求，返回 ticket（探针：任何 CPL3 目标）。
@@ -37,7 +37,7 @@ pub(crate) fn request(mask: u32) -> u64 {
 }
 
 /// 进程组模式：只有 `members` 位图中的当前任务会被停放。
-#[cfg(feature = "sched-percpu-probe")]
+#[cfg(feature = "percpu-sched")]
 pub(crate) fn request_members(mask: u32, members: u32) -> u64 {
     MEMBERS.store(members, Ordering::SeqCst);
     STOP_ALL.store(false, Ordering::SeqCst);
@@ -134,11 +134,11 @@ pub(crate) fn interrupt(cs: u64) {
     }
     #[cfg(feature = "shootdown-probe")]
     PASSED[cpu].fetch_add(1, Ordering::Relaxed);
-    #[cfg(feature = "sched-percpu-probe")]
+    #[cfg(feature = "percpu-sched")]
     MEMBER_STOPS[cpu].fetch_add(1, Ordering::Relaxed);
     SEEN[cpu].store(ticket, Ordering::Release);
     STOPPED[cpu].store(ticket, Ordering::Release);
-    #[cfg(feature = "sched-percpu-probe")]
+    #[cfg(feature = "percpu-sched")]
     eoi();
     park(cpu)
 }
@@ -152,9 +152,9 @@ fn eoi() {
 
 /// 停核落点：离开共享用户根后停在本 CPU 上；被中断现场不再恢复。
 fn park(cpu: usize) -> ! {
-    #[cfg(feature = "sched-percpu-probe")]
+    #[cfg(feature = "percpu-sched")]
     crate::sched::park_terminating(cpu);
-    #[cfg(not(feature = "sched-percpu-probe"))]
+    #[cfg(not(feature = "percpu-sched"))]
     {
         if let Some(root) = crate::user::kernel_root()
             && crate::cpu::cr3_phys() != root
@@ -173,7 +173,7 @@ fn park(cpu: usize) -> ! {
 /// STAB-1k：撤回尚未被目标处理的停核 ticket。目标在内核长路径期间中断关闭，
 /// IPI 会滞留；屏障超时（或已确认）后必须让迟到投递只 EOI/返回，否则目标回到
 /// CPL3 时会被一个已放弃的退出请求停放。
-#[cfg(feature = "sched-percpu-probe")]
+#[cfg(feature = "percpu-sched")]
 fn withdraw(ticket: u64, mask: u32) {
     for (cpu, slot) in SEEN.iter().enumerate() {
         if mask & (1u32 << cpu) != 0 && REQUEST[cpu].load(Ordering::Acquire) == ticket {
@@ -184,12 +184,12 @@ fn withdraw(ticket: u64, mask: u32) {
 
 /// 屏障的自旋上限。必须足以覆盖一次 IPI 往返，又不能让内核长路径成员把退出
 /// 拖到秒级；取约一秒的探针墙钟上限（旧值 20M 在 MTTCG 下超出 30s 运行窗口）。
-#[cfg(feature = "sched-percpu-probe")]
+#[cfg(feature = "percpu-sched")]
 pub(crate) const QUIESCE_SPINS: u32 = 2_000_000;
 
 /// STAB-1i：组退出前的停核屏障。成功表示没有在线 CPU 仍把成员 Task 作为
 /// 当前任务（用户来源由 IPI 停放；内核来源在 `resume` 的终止检查处离开）。
-#[cfg(feature = "sched-percpu-probe")]
+#[cfg(feature = "percpu-sched")]
 pub(crate) fn quiesce(members: u32, limit: u32) -> bool {
     /// 重发停核 IPI 的间隔（自旋次数）。首次立即发送；正路径第一发即停放。
     const IPI_EVERY: u32 = 4096;

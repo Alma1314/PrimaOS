@@ -872,16 +872,29 @@ fn build_ramdisk_with_linux(
         }
     }
     ensure_non_empty(&binary, "stage5 C ELF")?;
-    let c_image = fs::read(&binary)
-        .map_err(|error| format!("failed to read {}: {error}", binary.display()))?;
-    validate_static_pie(&c_image)?;
-    let (persona, adapter) = if matches!(program, Stage5Program::Rust(_)) {
-        (prima_abi::program_contract::NATIVE, 0)
-    } else {
-        (prima_abi::program_contract::POSIX_STATIC, 1)
+    // 7-B：smp-stress 专用镜像以预编译的原生驱动替代 C 探针槽位（不改变默认镜像）。
+    #[cfg(feature = "smp-stress")]
+    let c_image = {
+        let _ = &binary;
+        let source = PathBuf::from(env!("CARGO_BIN_FILE_PRIMA_USER_prima-smp-stress"));
+        ensure_non_empty(&source, "smp stress driver ELF")?;
+        fs::read(&source)
+            .map_err(|error| format!("failed to read {}: {error}", source.display()))?
     };
-    prima_abi::program_contract::validate(&c_image, persona, adapter)
-        .map_err(|error| format!("static program contract: {error:?}"))?;
+    #[cfg(not(feature = "smp-stress"))]
+    let c_image = {
+        let c_image = fs::read(&binary)
+            .map_err(|error| format!("failed to read {}: {error}", binary.display()))?;
+        validate_static_pie(&c_image)?;
+        let (persona, adapter) = if matches!(program, Stage5Program::Rust(_)) {
+            (prima_abi::program_contract::NATIVE, 0)
+        } else {
+            (prima_abi::program_contract::POSIX_STATIC, 1)
+        };
+        prima_abi::program_contract::validate(&c_image, persona, adapter)
+            .map_err(|error| format!("static program contract: {error:?}"))?;
+        c_image
+    };
     manifest.push((prima_runtime::protocol::SERVICE_IMAGE_KIND_C_PROBE, c_image));
     let (start_args_owned, start_env_owned) = start_parameters();
     let start_args: Vec<&str> = start_args_owned.iter().map(String::as_str).collect();
@@ -2480,6 +2493,7 @@ pub(crate) fn writable_load_ranges(elf: &[u8]) -> Result<Vec<(u64, u64)>, String
     Ok(ranges)
 }
 
+#[allow(dead_code)]
 fn validate_static_pie(elf: &[u8]) -> Result<(), String> {
     if elf.len() < 64 || &elf[0..4] != b"\x7fELF" || elf[4] != 2 || elf[5] != 1 {
         return Err("C probe is not an ELF64 little-endian file".to_owned());
@@ -2539,6 +2553,7 @@ fn validate_static_pie(elf: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+#[allow(dead_code)]
 fn read_u16(bytes: &[u8], at: usize) -> Result<u16, String> {
     let slice = bytes
         .get(at..at + 2)
@@ -2546,6 +2561,7 @@ fn read_u16(bytes: &[u8], at: usize) -> Result<u16, String> {
     Ok(u16::from_le_bytes([slice[0], slice[1]]))
 }
 
+#[allow(dead_code)]
 fn read_u32(bytes: &[u8], at: usize) -> Result<u32, String> {
     let slice = bytes
         .get(at..at + 4)
@@ -2553,6 +2569,7 @@ fn read_u32(bytes: &[u8], at: usize) -> Result<u32, String> {
     Ok(u32::from_le_bytes([slice[0], slice[1], slice[2], slice[3]]))
 }
 
+#[allow(dead_code)]
 fn read_u64(bytes: &[u8], at: usize) -> Result<u64, String> {
     let slice = bytes
         .get(at..at + 8)

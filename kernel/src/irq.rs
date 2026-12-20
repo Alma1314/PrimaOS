@@ -154,7 +154,7 @@ pub extern "C" fn dispatch(raw_line: u64, _cs: u64) {
         crate::tlb::irq_ack();
         return;
     }
-    #[cfg(any(feature = "shootdown-probe", feature = "sched-percpu-probe"))]
+    #[cfg(any(feature = "shootdown-probe", feature = "percpu-sched"))]
     if raw_line == 14 {
         crate::stop::interrupt(_cs);
         return;
@@ -174,7 +174,7 @@ pub extern "C" fn dispatch(raw_line: u64, _cs: u64) {
     }
     // STAB-1b：真实路径的跨 CPU 失效 IPI；与上述两个专用探针互斥编译。
     #[cfg(all(
-        feature = "sched-percpu-probe",
+        feature = "percpu-sched",
         not(feature = "tlb-probe"),
         not(feature = "ipi-probe")
     ))]

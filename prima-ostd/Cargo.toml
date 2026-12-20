@@ -6,7 +6,9 @@ publish = false
 license = "MPL-2.0"
 
 [features]
-# P5-3b-1：每 CPU 入口现场（CPL0 探针）。默认不编译进任何镜像。
-entry-percpu-probe = []
+# 每 CPU 入口现场机制（7-B 运行期能力；探针与 SMP 运行镜像共用）。默认不编译。
+percpu-entry = []
+# P5-3b-1：每 CPU 入口现场探针镜像（隐含能力，绝不出现在默认镜像）。
+entry-percpu-probe = ["percpu-entry"]
 
 [dependencies]

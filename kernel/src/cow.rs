@@ -327,8 +327,14 @@ pub extern "C" fn dispatch(frame: &SretFrame) -> u64 {
         };
         crate::bootstrap::fault_running_global(task).expect("faulted task transition");
         USER_FAULT.with_mut(|slot| *slot = Some(record));
-        let next = crate::sched::pick_next(task).expect("fault requires a Ready successor");
-        crate::sched::fault_to(next)
+        if let Some(next) = crate::sched::pick_next(task) {
+            crate::sched::fault_to(next)
+        } else {
+            #[cfg(feature = "percpu-sched")]
+            crate::sched::fault_idle();
+            #[cfg(not(feature = "percpu-sched"))]
+            panic!("fault requires a Ready successor")
+        }
     }
     // 早期 ring0 页表探针的固定三字节指令仍沿用原有跳过语义。
     frame.rip + crate::idt::FAULT_SKIP_LEN
