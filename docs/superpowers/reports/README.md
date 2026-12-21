@@ -22,6 +22,10 @@ updated: 2026-12-20
 | PCI、DMA、驱动与存储 I/O | [设备与驱动](../../architecture/topics/devices.md)：平台冻结、解析模型与机器证据边界 |
 | 文档清理与导航维护 | [2026-11-27 合并压缩](2026-11-27-documentation-consolidation.md) → [2026-12-04 索引与主题整理](2026-12-04-documentation-routing-cleanup.md) → [计划合并与模板清理](2026-12-20-documentation-consolidation.md) |
 
+## 2026-12-20 Fuchsia 借鉴 A 与 B2
+
+- [双人格静态授权、四核超时和任务自毁同步](2026-12-20-fuchsia-routes-smp.md)
+
 ## 2026-12-20 7-B
 
 - [7-B 非探针 SMP 运行镜像：2/4 vCPU 启动、并行 fork/exec、运行期 TLB 与扩展曲线](2026-12-20-stage7-7b-smp-runtime.md)

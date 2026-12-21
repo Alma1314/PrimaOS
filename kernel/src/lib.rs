@@ -32,6 +32,8 @@ pub mod namespace;
 #[cfg(feature = "gs-probe")]
 pub mod nmi_probe;
 pub mod preempt;
+#[cfg(feature = "smp-diagnostics")]
+pub mod progress;
 pub mod quota;
 pub mod rights;
 pub mod sched;

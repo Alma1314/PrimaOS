@@ -233,8 +233,7 @@ pub const TASK3_CODE_LEN: usize = 134;
 pub const TASK4_CODE_OFFSET: u64 = 0x1800;
 /// 切片 V：task 4 的代码长度（自报 id → 让出 → 自毁 → 不该到达）。
 ///
-/// **必须先让出再自毁**：§8.2 的 `task_destroy` 会丢弃 sender 为该 Task 的消息，若在同一
-/// 时间片内发送后立即自毁，刚排队的 id 会被自己的销毁清理掉（实测确认），父任务将取不到。
+/// 发送方自毁不撤回已发送的消息。让出只提供调度机会，不能证明远端自毁已经完成。
 pub const TASK4_CODE_LEN: usize = 109;
 /// S2-D4：子任务若被再次调度时写入的哨兵（正常路径下销毁后不再被调度，故该值不应出现）。
 pub const TASK3_RESCHEDULED_MAGIC: u64 = 0xDEAD_0000_0000_0003;
@@ -2038,5 +2037,34 @@ pub fn generate(manifest: &Manifest) -> [u8; USER_CODE_LEN] {
     // int3（收尾）：追加块不得越过第二页。
     assert!(at < USER_CODE_LEN, "SPEC-087 追加块越过第二页");
     code[at] = 0xCC;
+    code
+}
+
+/// The SMP launcher publishes prepared children when their creator blocks.
+/// Receiving before the first yield makes the child report directly.
+/// The report establishes identity only. Wait for the live cookie to disappear
+/// before checking the mapping, since a yield alone cannot join an AP.
+pub fn generate_smp(manifest: &Manifest) -> [u8; USER_CODE_LEN] {
+    let mut code = generate(manifest);
+    // Replace only the fixed SPEC-067 handoff window. Keep rcx (receipts),
+    // r15 (boot info) and the later independent map-dead check intact.
+    let window = &mut code[2769..2834];
+    let mut handoff = [0x90; 65];
+    put_imm64(&mut handoff, 0, 0x48, 0xbf, TASK_RECV_BUF + 0x20);
+    put_syscall(&mut handoff, 10, SYS_RECV);
+    put(&mut handoff, 15, &[0xcd, 0x80]);
+    put_store_rax(&mut handoff, 17, 0x1e8);
+    put(&mut handoff, 24, &[0x89, 0xc6]); // mov esi,eax (reported task)
+    put(&mut handoff, 26, &[0xbf, 1, 0, 0, 0]); // selector 1: live cookie
+    put_syscall(&mut handoff, 31, SYS_YIELD);
+    put(&mut handoff, 36, &[0xcd, 0x80]);
+    put_syscall(&mut handoff, 38, prima_abi::syscall::SYS_TASK_INFO);
+    put(&mut handoff, 43, &[0xcd, 0x80]);
+    put(&mut handoff, 45, &[0x48, 0x83, 0xf8, 0xfe]); // cmp rax,-ENOENT
+    put(&mut handoff, 49, &[0x74, 14]); // je end
+    put(&mut handoff, 51, &[0x48, 0x85, 0xc0]); // test rax,rax
+    put(&mut handoff, 54, &[0x79, 0xe7]); // jns yield (31 - 56)
+    put(&mut handoff, 56, &[0x0f, 0x0b]); // ud2 on unexpected errno
+    window.copy_from_slice(&handoff);
     code
 }

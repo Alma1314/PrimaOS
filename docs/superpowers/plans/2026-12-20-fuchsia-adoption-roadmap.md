@@ -113,12 +113,14 @@ Z0 首个差分用例应保留同一底层对象的两个合法别名，关闭�
 
 ## 验证入口与收口
 
-以下为仓库现有命令，按改动选用。新增的检查器、注入点和 Zircon 测试入口尚未实现。使用已核对身份的 Linux ELF，按镜像串行运行；保留失败轮次与并跑条件。
+A 与 B2 的入口、差异和局限见[首次实施记录](../reports/2026-12-20-fuchsia-routes-smp.md)。Zircon 测试入口尚未实现。使用已核对身份的 Linux ELF，按镜像串行运行；保留失败轮次与并跑条件。
 
 ```sh
 cargo test --workspace
 cargo xtask lint
 cargo xtask test
+PRIMA_LINUX_ELF=/usr/bin/busybox cargo run -p xtask --features linux-proxy-lean -- test-abi-routes
+cargo run -p xtask --features smp-diagnostics -- test-smp-diagnostics
 
 PRIMA_LINUX_ELF=/usr/bin/busybox cargo run -p xtask --features linux-proxy-lean -- test-abi-isolation
 PRIMA_LINUX_ELF=/usr/bin/busybox cargo run -p xtask --features linux-proxy-lean -- test-abi-whitelist

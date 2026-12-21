@@ -26,6 +26,7 @@ tlb-runtime = ["percpu-sched"]
 smp-runtime = ["smp-ap", "percpu-gs", "percpu-entry", "percpu-sched", "tlb-runtime"]
 # 7-B：在非探针 SMP 运行镜像上执行并行 fork/exec + TLB 压测工作负载；仅专用测试。
 smp-stress = ["smp-runtime"]
+smp-diagnostics = ["smp-stress"]
 # GS-3：每 CPU GS 区探针（隐含 smp-ap 与每 CPU GS 能力，绝不出现在默认镜像）。
 gs3-probe = ["smp-ap", "percpu-gs"]
 # P5-4-1: isolated CPL0 directed IPI round trip, no scheduler/shootdown.

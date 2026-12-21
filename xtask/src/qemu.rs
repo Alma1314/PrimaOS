@@ -2194,3 +2194,6 @@ mod tests {
         assert!(error.contains("no numeric exit code"));
     }
 }
+
+#[cfg(feature = "smp-diagnostics")]
+pub(crate) mod diagnostics;

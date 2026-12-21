@@ -354,7 +354,15 @@ fn build_images_with_extra(
     linux_kind: Option<u64>,
     minimal: bool,
 ) -> Result<Images, String> {
-    package_images(|path| build_ramdisk_with_linux(path, program, linux_kind, minimal))
+    package_images(|path| {
+        let manifest = assemble_manifest(path, program, linux_kind, minimal)?;
+        #[cfg(any(feature = "linux-probe", feature = "linux-proxy-lean"))]
+        if let Some(profile @ prima_runtime::protocol::SERVICE_IMAGE_KIND_LINUX_MATRIX) = linux_kind
+        {
+            crate::routes::observe(profile, &manifest);
+        }
+        write_manifest(path, manifest)
+    })
 }
 
 /// 7-A：原生/POSIX sbase 白名单与 Linux 代理白名单在同一镜像中运行。
@@ -446,12 +454,24 @@ pub(crate) fn strip_debug(source: &Path, destination: &Path) -> Result<(), Strin
 ///
 /// 格式只含 magic/version/count + `(offset, len)` 表；内核不解释块名，块里的 ELF
 /// program header 由内核通用解析器读取。
-fn build_ramdisk_with_linux(
+pub(crate) type Manifest = Vec<(u64, Vec<u8>)>;
+
+#[cfg(feature = "linux-proxy-lean")]
+pub(crate) fn dual_manifest(path: &Path) -> Result<Manifest, String> {
+    assemble_manifest(
+        path,
+        Stage5Program::Cat(&["cat", "/shared/note"]),
+        Some(prima_runtime::protocol::SERVICE_IMAGE_KIND_LINUX_MATRIX),
+        true,
+    )
+}
+
+fn assemble_manifest(
     path: &Path,
     program: Stage5Program<'_>,
     linux_kind: Option<u64>,
     minimal: bool,
-) -> Result<(), String> {
+) -> Result<Manifest, String> {
     let mut manifest = Vec::with_capacity(SERVICE_IMAGES.len() + 2);
     manifest.push((prima_abi::boot_image::KIND_INIT, Vec::new()));
     for (binary, kind) in SERVICE_IMAGES {
@@ -998,7 +1018,7 @@ fn build_ramdisk_with_linux(
     let supervisor_index = None;
     manifest[0].1 = build_init_elf(alpha_index, servicemgr_index, supervisor_index)?;
 
-    write_manifest(path, manifest)
+    Ok(manifest)
 }
 
 pub(crate) fn write_manifest(path: &Path, manifest: Vec<(u64, Vec<u8>)>) -> Result<(), String> {
@@ -1108,7 +1128,7 @@ const MAX_PROGRAM_ENV: usize = 8;
 /// `PRIMA_ABI=1`）；带 envp 时使用版本化格式
 /// `[0xa5][2][argc][len, bytes]... [envc][len, bytes]...`。两种格式都只含 u8
 /// 长度；`0xa5` 不可能与合法 `argc` 混淆（上限 16）。
-fn pack_program_args(args: &[&str], env: &[&str]) -> Result<Vec<u8>, String> {
+pub(crate) fn pack_program_args(args: &[&str], env: &[&str]) -> Result<Vec<u8>, String> {
     if args.is_empty() || args.len() > MAX_PROGRAM_ARGS {
         return Err(format!(
             "program argv count {} is outside 1..={MAX_PROGRAM_ARGS}",
@@ -2616,6 +2636,9 @@ pub(crate) fn build_init_elf(
         supervisor_index,
         manager_recovery: cfg!(feature = "manager-recovery"),
     };
+    #[cfg(feature = "smp-runtime")]
+    let code = prima_initgen::generate_smp(&manifest);
+    #[cfg(not(feature = "smp-runtime"))]
     let code = prima_initgen::generate(&manifest);
     Ok(encode_init_elf(&code))
 }

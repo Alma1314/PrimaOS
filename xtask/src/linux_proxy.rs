@@ -243,6 +243,22 @@ fn run_isolation_round(isolation_kind: u64) -> Result<String, String> {
         .unwrap()
         .join("target/prima-os");
     fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+    let manifest = isolation_manifest(&directory, isolation_kind)?;
+    crate::routes::observe(isolation_kind, &manifest);
+    let images = image::package_images(|target| image::write_manifest(target, manifest))?;
+    let output = qemu::run_bios_linux_capture(&images.bios)?;
+    fs::write(
+        directory.join(format!("S7ISO-{isolation_kind:#x}.log")),
+        &output,
+    )
+    .map_err(|error| error.to_string())?;
+    Ok(output)
+}
+
+pub(crate) fn isolation_manifest(
+    directory: &Path,
+    isolation_kind: u64,
+) -> Result<image::Manifest, String> {
     let mut manifest: Vec<(u64, Vec<u8>)> = vec![(prima_abi::boot_image::KIND_INIT, Vec::new())];
     for (kind, binary) in [
         (
@@ -291,14 +307,7 @@ fn run_isolation_round(isolation_kind: u64) -> Result<String, String> {
     let alpha_index = index(SERVICE_BEHAVIOR_ALPHA)?;
     let servicemgr_index = index(SERVICE_IMAGE_KIND_SERVICEMGR)?;
     manifest[0].1 = image::build_init_elf(alpha_index, servicemgr_index, None)?;
-    let images = image::package_images(|target| image::write_manifest(target, manifest))?;
-    let output = qemu::run_bios_linux_capture(&images.bios)?;
-    fs::write(
-        directory.join(format!("S7ISO-{isolation_kind:#x}.log")),
-        &output,
-    )
-    .map_err(|error| error.to_string())?;
-    Ok(output)
+    Ok(manifest)
 }
 
 fn exit_status(line: &str) -> &str {

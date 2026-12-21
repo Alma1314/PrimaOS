@@ -98,7 +98,7 @@
 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | `docs/superpowers/compat/stage5-working-api.md` |
 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | `lean/README.md` |
 
-## report（441）
+## report（442）
 
 | 文档 | 生命周期 | 路径 |
 |---|---|---|
@@ -542,6 +542,7 @@
 | [7-C 配额维度收口：CPU 时间、磁盘空间、块请求与网络带宽（QEMU/宿主/Lean）](../superpowers/reports/2026-12-20-7c-quota-completion.md) | current | `docs/superpowers/reports/2026-12-20-7c-quota-completion.md` |
 | [7-D 选择性撤销收口：死会话槽回收机证、重启规则与 Incarnation 模型](../superpowers/reports/2026-12-20-7d-revocation-completion.md) | current | `docs/superpowers/reports/2026-12-20-7d-revocation-completion.md` |
 | [历史计划合并、启动模板压缩与 WAL 导航整理](../superpowers/reports/2026-12-20-documentation-consolidation.md) | historical | `docs/superpowers/reports/2026-12-20-documentation-consolidation.md` |
+| [Fuchsia 借鉴 A 与 B2，双人格静态授权及四核直投竞态](../superpowers/reports/2026-12-20-fuchsia-routes-smp.md) | current | `docs/superpowers/reports/2026-12-20-fuchsia-routes-smp.md` |
 | [7-B 非探针 SMP 运行镜像：2/4 vCPU 启动、并行 fork/exec、运行期 TLB 与扩展曲线](../superpowers/reports/2026-12-20-stage7-7b-smp-runtime.md) | current | `docs/superpowers/reports/2026-12-20-stage7-7b-smp-runtime.md` |
 
 ## spec（4）

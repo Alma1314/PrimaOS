@@ -3334,6 +3334,12 @@ fn memseg_map_call(
     ) else {
         return encode_errno(Errno::NoEnt);
     };
+    // An AP can have committed destruction but not yet cleared its
+    // scheduler root. A residual root is not evidence of a live target.
+    #[cfg(feature = "percpu-sched")]
+    if bootstrap::task_cookie(task_id).is_none() {
+        return encode_errno(Errno::NoEnt);
+    }
     let Some(root) = sched::root(task_id) else {
         return encode_errno(Errno::NoEnt);
     };
@@ -3532,6 +3538,8 @@ fn send_call(
         return encode_errno(Errno::Access);
     }
     let was_blocked = bootstrap::is_blocked_recv_global(receiver);
+    #[cfg(feature = "smp-diagnostics")]
+    let was_blocked = was_blocked && !crate::progress::stale(payload);
     let direct_out = if was_blocked && (cap_count > 0 || sched::recv_extended(receiver)) {
         let Some(ptr) = sched::recv_out(receiver) else {
             return encode_errno(Errno::Invalid);
@@ -3566,15 +3574,24 @@ fn send_call(
             // 快照可能与锁内转换不一致（接收者恰在两次加锁之间阻塞），旧代码会因此
             // 既不写回也不入队，接收者停在 `Ready` 且无人唤醒。
             if direct {
-                // 直投：吃掉 pending（否则后续 `SYS_RECV` 会重复投递同一消息），并把 payload
-                // 注入被唤醒任务的保存帧 `rax`，使其阻塞中的 `SYS_RECV` 直接返回 payload。
-                let message = bootstrap::take_pending_global(receiver)
-                    .expect("successful direct send must leave a pending message");
-                if let Some(out) = direct_out {
-                    write_recv_out(receiver, &out, Some(&message));
+                // A receiver can block between preflight and the atomic send. In
+                // that case leave the entire message for the owner's resume path.
+                // Consuming just the payload loses RECV_META's id and sender.
+                // EXC_WAIT shares BlockedRecv but has no receive buffer.
+                if was_blocked || sched::recv_out(receiver).is_none() {
+                    // 直投：吃掉 pending（否则后续 `SYS_RECV` 会重复投递同一消息），并把 payload
+                    // 注入被唤醒任务的保存帧 `rax`，使其阻塞中的 `SYS_RECV` 直接返回 payload。
+                    let message = bootstrap::take_pending_global(receiver)
+                        .expect("successful direct send must leave a pending message");
+                    if let Some(out) = direct_out {
+                        write_recv_out(receiver, &out, Some(&message));
+                    }
+                    sched::clear_recv_out(receiver);
+                    sched::set_frame_rax(receiver, payload);
+                } else {
+                    #[cfg(feature = "smp-diagnostics")]
+                    crate::progress::deferred(payload);
                 }
-                sched::clear_recv_out(receiver);
-                sched::set_frame_rax(receiver, payload);
                 // P5-3b-3：唤醒按目标 owner 入队；目标 CPU 的空闲循环轮询自有队列。
                 #[cfg(feature = "percpu-sched")]
                 sched::wake_enqueue(receiver);
@@ -3662,8 +3679,7 @@ fn write_recv_out(receiver: u32, out: &RecvOutPhys, message: Option<&bootstrap::
         .write(&bytes[..out.len * 8], |phys| phys_to_virt(phys, out.offset));
 }
 
-/// Kernel-origin direct deliveries also complete a pending receive on resume.
-/// User sends materialize immediately after their atomic send preflight.
+/// Complete kernel deliveries and user deliveries that raced receive preflight.
 pub fn complete_pending_recv(task: u32) {
     let Some(ptr) = sched::recv_out(task) else {
         return;
@@ -3683,7 +3699,12 @@ pub fn complete_pending_recv(task: u32) {
                 message.payload
                     == bootstrap::exc_notification_payload(source, ExcKind::ExternalInterrupt)
             });
-        end_pending_recv(task, if uart { RecvEnd::Uart } else { RecvEnd::Kernel });
+        if message.sender == bootstrap::KERNEL_ACTOR {
+            end_pending_recv(task, if uart { RecvEnd::Uart } else { RecvEnd::Kernel });
+        } else {
+            // Already classified as direct at send time.
+            sched::clear_recv_out(task);
+        }
         sched::set_frame_rax(task, message.payload);
     }
 }

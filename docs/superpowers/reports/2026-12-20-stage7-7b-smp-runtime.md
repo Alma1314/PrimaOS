@@ -159,3 +159,7 @@ BSP 仅在完整矩阵通过后签发 PASS。调度队列的延迟预留函数�
   `build` 镜像与普通 `smp-runtime` 镜像不启用 `smp-stress`，其输出/布局保持原样。
 - 未覆盖 x2APIC、AP 热插拔/失败重试、AP BIST、>4 CPU、IOMMU/DMA、性能阈值与
   `SYS_TASK_CREATE` 子任务负载均衡以外的迁移策略；7-C 配额维度与组织级复核不在本片。
+
+## 后续静态检查与复测
+
+见[双人格路由与四核直投竞态](2026-12-20-fuchsia-routes-smp.md)。后续证据保留本报告的原始失败与验证范围。

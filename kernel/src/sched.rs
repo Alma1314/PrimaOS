@@ -251,17 +251,17 @@ mod queues {
                     owned[owner as usize] += 1;
                 }
             }
-            for cpu in 0..MAX_CPUS {
-                owned[cpu] += u32::from(state.len[cpu]);
+            for (count, len) in owned.iter_mut().zip(state.len) {
+                *count += u32::from(len);
             }
         });
         let mut best = crate::cpu::local::BSP;
         let mut best_key = (u32::MAX, u8::MAX);
-        for cpu in 0..MAX_CPUS {
+        for (cpu, count) in owned.into_iter().enumerate() {
             if online & (1 << cpu) == 0 {
                 continue;
             }
-            let key = (owned[cpu], STATE.with(|state| state.len[cpu]));
+            let key = (count, STATE.with(|state| state.len[cpu]));
             if key < best_key {
                 best = cpu;
                 best_key = key;
@@ -1165,6 +1165,8 @@ fn idle_until_ready() -> ! {
 /// 这是探针范围的取舍，报告已登记。
 #[cfg(feature = "percpu-sched")]
 pub fn idle_for(cpu: usize) -> ! {
+    #[cfg(feature = "smp-diagnostics")]
+    crate::progress::mark(cpu, crate::progress::SCHED);
     // 根快照为零会允许远端回收用户根；必须先让硬件 CR3 真正离开它。
     let kernel_root = crate::user::kernel_root().expect("idle requires kernel root");
     if crate::cpu::cr3_phys() != kernel_root {
@@ -1424,6 +1426,10 @@ pub fn resume(task_id: u32) -> ! {
 pub fn resume(task_id: u32) -> ! {
     bootstrap::gate_audit::enforce_stop("resume");
     let cpu = crate::cpu::local::current_index();
+    #[cfg(feature = "smp-diagnostics")]
+    if cpu == crate::cpu::local::BSP && resumes_on(cpu) == 0 {
+        crate::progress::mark(cpu, crate::progress::SCHED);
+    }
     #[cfg(feature = "sched-percpu-probe")]
     {
         crate::sched_probe::note_resume(cpu);
@@ -1453,6 +1459,8 @@ pub fn resume(task_id: u32) -> ! {
     flush_deferred_frames();
     RESUMES[cpu].fetch_add(1, core::sync::atomic::Ordering::Relaxed);
     let user_gs = gs_base(task_id).unwrap_or(0);
+    #[cfg(feature = "smp-diagnostics")]
+    crate::progress::mark(cpu, crate::progress::RESUMED);
     prima_ostd::entry::resume_percpu_user(cpu, &frame, user_gs)
 }
 

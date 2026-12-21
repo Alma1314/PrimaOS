@@ -319,8 +319,12 @@ pub fn service_pending() {
         // 缺确认反例：执行失效但不推进 SEEN/ACK；解除后可补确认。
         return;
     }
+    #[cfg(feature = "smp-diagnostics")]
+    crate::progress::inject(3);
     SEEN[cpu].store(request, Ordering::Release);
     ACK[cpu].store(request, Ordering::Release);
+    #[cfg(feature = "smp-diagnostics")]
+    crate::progress::acknowledge(cpu, request);
 }
 
 /// IPI handler：先 EOI，再按 ticket 服务；重复投递只重读 ticket。
@@ -406,6 +410,8 @@ fn publish_wait(mask: u32, base: u64, pages: usize, limit: u32) -> (bool, u64) {
         "tlb shootdown range invalid"
     );
     let ticket = next_ticket();
+    #[cfg(feature = "smp-diagnostics")]
+    crate::progress::batch(ticket, mask, 0);
     SHOOTDOWN_BATCHES.fetch_add(1, Ordering::Relaxed);
     SHOOTDOWN_TARGETS.fetch_add(u64::from(mask.count_ones()), Ordering::Relaxed);
     for cpu in 0..MAX_CPUS {
@@ -424,14 +430,27 @@ fn publish_wait(mask: u32, base: u64, pages: usize, limit: u32) -> (bool, u64) {
     // DG-1：时间源已校准时叠加物理截止；未校准时退化为纯迭代 backstop。
     let mut clock = crate::time::Clock::start();
     let mut spins = 0u32;
+    #[cfg(feature = "smp-diagnostics")]
+    let mut last_confirmed = 0;
     let complete = loop {
+        #[cfg(feature = "smp-diagnostics")]
+        let mut confirmed = 0;
         let mut acks = [0u64; MAX_CPUS];
         let mut count = 0;
         for (cpu, ack) in ACK.iter().enumerate() {
             if mask & (1u32 << cpu) != 0 {
                 acks[count] = ack.load(Ordering::Acquire);
+                #[cfg(feature = "smp-diagnostics")]
+                if acked(ticket, acks[count]) {
+                    confirmed |= 1 << cpu;
+                }
                 count += 1;
             }
+        }
+        #[cfg(feature = "smp-diagnostics")]
+        if confirmed != last_confirmed {
+            crate::progress::batch(ticket, mask, confirmed);
+            last_confirmed = confirmed;
         }
         if ticket_complete(ticket, &acks[..count]) {
             break true;

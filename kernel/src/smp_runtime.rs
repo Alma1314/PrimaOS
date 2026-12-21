@@ -22,14 +22,26 @@ pub fn note_aps(aps: u32) {
 
 /// 允许 AP 进入每 CPU 调度空闲循环；须在 BSP 已建立内核根、引导状态与 TLB 钩子后调用。
 pub fn release_aps() {
+    #[cfg(feature = "smp-diagnostics")]
+    crate::progress::inject(1);
     prima_ostd::entry::enable_gs_swap();
     GO.store(true, Ordering::SeqCst);
+    #[cfg(feature = "smp-diagnostics")]
+    crate::progress::mark(0, crate::progress::RELEASED);
 }
 
 /// AP 的调度入口：等待 BSP 放行、配置本 CPU 快路径 MSR，然后只消费本 CPU 队列。
 pub fn ap_enter(cpu: usize) -> ! {
+    #[cfg(feature = "smp-diagnostics")]
+    crate::progress::mark(cpu, crate::progress::AP_WAIT);
     while !GO.load(Ordering::Acquire) {
         core::hint::spin_loop();
+    }
+    #[cfg(feature = "smp-diagnostics")]
+    {
+        if cpu == 1 {
+            crate::progress::inject(2);
+        }
     }
     crate::syscall::configure_fast_path();
     crate::sched::idle_for(cpu)
@@ -99,7 +111,7 @@ impl RuntimeWitness {
 /// 采集当前运行期见证（由 BSP 收尾输出）。
 pub fn witness() -> RuntimeWitness {
     let cpus = APS.load(Ordering::SeqCst) + 1;
-    let resumes = core::array::from_fn(|cpu| crate::sched::resumes_on(cpu));
+    let resumes = core::array::from_fn(crate::sched::resumes_on);
     #[cfg(feature = "smp-stress")]
     let (forks, execs, wakes) = (
         FORKS.load(Ordering::Relaxed),

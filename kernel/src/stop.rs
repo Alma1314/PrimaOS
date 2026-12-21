@@ -213,7 +213,7 @@ pub(crate) fn quiesce(members: u32, limit: u32) -> bool {
         if busy == 0 {
             break true;
         }
-        if spins % IPI_EVERY == 0 {
+        if spins.is_multiple_of(IPI_EVERY) {
             for cpu in 0..MAX_CPUS {
                 if busy & (1u32 << cpu) != 0 {
                     let _ = crate::smp::stop_cpu(cpu);

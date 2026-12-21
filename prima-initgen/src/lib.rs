@@ -14,7 +14,7 @@ pub mod rights;
 pub mod rootfs;
 mod syscall;
 
-pub use code::{USER_CODE_LEN, USER_CODE_VA, USER_CODE2_VA, USER_Y_VA, generate};
+pub use code::{USER_CODE_LEN, USER_CODE_VA, USER_CODE2_VA, USER_Y_VA, generate, generate_smp};
 
 /// Manifest indices consumed by the generated init image.
 ///
@@ -95,6 +95,20 @@ mod tests {
                 .any(|window| window == [0x49, 0x89, 0xC0]),
             "setup message must send the derived handle (mov r8, rax)"
         );
+    }
+
+    #[test]
+    fn smp_waits_for_destroy_without_changing_the_default_map_check() {
+        let default = generate(&manifest());
+        let smp = generate_smp(&manifest());
+        assert_eq!(&default[..2769], &smp[..2769]);
+        assert_eq!(&default[2834..], &smp[2834..]);
+        let block = &smp[2769..2834];
+        assert_eq!(block[11], prima_abi::syscall::SYS_RECV as u8);
+        assert_eq!(block[32], prima_abi::syscall::SYS_YIELD as u8);
+        assert_eq!(block[39], prima_abi::syscall::SYS_TASK_INFO as u8);
+        assert_eq!(51 + block[50] as usize, block.len());
+        assert_eq!(56 + block[55] as i8 as isize, 31);
     }
 
     #[test]

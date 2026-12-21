@@ -10,6 +10,8 @@ mod linux;
 mod linux_proxy;
 mod protocol;
 mod qemu;
+#[cfg(any(feature = "linux-probe", feature = "linux-proxy-lean", test))]
+mod routes;
 #[cfg(feature = "linux-probe")]
 mod stage6;
 
@@ -104,6 +106,11 @@ fn run() -> Result<(), String> {
             {
                 Err("set PRIMA_LINUX_ELF and use --features linux-probe".into())
             }
+        }
+        #[cfg(feature = "linux-proxy-lean")]
+        "test-abi-routes" => {
+            require_no_args(&rest)?;
+            routes::test_images(&workspace.join("target/prima-os"))
         }
         "test-abi-whitelist" => {
             require_no_args(&rest)?;
@@ -306,6 +313,11 @@ fn run() -> Result<(), String> {
                 qemu::run_bios_smp_runtime(&images.bios, 4, round)?;
             }
             Ok(())
+        }
+        #[cfg(feature = "smp-diagnostics")]
+        "test-smp-diagnostics" => {
+            require_no_args(&rest)?;
+            qemu::diagnostics::test(&build_and_report()?.bios)
         }
         "test-smp-stress" => {
             require_no_args(&rest)?;
@@ -2243,6 +2255,8 @@ fn require_no_args(args: &[String]) -> Result<(), String> {
 fn usage() -> String {
     "usage: cargo xtask <build|run|test|test-domains|test-smp|test-smp-ap|test-gs|test-gs3|test-ipi|test-tlb|test-entry|test-sched|test-winpe|test-vfs|test-process|test-async|test-revoke|test-pci|run-storage|test-storage|test-rust|test-tty|test-net|test-musl|compat|linux-trace|lint|tcb>\n\
      \x20      cargo run -p xtask --features smp-probe -- test-smp\n\
+     \x20      cargo run -p xtask --features smp-diagnostics -- test-smp-diagnostics\n\
+     \x20      PRIMA_LINUX_ELF=/path/to/pinned-busybox cargo run -p xtask --features linux-proxy-lean -- test-abi-routes\n\
      \x20      cargo run -p xtask --features smp-ap -- test-smp-ap\n\
      \x20      cargo run -p xtask --features gs-probe -- test-gs\n\
      \x20      cargo run -p xtask --features gs3-probe -- test-gs3\n\

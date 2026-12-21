@@ -432,6 +432,8 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                         .map(|region| region.end)
                                         .max()
                                         .unwrap_or(0);
+                                    #[cfg(feature = "smp-diagnostics")]
+                                    kernel::progress::begin();
                                     let self_root = match kernel::user::build_kernel_root(
                                         pml4_phys,
                                         offset,
@@ -463,6 +465,8 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                             qemu::exit(qemu::PANIC)
                                         }
                                     };
+                                    #[cfg(feature = "smp-diagnostics")]
+                                    kernel::progress::mark(0, kernel::progress::ROOT_DONE);
                                     // 自建根默认只复刻镜像/直映射/栈；补上引导根已建立的
                                     // LAPIC 窗口，任务根才能在 IRQ handler 中 EOI。
                                     #[cfg(feature = "smp-ap")]

@@ -73,6 +73,9 @@ M0/M4 门禁、D4 与 GS 运行期要求保持；具体设计尚待逐片冻结�
 
 ## 7-A 双路径并存证据
 
+[静态授权表与契约偏差](../../superpowers/reports/2026-12-20-fuchsia-routes-smp.md)覆盖三组 manifest。
+使用 `--features linux-proxy-lean -- test-abi-routes` 核对 ramdisk、派生与预算。运行时仍由管理器和 Store 执行授权。
+
 [7-A 契约](../../superpowers/specs/2026-12-19-stage7-7a-dual-personality-profile.md)与
 [隔离/白名单报告](../../superpowers/reports/2026-12-19-7a-dual-personality-isolation-whitelist.md)
 记录双侧 stdout、原生 ECHO 哈希、管理器签认和隔离事件顺序。同一镜像内 Linux D12 busybox `cat-shared` 与原生/POSIX 冻结 sbase

@@ -383,8 +383,7 @@ pub const TASK3_CODE_LEN: usize = 134;
 pub const TASK4_CODE_OFFSET: u64 = 0x1800;
 /// 切片 V：task 4 的代码长度（自报 id → 让出 → 自毁 → 不该到达）。
 ///
-/// **必须先让出再自毁**：§8.2 的 `task_destroy` 会丢弃 sender 为该 Task 的消息，若在同一
-/// 时间片内发送后立即自毁，刚排队的 id 会被自己的销毁清理掉（实测确认），父任务将取不到。
+/// 发送方自毁不撤回已发送的消息。让出只提供调度机会，不能证明远端自毁已经完成。
 pub const TASK4_CODE_LEN: usize = 109;
 /// S2-D4：子任务若被再次调度时写入的哨兵（正常路径下销毁后不再被调度，故该值不应出现）。
 pub const TASK3_RESCHEDULED_MAGIC: u64 = 0xDEAD_0000_0000_0003;
@@ -813,7 +812,7 @@ pub const fn task4_code() -> [u8; TASK4_CODE_LEN] {
     put_imm64(&mut code, 68, 0x48, 0xB8, SYS_SEND);
     // 78: int 0x80
     put(&mut code, 78, &[0xCD, 0x80]);
-    // 80: 让出，等父任务取走刚排队的 id——否则自毁会把这条消息一起丢弃（§8.2）。
+    // 80: 让出一次。SMP 父任务另查存活状态，不能依赖此次让出排序。
     put_imm64(&mut code, 80, 0x48, 0xB8, SYS_YIELD);
     put(&mut code, 90, &[0xCD, 0x80]);
     // 92: mov rdi, rbx（self cap）

@@ -108,3 +108,7 @@ boot service 镜像预算。
 及同特性 `test-abi-whitelist`，均退出 0。quota、fault、双白名单各两轮通过。
 同环境 `cargo test -p xtask --features linux-proxy-lean` 退出 0，242 项通过。
 本轮未扩大白名单或改变默认镜像。
+
+## 后续静态检查与复测
+
+见[双人格路由与四核直投竞态](2026-12-20-fuchsia-routes-smp.md)。后续证据保留本报告的原始失败与验证范围。

@@ -38,7 +38,10 @@ updated: 2026-12-20
 2026-12-20 [7-B 多核运行与压测](docs/superpowers/reports/2026-12-20-stage7-7b-smp-runtime.md)：
 2/4 vCPU 启动、并行 fork/exec、跨核唤醒和 TLB 确认已有 QEMU 记录。
 合并后修正共享根探针 AP 提前停放和 BSP 提前 PASS，2/4 核各两轮通过。
-4 核曲线复测曾两次停在 cow_ready 后超时，原因未定。
+4 核曲线曾两次在 cow_ready 后超时，后续复现时已进入调度空闲循环。
+[双人格静态授权与 SMP 诊断](docs/superpowers/reports/2026-12-20-fuchsia-routes-smp.md)记录直投漏写元数据的反例、任务自毁同步和复测范围。
+2026-12-21 最终复测中 2/4 核运行、压力和 shootdown 各双轮通过，曲线 15/15。历史串口不足以逐次归因。
+7-A 耗尽镜像的实际 Linux 路径与规格仍有差异。完整 BIOS 套件 E6 第二轮超时，单独复测两轮通过。
 共享根仍采用单 owner CPU，不外推运行中迁移或性能门槛。组织级独立复核未完成。
 
 2026-12-20 [7-D 选择性撤销收口：死会话槽回收机证、重启规则与 Incarnation 模型](docs/superpowers/reports/2026-12-20-7d-revocation-completion.md)：

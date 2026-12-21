@@ -21,6 +21,7 @@ sched-percpu-probe = ["kernel/sched-percpu-probe"]
 smp-runtime = ["kernel/smp-runtime"]
 # 7-B：同一非探针运行镜像上的并行 fork/exec + TLB 压测/曲线专用工作负载。
 smp-stress = ["smp-runtime", "kernel/smp-stress"]
+smp-diagnostics = ["smp-stress", "kernel/smp-diagnostics"]
 linux-probe = ["prima-linux/linux-probe", "prima-linux/local-store"]
 linux-proxy-lean = ["prima-linux/linux-probe"]
 windows-pe-probe = ["prima-user/windows-pe-probe"]
