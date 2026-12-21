@@ -4,18 +4,28 @@ kind: specification
 authority: abstract-semantics
 status: maintained
 lifecycle: current
-updated: 2026-11-27
+updated: 2026-12-21
 ---
 
 # COSIR 原语规范：平台无关抽象语义
 
 > 状态：抽象语义规范
 >
-> 修订日期：2026-10-14
+> 语义基线修订日期：2026-10-14。后续导航与实现注记不改变已采纳的迁移规则。
 >
 > 本版正式采纳 §21 WaitObject/定向 upcall 与 §7.4 `memseg_protect`；§22 为双人格缺口与未采纳候选的信息性附录。
 
 本文按 **12 类 Bootstrap 后常规机制 + 1 个 Bootstrap 初始化迁移** 统计接口类别。§19 总览因此列出 13 项；其中 Bootstrap 是初始 Authority 的唯一来源，不是系统引导完成后的常规可调用操作。H1 中的“12 类”仅指 Bootstrap 后常规机制，不包含该唯一初始化迁移。
+
+**阅读入口**　[记号](#3-基础域与记号) · [权限](#4-权限与-capability-核心) · [内核状态](#5-内核状态) · [迁移通则](#6-状态迁移通则) · [不变量](#16-全局良构不变量) · [证明义务](#17-预期安全结论与证明义务) · [细化要求](#18-从抽象规范到实现的细化要求) · [原语总览](#19-原语总览)
+
+| 查阅对象 | 对应章节 |
+|---|---|
+| 内存、任务和通信 | [MemorySegment](#7-memorysegment-操作) · [Task](#8-task-与调度操作) · [Send / Recv](#9-send--recv) · [WaitObject 与定向 upcall](#21-waitobject-与定向-upcall正式) |
+| 事件与系统构造 | [Timer](#10-timer) · [Namespace](#11-namespace) · [Exception](#12-exception--upcall) · [Audit](#13-audit) · [Bootstrap](#14-bootstrap) · [设备](#15-设备与-io-对象) |
+| 实例化与候选 | [机器状态投影](#20-细化层machinestate-与抽象函数) · [双人格缺口与采纳状态](#22-双人格兼容缺口与采纳状态信息性附录) |
+
+实现证据按[阶段跟踪](Prima%20OS%20实现阶段.md)核对，机器调用号查[接口边界](docs/architecture/interfaces.md)，定理与遗漏字段查[Lean 映照](lean/README.md)。
 
 ## 1. 文档定位
 
@@ -316,7 +326,9 @@ Capability 移动不是用户可直接调用的操作，因此没有独立的成
 
 如果未来加入选择性撤销，必须单独定义撤销域、并发语义、在途消息处理和派生树一致性，不能把它隐含在 `cap_drop` 中。
 
-> **探索撤销边界（2026-11-27 澄清）：** SPEC-022/023 的 Bootstrap 子树撤销不改变第一版无公开 `cap_revoke` 的基线。参见[白皮书 §6.2](Prima%20OS.md#62-authority-的流动)：最小参考模型区分完整子树的授权失效与容器回收，`InMessage`/`InNamespace` 保留位置不意味着可继续授权；跨节点 `InTransit` 不在该模型保证内。内核退休槽位与参考模型保留容器位置之间的偏差登记为 `ISSUE-REVOKE-CONTAINER-001`，不能把该探索操作视作已证明保持本规范 W3/W4 的新增迁移。详见[修订与复核](docs/superpowers/reports/2026-11-27-architecture-isa-re-review.md)；本次仅修正注记，不修改已冻结 `cap_drop`/对象销毁语义。
+> **探索撤销边界（2026-11-27 澄清）：** SPEC-022/023 的 Bootstrap 子树撤销不改变第一版无公开 `cap_revoke` 的基线。参见[白皮书 §6.2](Prima%20OS.md#62-authority-的流动)：最小参考模型区分完整子树的授权失效与容器回收，`InMessage`/`InNamespace` 保留位置不意味着可继续授权；跨节点 `InTransit` 不在该模型保证内。内核退休槽位与参考模型保留容器位置之间的偏差登记为 `ISSUE-REVOKE-CONTAINER-001`，不能把该探索操作视作已证明保持本规范 W3/W4 的新增迁移。详见[修订与复核](docs/superpowers/reports/2026-11-27-architecture-isa-re-review.md)。
+>
+> **实现后继。** [STAB-3](docs/superpowers/reports/2026-12-03-stab3-retired-container-token.md)记录退休引用识别与容器清理的修复范围。该整改不修改已冻结的 `cap_drop` 或对象销毁语义，也不构成 W3/W4 的实现细化证明。
 
 ### 4.8 受控 fork 继承的工作细化
 

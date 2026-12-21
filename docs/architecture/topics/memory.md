@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-20
+updated: 2026-12-21
 ---
 
 # 页帧、映射、TLB 与 COW
@@ -53,9 +53,7 @@ S6-M2 的[大映像帧契约](../../superpowers/specs/2026-10-31-stage6-exec-fra
 - [2026-08-12-memseg-refinement-remediation.md](../../superpowers/plans/2026-08-12-memseg-refinement-remediation.md)
 - [2026-08-13-task-6-historical-artifact-consistency.md](../../superpowers/reports/2026-08-13-task-6-historical-artifact-consistency.md)
 
-OSTD 后继补强：[Asterinas 移植契约](../../superpowers/specs/2026-10-24-asterinas-reuse-design.md)与
-[验证报告](../../superpowers/reports/2026-10-24-asterinas-reuse-report.md)限定对齐工具、StaticCell IRQ-safe 锁与调度跳转；
-来源与许可见 [来源与许可](../asterinas-provenance.md)。候选组件不等于已迁入。
+对齐、StaticCell 锁与调度跳转的移植范围见[启动主题](boot.md#契约计划与证据入口)。
 
 ## 源码定位
 
@@ -98,20 +96,11 @@ OSTD 后继补强：[Asterinas 移植契约](../../superpowers/specs/2026-10-24-
 
 ## POD 与借用缓冲后继
 
-[Asterinas POD/恢复帧契约](../../superpowers/specs/2026-10-24-asterinas-pod-buffer-design.md)和
-[本轮证据](../../superpowers/reports/2026-10-24-asterinas-pod-buffer-report.md)覆盖
-[pod.rs](../../../prima-ostd/src/pod.rs) 的类型审计、TSS 布局及恢复缓冲的 checked slice / 临界区。
-仍不提供完整用户内存权限验证或 fault-safe 拷贝；原始 VA 接口的契约边界保留。
+恢复缓冲的 checked slice 与临界区见[启动主题](boot.md#pod-与借用缓冲后继)。检查用户地址时仍须单独确认页权限、映射寿命和故障处理。
 
 ## 启动信息的一次发布（OSTD 后继）
 
-[契约](../../superpowers/specs/2026-10-24-asterinas-once-publication-design.md)与
-[验证报告](../../superpowers/reports/2026-10-24-asterinas-once-publication-report.md)限定 Once 的错误/unwind 重试、
-IRQ-safe 初始化和析构，以及 user::KernelRootInfo 的根/镜像描述整体发布。
-get 无等待；set 争用返回原值；递归初始化仍禁止。self_root_ready.published_once 来自重复构建与帧计数不变见证。
-检索：Once、get_or_try_init、KernelRootInfo、published_once；实现见
-[sync.rs](../../../prima-ostd/src/sync.rs)、[user.rs](../../../kernel/src/user.rs)、
-[trace 校验](../../../xtask/src/protocol.rs)。该机制未替换所有 boot 标志或证明 SMP。
+读取根描述时先检查发布顺序，再核对映射与帧归属。 Once 接口、实现与验证边界见[启动信息的一次发布](boot.md#启动信息的一次发布ostd-后继)。
 
 ## fork / 等待写回整改后继
 
@@ -133,8 +122,4 @@ clone_root_cow 的构造/写保护/同步刷新顺序，分配失败回收、NX 
 
 ## DG-3 现有资源配额后继
 
-[DG-3 契约](../../superpowers/specs/2026-12-03-dg3-quota-audit.md) →
-[会话/OFD、页表与审计后继](../../superpowers/reports/2026-12-04-dg3-remaining-quotas.md) →
-[合并口径复核](../../superpowers/reports/2026-12-04-codex-dg3-merge.md)。
-owner 局部句柄、能力空间聚合与 fork 家族聚合分别解释；上限与计量单位从契约读取，
-不在主题页复制。完整阅读链和跨资源限制见 [resources](resources.md)；本页不签署 7-C。
+分别核对映射页、共享物理帧和页表帧，尤其注意释放请求与实际归还之间的延迟。 契约、整改顺序与 7-C 验证范围见[资源主题](resources.md#契约与执行入口)。

@@ -4,14 +4,23 @@ kind: agent-instructions
 authority: operational
 status: maintained
 lifecycle: current
-updated: 2026-12-20
+updated: 2026-12-21
 ---
 
 # Repository Guidelines
 
 ## Project Structure & Module Organization
 
-This is a Rust workspace for a research OS. `cosir/` contains the executable, platform-independent model; `kernel/` implements x86_64 mechanisms; `prima-ostd/` owns privileged hardware support. Shared syscall definitions live in `prima-abi/`; native user APIs plus shared batch/proxy protocol in `prima-runtime/`; native ring3 programs and services in `prima-user/`. OS personalities are separate crates under `libos/`: `libos/linux/` (`prima-linux`: Linux front-end, C adapter, musl port and probes) and `libos/windows/` (`prima-windows`: PE model, WIN-M2 loader and probes). `prima-initgen/` builds boot inputs, while `xtask/` provides build and validation commands. `fs/redoxfs/` (`prima-redoxfs`) holds the RedoxFS v8 + Prima v1 filesystem backend and host image tool; filesystem formats belong under `fs/<format>/`. Block/volume services below filesystems (partitioning, RAID, volume management, block encryption) would belong under `storage/<service>/` and are not created until such a service exists. Formal models are in `lean/`; plans, specifications, and evidence reports are under `docs/superpowers/`. Rust tests sit beside their modules and in crate-level `tests/` directories. Boot images are generated artifacts, not source assets.
+- This is a Rust workspace for a research OS.
+- `cosir/` contains the executable, platform-independent model; `kernel/` implements x86_64 mechanisms; `prima-ostd/` owns privileged hardware support.
+- Shared syscall definitions live in `prima-abi/`; native user APIs plus shared batch/proxy protocol in `prima-runtime/`; native ring3 programs and services in `prima-user/`.
+- OS personalities are separate crates under `libos/`: `libos/linux/` (`prima-linux`: Linux front-end, C adapter, musl port and probes) and `libos/windows/` (`prima-windows`: PE model, WIN-M2 loader and probes).
+- `prima-initgen/` builds boot inputs, while `xtask/` provides build and validation commands.
+- `fs/redoxfs/` (`prima-redoxfs`) holds the RedoxFS v8 + Prima v1 filesystem backend and host image tool; filesystem formats belong under `fs/<format>/`.
+- Block/volume services below filesystems (partitioning, RAID, volume management, block encryption) would belong under `storage/<service>/` and are not created until such a service exists.
+- Formal models are in `lean/`; plans, specifications, and evidence reports are under `docs/superpowers/`.
+- Rust tests sit beside their modules and in crate-level `tests/` directories.
+- Boot images are generated artifacts, not source assets.
 
 ## How to Read the Documentation
 
@@ -31,9 +40,16 @@ Authority depends on the question:
 
 Before changing behavior, read the relevant spec, plan and report chain, including failures and limitations. If implementation and contract differ, record the deviation rather than silently making implementation normative. Changes to phase status or evidence must update the stage tracker and relevant evidence indexes.
 
-New documents belong under `specs/`, `plans/`, `reports/`, `compat/`, or `architecture/`; keep the docs root for navigation and generated machine catalogs. Follow `docs/superpowers/specs/2026-10-23-documentation-system-design.md` and the templates in `docs/architecture/templates/`. Preserve contracts, decisions, failures and scoped evidence. Remove redundant or obsolete process/explanatory documents only through docs/lifecycle.json with retained replacements, reserved identities and verifiable Git recovery; use portable relative Markdown links, not wiki links. New documents require explicit lifecycle metadata; document lifecycle never implies implementation or approval status.
+- New documents belong under `specs/`, `plans/`, `reports/`, `compat/`, or `architecture/`; keep the docs root for navigation and generated machine catalogs.
+- Follow `docs/superpowers/specs/2026-10-23-documentation-system-design.md` and the templates in `docs/architecture/templates/`.
+- Preserve contracts, decisions, failures and scoped evidence.
+- Remove redundant or obsolete process/explanatory documents only through docs/lifecycle.json with retained replacements, reserved identities and verifiable Git recovery; use portable relative Markdown links, not wiki links.
+- New documents require explicit lifecycle metadata; document lifecycle never implies implementation or approval status.
 
-Do not commit runtime logs, complete command output, or separate log/hash attachments. Keep raw output in ignored `target/` or `/tmp/`; embed only the commands, exit status, necessary output excerpts, relevant hashes, failures and limitations in the owning Markdown report. Do not paste entire logs into Markdown. For historical attachment cleanup, retain a verifiable Git revision and recovery paths in the cleanup report.
+- Do not commit runtime logs, complete command output, or separate log/hash attachments.
+- Keep raw output in ignored `target/` or `/tmp/`; embed only the commands, exit status, necessary output excerpts, relevant hashes, failures and limitations in the owning Markdown report.
+- Do not paste entire logs into Markdown.
+- For historical attachment cleanup, retain a verifiable Git revision and recovery paths in the cleanup report.
 
 For documentation changes, run:
 
@@ -44,7 +60,14 @@ python3 scripts/docs.py check
 python3 scripts/docs.py check --base <pre-change-commit>
 ```
 
-`docs/catalog.json` and `docs/architecture/catalog.md` are generated; do not hand-edit them. `topics.json` and `docs/lifecycle.json` are curated. The catalog uses schema_version 3; default search excludes deprecated documents but retains historical evidence. `inspect <path>` finds lifecycle, inbound links and retired-path recovery. The base check enforces metadata on new documents and recovery registration for deletions. The catalog includes heading line ranges, hashes, identifier mentions, bounded abstracts and normalized `status_class` hints; none of these is approval evidence. `pack <topic-id>`, `topic <id>` and `search '<terms>' --limit 5 --json` support bounded offline retrieval. New `status` values must be added to `STATUS_CLASSES` in `scripts/docs.py`, or `check` fails.
+- `docs/catalog.json` and `docs/architecture/catalog.md` are generated; do not hand-edit them.
+- `topics.json` and `docs/lifecycle.json` are curated.
+- The catalog uses schema_version 3; default search excludes deprecated documents but retains historical evidence.
+- `inspect <path>` finds lifecycle, inbound links and retired-path recovery.
+- The base check enforces metadata on new documents and recovery registration for deletions.
+- The catalog includes heading line ranges, hashes, identifier mentions, bounded abstracts and normalized `status_class` hints; none of these is approval evidence.
+- `pack <topic-id>`, `topic <id>` and `search '<terms>' --limit 5 --json` support bounded offline retrieval.
+- New `status` values must be added to `STATUS_CLASSES` in `scripts/docs.py`, or `check` fails.
 
 ## Build, Test, and Development Commands
 
@@ -67,8 +90,16 @@ Use `cargo fmt --all` and four-space Rust indentation. Follow Rust naming conven
 
 ## Testing Guidelines
 
-Add focused `#[test]` cases near changed Rust behavior; name them for the condition and expected result. For boot or protocol changes, also update the relevant `xtask` QEMU trace checks. For personality changes under `libos/`, update the profile or freeze gate, the owning report, and `docs/architecture/topics/libos.md`. Run `cargo test --workspace` and `cargo xtask lint` before submission, plus `cargo xtask test` when the boot path changes. There is no stated numeric coverage target. Record evidence at its actual scope: host tests, QEMU execution, and Lean proofs establish different claims.
+- Add focused `#[test]` cases near changed Rust behavior; name them for the condition and expected result.
+- For boot or protocol changes, also update the relevant `xtask` QEMU trace checks.
+- For personality changes under `libos/`, update the profile or freeze gate, the owning report, and `docs/architecture/topics/libos.md`.
+- Run `cargo test --workspace` and `cargo xtask lint` before submission, plus `cargo xtask test` when the boot path changes.
+- There is no stated numeric coverage target.
+- Record evidence at its actual scope: host tests, QEMU execution, and Lean proofs establish different claims.
 
 ## Commits & Pull Requests
 
-Older stage commits use subjects such as `feat(stage4): ... (SPEC-114)`; the latest commits are short numbered subjects, so history has no single consistent convention. Prefer a descriptive, scoped subject and include a SPEC identifier when applicable. In pull requests, summarize the behavior, link the issue or specification, list commands and results, and update `Prima OS 实现阶段.md` plus relevant reports when evidence or phase status changes. Include screenshots only for visual changes.
+- Older stage commits use subjects such as `feat(stage4): ... (SPEC-114)`; the latest commits are short numbered subjects, so history has no single consistent convention.
+- Prefer a descriptive, scoped subject and include a SPEC identifier when applicable.
+- In pull requests, summarize the behavior, link the issue or specification, list commands and results, and update `Prima OS 实现阶段.md` plus relevant reports when evidence or phase status changes.
+- Include screenshots only for visual changes.

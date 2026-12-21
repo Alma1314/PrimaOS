@@ -4,33 +4,36 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-12-04
+updated: 2026-12-21
 ---
 
 # PrimaOS 文档中心
 
-PrimaOS 是研究型操作系统：以对象能力机制承载原生运行时与可替换的 OS personality。文档按“问题 → 权威契约 → 实现 → 证据 → 限制”组织；有效证据链保留；冗余或废弃材料按生命周期规则清理。
+PrimaOS 以对象能力机制承载原生运行时和可替换的 OS personality。查当前进度、退出条件与阻塞，请直接打开[阶段跟踪表](../Prima%20OS%20实现阶段.md)。
 
-**当前阶段与退出结论只查[实现阶段](../Prima%20OS%20实现阶段.md)**。本入口不复制进度快照，避免多个入口各自过期。
+[首次阅读](#首次阅读) · [子系统主题](architecture/topics/README.md) · [权威来源](#权威来源按问题分工) · [全量目录](architecture/catalog.md) · [离线检索](#离线检索)
 
 ## 按任务进入
 
-| 任务 | 第一入口 | 然后读取 |
+| 任务 | 从这里开始 | 下一步 |
 |---|---|---|
-| 第一次接触项目 | [首次阅读](#首次阅读) | [系统与代码地图](architecture/system-map.md) → 白皮书 |
-| AI 接手任务、压缩上下文 | [AI 检索协议](architecture/ai-retrieval.md) | `docs.py pack <主题>` → 权威章节 → 最新证据 → 代码 |
-| 判断实现进度与阻塞 | [实现阶段](../Prima%20OS%20实现阶段.md) | 指向的报告、兼容台账与决策门 |
-| 修改某个子系统 | [主题地图](architecture/topics/README.md) | 同主题规范、设计、计划、实现与测试 |
-| 新增或修改 OS personality | [LibOS 布局与边界](architecture/topics/libos.md) | 兼容主题 → 系统地图 → 对应 profile/冻结门 |
-| 查术语、缩写或编号 | [术语表](architecture/glossary.md) | [接口与编号边界](architecture/interfaces.md) |
-| 资源配额、撤销与回收 | [资源生命周期](architecture/topics/resources.md) | DG-0–3 契约、STAB 反例、合并口径与代码 |
-| 恢复、重放与服务重启 | [组件恢复](architecture/topics/recovery.md) | WAL/QUERY、会话重连、监督与服务组证据边界 |
-| 设备授权与真实 I/O | [设备与驱动](architecture/topics/devices.md) | DRV-0 平台、DG-7、FS-R/DRV 汇合处 |
-| 构建、运行与排错 | [开发与验证手册](architecture/development.md) | 命令实现、报告中的运行环境 |
-| 评估安全、兼容或证明主张 | [证据规则](architecture/evidence.md) | 具体报告范围、反例和未覆盖项 |
-| 确认许可与再分发义务 | [许可证](architecture/licensing.md) | 根目录 `LICENSE`；MPL-2.0 例外与第三方 NOTICE |
-| 新写或维护文档 | [文档治理规范](superpowers/specs/2026-10-23-documentation-system-design.md) | [维护手册与模板](architecture/documentation-maintenance.md) |
-| 精确查文件与章节 | [全量目录](architecture/catalog.md) | [机器目录 JSON](catalog.json)；本地全文检索 |
+| 理解系统 | [系统与代码地图](architecture/system-map.md) | [术语表](architecture/glossary.md) · [接口与编号](architecture/interfaces.md) · [操作系统对照研究](architecture/os-references.md) |
+| 构建、运行与排错 | [开发与验证手册](architecture/development.md) | [证据规则](architecture/evidence.md) · [实跑报告](superpowers/reports/README.md) |
+| 修改实现 | [主题地图](architecture/topics/README.md) | [规格](superpowers/specs/README.md) → [计划](superpowers/plans/README.md) → [失败与后继报告](superpowers/reports/README.md) |
+| 修改 OS personality | [LibOS 布局与边界](architecture/topics/libos.md) | [兼容台账](superpowers/compat/README.md) · [应用与 ABI](architecture/topics/compatibility.md) |
+| 处理跨层故障 | [资源配额与撤销](architecture/topics/resources.md) | [恢复与重放](architecture/topics/recovery.md) · [设备与驱动](architecture/topics/devices.md) |
+| 核对许可和来源 | [许可证](architecture/licensing.md) | [Asterinas 来源与边界](architecture/asterinas-provenance.md) |
+| AI 接手任务 | [检索协议](architecture/ai-retrieval.md) | [主题路由](architecture/topics.json) · [机器目录](catalog.json) |
+| 维护文档 | [操作手册与模板](architecture/documentation-maintenance.md) | [治理契约](superpowers/specs/2026-10-23-documentation-system-design.md) · [生命周期台账](lifecycle.json) |
+
+### 按阶段查阅
+
+| 关注范围 | 阅读顺序 |
+|---|---|
+| 阶段 0–4 | [抽象语义](architecture/topics/semantics.md) → [启动](architecture/topics/boot.md) → [能力与 IPC](architecture/topics/capability-ipc.md) → [命名、时间与审计](architecture/topics/namespace-time-audit.md) → [原生运行时](architecture/topics/runtime.md) |
+| 阶段 5–6 | [POSIX 签署范围](superpowers/reports/2026-10-27-stage5-exit-signoff.md) → [Linux 签署范围](superpowers/reports/2026-12-18-stage6-exit-signoff.md) → [逐项兼容台账](superpowers/compat/README.md) |
+| 阶段 7 | [九轨范围裁决](superpowers/specs/2026-10-31-stage7-scope-decisions.md) → [执行依赖](superpowers/plans/2026-11-06-stage7-execution.md) → [阶段跟踪](../Prima%20OS%20实现阶段.md) |
+| 后续提案 | [7.1 联合回归](superpowers/plans/2026-12-21-stage7-1-consolidation.md) → [阶段 8–10 与独立研究方向](superpowers/plans/2026-12-21-post-stage7-roadmap.md) |
 
 ## 首次阅读
 
@@ -64,31 +67,12 @@ PrimaOS 是研究型操作系统：以对象能力机制承载原生运行时与
 
 ## 文档布局
 
-```text
-README.md                         项目介绍与最短入口
-AGENTS.md                         仓库工作约束与检索入口
-Prima OS.md                       研究架构与阶段定义
-COSIR 原语规范.md                 平台无关抽象语义
-Prima OS 实现阶段.md              当前阶段、退出条件、活跃问题
-lean/README.md                    Lean ↔ Rust 映照契约
-docs/
-  README.md                       本入口
-  catalog.json                    自动生成：文档/章节/关系/行号/哈希/生命周期/摘要/状态类
-  lifecycle.json                  人工维护：废弃/删除理由、替代入口和 Git 恢复
-  architecture/
-    ai-retrieval.md                AI 检索与上下文组装协议
-    system-map.md                 层次、源码归属与调用路径
-    topics/                       按子系统组织的阅读包
-    topics.json                   人工维护的机器可读主题路由
-    catalog.md                    自动生成的全量目录
-    templates/                    设计、报告、决策模板
-  superpowers/
-    specs/                        预期行为与契约
-    plans/                        执行记录
-    reports/                      证据、审查、失败与整改
-    compat/                       profile/符号兼容台账
-scripts/docs.py                   无外部依赖的目录生成、检索与校验
-```
+| 位置 | 内容 |
+|---|---|
+| 仓库根目录 | [项目介绍](../README.md)、[协作约束](../AGENTS.md)、三份权威文档及 [AI 入口](../llms.md) |
+| docs/architecture | [架构地图](architecture/system-map.md)、[子系统主题](architecture/topics/README.md)、手册与模板 |
+| docs/superpowers | [规格](superpowers/specs/README.md)、[计划](superpowers/plans/README.md)、[报告](superpowers/reports/README.md)、[兼容台账](superpowers/compat/README.md) |
+| 生成与恢复 | [分类目录](architecture/catalog.md)按类型和月份浏览；[机器目录](catalog.json)记录路径、章节和哈希；[生命周期台账](lifecycle.json)记录退役与恢复 |
 
 ## 离线检索
 

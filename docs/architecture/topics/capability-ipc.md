@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-20
+updated: 2026-12-21
 ---
 
 # Capability、句柄、Task 与 IPC
@@ -79,15 +79,11 @@ updated: 2026-12-20
 
 2026-11-25 [Move 位置迁移最小模型](../../superpowers/reports/2026-11-25-lean-move.md)把 §4.6 转移表（send/recv/task_create/ns_* / 删除）、原子更新、直投 `MsgId`、跨节点不移动与 W3 表示层唯一纳入可执行 `Formal.Move`；W4 容器双向一致与审计事件仍不覆盖。
 
-2026-11-25 [W4 容器一致性最小模型](../../superpowers/reports/2026-11-25-lean-container.md)把 `HeldBy` 的 Task 活动性、`InMessage` ↔ 消息 caps、`InNamespace` ↔ Namespace entries 的双向一致与 send/recv/bind/unbind 的 W3+W4 保持纳入可执行 [Formal.Container](../../../lean/Formal/Container.lean)；[公理审计](../../../lean/Checks/Container.lean)仅 `propext`/`Quot.sound`。列表级重复/路径唯一、生命周期与审计事件仍不覆盖。
+容器位置与订阅生命周期的形式化范围见[W4 与 W15](semantics.md#容器订阅与审计模型)。内核退休句柄和槽复用另见[STAB-3 整改](../../superpowers/reports/2026-12-03-stab3-retired-container-token.md)。
 
 2026-11-26 [P4-0 Gate/IPC 分段基线](../../superpowers/reports/2026-11-26-p4-baseline.md)用 I1/N1/G5 两轮样本固定 Gate 递送与恢复的阶段占比（本机 `queue-deliver` 约 48%、`deliver-reply` 约 29%）；这是测量输入，不是性能门槛或实现证据，P4 切片见[计划](../../superpowers/plans/2026-11-26-p4-path-narrowing.md)。
 
-2026-11-25 [§12.4/W15 订阅生命周期最小模型](../../superpowers/reports/2026-11-25-lean-subscription.md)在 [Formal.Subscription](../../../lean/Formal/Subscription.lean) 中建模订阅表、usable `ExcSubscribe` 见证、subscribe/unsubscribe、失去最后授权 Cap 的原子终止与源销毁；[公理审计](../../../lean/Checks/Subscription.lean)仅 `propext`/`Quot.sound`。关系步骤与可执行函数经桥接；不证明 lastness 检查器、活性或审计事件。
-
-2026-11-25 [§13.1/W13 审计日志核心最小模型](../../superpowers/reports/2026-11-25-lean-audit.md)在 [Formal.Audit](../../../lean/Formal/Audit.lean) 中建模信封、追加式日志、严格递增 EventId、Capability 位置历史、created_at 与受审计 move/drop/mint；[公理审计](../../../lean/Checks/Audit.lean)仅 `propext`/`Quot.sound`。载荷完整性与 audit 父链查询不覆盖。
-
-2026-11-25 [§13.2 audit 查询最小模型](../../superpowers/reports/2026-11-25-lean-audit-query.md)在 [Formal.AuditQuery](../../../lean/Formal/AuditQuery.lean) 中建模 parent 链、created_at 列表、位置历史、对象事件与 InvalidCap/NotHeld 错误语义；[公理审计](../../../lean/Checks/AuditQuery.lean)仅 `propext`/`Quot.sound`。`WellFormed` 下燃料完备性已证；完整载荷不覆盖。
+[Lean 审计模型](semantics.md#容器订阅与审计模型)分别处理日志追加与父链查询。查询的完备性依赖良构条件，两者均不证明载荷完整性。
 
 
 2026-12-20 [7-D 选择性撤销收口](../../superpowers/reports/2026-12-20-7d-revocation-completion.md)

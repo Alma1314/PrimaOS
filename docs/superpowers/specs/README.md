@@ -4,14 +4,20 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-12-20
+updated: 2026-12-21
 ---
 
 # Specs 索引
 
-[Fuchsia 架构借鉴与 Zircon LibOS 立项评估（提案）](2026-12-20-fuchsia-architecture-adoption.md)
+[文档中心](../../README.md) · [主题地图](../../architecture/topics/README.md) · [计划](../plans/README.md) · [报告](../reports/README.md) · [兼容台账](../compat/README.md)
 
-[Theseus 架构借鉴评估（提案）](2026-12-20-theseus-architecture-adoption.md) · [Redox 资产复用与架构借鉴评估（提案）](2026-12-06-redox-engineering-adoption.md) · [FS-R3 / DRV-4 真实盘契约](2026-12-06-redoxfs-block-persistence.md)
+| 查阅范围 | 页内跳转 |
+|---|---|
+| 阶段导航 | [阶段 6–7](#阶段-67阶段6有界技术退出阶段7启动) · [阶段 5](#阶段-5) · [阶段 4](#阶段-4) · [阶段 3](#阶段-3) · [阶段 2 / Framekernel](#阶段-2--framekernel) |
+|  | [阶段 1](#阶段-1) · [阶段 0–2 / 形式化与细化](#阶段-02--形式化与细化) |
+| 专题与复核 | [跨层生命周期、配额与恢复](#跨层生命周期配额与恢复) · [设备、存储与应用路线](#设备存储与应用路线) · [其它设计与范围入口](#其它设计与范围入口) · [OSTD / 跨项目代码复用](#ostd--跨项目代码复用) · [跨阶段 / 文档体系](#跨阶段--文档体系) |
+|  | [跨阶段 / 兼容性验证](#跨阶段--兼容性验证) · [跨阶段 / 架构专题](#跨阶段--架构专题) · [形式化与运行时后继](#形式化与运行时后继) |
+| 按批次定位 | [12-20 7-C 配额](#2026-12-20-7-c-配额) · [12-05 并行批次](#2026-12-05-并行批次) |
 
 本目录保存预期语义、接口与设计约束。先读各文档的 status、适用范围及后继修订；规格不表示实现完成。**当前阶段、退出条件与阻塞只查[阶段跟踪](../../../Prima%20OS%20实现阶段.md)**，实跑结果查[报告索引](../reports/README.md)。本页按问题路由，不重复维护实现进度、测试计数或待办快照。
 
@@ -75,6 +81,8 @@ updated: 2026-12-20
 | 2026-12-01 | [COSMIC 共享桌面与跨 LibOS 图形接入提案](2026-12-01-cosmic-shared-desktop-proposal.md) |
 
 ## 其它设计与范围入口
+
+[Fuchsia 架构借鉴与 Zircon LibOS 立项评估（提案）](2026-12-20-fuchsia-architecture-adoption.md) · [Theseus 架构借鉴评估（提案）](2026-12-20-theseus-architecture-adoption.md) · [Redox 资产复用与架构借鉴评估（提案）](2026-12-06-redox-engineering-adoption.md) · [FS-R3 / DRV-4 真实盘契约](2026-12-06-redoxfs-block-persistence.md)
 
 | 日期 | 文档 |
 |---|---|

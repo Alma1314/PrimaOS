@@ -4,12 +4,22 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-12-20
+updated: 2026-12-21
 ---
 
 # Reports 索引
 
-[FS-R3 / DRV-4 真实盘持久化与跨启动](2026-12-06-redoxfs-block-persistence.md)
+[文档中心](../../README.md) · [主题地图](../../architecture/topics/README.md) · [规格](../specs/README.md) · [计划](../plans/README.md) · [兼容台账](../compat/README.md)
+
+| 查阅范围 | 页内跳转 |
+|---|---|
+| 阶段导航 | [阶段 5](#阶段-5) · [阶段 7](#阶段-7进行中) · [阶段 6](#阶段-6有界技术退出复核通过) · [阶段 4](#阶段-4) · [阶段 3](#阶段-3) |
+|  | [阶段 2 / Framekernel](#阶段-2--framekernel) · [阶段 1](#阶段-1) · [阶段 0 / 模型](#阶段-0--模型) |
+| 专题与复核 | [按问题进入](#按问题进入) · [DG-5 WAL 形式化与监督](#dg-5-wal-形式化与监督) · [RedoxFS 全面替换](#redoxfs-全面替换) · [近期阅读链](#近期阅读链) · [OSTD / 跨项目代码复用](#ostd--跨项目代码复用) |
+|  | [跨阶段 / 文档体系](#跨阶段--文档体系) · [跨阶段 / 双人格](#跨阶段--双人格) · [跨阶段 / 架构评估](#跨阶段--架构评估) · [跨阶段 / 兼容性](#跨阶段--兼容性) · [跨阶段 / 文档治理](#跨阶段--文档治理) |
+|  | [跨阶段 / 其他](#跨阶段--其他) |
+| 按批次定位 | [12-20 Fuchsia 借鉴 A 与 B2](#2026-12-20-fuchsia-借鉴-a-与-b2) · [12-20 7-B](#2026-12-20-7-b) · [12-20 7-D](#2026-12-20-7-d) · [12-20 7-C](#2026-12-20-7-c) · [12-19 7-A](#2026-12-19-7-a) |
+|  | [12-18 阶段签署](#2026-12-18-阶段签署) · [12-18 恢复](#2026-12-18-恢复) · [12-06 后端替换](#2026-12-06-后端替换) · [12-05 并行批次](#2026-12-05-并行批次) |
 
 本页按主题导航，不复制各报告的测试计数或“待完成”快照。**当前状态只查[阶段跟踪](../../../Prima%20OS%20实现阶段.md)**；报告按其版本、失败、后继关系和未覆盖项解释，新日期不自动取代旧结论。历史 P2/P3/Windows/SMP 逐片报告应连读至后继，不将中间待办当作当前状态。
 
@@ -20,7 +30,7 @@ updated: 2026-12-20
 | 所有权、配额、审计与撤销 | [资源生命周期](../../architecture/topics/resources.md)：契约、首片、后继与合并口径 |
 | WAL、请求去重、查询与监督 | [组件恢复](../../architecture/topics/recovery.md)：host、会话重连与进程重启边界 |
 | PCI、DMA、驱动与存储 I/O | [设备与驱动](../../architecture/topics/devices.md)：平台冻结、解析模型与机器证据边界 |
-| 文档清理与导航维护 | [2026-11-27 合并压缩](2026-11-27-documentation-consolidation.md) → [2026-12-04 索引与主题整理](2026-12-04-documentation-routing-cleanup.md) → [计划合并与模板清理](2026-12-20-documentation-consolidation.md) |
+| 文档清理与导航维护 | [2026-11-27 合并压缩](2026-11-27-documentation-consolidation.md) → [2026-12-04 索引与主题整理](2026-12-04-documentation-routing-cleanup.md) → [计划合并与模板清理](2026-12-20-documentation-consolidation.md) → [正文复核与恢复清单](2026-12-21-documentation-body-review.md) |
 
 ## 2026-12-20 Fuchsia 借鉴 A 与 B2
 
@@ -78,6 +88,8 @@ updated: 2026-12-20
 | 短缓冲、整段解码与单遍错误优先级 | [43](2026-12-17-lean-wal-wave43.md) · [44](2026-12-17-lean-wal-wave44.md) · [45](2026-12-17-lean-wal-wave45.md) |
 
 ## 2026-12-06 后端替换
+
+[FS-R3 / DRV-4 真实盘持久化与跨启动](2026-12-06-redoxfs-block-persistence.md)
 
 - [默认 Store/Linux 切换 RedoxFS 与 PVFS 删除](2026-12-06-redoxfs-default-replacement.md)
 

@@ -4,7 +4,7 @@ kind: guide
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-20
+updated: 2026-12-21
 ---
 
 # 系统层次与源码地图
@@ -78,7 +78,7 @@ Btrfs 原生多设备负责须先裁决，不叠加两层。详见 [VFS 主题](
 
 ## 启动路径
 
-`cargo xtask build` 经 `xtask/image.rs` 构建 BIOS/UEFI 镜像并打包 ramdisk。manifest 格式定义在 `prima-abi::boot_image`，启动信息在 `prima-abi::boot_abi`；内核按 init 的保留 kind 找到启动镜像，其他服务角色由 ring3 管理器解释。
+`cargo xtask build` 经 `xtask/src/image.rs` 构建 BIOS/UEFI 镜像并打包 ramdisk。manifest 格式定义在 `prima-abi::boot_image`，启动信息在 `prima-abi::boot_abi`；内核按 init 的保留 kind 找到启动镜像，其他服务角色由 ring3 管理器解释。
 
 后续 init/管理器建立服务与应用，服务间通过原生 IPC/共享 Segment 交互。历史 EXO 解耦过程见[启动主题](topics/boot.md)与[运行时主题](topics/runtime.md)。生成镜像、musl 工作副本与下载快照位于 `target/`，不属于源码文档。
 

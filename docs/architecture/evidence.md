@@ -4,7 +4,7 @@ kind: reference
 authority: evidence-policy
 status: maintained
 lifecycle: current
-updated: 2026-10-23
+updated: 2026-12-21
 ---
 
 # 证据范围与结论规则
@@ -40,7 +40,7 @@ Lean 当前的 CDT 良构保持性和森林性有独立定理，不能笼统写�
 
 [阶段跟踪](../../Prima%20OS%20实现阶段.md)维护当前状态；报告保留运行时刻的事实。M17b-2 的 fork/wait 不完整与 M17b-4 的 W6 通过可以同时为真，区别是实现版本与观测范围。W6 仍保留原生 SYS_FORK workaround，不能抹掉适配层续执行问题。
 
-[阶段5 M21](../superpowers/reports/2026-10-23-stage5-m21-exit-review.md)记录了测试通过，但明确没有组织级签署。整理文档不代签、不发布 profile v2、不关闭 BLK-003。
+[阶段 5 M21](../superpowers/reports/2026-10-23-stage5-m21-exit-review.md)记录技术评审时尚未签署。后续 [SPEC-152](../superpowers/reports/2026-10-27-stage5-exit-signoff.md)给出了 profile v2 的签署范围。引用前者说明当时的缺口，引用后者判断冻结范围。
 
 ## 统计与性能
 

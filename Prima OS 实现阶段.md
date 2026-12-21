@@ -4,12 +4,16 @@ kind: reference
 authority: current-status
 status: maintained
 lifecycle: current
-updated: 2026-12-20
+updated: 2026-12-21
 ---
 
 # Prima OS 实现阶段
 
-> 文档整理更新：2026-10-23。当前阶段结论依据已有报告；本次文档/Rust回归见[整理报告](docs/superpowers/reports/2026-10-23-documentation-restructure-report.md)，不改变组织级签署。
+[当前快照](#当前快照) · [证据索引](#证据索引) · [已知问题与当前阻塞](#已知问题与当前阻塞) · [决策日志](#决策日志) · [晋级规则](#阶段晋级规则)
+
+**阶段入口**　[0](#阶段-0--语义基线) · [1](#阶段-1--启动与最小平台层) · [2](#阶段-2--capabilitysegmenttask-与-ipc) · [3](#阶段-3--namespacetimer-与-audit) · [4](#阶段-4--prima-原生运行时与服务) · [5](#阶段-5--posix-源码兼容) · [6](#阶段-6--linux-x86_64-静态-elf) · [7](#阶段-7--扩展与硬化) · [7.1 提案](#阶段-71--联合回归与交付基线) · [后续规划](#阶段-71-之后的候选工作)
+
+> 本表维护进度、阻塞与退出勾选。2026-10-23 的[文档与 Rust 回归](docs/superpowers/reports/2026-10-23-documentation-restructure-report.md)只覆盖当时版本。
 > 架构见[白皮书](Prima%20OS.md)，抽象语义见[原语规范](COSIR%20原语规范.md)。
 > [文档中心](docs/README.md) · [主题地图](docs/architecture/topics/README.md) · [证据规则](docs/architecture/evidence.md)
 
@@ -28,12 +32,24 @@ updated: 2026-12-20
 | 阶段 5 | **已满足退出条件（2026-10-27，SPEC-152）**；有界 POSIX profile v2 冻结 | [签署报告](docs/superpowers/reports/2026-10-27-stage5-exit-signoff.md)、[冻结 v2](docs/superpowers/specs/2026-10-25-stage5-profile-v2.md)；D6 A 已选定；M20/M21 保留为签署前评审 |
 | 兼容范围 | 逐项读取当前台账，不宣称完整 POSIX/Linux 兼容；v2 的 30 行全部 partial | [compat-state](docs/superpowers/compat/compat-state.md)、[symbol-trace](docs/superpowers/compat/symbol-trace.md)、[M20](docs/superpowers/reports/2026-10-23-stage5-m20-compat-final.md) |
 | FS-R3 / DRV-4 真实盘 | `disk-store` 经独立 BETA 块服务接入 virtio-blk，数据/提交头双屏障；两轮 24 次 QEMU 通过 | [真实盘报告](docs/superpowers/reports/2026-12-06-redoxfs-block-persistence.md)；host 1487/0/1、feature host 46、lint 通过；默认 RAM 配置保留，默认 72 轮、异步 13×2 与普通真实盘启动通过；不关闭 7-F/DG-7 |
-| 最近验证记录 | 2026-12-06 [RedoxFS 默认替换](docs/superpowers/reports/2026-12-06-redoxfs-default-replacement.md)：Store/Linux Local 与共享数据面采用 0.9.1，PVFS 删除；host 1482/0/1、lint、完整 72 轮、Linux 11×2 与异步/恢复 13×2 通过；代理同干净基线超时、FS-R3 在该报告时点仍未完成（真实盘后继见上行）。2026-12-05 DRV-3b virtio-blk 写/flush/越界：同一独立调用内以两个可读数据描述符写扇区 1/2（`used.len=1`）、`T_FLUSH` 完成、双可写描述符读回 1024 B 与状态（`used.len=1025`）并逐字节核对驱动程序模式，容量之上扇区由设备返回 IOERR（`BLK|write=1;len=1`、`flush=1;len=1`、`reread=1;len=1025`、`bound=1;bst=1`）；只读设备与故障注入未做。2026-12-05 DRV-3a virtio-blk 只读：独立 QEMU 调用（`virtio-blk-pci,disable-legacy=on,queue-size=128`，1af4:1042，16 MiB 已知模式盘、cache=none）内枚举、映射窗口、协商 VERSION_1、建立队列与 DMA，以只读头+512 B 数据+1 B 状态三描述符链读扇区 0/9，`used.len=513`、状态 0、逐字节模式核对成立（`BLK|queue=128`、`cap=32768`、`read=1;len=513;st=0`）；默认镜像与 test-pci 不变；host 1381、lint、feature clippy、test-blk 两轮、test-pci 两轮与默认 36 程序/72 轮通过；写/flush、边界、故障与块服务未做。2026-12-05 DG-7-3c 混合方向链：`submit_chain_mixed` 区分设备只读/可写描述符，完成容量只累加可写段；QEMU `virtio-rng` 只读头+可写尾链完成 `len=8`（`PCI|mix=1;mlen=8`），既有 chain/vq/rst 行不变；host 1381、lint、test-pci 两轮与默认 36 程序/72 轮通过。2026-12-05 DG-7-3b virtio 描述符链：`VirtQueue` 支持 `NEXT` 链（按 `% size` 连续分配/环回、仅头完成、整链容量校验、一次释放整链），背压为从游标起的连续空闲数；QEMU `virtio-rng` 双描述符链完成 `len=16`（`PCI|chain=1;clen=16`），既有 vq/rst 行不变；host 1380、lint、test-pci 两轮与默认 36 程序/72 轮通过。2026-12-05 DG-7-5a 设备拆除与重绑：修复异常源表把高水位计数兼作 id 分配器的缺陷（销毁只留空槽，累计 4 次创建后 IRQ 线永久不可再建），改为单调 `next_id` + 空槽复用；探针见证窗口/IRQ/DMA 释放后同资源可重新授权、旧句柄 `DeadDevice`、DMA 代次递增（`PCI|rbind=1;stale=1;irqrb=1;depoch=1`）；host 1378、lint、test-pci 两轮与默认 36 程序/72 轮通过；真实驱动崩溃与在途 DMA 未验证。2026-12-05 DG-7-4a virtio 复位与旧完成拒绝：`VirtQueue` 增加 reset（清空在途/清零 idx/代次递增）与 reprogram；设备复位→重协商 VERSION_1→DRIVER_OK 后注入旧代次完成被 EINVAL 拒绝，清零后新请求完成（`PCI|rst=1;rbad=1;reok=1`）。host 1376、lint、test-pci 两轮与默认 36 程序/72 轮通过。2026-12-05 DG-7-3a virtio 队列校验与背压：`VirtQueue`（队列 0、单描述符、≤64 槽）校验 used id/len 与槽位复用，发布 release fence、完成 acquire fence；QEMU 填满 8/8 后第 9 个请求 EAGAIN，10 次完成零非法。host 1375、lint、test-pci 两轮与默认 36 程序/72 轮通过。2026-12-05 DG-7-2d IRQ 风暴预算：每线 1 个 PIT tick 内最多 256 次投递（约 25.6 kHz），超限保持屏蔽、丢弃唤醒并锁存 storm；`SYS_DEV_IRQ_STATUS=99` 返回投递/丢弃/storm，解除掩码清除锁存并记 `IrqStorm` 审计。host 1373、lint、test-pci 两轮与默认 36 程序/72 轮通过；真实风暴注入未做。2026-12-05 DG-7-2c virtio-rng 队列见证：BETA 探针经 MMIO 窗口与 DMA 登记接受 `VIRTIO_F_VERSION_1`、编程队列 0（size 8）、notify 并轮询 used，取回 16 字节随机量（`PCI|rng=1;rq=8;rlen=16;rok=1`）；完成后复位设备并按顺序解除 DMA/MMIO。host 1372、lint、test-pci 两轮与默认 36 程序/72 轮通过。2026-12-05 DG-7-2b DMA 缓冲登记：`SYS_DEV_DMA_REGISTER/UNREGISTER`（97/98）把已存在的物理连续 Segment 区段登记为 DMA 缓冲，方向/epoch 固定，重复 EAGAIN、登记存活时销毁忙碌、非 boot 任务 EACCES、任务退出清理；无 IOMMU 不宣称隔离。QEMU 探针登记 1 页段、映射写读、解除后销毁。host 1372、lint、test-pci 两轮与默认 36 程序/72 轮通过。2026-12-05 DG-7-2 IRQ/DMA 契约：冻结 DRV-0 平台的独占线所有权、合并 pending 与风暴预算；无 IOMMU 的 DMA 缓冲须物理连续、按方向/epoch 独占登记，静默前不得释放，不宣称隔离；切片 2b–2e。纯设计。2026-12-05 DG-7-1c-d 设备窗口授权：`dev_ioport_create`/`dev_mmio_create`/`dev_irq_create` 要求执行体来自 boot 服务映像段（`USER_SEGMENT_ID_FIRST`）；INIT 与平台任务预置，`task_create` 按 code Segment 判定，fork/线程不继承、exec 清除；拒绝 EACCES 且无新 Capability/审计事件，管理器继续向驱动分派窗口 Capability。host 1371、lint、test-pci 两轮与默认 36 程序/72 轮通过；事件/回执逐字节不变。2026-12-05 DG-7-1c-b MMIO 映射：窗口能力→自身 vspace 页对齐映射（PCD/非执行）→16 条记录；映射存活时销毁 EAGAIN、fork/exec 拒绝、任务退出清除；QEMU 以 RAM 窗口读回 ELF magic 证机制，BAR 的 map/越界/重复/忙碌/解除成立，`virtio-rng` common `device_feature` 经 4 字节自然宽度读得 `0x3000_0000`（早先的 0 源于取到零帧缓冲 BAR 与逐字节读截断，已纠正）。host 1370、lint、test-pci 两轮与默认 72 轮通过。2026-12-05 DG-7-1c-a MMIO 窗口能力：设备范围显式化为 I/O/MMIO/IRQ 并把设备表移入 arena（State 13312→13128 B），`SYS_DEV_MMIO_CREATE=94` 铸 `{Derive,DevMMIOR,DevMMIOW,DevDestroy}` 并拒绝零长/未对齐/溢出；映射 95/96 未实现。host 1367、lint、test-pci 两轮与默认完整 36 程序/72 轮通过。2026-12-05 DG-7-1b-3 真实 BAR 登记：探针登记 pc-i440fx 6 条 firmware BAR，virtio 4 KiB MMIO BAR 整窗授权、越界拒绝、其他设备不继承；`test-pci` 两轮一致、host 1366、lint 通过；默认镜像/kernel 未变。2026-12-05 DG-7-1b-2 真实 QEMU PCI 枚举：端口 syscall 增加 1/4 字节宽度并校验整个访问区间（0 兼容旧调用），`PortPciConfig` 改用双字访问（QEMU 忽略地址端口的字节写）；BETA 探针在 pc-i440fx 枚举 bus 0 得 6 端点（含 `virtio-rng-pci` 1af4:1005），窄能力对数据端口 4 字节访问被拒（`deny=1`）；`test-pci` 两轮通过、host 1366、lint 与默认完整 36 程序/72 轮通过；默认镜像与事件不变。2026-12-04 DG-5-4b-3b G1 组模型：组 id 不复用、成员不可变、两阶段销毁与预检原子性；host 1348（+5）、lint 通过；未接内核。2026-12-04 DG-5-4b-3a G1 契约：组 id/不可变成员/组根与监督者销毁副本/原子预检与失败状态；G1 已选定，纯设计。2026-12-04 DG-5-2d-3e QUERY 扩展：探针查询 seq=1 得 COMPLETE 记录页、seq=2 得 NOT_FOUND；`test-async` cases=11×2、完整 QEMU 36/72 exit=0。2026-12-04 DG-5-4b/4c 监督/重启契约：内核启动的监督者、Store 段归监督者、G1/G2 终止选项与重启顺序；纯设计。2026-12-04 DG-5-2d-3e QUERY 探针：恢复会话空闲时查询 seq=1 回 COMPLETE 并取回记录页；test-async cases=11×2、host 1343（+1）、lint 通过；依赖活动会话。2026-12-04 DG-5-2d-2e 恢复去重探针：关闭/重连后同序号重发命中记录页，完成页 status 0 且 fd 相同；`test-async` 两轮 cases=11、host 1342、lint 通过；未覆盖重启。2026-12-04 DG-5-2d-2d opt-in 恢复数据面：`ASYNC_OPEN_RECOVERY` 会话经请求表执行，普通路径不变；host 1341、lint、QEMU 36/72 exit=0；无客户端发送该 tag。2026-12-04 DG-5-2d-2c 服务 WAL 句柄：长期持有日志、`ASYNC_CONFIRM` 校验/acknowledge、无 WAL 返回 ENOSYS；host 1341、lint、完整 QEMU 36/72 exit=0；默认客户端不发确认，批量未记录。2026-12-04 DG-7-1a PCI/BAR 解析：类型 0 端点、32/64 位 MMIO 与 I/O BAR 探测、对齐拒绝；host 1340（+4）、lint 通过；无硬件访问。2026-12-04 DG-5-2d-3d WAL 压实：跟踪记录重建、已回收丢弃、EffectPending 保留、小目标 Full 不影响源；host 1336（+3）、lint 通过；无原子切换/服务接线。2026-12-04 DG-5-2d-3c ACK 水位：按 cookie 回收已结算表项、未结算整体拒绝、旧序号 Retired；host 1333（+3）、lint 通过；未接协议/WAL 未压实。2026-12-04 DG-4-2b RedoxFS Disk/Prima Storage 适配见证：探针 6 项 host + 固定上游裸机核心检查通过；未接 Store/无持久化。2026-12-04 DG-5-2d-2b Store WAL 初始化：Store 段 6→26 页，WAL 位于 offset 24576（staging 占 4096..23680），启动格式化/重开，未记录请求；host 1330、lint、完整 QEMU 36/72 与 stage1 通过。2026-12-04 DG-5-2d-3b-1 attach/watermark：不发布重建、按 cookie 恢复序号水位并饱和；host 1330（+2）、lint 通过；OPEN 回复与客户端续发未接。2026-12-04 DG-5 重连身份：冻结身份仅含 Task cookie+序号、服务按 WAL 水位续接、禁止序号重置复用；纯设计。2026-12-04 DG-5-2d-2a WAL 段访问：冻结 offset 4096/20480 B 布局与“审计 unsafe 切片”方案及五条不变量；纯设计，未接线。2026-12-04 DG-5-2c-2 段头代次：重开后在 `Instance` 后更新段头并重算 CRC，段头 epoch 与当前实例一致；host 1328、lint 通过；未接线。2026-12-04 DG-5-2d-3a 客户端查询决策：Complete 返回、InProgress 有界等待、Unknown 仅幂等重试、已发送的 NotFound 放弃；host 1328（+3）、lint 通过；未接线。2026-12-04 DRV-0 平台冻结：QEMU 8.2.2/i440fx/qemu64/128M、virtio-blk/net/rng 插槽与队列、独立测试盘；q35+intel-iommu 候选待单独验证；纯设计。2026-12-04 DG-7-0 设备公共契约：冻结授权/所有权/MMIO/IRQ/DMA/队列/重置与回收义务；纯设计，平台待 DRV-0、无驱动实现。2026-12-04 DG-6-0 进程/线程/装载事务契约：冻结 profile 门、装载发布/回滚、TLS/TEB、退出/继承/APC 与共享 root 唯一修改者；纯设计，不改门禁。2026-12-04 DG-5-3a 对账首规则：单操作独占创建可判 Applied/NotApplied，其余 Unknown，不伪造完成页；host 1325（+3）、lint 通过；未接线。2026-12-04 DG-5-4a 监督者重启预算：默认 5 次/10 ms 起翻倍至 1000 ms/总期限 10 s，成功重置、epoch 耗尽 fail-closed；host 1322（+4）、lint 通过；未接线监督任务。2026-12-04 DG-5-2d-1 bulk v2 批恢复包装：批单位去重、Effect 先于执行、Result 失败不回复成功、旧实例 OPEN 为 StaleHandle；host 1318（+5）、lint 通过；未接线服务。2026-12-04 DG-5-2c 请求表重建与去重：`RequestLog` 重开重建、按 `ClientRequestId` 去重、`Unknown` 只从 EffectPending 进入、表满不半写；扫描补齐尾部校验失败丢弃。host 1313（+6）、lint 通过；未接线服务，DG-5 不关闭。2026-12-04 合并 `codex/dg3-remaining-quotas`：OFD 取 owner 局部句柄/全局 9/每 owner 8，并保留主分支内核能力空间聚合（每空间 8）；页表根计费合并初始根登记与真实回滚/guest `table_quota` 探针；审计单域 14336/用户 15360/内核 1024。host 1303、lint、完整 72 轮、普通 Linux 22 轮、代理、`test-sched`/`test-shootdown`（`table_quota=1`）2/4 vCPU 各两轮、gate-audit dispatch 双轮通过；详见[合并复核](docs/superpowers/reports/2026-12-04-codex-dg3-merge.md)。2026-12-04：DG-3 会话/OFD（每 owner 8、全局 9、局部句柄映射）、页表帧（128/域）、审计域预算与漏接整改；host 1289、lint、完整 72 轮、普通 Linux 22 轮、代理、SMP 调度/shootdown 2/4 vCPU 各两轮、审计 dispatch 双轮通过；CPU/设备计量、共享能力域聚合及 G7 仍缺，不勾选 7-A/7-C。2026-12-03：STAB-4f 按能力空间的共享 Segment 物理帧配额——`SegmentObject.owner_space` 在创建时快照（用户段归创建者 `task_domain`，平台/boot/exec 内核段归 0 并豁免），`MAX_SEGMENT_FRAMES_PER_SPACE=1536`，准入在 `create_segment_object` 取帧前，计数由段表现算、销毁即降。首版 256 使完整 72 轮 W7 `stage5_exec` 以 121 退出（同域 526+894 页压力被域限提前拒绝，预期全局 `ENOSPC` 变 `ENOENT`），改 1536 后 W7 两轮通过；完整 `36 programs, 72 runs`、test-linux、test-linux-proxy、test-sched/test-shootdown `-smp 2/4` 各两轮、host 1276、lint、docs 通过；7-C 未勾选，DG-3 审计/句柄/CPU 维度与组织级复核未做。2026-11-28：P5-3b-6 程序级 fork/exec 与后置丢唤醒——pre-exec fork 子进程并发 exec 数据页中的第二映像，父进程 exec 后核对换根、停放与 owner；随后完成 fork/exec 后双向唤醒（`forkexec_ok=2`、`post_ok=2`）；`test-sched` `-smp 2/4` 各两轮通过且同 vCPU 逐字节相同；exec 后二次 fork 触发用户取指缺页，未采用并登记；host 1257、lint、默认 72 轮与 entry/smp-ap/gs3 回归通过；Gate 端到端、服务管理器 held-launch 与 IPI/TLB 未做，7-B 未勾选。2026-11-28：P5-3b-5 Gate 创建路径放置与反向丢唤醒——`SYS_GATE_SPAWN_THREAD`/`SYS_GATE_FORK` 创建的子任务按客户 owner CPU 发布（host 单测规则），exec 后新映像增加 CPU1→CPU0 反向 4 轮跨核阻塞/唤醒（`reverse_ok=2`）；`test-sched` `-smp 2/4` 各两轮通过且同 vCPU 两轮逐字节相同；host 1257、lint、默认 72 轮与 entry/smp-ap/gs3 回归通过；Gate 端到端双核、服务管理器 held-launch、程序级 fork/exec 矩阵与 IPI/TLB 未做，7-B 未勾选。2026-11-28：P5-3b-4 held-launch 放置、双核 exec 与丢唤醒矩阵——`SYS_TASK_START` 的 held-launch、prepared fork、`SYS_THREAD_CREATE`/`SYS_CLONE` 接入创建时放置；双核同时 `SYS_EXEC_REPLACE` 换根后 4 轮跨核阻塞/唤醒；`test-sched` `-smp 2/4` 各两轮通过（`launch_ok=1`、其余新增四项等于活动CPU数，同vCPU两轮逐字节相同）；修复 `SYS_SEND` 直投判定使用锁外快照导致的真实丢唤醒（发送原语返回锁内判定）；host 1257、lint、默认 72 轮与 entry/smp-ap/gs3 探针回归通过；Gate 内部创建路径、服务管理器 held-launch、程序级 fork/exec 矩阵与 IPI/TLB 未做，7-B 未勾选。2026-11-28：P5-3b-3 每 CPU 可运行队列与真实双核负载——每 CPU 队列/owner/单运行者守卫，AP 进入真实调度循环运行真实 Task，双核同时驻留屏障、跨核`SEND`/`RECV`阻塞唤醒、真实`SYS_FORK`（子随父CPU）与用户#PF内嵌套CPL0 #PF在`test-sched` `-smp 2/4`各两轮通过（十项计数等于活动CPU数、同vCPU两轮逐字节相同；本命令用MTTCG）；顺带修复`ICR_INIT`广播简写会重置已上线AP的缺陷；held-launch放置、exec并发与丢唤醒矩阵未做，7-B未勾选。2026-11-27：GS-3 每 CPU GS 区——`CpuLocal` 含索引/APIC ID/当前 Task，`gs3-probe` 下 `current_index()` 经 `%gs:0` 读取，AP 入口安装本区并记录索引、GS 基址、`%gs`/CPUID APIC ID；`test-gs3` 在 `-smp 2/4` 各两轮通过（`index_ok/base_ok/apic_ok/cpuid_ok` 均等于 vCPU 数），host 1254、lint、默认 72 轮通过，GS-1/GS-2 与 P5-2 探针复跑通过；普通镜像不安装 GS 区、AP 仍 parked，7-B 未勾选。2026-11-27：P5-3a 每 CPU GDT/TSS/共享 IDT——GDT/TSS 改为每 CPU 槽，AP 入口装载本槽并从自身 GDTR/TR 读回描述符基址，BSP 校验 BSP+AP 基址互异；专用 `test-smp-ap` 在 `-smp 2/4` 各两轮通过（`percpu=1/3;tss=distinct`）并复用既有启动校验器；host 1248、lint、默认 72 轮通过；AP 仍 `hlt` 且 IF=0，无调度/IPI/TLB，P5-3 整体未完成、7-B 未勾选。2026-11-27：P5-2 AP 启动原型——`prima-ostd::smp` 实模式→长模式跳板与 `kernel::smp` INIT-SIPI-SIPI，专用 `test-smp-ap` 在 `-smp 2/4` 各两轮通过（`aps=1/3;online=2/4`），剔除 SMP 行后两种 vCPU 数输出逐字节相同并复用既有启动校验器；host 1247、lint、默认 72 轮通过；AP 仅 `hlt` 停放，无调度/IPI/TLB/每 CPU TSS，7-B 未勾选。2026-11-27：P5-1 ACPI/MADT 解析与只读探测——RSDP v0/v2、RSDT/XSDT、MADT 纯解析加 `smp_probe`（物理直映射读表、CPUID 与 LAPIC 自识别），专用 `test-smp` 在 `-smp 2/4` 各两轮通过并复用既有启动校验器，剔除 SMP 行后两种 vCPU 数输出逐字节相同；host 1245、lint、默认 72 轮通过；**AP 未启动**（`online=1`），7-B 未勾选、P5 未签署、P6 未开始。2026-11-27：P5-0 SMP 状态所有权设计——按 D15 把每 CPU/任务级/全局共享/只读状态分类，给出 AP 启动与 IPI/TLB 分期、锁顺序与六项待决；把调度当前任务从全局静态迁到 `cpu::local`（BSP 初值与 `init()` 不变），越界 CPU 索引拒绝；host 1236、lint、完整 BIOS 36 组 72 轮通过；未启动 AP、未做 `-smp 2/4`，7-B 未勾选，P6 未开始。2026-11-27：WIN-M3 部分交付——导出目标区分函数/转发器，新增按序号查找与 `ModuleSet` 多模块解析（大小写/`.dll` 后缀归一、转发限深 8）；新增 TEB/PEB 冻结子集与静态 TLS 模板宿主模型；ring3 原型改为三 DLL 导入，`winpe-fwd.dll!Fwd` 经转发链落到 `winpe-stub.dll!Stub`，结果 42 只能由三条导入共同取得；专用 QEMU 两轮逐字节通过、host 1234、lint 通过；kernel 无用户 GS，动态 TLS/运行期 TEB/PEB、API-set 清单、`DllMain`、堆/错误与参考差分未覆盖，WIN-M3 未通过。2026-11-27：WIN-M2 补片——真实 `winpe-stub.dll` 导出表解析替换手写导入桩，EXE IAT 绑定真实导出地址并按首选基址 R+X 映射 DLL；新增发布失败负例（held Task 已建立 R+X 代码映射后强制映射失败，销毁 Task、解除暂存映射并验证 VA 已释放，再用同一 VA 成功装载两个子任务）；专用 QEMU 两轮各两次装载、连续 8 轮通过、日志逐字节相同，host 1223、lint 通过；首次含负例运行出现一次未复现的 `task_create_held` 失败并已登记；无 Windows 参考差分、导入闭包/分节权限/TEB/TLS 未覆盖，WIN-M2 未通过。2026-11-26：P4-1 Gate递送/恢复分段确认——把queue-deliver(约48%)与deliver-reply(约29%)映射到两次任务切换、FXSAVE/FXRSTOR 512B、CR3与iretq，确认现有5阶段不足以细分；候选排序先补细分探针，再评估FPU惰性、绑定索引与gate_copy scratch；未改代码、候选未实现。2026-11-26：P4-0 Gate/IPC分段测量基线——I1(64)与N1(128)各两轮、G5(128)两轮5阶段；本机G5的queue-deliver约占内核时间48%、deliver-reply约29%；记录宿主争用与TCG限制、静态候选，未改代码、未设门限；P3仍待组织级复核、7-A未勾选。2026-11-25：P3-4 收口材料——P3-0…P3-3交付清单、汇总命令（host 1181、musl 7、lint、V1–V4、W4–W9、test-async、代理矩阵、完整36组72轮）、失败历史、未覆盖项与复核问题整理为[证据包](docs/superpowers/reports/2026-11-25-p3-closeout.md)；P3未签署、组织级复核未做、7-A未勾选。2026-11-25：P3-3 v2 正反例矩阵——新增V5验收镜像与`test-async`，两轮10个case覆盖合并完成、满窗EAGAIN、重放、回退/保留位重置、取消前ECANCELED、两会话公平与单侧退出后继续；host 1181、musl 7、lint与完整36组72轮BIOS通过；P3-4收口待做、7-A未勾选。2026-11-25：P3-2 C控制面锁拆分——open/close/dup/fcntl/stat/路径与目录变更/termios/socket 改为短表锁本地段加锁外IPC，在途引用扩展到目录与socket，fork不再持表锁，子进程与exec清零继承计数；workspace 1181、musl 7、lint、V1–V4、W4–W9、代理矩阵与完整36组72轮BIOS通过；工作项3完整，P3-2可进入P3-3矩阵取证，7-A未勾选。2026-11-24：P3-2 C数据面v2——musl/C的read/write/pread/pwrite切到直连5页异步会话；修复fork前只关v1页导致v2会话与映射被子进程继承的W6/W7b反例，以及per-op失败未推进生产者序号的V4悬挂；workspace 1181、musl 7、lint、test-process W4–W9、test-vfs V1–V4与完整36组72轮BIOS通过；随后数据面锁拆分（短表锁快照+在途计数+延迟CLOSE，控制面锁仍在）与独立复核整改落盘，P3-2仍未关闭。2026-11-18：LibOS P2b-6收口——P2b-0…P2b-5证据汇总、`Direct`留用裁决，完整36组72轮BIOS套件通过；P2未签署（组织级复核待做），P3–P6未开始。2026-11-18：P2b-5代理正反例矩阵——两次QEMU启动覆盖Linux私有读/代理fork/共享授权/fork限额与原生策略视图七条负例，修正受管fork能力绑定与代理页槽位复用；workspace 1170、lint、`test-linux-proxy`与既有Linux差分22轮通过。P2待P2b-6收口。2026-11-18：P2b-4镜像/会话接线——管理器签发文件与代理会话，Linux personality经真实Remote读Store、原生应用读`/README`；workspace 1169 passed、lint、`test-linux-proxy`与既有Linux差分22轮（含M4-fork）通过；其后由P2b-5补齐代理fork、共享授权与正反例矩阵。2026-11-17 P2b-3 fork/exec/exit生命周期（workspace 1169）、P2b-2前端切换（1166）与P2b-0/P2b-1 Store批量ops（1158）落地。2026-11-16 P2a代理会话与受限根视图；host 1152（1145既有+7新增）、lint、musl 7、既有36组72轮BIOS通过。此前73056ba干净远端九组/97份归档与Cargo材料记录保留 | [P2b-6收口](docs/superpowers/reports/2026-11-18-p2b-closeout.md)、[P2b-5报告](docs/superpowers/reports/2026-11-18-p2b-proxy-matrix.md)、[P2b-4报告](docs/superpowers/reports/2026-11-18-p2b-proxy-wiring.md)、[P2b-3报告](docs/superpowers/reports/2026-11-17-p2b-fork-exit.md)、[P2b-2报告](docs/superpowers/reports/2026-11-17-p2b-linux-frontend.md)、[P2b-0/P2b-1报告](docs/superpowers/reports/2026-11-17-p2b-store-batch-ops.md)、[P2a报告](docs/superpowers/reports/2026-11-16-stage7-proxy-session.md)；[Cargo输入材料](docs/superpowers/reports/2026-11-08-stage7-cargo-materials.md)、[证据包](docs/superpowers/reports/2026-11-08-stage7-evidence-package.md)；不构成双personality或完整发布验收 |
 | 阶段 6 | **已满足退出条件并完成出口签署（2026-12-18，SPEC-153）**；有界Linux profile v1与D12八成员运行冻结 | [出口签署](docs/superpowers/reports/2026-12-18-stage6-exit-signoff.md)、[统一验收](docs/superpowers/reports/2026-11-02-stage6-process-and-differential.md)、[实现复核/整改](docs/superpowers/reports/2026-11-06-stage6-implementation-review.md)；项目所有者签署（非外部第三方认证），范围限有界profile v1；阶段7由下行启动记录另行授权且九轨未勾选 |
-| 当前阶段 7 | **进行中（2026-11-06，作者指令启动）**；7-0 工程/单核基线材料、P2/P3 共同服务数据通路、受控每 CPU 调度/TLB/根退休矩阵、核心资源配额及 DG-5 恢复会话已有范围化实现与证据。各片不构成完整多核、恢复、驱动或阶段签署；近期整改与未覆盖项见下方证据索引及[阶段 7 子轨表](#阶段-7--扩展与硬化)，九轨退出均未勾选 | [2026-10-31 范围裁决](docs/superpowers/specs/2026-10-31-stage7-scope-decisions.md)承接[D16](docs/superpowers/specs/2026-10-28-stage6-7-release-decisions.md)；Linux + Prima 原生/POSIX、双路径动态链接、x86_64 2/4 vCPU、核心及I/O配额、完整撤销、受限透明恢复与设备持久化；AArch64仅单核机制验证；QEMU正式验收。[启动报告](docs/superpowers/reports/2026-11-06-stage7-start.md)、[执行计划](docs/superpowers/plans/2026-11-06-stage7-execution.md)；D14人格桩不等于7-A退出，D15状态分区要求保留  [S7-B.1 设计](docs/superpowers/specs/2026-11-27-stage7-smp-state-partition.md)；[本轮实现审查](docs/superpowers/reports/2026-12-04-stage7-implementation-review.md) |
+| 当前阶段 7 | **进行中**（2026-11-06 启动）。[九轨退出条件](#九轨退出条件)均未勾选。 | [范围裁决](docs/superpowers/specs/2026-10-31-stage7-scope-decisions.md) · [阶段 7 证据](#阶段-7-重点证据) · [已知问题](#已知问题与当前阻塞) |
 | TCB/容量 | 以对应版本测量为准 | 当前值运行 `cargo xtask tcb`；内核零 unsafe 规则不变 |
 
 ## 证据索引
+
+### 阶段 7 重点证据
+
+| 问题 | 先读 | 需要保留的限制 |
+|---|---|---|
+| 双人格隔离与启动稳定性 | [7-A 隔离](docs/superpowers/reports/2026-12-19-7a-dual-personality-isolation-whitelist.md) · [路由诊断](docs/superpowers/reports/2026-12-20-fuchsia-routes-smp.md) | 耗尽镜像的实际路径与规格有差异。E6 单项重跑不能解释整套超时。 |
+| 多核与映射 | [7-B 运行与压力测试](docs/superpowers/reports/2026-12-20-stage7-7b-smp-runtime.md) | 2/4 vCPU 结果限受测配置，不推出运行中迁移或性能门槛。 |
+| 配额与撤销 | [7-C 计量](docs/superpowers/reports/2026-12-20-7c-quota-completion.md) · [7-D 失效与回收](docs/superpowers/reports/2026-12-20-7d-revocation-completion.md) | 区分 host、来宾和模型覆盖，DMA 停止与域级 IOMMU 隔离分别验收。 |
+| 存储与恢复 | [块持久化](docs/superpowers/reports/2026-12-06-redoxfs-block-persistence.md) · [7-G 就绪评估](docs/superpowers/reports/2026-12-18-stage7-g-exit-readiness.md) | 服务重启、跨启动持久化与掉电恢复分别取证。 |
+
+[分批验证记录](#分批验证记录) · [阶段 7 早期工作记录](#阶段-7-早期工作记录) · [全部报告](docs/superpowers/reports/README.md)
+
+### 验证与整改明细
 
 2026-12-20 [7-B 多核运行与压测](docs/superpowers/reports/2026-12-20-stage7-7b-smp-runtime.md)：
 2/4 vCPU 启动、并行 fork/exec、跨核唤醒和 TLB 确认已有 QEMU 记录。
@@ -1418,6 +1434,85 @@ POSIX std后继（2026-10-27）见[工作契约](docs/superpowers/specs/2026-10-
 
 阶段 1～5 后继复核见[2026-10-31 整改报告](docs/superpowers/reports/2026-10-31-stage1-5-regression-remediation.md)：VFS 空文件内容别名、musl 检查假 PASS 与干净工作树聚焦验收修复；验证结果与限制以报告为准，阶段签署范围不变。
 
+### 分批验证记录
+
+以下按原验证日期保留范围、失败和后继。日期对应当次输入，早期的“未做”或“待验收”只描述当时版本。更新当前结论请使用上方证据索引与各阶段退出表。
+
+#### 2026-12 验证批次
+
+- 2026-12-06 [RedoxFS 默认替换](docs/superpowers/reports/2026-12-06-redoxfs-default-replacement.md)：Store/Linux Local 与共享数据面采用 0.9.1，PVFS 删除；host 1482/0/1、lint、完整 72 轮、Linux 11×2 与异步/恢复 13×2 通过；代理同干净基线超时、FS-R3 在该报告时点仍未完成（真实盘后继见上行）。
+- 2026-12-05 DRV-3b virtio-blk 写/flush/越界：同一独立调用内以两个可读数据描述符写扇区 1/2（`used.len=1`）、`T_FLUSH` 完成、双可写描述符读回 1024 B 与状态（`used.len=1025`）并逐字节核对驱动程序模式，容量之上扇区由设备返回 IOERR（`BLK|write=1;len=1`、`flush=1;len=1`、`reread=1;len=1025`、`bound=1;bst=1`）；只读设备与故障注入未做。
+- 2026-12-05 DRV-3a virtio-blk 只读：独立 QEMU 调用（`virtio-blk-pci,disable-legacy=on,queue-size=128`，1af4:1042，16 MiB 已知模式盘、cache=none）内枚举、映射窗口、协商 VERSION_1、建立队列与 DMA，以只读头+512 B 数据+1 B 状态三描述符链读扇区 0/9，`used.len=513`、状态 0、逐字节模式核对成立（`BLK|queue=128`、`cap=32768`、`read=1;len=513;st=0`）；默认镜像与 test-pci 不变；host 1381、lint、feature clippy、test-blk 两轮、test-pci 两轮与默认 36 程序/72 轮通过；写/flush、边界、故障与块服务未做。
+- 2026-12-05 DG-7-3c 混合方向链：`submit_chain_mixed` 区分设备只读/可写描述符，完成容量只累加可写段；QEMU `virtio-rng` 只读头+可写尾链完成 `len=8`（`PCI|mix=1;mlen=8`），既有 chain/vq/rst 行不变；host 1381、lint、test-pci 两轮与默认 36 程序/72 轮通过。
+- 2026-12-05 DG-7-3b virtio 描述符链：`VirtQueue` 支持 `NEXT` 链（按 `% size` 连续分配/环回、仅头完成、整链容量校验、一次释放整链），背压为从游标起的连续空闲数；QEMU `virtio-rng` 双描述符链完成 `len=16`（`PCI|chain=1;clen=16`），既有 vq/rst 行不变；host 1380、lint、test-pci 两轮与默认 36 程序/72 轮通过。
+- 2026-12-05 DG-7-5a 设备拆除与重绑：修复异常源表把高水位计数兼作 id 分配器的缺陷（销毁只留空槽，累计 4 次创建后 IRQ 线永久不可再建），改为单调 `next_id` + 空槽复用；探针见证窗口/IRQ/DMA 释放后同资源可重新授权、旧句柄 `DeadDevice`、DMA 代次递增（`PCI|rbind=1;stale=1;irqrb=1;depoch=1`）；host 1378、lint、test-pci 两轮与默认 36 程序/72 轮通过；真实驱动崩溃与在途 DMA 未验证。
+- 2026-12-05 DG-7-4a virtio 复位与旧完成拒绝：`VirtQueue` 增加 reset（清空在途/清零 idx/代次递增）与 reprogram；设备复位→重协商 VERSION_1→DRIVER_OK 后注入旧代次完成被 EINVAL 拒绝，清零后新请求完成（`PCI|rst=1;rbad=1;reok=1`）。host 1376、lint、test-pci 两轮与默认 36 程序/72 轮通过。
+- 2026-12-05 DG-7-3a virtio 队列校验与背压：`VirtQueue`（队列 0、单描述符、≤64 槽）校验 used id/len 与槽位复用，发布 release fence、完成 acquire fence；QEMU 填满 8/8 后第 9 个请求 EAGAIN，10 次完成零非法。host 1375、lint、test-pci 两轮与默认 36 程序/72 轮通过。
+- 2026-12-05 DG-7-2d IRQ 风暴预算：每线 1 个 PIT tick 内最多 256 次投递（约 25.6 kHz），超限保持屏蔽、丢弃唤醒并锁存 storm；`SYS_DEV_IRQ_STATUS=99` 返回投递/丢弃/storm，解除掩码清除锁存并记 `IrqStorm` 审计。host 1373、lint、test-pci 两轮与默认 36 程序/72 轮通过；真实风暴注入未做。
+- 2026-12-05 DG-7-2c virtio-rng 队列见证：BETA 探针经 MMIO 窗口与 DMA 登记接受 `VIRTIO_F_VERSION_1`、编程队列 0（size 8）、notify 并轮询 used，取回 16 字节随机量（`PCI|rng=1;rq=8;rlen=16;rok=1`）；完成后复位设备并按顺序解除 DMA/MMIO。host 1372、lint、test-pci 两轮与默认 36 程序/72 轮通过。
+- 2026-12-05 DG-7-2b DMA 缓冲登记：`SYS_DEV_DMA_REGISTER/UNREGISTER`（97/98）把已存在的物理连续 Segment 区段登记为 DMA 缓冲，方向/epoch 固定，重复 EAGAIN、登记存活时销毁忙碌、非 boot 任务 EACCES、任务退出清理；无 IOMMU 不宣称隔离。QEMU 探针登记 1 页段、映射写读、解除后销毁。host 1372、lint、test-pci 两轮与默认 36 程序/72 轮通过。
+- 2026-12-05 DG-7-2 IRQ/DMA 契约：冻结 DRV-0 平台的独占线所有权、合并 pending 与风暴预算；无 IOMMU 的 DMA 缓冲须物理连续、按方向/epoch 独占登记，静默前不得释放，不宣称隔离；切片 2b–2e。纯设计。
+- 2026-12-05 DG-7-1c-d 设备窗口授权：`dev_ioport_create`/`dev_mmio_create`/`dev_irq_create` 要求执行体来自 boot 服务映像段（`USER_SEGMENT_ID_FIRST`）；INIT 与平台任务预置，`task_create` 按 code Segment 判定，fork/线程不继承、exec 清除；拒绝 EACCES 且无新 Capability/审计事件，管理器继续向驱动分派窗口 Capability。host 1371、lint、test-pci 两轮与默认 36 程序/72 轮通过；事件/回执逐字节不变。
+- 2026-12-05 DG-7-1c-b MMIO 映射：窗口能力→自身 vspace 页对齐映射（PCD/非执行）→16 条记录；映射存活时销毁 EAGAIN、fork/exec 拒绝、任务退出清除；QEMU 以 RAM 窗口读回 ELF magic 证机制，BAR 的 map/越界/重复/忙碌/解除成立，`virtio-rng` common `device_feature` 经 4 字节自然宽度读得 `0x3000_0000`（早先的 0 源于取到零帧缓冲 BAR 与逐字节读截断，已纠正）。host 1370、lint、test-pci 两轮与默认 72 轮通过。
+- 2026-12-05 DG-7-1c-a MMIO 窗口能力：设备范围显式化为 I/O/MMIO/IRQ 并把设备表移入 arena（State 13312→13128 B），`SYS_DEV_MMIO_CREATE=94` 铸 `{Derive,DevMMIOR,DevMMIOW,DevDestroy}` 并拒绝零长/未对齐/溢出；映射 95/96 未实现。host 1367、lint、test-pci 两轮与默认完整 36 程序/72 轮通过。
+- 2026-12-05 DG-7-1b-3 真实 BAR 登记：探针登记 pc-i440fx 6 条 firmware BAR，virtio 4 KiB MMIO BAR 整窗授权、越界拒绝、其他设备不继承；`test-pci` 两轮一致、host 1366、lint 通过；默认镜像/kernel 未变。
+- 2026-12-05 DG-7-1b-2 真实 QEMU PCI 枚举：端口 syscall 增加 1/4 字节宽度并校验整个访问区间（0 兼容旧调用），`PortPciConfig` 改用双字访问（QEMU 忽略地址端口的字节写）；BETA 探针在 pc-i440fx 枚举 bus 0 得 6 端点（含 `virtio-rng-pci` 1af4:1005），窄能力对数据端口 4 字节访问被拒（`deny=1`）；`test-pci` 两轮通过、host 1366、lint 与默认完整 36 程序/72 轮通过；默认镜像与事件不变。
+- 2026-12-04 DG-5-4b-3b G1 组模型：组 id 不复用、成员不可变、两阶段销毁与预检原子性；host 1348（+5）、lint 通过；未接内核。
+- 2026-12-04 DG-5-4b-3a G1 契约：组 id/不可变成员/组根与监督者销毁副本/原子预检与失败状态；G1 已选定，纯设计。
+- 2026-12-04 DG-5-2d-3e QUERY 扩展：探针查询 seq=1 得 COMPLETE 记录页、seq=2 得 NOT_FOUND；`test-async` cases=11×2、完整 QEMU 36/72 exit=0。
+- 2026-12-04 DG-5-4b/4c 监督/重启契约：内核启动的监督者、Store 段归监督者、G1/G2 终止选项与重启顺序；纯设计。
+- 2026-12-04 DG-5-2d-3e QUERY 探针：恢复会话空闲时查询 seq=1 回 COMPLETE 并取回记录页；test-async cases=11×2、host 1343（+1）、lint 通过；依赖活动会话。
+- 2026-12-04 DG-5-2d-2e 恢复去重探针：关闭/重连后同序号重发命中记录页，完成页 status 0 且 fd 相同；`test-async` 两轮 cases=11、host 1342、lint 通过；未覆盖重启。
+- 2026-12-04 DG-5-2d-2d opt-in 恢复数据面：`ASYNC_OPEN_RECOVERY` 会话经请求表执行，普通路径不变；host 1341、lint、QEMU 36/72 exit=0；无客户端发送该 tag。
+- 2026-12-04 DG-5-2d-2c 服务 WAL 句柄：长期持有日志、`ASYNC_CONFIRM` 校验/acknowledge、无 WAL 返回 ENOSYS；host 1341、lint、完整 QEMU 36/72 exit=0；默认客户端不发确认，批量未记录。
+- 2026-12-04 DG-7-1a PCI/BAR 解析：类型 0 端点、32/64 位 MMIO 与 I/O BAR 探测、对齐拒绝；host 1340（+4）、lint 通过；无硬件访问。
+- 2026-12-04 DG-5-2d-3d WAL 压实：跟踪记录重建、已回收丢弃、EffectPending 保留、小目标 Full 不影响源；host 1336（+3）、lint 通过；无原子切换/服务接线。
+- 2026-12-04 DG-5-2d-3c ACK 水位：按 cookie 回收已结算表项、未结算整体拒绝、旧序号 Retired；host 1333（+3）、lint 通过；未接协议/WAL 未压实。
+- 2026-12-04 DG-4-2b RedoxFS Disk/Prima Storage 适配见证：探针 6 项 host + 固定上游裸机核心检查通过；未接 Store/无持久化。
+- 2026-12-04 DG-5-2d-2b Store WAL 初始化：Store 段 6→26 页，WAL 位于 offset 24576（staging 占 4096..23680），启动格式化/重开，未记录请求；host 1330、lint、完整 QEMU 36/72 与 stage1 通过。
+- 2026-12-04 DG-5-2d-3b-1 attach/watermark：不发布重建、按 cookie 恢复序号水位并饱和；host 1330（+2）、lint 通过；OPEN 回复与客户端续发未接。
+- 2026-12-04 DG-5 重连身份：冻结身份仅含 Task cookie+序号、服务按 WAL 水位续接、禁止序号重置复用；纯设计。
+- 2026-12-04 DG-5-2d-2a WAL 段访问：冻结 offset 4096/20480 B 布局与“审计 unsafe 切片”方案及五条不变量；纯设计，未接线。
+- 2026-12-04 DG-5-2c-2 段头代次：重开后在 `Instance` 后更新段头并重算 CRC，段头 epoch 与当前实例一致；host 1328、lint 通过；未接线。
+- 2026-12-04 DG-5-2d-3a 客户端查询决策：Complete 返回、InProgress 有界等待、Unknown 仅幂等重试、已发送的 NotFound 放弃；host 1328（+3）、lint 通过；未接线。
+- 2026-12-04 DRV-0 平台冻结：QEMU 8.2.2/i440fx/qemu64/128M、virtio-blk/net/rng 插槽与队列、独立测试盘；q35+intel-iommu 候选待单独验证；纯设计。
+- 2026-12-04 DG-7-0 设备公共契约：冻结授权/所有权/MMIO/IRQ/DMA/队列/重置与回收义务；纯设计，平台待 DRV-0、无驱动实现。
+- 2026-12-04 DG-6-0 进程/线程/装载事务契约：冻结 profile 门、装载发布/回滚、TLS/TEB、退出/继承/APC 与共享 root 唯一修改者；纯设计，不改门禁。
+- 2026-12-04 DG-5-3a 对账首规则：单操作独占创建可判 Applied/NotApplied，其余 Unknown，不伪造完成页；host 1325（+3）、lint 通过；未接线。
+- 2026-12-04 DG-5-4a 监督者重启预算：默认 5 次/10 ms 起翻倍至 1000 ms/总期限 10 s，成功重置、epoch 耗尽 fail-closed；host 1322（+4）、lint 通过；未接线监督任务。
+- 2026-12-04 DG-5-2d-1 bulk v2 批恢复包装：批单位去重、Effect 先于执行、Result 失败不回复成功、旧实例 OPEN 为 StaleHandle；host 1318（+5）、lint 通过；未接线服务。
+- 2026-12-04 DG-5-2c 请求表重建与去重：`RequestLog` 重开重建、按 `ClientRequestId` 去重、`Unknown` 只从 EffectPending 进入、表满不半写；扫描补齐尾部校验失败丢弃。host 1313（+6）、lint 通过；未接线服务，DG-5 不关闭。
+- 2026-12-04 合并 `codex/dg3-remaining-quotas`：OFD 取 owner 局部句柄/全局 9/每 owner 8，并保留主分支内核能力空间聚合（每空间 8）；页表根计费合并初始根登记与真实回滚/guest `table_quota` 探针；审计单域 14336/用户 15360/内核 1024。host 1303、lint、完整 72 轮、普通 Linux 22 轮、代理、`test-sched`/`test-shootdown`（`table_quota=1`）2/4 vCPU 各两轮、gate-audit dispatch 双轮通过；详见[合并复核](docs/superpowers/reports/2026-12-04-codex-dg3-merge.md)。
+- 2026-12-04：DG-3 会话/OFD（每 owner 8、全局 9、局部句柄映射）、页表帧（128/域）、审计域预算与漏接整改；host 1289、lint、完整 72 轮、普通 Linux 22 轮、代理、SMP 调度/shootdown 2/4 vCPU 各两轮、审计 dispatch 双轮通过；CPU/设备计量、共享能力域聚合及 G7 仍缺，不勾选 7-A/7-C。
+- 2026-12-03：STAB-4f 按能力空间的共享 Segment 物理帧配额——`SegmentObject.owner_space` 在创建时快照（用户段归创建者 `task_domain`，平台/boot/exec 内核段归 0 并豁免），`MAX_SEGMENT_FRAMES_PER_SPACE=1536`，准入在 `create_segment_object` 取帧前，计数由段表现算、销毁即降。首版 256 使完整 72 轮 W7 `stage5_exec` 以 121 退出（同域 526+894 页压力被域限提前拒绝，预期全局 `ENOSPC` 变 `ENOENT`），改 1536 后 W7 两轮通过；完整 `36 programs, 72 runs`、test-linux、test-linux-proxy、test-sched/test-shootdown `-smp 2/4` 各两轮、host 1276、lint、docs 通过；7-C 未勾选，DG-3 审计/句柄/CPU 维度与组织级复核未做。
+
+#### 2026-11 验证批次
+
+- 2026-11-28：P5-3b-6 程序级 fork/exec 与后置丢唤醒——pre-exec fork 子进程并发 exec 数据页中的第二映像，父进程 exec 后核对换根、停放与 owner；随后完成 fork/exec 后双向唤醒（`forkexec_ok=2`、`post_ok=2`）；`test-sched` `-smp 2/4` 各两轮通过且同 vCPU 逐字节相同；exec 后二次 fork 触发用户取指缺页，未采用并登记；host 1257、lint、默认 72 轮与 entry/smp-ap/gs3 回归通过；Gate 端到端、服务管理器 held-launch 与 IPI/TLB 未做，7-B 未勾选。
+- 2026-11-28：P5-3b-5 Gate 创建路径放置与反向丢唤醒——`SYS_GATE_SPAWN_THREAD`/`SYS_GATE_FORK` 创建的子任务按客户 owner CPU 发布（host 单测规则），exec 后新映像增加 CPU1→CPU0 反向 4 轮跨核阻塞/唤醒（`reverse_ok=2`）；`test-sched` `-smp 2/4` 各两轮通过且同 vCPU 两轮逐字节相同；host 1257、lint、默认 72 轮与 entry/smp-ap/gs3 回归通过；Gate 端到端双核、服务管理器 held-launch、程序级 fork/exec 矩阵与 IPI/TLB 未做，7-B 未勾选。
+- 2026-11-28：P5-3b-4 held-launch 放置、双核 exec 与丢唤醒矩阵——`SYS_TASK_START` 的 held-launch、prepared fork、`SYS_THREAD_CREATE`/`SYS_CLONE` 接入创建时放置；双核同时 `SYS_EXEC_REPLACE` 换根后 4 轮跨核阻塞/唤醒；`test-sched` `-smp 2/4` 各两轮通过（`launch_ok=1`、其余新增四项等于活动CPU数，同vCPU两轮逐字节相同）；修复 `SYS_SEND` 直投判定使用锁外快照导致的真实丢唤醒（发送原语返回锁内判定）；host 1257、lint、默认 72 轮与 entry/smp-ap/gs3 探针回归通过；Gate 内部创建路径、服务管理器 held-launch、程序级 fork/exec 矩阵与 IPI/TLB 未做，7-B 未勾选。
+- 2026-11-28：P5-3b-3 每 CPU 可运行队列与真实双核负载——每 CPU 队列/owner/单运行者守卫，AP 进入真实调度循环运行真实 Task，双核同时驻留屏障、跨核`SEND`/`RECV`阻塞唤醒、真实`SYS_FORK`（子随父CPU）与用户#PF内嵌套CPL0 #PF在`test-sched` `-smp 2/4`各两轮通过（十项计数等于活动CPU数、同vCPU两轮逐字节相同；本命令用MTTCG）；顺带修复`ICR_INIT`广播简写会重置已上线AP的缺陷；held-launch放置、exec并发与丢唤醒矩阵未做，7-B未勾选。
+- 2026-11-27：GS-3 每 CPU GS 区——`CpuLocal` 含索引/APIC ID/当前 Task，`gs3-probe` 下 `current_index()` 经 `%gs:0` 读取，AP 入口安装本区并记录索引、GS 基址、`%gs`/CPUID APIC ID；`test-gs3` 在 `-smp 2/4` 各两轮通过（`index_ok/base_ok/apic_ok/cpuid_ok` 均等于 vCPU 数），host 1254、lint、默认 72 轮通过，GS-1/GS-2 与 P5-2 探针复跑通过；普通镜像不安装 GS 区、AP 仍 parked，7-B 未勾选。
+- 2026-11-27：P5-3a 每 CPU GDT/TSS/共享 IDT——GDT/TSS 改为每 CPU 槽，AP 入口装载本槽并从自身 GDTR/TR 读回描述符基址，BSP 校验 BSP+AP 基址互异；专用 `test-smp-ap` 在 `-smp 2/4` 各两轮通过（`percpu=1/3;tss=distinct`）并复用既有启动校验器；host 1248、lint、默认 72 轮通过；AP 仍 `hlt` 且 IF=0，无调度/IPI/TLB，P5-3 整体未完成、7-B 未勾选。
+- 2026-11-27：P5-2 AP 启动原型——`prima-ostd::smp` 实模式→长模式跳板与 `kernel::smp` INIT-SIPI-SIPI，专用 `test-smp-ap` 在 `-smp 2/4` 各两轮通过（`aps=1/3;online=2/4`），剔除 SMP 行后两种 vCPU 数输出逐字节相同并复用既有启动校验器；host 1247、lint、默认 72 轮通过；AP 仅 `hlt` 停放，无调度/IPI/TLB/每 CPU TSS，7-B 未勾选。
+- 2026-11-27：P5-1 ACPI/MADT 解析与只读探测——RSDP v0/v2、RSDT/XSDT、MADT 纯解析加 `smp_probe`（物理直映射读表、CPUID 与 LAPIC 自识别），专用 `test-smp` 在 `-smp 2/4` 各两轮通过并复用既有启动校验器，剔除 SMP 行后两种 vCPU 数输出逐字节相同；host 1245、lint、默认 72 轮通过；**AP 未启动**（`online=1`），7-B 未勾选、P5 未签署、P6 未开始。
+- 2026-11-27：P5-0 SMP 状态所有权设计——按 D15 把每 CPU/任务级/全局共享/只读状态分类，给出 AP 启动与 IPI/TLB 分期、锁顺序与六项待决；把调度当前任务从全局静态迁到 `cpu::local`（BSP 初值与 `init()` 不变），越界 CPU 索引拒绝；host 1236、lint、完整 BIOS 36 组 72 轮通过；未启动 AP、未做 `-smp 2/4`，7-B 未勾选，P6 未开始。
+- 2026-11-27：WIN-M3 部分交付——导出目标区分函数/转发器，新增按序号查找与 `ModuleSet` 多模块解析（大小写/`.dll` 后缀归一、转发限深 8）；新增 TEB/PEB 冻结子集与静态 TLS 模板宿主模型；ring3 原型改为三 DLL 导入，`winpe-fwd.dll!Fwd` 经转发链落到 `winpe-stub.dll!Stub`，结果 42 只能由三条导入共同取得；专用 QEMU 两轮逐字节通过、host 1234、lint 通过；kernel 无用户 GS，动态 TLS/运行期 TEB/PEB、API-set 清单、`DllMain`、堆/错误与参考差分未覆盖，WIN-M3 未通过。
+- 2026-11-27：WIN-M2 补片——真实 `winpe-stub.dll` 导出表解析替换手写导入桩，EXE IAT 绑定真实导出地址并按首选基址 R+X 映射 DLL；新增发布失败负例（held Task 已建立 R+X 代码映射后强制映射失败，销毁 Task、解除暂存映射并验证 VA 已释放，再用同一 VA 成功装载两个子任务）；专用 QEMU 两轮各两次装载、连续 8 轮通过、日志逐字节相同，host 1223、lint 通过；首次含负例运行出现一次未复现的 `task_create_held` 失败并已登记；无 Windows 参考差分、导入闭包/分节权限/TEB/TLS 未覆盖，WIN-M2 未通过。
+- 2026-11-26：P4-1 Gate递送/恢复分段确认——把queue-deliver(约48%)与deliver-reply(约29%)映射到两次任务切换、FXSAVE/FXRSTOR 512B、CR3与iretq，确认现有5阶段不足以细分；候选排序先补细分探针，再评估FPU惰性、绑定索引与gate_copy scratch；未改代码、候选未实现。
+- 2026-11-26：P4-0 Gate/IPC分段测量基线——I1(64)与N1(128)各两轮、G5(128)两轮5阶段；本机G5的queue-deliver约占内核时间48%、deliver-reply约29%；记录宿主争用与TCG限制、静态候选，未改代码、未设门限；P3仍待组织级复核、7-A未勾选。
+- 2026-11-25：P3-4 收口材料——P3-0…P3-3交付清单、汇总命令（host 1181、musl 7、lint、V1–V4、W4–W9、test-async、代理矩阵、完整36组72轮）、失败历史、未覆盖项与复核问题整理为[证据包](docs/superpowers/reports/2026-11-25-p3-closeout.md)；P3未签署、组织级复核未做、7-A未勾选。
+- 2026-11-25：P3-3 v2 正反例矩阵——新增V5验收镜像与`test-async`，两轮10个case覆盖合并完成、满窗EAGAIN、重放、回退/保留位重置、取消前ECANCELED、两会话公平与单侧退出后继续；host 1181、musl 7、lint与完整36组72轮BIOS通过；P3-4收口待做、7-A未勾选。
+- 2026-11-25：P3-2 C控制面锁拆分——open/close/dup/fcntl/stat/路径与目录变更/termios/socket 改为短表锁本地段加锁外IPC，在途引用扩展到目录与socket，fork不再持表锁，子进程与exec清零继承计数；workspace 1181、musl 7、lint、V1–V4、W4–W9、代理矩阵与完整36组72轮BIOS通过；工作项3完整，P3-2可进入P3-3矩阵取证，7-A未勾选。
+- 2026-11-24：P3-2 C数据面v2——musl/C的read/write/pread/pwrite切到直连5页异步会话；修复fork前只关v1页导致v2会话与映射被子进程继承的W6/W7b反例，以及per-op失败未推进生产者序号的V4悬挂；workspace 1181、musl 7、lint、test-process W4–W9、test-vfs V1–V4与完整36组72轮BIOS通过；随后数据面锁拆分（短表锁快照+在途计数+延迟CLOSE，控制面锁仍在）与独立复核整改落盘，P3-2仍未关闭。
+- 2026-11-18：LibOS P2b-6收口——P2b-0…P2b-5证据汇总、`Direct`留用裁决，完整36组72轮BIOS套件通过；P2未签署（组织级复核待做），P3–P6未开始。
+- 2026-11-18：P2b-5代理正反例矩阵——两次QEMU启动覆盖Linux私有读/代理fork/共享授权/fork限额与原生策略视图七条负例，修正受管fork能力绑定与代理页槽位复用；workspace 1170、lint、`test-linux-proxy`与既有Linux差分22轮通过。P2待P2b-6收口。
+- 2026-11-18：P2b-4镜像/会话接线——管理器签发文件与代理会话，Linux personality经真实Remote读Store、原生应用读`/README`；workspace 1169 passed、lint、`test-linux-proxy`与既有Linux差分22轮（含M4-fork）通过；其后由P2b-5补齐代理fork、共享授权与正反例矩阵。
+- 2026-11-17 P2b-3 fork/exec/exit生命周期（workspace 1169）、P2b-2前端切换（1166）与P2b-0/P2b-1 Store批量ops（1158）落地。
+- 2026-11-16 P2a代理会话与受限根视图；host 1152（1145既有+7新增）、lint、musl 7、既有36组72轮BIOS通过。此前73056ba干净远端九组/97份归档与Cargo材料记录保留
+
+**P2 与工程材料**　[P2b-6收口](docs/superpowers/reports/2026-11-18-p2b-closeout.md)、[P2b-5报告](docs/superpowers/reports/2026-11-18-p2b-proxy-matrix.md)、[P2b-4报告](docs/superpowers/reports/2026-11-18-p2b-proxy-wiring.md)、[P2b-3报告](docs/superpowers/reports/2026-11-17-p2b-fork-exit.md)、[P2b-2报告](docs/superpowers/reports/2026-11-17-p2b-linux-frontend.md)、[P2b-0/P2b-1报告](docs/superpowers/reports/2026-11-17-p2b-store-batch-ops.md)、[P2a报告](docs/superpowers/reports/2026-11-16-stage7-proxy-session.md)；[Cargo输入材料](docs/superpowers/reports/2026-11-08-stage7-cargo-materials.md)、[证据包](docs/superpowers/reports/2026-11-08-stage7-evidence-package.md)；不构成双personality或完整发布验收。
+
 ## 已知问题与当前阻塞
 
 2026-11-06复核整改：[RV-1–RV-7首轮](docs/superpowers/reports/2026-11-06-stage6-review-remediation.md)先登记
@@ -1765,32 +1860,15 @@ D14仅单核双人格桩探索与模型，不冒充7-A完整交付。前序构�
 
 ## 阶段 7 — 扩展与硬化
 
-**状态：进行中（2026-11-06，作者指令“启动阶段7”）；7-0已取得73056ba自身干净远端九组及97份归档核验；五类有界单核基线、源码/验收证据包及根Cargo输入材料已有结果，G4内核路径独立保留；P5-3a后已落GS-1（`syscall`路径`swapgs`与每任务用户GS）、GS-2（异常/中断/IRQ入口出口`swapgs`及NMI/IST，真实LAPIC自注入NMI矩阵双轮通过）与GS-3（每CPU GS区与经`%gs`的CPU索引，`-smp 2/4`探针四项计数等于vCPU数）、P5-3b-1（CPL0 `int 0x80`/`#PF`现场改为每CPU槽，`-smp 2/4`探针四项计数等于vCPU数）与P5-3b-2（CPL3 `int 0x80`/`#PF`/`USER_FRAME`、`syscall`快路径与`resume`跳板改为每CPU槽，每CPU从CPL3自检，`-smp 2/4`六项计数等于vCPU数）与P5-3b-3（每CPU可运行队列/owner/单运行者、AP真实调度、双核屏障/跨核唤醒/真实fork/嵌套#PF，`test-sched`两轮通过，命令用MTTCG）与P5-3b-4（held-launch/prepared fork/线程创建放置、双核exec换根与4轮跨核丢唤醒矩阵，修复`SYS_SEND`直投判定丢唤醒；Gate内部创建路径与服务管理器流程未接）与P5-3b-5（Gate spawn/fork子任务按客户owner CPU发布，host单测；exec后CPU1→CPU0反向4轮跨核阻塞/唤醒，`reverse_ok=2`；Gate端到端、服务管理器流程与程序级fork/exec矩阵未做）与P5-3b-6（pre-exec fork子进程并发exec第二映像，父进程exec后核对；随后fork/exec后双向唤醒，`forkexec_ok=2`、`post_ok=2`；exec后二次fork缺页未采用；Gate端到端与服务管理器流程未做）；P5-4-1（AP根LAPIC窗口、有界定向IPI传输与丢确认超时探针）与P5-4-2（共享单页窗口、单调ticket广播、目标先观测旧翻译再`invlpg`、有界全目标确认、重复投递只计忽略与受控静默确认超时，`-smp 2/4`双轮逐字节一致，未接调度/COW/fork/exec/exit或帧回收路径，见[报告](docs/superpowers/reports/2026-12-01-p5-4-2-tlb-shootdown.md)）；STAB-2把exec后二次fork的取指缺页定位为并发exec段过早回收（staged位隔离在途段后`test-sched`恢复`refork_ok=2`，见[报告](docs/superpowers/reports/2026-12-01-stab2-exec-refork-reclaim.md)），并把N1的`interrupt=0`挂起定位为阻塞前信号丢唤醒与已交付数据取消语义（内核阻塞前检查+服务端回滚，高负载下N1输出完整、报文总数有界漂移，见[报告](docs/superpowers/reports/2026-12-01-stab2-n1-signal-wakeup.md)）；高负载下启动期`preempt_ready`标记缺失已定位为宿主饥饿下探针收尾早于自旋标记写入，收尾改为等标记落盘（干净环境事件逐字节不变，见[报告](docs/superpowers/reports/2026-12-02-stab2-preempt-marker-settle.md)）；STAB-2收口：同一提交链两次完整72轮均使V2/N1各两轮通过、历史30秒超时未复现（首版仅W7因域限失败，与STAB-2无关；V2原始超时根因未单独证明），见[收口报告](docs/superpowers/reports/2026-12-03-stab2-closeout.md)；STAB-1a已把shootdown目标集/ticket/确认提取为默认编译基础设施（按叶PTE物理地址判定、每CPU根快照随resume更新），见[报告](docs/superpowers/reports/2026-12-02-stab1a-tlb-protocol.md)；STAB-1b已把定向IPI、有界确认与确认前不回收接入`memseg_map/unmap/protect`、`vspace_access_enable`与COW换叶，远程发送仅在`sched-percpu`镜像启用（锁自旋钩子参与确认），单核目标集为空且默认事件不变，共享root真实路径矩阵与并发窗口留1d，见[报告](docs/superpowers/reports/2026-12-02-stab1b-shootdown-integration.md)；STAB-1c把“清叶→目标集→确认→才归还/延迟归还表帧”统一到`memseg_unmap`、自毁、`teardown_vspace`与`exec_teardown`，并补齐用户输出COW换叶的远程失效；fork因拒绝多线程、父root单一运行者仍走本地CR3刷新（放宽前置须补全），见[报告](docs/superpowers/reports/2026-12-02-stab1c-fork-exec-exit.md)；STAB-1d新增`shootdown-probe`受控共享root矩阵：AP采用同一真实任务根，BSP走真实`memseg_unmap/map`，`-smp 2/4`各两轮覆盖旧翻译→新映射、缺确认有界超时、延迟确认、重复投递忽略与换根安全（MTTCG；AP以CPL0自旋确认，不用中断handler），见[报告](docs/superpowers/reports/2026-12-02-stab1d-shared-root-matrix.md)；STAB-1e用`MutationGuard`覆盖卸载的“目标集→清叶→确认”，`activate_current`在根正被卸载时等待并在栅栏后发布，矩阵新增`activate_wait=AP数`（guard释放前目标不得返回执行），见[报告](docs/superpowers/reports/2026-12-02-stab1e-activation-window.md)；STAB-1f把根PML4改为跨CPU延迟回收（无在线CPU当前根指向时才释放），矩阵在AP仍激活根时真实`task_destroy`，要求`retire_safe=1`后才由AP离开触发回收，见[报告](docs/superpowers/reports/2026-12-02-stab1f-root-retirement.md)；STAB-1g建立CS感知停核：外部IRQ入口传入被中断CS，停核ticket只在CPL3来源停放并确认，矩阵让AP进入第二用户根、核验IF与用户标记后`-smp 2/4`各两轮`stop_safe=AP数`；同时把引导根的LAPIC窗口复制进自建内核根（任务根内EOI原先缺映射），见[报告](docs/superpowers/reports/2026-12-02-stab1g-cs-aware-stop.md)；STAB-1h补CS门控反例：目标在CPL0开中断收到停核IPI只EOI不停放，进入CPL3后才停放，`-smp 2/4`各两轮`cs_gate=AP数`，见[报告](docs/superpowers/reports/2026-12-02-stab1h-cs-gate-negative.md)；STAB-1i冻结终止语义：终止位拒绝调度/唤醒，`resume`命中即撤出；`finish_process`在sched镜像先置位并停核屏障，无在线CPU运行成员后才拆除，超时清位并`EAGAIN`，见[报告](docs/superpowers/reports/2026-12-02-stab1i-termination-quiesce.md)；STAB-1j在`test-sched`收尾建立真实跨CPU进程组（leader在CPU1进入CPL3、非leader成员在CPU0真实`SYS_PROCESS_EXIT`），停核屏障按成员位图停放CPU1后拆除并清终止位，新增独立`SMP|stopexit=`行（既有`sched`行逐字节不变），`-smp 2/4`各两轮通过，见[报告](docs/superpowers/reports/2026-12-02-stab1j-cross-cpu-group-exit.md)；STAB-1k用同一受控组验证负例：成员在内核长路径时屏障超时、撤回停核ticket、清位并`EAGAIN`，成员回CPL3后重试才停放与拆除；同时修复迟到IPI误停活任务与sched镜像停核漏EOI（同向量后续IPI被ISR阻塞），`-smp 2/4`各两轮`stopperr`通过，见[报告](docs/superpowers/reports/2026-12-02-stab1k-quiesce-timeout-eagain.md)；STAB-1l把`prepare_task_output`的COW换叶远程失效从“仅本CPU为当前根”改为按目标root始终失效（单核目标集为空），shootdown矩阵新增跨CPU输出COW阶段（AP先装旧只读翻译、真实输出换叶后必须读到新值）；临时回退该行可复现`shootdown-output-stale`，修复后`-smp 2/4`各两轮`output_cow=AP数`，见[报告](docs/superpowers/reports/2026-12-03-stab1l-output-cow-shootdown.md)；STAB-1m强化退休根负例：`task_destroy`后在AP仍持有该根时连续4次驱动回收，要求精确根持续滞留，AP离开后才释放，新增`retire_hold=1`；移除回收守卫会先触发既有`root-freed-early`检查（已登记），`-smp 2/4`各两轮通过，见[报告](docs/superpowers/reports/2026-12-03-stab1m-retired-root-hold.md)；STAB-1n把终止位门控变成负例：置位时发布被拒且目标不执行，清位后同一目标正常运行为控制组，运行中再置位时唤醒不入队（移除`place`/`wake`守卫分别复现`code=1`/`code=5`失败）；`test-sched`增至8行事件，`-smp 2/4`各两轮通过，见[报告](docs/superpowers/reports/2026-12-03-stab1n-termination-gate.md)；STAB-1o验证成员阻塞于`SYS_RECV`时的组退出：屏障必须立即通过并拆除阻塞成员且不恢复执行；负例发现并修复空闲CPU当前任务快照残留（停核屏障误判阻塞成员仍在运行），移除该清零可复现`blkexit`失败；`test-sched`增至9行事件，`-smp 2/4`各两轮通过，见[报告](docs/superpowers/reports/2026-12-03-stab1o-blocked-member-exit.md)；STAB-1p把“替换后激活必见新叶”变成并发激活反例：在目标集走查之后、确认发布之前开窗，AP离开根后在窗口内重新激活并读取替换后的叶；临时把失效移到写叶之前可复现`SMP|FAIL|shootdown-replace-stale`，`-smp 2/4`各两轮`replace_order=AP数`，见[报告](docs/superpowers/reports/2026-12-03-stab1p-replace-order.md)；STAB-3修复`ISSUE-REVOKE-CONTAINER-001`：撤销只删活动位置/记录与槽位，消息/Namespace保留退休句柄并按其不可变历史`(slot,generation)`识别，`ns_unbind`/接收/销毁预检后交付或清理，槽位复用不复活旧授权；新增普通子树、消息、槽复用与审计满原子性反例，完整72轮/gate I1/sched/shootdown通过，见[契约](docs/superpowers/specs/2026-12-03-stab3-retired-container-token.md)与[报告](docs/superpowers/reports/2026-12-03-stab3-retired-container-token.md)；STAB-4a按能力空间(`Process.cap_space`)为Task与Capability建立准入（每域8/64），计数由表结构现算，线程创建/fork/`task_create`/派生路径在改动前预检；host反例覆盖单域耗尽隔离与释放后对账，完整72轮、gate I1、sched/shootdown通过；页帧/队列/审计/磁盘-I-O-网络与guest内耗尽探针仍未覆盖，7-C未勾选，见[契约](docs/superpowers/specs/2026-12-03-stab4-space-quota.md)与[报告](docs/superpowers/reports/2026-12-03-stab4-space-quota.md)；STAB-4b在`shootdown-probe`收尾用活Task域做guest内Capability配额检查（填充/拒绝/跨域隔离/drop后恢复，见证`cap_quota=1`），移除域预检可复现`quota-fill`失败；Task维度仍为host反例，页帧/队列/审计/磁盘-I-O-网络未覆盖，7-C未勾选，见[报告](docs/superpowers/reports/2026-12-03-stab4b-guest-cap-quota.md)；STAB-4c在guest内新建独立Task域，用`thread_create`填满8个Task、验证继续拒绝、init域隔离与线程销毁后恢复（见证`task_quota=1`），移除域预检可复现`task-quota-fill`；fork族级配额、共享`cap_space`压力与页帧/队列/审计维度仍未覆盖，7-C未勾选，见[报告](docs/superpowers/reports/2026-12-03-stab4c-guest-task-quota.md)；STAB-4d把每域映射页纳入准入：以`TaskVspace`条目计上限1536，`memseg_map`/`check_exec`/fork/`task_create`在改叶或分配前检查，fork/COW复制按子根重复计入；host反例覆盖域满拒绝、跨域隔离与解除后恢复，完整72轮、Linux差分（含526页映像与M4-fork）、sched/shootdown通过；guest内耗尽探针、物理帧/COW共享计费、队列与审计维度仍未覆盖，7-C未勾选，见[契约](docs/superpowers/specs/2026-12-03-stab4-mapped-pages.md)与[报告](docs/superpowers/reports/2026-12-03-stab4d-mapped-pages.md)；STAB-4e把每域的IPC排队消息纳入准入：以一条排队消息占用一个全局队列槽位为单位，归属取发送方能力空间并在入队时快照，上限16（SPEC-106记载init连续发12条端点移交消息，8槽曾因此丢尾，故下限高于12），全局32槽不变；域耗尽只拒绝该域、其它域继续进展，消息被接收后本域恢复准入，计数由队列现算；host反例覆盖域满拒绝、跨域隔离与恢复，guest见证`queue_quota=1`在`shootdown-probe`收尾取得，2/4 vCPU各双轮与Linux差分、代理路径通过，完整72轮本机超时且基线对照同点超时；审计域预算与全局保留、CPU/句柄/物理帧/磁盘-I-O-网络维度仍未覆盖，7-C未勾选，见[契约](docs/superpowers/specs/2026-12-03-stab4-ipc-queue-quota.md)与[报告](docs/superpowers/reports/2026-12-03-stab4e-ipc-queue-quota.md)；本机以`PRIMA_LINUX_ELF=/usr/bin/busybox`（sha256与D12冻结值一致）跑通完整72轮；上述均受控探针、普通镜像不启用，可运行队列之外的准入规则仍未整体闭合，P5未签署；本机超时限制保留，多核、门槛、材料缺口/其它输入图及镜像包待完成；G1-c 已把受管组表接上 `Group` 能力与 `SYS_GROUP_CREATE/JOIN/DESTROY`（91–93），销毁复用既有 Task 路径并做原子预检；G1-d 已在 `service-group` feature 下接入管理器（建组、端点 join、Destroy 副本保留），默认镜像保持既有事件与句柄编号不变；监督者启动、Destroy 副本移交与管理器重启仍未实现，7-G 未勾选，见[G1-c 报告](docs/superpowers/reports/2026-12-04-dg5-group-kernel.md)与[G1-d 报告](docs/superpowers/reports/2026-12-04-dg5-group-manager.md)。**
-[启动与首片报告](docs/superpowers/reports/2026-11-06-stage7-start.md)、
-[CI后继报告](docs/superpowers/reports/2026-11-06-stage7-ci-evidence.md)、
-[远端CI整改报告](docs/superpowers/reports/2026-11-07-stage7-ci-remediation.md)、
-[九组CI与Gate基线](docs/superpowers/reports/2026-11-07-stage7-ci-green-gate-baseline.md)、
-[G5用户态基线及回归](docs/superpowers/reports/2026-11-07-stage7-gate-user-benchmark.md)、
-[I1 IPC基线及N1远端后继](docs/superpowers/reports/2026-11-07-stage7-ipc-benchmark.md)、
-[C1 COW基线及整改自身远端后继](docs/superpowers/reports/2026-11-07-stage7-cow-benchmark.md)、
-[L1 LibOS基线与C1自身远端后继](docs/superpowers/reports/2026-11-08-stage7-libos-benchmark.md)、
-[源码/验收证据包与73056ba自身远端](docs/superpowers/reports/2026-11-08-stage7-evidence-package.md)、
-[Cargo输入源码/NOTICE材料](docs/superpowers/reports/2026-11-08-stage7-cargo-materials.md)、
-[执行计划](docs/superpowers/plans/2026-11-06-stage7-execution.md)、
-[共享工件互斥契约](docs/superpowers/specs/2026-11-06-stage7-artifact-exclusion.md)以及
-[GS-1 `syscall` 路径 `swapgs`](docs/superpowers/reports/2026-11-27-p5-gs1-syscall-swapgs.md)、
-[GS-2 陷阱 `swapgs` 与 NMI/IST](docs/superpowers/reports/2026-11-27-p5-gs2-trap-swapgs-nmi.md)、
-[GS-3 每 CPU GS 区](docs/superpowers/reports/2026-11-27-p5-gs3-percpu-gs-area.md)、
-[P5-3b-1 CPL0 入口现场每 CPU 槽](docs/superpowers/reports/2026-11-27-p5-3b1-entry-percpu.md)、
-[P5-3b-2 CPL3 入口、快路径与恢复跳板](docs/superpowers/reports/2026-11-28-p5-3b2-user-fastpath-percpu.md)、
-[P5-3b-4 held-launch 放置、双核 exec 与丢唤醒矩阵](docs/superpowers/reports/2026-11-28-p5-3b4-launch-exec-lost-wakeup.md)、
-[P5-3b-5 Gate 创建路径放置与反向丢唤醒矩阵](docs/superpowers/reports/2026-11-28-p5-3b5-gate-placement-reverse-wakeup.md)、
-[P5-3b-6 程序级 fork/exec 与后置丢唤醒矩阵](docs/superpowers/reports/2026-11-28-p5-3b6-program-fork-exec-post-wakeup.md)、
-[P5-4-1 AP LAPIC 窗口与有界定向 IPI 往返](docs/superpowers/reports/2026-11-28-p5-4-1-directed-ipi.md)、
-[P5-3b-3 每 CPU 队列、放置与真实双核负载](docs/superpowers/reports/2026-11-28-p5-3b3-queue-placement.md)记录实际范围。
-技术规格、应用/设备白名单和量化门槛继续逐片冻结。作者在
-[2026-10-31 范围讨论](docs/superpowers/specs/2026-10-31-stage7-scope-decisions.md)中逐项确认下列范围，
-承接 D16 的九条子轨结构。九轨均为必交付，排序仍是假设，各轨需自身退出签署；本次启动不勾选任何退出项。
+**状态：进行中。** 2026-11-06 由作者指令启动。技术切片与正式退出分开记录，九轨均须独立签署。
+
+[九轨退出条件](#九轨退出条件) · [阶段 7 重点证据](#阶段-7-重点证据) · [早期工作记录](#阶段-7-早期工作记录) · [阶段 7.1 提案](#阶段-71--联合回归与交付基线)
+
+### 九轨退出条件
+
+[2026-10-31 范围裁决](docs/superpowers/specs/2026-10-31-stage7-scope-decisions.md)承接 [D16](docs/superpowers/specs/2026-10-28-stage6-7-release-decisions.md)，确认九轨均为必交付。以 QEMU 为正式验收平台，AArch64 限单核机制验证。顺序可随证据调整，规格、白名单与量化门槛逐片冻结。
+
+D14 人格桩不等同于 7-A 退出。D15 状态分区要求见 [S7-B.1 设计](docs/superpowers/specs/2026-11-27-stage7-smp-state-partition.md)。复核时连读[范围讨论](docs/superpowers/specs/2026-10-31-stage7-scope-decisions.md)、[启动报告](docs/superpowers/reports/2026-11-06-stage7-start.md)、[执行计划](docs/superpowers/plans/2026-11-06-stage7-execution.md)和[实现审查](docs/superpowers/reports/2026-12-04-stage7-implementation-review.md)。
 
 | ID | 子轨 | 优先级 | 退出条件（摘要） | 勾选 |
 |---|---|---|---|---|
@@ -1838,7 +1916,7 @@ SDK、程序白名单与 WIN-D1–D7 仍未冻结；ring3 仅以专用 feature �
 修订建议；[阻断处置](docs/superpowers/specs/2026-11-27-windows-blocker-decisions.md)
 已冻结 M0 前原型通道与 M4 硬门、D3b 内核 GS/`swapgs` 分期与 D4 共享 root v1 契约。
 参考宿主定为 WinBoat 托管的真实 Windows guest（探针在 guest 内原生执行；镜像/哈希/
-逐 API 行仍未固定）；GS、D4 与 M4+ 均未实现。
+逐 API 行仍未固定）。上述 Windows 切片当时未实现 GS、D4 与 M4+。后续通用 GS 机制见[早期工作记录](#阶段-7-早期工作记录)，其证据不覆盖 Windows TEB/TLS 或 M4+。
 
 文档维护记录：[2026-10-24 生命周期治理与清理](docs/superpowers/reports/2026-10-24-documentation-lifecycle-report.md)仅更新文档与检索工具，不新增 OS 运行证据，不改变上述阶段状态、勾选、profile 或阻塞结论。
 
@@ -1851,6 +1929,115 @@ SDK、程序白名单与 WIN-D1–D7 仍未冻结；ring3 仅以专用 feature �
 或 DBT 必交付项。历史发现与未修复偏差见[复核记录](docs/superpowers/reports/2026-11-27-architecture-isa-re-review.md)。
 
 [2026-10-31 日志附件整理](docs/superpowers/reports/2026-10-31-documentation-log-inline.md)将必要输出内嵌到原证据报告，移除独立日志附件并保留Git恢复路径；不新增运行证据，整理时的退出0/4保持；2026-11-04的技术退出后继见阶段6节，历史失败保留。
+
+### 阶段 7 早期工作记录
+
+本节记录各切片形成时的测试和限制。早期 G1-d 的待办请连读[监督与恢复后继](docs/architecture/topics/recovery.md)，P5 探针请连读[非探针运行与复测](#阶段-7-重点证据)。
+
+#### 工程基线
+
+- 7-0已取得73056ba自身干净远端九组及97份归档核验；五类有界单核基线、源码/验收证据包及根Cargo输入材料已有结果，G4内核路径独立保留
+
+#### 每 CPU 状态、调度与 IPI
+
+- P5-3a后已落GS-1（`syscall`路径`swapgs`与每任务用户GS）、GS-2（异常/中断/IRQ入口出口`swapgs`及NMI/IST，真实LAPIC自注入NMI矩阵双轮通过）与GS-3（每CPU GS区与经`%gs`的CPU索引，`-smp 2/4`探针四项计数等于vCPU数）
+- P5-3b-1（CPL0 `int 0x80`/`#PF`现场改为每CPU槽，`-smp 2/4`探针四项计数等于vCPU数）
+- P5-3b-2（CPL3 `int 0x80`/`#PF`/`USER_FRAME`、`syscall`快路径与`resume`跳板改为每CPU槽，每CPU从CPL3自检，`-smp 2/4`六项计数等于vCPU数）
+- P5-3b-3（每CPU可运行队列/owner/单运行者、AP真实调度、双核屏障/跨核唤醒/真实fork/嵌套#PF，`test-sched`两轮通过，命令用MTTCG）
+- P5-3b-4（held-launch/prepared fork/线程创建放置、双核exec换根与4轮跨核丢唤醒矩阵，修复`SYS_SEND`直投判定丢唤醒；Gate内部创建路径与服务管理器流程未接）
+- P5-3b-5（Gate spawn/fork子任务按客户owner CPU发布，host单测；exec后CPU1→CPU0反向4轮跨核阻塞/唤醒，`reverse_ok=2`；Gate端到端、服务管理器流程与程序级fork/exec矩阵未做）
+- P5-3b-6（pre-exec fork子进程并发exec第二映像，父进程exec后核对；随后fork/exec后双向唤醒，`forkexec_ok=2`、`post_ok=2`；exec后二次fork缺页未采用；Gate端到端与服务管理器流程未做）；P5-4-1（AP根LAPIC窗口、有界定向IPI传输与丢确认超时探针）与P5-4-2（共享单页窗口、单调ticket广播、目标先观测旧翻译再`invlpg`、有界全目标确认、重复投递只计忽略与受控静默确认超时，`-smp 2/4`双轮逐字节一致，未接调度/COW/fork/exec/exit或帧回收路径，见[报告](docs/superpowers/reports/2026-12-01-p5-4-2-tlb-shootdown.md)）
+
+#### STAB-2 机器故障与复测
+
+- STAB-2把exec后二次fork的取指缺页定位为并发exec段过早回收（staged位隔离在途段后`test-sched`恢复`refork_ok=2`，见[报告](docs/superpowers/reports/2026-12-01-stab2-exec-refork-reclaim.md)），并把N1的`interrupt=0`挂起定位为阻塞前信号丢唤醒与已交付数据取消语义（内核阻塞前检查+服务端回滚，高负载下N1输出完整、报文总数有界漂移，见[报告](docs/superpowers/reports/2026-12-01-stab2-n1-signal-wakeup.md)）；
+- 高负载下启动期`preempt_ready`标记缺失已定位为宿主饥饿下探针收尾早于自旋标记写入，收尾改为等标记落盘（干净环境事件逐字节不变，见[报告](docs/superpowers/reports/2026-12-02-stab2-preempt-marker-settle.md)）；
+- STAB-2收口：同一提交链两次完整72轮均使V2/N1各两轮通过、历史30秒超时未复现（首版仅W7因域限失败，与STAB-2无关；V2原始超时根因未单独证明），见[收口报告](docs/superpowers/reports/2026-12-03-stab2-closeout.md)
+
+#### STAB-1 映射、停核与回收
+
+- STAB-1a已把shootdown目标集/ticket/确认提取为默认编译基础设施（按叶PTE物理地址判定、每CPU根快照随resume更新），见[报告](docs/superpowers/reports/2026-12-02-stab1a-tlb-protocol.md)；
+- STAB-1b已把定向IPI、有界确认与确认前不回收接入`memseg_map/unmap/protect`、`vspace_access_enable`与COW换叶，远程发送仅在`sched-percpu`镜像启用（锁自旋钩子参与确认），单核目标集为空且默认事件不变，共享root真实路径矩阵与并发窗口留1d，见[报告](docs/superpowers/reports/2026-12-02-stab1b-shootdown-integration.md)；
+- STAB-1c把“清叶→目标集→确认→才归还/延迟归还表帧”统一到`memseg_unmap`、自毁、`teardown_vspace`与`exec_teardown`，并补齐用户输出COW换叶的远程失效；fork因拒绝多线程、父root单一运行者仍走本地CR3刷新（放宽前置须补全），见[报告](docs/superpowers/reports/2026-12-02-stab1c-fork-exec-exit.md)；
+- STAB-1d新增`shootdown-probe`受控共享root矩阵：AP采用同一真实任务根，BSP走真实`memseg_unmap/map`，`-smp 2/4`各两轮覆盖旧翻译→新映射、缺确认有界超时、延迟确认、重复投递忽略与换根安全（MTTCG；AP以CPL0自旋确认，不用中断handler），见[报告](docs/superpowers/reports/2026-12-02-stab1d-shared-root-matrix.md)；
+- STAB-1e用`MutationGuard`覆盖卸载的“目标集→清叶→确认”，`activate_current`在根正被卸载时等待并在栅栏后发布，矩阵新增`activate_wait=AP数`（guard释放前目标不得返回执行），见[报告](docs/superpowers/reports/2026-12-02-stab1e-activation-window.md)；
+- STAB-1f把根PML4改为跨CPU延迟回收（无在线CPU当前根指向时才释放），矩阵在AP仍激活根时真实`task_destroy`，要求`retire_safe=1`后才由AP离开触发回收，见[报告](docs/superpowers/reports/2026-12-02-stab1f-root-retirement.md)；
+- STAB-1g建立CS感知停核：外部IRQ入口传入被中断CS，停核ticket只在CPL3来源停放并确认，矩阵让AP进入第二用户根、核验IF与用户标记后`-smp 2/4`各两轮`stop_safe=AP数`；同时把引导根的LAPIC窗口复制进自建内核根（任务根内EOI原先缺映射），见[报告](docs/superpowers/reports/2026-12-02-stab1g-cs-aware-stop.md)；
+- STAB-1h补CS门控反例：目标在CPL0开中断收到停核IPI只EOI不停放，进入CPL3后才停放，`-smp 2/4`各两轮`cs_gate=AP数`，见[报告](docs/superpowers/reports/2026-12-02-stab1h-cs-gate-negative.md)；
+- STAB-1i冻结终止语义：终止位拒绝调度/唤醒，`resume`命中即撤出；`finish_process`在sched镜像先置位并停核屏障，无在线CPU运行成员后才拆除，超时清位并`EAGAIN`，见[报告](docs/superpowers/reports/2026-12-02-stab1i-termination-quiesce.md)；
+- STAB-1j在`test-sched`收尾建立真实跨CPU进程组（leader在CPU1进入CPL3、非leader成员在CPU0真实`SYS_PROCESS_EXIT`），停核屏障按成员位图停放CPU1后拆除并清终止位，新增独立`SMP|stopexit=`行（既有`sched`行逐字节不变），`-smp 2/4`各两轮通过，见[报告](docs/superpowers/reports/2026-12-02-stab1j-cross-cpu-group-exit.md)；
+- STAB-1k用同一受控组验证负例：成员在内核长路径时屏障超时、撤回停核ticket、清位并`EAGAIN`，成员回CPL3后重试才停放与拆除；同时修复迟到IPI误停活任务与sched镜像停核漏EOI（同向量后续IPI被ISR阻塞），`-smp 2/4`各两轮`stopperr`通过，见[报告](docs/superpowers/reports/2026-12-02-stab1k-quiesce-timeout-eagain.md)；
+- STAB-1l把`prepare_task_output`的COW换叶远程失效从“仅本CPU为当前根”改为按目标root始终失效（单核目标集为空），shootdown矩阵新增跨CPU输出COW阶段（AP先装旧只读翻译、真实输出换叶后必须读到新值）；临时回退该行可复现`shootdown-output-stale`，修复后`-smp 2/4`各两轮`output_cow=AP数`，见[报告](docs/superpowers/reports/2026-12-03-stab1l-output-cow-shootdown.md)；
+- STAB-1m强化退休根负例：`task_destroy`后在AP仍持有该根时连续4次驱动回收，要求精确根持续滞留，AP离开后才释放，新增`retire_hold=1`；移除回收守卫会先触发既有`root-freed-early`检查（已登记），`-smp 2/4`各两轮通过，见[报告](docs/superpowers/reports/2026-12-03-stab1m-retired-root-hold.md)；
+- STAB-1n把终止位门控变成负例：置位时发布被拒且目标不执行，清位后同一目标正常运行为控制组，运行中再置位时唤醒不入队（移除`place`/`wake`守卫分别复现`code=1`/`code=5`失败）；`test-sched`增至8行事件，`-smp 2/4`各两轮通过，见[报告](docs/superpowers/reports/2026-12-03-stab1n-termination-gate.md)；
+- STAB-1o验证成员阻塞于`SYS_RECV`时的组退出：屏障必须立即通过并拆除阻塞成员且不恢复执行；负例发现并修复空闲CPU当前任务快照残留（停核屏障误判阻塞成员仍在运行），移除该清零可复现`blkexit`失败；`test-sched`增至9行事件，`-smp 2/4`各两轮通过，见[报告](docs/superpowers/reports/2026-12-03-stab1o-blocked-member-exit.md)；
+- STAB-1p把“替换后激活必见新叶”变成并发激活反例：在目标集走查之后、确认发布之前开窗，AP离开根后在窗口内重新激活并读取替换后的叶；临时把失效移到写叶之前可复现`SMP|FAIL|shootdown-replace-stale`，`-smp 2/4`各两轮`replace_order=AP数`，见[报告](docs/superpowers/reports/2026-12-03-stab1p-replace-order.md)
+
+#### STAB-3 与 STAB-4 撤销和配额
+
+- STAB-3修复`ISSUE-REVOKE-CONTAINER-001`：撤销只删活动位置/记录与槽位，消息/Namespace保留退休句柄并按其不可变历史`(slot,generation)`识别，`ns_unbind`/接收/销毁预检后交付或清理，槽位复用不复活旧授权；新增普通子树、消息、槽复用与审计满原子性反例，完整72轮/gate I1/sched/shootdown通过，见[契约](docs/superpowers/specs/2026-12-03-stab3-retired-container-token.md)与[报告](docs/superpowers/reports/2026-12-03-stab3-retired-container-token.md)；
+- STAB-4a按能力空间(`Process.cap_space`)为Task与Capability建立准入（每域8/64），计数由表结构现算，线程创建/fork/`task_create`/派生路径在改动前预检；host反例覆盖单域耗尽隔离与释放后对账，完整72轮、gate I1、sched/shootdown通过；页帧/队列/审计/磁盘-I-O-网络与guest内耗尽探针仍未覆盖，7-C未勾选，见[契约](docs/superpowers/specs/2026-12-03-stab4-space-quota.md)与[报告](docs/superpowers/reports/2026-12-03-stab4-space-quota.md)；
+- STAB-4b在`shootdown-probe`收尾用活Task域做guest内Capability配额检查（填充/拒绝/跨域隔离/drop后恢复，见证`cap_quota=1`），移除域预检可复现`quota-fill`失败；Task维度仍为host反例，页帧/队列/审计/磁盘-I-O-网络未覆盖，7-C未勾选，见[报告](docs/superpowers/reports/2026-12-03-stab4b-guest-cap-quota.md)；
+- STAB-4c在guest内新建独立Task域，用`thread_create`填满8个Task、验证继续拒绝、init域隔离与线程销毁后恢复（见证`task_quota=1`），移除域预检可复现`task-quota-fill`；fork族级配额、共享`cap_space`压力与页帧/队列/审计维度仍未覆盖，7-C未勾选，见[报告](docs/superpowers/reports/2026-12-03-stab4c-guest-task-quota.md)；
+- STAB-4d把每域映射页纳入准入：以`TaskVspace`条目计上限1536，`memseg_map`/`check_exec`/fork/`task_create`在改叶或分配前检查，fork/COW复制按子根重复计入；host反例覆盖域满拒绝、跨域隔离与解除后恢复，完整72轮、Linux差分（含526页映像与M4-fork）、sched/shootdown通过；guest内耗尽探针、物理帧/COW共享计费、队列与审计维度仍未覆盖，7-C未勾选，见[契约](docs/superpowers/specs/2026-12-03-stab4-mapped-pages.md)与[报告](docs/superpowers/reports/2026-12-03-stab4d-mapped-pages.md)；
+- STAB-4e把每域的IPC排队消息纳入准入：以一条排队消息占用一个全局队列槽位为单位，归属取发送方能力空间并在入队时快照，上限16（SPEC-106记载init连续发12条端点移交消息，8槽曾因此丢尾，故下限高于12），全局32槽不变；域耗尽只拒绝该域、其它域继续进展，消息被接收后本域恢复准入，计数由队列现算；host反例覆盖域满拒绝、跨域隔离与恢复，guest见证`queue_quota=1`在`shootdown-probe`收尾取得，2/4 vCPU各双轮与Linux差分、代理路径通过，完整72轮本机超时且基线对照同点超时；审计域预算与全局保留、CPU/句柄/物理帧/磁盘-I-O-网络维度仍未覆盖，7-C未勾选，见[契约](docs/superpowers/specs/2026-12-03-stab4-ipc-queue-quota.md)与[报告](docs/superpowers/reports/2026-12-03-stab4e-ipc-queue-quota.md)
+
+#### 有界回归与未覆盖项
+
+- 本机以`PRIMA_LINUX_ELF=/usr/bin/busybox`（sha256与D12冻结值一致）跑通完整72轮；上述均受控探针、普通镜像不启用，可运行队列之外的准入规则仍未整体闭合，P5未签署；本机超时限制保留，多核、门槛、材料缺口/其它输入图及镜像包待完成
+
+#### G1 受管组与管理器
+
+- G1-c 已把受管组表接上 `Group` 能力与 `SYS_GROUP_CREATE/JOIN/DESTROY`（91–93），销毁复用既有 Task 路径并做原子预检；
+- G1-d 已在 `service-group` feature 下接入管理器（建组、端点 join、Destroy 副本保留），默认镜像保持既有事件与句柄编号不变；监督者启动、Destroy 副本移交与管理器重启仍未实现，7-G 未勾选，见[G1-c 报告](docs/superpowers/reports/2026-12-04-dg5-group-kernel.md)与[G1-d 报告](docs/superpowers/reports/2026-12-04-dg5-group-manager.md)。
+
+#### 早期报告入口
+
+[启动与首片报告](docs/superpowers/reports/2026-11-06-stage7-start.md)、
+[CI后继报告](docs/superpowers/reports/2026-11-06-stage7-ci-evidence.md)、
+[远端CI整改报告](docs/superpowers/reports/2026-11-07-stage7-ci-remediation.md)、
+[九组CI与Gate基线](docs/superpowers/reports/2026-11-07-stage7-ci-green-gate-baseline.md)、
+[G5用户态基线及回归](docs/superpowers/reports/2026-11-07-stage7-gate-user-benchmark.md)、
+[I1 IPC基线及N1远端后继](docs/superpowers/reports/2026-11-07-stage7-ipc-benchmark.md)、
+[C1 COW基线及整改自身远端后继](docs/superpowers/reports/2026-11-07-stage7-cow-benchmark.md)、
+[L1 LibOS基线与C1自身远端后继](docs/superpowers/reports/2026-11-08-stage7-libos-benchmark.md)、
+[源码/验收证据包与73056ba自身远端](docs/superpowers/reports/2026-11-08-stage7-evidence-package.md)、
+[Cargo输入源码/NOTICE材料](docs/superpowers/reports/2026-11-08-stage7-cargo-materials.md)、
+[执行计划](docs/superpowers/plans/2026-11-06-stage7-execution.md)、
+[共享工件互斥契约](docs/superpowers/specs/2026-11-06-stage7-artifact-exclusion.md)以及
+[GS-1 `syscall` 路径 `swapgs`](docs/superpowers/reports/2026-11-27-p5-gs1-syscall-swapgs.md)、
+[GS-2 陷阱 `swapgs` 与 NMI/IST](docs/superpowers/reports/2026-11-27-p5-gs2-trap-swapgs-nmi.md)、
+[GS-3 每 CPU GS 区](docs/superpowers/reports/2026-11-27-p5-gs3-percpu-gs-area.md)、
+[P5-3b-1 CPL0 入口现场每 CPU 槽](docs/superpowers/reports/2026-11-27-p5-3b1-entry-percpu.md)、
+[P5-3b-2 CPL3 入口、快路径与恢复跳板](docs/superpowers/reports/2026-11-28-p5-3b2-user-fastpath-percpu.md)、
+[P5-3b-4 held-launch 放置、双核 exec 与丢唤醒矩阵](docs/superpowers/reports/2026-11-28-p5-3b4-launch-exec-lost-wakeup.md)、
+[P5-3b-5 Gate 创建路径放置与反向丢唤醒矩阵](docs/superpowers/reports/2026-11-28-p5-3b5-gate-placement-reverse-wakeup.md)、
+[P5-3b-6 程序级 fork/exec 与后置丢唤醒矩阵](docs/superpowers/reports/2026-11-28-p5-3b6-program-fork-exec-post-wakeup.md)、
+[P5-4-1 AP LAPIC 窗口与有界定向 IPI 往返](docs/superpowers/reports/2026-11-28-p5-4-1-directed-ipi.md)、
+[P5-3b-3 每 CPU 队列、放置与真实双核负载](docs/superpowers/reports/2026-11-28-p5-3b3-queue-placement.md)记录实际范围。
+
+## 阶段 7.1 — 联合回归与交付基线
+
+**状态：提案，未启动。** [逐阶段补强计划](docs/superpowers/plans/2026-12-21-stage7-1-consolidation.md)安排在阶段 7 正式退出与阶段 8 安装接入之间。原阶段签署范围与当前九轨勾选保持不变。
+
+|候选工作|对应阶段|交接时需核对|
+|---|---|---|
+|7.1-A 固定输入与失败诊断|1–7|同一提交的配置矩阵、启动进度、整套与单项结果差异|
+|7.1-B 状态与授权复核|1–4|初始授权、帧归属、旧引用、死挂载、定时通知、审计和原生自举|
+|7.1-C 兼容性与组合验证|5–7|冻结 profile、双人格、多核、额度耗尽、撤销与服务恢复|
+|7.1-D 复建与交接|1–7|干净环境重跑、分层证据、磁盘样本和剩余限制|
+
+## 阶段 7.1 之后的候选工作
+
+[综合路线图](docs/superpowers/plans/2026-12-21-post-stage7-roadmap.md)汇总原计划、交接条件、候选验收场景和停止条件。以下各阶段均未正式启动，已有原型按原报告范围保留。范围裁决后再登记正式退出复选框。
+
+|拟议阶段|候选交付|需先明确|
+|---|---|---|
+|8|安装、登录与救援|目标盘保护、身份授权、预置服务与恢复样本|
+|9|应用交付与持续运行|SDK、升级回退、联网对端与长期运行指标|
+|10|共享桌面与日常使用|显示输入、原生与 Linux 客户端、跨域交互与故障恢复|
+
+系统内开发、Windows、实机、异构执行、持久状态与跨节点研究按各自输入独立评估。单项结果按原范围登记，组合主张需要同一配置下的联合验证。
 
 ## 阶段晋级规则
 

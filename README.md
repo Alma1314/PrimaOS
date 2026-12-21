@@ -4,26 +4,28 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-12-20
+updated: 2026-12-21
 ---
 
 # Prima OS
 
-PrimaOS 是研究型操作系统项目，探索以小型对象能力内核支撑可替换的用户态 OS personality。仓库包含 POSIR 抽象规范、cosir 可执行模型、Lean 工件、Rust x86_64 内核、原生运行时与 C/musl 适配原型。模型、测试、QEMU 执行和证明各有不同范围。
+PrimaOS 是用 Rust 实现的研究型操作系统。它探索一个问题：能否让原生应用和不同操作系统的应用共享内核与服务，同时各自保留文件、进程和系统调用语义？
 
-版本 1.0.0 之前不承诺向后兼容；`prima-abi` 仍是实验性机器接口。
+内核负责隔离、授权与通信。用户态服务提供存储等共享能力，LibOS 负责解释各自的应用接口。仓库包含 x86_64 内核、原生运行时、Linux 适配与 Windows PE 原型，以及用于核对机制行为的可执行模型和 Lean 工件。
+
+[当前进度与阻塞](Prima%20OS%20实现阶段.md#当前快照) · [架构白皮书](Prima%20OS.md) · [文档中心](docs/README.md) · [许可与第三方来源](docs/architecture/licensing.md)
+
+**使用范围**　版本 1.0.0 之前不承诺向后兼容。原生机器接口 `prima-abi` 仍处于实验阶段。POSIX 源码、原样 Linux 静态 ELF 和 Windows PE 原型的覆盖范围各自独立，详见[兼容台账](docs/superpowers/compat/README.md)。
 
 ## 从任务开始
 
 | 目的 | 入口 |
 |---|---|
-| 了解与使用文档 | [文档中心与首次阅读路线](docs/README.md#首次阅读) |
-| AI 接手、检索和交接 | [AI 检索协议](docs/architecture/ai-retrieval.md) · [llms.md](llms.md) |
-| 查看当前阶段、阻塞和证据 | [实现阶段跟踪](Prima%20OS%20实现阶段.md) |
-| 查设计与实现 | [子系统主题地图](docs/architecture/topics/README.md) · [系统与源码地图](docs/architecture/system-map.md) |
-| 查权威契约 | [架构白皮书](Prima%20OS.md) · [COSIR 原语规范](COSIR%20原语规范.md) |
-| 构建与验证 | [开发手册](docs/architecture/development.md) · [文档维护](docs/architecture/documentation-maintenance.md) |
-| 全库检索 | [全量目录](docs/architecture/catalog.md) · [catalog.json](docs/catalog.json) |
+| 第一次构建或运行 | [常用命令](#常用命令) · [环境与输入](docs/architecture/development.md#环境与输入) · [失败定位](docs/architecture/development.md#失败定位) |
+| 阅读或修改实现 | [系统与源码地图](docs/architecture/system-map.md) · [子系统主题](docs/architecture/topics/README.md) · [仓库约定](AGENTS.md) |
+| 核对设计与证据 | [原语规范](COSIR%20原语规范.md) · [Lean 映照](lean/README.md) · [证据规则](docs/architecture/evidence.md) |
+| 查阶段与后续提案 | [阶段 7 九轨](Prima%20OS%20实现阶段.md#九轨退出条件) · [7.1 联合回归](docs/superpowers/plans/2026-12-21-stage7-1-consolidation.md) · [后续路线图](docs/superpowers/plans/2026-12-21-post-stage7-roadmap.md) |
+| 检索与维护文档 | [全量目录](docs/architecture/catalog.md) · [AI 检索入口](llms.md) · [维护手册](docs/architecture/documentation-maintenance.md) |
 
 ## 仓库结构
 
@@ -44,18 +46,23 @@ PrimaOS 是研究型操作系统项目，探索以小型对象能力内核支撑
 
 ## 常用命令
 
-使用仓库锁定的 nightly 工具链，从根目录执行：
+在仓库根目录运行。Rust 版本与目标由 [rust-toolchain.toml](rust-toolchain.toml) 锁定。构建镜像前按[开发手册](docs/architecture/development.md#环境与输入)准备 C 工具链和 musl 快照。QEMU 验收需要 `qemu-system-x86_64`。
+
+| 要做的事 | 命令 |
+|---|---|
+| 运行 Rust 工作区测试 | `cargo test --workspace` |
+| 检查格式、Clippy、裸机构建和内核边界 | `cargo xtask lint` |
+| 生成 BIOS 与 UEFI 镜像 | `cargo xtask build` |
+| 在 QEMU 中交互启动 BIOS 镜像 | `cargo xtask run` |
+| 执行默认 BIOS 双轮验收 | `cargo xtask test` |
+| 查看可信代码与耦合指标 | `cargo xtask tcb` |
+
+默认验收只覆盖选定配置。Linux 差分、Windows PE 探针、多核与 Lean 各有独立输入和判据，见[命令与边界](docs/architecture/development.md#命令与边界)。
+
+只读文档可直接运行以下命令，无需构建镜像。
 
 ```sh
-cargo test --workspace
-cargo xtask lint
-cargo xtask build
-cargo xtask test
-python3 scripts/docs.py topic process
+python3 scripts/docs.py pack process
 python3 scripts/docs.py search 'fork' --limit 5
 python3 scripts/docs.py check
 ```
-
-镜像构建需要额外 C/musl 输入，QEMU 验收需要宿主工具；完整前置与失败定位见[开发手册](docs/architecture/development.md)。
-
-设计说明预期，计划记录步骤，报告保存实际结果。当前退出状态只查阶段跟踪；不能将局部 PASS 外推为完整 POSIX/Linux 兼容、真实硬件普遍保证或完整内核细化证明。

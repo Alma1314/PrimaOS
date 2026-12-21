@@ -28,8 +28,8 @@ updated: 2026-12-20
 
 | 原路径 | 原文 SHA-256 |
 |---|---|
-| [S1-D3](../plans/2026-08-17-physmem-discovery.md) | `e6986a48623078010a23d93040959606562d8b2cb88fc8bbce1b3113953d36ea` |
-| [S1-D4](../plans/2026-08-17-page-gdt-idt-trap.md) | `6df4f54ff56420a0da47056e3577e2dfa9f794fe40a5554828c001fd65039c18` |
+| [S1-D3](../../lifecycle.json)（原计划 2026-08-17-physmem-discovery.md，已[合并](../specs/2026-08-17-physmem-discovery-design.md#历史计划与自审)） | `e6986a48623078010a23d93040959606562d8b2cb88fc8bbce1b3113953d36ea` |
+| [S1-D4](../../lifecycle.json)（原计划 2026-08-17-page-gdt-idt-trap.md，已[合并](../specs/2026-08-17-page-gdt-idt-trap-design.md#历史计划与自审)） | `6df4f54ff56420a0da47056e3577e2dfa9f794fe40a5554828c001fd65039c18` |
 
 用 `git show f37a13d88ef0e0810c8986ef4042989263985481:docs/superpowers/plans/2026-08-07-exc-resume-slice.md` 取回原文，其他文件替换末尾文件名。外部旧链接无法自动跳转。通过 `python3 scripts/docs.py inspect <旧相对路径>` 查询退役记录，浅克隆需具备相应提交。
 

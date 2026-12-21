@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-20
+updated: 2026-12-21
 ---
 
 # 用户态组件恢复、WAL 与监督
@@ -49,7 +49,22 @@ updated: 2026-12-20
 
 本页引用已有报告，未新增运行证据。`cargo xtask test-async` 的恢复用例与默认 BIOS 套件的回归范围不同；具体命令、输入和失败读原报告。
 
-会话重连去重、Store 进程重启、管理器重启、整机跨启动持久化须分别取证。`test-restart` 已提供 Store 任务替换的 QEMU 证据（feature 专用控制面，管理器持有持久段根）；`test-supervisor-restart` 提供监督者销毁旧受管组并按预算重启/耗尽停止的 QEMU 证据；`test-supervisor-crash` 提供监督者崩溃后剩余组件继续与显式降级收尾的 QEMU 证据（不自动恢复监督者）；`test-supervisor-store` 提供监督者持有 Store 控制段/卷块根、只移交仅映射副本并在 Store 重启时从同一根再派生的 QEMU 证据；`test-supervisor-store-restart` 进一步提供该所有权跨管理器死亡保留并向新 epoch 再派生的移交层证据；`test-manager-recovery` 在该重启上让 init 再次移交根 Namespace、新管理器重建 log/ns/store+tty、Store 就绪后撤销旧 `fs`/`svc` 并重新绑定 `fs`，受管组外探针重新解析后同 Task cookie 重连并完成查询旧结果、旧 OPEN `ESTALE`、旧 fd 拒绝、新独占 OPEN 重连去重、旧文件读回与持久确认水位（`restarts=0xC0` 需 Store 就绪与客户端恢复完成）；`test-supervisor-release` 在预算耗尽停止时显式销毁 Store 四段根并在停止标记置 `0x80`，且以失败注入覆盖重启实例段移交失败的有界停止与清理；`test-crash-points` 提供五个冻结崩溃窗口的 QEMU 查询/重试出口证据（受理前 `NotFound`、受理后 `InProgress`、Effect/执行后 `Unknown` 不重放区分目标存在性、Result 后 `Complete`/`ESTALE`），并修复 Store 替换未销毁旧栈/数据段的泄漏，内核零引用用户 Segment 回收补齐崩溃 Store 异步通道根段的配额对账；64 Segment/1280 能力历史预算未放宽（[7-G 退出就绪评估](../../superpowers/reports/2026-12-18-stage7-g-exit-readiness.md) 记录未签署原因与依赖）。重建范围仅基础服务+tty，默认客户端接入、驱动/LibOS 恢复、再派生/Store 重启失败注入与断电持久仍未做。内存 WAL 与持久卷不等于磁盘提交；受管组不是配额聚合域；旧句柄不能因重启复活。当前证据不能据此签署 7-G，外部副作用和未知结果仍按冻结操作范围解释。修改身份、水位、段布局或重启顺序时，连读 [resources](resources.md)、[vfs](vfs.md)及失败链。
+### 按故障范围选择 QEMU 用例
+
+会话重连、Store 替换、管理器重启和整机跨启动分别取证。
+
+| 用例 | 观察与限制 |
+|---|---|
+| `test-restart` |  Store 任务替换的 QEMU 证据（feature 专用控制面，管理器持有持久段根） |
+| `test-supervisor-restart` | 监督者销毁旧受管组并按预算重启/耗尽停止的 QEMU 证据 |
+| `test-supervisor-crash` | 监督者崩溃后剩余组件继续与显式降级收尾的 QEMU 证据（不自动恢复监督者） |
+| `test-supervisor-store` | 监督者持有 Store 控制段/卷块根、只移交仅映射副本并在 Store 重启时从同一根再派生的 QEMU 证据 |
+| `test-supervisor-store-restart` | 该所有权跨管理器死亡保留并向新 epoch 再派生的移交层证据 |
+| `test-manager-recovery` | 让 init 再次移交根 Namespace、新管理器重建 log/ns/store+tty、Store 就绪后撤销旧 `fs`/`svc` 并重新绑定 `fs`，受管组外探针重新解析后同 Task cookie 重连并完成查询旧结果、旧 OPEN `ESTALE`、旧 fd 拒绝、新独占 OPEN 重连去重、旧文件读回与持久确认水位（`restarts=0xC0` 需 Store 就绪与客户端恢复完成） |
+| `test-supervisor-release` | 在预算耗尽停止时显式销毁 Store 四段根并在停止标记置 `0x80`，且以失败注入覆盖重启实例段移交失败的有界停止与清理 |
+| `test-crash-points` | 五个冻结崩溃窗口的 QEMU 查询/重试出口证据（受理前 `NotFound`、受理后 `InProgress`、Effect/执行后 `Unknown` 不重放区分目标存在性、Result 后 `Complete`/`ESTALE`），并修复 Store 替换未销毁旧栈/数据段的泄漏，内核零引用用户 Segment 回收补齐崩溃 Store 异步通道根段的配额对账 |
+
+64 Segment/1280 能力历史预算未放宽（[7-G 退出就绪评估](../../superpowers/reports/2026-12-18-stage7-g-exit-readiness.md) 记录未签署原因与依赖）。重建范围仅基础服务+tty，默认客户端接入、驱动/LibOS 恢复、再派生/Store 重启失败注入与断电持久仍未做。内存 WAL 与持久卷不等于磁盘提交；受管组不是配额聚合域；旧句柄不能因重启复活。当前证据不能据此签署 7-G，外部副作用和未知结果仍按冻结操作范围解释。修改身份、水位、段布局或重启顺序时，连读 [resources](resources.md)、[vfs](vfs.md)及失败链。
 
 
 2026-12-20 [7-D 选择性撤销收口](../../superpowers/reports/2026-12-20-7d-revocation-completion.md)

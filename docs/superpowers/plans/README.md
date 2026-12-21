@@ -4,10 +4,19 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-12-20
+updated: 2026-12-21
 ---
 
 # Plans 索引
+
+[文档中心](../../README.md) · [主题地图](../../architecture/topics/README.md) · [规格](../specs/README.md) · [报告](../reports/README.md) · [兼容台账](../compat/README.md)
+
+| 查阅范围 | 页内跳转 |
+|---|---|
+| 阶段导航 | [阶段 6–7](#阶段-67路线与切片) · [阶段 5](#阶段-5) · [阶段 1](#阶段-1) · [阶段 0–1 细化 / 审计](#阶段-01-细化--审计) |
+| 专题与复核 | [跨阶段](#跨阶段) · [兼容性验证](#兼容性验证) |
+
+复核阶段 1–7 的交接质量，先读[阶段 7.1 联合回归计划](2026-12-21-stage7-1-consolidation.md)。后续分期见[阶段 7 后综合路线图](2026-12-21-post-stage7-roadmap.md)。按工作包回到原计划核对技术依赖和失败记录。
 
 按任务选择：[跨层设计与资源](../../architecture/topics/resources.md) · [组件恢复](../../architecture/topics/recovery.md) · [设备与驱动](../../architecture/topics/devices.md)。
 Windows 的 [M0–M10 计划](2026-10-31-windows-libos-roadmap.md)与[后续扩展路线](../specs/2026-12-01-native-windows-libos-expansion.md)分别阅读，门禁及当前实现以原契约和阶段跟踪为准。
@@ -55,8 +64,8 @@ VFS 五步短计划已合入[设计的历史执行顺序](../specs/2026-10-23-vf
 | 日期 | 文档 |
 |---|---|
 | 2026-09-05 | [PF error-code capture + write-protect semantics (slice C continuation) Implementation Plan](2026-09-05-pf-error-code-semantics.md) |
-| 2026-08-17 | [物理内存发现（S1-D3）](2026-08-17-physmem-discovery.md) |
-| 2026-08-17 | [页表、GDT、IDT 与 trap（S1-D4）](2026-08-17-page-gdt-idt-trap.md) |
+| 2026-08-17 | [物理内存发现（S1-D3）](../specs/2026-08-17-physmem-discovery-design.md#历史计划与自审) |
+| 2026-08-17 | [页表、GDT、IDT 与 trap（S1-D4）](../specs/2026-08-17-page-gdt-idt-trap-design.md#历史计划与自审) |
 | 2026-08-16 | [PrimaOS Audit Remediation Implementation Plan](2026-08-16-primaos-audit-remediation.md) |
 | 2026-08-15 | [tlb_refine Implementation Plan](2026-08-15-tlb-refine.md) |
 | 2026-08-14 | [COW fork 组合协议细化实现计划](2026-08-14-cow-refinement-slice.md) |

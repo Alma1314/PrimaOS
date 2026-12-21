@@ -4,7 +4,7 @@
 > [替换报告](../reports/2026-12-06-redoxfs-default-replacement.md)列明实际回归、范围和失败。此变更不扩张本表
 > 的 API/符号/profile 支持状态，也不提供跨重启或 fsync 持久化承诺。
 
-> 阅读范围：§1–4 是最初 echo/musl 链接闭包及当时状态；§5 是 M20 后继调用路径汇总。早期 planned/UNTEST 不自动覆盖后继报告的验收，也不由本文整理升级为完整兼容。当前范围见[兼容台账](compat-state.md)与[M21](../reports/2026-10-23-stage5-m21-exit-review.md)。
+> 阅读范围：§1–4 是最初 echo/musl 链接闭包及当时状态；§5 是 M20 后继调用路径汇总。早期 planned/UNTEST 不自动覆盖后继报告的验收，也不由本文整理升级为完整兼容。[M21](../reports/2026-10-23-stage5-m21-exit-review.md)保留评审时的缺口；冻结范围见[兼容台账](compat-state.md)和[SPEC-152](../reports/2026-10-27-stage5-exit-signoff.md)。
 
 **日期**：2026-10-18。**快照**：[musl-snapshot.lock.toml](musl-snapshot.lock.toml)
 （commit `0784374d561435f7c787a555aeab8ede699ed298`）。**目标程序**：sbase `echo`
@@ -104,7 +104,6 @@ Linux 号只存在于 musl/适配层；内核仍只认 Prima `SYS_*`。未列出
 **负责人**：M2/M3 实现由主 agent 本人执行（不使用实现子 agent）；组织级独立复核尚未安排，
 不得由实现者自签。每个测试 ID 在 M2/M3 落地时必须附 Linux/Prima 两端的实际命令与结果。
 
-
 ## 5. 阶段 5 收尾探针的符号/系统调用追溯（W1–W9）
 
 | 探针 | 使用的 libc/符号 | Linux syscall | Prima 机制 | 证据 |
@@ -151,7 +150,6 @@ Linux 号只存在于 musl/适配层；内核仍只认 Prima `SYS_*`。未列出
 未增加 libc 补丁或放宽 musl 归档原生陷入白名单；信号掩码、完整 pthread_atfork/多线程 fork、
 任意原始51调用后的libc退出、子VFS授权、CLOEXEC及完整POSIX生命周期均不能由本节外推。
 
-
 ## 8. 2026-10-25 工作增量调用链
 
 [契约](../specs/2026-10-25-stage5-gap-closure-design.md)与[实跑范围](../reports/2026-10-25-stage5-gap-closure-report.md)分别解释：
@@ -164,7 +162,6 @@ Linux 号只存在于 musl/适配层；内核仍只认 Prima `SYS_*`。未列出
 | Rust R1/R2 _start | Prima五寄存器入口、16对齐初始RSP | 汇编call建立C ABI对齐 → rust_start → Runtime TASK_ID7/SEND17/YIELD8/RECV18 | 不经过Linux libc号表；托管退出由manager销毁 |
 | Rust std::fs::metadata | restricted std | unsupported PAL → ErrorKind::Unsupported | 无VFS调用，不能称为已支持std::fs |
 | Rust std::alloc::System | restricted std | Prima PAL → NULL/OOM | 实际Vec/Box由探针自带GlobalAlloc供给；默认System不支持 |
-
 
 ## 2026-10-26 未验收调用链
 
@@ -180,37 +177,24 @@ Linux 号只存在于 musl/适配层；内核仍只认 Prima `SYS_*`。未列出
 
 原生18旧三字布局保持；C元数据接收使用60。Linux调用号只在C边界解释。
 
-
 ### Socket 后继待统一验收（2026-10-26）
 
-[后继记录](../reports/2026-10-25-stage0-5-gap-followup.md)第11节已写入Process holder/fork关闭隔离、逐Task发送与接收快照、请求序号/认证来源及CANCEL/FINISH握手。N1扩充fork/dup、EINTR/取消、SA_RESTART/嵌套stat；内部网络布局替换历史client字段，范围见[工作契约](../specs/2026-10-25-process-boundary-followup-design.md)。全部待运行，不扩大M19证据或profile支持状态。
-
+对应版本的实现范围与验收记录见[兼容状态台账](compat-state.md#socket-后继待统一验收2026-10-26)。
 
 ### 完整新 C crt 后继待统一验收（2026-10-26）
 
-W7b保留真实execve(path)紧凑ELF，另经共享交接的原生C `prima_exec_image`执行独立静态C/musl子映像，检查TLS/构造/fd状态后再次从新libc execve rootfs tiny ELF。Linux同源memfd参考与crt/reexec/ofd字段已接入，均未执行。2920B rootfs内容预算不扩大；不宣称可存储完整C文件或动态链接。范围见[工作契约](../specs/2026-10-25-process-boundary-followup-design.md)。
-
+对应版本的实现范围与验收记录见[兼容状态台账](compat-state.md#完整新-c-crt-后继待统一验收2026-10-26)。
 
 ### 当前工作逐入口与静态护栏（2026-10-26，未验收）
 
-[当前表](stage5-working-api.md)逐项登记C Linux分派入口、非分派符号、原生后端、主要失败及预定见证。
-前文“Rust OS后端未实现/完整新crt待补”等是对应版本记录；当前有界PAL和完整新C映像已写入，均未统一验收。
-[静态护栏](../specs/2026-10-26-static-program-contract-design.md)增加persona/adapter声明、C exec拒绝、crt版本化链接锚点
-和符号可见性脚本；不宣称动态版本解析、AS persona或Linux二进制人格。
-[具体评审工件](../specs/2026-10-26-stage5-release-decisions.md)保留D6待选择及组织级签署边界，全部新探针未执行。
-
+对应版本的实现范围与验收记录见[兼容状态台账](compat-state.md#当前工作逐入口与静态护栏2026-10-26未验收)。
 
 上述2026-10-24归档48/49白名单属于历史补丁；当前clone.s出口经C清理，白名单收紧为clone.lo仅48、
 restore.lo仅58，49/66只由适配层发出。build.py与拒绝用例已同步，新的归档仍须重建/审计。
 
-
 ## 2026-10-27 当前后继证据与历史范围
 
-上文2026-10-26“未运行/待选择”是当时工作记录；当前以
-[逐入口表](stage5-working-api.md)与[统一报告](../reports/2026-10-25-stage0-5-gap-followup.md)为准。
-用户已选择D6 A，原生stdout/stderr/Instant/sleep/yield及确定失败路径完成R2双轮，R1也双轮通过；
-不支持的std文件/网络/进程等仍不纳入。workspace1016、lint、两种Rust Clippy、Lean、
-musl八补丁归档/5项host、compat、20项Linux参考和完整单次68轮BIOS均通过。
+对应版本的实现范围与验收记录见[兼容状态台账](compat-state.md#2026-10-27-当前后继证据与历史范围)。
 
 | 后继调用链 | 本轮见证及边界 |
 |---|---|
@@ -221,11 +205,7 @@ musl八补丁归档/5项host、compat、20项Linux参考和完整单次68轮BIOS
 | UDP等待 → Process holder/逐Task快照/CANCEL/FINISH | N1；总消息及blocks-direct守恒，不是NIC/TCP/DNS |
 | Instant/sleep → 原生39/40/72 → PIT单CPU物理期限 | T1/W9/R2；100Hz，无wall-clock/SMP保证 |
 
-当前clone.lo仅原生48，restore.lo仅58；线程出口通过C清理再49/66，新的锁定归档已审计。
-旧supported、planned、UNTEST均保留其历史范围，本轮不据此发布profile v2或自动勾选阶段。
-#AC仅有host路由，没有机器见证；最终profile/静态护栏/组织级签署仍见
-[具体评审工件](../specs/2026-10-26-stage5-release-decisions.md)。
-
+本轮归档的 clone.lo 仅使用原生 48，restore.lo 仅使用 58。线程出口经 C 清理后使用 49/66。#AC 仅有 host 路由，缺少机器见证。历史状态保留原范围。[评审工件](../specs/2026-10-26-stage5-release-decisions.md)记录决策输入，签署结论见 [SPEC-152](../reports/2026-10-27-stage5-exit-signoff.md)。
 
 ## POSIX std与文件I/O后继（2026-10-27）
 

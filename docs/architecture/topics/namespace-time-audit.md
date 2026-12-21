@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-04
+updated: 2026-12-21
 ---
 
 # Namespace、Timer 与 Audit
@@ -56,14 +56,8 @@ stage3 namespace/timer/audit 设计与实现 → audit 恢复 → SPEC-148 签�
 
 Namespace 是能力命名，不直接提供 POSIX 文件语义。抽象 Timer now 与阶段5 POSIX PIT ticks 是不同时间通路。有限 QEMU 见证不等于模型中的所有生命周期已被机器证明。
 
-2026-11-25 [§13.1/W13 审计日志核心最小模型](../../superpowers/reports/2026-11-25-lean-audit.md)在 [Formal.Audit](../../../lean/Formal/Audit.lean) 中建模信封、追加式日志、严格递增 EventId、Capability 位置历史、created_at 与受审计 move/drop/mint；[公理审计](../../../lean/Checks/Audit.lean)仅 `propext`/`Quot.sound`。载荷完整性与 audit 父链查询不覆盖。
-
-2026-11-25 [§13.2 audit 查询最小模型](../../superpowers/reports/2026-11-25-lean-audit-query.md)在 [Formal.AuditQuery](../../../lean/Formal/AuditQuery.lean) 中建模 parent 链、created_at 列表、位置历史、对象事件与 InvalidCap/NotHeld 错误语义；[公理审计](../../../lean/Checks/AuditQuery.lean)仅 `propext`/`Quot.sound`。`WellFormed` 下燃料完备性已证；完整载荷不覆盖。
+[Lean 审计模型](semantics.md#容器订阅与审计模型)分别处理日志追加与父链查询。查询的完备性依赖良构条件，两者均不证明载荷完整性。
 
 ## DG-3 现有资源配额后继
 
-[DG-3 契约](../../superpowers/specs/2026-12-03-dg3-quota-audit.md) →
-[会话/OFD、页表与审计后继](../../superpowers/reports/2026-12-04-dg3-remaining-quotas.md) →
-[合并口径复核](../../superpowers/reports/2026-12-04-codex-dg3-merge.md)。
-owner 局部句柄、能力空间聚合与 fork 家族聚合分别解释；上限与计量单位从契约读取，
-不在主题页复制。完整阅读链和跨资源限制见 [resources](resources.md)；本页不签署 7-C。
+分别检查域内审计预算耗尽、全局保留空间与需要停止的错误路径。 契约、整改顺序与 7-C 验证范围见[资源主题](resources.md#契约与执行入口)。

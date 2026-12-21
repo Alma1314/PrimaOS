@@ -405,15 +405,49 @@ def products(catalog):
             "> 范围：仓库根目录、docs/、lean/ 的 Markdown 源文档；本生成页不自索引。",
             "", "返回[文档入口](../README.md) · [主题地图](topics/README.md) · "
             "[机器目录](../catalog.json)", "",
-            "文件日期用于定位历史，不能用于推断当前实现或批准状态。", ""]
-    for category in sorted({d["kind"] for d in catalog["documents"]}):
-        selected = [d for d in catalog["documents"] if d["kind"] == category]
-        rows += [f"## {category}（{len(selected)}）", "", "| 文档 | 生命周期 | 路径 |", "|---|---|---|"]
-        for document in selected:
-            target = quote(relpath(ROOT / document["path"], (ROOT / INDEX).parent), safe="/-._")
-            title = document["title"].replace("|", "\\|")
-            rows.append(f"| [{title}]({target}) | {document['lifecycle']} | `{document['path']}` |")
-        rows.append("")
+            "按用途选择分类，长表可跳到对应月份。日期取自目录元数据，可能是维护日期。"
+            "生命周期描述文档的维护方式，不能据此判断批准、实现或验收状态。", "",
+            "## 分类导航", "",
+            "| 分类 | 总数 | 当前维护 | 历史留存 | 已弃用 | 月份 |",
+            "|---|---:|---:|---:|---:|---|"]
+    labels = {
+        "reference": "参考资料", "guide": "架构与开发指南", "topic": "子系统主题",
+        "specification": "规格与设计", "plan": "执行计划", "report": "证据与复核",
+        "compatibility": "兼容性", "ledger": "台账", "index": "导航索引",
+        "template": "写作模板", "agent-instructions": "协作规则",
+    }
+    groups = {}
+    for doc in catalog["documents"]:
+        kind = "specification" if doc["kind"] == "spec" else doc["kind"]
+        groups.setdefault(kind, []).append(doc)
+    details = []
+    for kind in dict.fromkeys([*labels, *sorted(groups)]):
+        if kind not in groups:
+            continue
+        label = labels.get(kind, kind)
+        selected = groups[kind]
+        months = {}
+        for doc in sorted(selected, key=lambda d: d["date"] or "", reverse=True):
+            month = (doc["date"] or "未注明")[:7] if len(selected) > 25 else ""
+            months.setdefault(month, []).append(doc)
+        jumps = " · ".join(f"[{m}](#{slug(label + ' ' + m)})" for m in months if m)
+        counts = [sum(d["lifecycle"] == state for d in selected)
+                  for state in ("current", "historical", "deprecated")]
+        rows.append(f"| [{label}](#{slug(label)}) | {len(selected)} | "
+                    f"{counts[0]} | {counts[1]} | {counts[2]} | {jumps or '—'} |")
+        details += [f"## {label}", ""]
+        for month, docs in months.items():
+            if month:
+                details += [f"### {label} {month}", ""]
+            details += ["[返回分类导航](#分类导航)", "",
+                        "| 日期 | 文档 | 生命周期 | 检索分类 |", "|---|---|---|---|"]
+            for doc in docs:
+                target = quote(relpath(ROOT / doc["path"], (ROOT / INDEX).parent), safe="/-._")
+                title = doc["title"].replace("|", r"\|")
+                details.append(f"| {doc['date'] or '—'} | [{title}]({target}) | "
+                               f"{doc['lifecycle']} | {doc['status_class']} |")
+            details.append("")
+    rows += ["", "[已移除文档与恢复入口](#已移除文档)", "", *details]
     rows += ["## 已移除文档", "", "恢复版本、原因和替代入口见 [生命周期台账](../lifecycle.json)。",
              "用 `python3 scripts/docs.py inspect <旧路径>` 查询；已移除正文不参与全文搜索。", ""]
     for entry in catalog["retired_documents"]:
@@ -466,7 +500,7 @@ def validate(catalog):
                 anchors.update(re.findall(r'<a\s+(?:id|name)=["\']([^"\']+)', source))
                 if anchor not in anchors:
                     errors.append(f"{location}: missing anchor: {link['target']}")
-    for directory in ("specs", "plans", "reports"):
+    for directory in ("specs", "plans", "reports", "compat"):
         folder = ROOT / "docs/superpowers" / directory
         index = folder / "README.md"
         if not folder.exists():
@@ -640,6 +674,18 @@ def self_test():
             (ROOT / "docs/other.md").write_text(
                 "---\nid: shared\nkind: guide\n---\n# Other\n", encoding="utf-8")
             assert any("duplicate document id" in e for e in validate(collect()))
+            compat = ROOT / "docs/superpowers/compat"
+            compat.mkdir(parents=True)
+            (compat / "README.md").write_text("# Index", encoding="utf-8")
+            (compat / "entry.md").write_text("# Entry", encoding="utf-8")
+            assert any("entry.md: missing from directory README" in e for e in validate(collect()))
+            (compat / "README.md").write_text("# Index\n[entry](entry.md)", encoding="utf-8")
+            assert not any("missing from directory README" in e for e in validate(collect()))
+            sample = dict(catalog["documents"][0], kind="spec", date="2026-12-01")
+            index = products(dict(catalog, documents=[sample] * 26))[INDEX]
+            anchors = {section["anchor"] for section in headings(index)}
+            assert "规格与设计-2026-12" in anchors
+            assert all(t[1:] in anchors for _, t in links(index) if t.startswith("#"))
             first = products(collect())
             assert first == products(collect()), "catalog must be reproducible"
             # A small real Git fixture exercises recovery, deletion guards and new-file policy.
@@ -794,7 +840,11 @@ def main():
     for auxiliary in (INDEX, "llms.md"):
         if not (ROOT / auxiliary).exists():
             continue
-        for number, target in links((ROOT / auxiliary).read_text(encoding="utf-8")):
+        source = (ROOT / auxiliary).read_text(encoding="utf-8")
+        anchors = {section["anchor"] for section in headings(source)}
+        for number, target in links(source):
+            if target.startswith("#") and unquote(target[1:]) not in anchors:
+                errors.append(f"{auxiliary}:{number}: missing anchor: {target}")
             destination, _ = resolve(ROOT / auxiliary, target)
             if destination is not None and not destination.exists():
                 errors.append(f"{auxiliary}:{number}: missing target: {target}")

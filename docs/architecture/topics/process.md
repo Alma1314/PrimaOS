@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-04
+updated: 2026-12-21
 ---
 
 # 进程、线程、fork、exec 与信号
@@ -81,9 +81,9 @@ S6-M2 的[大映像帧契约](../../superpowers/specs/2026-10-31-stage6-exec-fra
 
 ## 限制与修改注意
 
-原生 fork 绕行及续执行缺陷的发现链见 M17b-3/4；当前整改与实际通过范围见下方后继报告。W7b 不是子任务直接 execve(path) 完整闭环。共享 cap 空间导致 close 隔离偏差；信号掩码/EINTR/SA_RESTART/SIGCHLD 自动通知、pthread 取消/分离/属性未覆盖。不要把工作决定视为组织级确认。
+M17b-3/4 记录原生 fork 绕行和续执行缺陷。后续 [W6、W7b、W9 与 W4](../../superpowers/reports/2026-10-25-stage0-5-gap-followup.md)分别补充关闭隔离、静态映像切换、信号与线程观察。区分子任务直接按路径执行、紧凑 ELF 与内存交接的完整 C 映像。逐项限制见[符号追溯](../../superpowers/compat/symbol-trace.md#2026-10-27-当前后继证据与历史范围)。
 
-holder 模型目前仍是内核中的隐式 `Process.cap_space`；显式 Process/Thread/ShareGroup 语义、Lean 修订与内核一般化都尚未实现，切片顺序和停止条件见 P2b/holder 计划。Linux fork 的 OFD owner 预留/发布/回滚也仍使用域内表，待 P2b-3 迁到 Store。
+[P2b 计划](../../superpowers/plans/2026-11-16-p2b-holder-model-slices.md)描述迁移前的域内 OFD 表。[fork 与退出](../../superpowers/reports/2026-11-17-p2b-fork-exit.md)及[收口报告](../../superpowers/reports/2026-11-18-p2b-closeout.md)记录 Linux 数据面经管理器签发的 Store 会话运行。检查预留、发布和回滚时，以具体路径为准。该证据不签署 P2 或 7-A，也不说明通用 holder 已完成形式化。
 
 ## fork / 等待写回整改后继
 

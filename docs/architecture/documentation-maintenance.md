@@ -4,7 +4,7 @@ kind: guide
 authority: operational
 status: maintained
 lifecycle: current
-updated: 2026-11-27
+updated: 2026-12-21
 ---
 
 # 文档编写、复查与废弃操作手册
@@ -42,7 +42,7 @@ updated: 2026-11-27
 1. 保存基线提交 `git rev-parse HEAD`，读上位契约、相关主题和前序失败。以行为变更、默认命令变化、上游快照变化、证据或断链为复查触发，不按文档年龄批量废弃。
 2. 先更新已有来源；需要新工件时写适用范围、版本、结论/预期、来源、实际证据、限制及重审条件。计划里预期 PASS 必须标预期，报告里未跑就写未跑。
    原始日志和完整命令输出留在 ignored `target/` 或 `/tmp/`，不提交日志／哈希附件。报告只内嵌对应命令、退出状态、必要的输出片段及源码／输入身份；失败和限制也要保留，不能用整份日志改扩展名代替整理。
-3. 新工件加入所属目录 README；主题涉及新材料时更新 topics.json 和主题正文。不要把新的计划当成第二份阶段状态表。
+3. 规格、计划、报告与兼容台账加入所属目录 README；主题涉及新材料时更新 topics.json 和主题正文。不要把新的计划当成第二份阶段状态表。
 4. 行为或证据变化同步阶段跟踪；兼容变化同步两表/profile。纯文档清理不勾选阶段、不发布 profile。
 5. 跑下列文档命令，生成物和正文同次提交；脚本逻辑变化同时补自检。仓库要求的 Rust 测试/lint 按 AGENTS 执行；不涉及 boot/协议不需重跑 QEMU。
 
@@ -76,7 +76,7 @@ inspect 显示结构化入站链接、主题、生命周期和替代入口；rg 
 
 ## 生成、检索与人工检查
 
-[catalog.json](../catalog.json)和[catalog.md](catalog.md)自动生成，禁止手修；[topics.json](topics.json)和生命周期台账人工维护。schema_version 3 目录保留正文哈希、章节范围、生命周期、删除记录、有界摘要和状态粗分类。
+[catalog.json](../catalog.json)和[catalog.md](catalog.md)自动生成，禁止手修；[topics.json](topics.json)和生命周期台账人工维护。人工阅读目录按类型汇总生命周期数量，长表按元数据日期分月。spec 与 specification 在此合并展示，机器目录保留原 kind。月份只用于定位。schema_version 3 目录保留正文哈希、章节范围、生命周期、删除记录、有界摘要和状态粗分类。
 
 search 默认包括历史报告和未分类旧文档，排除 deprecated；用 `--lifecycle all` 查全部留存材料，`--lifecycle current` 只查显式当前材料，`--class verified|partial|contract|...` 按状态粗分类筛选。已移除正文不全文检索，用 inspect 查询。`pack <主题>` 输出含摘要、章节行范围与代码/测试路径的单页上下文包；topic/pack 都只给精选路径与提示，仍须读正文判断批准、实现与证据范围。
 

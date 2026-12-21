@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-01
+updated: 2026-12-21
 ---
 
 # POSIX/Linux 兼容与 Windows LibOS 候选
@@ -21,11 +21,13 @@ crate 归属、personality 边界与构建入口见[LibOS 主题](libos.md)；�
 
 ## 权威章节与阅读顺序
 
-白皮书§8/§15；profile v0/v1；compat 两表；阶段5 M21 与阶段6入口。
+白皮书 §8、§15 分别界定兼容层和阶段。先区分同一版本号所属的 profile，再查[逐项台账](../../superpowers/compat/README.md)。
 
-先确认阶段跟踪与契约，再按下面链读取设计、计划和报告。历史工件中未开始/未实现的表述只属于其当时基线。
-
-阶段5准入/修订计划 → profile v0 → musl M0–M4 → sbase 与各子系统里程碑 → M20 两表汇总 → M21 技术出口评审（未签署）。profile v1 是 delta 提案；M21 记录 profile v2 未编写与 Rust target 缺口。阶段6不能由 exec_replace 探针直接宣告启动。
+| 问题 | 证据链 | 阅读边界 |
+|---|---|---|
+| C/POSIX 源码兼容 | [M21 技术评审](../../superpowers/reports/2026-10-23-stage5-m21-exit-review.md) → [profile v2](../../superpowers/specs/2026-10-25-stage5-profile-v2.md) → [SPEC-152](../../superpowers/reports/2026-10-27-stage5-exit-signoff.md) | M21 时尚未签署。后续冻结的 30 行均为 partial，不能将早期 v0 的 supported 沿用到 v2。 |
+| 原样静态 Linux ELF | [profile v1](../../superpowers/compat/stage6-linux-profile-v1.md) → [D12](../../superpowers/compat/stage6-static-whitelist.md) → [SPEC-153](../../superpowers/reports/2026-12-18-stage6-exit-signoff.md) | 限八成员和命名观察。动态程序与并存测试另验。 |
+| Windows 参考输入 | [基线](../../superpowers/specs/2026-11-26-windows-m0-baseline.md) → [阻断裁决](../../superpowers/specs/2026-11-27-windows-blocker-decisions.md) | 区分原型通道、参考 guest 与逐 API 差分。 |
 
 ## 契约、计划与证据入口
 
@@ -81,6 +83,6 @@ crate 归属、personality 边界与构建入口见[LibOS 主题](libos.md)；�
 
 ## 限制与修改注意
 
-网络仅用户态 loopback IPv4/UDP，未包含 NIC/TCP/DNS。W7/W7b 无 Linux 同源参考。cargo xtask compat 是 cow-write-fault 场景，不等于所有 API 都被差分。完整 POSIX、未修改 Linux 静态 ELF 和动态链接是不同范围。
+阶段 5 的网络见证限用户态 loopback IPv4/UDP，未覆盖 NIC/TCP/DNS。[W7/W7b 后继验收](../../superpowers/reports/2026-10-25-stage0-5-gap-followup.md)已包含 Linux 参考与 BIOS 双轮，范围限静态 ET_EXEC。cargo xtask compat 是 cow-write-fault 场景，不等于所有 API 都被差分。完整 POSIX、未修改 Linux 静态 ELF 和动态链接是不同范围。
 
 2026-10-24 后继补强限定 fcntl、fdopen/已有 append、向量 I/O 和 musl 汇编陷入边界；台账新增章节记录实际状态。`test-musl --host-only` 可独立检验 C 适配层；取消点转发正确不表示完整取消或分离线程已经验收。

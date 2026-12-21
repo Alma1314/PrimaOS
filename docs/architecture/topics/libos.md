@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-20
+updated: 2026-12-21
 ---
 
 # LibOS 布局、personality 边界与验证入口
@@ -63,13 +63,7 @@ M0/M4 门禁、D4 与 GS 运行期要求保持；具体设计尚待逐片冻结�
 建议原生、Linux 及后继 Windows 图形前端经独立认证的 Wayland 连接接入同一用户态桌面。
 缓冲、输入、剪贴板/文件交换、配额和故障边界须分别冻结；Windows 图形和 Xwayland 独立验收。
 提案 §3.1–3.4 说明如何参考 FlowOS 的统一启动、应用目录和运行环境组织；成熟 Linux 组件仍需独立移植/兼容评估。
-该提案尚未批准或实现，不改变阶段 7；阶段 8/9 归属只是建议，现有 PE/Linux 证据不覆盖 GUI。
-
-[FS-R3 / DRV-4 真实盘契约](../../superpowers/specs/2026-12-06-redoxfs-block-persistence.md)
-与[实施报告](../../superpowers/reports/2026-12-06-redoxfs-block-persistence.md)接续 RAM 替换：
-`disk-store` 下 Store 经独立 BETA 块服务访问 virtio-blk，数据与提交头分别同步；
-`disk-test` 提供跨 QEMU 启动、提交窗口与只读/坏盘负例。默认 RAM、专用真实盘和
-完整 personality/profile 验收分别解释，进度只查阶段跟踪。
+COSMIC 原提案的阶段 8/9 编号保留为历史建议。[综合路线图](../../superpowers/plans/2026-12-21-post-stage7-roadmap.md)改为阶段 10 集成桌面，仍待裁决。PE 与 Linux 现有证据不覆盖 GUI。
 
 ## 7-A 双路径并存证据
 
@@ -132,8 +126,4 @@ Linux/Windows personality 分离，复用授权 Store；格式切换不自动扩
 
 ## DG-3 现有资源配额后继
 
-[DG-3 契约](../../superpowers/specs/2026-12-03-dg3-quota-audit.md) →
-[会话/OFD、页表与审计后继](../../superpowers/reports/2026-12-04-dg3-remaining-quotas.md) →
-[合并口径复核](../../superpowers/reports/2026-12-04-codex-dg3-merge.md)。
-owner 局部句柄、能力空间聚合与 fork 家族聚合分别解释；上限与计量单位从契约读取，
-不在主题页复制。完整阅读链和跨资源限制见 [resources](resources.md)；本页不签署 7-C。
+对照同一能力空间内的多个客户端，区分 owner 局部额度、共享额度与 fork 家族聚合。 契约、整改顺序与 7-C 验证范围见[资源主题](resources.md#契约与执行入口)。

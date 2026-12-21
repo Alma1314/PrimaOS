@@ -663,6 +663,32 @@
       ],
       "revision": "f37a13d88ef0e0810c8986ef4042989263985481",
       "sha256": "60966e71a82d70d190652fe588fca37b670e4931c35ab97b21ab87507e590fa8"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-08-17-physmem-discovery.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/plans/2026-08-17-physmem-discovery.md",
+      "updated": "2026-12-21",
+      "reason": "S1-D3 的切片顺序、验收目标和作者自审已并入原设计的历史附录。没有单独运行记录。",
+      "replacements": [
+        "docs/superpowers/specs/2026-08-17-physmem-discovery-design.md",
+        "docs/superpowers/reports/2026-12-21-documentation-body-review.md"
+      ],
+      "revision": "7c3960753a2f63d44a153762810073272e475198",
+      "sha256": "e3a327d9d85d9a1287324569248c335e819157a27bc9bb56faedc79b88b29018"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-08-17-page-gdt-idt-trap.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/plans/2026-08-17-page-gdt-idt-trap.md",
+      "updated": "2026-12-21",
+      "reason": "S1-D4 的切片顺序、验收目标和作者自审已并入原设计的历史附录。没有单独运行记录。",
+      "replacements": [
+        "docs/superpowers/specs/2026-08-17-page-gdt-idt-trap-design.md",
+        "docs/superpowers/reports/2026-12-21-documentation-body-review.md"
+      ],
+      "revision": "7c3960753a2f63d44a153762810073272e475198",
+      "sha256": "23112b334ec3051d6fcbbfd52bae3096e49170524c3d7830b74253dce9353478"
     }
   ]
 }

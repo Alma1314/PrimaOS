@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-20
+updated: 2026-12-21
 ---
 
 # 用户态 VFS、文件描述符与路径
@@ -49,11 +49,7 @@ bulk STAT64 保留 u64；不能外推为完整大文件 POSIX 兼容。
 
 文件请求去重、WAL 和重启边界见 [recovery](recovery.md)；设备授权与块服务前置见 [devices](devices.md)。
 
-[FS-R3 / DRV-4 真实盘契约](../../superpowers/specs/2026-12-06-redoxfs-block-persistence.md)
-与[实施报告](../../superpowers/reports/2026-12-06-redoxfs-block-persistence.md)接续 RAM 替换：
-`disk-store` 下 Store 经独立 BETA 块服务访问 virtio-blk，数据与提交头分别同步；
-`disk-test` 提供跨 QEMU 启动、提交窗口与只读/坏盘负例。默认 RAM、专用真实盘和
-完整 personality/profile 验收分别解释，进度只查阶段跟踪。
+磁盘提交顺序、只读盘与重启负例见[设备主题](devices.md#真实盘与跨启动验证)。默认 RAM 后端的应用回归不能代替磁盘持久化验证。
 
 ## 文件系统后端与 storage/ 分层
 
@@ -136,8 +132,4 @@ third-party/redoxfs/    上游 vendored 源码与 provenance
 
 ## DG-3 现有资源配额后继
 
-[DG-3 契约](../../superpowers/specs/2026-12-03-dg3-quota-audit.md) →
-[会话/OFD、页表与审计后继](../../superpowers/reports/2026-12-04-dg3-remaining-quotas.md) →
-[合并口径复核](../../superpowers/reports/2026-12-04-codex-dg3-merge.md)。
-owner 局部句柄、能力空间聚合与 fork 家族聚合分别解释；上限与计量单位从契约读取，
-不在主题页复制。完整阅读链和跨资源限制见 [resources](resources.md)；本页不签署 7-C。
+先分清进程 fd、会话 OFD、磁盘已分配空间和块请求的计量单位。 契约、整改顺序与 7-C 验证范围见[资源主题](resources.md#契约与执行入口)。

@@ -4,12 +4,14 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-11-26
+updated: 2026-12-21
 ---
 
 # 兼容性台账索引
 
-本目录保存**兼容性状态与有界机器入口台账**：冻结 profile 的 API 行、符号追溯、原生入口号和已知偏差。状态以最新报告与 [`Prima OS 实现阶段.md`](../../../Prima%20OS%20实现阶段.md) 为准。
+[文档中心](../../README.md) · [主题地图](../../architecture/topics/README.md) · [规格](../specs/README.md) · [计划](../plans/README.md) · [报告](../reports/README.md)
+
+本目录保存**兼容性状态与有界机器入口台账**：冻结 profile 的 API 行、符号追溯、原生入口号和已知偏差。状态以对应范围的报告、后继整改与 [`Prima OS 实现阶段.md`](../../../Prima%20OS%20实现阶段.md) 为准。
 
 | 文档 | 标题 |
 |---|---|
@@ -20,7 +22,7 @@ updated: 2026-11-26
 | [stage5-working-api.md](stage5-working-api.md) | 当前工作逐入口表；运行范围见本轮报告，不升级为完整POSIX支持 |
 | [symbol-trace.md](symbol-trace.md) | 符号追溯：最初echo闭包 + M20子系统调用链 |
 
-剩余 API/子系统的实施顺序见[阶段 5 收尾与阶段 6 入口路线图](../plans/2026-10-22-stage5-completion-roadmap.md)；
+历史实施顺序见[阶段 5 收尾与阶段 6 入口路线图](../plans/2026-10-22-stage5-completion-roadmap.md)；
 该路线图是计划，不改变本目录的兼容状态。
 
 ## 使用规则
@@ -34,13 +36,10 @@ updated: 2026-11-26
 
 [Linux LibOS profile v1](stage6-linux-profile-v1.md)记录用户态变体、partial/unsupported边界及实际双轮差分；冻结门见正文，不替代阶段5台账。
 
-两表的开头保留早期盘点，不能按首个表格概括整个当前实现。compat-state §5–7 / symbol-trace §5–6记录后继汇总；组织级签署与未满足条件仍查阶段跟踪/M21。源码号段以prima-abi为准，历史候选号不得直接用于调用。
+两表的开头保留早期盘点，不能按首个表格概括整个当前实现。compat-state §5–7 / symbol-trace §5–6记录后继汇总；阶段 5、6 的签署边界分别见 [SPEC-152](../reports/2026-10-27-stage5-exit-signoff.md) 和 [SPEC-153](../reports/2026-12-18-stage6-exit-signoff.md)。源码号段以prima-abi为准，历史候选号不得直接用于调用。
 
 2026-10-24 musl 子集与证据见[边界设计](../specs/2026-10-24-musl-port-boundary-design.md)、[验证报告](../reports/2026-10-24-musl-port-boundary-report.md)；快照重放输入见 [musl-snapshot.lock.toml](musl-snapshot.lock.toml)。
 
-Windows LibOS 尚无冻结 profile：WIN-M0 未通过，当前只有 WIN-M1 宿主模型与 WIN-M2 ring3 原型报告，替代导入是手写桩。阅读顺序与 crate 归属见[LibOS 主题](../../architecture/topics/libos.md)与[WIN-M0 基线](../specs/2026-11-26-windows-m0-baseline.md)；本目录不登记未冻结的 Win32 兼容状态。
+Windows 的 [M0 基线](../specs/2026-11-26-windows-m0-baseline.md)限定原型输入。[M2 真实 DLL 导出](../reports/2026-11-27-windows-m2-real-dll.md)和 [M3 多模块装载](../reports/2026-11-27-windows-m3-loader-runtime.md)已超出早期手写桩范围。原型不代表完整 M0–M3 通过。参考环境与后续门槛见[阻断裁决](../specs/2026-11-27-windows-blocker-decisions.md)，本表不登记未冻结的 Win32 兼容状态。
 
-
-2026-10-27本轮新增入口的分层结果见[统一报告](../reports/2026-10-25-stage0-5-gap-followup.md)：
-完整单次BIOS68轮、20项Linux参考及相关host/构建检查通过。上方历史表的planned/UNTEST
-及受限Rust旧描述按各自版本解释；profile v2、静态护栏范围及阶段5组织级签署仍待最终确认。
+2026-10-27 的[统一报告](../reports/2026-10-25-stage0-5-gap-followup.md)记录 68 轮 BIOS、20 项 Linux 参考及 host 检查。早期 planned、UNTEST 标记只描述对应快照。[POSIX profile v2](../specs/2026-10-25-stage5-profile-v2.md)的 30 行均按 partial 解释。

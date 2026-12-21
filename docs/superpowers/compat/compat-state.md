@@ -4,7 +4,7 @@
 
 **日期**：2026-10-18（2026-10-23 更新 M14–M18 与 M20 矩阵）。**性质**：M0 依赖盘点的状态记录，不是新的 ABI 承诺；M3/M3b 补充了
 musl 基座与 `malloc/free` 证据，M4 首切片补充了单文件 fd 生命周期与 `printf` 输出证据。
-冻结 profile 仍是 [profile v0](../specs/2026-10-18-stage5-profile-v0.md)；M4 把
+M4 当时冻结的 profile 为 [profile v0](../specs/2026-10-18-stage5-profile-v0.md)；M4 把
 `P5-IO-02`/`P5-FD-01`/`P5-FS-01`/`P5-FS-02`/`P5-LIB-01` 推进到 `partial`；M5 的
 sbase `echo` E1–E6 把 `P5-LIB-01` 的冻结符号集推进到 `supported`（见
 [M5 报告](../reports/2026-10-19-stage5-m5-sbase-echo.md)）；M6 把 `P5-TIME-01` 推进到
@@ -126,7 +126,6 @@ sbase `echo` 在锁定 commit 上的对象级未解析符号（`nm -u`，`-O2 -s
 - SSP/fortify 在 Prima 构建中预计关闭（避免 `AT_RANDOM` 与 glibc 专有 `*_chk` 符号）；
   这不是安全承诺，需在 M3 中作为已知边界登记。
 
-
 ## 5. 阶段 5 追加的原生 syscall（42–58）状态
 
 本节把 M13–M17 新增的 Prima 原生入口按**当前证据**登记；这是状态台账，
@@ -150,7 +149,6 @@ sbase `echo` 在锁定 commit 上的对象级未解析符号（`nm -u`，`-O2 -s
 
 **不得据此宣称**：`fork`/`wait4`/`execve` 的 POSIX 语义、进程组/session、信号、
 `vfork`/`posix_spawn`、动态链接。
-
 
 ## 6. 阶段 5 收尾矩阵（M12–M20）
 
@@ -204,7 +202,6 @@ COW克隆增加同步TLB、构造失败回收及NX保留，wait状态四字节�
 本片不扩充已冻结profile：共享cap/close隔离、子VFS授权、CLOEXEC、信号掩码、多线程fork和完整生命周期仍受原限制。
 聚焦与完整命令的结果分别读取报告，不能将host用例或某一双轮外推为全套验收。
 
-
 ## 9. 2026-10-25 启动/退出/Rust 工作增量
 
 本节依据[工作契约](../specs/2026-10-25-stage5-gap-closure-design.md)，运行结果读取
@@ -220,7 +217,6 @@ COW克隆增加同步TLB、构造失败回收及NX保留，wait状态四字节�
 
 Rust最小目标不关闭S5-D6，profile提案不关闭S5-D1；能力隔离、子VFS授权、完整exec/CLOEXEC、信号、TTY IRQ及模型位置/溯源仍按阶段跟踪登记。
 
-
 ## 2026-10-26 未验收实现增量
 
 本节只登记工作代码，不能把上表状态升级为supported。契约见[进程边界后继](../specs/2026-10-25-process-boundary-followup-design.md)，
@@ -235,16 +231,13 @@ Rust最小目标不关闭S5-D6，profile提案不关闭S5-D1；能力隔离、�
 
 网络继承/等待事务已写入但待验收；Rust OS PAL及组织级门仍开放。上述探针均未执行。
 
-
 ### Socket 后继待统一验收（2026-10-26）
 
 [后继记录](../reports/2026-10-25-stage0-5-gap-followup.md)第11节已写入Process holder/fork关闭隔离、逐Task发送与接收快照、请求序号/认证来源及CANCEL/FINISH握手。N1扩充fork/dup、EINTR/取消、SA_RESTART/嵌套stat；内部网络布局替换历史client字段，范围见[工作契约](../specs/2026-10-25-process-boundary-followup-design.md)。全部待运行，不扩大M19证据或profile支持状态。
 
-
 ### 完整新 C crt 后继待统一验收（2026-10-26）
 
 W7b保留真实execve(path)紧凑ELF，另经共享交接的原生C `prima_exec_image`执行独立静态C/musl子映像，检查TLS/构造/fd状态后再次从新libc execve rootfs tiny ELF。Linux同源memfd参考与crt/reexec/ofd字段已接入，均未执行。2920B rootfs内容预算不扩大；不宣称可存储完整C文件或动态链接。范围见[工作契约](../specs/2026-10-25-process-boundary-followup-design.md)。
-
 
 ### 当前工作逐入口与静态护栏（2026-10-26，未验收）
 
@@ -254,7 +247,6 @@ W7b保留真实execve(path)紧凑ELF，另经共享交接的原生C `prima_exec_
 和符号可见性脚本；不宣称动态版本解析、AS persona或Linux二进制人格。
 [具体评审工件](../specs/2026-10-26-stage5-release-decisions.md)保留D6待选择及组织级签署边界，全部新探针未执行。
 
-
 ## 2026-10-27 当前后继证据与历史范围
 
 上文2026-10-26“未运行/待选择”是当时工作记录；当前以
@@ -263,16 +255,6 @@ W7b保留真实execve(path)紧凑ELF，另经共享交接的原生C `prima_exec_
 不支持的std文件/网络/进程等仍不纳入。workspace1016、lint、两种Rust Clippy、Lean、
 musl八补丁归档/5项host、compat、20项Linux参考和完整单次68轮BIOS均通过。
 
-| 后继调用链 | 本轮见证及边界 |
-|---|---|
-| fork64准备/认证holder交接/受控发布 → 独立视图、共享OFD | W6/N1；用户选定继承A，单线程fork |
-| execve实际OFD读取/静态声明检查 → 69/RX桥/新crt → 再exec | W7/W7b；CLOEXEC/envp/原子失败，完整C内存映像不等于rootfs可存完整C文件 |
-| musl信号/取消 → C适配层65/66/67 | W4/W9；SIGCANCEL=33，有界现场/合并通知，不提供完整signal/pthread |
-| read(tty) → 序号/取消/确认 → IRQ4/70/71及60认证回复 | I1；总消息/阻塞数守恒，保留功能与清理断言 |
-| UDP等待 → Process holder/逐Task快照/CANCEL/FINISH | N1；总消息及blocks-direct守恒，不是NIC/TCP/DNS |
-| Instant/sleep → 原生39/40/72 → PIT单CPU物理期限 | T1/W9/R2；100Hz，无wall-clock/SMP保证 |
+fork、exec、信号、TTY、UDP 与时钟的逐项见证和未覆盖边界见[后继调用链表](symbol-trace.md#2026-10-27-当前后继证据与历史范围)。
 
-当前clone.lo仅原生48，restore.lo仅58；线程出口通过C清理再49/66，新的锁定归档已审计。
-旧supported、planned、UNTEST均保留其历史范围，本轮不据此发布profile v2或自动勾选阶段。
-#AC仅有host路由，没有机器见证；最终profile/静态护栏/组织级签署仍见
-[具体评审工件](../specs/2026-10-26-stage5-release-decisions.md)。
+汇编入口号与 #AC 的证据边界见同一调用链表下方。历史状态保留原范围。[评审工件](../specs/2026-10-26-stage5-release-decisions.md)记录决策输入，签署结论见 [SPEC-152](../reports/2026-10-27-stage5-exit-signoff.md)。

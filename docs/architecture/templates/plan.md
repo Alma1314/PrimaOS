@@ -4,12 +4,12 @@ kind: template
 authority: template
 status: template
 lifecycle: current
-updated: 2026-10-24
+updated: 2026-12-21
 ---
 
 # 执行计划模板
 
-只在复杂任务需要拆分依赖时复制到 plans/日期-主题.md；替换 id、kind=plan、authority=execution-plan、status=proposed、lifecycle=current。计划不产生运行证据，不要求加载外部工作流或复述仓库规则。
+只在复杂任务需要拆分依赖时复制到 plans/日期-主题.md；替换 id、kind=plan、authority=execution-plan、status=proposal、lifecycle=current。计划不产生运行证据，不要求加载外部工作流或复述仓库规则。
 
 ## 目标、范围与基线
 
