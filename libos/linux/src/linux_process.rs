@@ -240,6 +240,7 @@ impl Family {
         req: &GateRequest,
         busybox: &[u8],
         child: &[u8],
+        dynamic_loader: &[u8],
     ) -> Result<()> {
         let owner = self.owner(req.task_cookie).ok_or(-3)?;
         let process = self.entries[owner]
@@ -252,6 +253,22 @@ impl Family {
         let image = match &path[..len] {
             b"/busybox" | b"/bin/busybox" => busybox,
             b"/bin/M4-child" => child,
+            b"/dyn/dhello" => {
+                // 7-E: only the whitelisted dynamic path may launch the frozen
+                // interpreter; every other dynamic-looking path keeps ENOENT.
+                crate::dynamic::authorize_exec(&path[..len])?;
+                #[cfg(feature = "linux-probe")]
+                if crate::dynamic::validate_main(
+                    crate::dynamic::LINUX_APP,
+                    crate::dynamic::LINUX_INTERP,
+                    &[crate::dynamic::LINUX_DEPENDENCY as &[u8]],
+                )
+                .is_err()
+                {
+                    return Err(-8);
+                }
+                dynamic_loader
+            }
             _ => return Err(-2),
         };
         let mut args = Strings::copy(rt, req, req.args[1])?;

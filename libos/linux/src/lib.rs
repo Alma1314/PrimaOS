@@ -8,5 +8,6 @@
 #[cfg(feature = "local-store")]
 extern crate alloc;
 
+pub mod dynamic;
 pub mod linux;
 pub mod linux_store;

@@ -671,6 +671,21 @@ fn run() -> Result<(), String> {
             [flag] if flag == "--host-only" => test_musl_slice(true),
             _ => Err(usage()),
         },
+        "test-dyn" => {
+            require_no_args(&rest)?;
+            test_dyn_slice()
+        }
+        "test-linux-dyn" => {
+            require_no_args(&rest)?;
+            #[cfg(feature = "linux-probe")]
+            {
+                stage6::test_dyn()
+            }
+            #[cfg(not(feature = "linux-probe"))]
+            {
+                Err("set PRIMA_LINUX_ELF and use --features linux-probe".into())
+            }
+        }
         "compat" => compat_command(&rest),
         "linux-trace" => linux_trace_command(&rest),
         "lint" => lint::lint_command(&rest),
@@ -815,6 +830,33 @@ fn revoke_passed(output: &str) -> bool {
                 "S9REVOKE|case=session_slots;status=0",
                 "S9REVOKEDONE|fail=0",
             ])
+}
+
+fn test_dyn_slice() -> Result<(), String> {
+    let images = image::build_images_for_dyn()?;
+    let expected = core::str::from_utf8(image::DYN_NATIVE_EXPECTED_STDOUT)
+        .map_err(|_| "invalid DYN expected output")?
+        .trim_end();
+    for run in 1..=2 {
+        let output = qemu::run_bios_probe_capture(&images.bios)
+            .map_err(|error| format!("7-E native dynamic run {run} failed: {error}"))?;
+        if output.contains("S6PANIC|") || output.contains("|event=panic|") {
+            return Err(format!("7-E native dynamic run {run} panicked;\n{output}"));
+        }
+        let observed: Vec<&str> = output
+            .lines()
+            .map(str::trim)
+            .filter(|line| line.starts_with("DYN|"))
+            .collect();
+        if observed != [expected] {
+            return Err(format!(
+                "7-E native dynamic run {run} mismatch: expected {expected:?} observed {observed:?};\n{output}"
+            ));
+        }
+        println!("PASS qemu bios DYN run={run}");
+    }
+    println!("PASS 7EDYN path=native cases=5 runs=2");
+    Ok(())
 }
 
 #[test]
@@ -2253,7 +2295,7 @@ fn require_no_args(args: &[String]) -> Result<(), String> {
 }
 
 fn usage() -> String {
-    "usage: cargo xtask <build|run|test|test-domains|test-smp|test-smp-ap|test-gs|test-gs3|test-ipi|test-tlb|test-entry|test-sched|test-winpe|test-vfs|test-process|test-async|test-revoke|test-pci|run-storage|test-storage|test-rust|test-tty|test-net|test-musl|compat|linux-trace|lint|tcb>\n\
+    "usage: cargo xtask <build|run|test|test-domains|test-smp|test-smp-ap|test-gs|test-gs3|test-ipi|test-tlb|test-entry|test-sched|test-winpe|test-vfs|test-process|test-async|test-revoke|test-dyn|test-linux-dyn|test-pci|run-storage|test-storage|test-rust|test-tty|test-net|test-musl|compat|linux-trace|lint|tcb>\n\
      \x20      cargo run -p xtask --features smp-probe -- test-smp\n\
      \x20      cargo run -p xtask --features smp-diagnostics -- test-smp-diagnostics\n\
      \x20      PRIMA_LINUX_ELF=/path/to/pinned-busybox cargo run -p xtask --features linux-proxy-lean -- test-abi-routes\n\

@@ -46,10 +46,22 @@ updated: 2026-12-21
 | 多核与映射 | [7-B 运行与压力测试](docs/superpowers/reports/2026-12-20-stage7-7b-smp-runtime.md) | 2/4 vCPU 结果限受测配置，不推出运行中迁移或性能门槛。 |
 | 配额与撤销 | [7-C 计量](docs/superpowers/reports/2026-12-20-7c-quota-completion.md) · [7-D 失效与回收](docs/superpowers/reports/2026-12-20-7d-revocation-completion.md) | 区分 host、来宾和模型覆盖，DMA 停止与域级 IOMMU 隔离分别验收。 |
 | 存储与恢复 | [块持久化](docs/superpowers/reports/2026-12-06-redoxfs-block-persistence.md) · [7-G 就绪评估](docs/superpowers/reports/2026-12-18-stage7-g-exit-readiness.md) | 服务重启、跨启动持久化与掉电恢复分别取证。 |
+| 动态链接 | [7-E 有界实现与正反例](docs/superpowers/reports/2026-12-22-7e-dynamic-linking-completion.md) | 自定义有界 ELF64 ABI/极小共享库；非上游 ld.so/glibc，文件映射/动态 TLS/懒绑定未做，组织级独立复核未做。 |
 
 [分批验证记录](#分批验证记录) · [阶段 7 早期工作记录](#阶段-7-早期工作记录) · [全部报告](docs/superpowers/reports/README.md)
 
 ### 验证与整改明细
+
+2026-12-22 [7-E 双 personality 有界动态链接](docs/superpowers/reports/2026-12-22-7e-dynamic-linking-completion.md)：
+Linux 侧新增固定匿名映射/权限收缩与 `/dyn/dhello` 白名单 exec 路径，guest 解释器
+映射未修改 `ET_DYN` 应用与 `libdyn.so`、执行 GOT/PLT/TLS 重定位并返回 75；
+`test-linux-dyn` 两轮 QEMU 与宿主同字节解释器 stdout 逐字节一致，未列路径
+`/dyn/unlisted` 经真实 execve 返回 `ENOENT`。原生/POSIX 侧 C 探针经原生 memseg
+原语装载独立变体（返回 77），`test-dyn` 两轮 PASS；四类负例（坏 ELF/坏解释器/
+缺失依赖/未定义符号）均确定性拒绝。`cargo test -p prima-linux --lib --features
+linux-probe` 23 passed，契约/白名单/实现哈希落地。保留限制：自定义有界 ELF64 ABI
+与极小共享库，非上游 musl/glibc `ld.so`；无文件映射、懒绑定/IFUNC/符号版本/
+动态 TLS、原生通用 exec 或配额/撤销/恢复/SMP 组合；组织级独立复核未做，7-E 保持 `[ ]`。
 
 2026-12-20 [7-B 多核运行与压测](docs/superpowers/reports/2026-12-20-stage7-7b-smp-runtime.md)：
 2/4 vCPU 启动、并行 fork/exec、跨核唤醒和 TLB 确认已有 QEMU 记录。
@@ -1877,7 +1889,7 @@ D14 人格桩不等同于 7-A 退出。D15 状态分区要求见 [S7-B.1 设计]
 | 7-B | x86_64 SMP（先做状态按 CPU 分区） | P0 | 2/4 vCPU；并行 fork/exec 无丢唤醒；TLB shootdown 正确；[扩展性曲线与验证范围](docs/superpowers/reports/2026-12-20-stage7-7b-smp-runtime.md) | [ ] |
 | 7-C | 核心资源及I/O配额 | P1 | CPU/内存/Task/句柄/队列/审计及磁盘空间/I/O请求/网络带宽逐项计量；超限隔离与生命周期对账（[实现与范围](docs/superpowers/reports/2026-12-20-7c-quota-completion.md)：全部维度已有实现与范围化证据；首次完整套件仅 W7 帧所有者元数据触顶，扩至 2304 后 W7 双轮通过，合并后整套复跑五组超时、单独复验通过；CPU 仅单核 PIT、设备/网络耗尽为 host 反例；组织级独立复核未做） | [ ] |
 | 7-D | 完整选择性撤销 | P1 | 能力、会话、映射、DMA及未决请求分别定义完成点；旧授权不能再访问或因重启复活，无关域不受影响（[实现与范围](docs/superpowers/reports/2026-12-20-7d-revocation-completion.md)：死会话槽回收 QEMU 探针与敏感反例、重启旧句柄/会话失配、`Formal.Incarnation`；DMA 仅服务自持固定队列、owner 槽耗尽仅 host、无多 CPU 同时撤销压力；组织级独立复核未做） | [ ] |
-| 7-E | 双 personality 动态链接 | P2 | Linux未修改动态ELF与Prima原生/POSIX动态应用分别通过冻结程序/库白名单 | [ ] |
+| 7-E | 双 personality 动态链接 | P2 | Linux未修改动态ELF与Prima原生/POSIX动态应用分别通过冻结程序/库白名单（[有界实现与证据](docs/superpowers/reports/2026-12-22-7e-dynamic-linking-completion.md)：两条路径双轮 QEMU 正反例、TLS/重定位与宿主差分通过；自定义有界 ELF64 ABI/极小共享库，非上游 musl/glibc `ld.so`；文件映射/懒绑定/动态 TLS/通用恢复未做；组织级独立复核未做） | [ ] |
 | 7-F | IOMMU、用户态驱动与持久化 | P2 | 块设备与网络驱动、DMA隔离、从盘启动、跨重启文件持久化分别验收 | [ ] |
 | 7-G | 用户态组件透明恢复 | P2 | 冻结端到端协议内，LibOS/服务/驱动崩溃后应用继续执行，请求不丢失、不重复产生副作用；配额/审计一致（[退出就绪评估](docs/superpowers/reports/2026-12-18-stage7-g-exit-readiness.md)：7-E/7-F 与独立复核未满足） | [ ] |
 | 7-H | AArch64 单核机制验证 | P2（后期） | 同一POSIR契约下能力隔离、内存、调度、IPC的对应 `COMPAT-TEST`；不要求完整应用或设备对等 | [ ] |

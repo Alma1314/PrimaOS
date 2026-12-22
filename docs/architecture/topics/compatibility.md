@@ -27,6 +27,7 @@ crate 归属、personality 边界与构建入口见[LibOS 主题](libos.md)；�
 |---|---|---|
 | C/POSIX 源码兼容 | [M21 技术评审](../../superpowers/reports/2026-10-23-stage5-m21-exit-review.md) → [profile v2](../../superpowers/specs/2026-10-25-stage5-profile-v2.md) → [SPEC-152](../../superpowers/reports/2026-10-27-stage5-exit-signoff.md) | M21 时尚未签署。后续冻结的 30 行均为 partial，不能将早期 v0 的 supported 沿用到 v2。 |
 | 原样静态 Linux ELF | [profile v1](../../superpowers/compat/stage6-linux-profile-v1.md) → [D12](../../superpowers/compat/stage6-static-whitelist.md) → [SPEC-153](../../superpowers/reports/2026-12-18-stage6-exit-signoff.md) | 限八成员和命名观察。动态程序与并存测试另验。 |
+| 7-E 有界动态 ELF | [动态链接契约](../../superpowers/specs/2026-12-22-stage7-7e-dynamic-linking-contract.md) → [白名单](../../superpowers/compat/2026-12-22-stage7-7e-dynamic-whitelist.md) → [完成报告](../../superpowers/reports/2026-12-22-7e-dynamic-linking-completion.md) | 自定义有界 ELF64 ABI/极小共享库；非上游 ld.so/glibc，文件映射/动态 TLS/懒绑定未做；7-E 仍未勾选。 |
 | Windows 参考输入 | [基线](../../superpowers/specs/2026-11-26-windows-m0-baseline.md) → [阻断裁决](../../superpowers/specs/2026-11-27-windows-blocker-decisions.md) | 区分原型通道、参考 guest 与逐 API 差分。 |
 
 ## 契约、计划与证据入口

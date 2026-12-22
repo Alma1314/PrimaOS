@@ -114,6 +114,8 @@ pub const SERVICE_NAME_NATIVE_SCENARIO: u64 = pack_service_name(b"nasc");
 pub const SERVICE_NAME_LINUX_MATRIX: u64 = pack_service_name(b"lxmx");
 /// 7-A 双白名单：单用例 `cat-shared` 的 Linux 场景名。
 pub const SERVICE_NAME_LINUX_SHARED: u64 = pack_service_name(b"lxsh");
+/// 7-E：双 personality 动态链接验收场景名（5 字节内，仅专用镜像使用）。
+pub const SERVICE_NAME_LINUX_DYN: u64 = pack_service_name(b"lxdyn");
 /// 7-A 隔离探针名：`abiq` = 配额耗尽，`abif` = 单侧故障。
 pub const SERVICE_NAME_ABI_QUOTA: u64 = pack_service_name(b"abiq");
 pub const SERVICE_NAME_ABI_FAULT: u64 = pack_service_name(b"abif");

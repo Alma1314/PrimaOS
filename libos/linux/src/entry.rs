@@ -10,8 +10,8 @@ use prima_linux::linux_store::{Remote, Store};
 use prima_runtime::{
     Capability, Error, Rights, Runtime, TaskId, TaskSpec, X86_64Transport,
     protocol::{
-        SERVICE_NAME_LINUX_MATRIX, SERVICE_NAME_LINUX_SCENARIO, SERVICE_NAME_LINUX_SHARED,
-        SERVICE_PROXY_DONE_TAG, SERVICE_ROOT_LINUX,
+        SERVICE_NAME_LINUX_DYN, SERVICE_NAME_LINUX_MATRIX, SERVICE_NAME_LINUX_SCENARIO,
+        SERVICE_NAME_LINUX_SHARED, SERVICE_PROXY_DONE_TAG, SERVICE_ROOT_LINUX,
     },
 };
 
@@ -167,7 +167,9 @@ pub fn run<const PROXY_ONLY: bool>(
     }
     // P2b-5：Task 表只剩两个 `create_held` 空闲 id（销毁记录不复用），故矩阵
     // 分两次启动：`lxsc` 跑私有读与 fork 子代理注册，`lxmx` 跑共享授权与 fork 限额。
-    let cases = if selection == SERVICE_NAME_LINUX_SCENARIO {
+    let cases = if selection == SERVICE_NAME_LINUX_DYN {
+        &["DYN"][..]
+    } else if selection == SERVICE_NAME_LINUX_SCENARIO {
         &["cat", "M4-fork"][..]
     } else if selection == SERVICE_NAME_LINUX_MATRIX {
         &["cat-shared", "fork-limit"][..]
@@ -248,6 +250,7 @@ pub fn run<const PROXY_ONLY: bool>(
             "M3" => c"M3",
             "cat-shared" => c"cat",
             "fork-limit" => c"fork-limit",
+            "DYN" => c"dhello",
             #[cfg(feature = "libos-bench")]
             "L1" => c"L1",
             _ => unreachable!(),
@@ -284,6 +287,7 @@ pub fn run<const PROXY_ONLY: bool>(
                 "M4-fork" => prima_linux::linux::PROCESS,
                 "M3" => prima_linux::linux::MATRIX,
                 "fork-limit" => prima_linux::linux::FORKLIMIT,
+                "DYN" => prima_linux::dynamic::LINUX_HARNESS,
                 #[cfg(feature = "libos-bench")]
                 "L1" => prima_linux::linux::LIBOS_BENCH,
                 _ => IMAGE,
@@ -308,9 +312,7 @@ pub fn run<const PROXY_ONLY: bool>(
         // The differential suite keeps the in-process store; the proxy scenario
         // submits every batch through the manager-issued Store session.
         #[cfg(feature = "local-store")]
-        let mut local: Option<Local> = if PROXY_ONLY {
-            None
-        } else if proxy {
+        let mut local: Option<Local> = if PROXY_ONLY || proxy {
             None
         } else {
             Some(Local::new().unwrap())
@@ -425,6 +427,7 @@ pub fn run<const PROXY_ONLY: bool>(
                         &req,
                         IMAGE,
                         prima_linux::linux::PROCESS_CHILD,
+                        prima_linux::dynamic::LINUX_LOADER,
                     ) {
                         Ok(()) => continue,
                         Err(error) => Some(error),

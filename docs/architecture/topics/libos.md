@@ -79,6 +79,19 @@ COSMIC 原提案的阶段 8/9 编号保留为历史建议。[综合路线图](..
 冲突；Linux 代理以 `local-store` feature 裁剪进程内 RedoxFS/Local 以满足既有
 boot service 1024 页预算。7-A 仍未签署，默认 LibOS 客户端与 7-E/7-F 范围不变。
 
+## 7-E 有界动态链接证据
+
+[7-E 契约](../../superpowers/specs/2026-12-22-stage7-7e-dynamic-linking-contract.md)、
+[完成报告](../../superpowers/reports/2026-12-22-7e-dynamic-linking-completion.md)与
+[动态白名单](../../superpowers/compat/2026-12-22-stage7-7e-dynamic-whitelist.md)
+记录双 personality 首片动态链接：Linux guest 解释器经 `/dyn/dhello` 白名单
+exec 路径装载未修改 `ET_DYN` 制品，原生/POSIX C 探针经 memseg 原语装载独立变体；
+两端共享 `dyn_core.c` 的 ELF/重定位/TLS/白名单核心并保留四类反例。
+`test-dyn` 两轮 QEMU 通过，`test-linux-dyn` 以宿主执行同一解释器字节作参考并
+两轮逐字节比对；非固定匿名映射仍保持 profile v1 的 W^X 拒绝。限制是自定义有界
+ELF64 ABI 与极小共享库，不含上游 musl/glibc `ld.so`、文件映射、懒绑定/IFUNC、
+动态 TLS、并发装载或恢复/配额组合；7-E 组织级独立复核未做、勾选保持 `[ ]`。
+
 ## crate 与资产归属
 
 [RedoxFS 迁移路线](../../superpowers/specs/2026-12-01-redoxfs-migration.md)保持文件系统后端与
@@ -121,7 +134,7 @@ Linux/Windows personality 分离，复用授权 Store；格式切换不自动扩
 ## 限制与修改注意
 
 - Windows 尚无参考 Windows 差分；M2 已有真实 DLL 导出、M3 有多模块原型，不能推出真实应用兼容。WIN-D3b/D4 的方向与 v1 契约已决，运行期 TEB/TLS、完整 M2/M3 及其余冻结项仍按阻断处置和报告处理。
-- Linux 现有限制以 profile v1 和阶段 7 报告为准；未修改动态 ELF 与完整 POSIX 不在本主题承诺内。
+- Linux 现有限制以 profile v1 和阶段 7 报告为准；未修改动态 ELF 仅有上节 7-E 有界白名单首片，通用动态 ELF 与完整 POSIX 不在本主题承诺内。
 - 本页是布局与路由，不是实现状态或签署证据；新增 personality 先写规格与冻结门，再动 crate，并保留旧 QEMU 事件或逐条登记变化。
 
 ## DG-3 现有资源配额后继

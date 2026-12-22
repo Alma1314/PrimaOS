@@ -4,7 +4,7 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-12-21
+updated: 2026-12-22
 ---
 
 # Reports 索引
@@ -31,6 +31,10 @@ updated: 2026-12-21
 | WAL、请求去重、查询与监督 | [组件恢复](../../architecture/topics/recovery.md)：host、会话重连与进程重启边界 |
 | PCI、DMA、驱动与存储 I/O | [设备与驱动](../../architecture/topics/devices.md)：平台冻结、解析模型与机器证据边界 |
 | 文档清理与导航维护 | [2026-11-27 合并压缩](2026-11-27-documentation-consolidation.md) → [2026-12-04 索引与主题整理](2026-12-04-documentation-routing-cleanup.md) → [计划合并与模板清理](2026-12-20-documentation-consolidation.md) → [正文复核与恢复清单](2026-12-21-documentation-body-review.md) |
+
+## 2026-12-22 7-E
+
+- [7-E 双 personality 有界动态链接：ELF 解释器、共享库绑定、TLS、白名单与正反例](2026-12-22-7e-dynamic-linking-completion.md)
 
 ## 2026-12-20 Fuchsia 借鉴 A 与 B2
 

@@ -221,7 +221,7 @@ pub struct Process {
     brk: u64,
     brk_mapped: u64,
     next_map: u64,
-    allocations: [Option<(Capability, u64, u64)>; 32],
+    allocations: [Option<(Capability, u64, u64)>; 48],
 }
 
 impl Process {
@@ -243,7 +243,7 @@ impl Process {
             brk: HEAP,
             brk_mapped: HEAP,
             next_map: MMAP,
-            allocations: [None; 32],
+            allocations: [None; 48],
         })
     }
 
@@ -424,37 +424,84 @@ impl Process {
         }
         Ok(size as u64)
     }
+    /// Allocate and map a bounded range with explicit Segment access. Chunks
+    /// are capped at the public per-Segment 149-page limit. The 7-E dynamic
+    /// interpreter uses fixed non-overlapping arenas with per-segment R/W/X;
+    /// legacy callers keep the RW-only anonymous semantics.
+    fn allocate_prot(
+        &mut self,
+        shared: &mut Shared,
+        rt: &Native,
+        base: u64,
+        pages: u64,
+        prot: u64,
+    ) -> Result<()> {
+        if pages == 0 || prot & !7 != 0 || base < 4096 || base & 4095 != 0 {
+            return Err(-12);
+        }
+        if base
+            .checked_add(pages.checked_mul(PAGE).ok_or(-12)?)
+            .is_none_or(|end| end > 0x6800_0000)
+        {
+            return Err(-12);
+        }
+        let rights = if prot == 0 {
+            RW
+        } else {
+            Rights::from_bits(prot << 1)
+        };
+        let mut remaining = pages;
+        let mut at = base;
+        while remaining > 0 {
+            let chunk = remaining.min(149);
+            let slot = self
+                .allocations
+                .iter()
+                .position(Option::is_none)
+                .ok_or(-12)?;
+            let shared_slot = shared
+                .segments
+                .iter()
+                .position(Option::is_none)
+                .ok_or(-12)?;
+            let cap = rt.memseg_create(chunk, rights).map_err(native_error)?;
+            if let Err(error) = rt.memseg_map(cap, self.manager, 0, at, chunk, rights) {
+                let _ = rt.memseg_destroy(cap);
+                let _ = rt.cap_drop(cap);
+                return Err(native_error(error));
+            }
+            if prot == 0
+                && let Err(error) = rt.vspace_access_enable(self.manager, at, chunk, false)
+            {
+                let _ = rt.memseg_unmap(self.manager, at, chunk);
+                let _ = rt.memseg_destroy(cap);
+                let _ = rt.cap_drop(cap);
+                return Err(native_error(error));
+            }
+            shared.segments[shared_slot] = Some((cap, 1 << self.owner));
+            self.allocations[slot] = Some((cap, at, chunk));
+            at += chunk * PAGE;
+            remaining -= chunk;
+        }
+        Ok(())
+    }
     fn allocate(&mut self, shared: &mut Shared, rt: &Native, base: u64, pages: u64) -> Result<()> {
         if pages == 0 || pages > 149 {
             return Err(-12);
         }
-        let slot = self
-            .allocations
-            .iter()
-            .position(Option::is_none)
-            .ok_or(-12)?;
-        let shared_slot = shared
-            .segments
-            .iter()
-            .position(Option::is_none)
-            .ok_or(-12)?;
-        let cap = rt.memseg_create(pages, RW).map_err(native_error)?;
-        if let Err(error) = rt.memseg_map(cap, self.manager, 0, base, pages, RW) {
-            let _ = rt.memseg_destroy(cap);
-            let _ = rt.cap_drop(cap);
-            return Err(native_error(error));
-        }
-        shared.segments[shared_slot] = Some((cap, 1 << self.owner));
-        self.allocations[slot] = Some((cap, base, pages));
-        Ok(())
+        self.allocate_prot(shared, rt, base, pages, 3)
+    }
+    fn range_free(&self, base: u64, pages: u64) -> bool {
+        let end = base.saturating_add(pages.saturating_mul(PAGE));
+        !self.allocations.iter().flatten().any(|(_, at, count)| {
+            let other_end = at.saturating_add(count.saturating_mul(PAGE));
+            base < other_end && *at < end
+        })
     }
     fn protect(&self, rt: &Native, address: u64, pages: u64, prot: u64) -> Result<()> {
         if prot & !7 != 0 {
             return Err(-22);
         }
-        if prot & 4 != 0 {
-            return Err(-13);
-        } // anonymous Segment authority is RW only
         if prot == 0 {
             rt.vspace_access_enable(self.manager, address, pages, false)
                 .map_err(native_error)
@@ -546,16 +593,45 @@ impl Process {
                 5 => self.stat(rt, req, session, store, a[0], a[1]),
                 8 => session.lseek(store, self.handle(a[0])?, a[1] as i64, a[2]),
                 9 => {
-                    if a[0] != 0 || a[3] & !0x20000 != 0x22 || a[5] != 0 {
-                        return Err(-38);
-                    }
                     if a[1] == 0 || a[2] & !7 != 0 {
                         return Err(-22);
+                    }
+                    if (a[4] as i64) != -1 || a[5] != 0 {
+                        return Err(-38);
+                    }
+                    let fixed = a[3] & 0x10 != 0;
+                    if a[3] & !(0x10 | 0x20 | 0x2) != 0 || a[3] & 0x2 == 0 {
+                        return Err(-38);
+                    }
+                    let pages = a[1].checked_add(PAGE - 1).ok_or(-12)? / PAGE;
+                    if fixed {
+                        // 7-E bounded fixed anonymous mapping: explicit arena,
+                        // page round-up, no overlap, per-segment R/W/X.
+                        let base = a[0];
+                        if base < 4096 || base & (PAGE - 1) != 0 {
+                            return Err(-22);
+                        }
+                        if pages == 0
+                            || pages > 1024
+                            || base
+                                .checked_add(pages.checked_mul(PAGE).ok_or(-12)?)
+                                .is_none_or(|end| end > 0x6800_0000)
+                        {
+                            return Err(-12);
+                        }
+                        if !self.range_free(base, pages) {
+                            return Err(-12);
+                        }
+                        self.allocate_prot(shared, rt, base, pages, a[2])?;
+                        return Ok(base);
+                    }
+                    // Legacy profile v1 anonymous semantics remain unchanged.
+                    if a[0] != 0 {
+                        return Err(-38);
                     }
                     if a[2] & 4 != 0 {
                         return Err(-13);
                     }
-                    let pages = a[1].checked_add(PAGE - 1).ok_or(-12)? / PAGE;
                     let base = self.next_map;
                     let end = base
                         .checked_add(pages.checked_mul(PAGE).ok_or(-12)?)

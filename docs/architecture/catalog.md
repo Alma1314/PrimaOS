@@ -14,10 +14,10 @@
 | [参考资料](#参考资料) | 9 | 9 | 0 | 0 | — |
 | [架构与开发指南](#架构与开发指南) | 5 | 5 | 0 | 0 | — |
 | [子系统主题](#子系统主题) | 14 | 14 | 0 | 0 | — |
-| [规格与设计](#规格与设计) | 154 | 90 | 63 | 1 | [2026-12](#规格与设计-2026-12) · [2026-11](#规格与设计-2026-11) · [2026-10](#规格与设计-2026-10) · [2026-09](#规格与设计-2026-09) · [2026-08](#规格与设计-2026-08) |
+| [规格与设计](#规格与设计) | 155 | 91 | 63 | 1 | [2026-12](#规格与设计-2026-12) · [2026-11](#规格与设计-2026-11) · [2026-10](#规格与设计-2026-10) · [2026-09](#规格与设计-2026-09) · [2026-08](#规格与设计-2026-08) |
 | [执行计划](#执行计划) | 29 | 14 | 14 | 1 | [2026-12](#执行计划-2026-12) · [2026-11](#执行计划-2026-11) · [2026-10](#执行计划-2026-10) · [2026-09](#执行计划-2026-09) · [2026-08](#执行计划-2026-08) |
-| [证据与复核](#证据与复核) | 443 | 203 | 240 | 0 | [2026-12](#证据与复核-2026-12) · [2026-11](#证据与复核-2026-11) · [2026-10](#证据与复核-2026-10) · [2026-09](#证据与复核-2026-09) · [2026-08](#证据与复核-2026-08) |
-| [兼容性](#兼容性) | 4 | 4 | 0 | 0 | — |
+| [证据与复核](#证据与复核) | 444 | 204 | 240 | 0 | [2026-12](#证据与复核-2026-12) · [2026-11](#证据与复核-2026-11) · [2026-10](#证据与复核-2026-10) · [2026-09](#证据与复核-2026-09) · [2026-08](#证据与复核-2026-08) |
+| [兼容性](#兼容性) | 5 | 5 | 0 | 0 | — |
 | [台账](#台账) | 1 | 1 | 0 | 0 | — |
 | [导航索引](#导航索引) | 8 | 8 | 0 | 0 | — |
 | [写作模板](#写作模板) | 4 | 4 | 0 | 0 | — |
@@ -82,6 +82,7 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
+| 2026-12-22 | [阶段 7 子轨 7-E：双 personality 有界动态链接契约](../superpowers/specs/2026-12-22-stage7-7e-dynamic-linking-contract.md) | current | partial |
 | 2026-12-21 | [COSIR 原语规范：平台无关抽象语义](../../COSIR%20%E5%8E%9F%E8%AF%AD%E8%A7%84%E8%8C%83.md) | current | maintained |
 | 2026-12-20 | [RedoxFS 替换 PVFS 与长期 Btrfs 路线](../superpowers/specs/2026-12-01-redoxfs-migration.md) | current | proposed |
 | 2026-12-20 | [Redox 工程资产与架构借鉴评估](../superpowers/specs/2026-12-06-redox-engineering-adoption.md) | current | proposed |
@@ -339,6 +340,7 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
+| 2026-12-22 | [7-E 双 personality 有界动态链接：ELF 解释器、共享库绑定、TLS、白名单与正反例](../superpowers/reports/2026-12-22-7e-dynamic-linking-completion.md) | current | partial |
 | 2026-12-21 | [Fuchsia 借鉴 A 与 B2，双人格静态授权及四核直投竞态](../superpowers/reports/2026-12-20-fuchsia-routes-smp.md) | current | verified |
 | 2026-12-21 | [文档正文复核、重复内容合并与历史恢复](../superpowers/reports/2026-12-21-documentation-body-review.md) | historical | verified |
 | 2026-12-20 | [7-C 配额维度收口：CPU 时间、磁盘空间、块请求与网络带宽（QEMU/宿主/Lean）](../superpowers/reports/2026-12-20-7c-quota-completion.md) | current | partial |
@@ -817,6 +819,7 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
+| 2026-12-22 | [7-E 双 personality 动态链接冻结白名单（有界）](../superpowers/compat/2026-12-22-stage7-7e-dynamic-whitelist.md) | current | partial |
 | 2026-12-18 | [Linux LibOS profile v1（有界冻结）](../superpowers/compat/stage6-linux-profile-v1.md) | current | contract |
 | 2026-11-03 | [阶段 6 Gate 原生机器入口台账](../superpowers/compat/stage6-gate-native-abi.md) | current | proposed |
 | — | [阶段 5 兼容状态台账与历史基线](../superpowers/compat/compat-state.md) | current | record |
@@ -836,12 +839,12 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
+| 2026-12-22 | [Reports 索引](../superpowers/reports/README.md) | current | maintained |
+| 2026-12-22 | [Specs 索引](../superpowers/specs/README.md) | current | maintained |
 | 2026-12-21 | [Prima OS](../../README.md) | current | maintained |
 | 2026-12-21 | [PrimaOS 文档中心](../README.md) | current | maintained |
 | 2026-12-21 | [兼容性台账索引](../superpowers/compat/README.md) | current | maintained |
 | 2026-12-21 | [Plans 索引](../superpowers/plans/README.md) | current | maintained |
-| 2026-12-21 | [Reports 索引](../superpowers/reports/README.md) | current | maintained |
-| 2026-12-21 | [Specs 索引](../superpowers/specs/README.md) | current | maintained |
 | 2026-12-21 | [PrimaOS](../../llms.md) | current | maintained |
 | 2026-12-04 | [按子系统检索](topics/README.md) | current | maintained |
 

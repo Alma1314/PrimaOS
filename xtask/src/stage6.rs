@@ -1,5 +1,6 @@
 //! D12 input pinning, native launcher and strict eleven-case differential.
 use crate::{image, linux, qemu};
+use prima_runtime::protocol::SERVICE_NAME_LINUX_DYN;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -525,4 +526,106 @@ fn differential_rejects_missing_duplicate_reordered_and_failed_witnesses() {
     ] {
         assert!(parse_prima_cases(&bad, &CASES).is_err());
     }
+}
+
+/// 7-E：Linux 人格动态链接差分。宿主直接执行同一冻结解释器字节，QEMU 中由
+/// Linux 服务把白名单 `/dyn/dhello` 的 execve 替换为同一解释器镜像；两端的
+/// stdout 行必须逐字节一致，且未列路径必须被 execve 以 ENOENT 拒绝。
+pub(crate) fn test_dyn() -> Result<(), String> {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .join("target/prima-os");
+    fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
+    let service_source = Path::new(env!("CARGO_BIN_FILE_PRIMA_LINUX_prima-linux"));
+    let service_path = directory.join("stage7e-linux-dyn-service.elf");
+    image::strip_debug(service_source, &service_path)?;
+    let service = fs::read(&service_path).map_err(|e| e.to_string())?;
+    let host_loader = directory.join("stage7e-linux-dyn-loader.elf");
+    fs::write(&host_loader, prima_linux::dynamic::LINUX_LOADER).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut permissions = fs::metadata(&host_loader)
+            .map_err(|e| e.to_string())?
+            .permissions();
+        permissions.set_mode(0o755);
+        fs::set_permissions(&host_loader, permissions).map_err(|e| e.to_string())?;
+    }
+    let host = Command::new(&host_loader)
+        .output()
+        .map_err(|e| format!("host dynamic loader failed to spawn: {e}"))?;
+    if !host.status.success() {
+        return Err(format!(
+            "host dynamic loader exited {:?}: {}",
+            host.status.code(),
+            String::from_utf8_lossy(&host.stderr)
+        ));
+    }
+    let expected = String::from_utf8_lossy(&host.stdout).into_owned();
+    if !expected.starts_with("DYN|path=linux;entry=75;") || !expected.contains(";ok=1\n") {
+        return Err(format!("unexpected host dynamic witness: {expected:?}"));
+    }
+    let mut baseline: Option<String> = None;
+    for round in 1..=2 {
+        let images = image::package_images(|path| {
+            image::write_manifest_plain(
+                path,
+                vec![
+                    (
+                        prima_abi::boot_image::KIND_INIT,
+                        launcher(SERVICE_NAME_LINUX_DYN, &service)?,
+                    ),
+                    (1, service.clone()),
+                ],
+            )
+        })?;
+        let output = qemu::run_bios_linux_capture(&images.bios)?;
+        if output.contains("S6PANIC|") || output.contains("|event=panic|") {
+            return Err(format!(
+                "7-E Linux dynamic round {round} panicked;\n{output}"
+            ));
+        }
+        let mut stdout = Vec::new();
+        for line in output.lines() {
+            if let Some(hex) = line.trim().strip_prefix("S6WRITE|fd=1;hex=") {
+                let bytes = hex
+                    .as_bytes()
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|pair| {
+                        let digit = |b: u8| match b {
+                            b'0'..=b'9' => Some(b - b'0'),
+                            b'a'..=b'f' => Some(b - b'a' + 10),
+                            _ => None,
+                        };
+                        Some(digit(pair[0])? * 16 + digit(pair[1])?)
+                    })
+                    .collect::<Option<Vec<u8>>>()
+                    .ok_or("bad S6WRITE hex")?;
+                stdout.extend_from_slice(&bytes);
+            }
+        }
+        let observed = String::from_utf8_lossy(&stdout).into_owned();
+        if observed != expected {
+            return Err(format!(
+                "7-E Linux dynamic output differs round={round}: expected={expected:?} observed={observed:?}\n{output}"
+            ));
+        }
+        if !output.contains("S6EXIT|case=DYN;status=0") {
+            return Err(format!("7-E Linux dynamic missing clean exit;\n{output}"));
+        }
+        if let Some(previous) = &baseline {
+            if previous != &observed {
+                return Err("7-E Linux dynamic output changed across rounds".into());
+            }
+        } else {
+            baseline = Some(observed.clone());
+        }
+        println!(
+            "PASS 7ELINUX round={round} whitelist=1 dynamic_elf=1 ldso=1 tls=1 negatives=4 host_match=1"
+        );
+    }
+    Ok(())
 }

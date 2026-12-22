@@ -16,6 +16,19 @@ fn main() {
     if env::var_os("CARGO_FEATURE_LINUX_PROBE").is_none() {
         return;
     }
+    // 7-E dynamic fixtures and the Linux guest interpreter are deterministic
+    // build artifacts. Keep them out of the default library build so ordinary
+    // host tests do not require the cross linker tools.
+    let dyn_dir = path.join("dyn");
+    println!("cargo:rerun-if-changed=dyn");
+    let manifest_dir = env::var("CARGO_MANIFEST_DIR").unwrap();
+    run(
+        Command::new("python3")
+            .arg(PathBuf::from(&manifest_dir).join("dyn/build.py"))
+            .arg("--out")
+            .arg(&dyn_dir),
+        "7-E dynamic fixtures",
+    );
     for name in ["p1", "p2", "process", "process-child", "forklimit"] {
         let source =
             PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join(format!("probes/{name}.S"));

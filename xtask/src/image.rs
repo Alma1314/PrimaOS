@@ -139,6 +139,8 @@ enum Stage5Program<'a> {
     AsyncCrashPoints,
     /// 7-D：Store 死会话槽回收探针（仅 `revoke-probe` 验收镜像）。
     Revoke,
+    /// 7-E：原生/POSIX 动态 ELF 装载、符号绑定与 TLS 探针。
+    Dyn,
     /// M19：用户态 loopback IPv4/UDP 探针。
     Net,
     /// M14：fd 0 tty 输入（canonical/raw/EOF/termios）探针。
@@ -281,6 +283,14 @@ pub(crate) fn build_images_for_async_crash_points() -> Result<Images, String> {
 pub(crate) fn build_images_for_revoke() -> Result<Images, String> {
     build_images_with_program(Stage5Program::Revoke)
 }
+
+/// 7-E：原生/POSIX 动态链接探针（嵌入冻结动态 ELF/共享库制品）。
+pub(crate) fn build_images_for_dyn() -> Result<Images, String> {
+    build_images_with_program(Stage5Program::Dyn)
+}
+
+pub(crate) const DYN_NATIVE_EXPECTED_STDOUT: &[u8] =
+    b"DYN|path=native;entry=77;tls=1;neg_malformed=1;neg_interp=1;neg_dep=1;neg_symbol=1;status=0;ok=1\n";
 
 /// M19：用 loopback UDP 探针替换 C 探针映像并跑同一双轮验证。
 pub(crate) fn build_images_for_net() -> Result<Images, String> {
@@ -522,6 +532,27 @@ fn assemble_manifest(
         ));
     }
     let musl_prefix = workspace.join("target").join("musl-prefix");
+    let dyn_fixture_dir = if matches!(&program, Stage5Program::Dyn) {
+        let dir = workspace.join("target").join("prima-os").join("dyn-native");
+        fs::create_dir_all(&dir)
+            .map_err(|error| format!("failed to create dyn fixture directory: {error}"))?;
+        let script = workspace.join("libos/linux/dyn/build.py");
+        let status = Command::new("python3")
+            .arg(&script)
+            .args(["--fixtures-only", "--out"])
+            .arg(&dir)
+            .stdout(Stdio::null())
+            .status()
+            .map_err(|error| format!("failed to run {}: {error}", script.display()))?;
+        if !status.success() {
+            return Err(format!(
+                "7-E native dynamic fixtures failed to build: {status}"
+            ));
+        }
+        Some(dir)
+    } else {
+        None
+    };
 
     let c_dir = workspace.join("libos/linux").join("c");
     let crt = c_dir.join("prima_crt.c");
@@ -653,6 +684,14 @@ fn assemble_manifest(
             path.with_file_name("stage5-revoke.elf"),
             vec![c_dir.join("stage5_revoke.c")],
             "stage5 7-D revoke session probe",
+        ),
+        Stage5Program::Dyn => (
+            path.with_file_name("stage5-dyn.elf"),
+            vec![
+                workspace.join("libos/linux/dyn/stage5_dyn.c"),
+                workspace.join("libos/linux/dyn/dyn_core.c"),
+            ],
+            "stage5 7-E dynamic linker probe",
         ),
         Stage5Program::Net => (
             path.with_file_name("stage5-net.elf"),
@@ -857,6 +896,11 @@ fn assemble_manifest(
             clang.arg("-DPRIMA_SUPERVISOR_STORE_PROBE");
         }
     }
+    if let Some(dir) = &dyn_fixture_dir {
+        clang.arg("-DPRIMA_DYN_NATIVE");
+        clang.arg("-I").arg(workspace.join("libos/linux/dyn"));
+        clang.arg("-I").arg(dir);
+    }
     clang.arg(format!(
         "-Wl,--version-script={}",
         c_dir.join("prima_libc.map").display()
@@ -963,6 +1007,7 @@ fn assemble_manifest(
         | Stage5Program::AsyncSupervisorHandoffFail
         | Stage5Program::AsyncCrashPoints => Some((&["stage5-async"], &[])),
         Stage5Program::Revoke => Some((&["stage5-revoke"], &[])),
+        Stage5Program::Dyn => Some((&["stage5-dyn"], &[])),
         Stage5Program::Net => Some((&["stage5-net"], &[])),
         Stage5Program::Ttyin => Some((&["stage5-ttyin"], &[])),
         Stage5Program::Wait => Some((&["stage5-wait"], &[])),
