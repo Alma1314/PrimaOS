@@ -62,6 +62,11 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                         Some(phys) => {
                             let (va, _byte) = mem::probe_physical_memory(phys, offset);
                             protocol::physical_map_ready(offset, va);
+                            // 7-F / DRV-1：q35 + intel-iommu 的 ACPI DMAR 发现与寄存器窗口映射。
+                            // 无 DMAR 的平台不分配任何帧，既有启动事件不变。
+                            if let Some(rsdp) = boot_info.rsdp_addr.into_option() {
+                                let _ = kernel::iommu::discover(rsdp, offset);
+                            }
 
                             // 探测失败仍继续启动；专用校验器要求完整见证，因此不会误判通过。
                             #[cfg(feature = "smp-probe")]
@@ -471,6 +476,7 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                     // LAPIC 窗口，任务根才能在 IRQ handler 中 EOI。
                                     #[cfg(feature = "smp-ap")]
                                     kernel::smp::inherit_lapic_window(self_root, pml4_phys, offset);
+                                    kernel::iommu::inherit_window(self_root, pml4_phys, offset);
                                     // 让后续 `SYS_TASK_CREATE` 也从自建根克隆地址空间。
                                     kernel::cow::rebase_root(self_root);
                                     // P5-3b-3：探针镜像自带最小用户根与真实任务，不装载默认 init

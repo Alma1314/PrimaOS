@@ -1906,6 +1906,313 @@ fn storage_args(image: &Path, disk: &Path, read_only: bool) -> Result<Vec<OsStri
     Ok(args)
 }
 
+/// DRV-5：与 guest 探针逐字节交换两帧的受控宿主对端（`-netdev socket` 连接我方监听）。
+fn net_peer_exchange(listener: std::net::TcpListener) -> Result<(), String> {
+    use std::io::{Read, Write};
+    use std::net::TcpStream;
+    use std::time::{Duration, Instant};
+    const MAC: [u8; 6] = [0x52, 0x54, 0x00, 0x12, 0x34, 0x56];
+    const PEER_MAC: [u8; 6] = [0x02, 0x00, 0x00, 0x00, 0x00, 0x01];
+    const FRAME_LEN: usize = 64;
+    fn guest_frame(sequence: u8) -> [u8; FRAME_LEN] {
+        let mut frame = [0u8; FRAME_LEN];
+        frame[0..6].fill(0xff);
+        frame[6..12].copy_from_slice(&MAC);
+        frame[12..14].copy_from_slice(&[0x88, 0xb5]);
+        frame[14..26].copy_from_slice(b"PRIMA-NET-TX");
+        frame[26] = sequence;
+        frame
+    }
+    fn reply_frame(sequence: u8) -> [u8; FRAME_LEN] {
+        let mut frame = [0u8; FRAME_LEN];
+        frame[0..6].copy_from_slice(&MAC);
+        frame[6..12].copy_from_slice(&PEER_MAC);
+        frame[12..14].copy_from_slice(&[0x88, 0xb5]);
+        frame[14..26].copy_from_slice(b"PRIMA-NET-RX");
+        frame[26] = sequence;
+        frame
+    }
+    listener
+        .set_nonblocking(true)
+        .map_err(|error| format!("net peer listener: {error}"))?;
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut stream = loop {
+        match listener.accept() {
+            Ok((stream, _)) => break stream,
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                if Instant::now() >= deadline {
+                    return Err("net peer: QEMU did not connect within 20s".to_owned());
+                }
+                thread::sleep(Duration::from_millis(5));
+            }
+            Err(error) => return Err(format!("net peer accept: {error}")),
+        }
+    };
+    stream
+        .set_nonblocking(false)
+        .map_err(|error| format!("net peer blocking mode: {error}"))?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(25)))
+        .map_err(|error| format!("net peer read timeout: {error}"))?;
+    stream
+        .set_write_timeout(Some(Duration::from_secs(10)))
+        .map_err(|error| format!("net peer write timeout: {error}"))?;
+    for sequence in 1..=2u8 {
+        let mut length = [0u8; 4];
+        stream
+            .read_exact(&mut length)
+            .map_err(|error| format!("net peer length frame {sequence}: {error}"))?;
+        let size = u32::from_be_bytes(length) as usize;
+        if size != FRAME_LEN {
+            return Err(format!(
+                "net peer frame {sequence}: expected length {FRAME_LEN}, got {size}"
+            ));
+        }
+        let mut frame = [0u8; FRAME_LEN];
+        stream
+            .read_exact(&mut frame)
+            .map_err(|error| format!("net peer payload frame {sequence}: {error}"))?;
+        let expected = guest_frame(sequence);
+        if frame != expected {
+            return Err(format!(
+                "net peer frame {sequence} differs:\nexpected={expected:02x?}\nactual  ={frame:02x?}"
+            ));
+        }
+        let reply = reply_frame(sequence);
+        stream
+            .write_all(&(reply.len() as u32).to_be_bytes())
+            .and_then(|()| stream.write_all(&reply))
+            .and_then(|()| stream.flush())
+            .map_err(|error| format!("net peer reply frame {sequence}: {error}"))?;
+    }
+    let _ = TcpStream::shutdown(&stream, std::net::Shutdown::Both);
+    Ok(())
+}
+
+/// DRV-5：独立设备测试调用——virtio-net-pci + 受控 socket 对端，两轮逐字节对比。
+pub(crate) fn test_virtio_net(image: &Path) -> Result<(), String> {
+    let mut baseline: Option<Vec<String>> = None;
+    for run in 1..=2 {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0))
+            .map_err(|error| format!("net peer bind: {error}"))?;
+        let port = listener
+            .local_addr()
+            .map_err(|error| format!("net peer addr: {error}"))?
+            .port();
+        let peer = thread::spawn(move || net_peer_exchange(listener));
+        let mut args = qemu_args(image);
+        let index = args
+            .iter()
+            .position(|argument| argument == "-drive")
+            .ok_or("missing boot drive")?;
+        args.splice(
+            index..index,
+            [
+                OsString::from("-netdev"),
+                OsString::from(format!("socket,id=net0,connect=127.0.0.1:{port}")),
+                OsString::from("-device"),
+                OsString::from(
+                    "virtio-net-pci,id=net0,netdev=net0,addr=05.0,disable-legacy=on,mac=52:54:00:12:34:56",
+                ),
+            ],
+        );
+        let output = run_captured_with(args, TEST_TIMEOUT);
+        let peer_result = peer.join().map_err(|_| "net peer panicked".to_owned())?;
+        let output = output?;
+        validate_exit_code(output.status.code(), SUCCESS_EXIT_CODE)
+            .map_err(|error| with_output(error, &output))?;
+        peer_result.map_err(|error| format!("{error}\nstdout:\n{}", output.stdout))?;
+        for expected in [
+            "NET|probe=1",
+            "NET|id=1af4:1041",
+            "NET|queue=256",
+            "NET|mac=525400123456",
+            "NET|tx=2;len=64",
+            "NET|rx=2;len=64",
+            "NET|bp=1;n=128",
+            "NET|reset=1",
+            "NET|link=1",
+            "NET|done=1",
+        ] {
+            if !output.stdout.contains(expected) {
+                return Err(format!(
+                    "DRV-5 run {run} missing witness {expected:?};\n{}",
+                    output.stdout
+                ));
+            }
+        }
+        let lines: Vec<String> = output
+            .stdout
+            .lines()
+            .filter(|line| line.trim_start().starts_with("NET|"))
+            .map(str::to_owned)
+            .collect();
+        match &baseline {
+            Some(previous) if previous != &lines => {
+                return Err(format!(
+                    "DRV-5 run {run} NET lines differ from run 1:\n{previous:?}\n{lines:?}"
+                ));
+            }
+            None => baseline = Some(lines),
+            _ => {}
+        }
+        println!("PASS virtio-net run={run}");
+    }
+    Ok(())
+}
+
+/// 7-F / DRV-1：q35 + intel-iommu 下的域绑定与非法 DMA 拒绝（两轮逐字节见证）。
+pub(crate) fn test_iommu(image: &Path) -> Result<(), String> {
+    let disk = ensure_blk_test_disk()?;
+    let mut baseline: Option<Vec<String>> = None;
+    for run in 1..=2 {
+        let mut args = qemu_args(image);
+        let machine = args
+            .iter()
+            .position(|argument| argument == "-machine")
+            .ok_or("missing -machine")?;
+        args[machine + 1] = OsString::from("q35");
+        let index = args
+            .iter()
+            .position(|argument| argument == "-drive")
+            .ok_or("missing boot drive")?;
+        args.splice(
+            index..index,
+            [
+                OsString::from("-device"),
+                OsString::from("intel-iommu"),
+                OsString::from("-drive"),
+                OsString::from(format!(
+                    "id=data0,if=none,format=raw,cache=none,file={}",
+                    disk.display()
+                )),
+                OsString::from("-device"),
+                OsString::from(
+                    "virtio-blk-pci,id=blk0,drive=data0,addr=04.0,disable-legacy=on,queue-size=128,iommu_platform=on",
+                ),
+            ],
+        );
+        let output = run_captured_with(args, TEST_TIMEOUT)?;
+        validate_exit_code(output.status.code(), SUCCESS_EXIT_CODE)
+            .map_err(|error| with_output(error, &output))?;
+        for expected in [
+            "IOMMU|probe=1",
+            "IOMMU|id=1af4:1042",
+            "IOMMU|bind=1;did=1",
+            "IOMMU|read=1;st=0",
+            "IOMMU|deny=1;same=1",
+            "IOMMU|done=1",
+        ] {
+            if !output.stdout.contains(expected) {
+                return Err(format!(
+                    "7-F IOMMU run {run} missing witness {expected:?};\n{}",
+                    output.stdout
+                ));
+            }
+        }
+        let lines: Vec<String> = output
+            .stdout
+            .lines()
+            .filter(|line| line.trim_start().starts_with("IOMMU|"))
+            .map(str::to_owned)
+            .collect();
+        match &baseline {
+            Some(previous) if previous != &lines => {
+                return Err(format!(
+                    "7-F IOMMU run {run} IOMMU lines differ from run 1:\n{previous:?}\n{lines:?}"
+                ));
+            }
+            None => baseline = Some(lines),
+            _ => {}
+        }
+        println!("PASS iommu run={run}");
+    }
+    Ok(())
+}
+
+/// 7-F：单块系统盘（MBR 引导分区 + 0xDA RedoxFS 根分区），从该盘独立启动并验证
+/// 跨重启文件持久化；两轮写/重开矩阵各使用全新系统盘。
+#[cfg(feature = "disk-test")]
+pub(crate) fn test_boot_disk(image: &Path) -> Result<(), String> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .join("target/prima-os/boot-disk");
+    std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    let boot = std::fs::read(image).map_err(|e| format!("read boot image: {e}"))?;
+    if boot.len() < 512 || boot[510] != 0x55 || boot[511] != 0xaa {
+        return Err("boot image has no MBR signature".to_owned());
+    }
+    let boot_sectors = boot.len().div_ceil(512) as u64;
+    let start_lba = boot_sectors.div_ceil(2048) * 2048;
+    for round in 1..=2 {
+        let volume = prima_initgen::rootfs::disk_test_image(0)
+            .map_err(|e| format!("system volume seed: {e:?}"))?;
+        if volume.len() % 4096 != 0 {
+            return Err("system volume is not 4 KiB aligned".to_owned());
+        }
+        let sectors = (volume.len() / 512) as u32;
+        let mut system = boot.clone();
+        system.resize(start_lba as usize * 512, 0);
+        system.extend_from_slice(&volume);
+        let entry = 446 + 2 * 16;
+        system[entry] = 0x00;
+        system[entry + 4] = 0xda;
+        system[entry + 8..entry + 12].copy_from_slice(&(start_lba as u32).to_le_bytes());
+        system[entry + 12..entry + 16].copy_from_slice(&sectors.to_le_bytes());
+        let disk = root.join(format!("system-{round}.img"));
+        std::fs::write(&disk, &system).map_err(|e| e.to_string())?;
+        for boot_round in 1..=2 {
+            let mut args = qemu_args(image);
+            // Remove the IDE boot drive; the single system disk is attached as virtio-blk.
+            let drive = args
+                .iter()
+                .position(|argument| argument == "-drive")
+                .ok_or("missing IDE boot drive")?;
+            args.drain(drive..drive + 2);
+            let insert = args
+                .iter()
+                .position(|argument| argument == "-boot")
+                .ok_or("missing -boot")?;
+            args.splice(
+                insert..insert,
+                [
+                    OsString::from("-drive"),
+                    OsString::from(format!(
+                        "id=boot0,if=none,format=raw,cache=none,file={}",
+                        disk.display()
+                    )),
+                    OsString::from("-device"),
+                    OsString::from(
+                        "virtio-blk-pci,id=blk0,drive=boot0,addr=04.0,disable-legacy=on,queue-size=128",
+                    ),
+                ],
+            );
+            let output = run_captured_with(args, TEST_TIMEOUT)?;
+            validate_exit_code(output.status.code(), SUCCESS_EXIT_CODE)
+                .map_err(|error| with_output(error, &output))?;
+            let expected = if boot_round == 1 {
+                "FSR3|write=1;bytes=8193;sync=1"
+            } else {
+                "FSR3|reopen=1;bytes=8193;rename=1;mode=1"
+            };
+            let lines: Vec<_> = output
+                .stdout
+                .lines()
+                .filter(|s| s.starts_with("FSR3|"))
+                .collect();
+            if lines != [expected] {
+                return Err(format!(
+                    "boot-disk round={round} boot={boot_round}: expected {expected}, got {lines:?}\n{}",
+                    output.stdout
+                ));
+            }
+            println!("PASS boot-disk round={round} boot={boot_round}: {expected}");
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn run_bios_storage(image: &Path, disk: &Path) -> Result<(), String> {
     let status = Command::new(locate_qemu()?)
         .args(storage_args(image, disk, false)?)

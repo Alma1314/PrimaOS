@@ -4,7 +4,7 @@ kind: reference
 authority: current-status
 status: maintained
 lifecycle: current
-updated: 2026-12-21
+updated: 2026-12-22
 ---
 
 # Prima OS 实现阶段
@@ -32,6 +32,7 @@ updated: 2026-12-21
 | 阶段 5 | **已满足退出条件（2026-10-27，SPEC-152）**；有界 POSIX profile v2 冻结 | [签署报告](docs/superpowers/reports/2026-10-27-stage5-exit-signoff.md)、[冻结 v2](docs/superpowers/specs/2026-10-25-stage5-profile-v2.md)；D6 A 已选定；M20/M21 保留为签署前评审 |
 | 兼容范围 | 逐项读取当前台账，不宣称完整 POSIX/Linux 兼容；v2 的 30 行全部 partial | [compat-state](docs/superpowers/compat/compat-state.md)、[symbol-trace](docs/superpowers/compat/symbol-trace.md)、[M20](docs/superpowers/reports/2026-10-23-stage5-m20-compat-final.md) |
 | FS-R3 / DRV-4 真实盘 | `disk-store` 经独立 BETA 块服务接入 virtio-blk，数据/提交头双屏障；两轮 24 次 QEMU 通过 | [真实盘报告](docs/superpowers/reports/2026-12-06-redoxfs-block-persistence.md)；host 1487/0/1、feature host 46、lint 通过；默认 RAM 配置保留，默认 72 轮、异步 13×2 与普通真实盘启动通过；不关闭 7-F/DG-7 |
+| 7-F 设备与持久化 | `virtio-net` 用户态驱动、q35 `intel-iommu` 第二级域/非法 DMA 拒绝、单块系统盘启动与跨重启文件持久化均有范围化 host/QEMU 证据；组织级独立复核未做 | [7-F 报告](docs/superpowers/reports/2026-12-22-stage7-7f-devices-iommu-persistence.md)；`test-virtio-net`/`test-iommu`/`test-boot-disk` 各两轮、`test-storage` 24 次、kernel 648/0/1、prima-runtime 87/0、lint 通过；无 MSI-X/协议栈/从 RedoxFS 装载内核/物理断电；7-F 勾选保持 `[ ]` |
 | 阶段 6 | **已满足退出条件并完成出口签署（2026-12-18，SPEC-153）**；有界Linux profile v1与D12八成员运行冻结 | [出口签署](docs/superpowers/reports/2026-12-18-stage6-exit-signoff.md)、[统一验收](docs/superpowers/reports/2026-11-02-stage6-process-and-differential.md)、[实现复核/整改](docs/superpowers/reports/2026-11-06-stage6-implementation-review.md)；项目所有者签署（非外部第三方认证），范围限有界profile v1；阶段7由下行启动记录另行授权且九轨未勾选 |
 | 当前阶段 7 | **进行中**（2026-11-06 启动）。[九轨退出条件](#九轨退出条件)均未勾选。 | [范围裁决](docs/superpowers/specs/2026-10-31-stage7-scope-decisions.md) · [阶段 7 证据](#阶段-7-重点证据) · [已知问题](#已知问题与当前阻塞) |
 | TCB/容量 | 以对应版本测量为准 | 当前值运行 `cargo xtask tcb`；内核零 unsafe 规则不变 |
@@ -47,10 +48,25 @@ updated: 2026-12-21
 | 配额与撤销 | [7-C 计量](docs/superpowers/reports/2026-12-20-7c-quota-completion.md) · [7-D 失效与回收](docs/superpowers/reports/2026-12-20-7d-revocation-completion.md) | 区分 host、来宾和模型覆盖，DMA 停止与域级 IOMMU 隔离分别验收。 |
 | 存储与恢复 | [块持久化](docs/superpowers/reports/2026-12-06-redoxfs-block-persistence.md) · [7-G 就绪评估](docs/superpowers/reports/2026-12-18-stage7-g-exit-readiness.md) | 服务重启、跨启动持久化与掉电恢复分别取证。 |
 | 动态链接 | [7-E 有界实现与正反例](docs/superpowers/reports/2026-12-22-7e-dynamic-linking-completion.md) | 自定义有界 ELF64 ABI/极小共享库；非上游 ld.so/glibc，文件映射/动态 TLS/懒绑定未做，组织级独立复核未做。 |
+| 设备与持久化 | [7-F 设备/IOMMU/网络/系统盘](docs/superpowers/reports/2026-12-22-stage7-7f-devices-iommu-persistence.md) | 仅 QEMU Virtio；无 MSI-X/多队列/用户态 TCP 协议栈/从 RedoxFS 装载内核/物理断电；组织级独立复核未做。 |
 
 [分批验证记录](#分批验证记录) · [阶段 7 早期工作记录](#阶段-7-早期工作记录) · [全部报告](docs/superpowers/reports/README.md)
 
 ### 验证与整改明细
+
+2026-12-22 [7-F 设备与持久化：IOMMU DMA 域、virtio-net 与单块系统盘启动/跨重启持久化](docs/superpowers/reports/2026-12-22-stage7-7f-devices-iommu-persistence.md)：
+新增零 unsafe 的内核 DMAR 解析与 VT-d 第二级域（`SYS_DEV_IOMMU_BIND=102`、方向相关
+叶权限、任务退出清理）、`VirtQueue` 索引队列/256 深度与用户态 `virtio-net` 队列 0/1
+驱动（10 页 DMA、背压、复位），以及 `block::Device` 对 MBR 0xDA RedoxFS 根分区的
+自动识别和单系统盘启动。`test-virtio-net` 经宿主 socket 对端逐字节交换两帧并两轮
+一致；`test-iommu` 在 q35 + `intel-iommu`（`virtio-blk` 设 `iommu_platform=on` 并接受
+`VIRTIO_F_ACCESS_PLATFORM`）验证正例读回已知模式、解除登记页的非法 DMA 哨兵页不被
+改写；`test-boot-disk` 以单块 virtio-blk 系统盘跨两次 QEMU 启动验证
+`FSR3|write=1;bytes=8193;sync=1` 与 `FSR3|reopen=1;bytes=8193;rename=1;mode=1`；
+`test-storage` 24 条矩阵与 host 测试复跑通过。保留限制：仅 legacy 单 DRHD、39 位、
+8 域/16 绑定；无 MSI-X/中断完成/多队列、用户态 TCP/IP 协议栈、从 RedoxFS 目录树
+装载内核、物理断电与组织级独立复核；QEMU `virtio-blk` 对被阻止 DMA 仍可能状态 0
+完成，负例以正例字节写入 + 负例哨兵逐字节不变判决；**7-F 勾选保持 `[ ]`**。
 
 2026-12-22 [7-E 双 personality 有界动态链接](docs/superpowers/reports/2026-12-22-7e-dynamic-linking-completion.md)：
 Linux 侧新增固定匿名映射/权限收缩与 `/dyn/dhello` 白名单 exec 路径，guest 解释器
@@ -1890,7 +1906,7 @@ D14 人格桩不等同于 7-A 退出。D15 状态分区要求见 [S7-B.1 设计]
 | 7-C | 核心资源及I/O配额 | P1 | CPU/内存/Task/句柄/队列/审计及磁盘空间/I/O请求/网络带宽逐项计量；超限隔离与生命周期对账（[实现与范围](docs/superpowers/reports/2026-12-20-7c-quota-completion.md)：全部维度已有实现与范围化证据；首次完整套件仅 W7 帧所有者元数据触顶，扩至 2304 后 W7 双轮通过，合并后整套复跑五组超时、单独复验通过；CPU 仅单核 PIT、设备/网络耗尽为 host 反例；组织级独立复核未做） | [ ] |
 | 7-D | 完整选择性撤销 | P1 | 能力、会话、映射、DMA及未决请求分别定义完成点；旧授权不能再访问或因重启复活，无关域不受影响（[实现与范围](docs/superpowers/reports/2026-12-20-7d-revocation-completion.md)：死会话槽回收 QEMU 探针与敏感反例、重启旧句柄/会话失配、`Formal.Incarnation`；DMA 仅服务自持固定队列、owner 槽耗尽仅 host、无多 CPU 同时撤销压力；组织级独立复核未做） | [ ] |
 | 7-E | 双 personality 动态链接 | P2 | Linux未修改动态ELF与Prima原生/POSIX动态应用分别通过冻结程序/库白名单（[有界实现与证据](docs/superpowers/reports/2026-12-22-7e-dynamic-linking-completion.md)：两条路径双轮 QEMU 正反例、TLS/重定位与宿主差分通过；自定义有界 ELF64 ABI/极小共享库，非上游 musl/glibc `ld.so`；文件映射/懒绑定/动态 TLS/通用恢复未做；组织级独立复核未做） | [ ] |
-| 7-F | IOMMU、用户态驱动与持久化 | P2 | 块设备与网络驱动、DMA隔离、从盘启动、跨重启文件持久化分别验收 | [ ] |
+| 7-F | IOMMU、用户态驱动与持久化 | P2 | 块设备与网络驱动、DMA隔离、从盘启动、跨重启文件持久化分别验收（[7-F 证据](docs/superpowers/reports/2026-12-22-stage7-7f-devices-iommu-persistence.md)：四项各有 host/QEMU 范围证据；无 MSI-X/协议栈/从 RedoxFS 装载内核/物理断电；组织级独立复核未做） | [ ] |
 | 7-G | 用户态组件透明恢复 | P2 | 冻结端到端协议内，LibOS/服务/驱动崩溃后应用继续执行，请求不丢失、不重复产生副作用；配额/审计一致（[退出就绪评估](docs/superpowers/reports/2026-12-18-stage7-g-exit-readiness.md)：7-E/7-F 与独立复核未满足） | [ ] |
 | 7-H | AArch64 单核机制验证 | P2（后期） | 同一POSIR契约下能力隔离、内存、调度、IPC的对应 `COMPAT-TEST`；不要求完整应用或设备对等 | [ ] |
 

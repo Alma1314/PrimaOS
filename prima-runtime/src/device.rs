@@ -14,6 +14,7 @@ pub use pci::{
 };
 
 pub mod block;
+pub mod net;
 mod virtqueue;
 pub use virtqueue::{Completion, MAX_TRACKED_DESCRIPTORS, VirtQueue};
 
@@ -147,6 +148,14 @@ impl<T: SyscallTransport> Runtime<T> {
     /// DG-7-1c：解除调用者在 `va` 的 MMIO 映射（无记录为幂等成功）。
     pub fn dev_mmio_unmap(&self, cap: Capability, va: u64) -> Result<()> {
         self.call_unit(syscall::DEV_MMIO_UNMAP, [cap.as_raw(), va, 0, 0, 0, 0])
+    }
+
+    /// 7-F / DRV-1：把 PCI 设备 BDF 绑定到调用任务的 IOMMU 域，返回域编号。
+    ///
+    /// 仅 boot 服务映像执行体可绑定；无 IOMMU 平台返回错误，不改变旧的无隔离语义。
+    pub fn dev_iommu_bind(&self, bdf: u16) -> Result<u16> {
+        let raw = self.call(syscall::DEV_IOMMU_BIND, [u64::from(bdf), 0, 0, 0, 0, 0])?;
+        u16::try_from(raw).map_err(|_| crate::Error::InvalidResponse)
     }
 
     /// DG-7-2：把 Segment 的 `[offset_pages, offset_pages + pages)` 登记为 DMA 缓冲。

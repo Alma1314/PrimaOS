@@ -4261,7 +4261,9 @@ pub struct DmaRegistration {
 }
 
 /// 全局 DMA 登记上限。
-pub const MAX_DMA_REGISTRATIONS: usize = 8;
+/// 7-F：virtio-net 需要 6 条队列环页 + 2 页接收 + 2 页发送共 10 条固定登记，
+/// 旧上限 8 不足以容纳真实的双队列网卡驱动；容量提升后仍逐条做归属/独占校验。
+pub const MAX_DMA_REGISTRATIONS: usize = 16;
 
 #[cfg(not(test))]
 const DMA_REGIONS: usize = 1;
@@ -7409,7 +7411,16 @@ impl BootstrapState {
                 direction,
                 epoch: 0,
             })
-            .ok_or(DmaError::CapacityExceeded)
+            .ok_or(DmaError::CapacityExceeded)?;
+        // 7-F / DRV-1：IOMMU 平台为任务的域建立受限第二级映射；方向是叶权限来源。
+        if crate::iommu::map_dma(task, first, pages as u32, direction).is_err() {
+            let _ = self.dma.remove_segment(task, seg_id);
+            return Err(DmaError::CapacityExceeded);
+        }
+        Ok(self
+            .dma
+            .find_segment(task, seg_id)
+            .expect("registration inserted before mapping"))
     }
 
     /// DG-7-2：解除 DMA 登记；区段本身仍由 `memseg_destroy` 释放。
@@ -7432,9 +7443,12 @@ impl BootstrapState {
             Err(_) => return Err(DmaError::NoSuchCapability),
         };
         let task = self.vspace_owner(caller);
-        self.dma
+        let removed = self
+            .dma
             .remove_segment(task, seg_id)
-            .ok_or(DmaError::NotRegistered)
+            .ok_or(DmaError::NotRegistered)?;
+        let _ = crate::iommu::unmap_dma(task, removed.phys, removed.pages);
+        Ok(removed)
     }
 
     pub fn dev_irq_create(
@@ -9196,6 +9210,8 @@ impl BootstrapState {
         self.mmio.remove_task(task_id);
         // DG-7-2：DMA 登记随属主任务退出失效；Segment 生命周期仍由其 Capability 决定。
         self.dma.remove_task(task_id);
+        // 7-F / DRV-1：恢复域级 IOMMU 绑定并销毁其第二级页表。
+        crate::iommu::release_task(task_id);
         let Some(root) = root_phys else {
             return Ok(());
         };
@@ -14339,6 +14355,19 @@ pub fn dev_dma_register(
     BOOTSTRAP_STATE.with_mut(|slot| match slot.as_mut() {
         Some(state) => state.dev_dma_register(caller, cap, offset, pages, direction),
         None => Err(DmaError::InvalidCaller),
+    })
+}
+
+/// 7-F / DRV-1：把设备 BDF 绑定到调用任务的 IOMMU 域（仅 boot 服务映像）。
+pub fn dev_iommu_bind(caller: u32, bdf: u16) -> Result<u16, crate::iommu::IommuError> {
+    BOOTSTRAP_STATE.with(|slot| {
+        let state = slot
+            .as_ref()
+            .ok_or(crate::iommu::IommuError::NotAuthorized)?;
+        if !state.tasks.is_live(caller) || !state.device_authority(caller) {
+            return Err(crate::iommu::IommuError::NotAuthorized);
+        }
+        crate::iommu::bind(caller, bdf)
     })
 }
 

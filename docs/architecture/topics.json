@@ -1427,7 +1427,9 @@
       "docs/superpowers/specs/2026-12-01-redoxfs-migration.md",
       "docs/superpowers/reports/2026-12-01-redoxfs-preflight.md",
       "docs/superpowers/reports/2026-12-04-dg4-redoxfs-adapter.md",
-      "docs/superpowers/reports/2026-12-04-stage7-implementation-review.md"
+      "docs/superpowers/reports/2026-12-04-stage7-implementation-review.md",
+      "docs/superpowers/specs/2026-12-22-stage7-7f-device-persistence.md",
+      "docs/superpowers/reports/2026-12-22-stage7-7f-devices-iommu-persistence.md"
     ],
     "code": [
       "prima-runtime/src/device.rs",
@@ -1440,14 +1442,25 @@
       "prima-user/src/disk_service.rs",
       "prima-abi/src/lib.rs",
       "prima-runtime/src/transport.rs",
-      "kernel/src/syscall.rs"
+      "kernel/src/syscall.rs",
+      "kernel/src/iommu.rs",
+      "kernel/src/acpi.rs",
+      "prima-runtime/src/device/net.rs",
+      "prima-runtime/src/device/virtqueue.rs",
+      "prima-user/src/net_probe.rs",
+      "prima-user/src/iommu_probe.rs",
+      "prima-user/src/disk_witness.rs"
     ],
     "tests": [
       "prima-runtime/src/device/pci.rs",
       "xtask/src/qemu.rs",
       "fs/redoxfs/tests/persistence.rs",
       "prima-user/src/disk_witness.rs",
-      "prima-runtime/src/transport.rs"
+      "prima-runtime/src/transport.rs",
+      "prima-user/src/net_probe.rs",
+      "prima-user/src/iommu_probe.rs",
+      "kernel/src/iommu.rs",
+      "kernel/src/acpi.rs"
     ],
     "guide": "docs/architecture/topics/devices.md"
   }

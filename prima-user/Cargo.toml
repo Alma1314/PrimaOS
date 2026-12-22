@@ -21,6 +21,10 @@ manager-recovery = ["service-group", "service-supervisor", "store-restart"]
 pci-probe = []
 # DRV-3a：独立设备测试调用内的最小 virtio-blk 只读探针（专用 test-blk 构建）。
 blk-probe = []
+# DRV-5：真实 QEMU 内的现代 virtio-net 用户态驱动探针（专用 test-virtio-net 构建）。
+net-probe = []
+# 7-F / DRV-1：q35 + intel-iommu 第二级翻译与非法 DMA 拒绝探针（专用 test-iommu 构建）。
+iommu-probe = []
 # FS-R3: real-disk Store and independent BETA block service.
 disk-store = []
 disk-test = ["disk-store", "prima-redoxfs/fault-probe"]

@@ -666,6 +666,41 @@ fn run() -> Result<(), String> {
             }
             Ok(())
         }
+        "test-virtio-net" => {
+            require_no_args(&rest)?;
+            if !cfg!(feature = "net-probe") {
+                return Err(
+                    "test-virtio-net requires --features net-probe at cargo build time".to_owned(),
+                );
+            }
+            let images = build_and_report()?;
+            qemu::test_virtio_net(&images.bios)
+        }
+        "test-iommu" => {
+            require_no_args(&rest)?;
+            if !cfg!(feature = "iommu-probe") {
+                return Err(
+                    "test-iommu requires --features iommu-probe at cargo build time".to_owned(),
+                );
+            }
+            let images = build_and_report()?;
+            qemu::test_iommu(&images.bios)
+        }
+        "test-boot-disk" => {
+            require_no_args(&rest)?;
+            if !cfg!(feature = "disk-test") {
+                return Err("test-boot-disk requires --features disk-test".to_owned());
+            }
+            #[cfg(feature = "disk-test")]
+            {
+                let images = build_and_report()?;
+                qemu::test_boot_disk(&images.bios)
+            }
+            #[cfg(not(feature = "disk-test"))]
+            {
+                Err("test-boot-disk requires --features disk-test".to_owned())
+            }
+        }
         "test-musl" => match rest.as_slice() {
             [] => test_musl_slice(false),
             [flag] if flag == "--host-only" => test_musl_slice(true),
@@ -2295,7 +2330,7 @@ fn require_no_args(args: &[String]) -> Result<(), String> {
 }
 
 fn usage() -> String {
-    "usage: cargo xtask <build|run|test|test-domains|test-smp|test-smp-ap|test-gs|test-gs3|test-ipi|test-tlb|test-entry|test-sched|test-winpe|test-vfs|test-process|test-async|test-revoke|test-dyn|test-linux-dyn|test-pci|run-storage|test-storage|test-rust|test-tty|test-net|test-musl|compat|linux-trace|lint|tcb>\n\
+    "usage: cargo xtask <build|run|test|test-domains|test-smp|test-smp-ap|test-gs|test-gs3|test-ipi|test-tlb|test-entry|test-sched|test-winpe|test-vfs|test-process|test-async|test-revoke|test-dyn|test-linux-dyn|test-pci|run-storage|test-storage|test-blk|test-virtio-net|test-iommu|test-boot-disk|test-rust|test-tty|test-net|test-musl|compat|linux-trace|lint|tcb>\n\
      \x20      cargo run -p xtask --features smp-probe -- test-smp\n\
      \x20      cargo run -p xtask --features smp-diagnostics -- test-smp-diagnostics\n\
      \x20      PRIMA_LINUX_ELF=/path/to/pinned-busybox cargo run -p xtask --features linux-proxy-lean -- test-abi-routes\n\

@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-21
+updated: 2026-12-22
 ---
 
 # 设备授权、用户态驱动与 I/O
@@ -35,6 +35,17 @@ FS-R 的前置证据依次读 [RedoxFS 预检](../../superpowers/reports/2026-12
 [真实 QEMU 枚举](../../superpowers/reports/2026-12-05-dg7-pci-qemu-enum.md)已用配置机制 #1 的 32 位端口访问在 pc-i440fx 上枚举 bus 0 并识别 `virtio-rng-pci`；[真实 BAR 登记](../../superpowers/reports/2026-12-05-dg7-pci-registry-qemu.md)进一步在同一平台登记 6 条 firmware BAR 并验证整窗/越界/跨设备归属。[MMIO 映射与撤销](../../superpowers/reports/2026-12-05-dg7-mmio-map.md)已实现页对齐窗口映射、PCD 叶、销毁/fork/exec 忙碌义务与 RAM 窗口正例；`virtio-rng` common config 的 `device_feature` 经 4 字节自然宽度读得 `0x3000_0000`（逐字节读会被截成低字节，已登记）。[窗口创建授权](../../superpowers/reports/2026-12-05-dg7-device-authority.md)要求执行体来自 boot 服务映像，fork/线程/exec 不继承；管理器继续向驱动分派窗口 Capability。[DMA 缓冲登记](../../superpowers/reports/2026-12-05-dg7-dma-register.md)接受物理连续的 Segment 区段，固定方向与 epoch，登记存活时禁止销毁；无 IOMMU，不宣称隔离。[virtio-rng 队列见证](../../superpowers/reports/2026-12-05-dg7-virtio-rng.md)经登记缓冲完成一次真实读请求（队列 8、16 字节、轮询 used）。[IRQ 风暴预算](../../superpowers/reports/2026-12-05-dg7-irq-budget.md)给每线加 1 tick/256 次窗口，超限保持屏蔽并锁存 storm，`dev_irq_status` 可读投递/丢弃；真实风暴注入仍缺。[virtio 队列校验](../../superpowers/reports/2026-12-05-dg7-virtqueue.md)实现单描述符队列 0 的槽位复用、完成范围与背压，QEMU 填满 8 槽并复用两槽。[复位路径](../../superpowers/reports/2026-12-05-dg7-virtio-reset.md)重协商、递增队列代次并拒绝旧代次完成。[描述符链](../../superpowers/reports/2026-12-05-dg7-virtqueue-chain.md)已支持 `NEXT` 连续分配/环回、仅头完成与整链长度校验，`virtio-rng` 双描述符链写回 `len=16`；[混合方向链](../../superpowers/reports/2026-12-05-dg7-virtqueue-mixed.md)区分设备只读/可写段，`used.len` 只计可写段（`virtio-rng` 混合链 `len=8`）。间接描述符与多队列仍缺。仍无桥后总线与 MSI。[拆除与重绑](../../superpowers/reports/2026-12-05-dg7-rebind.md)修复异常源表“高水位计数兼作 id”的缺陷（单调 `next_id` + 空槽复用），见证窗口/IRQ/DMA 释放后同资源可重新授权、旧句柄返回 `DeadDevice`、DMA 代次递增；真实驱动崩溃与在途 DMA 静默未验证。[DRV-3a 块读](../../superpowers/reports/2026-12-05-drv3a-virtio-blk-read.md)在独立 QEMU 调用内以 modern-only `virtio-blk-pci`（1af4:1042、queue-size 128）、16 MiB 已知模式盘和 `cache=none`，用只读头+512 B 数据+1 B 状态链读扇区 0/9：`used.len=513`、状态 0、逐字节模式匹配；写、flush 与越界随后补齐（[DRV-3b](../../superpowers/reports/2026-12-05-drv3b-virtio-blk-write-flush.md)）：双描述符写扇区 1/2、flush 后读回逐字节核对，越界扇区由设备返回 IOERR；只读设备、故障注入、IRQ 与块服务未做。
 [DRV-3c 矩阵](../../superpowers/reports/2026-12-05-drv3-matrix.md)补齐只读盘驱动侧写/flush 拒绝、越界写设备错误、确定性超时与复位后旧完成拒绝；[DRV-3d IRQ/多请求](../../superpowers/reports/2026-12-05-drv3-matrix-irq-multi.md)增加 IRQ 有界唤醒、深度 2 队列与最小 `BlockService` 形状。两者仍是独立 `test-blk` 探针的 host 证据（QEMU 由 lead 串行运行）；该批次未覆盖真实只读盘调用、块服务进程接线、RedoxFS 与多队列。块服务接线与坏盘负例见下节。
 
+### 7-F 设备、IOMMU 与系统盘启动
+
+[7-F 契约](../../superpowers/specs/2026-12-22-stage7-7f-device-persistence.md) 与
+[实施报告](../../superpowers/reports/2026-12-22-stage7-7f-devices-iommu-persistence.md)
+补齐 7-F 的四项观察：`virtio-net` 用户态驱动（`test-virtio-net`，宿主 socket 对端逐字节
+交换两帧、队列满 `n=128` 与复位）、q35 + `intel-iommu` 第二级翻译域与非法 DMA 哨兵页
+拒绝（`test-iommu`；`virtio-blk` 需 `iommu_platform=on` 并接受 `VIRTIO_F_ACCESS_PLATFORM`）、
+单块系统盘（MBR 引导分区 + 0xDA RedoxFS 根分区）独立启动及跨重启文件持久化
+（`test-boot-disk`）。仍不覆盖 MSI-X/中断完成、多队列、用户态 TCP/IP 协议栈、从
+RedoxFS 目录树装载内核、物理断电与组织级独立复核；7-F 勾选保持 `[ ]`。
+
 ### 真实盘与跨启动验证
 
 [FS-R3 / DRV-4 真实盘契约](../../superpowers/specs/2026-12-06-redoxfs-block-persistence.md)
@@ -46,6 +57,9 @@ FS-R 的前置证据依次读 [RedoxFS 预检](../../superpowers/reports/2026-12
 ## 源码与测试定位
 
 - [device.rs](../../../prima-runtime/src/device.rs)、[pci.rs](../../../prima-runtime/src/device/pci.rs)：中立 PCI 解析、授权端口配置访问、枚举与 BAR 资源登记及内联 host 测试。
+- [iommu.rs](../../../kernel/src/iommu.rs)、[acpi.rs](../../../kernel/src/acpi.rs)：DMAR 解析、VT-d 第二级域/页表与页表帧回收（内核零 `unsafe`）。
+- [net.rs](../../../prima-runtime/src/device/net.rs)、[net_probe.rs](../../../prima-user/src/net_probe.rs)：modern virtio-net 队列 0/1 驱动与真实 QEMU 字节级探针；[iommu_probe.rs](../../../prima-user/src/iommu_probe.rs)：IOMMU 绑定/非法 DMA 探针。
+- [virtqueue.rs](../../../prima-runtime/src/device/virtqueue.rs)、[block.rs](../../../prima-runtime/src/device/block.rs)：索引队列/256 深度与 notify 偏移；MBR 0xDA 根分区视图、系统盘启动与非法 DMA 辅助。
 - [driver.rs](../../../prima-user/src/driver.rs)：既有受控串口驱动；[servicemgr.rs](../../../prima-user/src/servicemgr.rs)：绑定与授权责任位置。
 - [prima-ostd/src](../../../prima-ostd/src)：必要特权硬件操作边界；[xtask/src/qemu.rs](../../../xtask/src/qemu.rs)：既有 QEMU 入口，不假定已有完整 DRV 验收矩阵。
 

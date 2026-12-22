@@ -14,9 +14,9 @@
 | [参考资料](#参考资料) | 9 | 9 | 0 | 0 | — |
 | [架构与开发指南](#架构与开发指南) | 5 | 5 | 0 | 0 | — |
 | [子系统主题](#子系统主题) | 14 | 14 | 0 | 0 | — |
-| [规格与设计](#规格与设计) | 155 | 91 | 63 | 1 | [2026-12](#规格与设计-2026-12) · [2026-11](#规格与设计-2026-11) · [2026-10](#规格与设计-2026-10) · [2026-09](#规格与设计-2026-09) · [2026-08](#规格与设计-2026-08) |
+| [规格与设计](#规格与设计) | 156 | 92 | 63 | 1 | [2026-12](#规格与设计-2026-12) · [2026-11](#规格与设计-2026-11) · [2026-10](#规格与设计-2026-10) · [2026-09](#规格与设计-2026-09) · [2026-08](#规格与设计-2026-08) |
 | [执行计划](#执行计划) | 29 | 14 | 14 | 1 | [2026-12](#执行计划-2026-12) · [2026-11](#执行计划-2026-11) · [2026-10](#执行计划-2026-10) · [2026-09](#执行计划-2026-09) · [2026-08](#执行计划-2026-08) |
-| [证据与复核](#证据与复核) | 444 | 204 | 240 | 0 | [2026-12](#证据与复核-2026-12) · [2026-11](#证据与复核-2026-11) · [2026-10](#证据与复核-2026-10) · [2026-09](#证据与复核-2026-09) · [2026-08](#证据与复核-2026-08) |
+| [证据与复核](#证据与复核) | 445 | 205 | 240 | 0 | [2026-12](#证据与复核-2026-12) · [2026-11](#证据与复核-2026-11) · [2026-10](#证据与复核-2026-10) · [2026-09](#证据与复核-2026-09) · [2026-08](#证据与复核-2026-08) |
 | [兼容性](#兼容性) | 5 | 5 | 0 | 0 | — |
 | [台账](#台账) | 1 | 1 | 0 | 0 | — |
 | [导航索引](#导航索引) | 8 | 8 | 0 | 0 | — |
@@ -31,7 +31,7 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
-| 2026-12-21 | [Prima OS 实现阶段](../../Prima%20OS%20%E5%AE%9E%E7%8E%B0%E9%98%B6%E6%AE%B5.md) | current | maintained |
+| 2026-12-22 | [Prima OS 实现阶段](../../Prima%20OS%20%E5%AE%9E%E7%8E%B0%E9%98%B6%E6%AE%B5.md) | current | maintained |
 | 2026-12-21 | [Prima OS：架构与研究白皮书](../../Prima%20OS.md) | current | maintained |
 | 2026-12-21 | [证据范围与结论规则](evidence.md) | current | maintained |
 | 2026-12-08 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | maintained |
@@ -59,9 +59,9 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
+| 2026-12-22 | [设备授权、用户态驱动与 I/O](topics/devices.md) | current | maintained |
 | 2026-12-21 | [Capability、句柄、Task 与 IPC](topics/capability-ipc.md) | current | maintained |
 | 2026-12-21 | [POSIX/Linux 兼容与 Windows LibOS 候选](topics/compatibility.md) | current | maintained |
-| 2026-12-21 | [设备授权、用户态驱动与 I/O](topics/devices.md) | current | maintained |
 | 2026-12-21 | [LibOS 布局、personality 边界与验证入口](topics/libos.md) | current | maintained |
 | 2026-12-21 | [页帧、映射、TLB 与 COW](topics/memory.md) | current | maintained |
 | 2026-12-21 | [Namespace、Timer 与 Audit](topics/namespace-time-audit.md) | current | maintained |
@@ -83,6 +83,7 @@
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
 | 2026-12-22 | [阶段 7 子轨 7-E：双 personality 有界动态链接契约](../superpowers/specs/2026-12-22-stage7-7e-dynamic-linking-contract.md) | current | partial |
+| 2026-12-22 | [阶段 7-F 设备与持久化：IOMMU 域、virtio-net 与系统盘启动契约](../superpowers/specs/2026-12-22-stage7-7f-device-persistence.md) | current | contract |
 | 2026-12-21 | [COSIR 原语规范：平台无关抽象语义](../../COSIR%20%E5%8E%9F%E8%AF%AD%E8%A7%84%E8%8C%83.md) | current | maintained |
 | 2026-12-20 | [RedoxFS 替换 PVFS 与长期 Btrfs 路线](../superpowers/specs/2026-12-01-redoxfs-migration.md) | current | proposed |
 | 2026-12-20 | [Redox 工程资产与架构借鉴评估](../superpowers/specs/2026-12-06-redox-engineering-adoption.md) | current | proposed |
@@ -341,6 +342,7 @@
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
 | 2026-12-22 | [7-E 双 personality 有界动态链接：ELF 解释器、共享库绑定、TLS、白名单与正反例](../superpowers/reports/2026-12-22-7e-dynamic-linking-completion.md) | current | partial |
+| 2026-12-22 | [阶段 7-F：IOMMU DMA 域、virtio-net 与系统盘启动/持久化](../superpowers/reports/2026-12-22-stage7-7f-devices-iommu-persistence.md) | current | verified |
 | 2026-12-21 | [Fuchsia 借鉴 A 与 B2，双人格静态授权及四核直投竞态](../superpowers/reports/2026-12-20-fuchsia-routes-smp.md) | current | verified |
 | 2026-12-21 | [文档正文复核、重复内容合并与历史恢复](../superpowers/reports/2026-12-21-documentation-body-review.md) | historical | verified |
 | 2026-12-20 | [7-C 配额维度收口：CPU 时间、磁盘空间、块请求与网络带宽（QEMU/宿主/Lean）](../superpowers/reports/2026-12-20-7c-quota-completion.md) | current | partial |

@@ -1,6 +1,6 @@
 //! DG-7-3：virtio 分裂队列的受限提交（单描述符与 NEXT 链）与完成校验。
 //!
-//! 只支持队列 0 与最多 [`MAX_TRACKED_DESCRIPTORS`] 个描述符的队列。驱动侧负责：
+//! 支持指定队列索引与最多 [`MAX_TRACKED_DESCRIPTORS`] 个描述符的队列。驱动侧负责：
 //!
 //! - 描述符槽在其 used 完成被消费前不得复用（队列满返回 [`crate::Error::Again`]）；
 //! - 链由头描述符的 `next` 逐级连接，环回按 `% size`；完成只认头下标并释放整条链，
@@ -17,11 +17,12 @@ const COMMON_QUEUE_ENABLE: u64 = 0x1c;
 const COMMON_QUEUE_DESC: u64 = 0x20;
 const COMMON_QUEUE_AVAIL: u64 = 0x28;
 const COMMON_QUEUE_USED: u64 = 0x30;
+const COMMON_QUEUE_NOTIFY_OFF: u64 = 0x1e;
 const DESC_NEXT: u16 = 1;
 const DESC_WRITE: u16 = 2;
 
-/// 本实现跟踪的最大描述符数；覆盖 DRV-0 的 virtio-blk 队列深度 128。
-pub const MAX_TRACKED_DESCRIPTORS: usize = 128;
+/// 本实现跟踪的最大描述符数；覆盖 DRV-0 的 virtio-net 队列深度 256（blk 为 128）。
+pub const MAX_TRACKED_DESCRIPTORS: usize = 256;
 
 /// 一次完成：`id` 是描述符槽位，`len` 是设备写回的长度。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,6 +39,8 @@ fn write_u64<T: SyscallTransport>(runtime: &Runtime<T>, address: u64, value: u64
 /// 一个已编程的 virtio 队列 0。
 pub struct VirtQueue {
     notify_va: u64,
+    notify_offset: u64,
+    queue_index: u16,
     size: u16,
     common_va: u64,
     desc_va: u64,
@@ -73,7 +76,32 @@ impl VirtQueue {
         used_va: u64,
         used_phys: u64,
     ) -> Result<Self> {
-        runtime.write_user_u16(common_va + COMMON_QUEUE_SELECT, 0)?;
+        Self::new_indexed(
+            runtime, common_va, notify_va, 1, 0, desc_va, desc_phys, avail_va, avail_phys, used_va,
+            used_phys,
+        )
+    }
+
+    /// 选择指定队列索引（如 virtio-net 的队列 0/1）并启用。
+    ///
+    /// `notify_multiplier` 来自现代 virtio-pci 的 notify capability；通知地址为
+    /// `notify_va + queue_notify_off * notify_multiplier`。队列 0 的旧调用
+    /// [`Self::new`] 保持偏移 0 不变。
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_indexed<T: SyscallTransport>(
+        runtime: &Runtime<T>,
+        common_va: u64,
+        notify_va: u64,
+        notify_multiplier: u32,
+        queue_index: u16,
+        desc_va: u64,
+        desc_phys: u64,
+        avail_va: u64,
+        avail_phys: u64,
+        used_va: u64,
+        used_phys: u64,
+    ) -> Result<Self> {
+        runtime.write_user_u16(common_va + COMMON_QUEUE_SELECT, queue_index)?;
         let size = runtime.read_user_u16(common_va + COMMON_QUEUE_SIZE)?;
         if size == 0 || usize::from(size) > MAX_TRACKED_DESCRIPTORS {
             return Err(Error::InvalidInput);
@@ -82,8 +110,11 @@ impl VirtQueue {
         write_u64(runtime, common_va + COMMON_QUEUE_AVAIL, avail_phys)?;
         write_u64(runtime, common_va + COMMON_QUEUE_USED, used_phys)?;
         runtime.write_user_u16(common_va + COMMON_QUEUE_ENABLE, 1)?;
+        let notify_off = runtime.read_user_u16(common_va + COMMON_QUEUE_NOTIFY_OFF)?;
         Ok(Self {
             notify_va,
+            notify_offset: u64::from(notify_off) * u64::from(notify_multiplier),
+            queue_index,
             size,
             common_va,
             desc_va,
@@ -127,7 +158,7 @@ impl VirtQueue {
 
     /// 重新写队列地址并启用（设备复位后调用）；队列大小变化即拒绝。
     pub fn reprogram<T: SyscallTransport>(&mut self, runtime: &Runtime<T>) -> Result<()> {
-        runtime.write_user_u16(self.common_va + COMMON_QUEUE_SELECT, 0)?;
+        runtime.write_user_u16(self.common_va + COMMON_QUEUE_SELECT, self.queue_index)?;
         let size = runtime.read_user_u16(self.common_va + COMMON_QUEUE_SIZE)?;
         if size != self.size {
             return Err(Error::InvalidResponse);
@@ -160,9 +191,9 @@ impl VirtQueue {
         count
     }
 
-    /// 通知设备处理队列 0。
+    /// 通知设备处理本队列。
     pub fn notify<T: SyscallTransport>(&self, runtime: &Runtime<T>) -> Result<()> {
-        runtime.write_user_u16(self.notify_va, 0)
+        runtime.write_user_u16(self.notify_va + self.notify_offset, 0)
     }
 
     /// 提交一个设备可写（`WRITE`）的单描述符请求；队列满返回 [`Error::Again`]。

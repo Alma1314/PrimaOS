@@ -27,6 +27,8 @@ stage1 boot 设计/计划 → SPEC-146 退出复核 → SPEC-150/151 后续整�
 
 设备测试平台、PCI/BAR、MMIO/IRQ/DMA 和驱动回收另读 [devices](devices.md)；启动成功与设备隔离、磁盘持久化分别取证。
 
+单块系统盘（MBR 引导分区 + 0xDA RedoxFS 根分区）经 virtio-blk 独立启动与跨重启持久化见 [7-F 报告](../../superpowers/reports/2026-12-22-stage7-7f-devices-iommu-persistence.md)；内核仍从系统盘引导分区装载，未从 RedoxFS 目录树装载内核。
+
 ## 契约、计划与证据入口
 
 - [用户态驱动补齐计划](../../superpowers/plans/2026-12-01-user-drivers-roadmap.md)：平台/PCI/MMIO/IRQ/DMA 与隔离→Virtio 传输→块设备、RedoxFS 和网络；显示输入与实机扩展另列。具体 profile 待冻结，不是设备验收证据。

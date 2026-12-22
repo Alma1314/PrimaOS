@@ -85,6 +85,12 @@ pub extern "C" fn _start(
     // DRV-3a：独立设备测试调用中的 virtio-blk 只读探针。
     #[cfg(feature = "blk-probe")]
     prima_user::blk_probe::run(&runtime);
+    // DRV-5：独立设备测试调用中的 virtio-net 网卡驱动探针。
+    #[cfg(feature = "net-probe")]
+    prima_user::net_probe::run(&runtime);
+    // 7-F / DRV-1：q35 + intel-iommu 的域绑定与非法 DMA 拒绝探针。
+    #[cfg(feature = "iommu-probe")]
+    prima_user::iommu_probe::run(&runtime);
     if let (Ok(self_cap), Ok(send_cap), Ok(id)) = (
         Capability::from_raw(self_cap_raw),
         Capability::from_raw(send_cap_raw),

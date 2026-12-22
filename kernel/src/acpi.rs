@@ -31,6 +31,8 @@ pub enum AcpiError {
     TooManyCpus,
     /// 没有启用的 Local APIC/x2APIC 条目。
     NoCpu,
+    /// DMAR 中没有可用的 DRHD 硬件单元。
+    NoHardwareUnit,
 }
 
 /// RSDP 中的系统描述表指针；v0 只有 RSDT。
@@ -129,6 +131,78 @@ pub fn table_phys(table: &[u8], index: usize) -> Option<u64> {
         }
         _ => None,
     }
+}
+
+/// 7-F / DRV-1：DMAR 中第一个 DRHD 的硬件单元与设备范围。
+///
+/// 只取 QEMU q35 `intel-iommu` 生成的 legacy 形态（一个 DRHD，设备范围显式列出）。
+/// `include_pci_all` 为真时忽略设备范围；为假时只允许范围内 BDF 绑定 IOMMU 域。
+pub const MAX_DEVICE_SCOPES: usize = 32;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DmarInfo {
+    pub host_address_width: u8,
+    pub register_base: u64,
+    pub include_pci_all: bool,
+    pub scopes: [u16; MAX_DEVICE_SCOPES],
+    pub scope_count: usize,
+}
+
+/// 解析 ACPI DMAR 表：校验表头/校验和、读取第一个 Type 0 DRHD 及其设备范围。
+pub fn parse_dmar(bytes: &[u8]) -> Result<DmarInfo, AcpiError> {
+    let length = validate_table(bytes, b"DMAR")?;
+    if length < 48 {
+        return Err(AcpiError::BadLength);
+    }
+    let host_address_width = bytes[36];
+    let mut info = DmarInfo {
+        host_address_width,
+        register_base: 0,
+        include_pci_all: false,
+        scopes: [0; MAX_DEVICE_SCOPES],
+        scope_count: 0,
+    };
+    let mut found = false;
+    let mut offset = 48;
+    while offset + 4 <= length {
+        let kind = u16::from_le_bytes([bytes[offset], bytes[offset + 1]]);
+        let len = u16::from_le_bytes([bytes[offset + 2], bytes[offset + 3]]) as usize;
+        if len < 4 || offset + len > length {
+            return Err(AcpiError::BadLength);
+        }
+        if kind == 0 {
+            if len < 16 {
+                return Err(AcpiError::BadLength);
+            }
+            if !found {
+                found = true;
+                info.register_base =
+                    u64::from_le_bytes(bytes[offset + 8..offset + 16].try_into().expect("8 bytes"));
+                info.include_pci_all = bytes[offset + 4] & 1 != 0;
+                let mut scope = offset + 16;
+                while scope + 6 <= offset + len {
+                    let scope_type = bytes[scope];
+                    let scope_len = bytes[scope + 1] as usize;
+                    if scope_len < 6 || scope + scope_len > offset + len {
+                        return Err(AcpiError::BadLength);
+                    }
+                    let start_bus = bytes[scope + 5];
+                    let paths = scope_len - 6;
+                    if scope_type != 3 && paths == 2 && info.scope_count < MAX_DEVICE_SCOPES {
+                        let devfn = (bytes[scope + 6] << 3) | (bytes[scope + 7] & 7);
+                        info.scopes[info.scope_count] =
+                            (u16::from(start_bus) << 8) | u16::from(devfn);
+                        info.scope_count += 1;
+                    }
+                    scope += scope_len;
+                }
+            }
+        }
+        offset += len;
+    }
+    if !found {
+        return Err(AcpiError::NoHardwareUnit);
+    }
+    Ok(info)
 }
 
 /// MADT 发现的 CPU 拓扑。索引按表中启用条目次序，BSP 归零由 P5-2 负责。
@@ -433,5 +507,59 @@ mod tests {
         assert_eq!(table_phys(&xsdt, 0), Some(0x1_0000_0000));
         assert_eq!(table_phys(&xsdt, 1), None);
         assert_eq!(table_phys(&table(b"NOPE", &[0u8; 8]), 0), None);
+    }
+
+    fn dmar_table(body: &[u8]) -> Vec<u8> {
+        let mut table = vec![0u8; 48 + body.len()];
+        table[0..4].copy_from_slice(b"DMAR");
+        let length = table.len() as u32;
+        table[4..8].copy_from_slice(&length.to_le_bytes());
+        table[8] = 1;
+        table[36] = 38;
+        table[48..].copy_from_slice(body);
+        seal(&mut table, 9);
+        table
+    }
+
+    #[test]
+    fn dmar_extracts_drhd_base_and_device_scopes() {
+        let mut body = vec![0u8; 16 + 8 + 8];
+        let body_len = body.len() as u16;
+        body[0..2].copy_from_slice(&0u16.to_le_bytes());
+        body[2..4].copy_from_slice(&body_len.to_le_bytes());
+        body[4] = 0;
+        body[8..16].copy_from_slice(&0xfed9_0000u64.to_le_bytes());
+        // scope 1: endpoint on bus 0, device 4, function 0 (00:04.0)
+        body[16] = 1;
+        body[17] = 8;
+        body[21] = 0;
+        body[22] = 4;
+        body[23] = 0;
+        // scope 2: IOAPIC (ignored)
+        body[24] = 3;
+        body[25] = 8;
+        body[29] = 0;
+        let info = parse_dmar(&dmar_table(&body)).unwrap();
+        assert_eq!(info.host_address_width, 38);
+        assert_eq!(info.register_base, 0xfed9_0000);
+        assert!(!info.include_pci_all);
+        assert_eq!(info.scope_count, 1);
+        assert_eq!(info.scopes[0], 0x20);
+    }
+
+    #[test]
+    fn dmar_rejects_missing_drhd_and_damaged_tables() {
+        let body: Vec<u8> = Vec::new();
+        assert_eq!(
+            parse_dmar(&dmar_table(&body)),
+            Err(AcpiError::NoHardwareUnit)
+        );
+        let mut table = dmar_table(&body);
+        let bad_len = table.len() as u32 + 1;
+        table[4..8].copy_from_slice(&bad_len.to_le_bytes());
+        assert_eq!(parse_dmar(&table), Err(AcpiError::BadLength));
+        let mut table = dmar_table(&body);
+        table[0] = b'X';
+        assert_eq!(parse_dmar(&table), Err(AcpiError::BadSignature));
     }
 }

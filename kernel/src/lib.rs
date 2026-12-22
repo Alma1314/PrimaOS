@@ -21,6 +21,7 @@ pub mod gdt;
 pub mod group;
 pub mod handle;
 pub mod idt;
+pub mod iommu;
 #[cfg(feature = "ipi-probe")]
 pub mod ipi_probe;
 #[cfg(all(feature = "ipi-probe", feature = "tlb-probe"))]

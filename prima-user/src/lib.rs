@@ -953,3 +953,11 @@ pub mod pci_probe;
 /// DRV-3a：真实 QEMU 内的最小 virtio-blk 只读探针（专用 `blk-probe` 构建）。
 #[cfg(feature = "blk-probe")]
 pub mod blk_probe;
+
+/// DRV-5：真实 QEMU 内的现代 virtio-net 用户态驱动探针（专用 `net-probe` 构建）。
+#[cfg(feature = "net-probe")]
+pub mod net_probe;
+
+/// 7-F / DRV-1：q35 + intel-iommu 的第二级翻译与非法 DMA 拒绝探针（专用 `iommu-probe` 构建）。
+#[cfg(feature = "iommu-probe")]
+pub mod iommu_probe;
