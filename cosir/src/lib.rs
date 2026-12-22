@@ -4,6 +4,7 @@
 //! 证据边界：这些模块只提供 host `MODEL-TEST` 语义；不构成真实
 //! CR3/PTE、KERNEL-TRACE 或 REFINEMENT-PROOF。
 
+pub mod a64_compat;
 pub mod abstract_ops;
 pub mod authority;
 pub mod cow_refine;

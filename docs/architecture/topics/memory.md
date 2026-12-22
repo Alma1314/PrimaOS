@@ -123,3 +123,5 @@ clone_root_cow 的构造/写保护/同步刷新顺序，分配失败回收、NX 
 ## DG-3 现有资源配额后继
 
 分别核对映射页、共享物理帧和页表帧，尤其注意释放请求与实际归还之间的延迟。 契约、整改顺序与 7-C 验证范围见[资源主题](resources.md#契约与执行入口)。
+
+7-H 的 AArch64 机制验证以独立每任务 3 级页表、用户权限位与真实 EL0 故障隔离验证 Segment 创建/映射/解除/销毁，见[7-H 契约](../../superpowers/specs/2026-12-22-stage7-7h-aarch64-mechanisms.md)与[报告](../../superpowers/reports/2026-12-22-stage7-7h-aarch64-mechanisms.md)；不含 COW/共享内存/文件映射或配额。

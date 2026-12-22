@@ -98,3 +98,5 @@ updated: 2026-12-21
 仍不新增用户可调 `cap_revoke`；owner 槽耗尽仅 host 覆盖、无多 CPU 同时撤销压力、
 DMA 仅服务自持固定队列且无 IOMMU/每域映射、`ns_destroy` 活动 cap 不收槽偏差保留；
 7-D 组织级独立复核未完成，勾选保持 `[ ]`。
+
+7-H 的 AArch64 机制验证在冻结单核 QEMU 上重放能力派生/子树撤销与能力门控 IPC，见[7-H 契约](../../superpowers/specs/2026-12-22-stage7-7h-aarch64-mechanisms.md)与[报告](../../superpowers/reports/2026-12-22-stage7-7h-aarch64-mechanisms.md)；仅四类机制子集，不覆盖 Namespace/会话/DMA 撤销或完整 ABI。

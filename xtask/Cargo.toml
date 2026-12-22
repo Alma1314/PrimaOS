@@ -42,6 +42,7 @@ disk-test = ["disk-store", "prima-user/disk-test"]
 libos-bench = ["linux-probe", "prima-linux/libos-bench", "kernel/timestamp-probe"]
 
 [dependencies]
+cosir = { path = "../cosir" }
 prima-abi = { path = "../prima-abi" }
 prima-initgen = { path = "../prima-initgen" }
 prima-runtime = { path = "../prima-runtime" }

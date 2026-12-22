@@ -33,6 +33,7 @@ updated: 2026-12-22
 | 兼容范围 | 逐项读取当前台账，不宣称完整 POSIX/Linux 兼容；v2 的 30 行全部 partial | [compat-state](docs/superpowers/compat/compat-state.md)、[symbol-trace](docs/superpowers/compat/symbol-trace.md)、[M20](docs/superpowers/reports/2026-10-23-stage5-m20-compat-final.md) |
 | FS-R3 / DRV-4 真实盘 | `disk-store` 经独立 BETA 块服务接入 virtio-blk，数据/提交头双屏障；两轮 24 次 QEMU 通过 | [真实盘报告](docs/superpowers/reports/2026-12-06-redoxfs-block-persistence.md)；host 1487/0/1、feature host 46、lint 通过；默认 RAM 配置保留，默认 72 轮、异步 13×2 与普通真实盘启动通过；不关闭 7-F/DG-7 |
 | 7-F 设备与持久化 | `virtio-net` 用户态驱动、q35 `intel-iommu` 第二级域/非法 DMA 拒绝、单块系统盘启动与跨重启文件持久化均有范围化 host/QEMU 证据；组织级独立复核未做 | [7-F 报告](docs/superpowers/reports/2026-12-22-stage7-7f-devices-iommu-persistence.md)；`test-virtio-net`/`test-iommu`/`test-boot-disk` 各两轮、`test-storage` 24 次、kernel 648/0/1、prima-runtime 87/0、lint 通过；无 MSI-X/协议栈/从 RedoxFS 装载内核/物理断电；7-F 勾选保持 `[ ]` |
+| 7-H AArch64 机制验证 | QEMU 单核 61 条规范观察两轮与宿主参考模型逐行一致；机制库零 `unsafe`；组织级独立复核未做 | [7-H 报告](docs/superpowers/reports/2026-12-22-stage7-7h-aarch64-mechanisms.md)；`test-aarch64` 连续两次命令共 4 轮、workspace 1546/0/1、lint/AArch64 clippy 通过；仅四类机制与冻结单核配置，无完整应用/SMP/设备/持久化/恢复、无 Lean 新定理；7-H 勾选保持 `[ ]` |
 | 阶段 6 | **已满足退出条件并完成出口签署（2026-12-18，SPEC-153）**；有界Linux profile v1与D12八成员运行冻结 | [出口签署](docs/superpowers/reports/2026-12-18-stage6-exit-signoff.md)、[统一验收](docs/superpowers/reports/2026-11-02-stage6-process-and-differential.md)、[实现复核/整改](docs/superpowers/reports/2026-11-06-stage6-implementation-review.md)；项目所有者签署（非外部第三方认证），范围限有界profile v1；阶段7由下行启动记录另行授权且九轨未勾选 |
 | 当前阶段 7 | **进行中**（2026-11-06 启动）。[九轨退出条件](#九轨退出条件)均未勾选。 | [范围裁决](docs/superpowers/specs/2026-10-31-stage7-scope-decisions.md) · [阶段 7 证据](#阶段-7-重点证据) · [已知问题](#已知问题与当前阻塞) |
 | TCB/容量 | 以对应版本测量为准 | 当前值运行 `cargo xtask tcb`；内核零 unsafe 规则不变 |
@@ -49,10 +50,26 @@ updated: 2026-12-22
 | 存储与恢复 | [块持久化](docs/superpowers/reports/2026-12-06-redoxfs-block-persistence.md) · [7-G 就绪评估](docs/superpowers/reports/2026-12-18-stage7-g-exit-readiness.md) | 服务重启、跨启动持久化与掉电恢复分别取证。 |
 | 动态链接 | [7-E 有界实现与正反例](docs/superpowers/reports/2026-12-22-7e-dynamic-linking-completion.md) | 自定义有界 ELF64 ABI/极小共享库；非上游 ld.so/glibc，文件映射/动态 TLS/懒绑定未做，组织级独立复核未做。 |
 | 设备与持久化 | [7-F 设备/IOMMU/网络/系统盘](docs/superpowers/reports/2026-12-22-stage7-7f-devices-iommu-persistence.md) | 仅 QEMU Virtio；无 MSI-X/多队列/用户态 TCP 协议栈/从 RedoxFS 装载内核/物理断电；组织级独立复核未做。 |
+| AArch64 机制验证 | [7-H 契约](docs/superpowers/specs/2026-12-22-stage7-7h-aarch64-mechanisms.md) · [7-H 报告](docs/superpowers/reports/2026-12-22-stage7-7h-aarch64-mechanisms.md) | 仅 QEMU `virt` 1 vCPU 的能力隔离/内存/抢占调度/IPC 与 61 条观察；无完整应用/SMP/设备/持久化/恢复；组织级独立复核未做。 |
 
 [分批验证记录](#分批验证记录) · [阶段 7 早期工作记录](#阶段-7-早期工作记录) · [全部报告](docs/superpowers/reports/README.md)
 
 ### 验证与整改明细
+
+2026-12-22 [7-H AArch64 单核机制验证：EL1/EL0 能力、内存、抢占调度、IPC 与有界 COMPAT-TEST](docs/superpowers/reports/2026-12-22-stage7-7h-aarch64-mechanisms.md)：
+新增独立 `arch/aarch64` workspace（`prima-a64-abi`、含唯一硬件 `unsafe` 的
+`prima-ostd-aarch64`、零 `unsafe` 机制库 `prima-kernel-aarch64`、入口对象
+`prima-a64-entry` 与 EL0 探针），在 QEMU `virt,gic-version=2`/`cortex-a53`/1 vCPU 上
+以真实页表/TLB、异常向量、GICv2 PPI 30 定时器与 PL011 验证能力派生/子树撤销、
+Segment 创建/映射/解除/销毁/越权拒绝、跨任务 VA 故障隔离、阻塞 IPC 唤醒与
+定时器抢占；`cosir::a64_compat` 以独立抽象状态机生成 61 行参考观察，
+`cargo xtask test-aarch64` 要求两轮 QEMU 与参考逐行同序相等并恰有
+`A64DONE|fail=0`（连续两次命令共 4 轮通过）；workspace 1546/0/1、`cargo xtask
+lint` 与 AArch64 clippy 通过。调查中修复初始任务未切 TTBR0 与周期定时器造成的
+行序/退出身份竞态（仅 spin 阶段启动定时器）；记录 QEMU 8.2.2 半主机退出码 1 与
+本地 ABI 差异。保留限制：仅冻结单核配置与四类机制观察，无完整应用/白名单/
+动态链接/SMP/设备/IOMMU/持久化/配额/审计/恢复或 Lean 新证明，参考模型非
+POSIX/Linux 兼容模型；**7-H 的组织级独立复核未做，勾选保持 `[ ]`**。
 
 2026-12-22 [7-F 设备与持久化：IOMMU DMA 域、virtio-net 与单块系统盘启动/跨重启持久化](docs/superpowers/reports/2026-12-22-stage7-7f-devices-iommu-persistence.md)：
 新增零 unsafe 的内核 DMAR 解析与 VT-d 第二级域（`SYS_DEV_IOMMU_BIND=102`、方向相关
@@ -1908,7 +1925,7 @@ D14 人格桩不等同于 7-A 退出。D15 状态分区要求见 [S7-B.1 设计]
 | 7-E | 双 personality 动态链接 | P2 | Linux未修改动态ELF与Prima原生/POSIX动态应用分别通过冻结程序/库白名单（[有界实现与证据](docs/superpowers/reports/2026-12-22-7e-dynamic-linking-completion.md)：两条路径双轮 QEMU 正反例、TLS/重定位与宿主差分通过；自定义有界 ELF64 ABI/极小共享库，非上游 musl/glibc `ld.so`；文件映射/懒绑定/动态 TLS/通用恢复未做；组织级独立复核未做） | [ ] |
 | 7-F | IOMMU、用户态驱动与持久化 | P2 | 块设备与网络驱动、DMA隔离、从盘启动、跨重启文件持久化分别验收（[7-F 证据](docs/superpowers/reports/2026-12-22-stage7-7f-devices-iommu-persistence.md)：四项各有 host/QEMU 范围证据；无 MSI-X/协议栈/从 RedoxFS 装载内核/物理断电；组织级独立复核未做） | [ ] |
 | 7-G | 用户态组件透明恢复 | P2 | 冻结端到端协议内，LibOS/服务/驱动崩溃后应用继续执行，请求不丢失、不重复产生副作用；配额/审计一致（[退出就绪评估](docs/superpowers/reports/2026-12-18-stage7-g-exit-readiness.md)：7-E/7-F 与独立复核未满足） | [ ] |
-| 7-H | AArch64 单核机制验证 | P2（后期） | 同一POSIR契约下能力隔离、内存、调度、IPC的对应 `COMPAT-TEST`；不要求完整应用或设备对等 | [ ] |
+| 7-H | AArch64 单核机制验证 | P2（后期） | 同一POSIR契约下能力隔离、内存、调度、IPC的对应 `COMPAT-TEST`；不要求完整应用或设备对等（[7-H 契约与证据](docs/superpowers/reports/2026-12-22-stage7-7h-aarch64-mechanisms.md)：QEMU 单核 61 条规范观察与独立宿主参考两轮逐行一致；仅四类机制/冻结配置，无完整应用、SMP、设备、持久化、恢复或 Lean 新定理；组织级独立复核未做） | [ ] |
 
 顺序：`7-0 → 7-A → 7-B → 7-C/D → 7-G → 7-E/F → 7-H`。D14 按启动记录调整为在 S6-M1 正式架构评审前完成一次 7-A 的**有界探索原型**（单核、≤2 人周、不勾选任何条件）；本轮[ring3 人格桩探索](docs/superpowers/reports/2026-10-29-stage6-m1-blocker-closure.md)已双轮通过，未否定该有界假设；仍不构成完整多 LibOS 或 7-A 退出。若后继原型否定，暂停阶段 6 并回到架构假设评审。SMP 不在白皮书成功标准内，但它是可信度门槛（D15）。
 

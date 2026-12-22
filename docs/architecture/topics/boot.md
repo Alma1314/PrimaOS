@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-20
+updated: 2026-12-22
 ---
 
 # 启动、硬件与可信边界
@@ -15,7 +15,7 @@ updated: 2026-12-20
 
 谁建立初始 Authority？init 如何获得 boot info？unsafe 应放在哪里？启动见证与帧守恒在哪里检查？
 
-检索别名：bootstrap, framekernel, GDT, IDT, trap, CR3, EXO, TCB, SMP, LAPIC, IPI。
+检索别名：bootstrap, framekernel, GDT, IDT, trap, CR3, EXO, TCB, SMP, LAPIC, IPI, AArch64, GICv2, TTBR0。
 
 ## 权威章节与阅读顺序
 
@@ -124,3 +124,20 @@ get 无等待；set 争用返回原值；递归初始化仍禁止。self_root_re
 `--features smp-stress -- test-smp-stress` 与 `bench-smp-runtime`；生产运行期镜像不
 替代 `sched-percpu-probe`/`shootdown-probe` 的受控共享根反例矩阵，后者仍用于验证
 共享根跨 CPU 失效顺序与负例。
+
+## AArch64 单核机制验证（7-H）
+
+[7-H 契约](../../superpowers/specs/2026-12-22-stage7-7h-aarch64-mechanisms.md) 与
+[实现报告](../../superpowers/reports/2026-12-22-stage7-7h-aarch64-mechanisms.md)冻结 QEMU
+`virt,gic-version=2` 单核（`cortex-a53`, 1 vCPU, 256M）上的 EL1/EL0 有界机制验证：
+`arch/aarch64/ostd` 承担唯一硬件 `unsafe`（`_start`/EL2→EL1、向量表与现场保存恢复、
+39 位 3 级页表/TTBR0/TLB、GICv2 PPI 30 定时器、PL011 与半主机退出），
+`arch/aarch64/kernel` 为零 `unsafe` 机制库（帧位图、每任务页表、能力派生/子树撤销、
+Segment 映射、确定性轮转/阻塞/定时器抢占、IPC、EL0 故障隔离），
+`arch/aarch64/probe`/`entry` 为冻结 EL0 探针与镜像入口对象；`cosir/src/a64_compat.rs`
+为独立宿主参考模型，`cargo xtask test-aarch64` 做 61 条规范观察逐行差分并要求两轮一致。
+范围仅能力隔离/内存/调度/IPC，不含完整应用、动态链接、SMP/异构融合、设备/持久化、
+配额/恢复或组织级独立复核；7-H 勾选保持 `[ ]`。源码定位：
+[abi](../../../arch/aarch64/abi/src/lib.rs)、[ostd](../../../arch/aarch64/ostd/src/boot.rs)、
+[kernel](../../../arch/aarch64/kernel/src/kernel.rs)、[probe](../../../arch/aarch64/probe/src/main.rs)、
+[参考模型](../../../cosir/src/a64_compat.rs)、[xtask](../../../xtask/src/aarch64.rs)。

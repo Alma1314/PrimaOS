@@ -4,7 +4,7 @@ kind: guide
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-21
+updated: 2026-12-22
 ---
 
 # 系统层次与源码地图
@@ -36,6 +36,7 @@ flowchart TD
 |---|---|---|---|
 | cosir | 宿主可执行模型、抽象投影与细化设计实验 | [lib.rs](../../cosir/src/lib.rs)、[state.rs](../../cosir/src/state.rs)、[abstract_ops.rs](../../cosir/src/abstract_ops.rs) | 模型覆盖范围不等于完整内核 |
 | kernel | 对象、授权、调度、syscall 与页表机制编排 | [main.rs](../../kernel/src/main.rs)、[bootstrap.rs](../../kernel/src/bootstrap.rs)、[syscall.rs](../../kernel/src/syscall.rs) | `kernel/src` 零 unsafe；容量与失败原子性 |
+| arch/aarch64 | 7-H 有界 AArch64 单核机制验证后端：ABI、唯一硬件 `unsafe` 的 ostd、零 `unsafe` 机制库、入口对象与 EL0 探针 | [abi](../../arch/aarch64/abi/src/lib.rs)、[ostd](../../arch/aarch64/ostd/src/boot.rs)、[kernel](../../arch/aarch64/kernel/src/kernel.rs)、[entry](../../arch/aarch64/entry/src/main.rs)、[probe](../../arch/aarch64/probe/src/main.rs) | 独立 workspace/目标；仅 QEMU virt 1 vCPU 四类机制，无完整应用/SMP/设备/融合域 |
 | prima-ostd | 唯一允许必要 privileged unsafe 的硬件框架 | [entry.rs](../../prima-ostd/src/entry.rs)、[arch.rs](../../prima-ostd/src/arch.rs)、[mm.rs](../../prima-ostd/src/mm.rs)、[sync.rs](../../prima-ostd/src/sync.rs)、[IRQ 锁](../../prima-ostd/src/sync/lock.rs)、[align.rs](../../prima-ostd/src/align.rs) | 每个硬件操作的安全不变量 |
 | prima-abi | 原生号段、boot manifest、boot info、trace 布局 | [lib.rs](../../prima-abi/src/lib.rs) | 实验性 ABI，号段只追加、不复用空洞 |
 | prima-runtime | 原生 safe API、传输抽象、服务协议、批量执行与 VFS 辅助 | [lib.rs](../../prima-runtime/src/lib.rs)、[transport.rs](../../prima-runtime/src/transport.rs)、[protocol.rs](../../prima-runtime/src/protocol.rs)、[bulk_exec.rs](../../prima-runtime/src/bulk_exec.rs) | 包装检查不替代内核授权 |
@@ -50,8 +51,10 @@ flowchart TD
 融合内核的目标结构见[现行方案 §2](../superpowers/specs/2026-11-24-heterogeneous-isa-hybrid-execution-design.md#2-总体结构)：
 `kernel` 通用机制同源构建，`prima-ostd` 提供 ISA 后端及平台适配，`xtask` 打包统一镜像；
 共享对象/能力/资源权威状态，本地保存架构编码与 CPU 现场。纯 x86、纯 ARM 和混合配置
-使用相同语义并分别验收。该结构尚未实现；上图与 crate 表描述现有 x86 路径，不能据其
-分层认定已有 ARM 后端。FCSA/CHI C2C/UCIe/先进封装的准入和相关项目取舍只在方案维护。
+使用相同语义并分别验收。该融合结构尚未实现；上图与 `kernel`/`prima-ostd` 行为仍描述
+现有 x86_64 主路径。`arch/aarch64/` 仅承载 7-H 有界单核机制验证后端（[契约](../superpowers/specs/2026-12-22-stage7-7h-aarch64-mechanisms.md)、
+[报告](../superpowers/reports/2026-12-22-stage7-7h-aarch64-mechanisms.md)），不构成异构融合域、
+完整 ARM SMP 或双 personality 应用对等。FCSA/CHI C2C/UCIe/先进封装的准入和相关项目取舍只在方案维护。
 
 ## LibOS 分区与依赖
 

@@ -1,0 +1,17 @@
+[package]
+name = "prima-kernel-aarch64"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+build = "build.rs"
+
+[lib]
+name = "prima_kernel_aarch64"
+path = "src/lib.rs"
+test = false
+bench = false
+
+[dependencies]
+prima-a64-abi = { path = "../abi" }
+prima-ostd-aarch64 = { path = "../ostd" }

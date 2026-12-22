@@ -1,3 +1,4 @@
+mod aarch64;
 mod artifact_lock;
 mod compat;
 mod gate_audit;
@@ -706,6 +707,10 @@ fn run() -> Result<(), String> {
             [flag] if flag == "--host-only" => test_musl_slice(true),
             _ => Err(usage()),
         },
+        "test-aarch64" => {
+            require_no_args(&rest)?;
+            aarch64::test()
+        }
         "test-dyn" => {
             require_no_args(&rest)?;
             test_dyn_slice()
@@ -2330,7 +2335,7 @@ fn require_no_args(args: &[String]) -> Result<(), String> {
 }
 
 fn usage() -> String {
-    "usage: cargo xtask <build|run|test|test-domains|test-smp|test-smp-ap|test-gs|test-gs3|test-ipi|test-tlb|test-entry|test-sched|test-winpe|test-vfs|test-process|test-async|test-revoke|test-dyn|test-linux-dyn|test-pci|run-storage|test-storage|test-blk|test-virtio-net|test-iommu|test-boot-disk|test-rust|test-tty|test-net|test-musl|compat|linux-trace|lint|tcb>\n\
+    "usage: cargo xtask <build|run|test|test-domains|test-smp|test-smp-ap|test-gs|test-gs3|test-ipi|test-tlb|test-entry|test-sched|test-winpe|test-vfs|test-process|test-async|test-revoke|test-dyn|test-linux-dyn|test-aarch64|test-pci|run-storage|test-storage|test-blk|test-virtio-net|test-iommu|test-boot-disk|test-rust|test-tty|test-net|test-musl|compat|linux-trace|lint|tcb>\n\
      \x20      cargo run -p xtask --features smp-probe -- test-smp\n\
      \x20      cargo run -p xtask --features smp-diagnostics -- test-smp-diagnostics\n\
      \x20      PRIMA_LINUX_ELF=/path/to/pinned-busybox cargo run -p xtask --features linux-proxy-lean -- test-abi-routes\n\

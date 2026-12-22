@@ -1,0 +1,9 @@
+[workspace]
+resolver = "3"
+members = ["abi", "ostd", "kernel", "entry", "probe"]
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+debug = false
+lto = false
