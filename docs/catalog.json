@@ -83,7 +83,7 @@
         "lean/Checks/Move.lean",
         "lean/Checks/Container.lean",
         "lean/Checks/Subscription.lean",
-        "kernel/src/handle_table_tests.rs",
+        "arch/x86_64/kernel/src/handle_table_tests.rs",
         "lean/refinement/Checks.lean",
         "scripts/check_handle_refinement.py",
         "lean/Checks/Audit.lean",
@@ -192,35 +192,36 @@
         "docs/superpowers/reports/2026-12-20-fuchsia-routes-smp.md"
       ],
       "code": [
-        "kernel/src/main.rs",
-        "kernel/src/cpu.rs",
-        "kernel/src/acpi.rs",
-        "kernel/src/smp_probe.rs",
-        "kernel/src/smp.rs",
-        "kernel/src/ipi_probe.rs",
-        "prima-ostd/src/smp.rs",
-        "kernel/src/bootstrap.rs",
-        "kernel/src/gdt.rs",
-        "kernel/src/idt.rs",
-        "prima-ostd/src/arch.rs",
-        "prima-ostd/src/entry.rs",
+        "arch/x86_64/entry/src/main.rs",
+        "arch/x86_64/kernel/src/cpu.rs",
+        "arch/x86_64/kernel/src/acpi.rs",
+        "arch/x86_64/probe/src/smp_probe.rs",
+        "arch/x86_64/kernel/src/smp.rs",
+        "arch/x86_64/probe/src/ipi_probe.rs",
+        "arch/x86_64/ostd/src/smp.rs",
+        "arch/x86_64/kernel/src/bootstrap.rs",
+        "arch/x86_64/kernel/src/gdt.rs",
+        "arch/x86_64/kernel/src/idt.rs",
+        "arch/x86_64/ostd/src/arch.rs",
+        "arch/x86_64/abi/src/lib.rs",
+        "arch/x86_64/ostd/src/entry.rs",
         "prima-initgen/src/lib.rs",
         "prima-abi/src/lib.rs",
         "xtask/src/image.rs",
-        "prima-ostd/src/align.rs",
-        "prima-ostd/src/sync.rs",
-        "prima-ostd/src/sync/lock.rs",
-        "prima-ostd/src/pod.rs",
-        "kernel/src/user.rs",
-        "kernel/src/gate_bench.rs",
-        "kernel/src/native_bench.rs",
-        "kernel/src/gate_probe.rs",
+        "arch/x86_64/ostd/src/align.rs",
+        "arch/x86_64/ostd/src/sync.rs",
+        "arch/x86_64/ostd/src/sync/lock.rs",
+        "arch/x86_64/ostd/src/pod.rs",
+        "arch/x86_64/kernel/src/user.rs",
+        "arch/x86_64/probe/src/gate_bench.rs",
+        "arch/x86_64/probe/src/native_bench.rs",
+        "arch/x86_64/probe/src/gate_probe.rs",
         "xtask/src/artifact_lock.rs",
         "scripts/ci.py",
         "scripts/ci-inputs.lock.json",
         ".github/workflows/ci.yml",
-        "kernel/src/ipc_bench.rs",
-        "kernel/src/cow_bench.rs",
+        "arch/x86_64/probe/src/ipc_bench.rs",
+        "arch/x86_64/probe/src/cow_bench.rs",
         "scripts/package_evidence.py",
         "scripts/package_cargo_materials.py"
       ],
@@ -228,11 +229,12 @@
         "xtask/src/protocol.rs",
         "xtask/src/qemu.rs",
         "xtask/src/lint.rs",
-        "prima-ostd/src/align.rs",
-        "prima-ostd/src/sync.rs",
-        "prima-ostd/src/sync/lock.rs",
-        "prima-ostd/src/entry.rs",
-        "prima-ostd/src/pod.rs",
+        "arch/x86_64/ostd/src/align.rs",
+        "arch/x86_64/ostd/src/sync.rs",
+        "arch/x86_64/ostd/src/sync/lock.rs",
+        "arch/x86_64/abi/src/lib.rs",
+        "arch/x86_64/ostd/src/entry.rs",
+        "arch/x86_64/ostd/src/pod.rs",
         "xtask/src/artifact_lock.rs",
         "scripts/test_ci.py",
         "scripts/test_package_evidence.py",
@@ -316,11 +318,11 @@
         "docs/superpowers/reports/2026-12-04-codex-dg3-merge.md"
       ],
       "code": [
-        "kernel/src/frames.rs",
-        "kernel/src/mem.rs",
-        "kernel/src/vspace.rs",
-        "kernel/src/cow.rs",
-        "prima-ostd/src/mm.rs",
+        "arch/x86_64/kernel/src/frames.rs",
+        "arch/x86_64/kernel/src/mem.rs",
+        "arch/x86_64/kernel/src/vspace.rs",
+        "arch/x86_64/kernel/src/cow.rs",
+        "arch/x86_64/ostd/src/mm.rs",
         "cosir/src/memseg_refine.rs",
         "lean/Formal/Memseg.lean",
         "lean/Formal/Cow.lean",
@@ -329,14 +331,14 @@
         "lean/Formal/Tlb.lean",
         "cosir/src/cow_refine.rs",
         "libos/linux/c/prima_syscall.c",
-        "prima-ostd/src/align.rs",
-        "prima-ostd/src/sync.rs",
-        "prima-ostd/src/sync/lock.rs",
-        "prima-ostd/src/pod.rs",
-        "kernel/src/user.rs",
-        "kernel/src/sched.rs",
-        "kernel/src/cow_bench.rs",
-        "kernel/src/tlb.rs"
+        "arch/x86_64/ostd/src/align.rs",
+        "arch/x86_64/ostd/src/sync.rs",
+        "arch/x86_64/ostd/src/sync/lock.rs",
+        "arch/x86_64/ostd/src/pod.rs",
+        "arch/x86_64/kernel/src/user.rs",
+        "arch/x86_64/kernel/src/sched.rs",
+        "arch/x86_64/probe/src/cow_bench.rs",
+        "arch/x86_64/kernel/src/tlb.rs"
       ],
       "tests": [
         "cosir/src/memseg_refine_tests.rs",
@@ -348,15 +350,16 @@
         "cosir/src/cow_refine_tests.rs",
         "libos/linux/c/stage5_mem.c",
         "libos/linux/c/stage5_proc.c",
-        "prima-ostd/src/align.rs",
-        "prima-ostd/src/sync.rs",
-        "prima-ostd/src/sync/lock.rs",
-        "prima-ostd/src/entry.rs",
-        "prima-ostd/src/pod.rs",
+        "arch/x86_64/ostd/src/align.rs",
+        "arch/x86_64/ostd/src/sync.rs",
+        "arch/x86_64/ostd/src/sync/lock.rs",
+        "arch/x86_64/abi/src/lib.rs",
+        "arch/x86_64/ostd/src/entry.rs",
+        "arch/x86_64/ostd/src/pod.rs",
         "xtask/src/protocol.rs",
-        "kernel/src/vspace.rs",
-        "kernel/src/bootstrap.rs",
-        "kernel/src/sched.rs",
+        "arch/x86_64/kernel/src/vspace.rs",
+        "arch/x86_64/kernel/src/bootstrap.rs",
+        "arch/x86_64/kernel/src/sched.rs",
         "xtask/src/main.rs",
         "libos/linux/c/stage5_sigaction.c"
       ],
@@ -442,13 +445,13 @@
         "docs/superpowers/reports/2026-12-20-7d-revocation-completion.md"
       ],
       "code": [
-        "kernel/src/handle.rs",
-        "kernel/src/rights.rs",
-        "kernel/src/bootstrap.rs",
-        "kernel/src/gate.rs",
-        "kernel/src/syscall.rs",
-        "kernel/src/sched.rs",
-        "kernel/src/signal.rs",
+        "arch/x86_64/kernel/src/handle.rs",
+        "arch/x86_64/kernel/src/rights.rs",
+        "arch/x86_64/kernel/src/bootstrap.rs",
+        "arch/x86_64/kernel/src/gate.rs",
+        "arch/x86_64/kernel/src/syscall.rs",
+        "arch/x86_64/kernel/src/sched.rs",
+        "arch/x86_64/kernel/src/signal.rs",
         "prima-runtime/src/capability.rs",
         "prima-runtime/src/ipc.rs",
         "prima-runtime/src/task.rs",
@@ -462,7 +465,7 @@
         "cosir/src/gate_memory.rs",
         "prima-user/src/domain_probe.rs",
         "prima-runtime/src/gate.rs",
-        "kernel/src/launch.rs",
+        "arch/x86_64/kernel/src/launch.rs",
         "libos/linux/src/linux_signal.rs",
         "libos/linux/src/linux_thread.rs",
         "libos/linux/probes/p1.S",
@@ -471,7 +474,7 @@
         "libos/linux/probes/pthread.c",
         "libos/linux/probes/process.S",
         "libos/linux/probes/matrix.c",
-        "kernel/src/ipc_bench.rs",
+        "arch/x86_64/probe/src/ipc_bench.rs",
         "lean/Formal/Revoke.lean",
         "lean/Formal/Drop.lean",
         "lean/Formal/Move.lean",
@@ -481,15 +484,15 @@
         "lean/Formal/AuditQuery.lean"
       ],
       "tests": [
-        "kernel/src/gate_probe.rs",
+        "arch/x86_64/probe/src/gate_probe.rs",
         "xtask/src/qemu.rs",
-        "kernel/src/test_support.rs",
+        "arch/x86_64/kernel/src/test_support.rs",
         "xtask/src/protocol.rs",
         "cosir/src/authority/tests.rs",
         "cosir/src/authority/event_tests.rs",
         "cosir/tests/stage6_gate.rs",
         "cosir/examples/stage6_domains.rs",
-        "kernel/src/gate_bench.rs",
+        "arch/x86_64/probe/src/gate_bench.rs",
         "lean/Checks/Revoke.lean",
         "lean/Checks/Drop.lean",
         "lean/Checks/Move.lean",
@@ -535,9 +538,9 @@
         "docs/superpowers/reports/2026-12-04-codex-dg3-merge.md"
       ],
       "code": [
-        "kernel/src/namespace.rs",
-        "kernel/src/bootstrap.rs",
-        "kernel/src/preempt.rs",
+        "arch/x86_64/kernel/src/namespace.rs",
+        "arch/x86_64/kernel/src/bootstrap.rs",
+        "arch/x86_64/kernel/src/preempt.rs",
         "prima-runtime/src/namespace.rs",
         "prima-runtime/src/transport.rs",
         "cosir/src/authority/events.rs",
@@ -549,7 +552,7 @@
       ],
       "tests": [
         "xtask/src/protocol.rs",
-        "kernel/src/namespace.rs",
+        "arch/x86_64/kernel/src/namespace.rs",
         "cosir/src/authority/event_tests.rs",
         "lean/Checks/Audit.lean",
         "lean/Checks/AuditQuery.lean"
@@ -847,15 +850,15 @@
         "docs/superpowers/specs/2026-12-04-dg6-process-transactions.md"
       ],
       "code": [
-        "kernel/src/bootstrap.rs",
-        "kernel/src/sched.rs",
-        "kernel/src/syscall.rs",
-        "kernel/src/exec.rs",
-        "kernel/src/signal.rs",
-        "kernel/src/cow.rs",
+        "arch/x86_64/kernel/src/bootstrap.rs",
+        "arch/x86_64/kernel/src/sched.rs",
+        "arch/x86_64/kernel/src/syscall.rs",
+        "arch/x86_64/kernel/src/exec.rs",
+        "arch/x86_64/kernel/src/signal.rs",
+        "arch/x86_64/kernel/src/cow.rs",
         "libos/linux/c/prima_syscall.c",
         "libos/linux/musl/patches/clone.s",
-        "kernel/src/vspace.rs",
+        "arch/x86_64/kernel/src/vspace.rs",
         "prima-user/src/startup.rs",
         "libos/linux/src/linux_signal.rs",
         "libos/linux/src/linux_thread.rs",
@@ -874,9 +877,9 @@
         "libos/linux/c/stage5_execve.c",
         "libos/linux/c/stage5_signal.c",
         "libos/linux/c/stage5_sigaction.c",
-        "kernel/src/vspace.rs",
-        "kernel/src/bootstrap.rs",
-        "kernel/src/sched.rs",
+        "arch/x86_64/kernel/src/vspace.rs",
+        "arch/x86_64/kernel/src/bootstrap.rs",
+        "arch/x86_64/kernel/src/sched.rs",
         "xtask/src/main.rs",
         "libos/linux/c/stage5_start.c"
       ],
@@ -931,27 +934,27 @@
         "docs/superpowers/reports/2026-10-30-stage6-audit-stop-qemu.md"
       ],
       "code": [
-        "kernel/src/bootstrap.rs",
-        "kernel/src/syscall.rs",
-        "kernel/src/sched.rs",
-        "kernel/src/preempt.rs",
+        "arch/x86_64/kernel/src/bootstrap.rs",
+        "arch/x86_64/kernel/src/syscall.rs",
+        "arch/x86_64/kernel/src/sched.rs",
+        "arch/x86_64/kernel/src/preempt.rs",
         "prima-user/src/tty.rs",
         "prima-user/src/servicemgr.rs",
         "libos/linux/c/prima_syscall.c",
-        "prima-ostd/src/sync.rs",
-        "prima-ostd/src/sync/lock.rs",
-        "kernel/src/user.rs",
-        "kernel/src/irq.rs",
-        "kernel/src/signal.rs",
+        "arch/x86_64/ostd/src/sync.rs",
+        "arch/x86_64/ostd/src/sync/lock.rs",
+        "arch/x86_64/kernel/src/user.rs",
+        "arch/x86_64/kernel/src/irq.rs",
+        "arch/x86_64/kernel/src/signal.rs",
         "prima-user/src/console.rs",
         "prima-user/src/network.rs",
         "cosir/src/authority/events.rs",
         "cosir/src/authority/remote.rs",
         "cosir/src/authority/wait.rs",
         "lean/Formal/Location.lean",
-        "kernel/src/completion.rs",
-        "kernel/src/gate_audit.rs",
-        "kernel/src/gate_audit_probe.rs"
+        "arch/x86_64/kernel/src/completion.rs",
+        "arch/x86_64/kernel/src/gate_audit.rs",
+        "arch/x86_64/probe/src/gate_audit_probe.rs"
       ],
       "tests": [
         "libos/linux/c/stage5_wait.c",
@@ -959,9 +962,10 @@
         "libos/linux/c/stage5_futex.c",
         "libos/linux/c/stage5_time.c",
         "libos/linux/c/stage5_ttyin.c",
-        "prima-ostd/src/sync.rs",
-        "prima-ostd/src/sync/lock.rs",
-        "prima-ostd/src/entry.rs",
+        "arch/x86_64/ostd/src/sync.rs",
+        "arch/x86_64/ostd/src/sync/lock.rs",
+        "arch/x86_64/abi/src/lib.rs",
+        "arch/x86_64/ostd/src/entry.rs",
         "xtask/src/protocol.rs",
         "prima-user/src/console.rs",
         "libos/linux/c/stage5_sigaction.c",
@@ -1215,8 +1219,8 @@
         "libos/linux/musl/build.py",
         "libos/linux/musl/patches/syscall_cp.s",
         "libos/linux/musl/patches/__fdopen.c",
-        "kernel/src/vspace.rs",
-        "kernel/src/sched.rs",
+        "arch/x86_64/kernel/src/vspace.rs",
+        "arch/x86_64/kernel/src/sched.rs",
         "targets/x86_64-prima.json",
         "scripts/build_rust_probe.py",
         "scripts/rustc_prima.py",
@@ -1265,9 +1269,9 @@
         "libos/linux/musl/test_adapter.c",
         "libos/linux/musl/test_cp.c",
         "libos/linux/c/stage5_fd.c",
-        "kernel/src/vspace.rs",
-        "kernel/src/bootstrap.rs",
-        "kernel/src/sched.rs",
+        "arch/x86_64/kernel/src/vspace.rs",
+        "arch/x86_64/kernel/src/bootstrap.rs",
+        "arch/x86_64/kernel/src/sched.rs",
         "libos/linux/c/stage5_proc.c",
         "xtask/src/main.rs",
         "prima-user/rust-probe/src/main.rs",
@@ -1323,16 +1327,16 @@
         "docs/superpowers/reports/2026-12-20-7c-quota-completion.md"
       ],
       "code": [
-        "kernel/src/bootstrap.rs",
-        "kernel/src/gate_audit.rs",
-        "kernel/src/frames.rs",
-        "kernel/src/time.rs",
+        "arch/x86_64/kernel/src/bootstrap.rs",
+        "arch/x86_64/kernel/src/gate_audit.rs",
+        "arch/x86_64/kernel/src/frames.rs",
+        "arch/x86_64/kernel/src/time.rs",
         "prima-runtime/src/vfs/handles.rs",
         "prima-user/src/sessions.rs"
       ],
       "tests": [
-        "kernel/src/shootdown_probe.rs",
-        "kernel/src/frames.rs",
+        "arch/x86_64/probe/src/shootdown_probe.rs",
+        "arch/x86_64/kernel/src/frames.rs",
         "prima-runtime/src/vfs/handles.rs",
         "prima-user/src/sessions.rs",
         "xtask/src/protocol.rs"
@@ -1382,7 +1386,7 @@
         "prima-runtime/src/recovery/client.rs",
         "prima-runtime/src/recovery/reconcile.rs",
         "prima-runtime/src/recovery/supervisor.rs",
-        "kernel/src/group.rs",
+        "arch/x86_64/kernel/src/group.rs",
         "prima-runtime/src/bulk.rs",
         "prima-user/src/service.rs",
         "prima-user/src/servicemgr.rs"
@@ -1390,7 +1394,7 @@
       "tests": [
         "prima-runtime/src/recovery.rs",
         "prima-runtime/src/recovery/requests.rs",
-        "kernel/src/group.rs",
+        "arch/x86_64/kernel/src/group.rs",
         "libos/linux/c/prima_async_probe.h",
         "xtask/src/protocol.rs"
       ],
@@ -1440,15 +1444,15 @@
         "prima-runtime/src/device/pci.rs",
         "prima-user/src/driver.rs",
         "prima-user/src/servicemgr.rs",
-        "prima-ostd/src",
+        "arch/x86_64/ostd/src",
         "prima-runtime/src/device/block.rs",
         "fs/redoxfs/src/remote.rs",
         "prima-user/src/disk_service.rs",
         "prima-abi/src/lib.rs",
         "prima-runtime/src/transport.rs",
-        "kernel/src/syscall.rs",
-        "kernel/src/iommu.rs",
-        "kernel/src/acpi.rs",
+        "arch/x86_64/kernel/src/syscall.rs",
+        "arch/x86_64/kernel/src/iommu.rs",
+        "arch/x86_64/kernel/src/acpi.rs",
         "prima-runtime/src/device/net.rs",
         "prima-runtime/src/device/virtqueue.rs",
         "prima-user/src/net_probe.rs",
@@ -1463,8 +1467,8 @@
         "prima-runtime/src/transport.rs",
         "prima-user/src/net_probe.rs",
         "prima-user/src/iommu_probe.rs",
-        "kernel/src/iommu.rs",
-        "kernel/src/acpi.rs"
+        "arch/x86_64/kernel/src/iommu.rs",
+        "arch/x86_64/kernel/src/acpi.rs"
       ],
       "guide": "docs/architecture/topics/devices.md"
     }
@@ -1684,62 +1688,62 @@
       "authority": "operational",
       "status": "maintained",
       "status_class": "maintained",
-      "abstract": "This is a Rust workspace for a research OS. cosir/ contains the executable, platform-independent model; kernel/ implements x86_64 mechanisms; prima-ostd/ owns privileged hardware support. Shared syscall definitions live in prima-abi/; native user APIs plus shared batch/proxy pro…",
+      "abstract": "This is a Rust workspace for a research OS. cosir/ contains the executable, platform-independent model; arch/x86_64/kernel/ implements x86_64 mechanisms; arch/x86_64/ostd/ owns privileged hardware support. Both platforms use arch/<platform>/{abi,entry,kernel,ostd,probe}. The x86…",
       "date": "2026-12-21",
-      "sha256": "a37c45daadeede2a2e11b971694aaf545acb94ebca667210e10dacf4b1cdd316",
+      "sha256": "d91240a997d4ff5f87180fdb994d59a922988630c92321de8c6e760b0f3eb5a3",
       "topic_ids": [
         "libos"
       ],
-      "lines": 105,
+      "lines": 106,
       "sections": [
         {
           "level": 1,
           "title": "Repository Guidelines",
           "line": 10,
           "anchor": "repository-guidelines",
-          "end_line": 105
+          "end_line": 106
         },
         {
           "level": 2,
           "title": "Project Structure & Module Organization",
           "line": 12,
           "anchor": "project-structure--module-organization",
-          "end_line": 24
+          "end_line": 25
         },
         {
           "level": 2,
           "title": "How to Read the Documentation",
-          "line": 25,
+          "line": 26,
           "anchor": "how-to-read-the-documentation",
-          "end_line": 71
+          "end_line": 72
         },
         {
           "level": 2,
           "title": "Build, Test, and Development Commands",
-          "line": 72,
+          "line": 73,
           "anchor": "build-test-and-development-commands",
-          "end_line": 86
+          "end_line": 87
         },
         {
           "level": 2,
           "title": "Coding Style & Naming Conventions",
-          "line": 87,
+          "line": 88,
           "anchor": "coding-style--naming-conventions",
-          "end_line": 90
+          "end_line": 91
         },
         {
           "level": 2,
           "title": "Testing Guidelines",
-          "line": 91,
+          "line": 92,
           "anchor": "testing-guidelines",
-          "end_line": 99
+          "end_line": 100
         },
         {
           "level": 2,
           "title": "Commits & Pull Requests",
-          "line": 100,
+          "line": 101,
           "anchor": "commits--pull-requests",
-          "end_line": 105
+          "end_line": 106
         }
       ],
       "mentioned_ids": [
@@ -6654,17 +6658,17 @@
       "status": "maintained",
       "status_class": "maintained",
       "abstract": "PrimaOS 是用 Rust 实现的研究型操作系统。它探索一个问题：能否让原生应用和不同操作系统的应用共享内核与服务，同时各自保留文件、进程和系统调用语义？ 内核负责隔离、授权与通信。用户态服务提供存储等共享能力，LibOS 负责解释各自的应用接口。仓库包含 x86_64 内核、原生运行时、Linux 适配与 Windows PE 原型，以及用于核对机制行为的可执行模型和 Lean 工件。 当前进度与阻塞 · 架构白皮书 · 文档中心 · 许可与第三方来源 使用范围 版本 1.0.0 之前不承诺向后兼容。原生机器接口 prima-abi 仍处于实验阶…",
-      "date": "2026-12-21",
-      "sha256": "dcfdb564516c3d23977a26863a4f4e9c3af2417df1cdb370067044ee96324862",
+      "date": "2026-12-22",
+      "sha256": "b5a791521435eb2399c507019639e165f0289d9f98d6316d77272ca48653b593",
       "topic_ids": [],
-      "lines": 68,
+      "lines": 89,
       "sections": [
         {
           "level": 1,
           "title": "Prima OS",
           "line": 10,
           "anchor": "prima-os",
-          "end_line": 68
+          "end_line": 89
         },
         {
           "level": 2,
@@ -6678,14 +6682,28 @@
           "title": "仓库结构",
           "line": 30,
           "anchor": "仓库结构",
-          "end_line": 46
+          "end_line": 67
+        },
+        {
+          "level": 3,
+          "title": "主工作区",
+          "line": 34,
+          "anchor": "主工作区",
+          "end_line": 53
+        },
+        {
+          "level": 3,
+          "title": "独立工作区与辅助目录",
+          "line": 54,
+          "anchor": "独立工作区与辅助目录",
+          "end_line": 67
         },
         {
           "level": 2,
           "title": "常用命令",
-          "line": 47,
+          "line": 68,
           "anchor": "常用命令",
-          "end_line": 68
+          "end_line": 89
         }
       ],
       "mentioned_ids": [],
@@ -6771,19 +6789,119 @@
           "target": "docs/architecture/documentation-maintenance.md"
         },
         {
+          "line": 32,
+          "target": "arch/x86_64/"
+        },
+        {
+          "line": 32,
+          "target": "arch/aarch64/"
+        },
+        {
+          "line": 36,
+          "target": "Cargo.toml"
+        },
+        {
+          "line": 40,
+          "target": "cosir/"
+        },
+        {
+          "line": 41,
+          "target": "arch/x86_64/abi/"
+        },
+        {
+          "line": 42,
+          "target": "arch/x86_64/kernel/"
+        },
+        {
+          "line": 43,
+          "target": "arch/x86_64/ostd/"
+        },
+        {
           "line": 44,
-          "target": "lean/README.md"
+          "target": "prima-abi/"
+        },
+        {
+          "line": 45,
+          "target": "prima-runtime/"
+        },
+        {
+          "line": 46,
+          "target": "prima-user/"
+        },
+        {
+          "line": 47,
+          "target": "fs/redoxfs/"
+        },
+        {
+          "line": 48,
+          "target": "libos/linux/"
+        },
+        {
+          "line": 48,
+          "target": "libos/windows/"
         },
         {
           "line": 49,
-          "target": "rust-toolchain.toml"
+          "target": "prima-initgen/"
         },
         {
-          "line": 49,
-          "target": "docs/architecture/development.md#环境与输入"
+          "line": 50,
+          "target": "xtask/"
+        },
+        {
+          "line": 52,
+          "target": "arch/x86_64/entry/src/main.rs"
+        },
+        {
+          "line": 52,
+          "target": "arch/x86_64/probe/src/"
+        },
+        {
+          "line": 56,
+          "target": "arch/aarch64/Cargo.toml"
+        },
+        {
+          "line": 56,
+          "target": "tools/redoxfs-probe/Cargo.toml"
         },
         {
           "line": 60,
+          "target": "arch/aarch64/"
+        },
+        {
+          "line": 61,
+          "target": "tools/redoxfs-probe/"
+        },
+        {
+          "line": 62,
+          "target": "third-party/redoxfs/"
+        },
+        {
+          "line": 63,
+          "target": "targets/"
+        },
+        {
+          "line": 64,
+          "target": "scripts/"
+        },
+        {
+          "line": 65,
+          "target": "lean/README.md"
+        },
+        {
+          "line": 66,
+          "target": "docs/README.md"
+        },
+        {
+          "line": 70,
+          "target": "rust-toolchain.toml"
+        },
+        {
+          "line": 70,
+          "target": "docs/architecture/development.md#环境与输入"
+        },
+        {
+          "line": 81,
           "target": "docs/architecture/development.md#命令与边界"
         }
       ]
@@ -6801,7 +6919,7 @@
       "status_class": "maintained",
       "abstract": "PrimaOS 以对象能力机制承载原生运行时和可替换的 OS personality。查当前进度、退出条件与阻塞，请直接打开阶段跟踪表。 首次阅读 · 子系统主题 · 权威来源 · 全量目录 · 离线检索",
       "date": "2026-12-21",
-      "sha256": "2be5dde0ceeeefc271e877525643f4542f04fde1036947796e295b4f865299bb",
+      "sha256": "587ff2ccaf857d97b133b52f45a221402b463d7768ec642e78e5f34c6c94cd32",
       "topic_ids": [],
       "lines": 94,
       "sections": [
@@ -7181,7 +7299,7 @@
       "status_class": "maintained",
       "abstract": "目标是让任何接手的 AI 从有限上下文找到正确契约、代码和证据，同时保留不确定性。入口为文档中心，机器路由为topics.json，全量元数据为catalog.json。",
       "date": "2026-11-27",
-      "sha256": "b7a947b215488a5b302b72c004f319adee4b0b3c227fa2323a8932292cc54426",
+      "sha256": "e5e1f93a0957e539418d5068ed94c0ba4ebaa9c417b26f0fd5aab6a3c5f4e1bf",
       "topic_ids": [],
       "lines": 98,
       "sections": [
@@ -7275,7 +7393,7 @@
       "status_class": "maintained",
       "abstract": "上游：Asterinas，锁定提交 ceb65e3f850096d30283137845ac01ad51dfcdaf。本轮读取本地 Git checkout，未抓取上游最新版本。 版权归原贡献者，作者列表见上游对应版本 Git 历史；保留上游文件的 SPDX 标识。 许可证全文见 LICENSE-MPL（从该提交逐字复制）。本表只登记列出的移植文件， 不改变其他 PrimaOS 文件的许可归属。 全仓库的许可分布（GPL-3.0-only 与这三个 MPL-2.0 文件的组合依据）见 许可证。 原理、取舍与后续候选见移植契约。",
       "date": "2026-10-25",
-      "sha256": "4fecd872956f0afa33cc470d304eece4124589d77b989b47844c6067ec61f832",
+      "sha256": "e1c2e2f2c48dc73d72d6cdbea6526fa670566954987b062d2859bc0a400b2d6f",
       "topic_ids": [
         "boot",
         "memory",
@@ -7327,7 +7445,7 @@
         },
         {
           "line": 15,
-          "target": "../../prima-ostd/LICENSE-MPL"
+          "target": "../../arch/x86_64/ostd/LICENSE-MPL"
         },
         {
           "line": 17,
@@ -7335,11 +7453,11 @@
         },
         {
           "line": 21,
-          "target": "../../prima-ostd/src/align.rs"
+          "target": "../../arch/x86_64/ostd/src/align.rs"
         },
         {
           "line": 22,
-          "target": "../../prima-ostd/src/sync/lock.rs"
+          "target": "../../arch/x86_64/ostd/src/sync/lock.rs"
         },
         {
           "line": 24,
@@ -7347,7 +7465,7 @@
         },
         {
           "line": 39,
-          "target": "../../prima-ostd/src/pod.rs"
+          "target": "../../arch/x86_64/ostd/src/pod.rs"
         },
         {
           "line": 43,
@@ -7376,7 +7494,7 @@
       "status_class": "maintained",
       "abstract": "命令以xtask 入口为实现来源，项目约束见AGENTS.md。以下命令从仓库根目录执行。",
       "date": "2026-12-07",
-      "sha256": "6c64ff57b76c12c1226df0ffbd3efba5bf2fec0d629a011ddd0f7c69c222a609",
+      "sha256": "18212e4dba59bdfd5753735774ec3fb8db689db0070a323ff3b05b3467d2bfb0",
       "topic_ids": [],
       "lines": 123,
       "sections": [
@@ -7982,7 +8100,7 @@
       "status_class": "maintained",
       "abstract": "本文件说明 PrimaOS 的许可选择、哪些文件不适用该选择、第三方材料的归属，以及分发时的 额外义务。许可事实以根目录 LICENSE 全文与各 crate 的 Cargo.toml license 字段为准；本文件是解释与登记，不改变任何文件的许可归属。",
       "date": "2026-12-01",
-      "sha256": "e535b490b7d8ff3e92e6858f4526257dba9c04534ffd0fb2d467449657f7864b",
+      "sha256": "ee7fa55c25cfdc7cefc509df51598371d2f1adab42689bb37cdf5e84ce1f8cf4",
       "topic_ids": [],
       "lines": 112,
       "sections": [
@@ -8070,19 +8188,19 @@
         },
         {
           "line": 39,
-          "target": "../../prima-ostd/src/align.rs"
+          "target": "../../arch/x86_64/ostd/src/align.rs"
         },
         {
           "line": 40,
-          "target": "../../prima-ostd/src/sync/lock.rs"
+          "target": "../../arch/x86_64/ostd/src/sync/lock.rs"
         },
         {
           "line": 41,
-          "target": "../../prima-ostd/src/pod.rs"
+          "target": "../../arch/x86_64/ostd/src/pod.rs"
         },
         {
           "line": 44,
-          "target": "../../prima-ostd/LICENSE-MPL"
+          "target": "../../arch/x86_64/ostd/LICENSE-MPL"
         },
         {
           "line": 46,
@@ -8155,7 +8273,7 @@
       "status_class": "maintained",
       "abstract": "文档中心 · 系统与源码地图 · 架构白皮书 · 抽象原语 · 阶段跟踪表 选系统时先问一个能被反例推翻的问题。例如，一个客户端拥有合法的写权限，委托代理发出写入后退出，服务在提交后、回复前崩溃。谁为队列和日志付费？旧代理还能发起新写入吗？新服务如何判断原写入是否完成？只研究正常路径的 IPC 延迟，回答不了这三个问题。 本文以这类跨层问题组织阅读。各节的实验、指标与取舍是研究建议，不新增阶段任务、公开 ABI 或验收结论。带链接的资料可用于追溯机制，其余条目是按名称和检索词列出的候选阅读方向，尚未逐项核对版本、源码或复现实验。项目、论文原型、设计流派…",
       "date": "2026-12-21",
-      "sha256": "223f3e58dbe79ea4e2b5fc68c28ce7daa16d07fc0d15060c5d721a516233a166",
+      "sha256": "bdc9ece52ef58217dda4b54024de5bd888df4bdc78f3760637afd1f37182d925",
       "topic_ids": [],
       "lines": 427,
       "sections": [
@@ -8749,18 +8867,18 @@
       "status_class": "maintained",
       "abstract": "本页解释代码归属，架构约束以白皮书和原语规范为准。实现进度只查阶段跟踪。",
       "date": "2026-12-22",
-      "sha256": "c89d25e8d87a95e2a19f2e876cdac0584a213d19fb6aec78c45c4b3e08ba3b39",
+      "sha256": "aa282d332a7b2f85f9cc4fcbe160c46577a3af8a71e5e833a4ec76fd0d3499e6",
       "topic_ids": [
         "libos"
       ],
-      "lines": 105,
+      "lines": 106,
       "sections": [
         {
           "level": 1,
           "title": "系统层次与源码地图",
           "line": 10,
           "anchor": "系统层次与源码地图",
-          "end_line": 105
+          "end_line": 106
         },
         {
           "level": 2,
@@ -8774,42 +8892,42 @@
           "title": "crate 与入口",
           "line": 33,
           "anchor": "crate-与入口",
-          "end_line": 58
+          "end_line": 59
         },
         {
           "level": 2,
           "title": "LibOS 分区与依赖",
-          "line": 59,
+          "line": 60,
           "anchor": "libos-分区与依赖",
-          "end_line": 72
+          "end_line": 73
         },
         {
           "level": 2,
           "title": "文件系统与块/卷分层",
-          "line": 73,
+          "line": 74,
           "anchor": "文件系统与块卷分层",
-          "end_line": 81
+          "end_line": 82
         },
         {
           "level": 2,
           "title": "启动路径",
-          "line": 82,
+          "line": 83,
           "anchor": "启动路径",
-          "end_line": 87
+          "end_line": 88
         },
         {
           "level": 2,
           "title": "调用与错误路径",
-          "line": 88,
+          "line": 89,
           "anchor": "调用与错误路径",
-          "end_line": 93
+          "end_line": 94
         },
         {
           "level": 2,
           "title": "改动影响检查",
-          "line": 94,
+          "line": 95,
           "anchor": "改动影响检查",
-          "end_line": 105
+          "end_line": 106
         }
       ],
       "mentioned_ids": [
@@ -8842,202 +8960,206 @@
         },
         {
           "line": 38,
-          "target": "../../kernel/src/main.rs"
-        },
-        {
-          "line": 38,
-          "target": "../../kernel/src/bootstrap.rs"
-        },
-        {
-          "line": 38,
-          "target": "../../kernel/src/syscall.rs"
+          "target": "../../arch/x86_64/abi/src/lib.rs"
         },
         {
           "line": 39,
+          "target": "../../arch/x86_64/entry/src/main.rs"
+        },
+        {
+          "line": 39,
+          "target": "../../arch/x86_64/kernel/src/bootstrap.rs"
+        },
+        {
+          "line": 39,
+          "target": "../../arch/x86_64/kernel/src/syscall.rs"
+        },
+        {
+          "line": 40,
           "target": "../../arch/aarch64/abi/src/lib.rs"
         },
         {
-          "line": 39,
+          "line": 40,
           "target": "../../arch/aarch64/ostd/src/boot.rs"
         },
         {
-          "line": 39,
+          "line": 40,
           "target": "../../arch/aarch64/kernel/src/kernel.rs"
         },
         {
-          "line": 39,
+          "line": 40,
           "target": "../../arch/aarch64/entry/src/main.rs"
         },
         {
-          "line": 39,
+          "line": 40,
           "target": "../../arch/aarch64/probe/src/main.rs"
         },
         {
-          "line": 40,
-          "target": "../../prima-ostd/src/entry.rs"
-        },
-        {
-          "line": 40,
-          "target": "../../prima-ostd/src/arch.rs"
-        },
-        {
-          "line": 40,
-          "target": "../../prima-ostd/src/mm.rs"
-        },
-        {
-          "line": 40,
-          "target": "../../prima-ostd/src/sync.rs"
-        },
-        {
-          "line": 40,
-          "target": "../../prima-ostd/src/sync/lock.rs"
-        },
-        {
-          "line": 40,
-          "target": "../../prima-ostd/src/align.rs"
+          "line": 41,
+          "target": "../../arch/x86_64/ostd/src/entry.rs"
         },
         {
           "line": 41,
+          "target": "../../arch/x86_64/ostd/src/arch.rs"
+        },
+        {
+          "line": 41,
+          "target": "../../arch/x86_64/ostd/src/mm.rs"
+        },
+        {
+          "line": 41,
+          "target": "../../arch/x86_64/ostd/src/sync.rs"
+        },
+        {
+          "line": 41,
+          "target": "../../arch/x86_64/ostd/src/sync/lock.rs"
+        },
+        {
+          "line": 41,
+          "target": "../../arch/x86_64/ostd/src/align.rs"
+        },
+        {
+          "line": 42,
           "target": "../../prima-abi/src/lib.rs"
         },
         {
-          "line": 42,
+          "line": 43,
           "target": "../../prima-runtime/src/lib.rs"
         },
         {
-          "line": 42,
+          "line": 43,
           "target": "../../prima-runtime/src/transport.rs"
         },
         {
-          "line": 42,
+          "line": 43,
           "target": "../../prima-runtime/src/protocol.rs"
         },
         {
-          "line": 42,
+          "line": 43,
           "target": "../../prima-runtime/src/bulk_exec.rs"
         },
         {
-          "line": 43,
+          "line": 44,
           "target": "../../prima-user/src/servicemgr.rs"
         },
         {
-          "line": 43,
+          "line": 44,
           "target": "../../prima-user/src/service.rs"
         },
         {
-          "line": 43,
+          "line": 44,
           "target": "../../prima-user/src/proxy.rs"
         },
         {
-          "line": 44,
+          "line": 45,
           "target": "../../fs/redoxfs/src/lib.rs"
         },
         {
-          "line": 44,
+          "line": 45,
           "target": "../../fs/redoxfs/src/nodes.rs"
         },
         {
-          "line": 44,
+          "line": 45,
           "target": "../../fs/redoxfs/src/remote.rs"
         },
         {
-          "line": 44,
+          "line": 45,
           "target": "../../fs/redoxfs/src/image.rs"
         },
         {
-          "line": 45,
+          "line": 46,
           "target": "../../libos/linux/src/linux.rs"
         },
         {
-          "line": 45,
+          "line": 46,
           "target": "../../libos/linux/src/linux_store.rs"
         },
         {
-          "line": 45,
+          "line": 46,
           "target": "../../libos/linux/c/prima_syscall.c"
         },
         {
-          "line": 45,
+          "line": 46,
           "target": "../../libos/linux/musl/build.sh"
         },
         {
-          "line": 46,
+          "line": 47,
           "target": "../../libos/windows/src/pe.rs"
         },
         {
-          "line": 46,
+          "line": 47,
           "target": "../../libos/windows/src/load.rs"
         },
         {
-          "line": 46,
+          "line": 47,
           "target": "../../libos/windows/src/winpe.rs"
         },
         {
-          "line": 47,
+          "line": 48,
           "target": "../../prima-initgen/src/lib.rs"
         },
         {
-          "line": 47,
+          "line": 48,
           "target": "../../prima-initgen/src/code.rs"
         },
         {
-          "line": 48,
+          "line": 49,
           "target": "../../xtask/src/main.rs"
         },
         {
-          "line": 48,
+          "line": 49,
           "target": "../../xtask/src/image.rs"
         },
         {
-          "line": 48,
+          "line": 49,
           "target": "../../xtask/src/protocol.rs"
         },
         {
-          "line": 49,
+          "line": 50,
           "target": "../../lean/README.md"
         },
         {
-          "line": 49,
+          "line": 50,
           "target": "../../lean/Formal.lean"
         },
         {
-          "line": 51,
+          "line": 52,
           "target": "../superpowers/specs/2026-11-24-heterogeneous-isa-hybrid-execution-design.md#2-总体结构"
         },
         {
-          "line": 55,
+          "line": 56,
           "target": "../superpowers/specs/2026-12-22-stage7-7h-aarch64-mechanisms.md"
         },
         {
-          "line": 56,
+          "line": 57,
           "target": "../superpowers/reports/2026-12-22-stage7-7h-aarch64-mechanisms.md"
         },
         {
-          "line": 61,
+          "line": 62,
           "target": "topics/libos.md"
         },
         {
-          "line": 80,
+          "line": 81,
           "target": "topics/vfs.md"
         },
         {
-          "line": 86,
+          "line": 87,
           "target": "topics/boot.md"
         },
         {
-          "line": 86,
+          "line": 87,
           "target": "topics/runtime.md"
         },
         {
-          "line": 92,
+          "line": 93,
           "target": "topics/process.md"
         },
         {
-          "line": 105,
+          "line": 106,
           "target": "asterinas-provenance.md"
         },
         {
-          "line": 105,
+          "line": 106,
           "target": "../superpowers/specs/2026-10-24-asterinas-reuse-design.md"
         }
       ]
@@ -9453,18 +9575,18 @@
       "status_class": "maintained",
       "abstract": "返回主题地图 · AI 检索协议 · 当前阶段",
       "date": "2026-12-22",
-      "sha256": "0996a49c82df63db9b381e4a570021b877584d5615535fcfdd6ed64c4bc7a276",
+      "sha256": "c4f86df43c3baf4164194e027f21b4703d317c6a089df628a2b101e107564602",
       "topic_ids": [
         "boot"
       ],
-      "lines": 143,
+      "lines": 144,
       "sections": [
         {
           "level": 1,
           "title": "启动、硬件与可信边界",
           "line": 10,
           "anchor": "启动硬件与可信边界",
-          "end_line": 143
+          "end_line": 144
         },
         {
           "level": 2,
@@ -9492,56 +9614,56 @@
           "title": "源码定位",
           "line": 49,
           "anchor": "源码定位",
-          "end_line": 64
+          "end_line": 65
         },
         {
           "level": 2,
           "title": "测试与观察入口",
-          "line": 65,
+          "line": 66,
           "anchor": "测试与观察入口",
-          "end_line": 72
+          "end_line": 73
         },
         {
           "level": 2,
           "title": "限制与修改注意",
-          "line": 73,
+          "line": 74,
           "anchor": "限制与修改注意",
-          "end_line": 76
+          "end_line": 77
         },
         {
           "level": 2,
           "title": "POD 与借用缓冲后继",
-          "line": 77,
+          "line": 78,
           "anchor": "pod-与借用缓冲后继",
-          "end_line": 83
+          "end_line": 84
         },
         {
           "level": 2,
           "title": "启动信息的一次发布（OSTD 后继）",
-          "line": 84,
+          "line": 85,
           "anchor": "启动信息的一次发布ostd-后继",
-          "end_line": 93
+          "end_line": 94
         },
         {
           "level": 2,
           "title": "阶段7工程底座后继",
-          "line": 94,
+          "line": 95,
           "anchor": "阶段7工程底座后继",
-          "end_line": 105
+          "end_line": 106
         },
         {
           "level": 2,
           "title": "SMP 与定向 IPI",
-          "line": 106,
+          "line": 107,
           "anchor": "smp-与定向-ipi",
-          "end_line": 127
+          "end_line": 128
         },
         {
           "level": 2,
           "title": "AArch64 单核机制验证（7-H）",
-          "line": 128,
+          "line": 129,
           "anchor": "aarch64-单核机制验证7-h",
-          "end_line": 143
+          "end_line": 144
         }
       ],
       "mentioned_ids": [
@@ -9623,194 +9745,198 @@
         },
         {
           "line": 51,
-          "target": "../../../kernel/src/main.rs"
+          "target": "../../../arch/x86_64/entry/src/main.rs"
         },
         {
           "line": 52,
-          "target": "../../../kernel/src/bootstrap.rs"
+          "target": "../../../arch/x86_64/kernel/src/bootstrap.rs"
         },
         {
           "line": 53,
-          "target": "../../../kernel/src/gdt.rs"
+          "target": "../../../arch/x86_64/kernel/src/gdt.rs"
         },
         {
           "line": 54,
-          "target": "../../../kernel/src/idt.rs"
+          "target": "../../../arch/x86_64/kernel/src/idt.rs"
         },
         {
           "line": 55,
-          "target": "../../../prima-ostd/src/arch.rs"
+          "target": "../../../arch/x86_64/ostd/src/arch.rs"
         },
         {
           "line": 56,
-          "target": "../../../prima-ostd/src/entry.rs"
+          "target": "../../../arch/x86_64/abi/src/lib.rs"
         },
         {
           "line": 57,
-          "target": "../../../prima-initgen/src/lib.rs"
+          "target": "../../../arch/x86_64/ostd/src/entry.rs"
         },
         {
           "line": 58,
-          "target": "../../../prima-abi/src/lib.rs"
+          "target": "../../../prima-initgen/src/lib.rs"
         },
         {
           "line": 59,
+          "target": "../../../prima-abi/src/lib.rs"
+        },
+        {
+          "line": 60,
           "target": "../../../xtask/src/image.rs"
         },
         {
-          "line": 61,
-          "target": "../../../prima-ostd/src/align.rs"
-        },
-        {
           "line": 62,
-          "target": "../../../prima-ostd/src/sync.rs"
+          "target": "../../../arch/x86_64/ostd/src/align.rs"
         },
         {
           "line": 63,
-          "target": "../../../prima-ostd/src/sync/lock.rs"
+          "target": "../../../arch/x86_64/ostd/src/sync.rs"
         },
         {
-          "line": 67,
-          "target": "../../../xtask/src/protocol.rs"
+          "line": 64,
+          "target": "../../../arch/x86_64/ostd/src/sync/lock.rs"
         },
         {
           "line": 68,
-          "target": "../../../xtask/src/qemu.rs"
-        },
-        {
-          "line": 69,
-          "target": "../../../xtask/src/lint.rs"
-        },
-        {
-          "line": 71,
-          "target": "../development.md"
-        },
-        {
-          "line": 71,
-          "target": "../evidence.md"
-        },
-        {
-          "line": 79,
-          "target": "../../superpowers/specs/2026-10-24-asterinas-pod-buffer-design.md"
-        },
-        {
-          "line": 80,
-          "target": "../../superpowers/reports/2026-10-24-asterinas-pod-buffer-report.md"
-        },
-        {
-          "line": 81,
-          "target": "../../../prima-ostd/src/pod.rs"
-        },
-        {
-          "line": 86,
-          "target": "../../superpowers/specs/2026-10-24-asterinas-once-publication-design.md"
-        },
-        {
-          "line": 87,
-          "target": "../../superpowers/reports/2026-10-24-asterinas-once-publication-report.md"
-        },
-        {
-          "line": 91,
-          "target": "../../../prima-ostd/src/sync.rs"
-        },
-        {
-          "line": 91,
-          "target": "../../../kernel/src/user.rs"
-        },
-        {
-          "line": 92,
           "target": "../../../xtask/src/protocol.rs"
         },
         {
-          "line": 96,
+          "line": 69,
+          "target": "../../../xtask/src/qemu.rs"
+        },
+        {
+          "line": 70,
+          "target": "../../../xtask/src/lint.rs"
+        },
+        {
+          "line": 72,
+          "target": "../development.md"
+        },
+        {
+          "line": 72,
+          "target": "../evidence.md"
+        },
+        {
+          "line": 80,
+          "target": "../../superpowers/specs/2026-10-24-asterinas-pod-buffer-design.md"
+        },
+        {
+          "line": 81,
+          "target": "../../superpowers/reports/2026-10-24-asterinas-pod-buffer-report.md"
+        },
+        {
+          "line": 82,
+          "target": "../../../arch/x86_64/ostd/src/pod.rs"
+        },
+        {
+          "line": 87,
+          "target": "../../superpowers/specs/2026-10-24-asterinas-once-publication-design.md"
+        },
+        {
+          "line": 88,
+          "target": "../../superpowers/reports/2026-10-24-asterinas-once-publication-report.md"
+        },
+        {
+          "line": 92,
+          "target": "../../../arch/x86_64/ostd/src/sync.rs"
+        },
+        {
+          "line": 92,
+          "target": "../../../arch/x86_64/kernel/src/user.rs"
+        },
+        {
+          "line": 93,
+          "target": "../../../xtask/src/protocol.rs"
+        },
+        {
+          "line": 97,
           "target": "../../superpowers/specs/2026-12-02-impossible-os-engineering-adoption.md"
         },
         {
-          "line": 100,
+          "line": 101,
           "target": "../../superpowers/specs/2026-11-06-stage7-artifact-exclusion.md"
         },
         {
-          "line": 101,
+          "line": 102,
           "target": "../../superpowers/specs/2026-11-06-stage7-ci-evidence.md"
         },
         {
-          "line": 102,
+          "line": 103,
           "target": "../../superpowers/reports/2026-11-06-stage7-ci-evidence.md"
         },
         {
-          "line": 103,
+          "line": 104,
           "target": "../../../scripts/ci.py"
         },
         {
-          "line": 103,
+          "line": 104,
           "target": "../development.md#ci分组与验收身份"
         },
         {
-          "line": 108,
+          "line": 109,
           "target": "../../superpowers/specs/2026-11-27-stage7-smp-state-partition.md"
         },
         {
-          "line": 110,
+          "line": 111,
           "target": "../../superpowers/reports/2026-11-27-p5-2-ap-bringup.md"
         },
         {
-          "line": 111,
+          "line": 112,
           "target": "../../superpowers/reports/2026-11-28-p5-4-1-directed-ipi.md"
         },
         {
-          "line": 112,
-          "target": "../../../kernel/src/smp.rs"
-        },
-        {
-          "line": 112,
-          "target": "../../../kernel/src/ipi_probe.rs"
+          "line": 113,
+          "target": "../../../arch/x86_64/kernel/src/smp.rs"
         },
         {
           "line": 113,
-          "target": "../../../kernel/src/irq.rs"
+          "target": "../../../arch/x86_64/probe/src/ipi_probe.rs"
         },
         {
-          "line": 119,
-          "target": "../../superpowers/specs/2026-12-20-stage7-7b-smp-runtime.md"
+          "line": 114,
+          "target": "../../../arch/x86_64/kernel/src/irq.rs"
         },
         {
           "line": 120,
-          "target": "../../superpowers/reports/2026-12-20-stage7-7b-smp-runtime.md"
+          "target": "../../superpowers/specs/2026-12-20-stage7-7b-smp-runtime.md"
         },
         {
           "line": 121,
+          "target": "../../superpowers/reports/2026-12-20-stage7-7b-smp-runtime.md"
+        },
+        {
+          "line": 122,
           "target": "../../superpowers/reports/2026-12-20-fuchsia-routes-smp.md"
         },
         {
-          "line": 130,
+          "line": 131,
           "target": "../../superpowers/specs/2026-12-22-stage7-7h-aarch64-mechanisms.md"
         },
         {
-          "line": 131,
+          "line": 132,
           "target": "../../superpowers/reports/2026-12-22-stage7-7h-aarch64-mechanisms.md"
         },
         {
-          "line": 141,
+          "line": 142,
           "target": "../../../arch/aarch64/abi/src/lib.rs"
         },
         {
-          "line": 141,
+          "line": 142,
           "target": "../../../arch/aarch64/ostd/src/boot.rs"
         },
         {
-          "line": 142,
+          "line": 143,
           "target": "../../../arch/aarch64/kernel/src/kernel.rs"
         },
         {
-          "line": 142,
+          "line": 143,
           "target": "../../../arch/aarch64/probe/src/main.rs"
         },
         {
-          "line": 143,
+          "line": 144,
           "target": "../../../cosir/src/a64_compat.rs"
         },
         {
-          "line": 143,
+          "line": 144,
           "target": "../../../xtask/src/aarch64.rs"
         }
       ]
@@ -9828,7 +9954,7 @@
       "status_class": "maintained",
       "abstract": "返回主题地图 · AI 检索协议 · 当前阶段",
       "date": "2026-12-21",
-      "sha256": "eb30aefcd7cae8cb3211a956cece0307013922b827ce2b28551a55c659985387",
+      "sha256": "6aa3ffb9f09175f538036bb6e988daf20029d72530f5f80e4689a4ba0e494c09",
       "topic_ids": [
         "capability-ipc"
       ],
@@ -9954,23 +10080,23 @@
         },
         {
           "line": 48,
-          "target": "../../../kernel/src/handle.rs"
+          "target": "../../../arch/x86_64/kernel/src/handle.rs"
         },
         {
           "line": 49,
-          "target": "../../../kernel/src/rights.rs"
+          "target": "../../../arch/x86_64/kernel/src/rights.rs"
         },
         {
           "line": 50,
-          "target": "../../../kernel/src/bootstrap.rs"
+          "target": "../../../arch/x86_64/kernel/src/bootstrap.rs"
         },
         {
           "line": 51,
-          "target": "../../../kernel/src/syscall.rs"
+          "target": "../../../arch/x86_64/kernel/src/syscall.rs"
         },
         {
           "line": 52,
-          "target": "../../../kernel/src/sched.rs"
+          "target": "../../../arch/x86_64/kernel/src/sched.rs"
         },
         {
           "line": 53,
@@ -9994,7 +10120,7 @@
         },
         {
           "line": 63,
-          "target": "../../../kernel/src/test_support.rs"
+          "target": "../../../arch/x86_64/kernel/src/test_support.rs"
         },
         {
           "line": 64,
@@ -10387,7 +10513,7 @@
       "status_class": "maintained",
       "abstract": "返回主题地图 · 当前阶段",
       "date": "2026-12-22",
-      "sha256": "92f9b5d953f6ea608f9d02bbf9199d5064a7f3b6280311c97951561e1494b973",
+      "sha256": "6efe5461ee8e4e897b1b35648fa47b205a07671fc3371162930265acff6dc19f",
       "topic_ids": [
         "devices"
       ],
@@ -10607,11 +10733,11 @@
         },
         {
           "line": 60,
-          "target": "../../../kernel/src/iommu.rs"
+          "target": "../../../arch/x86_64/kernel/src/iommu.rs"
         },
         {
           "line": 60,
-          "target": "../../../kernel/src/acpi.rs"
+          "target": "../../../arch/x86_64/kernel/src/acpi.rs"
         },
         {
           "line": 61,
@@ -10643,7 +10769,7 @@
         },
         {
           "line": 64,
-          "target": "../../../prima-ostd/src"
+          "target": "../../../arch/x86_64/ostd/src"
         },
         {
           "line": 64,
@@ -10999,7 +11125,7 @@
       "status_class": "maintained",
       "abstract": "返回主题地图 · AI 检索协议 · 当前阶段",
       "date": "2026-12-21",
-      "sha256": "9a955339461bc6664dff8f6b11d879f37f43b960f19213421f2bd36c91e3f975",
+      "sha256": "122225d83a8f594ef6a6aa357a5ec33c2421181e494841b0eb5a8fd2945cd993",
       "topic_ids": [
         "memory"
       ],
@@ -11198,27 +11324,27 @@
         },
         {
           "line": 60,
-          "target": "../../../kernel/src/frames.rs"
+          "target": "../../../arch/x86_64/kernel/src/frames.rs"
         },
         {
           "line": 61,
-          "target": "../../../kernel/src/tlb.rs"
+          "target": "../../../arch/x86_64/kernel/src/tlb.rs"
         },
         {
           "line": 62,
-          "target": "../../../kernel/src/mem.rs"
+          "target": "../../../arch/x86_64/kernel/src/mem.rs"
         },
         {
           "line": 63,
-          "target": "../../../kernel/src/vspace.rs"
+          "target": "../../../arch/x86_64/kernel/src/vspace.rs"
         },
         {
           "line": 64,
-          "target": "../../../kernel/src/cow.rs"
+          "target": "../../../arch/x86_64/kernel/src/cow.rs"
         },
         {
           "line": 65,
-          "target": "../../../prima-ostd/src/mm.rs"
+          "target": "../../../arch/x86_64/ostd/src/mm.rs"
         },
         {
           "line": 66,
@@ -11254,15 +11380,15 @@
         },
         {
           "line": 75,
-          "target": "../../../prima-ostd/src/align.rs"
+          "target": "../../../arch/x86_64/ostd/src/align.rs"
         },
         {
           "line": 76,
-          "target": "../../../prima-ostd/src/sync.rs"
+          "target": "../../../arch/x86_64/ostd/src/sync.rs"
         },
         {
           "line": 77,
-          "target": "../../../prima-ostd/src/sync/lock.rs"
+          "target": "../../../arch/x86_64/ostd/src/sync/lock.rs"
         },
         {
           "line": 81,
@@ -11334,7 +11460,7 @@
         },
         {
           "line": 120,
-          "target": "../../../kernel/src/vspace.rs"
+          "target": "../../../arch/x86_64/kernel/src/vspace.rs"
         },
         {
           "line": 121,
@@ -11367,7 +11493,7 @@
       "status_class": "maintained",
       "abstract": "返回主题地图 · AI 检索协议 · 当前阶段",
       "date": "2026-12-21",
-      "sha256": "0bb1ce4ca539d30b26816c044a3d9ae5c72e44d58902d261a29307cfd8c2f01e",
+      "sha256": "573b115e9ae81a0c5482c978893de27a576a5cd40b883d934577c36dd52abb4a",
       "topic_ids": [
         "namespace-time-audit"
       ],
@@ -11484,15 +11610,15 @@
         },
         {
           "line": 42,
-          "target": "../../../kernel/src/namespace.rs"
+          "target": "../../../arch/x86_64/kernel/src/namespace.rs"
         },
         {
           "line": 43,
-          "target": "../../../kernel/src/bootstrap.rs"
+          "target": "../../../arch/x86_64/kernel/src/bootstrap.rs"
         },
         {
           "line": 44,
-          "target": "../../../kernel/src/preempt.rs"
+          "target": "../../../arch/x86_64/kernel/src/preempt.rs"
         },
         {
           "line": 45,
@@ -11508,7 +11634,7 @@
         },
         {
           "line": 51,
-          "target": "../../../kernel/src/namespace.rs"
+          "target": "../../../arch/x86_64/kernel/src/namespace.rs"
         },
         {
           "line": 53,
@@ -11541,7 +11667,7 @@
       "status_class": "maintained",
       "abstract": "返回主题地图 · AI 检索协议 · 当前阶段",
       "date": "2026-12-21",
-      "sha256": "cf00772dbbb0dcaf3d337361ff6f0062ca3a9dbdde76fe295d4664562cd3d7e2",
+      "sha256": "72bfcde492995dc5a358da181b00c689fe35c4686148e0fb9a6f0ee00a10b96b",
       "topic_ids": [
         "process"
       ],
@@ -11708,27 +11834,27 @@
         },
         {
           "line": 61,
-          "target": "../../../kernel/src/bootstrap.rs"
+          "target": "../../../arch/x86_64/kernel/src/bootstrap.rs"
         },
         {
           "line": 62,
-          "target": "../../../kernel/src/sched.rs"
+          "target": "../../../arch/x86_64/kernel/src/sched.rs"
         },
         {
           "line": 63,
-          "target": "../../../kernel/src/syscall.rs"
+          "target": "../../../arch/x86_64/kernel/src/syscall.rs"
         },
         {
           "line": 64,
-          "target": "../../../kernel/src/exec.rs"
+          "target": "../../../arch/x86_64/kernel/src/exec.rs"
         },
         {
           "line": 65,
-          "target": "../../../kernel/src/signal.rs"
+          "target": "../../../arch/x86_64/kernel/src/signal.rs"
         },
         {
           "line": 66,
-          "target": "../../../kernel/src/cow.rs"
+          "target": "../../../arch/x86_64/kernel/src/cow.rs"
         },
         {
           "line": 67,
@@ -11817,7 +11943,7 @@
       "status_class": "maintained",
       "abstract": "返回主题地图 · 当前阶段",
       "date": "2026-12-21",
-      "sha256": "1055d5ff0196ed19eaa60a3d16854c3c4b2306424e57d83be3740319369ca2ac",
+      "sha256": "b58520fe1ce83945f6b006914fbf3a2a938cb1bbb219d19316005322fb1a5e01",
       "topic_ids": [
         "recovery"
       ],
@@ -12073,15 +12199,15 @@
         },
         {
           "line": 45,
-          "target": "../../../kernel/src/group.rs"
+          "target": "../../../arch/x86_64/kernel/src/group.rs"
         },
         {
           "line": 45,
-          "target": "../../../kernel/src/bootstrap.rs"
+          "target": "../../../arch/x86_64/kernel/src/bootstrap.rs"
         },
         {
           "line": 45,
-          "target": "../../../kernel/src/syscall.rs"
+          "target": "../../../arch/x86_64/kernel/src/syscall.rs"
         },
         {
           "line": 45,
@@ -12138,7 +12264,7 @@
       "status_class": "maintained",
       "abstract": "返回主题地图 · 当前阶段",
       "date": "2026-12-20",
-      "sha256": "f9b8229a88f79566eb88a3876d98fe0c61176c69b7ac921cc097ed2e9ec4494e",
+      "sha256": "c474ddc2c6a4489591d841757159c1f3ed4c9060d4da3eb3f8af550dd38e0c0e",
       "topic_ids": [
         "resources"
       ],
@@ -12331,27 +12457,27 @@
         },
         {
           "line": 43,
-          "target": "../../../kernel/src/bootstrap.rs"
+          "target": "../../../arch/x86_64/kernel/src/bootstrap.rs"
         },
         {
           "line": 43,
-          "target": "../../../kernel/src/gate_audit.rs"
+          "target": "../../../arch/x86_64/kernel/src/gate_audit.rs"
         },
         {
           "line": 43,
-          "target": "../../../kernel/src/syscall.rs"
+          "target": "../../../arch/x86_64/kernel/src/syscall.rs"
         },
         {
           "line": 44,
-          "target": "../../../kernel/src/frames.rs"
+          "target": "../../../arch/x86_64/kernel/src/frames.rs"
         },
         {
           "line": 44,
-          "target": "../../../kernel/src/time.rs"
+          "target": "../../../arch/x86_64/kernel/src/time.rs"
         },
         {
           "line": 44,
-          "target": "../../../kernel/src/shootdown_probe.rs"
+          "target": "../../../arch/x86_64/probe/src/shootdown_probe.rs"
         },
         {
           "line": 45,
@@ -12660,7 +12786,7 @@
       "status_class": "maintained",
       "abstract": "返回主题地图 · AI 检索协议 · 当前阶段",
       "date": "2026-12-21",
-      "sha256": "13f6028d07ff1deefcf004ca6a6821d28151050cd109a12363e6664937c3c769",
+      "sha256": "aa17e1af8fd19255ac63c9d90f745abd0335c9bd3772c8ceddd32852076c8adc",
       "topic_ids": [
         "semantics"
       ],
@@ -12854,7 +12980,7 @@
         },
         {
           "line": 70,
-          "target": "../../../kernel/src/handle_table_tests.rs"
+          "target": "../../../arch/x86_64/kernel/src/handle_table_tests.rs"
         },
         {
           "line": 73,
@@ -13003,7 +13129,7 @@
       "status_class": "maintained",
       "abstract": "返回主题地图 · AI 检索协议 · 当前阶段",
       "date": "2026-12-21",
-      "sha256": "8fab5ee1098a6445fb10f16f2eec08baef23663e93f4164d36476fa4fac9e969",
+      "sha256": "3d5bf37e03b72d325b7333cee8ec76a13b5c98b7b88ccedcc25d5e162125ccdd",
       "topic_ids": [
         "synchronization"
       ],
@@ -13135,19 +13261,19 @@
         },
         {
           "line": 45,
-          "target": "../../../kernel/src/bootstrap.rs"
+          "target": "../../../arch/x86_64/kernel/src/bootstrap.rs"
         },
         {
           "line": 46,
-          "target": "../../../kernel/src/syscall.rs"
+          "target": "../../../arch/x86_64/kernel/src/syscall.rs"
         },
         {
           "line": 47,
-          "target": "../../../kernel/src/sched.rs"
+          "target": "../../../arch/x86_64/kernel/src/sched.rs"
         },
         {
           "line": 48,
-          "target": "../../../kernel/src/preempt.rs"
+          "target": "../../../arch/x86_64/kernel/src/preempt.rs"
         },
         {
           "line": 49,
@@ -13163,15 +13289,15 @@
         },
         {
           "line": 53,
-          "target": "../../../prima-ostd/src/align.rs"
+          "target": "../../../arch/x86_64/ostd/src/align.rs"
         },
         {
           "line": 54,
-          "target": "../../../prima-ostd/src/sync.rs"
+          "target": "../../../arch/x86_64/ostd/src/sync.rs"
         },
         {
           "line": 55,
-          "target": "../../../prima-ostd/src/sync/lock.rs"
+          "target": "../../../arch/x86_64/ostd/src/sync/lock.rs"
         },
         {
           "line": 59,
@@ -13215,7 +13341,7 @@
         },
         {
           "line": 79,
-          "target": "../../../kernel/src/completion.rs"
+          "target": "../../../arch/x86_64/kernel/src/completion.rs"
         },
         {
           "line": 85,
@@ -13223,7 +13349,7 @@
         },
         {
           "line": 87,
-          "target": "../../../kernel/src/gate_audit.rs"
+          "target": "../../../arch/x86_64/kernel/src/gate_audit.rs"
         },
         {
           "line": 88,
@@ -13239,7 +13365,7 @@
         },
         {
           "line": 92,
-          "target": "../../../kernel/src/gate_audit_probe.rs"
+          "target": "../../../arch/x86_64/probe/src/gate_audit_probe.rs"
         },
         {
           "line": 93,
@@ -16786,7 +16912,7 @@
       "status_class": "partial",
       "abstract": "性质：执行计划提案，不是阶段定义，也不产生运行证据。阶段定义以 架构白皮书为准；本计划把它拆成可审阅的工作项与判据， 供组织级评审取舍。计划通过不自动签署阶段。 约束：阶段 5 已于 2026-10-27 签署（SPEC-152）， 阶段 6 具备合法入口；按 D10 它不自动启动，但作者已于 2026-10-28 指示启动（进行中）。 裁决状态（2026-10-28）：D11–D16 已由D11–D16 前置裁决 关闭——本计划由 proposed 转 accepted。裁决解除的是 S6-M2/S6-M3 的定义阻塞； S6-M1 仍需架构评审。阶…",
       "date": "2026-10-28",
-      "sha256": "c016f000c2a2b6a74f078aa7de84536f47e10173120a1b8abf9e68a1de943c3e",
+      "sha256": "95aa91d2ce47acc79e16734d245872cc1968e35f1085075d24d5299db6e1c3ef",
       "topic_ids": [],
       "lines": 167,
       "sections": [
@@ -16896,15 +17022,15 @@
         },
         {
           "line": 41,
-          "target": "../../../kernel/src/exec.rs"
+          "target": "../../../arch/x86_64/kernel/src/exec.rs"
         },
         {
           "line": 42,
-          "target": "../../../kernel/src/syscall.rs"
+          "target": "../../../arch/x86_64/kernel/src/syscall.rs"
         },
         {
           "line": 43,
-          "target": "../../../kernel/src/exc.rs"
+          "target": "../../../arch/x86_64/kernel/src/exc.rs"
         },
         {
           "line": 44,
@@ -16916,7 +17042,7 @@
         },
         {
           "line": 48,
-          "target": "../../../kernel/src/bootstrap.rs"
+          "target": "../../../arch/x86_64/kernel/src/bootstrap.rs"
         },
         {
           "line": 58,
@@ -16953,7 +17079,7 @@
       "status_class": "partial",
       "abstract": "2026-12-01 路线决定：作者选择“原生win”。应用经原生兼容 DLL 与 prima-windows 访问授权 Prima 服务，方向及控制台/服务之后的扩展见 原生 Windows LibOS 扩展路线。 本计划继续负责 WIN-M0–M10；具体 API、程序和预算按原冻结门处理，M0/M4 门禁不变。 下文早期基线和候选路线保留为历史讨论，不据此将 Linux/Wine 宿主路径作为本次主线。 2026-11-27 审计：Windows LibOS 计划审计 记录 3 项阻断与 6 项重大建议；阻断处置见 M0 通道、D3b 用户 GS…",
       "date": "2026-12-01",
-      "sha256": "3b1d8aa9cd9bec7caa819d7d7e3298387f5b3639959bffe50a036a99bac5564b",
+      "sha256": "08c2f670c808fb683edc6cba80b1bc606fccb6ab65690815664c8d552da95322",
       "topic_ids": [
         "libos",
         "compatibility"
@@ -17135,7 +17261,7 @@
         },
         {
           "line": 74,
-          "target": "../../../kernel/src/exec.rs"
+          "target": "../../../arch/x86_64/kernel/src/exec.rs"
         },
         {
           "line": 75,
@@ -17143,15 +17269,15 @@
         },
         {
           "line": 76,
-          "target": "../../../kernel/src/gate.rs"
+          "target": "../../../arch/x86_64/kernel/src/gate.rs"
         },
         {
           "line": 77,
-          "target": "../../../kernel/src/sched.rs"
+          "target": "../../../arch/x86_64/kernel/src/sched.rs"
         },
         {
           "line": 77,
-          "target": "../../../kernel/src/msr.rs"
+          "target": "../../../arch/x86_64/kernel/src/msr.rs"
         },
         {
           "line": 78,
@@ -27524,7 +27650,7 @@
       "status_class": "record",
       "abstract": "日期：2026-10-17 类型：架构审查记录；不修改原语规范，也不宣告阶段晋级。 范围：对照 Prima 当前抽象语义与实验性 x86_64 ABI。外部项目只按所引一手资料比较，不把其设计目标当作已验证的性质。",
       "date": "2026-10-17",
-      "sha256": "81f08c42d18035907f361777bdf9daa00b1ff511d76c0bf9986f7a49fa5c3fc5",
+      "sha256": "766667b4c36e3446fe655c0105e3e67d99535667d095ea7ef4eae40b744282b9",
       "topic_ids": [],
       "lines": 44,
       "sections": [
@@ -27643,7 +27769,7 @@
         },
         {
           "line": 31,
-          "target": "../../../kernel/src/syscall.rs"
+          "target": "../../../arch/x86_64/kernel/src/syscall.rs"
         },
         {
           "line": 31,
@@ -34985,7 +35111,7 @@
       "status_class": "partial",
       "abstract": "范围：commit 6f0dfea，git status 干净；host 门禁实跑 + 源码/文档结构审查。 本报告是独立技术审查，不是阶段签署、profile 发布或组织级采纳；审查过程未修改任何源码。",
       "date": "2026-10-27",
-      "sha256": "144072e2bfd512f5b8d8d5d20e8a8e02f220fea15c128b57e2eb8dc470a06c37",
+      "sha256": "4047fee1053f833c05deb2d621ecb0041956619a76807c65664ed3bc15daabe2",
       "topic_ids": [],
       "lines": 231,
       "sections": [
@@ -35177,7 +35303,7 @@
         },
         {
           "line": 81,
-          "target": "../../../kernel/src/lib.rs"
+          "target": "../../../arch/x86_64/kernel/src/lib.rs"
         },
         {
           "line": 82,
@@ -35185,7 +35311,7 @@
         },
         {
           "line": 86,
-          "target": "../../../prima-ostd/src/pod.rs"
+          "target": "../../../arch/x86_64/ostd/src/pod.rs"
         },
         {
           "line": 91,
@@ -35225,15 +35351,15 @@
         },
         {
           "line": 155,
-          "target": "../../../kernel/src/bootstrap.rs"
+          "target": "../../../arch/x86_64/kernel/src/bootstrap.rs"
         },
         {
           "line": 165,
-          "target": "../../../kernel/src/idt.rs"
+          "target": "../../../arch/x86_64/kernel/src/idt.rs"
         },
         {
           "line": 171,
-          "target": "../../../kernel/src/syscall.rs"
+          "target": "../../../arch/x86_64/kernel/src/syscall.rs"
         },
         {
           "line": 178,
@@ -61875,7 +62001,7 @@
       "status_class": "verified",
       "abstract": "本次执行计划 A 和 B2，基线为 2ab271e。 保留7-A 原始见证与 7-B 失败史。没有增加人格、系统调用、默认特性或阶段签署。",
       "date": "2026-12-21",
-      "sha256": "866dbeba03da99cc33cfea603a87c64139760cb24065a2941dcd5d41ed3c7ab6",
+      "sha256": "8d12d45070014d476993b382cef906363f556e8d4a94a4dc26ce9da4bac7dbeb",
       "topic_ids": [
         "boot",
         "libos"
@@ -61955,11 +62081,11 @@
         },
         {
           "line": 19,
-          "target": "../../../kernel/src/syscall.rs"
+          "target": "../../../arch/x86_64/kernel/src/syscall.rs"
         },
         {
           "line": 19,
-          "target": "../../../kernel/src/bootstrap.rs"
+          "target": "../../../arch/x86_64/kernel/src/bootstrap.rs"
         },
         {
           "line": 19,
@@ -61975,7 +62101,7 @@
         },
         {
           "line": 32,
-          "target": "../../../kernel/src/progress.rs"
+          "target": "../../../arch/x86_64/kernel/src/progress.rs"
         },
         {
           "line": 33,
@@ -84839,7 +84965,7 @@
       "status_class": "maintained",
       "abstract": "2026-11-27 映照纠偏：Formal.Revoke.revoked 使全部后代失效但保留消息/Namespace 位置，内核 retire_capability 则删除位置并退休槽位；两者没有容器生命周期等价性证明。 ISSUE-REVOKE-CONTAINER-001 与复核报告 登记该具体偏差。以下 Revoke 定理仍只证明其参考模型，不把已有构建通过升级为内核修复证据。 证据边界：本切片（BLK-001）以 MODEL-TEST 支撑 bootstrap / exc_resume / derive 的可执行状态模型， 并以 REFINE…",
       "date": "2026-12-08",
-      "sha256": "34046dac66176d0880dcffdb493f38c3a5ed464c83139725f75d8bc74102a69d",
+      "sha256": "5cd60ab518348615b45c05557a6f6db75d2a2282680c5f7537c738d570f1eb63",
       "topic_ids": [
         "semantics"
       ],

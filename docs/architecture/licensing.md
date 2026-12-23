@@ -36,12 +36,12 @@ GPLv3 不要求每个源文件带许可头；本仓库以 `LICENSE` + `Cargo.tom
 
 | 文件 | 许可 | 来源 |
 |---|---|---|
-| [`prima-ostd/src/align.rs`](../../prima-ostd/src/align.rs) | MPL-2.0 | `ostd/libs/align_ext/src/lib.rs` |
-| [`prima-ostd/src/sync/lock.rs`](../../prima-ostd/src/sync/lock.rs) | MPL-2.0 | `ostd/src/sync/spin.rs` 等 |
-| [`prima-ostd/src/pod.rs`](../../prima-ostd/src/pod.rs) | MPL-2.0 | ostd-pod 类型边界（重实现） |
+| [`arch/x86_64/ostd/src/align.rs`](../../arch/x86_64/ostd/src/align.rs) | MPL-2.0 | `ostd/libs/align_ext/src/lib.rs` |
+| [`arch/x86_64/ostd/src/sync/lock.rs`](../../arch/x86_64/ostd/src/sync/lock.rs) | MPL-2.0 | `ostd/src/sync/spin.rs` 等 |
+| [`arch/x86_64/ostd/src/pod.rs`](../../arch/x86_64/ostd/src/pod.rs) | MPL-2.0 | ostd-pod 类型边界（重实现） |
 
 - 上述文件首行带 `SPDX-License-Identifier: MPL-2.0`；许可全文见
-  [`prima-ostd/LICENSE-MPL`](../../prima-ostd/LICENSE-MPL)（从锁定上游提交逐字复制，
+  [`arch/x86_64/ostd/LICENSE-MPL`](../../arch/x86_64/ostd/LICENSE-MPL)（从锁定上游提交逐字复制，
   `sha256=86cf9656…`）。逐文件来源与输入的 SHA-256 见
   [Asterinas 来源与修改](asterinas-provenance.md)。
 - **为什么可以混**：MPL-2.0 允许把 Covered Software 组合进按其他条款发布的 Larger Work

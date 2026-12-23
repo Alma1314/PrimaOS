@@ -81,7 +81,7 @@ pub fn validate_output(output: &str, site: &str) -> Result<(), String> {
         || !tail[1].starts_with("PRIMA|")
         || !tail[1].ends_with("|event=panic|status=error")
         || !tail[3]
-            .strip_prefix("[panic] kernel/src/gate_audit.rs:")
+            .strip_prefix("[panic] arch/x86_64/kernel/src/gate_audit.rs:")
             .is_some_and(|line| line.parse::<u32>().is_ok_and(|line| line > 0))
         || lines[..armed_index]
             .iter()
@@ -100,7 +100,7 @@ mod tests {
         let record =
             format!("site={site};owner=4294967297;required=2;used=100;reserved=16283;unchanged=1");
         format!(
-            "boot\nS6AUDIT|armed {record}\nPRIMA|v=1|seq=9|event=panic|status=error\nS6AUDIT|stopped {record}\n[panic] kernel/src/gate_audit.rs:107\n"
+            "boot\nS6AUDIT|armed {record}\nPRIMA|v=1|seq=9|event=panic|status=error\nS6AUDIT|stopped {record}\n[panic] arch/x86_64/kernel/src/gate_audit.rs:107\n"
         )
     }
 

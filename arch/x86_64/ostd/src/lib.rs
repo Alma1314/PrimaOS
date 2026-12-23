@@ -1,6 +1,6 @@
 //! Prima OS 的特权框架层（framekernel 的 OSTD 对应物）。
 //!
-//! 项目纪律（差距报告 G2）：**本 crate 是唯一允许 `unsafe` 的 crate**；上层 `kernel/`
+//! 项目纪律（差距报告 G2）：**本 crate 是唯一允许 `unsafe` 的 crate**；上层 `arch/x86_64/kernel/`
 //! 与之下的机制代码必须为 safe Rust（由 `#![deny(unsafe_code)]` 编译期强制）。
 //!
 //! 本层把带不可静态验证前置条件的硬件原语收敛为 **safe API**：前置条件降级为**文档契约**

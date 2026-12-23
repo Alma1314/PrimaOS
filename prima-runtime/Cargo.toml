@@ -10,4 +10,4 @@ path = "src/lib.rs"
 
 [dependencies]
 prima-abi = { path = "../prima-abi" }
-prima-ostd = { path = "../prima-ostd" }
+prima-ostd = { path = "../arch/x86_64/ostd" }

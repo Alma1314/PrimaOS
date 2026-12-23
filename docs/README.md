@@ -84,7 +84,7 @@ python3 scripts/docs.py pack libos --json
 python3 scripts/docs.py topic process
 python3 scripts/docs.py search 'ISSUE-FORK-CONTINUATION-001' --limit 5
 python3 scripts/docs.py search 'fork' --kind report --class verified --json
-rg -n 'SYS_FORK|space_of' kernel/src libos/linux/c
+rg -n 'SYS_FORK|space_of' arch/x86_64/kernel/src libos/linux/c
 ```
 
 `pack` 为主题生成单页上下文包：来源、生命周期、状态类、摘要和章节行范围。主题路由提供精选材料，全文检索覆盖所有源文档。机器目录记录所有 Markdown 标题的起止行与有界摘要；按需读章节，无需把整个历史档案载入上下文。

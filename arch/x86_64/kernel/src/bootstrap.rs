@@ -15,10 +15,10 @@ pub mod gate;
 #[path = "gate_audit.rs"]
 pub mod gate_audit;
 #[cfg(feature = "gate-audit-probe")]
-#[path = "gate_audit_probe.rs"]
+#[path = "../../probe/src/gate_audit_probe.rs"]
 pub mod gate_audit_probe;
 #[cfg(feature = "gate-probe")]
-#[path = "gate_probe.rs"]
+#[path = "../../probe/src/gate_probe.rs"]
 pub mod gate_probe;
 #[path = "launch.rs"]
 pub mod launch;

@@ -12,7 +12,8 @@ updated: 2026-12-21
 ## Project Structure & Module Organization
 
 - This is a Rust workspace for a research OS.
-- `cosir/` contains the executable, platform-independent model; `kernel/` implements x86_64 mechanisms; `prima-ostd/` owns privileged hardware support.
+- `cosir/` contains the executable, platform-independent model; `arch/x86_64/kernel/` implements x86_64 mechanisms; `arch/x86_64/ostd/` owns privileged hardware support.
+- Both platforms use `arch/<platform>/{abi,entry,kernel,ostd,probe}`. The x86_64 kernel package owns the entry binary and feature-gated probe modules. Keep all four non-OSTD source directories free of `unsafe` on x86_64.
 - Shared syscall definitions live in `prima-abi/`; native user APIs plus shared batch/proxy protocol in `prima-runtime/`; native ring3 programs and services in `prima-user/`.
 - OS personalities are separate crates under `libos/`: `libos/linux/` (`prima-linux`: Linux front-end, C adapter, musl port and probes) and `libos/windows/` (`prima-windows`: PE model, WIN-M2 loader and probes).
 - `prima-initgen/` builds boot inputs, while `xtask/` provides build and validation commands.
@@ -86,7 +87,7 @@ The QEMU commands require QEMU and the configured Rust targets on the host.
 
 ## Coding Style & Naming Conventions
 
-Use `cargo fmt --all` and four-space Rust indentation. Follow Rust naming conventions: `snake_case` for modules and functions, `PascalCase` for types, and `SCREAMING_SNAKE_CASE` for constants. Keep `kernel/src` free of `unsafe`; place necessary privileged hardware operations in `prima-ostd/` and document their invariants. Treat `prima-abi/` as experimental rather than a stable external interface.
+Use `cargo fmt --all` and four-space Rust indentation. Follow Rust naming conventions: `snake_case` for modules and functions, `PascalCase` for types, and `SCREAMING_SNAKE_CASE` for constants. Keep `arch/x86_64/kernel/src` free of `unsafe`; place necessary privileged hardware operations in `arch/x86_64/ostd/` and document their invariants. Treat `prima-abi/` as experimental rather than a stable external interface.
 
 ## Testing Guidelines
 

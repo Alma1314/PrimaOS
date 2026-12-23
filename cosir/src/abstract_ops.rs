@@ -114,7 +114,7 @@ pub fn abstract_state(m: &MachineState) -> State {
             },
         );
         // §14 步骤 9 / §13.1：写入第一组 Audit 事件（`KernelActor`，bootstrap 无 Task 调用者）。
-        // 顺序与形态镜像真实内核（`kernel/src/bootstrap.rs`）：`Bootstrapped` → 两个
+        // 顺序与形态镜像真实内核（`arch/x86_64/kernel/src/bootstrap.rs`）：`Bootstrapped` → 两个
         // `ObjectCreated`（image Segment、init Namespace；`segment` 标志区分同 id 的两种对象）
         // → init Task 创建 → 三条初始根 Capability 的 `CapMinted`（W13 创建记录）。
         s.push_audit(Actor::Kernel, AuditKind::Bootstrapped);

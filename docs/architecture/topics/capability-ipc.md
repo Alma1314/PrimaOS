@@ -45,11 +45,11 @@ updated: 2026-12-21
 
 ## 源码定位
 
-- [handle.rs](../../../kernel/src/handle.rs)
-- [rights.rs](../../../kernel/src/rights.rs)
-- [bootstrap.rs](../../../kernel/src/bootstrap.rs)
-- [syscall.rs](../../../kernel/src/syscall.rs)
-- [sched.rs](../../../kernel/src/sched.rs)
+- [handle.rs](../../../arch/x86_64/kernel/src/handle.rs)
+- [rights.rs](../../../arch/x86_64/kernel/src/rights.rs)
+- [bootstrap.rs](../../../arch/x86_64/kernel/src/bootstrap.rs)
+- [syscall.rs](../../../arch/x86_64/kernel/src/syscall.rs)
+- [sched.rs](../../../arch/x86_64/kernel/src/sched.rs)
 - [capability.rs](../../../prima-runtime/src/capability.rs)
 - [ipc.rs](../../../prima-runtime/src/ipc.rs)
 - [task.rs](../../../prima-runtime/src/task.rs)
@@ -60,7 +60,7 @@ updated: 2026-12-21
 
 ## 测试与观察入口
 
-- [test_support.rs](../../../kernel/src/test_support.rs)
+- [test_support.rs](../../../arch/x86_64/kernel/src/test_support.rs)
 - [protocol.rs](../../../xtask/src/protocol.rs)
 
 测试命令与证据分类见[开发手册](../development.md)和[证据规则](../evidence.md)。路径指向模块内联测试或探针入口，不保证所有分支都已覆盖。

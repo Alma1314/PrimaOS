@@ -4,8 +4,8 @@
 //! 内核在 `deny(unsafe_code)` 下编到裸机 target，以及**源码级断言内核零 `unsafe`**（含测试代码）。
 //! `tcb` 子命令实现差距分析 **G3** 要求的可证伪度量：可信代码行占比，用于观察其增长趋势。
 //!
-//! 口径：**可信面（TCB）= `prima-ostd/src`**（唯一被允许写 `unsafe` 的 crate）；
-//! **对照面 = `kernel/src`**（机制层，零 `unsafe`）。二者即本项目全部 OS 实现代码
+//! 口径：**可信面（TCB）= `arch/x86_64/ostd/src`**（唯一被允许写 `unsafe` 的 crate）；
+//! **对照面 = x86_64 的 kernel、entry、probe 和 abi**（零 `unsafe`）
 //! （`cosir`/`cosir_state` 是可执行模型、`xtask` 是构建工具，都不进内核镜像，故不计入）。
 
 use std::{
@@ -14,8 +14,14 @@ use std::{
     process::Command,
 };
 
-const TRUSTED_DIR: &str = "prima-ostd/src";
-const MECHANISM_DIR: &str = "kernel/src";
+const TRUSTED_DIR: &str = "arch/x86_64/ostd/src";
+const MECHANISM_DIR: &str = "arch/x86_64/kernel/src";
+const SAFE_DIRS: [&str; 4] = [
+    MECHANISM_DIR,
+    "arch/x86_64/entry/src",
+    "arch/x86_64/probe/src",
+    "arch/x86_64/abi/src",
+];
 const KERNEL_TARGET: &str = "x86_64-unknown-none";
 
 /// `cargo xtask lint`：全部收口门禁。
@@ -46,7 +52,7 @@ pub fn lint_command(args: &[String]) -> Result<(), String> {
     println!("PASS kernel builds under deny(unsafe_code) for {KERNEL_TARGET}");
 
     // 源码级证明：内核 crate 里连测试代码都不出现 `unsafe` 标识符，也不出现 allow 豁免。
-    let scanned = scan_unsafe(&root.join(MECHANISM_DIR))?;
+    let scanned = scan_safe_sources(&root)?;
     if !scanned.hits.is_empty() {
         return Err(format!(
             "kernel crate must contain no `unsafe`: {} hit(s): {}",
@@ -61,7 +67,7 @@ pub fn lint_command(args: &[String]) -> Result<(), String> {
         ));
     }
     println!(
-        "PASS kernel {MECHANISM_DIR} has zero `unsafe` ({} files scanned)",
+        "PASS x86_64 kernel, entry, probe and ABI has zero `unsafe` ({} files scanned)",
         scanned.files
     );
     check_personality_boundary(&root)?;
@@ -136,20 +142,20 @@ fn personality_hits(source: &str, native_clone_adapter: bool) -> Vec<(usize, Str
 }
 
 fn check_personality_boundary(root: &Path) -> Result<(), String> {
-    for directory in [
-        MECHANISM_DIR,
+    for directory in SAFE_DIRS.into_iter().chain([
         "cosir/src",
         TRUSTED_DIR,
         "prima-runtime/src",
         "prima-abi/src",
-    ] {
+    ]) {
         let mut files = Vec::new();
         collect_rust_files(&root.join(directory), &mut files)?;
         files.sort();
         for file in files {
             let source = fs::read_to_string(&file)
                 .map_err(|error| format!("failed to read {}: {error}", file.display()))?;
-            let hits = personality_hits(&source, file == root.join("kernel/src/syscall.rs"));
+            let hits =
+                personality_hits(&source, file == root.join(MECHANISM_DIR).join("syscall.rs"));
             if !hits.is_empty() {
                 return Err(format!(
                     "S6-X3 personality policy in {}: {hits:?}",
@@ -195,13 +201,14 @@ pub fn tcb_command(args: &[String]) -> Result<(), String> {
     );
     if coupling.include_bytes != 0 {
         return Err(format!(
-            "EXO-1 regression: kernel/src contains {} `include_bytes!`",
+            "EXO-1 regression: x86_64 safe sources contain {} `include_bytes!`",
             coupling.include_bytes
         ));
     }
     if coupling.prima_user_dep {
         return Err(
-            "EXO-1 regression: kernel/Cargo.toml depends on `prima-user` artifact".to_owned(),
+            "EXO-1 regression: arch/x86_64/kernel/Cargo.toml depends on `prima-user` artifact"
+                .to_owned(),
         );
     }
     println!("PASS tcb metric");
@@ -218,8 +225,8 @@ struct KernelServiceCoupling {
 }
 
 fn kernel_service_coupling(root: &Path) -> Result<KernelServiceCoupling, String> {
-    let cargo = fs::read_to_string(root.join("kernel/Cargo.toml"))
-        .map_err(|error| format!("failed to read kernel/Cargo.toml: {error}"))?;
+    let cargo = fs::read_to_string(root.join("arch/x86_64/kernel/Cargo.toml"))
+        .map_err(|error| format!("failed to read arch/x86_64/kernel/Cargo.toml: {error}"))?;
     let mut coupling = KernelServiceCoupling {
         prima_user_dep: cargo.lines().any(|line| {
             let line = line.trim_start();
@@ -227,16 +234,9 @@ fn kernel_service_coupling(root: &Path) -> Result<KernelServiceCoupling, String>
         }),
         ..KernelServiceCoupling::default()
     };
-    let dir = root.join("kernel/src");
-    let entries =
-        fs::read_dir(&dir).map_err(|error| format!("failed to read {}: {error}", dir.display()))?;
-    for entry in entries {
-        let entry = entry.map_err(|error| format!("failed to walk {}: {error}", dir.display()))?;
-        if entry.path().extension().is_none_or(|ext| ext != "rs") {
-            continue;
-        }
-        let text = fs::read_to_string(entry.path())
-            .map_err(|error| format!("failed to read {}: {error}", entry.path().display()))?;
+    for file in safe_sources(root)? {
+        let text = fs::read_to_string(&file)
+            .map_err(|error| format!("failed to read {}: {error}", file.display()))?;
         for line in text.lines() {
             if line.contains("include_bytes!") {
                 coupling.include_bytes += 1;
@@ -274,7 +274,7 @@ impl TcbReport {
 
 fn tcb_report(root: &Path) -> Result<TcbReport, String> {
     let trusted = scan_unsafe(&root.join(TRUSTED_DIR))?;
-    let mechanism = scan_unsafe(&root.join(MECHANISM_DIR))?;
+    let mechanism = scan_safe_sources(root)?;
     Ok(TcbReport {
         trusted_lines: trusted.code_lines,
         mechanism_lines: mechanism.code_lines,
@@ -284,9 +284,25 @@ fn tcb_report(root: &Path) -> Result<TcbReport, String> {
 }
 
 /// 递归扫描目录下全部 `.rs`，统计代码行、`unsafe` 标识符与 allow 豁免。
+fn safe_sources(root: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut files = Vec::new();
+    for directory in SAFE_DIRS {
+        collect_rust_files(&root.join(directory), &mut files)?;
+    }
+    Ok(files)
+}
+
+fn scan_safe_sources(root: &Path) -> Result<Scan, String> {
+    scan_files(safe_sources(root)?)
+}
+
 fn scan_unsafe(directory: &Path) -> Result<Scan, String> {
     let mut files = Vec::new();
     collect_rust_files(directory, &mut files)?;
+    scan_files(files)
+}
+
+fn scan_files(mut files: Vec<PathBuf>) -> Result<Scan, String> {
     files.sort();
 
     let mut scan = Scan::default();
@@ -610,7 +626,7 @@ mod tests {
     #[test]
     fn scanned_repository_has_zero_unsafe_in_the_mechanism_layer() {
         let root = workspace_root().expect("workspace root");
-        let mechanism = scan_unsafe(&root.join(MECHANISM_DIR)).expect("scan kernel");
+        let mechanism = scan_safe_sources(&root).expect("scan kernel");
         assert!(
             mechanism.hits.is_empty(),
             "kernel must be unsafe-free, found {:?}",

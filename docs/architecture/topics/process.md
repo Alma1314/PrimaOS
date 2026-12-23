@@ -58,12 +58,12 @@ S6-M2 的[大映像帧契约](../../superpowers/specs/2026-10-31-stage6-exec-fra
 
 ## 源码定位
 
-- [bootstrap.rs](../../../kernel/src/bootstrap.rs)
-- [sched.rs](../../../kernel/src/sched.rs)
-- [syscall.rs](../../../kernel/src/syscall.rs)
-- [exec.rs](../../../kernel/src/exec.rs)
-- [signal.rs](../../../kernel/src/signal.rs)
-- [cow.rs](../../../kernel/src/cow.rs)
+- [bootstrap.rs](../../../arch/x86_64/kernel/src/bootstrap.rs)
+- [sched.rs](../../../arch/x86_64/kernel/src/sched.rs)
+- [syscall.rs](../../../arch/x86_64/kernel/src/syscall.rs)
+- [exec.rs](../../../arch/x86_64/kernel/src/exec.rs)
+- [signal.rs](../../../arch/x86_64/kernel/src/signal.rs)
+- [cow.rs](../../../arch/x86_64/kernel/src/cow.rs)
 - [prima_syscall.c](../../../libos/linux/c/prima_syscall.c)
 - [clone.s](../../../libos/linux/musl/patches/clone.s)
 

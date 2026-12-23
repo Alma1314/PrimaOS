@@ -51,7 +51,7 @@ pub(crate) struct CowObservation {
     pub(crate) order_ok: bool,
 }
 
-/// 与 `kernel/src/fault.rs::classify` 同一分类规则（仅本场景关心的分支）。
+/// 与 `arch/x86_64/kernel/src/fault.rs::classify` 同一分类规则（仅本场景关心的分支）。
 pub(crate) fn classify(err: u64) -> &'static str {
     if err & PF_P == 0 {
         "not_present"

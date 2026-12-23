@@ -313,7 +313,7 @@ pub struct StackLayout {
 /// exec 时提供的静态 `auxv` 条目（`AT_HWCAP`/`AT_RANDOM`/`AT_EXECFN` 之外的全部键）。
 ///
 /// 键号、键序与取值口径都来自 [`prima_abi::auxv`]（S6-M2 ⑤），本函数只填装载相关的值。
-/// 与[静态程序契约](../../docs/superpowers/specs/2026-10-26-static-program-contract-design.md)
+/// 与[静态程序契约](../../../../docs/superpowers/specs/2026-10-26-static-program-contract-design.md)
 /// 及 M12 冻结集合一致：`AT_PAGESZ`/`AT_PHDR`/`AT_PHENT`/`AT_PHNUM`/`AT_ENTRY`/
 /// `AT_BASE`/`AT_EXECFN`，另加取值恒定的身份与时钟项，使未修改的 libc 启动路径
 /// （`__init_libc` 一类的读取）不需要特例分支。

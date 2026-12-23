@@ -38,14 +38,14 @@ updated: 2026-10-28
 
 | 已具备（可复用） | 缺口 |
 |---|---|
-| `ET_EXEC/EM_X86_64/无 PT_INTERP` 的 ELF64 解析、`argc/argv/envp/auxv` 构造（[exec.rs](../../../kernel/src/exec.rs)，459 行，`MAX_EXEC_SEGMENTS=4`） | 段上限与 `PT_GNU_STACK`/`PT_GNU_RELRO` 处理；auxv 完整性（`AT_PHDR`/`AT_ENTRY`/`AT_RANDOM` 等） |
-| 任务帧保存/恢复、`iretq` 跳板、信号阻塞与 `RESTART` 重放（[syscall.rs](../../../kernel/src/syscall.rs) `prepare_signal_resume`） | **同步 syscall 转发**：`SYS_EXC_*` 只是异步通知；`SYS_UPCALL_CONTROL` 实为信号管道（sigaction/mask/pending/kill） |
-| 异常订阅/等待与用户态恢复帧（[exc.rs](../../../kernel/src/exc.rs)） | 请求-回复语义：参数内存授权、回复一次、超时/取消、LibOS 崩溃时请求者的确定性状态 |
+| `ET_EXEC/EM_X86_64/无 PT_INTERP` 的 ELF64 解析、`argc/argv/envp/auxv` 构造（[exec.rs](../../../arch/x86_64/kernel/src/exec.rs)，459 行，`MAX_EXEC_SEGMENTS=4`） | 段上限与 `PT_GNU_STACK`/`PT_GNU_RELRO` 处理；auxv 完整性（`AT_PHDR`/`AT_ENTRY`/`AT_RANDOM` 等） |
+| 任务帧保存/恢复、`iretq` 跳板、信号阻塞与 `RESTART` 重放（[syscall.rs](../../../arch/x86_64/kernel/src/syscall.rs) `prepare_signal_resume`） | **同步 syscall 转发**：`SYS_EXC_*` 只是异步通知；`SYS_UPCALL_CONTROL` 实为信号管道（sigaction/mask/pending/kill） |
+| 异常订阅/等待与用户态恢复帧（[exc.rs](../../../arch/x86_64/kernel/src/exc.rs)） | 请求-回复语义：参数内存授权、回复一次、超时/取消、LibOS 崩溃时请求者的确定性状态 |
 | musl 适配层（[prima_syscall.c](../../../libos/linux/c/prima_syscall.c)）把 Linux 号段映射到原生 syscall | 该适配层**编译期链接进程序**；未修改二进制不能链接它，必须改为**运行时 LibOS** |
 | Linux 参考差分脚手架（[linux.rs](../../../xtask/src/linux.rs)，pinned 6.8 内核 + busybox initramfs，目前仅 `cow-write-fault` tracepoint） | 逐 syscall 差分矩阵、白名单程序集、性能基线 |
 | TLS（`SYS_TASK_SET_FS_BASE`）、futex 式（`SYS_WAIT_WORD`）、fork/clone/线程基础 | Linux 细节：`CLONE_*` flags、`set_tid_address`、`sigaltstack`/`siginfo`、`wait4`/rusage |
 | persona 声明在用户态 `.note.prima.abi`（内核不认识 OS） | 决策：Linux LibOS 是**常驻服务**还是**每程序加载器** |
-| 单核全局状态（[bootstrap.rs](../../../kernel/src/bootstrap.rs) 单个 `BOOTSTRAP_STATE`）与按 task 索引的全局调度数组 | SMP 所需的 per-CPU 状态、IPI、TLB shootdown、AP 启动 |
+| 单核全局状态（[bootstrap.rs](../../../arch/x86_64/kernel/src/bootstrap.rs) 单个 `BOOTSTRAP_STATE`）与按 task 索引的全局调度数组 | SMP 所需的 per-CPU 状态、IPI、TLB shootdown、AP 启动 |
 
 **关键判断**：阶段 6 的难点不在 ELF 解析，而在"未修改二进制"与"内核零 Linux 语义"（S6-X3）
 两条约束的交点——内核必须把 `syscall` 指令变成 OS 中立的请求投递给用户态 LibOS，

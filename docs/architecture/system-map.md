@@ -35,9 +35,10 @@ flowchart TD
 | 模块 | 职责 | 先读源码 | 修改时关注 |
 |---|---|---|---|
 | cosir | 宿主可执行模型、抽象投影与细化设计实验 | [lib.rs](../../cosir/src/lib.rs)、[state.rs](../../cosir/src/state.rs)、[abstract_ops.rs](../../cosir/src/abstract_ops.rs) | 模型覆盖范围不等于完整内核 |
-| kernel | 对象、授权、调度、syscall 与页表机制编排 | [main.rs](../../kernel/src/main.rs)、[bootstrap.rs](../../kernel/src/bootstrap.rs)、[syscall.rs](../../kernel/src/syscall.rs) | `kernel/src` 零 unsafe；容量与失败原子性 |
+| prima-x86_64-abi | x86_64 异常返回与系统调用帧布局 | [lib.rs](../../arch/x86_64/abi/src/lib.rs) | 仅定义机器布局，特权操作留在 OSTD |
+| kernel | 对象、授权、调度、syscall 与页表机制编排 | [main.rs](../../arch/x86_64/entry/src/main.rs)、[bootstrap.rs](../../arch/x86_64/kernel/src/bootstrap.rs)、[syscall.rs](../../arch/x86_64/kernel/src/syscall.rs) | `arch/x86_64/kernel/src` 零 unsafe；容量与失败原子性 |
 | arch/aarch64 | 7-H 有界 AArch64 单核机制验证后端：ABI、唯一硬件 `unsafe` 的 ostd、零 `unsafe` 机制库、入口对象与 EL0 探针 | [abi](../../arch/aarch64/abi/src/lib.rs)、[ostd](../../arch/aarch64/ostd/src/boot.rs)、[kernel](../../arch/aarch64/kernel/src/kernel.rs)、[entry](../../arch/aarch64/entry/src/main.rs)、[probe](../../arch/aarch64/probe/src/main.rs) | 独立 workspace/目标；仅 QEMU virt 1 vCPU 四类机制，无完整应用/SMP/设备/融合域 |
-| prima-ostd | 唯一允许必要 privileged unsafe 的硬件框架 | [entry.rs](../../prima-ostd/src/entry.rs)、[arch.rs](../../prima-ostd/src/arch.rs)、[mm.rs](../../prima-ostd/src/mm.rs)、[sync.rs](../../prima-ostd/src/sync.rs)、[IRQ 锁](../../prima-ostd/src/sync/lock.rs)、[align.rs](../../prima-ostd/src/align.rs) | 每个硬件操作的安全不变量 |
+| prima-ostd | 唯一允许必要 privileged unsafe 的硬件框架 | [entry.rs](../../arch/x86_64/ostd/src/entry.rs)、[arch.rs](../../arch/x86_64/ostd/src/arch.rs)、[mm.rs](../../arch/x86_64/ostd/src/mm.rs)、[sync.rs](../../arch/x86_64/ostd/src/sync.rs)、[IRQ 锁](../../arch/x86_64/ostd/src/sync/lock.rs)、[align.rs](../../arch/x86_64/ostd/src/align.rs) | 每个硬件操作的安全不变量 |
 | prima-abi | 原生号段、boot manifest、boot info、trace 布局 | [lib.rs](../../prima-abi/src/lib.rs) | 实验性 ABI，号段只追加、不复用空洞 |
 | prima-runtime | 原生 safe API、传输抽象、服务协议、批量执行与 VFS 辅助 | [lib.rs](../../prima-runtime/src/lib.rs)、[transport.rs](../../prima-runtime/src/transport.rs)、[protocol.rs](../../prima-runtime/src/protocol.rs)、[bulk_exec.rs](../../prima-runtime/src/bulk_exec.rs) | 包装检查不替代内核授权 |
 | prima-user | 原生 ring3 服务、驱动与应用（含管理器代理会话表）；不承载 personality 语义 | [servicemgr.rs](../../prima-user/src/servicemgr.rs)、[service.rs](../../prima-user/src/service.rs)、[proxy.rs](../../prima-user/src/proxy.rs) | 按 Task 授权、协议与探针边界 |

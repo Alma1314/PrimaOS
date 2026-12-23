@@ -638,6 +638,9 @@ dependencies = [
 [[package]]
 name = "prima-ostd"
 version = "0.1.0"
+dependencies = [
+ "prima-x86_64-abi",
+]
 
 [[package]]
 name = "prima-redoxfs"
@@ -682,6 +685,10 @@ dependencies = [
  "prima-ostd",
  "prima-runtime",
 ]
+
+[[package]]
+name = "prima-x86_64-abi"
+version = "0.1.0"
 
 [[package]]
 name = "proc-macro2"

@@ -14,4 +14,4 @@ winpe-probe = ["dep:prima-runtime", "dep:prima-ostd"]
 
 [dependencies]
 prima-runtime = { path = "../../prima-runtime", optional = true }
-prima-ostd = { path = "../../prima-ostd", optional = true }
+prima-ostd = { path = "../../arch/x86_64/ostd", optional = true }

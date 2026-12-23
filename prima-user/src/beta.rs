@@ -4,7 +4,7 @@
 //! 由本映像创建的任务。两者共用 `prima-runtime::protocol` 的协商助手，但 `_start` 与内嵌的
 //! [`BINARY_MARKER`] 相异——内核见证据此区分「不同程序」，而非同一映像的两次实例。
 //!
-//! 服务端协议与内核 broker 约定见 `kernel/src/user.rs`（偏移/标记同款常量）。
+//! 服务端协议与内核 broker 约定见 `arch/x86_64/kernel/src/user.rs`（偏移/标记同款常量）。
 
 #![cfg_attr(target_os = "none", no_std)]
 #![no_main]

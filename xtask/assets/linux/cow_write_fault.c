@@ -1,7 +1,7 @@
 /*
  * 切片 P：Linux 侧的 `cow-write-fault` 场景契约实现。
  *
- * 契约（与 Prima 侧 `kernel/src/user.rs` 的 ring3 用户任务同构）：
+ * 契约（与 Prima 侧 `arch/x86_64/kernel/src/user.rs` 的 ring3 用户任务同构）：
  *   1. 一个 present、可写、用户可访问的页，初值 pattern(i) = 0xC0FFEE00_0000_0000 | i；
  *   2. fork 后父子两侧 PTE 被置为只读，但 VMA 仍可写；
  *   3. 子进程写 8 字节 VAL → COW 写保护故障（P|W|US → error_code=0x7）；

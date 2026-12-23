@@ -4,7 +4,7 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-12-21
+updated: 2026-12-22
 ---
 
 # Prima OS
@@ -29,20 +29,41 @@ PrimaOS 是用 Rust 实现的研究型操作系统。它探索一个问题：能
 
 ## 仓库结构
 
+架构相关的内核与特权硬件代码按平台放在 [`arch/x86_64/`](arch/x86_64/) 和 [`arch/aarch64/`](arch/aarch64/) 下。两者按 `abi/`、`entry/`、`kernel/`、`ostd/`、`probe/` 分工。x86_64 参与根工作区构建，AArch64 独立构建。
+
+### 主工作区
+
+根目录的 [Cargo.toml](Cargo.toml) 默认选择 `xtask`。使用 `cargo test --workspace` 可测试下表中的全部成员。
+
+| 分组 | 路径 | 职责 |
+|---|---|---|
+| 机制模型与内核 | [`cosir/`](cosir/) | 平台无关状态机、机器投影与细化设计实验 |
+| 机制模型与内核 | [`arch/x86_64/abi/`](arch/x86_64/abi/) | x86_64 异常返回帧、系统调用帧布局与编解码 |
+| 机制模型与内核 | [`arch/x86_64/kernel/`](arch/x86_64/kernel/) | 对象能力与 x86_64 机制编排，源码零 unsafe |
+| 机制模型与内核 | [`arch/x86_64/ostd/`](arch/x86_64/ostd/) | 特权硬件框架与必要 unsafe 的受控边界 |
+| 原生接口与用户态 | [`prima-abi/`](prima-abi/) | 实验性原生 syscall、boot/trace 共享布局 |
+| 原生接口与用户态 | [`prima-runtime/`](prima-runtime/) | 原生用户态 API、传输抽象、服务协议 |
+| 原生接口与用户态 | [`prima-user/`](prima-user/) | 原生 ring3 服务、应用与驱动 |
+| 文件系统与 OS personality | [`fs/redoxfs/`](fs/redoxfs/) | RedoxFS v8 + Prima v1 文件系统后端（`prima-redoxfs`）与宿主镜像工具 |
+| 文件系统与 OS personality | [`libos/linux/`](libos/linux/)、[`libos/windows/`](libos/windows/) | Linux C/musl 适配与探针、Windows PE/ABI 模型与原型 |
+| 启动输入与构建工具 | [`prima-initgen/`](prima-initgen/) | init 可执行启动输入生成 |
+| 启动输入与构建工具 | [`xtask/`](xtask/) | 镜像构建、QEMU 验收、差分与门禁 |
+
+x86_64 的 [启动入口](arch/x86_64/entry/src/main.rs) 是 `kernel` 包的 `prima-kernel` 二进制目标。[内核探针与基准](arch/x86_64/probe/src/) 由同一个包按 feature 编译。AArch64 的入口和用户态探针各自独立编译。
+
+### 独立工作区与辅助目录
+
+[arch/aarch64/](arch/aarch64/Cargo.toml) 和 [tools/redoxfs-probe/](tools/redoxfs-probe/Cargo.toml) 各自维护 Cargo 清单和锁文件。根目录的 `cargo test --workspace` 不覆盖这两个工作区。
+
 | 路径 | 职责 |
 |---|---|
-| `cosir/` | 平台无关状态机、机器投影与细化设计实验 |
-| `kernel/` | 对象能力与 x86_64 机制编排，源码零 unsafe |
-| `prima-ostd/` | 特权硬件框架与必要 unsafe 的受控边界 |
-| `prima-abi/` | 实验性原生 syscall、boot/trace 共享布局 |
-| `prima-runtime/` | 原生用户态 API、传输抽象、服务协议 |
-| `prima-user/` | 原生 ring3 服务、应用与驱动 |
-| `fs/redoxfs/` | RedoxFS v8 + Prima v1 文件系统后端（`prima-redoxfs`）与宿主镜像工具 |
-| `libos/linux/`、`libos/windows/` | Linux C/musl 适配与探针、Windows PE/ABI 模型与原型 |
-| `prima-initgen/` | init 可执行启动输入生成 |
-| `xtask/` | 镜像构建、QEMU 验收、差分与门禁 |
-| `lean/` | [Lean 模型与映照契约](lean/README.md) |
-| `docs/`、`scripts/docs.py` | 文档、主题路由、离线索引与校验 |
+| [`arch/aarch64/`](arch/aarch64/) | AArch64 启动入口、内核、硬件支持、ABI 与探针 |
+| [`tools/redoxfs-probe/`](tools/redoxfs-probe/) | RedoxFS 迁移实验，与主工作区的文件系统后端分开验证 |
+| [`third-party/redoxfs/`](third-party/redoxfs/) | 仓库内的 RedoxFS 第三方源码 |
+| [`targets/`](targets/) | x86_64 原生与 POSIX 自定义 Rust 目标定义 |
+| [`scripts/`](scripts/) | CI、构建辅助、基准统计、证据打包与文档校验 |
+| [`lean/`](lean/README.md) | Lean 模型与映照契约 |
+| [`docs/`](docs/README.md) | 架构导航、规范、计划、证据报告与兼容台账 |
 
 ## 常用命令
 

@@ -12,14 +12,14 @@ updated: 2026-10-25
 上游：[Asterinas](https://github.com/asterinas/asterinas)，锁定提交
 `ceb65e3f850096d30283137845ac01ad51dfcdaf`。本轮读取本地 Git checkout，未抓取上游最新版本。
 版权归原贡献者，作者列表见上游对应版本 Git 历史；保留上游文件的 SPDX 标识。
-许可证全文见 [LICENSE-MPL](../../prima-ostd/LICENSE-MPL)（从该提交逐字复制）。本表只登记列出的移植文件，
+许可证全文见 [LICENSE-MPL](../../arch/x86_64/ostd/LICENSE-MPL)（从该提交逐字复制）。本表只登记列出的移植文件，
 不改变其他 PrimaOS 文件的许可归属。 全仓库的许可分布（GPL-3.0-only 与这三个 MPL-2.0 文件的组合依据）见
 [许可证](licensing.md)。
 
 | PrimaOS 文件 | 上游源文件（均为 MPL-2.0） | 修改 |
 |---|---|---|
-| [align.rs](../../prima-ostd/src/align.rs) | `ostd/libs/align_ext/src/lib.rs` | 从 crate 改为模块；修复 rustdoc 路径；增加 checked_align_up；保留原 align_up/down 与两项测试；补充边界测试 |
-| [sync/lock.rs](../../prima-ostd/src/sync/lock.rs) | `ostd/src/sync/spin.rs`、`ostd/src/irq/guard.rs`、`ostd/src/arch/x86/irq/ops.rs` | 提取原子加锁/释放与 IRQ guard；去除调度/抢占/CPU-local 依赖；保留 Acquire/Release、先屏蔽 IRQ 后取锁、先释放锁后恢复 IF；使用本地 asm 与 host IF 模型 |
+| [align.rs](../../arch/x86_64/ostd/src/align.rs) | `ostd/libs/align_ext/src/lib.rs` | 从 crate 改为模块；修复 rustdoc 路径；增加 checked_align_up；保留原 align_up/down 与两项测试；补充边界测试 |
+| [sync/lock.rs](../../arch/x86_64/ostd/src/sync/lock.rs) | `ostd/src/sync/spin.rs`、`ostd/src/irq/guard.rs`、`ostd/src/arch/x86/irq/ops.rs` | 提取原子加锁/释放与 IRQ guard；去除调度/抢占/CPU-local 依赖；保留 Acquire/Release、先屏蔽 IRQ 后取锁、先释放锁后恢复 IF；使用本地 asm 与 host IF 模型 |
 
 原理、取舍与后续候选见[移植契约](../superpowers/specs/2026-10-24-asterinas-reuse-design.md)。
 
@@ -36,7 +36,7 @@ updated: 2026-10-25
 
 ## POD 与借用访问设计参考（后继）
 
-本轮 [pod.rs](../../prima-ostd/src/pod.rs) 参考 ostd-pod 的类型边界重新实现，保留 MPL-2.0 标识；
+本轮 [pod.rs](../../arch/x86_64/ostd/src/pod.rs) 参考 ostd-pod 的类型边界重新实现，保留 MPL-2.0 标识；
 不是复制上游 zerocopy trait 栈/derive 宏，也不具有上游自动布局检查。
 恢复缓冲采用 VmReader/VmWriter 对已借用内核切片的生命周期原则，直接使用本地 Rust slices，
 不复制用户缺页恢复、copy 汇编或读写器类。Tss 是 PrimaOS 原类型的层次迁移。

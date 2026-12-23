@@ -78,12 +78,12 @@ updated: 2026-10-27
 
 ### 1. 架构边界可执行，而不是文档承诺
 
-内核在 crate 级 `#![deny(unsafe_code)]`（[kernel/src/lib.rs](../../../kernel/src/lib.rs)），
+内核在 crate 级 `#![deny(unsafe_code)]`（[kernel/src/lib.rs](../../../arch/x86_64/kernel/src/lib.rs)），
 `lint` 又做源码级扫描并禁止 `#[allow(unsafe_code)]`（[xtask/src/lint.rs](../../../xtask/src/lint.rs)），
 两层叠加后"内核零 `unsafe`"由编译器与门禁共同保证，而不是靠评审记忆。TCB 实测 6.42%
 （2072 / 32295 行），78 个 `unsafe` token 全部位于 `prima-ostd`；内核依赖只有
 `bootloader_api`、`prima-abi`、`prima-ostd`。TCB 内部按上游 revision 溯源、逐条 SAFETY，
-[prima-ostd/src/pod.rs](../../../prima-ostd/src/pod.rs) 还用 4 条 `compile_fail` doctest
+[prima-ostd/src/pod.rs](../../../arch/x86_64/ostd/src/pod.rs) 还用 4 条 `compile_fail` doctest
 把"带 padding 的类型不得跨字节边界"钉成可执行反例。
 
 ### 2. 证据分层与自我否定
@@ -152,7 +152,7 @@ generation 不复用、stale handle、槽位退役、权限未知位等高风险
 
 ### P1 · `bootstrap.rs` 是 1.2 万行上帝模块
 
-[kernel/src/bootstrap.rs](../../../kernel/src/bootstrap.rs) 共 17,072 行（生产约 12,177 行，
+[kernel/src/bootstrap.rs](../../../arch/x86_64/kernel/src/bootstrap.rs) 共 17,072 行（生产约 12,177 行，
 占内核生产代码近半），含 30 余张表（Task/Capability/Process/WaitObject/Namespace/Timer/
 Device/Audit…）、39 个 `impl`、325 个 `pub fn`。架构上把内核状态集中在一处是自洽的，
 但单文件规模已超出常规评审与 diff 工具的舒适区，也放大了局部改动的回归半径。建议按
@@ -162,13 +162,13 @@ Device/Audit…）、39 个 `impl`、325 个 `pub fn`。架构上把内核状态
 
 内核生产代码有 92 处 `expect`、3 处 `panic!`，在 `no_std` + `panic=abort` 下等于停机。
 多数位于不可达或启动期一次性路径，可以接受；但如
-[kernel/src/idt.rs](../../../kernel/src/idt.rs) 中异常/缺页处理路径上的容量 `expect`，
+[kernel/src/idt.rs](../../../arch/x86_64/kernel/src/idt.rs) 中异常/缺页处理路径上的容量 `expect`，
 会把"审计容量耗尽"变成静默死机。建议对故障路径做一次 `expect` 清单审计，能返回错误码
 的改为确定性失败。
 
 ### P2 · 文档漂移：最主要的分派文件仍写"单任务"
 
-[kernel/src/syscall.rs:18](../../../kernel/src/syscall.rs) 的模块注释仍声明
+[kernel/src/syscall.rs:18](../../../arch/x86_64/kernel/src/syscall.rs) 的模块注释仍声明
 "单核、非抢占、单任务"，而同一文件已承载 71 个 syscall，含 `SYS_TASK_CREATE`、
 `SYS_FORK`、`SYS_THREAD_CREATE` 等。`docs.py` 的一致性检查只覆盖 `docs/`，不覆盖
 代码内 doc comment，因此这类漂移不会被门禁发现。

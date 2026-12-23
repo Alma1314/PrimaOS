@@ -48,19 +48,20 @@ OSTD 后继补强：[Asterinas 移植契约](../../superpowers/specs/2026-10-24-
 
 ## 源码定位
 
-- [main.rs](../../../kernel/src/main.rs)
-- [bootstrap.rs](../../../kernel/src/bootstrap.rs)
-- [gdt.rs](../../../kernel/src/gdt.rs)
-- [idt.rs](../../../kernel/src/idt.rs)
-- [arch.rs](../../../prima-ostd/src/arch.rs)
-- [entry.rs](../../../prima-ostd/src/entry.rs)
+- [main.rs](../../../arch/x86_64/entry/src/main.rs)
+- [bootstrap.rs](../../../arch/x86_64/kernel/src/bootstrap.rs)
+- [gdt.rs](../../../arch/x86_64/kernel/src/gdt.rs)
+- [idt.rs](../../../arch/x86_64/kernel/src/idt.rs)
+- [arch.rs](../../../arch/x86_64/ostd/src/arch.rs)
+- [x86_64 帧布局](../../../arch/x86_64/abi/src/lib.rs)
+- [entry.rs](../../../arch/x86_64/ostd/src/entry.rs)
 - [lib.rs](../../../prima-initgen/src/lib.rs)
 - [lib.rs](../../../prima-abi/src/lib.rs)
 - [image.rs](../../../xtask/src/image.rs)
 
-- [align.rs](../../../prima-ostd/src/align.rs)
-- [sync.rs](../../../prima-ostd/src/sync.rs)
-- [lock.rs](../../../prima-ostd/src/sync/lock.rs)
+- [align.rs](../../../arch/x86_64/ostd/src/align.rs)
+- [sync.rs](../../../arch/x86_64/ostd/src/sync.rs)
+- [lock.rs](../../../arch/x86_64/ostd/src/sync/lock.rs)
 
 ## 测试与观察入口
 
@@ -72,13 +73,13 @@ OSTD 后继补强：[Asterinas 移植契约](../../superpowers/specs/2026-10-24-
 
 ## 限制与修改注意
 
-kernel/src 必须零 unsafe，必要特权操作放在 prima-ostd 并说明不变量。Authority 退出条件已接受的 image/vspace 细化分叉不等于完整§14 细化证明。BIOS 验收不能外推为 UEFI 执行已验收。
+arch/x86_64/kernel/src 必须零 unsafe，必要特权操作放在 prima-ostd 并说明不变量。Authority 退出条件已接受的 image/vspace 细化分叉不等于完整§14 细化证明。BIOS 验收不能外推为 UEFI 执行已验收。
 
 ## POD 与借用缓冲后继
 
 [Asterinas POD/恢复帧契约](../../superpowers/specs/2026-10-24-asterinas-pod-buffer-design.md)和
 [本轮证据](../../superpowers/reports/2026-10-24-asterinas-pod-buffer-report.md)覆盖
-[pod.rs](../../../prima-ostd/src/pod.rs) 的类型审计、TSS 布局及恢复缓冲的 checked slice / 临界区。
+[pod.rs](../../../arch/x86_64/ostd/src/pod.rs) 的类型审计、TSS 布局及恢复缓冲的 checked slice / 临界区。
 仍不提供完整用户内存权限验证或 fault-safe 拷贝；原始 VA 接口的契约边界保留。
 
 ## 启动信息的一次发布（OSTD 后继）
@@ -88,7 +89,7 @@ kernel/src 必须零 unsafe，必要特权操作放在 prima-ostd 并说明不�
 IRQ-safe 初始化和析构，以及 user::KernelRootInfo 的根/镜像描述整体发布。
 get 无等待；set 争用返回原值；递归初始化仍禁止。self_root_ready.published_once 来自重复构建与帧计数不变见证。
 检索：Once、get_or_try_init、KernelRootInfo、published_once；实现见
-[sync.rs](../../../prima-ostd/src/sync.rs)、[user.rs](../../../kernel/src/user.rs)、
+[sync.rs](../../../arch/x86_64/ostd/src/sync.rs)、[user.rs](../../../arch/x86_64/kernel/src/user.rs)、
 [trace 校验](../../../xtask/src/protocol.rs)。该机制未替换所有 boot 标志或证明 SMP。
 
 ## 阶段7工程底座后继
@@ -109,8 +110,8 @@ get 无等待；set 争用返回原值；递归初始化仍禁止。self_root_re
 与其 §5.1 活动 root 限制、§5.3 传输探针边界，再读
 [AP 启动失败链](../../superpowers/reports/2026-11-27-p5-2-ap-bringup.md)和
 [P5-4-1 定向 IPI 报告](../../superpowers/reports/2026-11-28-p5-4-1-directed-ipi.md)。
-实现入口为 [smp.rs](../../../kernel/src/smp.rs)、[ipi_probe.rs](../../../kernel/src/ipi_probe.rs)
-与 [IRQ 分派](../../../kernel/src/irq.rs)；验收命令为
+实现入口为 [smp.rs](../../../arch/x86_64/kernel/src/smp.rs)、[ipi_probe.rs](../../../arch/x86_64/probe/src/ipi_probe.rs)
+与 [IRQ 分派](../../../arch/x86_64/kernel/src/irq.rs)；验收命令为
 `cargo run -p xtask --features ipi-probe -- test-ipi`。该命令只证明 CPL0 的定向往返与
 有界缺确认处理，不证明 TLB shootdown、帧回收或运行期跨核唤醒。
 

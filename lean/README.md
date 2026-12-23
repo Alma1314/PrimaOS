@@ -104,7 +104,7 @@ elan run leanprover/lean4:v4.35.0 lake build
 | `State.booted : Bool` | `state::State.booted : bool` | POSIR bootstrap 标志 |
 | `State.caps : Nat → Option Capability` | `state::State.capabilities : HashMap<CapId, Capability>` | 能力表：cap 部分函数 ↔ HashMap。空态两侧一致；**booted 态两侧亦一致**——均铸 §14 三条无父根 Capability（CapId 1/2/3） |
 | `Capability.owner/obj/rights/active` | `state::Capability.owner/object/rights/active` | 字段形态对应（`rights` 两侧均为 32 位位掩码，位值一致） |
-| `Capability.parent : Option Nat` | `state::Capability.parent : Option<CapId>` | §4.2 派生树的父 CapId（`none` = 铸造根），seL4 CDT 对应物。内核（`CapRecord.parent`，`kernel/src/bootstrap.rs` 的 `CapabilityRecord`、`derive_capability`/`CapabilityDerived`）、Lean、cosir（**2026-10-13 补入**）**三方一致**；cosir 侧由 `abstract_ops::well_formed`/`derive_capability` 表达，`lean_backtrace::cdt_parity_lean` 对拍 |
+| `Capability.parent : Option Nat` | `state::Capability.parent : Option<CapId>` | §4.2 派生树的父 CapId（`none` = 铸造根），seL4 CDT 对应物。内核（`CapRecord.parent`，`arch/x86_64/kernel/src/bootstrap.rs` 的 `CapabilityRecord`、`derive_capability`/`CapabilityDerived`）、Lean、cosir（**2026-10-13 补入**）**三方一致**；cosir 侧由 `abstract_ops::well_formed`/`derive_capability` 表达，`lean_backtrace::cdt_parity_lean` 对拍 |
 | `Object.segment/task/excSource/namespace` | `state::CapObject::Segment/Task/ExceptionSource/Namespace` | 对象引用和类型（名称差异） |
 | `initTaskId = 1` | `abstract_ops::init_task_id() = 1` | init Task 恒定量 ID |
 | （**不建模**，Lean `State` 无 `tasks` 字段） | `state::Task.root_ns_cap : CapId` | §5.2/§14 步骤 7 结构性根 Namespace Capability（W5）；Lean 侧只以三条根 Cap 的 `owner/obj` 隐含表示归属，**无该字段**（cosir-only） |
@@ -140,7 +140,7 @@ elan run leanprover/lean4:v4.35.0 lake build
 - ~~`cow_refine`：COW 组合序列（H1 承载体，见 cosir `cow_refine.rs`）~~ **最小模型已纳入（2026-11-25，见文末）**：capability 授权、异常源/订阅、SRET 恢复帧、`exc_resume` 校验与 TLB 失效被抽象成前置或省略；细化层三个宿主的“后续切片”清单至此全部有最小参考模型。
 - **§14 步骤 4/7（image vspace 与结构性根）**：§20.3「init 能力集恰好等于 §14 初始 Authority」的**能力部分已兑现**（三条根 Capability 两侧一致）；**cosir 侧已投影** §14 步骤 4 的 image 逐页 `vspace`（由 `MachineState.image_frames`/`image_virtual_base` 生成 `PageMapping{backing}`）与步骤 7 的结构性根（`Task.root_ns_cap = 2`），并由 `bootstrap_parity_lean` 钉住。**Lean 侧未建模**这两项（`State` 无 `tasks` 字段、无 MachineState）；该分歧已在映照契约表如实标注（cosir-only）。
 - **`raise_exception` 的 Audit（§12.5/§13.1）**：**cosir 侧已补齐**（2026-10-12）——`AuditEvent` 新增 `ExceptionRaised`（§12.5 动作 1）与 `TaskStateChanged`（§13.1），`ops::raise_exception` 按 §12.5 顺序追加；同日续片（`ISSUE-EXC-008`）再把 `AuditEvent` 重构为 §13.1 **信封 `{id, at, actor, kind}`** 并补 `State.now`/`next_event` 与 §6.1 `Actor`。**Lean 侧不建模 `audit`**（`State` 无该字段/无时间），故无对拍项、此分歧为 cosir-only。原bootstrap探针的now初值仍为0；2026-10-26 authority事件组合新增advance_time/Timer，本轮host回归已通过，Lean仍无时间/audit。
-- **§14 步骤 9 的 bootstrap 初始 Audit（`ISSUE-EXC-009`，2026-10-13）**：**cosir 侧已补齐**——`abstract_ops::abstract_state(booted)` 写入第一组 Audit：`Bootstrapped` → 两个 `ObjectCreated`（image Segment、init Namespace，`segment` 标志区分同 id 对象）→ init Task 的**创建**事件。顺序与形态镜像真实内核（`kernel/src/bootstrap.rs`）；init Task 用 §13.1 的 `TaskCreated`（**创建非迁移**，故不误用 `TaskStateChanged`）。三条根 Capability **不发 `CapMinted`**（§13.1 该事件用于运行时铸造路径，内核亦不发）。**Lean 侧不建模 `audit`**，故 cosir-only、无对拍项。
+- **§14 步骤 9 的 bootstrap 初始 Audit（`ISSUE-EXC-009`，2026-10-13）**：**cosir 侧已补齐**——`abstract_ops::abstract_state(booted)` 写入第一组 Audit：`Bootstrapped` → 两个 `ObjectCreated`（image Segment、init Namespace，`segment` 标志区分同 id 对象）→ init Task 的**创建**事件。顺序与形态镜像真实内核（`arch/x86_64/kernel/src/bootstrap.rs`）；init Task 用 §13.1 的 `TaskCreated`（**创建非迁移**，故不误用 `TaskStateChanged`）。三条根 Capability **不发 `CapMinted`**（§13.1 该事件用于运行时铸造路径，内核亦不发）。**Lean 侧不建模 `audit`**，故 cosir-only、无对拍项。
 - ~~**能力派生树（CDT）在 cosir 侧未建模（Lean-ahead 分歧）**~~ **已闭合（2026-10-13，SPEC-099）**：cosir `state::Capability` 已补 `parent : Option<CapId>`，新增 `abstract_ops::well_formed`/`derive_capability`，`lean_backtrace::cdt_parity_lean` 对拍 Lean 的 CDT 定理（关 `ISSUE-FORMAL-001`）。**Lean 仍不覆盖**：审计事件载荷完整性（W13 日志核心见 `Formal.Audit` 节，查询与 `WellFormed` 下父链完备性见 `Formal.AuditQuery` 节）、W4 的列表级重复/路径唯一与对象生命周期；§12.4/W15 订阅生命周期见 `Formal.Subscription` 节，§4.6 位置迁移与 W3 表示层唯一见 2026-11-25 `Formal.Move` 节，W4 双向一致见 `Formal.Container` 节，§4.5 单位置 drop 见 `Formal.Drop` 节，§4.7 撤销的 Bootstrap 子集见 `Formal.Revoke` 节（规范第一版仍不提供 `cap_revoke`）。
   cosir 新增本地 Task/消息/Namespace Bound 的位置、drop 与溯源状态面，见[工作契约](../docs/superpowers/specs/2026-10-25-capability-location-model-design.md)与[分层验证记录](../docs/superpowers/reports/2026-10-25-stage0-5-gap-followup.md)。
   原 `Capability.owner` 仅映照创建时拥有者，移动不改它；当前授权改查 `State.locations`。
@@ -209,12 +209,12 @@ elan run leanprover/lean4:v4.35.0 lake env lean Checks/KernelHandleTable.lean
 ```
 
 此文件审计全部 10 条一般定理的公理依赖；本次仅有 Lean 标准 `propext`/`Quot.sound`，无 `sorryAx` 或 native 求值依赖。
-Rust 的 `kernel/src/handle_table_tests.rs` 遍历三槽、深度六的实际分配/固定保留/释放序列，注入末两代与退休状态，并检查不串槽、旧句柄不复活和失败无修改。它是有限 host 见证，不是自动抽取/双向差分或 Rust 源码 refinement proof；Lean 本身的序列长度不受六步限制。
+Rust 的 `arch/x86_64/kernel/src/handle_table_tests.rs` 遍历三槽、深度六的实际分配/固定保留/释放序列，注入末两代与退休状态，并检查不串槽、旧句柄不复活和失败无修改。它是有限 host 见证，不是自动抽取/双向差分或 Rust 源码 refinement proof；Lean 本身的序列长度不受六步限制。
 
 
 ## 2026-10-31 Rust 源码细化：构造与 generation 核心
 
-[契约](../docs/superpowers/specs/2026-10-31-rust-handle-refinement-design.md)与[实测报告](../docs/superpowers/reports/2026-10-31-rust-handle-source-refinement.md)建立第一条自动源码链。`refinement/source.rs` 直接引用生产 `kernel/src/handle.rs`；Charon 从 Rust MIR 提取 LLBC，Aeneas 生成 `refinement/Refinement/Generated/{Types,Funs}.lean`，再由 `refinement/Refinement/Handle.lean` 证明与既有模型的关系。
+[契约](../docs/superpowers/specs/2026-10-31-rust-handle-refinement-design.md)与[实测报告](../docs/superpowers/reports/2026-10-31-rust-handle-source-refinement.md)建立第一条自动源码链。`refinement/source.rs` 直接引用生产 `arch/x86_64/kernel/src/handle.rs`；Charon 从 Rust MIR 提取 LLBC，Aeneas 生成 `refinement/Refinement/Generated/{Types,Funs}.lean`，再由 `refinement/Refinement/Handle.lean` 证明与既有模型的关系。
 
 | 源码/提取物 | 映照与证明范围 |
 |---|---|
@@ -752,7 +752,7 @@ elan run leanprover/lean4:v4.35.0 lake env lean Checks/Quota.lean
 无 `Classical.choice`、`sorryAx` 或 native 求值。`#eval` 覆盖合法准入/释放/转移、
 域上限拒绝、全局上限拒绝、同域拒绝、转移超额与越界索引。
 
-生产常量锚（`kernel/src/bootstrap.rs`、`kernel/src/frames.rs`，由 host 测试
+生产常量锚（`arch/x86_64/kernel/src/bootstrap.rs`、`arch/x86_64/kernel/src/frames.rs`，由 host 测试
 `bootstrap::quota_mapping_tests::quota_limits_match_formal_mapping` 钉住）：
 Task/空间 8、Capability/空间 64、映射页/空间 1536、段帧/空间 1536、IPC 队列/空间 16、
 IPC 全局 32、页表帧/空间 128/全局 256、表根 64、审计全局 16384/内核保留 1024/
@@ -2326,7 +2326,7 @@ elan run leanprover/lean4:v4.35.0 lake env lean Formal/CpuQuota.lean
 elan run leanprover/lean4:v4.35.0 lake env lean Checks/CpuQuota.lean
 ```
 
-映照边界：生产 `kernel/src/quota.rs` 的静态账本、TSC→ns 换算、`task_domain`
+映照边界：生产 `arch/x86_64/kernel/src/quota.rs` 的静态账本、TSC→ns 换算、`task_domain`
 归属、周期 epoch 补给和调度器过滤实现同一状态机，但本模型未做逐步细化/并发
 交错；`Formal.CpuQuota` 只表达两个用户域的预算与选择，不含内核域豁免、动态域表
 与多核并发 tick。磁盘空间/块请求/网络带宽由 `Quota`/`QuotaPool` 的通用计数形状

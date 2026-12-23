@@ -57,12 +57,12 @@ S6-M2 的[大映像帧契约](../../superpowers/specs/2026-10-31-stage6-exec-fra
 
 ## 源码定位
 
-- [frames.rs](../../../kernel/src/frames.rs)
-- [tlb.rs](../../../kernel/src/tlb.rs)
-- [mem.rs](../../../kernel/src/mem.rs)
-- [vspace.rs](../../../kernel/src/vspace.rs)
-- [cow.rs](../../../kernel/src/cow.rs)
-- [mm.rs](../../../prima-ostd/src/mm.rs)
+- [frames.rs](../../../arch/x86_64/kernel/src/frames.rs)
+- [tlb.rs](../../../arch/x86_64/kernel/src/tlb.rs)
+- [mem.rs](../../../arch/x86_64/kernel/src/mem.rs)
+- [vspace.rs](../../../arch/x86_64/kernel/src/vspace.rs)
+- [cow.rs](../../../arch/x86_64/kernel/src/cow.rs)
+- [mm.rs](../../../arch/x86_64/ostd/src/mm.rs)
 - [memseg_refine.rs](../../../cosir/src/memseg_refine.rs)
 - [pagewalk.rs](../../../cosir/src/pagewalk.rs)
 - [tlb_refine.rs](../../../cosir/src/tlb_refine.rs)
@@ -72,9 +72,9 @@ S6-M2 的[大映像帧契约](../../superpowers/specs/2026-10-31-stage6-exec-fra
 - [cow_refine.rs](../../../cosir/src/cow_refine.rs)
 - [prima_syscall.c](../../../libos/linux/c/prima_syscall.c)
 
-- [align.rs](../../../prima-ostd/src/align.rs)
-- [sync.rs](../../../prima-ostd/src/sync.rs)
-- [lock.rs](../../../prima-ostd/src/sync/lock.rs)
+- [align.rs](../../../arch/x86_64/ostd/src/align.rs)
+- [sync.rs](../../../arch/x86_64/ostd/src/sync.rs)
+- [lock.rs](../../../arch/x86_64/ostd/src/sync/lock.rs)
 
 ## 测试与观察入口
 
@@ -117,7 +117,7 @@ clone_root_cow 的构造/写保护/同步刷新顺序，分配失败回收、NX 
 显式 root 读入、完整页权限预检和全部 COW 帧先预留/失败归还的路径。
 `PreparedUserWrite` 不能跨调度或映射变更保存；原生输出、IPC 接收和 wait 写回共用该路径。
 内存原语不承担 Gate 请求授权/Task 代次检查，G1–G3 与服务接线仍待完成。
-测试见 [vspace.rs](../../../kernel/src/vspace.rs) 与
+测试见 [vspace.rs](../../../arch/x86_64/kernel/src/vspace.rs) 与
 [W9 跨页 COW 探针](../../../libos/linux/c/stage5_sigaction.c)。
 
 ## DG-3 现有资源配额后继

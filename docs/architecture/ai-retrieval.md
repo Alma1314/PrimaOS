@@ -26,7 +26,7 @@ python3 scripts/docs.py pack process
 python3 scripts/docs.py pack libos --json
 python3 scripts/docs.py search 'fork' --kind report --class verified --limit 5 --json
 python3 scripts/docs.py search 'S5-D6' --limit 5
-rg -n 'SYS_FORK|space_of' kernel/src libos/linux/c
+rg -n 'SYS_FORK|space_of' arch/x86_64/kernel/src libos/linux/c
 sed -n '127,310p' 'COSIR 原语规范.md'
 ```
 

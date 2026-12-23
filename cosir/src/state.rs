@@ -402,7 +402,7 @@ pub enum AuditKind {
     Bootstrapped,
     /// §14 步骤 2/3 + §13.1：对象创建（W13「每个活动对象都有创建事件」）。`segment` 标志区分
     /// `ObjectRef` 的 id 空间（image `Segment(1)` 与 init `Namespace(1)` 同 id），形态镜像真实
-    /// 内核 `AuditEvent::ObjectCreated`（`kernel/src/bootstrap.rs`）。
+    /// 内核 `AuditEvent::ObjectCreated`（`arch/x86_64/kernel/src/bootstrap.rs`）。
     ObjectCreated {
         object_id: u32,
         segment: bool,

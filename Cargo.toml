@@ -1,6 +1,26 @@
 [workspace]
 resolver = "3"
-members = ["kernel", "prima-abi", "prima-ostd", "prima-runtime", "fs/redoxfs", "prima-user", "libos/linux", "libos/windows", "prima-initgen", "xtask", "cosir"]
+members = [
+    # 机制模型与内核
+    "cosir",
+    "arch/x86_64/abi",
+    "arch/x86_64/kernel",
+    "arch/x86_64/ostd",
+
+    # 原生接口与用户态
+    "prima-abi",
+    "prima-runtime",
+    "prima-user",
+
+    # 文件系统与 OS personality
+    "fs/redoxfs",
+    "libos/linux",
+    "libos/windows",
+
+    # 启动输入与构建工具
+    "prima-initgen",
+    "xtask",
+]
 default-members = ["xtask"]
 exclude = ["third-party/redoxfs"]
 

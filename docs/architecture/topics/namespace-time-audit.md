@@ -39,16 +39,16 @@ stage3 namespace/timer/audit 设计与实现 → audit 恢复 → SPEC-148 签�
 
 ## 源码定位
 
-- [namespace.rs](../../../kernel/src/namespace.rs)
-- [bootstrap.rs](../../../kernel/src/bootstrap.rs)
-- [preempt.rs](../../../kernel/src/preempt.rs)
+- [namespace.rs](../../../arch/x86_64/kernel/src/namespace.rs)
+- [bootstrap.rs](../../../arch/x86_64/kernel/src/bootstrap.rs)
+- [preempt.rs](../../../arch/x86_64/kernel/src/preempt.rs)
 - [namespace.rs](../../../prima-runtime/src/namespace.rs)
 - [transport.rs](../../../prima-runtime/src/transport.rs)
 
 ## 测试与观察入口
 
 - [protocol.rs](../../../xtask/src/protocol.rs)
-- [namespace.rs](../../../kernel/src/namespace.rs)
+- [namespace.rs](../../../arch/x86_64/kernel/src/namespace.rs)
 
 测试命令与证据分类见[开发手册](../development.md)和[证据规则](../evidence.md)。路径指向模块内联测试或探针入口，不保证所有分支都已覆盖。
 

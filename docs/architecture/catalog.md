@@ -843,9 +843,9 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
+| 2026-12-22 | [Prima OS](../../README.md) | current | maintained |
 | 2026-12-22 | [Reports 索引](../superpowers/reports/README.md) | current | maintained |
 | 2026-12-22 | [Specs 索引](../superpowers/specs/README.md) | current | maintained |
-| 2026-12-21 | [Prima OS](../../README.md) | current | maintained |
 | 2026-12-21 | [PrimaOS 文档中心](../README.md) | current | maintained |
 | 2026-12-21 | [兼容性台账索引](../superpowers/compat/README.md) | current | maintained |
 | 2026-12-21 | [Plans 索引](../superpowers/plans/README.md) | current | maintained |

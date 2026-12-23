@@ -4,7 +4,7 @@
 //! EXO-2C/2D host-side init machine-code generator.
 //!
 //! `generate` produces the two-page x86-64 code image that used to be built
-//! inside `kernel/src/user.rs`. The kernel treats it as an opaque ramdisk ELF;
+//! inside `arch/x86_64/kernel/src/user.rs`. The kernel treats it as an opaque ramdisk ELF;
 //! capability handles and manifest layout are read from the boot-info page
 //! (`r15`), so this crate no longer mirrors kernel capability handles.
 

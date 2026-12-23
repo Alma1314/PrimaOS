@@ -46,21 +46,21 @@ enum EventKind {
     IdtError,
 }
 
-/// 切片 C：#PF 捕获闭环的探测地址，与 `kernel/src/main.rs` 的 `PROBE_FAULT_VA` 一致。
+/// 切片 C：#PF 捕获闭环的探测地址，与 `arch/x86_64/entry/src/main.rs` 的 `PROBE_FAULT_VA` 一致。
 const PROBE_FAULT_VA: u64 = 0x0000_0000_0004_0000;
 
-/// 切片 D：恢复落点应读回的哨兵寄存器值，与 `kernel/src/exc.rs` 的
+/// 切片 D：恢复落点应读回的哨兵寄存器值，与 `arch/x86_64/kernel/src/exc.rs` 的
 /// `RESUME_SENTINEL_A`/`RESUME_SENTINEL_B` 镜像一致（跨 crate 常量需人工同步）。
 const RESUME_SENTINEL_A: u64 = 0x1234_5678_9abc_def0;
 const RESUME_SENTINEL_B: u64 = 0x0fed_cba9_8765_4321;
 
-/// 切片 E：自建映射见证的镜像常量，与 `kernel/src/vspace.rs` 的
+/// 切片 E：自建映射见证的镜像常量，与 `arch/x86_64/kernel/src/vspace.rs` 的
 /// `VSPACE_VA`/`MAGIC_A`/`MAGIC_B` 一致（跨 crate 需人工同步）。
 const VSPACE_VA: u64 = 0x0000_0080_0000_0000;
 const MAGIC_A: u64 = 0xaaaa_0000_1111_2222;
 const MAGIC_B: u64 = 0xbbbb_0000_3333_4444;
 
-/// 切片 F：COW 见证的镜像常量，与 `kernel/src/cow.rs` 的
+/// 切片 F：COW 见证的镜像常量，与 `arch/x86_64/kernel/src/cow.rs` 的
 /// `COW_VA`/`pattern` 一致（跨 crate 需人工同步）。
 const COW_VA: u64 = 0x0000_0800_0000_0000;
 const COW_PATTERN_WORDS: u64 = 512;
@@ -69,14 +69,14 @@ pub(crate) fn cow_pattern(index: u64) -> u64 {
     0xC0FF_EE00_0000_0000 | index
 }
 
-/// 切片 G：ring3 用户任务的镜像常量，与 `kernel/src/user.rs` 一致（跨 crate 需人工同步）。
+/// 切片 G：ring3 用户任务的镜像常量，与 `arch/x86_64/kernel/src/user.rs` 一致（跨 crate 需人工同步）。
 const USER_BASE_VA: u64 = 0x0000_0A00_0000_0000;
 const USER_X_VA: u64 = USER_BASE_VA + 0x2000;
 pub(crate) const USER_STORE_VALUE: u64 = 0x5A5A_1234_DEAD_BEEF;
 /// #PF error code 的 US 位（bit 2）：置位表示故障来自 CPL3。
 const PF_US: u64 = 1 << 2;
 
-/// 切片 H/I：syscall ABI 的镜像常量，与 `kernel/src/syscall.rs` 一致（跨 crate 需人工同步）。
+/// 切片 H/I：syscall ABI 的镜像常量，与 `arch/x86_64/kernel/src/syscall.rs` 一致（跨 crate 需人工同步）。
 const SYS_ECHO: u64 = 1;
 const SYS_BAD: u64 = 0xDEAD;
 const ECHO_MASK: u64 = 0xFFFF_0000_FFFF_0000;
@@ -88,7 +88,7 @@ const EINVAL: u64 = 0xFFFF_FFFF_FFFF_FFEA;
 const ENOSYS: u64 = 0xFFFF_FFFF_FFFF_FFDA;
 const USER_CS: u64 = 0x33;
 
-/// 切片 K：能力授权查询的镜像常量，与 `kernel/src/{syscall,bootstrap}.rs` 一致。
+/// 切片 K：能力授权查询的镜像常量，与 `arch/x86_64/kernel/src/{syscall,bootstrap}.rs` 一致。
 /// S2-D1：句柄 = ((generation << 32) | index)；初始根 cap 为槽 1/2/3 的 generation 1。
 const IMAGE_CAP_HANDLE: u64 = 0x0000_0001_0000_0001;
 const NAMESPACE_CAP_HANDLE: u64 = 0x0000_0001_0000_0002;
@@ -112,7 +112,7 @@ const EACCES: u64 = 0xFFFF_FFFF_FFFF_FFF3;
 
 /// S2-D4：`task_create` 选定的新 Task id（init 与 task 2 之后的最小空闲 id）。
 const TASK_CREATE_CHILD_ID: usize = 3;
-/// S2-D4：`task_create` 返回的 manager cap 句柄（槽 10 gen1），与 `kernel/src/syscall.rs` 一致。
+/// S2-D4：`task_create` 返回的 manager cap 句柄（槽 10 gen1），与 `arch/x86_64/kernel/src/syscall.rs` 一致。
 const TASK_MANAGER_CAP: u64 = 0x0000_0001_0000_000A;
 /// `task_ready` 时刻的活动 cap 槽位数：既有 43 个，加上 Rust 客户端移交的共享 Segment cap
 /// 与 SPEC-087 存活的客户端持有的 4 条 cap，以及 SPEC-088 服务端点的端点令牌/回发凭据/
@@ -139,7 +139,7 @@ const TASK_SELF_DESTROY_ID: usize = 4;
 /// SPEC-066：切片 U 的 ring3 块读回自持段映射首 qword 的期望值（X 段共享帧的 COW 模式）。
 const TASK_MAP_VALUE: u64 = 0xC0FF_EE00_0000_0000;
 
-/// 切片 R：平台 bring-up 区域对象化的镜像常量，与 `kernel/src/{bootstrap,frames}.rs` 一致。
+/// 切片 R：平台 bring-up 区域对象化的镜像常量，与 `arch/x86_64/kernel/src/{bootstrap,frames}.rs` 一致。
 const PLATFORM_SEGMENT_COUNT: usize = 13;
 const PLATFORM_SEGMENT_FIRST_ID: u64 = 2;
 const PLATFORM_SEGMENT_LAST_ID: u64 = 14;
@@ -171,7 +171,7 @@ const PLATFORM_SEGMENT_HOLDERS: [u64; PLATFORM_SEGMENT_COUNT] = [
 ];
 /// SPEC-066：平台 Task Capability 的逐槽属主（槽 45 → task 1，槽 46 → task 2）。
 const PLATFORM_TASK_HOLDERS: [u64; 2] = [1, 2];
-/// 切片 S：IPC 用户化与共享 Segment 的镜像常量，与 `kernel/src/{syscall,user}.rs` 一致。
+/// 切片 S：IPC 用户化与共享 Segment 的镜像常量，与 `arch/x86_64/kernel/src/{syscall,user}.rs` 一致。
 /// task 1 首个 `SYS_MEMSEG_CREATE` 的句柄：槽 8 gen1（槽 6/7 已被既有块占用且不释放）。
 const IPC_SHARED_SEG_CAP: u64 = 0x0000_0001_0000_0008;
 /// task 1 写进共享段、task 2 读回的魔数（证明是同一物理帧）。
@@ -191,13 +191,13 @@ const PLATFORM_FRAME_COUNTS: [u64; PLATFORM_SEGMENT_COUNT] =
 /// （`USER_HELLO2_VA`），由 12 增至 13。
 const PLATFORM_VSPACE_ENTRIES: u64 = 13;
 
-/// 切片 L：异常订阅的镜像常量，与 `kernel/src/{syscall,bootstrap}.rs` 一致。
+/// 切片 L：异常订阅的镜像常量，与 `arch/x86_64/kernel/src/{syscall,bootstrap}.rs` 一致。
 const EXC_PAGE_FAULT_SOURCE: u64 = 1;
 const EXC_SYSCALL_TRAP_SOURCE: u64 = 2;
 /// 平台初始化那次 page_fault 通知 payload = source_id(1) | kind(1)<<16。
 const EXC_PAGE_FAULT_PAYLOAD: u64 = 0x1_0001;
 
-/// 切片 M：双任务协作调度的镜像常量，与 `kernel/src/{sched,user}.rs` 一致。
+/// 切片 M：双任务协作调度的镜像常量，与 `arch/x86_64/kernel/src/{sched,user}.rs` 一致。
 const MT_TASK1: u64 = 1;
 const MT_TASK2: u64 = 2;
 const MT_SWITCHES: u64 = 2;
@@ -205,12 +205,12 @@ const MT_SWITCHES: u64 = 2;
 /// 切片 N：`syscall_trap_source`（id=2）的 `SyscallTrap`（kind=2）通知 payload。
 const EXC_SYSCALL_TRAP_PAYLOAD: u64 = 0x2_0002;
 
-/// 切片 O：per-task 内核栈大小，与 `kernel/src/user.rs::KSTACK_SIZE` 镜像一致。
+/// 切片 O：per-task 内核栈大小，与 `arch/x86_64/kernel/src/user.rs::KSTACK_SIZE` 镜像一致。
 const KSTACK_SIZE: u64 = 16 * 1024;
-/// 每个任务需累计的最小被抢占次数（与 `kernel/src/preempt.rs` 的阈值镜像一致）。
+/// 每个任务需累计的最小被抢占次数（与 `arch/x86_64/kernel/src/preempt.rs` 的阈值镜像一致）。
 const PREEMPT_THRESHOLD: u64 = 2;
 
-/// 切片 J：`syscall`/`sysret` 快路径的镜像常量，与 `kernel/src/{syscall,msr}.rs` 一致。
+/// 切片 J：`syscall`/`sysret` 快路径的镜像常量，与 `arch/x86_64/kernel/src/{syscall,msr}.rs` 一致。
 const FAST_ARG: u64 = 0x0FED_CBA9_8765_4321;
 const FAST_STAR: u64 = 0x0020_0008_0000_0000;
 const FAST_FMASK: u64 = 0x700;
@@ -4121,13 +4121,13 @@ fn validate_memory_data(data: Option<&str>) -> Result<u64, String> {
     Ok(kstart)
 }
 
-/// SPEC-087：`service_reply_ready` 的镜像常量，与 `kernel/src/{user,syscall}.rs` 一致
+/// SPEC-087：`service_reply_ready` 的镜像常量，与 `arch/x86_64/kernel/src/{user,syscall}.rs` 一致
 /// （跨 crate 需人工同步）。
 const SERVICE_REPLY_CLIENT_CAP: u64 = 0x0000_0001_0000_001d;
 const SERVICE_REPLY_CLIENT_ID: u64 = 9;
 const SERVICE_REPLY_WORD: u64 = 0x0003_8001_474E_4F50;
 
-/// SPEC-090/101：`service_selected_ready` 的镜像常量，与 `kernel/src/user.rs` 一致。
+/// SPEC-090/101：`service_selected_ready` 的镜像常量，与 `arch/x86_64/kernel/src/user.rs` 一致。
 /// SPEC-101 起服务名是 ASCII 令牌打包值：`name` = `"beta"`（`0x6174_6562`）。
 const SERVICE_SELECTED_NAME: u64 = 0x6174_6562;
 const SERVICE_SELECTED_RESOLVED: u64 = 2;
@@ -4152,13 +4152,13 @@ const SERVICE_SELECTED_ALPHA_MARKER: u64 = 0x414C_5048_4100_0001;
 const SERVICE_SELECTED_BETA_MARKER: u64 = 0x4245_5441_0000_0002;
 
 /// SPEC-090：init（服务管理器）按名字解析并二次路由的期望字段。
-/// SPEC-103/104：`servicemgr_ready` 的镜像常量，与 `kernel/src/user.rs` 一致。
+/// SPEC-103/104：`servicemgr_ready` 的镜像常量，与 `arch/x86_64/kernel/src/user.rs` 一致。
 const SERVICEMGR_HELLO_TAG: u64 = 0x5E56_0000_0000_0000;
 /// SPEC-104：`prima-servicemgr` 映像写回共享段的**二进制标记**（与 `prima-user/src/servicemgr.rs`
-/// 及 `kernel/src/user.rs` 一致）——证明注册表/解析结果由独立 ring3 映像产出。
+/// 及 `arch/x86_64/kernel/src/user.rs` 一致）——证明注册表/解析结果由独立 ring3 映像产出。
 const SERVICEMGR_BINARY_MARKER: u64 = 0x5345_5256_4D47_5203;
 /// SPEC-106（S4-D3）：三个基础服务（日志/Namespace/存储）的 40 位存在标记与路由探针应答，与
-/// `kernel/src/user.rs` 及 `prima-runtime::protocol` 一致。
+/// `arch/x86_64/kernel/src/user.rs` 及 `prima-runtime::protocol` 一致。
 const SERVICE_MARKER_LOG: u64 = 0x0000_004c_4f47_0001;
 const SERVICE_MARKER_NS: u64 = 0x0000_004e_5356_0002;
 const SERVICE_MARKER_STORE: u64 = 0x0000_0053_5452_0003;
@@ -4174,7 +4174,7 @@ const SERVICE_REPLY_STORE_0: u64 = 0x5EC9_0005_0000_0005;
 const SERVICE_REPLY_STORE_1: u64 = 0x5EC9_0005_0000_0503;
 const SERVICE_REPLY_STORE_2: u64 = 0x5EC9_0005_0000_0503;
 /// SPEC-114：用户态驱动（`ioprt`）的 40 位存在标记与被授权端口区间的**区间内往返读回值**，与
-/// `kernel/src/user.rs` 及 `prima-runtime::protocol` 一致。驱动在授权区间内的 Scratch 寄存器
+/// `arch/x86_64/kernel/src/user.rs` 及 `prima-runtime::protocol` 一致。驱动在授权区间内的 Scratch 寄存器
 /// （`0x3FF`）写 `IOPORT_MAGIC` 再读回；读回值等于魔数即证明设备往返成立——仅有 `TaskSend`
 /// 与角色令牌、**没有** `Device(IOPortRange)` 权限的端点产生不出该值。
 const SERVICE_MARKER_DRIVER: u64 = 0x0000_0049_4f50_0004;
@@ -4184,7 +4184,7 @@ const IOPORT_MAGIC_READBACK: u64 = 0x5A;
 /// 子任务（`> 1`，非 init）；自报 payload 的 tag 正确、且其低 8 位与从管理 cap 解出的 `task_id`
 /// 相符；共享段里的 `self_id`/`marker` 与 `task_id`/映像标记一致——证明存活自报与注册表/解析结果
 /// 都来自 init 建起的**同一个**独立 ring3 映像，而非任何编译期常量。
-/// SPEC-088：`service_negotiated_ready` 的镜像常量，与 `kernel/src/user.rs` 一致。
+/// SPEC-088：`service_negotiated_ready` 的镜像常量，与 `arch/x86_64/kernel/src/user.rs` 一致。
 /// SPEC-105：端点令牌由 **ring3 服务管理器**从代码段派生（不再是 init 自建回执，故句柄值改变）。
 // SPEC-151：init 先为服务管理器派生 Namespace 副本（ISSUE-AUTH-004），新增 cap 占用一个最低
 // 空闲槽，使后续管理器派生句柄整体平移。此处按实际运行证据更新常量。

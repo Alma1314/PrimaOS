@@ -71,10 +71,10 @@ Winsock、IOCP、重叠 I/O 和复杂运行时扩展按实际程序闭包另开�
 
 | 可复用基线 | 本计划仍需验证的缺口 |
 |---|---|
-| [ELF 装载与初始栈代码](../../../kernel/src/exec.rs) | 不能作为 PE 装载器使用；需用户态 PE 解析、DLL 生命周期和独立 Windows 初始环境 |
+| [ELF 装载与初始栈代码](../../../arch/x86_64/kernel/src/exec.rs) | 不能作为 PE 装载器使用；需用户态 PE 解析、DLL 生命周期和独立 Windows 初始环境 |
 | [Gate 入口台账](../compat/stage6-gate-native-abi.md)：73/74/77/78 已接线 | 75/76 代理复制尚未完成；六参数传输与只写 `rax` 不等于 NT syscall ABI |
-| [当前 Gate 实现](../../../kernel/src/gate.rs) | `gate_client_root_is_exclusive` 拒绝多线程共享地址空间客户端；不能直接用于 Win32 多线程 |
-| [线程基址保存](../../../kernel/src/sched.rs)、[MSR 支持](../../../kernel/src/msr.rs) | 现有 FS 保存不能替代 x64 Windows TLS 所需的用户 GS 上下文及其安全切换审查 |
+| [当前 Gate 实现](../../../arch/x86_64/kernel/src/gate.rs) | `gate_client_root_is_exclusive` 拒绝多线程共享地址空间客户端；不能直接用于 Win32 多线程 |
+| [线程基址保存](../../../arch/x86_64/kernel/src/sched.rs)、[MSR 支持](../../../arch/x86_64/kernel/src/msr.rs) | 现有 FS 保存不能替代 x64 Windows TLS 所需的用户 GS 上下文及其安全切换审查 |
 | [阶段 5 签署](../reports/2026-10-27-stage5-exit-signoff.md)中的 Process/Task、共享能力视图和有界 POSIX profile | 不等于 Windows 进程句柄、继承、线程终止、TEB、APC 或 NT 访问权已兼容 |
 | [通用等待等候选采纳审核](../reports/2026-10-14-cosir-dual-personality-adoption-review.md) | 规范采纳不等于实际实现覆盖 Windows 的消费型同步对象、多对象原子等待和可警报等待 |
 | [VFS/LibOS 基础](../specs/2026-10-23-vfs-libos-foundation-design.md)与后继证据 | Windows 路径、大小写、共享打开、删除/重命名、字节锁和文件映射需要独立语义 |

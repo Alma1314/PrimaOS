@@ -43,13 +43,13 @@ def mutation_check():
     """Prove the pipeline rejects a real Rust bug, with production files untouched."""
     with tempfile.TemporaryDirectory(prefix="prima-handle-mutation-", dir=ROOT / "target") as tmp:
         scratch = Path(tmp)
-        rust = (ROOT / "kernel/src/handle.rs").read_text()
+        rust = (ROOT / "arch/x86_64/kernel/src/handle.rs").read_text()
         needle = "self.generation.checked_add(1)"
         if rust.count(needle) != 1:
             raise SystemExit("mutation fixture needs review after source changes")
         (scratch / "mutated_handle.rs").write_text(rust.replace(needle, "Some(1)"))
         wrapper = (PROJECT / "source.rs").read_text().replace(
-            '../../kernel/src/handle.rs', 'mutated_handle.rs')
+            '../../arch/x86_64/kernel/src/handle.rs', 'mutated_handle.rs')
         (scratch / "source.rs").write_text(wrapper)
         extract((scratch / "source.rs").relative_to(ROOT), scratch, scratch / "mutant.llbc")
         (scratch / "Refinement/Handle.lean").write_bytes((PROJECT / "Refinement/Handle.lean").read_bytes())
@@ -96,7 +96,7 @@ def main():
             "schema_version": 1,
             "toolchain_lock_sha256": digest(PROJECT / "toolchain.lock.json"),
             "inputs": {name: digest(ROOT / name) for name in
-                       ["kernel/src/handle.rs", "lean/refinement/source.rs"]},
+                       ["arch/x86_64/kernel/src/handle.rs", "lean/refinement/source.rs"]},
             "generated": {p.name: digest(p) for p in generated},
         }
         manifest_path = PROJECT / "source-manifest.json"

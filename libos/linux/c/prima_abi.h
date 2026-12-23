@@ -65,7 +65,7 @@
 #define PRIMA_SYS_MEMSEG_UNMAP 15
 #define PRIMA_SYS_MEMSEG_PROTECT 41
 
-/* COSIR Segment 访问权限位（kernel/src/rights.rs 的 Right 位序）。 */
+/* COSIR Segment 访问权限位（arch/x86_64/kernel/src/rights.rs 的 Right 位序）。 */
 #define PRIMA_ACCESS_R 2
 #define PRIMA_ACCESS_W 4
 #define PRIMA_ACCESS_X 8

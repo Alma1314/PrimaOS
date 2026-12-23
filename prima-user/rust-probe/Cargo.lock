@@ -9,6 +9,9 @@ version = "0.1.0"
 [[package]]
 name = "prima-ostd"
 version = "0.1.0"
+dependencies = [
+ "prima-x86_64-abi",
+]
 
 [[package]]
 name = "prima-runtime"
@@ -25,3 +28,7 @@ dependencies = [
  "prima-abi",
  "prima-runtime",
 ]
+
+[[package]]
+name = "prima-x86_64-abi"
+version = "0.1.0"

@@ -54,7 +54,7 @@ const BOOTSTRAP_TASK: u32 = 1;
 ///
 /// SPEC-104：第 5 参数（`r8` = 对端 task id）同样由 `task_create` **运行期指派**——它是
 /// `initial_caps[0]`（发送凭据）所指向的 task id。`send` 的接收者必须等于凭据目标
-/// （`kernel/src/syscall.rs::send_call`），故本映像据此寻址其设计对端，而非硬编码 task 1。
+/// （`arch/x86_64/kernel/src/syscall.rs::send_call`），故本映像据此寻址其设计对端，而非硬编码 task 1。
 #[unsafe(no_mangle)]
 #[allow(unsafe_code)]
 pub extern "C" fn _start(

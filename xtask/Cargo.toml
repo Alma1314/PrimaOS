@@ -50,4 +50,4 @@ bootloader = "=0.11.17"
 llvm-tools = "=0.1.1"
 prima-user = { path = "../prima-user", artifact = "bin", lib = true, target = "x86_64-unknown-none" }
 prima-linux = { path = "../libos/linux", artifact = "bin", lib = true, target = "x86_64-unknown-none", default-features = false }
-kernel = { path = "../kernel", artifact = "bin", target = "x86_64-unknown-none" }
+kernel = { path = "../arch/x86_64/kernel", artifact = "bin", target = "x86_64-unknown-none" }

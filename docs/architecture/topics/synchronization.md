@@ -42,17 +42,17 @@ M15a-1 立即路径 → M15a-2 阻塞模型 → 线程容量调查 → M15b-2b W
 
 ## 源码定位
 
-- [bootstrap.rs](../../../kernel/src/bootstrap.rs)
-- [syscall.rs](../../../kernel/src/syscall.rs)
-- [sched.rs](../../../kernel/src/sched.rs)
-- [preempt.rs](../../../kernel/src/preempt.rs)
+- [bootstrap.rs](../../../arch/x86_64/kernel/src/bootstrap.rs)
+- [syscall.rs](../../../arch/x86_64/kernel/src/syscall.rs)
+- [sched.rs](../../../arch/x86_64/kernel/src/sched.rs)
+- [preempt.rs](../../../arch/x86_64/kernel/src/preempt.rs)
 - [tty.rs](../../../prima-user/src/tty.rs)
 - [servicemgr.rs](../../../prima-user/src/servicemgr.rs)
 - [prima_syscall.c](../../../libos/linux/c/prima_syscall.c)
 
-- [align.rs](../../../prima-ostd/src/align.rs)
-- [sync.rs](../../../prima-ostd/src/sync.rs)
-- [lock.rs](../../../prima-ostd/src/sync/lock.rs)
+- [align.rs](../../../arch/x86_64/ostd/src/align.rs)
+- [sync.rs](../../../arch/x86_64/ostd/src/sync.rs)
+- [lock.rs](../../../arch/x86_64/ostd/src/sync/lock.rs)
 
 ## 测试与观察入口
 
@@ -76,7 +76,7 @@ futex 仅冻结 WAIT/WAKE 子集。TTY 有读者时仍轮询 COM1；WaitObject �
 
 [协议 §2](../../superpowers/specs/2026-10-29-stage6-m1-protocol.md)与
 [内核等待基础证据](../../superpowers/reports/2026-10-30-stage6-private-completion-waits.md)：
-[completion.rs](../../../kernel/src/completion.rs) 使用真实 WaitObject/WaitRequest，
+[completion.rs](../../../arch/x86_64/kernel/src/completion.rs) 使用真实 WaitObject/WaitRequest，
 以 Task cookie 和每次登记的 CompletionTicket 区分迟到完成；私有等待不可警报、没有普通
 WaitSignal/WaitDestroy 权限。公共 32 与私有 80 的对象预算独立。
 证据为 host 内核状态机与既有 QEMU 回归，该切片中的 Gate attach/trap/reply 尚未调用这些接口，
@@ -84,11 +84,11 @@ WaitSignal/WaitDestroy 权限。公共 32 与私有 80 的对象预算独立。
 
 [审计停止后继](../../superpowers/reports/2026-10-30-stage6-audit-fail-stop.md)将私有等待
 AuditFull 收紧为首次诊断与持久停止，并在分派、调度及 IRQ 入口消费停止标记；
-[gate_audit.rs](../../../kernel/src/gate_audit.rs) 的记录与普通日志池独立，不能释放压力后重试。
+[gate_audit.rs](../../../arch/x86_64/kernel/src/gate_audit.rs) 的记录与普通日志池独立，不能释放压力后重试。
 完整事务的后继证据见[阶段 6 统一验收](../../superpowers/reports/2026-11-02-stage6-process-and-differential.md)与[签署范围](../../superpowers/reports/2026-12-18-stage6-exit-signoff.md)。
 
 [裸机耗尽验证后继](../../superpowers/reports/2026-10-30-stage6-audit-stop-qemu.md)提供
 显式编译启用的七边界 QEMU 探针与停止调用变异拒绝；实现见
-[gate_audit_probe.rs](../../../kernel/src/gate_audit_probe.rs)、
+[gate_audit_probe.rs](../../../arch/x86_64/probe/src/gate_audit_probe.rs)、
 [专用 runner/校验器](../../../xtask/src/gate_audit.rs)。这是既有控制器的故障注入证据，
 不是门控 ring3 服务、Gate 生命周期或 G1–G3；普通镜像不包含该探针。

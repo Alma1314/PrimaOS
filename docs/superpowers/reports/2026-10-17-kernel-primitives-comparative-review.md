@@ -28,7 +28,7 @@ Prima 的长处是把 Capability 的派生、唯一位置、消息内原子转�
 
 | 优先级 | 发现 | 影响与证据 |
 |---|---|---|
-| P0 | 抽象 `send` 允许向 `BlockedRecv` 直接递送 Capability；当前 [`send_call`](../../../kernel/src/syscall.rs)拒绝这一路径。 | 服务需先发不带 Capability 的唤醒消息，增加协议步骤；见[服务管理器迁移报告 §5](2026-10-14-stage4-servicemgr-migration-body-report.md)。需统一规范与实现，不能仅靠服务层约定掩盖差异。 |
+| P0 | 抽象 `send` 允许向 `BlockedRecv` 直接递送 Capability；当前 [`send_call`](../../../arch/x86_64/kernel/src/syscall.rs)拒绝这一路径。 | 服务需先发不带 Capability 的唤醒消息，增加协议步骤；见[服务管理器迁移报告 §5](2026-10-14-stage4-servicemgr-migration-body-report.md)。需统一规范与实现，不能仅靠服务层约定掩盖差异。 |
 | P0 | 规范 §6.2 将资源耗尽、配额与拒绝服务排除在安全结论之外；实现使用共享的消息、Capability、对象和审计容量。 | 容量满时返回错误只能保证局部失败可预期，不能保证一个任务无法耗尽其他任务所需资源。先明确资源归属、保留量与拒绝策略，再对所有创建和排队路径做原子准入。 |
 | P1 | `WaitObject`、`memseg_protect`、Node、MMIO/IRQ/DMA 等规范面大于已实现 ABI。 | 不应把“已定义”写成“可调用”。尤其等待和页权限调整是阶段 5 的近期依赖；完整设备与跨节点机制属于更远范围。 |
 | P1 | `Task` 还不是完整的 Process/Thread/ShareGroup 持有者模型；公开子树撤销未冻结。 | 多线程共享地址空间、Capability 归属、服务重启后的授权回收须另行设计；见[规范 §22](../../../COSIR%20原语规范.md)。 |
