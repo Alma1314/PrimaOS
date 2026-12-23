@@ -10,9 +10,13 @@ pub mod bootstrap;
 pub mod cap_view;
 pub mod cow;
 pub mod cpu;
-#[cfg(feature = "entry-percpu-probe")]
-#[path = "../../probe/src/entry_probe.rs"]
-pub mod entry_probe;
+#[cfg(any(
+    feature = "ipi-probe",
+    feature = "tlb-probe",
+    feature = "entry-percpu-probe",
+    feature = "sched-percpu-probe"
+))]
+pub mod diagnostics;
 pub mod exc;
 #[doc(hidden)]
 pub mod exec;
@@ -20,40 +24,28 @@ pub mod fault;
 pub mod frames;
 pub mod gdt;
 pub mod group;
-pub mod handle;
+pub use prima_kernel_core::handle;
 pub mod idt;
 pub mod iommu;
-#[cfg(feature = "ipi-probe")]
-#[path = "../../probe/src/ipi_probe.rs"]
-pub mod ipi_probe;
 #[cfg(all(feature = "ipi-probe", feature = "tlb-probe"))]
 compile_error!("ipi-probe and tlb-probe both borrow IRQ15 and cannot be enabled together");
 pub mod irq;
 pub mod mem;
 pub mod msr;
-pub mod namespace;
-#[cfg(feature = "gs-probe")]
-#[path = "../../probe/src/nmi_probe.rs"]
-pub mod nmi_probe;
+pub use prima_kernel_core::namespace;
 pub mod preempt;
 #[cfg(feature = "smp-diagnostics")]
 pub mod progress;
 pub mod quota;
-pub mod rights;
+pub use prima_kernel_core::rights;
 pub mod sched;
-#[cfg(feature = "sched-percpu-probe")]
-#[path = "../../probe/src/sched_probe.rs"]
-pub mod sched_probe;
 #[cfg(feature = "shootdown-probe")]
-#[path = "../../probe/src/shootdown_probe.rs"]
-pub mod shootdown_probe;
+#[path = "diagnostics/shootdown.rs"]
+pub mod shootdown;
 #[doc(hidden)]
 pub mod signal;
 #[cfg(feature = "smp-ap")]
 pub mod smp;
-#[cfg(feature = "smp-probe")]
-#[path = "../../probe/src/smp_probe.rs"]
-pub mod smp_probe;
 #[cfg(feature = "smp-runtime")]
 pub mod smp_runtime;
 #[cfg(any(feature = "shootdown-probe", feature = "percpu-sched"))]
@@ -63,9 +55,8 @@ pub mod syscall;
 pub mod test_support;
 pub mod time;
 pub mod tlb;
-#[cfg(feature = "tlb-probe")]
-#[path = "../../probe/src/tlb_probe.rs"]
-pub mod tlb_probe;
+#[cfg(feature = "topology")]
+pub mod topology;
 pub mod user;
 pub mod vspace;
 

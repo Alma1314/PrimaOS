@@ -139,6 +139,13 @@ const fn new_state() -> State {
     }
 }
 
+struct LocalRoot;
+impl prima_hal::LocalAddressSpace for LocalRoot {
+    fn install(root: prima_hal::PageRoot) {
+        boot::switch_ttbr0(root.address());
+    }
+}
+
 static STATE: StaticCell<State> = StaticCell::new(new_state());
 
 pub fn boot_start() -> ! {
@@ -160,7 +167,7 @@ pub fn boot_start() -> ! {
             &state.tasks[1].frame as *const TrapFrame,
         )
     });
-    boot::switch_ttbr0(root);
+    prima_hal::activate::<LocalRoot>(root);
     boot::enter_frame(frame)
 }
 
@@ -221,7 +228,7 @@ impl State {
 
     fn authorize(&self, handle: u64, required: u64) -> Result<Cap, i64> {
         let cap = self.resolve_cap(handle)?;
-        if cap.rights & required != required {
+        if !prima_kernel_core::rights::contains_all(cap.rights, required) {
             return Err(EACCES);
         }
         if !self.object_alive(&cap.obj) {
@@ -232,13 +239,12 @@ impl State {
 
     fn pick_next_after(&self, after: u32) -> Option<u32> {
         let count = MAX_TASKS - 1;
-        for step in 1..MAX_TASKS {
-            let id = ((after as usize - 1 + step) % count) + 1;
-            if self.tasks[id].state == TState::Ready {
-                return Some(id as u32);
-            }
-        }
-        None
+        let order = (1..MAX_TASKS).map(|step| (((after as usize - 1 + step) % count) + 1) as u32);
+        prima_kernel_core::sched::first_ready(
+            order,
+            |_| true,
+            |id| self.tasks[id as usize].state == TState::Ready,
+        )
     }
 
     fn free_task_storage(&mut self, mut task: Task) {
@@ -284,7 +290,7 @@ impl State {
 
     fn terminate_task(&mut self, id: u32) {
         if id == self.current && self.current != 0 {
-            boot::switch_ttbr0(paging::boot_l1_phys());
+            prima_hal::activate::<LocalRoot>(paging::boot_l1_phys());
         }
         self.release_task(id);
     }
@@ -474,7 +480,7 @@ impl State {
         if parent.rights & RIGHT_DERIVE == 0 {
             return Err(EACCES);
         }
-        if requested & !parent.rights != 0 {
+        if !prima_kernel_core::rights::contains_all(parent.rights, requested) {
             return Err(EACCES);
         }
         self.mint_cap(parent.owner, parent.obj, requested, handle as u32)
@@ -586,7 +592,7 @@ impl State {
             Obj::Task(_) => return Err(ENOENT),
         };
         let seg = self.segs[seg_id as usize];
-        if access & !seg.access != 0 {
+        if !prima_kernel_core::rights::contains_all(seg.access, access) {
             return Err(EACCES);
         }
         let required = (if access & ACCESS_R != 0 {
@@ -602,7 +608,7 @@ impl State {
         } else {
             0
         });
-        if seg_cap.rights & required != required {
+        if !prima_kernel_core::rights::contains_all(seg_cap.rights, required) {
             return Err(EACCES);
         }
         if seg_offset
@@ -763,7 +769,7 @@ impl State {
             self.tasks[next as usize].state = TState::Running;
             self.current = next;
             *frame = self.tasks[next as usize].frame;
-            boot::switch_ttbr0(self.tasks[next as usize].l1_phys);
+            prima_hal::activate::<LocalRoot>(self.tasks[next as usize].l1_phys);
         }
     }
 
@@ -775,7 +781,7 @@ impl State {
                 self.current = next;
                 self.tasks[next as usize].state = TState::Running;
                 *frame = self.tasks[next as usize].frame;
-                boot::switch_ttbr0(self.tasks[next as usize].l1_phys);
+                prima_hal::activate::<LocalRoot>(self.tasks[next as usize].l1_phys);
                 true
             }
             None => {
@@ -797,7 +803,7 @@ impl State {
         self.tasks[next as usize].state = TState::Running;
         self.current = next;
         *frame = self.tasks[next as usize].frame;
-        boot::switch_ttbr0(self.tasks[next as usize].l1_phys);
+        prima_hal::activate::<LocalRoot>(self.tasks[next as usize].l1_phys);
     }
 
     fn recv(&mut self, frame: &mut TrapFrame, nonblock: bool) {
@@ -824,7 +830,7 @@ impl State {
         self.tasks[next as usize].state = TState::Running;
         self.current = next;
         *frame = self.tasks[next as usize].frame;
-        boot::switch_ttbr0(self.tasks[next as usize].l1_phys);
+        prima_hal::activate::<LocalRoot>(self.tasks[next as usize].l1_phys);
     }
 
     fn send(&mut self, receiver_raw: u64, send_cap: u64, payload: u64) -> Result<u64, i64> {

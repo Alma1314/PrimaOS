@@ -5,7 +5,20 @@ edition = "2024"
 publish = false
 license = "GPL-3.0-or-later"
 
+default-run = "xtask"
+
+[[bin]]
+name = "xtask"
+path = "src/main.rs"
+required-features = ["x86-images"]
+
+[[bin]]
+name = "prima-dispatch"
+path = "src/dispatch.rs"
+
 [features]
+default = ["x86-images"]
+x86-images = ["dep:prima-abi", "dep:prima-initgen", "dep:prima-runtime", "dep:bootloader", "dep:llvm-tools", "dep:prima-linux", "dep:kernel", "dep:prima-apps", "dep:prima-drivers", "dep:prima-services", "dep:prima-probes"]
 gate-audit-probe = ["kernel/gate-audit-probe"]
 gate-probe = ["kernel/gate-probe"]
 gs-probe = ["kernel/gs-probe"]
@@ -24,30 +37,34 @@ smp-stress = ["smp-runtime", "kernel/smp-stress"]
 smp-diagnostics = ["smp-stress", "kernel/smp-diagnostics"]
 linux-probe = ["prima-linux/linux-probe", "prima-linux/local-store"]
 linux-proxy-lean = ["prima-linux/linux-probe"]
-windows-pe-probe = ["prima-user/windows-pe-probe"]
-service-group = ["prima-user/service-group"]
-service-supervisor = ["prima-user/service-supervisor", "kernel/service-supervisor"]
+windows-pe-probe = ["prima-services/windows-pe-probe"]
+service-group = ["prima-services/service-group"]
+service-supervisor = ["prima-services/service-supervisor", "kernel/service-supervisor"]
 supervisor-restart = ["service-supervisor", "service-group"]
-store-restart = ["prima-user/store-restart"]
-revoke-probe = ["prima-user/revoke-probe"]
+store-restart = ["prima-services/store-restart"]
+revoke-probe = ["prima-services/revoke-probe"]
 supervisor-store = ["service-supervisor", "store-restart"]
 supervisor-store-restart = ["supervisor-restart", "store-restart"]
-manager-recovery = ["supervisor-store-restart", "prima-user/manager-recovery"]
-pci-probe = ["prima-user/pci-probe"]
-blk-probe = ["prima-user/blk-probe"]
-net-probe = ["prima-user/net-probe"]
-iommu-probe = ["prima-user/iommu-probe"]
-disk-store = ["prima-user/disk-store", "prima-initgen/rootfs"]
-disk-test = ["disk-store", "prima-user/disk-test"]
+manager-recovery = ["supervisor-store-restart", "prima-services/manager-recovery"]
+pci-probe = ["prima-services/pci-probe"]
+blk-probe = ["prima-services/blk-probe"]
+net-probe = ["prima-services/net-probe"]
+iommu-probe = ["prima-services/iommu-probe"]
+disk-store = ["prima-services/disk-store", "prima-initgen/rootfs"]
+disk-test = ["disk-store", "prima-services/disk-test"]
 libos-bench = ["linux-probe", "prima-linux/libos-bench", "kernel/timestamp-probe"]
 
 [dependencies]
 cosir = { path = "../cosir" }
-prima-abi = { path = "../prima-abi" }
-prima-initgen = { path = "../prima-initgen" }
-prima-runtime = { path = "../prima-runtime" }
-bootloader = "=0.11.17"
-llvm-tools = "=0.1.1"
-prima-user = { path = "../prima-user", artifact = "bin", lib = true, target = "x86_64-unknown-none" }
-prima-linux = { path = "../libos/linux", artifact = "bin", lib = true, target = "x86_64-unknown-none", default-features = false }
-kernel = { path = "../arch/x86_64/kernel", artifact = "bin", target = "x86_64-unknown-none" }
+prima-abi = { path = "../prima-abi", optional = true }
+prima-initgen = { path = "../prima-initgen", optional = true }
+prima-runtime = { path = "../prima-runtime", optional = true }
+bootloader = { version = "=0.11.17", optional = true }
+llvm-tools = { version = "=0.1.1", optional = true }
+
+prima-linux = { path = "../libos/linux", artifact = "bin", lib = true, target = "x86_64-unknown-none", default-features = false, optional = true }
+kernel = { package = "prima-x86_64-entry", path = "../arch/x86_64/entry", artifact = "bin", target = "x86_64-unknown-none", optional = true }
+prima-apps = { path = "../user/apps", artifact = "bin", target = "x86_64-unknown-none", optional = true }
+prima-drivers = { path = "../user/drivers", artifact = "bin", target = "x86_64-unknown-none", optional = true }
+prima-services = { path = "../user/services", artifact = "bin", target = "x86_64-unknown-none", optional = true }
+prima-probes = { path = "../user/probes", artifact = "bin", target = "x86_64-unknown-none", optional = true }

@@ -6,7 +6,6 @@ publish = false
 license = "GPL-3.0-or-later"
 
 [features]
-windows-pe-probe = ["dep:prima-windows", "prima-windows/winpe-probe"]
 # DG-5-4b-3d：受管服务组的管理器接入（默认关闭，保持既有启动事件冻结）。
 service-group = []
 # DG-5-4b-1：外部监督者启动与死亡检测的 feature 映像接线（默认关闭）。
@@ -22,98 +21,19 @@ pci-probe = []
 # DRV-3a：独立设备测试调用内的最小 virtio-blk 只读探针（专用 test-blk 构建）。
 blk-probe = []
 # DRV-5：真实 QEMU 内的现代 virtio-net 用户态驱动探针（专用 test-virtio-net 构建）。
-net-probe = []
+net-probe = ["dep:prima-drivers"]
 # 7-F / DRV-1：q35 + intel-iommu 第二级翻译与非法 DMA 拒绝探针（专用 test-iommu 构建）。
-iommu-probe = []
+iommu-probe = ["dep:prima-drivers"]
 # FS-R3: real-disk Store and independent BETA block service.
-disk-store = []
+disk-store = ["dep:prima-drivers"]
 disk-test = ["disk-store", "prima-redoxfs/fault-probe"]
 
-# P2b-4：代理场景的原生/POSIX ABI 客户端（直接文件会话读取 Store 根）。
-[[bin]]
-name = "prima-native-scenario"
-path = "src/native_probe.rs"
-test = false
-bench = false
-
-[[bin]]
-name = "prima-smoke"
-path = "src/main.rs"
-test = false
-bench = false
-
-# SPEC-093：第二个服务端点的独立二进制映像（`BETA` 端点）。
-[[bin]]
-name = "prima-beta"
-path = "src/beta.rs"
-test = false
-bench = false
-
-# SPEC-103：ring3 服务管理器的独立二进制映像（服务机制的收敛目标）。
-[[bin]]
-name = "prima-servicemgr"
-path = "src/servicemgr.rs"
-test = false
-bench = false
-
-# DG-5-4b-1：最小外部监督者独立二进制映像（由 init 在服务管理器之前创建）。
-[[bin]]
-name = "prima-supervisor"
-path = "src/supervisor.rs"
-test = false
-bench = false
-
-# SPEC-106（S4-D3）：三个基础服务端点的独立二进制映像（日志 / Namespace / 基础存储）。
-[[bin]]
-name = "prima-log"
-path = "src/log.rs"
-test = false
-bench = false
-
-[[bin]]
-name = "prima-ns"
-path = "src/ns.rs"
-test = false
-bench = false
-
-[[bin]]
-name = "prima-store"
-path = "src/store.rs"
-test = false
-bench = false
-
-# SPEC-114（S4-D4）：第一个 ring3 用户态驱动（持 `Device(IOPortRange)` cap 走受控端口路径）。
-[[bin]]
-name = "prima-driver"
-path = "src/driver.rs"
-test = false
-bench = false
-
-# 阶段 5 片 C：用户态 tty 字节流服务（把 C 的 write(1/2) 落到串口）。
-[[bin]]
-name = "prima-tty"
-path = "src/tty.rs"
-test = false
-bench = false
-
-# 7-B：非探针 SMP 运行镜像的并行 fork/exec + TLB 压测驱动（仅 smp-stress 专用镜像）。
-[[bin]]
-name = "prima-smp-stress"
-path = "src/smp_stress.rs"
-test = false
-bench = false
-
 [dependencies]
+prima-drivers = { path = "../user/drivers", optional = true }
 prima-abi = { path = "../prima-abi" }
 prima-runtime = { path = "../prima-runtime" }
 prima-redoxfs = { path = "../fs/redoxfs" }
 spinning_top = "=0.2.5"
-prima-ostd = { path = "../arch/x86_64/ostd" }
-prima-linux = { path = "../libos/linux", default-features = false }
-prima-windows = { path = "../libos/windows", optional = true }
-
-[build-dependencies]
-prima-initgen = { path = "../prima-initgen", features = ["rootfs"] }
 
 [dev-dependencies]
 prima-redoxfs = { path = "../fs/redoxfs", features = ["host"] }

@@ -20,7 +20,7 @@
 - **`init` 每个服务的移交由「代码段 + 栈段」2 cap 降为「代码段」单 cap**：新 tag
   [`SERVICE_SETUP_CODE_TAG`]（`0x5ECD…`）与父 Namespace 的 `SERVICE_SETUP_TAG`（`0x5ECC…`，payload
   仅 tag）以高 16 位区分。每条仍先发无 cap 唤醒（管理器常态阻塞在 `recv`）。
-- **[`prima-servicemgr`](../../../prima-user/src/servicemgr.rs) 自建栈段**：`create_service` 在
+- **[`prima-servicemgr`](../../../user/services/src/servicemgr.rs) 自建栈段**：`create_service` 在
   `task_create` 前调 `SYS_MEMSEG_CREATE`（1 页，`SegMapR|SegMapW`），随后 `memseg_map` 进新端点根。
   内核 `memseg_create` 不设调用者权限门（仅容量/审计），且铸出的根 cap 属主是管理器自身——故
   「自建 + 自映射」在最小权限下直接成立。

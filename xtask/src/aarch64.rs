@@ -62,7 +62,13 @@ fn run_cargo(
     command
         .current_dir(root)
         .env("CARGO_TARGET_DIR", target_dir)
-        .args(["build", "--offline", "--release", "--manifest-path"])
+        .args([
+            "build",
+            "--locked",
+            "--offline",
+            "--release",
+            "--manifest-path",
+        ])
         .arg(manifest)
         .args(["--target", TARGET, "-p", package]);
     if let Some(probe) = probe {
@@ -224,9 +230,9 @@ fn run_qemu_once(
     Ok(extract_a64_lines(&stdout))
 }
 
-pub(crate) fn test() -> Result<(), String> {
+pub fn build() -> Result<PathBuf, String> {
     let root = workspace_root()?;
-    let qemu = locate_qemu()?;
+
     let target_dir = root.join("target/prima-os/aarch64-target");
     let arch_manifest = root.join("arch/aarch64/Cargo.toml");
     let release_dir = target_dir.join(TARGET).join("release");
@@ -234,9 +240,7 @@ pub(crate) fn test() -> Result<(), String> {
     let kernel = release_dir.join(KERNEL_BIN);
 
     run_cargo(&root, &target_dir, &arch_manifest, PROBE_PACKAGE, None)?;
-    if !probe.is_file() {
-        return Err(format!("built probe missing: {}", probe.display()));
-    }
+    crate::elf::validate(&probe, crate::elf::Machine::Aarch64)?;
     run_cargo(
         &root,
         &target_dir,
@@ -244,10 +248,51 @@ pub(crate) fn test() -> Result<(), String> {
         ENTRY_PACKAGE,
         Some(&probe),
     )?;
-    if !kernel.is_file() {
-        return Err(format!("built kernel missing: {}", kernel.display()));
-    }
+    crate::elf::validate(&kernel, crate::elf::Machine::Aarch64)?;
+    println!("AArch64 image {}", kernel.display());
+    Ok(kernel)
+}
 
+pub fn lint() -> Result<(), String> {
+    let kernel = build()?;
+    let probe = kernel.with_file_name(PROBE_BIN);
+    let status = Command::new(cargo_binary())
+        .current_dir(workspace_root()?.join("arch/aarch64"))
+        .env("PRIMA_AARCH64_PROBE", probe)
+        .args([
+            "clippy",
+            "--locked",
+            "--release",
+            "--workspace",
+            "--target",
+            TARGET,
+            "--",
+            "-D",
+            "warnings",
+        ])
+        .status()
+        .map_err(|e| e.to_string())?;
+    if !status.success() {
+        return Err(format!("AArch64 Clippy failed: {status}"));
+    }
+    Ok(())
+}
+
+pub fn run() -> Result<(), String> {
+    let lines = run_qemu_once(&locate_qemu()?, &workspace_root()?, &build()?, 0)?;
+    for line in &lines {
+        println!("{line}");
+    }
+    if split_observations(&lines).1 != [DONE_OK] {
+        return Err("AArch64 run did not complete".into());
+    }
+    Ok(())
+}
+
+pub fn test() -> Result<(), String> {
+    let root = workspace_root()?;
+    let qemu = locate_qemu()?;
+    let kernel = build()?;
     let expected = cosir::a64_compat::reference_trace();
     let mut previous: Option<Vec<String>> = None;
     for round in 1..=2 {

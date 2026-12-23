@@ -54,11 +54,8 @@ pub fn new_task_root() -> Result<u64, MapError> {
 }
 
 fn indices(va: u64) -> (usize, usize, usize) {
-    (
-        ((va >> 30) & 0x1ff) as usize,
-        ((va >> 21) & 0x1ff) as usize,
-        ((va >> 12) & 0x1ff) as usize,
-    )
+    let [high, mid, low] = prima_hal::page_indices_4k(va);
+    (high, mid, low)
 }
 
 fn alloc_table(tables: &mut [u64; MAX_TASK_TABLES], count: &mut usize) -> Result<u64, MapError> {

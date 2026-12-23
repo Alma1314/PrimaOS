@@ -107,7 +107,7 @@ Redox 的 [启动流程](https://github.com/redox-os/book/blob/master/src/boot-p
 通过 initfs 建立最小环境，启动必要驱动与文件系统，再进入完整系统。可借鉴其分阶段
 构造系统的方式；更严格的就绪与失败规则是 Prima 需要自行定义的契约。
 
-Prima 的 [servicemgr](../../../prima-user/src/servicemgr.rs) 已有设备连接和探针启动条件。
+Prima 的 [servicemgr](../../../user/services/src/servicemgr.rs) 已有设备连接和探针启动条件。
 后续应将这些条件收敛为明确依赖，区分“任务已创建”“协议握手完成”“业务可用”，并规定
 等待期限和失败传播。例如块服务完成初始化后才允许 Store 挂载，挂载完成后才发布文件服务。
 不通过将服务名或启动次序写回内核实现这一点。
@@ -150,7 +150,7 @@ Redox 的 [scheme 架构](https://github.com/redox-os/book/blob/master/src/schem
 连接惯例：经 Namespace 发现服务，协商协议并取得 Capability，随后经对象或会话访问。
 命名负责发现，具体授权由 Capability 和会话规则承担，避免客户端了解每种服务的内部接线。
 
-现有 [ns.rs](../../../prima-user/src/ns.rs)、[protocol.rs](../../../prima-runtime/src/protocol.rs)
+现有 [ns.rs](../../../user/services/src/ns.rs)、[protocol.rs](../../../prima-runtime/src/protocol.rs)
 与 [sessions.rs](../../../prima-user/src/sessions.rs) 是复用基础。后续文件、网络、显示服务
 应按需要采用一致的连接与失败处理，不将所有资源强制解释为文件，也不绕过每次操作
 所需的权利、撤销、epoch 和会话有效性检查。

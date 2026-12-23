@@ -1,0 +1,16 @@
+[package]
+name = "prima-apps"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+
+[[bin]]
+name = "prima-smoke"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+prima-user = { path = "../../prima-user" }
+prima-runtime = { path = "../../prima-runtime" }

@@ -277,7 +277,7 @@ impl Rights {
 
     /// 位集超集判定（`self ⊇ other`）。
     pub const fn superset_of(self, other: Self) -> bool {
-        self.0 & other.0 == other.0
+        contains_all(self.0, other.0)
     }
 
     /// 子集判定（`self ⊆ other`），派生时用 `child.subset_of(parent)`。
@@ -346,6 +346,11 @@ impl Rights {
         }
         core::str::from_utf8(&buffer[..length]).ok()
     }
+}
+
+/// Test a platform's raw authority mask without interpreting its bit assignments.
+pub const fn contains_all(granted: u64, required: u64) -> bool {
+    granted & required == required
 }
 
 #[cfg(test)]

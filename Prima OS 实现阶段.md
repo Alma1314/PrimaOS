@@ -4,7 +4,7 @@ kind: reference
 authority: current-status
 status: maintained
 lifecycle: current
-updated: 2026-12-22
+updated: 2026-12-23
 ---
 
 # Prima OS 实现阶段
@@ -39,6 +39,8 @@ updated: 2026-12-22
 | TCB/容量 | 以对应版本测量为准 | 当前值运行 `cargo xtask tcb`；内核零 unsafe 规则不变 |
 
 ## 证据索引
+
+[多架构工作区、公共内核与用户态拆包记录](docs/superpowers/reports/2026-12-23-multiarch-refactor.md)列出平台构建、验证范围及保留的实现差异。阶段判定不变。
 
 ### 阶段 7 重点证据
 

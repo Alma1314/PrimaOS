@@ -12,10 +12,10 @@ use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use prima_ostd::entry::{self, AbiFrame, SaveBlock, SretFrame, UserFrame};
 
-use crate::gdt::{USER_CS, USER_DS};
-use crate::mem::FRAME_SIZE;
+use kernel::gdt::{USER_CS, USER_DS};
+use kernel::mem::FRAME_SIZE;
 
-const MAX: usize = crate::cpu::local::MAX_CPUS;
+const MAX: usize = kernel::cpu::local::MAX_CPUS;
 /// P5-3b-1：CPL0 探针的调用号与返回值编码。
 const NUM_MAGIC: u64 = 0x5035_0100;
 const RET_MAGIC: u64 = 0x5035_1a00;
@@ -71,7 +71,7 @@ static FAST_STACK_HI: [AtomicU64; MAX] = [const { AtomicU64::new(0) }; MAX];
 static FAST_CANARY_OK: [AtomicU32; MAX] = [const { AtomicU32::new(0) }; MAX];
 
 fn current_cpu() -> usize {
-    let cpu = crate::cpu::local::current_index();
+    let cpu = kernel::cpu::local::current_index();
     assert!(cpu < MAX, "entry probe cpu index out of range");
     cpu
 }
@@ -141,7 +141,7 @@ extern "C" fn probe_fault(frame: &SretFrame) -> u64 {
         USER_FAULT[cpu].store(u32::from(fault_ok), Ordering::SeqCst);
         USER_FRAME_OK[cpu].store(u32::from(frame_ok), Ordering::SeqCst);
     }
-    frame.rip + crate::idt::FAULT_SKIP_LEN
+    frame.rip + kernel::idt::FAULT_SKIP_LEN
 }
 
 /// 在 BSP 启动 AP 之前调用：把 syscall/快路径/#PF 回调换成探针版本。
@@ -258,7 +258,7 @@ fn receipt(cpu: usize, offset: u64) -> Option<(u64, u64)> {
     if phys == 0 {
         return None;
     }
-    let va = crate::mem::phys_to_virt(phys, offset);
+    let va = kernel::mem::phys_to_virt(phys, offset);
     Some((
         prima_ostd::mm::read_u64(va),
         prima_ostd::mm::read_u64(va + 8),
@@ -282,7 +282,7 @@ pub fn user_witness(cpus: u32) -> UserWitness {
         let int80 =
             USER_INT80[cpu].load(Ordering::SeqCst) == 1 && rcpt_int80 == RET_USER + cpu as u64;
         let fast = USER_FAST[cpu].load(Ordering::SeqCst) == 1 && rcpt_fast == RET_FAST + cpu as u64;
-        let rsp = crate::cpu::local::user_rsp_on(cpu);
+        let rsp = kernel::cpu::local::user_rsp_on(cpu);
         let rsp_ok = (U_STACK_VA..U_STACK_VA + FRAME_SIZE).contains(&rsp);
         witness.int80_ok += u32::from(int80);
         witness.fast_ok += u32::from(fast);
@@ -320,7 +320,7 @@ pub fn user_progress() -> [[u32; 8]; MAX] {
             FAST_CANARY_OK[cpu].load(Ordering::SeqCst),
             u32::from(
                 (U_STACK_VA..U_STACK_VA + FRAME_SIZE)
-                    .contains(&crate::cpu::local::user_rsp_on(cpu)),
+                    .contains(&kernel::cpu::local::user_rsp_on(cpu)),
             ),
         ]
     })
@@ -328,7 +328,7 @@ pub fn user_progress() -> [[u32; 8]; MAX] {
 
 /// 用户代码（每 CPU 独立代码页）：写未映射页 → `int 0x80` → `syscall` → 收尾。
 fn write_user_code(cpu: usize, frame: u64, offset: u64) -> bool {
-    crate::mem::zero_frame(frame, offset);
+    kernel::mem::zero_frame(frame, offset);
     let mut buf = [0u8; 160];
     let mut at = 0usize;
     emit_movabs_rax(&mut buf, &mut at, U_FAULT_VA);
@@ -347,7 +347,7 @@ fn write_user_code(cpu: usize, frame: u64, offset: u64) -> bool {
     emit_mov_rdi_imm(&mut buf, &mut at, cpu as u32);
     emit_fixed(&mut buf, &mut at, &[0xCD, 0x80]); // int 0x80（收尾，不返回）
     emit_fixed(&mut buf, &mut at, &[0x0F, 0x0B]); // ud2
-    prima_ostd::mm::write_bytes(crate::mem::phys_to_virt(frame, offset), &buf[..at]);
+    prima_ostd::mm::write_bytes(kernel::mem::phys_to_virt(frame, offset), &buf[..at]);
     true
 }
 
@@ -384,38 +384,38 @@ fn emit_fixed(buf: &mut [u8; 160], at: &mut usize, bytes: &[u8]) {
 
 /// 在当前根上建立本 CPU 的用户代码/栈/数据页（同一组 VA，不同物理帧）。
 fn build_user_pages(cpu: usize, offset: u64) -> Result<(), u32> {
-    let root = crate::cpu::cr3_phys();
-    let map = |phys: u64| crate::mem::phys_to_virt(phys, offset);
+    let root = kernel::cpu::cr3_phys();
+    let map = |phys: u64| kernel::mem::phys_to_virt(phys, offset);
     // BSP 使用启动器根：拒绝覆盖启动器已建的映射。AP 共享跳板根，节点复用探针
     // 自己在上一次 AP 进入时建立的用户页（覆盖叶 PTE 即换成本 CPU 的帧）。
-    if cpu == crate::cpu::local::BSP {
+    if cpu == kernel::cpu::local::BSP {
         for va in [U_CODE_VA, U_STACK_VA, U_DATA_VA] {
-            if !crate::vspace::slot_free(root, va, map) {
+            if !kernel::vspace::slot_free(root, va, map) {
                 return Err(1);
             }
         }
     }
-    let code = crate::frames::allocate_table_frame().map_err(|_| 2u32)?;
+    let code = kernel::frames::allocate_table_frame().map_err(|_| 2u32)?;
     if !write_user_code(cpu, code, offset) {
         return Err(3);
     }
-    crate::vspace::map_4k(root, U_CODE_VA, map, alloc_frame, code, false, true, |_| {})
+    kernel::vspace::map_4k(root, U_CODE_VA, map, alloc_frame, code, false, true, |_| {})
         .map_err(|_| 4u32)?;
     // 数据页同时映射为用户栈（探针用户代码不压栈，共用一帧即可）。
-    let data = crate::frames::allocate_table_frame().map_err(|_| 5u32)?;
-    crate::mem::zero_frame(data, offset);
+    let data = kernel::frames::allocate_table_frame().map_err(|_| 5u32)?;
+    kernel::mem::zero_frame(data, offset);
     for va in [U_STACK_VA, U_DATA_VA] {
-        crate::vspace::map_4k(root, va, map, alloc_frame, data, true, true, |_| {})
+        kernel::vspace::map_4k(root, va, map, alloc_frame, data, true, true, |_| {})
             .map_err(|_| 6u32)?;
-        crate::vspace::set_executable(root, va, false, map).map_err(|_| 7u32)?;
+        kernel::vspace::set_executable(root, va, false, map).map_err(|_| 7u32)?;
     }
     DATA_FRAME[cpu].store(data, Ordering::SeqCst);
     // 每 CPU 快路径内核栈：显式映射到当前根，避免依赖启动器只映射到镜像尾部。
     let base = K_STACK_VA + cpu as u64 * K_STACK_STRIDE;
     for page in 0..K_STACK_PAGES {
-        let frame = crate::frames::allocate_table_frame().map_err(|_| 8u32)?;
-        crate::mem::zero_frame(frame, offset);
-        crate::vspace::map_4k(
+        let frame = kernel::frames::allocate_table_frame().map_err(|_| 8u32)?;
+        kernel::mem::zero_frame(frame, offset);
+        kernel::vspace::map_4k(
             root,
             base + page as u64 * FRAME_SIZE,
             map,
@@ -426,19 +426,19 @@ fn build_user_pages(cpu: usize, offset: u64) -> Result<(), u32> {
             |_| {},
         )
         .map_err(|_| 9u32)?;
-        crate::vspace::set_executable(root, base + page as u64 * FRAME_SIZE, false, map)
+        kernel::vspace::set_executable(root, base + page as u64 * FRAME_SIZE, false, map)
             .map_err(|_| 10u32)?;
     }
     prima_ostd::mm::write_u64(base, K_STACK_CANARY);
     let top = base + K_STACK_PAGES as u64 * FRAME_SIZE;
     FAST_STACK_LO[cpu].store(base, Ordering::SeqCst);
     FAST_STACK_HI[cpu].store(top, Ordering::SeqCst);
-    crate::cpu::local::set_syscall_stack_top(cpu, top);
+    kernel::cpu::local::set_syscall_stack_top(cpu, top);
     Ok(())
 }
 
 fn alloc_frame() -> Option<u64> {
-    crate::frames::allocate_table_frame().ok()
+    kernel::frames::allocate_table_frame().ok()
 }
 
 /// 在当前 CPU 上执行 CPL3 用户探针；返回前 `finish` 收尾（不返回）。
@@ -454,13 +454,13 @@ pub fn run_user_local(cpu: usize, offset: u64, cpus: u32) -> ! {
         entry::finish_now(cpu);
     }
     // 每 CPU 快路径 MSR：LSTAR 指向每 CPU 入口（其余 MSR 也按 CPU 写）。
-    crate::syscall::configure_fast_path();
-    crate::msr::wrmsr(
-        crate::msr::IA32_LSTAR,
+    kernel::syscall::configure_fast_path();
+    kernel::msr::wrmsr(
+        kernel::msr::IA32_LSTAR,
         entry::syscall_fast_entry_percpu_addr(),
     );
     assert_eq!(
-        crate::cpu::local::syscall_stack_top_on(cpu),
+        kernel::cpu::local::syscall_stack_top_on(cpu),
         FAST_STACK_HI[cpu].load(Ordering::SeqCst),
         "gs stack top"
     );

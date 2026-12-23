@@ -13,3 +13,5 @@ entry-percpu-probe = ["percpu-entry"]
 
 [dependencies]
 prima-x86_64-abi = { path = "../abi" }
+prima-mapped-access = { path = "../../../ostd/access" }
+prima-x86_64-fault = { path = "fault" }

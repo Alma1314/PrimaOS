@@ -24,12 +24,19 @@ entry_point!(kernel_main, config = &config::BOOTLOADER_CONFIG);
 
 fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
     serial::init();
+    #[cfg(any(
+        feature = "ipi-probe",
+        feature = "tlb-probe",
+        feature = "entry-percpu-probe",
+        feature = "sched-percpu-probe"
+    ))]
+    prima_x86_64_probe::install();
     protocol::boot_start();
     protocol::serial_ready();
 
     // BSP 初始化共享 IDT 后才可启动 AP，探测报告须暂存至此。
     #[cfg(feature = "smp-ap")]
-    let mut smp_report: Option<kernel::smp_probe::Report> = None;
+    let mut smp_report: Option<kernel::topology::Report> = None;
 
     let regions: &[bootloader_api::info::MemoryRegion] = &boot_info.memory_regions;
     match mem::build_inventory(regions, boot_info.kernel_addr, boot_info.kernel_len) {
@@ -69,11 +76,11 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                             }
 
                             // 探测失败仍继续启动；专用校验器要求完整见证，因此不会误判通过。
-                            #[cfg(feature = "smp-probe")]
+                            #[cfg(feature = "topology")]
                             {
                                 protocol::smp_begin();
                                 match boot_info.rsdp_addr.into_option() {
-                                    Some(rsdp) => match kernel::smp_probe::run(rsdp, offset) {
+                                    Some(rsdp) => match kernel::topology::run(rsdp, offset) {
                                         Ok(report) => {
                                             protocol::smp_ready(&report);
                                             #[cfg(feature = "smp-ap")]
@@ -133,7 +140,7 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                                 not(feature = "sched-percpu-probe")
                                             ))]
                                             {
-                                                kernel::entry_probe::install_handlers();
+                                                prima_x86_64_probe::entry_probe::install_handlers();
                                                 prima_ostd::entry::set_finish_handler(
                                                     entry_probe_finish,
                                                 );
@@ -154,7 +161,7 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                             // 用 LAPIC 自注入真实 NMI 验证半交换窗口安全。
                                             #[cfg(feature = "gs-probe")]
                                             {
-                                                match kernel::nmi_probe::run(offset) {
+                                                match prima_x86_64_probe::nmi_probe::run(offset) {
                                                     Ok(witness) => protocol::gs_nmi_ready(&witness),
                                                     Err(reason) => protocol::gs_nmi_fail(reason),
                                                 }
@@ -191,7 +198,7 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                                             if witness.evidence_ok() {
                                                                 protocol::gs3_ready(&witness);
                                                                 #[cfg(feature = "ipi-probe")]
-                                                                match kernel::ipi_probe::run(
+                                                                match prima_x86_64_probe::ipi_probe::run(
                                                                     &report, aps,
                                                                 ) {
                                                                     Ok(()) => {
@@ -204,7 +211,7 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                                                     }
                                                                 }
                                                                 #[cfg(feature = "tlb-probe")]
-                                                                match kernel::tlb_probe::run(
+                                                                match prima_x86_64_probe::tlb_probe::run(
                                                                     &report, aps,
                                                                 ) {
                                                                     Ok(witness) => {
@@ -237,7 +244,7 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                                         }
                                                         #[cfg(feature = "sched-percpu-probe")]
                                                         {
-                                                            kernel::sched_probe::note_aps(aps);
+                                                            prima_x86_64_probe::sched_probe::note_aps(aps);
                                                             // STAB-1b：AP 已上线并启用 LAPIC；真实路径的
                                                             // shootdown 从此生效，锁自旋也参与确认。
                                                             kernel::tlb::activate();
@@ -246,7 +253,7 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                                             );
                                                         }
                                                         #[cfg(feature = "shootdown-probe")]
-                                                        kernel::shootdown_probe::note_aps(aps);
+                                                        prima_x86_64_probe::shootdown_probe::note_aps(aps);
                                                         #[cfg(all(
                                                             feature = "entry-percpu-probe",
                                                             not(feature = "sched-percpu-probe")
@@ -256,19 +263,19 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                                             // BSP 最后补测自身（CPL0），再进入
                                                             // CPL3 用户探针；收尾统一汇总两面见证。
                                                             protocol::smp_stage("entry-bsp-local");
-                                                            kernel::entry_probe::run_local(
+                                                            prima_x86_64_probe::entry_probe::run_local(
                                                                 kernel::cpu::local::BSP,
                                                                 boot_info.kernel_stack_bottom,
                                                                 boot_info.kernel_stack_bottom
                                                                     + boot_info.kernel_stack_len,
                                                             );
                                                             let witness =
-                                                                kernel::entry_probe::witness(
+                                                                prima_x86_64_probe::entry_probe::witness(
                                                                     aps + 1,
                                                                 );
                                                             if !witness.evidence_ok() {
                                                                 protocol::entry_progress(
-                                                                    &kernel::entry_probe::progress(
+                                                                    &prima_x86_64_probe::entry_probe::progress(
                                                                     ),
                                                                 );
                                                                 protocol::entry_fail("mismatch");
@@ -276,7 +283,7 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                                                 qemu::exit(qemu::PANIC)
                                                             }
                                                             protocol::smp_stage("entry-bsp-user");
-                                                            kernel::entry_probe::run_user_local(
+                                                            prima_x86_64_probe::entry_probe::run_user_local(
                                                                 kernel::cpu::local::BSP,
                                                                 offset,
                                                                 aps + 1,
@@ -618,9 +625,9 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                                 serial::flush();
                                                 qemu::exit(qemu::PANIC)
                                             }
-                                            match kernel::shootdown_probe::run(offset) {
+                                            match prima_x86_64_probe::shootdown_probe::run(offset) {
                                                 Ok(witness)
-                                                    if kernel::shootdown_probe::evidence_ok(
+                                                    if prima_x86_64_probe::shootdown_probe::evidence_ok(
                                                         &witness,
                                                     ) =>
                                                 {
@@ -652,7 +659,9 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                                 serial::flush();
                                                 qemu::exit(qemu::PANIC)
                                             }
-                                            kernel::sched_probe::setup_and_enter(offset);
+                                            prima_x86_64_probe::sched_probe::setup_and_enter(
+                                                offset,
+                                            );
                                         }
                                         #[cfg(all(
                                             not(feature = "shootdown-probe"),
@@ -693,6 +702,13 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
 #[panic_handler]
 fn panic(info: &PanicInfo<'_>) -> ! {
     serial::init();
+    #[cfg(any(
+        feature = "ipi-probe",
+        feature = "tlb-probe",
+        feature = "entry-percpu-probe",
+        feature = "sched-percpu-probe"
+    ))]
+    prima_x86_64_probe::install();
     protocol::panic_event();
     #[cfg(feature = "gate-audit-probe")]
     kernel::bootstrap::gate_audit_probe::panic_evidence();
@@ -748,11 +764,11 @@ extern "C" fn sched_probe_finish(cpu: usize) -> ! {
             prima_ostd::arch::hlt();
         }
     }
-    let witness = kernel::sched_probe::witness();
-    let exit = kernel::sched_probe::exit_witness();
-    let err = kernel::sched_probe::stopperr_witness();
-    let term = kernel::sched_probe::termgate_witness();
-    let blk = kernel::sched_probe::blkexit_witness();
+    let witness = prima_x86_64_probe::sched_probe::witness();
+    let exit = prima_x86_64_probe::sched_probe::exit_witness();
+    let err = prima_x86_64_probe::sched_probe::stopperr_witness();
+    let term = prima_x86_64_probe::sched_probe::termgate_witness();
+    let blk = prima_x86_64_probe::sched_probe::blkexit_witness();
     if witness.evidence_ok()
         && exit.evidence_ok()
         && err.evidence_ok()
@@ -769,13 +785,13 @@ extern "C" fn sched_probe_finish(cpu: usize) -> ! {
         qemu::exit(qemu::SUCCESS)
     } else {
         protocol::stop_exit_ready(&exit);
-        protocol::sched_progress(&kernel::sched_probe::progress());
+        protocol::sched_progress(&prima_x86_64_probe::sched_probe::progress());
         protocol::stopperr_ready(&err);
         protocol::termgate_ready(&term);
         protocol::blkexit_ready(&blk);
-        let reason = if kernel::sched_probe::timed_out() {
+        let reason = if prima_x86_64_probe::sched_probe::timed_out() {
             "timeout"
-        } else if kernel::sched_probe::setup_step() != 0 {
+        } else if prima_x86_64_probe::sched_probe::setup_step() != 0 {
             "root"
         } else if !exit.evidence_ok() {
             "exit"
@@ -803,17 +819,20 @@ extern "C" fn entry_probe_finish(cpu: usize) -> ! {
             prima_ostd::arch::hlt();
         }
     }
-    if (0..kernel::cpu::local::MAX_CPUS).any(kernel::entry_probe::user_root_failed) {
+    if (0..kernel::cpu::local::MAX_CPUS).any(prima_x86_64_probe::entry_probe::user_root_failed) {
         for cpu in 0..kernel::cpu::local::MAX_CPUS {
-            if kernel::entry_probe::user_root_failed(cpu) {
-                protocol::entry_root_fail(cpu, kernel::entry_probe::user_root_step(cpu));
+            if prima_x86_64_probe::entry_probe::user_root_failed(cpu) {
+                protocol::entry_root_fail(
+                    cpu,
+                    prima_x86_64_probe::entry_probe::user_root_step(cpu),
+                );
             }
         }
         protocol::entry_fail("user-root");
         serial::flush();
         qemu::exit(qemu::PANIC)
     }
-    let (entry_witness, user) = kernel::entry_probe::summarize();
+    let (entry_witness, user) = prima_x86_64_probe::entry_probe::summarize();
     if entry_witness.evidence_ok() && user.evidence_ok() {
         protocol::entry_ready(&entry_witness);
         protocol::entry_user_ready(&user);
@@ -824,7 +843,7 @@ extern "C" fn entry_probe_finish(cpu: usize) -> ! {
         if entry_witness.evidence_ok() {
             protocol::entry_ready(&entry_witness);
         }
-        protocol::entry_user_progress(&kernel::entry_probe::user_progress());
+        protocol::entry_user_progress(&prima_x86_64_probe::entry_probe::user_progress());
         protocol::entry_fail("user-mismatch");
         serial::flush();
         qemu::exit(qemu::PANIC)

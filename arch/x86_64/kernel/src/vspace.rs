@@ -88,12 +88,8 @@ pub enum VspaceError {
 
 /// 从虚拟地址取出 4 级索引 `[i4, i3, i2, i1]`。
 pub const fn indices(va: u64) -> [usize; 4] {
-    [
-        ((va >> 39) & 0x1ff) as usize,
-        ((va >> 30) & 0x1ff) as usize,
-        ((va >> 21) & 0x1ff) as usize,
-        ((va >> 12) & 0x1ff) as usize,
-    ]
+    let [high, mid, low] = prima_hal::page_indices_4k(va);
+    [((va >> 39) & 511) as usize, high, mid, low]
 }
 
 /// 叶 PTE 标志（present + 可选 writable + 可选 user）。

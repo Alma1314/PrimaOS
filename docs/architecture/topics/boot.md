@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-22
+updated: 2026-12-23
 ---
 
 # 启动、硬件与可信边界
@@ -18,6 +18,8 @@ updated: 2026-12-22
 检索别名：bootstrap, framekernel, GDT, IDT, trap, CR3, EXO, TCB, SMP, LAPIC, IPI, AArch64, GICv2, TTBR0。
 
 ## 权威章节与阅读顺序
+
+多架构重构的当前路径见[实现记录](../../superpowers/reports/2026-12-23-multiarch-refactor.md)。评审请参阅[设计提案](../../superpowers/specs/2026-12-23-multiarch-refactor.md)和[实施计划](../../superpowers/plans/2026-12-23-multiarch-refactor.md)。AArch64 现有范围以 [7-H 契约](../../superpowers/specs/2026-12-22-stage7-7h-aarch64-mechanisms.md)和[报告](../../superpowers/reports/2026-12-22-stage7-7h-aarch64-mechanisms.md)为准。
 
 原语规范§14、§18–20；白皮书§12；阶段1与 stage2/framekernel 证据。
 
@@ -48,14 +50,17 @@ OSTD 后继补强：[Asterinas 移植契约](../../superpowers/specs/2026-10-24-
 
 ## 源码定位
 
-- [main.rs](../../../arch/x86_64/entry/src/main.rs)
+- [平台分派](../../../xtask/src/dispatch.rs)、[工作区检查](../../../scripts/check_workspaces.py)
+- [x86_64 工作区](../../../arch/x86_64/Cargo.toml)、[AArch64 工作区](../../../arch/aarch64/Cargo.toml)
+- [公共内核](../../../kernel/src/lib.rs)、[HAL](../../../hal/src/lib.rs)
+- [入口](../../../arch/x86_64/entry/src/main.rs)、[探针装配](../../../arch/x86_64/probe/src/lib.rs)、[内核回调](../../../arch/x86_64/kernel/src/diagnostics.rs)
 - [bootstrap.rs](../../../arch/x86_64/kernel/src/bootstrap.rs)
 - [gdt.rs](../../../arch/x86_64/kernel/src/gdt.rs)
 - [idt.rs](../../../arch/x86_64/kernel/src/idt.rs)
 - [arch.rs](../../../arch/x86_64/ostd/src/arch.rs)
 - [x86_64 帧布局](../../../arch/x86_64/abi/src/lib.rs)
 - [entry.rs](../../../arch/x86_64/ostd/src/entry.rs)
-- [lib.rs](../../../prima-initgen/src/lib.rs)
+- [lib.rs](../../../arch/x86_64/init/src/lib.rs)
 - [lib.rs](../../../prima-abi/src/lib.rs)
 - [image.rs](../../../xtask/src/image.rs)
 

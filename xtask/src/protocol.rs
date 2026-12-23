@@ -4154,7 +4154,7 @@ const SERVICE_SELECTED_BETA_MARKER: u64 = 0x4245_5441_0000_0002;
 /// SPEC-090：init（服务管理器）按名字解析并二次路由的期望字段。
 /// SPEC-103/104：`servicemgr_ready` 的镜像常量，与 `arch/x86_64/kernel/src/user.rs` 一致。
 const SERVICEMGR_HELLO_TAG: u64 = 0x5E56_0000_0000_0000;
-/// SPEC-104：`prima-servicemgr` 映像写回共享段的**二进制标记**（与 `prima-user/src/servicemgr.rs`
+/// SPEC-104：`prima-servicemgr` 映像写回共享段的**二进制标记**（与 `user/services/src/servicemgr.rs`
 /// 及 `arch/x86_64/kernel/src/user.rs` 一致）——证明注册表/解析结果由独立 ring3 映像产出。
 const SERVICEMGR_BINARY_MARKER: u64 = 0x5345_5256_4D47_5203;
 /// SPEC-106（S4-D3）：三个基础服务（日志/Namespace/存储）的 40 位存在标记与路由探针应答，与

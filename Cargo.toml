@@ -3,14 +3,18 @@ resolver = "3"
 members = [
     # 机制模型与内核
     "cosir",
-    "arch/x86_64/abi",
-    "arch/x86_64/kernel",
-    "arch/x86_64/ostd",
+    "kernel",
+    "hal",
+    "ostd/access",
 
     # 原生接口与用户态
     "prima-abi",
     "prima-runtime",
     "prima-user",
+    "user/probes",
+    "user/services",
+    "user/drivers",
+    "user/apps",
 
     # 文件系统与 OS personality
     "fs/redoxfs",
@@ -22,7 +26,7 @@ members = [
     "xtask",
 ]
 default-members = ["xtask"]
-exclude = ["third-party/redoxfs"]
+exclude = ["arch/x86_64", "arch/aarch64", "third-party/redoxfs"]
 
 [profile.dev]
 panic = "abort"
@@ -85,5 +89,21 @@ debug = false
 opt-level = "s"
 
 [profile.dev.package.lz4_flex]
+debug = false
+opt-level = "s"
+
+[profile.dev.package.prima-apps]
+debug = false
+opt-level = "s"
+
+[profile.dev.package.prima-drivers]
+debug = false
+opt-level = "s"
+
+[profile.dev.package.prima-services]
+debug = false
+opt-level = "s"
+
+[profile.dev.package.prima-probes]
 debug = false
 opt-level = "s"

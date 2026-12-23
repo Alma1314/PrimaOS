@@ -46,7 +46,7 @@ pub const ENDPOINT_STACK_VA: u64 = 0x0000_0B00_0010_0000;
 pub const ELF_ENTRY_OFFSET: u64 = 24;
 
 /// EXO-2B/2D：服务映像目录格式由 `prima-abi` 共享，内核只写 opaque `kind` 条目；
-/// 名字与 kind→behavior 映射由 `prima-user/src/servicemgr.rs` 持有。
+/// 名字与 kind→behavior 映射由 `user/services/src/servicemgr.rs` 持有。
 pub use prima_abi::boot_image::{
     SERVICE_IMAGE_DIR_HEADER, SERVICE_IMAGE_ENTRY_LEN, SERVICE_IMAGE_MAGIC,
 };

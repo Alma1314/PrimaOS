@@ -4,12 +4,16 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-21
+updated: 2026-12-23
 ---
 
 # LibOS 布局、personality 边界与验证入口
 
 返回[主题地图](README.md) · [AI 检索协议](../ai-retrieval.md) · [当前阶段](../../../Prima%20OS%20实现阶段.md)
+
+## 架构重构后的模块边界
+
+[服务包](../../../user/services/Cargo.toml)按 `windows-pe-probe` 装配 Windows 原型，[探针包](../../../user/probes/Cargo.toml)构建原生 Linux 代理对照程序。Windows 暂存区使用 [mapped-access](../../../ostd/access/src/lib.rs) 的独占切片接口。重新核对 ELF、PE 或服务包依赖时运行 [工作区检查](../../../scripts/check_workspaces.py) 及原有专项，兼容范围仍按原 profile 判定。
 
 ## 文件后端输入后继
 
@@ -114,7 +118,7 @@ Linux/Windows personality 分离，复用授权 Store；格式切换不自动扩
 
 - [prima-linux manifest](../../../libos/linux/Cargo.toml)、[linux.rs](../../../libos/linux/src/linux.rs)、[linux_store.rs](../../../libos/linux/src/linux_store.rs)、[C 适配层](../../../libos/linux/c/prima_syscall.c)、[musl 构建](../../../libos/linux/musl/build.sh)
 - [prima-windows manifest](../../../libos/windows/Cargo.toml)、[pe.rs](../../../libos/windows/src/pe.rs)、[load.rs](../../../libos/windows/src/load.rs)、[winpe.rs](../../../libos/windows/src/winpe.rs)
-- [批量执行器](../../../prima-runtime/src/bulk_exec.rs)、[协议常量](../../../prima-runtime/src/protocol.rs)、[代理会话表](../../../prima-user/src/proxy.rs)、[服务管理器](../../../prima-user/src/servicemgr.rs)
+- [批量执行器](../../../prima-runtime/src/bulk_exec.rs)、[协议常量](../../../prima-runtime/src/protocol.rs)、[代理会话表](../../../prima-user/src/proxy.rs)、[服务管理器](../../../user/services/src/servicemgr.rs)
 - [xtask features](../../../xtask/Cargo.toml)、[镜像构建](../../../xtask/src/image.rs)、[S6-X3 检查](../../../xtask/src/lint.rs)
 
 ## 构建与验证入口

@@ -14,7 +14,7 @@ use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use crate::acpi::CpuTopology;
 use crate::mem::phys_to_virt;
-use crate::smp_probe::Report;
+use crate::topology::Report;
 use prima_ostd::mm::{read_u32, read_u64, write_u32, write_u64};
 
 /// 帧注册表里给 AP 跳板使用的保留归属标签（不暴露为 Capability）。
@@ -210,7 +210,7 @@ extern "C" fn ap_entry(index: u32) -> ! {
     {
         let apic = cpuid_apic_id() as usize;
         let slot = apic.min(crate::cpu::local::MAX_CPUS - 1);
-        crate::sched_probe::note_ap_entry(slot, index);
+        (crate::diagnostics::hooks().sched_note_ap_entry)(slot, index);
     }
     // 每 CPU GS 区：先安装本 CPU 的 GS 区，再经 `%gs` 自测。测量放在启动入口而非等
     // BSP 会合：单线程 TCG 下忙等的 vCPU 不保证被再次调度，入口执行则是确定的。
@@ -243,7 +243,7 @@ extern "C" fn ap_entry(index: u32) -> ! {
         #[cfg(all(feature = "entry-percpu-probe", not(feature = "sched-percpu-probe")))]
         {
             let (stack_lo, stack_hi) = ap_stack_bounds(index);
-            crate::entry_probe::run_local(index as usize, stack_lo, stack_hi);
+            (crate::diagnostics::hooks().entry_run_local)(index as usize, stack_lo, stack_hi);
         }
         ready = true;
     }
@@ -251,7 +251,7 @@ extern "C" fn ap_entry(index: u32) -> ! {
     #[cfg(all(feature = "entry-percpu-probe", not(feature = "sched-percpu-probe")))]
     if ready {
         let offset = AP_PHYS_OFFSET.load(Ordering::SeqCst);
-        crate::entry_probe::run_user_local(index as usize, offset, 0);
+        (crate::diagnostics::hooks().entry_run_user_local)(index as usize, offset, 0);
     }
     // 每 CPU 调度：AP 进入真实调度。先置在线位，再等待 BSP 完成启动准备；
     // 随后只消费本 CPU 队列（`idle_for` 不返回）。
@@ -264,7 +264,7 @@ extern "C" fn ap_entry(index: u32) -> ! {
         crate::tlb::mark_online(index as usize);
         prima_ostd::entry::enable_gs_swap();
         #[cfg(feature = "sched-percpu-probe")]
-        crate::sched_probe::ap_enter(index as usize);
+        (crate::diagnostics::hooks().sched_ap_enter)(index as usize);
         #[cfg(all(feature = "smp-runtime", not(feature = "sched-percpu-probe")))]
         crate::smp_runtime::ap_enter(index as usize);
         #[cfg(not(any(feature = "sched-percpu-probe", feature = "smp-runtime")))]
@@ -274,7 +274,7 @@ extern "C" fn ap_entry(index: u32) -> ! {
     }
     #[cfg(feature = "ipi-probe")]
     if ready {
-        crate::ipi_probe::enable_local();
+        (crate::diagnostics::hooks().ipi_enable_local)();
         crate::tlb::mark_online(index as usize);
         loop {
             prima_ostd::arch::wait_for_interrupt();
@@ -283,9 +283,9 @@ extern "C" fn ap_entry(index: u32) -> ! {
     // P5-4-2：AP 触摸共享测试页以持有旧翻译，发布就绪位后等待失效 IPI。
     #[cfg(feature = "tlb-probe")]
     if ready {
-        crate::tlb_probe::enable_local();
+        (crate::diagnostics::hooks().tlb_enable_local)();
         crate::tlb::mark_online(index as usize);
-        crate::tlb_probe::ap_arm(index as usize);
+        (crate::diagnostics::hooks().tlb_ap_arm)(index as usize);
         loop {
             prima_ostd::arch::wait_for_interrupt();
         }
@@ -295,7 +295,7 @@ extern "C" fn ap_entry(index: u32) -> ! {
     if ready {
         enable_lapic(LAPIC_BASE.load(Ordering::Relaxed));
         crate::tlb::mark_online(index as usize);
-        crate::shootdown_probe::ap_run(index as usize);
+        crate::shootdown::ap_run(index as usize);
     }
     crate::tlb::mark_online(index as usize);
     loop {
@@ -546,7 +546,7 @@ fn wait_online(index: u32) -> Result<(), ApError> {
 
 /// 启动固件报告的所有非 BSP CPU，返回成功上线的 AP 数。
 ///
-/// `report` 来自 [`crate::smp_probe::run`]；调用方须已在同一地址空间完成物理直映射。
+/// `report` 来自 [`crate::topology::run`]；调用方须已在同一地址空间完成物理直映射。
 pub fn start_aps(
     report: &Report,
     phys_offset: u64,
@@ -566,7 +566,8 @@ pub fn start_aps(
     AP_PHYS_OFFSET.store(phys_offset, Ordering::SeqCst);
     // P5-4-2：共享测试窗口必须先于 AP 根创建，才能被 AP 根复制到同一张页表。
     #[cfg(feature = "tlb-probe")]
-    crate::tlb_probe::prepare_window(phys_offset).map_err(|_| ApError::PageTable)?;
+    (crate::diagnostics::hooks().tlb_prepare_window)(phys_offset)
+        .map_err(|_| ApError::PageTable)?;
     crate::frames::open_segment(SMP_FRAME_SEGMENT, crate::frames::Pool::Cpu)
         .map_err(|_| ApError::SegmentLedger)?;
     note("frame");
@@ -588,9 +589,9 @@ pub fn start_aps(
         return Err(ApError::LapicMapping);
     }
     #[cfg(feature = "ipi-probe")]
-    crate::ipi_probe::prepare(lapic, report.bsp_apic_id);
+    (crate::diagnostics::hooks().ipi_prepare)(lapic, report.bsp_apic_id);
     #[cfg(feature = "tlb-probe")]
-    crate::tlb_probe::prepare_lapic(lapic);
+    (crate::diagnostics::hooks().tlb_prepare_lapic)(lapic);
     note("lapic-enable");
     enable_lapic(lapic);
     note("lapic-enabled");

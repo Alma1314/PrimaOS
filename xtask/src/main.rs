@@ -1,11 +1,9 @@
-mod aarch64;
-mod artifact_lock;
+use xtask::{aarch64, artifact_lock, lint};
 mod compat;
 mod gate_audit;
 mod image;
 #[cfg(feature = "libos-bench")]
 mod libos_bench;
-mod lint;
 mod linux;
 #[cfg(any(feature = "linux-probe", feature = "linux-proxy-lean"))]
 mod linux_proxy;

@@ -4,26 +4,11 @@ use crate::Manifest;
 use crate::syscall::*;
 use prima_abi::boot_abi;
 
-pub const USER_BASE_VA: u64 = 0x0000_0A00_0000_0000;
+pub use prima_x86_64_abi::init::{
+    USER_BASE_VA, USER_CODE_VA, USER_CODE2_VA, USER_HELLO_VA, USER_HELLO2_VA, USER_STACK_VA,
+    USER_X_VA, USER_Y_VA,
+};
 
-/// 用户代码页（只读、可执行、user）。
-pub const USER_CODE_VA: u64 = USER_BASE_VA;
-/// task 1 的第二张代码页。
-///
-/// 栈页紧贴首页，故第二页不连续；首页末尾以 `jmp rel32` 跳入。
-pub const USER_CODE2_VA: u64 = USER_BASE_VA + 0x9000;
-/// 用户栈页（可写、user）。
-pub const USER_STACK_VA: u64 = USER_BASE_VA + 0x1000;
-/// COW 数据页 X（**只读**、user），写它触发用户态写保护 #PF。
-pub const USER_X_VA: u64 = USER_BASE_VA + 0x2000;
-/// 回执页 Y（可写、user），用户代码写入以证明 CPL3 执行与重试成功。
-pub const USER_Y_VA: u64 = USER_BASE_VA + 0x3000;
-/// Stage 4：Rust 用户客户端将 PRIM Hello 放入共享 Segment；init 经 IPC 收到 cap 后映射到此页。
-pub const USER_HELLO_VA: u64 = USER_BASE_VA + 0x7000;
-/// SPEC-087：第二个（存活的）Rust 客户端递交给 init 的共享 Segment 在 **init 根**内的映射 VA。
-///
-/// 与 `USER_HELLO_VA`（SPEC-085 首个客户端的段）分开，避免第二次 `memseg_map` 撞 `Overlap`。
-pub const USER_HELLO2_VA: u64 = USER_BASE_VA + 0x8000;
 /// SPEC-087：第二个客户端的 `recv` 出缓冲（避开 `TASK_RECV_BUF` 的 24 B）。
 pub const CLIENT_RECV_BUF: u64 = USER_Y_VA + 0x340;
 /// SPEC-087：双向握手各步的 Y 页回执偏移。
@@ -105,11 +90,11 @@ pub const SERVICEMGR_RECEIPT_HELLO: u64 = 792;
 
 /// SPEC-104：管理器 → init 的三段控制消息 tag（唤醒 / 交回共享段只读副本 / finish）。
 ///
-/// 与 `prima-user/src/servicemgr.rs` 一致。三段**连发**（中间不让出）确保唤醒先于带 cap 消息。
+/// 与 `user/services/src/servicemgr.rs` 一致。三段**连发**（中间不让出）确保唤醒先于带 cap 消息。
 pub const SERVICEMGR_WAKE_TAG: u64 = 0x5E57_0000_0000_0000;
 pub const SERVICEMGR_SEG_TAG: u64 = 0x5E58_0000_0000_0000;
 pub const SERVICEMGR_FINISH_TAG: u64 = 0x5E59_0000_0000_0000;
-/// SPEC-104：管理器写回客户端共享段的固定偏移（与 `prima-user/src/servicemgr.rs` 一致）。
+/// SPEC-104：管理器写回客户端共享段的固定偏移（与 `user/services/src/servicemgr.rs` 一致）。
 ///
 /// 内核见证改从这些偏移读回「由管理器产出」的注册表/解析结果；值本身沿用既有语义，
 /// 故事件除**产出方与 task id** 外逐字段不变。
@@ -156,7 +141,7 @@ pub const SERVICE_REG_B_NAME_OFFSET: u64 = 240;
 pub const SERVICE_BETA_SELF_OFFSET: u64 = 248;
 pub const SERVICE_DONE_ALPHA_OFFSET: u64 = 256;
 pub const SERVICE_CLIENT_ID_OFFSET: u64 = 264;
-/// SPEC-104：`prima-servicemgr` 映像写回共享段的**二进制标记**（与 `prima-user/src/servicemgr.rs`
+/// SPEC-104：`prima-servicemgr` 映像写回共享段的**二进制标记**（与 `user/services/src/servicemgr.rs`
 /// 一致）——见证据此证明上述结果来自**独立 ring3 映像**，而非 init 的手写块。
 pub const SERVICEMGR_BINARY_MARKER: u64 = 0x5345_5256_4D47_5203;
 /// SPEC-104：`TaskSend` 权限位（`Right::TaskSend` 为枚举第 5 项）——init 从管理器的管理 cap

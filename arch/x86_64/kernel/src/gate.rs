@@ -19,23 +19,7 @@ use super::*;
 use crate::handle::Handle;
 use crate::rights::{Right, Rights};
 
-/// 门控对象上限（模型常量，不是机器 ABI 保证）。
-pub const MAX_GATES: usize = 16;
-/// 绑定/未决请求槽上限：每个绑定在 attach 时预留一个请求槽。
-pub const MAX_BINDINGS: usize = 64;
-/// 每个门控可递送队列深度；满后进入 `WaitingCapacity`。
-pub const QUEUE_DEPTH: usize = 8;
-/// `gate_wait` 输出布局：12 个小端 `u64`，共 96 字节。
-pub const OUTPUT_WORDS: usize = 12;
-pub const OUTPUT_BYTES: u64 = (OUTPUT_WORDS * 8) as u64;
-/// 输出布局版本。
-pub const VERSION: u64 = 1;
-
-/// Gate 根权利：`{Derive, GateAttach, GateServe}`。
-pub const GATE_ROOT_RIGHTS: Rights =
-    Rights::from_rights(&[Right::Derive, Right::GateAttach, Right::GateServe]);
-/// 请求根权利：`{Derive, GateServe}`。
-pub const REQUEST_ROOT_RIGHTS: Rights = Rights::from_rights(&[Right::Derive, Right::GateServe]);
+pub use prima_kernel_core::gate::*;
 
 #[cfg(not(test))]
 const GATE_REGIONS: usize = 1;
@@ -51,38 +35,6 @@ static REQUESTS: crate::arena::Arena<RequestRecord, MAX_BINDINGS, GATE_REGIONS> 
 /// Per-instance table identity, keyed by the audit region exactly like the
 /// fail-stop diagnostic cell. Keeps `BootstrapState` within its size guard.
 static TABLES: StaticCell<[Option<Tables>; GATE_REGIONS]> = StaticCell::new([None; GATE_REGIONS]);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Error {
-    /// 权限/身份不匹配（缺 GateAttach/GateServe、非固定服务者、非持有者）。
-    Denied,
-    /// 门控/绑定/槽位/等待对象额度不足。
-    Capacity,
-    /// 目标状态不允许（非 Ready、已有绑定、已有未决 trap）。
-    Busy,
-    /// 对象已终结或代次不匹配。
-    Stale,
-    /// 审计耗尽：内核进入全局 fail-stop，不把内部错误返回给客户端。
-    AuditFull,
-}
-
-/// 请求状态；`Idle` 表示该绑定预留的槽当前空闲。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Phase {
-    Idle,
-    WaitingCapacity,
-    Queued,
-    Delivered,
-    Terminal,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Reason {
-    Replied,
-    Aborted,
-    Orphaned,
-    Cancelled,
-}
 
 /// 门控对象。内容在静态 arena；[`Tables`] 只持有区段句柄。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1547,30 +1499,18 @@ impl BootstrapState {
     // ------------------------------------------------------------------
 
     fn remove_from_pending(gate: &mut GateRecord, id: u32) {
-        let mut queue = [0u32; QUEUE_DEPTH];
-        let mut len = 0usize;
-        for index in 0..gate.queue_len as usize {
-            let value = gate.queue[(gate.queue_head as usize + index) % QUEUE_DEPTH];
-            if value != id {
-                queue[len] = value;
-                len += 1;
-            }
-        }
-        gate.queue = queue;
-        gate.queue_head = 0;
-        gate.queue_len = len as u32;
-        let mut capacity = [0u32; MAX_BINDINGS];
-        let mut len = 0usize;
-        for index in 0..gate.capacity_len as usize {
-            let value = gate.capacity[(gate.capacity_head as usize + index) % MAX_BINDINGS];
-            if value != id {
-                capacity[len] = value;
-                len += 1;
-            }
-        }
-        gate.capacity = capacity;
-        gate.capacity_head = 0;
-        gate.capacity_len = len as u32;
+        cancel(
+            &mut gate.queue,
+            &mut gate.queue_head,
+            &mut gate.queue_len,
+            id,
+        );
+        cancel(
+            &mut gate.capacity,
+            &mut gate.capacity_head,
+            &mut gate.capacity_len,
+            id,
+        );
     }
 
     /// 任务销毁时门控清理的审计条数（在 `destroy_audit_events` 中一次性预检）。

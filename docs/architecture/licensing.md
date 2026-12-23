@@ -4,7 +4,7 @@ kind: reference
 authority: license-policy
 status: maintained
 lifecycle: current
-updated: 2026-12-01
+updated: 2026-12-23
 ---
 
 # 许可证：GPLv3 与本仓库的许可分布
@@ -21,7 +21,7 @@ PrimaOS 整体以 **GNU General Public License v3.0 或任何更新版本** 发�
 | 项 | 值 |
 |---|---|
 | 许可全文 | [LICENSE](../../LICENSE)（逐字复制 gnu.org `gpl-3.0.txt`，674 行，`sha256=3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986`） |
-| Cargo 标识 | 除 `prima-ostd` 外 7 个 crate 的 `license = "GPL-3.0-or-later"` |
+| Cargo 标识 | 各包声明以各自清单为准。x86_64 的 ABI、OSTD、[映射访问](../../ostd/access/Cargo.toml)、[用户递送](../../arch/x86_64/runtime/Cargo.toml)及 AArch64 OSTD 声明 MPL-2.0，公共内核和 HAL 声明 GPL-3.0-or-later |
 | 为何 "or-later" | 作者于 2026-10-29 选择 GPLv3 起、允许后续 GPL 版本（GPLv3 §14 的"or any later version"）。下游可按 GPLv3 或 FSF 发布的任何更新版本分发 |
 | "or-later" 的法律含义 | GPLv3 §14：被许可方可在 GPLv3 与 FSF 发布的任何更新版本之间选择；这不改写 `LICENSE` 的条款，也不增加额外限制 |
 | 如何改为 "only" | 把各 crate 的 `license` 改回 `"GPL-3.0-only"` 并在本表登记；`LICENSE` 全文不变 |

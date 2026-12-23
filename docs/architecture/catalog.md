@@ -14,9 +14,9 @@
 | [参考资料](#参考资料) | 9 | 9 | 0 | 0 | — |
 | [架构与开发指南](#架构与开发指南) | 5 | 5 | 0 | 0 | — |
 | [子系统主题](#子系统主题) | 14 | 14 | 0 | 0 | — |
-| [规格与设计](#规格与设计) | 157 | 93 | 63 | 1 | [2026-12](#规格与设计-2026-12) · [2026-11](#规格与设计-2026-11) · [2026-10](#规格与设计-2026-10) · [2026-09](#规格与设计-2026-09) · [2026-08](#规格与设计-2026-08) |
-| [执行计划](#执行计划) | 29 | 14 | 14 | 1 | [2026-12](#执行计划-2026-12) · [2026-11](#执行计划-2026-11) · [2026-10](#执行计划-2026-10) · [2026-09](#执行计划-2026-09) · [2026-08](#执行计划-2026-08) |
-| [证据与复核](#证据与复核) | 446 | 206 | 240 | 0 | [2026-12](#证据与复核-2026-12) · [2026-11](#证据与复核-2026-11) · [2026-10](#证据与复核-2026-10) · [2026-09](#证据与复核-2026-09) · [2026-08](#证据与复核-2026-08) |
+| [规格与设计](#规格与设计) | 158 | 94 | 63 | 1 | [2026-12](#规格与设计-2026-12) · [2026-11](#规格与设计-2026-11) · [2026-10](#规格与设计-2026-10) · [2026-09](#规格与设计-2026-09) · [2026-08](#规格与设计-2026-08) |
+| [执行计划](#执行计划) | 30 | 15 | 14 | 1 | [2026-12](#执行计划-2026-12) · [2026-11](#执行计划-2026-11) · [2026-10](#执行计划-2026-10) · [2026-09](#执行计划-2026-09) · [2026-08](#执行计划-2026-08) |
+| [证据与复核](#证据与复核) | 447 | 206 | 241 | 0 | [2026-12](#证据与复核-2026-12) · [2026-11](#证据与复核-2026-11) · [2026-10](#证据与复核-2026-10) · [2026-09](#证据与复核-2026-09) · [2026-08](#证据与复核-2026-08) |
 | [兼容性](#兼容性) | 5 | 5 | 0 | 0 | — |
 | [台账](#台账) | 1 | 1 | 0 | 0 | — |
 | [导航索引](#导航索引) | 8 | 8 | 0 | 0 | — |
@@ -31,13 +31,13 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
-| 2026-12-22 | [Prima OS 实现阶段](../../Prima%20OS%20%E5%AE%9E%E7%8E%B0%E9%98%B6%E6%AE%B5.md) | current | maintained |
+| 2026-12-23 | [Prima OS 实现阶段](../../Prima%20OS%20%E5%AE%9E%E7%8E%B0%E9%98%B6%E6%AE%B5.md) | current | maintained |
+| 2026-12-23 | [许可证：GPLv3 与本仓库的许可分布](licensing.md) | current | maintained |
 | 2026-12-21 | [Prima OS：架构与研究白皮书](../../Prima%20OS.md) | current | maintained |
 | 2026-12-21 | [证据范围与结论规则](evidence.md) | current | maintained |
 | 2026-12-08 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | maintained |
 | 2026-12-07 | [接口、号段与版本边界](interfaces.md) | current | maintained |
 | 2026-12-06 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | partial |
-| 2026-12-01 | [许可证：GPLv3 与本仓库的许可分布](licensing.md) | current | maintained |
 | 2026-11-26 | [术语与检索别名](glossary.md) | current | maintained |
 | 2026-10-25 | [Asterinas 来源与修改](asterinas-provenance.md) | current | maintained |
 
@@ -47,10 +47,10 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
-| 2026-12-22 | [系统层次与源码地图](system-map.md) | current | maintained |
+| 2026-12-23 | [开发、构建与验证手册](development.md) | current | maintained |
+| 2026-12-23 | [系统层次与源码地图](system-map.md) | current | maintained |
 | 2026-12-21 | [文档编写、复查与废弃操作手册](documentation-maintenance.md) | current | maintained |
 | 2026-12-21 | [PrimaOS 操作系统对照研究指南](os-references.md) | current | maintained |
-| 2026-12-07 | [开发、构建与验证手册](development.md) | current | maintained |
 | 2026-11-27 | [AI 检索与上下文组装协议](ai-retrieval.md) | current | maintained |
 
 ## 子系统主题
@@ -59,11 +59,11 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
-| 2026-12-22 | [启动、硬件与可信边界](topics/boot.md) | current | maintained |
-| 2026-12-22 | [设备授权、用户态驱动与 I/O](topics/devices.md) | current | maintained |
+| 2026-12-23 | [启动、硬件与可信边界](topics/boot.md) | current | maintained |
+| 2026-12-23 | [设备授权、用户态驱动与 I/O](topics/devices.md) | current | maintained |
+| 2026-12-23 | [LibOS 布局、personality 边界与验证入口](topics/libos.md) | current | maintained |
 | 2026-12-21 | [Capability、句柄、Task 与 IPC](topics/capability-ipc.md) | current | maintained |
 | 2026-12-21 | [POSIX/Linux 兼容与 Windows LibOS 候选](topics/compatibility.md) | current | maintained |
-| 2026-12-21 | [LibOS 布局、personality 边界与验证入口](topics/libos.md) | current | maintained |
 | 2026-12-21 | [页帧、映射、TLB 与 COW](topics/memory.md) | current | maintained |
 | 2026-12-21 | [Namespace、Timer 与 Audit](topics/namespace-time-audit.md) | current | maintained |
 | 2026-12-21 | [进程、线程、fork、exec 与信号](topics/process.md) | current | maintained |
@@ -82,6 +82,7 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
+| 2026-12-23 | [PrimaOS 多架构工程与公共内核重构设计](../superpowers/specs/2026-12-23-multiarch-refactor.md) | current | proposed |
 | 2026-12-22 | [阶段 7 子轨 7-E：双 personality 有界动态链接契约](../superpowers/specs/2026-12-22-stage7-7e-dynamic-linking-contract.md) | current | partial |
 | 2026-12-22 | [阶段 7-F 设备与持久化：IOMMU 域、virtio-net 与系统盘启动契约](../superpowers/specs/2026-12-22-stage7-7f-device-persistence.md) | current | contract |
 | 2026-12-22 | [阶段 7 子轨 7-H：AArch64 单核机制验证契约](../superpowers/specs/2026-12-22-stage7-7h-aarch64-mechanisms.md) | current | partial |
@@ -276,6 +277,7 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
+| 2026-12-23 | [PrimaOS 多架构重构实施与验收计划](../superpowers/plans/2026-12-23-multiarch-refactor.md) | current | proposed |
 | 2026-12-21 | [阶段 7 之后的综合路线图](../superpowers/plans/2026-12-21-post-stage7-roadmap.md) | current | proposed |
 | 2026-12-21 | [阶段 7.1 — 阶段 1–7 联合回归与交付基线](../superpowers/plans/2026-12-21-stage7-1-consolidation.md) | current | proposed |
 | 2026-12-20 | [RedoxFS 稳定版全面替换 PVFS](../superpowers/plans/2026-12-05-redoxfs-full-replacement.md) | current | partial |
@@ -342,6 +344,7 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
+| 2026-12-23 | [多架构工作区、公共内核与用户态拆包记录](../superpowers/reports/2026-12-23-multiarch-refactor.md) | historical | partial |
 | 2026-12-22 | [7-E 双 personality 有界动态链接：ELF 解释器、共享库绑定、TLS、白名单与正反例](../superpowers/reports/2026-12-22-7e-dynamic-linking-completion.md) | current | partial |
 | 2026-12-22 | [阶段 7-F：IOMMU DMA 域、virtio-net 与系统盘启动/持久化](../superpowers/reports/2026-12-22-stage7-7f-devices-iommu-persistence.md) | current | verified |
 | 2026-12-22 | [7-H AArch64 单核机制验证：EL1/EL0 能力、内存、抢占调度、IPC 与有界 COMPAT-TEST](../superpowers/reports/2026-12-22-stage7-7h-aarch64-mechanisms.md) | current | partial |
@@ -843,12 +846,12 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
-| 2026-12-22 | [Prima OS](../../README.md) | current | maintained |
-| 2026-12-22 | [Reports 索引](../superpowers/reports/README.md) | current | maintained |
-| 2026-12-22 | [Specs 索引](../superpowers/specs/README.md) | current | maintained |
-| 2026-12-21 | [PrimaOS 文档中心](../README.md) | current | maintained |
+| 2026-12-23 | [Prima OS](../../README.md) | current | maintained |
+| 2026-12-23 | [PrimaOS 文档中心](../README.md) | current | maintained |
+| 2026-12-23 | [Plans 索引](../superpowers/plans/README.md) | current | maintained |
+| 2026-12-23 | [Reports 索引](../superpowers/reports/README.md) | current | maintained |
+| 2026-12-23 | [Specs 索引](../superpowers/specs/README.md) | current | maintained |
 | 2026-12-21 | [兼容性台账索引](../superpowers/compat/README.md) | current | maintained |
-| 2026-12-21 | [Plans 索引](../superpowers/plans/README.md) | current | maintained |
 | 2026-12-21 | [PrimaOS](../../llms.md) | current | maintained |
 | 2026-12-04 | [按子系统检索](topics/README.md) | current | maintained |
 
@@ -869,7 +872,7 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
-| 2026-12-21 | [Repository Guidelines](../../AGENTS.md) | current | maintained |
+| 2026-12-23 | [Repository Guidelines](../../AGENTS.md) | current | maintained |
 
 ## 已移除文档
 

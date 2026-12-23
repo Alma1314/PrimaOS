@@ -85,7 +85,7 @@ impl<T: SyscallTransport> Runtime<T> {
             .checked_add(bytes.len() as u64)
             .ok_or(Error::InvalidInput)?;
         for (index, byte) in bytes.iter().copied().enumerate() {
-            prima_ostd::mm::write_u8_at(address, index as u64, byte);
+            prima_mapped_access::write_u8_at(address, index as u64, byte);
         }
         Ok(())
     }
@@ -99,7 +99,7 @@ impl<T: SyscallTransport> Runtime<T> {
             .checked_add(out.len() as u64)
             .ok_or(Error::InvalidInput)?;
         for (index, byte) in out.iter_mut().enumerate() {
-            *byte = prima_ostd::mm::read_u8_at(address, index as u64);
+            *byte = prima_mapped_access::read_u8_at(address, index as u64);
         }
         Ok(())
     }
@@ -113,7 +113,7 @@ impl<T: SyscallTransport> Runtime<T> {
         if !address.is_multiple_of(4) || address.checked_add(4).is_none() {
             return Err(Error::InvalidInput);
         }
-        Ok(prima_ostd::mm::read_u32(address))
+        Ok(prima_mapped_access::read_u32(address))
     }
 
     /// 以 1 字节访问读回一个 u8（设备状态等按字节定义的寄存器）。
@@ -121,7 +121,7 @@ impl<T: SyscallTransport> Runtime<T> {
         if address.checked_add(1).is_none() {
             return Err(Error::InvalidInput);
         }
-        Ok(prima_ostd::mm::read_u8(address))
+        Ok(prima_mapped_access::read_u8(address))
     }
 
     /// 以 2 字节访问读回一个 little-endian u16。
@@ -129,7 +129,7 @@ impl<T: SyscallTransport> Runtime<T> {
         if !address.is_multiple_of(2) || address.checked_add(2).is_none() {
             return Err(Error::InvalidInput);
         }
-        Ok(prima_ostd::mm::read_u16(address))
+        Ok(prima_mapped_access::read_u16(address))
     }
 
     /// 以 1 字节访问写一个 u8。
@@ -137,7 +137,7 @@ impl<T: SyscallTransport> Runtime<T> {
         if address.checked_add(1).is_none() {
             return Err(Error::InvalidInput);
         }
-        prima_ostd::mm::write_u8(address, value);
+        prima_mapped_access::write_u8(address, value);
         Ok(())
     }
 
@@ -146,7 +146,7 @@ impl<T: SyscallTransport> Runtime<T> {
         if !address.is_multiple_of(2) || address.checked_add(2).is_none() {
             return Err(Error::InvalidInput);
         }
-        prima_ostd::mm::write_u16(address, value);
+        prima_mapped_access::write_u16(address, value);
         Ok(())
     }
 
@@ -155,7 +155,7 @@ impl<T: SyscallTransport> Runtime<T> {
         if !address.is_multiple_of(4) || address.checked_add(4).is_none() {
             return Err(Error::InvalidInput);
         }
-        prima_ostd::mm::write_u32(address, value);
+        prima_mapped_access::write_u32(address, value);
         Ok(())
     }
 

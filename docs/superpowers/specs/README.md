@@ -4,7 +4,7 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-12-22
+updated: 2026-12-23
 ---
 
 # Specs 索引
@@ -288,6 +288,7 @@ updated: 2026-12-22
 
 | 日期 | 文档 | 标题 |
 |---|---|---|
+| 2026-12-23 | [2026-12-23-multiarch-refactor.md](2026-12-23-multiarch-refactor.md) | 多架构工程与公共内核重构设计（提案） |
 | 2026-11-27 | [2026-11-24-heterogeneous-isa-hybrid-execution-design.md](2026-11-24-heterogeneous-isa-hybrid-execution-design.md) | PrimaOS 异构 ISA 融合内核方案（工作设计） |
 | 2026-10-15 | [2026-10-15-exokernel-alignment-design.md](2026-10-15-exokernel-alignment-design.md) | Exokernel 对齐：规划与实现逻辑优化设计（提案） |
 | 2026-10-14 | [2026-10-14-dual-personality-holder-model-design.md](2026-10-14-dual-personality-holder-model-design.md) | 双人格 Holder 模型设计草案：AddressSpace / CapTable / ShareGroup / Thread |

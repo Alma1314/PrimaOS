@@ -35,6 +35,10 @@ jobs:
             packages: ''
             fetch_depth: 0
             rust_cache: false
+          - group: aarch64
+            packages: qemu-system-arm
+            fetch_depth: 1
+            rust_cache: true
           - group: bios
             packages: clang llvm lld make gcc libc6-dev binutils qemu-system-x86 busybox-static
             fetch_depth: 1
@@ -89,7 +93,7 @@ jobs:
             ~/.cargo/git
             ~/.cargo/bin
             ~/.rustup
-          key: prima-rust-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          key: prima-rust-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'arch/*/Cargo.lock', 'prima-user/rust-probe/Cargo.lock') }}
           restore-keys: |
             prima-rust-${{ runner.os }}-
       - name: Cache musl/sbase inputs and sysroot

@@ -243,6 +243,10 @@ mod queues {
     /// 选择放置 CPU：在线 CPU 中已归属任务最少者（并列取队列更短、再取低索引）。
     pub fn placement_cpu_with_extra(extra: &[u32; MAX_CPUS]) -> usize {
         let online = crate::smp::online_mask();
+        // The diagnostic fixture parks extra APs. They remain online for
+        // topology and TLB accounting but never consume their run queues.
+        #[cfg(feature = "sched-percpu-probe")]
+        let online = online & crate::diagnostics::hooks().sched_placement_mask;
         let mut owned = *extra;
         STATE.with(|state| {
             for slot in 0..MAX_TASKS {
@@ -876,10 +880,7 @@ pub fn clear_task(task_id: u32) {
 /// 选择下一个 Ready 任务（最小 id，排除 `cur`）。
 #[cfg(not(feature = "percpu-sched"))]
 pub fn pick_next(cur: u32) -> Option<u32> {
-    bootstrap::gate_audit::enforce_stop("pick-next");
-    (0..MAX_TASKS as u32)
-        .filter(|task_id| *task_id != cur)
-        .find(|task_id| bootstrap::task_status(*task_id) == Some(bootstrap::TaskStatus::Ready))
+    pick_next_where(cur, |_| true)
 }
 
 /// P5-3b-3：只从本 CPU 队列选择；不在本 CPU 所有者名下的任务永不被看到。
@@ -892,9 +893,11 @@ pub fn pick_next(cur: u32) -> Option<u32> {
 #[cfg(not(feature = "percpu-sched"))]
 pub fn pick_next_where(cur: u32, mut allow: impl FnMut(u32) -> bool) -> Option<u32> {
     bootstrap::gate_audit::enforce_stop("pick-next");
-    (0..MAX_TASKS as u32)
-        .filter(|task_id| *task_id != cur && allow(*task_id))
-        .find(|task_id| bootstrap::task_status(*task_id) == Some(bootstrap::TaskStatus::Ready))
+    prima_kernel_core::sched::first_ready(
+        0..MAX_TASKS as u32,
+        |id| id != cur && allow(id),
+        |id| bootstrap::task_status(id) == Some(bootstrap::TaskStatus::Ready),
+    )
 }
 
 /// DG-3-4：每 CPU 队列的过滤选择；被拒绝的候选保留在队列中，不改变队列状态。
@@ -1170,7 +1173,7 @@ pub fn idle_for(cpu: usize) -> ! {
     // 根快照为零会允许远端回收用户根；必须先让硬件 CR3 真正离开它。
     let kernel_root = crate::user::kernel_root().expect("idle requires kernel root");
     if crate::cpu::cr3_phys() != kernel_root {
-        crate::cpu::write_cr3(kernel_root);
+        prima_hal::activate::<LocalRoot>(kernel_root);
     }
     assert_eq!(
         crate::cpu::cr3_phys(),
@@ -1186,39 +1189,28 @@ pub fn idle_for(cpu: usize) -> ! {
     loop {
         crate::tlb::service_pending();
         #[cfg(feature = "sched-percpu-probe")]
-        if cpu == crate::cpu::local::BSP && crate::sched_probe::complete() {
-            // STAB-1j/1k：全部原有阶段完成后跑跨 CPU 组退出的正例与超时负例，再收尾。
-            crate::sched_probe::advance_exit();
-            crate::sched_probe::advance_stopperr();
-            crate::sched_probe::advance_blkexit();
-            crate::sched_probe::advance_termgate();
-            if crate::sched_probe::exit_ready()
-                && crate::sched_probe::stopperr_ready()
-                && crate::sched_probe::blkexit_ready()
-                && crate::sched_probe::termgate_ready()
-            {
-                crate::sched_probe::finalize();
-            }
+        if cpu == crate::cpu::local::BSP {
+            (crate::diagnostics::hooks().sched_poll)();
         }
         #[cfg(feature = "sched-percpu-probe")]
-        crate::sched_probe::note_stage(cpu, 20);
+        (crate::diagnostics::hooks().sched_note_stage)(cpu, 20);
         if let Some(next) = queues::peek(cpu, 0) {
             #[cfg(feature = "sched-percpu-probe")]
             {
-                crate::sched_probe::note_stage(cpu, 21);
-                crate::sched_probe::note_task(cpu, next);
+                (crate::diagnostics::hooks().sched_note_stage)(cpu, 21);
+                (crate::diagnostics::hooks().sched_note_task)(cpu, next);
             }
             let ready = bootstrap::task_status(next) == Some(bootstrap::TaskStatus::Ready)
                 && !is_terminating(next);
             #[cfg(feature = "sched-percpu-probe")]
-            crate::sched_probe::note_stage(cpu, 22);
+            (crate::diagnostics::hooks().sched_note_stage)(cpu, 22);
             if ready && queues::take(next, cpu) {
                 #[cfg(feature = "sched-percpu-probe")]
-                crate::sched_probe::note_stage(cpu, 23);
+                (crate::diagnostics::hooks().sched_note_stage)(cpu, 23);
                 match bootstrap::schedule_task_global(next) {
                     Ok(()) => {
                         #[cfg(feature = "sched-percpu-probe")]
-                        crate::sched_probe::note_stage(cpu, 24);
+                        (crate::diagnostics::hooks().sched_note_stage)(cpu, 24);
                         set_current(next);
                         resume(next);
                     }
@@ -1234,7 +1226,7 @@ pub fn idle_for(cpu: usize) -> ! {
                                 Some(bootstrap::TaskStatus::Dead) => 6,
                                 _ => 7,
                             };
-                            crate::sched_probe::note_sched_err(
+                            (crate::diagnostics::hooks().sched_note_sched_err)(
                                 cpu,
                                 match error {
                                     bootstrap::TaskError::NoSuchTask => 7,
@@ -1251,12 +1243,12 @@ pub fn idle_for(cpu: usize) -> ! {
                 queues::release(next);
             } else {
                 #[cfg(feature = "sched-percpu-probe")]
-                crate::sched_probe::note_sched_err(cpu, if ready { 2 } else { 3 });
+                (crate::diagnostics::hooks().sched_note_sched_err)(cpu, if ready { 2 } else { 3 });
                 queues::discard(next);
             }
         }
         #[cfg(feature = "sched-percpu-probe")]
-        crate::sched_probe::tick(cpu);
+        (crate::diagnostics::hooks().sched_tick)(cpu);
         // 空闲循环必须在自旋中短暂开放中断：物理期限（PIT IRQ0）与 shootdown/停核
         // IPI 才能在内核空闲态送达并唤醒等待者；窗口内不持任何锁、不切任务。
         #[cfg(not(feature = "sched-percpu-probe"))]
@@ -1375,6 +1367,13 @@ pub fn flush_deferred_frames() {
     });
 }
 
+struct LocalRoot;
+impl prima_hal::LocalAddressSpace for LocalRoot {
+    fn install(root: prima_hal::PageRoot) {
+        crate::cpu::write_cr3(root.address());
+    }
+}
+
 /// 恢复 `task_id` 的用户上下文（不返回）。
 ///
 /// 切片 O：恢复前先切换到该任务的地址空间与内核栈——`TSS.rsp0` 指到本任务内核栈顶
@@ -1392,7 +1391,7 @@ pub fn resume(task_id: u32) -> ! {
         crate::gdt::set_rsp0(top);
     }
     if let Some(root) = root(task_id) {
-        crate::cpu::write_cr3(root);
+        prima_hal::activate::<LocalRoot>(root);
         crate::tlb::activate_current(crate::cpu::local::current_index(), task_id, root);
         write_pending_status(task_id);
         crate::syscall::complete_pending_recv(task_id);
@@ -1432,8 +1431,8 @@ pub fn resume(task_id: u32) -> ! {
     }
     #[cfg(feature = "sched-percpu-probe")]
     {
-        crate::sched_probe::note_resume(cpu);
-        crate::sched_probe::note_stage(cpu, 6);
+        (crate::diagnostics::hooks().sched_note_resume)(cpu);
+        (crate::diagnostics::hooks().sched_note_stage)(cpu, 6);
     }
     assert_eq!(current(), task_id, "resume target must be the current task");
     if is_terminating(task_id) {
@@ -1444,7 +1443,7 @@ pub fn resume(task_id: u32) -> ! {
         crate::gdt::set_rsp0_for(cpu, top);
     }
     if let Some(root) = root(task_id) {
-        crate::cpu::write_cr3(root);
+        prima_hal::activate::<LocalRoot>(root);
         crate::tlb::activate_current(cpu, task_id, root);
         write_pending_status(task_id);
         crate::syscall::complete_pending_recv(task_id);

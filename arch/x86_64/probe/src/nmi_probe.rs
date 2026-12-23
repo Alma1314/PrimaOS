@@ -9,7 +9,7 @@
 //! 边界：单 CPU；AP 不使用 NMI；不验证 NMI 的嵌套重入（单次 NMI 不会重入），也不构成
 //! 对 NMI 之外的 maskable 中断的证明（那由入口 `swapgs` 矩阵与 ring3 探针覆盖）。
 
-use crate::mem::phys_to_virt;
+use kernel::mem::phys_to_virt;
 use prima_ostd::mm::{read_u32, read_u64, write_u32};
 
 const IA32_APIC_BASE: u32 = 0x1b;
@@ -60,34 +60,34 @@ impl NmiWitness {
 pub type NmiError = &'static str;
 
 fn set_gs(gs_base: u64, kernel_gs: u64) {
-    crate::msr::wrmsr(crate::msr::IA32_GS_BASE, gs_base);
-    crate::msr::wrmsr(crate::msr::IA32_KERNEL_GS_BASE, kernel_gs);
+    kernel::msr::wrmsr(kernel::msr::IA32_GS_BASE, gs_base);
+    kernel::msr::wrmsr(kernel::msr::IA32_KERNEL_GS_BASE, kernel_gs);
 }
 
 fn gs_state() -> (u64, u64) {
     (
-        crate::msr::rdmsr(crate::msr::IA32_GS_BASE),
-        crate::msr::rdmsr(crate::msr::IA32_KERNEL_GS_BASE),
+        kernel::msr::rdmsr(kernel::msr::IA32_GS_BASE),
+        kernel::msr::rdmsr(kernel::msr::IA32_KERNEL_GS_BASE),
     )
 }
 
 /// 在 BSP 当前根上为 LAPIC 物理页建立可写内核窗口；槽必须为空。
 fn map_lapic_window(phys_offset: u64, lapic_phys: u64) -> Result<u64, NmiError> {
-    let root = crate::cpu::cr3_phys();
+    let root = kernel::cpu::cr3_phys();
     let slot = (LAPIC_WINDOW_VA >> 39) & 0x1ff;
     if read_u64(phys_to_virt(root + slot * 8, phys_offset)) & 1 != 0 {
         return Err("lapic-slot-occupied");
     }
-    crate::vspace::map_4k(
+    kernel::vspace::map_4k(
         root,
         LAPIC_WINDOW_VA,
         |frame| phys_to_virt(frame, phys_offset),
-        || crate::frames::allocate_table_frame().ok(),
+        || kernel::frames::allocate_table_frame().ok(),
         lapic_phys,
         true,
         false,
         |frame| {
-            let _ = crate::frames::release_table_frame(frame);
+            let _ = kernel::frames::release_table_frame(frame);
         },
     )
     .map_err(|_| "lapic-mapping")?;
@@ -95,9 +95,9 @@ fn map_lapic_window(phys_offset: u64, lapic_phys: u64) -> Result<u64, NmiError> 
 }
 
 fn enable_lapic(lapic: u64) {
-    let base = crate::msr::rdmsr(IA32_APIC_BASE);
+    let base = kernel::msr::rdmsr(IA32_APIC_BASE);
     if base & APIC_BASE_ENABLE == 0 {
-        crate::msr::wrmsr(IA32_APIC_BASE, base | APIC_BASE_ENABLE);
+        kernel::msr::wrmsr(IA32_APIC_BASE, base | APIC_BASE_ENABLE);
     }
     let svr = read_u32(lapic + u64::from(LAPIC_SVR));
     if svr & 0x100 == 0 {
@@ -126,7 +126,7 @@ fn wait_count(target: u32) -> Result<(), NmiError> {
 
 /// 运行 NMI 自注入矩阵。`phys_offset` 为物理直映射偏移。
 pub fn run(phys_offset: u64) -> Result<NmiWitness, NmiError> {
-    let lapic_phys = crate::msr::rdmsr(IA32_APIC_BASE) & 0x000f_ffff_ffff_f000;
+    let lapic_phys = kernel::msr::rdmsr(IA32_APIC_BASE) & 0x000f_ffff_ffff_f000;
     let lapic = map_lapic_window(phys_offset, lapic_phys)?;
     enable_lapic(lapic);
 
@@ -158,14 +158,14 @@ pub fn run(phys_offset: u64) -> Result<NmiWitness, NmiError> {
     let window_ok = delivered == WINDOW_ROUNDS && gs_state() == (USER_GS, 0);
 
     // NMI handler 记录的栈指针必须落在独立 IST 栈区间内。
-    let (lo, hi) = crate::gdt::nmi_stack_bounds();
+    let (lo, hi) = kernel::gdt::nmi_stack_bounds();
     let recorded = prima_ostd::entry::nmi_rsp();
     let ist_ok = recorded >= lo && recorded < hi;
 
     // T4：内核半交换态（GS=0、KERNEL_GS=user）下触发一次 **CPL0 #PF**（嵌套语义）。#PF 的
     // CPL0 路径不做 swapgs，故处理完 GS 应原样不变。用已知未映射地址（boot 亦用此地址）。
     set_gs(0, USER_GS);
-    crate::idt::trigger_page_fault(0x0000_0000_0004_0000);
+    kernel::idt::trigger_page_fault(0x0000_0000_0004_0000);
     let nested_pf_ok = gs_state() == (0, USER_GS);
 
     // 复原两 MSR，交给后续 gs-probe 流程重新设定。

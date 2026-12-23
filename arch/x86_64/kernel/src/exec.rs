@@ -907,7 +907,7 @@ mod tests {
 
     /// 运维提供的未修改静态 ELF 的装载演练（默认跳过，仓库不携带二进制）。
     ///
-    /// 运行：`PRIMA_ELF_SAMPLE=/usr/bin/busybox cargo test -p kernel --lib -- --ignored`。
+    /// 运行：`PRIMA_ELF_SAMPLE=/usr/bin/busybox cargo test --manifest-path arch/x86_64/Cargo.toml -p kernel --lib -- --ignored`。
     /// 断言的是**解析结果**；Linux LibOS 的独立运行证据见
     /// `docs/superpowers/reports/2026-11-02-stage6-process-and-differential.md`。
     ///

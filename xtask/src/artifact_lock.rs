@@ -6,7 +6,7 @@ use std::{
 
 /// Keep the returned handle alive until the complete command has returned.
 /// The persistent file is only a lock anchor; its existence is not ownership.
-pub(crate) fn acquire(workspace: &Path, command: &str) -> Result<Option<File>, String> {
+pub fn acquire(workspace: &Path, command: &str) -> Result<Option<File>, String> {
     let uses_images = matches!(
         command,
         "bench-smp-runtime"

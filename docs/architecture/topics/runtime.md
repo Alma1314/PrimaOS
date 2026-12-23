@@ -56,21 +56,21 @@ runtime 原型 → 独立服务/管理器/协议切片 → SPEC-130 原生应用
 - [lib.rs](../../../prima-runtime/src/lib.rs)
 - [transport.rs](../../../prima-runtime/src/transport.rs)
 - [protocol.rs](../../../prima-runtime/src/protocol.rs)
-- [servicemgr.rs](../../../prima-user/src/servicemgr.rs)
-- [service.rs](../../../prima-user/src/service.rs)
+- [servicemgr.rs](../../../user/services/src/servicemgr.rs)
+- [service.rs](../../../user/services/src/service.rs)
 - [proxy.rs](../../../prima-user/src/proxy.rs) — 代理登记、根策略与 fixture
 - [sessions.rs](../../../prima-user/src/sessions.rs) — 直接客户端与代理 owner 的生命周期
-- [log.rs](../../../prima-user/src/log.rs)
-- [ns.rs](../../../prima-user/src/ns.rs)
-- [store.rs](../../../prima-user/src/store.rs)
-- [driver.rs](../../../prima-user/src/driver.rs)
-- [tty.rs](../../../prima-user/src/tty.rs)
+- [log.rs](../../../user/services/src/log.rs)
+- [ns.rs](../../../user/services/src/ns.rs)
+- [store.rs](../../../user/services/src/store.rs)
+- [driver.rs](../../../user/drivers/src/driver.rs)
+- [tty.rs](../../../user/services/src/tty.rs)
 
 ## 测试与观察入口
 
 - [protocol.rs](../../../xtask/src/protocol.rs)
-- [main.rs](../../../prima-user/src/main.rs)
-- [beta.rs](../../../prima-user/src/beta.rs)
+- [main.rs](../../../user/apps/src/main.rs)
+- [beta.rs](../../../user/services/src/beta.rs)
 
 测试命令与证据分类见[开发手册](../development.md)和[证据规则](../evidence.md)。路径指向模块内联测试或探针入口，不保证所有分支都已覆盖。
 

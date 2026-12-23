@@ -52,8 +52,8 @@ pub struct X86_64Transport;
 #[cfg(target_arch = "x86_64")]
 impl transport::SyscallTransport for X86_64Transport {
     fn invoke(&self, number: u64, args: [u64; 6]) -> core::result::Result<u64, TransportError> {
-        prima_ostd::entry::syscall_from_user(number, args).map_err(|error| match error {
-            prima_ostd::entry::UserSyscallError::NotUserMode => TransportError::NotUserMode,
+        prima_x86_64_runtime::syscall_from_user(number, args).map_err(|error| match error {
+            prima_x86_64_runtime::UserSyscallError::NotUserMode => TransportError::NotUserMode,
         })
     }
 }

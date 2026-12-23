@@ -15,12 +15,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "prima-hal"
+version = "0.1.0"
+
+[[package]]
 name = "prima-kernel-aarch64"
 version = "0.1.0"
 dependencies = [
  "prima-a64-abi",
+ "prima-hal",
+ "prima-kernel-core",
  "prima-ostd-aarch64",
 ]
+
+[[package]]
+name = "prima-kernel-core"
+version = "0.1.0"
 
 [[package]]
 name = "prima-ostd-aarch64"

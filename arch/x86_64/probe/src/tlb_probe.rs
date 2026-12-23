@@ -11,7 +11,7 @@
 
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
-use crate::tlb::{acked, should_service, ticket_complete};
+use kernel::tlb::{acked, should_service, ticket_complete};
 
 const VECTOR: u32 = 0x2f; // 与 P5-4-1 相同的固定 DPL0 门；仅本镜像借用 IRQ15。
 const EOI: u64 = 0xb0;
@@ -31,49 +31,49 @@ static READY: AtomicBool = AtomicBool::new(false);
 static ARMED: AtomicU32 = AtomicU32::new(0);
 static SILENT: AtomicBool = AtomicBool::new(false);
 static NEXT_GEN: AtomicU64 = AtomicU64::new(0);
-static GEN: [AtomicU64; crate::cpu::local::MAX_CPUS] =
-    [const { AtomicU64::new(0) }; crate::cpu::local::MAX_CPUS];
-static SEEN: [AtomicU64; crate::cpu::local::MAX_CPUS] =
-    [const { AtomicU64::new(0) }; crate::cpu::local::MAX_CPUS];
-static ACKED: [AtomicU64; crate::cpu::local::MAX_CPUS] =
-    [const { AtomicU64::new(0) }; crate::cpu::local::MAX_CPUS];
-static PRE: [AtomicU64; crate::cpu::local::MAX_CPUS] =
-    [const { AtomicU64::new(0) }; crate::cpu::local::MAX_CPUS];
-static POST: [AtomicU64; crate::cpu::local::MAX_CPUS] =
-    [const { AtomicU64::new(0) }; crate::cpu::local::MAX_CPUS];
-static BASELINE: [AtomicU64; crate::cpu::local::MAX_CPUS] =
-    [const { AtomicU64::new(0) }; crate::cpu::local::MAX_CPUS];
-static INVALIDATIONS: [AtomicU32; crate::cpu::local::MAX_CPUS] =
-    [const { AtomicU32::new(0) }; crate::cpu::local::MAX_CPUS];
-static RECEIVED: [AtomicU32; crate::cpu::local::MAX_CPUS] =
-    [const { AtomicU32::new(0) }; crate::cpu::local::MAX_CPUS];
-static DUPLICATES: [AtomicU32; crate::cpu::local::MAX_CPUS] =
-    [const { AtomicU32::new(0) }; crate::cpu::local::MAX_CPUS];
+static GEN: [AtomicU64; kernel::cpu::local::MAX_CPUS] =
+    [const { AtomicU64::new(0) }; kernel::cpu::local::MAX_CPUS];
+static SEEN: [AtomicU64; kernel::cpu::local::MAX_CPUS] =
+    [const { AtomicU64::new(0) }; kernel::cpu::local::MAX_CPUS];
+static ACKED: [AtomicU64; kernel::cpu::local::MAX_CPUS] =
+    [const { AtomicU64::new(0) }; kernel::cpu::local::MAX_CPUS];
+static PRE: [AtomicU64; kernel::cpu::local::MAX_CPUS] =
+    [const { AtomicU64::new(0) }; kernel::cpu::local::MAX_CPUS];
+static POST: [AtomicU64; kernel::cpu::local::MAX_CPUS] =
+    [const { AtomicU64::new(0) }; kernel::cpu::local::MAX_CPUS];
+static BASELINE: [AtomicU64; kernel::cpu::local::MAX_CPUS] =
+    [const { AtomicU64::new(0) }; kernel::cpu::local::MAX_CPUS];
+static INVALIDATIONS: [AtomicU32; kernel::cpu::local::MAX_CPUS] =
+    [const { AtomicU32::new(0) }; kernel::cpu::local::MAX_CPUS];
+static RECEIVED: [AtomicU32; kernel::cpu::local::MAX_CPUS] =
+    [const { AtomicU32::new(0) }; kernel::cpu::local::MAX_CPUS];
+static DUPLICATES: [AtomicU32; kernel::cpu::local::MAX_CPUS] =
+    [const { AtomicU32::new(0) }; kernel::cpu::local::MAX_CPUS];
 
-/// 在 BSP 根上建立共享测试窗口；必须在 [`crate::smp::start_aps`] 复制 AP 根之前调用。
+/// 在 BSP 根上建立共享测试窗口；必须在 [`kernel::smp::start_aps`] 复制 AP 根之前调用。
 pub(crate) fn prepare_window(phys_offset: u64) -> Result<(), &'static str> {
-    let root = crate::cpu::cr3_phys();
+    let root = kernel::cpu::cr3_phys();
     let slot = (TEST_VA >> 39) & 0x1ff;
-    if prima_ostd::mm::read_u64(crate::mem::phys_to_virt(root + slot * 8, phys_offset)) & 1 != 0 {
+    if prima_ostd::mm::read_u64(kernel::mem::phys_to_virt(root + slot * 8, phys_offset)) & 1 != 0 {
         return Err("tlb-window-occupied");
     }
-    crate::frames::open_segment(FRAME_SEGMENT, crate::frames::Pool::Cpu)
+    kernel::frames::open_segment(FRAME_SEGMENT, kernel::frames::Pool::Cpu)
         .map_err(|_| "tlb-frame-segment")?;
-    let a = crate::frames::allocate_for_segment(FRAME_SEGMENT).map_err(|_| "tlb-frame")?;
-    let b = crate::frames::allocate_for_segment(FRAME_SEGMENT).map_err(|_| "tlb-frame")?;
-    let map = |phys: u64| crate::mem::phys_to_virt(phys, phys_offset);
+    let a = kernel::frames::allocate_for_segment(FRAME_SEGMENT).map_err(|_| "tlb-frame")?;
+    let b = kernel::frames::allocate_for_segment(FRAME_SEGMENT).map_err(|_| "tlb-frame")?;
+    let map = |phys: u64| kernel::mem::phys_to_virt(phys, phys_offset);
     prima_ostd::mm::write_u64(map(a), MARK_A);
     prima_ostd::mm::write_u64(map(b), MARK_B);
-    crate::vspace::map_4k(
+    kernel::vspace::map_4k(
         root,
         TEST_VA,
         map,
-        || crate::frames::allocate_table_frame().ok(),
+        || kernel::frames::allocate_table_frame().ok(),
         a,
         true,
         false,
         |frame| {
-            let _ = crate::frames::release_table_frame(frame);
+            let _ = kernel::frames::release_table_frame(frame);
         },
     )
     .map_err(|_| "tlb-window-map")?;
@@ -84,13 +84,13 @@ pub(crate) fn prepare_window(phys_offset: u64) -> Result<(), &'static str> {
     Ok(())
 }
 
-/// LAPIC 窗口在 [`crate::smp::start_aps`] 内映射后提供给 AP 与 handler。
+/// LAPIC 窗口在 [`kernel::smp::start_aps`] 内映射后提供给 AP 与 handler。
 pub(crate) fn prepare_lapic(lapic: u64) {
     LAPIC.store(lapic, Ordering::Relaxed);
 }
 
 pub(crate) fn enable_local() {
-    crate::smp::enable_lapic(LAPIC.load(Ordering::Relaxed));
+    kernel::diagnostics::enable_lapic(LAPIC.load(Ordering::Relaxed));
 }
 
 /// AP 在停放前触摸测试页，使本 CPU 持有旧翻译；随后发布已就绪位。
@@ -101,7 +101,7 @@ pub(crate) fn ap_arm(cpu: usize) {
 
 /// IPI handler：先观测旧翻译，再 `invlpg` 并观测新翻译；只有更新的代次才确认。
 pub(crate) fn interrupt() {
-    let cpu = crate::cpu::local::current_index();
+    let cpu = kernel::cpu::local::current_index();
     let lapic = LAPIC.load(Ordering::Relaxed);
     RECEIVED[cpu].fetch_add(1, Ordering::SeqCst);
     prima_ostd::mm::write_u32(lapic + EOI, 0);
@@ -136,17 +136,17 @@ pub struct TlbWitness {
 
 /// BSP 以 IF=0 进入；每个 AP 依次做 A→B 与 B→A 两轮失效，再验证重复投递幂等，
 /// 最后用一次受控静默确认反例要求超时。返回 Ok 表示所有观察都符合冻结语义。
-pub fn run(report: &crate::smp_probe::Report, aps: u32) -> Result<TlbWitness, &'static str> {
+pub fn run(report: &kernel::topology::Report, aps: u32) -> Result<TlbWitness, &'static str> {
     if cfg!(feature = "entry-percpu-probe") {
         return Err("tlb-feature-conflict");
     }
     if !READY.load(Ordering::Relaxed) {
         return Err("tlb-window-missing");
     }
-    if aps == 0 || aps >= crate::cpu::local::MAX_CPUS as u32 {
+    if aps == 0 || aps >= kernel::cpu::local::MAX_CPUS as u32 {
         return Err("tlb-cpu-count");
     }
-    if crate::smp::online_mask() != (1u32 << (aps + 1)) - 1 {
+    if kernel::smp::online_mask() != (1u32 << (aps + 1)) - 1 {
         return Err("tlb-active-set");
     }
     wait_armed(aps)?;
@@ -170,14 +170,14 @@ pub fn run(report: &crate::smp_probe::Report, aps: u32) -> Result<TlbWitness, &'
         };
         let ticket = NEXT_GEN.fetch_add(1, Ordering::SeqCst) + 1;
         remap(frame)?;
-        let mut before = [0u32; crate::cpu::local::MAX_CPUS];
+        let mut before = [0u32; kernel::cpu::local::MAX_CPUS];
         for cpu in 1..=aps as usize {
             before[cpu] = INVALIDATIONS[cpu].load(Ordering::SeqCst);
             GEN[cpu].store(ticket, Ordering::Release);
-            crate::smp::send_ipi(lapic, apic_for(report, cpu as u32)?, VECTOR)
+            kernel::diagnostics::send_ipi(lapic, apic_for(report, cpu as u32)?, VECTOR)
                 .map_err(|_| "tlb-icr-timeout")?;
         }
-        let mut acks = [0u64; crate::cpu::local::MAX_CPUS];
+        let mut acks = [0u64; kernel::cpu::local::MAX_CPUS];
         for cpu in 1..=aps as usize {
             if !wait_ack(cpu, ticket) {
                 return Err("tlb-ack-timeout");
@@ -207,7 +207,7 @@ pub fn run(report: &crate::smp_probe::Report, aps: u32) -> Result<TlbWitness, &'
     let seen_before = INVALIDATIONS[1].load(Ordering::SeqCst);
     let received_before = RECEIVED[1].load(Ordering::SeqCst);
     let duplicates_before = DUPLICATES[1].load(Ordering::SeqCst);
-    crate::smp::send_ipi(lapic, first, VECTOR).map_err(|_| "tlb-icr-timeout")?;
+    kernel::diagnostics::send_ipi(lapic, first, VECTOR).map_err(|_| "tlb-icr-timeout")?;
     if !wait_received(1, received_before + 1) {
         return Err("tlb-duplicate-not-received");
     }
@@ -228,7 +228,7 @@ pub fn run(report: &crate::smp_probe::Report, aps: u32) -> Result<TlbWitness, &'
     remap(frame)?;
     GEN[1].store(ticket, Ordering::Release);
     let invalidations_before = INVALIDATIONS[1].load(Ordering::SeqCst);
-    crate::smp::send_ipi(lapic, first, VECTOR).map_err(|_| "tlb-icr-timeout")?;
+    kernel::diagnostics::send_ipi(lapic, first, VECTOR).map_err(|_| "tlb-icr-timeout")?;
     if wait_ack(1, ticket) {
         return Err("tlb-timeout-negative");
     }
@@ -247,7 +247,7 @@ pub fn run(report: &crate::smp_probe::Report, aps: u32) -> Result<TlbWitness, &'
     })
 }
 
-fn apic_for(report: &crate::smp_probe::Report, index: u32) -> Result<u32, &'static str> {
+fn apic_for(report: &kernel::topology::Report, index: u32) -> Result<u32, &'static str> {
     let mut current = 0u32;
     for order in 0..report.topology.count() {
         let apic = report.topology.apic_id(order).ok_or("tlb-topology")?;
@@ -264,7 +264,7 @@ fn apic_for(report: &crate::smp_probe::Report, index: u32) -> Result<u32, &'stat
 
 fn wait_armed(aps: u32) -> Result<(), &'static str> {
     let expected = ((1u32 << (aps + 1)) - 1) & !1;
-    if crate::smp::poll_bounded(POLL_LIMIT, || {
+    if kernel::diagnostics::poll_bounded(POLL_LIMIT, || {
         ARMED.load(Ordering::SeqCst) & expected == expected
     }) {
         Ok(())
@@ -275,7 +275,7 @@ fn wait_armed(aps: u32) -> Result<(), &'static str> {
 
 fn wait_ack(cpu: usize, ticket: u64) -> bool {
     prima_ostd::arch::sti();
-    let done = crate::smp::poll_bounded(POLL_LIMIT, || {
+    let done = kernel::diagnostics::poll_bounded(POLL_LIMIT, || {
         acked(ticket, ACKED[cpu].load(Ordering::Acquire))
     });
     prima_ostd::arch::cli();
@@ -284,7 +284,7 @@ fn wait_ack(cpu: usize, ticket: u64) -> bool {
 
 fn wait_received(cpu: usize, expected: u32) -> bool {
     prima_ostd::arch::sti();
-    let done = crate::smp::poll_bounded(POLL_LIMIT, || {
+    let done = kernel::diagnostics::poll_bounded(POLL_LIMIT, || {
         RECEIVED[cpu].load(Ordering::SeqCst) >= expected
     });
     prima_ostd::arch::cli();
@@ -293,10 +293,10 @@ fn wait_received(cpu: usize, expected: u32) -> bool {
 
 fn remap(frame: u64) -> Result<(), &'static str> {
     let offset = PHYS_OFFSET.load(Ordering::Relaxed);
-    crate::vspace::map_4k(
-        crate::cpu::cr3_phys(),
+    kernel::vspace::map_4k(
+        kernel::cpu::cr3_phys(),
         TEST_VA,
-        |phys| crate::mem::phys_to_virt(phys, offset),
+        |phys| kernel::mem::phys_to_virt(phys, offset),
         || None,
         frame,
         true,

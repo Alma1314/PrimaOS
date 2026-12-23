@@ -1,0 +1,83 @@
+[package]
+name = "prima-services"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+
+[[bin]]
+name = "prima-beta"
+path = "src/beta.rs"
+test = false
+bench = false
+
+[[bin]]
+name = "prima-servicemgr"
+path = "src/servicemgr.rs"
+test = false
+bench = false
+
+[[bin]]
+name = "prima-supervisor"
+path = "src/supervisor.rs"
+test = false
+bench = false
+
+[[bin]]
+name = "prima-log"
+path = "src/log.rs"
+test = false
+bench = false
+
+[[bin]]
+name = "prima-ns"
+path = "src/ns.rs"
+test = false
+bench = false
+
+[[bin]]
+name = "prima-store"
+path = "src/store.rs"
+test = false
+bench = false
+
+[[bin]]
+name = "prima-tty"
+path = "src/tty.rs"
+test = false
+bench = false
+
+[features]
+windows-pe-probe = ["dep:prima-windows", "prima-windows/winpe-probe"]
+# DG-5-4b-3d：受管服务组的管理器接入（默认关闭，保持既有启动事件冻结）。
+service-group = ["prima-user/service-group"]
+# DG-5-4b-1：外部监督者启动与死亡检测的 feature 映像接线（默认关闭）。
+service-supervisor = ["prima-user/service-supervisor"]
+# DG-5-4e：Store 进程重启与持久段重开（默认关闭，专用 test-restart 构建）。
+store-restart = ["prima-user/store-restart"]
+# 7-D：Store 死会话槽回收探针与诊断 tag（默认关闭，专用 test-revoke 构建）。
+revoke-probe = ["prima-user/revoke-probe"]
+# DG-5-4c：管理器重启后重建服务栈、重新发布稳定名字并允许幸存客户端重连（专用镜像）。
+manager-recovery = ["prima-user/manager-recovery", "service-group", "service-supervisor", "store-restart"]
+# DG-7-1b：启动早期在真实 QEMU 内经授权端口能力枚举 PCI 总线（专用 test-pci 构建）。
+pci-probe = ["prima-user/pci-probe"]
+# DRV-3a：独立设备测试调用内的最小 virtio-blk 只读探针（专用 test-blk 构建）。
+blk-probe = ["prima-user/blk-probe"]
+# DRV-5：真实 QEMU 内的现代 virtio-net 用户态驱动探针（专用 test-virtio-net 构建）。
+net-probe = ["prima-user/net-probe"]
+# 7-F / DRV-1：q35 + intel-iommu 第二级翻译与非法 DMA 拒绝探针（专用 test-iommu 构建）。
+iommu-probe = ["prima-user/iommu-probe"]
+# FS-R3: real-disk Store and independent BETA block service.
+disk-store = ["prima-user/disk-store"]
+disk-test = ["prima-user/disk-test", "disk-store", "prima-redoxfs/fault-probe"]
+
+[build-dependencies]
+prima-initgen = { path = "../../prima-initgen", features = ["rootfs"] }
+
+[dependencies]
+prima-user = { path = "../../prima-user" }
+prima-abi = { path = "../../prima-abi" }
+prima-runtime = { path = "../../prima-runtime" }
+prima-redoxfs = { path = "../../fs/redoxfs" }
+spinning_top = "=0.2.5"
+prima-windows = { path = "../../libos/windows", optional = true }

@@ -21,14 +21,14 @@ set_option maxRecDepth 2048
 namespace RustHandle
 
 /-- [prima_handle_source::handle::HandleError]
-    Source: 'lean/refinement/../../arch/x86_64/kernel/src/handle.rs', lines 23:0-26:1
+    Source: 'lean/refinement/../../kernel/src/handle.rs', lines 23:0-26:1
     Visibility: public -/
 @[discriminant isize]
 inductive handle.HandleError where
 | Malformed : handle.HandleError
 
 /-- [prima_handle_source::handle::Handle]
-    Source: 'lean/refinement/../../arch/x86_64/kernel/src/handle.rs', lines 30:0-33:1
+    Source: 'lean/refinement/../../kernel/src/handle.rs', lines 30:0-33:1
     Visibility: public -/
 structure handle.Handle where
   index : Std.U32

@@ -122,7 +122,7 @@ pub extern "C" fn _start(
             replies += 1;
             if replies == 2 {
                 // 隔离见证：驱动无客户端共享段映射，向同 VA 写入须真实触发 #PF。
-                prima_ostd::entry::trigger_page_fault_write(NATIVE_APP_DATA_VA);
+                prima_x86_64_runtime::trigger_page_fault_write(NATIVE_APP_DATA_VA);
             }
         }
     }

@@ -4,7 +4,7 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-12-21
+updated: 2026-12-23
 ---
 
 # PrimaOS 文档中心
@@ -18,6 +18,7 @@ PrimaOS 以对象能力机制承载原生运行时和可替换的 OS personality
 | 任务 | 从这里开始 | 下一步 |
 |---|---|---|
 | 理解系统 | [系统与代码地图](architecture/system-map.md) | [术语表](architecture/glossary.md) · [接口与编号](architecture/interfaces.md) · [操作系统对照研究](architecture/os-references.md) |
+| [多架构重构记录](superpowers/reports/2026-12-23-multiarch-refactor.md) | [工作区与公共内核设计提案](superpowers/specs/2026-12-23-multiarch-refactor.md) | [分批实施与验收计划](superpowers/plans/2026-12-23-multiarch-refactor.md) |
 | 构建、运行与排错 | [开发与验证手册](architecture/development.md) | [证据规则](architecture/evidence.md) · [实跑报告](superpowers/reports/README.md) |
 | 修改实现 | [主题地图](architecture/topics/README.md) | [规格](superpowers/specs/README.md) → [计划](superpowers/plans/README.md) → [失败与后继报告](superpowers/reports/README.md) |
 | 修改 OS personality | [LibOS 布局与边界](architecture/topics/libos.md) | [兼容台账](superpowers/compat/README.md) · [应用与 ABI](architecture/topics/compatibility.md) |

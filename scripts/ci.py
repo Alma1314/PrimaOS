@@ -22,11 +22,11 @@ import uuid
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.dont_write_bytecode = True
-GROUPS = ('host', 'lint', 'docs', 'bios', 'linux', 'gate', 'gate-audit', 'domains', 'formal', 'smoke')
+GROUPS = ('host', 'lint', 'docs', 'bios', 'linux', 'gate', 'gate-audit', 'domains', 'formal', 'smoke', 'aarch64')
 ARTIFACT_LOCK = 'target/prima-os-artifacts.lock'
 ARTIFACT_BUSY = 'workspace artifacts busy'
 IMAGE_GROUPS = {'bios', 'linux', 'gate', 'gate-audit', 'domains', 'smoke'}
-BUDGETS = dict(host=900, lint=900, docs=300, bios=2400, linux=1800, gate=1200,
+BUDGETS = dict(aarch64=900, host=900, lint=900, docs=300, bios=2400, linux=1800, gate=1200,
                **{'gate-audit': 1200}, domains=600, formal=3600, smoke=600)
 SELECTORS = ('PRIMA_GATE_CASE', 'PRIMA_GATE_AUDIT_SITE', 'PRIMA_STAGE6_DOMAINS',
              'PRIMA_LINUX_ELF', 'PRIMA_QEMU_DEBUG_LOG', 'RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS',
@@ -69,8 +69,14 @@ def commands(group, root=ROOT):
     xtask = lambda *args: cargo('run', '--locked', '-p', 'xtask', '--', *args)
     probe = lambda feature, verb, env=None: step(
         cargo('run', '--locked', '-p', 'xtask', '--features', feature, '--', verb), env)
+    if group == 'aarch64':
+        return [step(cargo('check', '--locked', '-p', 'prima-abi', '-p', 'prima-runtime',
+                           '--target', 'aarch64-unknown-none-softfloat')),
+                step(cargo('xtask', 'lint', '--arch', 'aarch64')),
+                step(cargo('xtask', 'test', '--arch', 'aarch64'))]
     if group == 'host':
         return [step(cargo('test', '--locked', '--workspace')),
+                step(cargo('test', '--locked', '--workspace', '--manifest-path', 'arch/x86_64/Cargo.toml')),
                 step(['python3', 'libos/linux/musl/test_port.py']),
                 step(['python3', 'scripts/test_posix_std.py']),
                 step(['python3', 'scripts/test_ci.py']),
@@ -78,7 +84,7 @@ def commands(group, root=ROOT):
                 step(['python3', 'scripts/test_package_evidence.py']),
                 step(['python3', 'scripts/test_package_cargo_materials.py'])]
     if group == 'lint':
-        return [step(xtask('lint')), step(xtask('tcb'))]
+        return [step(['python3', 'scripts/check_workspaces.py']), step(xtask('lint')), step(xtask('tcb'))]
     if group == 'docs':
         result = [step(['python3', 'scripts/docs.py', action]) for action in ('self-test', 'build', 'check')]
         if os.environ.get('PRIMA_CI_BASE'):
@@ -139,7 +145,7 @@ def tool_identity(env):
     tools = {}
     for name, args in [('rustup', ['--version']), ('rustc', ['-Vv']), ('cargo', ['-V']), ('clang', ['--version']),
                        ('llvm-ar', ['--version']), ('cc', ['--version']),
-                       ('qemu-system-x86_64', ['--version']), ('elan', ['--version']),
+                       ('qemu-system-x86_64', ['--version']), ('qemu-system-aarch64', ['--version']), ('elan', ['--version']),
                        ('git', ['--version']), ('make', ['--version']), ('objdump', ['--version'])]:
         try:
             argv = (['rustup', 'run', env['RUSTUP_TOOLCHAIN'], name] if name in ('rustc', 'cargo') else [name]) + args
@@ -387,6 +393,9 @@ def prepare(group, root=ROOT):
     run(['rustup', 'toolchain', 'install', toolchain['channel'], '--no-self-update', '--profile', 'minimal',
          '--component', ','.join(toolchain['components']), '--target', ','.join(toolchain['targets'])])
     run(['cargo', 'fetch', '--locked'])
+    if group == 'aarch64':
+        run(['rustup', 'target', 'add', '--toolchain', toolchain['channel'], 'aarch64-unknown-none-softfloat'])
+        return
     if group != 'formal':
         # bootloader's build.rs installs five BIOS/UEFI crates outside Cargo.lock's graph.
         # Prepare them online; every acceptance command still runs offline.

@@ -253,20 +253,7 @@ pub(crate) fn next_ticket() -> u64 {
     NEXT_TICKET.fetch_add(1, Ordering::SeqCst) + 1
 }
 
-/// 只有严格更新的请求才执行失效。
-pub(crate) fn should_service(request: u64, seen: u64) -> bool {
-    request > seen
-}
-
-/// 单个目标的确认只接受不旧于所发 ticket 的代次。
-pub(crate) fn acked(ticket: u64, ack: u64) -> bool {
-    ack >= ticket
-}
-
-/// 全部目标确认才算完成；空目标集不算完成。
-pub(crate) fn ticket_complete(ticket: u64, acks: &[u64]) -> bool {
-    !acks.is_empty() && acks.iter().all(|ack| acked(ticket, *ack))
-}
+pub use prima_kernel_core::tlb::{acked, should_service, ticket_complete};
 
 /// `root` 的映射变化保守通知全部已登记根的远端 CPU。
 ///

@@ -42,8 +42,8 @@ updated: 2026-12-21
 
 - [recovery.rs](../../../prima-runtime/src/recovery.rs)：WAL 编解码与扫描；[requests.rs](../../../prima-runtime/src/recovery/requests.rs)：请求表、查询与保留。
 - [batch.rs](../../../prima-runtime/src/recovery/batch.rs)、[client.rs](../../../prima-runtime/src/recovery/client.rs)、[reconcile.rs](../../../prima-runtime/src/recovery/reconcile.rs)：批处理包装、客户端决策与对账。
-- [supervisor.rs](../../../prima-runtime/src/recovery/supervisor.rs)、[group.rs](../../../arch/x86_64/kernel/src/group.rs)：预算与组模型；[bootstrap.rs](../../../arch/x86_64/kernel/src/bootstrap.rs)、[syscall.rs](../../../arch/x86_64/kernel/src/syscall.rs)：组能力与 91–93 接线；[servicemgr.rs](../../../prima-user/src/servicemgr.rs)、[supervisor.rs](../../../prima-user/src/supervisor.rs)：管理器组接线与监督者重启驱动位置。
-- [bulk.rs](../../../prima-runtime/src/bulk.rs)、[service.rs](../../../prima-user/src/service.rs)：线协议与 Store 服务；[prima_async_probe.h](../../../libos/linux/c/prima_async_probe.h)、[protocol.rs](../../../xtask/src/protocol.rs)：V5 探针与校验。
+- [supervisor.rs](../../../prima-runtime/src/recovery/supervisor.rs)、[group.rs](../../../arch/x86_64/kernel/src/group.rs)：预算与组模型；[bootstrap.rs](../../../arch/x86_64/kernel/src/bootstrap.rs)、[syscall.rs](../../../arch/x86_64/kernel/src/syscall.rs)：组能力与 91–93 接线；[servicemgr.rs](../../../user/services/src/servicemgr.rs)、[supervisor.rs](../../../user/services/src/supervisor.rs)：管理器组接线与监督者重启驱动位置。
+- [bulk.rs](../../../prima-runtime/src/bulk.rs)、[service.rs](../../../user/services/src/service.rs)：线协议与 Store 服务；[prima_async_probe.h](../../../libos/linux/c/prima_async_probe.h)、[protocol.rs](../../../xtask/src/protocol.rs)：V5 探针与校验。
 
 ## 证据边界与修改注意
 

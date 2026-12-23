@@ -24,16 +24,16 @@ use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use prima_ostd::entry::{self, AbiFrame, SretFrame};
 
-use crate::bootstrap;
-use crate::frames;
-use crate::gdt::{USER_CS, USER_DS};
-use crate::handle::Handle;
-use crate::mem::{FRAME_SIZE, phys_to_virt};
-use crate::rights::{Right, Rights};
-use crate::sched;
-use crate::vspace;
+use kernel::bootstrap;
+use kernel::frames;
+use kernel::gdt::{USER_CS, USER_DS};
+use kernel::handle::Handle;
+use kernel::mem::{FRAME_SIZE, phys_to_virt};
+use kernel::rights::{Right, Rights};
+use kernel::sched;
+use kernel::vspace;
 
-const MAX_CPUS: usize = crate::cpu::local::MAX_CPUS;
+const MAX_CPUS: usize = kernel::cpu::local::MAX_CPUS;
 const MAX_TASKS: usize = sched::MAX_TASKS;
 
 /// 探针用户区（PML4 槽 24；每任务根各自映射，同 VA 不同物理帧）。
@@ -134,6 +134,8 @@ const BARRIER_LIMIT: u64 = 1_000_000_000;
 const BLOCKED_LIMIT: u64 = 2_000_000_000;
 const WATCHDOG_LIMIT: u64 = 2_000_000_000;
 
+/// Only CPU0 and CPU1 enter the scheduling loop, even on a four-way guest.
+pub(crate) const PARTICIPANTS: usize = 2;
 static ACTIVE: AtomicU32 = AtomicU32::new(1);
 static APS: AtomicU32 = AtomicU32::new(0);
 static GO: AtomicBool = AtomicBool::new(false);
@@ -288,7 +290,7 @@ fn tsc() -> u64 {
 }
 
 fn cpu_now() -> usize {
-    crate::cpu::local::index_from_gs_base()
+    kernel::cpu::local::index_from_gs_base()
 }
 
 fn elapsed(start: u64) -> u64 {
@@ -322,7 +324,7 @@ fn owned_by_current(task: u32, cpu: usize) -> bool {
     sched::owner(task) == Some(cpu)
 }
 
-/// 覆盖并返回探针 syscall 分派；真实调用号转交 [`crate::syscall::handle`]。
+/// 覆盖并返回探针 syscall 分派；真实调用号转交 [`kernel::syscall::handle`]。
 pub fn install_handlers() {
     entry::set_syscall_handler(probe_syscall);
     entry::set_page_fault_handler(probe_fault);
@@ -331,7 +333,7 @@ pub fn install_handlers() {
 
 /// 诊断：CPU 异常把向量/错误码/RIP 记入本 CPU 槽后停放（BSP 汇总打印）。
 extern "C" fn probe_cpu_exception(tag: u64, block: prima_ostd::entry::SaveBlock, error: u64) -> ! {
-    let cpu = crate::cpu::local::index_from_gs_base();
+    let cpu = kernel::cpu::local::index_from_gs_base();
     let with_error = tag & 0x100 != 0;
     let cs = if with_error {
         block.cs_with_error()
@@ -406,7 +408,7 @@ extern "C" fn probe_syscall(frame: AbiFrame) -> u64 {
             0
         }
         MAGIC_BLK_FAIL => blk_fail(frame.arg(0)),
-        _ => crate::syscall::handle(frame),
+        _ => kernel::syscall::handle(frame),
     }
 }
 
@@ -606,7 +608,7 @@ fn exec_run(cpu: usize) -> u64 {
     observe(task, cpu);
     let before = PRE_EXEC_ROOT[task as usize].load(Ordering::SeqCst);
     let after = sched::current_root().unwrap_or(0);
-    let (_, offset) = crate::cow::root_and_offset().unwrap_or((0, PHYS.load(Ordering::SeqCst)));
+    let (_, offset) = kernel::cow::root_and_offset().unwrap_or((0, PHYS.load(Ordering::SeqCst)));
     let old_code_gone =
         vspace::read_user_leaf(after, U_CODE_VA, |p| phys_to_virt(p, offset)).is_err();
     let ok = before != 0
@@ -731,7 +733,7 @@ fn fork_exec_done(cpu: usize, child: u64) -> u64 {
     let ran = FORK_EXEC_RAN[child as usize].load(Ordering::SeqCst) != 0;
     let parked = bootstrap::task_status(child) == Some(bootstrap::TaskStatus::BlockedRecv);
     let root = sched::root(child).unwrap_or(0);
-    let (_, offset) = crate::cow::root_and_offset().unwrap_or((0, PHYS.load(Ordering::SeqCst)));
+    let (_, offset) = kernel::cow::root_and_offset().unwrap_or((0, PHYS.load(Ordering::SeqCst)));
     let old_gone = root != 0
         && vspace::read_user_leaf(root, EXEC_IMAGE_VA, |p| phys_to_virt(p, offset)).is_err();
     let new_present = root != 0
@@ -865,7 +867,7 @@ fn hold_back(cpu: usize) -> u64 {
 
 /// STAB-1k：exiter 收到 EAGAIN 后核对 errno、释放内核长路径并等 victim 回到 CPL3。
 fn exit_again(errno: u64) -> u64 {
-    if errno != crate::syscall::encode_errno(crate::syscall::Errno::Again) {
+    if errno != kernel::syscall::encode_errno(kernel::syscall::Errno::Again) {
         ERR_CODE.store(errno as u32, Ordering::SeqCst);
         ERR_FAIL.store(1, Ordering::SeqCst);
         return 1;
@@ -931,10 +933,10 @@ extern "C" fn probe_fault(frame: &SretFrame) -> u64 {
             if ok {
                 return outer_user.rip;
             }
-            return crate::cow::dispatch(&outer_frame);
+            return kernel::cow::dispatch(&outer_frame);
         }
     }
-    crate::cow::dispatch(frame)
+    kernel::cow::dispatch(frame)
 }
 
 /// 把本任务只读页复制到新帧并以可写映射替换（仅当前任务根）。
@@ -950,7 +952,7 @@ fn map_private_ro(task: u32) -> bool {
     let Ok(copy) = frames::allocate_table_frame() else {
         return false;
     };
-    crate::mem::zero_frame(copy, offset);
+    kernel::mem::zero_frame(copy, offset);
     for index in 0..(FRAME_SIZE / 8) {
         let word = prima_ostd::mm::read_u64(phys_to_virt(source, offset) + index * 8);
         prima_ostd::mm::write_u64(phys_to_virt(copy, offset) + index * 8, word);
@@ -1107,7 +1109,7 @@ fn user_code() -> [u8; BUF_LEN] {
     a.mov_rax(MAGIC_WAIT_BLOCKED);
     a.mov_rdi(2);
     a.int80();
-    a.mov_rax(crate::syscall::SYS_SEND);
+    a.mov_rax(kernel::syscall::SYS_SEND);
     a.mov_rdi(2);
     a.mov_rsi(bootstrap::TASK2_SEND_CAP_HANDLE.encode());
     a.mov_rdx(PAYLOAD);
@@ -1122,7 +1124,7 @@ fn user_code() -> [u8; BUF_LEN] {
 
     // ---- CPU1：阻塞接收 ----
     let blocker = a.at;
-    a.mov_rax(crate::syscall::SYS_RECV);
+    a.mov_rax(kernel::syscall::SYS_RECV);
     a.mov_rdi(U_DATA_VA + RECV_OUT_OFF);
     a.xor_rsi();
     a.int80();
@@ -1135,14 +1137,14 @@ fn user_code() -> [u8; BUF_LEN] {
     let after_wake = a.at;
     a.patch(to_fork, after_wake);
     a.emit(&[0x4D, 0x31, 0xED]); // xor r13, r13
-    a.mov_rax(crate::syscall::SYS_FORK);
+    a.mov_rax(kernel::syscall::SYS_FORK);
     a.xor_rdi();
     a.int80();
     a.emit(&[0x48, 0x85, 0xC0]); // test rax, rax
     let to_child = a.jz();
     a.mov_r12_rax(); // 子 id
     a.emit(&[0x49, 0x89, 0xC7]); // mov r15, rax：保留到 exec 后核对子进程
-    a.mov_rax(crate::syscall::SYS_YIELD);
+    a.mov_rax(kernel::syscall::SYS_YIELD);
     a.int80();
     a.mov_rax(MAGIC_FORK_DONE);
     a.mov_rdi(0);
@@ -1164,9 +1166,9 @@ fn user_code() -> [u8; BUF_LEN] {
     a.xor_rsi();
     a.xor_rdx();
     a.xor_r10();
-    a.mov_rax(crate::syscall::SYS_TASK_START);
+    a.mov_rax(kernel::syscall::SYS_TASK_START);
     a.int80();
-    a.mov_rax(crate::syscall::SYS_YIELD);
+    a.mov_rax(kernel::syscall::SYS_YIELD);
     a.int80();
     a.mov_rax(MAGIC_HELD_WAIT);
     a.xor_rdi();
@@ -1176,19 +1178,19 @@ fn user_code() -> [u8; BUF_LEN] {
 
     // ---- prepared fork：r13=1 标记（寄存器随保存帧复制，不触发 COW 写） ----
     a.emit(&[0x49, 0xC7, 0xC5, 0x01, 0x00, 0x00, 0x00]); // mov r13, 1
-    a.mov_rax(crate::syscall::SYS_FORK_TRANSACTION);
+    a.mov_rax(kernel::syscall::SYS_FORK_TRANSACTION);
     a.xor_rdi();
     a.xor_rsi();
     a.int80();
     a.emit(&[0x48, 0x85, 0xC0]); // test rax, rax
     let to_child_prep = a.jz();
     a.mov_r12_rax(); // ticket
-    a.mov_rax(crate::syscall::SYS_FORK_TRANSACTION);
+    a.mov_rax(kernel::syscall::SYS_FORK_TRANSACTION);
     a.mov_rdi(1);
     a.mov_rsi_r12();
     a.int80();
     a.mov_r12_rax(); // 子 id
-    a.mov_rax(crate::syscall::SYS_YIELD);
+    a.mov_rax(kernel::syscall::SYS_YIELD);
     a.int80();
     a.mov_rax(MAGIC_PREP_DONE);
     a.mov_rdi(0);
@@ -1199,10 +1201,10 @@ fn user_code() -> [u8; BUF_LEN] {
     let thread_entry_imm = a.mov_rdi(0); // 生成末尾回填线程入口 VA
     a.mov_rsi(U_DATA_VA + 0xF00);
     a.xor_rdx();
-    a.mov_rax(crate::syscall::SYS_THREAD_CREATE);
+    a.mov_rax(kernel::syscall::SYS_THREAD_CREATE);
     a.int80();
     a.mov_r12_rax();
-    a.mov_rax(crate::syscall::SYS_YIELD);
+    a.mov_rax(kernel::syscall::SYS_YIELD);
     a.int80();
     a.mov_rax(MAGIC_THREAD_DONE);
     a.mov_rdi(0);
@@ -1215,7 +1217,7 @@ fn user_code() -> [u8; BUF_LEN] {
     a.int80();
     a.load_rsi_at(U_DATA_VA, IMAGE_LEN_OFF as u32); // rsi = 映像长度
     a.mov_rdi(U_DATA_VA + ELF_IMAGE_OFF);
-    a.mov_rax(crate::syscall::SYS_EXEC_REPLACE);
+    a.mov_rax(kernel::syscall::SYS_EXEC_REPLACE);
     a.xor_rdx();
     a.xor_r10_r8_r9();
     a.int80();
@@ -1236,7 +1238,7 @@ fn user_code() -> [u8; BUF_LEN] {
     a.int80();
     a.load_rsi_at(U_DATA_VA, CHILD_ELF_DATA_OFF + 96); // 子 ELF p_filesz
     a.mov_rdi(U_DATA_VA + CHILD_ELF_DATA_OFF as u64);
-    a.mov_rax(crate::syscall::SYS_EXEC_REPLACE);
+    a.mov_rax(kernel::syscall::SYS_EXEC_REPLACE);
     a.xor_rdx();
     a.xor_r10_r8_r9();
     a.int80();
@@ -1262,7 +1264,7 @@ fn user_code() -> [u8; BUF_LEN] {
     a.mov_rax(MAGIC_THREAD_RUN);
     a.xor_rdi();
     a.int80();
-    a.mov_rax(crate::syscall::SYS_THREAD_EXIT);
+    a.mov_rax(kernel::syscall::SYS_THREAD_EXIT);
     a.xor_rdi();
     a.int80();
     a.ud2();
@@ -1296,7 +1298,7 @@ fn exec_code() -> ([u8; BUF_LEN], usize) {
     // CPU0：每轮等确认后再发送，共 LOST_ROUNDS 轮。
     a.emit(&[0x4D, 0x31, 0xE4]); // xor r12, r12
     let send_loop = a.at;
-    a.mov_rax(crate::syscall::SYS_SEND);
+    a.mov_rax(kernel::syscall::SYS_SEND);
     a.mov_rdi(2);
     a.mov_rsi(bootstrap::TASK2_SEND_CAP_HANDLE.encode());
     a.mov_rdx(PAYLOAD);
@@ -1317,7 +1319,7 @@ fn exec_code() -> ([u8; BUF_LEN], usize) {
     a.patch(to_recv, recv);
     a.emit(&[0x4D, 0x31, 0xE4]); // xor r12, r12
     let recv_loop = a.at;
-    a.mov_rax(crate::syscall::SYS_RECV);
+    a.mov_rax(kernel::syscall::SYS_RECV);
     a.emit(&[0x48, 0x8D, 0x7C, 0x24, 0xF0]); // lea rdi, [rsp-16]
     a.xor_rsi();
     a.int80();
@@ -1349,7 +1351,7 @@ fn exec_code() -> ([u8; BUF_LEN], usize) {
     // CPU0：每轮阻塞接收、核对载荷并确认。
     a.emit(&[0x4D, 0x31, 0xE4]); // xor r12, r12
     let rev_recv_loop = a.at;
-    a.mov_rax(crate::syscall::SYS_RECV);
+    a.mov_rax(kernel::syscall::SYS_RECV);
     a.emit(&[0x48, 0x8D, 0x7C, 0x24, 0xF0]); // lea rdi, [rsp-16]
     a.xor_rsi();
     a.int80();
@@ -1374,7 +1376,7 @@ fn exec_code() -> ([u8; BUF_LEN], usize) {
     a.mov_rax(MAGIC_REV_GATE);
     a.mov_rdi(1);
     a.int80();
-    a.mov_rax(crate::syscall::SYS_SEND);
+    a.mov_rax(kernel::syscall::SYS_SEND);
     a.mov_rdi(1);
     a.mov_rsi(bootstrap::PROBE_TASK1_SEND_CAP_HANDLE.encode());
     a.mov_rdx(PAYLOAD);
@@ -1410,7 +1412,7 @@ fn exec_code() -> ([u8; BUF_LEN], usize) {
     a.mov_rax(MAGIC_WAIT_BLOCKED);
     a.mov_rdi(2);
     a.int80();
-    a.mov_rax(crate::syscall::SYS_SEND);
+    a.mov_rax(kernel::syscall::SYS_SEND);
     a.mov_rdi(2);
     a.mov_rsi(bootstrap::TASK2_SEND_CAP_HANDLE.encode());
     a.mov_rdx(PAYLOAD + 0x10);
@@ -1419,7 +1421,7 @@ fn exec_code() -> ([u8; BUF_LEN], usize) {
     a.mov_rax(MAGIC_POST_WAIT);
     a.xor_rdi();
     a.int80();
-    a.mov_rax(crate::syscall::SYS_RECV);
+    a.mov_rax(kernel::syscall::SYS_RECV);
     a.emit(&[0x48, 0x8D, 0x7C, 0x24, 0xF0]); // lea rdi, [rsp-16]
     a.xor_rsi();
     a.int80();
@@ -1435,7 +1437,7 @@ fn exec_code() -> ([u8; BUF_LEN], usize) {
     // CPU1：先阻塞接收，再发送反向。
     let post_cpu1 = a.at;
     a.patch(to_post_cpu1, post_cpu1);
-    a.mov_rax(crate::syscall::SYS_RECV);
+    a.mov_rax(kernel::syscall::SYS_RECV);
     a.emit(&[0x48, 0x8D, 0x7C, 0x24, 0xF0]); // lea rdi, [rsp-16]
     a.xor_rsi();
     a.int80();
@@ -1449,7 +1451,7 @@ fn exec_code() -> ([u8; BUF_LEN], usize) {
     a.mov_rax(MAGIC_REV_GATE);
     a.mov_rdi(1);
     a.int80();
-    a.mov_rax(crate::syscall::SYS_SEND);
+    a.mov_rax(kernel::syscall::SYS_SEND);
     a.mov_rdi(1);
     a.mov_rsi(bootstrap::PROBE_TASK1_SEND_CAP_HANDLE.encode());
     a.mov_rdx(PAYLOAD + 0x11);
@@ -1466,7 +1468,7 @@ fn exec_code() -> ([u8; BUF_LEN], usize) {
     a.int80();
 
     // ---- exec 后再次 fork：父与子都必须从换根后的映像返回并报告 ----
-    a.mov_rax(crate::syscall::SYS_FORK);
+    a.mov_rax(kernel::syscall::SYS_FORK);
     a.xor_rdi();
     a.int80();
     a.emit(&[0x48, 0x85, 0xC0]); // test rax, rax
@@ -1477,7 +1479,7 @@ fn exec_code() -> ([u8; BUF_LEN], usize) {
     // 父进程让出并等待本 CPU 的子进程从新映像返回，避免收尾先于子进程调度。
     a.emit(&[0x4D, 0x31, 0xF6]); // xor r14, r14
     let wait_loop = a.at;
-    a.mov_rax(crate::syscall::SYS_YIELD);
+    a.mov_rax(kernel::syscall::SYS_YIELD);
     a.xor_rdi();
     a.int80();
     a.mov_rax(MAGIC_EF_WAIT);
@@ -1589,14 +1591,14 @@ fn alloc_frame() -> Option<u64> {
 }
 
 fn build_task(task: u32, cpu: usize, offset: u64) -> Result<(), u32> {
-    let source = crate::user::kernel_root().ok_or(1u32)?;
+    let source = kernel::user::kernel_root().ok_or(1u32)?;
     let root = frames::allocate_table_frame().map_err(|_| 2u32)?;
     let map = |phys: u64| phys_to_virt(phys, offset);
     vspace::clone_root(source, root, map);
     vspace::zero_slot(root, U_SLOT, map);
 
     let code = frames::allocate_table_frame().map_err(|_| 3u32)?;
-    crate::mem::zero_frame(code, offset);
+    kernel::mem::zero_frame(code, offset);
     let bytes = user_code();
     prima_ostd::mm::write_bytes(phys_to_virt(code, offset), &bytes);
     vspace::map_4k(root, U_CODE_VA, map, alloc_frame, code, false, true, |_| {})
@@ -1604,7 +1606,7 @@ fn build_task(task: u32, cpu: usize, offset: u64) -> Result<(), u32> {
 
     for (va, step) in [(U_STACK_VA, 5u32), (U_DATA_VA, 6)] {
         let frame = frames::allocate_table_frame().map_err(|_| step)?;
-        crate::mem::zero_frame(frame, offset);
+        kernel::mem::zero_frame(frame, offset);
         vspace::map_4k(root, va, map, alloc_frame, frame, true, true, |_| {}).map_err(|_| step)?;
         vspace::set_executable(root, va, false, map).map_err(|_| step)?;
         if va == U_DATA_VA {
@@ -1625,12 +1627,12 @@ fn build_task(task: u32, cpu: usize, offset: u64) -> Result<(), u32> {
     }
 
     let ro = frames::allocate_table_frame().map_err(|_| 7u32)?;
-    crate::mem::zero_frame(ro, offset);
+    kernel::mem::zero_frame(ro, offset);
     vspace::map_4k(root, U_RO_VA, map, alloc_frame, ro, false, true, |_| {}).map_err(|_| 8u32)?;
     vspace::set_executable(root, U_RO_VA, false, map).map_err(|_| 9u32)?;
     RO_FRAME[task as usize].store(ro, Ordering::SeqCst);
 
-    let kstack = crate::user::task_kstack_top(task).ok_or(10u32)?;
+    let kstack = kernel::user::task_kstack_top(task).ok_or(10u32)?;
     sched::set_root(task, root);
     sched::set_kstack_top(task, kstack);
     let mut frame = SretFrame::ZERO;
@@ -1693,7 +1695,7 @@ fn create_held(offset: u64) -> Result<(), u32> {
     let pte = vspace::read_user_leaf(made.root_phys, HELD_CODE_VA, map).map_err(|_| 18u32)?;
     let frame = pte & 0x000f_ffff_ffff_f000;
     prima_ostd::mm::write_bytes(phys_to_virt(frame, offset), &held_code());
-    crate::user::register_created_task(
+    kernel::user::register_created_task(
         made.task_id,
         made.root_phys,
         HELD_CODE_VA,
@@ -1741,7 +1743,7 @@ fn exit_code_bytes(mode: ExitMode) -> [u8; 256] {
         }
         ExitMode::Block => {
             // 阻塞在 SYS_RECV：内核等待期间成员不在任何 CPU 上。
-            victim.mov_rax(crate::syscall::SYS_RECV);
+            victim.mov_rax(kernel::syscall::SYS_RECV);
             victim.mov_rdi(STOP_STACK0_VA + FRAME_SIZE - 64);
             victim.xor_rsi();
             victim.int80();
@@ -1754,7 +1756,7 @@ fn exit_code_bytes(mode: ExitMode) -> [u8; 256] {
     out[..victim.at].copy_from_slice(&victim.buf[..victim.at]);
 
     let mut exiter = Asm::new();
-    exiter.mov_rax(crate::syscall::SYS_PROCESS_EXIT);
+    exiter.mov_rax(kernel::syscall::SYS_PROCESS_EXIT);
     exiter.xor_rdi();
     exiter.int80();
     match mode {
@@ -1765,7 +1767,7 @@ fn exit_code_bytes(mode: ExitMode) -> [u8; 256] {
             exiter.int80();
             exiter.emit(&[0x48, 0x85, 0xC0]); // test rax, rax
             let to_fail = exiter.jne();
-            exiter.mov_rax(crate::syscall::SYS_PROCESS_EXIT);
+            exiter.mov_rax(kernel::syscall::SYS_PROCESS_EXIT);
             exiter.xor_rdi();
             exiter.int80();
             let fail = exiter.at;
@@ -1787,7 +1789,7 @@ fn exit_code_bytes(mode: ExitMode) -> [u8; 256] {
     }
     // 失败上报后阻塞自己，使 BSP 空闲循环能打印见证并收尾；yield 会把本任务
     // 重新选回同一 CPU，仍占住执行权。
-    exiter.mov_rax(crate::syscall::SYS_RECV);
+    exiter.mov_rax(kernel::syscall::SYS_RECV);
     exiter.mov_rdi(STOP_STACK1_VA + FRAME_SIZE - 64);
     exiter.xor_rsi();
     exiter.int80();
@@ -1799,14 +1801,14 @@ fn exit_code_bytes(mode: ExitMode) -> [u8; 256] {
 
 /// STAB-1j/1k：建独立 root，leader（victim）与第二线程（exiter）共享之。
 fn build_exit_group(offset: u64, mode: ExitMode) -> Result<(u32, u32), u32> {
-    let source = crate::user::kernel_root().ok_or(40u32)?;
+    let source = kernel::user::kernel_root().ok_or(40u32)?;
     let root = frames::allocate_table_frame().map_err(|_| 41u32)?;
     let map = |phys: u64| phys_to_virt(phys, offset);
     vspace::clone_root(source, root, map);
     vspace::zero_slot(root, 24, map);
 
     let code = frames::allocate_table_frame().map_err(|_| 42u32)?;
-    crate::mem::zero_frame(code, offset);
+    kernel::mem::zero_frame(code, offset);
     prima_ostd::mm::write_bytes(phys_to_virt(code, offset), &exit_code_bytes(mode));
     vspace::map_4k(
         root,
@@ -1822,7 +1824,7 @@ fn build_exit_group(offset: u64, mode: ExitMode) -> Result<(u32, u32), u32> {
 
     for (va, step) in [(STOP_STACK0_VA, 44u32), (STOP_STACK1_VA, 45)] {
         let frame = frames::allocate_table_frame().map_err(|_| step)?;
-        crate::mem::zero_frame(frame, offset);
+        kernel::mem::zero_frame(frame, offset);
         vspace::map_4k(root, va, map, alloc_frame, frame, true, true, |_| {}).map_err(|_| step)?;
         vspace::set_executable(root, va, false, map).map_err(|_| step)?;
     }
@@ -1834,10 +1836,10 @@ fn build_exit_group(offset: u64, mode: ExitMode) -> Result<(u32, u32), u32> {
     // 第二个线程随 leader 发布——两个成员最终分处 CPU1/CPU0。
     let leader = bootstrap::thread_create(1, STOP_CODE_VA, victim_top).map_err(|_| 46u32)?;
     bootstrap::probe_rehome_as_leader(leader).map_err(|_| 47u32)?;
-    crate::user::register_thread_task(leader, root, STOP_CODE_VA, victim_top, 0, 0)
+    kernel::user::register_thread_task(leader, root, STOP_CODE_VA, victim_top, 0, 0)
         .map_err(|_| 48u32)?;
     let exiter = bootstrap::thread_create(leader, exiter_entry, exiter_top).map_err(|_| 49u32)?;
-    crate::user::register_thread_task(exiter, root, exiter_entry, exiter_top, 0, 0)
+    kernel::user::register_thread_task(exiter, root, exiter_entry, exiter_top, 0, 0)
         .map_err(|_| 50u32)?;
     Ok((leader, exiter))
 }
@@ -1892,10 +1894,13 @@ fn check_exit() {
     let leader = EXIT_LEADER.load(Ordering::SeqCst);
     let exiter = EXIT_EXITER.load(Ordering::SeqCst);
     let victim_cpu = EXIT_VICTIM_CPU.load(Ordering::SeqCst);
-    let stopped = victim_cpu != u32::MAX && crate::stop::member_stops(victim_cpu as usize) > 0;
+    let stopped =
+        victim_cpu != u32::MAX && kernel::diagnostics::member_stops(victim_cpu as usize) > 0;
     let gone = leader != 0 && bootstrap::process_members(leader).is_none();
-    let parked = victim_cpu != u32::MAX && crate::cpu::local::task_on(victim_cpu as usize) == 0;
-    let cleared = exiter != 0 && !sched::is_terminating(leader) && !sched::is_terminating(exiter);
+    let parked = victim_cpu != u32::MAX && kernel::cpu::local::task_on(victim_cpu as usize) == 0;
+    let cleared = exiter != 0
+        && !kernel::diagnostics::is_terminating(leader)
+        && !kernel::diagnostics::is_terminating(exiter);
     if gone
         && stopped
         && parked
@@ -1904,7 +1909,7 @@ fn check_exit() {
         && sched::owner(exiter).is_none()
     {
         EXIT_STOPS.store(
-            crate::stop::member_stops(victim_cpu as usize),
+            kernel::diagnostics::member_stops(victim_cpu as usize),
             Ordering::SeqCst,
         );
         EXIT_IDLE.store(u32::from(parked), Ordering::SeqCst);
@@ -1969,7 +1974,7 @@ pub fn exit_witness() -> ExitWitness {
     let ran = victim_cpu != u32::MAX;
     ExitWitness {
         cpus: active(),
-        online: crate::smp::online_mask().count_ones(),
+        online: kernel::smp::online_mask().count_ones(),
         victim_cpu,
         stopped: if ran {
             EXIT_STOPS.load(Ordering::SeqCst)
@@ -1979,7 +1984,9 @@ pub fn exit_witness() -> ExitWitness {
         victim_ran: u32::from(ran),
         teardown: u32::from(leader != 0 && bootstrap::process_members(leader).is_none()),
         cleared: u32::from(
-            exiter != 0 && !sched::is_terminating(leader) && !sched::is_terminating(exiter),
+            exiter != 0
+                && !kernel::diagnostics::is_terminating(leader)
+                && !kernel::diagnostics::is_terminating(exiter),
         ),
         victim_idle: EXIT_IDLE.load(Ordering::SeqCst),
         failed: EXIT_FAIL.load(Ordering::SeqCst),
@@ -2031,10 +2038,13 @@ fn check_err() {
     let leader = ERR_LEADER.load(Ordering::SeqCst);
     let exiter = ERR_EXITER.load(Ordering::SeqCst);
     let victim_cpu = ERR_VICTIM_CPU.load(Ordering::SeqCst);
-    let stopped = victim_cpu != u32::MAX && crate::stop::member_stops(victim_cpu as usize) > 0;
+    let stopped =
+        victim_cpu != u32::MAX && kernel::diagnostics::member_stops(victim_cpu as usize) > 0;
     let gone = leader != 0 && bootstrap::process_members(leader).is_none();
-    let parked = victim_cpu != u32::MAX && crate::cpu::local::task_on(victim_cpu as usize) == 0;
-    let cleared = exiter != 0 && !sched::is_terminating(leader) && !sched::is_terminating(exiter);
+    let parked = victim_cpu != u32::MAX && kernel::cpu::local::task_on(victim_cpu as usize) == 0;
+    let cleared = exiter != 0
+        && !kernel::diagnostics::is_terminating(leader)
+        && !kernel::diagnostics::is_terminating(exiter);
     if EAGAIN_SEEN.load(Ordering::SeqCst) == 1
         && VICTIM_BACK.load(Ordering::SeqCst) == 1
         && gone
@@ -2044,7 +2054,7 @@ fn check_err() {
         && sched::owner(leader).is_none()
         && sched::owner(exiter).is_none()
     {
-        let total = crate::stop::member_stops(victim_cpu as usize);
+        let total = kernel::diagnostics::member_stops(victim_cpu as usize);
         ERR_STOPS.store(
             total.saturating_sub(EXIT_STOPS.load(Ordering::SeqCst)),
             Ordering::SeqCst,
@@ -2120,7 +2130,7 @@ pub fn stopperr_witness() -> StopperrWitness {
     let ran = victim_cpu != u32::MAX;
     StopperrWitness {
         cpus: active(),
-        online: crate::smp::online_mask().count_ones(),
+        online: kernel::smp::online_mask().count_ones(),
         victim_cpu,
         eagain: EAGAIN_SEEN.load(Ordering::SeqCst),
         held: VICTIM_IN_HOLD.load(Ordering::SeqCst),
@@ -2132,12 +2142,14 @@ pub fn stopperr_witness() -> StopperrWitness {
         },
         teardown: u32::from(leader != 0 && bootstrap::process_members(leader).is_none()),
         cleared: u32::from(
-            exiter != 0 && !sched::is_terminating(leader) && !sched::is_terminating(exiter),
+            exiter != 0
+                && !kernel::diagnostics::is_terminating(leader)
+                && !kernel::diagnostics::is_terminating(exiter),
         ),
         victim_idle: ERR_IDLE.load(Ordering::SeqCst),
         failed: ERR_FAIL.load(Ordering::SeqCst),
         code: ERR_CODE.load(Ordering::SeqCst),
-        deadline: u32::from(crate::time::calibrated()),
+        deadline: u32::from(kernel::time::calibrated()),
     }
 }
 
@@ -2158,14 +2170,14 @@ fn start_termgate() {
     reset_observation(leader);
     reset_observation(exiter);
     let mask = (1u32 << leader) | (1u32 << exiter);
-    sched::mark_terminating(mask);
+    kernel::diagnostics::mark_terminating(mask);
     if sched::publish_placed(leader, 1).is_ok() {
         return fail(1);
     }
     TERM_PLACE_REJECTED.store(1, Ordering::SeqCst);
     let mut quiet = true;
     for _ in 0..1_000_000 {
-        if crate::cpu::local::task_on(1) != 0
+        if kernel::cpu::local::task_on(1) != 0
             || EXEC_CPU[leader as usize].load(Ordering::SeqCst) != u32::MAX
         {
             quiet = false;
@@ -2176,7 +2188,7 @@ fn start_termgate() {
         return fail(2);
     }
     TERM_NOT_RUN.store(1, Ordering::SeqCst);
-    sched::clear_terminating(mask);
+    kernel::diagnostics::clear_terminating(mask);
     if sched::publish_placed(leader, 1).is_err() {
         return fail(3);
     }
@@ -2189,7 +2201,7 @@ fn start_termgate() {
     }
     TERM_CONTROL.store(1, Ordering::SeqCst);
     // 目标此刻在 CPU1 运行（owner 已置、不在队列）；置位后唤醒不得入队。
-    sched::mark_terminating(mask);
+    kernel::diagnostics::mark_terminating(mask);
     let before = sched::queue_lengths()[1];
     sched::wake_enqueue(leader);
     let after = sched::queue_lengths()[1];
@@ -2197,7 +2209,7 @@ fn start_termgate() {
         return fail(5);
     }
     TERM_WAKE_SKIP.store(1, Ordering::SeqCst);
-    sched::clear_terminating(mask);
+    kernel::diagnostics::clear_terminating(mask);
     TERM_DONE.store(true, Ordering::SeqCst);
 }
 
@@ -2253,7 +2265,7 @@ impl TermGateWitness {
 pub fn termgate_witness() -> TermGateWitness {
     TermGateWitness {
         cpus: active(),
-        online: crate::smp::online_mask().count_ones(),
+        online: kernel::smp::online_mask().count_ones(),
         victim_cpu: TERM_VICTIM_CPU.load(Ordering::SeqCst),
         place_rejected: TERM_PLACE_REJECTED.load(Ordering::SeqCst),
         not_run: TERM_NOT_RUN.load(Ordering::SeqCst),
@@ -2315,7 +2327,9 @@ fn check_blkexit() {
     let leader = BLK_LEADER.load(Ordering::SeqCst);
     let exiter = BLK_EXITER.load(Ordering::SeqCst);
     let gone = leader != 0 && bootstrap::process_members(leader).is_none();
-    let cleared = exiter != 0 && !sched::is_terminating(leader) && !sched::is_terminating(exiter);
+    let cleared = exiter != 0
+        && !kernel::diagnostics::is_terminating(leader)
+        && !kernel::diagnostics::is_terminating(exiter);
     if gone
         && cleared
         && BLK_RESUMED.load(Ordering::SeqCst) == 0
@@ -2323,7 +2337,7 @@ fn check_blkexit() {
         && sched::owner(exiter).is_none()
     {
         BLK_IDLE.store(
-            u32::from(crate::cpu::local::task_on(1) == 0),
+            u32::from(kernel::cpu::local::task_on(1) == 0),
             Ordering::SeqCst,
         );
         BLK_DONE.store(true, Ordering::SeqCst);
@@ -2393,12 +2407,14 @@ pub fn blkexit_witness() -> BlkExitWitness {
     let victim_cpu = BLK_VICTIM_CPU.load(Ordering::SeqCst);
     BlkExitWitness {
         cpus: active(),
-        online: crate::smp::online_mask().count_ones(),
+        online: kernel::smp::online_mask().count_ones(),
         victim_cpu,
         blocked: BLK_BLOCKED.load(Ordering::SeqCst),
         teardown: u32::from(leader != 0 && bootstrap::process_members(leader).is_none()),
         cleared: u32::from(
-            exiter != 0 && !sched::is_terminating(leader) && !sched::is_terminating(exiter),
+            exiter != 0
+                && !kernel::diagnostics::is_terminating(leader)
+                && !kernel::diagnostics::is_terminating(exiter),
         ),
         victim_idle: BLK_IDLE.load(Ordering::SeqCst),
         not_resumed: u32::from(BLK_RESUMED.load(Ordering::SeqCst) == 0),
@@ -2416,8 +2432,8 @@ pub fn note_aps(aps: u32) {
 pub fn setup_and_enter(offset: u64) -> ! {
     PHYS.store(offset, Ordering::SeqCst);
     let online = APS.load(Ordering::SeqCst) + 1;
-    ACTIVE.store(if online >= 2 { 2 } else { 1 }, Ordering::SeqCst);
-    entry::set_fast_syscall_handler(crate::syscall::handle_fast);
+    ACTIVE.store(online.min(PARTICIPANTS as u32), Ordering::SeqCst);
+    entry::set_fast_syscall_handler(kernel::syscall::handle_fast);
     install_handlers();
     if let Err(step) = setup_roots(offset) {
         SETUP_STEP.store(step, Ordering::SeqCst);
@@ -2434,14 +2450,14 @@ pub fn setup_and_enter(offset: u64) -> ! {
     entry::enable_gs_swap();
     START.store(tsc(), Ordering::SeqCst);
     GO.store(true, Ordering::SeqCst);
-    sched::idle_for(crate::cpu::local::BSP)
+    sched::idle_for(kernel::cpu::local::BSP)
 }
 
 /// AP 的调度入口：等待 BSP 发布后只消费本 CPU 队列（不返回）。
 pub fn ap_enter(cpu: usize) -> ! {
     note_stage(cpu, 1);
     // 本片只有 CPU0/CPU1 承载负载；其余 AP 在线后立即停放，不参与调度。
-    if cpu >= 2 {
+    if cpu >= PARTICIPANTS {
         loop {
             prima_ostd::arch::hlt();
         }
@@ -2462,7 +2478,7 @@ pub fn complete() -> bool {
 
 /// BSP 空闲循环的看门狗。
 pub fn tick(cpu: usize) {
-    if cpu != crate::cpu::local::BSP {
+    if cpu != kernel::cpu::local::BSP {
         return;
     }
     let start = START.load(Ordering::SeqCst);
@@ -2535,7 +2551,7 @@ pub fn witness() -> SchedWitness {
     let (_, _, _, violations, _) = sched::queue_stats();
     let mut witness = SchedWitness {
         cpus,
-        online: crate::smp::online_mask().count_ones(),
+        online: kernel::smp::online_mask().count_ones(),
         place_ok: 0,
         single_ok: cpus.saturating_sub(violations + EXEC_SPLIT.load(Ordering::SeqCst)),
         queues_ok: 0,
@@ -2657,7 +2673,7 @@ pub fn progress() -> Progress {
 
 /// BSP 收尾：交给 `prima-ostd` 已登记的收尾回调（二进制侧负责打印与退出）。
 pub fn finalize() -> ! {
-    entry::finish_now(crate::cpu::local::BSP)
+    entry::finish_now(kernel::cpu::local::BSP)
 }
 
 #[cfg(test)]
@@ -2697,7 +2713,7 @@ mod tests {
     fn exec_image_is_a_single_loadable_segment_with_entry_inside() {
         let (image, len) = exec_elf();
         assert!(len < 2048);
-        let plan = crate::exec::plan(&image[..len]).expect("probe ELF is loadable");
+        let plan = kernel::exec::plan(&image[..len]).expect("probe ELF is loadable");
         assert_eq!(plan.count, 1);
         assert_eq!(plan.entry, EXEC_IMAGE_VA + 120);
         let part = plan.segments[0].unwrap();
@@ -2708,7 +2724,7 @@ mod tests {
     #[test]
     fn child_exec_image_is_a_loadable_segment_at_its_own_root_slot() {
         let (image, len) = child_exec_elf();
-        let plan = crate::exec::plan(&image[..len]).expect("child ELF is loadable");
+        let plan = kernel::exec::plan(&image[..len]).expect("child ELF is loadable");
         assert_eq!(plan.count, 1);
         assert_eq!(plan.entry, EXEC_CHILD_VA + 120);
         let part = plan.segments[0].unwrap();
@@ -2736,13 +2752,27 @@ mod tests {
         ] {
             let code = exit_code_bytes(mode);
             assert_eq!(
-                code[..off].iter().filter(|byte| **byte == 0xCD).count(),
+                code[..off]
+                    .windows(2)
+                    .filter(|op| *op == [0xCD, 0x80])
+                    .count(),
                 victim_ints
             );
             assert_eq!(
-                code[off..].iter().filter(|byte| **byte == 0xCD).count(),
-                exiter_ints
+                code[off..]
+                    .windows(2)
+                    .filter(|op| *op == [0xCD, 0x80])
+                    .count(),
+                exiter_ints + 1 // SYS_RECV parks the exiter after a failure report.
             );
+            let mut park = Asm::new();
+            park.mov_rax(kernel::syscall::SYS_RECV);
+            park.mov_rdi(STOP_STACK1_VA + FRAME_SIZE - 64);
+            park.xor_rsi();
+            park.int80();
+            park.emit(&[0xEB, 0xFE]);
+            let end = code.iter().rposition(|byte| *byte != 0).unwrap() + 1;
+            assert!(code[off..end].ends_with(&park.buf[..park.at]));
         }
     }
 
@@ -2814,5 +2844,19 @@ mod tests {
             }
             .evidence_ok()
         );
+    }
+}
+
+/// The BSP advances the exit cases only after all initial rounds have completed.
+pub(crate) fn poll() {
+    if !complete() {
+        return;
+    }
+    advance_exit();
+    advance_stopperr();
+    advance_blkexit();
+    advance_termgate();
+    if exit_ready() && stopperr_ready() && blkexit_ready() && termgate_ready() {
+        finalize();
     }
 }

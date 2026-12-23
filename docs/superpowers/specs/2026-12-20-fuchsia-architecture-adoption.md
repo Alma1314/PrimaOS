@@ -77,7 +77,7 @@ required = true
 
 ### 实现边界与配置
 
-现有 [Manifest](../../../prima-initgen/src/lib.rs) 含 alpha、管理器、可选监督者索引和恢复开关，[启动代码生成](../../../prima-initgen/src/code.rs)消费这些字段。[程序契约](../../../prima-abi/src/program_contract.rs)用 ELF note 表达 persona 和适配器版本。建议把组件关系先放在宿主侧，沿用现有二进制格式，分别验证程序身份、组件配置和服务协议版本。
+现有 [Manifest](../../../arch/x86_64/init/src/lib.rs) 含 alpha、管理器、可选监督者索引和恢复开关，[启动代码生成](../../../arch/x86_64/init/src/code.rs)消费这些字段。[程序契约](../../../prima-abi/src/program_contract.rs)用 ELF note 表达 persona 和适配器版本。建议把组件关系先放在宿主侧，沿用现有二进制格式，分别验证程序身份、组件配置和服务协议版本。
 
 参照 [Structured Configuration](https://fuchsia.dev/fuchsia-src/development/components/configuration/structured_config)，声明配置类型、单位、取值范围、默认值及修改时机。首版仅支持启动期配置，预算分别记录页数、槽数、请求数、字节数及时间窗口。相同资源、单位和窗口的硬预留才能相加。共享账本或弹性上限需另列策略。未知关键字段、算术溢出及超出已编译容量的值均须报错。Cargo feature 继续控制机制裁剪与专用探针。
 
@@ -100,7 +100,7 @@ required = true
 
 借鉴 [Zircon 进程与 Job](https://fuchsia.dev/fuchsia-src/concepts/process/overview) 的分组思想，分别建模生命周期树、资源归属、能力派生和服务依赖。共享 Store 可以服务两个客户域，终止 Linux 域不得连带关闭 Store 或释放原生侧仍持有的资源。服务自有缓存与按客户收费的请求需记录不同的计费主体。
 
-以 Store 重启为例，建议由 [ServiceMgr](../../../prima-user/src/servicemgr.rs) 和 [Supervisor](../../../prima-user/src/supervisor.rs) 在[既有恢复状态机](2026-12-05-dg5-supervisor-state-machine.md)上完成以下动作：
+以 Store 重启为例，建议由 [ServiceMgr](../../../user/services/src/servicemgr.rs) 和 [Supervisor](../../../user/services/src/supervisor.rs) 在[既有恢复状态机](2026-12-05-dg5-supervisor-state-machine.md)上完成以下动作：
 
 1. 将旧实例标为不可接受新连接，冻结受影响路由。未受影响的组件继续运行。
 2. 按原协议识别已提交、有待确认和可安全重试的请求。无法判定提交状态时显式返回不确定结果或进入既有恢复流程，禁止盲目重放非幂等写。

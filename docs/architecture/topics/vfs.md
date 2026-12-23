@@ -103,10 +103,10 @@ third-party/redoxfs/    上游 vendored 源码与 provenance
 
 - [vfs.rs](../../../prima-runtime/src/vfs.rs) — 与磁盘布局无关的路径及节点策略
 - [handles.rs](../../../prima-runtime/src/vfs/handles.rs) — 原生打开对象、类型化访问意图与游标
-- [service.rs](../../../prima-user/src/service.rs) — IPC 编解码、回复与错误映射
-- [store.rs](../../../prima-user/src/store.rs)
-- [ns.rs](../../../prima-user/src/ns.rs)
-- [servicemgr.rs](../../../prima-user/src/servicemgr.rs)
+- [service.rs](../../../user/services/src/service.rs) — IPC 编解码、回复与错误映射
+- [store.rs](../../../user/services/src/store.rs)
+- [ns.rs](../../../user/services/src/ns.rs)
+- [servicemgr.rs](../../../user/services/src/servicemgr.rs)
 - [proxy.rs](../../../prima-user/src/proxy.rs) — 代理登记、根策略与 fixture
 - [sessions.rs](../../../prima-user/src/sessions.rs) — 直接客户端与代理 owner 的分配/释放
 - [prima_syscall.c](../../../libos/linux/c/prima_syscall.c)

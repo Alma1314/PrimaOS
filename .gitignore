@@ -9,3 +9,4 @@
 .superpowers/
 .workbuddy/
 /arch/aarch64/target/
+/arch/x86_64/target/

@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-22
+updated: 2026-12-23
 ---
 
 # 设备授权、用户态驱动与 I/O
@@ -58,9 +58,9 @@ RedoxFS 目录树装载内核、物理断电与组织级独立复核；7-F 勾�
 
 - [device.rs](../../../prima-runtime/src/device.rs)、[pci.rs](../../../prima-runtime/src/device/pci.rs)：中立 PCI 解析、授权端口配置访问、枚举与 BAR 资源登记及内联 host 测试。
 - [iommu.rs](../../../arch/x86_64/kernel/src/iommu.rs)、[acpi.rs](../../../arch/x86_64/kernel/src/acpi.rs)：DMAR 解析、VT-d 第二级域/页表与页表帧回收（内核零 `unsafe`）。
-- [net.rs](../../../prima-runtime/src/device/net.rs)、[net_probe.rs](../../../prima-user/src/net_probe.rs)：modern virtio-net 队列 0/1 驱动与真实 QEMU 字节级探针；[iommu_probe.rs](../../../prima-user/src/iommu_probe.rs)：IOMMU 绑定/非法 DMA 探针。
-- [virtqueue.rs](../../../prima-runtime/src/device/virtqueue.rs)、[block.rs](../../../prima-runtime/src/device/block.rs)：索引队列/256 深度与 notify 偏移；MBR 0xDA 根分区视图、系统盘启动与非法 DMA 辅助。
-- [driver.rs](../../../prima-user/src/driver.rs)：既有受控串口驱动；[servicemgr.rs](../../../prima-user/src/servicemgr.rs)：绑定与授权责任位置。
+- [net 协议](../../../prima-runtime/src/device/net.rs)、[net 驱动](../../../user/drivers/src/net.rs)、[net_probe.rs](../../../prima-user/src/net_probe.rs)：modern virtio-net 队列 0/1 驱动与真实 QEMU 字节级探针；[iommu_probe.rs](../../../prima-user/src/iommu_probe.rs)：IOMMU 绑定/非法 DMA 探针。
+- [virtqueue.rs](../../../prima-runtime/src/device/virtqueue.rs)、[block 协议](../../../prima-runtime/src/device/block.rs)、[block 驱动](../../../user/drivers/src/block.rs)：索引队列/256 深度与 notify 偏移；MBR 0xDA 根分区视图、系统盘启动与非法 DMA 辅助。
+- [driver.rs](../../../user/drivers/src/driver.rs)：既有受控串口驱动；[servicemgr.rs](../../../user/services/src/servicemgr.rs)：绑定与授权责任位置。
 - [arch/x86_64/ostd/src](../../../arch/x86_64/ostd/src)：必要特权硬件操作边界；[xtask/src/qemu.rs](../../../xtask/src/qemu.rs)：既有 QEMU 入口，不假定已有完整 DRV 验收矩阵。
 
 ## 限制与修改注意

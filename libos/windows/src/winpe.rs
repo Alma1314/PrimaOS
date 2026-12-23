@@ -192,7 +192,7 @@ fn run_publish_failure<T: SyscallTransport>(
     let staged = (|| -> Result<()> {
         runtime.memseg_map(image_segment, self_cap, 0, PE_STAGE_VA, IMAGE_PAGES, RW)?;
         serial(runtime, b"WINPE|stage=neg-staged\n");
-        let buffer = prima_ostd::mm::bytes_mut_at(PE_STAGE_VA, MAX_IMAGE);
+        let buffer = prima_mapped_access::bytes_mut_at(PE_STAGE_VA, MAX_IMAGE);
         let loaded = pe
             .load_into(RELOCATED_BASE, buffer, |dll, thunk| set.resolve(dll, thunk))
             .map_err(|_| Error::InvalidInput)?;
@@ -301,7 +301,7 @@ fn run_child<T: SyscallTransport>(
         serial(runtime, b"WINPE|stage=mapped\n");
 
         serial(runtime, b"WINPE|stage=load\n");
-        let buffer = prima_ostd::mm::bytes_mut_at(PE_STAGE_VA, MAX_IMAGE);
+        let buffer = prima_mapped_access::bytes_mut_at(PE_STAGE_VA, MAX_IMAGE);
         let loaded = pe
             .load_into(base, buffer, |dll, thunk| set.resolve(dll, thunk))
             .map_err(|_| Error::InvalidInput)?;
@@ -309,7 +309,7 @@ fn run_child<T: SyscallTransport>(
             return Err(Error::InvalidInput);
         }
         for (index, dll) in dlls.iter().enumerate() {
-            let buffer = prima_ostd::mm::bytes_mut_at(dll.stage_va, MAX_DLL_IMAGE);
+            let buffer = prima_mapped_access::bytes_mut_at(dll.stage_va, MAX_DLL_IMAGE);
             let loaded = dll
                 .image
                 .load_into(dll.base, buffer, |_, _| None)

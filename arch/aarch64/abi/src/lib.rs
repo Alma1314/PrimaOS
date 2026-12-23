@@ -41,7 +41,7 @@ pub const fn as_errno(raw: u64) -> i64 {
     raw as i64
 }
 
-// ---- 权限位（与 arch/x86_64/kernel/src/rights.rs 位序一致） ----
+// ---- 权限位（与 kernel/src/rights.rs 位序一致） ----
 pub const RIGHT_DERIVE: u64 = 1 << 0;
 pub const RIGHT_SEG_MAP_R: u64 = 1 << 1;
 pub const RIGHT_SEG_MAP_W: u64 = 1 << 2;

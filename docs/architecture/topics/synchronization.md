@@ -46,8 +46,8 @@ M15a-1 立即路径 → M15a-2 阻塞模型 → 线程容量调查 → M15b-2b W
 - [syscall.rs](../../../arch/x86_64/kernel/src/syscall.rs)
 - [sched.rs](../../../arch/x86_64/kernel/src/sched.rs)
 - [preempt.rs](../../../arch/x86_64/kernel/src/preempt.rs)
-- [tty.rs](../../../prima-user/src/tty.rs)
-- [servicemgr.rs](../../../prima-user/src/servicemgr.rs)
+- [tty.rs](../../../user/services/src/tty.rs)
+- [servicemgr.rs](../../../user/services/src/servicemgr.rs)
 - [prima_syscall.c](../../../libos/linux/c/prima_syscall.c)
 
 - [align.rs](../../../arch/x86_64/ostd/src/align.rs)
@@ -89,6 +89,6 @@ AuditFull 收紧为首次诊断与持久停止，并在分派、调度及 IRQ �
 
 [裸机耗尽验证后继](../../superpowers/reports/2026-10-30-stage6-audit-stop-qemu.md)提供
 显式编译启用的七边界 QEMU 探针与停止调用变异拒绝；实现见
-[gate_audit_probe.rs](../../../arch/x86_64/probe/src/gate_audit_probe.rs)、
+[gate_audit_probe.rs](../../../arch/x86_64/kernel/src/diagnostics/gate_audit_probe.rs)、
 [专用 runner/校验器](../../../xtask/src/gate_audit.rs)。这是既有控制器的故障注入证据，
 不是门控 ring3 服务、Gate 生命周期或 G1–G3；普通镜像不包含该探针。

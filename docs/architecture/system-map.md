@@ -4,7 +4,7 @@ kind: guide
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-22
+updated: 2026-12-23
 ---
 
 # 系统层次与源码地图
@@ -35,17 +35,20 @@ flowchart TD
 | 模块 | 职责 | 先读源码 | 修改时关注 |
 |---|---|---|---|
 | cosir | 宿主可执行模型、抽象投影与细化设计实验 | [lib.rs](../../cosir/src/lib.rs)、[state.rs](../../cosir/src/state.rs)、[abstract_ops.rs](../../cosir/src/abstract_ops.rs) | 模型覆盖范围不等于完整内核 |
+| prima-kernel-core | 纯策略与值类型 | [公共内核](../../kernel/src/lib.rs) | 句柄代际、授权、队列和调度顺序 |
+| prima-hal | 页根交接、页表索引、时间换算 | [接口](../../hal/src/lib.rs) | 本地切换与远端确认分别验证 |
+| prima-x86_64-entry / probe | 镜像入口与诊断装配 | [入口](../../arch/x86_64/entry/src/main.rs)、[回调](../../arch/x86_64/probe/src/lib.rs) | BSP 在 AP 启动前一次发布 |
 | prima-x86_64-abi | x86_64 异常返回与系统调用帧布局 | [lib.rs](../../arch/x86_64/abi/src/lib.rs) | 仅定义机器布局，特权操作留在 OSTD |
 | kernel | 对象、授权、调度、syscall 与页表机制编排 | [main.rs](../../arch/x86_64/entry/src/main.rs)、[bootstrap.rs](../../arch/x86_64/kernel/src/bootstrap.rs)、[syscall.rs](../../arch/x86_64/kernel/src/syscall.rs) | `arch/x86_64/kernel/src` 零 unsafe；容量与失败原子性 |
 | arch/aarch64 | 7-H 有界 AArch64 单核机制验证后端：ABI、唯一硬件 `unsafe` 的 ostd、零 `unsafe` 机制库、入口对象与 EL0 探针 | [abi](../../arch/aarch64/abi/src/lib.rs)、[ostd](../../arch/aarch64/ostd/src/boot.rs)、[kernel](../../arch/aarch64/kernel/src/kernel.rs)、[entry](../../arch/aarch64/entry/src/main.rs)、[probe](../../arch/aarch64/probe/src/main.rs) | 独立 workspace/目标；仅 QEMU virt 1 vCPU 四类机制，无完整应用/SMP/设备/融合域 |
 | prima-ostd | 唯一允许必要 privileged unsafe 的硬件框架 | [entry.rs](../../arch/x86_64/ostd/src/entry.rs)、[arch.rs](../../arch/x86_64/ostd/src/arch.rs)、[mm.rs](../../arch/x86_64/ostd/src/mm.rs)、[sync.rs](../../arch/x86_64/ostd/src/sync.rs)、[IRQ 锁](../../arch/x86_64/ostd/src/sync/lock.rs)、[align.rs](../../arch/x86_64/ostd/src/align.rs) | 每个硬件操作的安全不变量 |
 | prima-abi | 原生号段、boot manifest、boot info、trace 布局 | [lib.rs](../../prima-abi/src/lib.rs) | 实验性 ABI，号段只追加、不复用空洞 |
 | prima-runtime | 原生 safe API、传输抽象、服务协议、批量执行与 VFS 辅助 | [lib.rs](../../prima-runtime/src/lib.rs)、[transport.rs](../../prima-runtime/src/transport.rs)、[protocol.rs](../../prima-runtime/src/protocol.rs)、[bulk_exec.rs](../../prima-runtime/src/bulk_exec.rs) | 包装检查不替代内核授权 |
-| prima-user | 原生 ring3 服务、驱动与应用（含管理器代理会话表）；不承载 personality 语义 | [servicemgr.rs](../../prima-user/src/servicemgr.rs)、[service.rs](../../prima-user/src/service.rs)、[proxy.rs](../../prima-user/src/proxy.rs) | 按 Task 授权、协议与探针边界 |
+| prima-user 与 user/* | 原生 ring3 服务、驱动与应用（含管理器代理会话表）；不承载 personality 语义 | [servicemgr.rs](../../user/services/src/servicemgr.rs)、[service.rs](../../user/services/src/service.rs)、[proxy.rs](../../prima-user/src/proxy.rs) | 按 Task 授权、协议与探针边界 |
 | fs/redoxfs（prima-redoxfs） | RedoxFS v8 + Prima v1 格式后端：节点/OFD 映射、内存与远程 Disk、宿主镜像工具 | [lib.rs](../../fs/redoxfs/src/lib.rs)、[nodes.rs](../../fs/redoxfs/src/nodes.rs)、[remote.rs](../../fs/redoxfs/src/remote.rs)、[image.rs](../../fs/redoxfs/src/image.rs) | 保留 Store 授权、根视图与 OFD；默认 RAM，真实盘走 `disk-store` |
 | libos/linux（prima-linux） | Linux x86_64 personality：号/errno/stat/dirent、代理 Store 会话、C 适配与 musl 补丁 | [linux.rs](../../libos/linux/src/linux.rs)、[linux_store.rs](../../libos/linux/src/linux_store.rs)、[prima_syscall.c](../../libos/linux/c/prima_syscall.c)、[musl 构建](../../libos/linux/musl/build.sh) | 语义映射范围、探针边界与 Linux 差分证据 |
 | libos/windows（prima-windows） | Windows personality：PE32+ 解析/映射计划、平铺重定位与 WIN-M2 ring3 原型 | [pe.rs](../../libos/windows/src/pe.rs)、[load.rs](../../libos/windows/src/load.rs)、[winpe.rs](../../libos/windows/src/winpe.rs) | PE 边界检查、未决 WIN-D 门与参考差分缺口 |
-| prima-initgen | 构造 init 可执行输入与原生调用编码 | [lib.rs](../../prima-initgen/src/lib.rs)、[code.rs](../../prima-initgen/src/code.rs) | 与 boot ABI 保持一致 |
+| prima-initgen 与 prima-x86_64-init | 构造 init 可执行输入与原生调用编码 | [lib.rs](../../arch/x86_64/init/src/lib.rs)、[code.rs](../../arch/x86_64/init/src/code.rs) | 与 boot ABI 保持一致 |
 | xtask | 镜像打包、QEMU 见证、差分与门禁 | [main.rs](../../xtask/src/main.rs)、[image.rs](../../xtask/src/image.rs)、[protocol.rs](../../xtask/src/protocol.rs) | 预期 trace 与负例不能随意放宽 |
 | lean | 独立 Lean 状态、CDT 不变量与证明 | [README](../../lean/README.md)、[Formal.lean](../../lean/Formal.lean) | 保留映照契约与 cosir-only 差异 |
 
@@ -63,8 +66,9 @@ flowchart TD
 
 ```text
 libos/linux  (prima-linux)   ─┐
-libos/windows(prima-windows) ─┴─→ prima-runtime ─→ prima-abi / prima-ostd
-prima-user（原生服务/程序、代理会话表）→ libos/linux 仅作代理客户端；可选 libos/windows（winpe-probe）
+libos/windows(prima-windows) ─┴─→ prima-runtime ─→ prima-abi / prima-x86_64-runtime / prima-mapped-access
+user/probes → libos/linux（代理客户端）
+user/services → prima-user（代理会话表）及可选 libos/windows（winpe-probe）
 ```
 
 - 中立层 `prima-runtime`/`prima-abi`/`prima-ostd`/`kernel` 不解释 personality；`cargo xtask lint` 的 S6-X3 检查会拒绝 personality 策略与 fixture 词。

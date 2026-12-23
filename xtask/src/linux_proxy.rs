@@ -110,19 +110,19 @@ fn run_round(linux_kind: u64) -> Result<String, String> {
     for (kind, binary) in [
         (
             SERVICE_BEHAVIOR_ALPHA,
-            env!("CARGO_BIN_FILE_PRIMA_USER_prima-smoke"),
+            env!("CARGO_BIN_FILE_PRIMA_APPS_prima-smoke"),
         ),
         (
             SERVICE_BEHAVIOR_LOG,
-            env!("CARGO_BIN_FILE_PRIMA_USER_prima-log"),
+            env!("CARGO_BIN_FILE_PRIMA_SERVICES_prima-log"),
         ),
         (
             SERVICE_BEHAVIOR_NS,
-            env!("CARGO_BIN_FILE_PRIMA_USER_prima-ns"),
+            env!("CARGO_BIN_FILE_PRIMA_SERVICES_prima-ns"),
         ),
         (
             SERVICE_BEHAVIOR_STORE,
-            env!("CARGO_BIN_FILE_PRIMA_USER_prima-store"),
+            env!("CARGO_BIN_FILE_PRIMA_SERVICES_prima-store"),
         ),
         (
             linux_kind,
@@ -130,11 +130,11 @@ fn run_round(linux_kind: u64) -> Result<String, String> {
         ),
         (
             SERVICE_IMAGE_KIND_NATIVE_APP,
-            env!("CARGO_BIN_FILE_PRIMA_USER_prima-native-scenario"),
+            env!("CARGO_BIN_FILE_PRIMA_PROBES_prima-native-scenario"),
         ),
         (
             SERVICE_IMAGE_KIND_SERVICEMGR,
-            env!("CARGO_BIN_FILE_PRIMA_USER_prima-servicemgr"),
+            env!("CARGO_BIN_FILE_PRIMA_SERVICES_prima-servicemgr"),
         ),
     ] {
         let packaged = directory.join(format!("stage7-proxy-{linux_kind:#x}-{kind:#x}.elf"));
@@ -263,19 +263,19 @@ pub(crate) fn isolation_manifest(
     for (kind, binary) in [
         (
             SERVICE_BEHAVIOR_ALPHA,
-            env!("CARGO_BIN_FILE_PRIMA_USER_prima-smoke"),
+            env!("CARGO_BIN_FILE_PRIMA_APPS_prima-smoke"),
         ),
         (
             SERVICE_BEHAVIOR_LOG,
-            env!("CARGO_BIN_FILE_PRIMA_USER_prima-log"),
+            env!("CARGO_BIN_FILE_PRIMA_SERVICES_prima-log"),
         ),
         (
             SERVICE_BEHAVIOR_NS,
-            env!("CARGO_BIN_FILE_PRIMA_USER_prima-ns"),
+            env!("CARGO_BIN_FILE_PRIMA_SERVICES_prima-ns"),
         ),
         (
             SERVICE_BEHAVIOR_STORE,
-            env!("CARGO_BIN_FILE_PRIMA_USER_prima-store"),
+            env!("CARGO_BIN_FILE_PRIMA_SERVICES_prima-store"),
         ),
         (
             SERVICE_IMAGE_KIND_LINUX,
@@ -283,11 +283,11 @@ pub(crate) fn isolation_manifest(
         ),
         (
             isolation_kind,
-            env!("CARGO_BIN_FILE_PRIMA_USER_prima-native-scenario"),
+            env!("CARGO_BIN_FILE_PRIMA_PROBES_prima-native-scenario"),
         ),
         (
             SERVICE_IMAGE_KIND_SERVICEMGR,
-            env!("CARGO_BIN_FILE_PRIMA_USER_prima-servicemgr"),
+            env!("CARGO_BIN_FILE_PRIMA_SERVICES_prima-servicemgr"),
         ),
     ] {
         let packaged = directory.join(format!("stage7-iso-{isolation_kind:#x}-{kind:#x}.elf"));

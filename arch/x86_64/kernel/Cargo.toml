@@ -11,8 +11,9 @@ gate-audit-probe = []
 gate-probe = []
 # GS-1：受控 ring3 用户 GS 探针镜像；替换用户程序、开启 syscall swapgs，绝不出现在默认镜像。
 gs-probe = []
-smp-ap = ["smp-probe"]
-smp-probe = []
+smp-ap = ["topology"]
+smp-probe = ["topology"]
+topology = []
 # 7-B 能力特性（不含探针夹具/输出；默认镜像不启用）。
 # GC：每 CPU GS 区与经 `%gs` 的 CPU 索引。
 percpu-gs = []
@@ -47,13 +48,10 @@ service-supervisor = []
 name = "kernel"
 path = "src/lib.rs"
 
-[[bin]]
-name = "prima-kernel"
-path = "../entry/src/main.rs"
-test = false
-bench = false
-
 [dependencies]
 bootloader_api = "=0.11.17"
 prima-abi = { path = "../../../prima-abi" }
 prima-ostd = { path = "../ostd" }
+prima-kernel-core = { path = "../../../kernel" }
+prima-hal = { path = "../../../hal" }
+prima-x86_64-abi = { path = "../abi" }

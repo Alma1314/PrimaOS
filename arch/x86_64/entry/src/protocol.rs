@@ -17,7 +17,7 @@ pub(crate) fn ipi_ready(cpus: u32) {
 /// P5-4-2：单页失效协议见证。`rounds`/`invalidated`/`stale_pre`/`fresh_post`
 /// 必须都等于每 AP 两轮，`duplicate_ignored`/`ack_timeout` 各至少一次。
 #[cfg(feature = "tlb-probe")]
-pub(crate) fn tlb_ready(witness: &kernel::tlb_probe::TlbWitness) {
+pub(crate) fn tlb_ready(witness: &prima_x86_64_probe::tlb_probe::TlbWitness) {
     serial::write_bytes(b"SMP|tlb=cpus=");
     write_u32(witness.cpus);
     serial::write_bytes(b";rounds=");
@@ -37,7 +37,7 @@ pub(crate) fn tlb_ready(witness: &kernel::tlb_probe::TlbWitness) {
 
 /// STAB-1d：受控共享 root 的真实路径矩阵见证。
 #[cfg(feature = "shootdown-probe")]
-pub(crate) fn shootdown_ready(witness: &kernel::shootdown_probe::Witness) {
+pub(crate) fn shootdown_ready(witness: &prima_x86_64_probe::shootdown_probe::Witness) {
     serial::write_bytes(b"SMP|shootdown=cpus=");
     write_u32(witness.cpus);
     serial::write_bytes(b";rounds=");
@@ -88,13 +88,13 @@ pub(crate) fn boot_start() {
 }
 
 /// P5-1 只读探测的开始标记（专用 `smp-probe` 镜像；默认启动不产生）。
-#[cfg(feature = "smp-probe")]
+#[cfg(feature = "topology")]
 pub(crate) fn smp_begin() {
     serial::write_bytes(b"SMP|begin\r\n");
 }
 
-#[cfg(feature = "smp-probe")]
-pub(crate) fn smp_ready(report: &kernel::smp_probe::Report) {
+#[cfg(feature = "topology")]
+pub(crate) fn smp_ready(report: &kernel::topology::Report) {
     serial::write_bytes(b"SMP|rsdp=");
     write_u32(u32::from(report.rsdp_revision));
     serial::write_bytes(b";xsdt=");
@@ -142,7 +142,7 @@ pub(crate) fn smp_aps(aps: u32, online: u32) {
     serial::write_bytes(b";tss=distinct\r\n");
 }
 
-#[cfg(feature = "smp-probe")]
+#[cfg(feature = "topology")]
 pub(crate) fn smp_pass() {
     serial::write_bytes(b"SMP|PASS\r\n");
 }
@@ -236,7 +236,7 @@ pub(crate) fn gs3_progress(
 
 /// P5-3b-1：每 CPU 入口现场探针的 `-smp` 见证（四项计数 + PASS）。
 #[cfg(all(feature = "entry-percpu-probe", not(feature = "sched-percpu-probe")))]
-pub(crate) fn entry_ready(witness: &kernel::entry_probe::EntryWitness) {
+pub(crate) fn entry_ready(witness: &prima_x86_64_probe::entry_probe::EntryWitness) {
     serial::write_bytes(b"SMP|entry=cpus=");
     write_u32(witness.cpus);
     serial::write_bytes(b";syscall_ok=");
@@ -260,7 +260,7 @@ pub(crate) fn entry_fail(reason: &str) {
 
 /// P5-3b-2：CPL3 用户入口现场探针的 `-smp` 见证（六项计数 + PASS）。
 #[cfg(all(feature = "entry-percpu-probe", not(feature = "sched-percpu-probe")))]
-pub(crate) fn entry_user_ready(witness: &kernel::entry_probe::UserWitness) {
+pub(crate) fn entry_user_ready(witness: &prima_x86_64_probe::entry_probe::UserWitness) {
     serial::write_bytes(b"SMP|entry-user=cpus=");
     write_u32(witness.cpus);
     serial::write_bytes(b";int80_ok=");
@@ -334,7 +334,7 @@ pub(crate) fn entry_progress(flags: &[[u32; 4]; 4]) {
 
 /// P5-3b-3：每 CPU 队列/放置/唯一运行者与双核负载的 `-smp` 见证。
 #[cfg(feature = "sched-percpu-probe")]
-pub(crate) fn sched_ready(witness: &kernel::sched_probe::SchedWitness) {
+pub(crate) fn sched_ready(witness: &prima_x86_64_probe::sched_probe::SchedWitness) {
     serial::write_bytes(b"SMP|sched=cpus=");
     write_u32(witness.cpus);
     serial::write_bytes(b";online=");
@@ -378,7 +378,7 @@ pub(crate) fn sched_ready(witness: &kernel::sched_probe::SchedWitness) {
 
 /// STAB-1j：跨 CPU 进程组退出见证。该行独立于既有 `SMP|sched=` 行（后者保持不变）。
 #[cfg(feature = "sched-percpu-probe")]
-pub(crate) fn stop_exit_ready(witness: &kernel::sched_probe::ExitWitness) {
+pub(crate) fn stop_exit_ready(witness: &prima_x86_64_probe::sched_probe::ExitWitness) {
     serial::write_bytes(b"SMP|stopexit=cpus=");
     write_u32(witness.cpus);
     serial::write_bytes(b";online=");
@@ -408,7 +408,7 @@ pub(crate) fn stop_exit_ready(witness: &kernel::sched_probe::ExitWitness) {
 
 /// STAB-1k：内核长路径成员的屏障超时负例见证（独立于既有 sched 行）。
 #[cfg(feature = "sched-percpu-probe")]
-pub(crate) fn stopperr_ready(witness: &kernel::sched_probe::StopperrWitness) {
+pub(crate) fn stopperr_ready(witness: &prima_x86_64_probe::sched_probe::StopperrWitness) {
     serial::write_bytes(b"SMP|stopperr=cpus=");
     write_u32(witness.cpus);
     serial::write_bytes(b";online=");
@@ -444,7 +444,7 @@ pub(crate) fn stopperr_ready(witness: &kernel::sched_probe::StopperrWitness) {
 
 /// STAB-1n：终止位门控见证（独立行）。
 #[cfg(feature = "sched-percpu-probe")]
-pub(crate) fn termgate_ready(witness: &kernel::sched_probe::TermGateWitness) {
+pub(crate) fn termgate_ready(witness: &prima_x86_64_probe::sched_probe::TermGateWitness) {
     serial::write_bytes(b"SMP|termgate=cpus=");
     write_u32(witness.cpus);
     serial::write_bytes(b";online=");
@@ -472,7 +472,7 @@ pub(crate) fn termgate_ready(witness: &kernel::sched_probe::TermGateWitness) {
 
 /// STAB-1o：阻塞在内核等待的成员退出见证（独立行）。
 #[cfg(feature = "sched-percpu-probe")]
-pub(crate) fn blkexit_ready(witness: &kernel::sched_probe::BlkExitWitness) {
+pub(crate) fn blkexit_ready(witness: &prima_x86_64_probe::sched_probe::BlkExitWitness) {
     serial::write_bytes(b"SMP|blkexit=cpus=");
     write_u32(witness.cpus);
     serial::write_bytes(b";online=");
@@ -510,7 +510,7 @@ pub(crate) fn sched_fail(reason: &str) {
 
 /// P5-3b-3 诊断行：各阶段标志与每 CPU 队列长度（不属于验收）。
 #[cfg(feature = "sched-percpu-probe")]
-pub(crate) fn sched_progress(progress: &kernel::sched_probe::Progress) {
+pub(crate) fn sched_progress(progress: &prima_x86_64_probe::sched_probe::Progress) {
     serial::write_bytes(b"SMP|stage=sched;done=");
     write_u32(progress.done);
     serial::write_bytes(b";arrived=");
@@ -656,7 +656,7 @@ pub(crate) fn gs_ready(witness: &kernel::user::GsWitness) {
 
 /// GS-2：输出真实 NMI 自注入矩阵见证（`GS|nmi=...;PASS/FAIL`）。
 #[cfg(feature = "gs-probe")]
-pub(crate) fn gs_nmi_ready(witness: &kernel::nmi_probe::NmiWitness) {
+pub(crate) fn gs_nmi_ready(witness: &prima_x86_64_probe::nmi_probe::NmiWitness) {
     serial::write_bytes(b"GS|nmi=kernel=");
     write_u32(u32::from(witness.kernel_swapped_ok));
     serial::write_bytes(b";userlike=");
@@ -681,7 +681,7 @@ pub(crate) fn gs_nmi_fail(reason: &str) {
     serial::write_bytes(b"\r\n");
 }
 
-#[cfg(feature = "smp-probe")]
+#[cfg(feature = "topology")]
 pub(crate) fn smp_fail(reason: &str) {
     serial::write_bytes(b"SMP|FAIL|");
     serial::write_bytes(reason.as_bytes());

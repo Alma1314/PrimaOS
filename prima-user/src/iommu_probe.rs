@@ -3,9 +3,10 @@
 //! 绑定 virtio-blk 的 BDF 到当前任务域后，正常读成功；随后把一个已解除
 //! 登记（从而解除 IOMMU 映射）的页作为读请求的数据描述符，设备写入必须被
 //! IOMMU 拒绝且哨兵字节保持不变。
+use prima_drivers::block::Device;
 use prima_runtime::{
     Capability, Runtime, SyscallTransport, X86_64Transport,
-    device::block::{BLOCK_BYTES, Device, READ},
+    device::block::{BLOCK_BYTES, READ},
 };
 
 const SERIAL_BASE: u16 = 0x3f8;
@@ -95,7 +96,7 @@ pub fn run(runtime: &Runtime<X86_64Transport>) {
 
     let outcome = match device.read_into_unmapped(runtime, SCRATCH_VA) {
         Ok(outcome) => outcome,
-        Err(_) => prima_runtime::device::block::UnmappedDmaOutcome {
+        Err(_) => prima_drivers::block::UnmappedDmaOutcome {
             completed: false,
             status: 0xff,
             intact: false,

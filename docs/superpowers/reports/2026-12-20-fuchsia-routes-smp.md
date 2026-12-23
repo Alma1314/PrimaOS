@@ -16,7 +16,7 @@ updated: 2026-12-21
 ## 7-B 停滞与修复
 
 - 原四核压力 BIOS（SHA-256 `8497e1227a587a9f5456848736177f50482d86f5036f4a344ee6385c0d64b7cb`）单独运行，MTTCG、qemu64、128 MiB。前五次退出 33，第六次最后串口为 `seq=11|event=cow_ready`，约 180 秒后由宿主终止。30 秒后用 QEMU HMP 逐核执行 `info registers`，隔约 5 秒再取一次。按当轮内核重定位基址还原，首次四核均落在 `idle_for`（偏移 0x1076b2），第二次 BSP 仍在此处，其余三核在 `queues::peek_matching`（0x10c9c4）。因此已经放行 AP，不能用最后一条串口推断建根挂死。后续尝试从第二条监控连接读取队列未成功，没有原轮消息内容。
-- [发送路径](../../../arch/x86_64/kernel/src/syscall.rs)在锁外读到接收者未阻塞，跳过输出预检。若其间接收者完成 `recv_call` 登记并阻塞，[锁内发送](../../../arch/x86_64/kernel/src/bootstrap.rs)仍会直投。旧发送者此时取走 pending、清空输出登记、只写 payload。[运行库](../../../prima-runtime/src/ipc.rs)拒收 id 为零的消息。[压力驱动](../../../prima-user/src/smp_stress.rs)忽略接收错误，四个 worker 各只发送一次汇总后阻塞，少一个汇总就无法收尾。先前修正的保存帧覆盖和漏入队都无法补齐这次缺失的元数据。
+- [发送路径](../../../arch/x86_64/kernel/src/syscall.rs)在锁外读到接收者未阻塞，跳过输出预检。若其间接收者完成 `recv_call` 登记并阻塞，[锁内发送](../../../arch/x86_64/kernel/src/bootstrap.rs)仍会直投。旧发送者此时取走 pending、清空输出登记、只写 payload。[运行库](../../../prima-runtime/src/ipc.rs)拒收 id 为零的消息。[压力驱动](../../../user/probes/src/smp_stress.rs)忽略接收错误，四个 worker 各只发送一次汇总后阻塞，少一个汇总就无法收尾。先前修正的保存帧覆盖和漏入队都无法补齐这次缺失的元数据。
 - 专用镜像模式 4 仅对四个汇总 payload 模拟过期的未阻塞观察，保留真实的锁内判定。修复前用 `timeout 180` 执行同样四核配置，退出 124，串口同样停于 seq11。四核均已恢复任务，末次发起的 ticket 分别为 245、248、243、249，目标均已确认。修复后在同一注入下成功，要求至少一次汇总走延迟写回，且完整通过压力协议。这个对照验证了一个可导致该症状的竞态，不能追认此前每次超时的唯一原因。
 - 修复在实际直投且预检错过已登记接收时保留完整 pending，按原 owner 入队。接收者恢复时由 `complete_pending_recv` 用本次缓冲完成句柄、发送方、世代、消息 id 和 payload，清理登记一次，避免重复计为内核消息。无接收缓冲的异常等待保留原路径。未改变 TLB 确认规则或 180 秒压力上限。另将 `bench-smp-runtime` 纳入既有镜像锁，避免并跑覆盖共享工件。
 
@@ -24,7 +24,7 @@ updated: 2026-12-21
 
 首轮 `test-smp-runtime` 前三次通过，第 2 组四核已输出 boot_complete，验收仍退出 1。task 4 的自报与根清理最终都成功，但 `task4_map_dead` 为 EACCES。父任务在收到子任务 ID 后固定让出一次就验证销毁，另一 CPU 可能尚未完成自毁。旧注释称发送者死亡撤回排队消息，与 COSIR 的 FromTask 语义和 `IpcQueue::remove_task` 仅删除接收者消息的实现不符，已纠正。
 
-[SMP 专用 init](../../../prima-initgen/src/code.rs)在创建者阻塞时发布子任务，先接收 ID，再让出并通过 SYS_TASK_INFO 等到该任务返回 ENOENT。其他错误触发非法指令，未结束仍受原宿主截止约束。保留独立的 SYS_MEMSEG_MAP 和 ENOENT 校验。并发映射额外核对任务存活，覆盖销毁已提交但调度根尚未清除的窗口。默认生成器输出不变，单测检查 SMP 替换仅限 2769..2834。此失败有完整启动记录，单列处理。
+[SMP 专用 init](../../../arch/x86_64/init/src/code.rs)在创建者阻塞时发布子任务，先接收 ID，再让出并通过 SYS_TASK_INFO 等到该任务返回 ENOENT。其他错误触发非法指令，未结束仍受原宿主截止约束。保留独立的 SYS_MEMSEG_MAP 和 ENOENT 校验。并发映射额外核对任务存活，覆盖销毁已提交但调度根尚未清除的窗口。默认生成器输出不变，单测检查 SMP 替换仅限 2769..2834。此失败有完整启动记录，单列处理。
 
 ## B2 快照与反例
 
@@ -45,9 +45,9 @@ updated: 2026-12-21
 ## A1 授权来源和三个场景
 
 [镜像清单](../../../xtask/src/image.rs)和[隔离构建](../../../xtask/src/linux_proxy.rs)拥有实例身份。
-[initgen](../../../prima-initgen/src/lib.rs)依据 alpha、管理器索引生成 init。
-[管理器](../../../prima-user/src/servicemgr.rs)按 kind 建立 log、ns、Store，Store 完成挂载探针后建立场景客户。白名单另有 tty、参数块与 C 客户。参数块是输入，不执行。管理器以自身 Task 根派生 TaskSend，以程序段派生 SegMapR，初始 namespace 为 NsResolve，Linux 另有 Derive。Store 创建返回的管理能力只建模相关的 Derive 和 TaskSend 两位，向会话派生 TaskSend，不能据此获得文件写权限。
-[会话表](../../../prima-user/src/sessions.rs)以真实 cookie 和进程区分 owner。静态 owner 1/2 分别标记 Linux 与原生域，不预测实际槽号。直接 C 会话由管理器指定策略，代理会话须绑定主体能力。[Store](../../../prima-user/src/service.rs)执行视图和 OFD 约束。所有场景禁止跨域私有读取、服务根替代、共享写和借用另一 owner。
+[initgen](../../../arch/x86_64/init/src/lib.rs)依据 alpha、管理器索引生成 init。
+[管理器](../../../user/services/src/servicemgr.rs)按 kind 建立 log、ns、Store，Store 完成挂载探针后建立场景客户。白名单另有 tty、参数块与 C 客户。参数块是输入，不执行。管理器以自身 Task 根派生 TaskSend，以程序段派生 SegMapR，初始 namespace 为 NsResolve，Linux 另有 Derive。Store 创建返回的管理能力只建模相关的 Derive 和 TaskSend 两位，向会话派生 TaskSend，不能据此获得文件写权限。
+[会话表](../../../prima-user/src/sessions.rs)以真实 cookie 和进程区分 owner。静态 owner 1/2 分别标记 Linux 与原生域，不预测实际槽号。直接 C 会话由管理器指定策略，代理会话须绑定主体能力。[Store](../../../user/services/src/service.rs)执行视图和 OFD 约束。所有场景禁止跨域私有读取、服务根替代、共享写和借用另一 owner。
 
 | 实例与时序 | 必需操作及峰值 OFD | 实际串口判据节选 |
 |---|---|---|

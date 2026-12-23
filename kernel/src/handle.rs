@@ -15,7 +15,7 @@
 //! - `index == 0` 与 `generation == 0` 一律非法（[`HandleError::Malformed`]），故 `0u64` 与
 //!   任何高位为 0 的裸索引都不是合法句柄。
 //!
-//! §4.2 的单调逻辑 `CapId` 另存于 [`crate::bootstrap::CapabilityRecord`]；
+//! §4.2 的单调逻辑 `CapId` 另存于 `bootstrap::CapabilityRecord`；
 //! `Handle` 的数值和槽索引不用于判定派生树先后。父可被 drop，历史记录仍保留。
 
 /// 句柄解码错误。

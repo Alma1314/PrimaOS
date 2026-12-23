@@ -15,3 +15,5 @@ bench = false
 [dependencies]
 prima-a64-abi = { path = "../abi" }
 prima-ostd-aarch64 = { path = "../ostd" }
+prima-kernel-core = { path = "../../../kernel" }
+prima-hal = { path = "../../../hal" }

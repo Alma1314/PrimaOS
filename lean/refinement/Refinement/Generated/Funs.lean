@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace RustHandle
 
 /-- [prima_handle_source::handle::{prima_handle_source::handle::Handle}::new]:
-    Source: 'lean/refinement/../../arch/x86_64/kernel/src/handle.rs', lines 43:4-49:5
+    Source: 'lean/refinement/../../kernel/src/handle.rs', lines 43:4-49:5
     Visibility: public -/
 def handle.Handle.new
   (index : Std.U32) (generation : Std.U32) :
@@ -36,7 +36,7 @@ def handle.Handle.new
     else ok (core.result.Result.Ok { index, generation })
 
 /-- [prima_handle_source::handle::{prima_handle_source::handle::Handle}::next_generation]:
-    Source: 'lean/refinement/../../arch/x86_64/kernel/src/handle.rs', lines 83:4-85:5
+    Source: 'lean/refinement/../../kernel/src/handle.rs', lines 83:4-85:5
     Visibility: public -/
 def handle.Handle.next_generation
   (self : handle.Handle) : Result (Option Std.U32) := do

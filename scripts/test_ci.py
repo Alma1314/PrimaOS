@@ -152,6 +152,13 @@ class EvidenceTests(unittest.TestCase):
         network.assert_not_called()
         self.assertEqual(cached.read_bytes(), b'corrupt')
 
+    def test_platform_check_rejects_missing_kernel(self):
+        import check_workspaces as workspaces
+        root = 'arch/x86_64'
+        members = {workspaces.ROOT / root / name for name in workspaces.MEMBERS[root] if name != 'kernel'}
+        with self.assertRaisesRegex(ValueError, 'kernel'):
+            workspaces.verify_members(root, members)
+
     def test_host_group_runs_benchmark_stats_tests(self):
         commands = [' '.join(item['argv']) for item in ci.commands('host', self.root)]
         self.assertTrue(any(command.endswith('scripts/test_bench_stats.py') for command in commands))

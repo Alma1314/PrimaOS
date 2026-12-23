@@ -4,7 +4,7 @@ kind: guide
 authority: operational
 status: maintained
 lifecycle: current
-updated: 2026-12-07
+updated: 2026-12-23
 ---
 
 # 开发、构建与验证手册
@@ -18,6 +18,20 @@ Rust 工具链由[rust-toolchain.toml](../../rust-toolchain.toml)锁定为 `nigh
 镜像/C 探针构建还使用 clang、llvm-ar、objdump、make、Python 3.11+、宿主 C 编译器和 shell；QEMU 验收需要 `qemu-system-x86_64`。Windows 原型的 PE 夹具另需 clang 与 lld-link，只在 `windows-pe-probe` feature 下构建。确切参数和查找逻辑见[image.rs](../../xtask/src/image.rs)与[qemu.rs](../../xtask/src/qemu.rs)。
 
 musl 快照不入 Git。身份、commit、校验值及获取说明见[musl 锁文件](../superpowers/compat/musl-snapshot.lock.toml)；预期路径 `target/musl-1.2.5`。构建入口[build.sh](../../libos/linux/musl/build.sh)调用 Python 3.11+ 标准库实现的[build.py](../../libos/linux/musl/build.py)，从锁文件重放八个替换文件并构建 `target/musl-prefix`。缓存命中前也检查快照身份和干净状态；只复制 Git 跟踪文件，跳过 ignored 的宿主生成物。缓存覆盖锁、全部补丁、构建脚本、工具版本和固定参数；构建后用 objdump 检查 libc.a 的原生陷入白名单。默认 `make -j2`，可用 `PRIMA_MUSL_JOBS=1` 等正整数调整；Rust 并行度可另用 `CARGO_BUILD_JOBS` 控制，QEMU 仍可能占满一个核。详见[musl 边界设计](../superpowers/specs/2026-10-24-musl-port-boundary-design.md)。
+
+## 工作区和平台选择
+
+[分派器](../../xtask/src/dispatch.rs)先解析 `--arch`，再加载所选平台的制品依赖。默认平台为 x86_64。对 `build`、`run`、`test`、`lint` 和 `tcb` 可指定 `--arch x86_64` 或 `--arch aarch64`。只有后三项支持 `--all-arch`。携带探针 feature 的原有 `cargo run -p xtask --features … -- test-…` 入口继续支持 x86_64 专项。
+
+AArch64 需要 `rustup target add aarch64-unknown-none-softfloat`。运行需要 `qemu-system-aarch64`，可通过 `PRIMA_QEMU_AARCH64` 指定可执行文件。单独构建 ARM 时分派器只依赖 cosir，输出位于 `target/prima-os/aarch64-target/`。入口依赖先生成的 EL0 ELF，直接编译整个平台前须提供 `PRIMA_AARCH64_PROBE`。使用 `cargo xtask build --arch aarch64` 可自动完成这两步。
+
+| 验证目标 | 命令 |
+|---|---|
+| 锁文件、成员、依赖边界、探针互斥 | `python3 scripts/check_workspaces.py` |
+| x86_64 独立宿主测试 | `cargo test --workspace --locked --manifest-path arch/x86_64/Cargo.toml` |
+| ARM 单轮串口或两轮规范差分 | `cargo xtask run --arch aarch64` 或 `cargo xtask test-aarch64` |
+| 双平台格式、Clippy、裸机构建和扫描 | `cargo xtask lint --all-arch`、`cargo xtask tcb --all-arch` |
+| 宿主、默认 BIOS 和 ARM 差分 | `cargo xtask test --all-arch`，任一子命令失败即返回失败 |
 
 ## 命令与边界
 

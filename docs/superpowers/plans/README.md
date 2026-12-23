@@ -4,7 +4,7 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-12-21
+updated: 2026-12-23
 ---
 
 # Plans 索引
@@ -79,6 +79,7 @@ VFS 五步短计划已合入[设计的历史执行顺序](../specs/2026-10-23-vf
 
 | 日期 | 文档 |
 |---|---|
+| 2026-12-23 | [多架构重构实施与验收计划（提案）](2026-12-23-multiarch-refactor.md) |
 | 2026-08-18 | [BLK-001 Lean 4 形式化模型工件 Implementation Plan](2026-08-18-blk001-lean-formal-model.md) |
 
 ## 兼容性验证

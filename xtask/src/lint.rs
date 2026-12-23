@@ -4,8 +4,8 @@
 //! 内核在 `deny(unsafe_code)` 下编到裸机 target，以及**源码级断言内核零 `unsafe`**（含测试代码）。
 //! `tcb` 子命令实现差距分析 **G3** 要求的可证伪度量：可信代码行占比，用于观察其增长趋势。
 //!
-//! 口径：**可信面（TCB）= `arch/x86_64/ostd/src`**（唯一被允许写 `unsafe` 的 crate）；
-//! **对照面 = x86_64 的 kernel、entry、probe 和 abi**（零 `unsafe`）
+//! 可信面统计 x86_64 OSTD 与共享映射访问原语。用户态递送单列。
+//! 对照面覆盖公共内核、HAL，以及 x86_64 的 kernel、entry、probe 和 abi。
 //! （`cosir`/`cosir_state` 是可执行模型、`xtask` 是构建工具，都不进内核镜像，故不计入）。
 
 use std::{
@@ -16,7 +16,9 @@ use std::{
 
 const TRUSTED_DIR: &str = "arch/x86_64/ostd/src";
 const MECHANISM_DIR: &str = "arch/x86_64/kernel/src";
-const SAFE_DIRS: [&str; 4] = [
+const SAFE_DIRS: [&str; 6] = [
+    "kernel/src",
+    "hal/src",
     MECHANISM_DIR,
     "arch/x86_64/entry/src",
     "arch/x86_64/probe/src",
@@ -48,7 +50,30 @@ pub fn lint_command(args: &[String]) -> Result<(), String> {
     println!("PASS clippy -D warnings");
 
     // 编译期证明：内核（lib + bin）在 `#![deny(unsafe_code)]` 下可编到裸机 target。
-    run_cargo(&root, &["build", "-p", "kernel", "--target", KERNEL_TARGET])?;
+    let platform = root.join("arch/x86_64");
+    run_cargo(&platform, &["fmt", "--all", "--check"])?;
+    run_cargo(
+        &platform,
+        &[
+            "clippy",
+            "--workspace",
+            "--all-targets",
+            "--",
+            "-D",
+            "warnings",
+        ],
+    )?;
+    run_cargo(
+        &platform,
+        &[
+            "build",
+            "--locked",
+            "-p",
+            "prima-x86_64-entry",
+            "--target",
+            KERNEL_TARGET,
+        ],
+    )?;
     println!("PASS kernel builds under deny(unsafe_code) for {KERNEL_TARGET}");
 
     // 源码级证明：内核 crate 里连测试代码都不出现 `unsafe` 标识符，也不出现 allow 豁免。
@@ -67,7 +92,7 @@ pub fn lint_command(args: &[String]) -> Result<(), String> {
         ));
     }
     println!(
-        "PASS x86_64 kernel, entry, probe and ABI has zero `unsafe` ({} files scanned)",
+        "PASS shared kernel, HAL and x86_64 kernel, entry, probe and ABI have zero `unsafe` ({} files scanned)",
         scanned.files
     );
     check_personality_boundary(&root)?;
@@ -145,6 +170,9 @@ fn check_personality_boundary(root: &Path) -> Result<(), String> {
     for directory in SAFE_DIRS.into_iter().chain([
         "cosir/src",
         TRUSTED_DIR,
+        "ostd/access/src",
+        "arch/x86_64/ostd/fault/src",
+        "arch/x86_64/runtime/src",
         "prima-runtime/src",
         "prima-abi/src",
     ]) {
@@ -173,6 +201,12 @@ pub fn tcb_command(args: &[String]) -> Result<(), String> {
         return Err(usage());
     }
     let root = workspace_root()?;
+    let runtime = scan_unsafe(&root.join("arch/x86_64/runtime/src"))?;
+    println!(
+        "TCB separate user runtime lines={} unsafe={}",
+        runtime.code_lines,
+        runtime.hits.len()
+    );
     let report = tcb_report(&root)?;
     println!(
         "TCB trusted_lines={} mechanism_lines={} total_lines={} ratio={:.2}%",
@@ -206,10 +240,7 @@ pub fn tcb_command(args: &[String]) -> Result<(), String> {
         ));
     }
     if coupling.prima_user_dep {
-        return Err(
-            "EXO-1 regression: arch/x86_64/kernel/Cargo.toml depends on `prima-user` artifact"
-                .to_owned(),
-        );
+        return Err("EXO-1 regression: mechanism package depends on a user program".to_owned());
     }
     println!("PASS tcb metric");
     Ok(())
@@ -225,15 +256,24 @@ struct KernelServiceCoupling {
 }
 
 fn kernel_service_coupling(root: &Path) -> Result<KernelServiceCoupling, String> {
-    let cargo = fs::read_to_string(root.join("arch/x86_64/kernel/Cargo.toml"))
-        .map_err(|error| format!("failed to read arch/x86_64/kernel/Cargo.toml: {error}"))?;
-    let mut coupling = KernelServiceCoupling {
-        prima_user_dep: cargo.lines().any(|line| {
-            let line = line.trim_start();
-            line.starts_with("prima-user") || line.contains("package = \"prima-user\"")
-        }),
-        ..KernelServiceCoupling::default()
-    };
+    let mut coupling = KernelServiceCoupling::default();
+    for role in SAFE_DIRS {
+        let manifest = root.join(role).with_file_name("Cargo.toml");
+        let cargo = fs::read_to_string(&manifest)
+            .map_err(|error| format!("failed to read {}: {error}", manifest.display()))?;
+        coupling.prima_user_dep |= cargo.lines().any(|line| {
+            let line = line.split('#').next().unwrap_or_default();
+            [
+                "prima-user",
+                "prima-apps",
+                "prima-services",
+                "prima-drivers",
+                "prima-probes",
+            ]
+            .iter()
+            .any(|name| line.contains(name))
+        });
+    }
     for file in safe_sources(root)? {
         let text = fs::read_to_string(&file)
             .map_err(|error| format!("failed to read {}: {error}", file.display()))?;
@@ -274,11 +314,13 @@ impl TcbReport {
 
 fn tcb_report(root: &Path) -> Result<TcbReport, String> {
     let trusted = scan_unsafe(&root.join(TRUSTED_DIR))?;
+    let fault = scan_unsafe(&root.join("arch/x86_64/ostd/fault/src"))?;
+    let access = scan_unsafe(&root.join("ostd/access/src"))?;
     let mechanism = scan_safe_sources(root)?;
     Ok(TcbReport {
-        trusted_lines: trusted.code_lines,
+        trusted_lines: trusted.code_lines + access.code_lines + fault.code_lines,
         mechanism_lines: mechanism.code_lines,
-        trusted_unsafe: trusted.hits.len(),
+        trusted_unsafe: trusted.hits.len() + access.hits.len() + fault.hits.len(),
         mechanism_unsafe: mechanism.hits.len(),
     })
 }
@@ -287,7 +329,11 @@ fn tcb_report(root: &Path) -> Result<TcbReport, String> {
 fn safe_sources(root: &Path) -> Result<Vec<PathBuf>, String> {
     let mut files = Vec::new();
     for directory in SAFE_DIRS {
+        let before = files.len();
         collect_rust_files(&root.join(directory), &mut files)?;
+        if before == files.len() {
+            return Err(format!("empty mechanism directory: {directory}"));
+        }
     }
     Ok(files)
 }
@@ -519,6 +565,28 @@ fn run_cargo(root: &Path, args: &[&str]) -> Result<(), String> {
     } else {
         Err(format!("`cargo {}` failed: {status}", args.join(" ")))
     }
+}
+
+pub fn arm_audit(check: bool) -> Result<(), String> {
+    let root = workspace_root()?.join("arch/aarch64");
+    if check {
+        run_cargo(&root, &["fmt", "--all", "--check"])?;
+    }
+    for role in ["kernel", "abi", "entry", "probe", "ostd"] {
+        let scan = scan_unsafe(&root.join(role).join("src"))?;
+        println!(
+            "AArch64 {role} files={} lines={} unsafe={}",
+            scan.files,
+            scan.code_lines,
+            scan.hits.len()
+        );
+        if scan.files == 0
+            || (matches!(role, "kernel" | "abi") && (!scan.hits.is_empty() || scan.allowances > 0))
+        {
+            return Err(format!("invalid AArch64 {role} boundary: {:?}", scan.hits));
+        }
+    }
+    Ok(())
 }
 
 fn usage() -> String {

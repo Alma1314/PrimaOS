@@ -1,0 +1,18 @@
+[package]
+name = "prima-drivers"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+
+[[bin]]
+name = "prima-driver"
+path = "src/driver.rs"
+test = false
+bench = false
+
+[dependencies]
+prima-runtime = { path = "../../prima-runtime" }
+
+[target.'cfg(target_arch = "x86_64")'.dependencies]
+prima-x86_64-runtime = { path = "../../arch/x86_64/runtime" }

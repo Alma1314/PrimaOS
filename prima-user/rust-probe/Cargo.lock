@@ -7,18 +7,16 @@ name = "prima-abi"
 version = "0.1.0"
 
 [[package]]
-name = "prima-ostd"
+name = "prima-mapped-access"
 version = "0.1.0"
-dependencies = [
- "prima-x86_64-abi",
-]
 
 [[package]]
 name = "prima-runtime"
 version = "0.1.0"
 dependencies = [
  "prima-abi",
- "prima-ostd",
+ "prima-mapped-access",
+ "prima-x86_64-runtime",
 ]
 
 [[package]]
@@ -30,5 +28,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "prima-x86_64-abi"
+name = "prima-x86_64-fault"
 version = "0.1.0"
+
+[[package]]
+name = "prima-x86_64-runtime"
+version = "0.1.0"
+dependencies = [
+ "prima-mapped-access",
+ "prima-x86_64-fault",
+]

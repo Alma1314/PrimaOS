@@ -4,17 +4,17 @@ kind: agent-instructions
 authority: operational
 status: maintained
 lifecycle: current
-updated: 2026-12-21
+updated: 2026-12-23
 ---
 
 # Repository Guidelines
 
 ## Project Structure & Module Organization
 
-- This is a Rust workspace for a research OS.
+- The repository has a root Rust workspace for shared components and host tools, plus independent x86_64 and AArch64 workspaces. Shared kernel policy lives in `kernel/` and safe hardware interfaces in `hal/`.
 - `cosir/` contains the executable, platform-independent model; `arch/x86_64/kernel/` implements x86_64 mechanisms; `arch/x86_64/ostd/` owns privileged hardware support.
-- Both platforms use `arch/<platform>/{abi,entry,kernel,ostd,probe}`. The x86_64 kernel package owns the entry binary and feature-gated probe modules. Keep all four non-OSTD source directories free of `unsafe` on x86_64.
-- Shared syscall definitions live in `prima-abi/`; native user APIs plus shared batch/proxy protocol in `prima-runtime/`; native ring3 programs and services in `prima-user/`.
+- Both platforms use `arch/<platform>/{abi,entry,kernel,ostd,probe}`. Each role has its own package. x86_64 entry owns the binary and installs diagnostic callbacks. Keep abi, entry, kernel, probe, shared kernel and HAL free of `unsafe`. Privileged x86_64 instructions stay in platform OSTD. Portable mapped memory access lives in `ostd/access/`. Concrete block and net drivers live in `user/drivers/`. User syscall delivery lives in `arch/x86_64/runtime/` and init code generation in `arch/x86_64/init/`.
+- Shared syscall definitions live in `prima-abi/`; native user APIs plus shared batch/proxy protocol in `prima-runtime/`; shared service logic in `prima-user/` and ring3 binaries in `user/{apps,services,drivers,probes}/`.
 - OS personalities are separate crates under `libos/`: `libos/linux/` (`prima-linux`: Linux front-end, C adapter, musl port and probes) and `libos/windows/` (`prima-windows`: PE model, WIN-M2 loader and probes).
 - `prima-initgen/` builds boot inputs, while `xtask/` provides build and validation commands.
 - `fs/redoxfs/` (`prima-redoxfs`) holds the RedoxFS v8 + Prima v1 filesystem backend and host image tool; filesystem formats belong under `fs/<format>/`.
@@ -76,7 +76,8 @@ Use the pinned nightly toolchain in `rust-toolchain.toml`. From the repository r
 
 - `cargo xtask build` builds the boot images.
 - `cargo xtask run` starts the BIOS image in interactive QEMU.
-- `cargo test --workspace` runs Rust unit and integration tests.
+- `cargo test --workspace` tests the root workspace. Also run `cargo test --workspace --manifest-path arch/x86_64/Cargo.toml` and `python3 scripts/check_workspaces.py`.
+- `cargo xtask test --arch aarch64` runs the AArch64 witness. `cargo xtask test --all-arch` includes both host suites and both platform acceptance paths.
 - `cargo xtask test` builds images and runs the BIOS QEMU acceptance checks twice.
 - `cargo xtask lint` checks formatting, Clippy warnings, the bare-metal kernel build, the kernel's zero-`unsafe` rule, and the S6-X3 personality boundary.
 - `cargo xtask tcb` reports trusted-code and kernel coupling metrics.

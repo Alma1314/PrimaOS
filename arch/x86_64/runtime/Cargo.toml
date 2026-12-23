@@ -1,0 +1,10 @@
+[package]
+name = "prima-x86_64-runtime"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MPL-2.0"
+
+[dependencies]
+prima-mapped-access = { path = "../../../ostd/access" }
+prima-x86_64-fault = { path = "../ostd/fault" }

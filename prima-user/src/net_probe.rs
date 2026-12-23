@@ -3,9 +3,10 @@
 //! 经授权端口枚举 PCI、映射 BAR、协商 `VIRTIO_F_VERSION_1`/MAC/STATUS、建立
 //! 接收/发送队列 0/1，并与宿主受控对端逐字节交换两帧；队列填满返回有界背压，
 //! 设备复位后旧队列代次作废并恢复新帧交换。串口仅输出 `NET|` 稳定见证行。
+use prima_drivers::net::NetDevice;
 use prima_runtime::{
     Capability, Runtime, SyscallTransport, X86_64Transport,
-    device::net::{MAX_FRAME, NetDevice, valid_frame_len},
+    device::net::{MAX_FRAME, valid_frame_len},
 };
 
 const SERIAL_BASE: u16 = 0x3f8;

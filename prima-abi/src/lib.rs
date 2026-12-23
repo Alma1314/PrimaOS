@@ -44,9 +44,7 @@ pub mod boot_image {
 
 /// EXO-2D：内核写入、ring3 init 读取的通用 boot entry ABI。
 ///
-/// 该页放在 init 用户栈页的低地址区；`task1_frame.r15` 在进入 CPL3 前指向
-/// [`BOOT_INFO_VA`]。生成器通过 `[r15+disp]` 读取 manifest 条目与 boot capability
-/// 句柄，故 `prima-initgen` 不再镜像具体句柄值。
+/// 地址和入口寄存器由平台 ABI 定义。本模块只规定字段、版本和偏移。
 pub mod boot_abi {
     use super::boot_image;
 
@@ -54,8 +52,6 @@ pub mod boot_abi {
     pub const MAGIC: u64 = 0x5449_4E49_424F_4F42; // "BOOTINIT"
     /// boot info 布局版本。
     pub const VERSION: u64 = 1;
-    /// init 用户栈页内的 boot info 起始 VA（`USER_STACK_VA + 0x100`）。
-    pub const BOOT_INFO_VA: u64 = 0x0000_0A00_0000_1100;
     /// boot info 支持的最大 manifest 条目数。
     pub const MAX_ENTRIES: usize = boot_image::MAX_ENTRIES;
     /// boot info 区字节数（给内核清零用；保留余量）。

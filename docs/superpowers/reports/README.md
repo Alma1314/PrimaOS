@@ -4,7 +4,7 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-12-22
+updated: 2026-12-23
 ---
 
 # Reports 索引
@@ -27,6 +27,7 @@ updated: 2026-12-22
 
 | 问题 | 阅读入口 |
 |---|---|
+| 多架构工作区与共享内核 | [实现、回归和保留差异](2026-12-23-multiarch-refactor.md) |
 | 所有权、配额、审计与撤销 | [资源生命周期](../../architecture/topics/resources.md)：契约、首片、后继与合并口径 |
 | WAL、请求去重、查询与监督 | [组件恢复](../../architecture/topics/recovery.md)：host、会话重连与进程重启边界 |
 | PCI、DMA、驱动与存储 I/O | [设备与驱动](../../architecture/topics/devices.md)：平台冻结、解析模型与机器证据边界 |

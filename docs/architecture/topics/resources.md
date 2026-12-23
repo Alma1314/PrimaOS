@@ -42,7 +42,7 @@ updated: 2026-12-20
 |---|---|
 | 准入、撤销与审计 | [bootstrap.rs](../../../arch/x86_64/kernel/src/bootstrap.rs)、[gate_audit.rs](../../../arch/x86_64/kernel/src/gate_audit.rs)、[syscall.rs](../../../arch/x86_64/kernel/src/syscall.rs) |
 | 页表域账、时间与跨核确认 | [frames.rs](../../../arch/x86_64/kernel/src/frames.rs)、[time.rs](../../../arch/x86_64/kernel/src/time.rs)、[shootdown_probe.rs](../../../arch/x86_64/probe/src/shootdown_probe.rs) |
-| 文件引用与会话归属 | [handles.rs](../../../prima-runtime/src/vfs/handles.rs)、[sessions.rs](../../../prima-user/src/sessions.rs)、[service.rs](../../../prima-user/src/service.rs) |
+| 文件引用与会话归属 | [handles.rs](../../../prima-runtime/src/vfs/handles.rs)、[sessions.rs](../../../prima-user/src/sessions.rs)、[service.rs](../../../user/services/src/service.rs) |
 | 机器输出校验 | [protocol.rs](../../../xtask/src/protocol.rs)、[qemu.rs](../../../xtask/src/qemu.rs) |
 
 ## 证据边界与修改注意

@@ -1,5 +1,6 @@
 //! Independent BETA task's authenticated block service (disk-store configuration).
 use core::sync::atomic::{Ordering, fence};
+use prima_drivers::block::Device;
 use prima_runtime::device::{BlockIoOutcome, IoQuotaLedger, IoQuotaLimits};
 use prima_runtime::{Capability, Message, Runtime, TaskId, X86_64Transport, device::block::*};
 

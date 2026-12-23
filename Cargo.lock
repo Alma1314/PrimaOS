@@ -482,7 +482,10 @@ version = "0.1.0"
 dependencies = [
  "bootloader_api",
  "prima-abi",
+ "prima-hal",
+ "prima-kernel-core",
  "prima-ostd",
+ "prima-x86_64-abi",
 ]
 
 [[package]]
@@ -617,14 +620,38 @@ name = "prima-abi"
 version = "0.1.0"
 
 [[package]]
+name = "prima-apps"
+version = "0.1.0"
+dependencies = [
+ "prima-runtime",
+ "prima-user",
+]
+
+[[package]]
+name = "prima-drivers"
+version = "0.1.0"
+dependencies = [
+ "prima-runtime",
+ "prima-x86_64-runtime",
+]
+
+[[package]]
+name = "prima-hal"
+version = "0.1.0"
+
+[[package]]
 name = "prima-initgen"
 version = "0.1.0"
 dependencies = [
  "lz4_flex",
- "prima-abi",
  "prima-redoxfs",
  "prima-runtime",
+ "prima-x86_64-init",
 ]
+
+[[package]]
+name = "prima-kernel-core"
+version = "0.1.0"
 
 [[package]]
 name = "prima-linux"
@@ -636,10 +663,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "prima-mapped-access"
+version = "0.1.0"
+
+[[package]]
 name = "prima-ostd"
 version = "0.1.0"
 dependencies = [
+ "prima-mapped-access",
  "prima-x86_64-abi",
+ "prima-x86_64-fault",
+]
+
+[[package]]
+name = "prima-probes"
+version = "0.1.0"
+dependencies = [
+ "prima-abi",
+ "prima-linux",
+ "prima-runtime",
+ "prima-user",
 ]
 
 [[package]]
@@ -661,7 +704,21 @@ name = "prima-runtime"
 version = "0.1.0"
 dependencies = [
  "prima-abi",
- "prima-ostd",
+ "prima-mapped-access",
+ "prima-x86_64-runtime",
+]
+
+[[package]]
+name = "prima-services"
+version = "0.1.0"
+dependencies = [
+ "prima-abi",
+ "prima-initgen",
+ "prima-redoxfs",
+ "prima-runtime",
+ "prima-user",
+ "prima-windows",
+ "spinning_top",
 ]
 
 [[package]]
@@ -669,12 +726,9 @@ name = "prima-user"
 version = "0.1.0"
 dependencies = [
  "prima-abi",
- "prima-initgen",
- "prima-linux",
- "prima-ostd",
+ "prima-drivers",
  "prima-redoxfs",
  "prima-runtime",
- "prima-windows",
  "spinning_top",
 ]
 
@@ -682,13 +736,52 @@ dependencies = [
 name = "prima-windows"
 version = "0.1.0"
 dependencies = [
- "prima-ostd",
+ "prima-mapped-access",
  "prima-runtime",
 ]
 
 [[package]]
 name = "prima-x86_64-abi"
 version = "0.1.0"
+
+[[package]]
+name = "prima-x86_64-entry"
+version = "0.1.0"
+dependencies = [
+ "bootloader_api",
+ "kernel",
+ "prima-abi",
+ "prima-ostd",
+ "prima-x86_64-probe",
+]
+
+[[package]]
+name = "prima-x86_64-fault"
+version = "0.1.0"
+
+[[package]]
+name = "prima-x86_64-init"
+version = "0.1.0"
+dependencies = [
+ "prima-abi",
+ "prima-x86_64-abi",
+]
+
+[[package]]
+name = "prima-x86_64-probe"
+version = "0.1.0"
+dependencies = [
+ "kernel",
+ "prima-ostd",
+]
+
+[[package]]
+name = "prima-x86_64-runtime"
+version = "0.1.0"
+dependencies = [
+ "prima-mapped-access",
+ "prima-x86_64-fault",
+]
 
 [[package]]
 name = "proc-macro2"
@@ -1097,13 +1190,16 @@ version = "0.1.0"
 dependencies = [
  "bootloader",
  "cosir",
- "kernel",
  "llvm-tools",
  "prima-abi",
+ "prima-apps",
+ "prima-drivers",
  "prima-initgen",
  "prima-linux",
+ "prima-probes",
  "prima-runtime",
- "prima-user",
+ "prima-services",
+ "prima-x86_64-entry",
 ]
 
 [[package]]

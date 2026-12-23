@@ -31,7 +31,7 @@ updated: 2026-12-20
 
 ### A1．建立从源码到见证的基线
 
-1. 从 [xtask 镜像构建](../../../xtask/src/image.rs)、[双人格场景](../../../xtask/src/linux_proxy.rs)、[启动清单](../../../prima-initgen/src/lib.rs)、[管理器](../../../prima-user/src/servicemgr.rs) 和 [会话表](../../../prima-user/src/sessions.rs) 提取实例、启动关系、初始能力来源、会话 owner、策略视图和必需操作。
+1. 从 [xtask 镜像构建](../../../xtask/src/image.rs)、[双人格场景](../../../xtask/src/linux_proxy.rs)、[启动清单](../../../arch/x86_64/init/src/lib.rs)、[管理器](../../../user/services/src/servicemgr.rs) 和 [会话表](../../../prima-user/src/sessions.rs) 提取实例、启动关系、初始能力来源、会话 owner、策略视图和必需操作。
 2. 按[7-A 契约](../specs/2026-12-19-stage7-7a-dual-personality-profile.md)区分双白名单、耗尽、故障三个镜像场景。分别列出可访问对象、禁止路径、预期请求与真实串口标记。不能用一个镜像的权限填补另一个镜像。
 3. 形成最小输入夹具和一份预期授权表。每项标明对应源文件或契约。未知来源标为待查，不能用全权占位。核对 [Theseus 依赖图提案](../specs/2026-12-20-theseus-architecture-adoption.md)后确定唯一数据归属。
 

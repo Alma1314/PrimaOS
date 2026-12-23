@@ -13,35 +13,35 @@ const RAMDISK_IMAGE_NAME: &str = "prima-os-ramdisk.img";
 /// 用户态服务映像及其 opaque manifest kind；内核只复制 kind，不解释服务角色。
 const SERVICE_IMAGES: [(&str, u64); 8] = [
     (
-        env!("CARGO_BIN_FILE_PRIMA_USER_prima-smoke"),
+        env!("CARGO_BIN_FILE_PRIMA_APPS_prima-smoke"),
         prima_runtime::protocol::SERVICE_BEHAVIOR_ALPHA,
     ),
     (
-        env!("CARGO_BIN_FILE_PRIMA_USER_prima-beta"),
+        env!("CARGO_BIN_FILE_PRIMA_SERVICES_prima-beta"),
         prima_runtime::protocol::SERVICE_BEHAVIOR_BETA,
     ),
     (
-        env!("CARGO_BIN_FILE_PRIMA_USER_prima-servicemgr"),
+        env!("CARGO_BIN_FILE_PRIMA_SERVICES_prima-servicemgr"),
         prima_runtime::protocol::SERVICE_IMAGE_KIND_SERVICEMGR,
     ),
     (
-        env!("CARGO_BIN_FILE_PRIMA_USER_prima-log"),
+        env!("CARGO_BIN_FILE_PRIMA_SERVICES_prima-log"),
         prima_runtime::protocol::SERVICE_BEHAVIOR_LOG,
     ),
     (
-        env!("CARGO_BIN_FILE_PRIMA_USER_prima-ns"),
+        env!("CARGO_BIN_FILE_PRIMA_SERVICES_prima-ns"),
         prima_runtime::protocol::SERVICE_BEHAVIOR_NS,
     ),
     (
-        env!("CARGO_BIN_FILE_PRIMA_USER_prima-store"),
+        env!("CARGO_BIN_FILE_PRIMA_SERVICES_prima-store"),
         prima_runtime::protocol::SERVICE_BEHAVIOR_STORE,
     ),
     (
-        env!("CARGO_BIN_FILE_PRIMA_USER_prima-driver"),
+        env!("CARGO_BIN_FILE_PRIMA_DRIVERS_prima-driver"),
         prima_runtime::protocol::SERVICE_BEHAVIOR_DRIVER,
     ),
     (
-        env!("CARGO_BIN_FILE_PRIMA_USER_prima-tty"),
+        env!("CARGO_BIN_FILE_PRIMA_SERVICES_prima-tty"),
         prima_runtime::protocol::SERVICE_IMAGE_KIND_TTY,
     ),
 ];
@@ -389,7 +389,7 @@ pub(crate) fn package_images(
     build_ramdisk: impl FnOnce(&Path) -> Result<(), String>,
 ) -> Result<Images, String> {
     let kernel = PathBuf::from(KERNEL_BINARY);
-    ensure_non_empty(&kernel, "kernel ELF")?;
+    xtask::elf::validate(&kernel, xtask::elf::Machine::X86_64)?;
 
     let workspace = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -505,7 +505,7 @@ fn assemble_manifest(
     }
     #[cfg(feature = "service-supervisor")]
     {
-        let source = PathBuf::from(env!("CARGO_BIN_FILE_PRIMA_USER_prima-supervisor"));
+        let source = PathBuf::from(env!("CARGO_BIN_FILE_PRIMA_SERVICES_prima-supervisor"));
         ensure_non_empty(&source, "boot image binary")?;
         let packaged = path.with_file_name("boot-service-supervisor.elf");
         strip_debug(&source, &packaged)?;
@@ -956,7 +956,7 @@ fn assemble_manifest(
     #[cfg(feature = "smp-stress")]
     let c_image = {
         let _ = &binary;
-        let source = PathBuf::from(env!("CARGO_BIN_FILE_PRIMA_USER_prima-smp-stress"));
+        let source = PathBuf::from(env!("CARGO_BIN_FILE_PRIMA_PROBES_prima-smp-stress"));
         ensure_non_empty(&source, "smp stress driver ELF")?;
         fs::read(&source)
             .map_err(|error| format!("failed to read {}: {error}", source.display()))?

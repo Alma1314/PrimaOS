@@ -45,8 +45,8 @@ updated: 2026-12-21
 
 ## 源码定位
 
-- [handle.rs](../../../arch/x86_64/kernel/src/handle.rs)
-- [rights.rs](../../../arch/x86_64/kernel/src/rights.rs)
+- [handle.rs](../../../kernel/src/handle.rs)
+- [rights.rs](../../../kernel/src/rights.rs)
 - [bootstrap.rs](../../../arch/x86_64/kernel/src/bootstrap.rs)
 - [syscall.rs](../../../arch/x86_64/kernel/src/syscall.rs)
 - [sched.rs](../../../arch/x86_64/kernel/src/sched.rs)

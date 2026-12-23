@@ -184,7 +184,7 @@ fn finish_whitelist(
 
 /// 客户端把 `PONG` 的 payload 写回共享段内的偏移（与 `prima-user`/内核一致）。
 const SERVICE_REPLY_OFFSET: u64 = 64;
-/// 协商结果/负例码在共享段内的偏移（与 `prima-user/src/main.rs` 一致）。
+/// 协商结果/负例码在共享段内的偏移（与 `user/apps/src/main.rs` 一致）。
 const SERVICE_NEGOTIATED_OFFSET: u64 = 128;
 const SERVICE_NEGATIVES_OFFSET: u64 = 136;
 const SERVICE_NEGOTIATED_B_OFFSET: u64 = 144;
