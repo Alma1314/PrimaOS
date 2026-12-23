@@ -32,7 +32,12 @@ pub(crate) fn interrupt() {
     prima_x86_64_ostd::mm::write_u32(lapic + EOI, 0);
     if cpu != prima_x86_64_kernel::cpu::local::BSP
         && !SILENT.load(Ordering::SeqCst)
-        && prima_x86_64_kernel::diagnostics::send_ipi(lapic, BSP_APIC.load(Ordering::Relaxed), VECTOR).is_err()
+        && prima_x86_64_kernel::diagnostics::send_ipi(
+            lapic,
+            BSP_APIC.load(Ordering::Relaxed),
+            VECTOR,
+        )
+        .is_err()
     {
         FAILED.store(true, Ordering::SeqCst);
     }
@@ -54,7 +59,8 @@ pub fn run(report: &prima_x86_64_kernel::topology::Report, aps: u32) -> Result<(
         }
         index += 1;
         // BSP sends with IF=0; its pong handler never writes the ICR pair.
-        prima_x86_64_kernel::diagnostics::send_ipi(lapic, apic, VECTOR).map_err(|_| "ipi-icr-timeout")?;
+        prima_x86_64_kernel::diagnostics::send_ipi(lapic, apic, VECTOR)
+            .map_err(|_| "ipi-icr-timeout")?;
         wait_ack(index as u32, index)?;
         // Check both target and non-target counts after each round trip.
         if !counts_match(aps, index) {
@@ -71,7 +77,8 @@ pub fn run(report: &prima_x86_64_kernel::topology::Report, aps: u32) -> Result<(
         .filter_map(|order| report.topology.apic_id(order))
         .find(|apic| *apic != report.bsp_apic_id)
         .ok_or("ipi-no-target")?;
-    prima_x86_64_kernel::diagnostics::send_ipi(lapic, first_ap, VECTOR).map_err(|_| "ipi-icr-timeout")?;
+    prima_x86_64_kernel::diagnostics::send_ipi(lapic, first_ap, VECTOR)
+        .map_err(|_| "ipi-icr-timeout")?;
     if wait_ack(aps + 1, 1) != Err("ipi-ack-timeout")
         || RECEIVED[1].load(Ordering::SeqCst) != 2
         || RECEIVED[0].load(Ordering::SeqCst) != aps

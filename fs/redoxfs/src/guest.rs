@@ -54,7 +54,12 @@ impl Region {
             chunks: [None; MAX_CHUNKS],
             active,
         };
-        for i in 0..bytes / (CHUNK_PAGES as usize * 4096) {
+        for (i, slot) in region
+            .chunks
+            .iter_mut()
+            .take(bytes / (CHUNK_PAGES as usize * 4096))
+            .enumerate()
+        {
             let cap = rt.memseg_create(CHUNK_PAGES, RW)?;
             let address = base as u64 + i as u64 * CHUNK_PAGES * 4096;
             if let Err(error) = rt.memseg_map(cap, task, 0, address, CHUNK_PAGES, RW) {
@@ -62,7 +67,7 @@ impl Region {
                 let _ = rt.cap_drop(cap);
                 return Err(error);
             }
-            region.chunks[i] = Some(cap);
+            *slot = Some(cap);
         }
         Ok(region)
     }

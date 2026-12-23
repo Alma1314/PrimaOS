@@ -80,25 +80,28 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                             {
                                 protocol::smp_begin();
                                 match boot_info.rsdp_addr.into_option() {
-                                    Some(rsdp) => match prima_x86_64_kernel::topology::run(rsdp, offset) {
-                                        Ok(report) => {
-                                            protocol::smp_ready(&report);
-                                            #[cfg(feature = "smp-ap")]
-                                            {
-                                                smp_report = Some(report);
+                                    Some(rsdp) => {
+                                        match prima_x86_64_kernel::topology::run(rsdp, offset) {
+                                            Ok(report) => {
+                                                protocol::smp_ready(&report);
+                                                #[cfg(feature = "smp-ap")]
+                                                {
+                                                    smp_report = Some(report);
+                                                }
+                                                #[cfg(not(feature = "smp-ap"))]
+                                                protocol::smp_pass();
                                             }
-                                            #[cfg(not(feature = "smp-ap"))]
-                                            protocol::smp_pass();
+                                            Err(error) => protocol::smp_fail(error.as_str()),
                                         }
-                                        Err(error) => protocol::smp_fail(error.as_str()),
-                                    },
+                                    }
                                     None => protocol::smp_fail("no-rsdp"),
                                 }
                                 serial::flush();
                             }
 
                             // 用内核镜像地址验证 bootloader 页表可读。
-                            let pml4_phys = prima_x86_64_kernel::cpu::cr3().0 & 0x000f_ffff_ffff_f000;
+                            let pml4_phys =
+                                prima_x86_64_kernel::cpu::cr3().0 & 0x000f_ffff_ffff_f000;
                             let map = |phys: u64| mem::phys_to_virt(phys, offset);
                             if mem::validate_external_page_table_root(regions, pml4_phys).is_err() {
                                 protocol::page_table_error();
@@ -185,7 +188,9 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                                     Ok(aps) => {
                                                         protocol::smp_aps(aps, aps + 1);
                                                         #[cfg(feature = "smp-runtime")]
-                                                        prima_x86_64_kernel::smp_runtime::note_aps(aps);
+                                                        prima_x86_64_kernel::smp_runtime::note_aps(
+                                                            aps,
+                                                        );
                                                         #[cfg(all(
                                                             feature = "gs3-probe",
                                                             not(feature = "entry-percpu-probe"),
@@ -405,7 +410,9 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
 
                                     // E：在空闲 PML4 槽自建一条映射，见证真实 PTE 翻译、
                                     // 重映射 + invlpg 刷新，以及一次真实写保护 #PF。
-                                    match prima_x86_64_kernel::vspace::run_witness(pml4_phys, offset) {
+                                    match prima_x86_64_kernel::vspace::run_witness(
+                                        pml4_phys, offset,
+                                    ) {
                                         Ok(witness) => protocol::vspace_ready(&witness),
                                         Err(_) => {
                                             protocol::panic_event();
@@ -416,7 +423,8 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
 
                                     // F：真实 COW —— 只读映射写故障 → 逐字节复制 →
                                     // 换映射可写 → 重试原故障指令成功。
-                                    if prima_x86_64_kernel::cow::prepare(pml4_phys, offset).is_err() {
+                                    if prima_x86_64_kernel::cow::prepare(pml4_phys, offset).is_err()
+                                    {
                                         protocol::panic_event();
                                         serial::flush();
                                         qemu::exit(qemu::PANIC)
@@ -430,7 +438,9 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                         }
                                     }
 
-                                    prima_x86_64_kernel::idt::set_user_trap_handler(resume::user_trap_exit);
+                                    prima_x86_64_kernel::idt::set_user_trap_handler(
+                                        resume::user_trap_exit,
+                                    );
                                     // X（ISSUE-AUTH-001）：构造**自建内核根**——自有 PML4 与全部
                                     // 中间页表，显式复刻内核镜像 / 物理直映射 / 启动栈三段，不再共享
                                     // bootloader 页表。此后所有任务根由它克隆，故内核高半区是自有的。
@@ -446,44 +456,56 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                         .unwrap_or(0);
                                     #[cfg(feature = "smp-diagnostics")]
                                     prima_x86_64_kernel::progress::begin();
-                                    let self_root = match prima_x86_64_kernel::user::build_kernel_root(
-                                        pml4_phys,
-                                        offset,
-                                        boot_info.kernel_image_offset,
-                                        mem::kernel_virtual_pages(
-                                            boot_info.kernel_len,
-                                            |at, bytes| {
-                                                for (index, byte) in bytes.iter_mut().enumerate() {
-                                                    *byte =
-                                                        prima_x86_64_ostd::mm::read_u8(mem::phys_to_virt(
-                                                            boot_info.kernel_addr
-                                                                + at
-                                                                + index as u64,
-                                                            offset,
-                                                        ));
-                                                }
-                                            },
-                                        )
-                                        .expect("bootloader kernel PT_LOAD span"),
-                                        max_phys,
-                                        boot_info.kernel_stack_bottom,
-                                        (boot_info.kernel_stack_len / prima_x86_64_kernel::mem::FRAME_SIZE)
-                                            as usize,
-                                    ) {
-                                        Ok(root) => root,
-                                        Err(_) => {
-                                            protocol::panic_event();
-                                            serial::flush();
-                                            qemu::exit(qemu::PANIC)
-                                        }
-                                    };
+                                    let self_root =
+                                        match prima_x86_64_kernel::user::build_kernel_root(
+                                            pml4_phys,
+                                            offset,
+                                            boot_info.kernel_image_offset,
+                                            mem::kernel_virtual_pages(
+                                                boot_info.kernel_len,
+                                                |at, bytes| {
+                                                    for (index, byte) in
+                                                        bytes.iter_mut().enumerate()
+                                                    {
+                                                        *byte = prima_x86_64_ostd::mm::read_u8(
+                                                            mem::phys_to_virt(
+                                                                boot_info.kernel_addr
+                                                                    + at
+                                                                    + index as u64,
+                                                                offset,
+                                                            ),
+                                                        );
+                                                    }
+                                                },
+                                            )
+                                            .expect("bootloader kernel PT_LOAD span"),
+                                            max_phys,
+                                            boot_info.kernel_stack_bottom,
+                                            (boot_info.kernel_stack_len
+                                                / prima_x86_64_kernel::mem::FRAME_SIZE)
+                                                as usize,
+                                        ) {
+                                            Ok(root) => root,
+                                            Err(_) => {
+                                                protocol::panic_event();
+                                                serial::flush();
+                                                qemu::exit(qemu::PANIC)
+                                            }
+                                        };
                                     #[cfg(feature = "smp-diagnostics")]
-                                    prima_x86_64_kernel::progress::mark(0, prima_x86_64_kernel::progress::ROOT_DONE);
+                                    prima_x86_64_kernel::progress::mark(
+                                        0,
+                                        prima_x86_64_kernel::progress::ROOT_DONE,
+                                    );
                                     // 自建根默认只复刻镜像/直映射/栈；补上引导根已建立的
                                     // LAPIC 窗口，任务根才能在 IRQ handler 中 EOI。
                                     #[cfg(feature = "smp-ap")]
-                                    prima_x86_64_kernel::smp::inherit_lapic_window(self_root, pml4_phys, offset);
-                                    prima_x86_64_kernel::iommu::inherit_window(self_root, pml4_phys, offset);
+                                    prima_x86_64_kernel::smp::inherit_lapic_window(
+                                        self_root, pml4_phys, offset,
+                                    );
+                                    prima_x86_64_kernel::iommu::inherit_window(
+                                        self_root, pml4_phys, offset,
+                                    );
                                     // 让后续 `SYS_TASK_CREATE` 也从自建根克隆地址空间。
                                     prima_x86_64_kernel::cow::rebase_root(self_root);
                                     // P5-3b-3：探针镜像自带最小用户根与真实任务，不装载默认 init
@@ -495,13 +517,15 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                             serial::flush();
                                             qemu::exit(qemu::PANIC)
                                         }
-                                        if prima_x86_64_kernel::user::prepare_task2(offset).is_err() {
+                                        if prima_x86_64_kernel::user::prepare_task2(offset).is_err()
+                                        {
                                             protocol::panic_event();
                                             serial::flush();
                                             qemu::exit(qemu::PANIC)
                                         }
                                         // O：两任务各自的抢占空转页（同 VA、不同帧）。
-                                        if prima_x86_64_kernel::user::prepare_spin(offset).is_err() {
+                                        if prima_x86_64_kernel::user::prepare_spin(offset).is_err()
+                                        {
                                             protocol::panic_event();
                                             serial::flush();
                                             qemu::exit(qemu::PANIC)
@@ -509,20 +533,26 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                         // S2-D4：建新 Task 的代码段（用户区第一个 id）并铸两条
                                         // bring-up Capability。必须放在既有取帧序列之后，避免平移
                                         // E/F/G/O 的物理帧序列。
-                                        if prima_x86_64_kernel::user::prepare_task_create(offset).is_err() {
+                                        if prima_x86_64_kernel::user::prepare_task_create(offset)
+                                            .is_err()
+                                        {
                                             protocol::panic_event();
                                             serial::flush();
                                             qemu::exit(qemu::PANIC)
                                         }
                                         // boot capability 铸妥后才能写入 init 入口 ABI。
-                                        if prima_x86_64_kernel::user::install_boot_info(offset).is_err() {
+                                        if prima_x86_64_kernel::user::install_boot_info(offset)
+                                            .is_err()
+                                        {
                                             protocol::panic_event();
                                             serial::flush();
                                             qemu::exit(qemu::PANIC)
                                         }
                                         // SPEC-066：把 11 条用户可见平台段 cap 与 2 条平台 Task cap
                                         // 按属主移交给 task 1 / task 2，使用户可自持经 memseg_map 使用。
-                                        if prima_x86_64_kernel::bootstrap::handover_platform_caps().is_err() {
+                                        if prima_x86_64_kernel::bootstrap::handover_platform_caps()
+                                            .is_err()
+                                        {
                                             protocol::panic_event();
                                             serial::flush();
                                             qemu::exit(qemu::PANIC)
@@ -533,8 +563,14 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                     // GS MSR 置一致初值（0），进入用户态前由 `resume` 按任务装入。
                                     #[cfg(feature = "gs-probe")]
                                     {
-                                        prima_x86_64_kernel::msr::wrmsr(prima_x86_64_kernel::msr::IA32_GS_BASE, 0);
-                                        prima_x86_64_kernel::msr::wrmsr(prima_x86_64_kernel::msr::IA32_KERNEL_GS_BASE, 0);
+                                        prima_x86_64_kernel::msr::wrmsr(
+                                            prima_x86_64_kernel::msr::IA32_GS_BASE,
+                                            0,
+                                        );
+                                        prima_x86_64_kernel::msr::wrmsr(
+                                            prima_x86_64_kernel::msr::IA32_KERNEL_GS_BASE,
+                                            0,
+                                        );
                                         prima_x86_64_ostd::entry::enable_gs_swap();
                                     }
                                     // P5-3b-3：探针不采集这些 boot 见证（它们会占任务/审计槽，
@@ -545,14 +581,18 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                         // Task 处于 Running，故「建见证 Task → 调度为 Running → §12.5 置
                                         // Faulted」是一条合法路径。见证 Task 用保留槽位，不占用普通 id、
                                         // 不铸 Capability、不取帧，既有的 id/帧/cap 序列不受扰动。
-                                        if prima_x86_64_kernel::bootstrap::record_fault_witness().is_err() {
+                                        if prima_x86_64_kernel::bootstrap::record_fault_witness()
+                                            .is_err()
+                                        {
                                             protocol::panic_event();
                                             serial::flush();
                                             qemu::exit(qemu::PANIC)
                                         }
                                         // SPEC-072：同一窗口采集 §8.2 内核回收见证（KernelActor 无 cap
                                         // 销毁不可恢复的 Faulted 任务；可恢复者必须被拒）。
-                                        if prima_x86_64_kernel::bootstrap::record_reclaim_witness().is_err() {
+                                        if prima_x86_64_kernel::bootstrap::record_reclaim_witness()
+                                            .is_err()
+                                        {
                                             protocol::panic_event();
                                             serial::flush();
                                             qemu::exit(qemu::PANIC)
@@ -572,7 +612,8 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                             serial::flush();
                                             qemu::exit(qemu::PANIC)
                                         }
-                                        if prima_x86_64_kernel::bootstrap::activate_init().is_err() {
+                                        if prima_x86_64_kernel::bootstrap::activate_init().is_err()
+                                        {
                                             protocol::panic_event();
                                             serial::flush();
                                             qemu::exit(qemu::PANIC)
@@ -602,14 +643,20 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                                         audit_probe_record,
                                     );
                                     #[cfg(feature = "gate-probe")]
-                                    prima_x86_64_kernel::bootstrap::gate_probe::enter(offset, gate_probe_exit);
+                                    prima_x86_64_kernel::bootstrap::gate_probe::enter(
+                                        offset,
+                                        gate_probe_exit,
+                                    );
                                     #[cfg(not(feature = "gate-probe"))]
                                     {
                                         #[cfg(feature = "timestamp-probe")]
                                         {
-                                            assert!(prima_x86_64_kernel::preempt::start_time_counter());
+                                            assert!(
+                                                prima_x86_64_kernel::preempt::start_time_counter()
+                                            );
                                             protocol::timestamp_ready(
-                                                prima_x86_64_kernel::preempt::timestamp_hz().unwrap(),
+                                                prima_x86_64_kernel::preempt::timestamp_hz()
+                                                    .unwrap(),
                                             );
                                         }
                                         #[cfg(feature = "shootdown-probe")]
@@ -739,7 +786,10 @@ fn panic(info: &PanicInfo<'_>) -> ! {
 }
 
 #[cfg(feature = "gate-audit-probe")]
-fn audit_probe_record(phase: &str, evidence: prima_x86_64_kernel::bootstrap::gate_audit_probe::Evidence) {
+fn audit_probe_record(
+    phase: &str,
+    evidence: prima_x86_64_kernel::bootstrap::gate_audit_probe::Evidence,
+) {
     use core::fmt::Write;
     struct Serial;
     impl Write for Serial {
@@ -819,7 +869,9 @@ extern "C" fn entry_probe_finish(cpu: usize) -> ! {
             prima_x86_64_ostd::arch::hlt();
         }
     }
-    if (0..prima_x86_64_kernel::cpu::local::MAX_CPUS).any(prima_x86_64_probe::entry_probe::user_root_failed) {
+    if (0..prima_x86_64_kernel::cpu::local::MAX_CPUS)
+        .any(prima_x86_64_probe::entry_probe::user_root_failed)
+    {
         for cpu in 0..prima_x86_64_kernel::cpu::local::MAX_CPUS {
             if prima_x86_64_probe::entry_probe::user_root_failed(cpu) {
                 protocol::entry_root_fail(

@@ -332,7 +332,11 @@ pub fn install_handlers() {
 }
 
 /// 诊断：CPU 异常把向量/错误码/RIP 记入本 CPU 槽后停放（BSP 汇总打印）。
-extern "C" fn probe_cpu_exception(tag: u64, block: prima_x86_64_ostd::entry::SaveBlock, error: u64) -> ! {
+extern "C" fn probe_cpu_exception(
+    tag: u64,
+    block: prima_x86_64_ostd::entry::SaveBlock,
+    error: u64,
+) -> ! {
     let cpu = prima_x86_64_kernel::cpu::local::index_from_gs_base();
     let with_error = tag & 0x100 != 0;
     let cs = if with_error {
@@ -608,7 +612,8 @@ fn exec_run(cpu: usize) -> u64 {
     observe(task, cpu);
     let before = PRE_EXEC_ROOT[task as usize].load(Ordering::SeqCst);
     let after = sched::current_root().unwrap_or(0);
-    let (_, offset) = prima_x86_64_kernel::cow::root_and_offset().unwrap_or((0, PHYS.load(Ordering::SeqCst)));
+    let (_, offset) =
+        prima_x86_64_kernel::cow::root_and_offset().unwrap_or((0, PHYS.load(Ordering::SeqCst)));
     let old_code_gone =
         vspace::read_user_leaf(after, U_CODE_VA, |p| phys_to_virt(p, offset)).is_err();
     let ok = before != 0
@@ -733,7 +738,8 @@ fn fork_exec_done(cpu: usize, child: u64) -> u64 {
     let ran = FORK_EXEC_RAN[child as usize].load(Ordering::SeqCst) != 0;
     let parked = bootstrap::task_status(child) == Some(bootstrap::TaskStatus::BlockedRecv);
     let root = sched::root(child).unwrap_or(0);
-    let (_, offset) = prima_x86_64_kernel::cow::root_and_offset().unwrap_or((0, PHYS.load(Ordering::SeqCst)));
+    let (_, offset) =
+        prima_x86_64_kernel::cow::root_and_offset().unwrap_or((0, PHYS.load(Ordering::SeqCst)));
     let old_gone = root != 0
         && vspace::read_user_leaf(root, EXEC_IMAGE_VA, |p| phys_to_virt(p, offset)).is_err();
     let new_present = root != 0
@@ -867,7 +873,9 @@ fn hold_back(cpu: usize) -> u64 {
 
 /// STAB-1k：exiter 收到 EAGAIN 后核对 errno、释放内核长路径并等 victim 回到 CPL3。
 fn exit_again(errno: u64) -> u64 {
-    if errno != prima_x86_64_kernel::syscall::encode_errno(prima_x86_64_kernel::syscall::Errno::Again) {
+    if errno
+        != prima_x86_64_kernel::syscall::encode_errno(prima_x86_64_kernel::syscall::Errno::Again)
+    {
         ERR_CODE.store(errno as u32, Ordering::SeqCst);
         ERR_FAIL.store(1, Ordering::SeqCst);
         return 1;
@@ -1616,8 +1624,14 @@ fn build_task(task: u32, cpu: usize, offset: u64) -> Result<(), u32> {
                 ELF_IMAGE_OFF + len as u64 <= CHILD_ELF_DATA_OFF as u64,
                 "parent image overlaps child ELF"
             );
-            prima_x86_64_ostd::mm::write_bytes(phys_to_virt(frame, offset) + ELF_IMAGE_OFF, &image[..len]);
-            prima_x86_64_ostd::mm::write_u64(phys_to_virt(frame, offset) + IMAGE_LEN_OFF, len as u64);
+            prima_x86_64_ostd::mm::write_bytes(
+                phys_to_virt(frame, offset) + ELF_IMAGE_OFF,
+                &image[..len],
+            );
+            prima_x86_64_ostd::mm::write_u64(
+                phys_to_virt(frame, offset) + IMAGE_LEN_OFF,
+                len as u64,
+            );
             let (child, child_len) = child_exec_elf();
             prima_x86_64_ostd::mm::write_bytes(
                 phys_to_virt(frame, offset) + CHILD_ELF_DATA_OFF as u64,
@@ -1894,10 +1908,11 @@ fn check_exit() {
     let leader = EXIT_LEADER.load(Ordering::SeqCst);
     let exiter = EXIT_EXITER.load(Ordering::SeqCst);
     let victim_cpu = EXIT_VICTIM_CPU.load(Ordering::SeqCst);
-    let stopped =
-        victim_cpu != u32::MAX && prima_x86_64_kernel::diagnostics::member_stops(victim_cpu as usize) > 0;
+    let stopped = victim_cpu != u32::MAX
+        && prima_x86_64_kernel::diagnostics::member_stops(victim_cpu as usize) > 0;
     let gone = leader != 0 && bootstrap::process_members(leader).is_none();
-    let parked = victim_cpu != u32::MAX && prima_x86_64_kernel::cpu::local::task_on(victim_cpu as usize) == 0;
+    let parked = victim_cpu != u32::MAX
+        && prima_x86_64_kernel::cpu::local::task_on(victim_cpu as usize) == 0;
     let cleared = exiter != 0
         && !prima_x86_64_kernel::diagnostics::is_terminating(leader)
         && !prima_x86_64_kernel::diagnostics::is_terminating(exiter);
@@ -2038,10 +2053,11 @@ fn check_err() {
     let leader = ERR_LEADER.load(Ordering::SeqCst);
     let exiter = ERR_EXITER.load(Ordering::SeqCst);
     let victim_cpu = ERR_VICTIM_CPU.load(Ordering::SeqCst);
-    let stopped =
-        victim_cpu != u32::MAX && prima_x86_64_kernel::diagnostics::member_stops(victim_cpu as usize) > 0;
+    let stopped = victim_cpu != u32::MAX
+        && prima_x86_64_kernel::diagnostics::member_stops(victim_cpu as usize) > 0;
     let gone = leader != 0 && bootstrap::process_members(leader).is_none();
-    let parked = victim_cpu != u32::MAX && prima_x86_64_kernel::cpu::local::task_on(victim_cpu as usize) == 0;
+    let parked = victim_cpu != u32::MAX
+        && prima_x86_64_kernel::cpu::local::task_on(victim_cpu as usize) == 0;
     let cleared = exiter != 0
         && !prima_x86_64_kernel::diagnostics::is_terminating(leader)
         && !prima_x86_64_kernel::diagnostics::is_terminating(exiter);

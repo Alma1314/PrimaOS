@@ -347,7 +347,10 @@ fn write_user_code(cpu: usize, frame: u64, offset: u64) -> bool {
     emit_mov_rdi_imm(&mut buf, &mut at, cpu as u32);
     emit_fixed(&mut buf, &mut at, &[0xCD, 0x80]); // int 0x80（收尾，不返回）
     emit_fixed(&mut buf, &mut at, &[0x0F, 0x0B]); // ud2
-    prima_x86_64_ostd::mm::write_bytes(prima_x86_64_kernel::mem::phys_to_virt(frame, offset), &buf[..at]);
+    prima_x86_64_ostd::mm::write_bytes(
+        prima_x86_64_kernel::mem::phys_to_virt(frame, offset),
+        &buf[..at],
+    );
     true
 }
 
@@ -399,8 +402,17 @@ fn build_user_pages(cpu: usize, offset: u64) -> Result<(), u32> {
     if !write_user_code(cpu, code, offset) {
         return Err(3);
     }
-    prima_x86_64_kernel::vspace::map_4k(root, U_CODE_VA, map, alloc_frame, code, false, true, |_| {})
-        .map_err(|_| 4u32)?;
+    prima_x86_64_kernel::vspace::map_4k(
+        root,
+        U_CODE_VA,
+        map,
+        alloc_frame,
+        code,
+        false,
+        true,
+        |_| {},
+    )
+    .map_err(|_| 4u32)?;
     // 数据页同时映射为用户栈（探针用户代码不压栈，共用一帧即可）。
     let data = prima_x86_64_kernel::frames::allocate_table_frame().map_err(|_| 5u32)?;
     prima_x86_64_kernel::mem::zero_frame(data, offset);
@@ -426,8 +438,13 @@ fn build_user_pages(cpu: usize, offset: u64) -> Result<(), u32> {
             |_| {},
         )
         .map_err(|_| 9u32)?;
-        prima_x86_64_kernel::vspace::set_executable(root, base + page as u64 * FRAME_SIZE, false, map)
-            .map_err(|_| 10u32)?;
+        prima_x86_64_kernel::vspace::set_executable(
+            root,
+            base + page as u64 * FRAME_SIZE,
+            false,
+            map,
+        )
+        .map_err(|_| 10u32)?;
     }
     prima_x86_64_ostd::mm::write_u64(base, K_STACK_CANARY);
     let top = base + K_STACK_PAGES as u64 * FRAME_SIZE;
@@ -500,7 +517,8 @@ pub fn user_root_step(cpu: usize) -> u32 {
 fn finish(cpu: usize) -> ! {
     // 在自身根下校验本 CPU 快路径栈哨兵（跨 CPU 根的 VA 不可互读）。
     let canary = FAST_STACK_LO[cpu].load(Ordering::SeqCst) != 0
-        && prima_x86_64_ostd::mm::read_u64(FAST_STACK_LO[cpu].load(Ordering::SeqCst)) == K_STACK_CANARY;
+        && prima_x86_64_ostd::mm::read_u64(FAST_STACK_LO[cpu].load(Ordering::SeqCst))
+            == K_STACK_CANARY;
     FAST_CANARY_OK[cpu].store(u32::from(canary), Ordering::SeqCst);
     USER_DONE[cpu].store(1, Ordering::SeqCst);
     entry::finish_now(cpu)

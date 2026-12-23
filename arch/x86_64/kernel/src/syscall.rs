@@ -1698,13 +1698,13 @@ fn exec_handoff_call(pointer: u64) -> u64 {
                 Some(decode_caller_handle(word(9)).map_err(|_| Errno::Access)?)
             },
         };
-        for index in 0..count {
+        for (index, slot) in transfer.regions.iter_mut().take(count).enumerate() {
             let mut region = [0; 16];
             copy_user_bytes(
                 word(6).checked_add(index as u64 * 16).ok_or(Errno::Fault)?,
                 &mut region,
             )?;
-            transfer.regions[index] = (
+            *slot = (
                 u64::from_le_bytes(region[..8].try_into().expect("region base")),
                 u64::from_le_bytes(region[8..].try_into().expect("region pages")) as usize,
             );
@@ -1831,8 +1831,10 @@ fn prepare_exec_image(
             for page in 0..part.pages() {
                 let va = part.map_start + 4096 * page;
                 // Never extend a shared supervisor subtree with user access.
-                let pml4 =
-                    prima_x86_64_ostd::mm::read_u64_at(map(new_root), vspace::indices(va)[0] as u64);
+                let pml4 = prima_x86_64_ostd::mm::read_u64_at(
+                    map(new_root),
+                    vspace::indices(va)[0] as u64,
+                );
                 if pml4 & PT_PRESENT != 0 && pml4 & PT_USER == 0 {
                     return Err(Errno::Exec);
                 }

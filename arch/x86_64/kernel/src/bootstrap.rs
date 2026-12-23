@@ -10368,8 +10368,10 @@ impl BootstrapState {
         let map = |phys: u64| crate::mem::phys_to_virt(phys, phys_offset);
         for index in 0..page_count {
             let va = target_base + (index as u64) * crate::mem::FRAME_SIZE;
-            let pml4 =
-                prima_x86_64_ostd::mm::read_u64_at(map(root_phys), crate::vspace::indices(va)[0] as u64);
+            let pml4 = prima_x86_64_ostd::mm::read_u64_at(
+                map(root_phys),
+                crate::vspace::indices(va)[0] as u64,
+            );
             if pml4 & crate::vspace::PT_PRESENT != 0 && pml4 & crate::vspace::PT_USER == 0 {
                 return Err(MemsegError::Overlap);
             }

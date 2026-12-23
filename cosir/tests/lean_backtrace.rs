@@ -7,7 +7,9 @@
 use prima_cosir::abstract_ops::{
     DeriveError, abstract_state, bootstrap, derive_capability, init_task_id, well_formed,
 };
-use prima_cosir::machine::{BootInfoHandle, Cr3, GdtTable, InterruptState, MachineState, MapEntry, Tss};
+use prima_cosir::machine::{
+    BootInfoHandle, Cr3, GdtTable, InterruptState, MachineState, MapEntry, Tss,
+};
 use prima_cosir::ops::exc_resume;
 use prima_cosir::state::*;
 
@@ -164,7 +166,10 @@ fn exc_resume_failure_parity_lean() {
     let mut st: State = Default::default();
     let before = st.clone();
     let err = exc_resume(&mut st, 1, 99, 99, 0).unwrap_err();
-    assert!(matches!(err, prima_cosir::ops::ResumeError::InvalidExcSource));
+    assert!(matches!(
+        err,
+        prima_cosir::ops::ResumeError::InvalidExcSource
+    ));
     // Lean `excResume` 最小模型对无能力返回 none 且状态不变 → cosir Err 且 st==before
     assert_eq!(st, before, "失败路径必须保持状态完全不变(§17 基础保持性 4)");
 }

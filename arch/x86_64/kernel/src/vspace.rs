@@ -943,8 +943,10 @@ pub fn read_user_bytes(
         if chunk.len != 0 {
             // Validated user pages are ordinary RAM; keep full-range preflight
             // above, then copy each physical chunk without per-byte MMIO reads.
-            output[copied..copied + chunk.len]
-                .copy_from_slice(prima_x86_64_ostd::mm::bytes_at(map(chunk.physical), chunk.len));
+            output[copied..copied + chunk.len].copy_from_slice(prima_x86_64_ostd::mm::bytes_at(
+                map(chunk.physical),
+                chunk.len,
+            ));
         }
         copied += chunk.len;
     }

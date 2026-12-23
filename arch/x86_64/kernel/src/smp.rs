@@ -445,9 +445,15 @@ fn write_trampoline(
         prima_x86_64_ostd::mm::write_u8(base + offset as u64, *byte);
     }
     let jumps = prima_x86_64_ostd::smp::far_jumps();
-    LAST_ADDR.store(base + prima_x86_64_ostd::smp::CR3_OFF as u64, Ordering::Relaxed);
+    LAST_ADDR.store(
+        base + prima_x86_64_ostd::smp::CR3_OFF as u64,
+        Ordering::Relaxed,
+    );
     note("tramp-cr3");
-    write_u32(base + prima_x86_64_ostd::smp::CR3_OFF as u64, ap_root as u32);
+    write_u32(
+        base + prima_x86_64_ostd::smp::CR3_OFF as u64,
+        ap_root as u32,
+    );
     write_u32(base + prima_x86_64_ostd::smp::INDEX_OFF as u64, index);
     write_u64(
         base + prima_x86_64_ostd::smp::STACK_TOP_OFF as u64,

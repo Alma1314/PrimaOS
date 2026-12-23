@@ -335,9 +335,10 @@ pub mod local {
             let top = syscall_stack_top(cpu);
             LOCALS[cpu].syscall_stack_top.store(top, Ordering::Relaxed);
             LOCALS[cpu].user_rsp.store(0, Ordering::Relaxed);
-            LOCALS[cpu]
-                .entry_slot
-                .store(prima_x86_64_ostd::entry::percpu_slot_addr(cpu), Ordering::Relaxed);
+            LOCALS[cpu].entry_slot.store(
+                prima_x86_64_ostd::entry::percpu_slot_addr(cpu),
+                Ordering::Relaxed,
+            );
         }
         crate::msr::wrmsr(crate::msr::IA32_GS_BASE, area_ptr(cpu));
         crate::msr::wrmsr(crate::msr::IA32_KERNEL_GS_BASE, 0);

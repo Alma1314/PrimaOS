@@ -13,7 +13,7 @@ updated: 2026-12-23
 
 ## 环境与输入
 
-Rust 工具链由[rust-toolchain.toml](../../rust-toolchain.toml)锁定为 `nightly-2026-07-30`，包含 rust-src、llvm-tools-preview、rustfmt、clippy 以及裸机/UEFI targets。Cargo alias 和 artifact dependency 支持见[.cargo/config.toml](../../.cargo/config.toml)。
+Rust 工具链由[rust-toolchain.toml](../../rust-toolchain.toml)锁定为 `nightly-2026-09-17`，包含 rust-src、llvm-tools-preview、rustfmt、clippy 以及裸机/UEFI targets。Cargo alias 和 artifact dependency 支持见[.cargo/config.toml](../../.cargo/config.toml)。
 
 镜像/C 探针构建还使用 clang、llvm-ar、objdump、make、Python 3.11+、宿主 C 编译器和 shell；QEMU 验收需要 `qemu-system-x86_64`。Windows 原型的 PE 夹具另需 clang 与 lld-link，只在 `windows-pe-probe` feature 下构建。确切参数和查找逻辑见[image.rs](../../xtask/src/image.rs)与[qemu.rs](../../xtask/src/qemu.rs)。
 

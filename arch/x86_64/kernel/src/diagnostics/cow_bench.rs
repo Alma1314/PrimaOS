@@ -187,8 +187,9 @@ pub(super) fn verify() {
             }
         }
         for word in 0..512 {
-            let read =
-                |phys| prima_x86_64_ostd::mm::read_u64(crate::mem::phys_to_virt(phys, offset) + word * 8);
+            let read = |phys| {
+                prima_x86_64_ostd::mm::read_u64(crate::mem::phys_to_virt(phys, offset) + word * 8)
+            };
             assert_eq!(read(shared), pattern(index, word));
             assert_eq!(
                 read(private),

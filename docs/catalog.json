@@ -5794,7 +5794,7 @@
       "status_class": "maintained",
       "abstract": "命令以xtask 入口为实现来源，项目约束见AGENTS.md。以下命令从仓库根目录执行。",
       "date": "2026-12-23",
-      "sha256": "98398c65b0a24b2c7a61a4f67631c40cd3882bbf2498d5ef53c0054bc772a654",
+      "sha256": "a0e623eeaafbb48d2fb1891b76ca61d22424cd1873cded4d2be5bcf2bf8de51d",
       "topic_ids": [],
       "lines": 137,
       "sections": [

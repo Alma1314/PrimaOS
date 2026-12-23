@@ -54,13 +54,23 @@ static DUPLICATES: [AtomicU32; prima_x86_64_kernel::cpu::local::MAX_CPUS] =
 pub(crate) fn prepare_window(phys_offset: u64) -> Result<(), &'static str> {
     let root = prima_x86_64_kernel::cpu::cr3_phys();
     let slot = (TEST_VA >> 39) & 0x1ff;
-    if prima_x86_64_ostd::mm::read_u64(prima_x86_64_kernel::mem::phys_to_virt(root + slot * 8, phys_offset)) & 1 != 0 {
+    if prima_x86_64_ostd::mm::read_u64(prima_x86_64_kernel::mem::phys_to_virt(
+        root + slot * 8,
+        phys_offset,
+    )) & 1
+        != 0
+    {
         return Err("tlb-window-occupied");
     }
-    prima_x86_64_kernel::frames::open_segment(FRAME_SEGMENT, prima_x86_64_kernel::frames::Pool::Cpu)
-        .map_err(|_| "tlb-frame-segment")?;
-    let a = prima_x86_64_kernel::frames::allocate_for_segment(FRAME_SEGMENT).map_err(|_| "tlb-frame")?;
-    let b = prima_x86_64_kernel::frames::allocate_for_segment(FRAME_SEGMENT).map_err(|_| "tlb-frame")?;
+    prima_x86_64_kernel::frames::open_segment(
+        FRAME_SEGMENT,
+        prima_x86_64_kernel::frames::Pool::Cpu,
+    )
+    .map_err(|_| "tlb-frame-segment")?;
+    let a = prima_x86_64_kernel::frames::allocate_for_segment(FRAME_SEGMENT)
+        .map_err(|_| "tlb-frame")?;
+    let b = prima_x86_64_kernel::frames::allocate_for_segment(FRAME_SEGMENT)
+        .map_err(|_| "tlb-frame")?;
     let map = |phys: u64| prima_x86_64_kernel::mem::phys_to_virt(phys, phys_offset);
     prima_x86_64_ostd::mm::write_u64(map(a), MARK_A);
     prima_x86_64_ostd::mm::write_u64(map(b), MARK_B);
@@ -136,7 +146,10 @@ pub struct TlbWitness {
 
 /// BSP 以 IF=0 进入；每个 AP 依次做 A→B 与 B→A 两轮失效，再验证重复投递幂等，
 /// 最后用一次受控静默确认反例要求超时。返回 Ok 表示所有观察都符合冻结语义。
-pub fn run(report: &prima_x86_64_kernel::topology::Report, aps: u32) -> Result<TlbWitness, &'static str> {
+pub fn run(
+    report: &prima_x86_64_kernel::topology::Report,
+    aps: u32,
+) -> Result<TlbWitness, &'static str> {
     if cfg!(feature = "entry-percpu-probe") {
         return Err("tlb-feature-conflict");
     }
@@ -174,8 +187,12 @@ pub fn run(report: &prima_x86_64_kernel::topology::Report, aps: u32) -> Result<T
         for cpu in 1..=aps as usize {
             before[cpu] = INVALIDATIONS[cpu].load(Ordering::SeqCst);
             GEN[cpu].store(ticket, Ordering::Release);
-            prima_x86_64_kernel::diagnostics::send_ipi(lapic, apic_for(report, cpu as u32)?, VECTOR)
-                .map_err(|_| "tlb-icr-timeout")?;
+            prima_x86_64_kernel::diagnostics::send_ipi(
+                lapic,
+                apic_for(report, cpu as u32)?,
+                VECTOR,
+            )
+            .map_err(|_| "tlb-icr-timeout")?;
         }
         let mut acks = [0u64; prima_x86_64_kernel::cpu::local::MAX_CPUS];
         for cpu in 1..=aps as usize {
@@ -207,7 +224,8 @@ pub fn run(report: &prima_x86_64_kernel::topology::Report, aps: u32) -> Result<T
     let seen_before = INVALIDATIONS[1].load(Ordering::SeqCst);
     let received_before = RECEIVED[1].load(Ordering::SeqCst);
     let duplicates_before = DUPLICATES[1].load(Ordering::SeqCst);
-    prima_x86_64_kernel::diagnostics::send_ipi(lapic, first, VECTOR).map_err(|_| "tlb-icr-timeout")?;
+    prima_x86_64_kernel::diagnostics::send_ipi(lapic, first, VECTOR)
+        .map_err(|_| "tlb-icr-timeout")?;
     if !wait_received(1, received_before + 1) {
         return Err("tlb-duplicate-not-received");
     }
@@ -228,7 +246,8 @@ pub fn run(report: &prima_x86_64_kernel::topology::Report, aps: u32) -> Result<T
     remap(frame)?;
     GEN[1].store(ticket, Ordering::Release);
     let invalidations_before = INVALIDATIONS[1].load(Ordering::SeqCst);
-    prima_x86_64_kernel::diagnostics::send_ipi(lapic, first, VECTOR).map_err(|_| "tlb-icr-timeout")?;
+    prima_x86_64_kernel::diagnostics::send_ipi(lapic, first, VECTOR)
+        .map_err(|_| "tlb-icr-timeout")?;
     if wait_ack(1, ticket) {
         return Err("tlb-timeout-negative");
     }
@@ -247,7 +266,10 @@ pub fn run(report: &prima_x86_64_kernel::topology::Report, aps: u32) -> Result<T
     })
 }
 
-fn apic_for(report: &prima_x86_64_kernel::topology::Report, index: u32) -> Result<u32, &'static str> {
+fn apic_for(
+    report: &prima_x86_64_kernel::topology::Report,
+    index: u32,
+) -> Result<u32, &'static str> {
     let mut current = 0u32;
     for order in 0..report.topology.count() {
         let apic = report.topology.apic_id(order).ok_or("tlb-topology")?;

@@ -243,7 +243,8 @@ pub fn init_idt() -> Result<(), ()> {
         for vector in [0, 6, 12, 13, 16, 17, 19] {
             idt.set_handler_addr(
                 vector,
-                prima_x86_64_ostd::entry::cpu_exception_entry_addr(vector).expect("registered CPU vector"),
+                prima_x86_64_ostd::entry::cpu_exception_entry_addr(vector)
+                    .expect("registered CPU vector"),
             );
         }
         for line in 1..16u8 {

@@ -722,7 +722,8 @@ pub(crate) fn trace_bytes_dump(page: u64, slot: u8) {
 pub(crate) fn stage5_task_capacity_dump() {
     serial::write_bytes(b"TASKCAP|id=17;dead=");
     write_u32(u32::from(
-        prima_x86_64_kernel::bootstrap::task_status(17) == Some(prima_x86_64_kernel::bootstrap::TaskStatus::Dead),
+        prima_x86_64_kernel::bootstrap::task_status(17)
+            == Some(prima_x86_64_kernel::bootstrap::TaskStatus::Dead),
     ));
     serial::write_bytes(b";root_cleared=");
     write_u32(u32::from(prima_x86_64_kernel::sched::root(17).is_none()));
@@ -774,7 +775,8 @@ pub(crate) fn user_fault_dump() {
     write_hex_u64(record.err);
     serial::write_bytes(b";faulted=");
     write_u32(u32::from(
-        prima_x86_64_kernel::bootstrap::task_status(record.task) == Some(prima_x86_64_kernel::bootstrap::TaskStatus::Faulted),
+        prima_x86_64_kernel::bootstrap::task_status(record.task)
+            == Some(prima_x86_64_kernel::bootstrap::TaskStatus::Faulted),
     ));
     serial::write_bytes(b"\r\n");
 }
@@ -1058,10 +1060,13 @@ pub(crate) fn timer_ready(witness: &prima_x86_64_kernel::syscall::TimerWitness) 
     serial::write_bytes(b";sets_ok=");
     write_u32((witness.t1 != 0 && witness.t2 != 0 && witness.t3 != 0) as u32);
     serial::write_bytes(b";cancel_ok=");
-    write_u32((witness.cancel == prima_x86_64_kernel::syscall::TIMER_CANCEL_OUTCOME_CANCELLED) as u32);
+    write_u32(
+        (witness.cancel == prima_x86_64_kernel::syscall::TIMER_CANCEL_OUTCOME_CANCELLED) as u32,
+    );
     serial::write_bytes(b";already_cancelled_ok=");
     write_u32(
-        (witness.cancel_again == prima_x86_64_kernel::syscall::TIMER_CANCEL_OUTCOME_ALREADY_CANCELLED) as u32,
+        (witness.cancel_again
+            == prima_x86_64_kernel::syscall::TIMER_CANCEL_OUTCOME_ALREADY_CANCELLED) as u32,
     );
     serial::write_bytes(b";evidence_ok=");
     write_u32(witness.evidence_ok() as u32);
@@ -1198,7 +1203,11 @@ pub(crate) fn vspace_ready(witness: &prima_x86_64_kernel::vspace::Witness) {
     serial::write_bytes(b";wp_err=");
     write_hex_u64(witness.wp_err);
     serial::write_bytes(b";class=");
-    serial::write_bytes(prima_x86_64_kernel::fault::classify(witness.wp_err).as_str().as_bytes());
+    serial::write_bytes(
+        prima_x86_64_kernel::fault::classify(witness.wp_err)
+            .as_str()
+            .as_bytes(),
+    );
     serial::write_bytes(b"\r\n");
 }
 
@@ -1500,7 +1509,9 @@ pub(crate) fn memseg_ready(witness: &prima_x86_64_kernel::syscall::MemsegWitness
 /// 断言的是"这些区域不再是裸归属标签"：每个区域都有真实 `SegmentObject`（`segments`）、
 /// 一条内核持有的可授权根 Capability（`roots`）、`TaskVspaceTable` 中的逻辑映射（`vspace`），
 /// 且逐帧归属标签与 Segment id **恒等**（`unified`，即 `100+id` 命名空间已消除）。
-pub(crate) fn platform_segments_ready(record: &prima_x86_64_kernel::bootstrap::PlatformSegmentsRecord) {
+pub(crate) fn platform_segments_ready(
+    record: &prima_x86_64_kernel::bootstrap::PlatformSegmentsRecord,
+) {
     write_prefix("platform_segments_ready", "ok");
     serial::write_bytes(b"|data=segments=");
     write_u32(record.segments);

@@ -248,20 +248,20 @@ impl State {
     }
 
     fn free_task_storage(&mut self, mut task: Task) {
-        for index in 0..task.frame_count {
-            frames::free(task.frames[index]);
+        for &frame in task.frames.iter().take(task.frame_count) {
+            frames::free(frame);
         }
         task.frame_count = 0;
-        for index in 0..task.table_count {
-            frames::free(task.tables[index]);
+        for &table in task.tables.iter().take(task.table_count) {
+            frames::free(table);
         }
         task.table_count = 0;
         if task.l1_phys != 0 {
             frames::free(task.l1_phys);
             task.l1_phys = 0;
         }
-        for index in 0..task.map_count {
-            let seg = task.map_seg[index] as usize;
+        for &seg in task.map_seg.iter().take(task.map_count) {
+            let seg = seg as usize;
             if (1..=MAX_SEGS).contains(&seg) && self.segs[seg].mapped_refs > 0 {
                 self.segs[seg].mapped_refs -= 1;
             }
@@ -313,8 +313,7 @@ impl State {
         task.l1_phys = root;
         task.role = role;
 
-        for seg_index in 0..image.segment_count {
-            let segment = image.segments[seg_index];
+        for &segment in image.segments.iter().take(image.segment_count) {
             let vaddr = segment.vaddr;
             let start = vaddr & !(paging::PAGE - 1);
             let end = (vaddr + segment.memsz + paging::PAGE - 1) & !(paging::PAGE - 1);
@@ -561,8 +560,8 @@ impl State {
             Ok(handle) => Ok(handle),
             Err(error) => {
                 let mut seg = self.segs[id as usize];
-                for index in 0..seg.pages as usize {
-                    frames::free(seg.frames[index]);
+                for &frame in seg.frames.iter().take(seg.pages as usize) {
+                    frames::free(frame);
                 }
                 seg.alive = false;
                 self.segs[id as usize] = seg;
@@ -746,8 +745,8 @@ impl State {
         if seg.mapped_refs != 0 {
             return Err(EACCES);
         }
-        for index in 0..seg.pages as usize {
-            frames::free(seg.frames[index]);
+        for &frame in seg.frames.iter().take(seg.pages as usize) {
+            frames::free(frame);
         }
         seg.alive = false;
         seg.frames = [0; MAX_SEG_PAGES];

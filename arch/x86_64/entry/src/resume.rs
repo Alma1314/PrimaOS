@@ -53,7 +53,8 @@ extern "C" fn after_resume() -> ! {
     let rflags = prima_x86_64_ostd::entry::seen_rflags();
     let (_, top) = stack_bounds();
 
-    let resumed = r12 == prima_x86_64_kernel::exc::RESUME_SENTINEL_A && r13 == prima_x86_64_kernel::exc::RESUME_SENTINEL_B;
+    let resumed = r12 == prima_x86_64_kernel::exc::RESUME_SENTINEL_A
+        && r13 == prima_x86_64_kernel::exc::RESUME_SENTINEL_B;
     let rsp_ok = rsp == top;
     // 恢复帧把 ZF(bit 6) 置位；若 RFLAGS 未被 iretq 恢复则该位不会出现。
     let flags_ok = rflags & (1 << 6) != 0;
@@ -137,7 +138,8 @@ pub extern "C" fn user_trap_exit() -> ! {
 /// 用户 COW 的 error code 在故障时已单独保存（后续驱动 #PF 可覆盖硬件槽）；据此构造
 /// [`prima_x86_64_kernel::user::UserWitness`]、发出 `user_cow_ready`，随后继续切片 D 的帧恢复见证。
 fn user_trap_exit_default() -> ! {
-    let err = prima_x86_64_kernel::cow::user_cow_err().unwrap_or_else(prima_x86_64_kernel::idt::last_fault_err);
+    let err = prima_x86_64_kernel::cow::user_cow_err()
+        .unwrap_or_else(prima_x86_64_kernel::idt::last_fault_err);
     let witness = prima_x86_64_kernel::user::witness(err);
     protocol::user_cow_ready(&witness);
     let syscall = prima_x86_64_kernel::syscall::witness();
@@ -213,7 +215,8 @@ pub fn run_and_exit() -> ! {
     frame.r12 = prima_x86_64_kernel::exc::RESUME_SENTINEL_A;
     frame.r13 = prima_x86_64_kernel::exc::RESUME_SENTINEL_B;
 
-    if prima_x86_64_kernel::exc::validate_for_kernel_resume(&frame, frame.rip, bottom, top).is_err() {
+    if prima_x86_64_kernel::exc::validate_for_kernel_resume(&frame, frame.rip, bottom, top).is_err()
+    {
         protocol::panic_event();
         serial::flush();
         qemu::exit(qemu::PANIC)

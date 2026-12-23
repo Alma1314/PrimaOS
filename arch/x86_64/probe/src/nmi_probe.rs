@@ -135,7 +135,8 @@ pub fn run(phys_offset: u64) -> Result<NmiWitness, NmiError> {
     prima_x86_64_ostd::entry::reset_nmi_count();
     send_self_nmi(lapic);
     wait_count(1)?;
-    let kernel_swapped_ok = prima_x86_64_ostd::entry::nmi_count() == 1 && gs_state() == (0, USER_GS);
+    let kernel_swapped_ok =
+        prima_x86_64_ostd::entry::nmi_count() == 1 && gs_state() == (0, USER_GS);
 
     // T2：用户态（GS=user、KERNEL_GS=0），不 swapgs 直接注入。
     set_gs(USER_GS, 0);
