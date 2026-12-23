@@ -1,5 +1,5 @@
 [package]
-name = "kernel"
+name = "prima-x86_64-kernel"
 version = "0.1.0"
 edition = "2024"
 publish = false
@@ -18,7 +18,7 @@ topology = []
 # GC：每 CPU GS 区与经 `%gs` 的 CPU 索引。
 percpu-gs = []
 # 每 CPU 入口现场（CPL0/CPL3 `int 0x80`/#PF、快路径与恢复跳板）。
-percpu-entry = ["percpu-gs", "prima-ostd/percpu-entry"]
+percpu-entry = ["percpu-gs", "prima-x86_64-ostd/percpu-entry"]
 # 每 CPU 可运行队列、创建时放置与唯一运行者。
 percpu-sched = ["percpu-entry"]
 # 运行期跨 CPU TLB shootdown、失效确认与停核屏障。
@@ -45,13 +45,13 @@ timestamp-probe = []
 service-supervisor = []
 
 [lib]
-name = "kernel"
+name = "prima_x86_64_kernel"
 path = "src/lib.rs"
 
 [dependencies]
 bootloader_api = "=0.11.17"
 prima-abi = { path = "../../../prima-abi" }
-prima-ostd = { path = "../ostd" }
+prima-x86_64-ostd = { path = "../ostd" }
 prima-kernel-core = { path = "../../../kernel" }
 prima-hal = { path = "../../../hal" }
 prima-x86_64-abi = { path = "../abi" }

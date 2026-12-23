@@ -28,8 +28,8 @@ V2 原始超时的根因未单独证明（见限制）。本报告收口 STAB-2 
   含 STAB-1/STAB-3/STAB-4 各片。
 - 上位：[USABLE-0 路线](../plans/2026-12-01-usable-system-roadmap.md)（STAB-2）、
   [S7-B.1 §5.1](../specs/2026-11-27-stage7-smp-state-partition.md#51-ap-用户态调度准入与初次放置)。
-- 原始失败登记：[P5-4-1 定向 IPI](2026-11-28-p5-4-1-directed-ipi.md)、
-  [P5-3b-6 程序级 fork/exec](2026-11-28-p5-3b6-program-fork-exec-post-wakeup.md)。
+- 原始失败登记：[P5-4-1 定向 IPI](../../../archive/reports/2026-11-28-p5-4-1-directed-ipi.md)、
+  [P5-3b-6 程序级 fork/exec](../../../archive/reports/2026-11-28-p5-3b6-program-fork-exec-post-wakeup.md)。
 
 ## 已定位缺陷与修复
 

@@ -2,7 +2,7 @@
 //! most one transaction. Parent VM mutation/thread creation/exec is blocked;
 //! ordinary COW writes may privatize pages and are preserved on cancellation.
 use crate::{bootstrap::MAX_VSPACE_ENTRIES, sched::MAX_TASKS, vspace};
-use prima_ostd::sync::StaticCell;
+use prima_x86_64_ostd::sync::StaticCell;
 
 #[derive(Clone, Copy)]
 struct Leaf {

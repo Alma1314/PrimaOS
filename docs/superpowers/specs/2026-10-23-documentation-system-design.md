@@ -9,7 +9,7 @@ updated: 2026-11-27
 
 # 文档系统设计与维护契约
 
-本规范约束文档组织、检索、元数据和维护，不改变 OS 语义、ABI 或阶段退出条件。初次验收见[报告](../reports/2026-10-23-documentation-restructure-report.md)，本次生命周期改造及删除清单见[2026-10-24 报告](../reports/2026-10-24-documentation-lifecycle-report.md)。本文原路径与 id 保留，2026-10-24 修订编写、检索与废弃规则。
+本规范约束文档组织、检索、元数据和维护，不改变 OS 语义、ABI 或阶段退出条件。初次验收见[报告](../../../archive/reports/2026-10-23-documentation-restructure-report.md)，本次生命周期改造及删除清单见[2026-10-24 报告](../../../archive/reports/2026-10-24-documentation-lifecycle-report.md)。本文原路径与 id 保留，2026-10-24 修订编写、检索与废弃规则。
 
 ## 1. 设计目标
 

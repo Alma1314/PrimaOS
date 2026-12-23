@@ -27,17 +27,17 @@ updated: 2026-12-01
 - 上游：`https://github.com/redox-os/redoxfs.git`，提交
   `c2d3d048a3dfb873c666f2e22fa0bf2c987b774f`；包 `0.9.1`、格式 `8`、4096 B 块。
   上游 MIT，未改 Cargo Git cache 或上游检出；补丁只施加于 ignored target 临时快照。
-- [独立 manifest](../../../tools/redoxfs-probe/Cargo.toml)固定 Git rev；
-  [Cargo.lock](../../../tools/redoxfs-probe/Cargo.lock) SHA-256
+- [独立 manifest](../../../archive/tools/redoxfs-probe/Cargo.toml)固定 Git rev；
+  [Cargo.lock](../../../archive/tools/redoxfs-probe/Cargo.lock) SHA-256
   `4efdecb549b3826cf854df21695d0aade16751a148afe19047aba6751854d0ef`。
   锁包含非当前目标的 Redox 条件依赖，不代表它们被链接到探针或 Prima 镜像。
-- [alloc 补丁](../../../tools/redoxfs-probe/no-std-alloc.patch) SHA-256
+- [alloc 补丁](../../../archive/tools/redoxfs-probe/no-std-alloc.patch) SHA-256
   `bf5b75ca6d1e83f4e033f7cf45f17f83b38e8f6ebd496a1804d14195866b3a38`。
 - 所有镜像是进程内 16 MiB RAM；没有调用真实磁盘，也不据 RAM 完成声明持久化。
 
 ## 实验与发现
 
-[migration.rs](../../../tools/redoxfs-probe/migration.rs)实现有边界检查的宿主 RAM Disk，
+[migration.rs](../../../archive/tools/redoxfs-probe/migration.rs)实现有边界检查的宿主 RAM Disk，
 调用上游文件系统接口；未建立可被误用为已授权服务的公共包装层。
 
 | 见证 | 实际检查 | 限制 |
@@ -51,7 +51,7 @@ updated: 2026-12-01
 `filesystem.rs` 两处 `Vec` 类型不可见，`record.rs` 缺少 `Vec`。
 补丁仅增加 `alloc::boxed::Box` 和两处 `alloc::vec::Vec` 导入。
 
-[check.py](../../../tools/redoxfs-probe/check.py)验证传入检出的 HEAD，使用 Git archive
+[check.py](../../../archive/tools/redoxfs-probe/check.py)验证传入检出的 HEAD，使用 Git archive
 提取固定提交到临时目录，检查并应用补丁；用复制的探针 manifest/lock 进行离线
 裸机编译和宿主测试，并核对除替换为本地补丁源码的 redoxfs 外，全部依赖身份未变。
 它不修改默认依赖、上游检出或 Cargo cache；临时源码退出时清理。
@@ -63,11 +63,11 @@ updated: 2026-12-01
 
 | 命令 | 本次结果 | 范围 |
 |---|---|---|
-| `cargo test --manifest-path tools/redoxfs-probe/Cargo.toml --features host --locked --offline` | PASS，4 passed，exit=0 | 未修改上游，host/std，无 FUSE |
-| `cargo check --manifest-path tools/redoxfs-probe/Cargo.toml -p redoxfs --lib --target x86_64-unknown-none --locked --offline` | FAIL，4 个 E0425，exit=101 | 原版 no_std；保留失败 |
-| `python3 tools/redoxfs-probe/check.py --upstream /tmp/prima-redoxfs-upstream` | PASS，exit=0；补丁核心裸机编译 + 4 项 host 通过，依赖身份比较一致 | 编译/host，不是裸机执行 |
-| `cargo fmt --manifest-path tools/redoxfs-probe/Cargo.toml --all` | PASS，exit=0 | 独立探针格式 |
-| `cargo clippy --manifest-path tools/redoxfs-probe/Cargo.toml --features host --tests --locked --offline -- -D warnings` | PASS，exit=0 | 原版 Git 依赖的探针检查 |
+| `cargo test --manifest-path archive/tools/redoxfs-probe/Cargo.toml --features host --locked --offline` | PASS，4 passed，exit=0 | 未修改上游，host/std，无 FUSE |
+| `cargo check --manifest-path archive/tools/redoxfs-probe/Cargo.toml -p redoxfs --lib --target x86_64-unknown-none --locked --offline` | FAIL，4 个 E0425，exit=101 | 原版 no_std；保留失败 |
+| `python3 archive/tools/redoxfs-probe/check.py --upstream /tmp/prima-redoxfs-upstream` | PASS，exit=0；补丁核心裸机编译 + 4 项 host 通过，依赖身份比较一致 | 编译/host，不是裸机执行 |
+| `cargo fmt --manifest-path archive/tools/redoxfs-probe/Cargo.toml --all` | PASS，exit=0 | 独立探针格式 |
+| `cargo clippy --manifest-path archive/tools/redoxfs-probe/Cargo.toml --features host --tests --locked --offline -- -D warnings` | PASS，exit=0 | 原版 Git 依赖的探针检查 |
 | `cargo test --workspace --locked --offline` | PASS，1258 passed、0 failed、1 ignored，exit=0 | 既有 host 回归；不包含独立探针 |
 | `CARGO_NET_OFFLINE=true cargo xtask lint` | PASS，exit=0；fmt、Clippy、裸机内核、51 文件零 unsafe、S6-X3 | 既有静态/构建检查；独立实验另检 |
 | `python3 scripts/docs.py self-test` / `build` / `check` / `check --base ce5cee2001ad045c88a93eec3ac397c89227324b`（分别运行） | PASS，各 exit=0，461 文档；`git diff --check` 与探针 fmt check 通过 | 文档与变更守卫 |

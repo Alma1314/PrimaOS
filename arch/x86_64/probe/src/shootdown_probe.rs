@@ -1,5 +1,5 @@
 //! BSP verdict over the privileged shootdown fixture.
-pub use kernel::shootdown::{Witness, note_aps, run};
+pub use prima_x86_64_kernel::shootdown::{Witness, note_aps, run};
 
 pub fn evidence_ok(w: &Witness) -> bool {
     w.stale_pre == w.rounds

@@ -10,7 +10,7 @@
 >
 > Deprecated assumptions: “证明完整 COW fork”、无条件“无需新增内核机制”、副本复用原物理帧、测试手工同步双状态。
 
-[原设计](../specs/2026-08-14-cow-refinement-design.md) · [历史全文与恢复版本](../reports/2026-12-21-documentation-body-review.md) · [阶段跟踪](../../../Prima%20OS%20实现阶段.md)
+[原设计](../specs/2026-08-14-cow-refinement-design.md) · [历史全文与恢复版本](../reports/2026-12-21-documentation-body-review.md) · [阶段跟踪](../../authority/implementation-stages.md)
 
 ## 历史实施顺序与边界
 

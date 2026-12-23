@@ -9,7 +9,7 @@ updated: 2026-11-27
 
 # BLK-001 Lean 4 形式化模型工件 Implementation Plan
 
-本页保留初建 Lean 工件的目标、依赖、选择与局限；不是当前证明清单或安装指南。原 803 行草稿可由 `git show 5ebf2791fcf01f21cf6e396227483e74ef1b2dd9:docs/superpowers/plans/2026-08-18-blk001-lean-formal-model.md` 恢复；哈希见[整理记录](../reports/2026-11-27-documentation-consolidation.md)。上位来源是 [BLK-001 设计](../specs/2026-08-18-blk001-lean-formal-model-design.md)，模型字段、现行固定工具链、构建与不覆盖项统一由 [Lean 映照契约](../../../lean/README.md)维护。
+本页保留初建 Lean 工件的目标、依赖、选择与局限；不是当前证明清单或安装指南。原 803 行草稿可由 `git show 5ebf2791fcf01f21cf6e396227483e74ef1b2dd9:docs/superpowers/plans/2026-08-18-blk001-lean-formal-model.md` 恢复；哈希见[整理记录](../../../archive/reports/2026-11-27-documentation-consolidation.md)。上位来源是 [BLK-001 设计](../specs/2026-08-18-blk001-lean-formal-model-design.md)，模型字段、现行固定工具链、构建与不覆盖项统一由 [Lean 映照契约](../../../lean/README.md)维护。
 
 ## Global Constraints
 
@@ -56,4 +56,4 @@ updated: 2026-11-27
 
 ## Follow-up（后续切片，不属本计划）
 
-原计划列出的 tlb_refine、memseg_refine、cow_refine 及可选自动差分是后续任务；不能把当时“未覆盖”读作永久缺失。2026-11-25 已有 [TLB](../reports/2026-11-25-lean-tlb-refine.md)、[Memseg](../reports/2026-11-25-lean-memseg-refine.md)、[Cow](../reports/2026-11-25-lean-cow-refine.md)最小模型报告；其范围按报告/映照解释，不变成完整内核细化。当前源码细化只覆盖单独登记的方法，仍有翻译器可信边界。
+原计划列出的 tlb_refine、memseg_refine、cow_refine 及可选自动差分是后续任务；不能把当时“未覆盖”读作永久缺失。2026-11-25 已有 [TLB](../../../archive/reports/2026-11-25-lean-tlb-refine.md)、[Memseg](../../../archive/reports/2026-11-25-lean-memseg-refine.md)、[Cow](../../../archive/reports/2026-11-25-lean-cow-refine.md)最小模型报告；其范围按报告/映照解释，不变成完整内核细化。当前源码细化只覆盖单独登记的方法，仍有翻译器可信边界。

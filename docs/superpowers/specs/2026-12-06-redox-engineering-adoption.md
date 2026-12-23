@@ -54,7 +54,7 @@ Linux/Windows 路线。
 | 请求与事件同构 | 客户端操作转为服务请求，服务以 event 接口等待多来源 | 收敛请求完成、背压、等待唤醒、关闭与取消规则（见§1）；不预建通用异步框架 |
 | 真实软件驱动兼容 | 以 GCC、Go、X11/COSMIC 等真实程序推进，relibc 同时构建到 Linux 测试 | 参考 LIN-N0 以真实应用固定输入、按缺口推进；保留参考差分门与 profile 冻结，不把真实程序跑通等同于完整兼容 |
 | 测量驱动性能 | Redox Rings 针对 NVMe/RedoxFS 瓶颈；EEVDF、优先级、inode 缓存与 NUMA 均先测后改 | 数据面优化以测量为前提，先补多请求、配额、epoch 与恢复契约；不先引入 ring 复杂度 |
-| 语言与评审纪律 | Rust 写内核、驱动与 libc；relibc 将 unsafe 限制在叶子函数，内部错误再映射 errno | 维持内核零 unsafe；把“unsafe 只留叶子、边界有文档与测试”推广到 prima-ostd 特权封装与 C 适配层评审 |
+| 语言与评审纪律 | Rust 写内核、驱动与 libc；relibc 将 unsafe 限制在叶子函数，内部错误再映射 errno | 维持内核零 unsafe；把“unsafe 只留叶子、边界有文档与测试”推广到 prima-x86_64-ostd 特权封装与 C 适配层评审 |
 
 ## 复用顺序与边界
 
@@ -71,7 +71,7 @@ Linux/Windows 路线。
 | EEVDF、优先级、work stealing 与 NUMA | 公平调度、进程优先级、每 CPU 队列窃取、本地节点分配 | 调度器成熟后借鉴；保留现有 per-CPU 队列与 owner 规则，NUMA 属更晚阶段，不改变当前 SMP 退出条件 |
 | 图形栈的 Linux DRM 路线 | 图形驱动/守护进程向 Linux DRM UAPI 收敛，GTK 使用 Orbital 后端并兼容 X11 | 供 COSMIC 共享桌面提案参考“复用 DRM/Wayland 生态接口”；不整体移植 Orbital 或 GTK，不宣称桌面已接入 |
 | pkgar 与包管理思路 | 包完整性、增量安装与无 root 安装 | 未来包管理参考；不替换 xtask/initgen，不新增包管理范围 |
-| relibc 安全哲学 | 文档化 unsafe 叶子化目标与内部 Rust 式错误处理 | 作为 prima-ostd 与 C 适配层评审参考；不改变 musl 主线，不新增 libc |
+| relibc 安全哲学 | 文档化 unsafe 叶子化目标与内部 Rust 式错误处理 | 作为 prima-x86_64-ostd 与 C 适配层评审参考；不改变 musl 主线，不新增 libc |
 
 ## 架构借鉴的目标与边界
 
@@ -177,7 +177,7 @@ Redox 的 [scheme 架构](https://github.com/redox-os/book/blob/master/src/schem
 | 随性能/桌面扩展 | 数据面 ring/注册缓冲、调度公平性与 NUMA、DRM/Wayland 接口复用、包完整性思路 | 先有测量数据及多请求/配额/恢复契约；桌面按 COSMIC 提案独立冻结；包管理另行立项，不并入阶段 7 |
 
 上述顺序是工程建议，不是新的阶段表。任何实现仍需独立明确权限、失败、兼容影响和
-证据范围，并按现有路线更新相关规范及[阶段跟踪](../../../Prima%20OS%20实现阶段.md)。
+证据范围，并按现有路线更新相关规范及[阶段跟踪](../../authority/implementation-stages.md)。
 本次仅归档建议，没有新增这些机制的运行证据，也没有比较两项目的性能或整体安全性。
 
 ## 取用实现的限制
@@ -201,4 +201,4 @@ Redox 的 [scheme 架构](https://github.com/redox-os/book/blob/master/src/schem
 - [Redox 2026-10 进展（DRM 事件、无 root 包安装、NUMA 报告）](https://www.redox-os.org/news/this-month-261031)
 
 真实盘实施按[执行计划](../plans/2026-12-05-redoxfs-full-replacement.md#真实盘闭环执行顺序)（[旧计划已合并](../../lifecycle.json)）；证据与剩余范围
-归实施报告，当前进度只由[阶段跟踪](../../../Prima%20OS%20实现阶段.md)维护。
+归实施报告，当前进度只由[阶段跟踪](../../authority/implementation-stages.md)维护。

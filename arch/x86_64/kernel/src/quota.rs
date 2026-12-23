@@ -17,7 +17,7 @@
 //! APIC 定时器/AP 抢占由 7-B 的每 CPU 调度接入同一账本接口。
 
 use core::sync::atomic::{AtomicU64, Ordering};
-use prima_ostd::sync::StaticCell;
+use prima_x86_64_ostd::sync::StaticCell;
 
 pub use prima_kernel_core::quota::*;
 

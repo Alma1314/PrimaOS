@@ -3,7 +3,7 @@
 > 状态：实现；属于支撑性重构，不构成 S4-D2 验收或稳定 ABI
 >
 > 前置：[SPEC-090 服务管理器](2026-10-11-stage4-service-manager-design.md)、
-> [SPEC-081 Namespace arena](../reports/2026-09-25-stage3-namespace-report.md)、
+> [SPEC-081 Namespace arena](../../../archive/reports/2026-09-25-stage3-namespace-report.md)、
 > [SPEC-074 审计存储重构](2026-09-24-stage2-audit-storage-refactor-design.md)
 
 ## 1. 本片要回答的问题

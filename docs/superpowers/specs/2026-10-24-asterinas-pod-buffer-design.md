@@ -13,17 +13,17 @@ updated: 2026-10-24
 
 用户授权继续参考 Asterinas 并直接修改 master。本契约在
 [前轮契约](2026-10-24-asterinas-reuse-design.md)之后收紧字节转换和内核自有缓冲，
-上位语义仍为[原语规范](../../../COSIR%20原语规范.md)§12.10、
-[白皮书](../../../Prima%20OS.md)的机制/personality 边界及[阶段跟踪](../../../Prima%20OS%20实现阶段.md)。
+上位语义仍为[原语规范](../../authority/cosir-primitives.md)§12.10、
+[白皮书](../../authority/prima-os.md)的机制/personality 边界及[阶段跟踪](../../authority/implementation-stages.md)。
 没有新增 syscall、Linux 策略、依赖、动态分配或阶段签署。
 
 读取前序 [AF 设计](2026-09-25-framekernel-mm-pod-design.md)、
-[AF 报告](../reports/2026-09-25-framekernel-mm-pod-report.md)、
+[AF 报告](../../../archive/reports/2026-09-25-framekernel-mm-pod-report.md)、
 [AG 设计](2026-09-25-framekernel-global-state-design.md)、
 [AH 设计](2026-09-25-framekernel-entry-inversion-design.md)、
-[AH 报告](../reports/2026-09-25-framekernel-entry-inversion-report.md)以及
+[AH 报告](../../../archive/reports/2026-09-25-framekernel-entry-inversion-report.md)以及
 [恢复设计](2026-09-24-stage2-exc-resume-design.md)、
-[恢复报告](../reports/2026-09-24-stage2-exc-resume-report.md)。
+[恢复报告](../../../archive/reports/2026-09-24-stage2-exc-resume-report.md)。
 这些历史文件记录的无约束 bytes_of 与静态可变切片，在下述精确范围得到后继修订；
 历史指针步长失败、KernelActor/静态缓冲授权偏差和未实际 iretq 恢复的限制保留。
 
@@ -83,5 +83,5 @@ xtask 缺字段、0、2 均拒绝；事件顺序和其余门限不放宽。
 
 host 覆盖错长/非对齐 POD、整数位模式/空数组、显式编码/布局、编译失败类型与借用生命周期，
 以及缓冲的全偏移边界、成功局部清零和失败不变。QEMU 验证实际 TSS 与恢复链接线。
-命令、失败及范围见[验证报告](../reports/2026-10-24-asterinas-pod-buffer-report.md)。
+命令、失败及范围见[验证报告](../../../archive/reports/2026-10-24-asterinas-pod-buffer-report.md)。
 没有 Lean refinement、新 profile 或 TCB 缩小主张。更改布局、Pod 实现、原始指针接口或锁顺序必须重审。

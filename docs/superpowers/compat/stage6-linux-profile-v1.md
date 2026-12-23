@@ -22,9 +22,9 @@ updated: 2026-12-18
 
 ## 状态与边界
 
-本台账对应`libos/linux/src/linux.rs`与`libos/linux/src/main.rs`的用户态实现。[统一报告](../reports/2026-11-02-stage6-process-and-differential.md)记录同一ELF在pinned Linux与Prima的11项双轮差分通过；最终普通完整回归通过，按本页有界范围冻结。
+本台账对应`libos/linux/src/linux.rs`与`libos/linux/src/main.rs`的用户态实现。[统一报告](../../../archive/reports/2026-11-02-stage6-process-and-differential.md)记录同一ELF在pinned Linux与Prima的11项双轮差分通过；最终普通完整回归通过，按本页有界范围冻结。
 它不替代[阶段5 profile v2](../specs/2026-10-25-stage5-profile-v2.md)，不宣称完整Linux或POSIX兼容，
-v1冻结范围以上表边界与命名差分观察为准。当前阶段与退出条件只查[阶段跟踪](../../../Prima%20OS%20实现阶段.md)。
+v1冻结范围以上表边界与命名差分观察为准。当前阶段与退出条件只查[阶段跟踪](../../authority/implementation-stages.md)。
 上游为[D12白名单](stage6-static-whitelist.md)、[停车/装载协议](../specs/2026-11-01-stage6-managed-launch.md)
 、[受管进程契约](../specs/2026-11-02-stage6-gate-process.md)和[阶段6–7计划](../plans/2026-10-27-stage6-7-refinement.md)。
 
@@ -34,7 +34,7 @@ v1冻结范围以上表边界与命名差分观察为准。当前阶段与退出
 
 ## 单次启动的资源边界
 
-[RV-1复核](../reports/2026-11-06-stage6-implementation-review.md)及[首轮整改](../reports/2026-11-06-stage6-review-remediation.md)
+[RV-1复核](../../../archive/reports/2026-11-06-stage6-implementation-review.md)及[首轮整改](../../../archive/reports/2026-11-06-stage6-review-remediation.md)
 记录旧实现每交付占一项1280槽通用能力历史，单次启动至多1279次、实际更低。
 [审计承载后继](../specs/2026-11-06-gate-request-audit-history.md)将完整不可变请求根记录存入原交付审计，
 因此当前生产交付不再消耗通用历史槽，原1279次累计上限已解除；历史仍永久保留，不在完成时清空。
@@ -44,7 +44,7 @@ v1冻结范围以上表边界与命名差分观察为准。当前阶段与退出
 将新工作单域限制为14336、用户合计15360，必要结算/调度仍可使用内核保留；真正全局不足仍fail-stop；
 实际可运行次数取决于事件成本，不能改写为固定的新调用数上限。
 命名差分每案例独立启动，仍不提供无限运行、审计回收或耗尽后继续服务保证；
-同一有界profile不因存储细化新增Linux号或变体。验证范围见[后继报告](../reports/2026-11-06-gate-request-audit-history.md)。
+同一有界profile不因存储细化新增Linux号或变体。验证范围见[后继报告](../../../archive/reports/2026-11-06-gate-request-audit-history.md)。
 
 ## 有界变体与状态裁定
 
@@ -110,9 +110,9 @@ PRIMA_LINUX_ELF=/usr/bin/busybox CARGO_NET_OFFLINE=true cargo run -p xtask --fea
 再复制同一P1/P2裸syscall ELF到guest；另有静态glibc pthread、fork/exec/wait及M3逐调用矩阵，共11项；顺序、退出0、stdout/stderr逐字节，以及通过89读回的原始内核审计与服务失败记录/计数由宿主校验。Prima每案例独立启动、每案例双轮；不放宽每次30秒门限。
 参考侧仅指定32KiB栈软硬限制和C locale，不使用宿主运行结果替代pinned guest。
 
-P1/P2的[构建入口](../reports/2026-11-01-stage6-context-signals-threads.md)保留；同一P1/P2、静态pthread、fork/exec/wait与M3已双轮实际通过。失败、修复和原始制品哈希见[统一报告](../reports/2026-11-02-stage6-process-and-differential.md)；最终整体回归已通过。
+P1/P2的[构建入口](../../../archive/reports/2026-11-01-stage6-context-signals-threads.md)保留；同一P1/P2、静态pthread、fork/exec/wait与M3已双轮实际通过。失败、修复和原始制品哈希见[统一报告](../../../archive/reports/2026-11-02-stage6-process-and-differential.md)；最终整体回归已通过。
 M3按明确命名谓词比较变化的pid/地址、选定结构字段、目录成员及路径存在性；稳定返回值/errno逐值输出，不声称全字段/全参数空间等价。
-阶段勾选须以整体复核及[阶段跟踪](../../../Prima%20OS%20实现阶段.md)为准。
+阶段勾选须以整体复核及[阶段跟踪](../../authority/implementation-stages.md)为准。
 
 语义参考为上游维护者的[arch_prctl](https://man7.org/linux/man-pages/man2/arch_prctl.2.html)、
 [brk（含裸syscall返回约定）](https://man7.org/linux/man-pages/man2/brk.2.html)、

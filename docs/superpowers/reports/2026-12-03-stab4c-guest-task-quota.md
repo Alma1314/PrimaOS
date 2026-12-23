@@ -66,4 +66,4 @@ Task 域，用真实 `thread_create` 打满该域。
 
 不勾选 7-C 或任何阶段退出条件；不改变 profile、默认事件与默认 `-smp 1`。
 后继：fork 族级 Task 配额、共享 `cap_space` 压力、页帧/队列/审计维度。
-当前结论以[阶段跟踪](../../../Prima%20OS%20实现阶段.md)为准。
+当前结论以[阶段跟踪](../../authority/implementation-stages.md)为准。

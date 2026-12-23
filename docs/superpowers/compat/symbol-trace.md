@@ -4,7 +4,7 @@
 > [替换报告](../reports/2026-12-06-redoxfs-default-replacement.md)列明实际回归、范围和失败。此变更不扩张本表
 > 的 API/符号/profile 支持状态，也不提供跨重启或 fsync 持久化承诺。
 
-> 阅读范围：§1–4 是最初 echo/musl 链接闭包及当时状态；§5 是 M20 后继调用路径汇总。早期 planned/UNTEST 不自动覆盖后继报告的验收，也不由本文整理升级为完整兼容。[M21](../reports/2026-10-23-stage5-m21-exit-review.md)保留评审时的缺口；冻结范围见[兼容台账](compat-state.md)和[SPEC-152](../reports/2026-10-27-stage5-exit-signoff.md)。
+> 阅读范围：§1–4 是最初 echo/musl 链接闭包及当时状态；§5 是 M20 后继调用路径汇总。早期 planned/UNTEST 不自动覆盖后继报告的验收，也不由本文整理升级为完整兼容。[M21](../../../archive/reports/2026-10-23-stage5-m21-exit-review.md)保留评审时的缺口；冻结范围见[兼容台账](compat-state.md)和[SPEC-152](../../../archive/reports/2026-10-27-stage5-exit-signoff.md)。
 
 **日期**：2026-10-18。**快照**：[musl-snapshot.lock.toml](musl-snapshot.lock.toml)
 （commit `0784374d561435f7c787a555aeab8ede699ed298`）。**目标程序**：sbase `echo`
@@ -118,12 +118,12 @@ Linux 号只存在于 musl/适配层；内核仍只认 Prima `SYS_*`。未列出
 | W9 sigaction | `sigaction`/`kill`（Linux 参考） | 13/62 | `SYS_SIGACTION(57)`、`SYS_SIGRETURN(58)` | M18b 报告 |
 
 上表记录 M17 原始路径；`syscall(57)` 包装损坏及原生 51 绕行的发现保留在 M17b-3/4。
-当前 COW/TLB 和 musl 子退出整改见[fork 后继报告](../reports/2026-10-24-fork-continuation-report.md)，
+当前 COW/TLB 和 musl 子退出整改见[fork 后继报告](../../../archive/reports/2026-10-24-fork-continuation-report.md)，
 实际验收范围以该报告为准，不能把原始绕行证据作为 libc fork 支持。
 
 ## 6. 2026-10-24 musl 边界与 fd/stdio 后继
 
-本节补强前述历史表，不把未实现 syscall 或原生机制探针当成 libc 符号支持。工作契约和实际运行范围见[设计](../specs/2026-10-24-musl-port-boundary-design.md)、[报告](../reports/2026-10-24-musl-port-boundary-report.md)。
+本节补强前述历史表，不把未实现 syscall 或原生机制探针当成 libc 符号支持。工作契约和实际运行范围见[设计](../specs/2026-10-24-musl-port-boundary-design.md)、[报告](../../../archive/reports/2026-10-24-musl-port-boundary-report.md)。
 
 | 符号/路径 | musl 实现或本地替换 | Linux 号 | Prima 后端 | 验证 |
 |---|---|---|---|---|
@@ -142,7 +142,7 @@ Linux 号只存在于 musl/适配层；内核仍只认 Prima `SYS_*`。未列出
 
 | 调用路径 | Linux 号 | Prima 边界 | 验证入口与限制 |
 |---|---:|---|---|
-| musl `fork()` / `syscall()` / 原始 C `__syscall0` | 57 | SYS_FORK 51 → COW提交/同步TLB → 子返回0/父返回id | W6三路径；[报告](../reports/2026-10-24-fork-continuation-report.md)列实际结果 |
+| musl `fork()` / `syscall()` / 原始 C `__syscall0` | 57 | SYS_FORK 51 → COW提交/同步TLB → 子返回0/父返回id | W6三路径；[报告](../../../archive/reports/2026-10-24-fork-continuation-report.md)列实际结果 |
 | musl `waitpid` / `syscall(wait4)` | 61 | SYS_WAIT4 53 → 四字节int / 跨页+COW写回 | 只支持pid>0或-1、options=0/WNOHANG；无rusage/完整故障恢复 |
 | fork子 musl `_exit` / exit_group | 231/60 | 私有child标记 → SYS_PROCESS_EXIT 54 | 不发送继承fd的CLOSE；共享cap/close隔离仍未解决 |
 | W7/W7b/W8 的 fork | 57 | musl fork → 同一内核路径 | 撤去内联51；exec镜像及默认信号仅按原探针范围解释 |
@@ -152,7 +152,7 @@ Linux 号只存在于 musl/适配层；内核仍只认 Prima `SYS_*`。未列出
 
 ## 8. 2026-10-25 工作增量调用链
 
-[契约](../specs/2026-10-25-stage5-gap-closure-design.md)与[实跑范围](../reports/2026-10-25-stage5-gap-closure-report.md)分别解释：
+[契约](../specs/2026-10-25-stage5-gap-closure-design.md)与[实跑范围](../../../archive/reports/2026-10-25-stage5-gap-closure-report.md)分别解释：
 
 | 符号/入口 | 输入边界 | 实际调用链 | 限制 |
 |---|---|---|---|
@@ -205,12 +205,12 @@ restore.lo仅58，49/66只由适配层发出。build.py与拒绝用例已同步�
 | UDP等待 → Process holder/逐Task快照/CANCEL/FINISH | N1；总消息及blocks-direct守恒，不是NIC/TCP/DNS |
 | Instant/sleep → 原生39/40/72 → PIT单CPU物理期限 | T1/W9/R2；100Hz，无wall-clock/SMP保证 |
 
-本轮归档的 clone.lo 仅使用原生 48，restore.lo 仅使用 58。线程出口经 C 清理后使用 49/66。#AC 仅有 host 路由，缺少机器见证。历史状态保留原范围。[评审工件](../specs/2026-10-26-stage5-release-decisions.md)记录决策输入，签署结论见 [SPEC-152](../reports/2026-10-27-stage5-exit-signoff.md)。
+本轮归档的 clone.lo 仅使用原生 48，restore.lo 仅使用 58。线程出口经 C 清理后使用 49/66。#AC 仅有 host 路由，缺少机器见证。历史状态保留原范围。[评审工件](../specs/2026-10-26-stage5-release-decisions.md)记录决策输入，签署结论见 [SPEC-152](../../../archive/reports/2026-10-27-stage5-exit-signoff.md)。
 
 ## POSIX std与文件I/O后继（2026-10-27）
 
-[初始std后端](../reports/2026-10-27-posix-std-backend-report.md)接通persona1/adapter1的R3，
-其69/70失败保留；[文件I/O与接收归账后继](../reports/2026-10-27-posix-std-file-io-report.md)
+[初始std后端](../../../archive/reports/2026-10-27-posix-std-backend-report.md)接通persona1/adapter1的R3，
+其69/70失败保留；[文件I/O与接收归账后继](../../../archive/reports/2026-10-27-posix-std-file-io-report.md)
 补强下表范围，最新完整命令状态以该报告为准。
 
 | 符号 | musl/ABI入口 | Prima后端 | 本次见证与边界 |
@@ -226,7 +226,7 @@ restore.lo仅58，49/66只由适配层发出。build.py与拒绝用例已同步�
 ## 共享批量数据路径后继（2026-11-10）
 
 [批量文件契约](../specs/2026-11-10-libos-data-path.md)与
-[验证报告](../reports/2026-11-10-libos-data-path.md)修订前述原生C/POSIX适配层的传输：
+[验证报告](../../../archive/reports/2026-11-10-libos-data-path.md)修订前述原生C/POSIX适配层的传输：
 普通文件read/write及pread/pwrite经过prima_bulk_transfer，以一页共享缓冲携带最多3808B数据，
 通过原生SEND/RECV_META提交/完成，Store完整快照预检后调用同一OpenFiles。
 单批可含8项；普通POSIX调用每次提交1项；没有新增syscall或改变errno/OFD契约。

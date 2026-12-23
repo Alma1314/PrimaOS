@@ -58,7 +58,7 @@ lifecycle: current
 | `cargo run -q -p xtask --features service-supervisor -- test-supervisor-death` | PASS：`PASS DG5SUPERVISORDEATH cases=13 runs=2 manager=8 supervisor=5 tasks=13` |
 | `cargo run -q -p xtask --features supervisor-restart -- test-supervisor-restart` | PASS：restart/budget 各两轮，`PASS DG5SUPERVISORRESTART restart=1 budget=1 runs=2 manager=8->10 supervisor=5 budget_manager=8 last=14 budget_supervisor=5` |
 | `cargo run -q -p xtask -- test-async` | PASS：`PASS P3ASYNC cases=13 runs=2`（默认镜像不含新 tag/分支） |
-| `cargo test -p kernel` / `cargo test -p kernel --features service-supervisor` | PASS：各 636 passed / 0 failed / 1 ignored |
+| `cargo test -p prima-x86_64-kernel` / `cargo test -p prima-x86_64-kernel --features service-supervisor` | PASS：各 636 passed / 0 failed / 1 ignored |
 | `cargo test -p prima-runtime -p prima-user -p prima-abi -p prima-initgen`（及 `prima-user --features service-supervisor`） | PASS（全部 0 failed；prima-user 45，prima-runtime 六个测试二进制度 84+4+11+6+9+5，prima-abi 9，prima-initgen 2） |
 | `cargo clippy -p prima-user --features service-supervisor --all-targets -- -D warnings`、`--features service-supervisor,service-group`、`--features store-restart`、`cargo clippy -p xtask --features service-supervisor --all-targets -- -D warnings` | PASS |
 | `cargo fmt --all -- --check`、`cargo run -q -p xtask -- lint` | PASS：fmt、clippy -D warnings、kernel bare-metal `deny(unsafe_code)`、57 文件零 `unsafe`、S6-X3 边界 |

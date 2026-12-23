@@ -27,7 +27,7 @@ DRV-3/4、DG-4 总门或阶段 7-F。全量机器回归的结果见本报告检�
 
 继续固定 crates.io **RedoxFS 0.9.1**、磁盘版本 8、4096 B 块及 Prima v1 名称/虚拟设备
 配置。正式发布包哈希和 MIT 通知见[前片来源](2026-12-05-redoxfs-stable-backend.md#基线版本与来源)
-及 `third-party/redoxfs/prima-provenance.toml`。本片没有换回旧 Git 实验快照。2026-12-06 再核对
+及 `vendor/redoxfs/prima-provenance.toml`。本片没有换回旧 Git 实验快照。2026-12-06 再核对
 [docs.rs latest 的发布列表](https://docs.rs/crate/redoxfs/latest)，最新稳定发布仍为 0.9.1（2026-07-01）。
 
 `prima-initgen::rootfs` 在宿主显式创建卷并植入原 rootfs；Linux 变体另含原来的三个
@@ -139,7 +139,7 @@ git show 819fe35b43178992322598eda403d2135cead59a:prima-runtime/tests/dg4_pvfs_b
 git show 819fe35b43178992322598eda403d2135cead59a:prima-runtime/tests/dg5_crash_window.rs
 ```
 
-旧独立 `tools/redoxfs-probe` 仅保留原固定 Git 快照实验；历史字节适配 trait 改为局部定义，
+旧独立 `archive/tools/redoxfs-probe` 仅保留原固定 Git 快照实验；历史字节适配 trait 改为局部定义，
 不再依赖已经删除的 runtime Storage。它不是默认镜像的版本或验收入口。
 
 ## 本次检查
@@ -164,4 +164,4 @@ git show 819fe35b43178992322598eda403d2135cead59a:prima-runtime/tests/dg5_crash_
 | 文档 self-test/build/check/check --base 与 `git diff --check` | PASS，598 文档；self-test、build、check、check --base 819fe35 与 diff --check |
 
 本报告不外推宿主 sync_all、RAM 写入或 QEMU 冻结用例到块设备持久化、安全审计、任意恶意
-磁盘、长期运行预算或完整 POSIX/Linux 兼容。当前阶段与退出勾选只由[阶段跟踪](../../../Prima%20OS%20实现阶段.md)维护。
+磁盘、长期运行预算或完整 POSIX/Linux 兼容。当前阶段与退出勾选只由[阶段跟踪](../../authority/implementation-stages.md)维护。

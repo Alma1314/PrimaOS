@@ -9,7 +9,7 @@ updated: 2026-12-21
 
 # 阶段 7 之后的综合路线图
 
-以 7c3960753a2f63d44a153762810073272e475198 的文档为基线，合并仍有后续工作的计划与设计提案。本文负责跨项目排序，原文负责技术细节和历史决策。[白皮书](../../../Prima%20OS.md)定义阶段，[阶段跟踪表](../../../Prima%20OS%20实现阶段.md)记录实际进度。以下编号与退出条件均待裁决，不表示已启动。允许提前验证单项风险。
+以 7c3960753a2f63d44a153762810073272e475198 的文档为基线，合并仍有后续工作的计划与设计提案。本文负责跨项目排序，原文负责技术细节和历史决策。[白皮书](../../authority/prima-os.md)定义阶段，[阶段跟踪表](../../authority/implementation-stages.md)记录实际进度。以下编号与退出条件均待裁决，不表示已启动。允许提前验证单项风险。
 
 ## 阶段 7.1 联合回归与交付基线
 
@@ -100,7 +100,7 @@ DEV-2、LIN-N3 在 PrimaOS 内运行固定编译器和链接器，构建并测�
 
 ### Windows 控制台与服务
 
-沿 [WIN-M0…10](2026-10-31-windows-libos-roadmap.md)、[计划审计](../reports/2026-11-27-windows-plan-audit.md)和[阻断裁决](../specs/2026-11-27-windows-blocker-decisions.md)执行。已有 [M3 部分结果](../reports/2026-11-27-windows-m3-loader-runtime.md)只作输入。
+沿 [WIN-M0…10](2026-10-31-windows-libos-roadmap.md)、[计划审计](../../../archive/reports/2026-11-27-windows-plan-audit.md)和[阻断裁决](../specs/2026-11-27-windows-blocker-decisions.md)执行。已有 [M3 部分结果](../../../archive/reports/2026-11-27-windows-m3-loader-runtime.md)只作输入。
 
 |次序|需要解决的依赖|候选验收|
 |---|---|---|

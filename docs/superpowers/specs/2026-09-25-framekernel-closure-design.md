@@ -36,7 +36,7 @@ pub struct PagePool { pages: Vec<Box<Page>> }          // Drop 自动回收，�
 
 1. `cargo fmt --all --check`
 2. `cargo clippy --workspace --all-targets -- -D warnings`
-3. `cargo build -p kernel --target x86_64-unknown-none`——**编译期**证明内核（lib + bin）在
+3. `cargo build -p prima-x86_64-kernel --target x86_64-unknown-none`——**编译期**证明内核（lib + bin）在
    `#![deny(unsafe_code)]` 下可编
 4. **源码级**证明：扫描 `kernel/src` 全部 `.rs`，断言 0 个 `unsafe` 标识符、0 个 `#[allow(unsafe_code)]`
 
@@ -48,7 +48,7 @@ pub struct PagePool { pages: Vec<Box<Page>> }          // Drop 自动回收，�
 
 | 量 | 定义 |
 |---|---|
-| 可信面（TCB） | `prima-ostd/src` —— 唯一被允许写 `unsafe` 的 crate |
+| 可信面（TCB） | `prima-x86_64-ostd/src` —— 唯一被允许写 `unsafe` 的 crate |
 | 机制层（对照） | `kernel/src` —— 零 `unsafe` |
 | 指标 | **可信代码行占比** = TCB 代码行 /（TCB + 机制层）代码行；另报两侧 `unsafe` 标识符数 |
 

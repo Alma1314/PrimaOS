@@ -15,7 +15,7 @@ updated: 2026-12-01
 
 ## 问题与范围
 
-本切片遵循[白皮书 §7/§11](../../../Prima%20OS.md)：文件系统在用户态，LibOS 负责 OS personality，内核不识别文件、Linux fd 或 Windows handle。前序为 [M8](2026-10-20-stage5-user-vfs-design.md)、[M11](2026-10-22-stage5-m11-file-mutation-design.md)、[M13a](2026-10-22-stage5-m13a-vfs-links-design.md)、[M13b](2026-10-22-stage5-m13b-permissions-stdio-design.md)，历史执行顺序已合入[下节](#执行顺序历史记录)，实际结果见[报告](../reports/2026-10-23-vfs-libos-foundation-report.md)。
+本切片遵循[白皮书 §7/§11](../../authority/prima-os.md)：文件系统在用户态，LibOS 负责 OS personality，内核不识别文件、Linux fd 或 Windows handle。前序为 [M8](2026-10-20-stage5-user-vfs-design.md)、[M11](2026-10-22-stage5-m11-file-mutation-design.md)、[M13a](2026-10-22-stage5-m13a-vfs-links-design.md)、[M13b](2026-10-22-stage5-m13b-permissions-stdio-design.md)，历史执行顺序已合入[下节](#执行顺序历史记录)，实际结果见[报告](../../../archive/reports/2026-10-23-vfs-libos-foundation-report.md)。
 
 原实现把打开对象的访问模式、游标、append 和回收放在无 host 单测入口的服务循环中。表满在 create/truncate 之后检查，rename 替换的目标可被提前回收，unlink 通过跟随末项链接的预检查拒绝打开目标。本切片抽出实际使用的共享语义，并修复这些缺陷；不创建尚无第二个实现的后端 trait，不引入依赖。
 
@@ -68,7 +68,7 @@ v3 继续使用 16 B 头、32 × 36 B 节点和 2920 B 内容区；节点 byte 3
 
 ## 验证与后续
 
-host 回归覆盖两个表共享节点、独立游标/访问模式/append、表满无副作用、最后关闭回收、rename 替换、压实保留孤立内容、服务重启回收、I/O 错误、路径错误和稀疏写。`cargo xtask test-vfs` 复用全量命令的 V1/V2/V3 验收循环。V3 同源探针新增 unlink_open/rename_open/unlink_link/sparse，要求 Linux 与 Prima stdout 逐字节一致、QEMU 双轮成功。执行证据只登记到[报告](../reports/2026-10-23-vfs-libos-foundation-report.md)。
+host 回归覆盖两个表共享节点、独立游标/访问模式/append、表满无副作用、最后关闭回收、rename 替换、压实保留孤立内容、服务重启回收、I/O 错误、路径错误和稀疏写。`cargo xtask test-vfs` 复用全量命令的 V1/V2/V3 验收循环。V3 同源探针新增 unlink_open/rename_open/unlink_link/sparse，要求 Linux 与 Prima stdout 逐字节一致、QEMU 双轮成功。执行证据只登记到[报告](../../../archive/reports/2026-10-23-vfs-libos-foundation-report.md)。
 
 未来顺序：先完成带会话身份和版本协商的服务协议、每 LibOS 的根视图及路径授权，再引入第二个实际 personality 来检验语义边界；第二个实际文件系统后端出现后再提炼后端接口。Windows/BSD 等的路径、删除/共享策略、大小写、锁、元数据扩展由各自 personality/profile 明确定义。本切片不提供这些兼容实现。
 

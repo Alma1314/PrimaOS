@@ -3,7 +3,7 @@
 **日期**：2026-10-23
 **状态**：已落地（M19）。端点表在 `prima-user/src/servicemgr.rs`，适配层在
 `prima-user/c/prima_syscall.c`，探针 `prima-user/c/stage5_net.c`；证据见
-[M19 报告](../reports/2026-10-23-stage5-m19-loopback-udp.md)。
+[M19 报告](../../../archive/reports/2026-10-23-stage5-m19-loopback-udp.md)。
 **上位计划**：[阶段 5 收尾与阶段 6 入口实施路线图](../plans/2026-10-22-stage5-completion-roadmap.md)
 M19；D5 工作决定：阶段 5 只做用户态 loopback IPv4/UDP，NIC/DNS/TCP 留阶段 7。
 **范围**：`socket(AF_INET, SOCK_DGRAM, 0)`、`bind`、`getsockname`、`sendto`、

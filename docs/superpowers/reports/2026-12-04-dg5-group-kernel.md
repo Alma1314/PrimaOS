@@ -79,8 +79,8 @@ updated: 2026-12-04
 
 | 命令 | 结果 | 范围 |
 |---|---|---|
-| `cargo test -p kernel group` | PASS：13 个过滤命中（含 6 个新增组测试） | host |
-| `cargo test -p kernel` | PASS：624 passed / 0 failed / 1 ignored | host |
+| `cargo test -p prima-x86_64-kernel group` | PASS：13 个过滤命中（含 6 个新增组测试） | host |
+| `cargo test -p prima-x86_64-kernel` | PASS：624 passed / 0 failed / 1 ignored | host |
 | `cargo test --workspace` | PASS：1359 passed / 0 failed / 1 ignored | host |
 | `cargo xtask lint` | PASS：fmt、Clippy `-D warnings`、裸机构建、57 文件零 `unsafe`、S6-X3 | 构建/静态 |
 | `cargo xtask test-async` | PASS：V5 两轮、`P3ASYNC cases=12 runs=2` | QEMU BIOS 冒烟 |

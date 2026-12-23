@@ -1,5 +1,5 @@
 [package]
-name = "prima-kernel-aarch64"
+name = "prima-aarch64-kernel"
 version = "0.1.0"
 edition = "2024"
 publish = false
@@ -7,13 +7,13 @@ license = "GPL-3.0-or-later"
 build = "build.rs"
 
 [lib]
-name = "prima_kernel_aarch64"
+name = "prima_aarch64_kernel"
 path = "src/lib.rs"
 test = false
 bench = false
 
 [dependencies]
-prima-a64-abi = { path = "../abi" }
-prima-ostd-aarch64 = { path = "../ostd" }
+prima-aarch64-abi = { path = "../abi" }
+prima-aarch64-ostd = { path = "../ostd" }
 prima-kernel-core = { path = "../../../kernel" }
 prima-hal = { path = "../../../hal" }

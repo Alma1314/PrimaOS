@@ -25,7 +25,7 @@
 
 | 层 | 内容 | unsafe |
 |---|---|---|
-| `prima-ostd`（新，唯一信任面） | `arch`、`sync`、`mm`、`entry`、`boot` | 允许 |
+| `prima-x86_64-ostd`（新，唯一信任面） | `arch`、`sync`、`mm`、`entry`、`boot` | 允许 |
 | `kernel`（上层机制，不可信） | syscall 派发 / sched / user / cow / frames / mem 纯逻辑 / handle / rights / bootstrap 组合 / main | `#![deny(unsafe_code)]` |
 
 **边界规则**（对抗性校验得出，逐条写死）：
@@ -43,11 +43,11 @@
 
 只做**地基**，**零调用方逻辑迁移、零行为变化**：
 
-1. 新建 `prima-ostd` crate（暂定名，最终命名以本设计文档为准）、加入 workspace、编译到 `x86_64-unknown-none`。
+1. 新建 `prima-x86_64-ostd` crate（暂定名，最终命名以本设计文档为准）、加入 workspace、编译到 `x86_64-unknown-none`。
 2. `sync`：`StaticCell<T>`（`const new` / `get` / `get_mut` / `unsafe impl Sync`，安全用法以"单核顺序访问"文档契约承载）、`Once<T>`（`AtomicU8 + UnsafeCell<MaybeUninit<T>>`，`get_or_init`）。
 3. `arch`：port I/O（`outb`/`inb`）、`rdmsr`/`wrmsr`、`read_cr3`/`write_cr3`、`read_cr2`、`invlpg`、`hlt`、`cli`/`sti`。除带不可静态验证前置条件者外均为安全 `fn`。
 4. 内核 lib 与 bin 加 `#![deny(unsafe_code)]`，未收敛模块逐个 `#[allow(unsafe_code)]`（**临时**，AE–AI 逐片收缩至零）。
-5. 把 `cpu.rs`/`msr.rs` 的 asm 原语实现替换为 `prima-ostd` 调用；`serial.rs`/`qemu.rs` 的 port I/O 改为框架调用（模块位置暂不动，留待后续切片）。
+5. 把 `cpu.rs`/`msr.rs` 的 asm 原语实现替换为 `prima-x86_64-ostd` 调用；`serial.rs`/`qemu.rs` 的 port I/O 改为框架调用（模块位置暂不动，留待后续切片）。
 6. 新增 host 单测：`StaticCell`/`Once` 基本语义；框架 crate 的 `cfg_attr(not(test), no_std)` 在 host 下可测。
 
 **不在本切片**：物理内存/页表 POD（AF/077）、全局状态 `static mut` 替换（AG/078）、裸入口与 IDT/GDT 下沉（AH/079）、强制门与 TCB 度量（AI/080）。
@@ -70,4 +70,4 @@ host 单测基线：cosir 145 / cosir_state 40 / lean_backtrace 2 / kernel 305 /
 - `cargo fmt --all --check`
 - `cargo xtask test`（QEMU BIOS run=1/2 六条 PASS；事件序列与 seq 不变）
 - `cargo xtask compat`（`PASS compat cow-write-fault`）
-- 事件流逐条 diff 复核改动面；`prima-ostd` 单测在 host x86-64 可跑（特权指令的真实性由 QEMU 验证）
+- 事件流逐条 diff 复核改动面；`prima-x86_64-ostd` 单测在 host x86-64 可跑（特权指令的真实性由 QEMU 验证）

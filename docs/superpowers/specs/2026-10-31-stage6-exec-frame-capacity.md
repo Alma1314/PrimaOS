@@ -13,9 +13,9 @@ updated: 2026-11-01
 
 本切片接续[按需 ELF 输入](2026-10-31-stage6-streamed-elf-input.md)，推进
 [阶段 6–7 计划](../plans/2026-10-27-stage6-7-refinement.md)的 S6-M2 装载资源。
-遵守 [COSIR §5.1/§7.5/W6](../../../COSIR%20原语规范.md)：帧向量保留真实逐帧顺序，
+遵守 [COSIR §5.1/§7.5/W6](../../authority/cosir-primitives.md)：帧向量保留真实逐帧顺序，
 不得用物理连续区间代替；销毁只归还该 Segment 的实际归属帧。
-本契约不发布新的 syscall、Linux profile 或白名单成员，证据见[容量报告](../reports/2026-10-31-stage6-exec-frame-capacity.md)。
+本契约不发布新的 syscall、Linux profile 或白名单成员，证据见[容量报告](../../../archive/reports/2026-10-31-stage6-exec-frame-capacity.md)。
 
 ## 资源边界
 
@@ -38,7 +38,7 @@ updated: 2026-11-01
 2026-11-01有界修订：专用Gate矩阵的debug内核ELF达到约8.6MB，原2048页向量会在boot
 确定性拒绝。仅将kernel image物化向量扩到2304页（9MiB），其余上表配额不变；
 仍逐帧登记并保留超额拒绝测试。实现、初次失败和重新验证见
-[代理复制与生命周期报告](../reports/2026-11-01-stage6-gate-copy-lifecycle.md)。
+[代理复制与生命周期报告](../../../archive/reports/2026-11-01-stage6-gate-copy-lifecycle.md)。
 该预算修订不是扩大普通Segment或exec输入契约，不将旧报告的2048改写为新值。
 
 ## 表示、准入与回收
@@ -74,7 +74,7 @@ Gate 的能力/陷阱/rax 答复及 G1–G3 仍是独立工作，不因本契约
 
 ## 后继验证：四段几何与初始栈
 
-[2026-11-01 后继](../reports/2026-11-01-stage6-loader-geometry.md)以合成内容复现冻结
+[2026-11-01 后继](../../../archive/reports/2026-11-01-stage6-loader-geometry.md)以合成内容复现冻结
 busybox 的四个 PT_LOAD 五元组（文件偏移、VA、filesz、memsz、flags），入口改为原生探针。
 保留526页压力/失败/再次exec，用另一个子进程验证第三段全部初始化字节、第四段非对齐
 文件前缀、文件尾之后的BSS清零及可写性。文件尾填充为非零，不能把整页源数据当作BSS。

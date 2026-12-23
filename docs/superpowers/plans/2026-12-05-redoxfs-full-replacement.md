@@ -45,7 +45,7 @@ updated: 2026-12-20
 
 实现证据见[稳定版后端报告](../reports/2026-12-05-redoxfs-stable-backend.md)，
 默认替换后继见[Store/Linux 与删除报告](../reports/2026-12-06-redoxfs-default-replacement.md)，
-当前实现总状态仍以[阶段跟踪](../../../Prima%20OS%20实现阶段.md)为准。
+当前实现总状态仍以[阶段跟踪](../../authority/implementation-stages.md)为准。
 默认后端现为 RedoxFS；代码替换不等于 FS-R3 持久化或完整机器回归签署。
 原始日志保留 target 或 /tmp；镜像和发布包归档不提交。
 

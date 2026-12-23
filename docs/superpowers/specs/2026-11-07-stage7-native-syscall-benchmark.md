@@ -13,7 +13,7 @@ updated: 2026-11-07
 
 承接[五项基准裁决](2026-10-31-stage7-scope-decisions.md#72-先基线后门槛)、
 [G5用户端点方法](2026-11-07-stage7-gate-user-benchmark.md)和
-[G5本地证据及前序失败链](../reports/2026-11-07-stage7-gate-user-benchmark.md)。
+[G5本地证据及前序失败链](../../../archive/reports/2026-11-07-stage7-gate-user-benchmark.md)。
 已核对gate_probe/bench、syscall::handle/serve、sched::resume及xtask的生成、返回和验证路径。
 本片只增加可选N1测量程序，不修改生产ABI、SYS_TASK_ID语义或原Gate探针断言。
 抽象规范尚未定义完整syscall调用返回协议；本片明确是现有Prima机器ABI上的测量。
@@ -54,4 +54,4 @@ CI在原六种Gate配置之后追加N1双轮，复用逐步日志归档、探针
 不代表所有原语、fast syscall、多核、KVM或实机性能。IPC、页故障/COW、端到端LibOS、
 2/4核、统计稳定性和数值门槛仍需独立完成；平台、负载或边界变化须修订方法。
 
-实际结果与G5远端后继见[N1基线报告](../reports/2026-11-07-stage7-native-syscall-benchmark.md)。
+实际结果与G5远端后继见[N1基线报告](../../../archive/reports/2026-11-07-stage7-native-syscall-benchmark.md)。

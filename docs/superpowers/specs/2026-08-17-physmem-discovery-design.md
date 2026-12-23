@@ -115,7 +115,7 @@ free > 0 ∧ image > 0 ∧ free == usable ∧ kstart % 4096 == 0 ∧ kend % 4096
 
 ```
 cargo fmt --all --check
-cargo test -p kernel
+cargo test -p prima-x86_64-kernel
 cargo test -p xtask
 cargo clippy --workspace --all-targets --no-deps -- -D warnings
 cargo test --workspace
@@ -147,7 +147,7 @@ cargo xtask test
 
 ## 历史计划与自审
 
-以下保留原计划的验证顺序与作者判断。所述内联实现和工具链均属当时设计。现行特权操作归 prima-ostd，kernel/src 禁止 unsafe。原脚本见[首次压缩记录](../reports/2026-12-20-documentation-consolidation.md)，合并版本见[恢复索引](../reports/2026-12-21-documentation-body-review.md)。
+以下保留原计划的验证顺序与作者判断。所述内联实现和工具链均属当时设计。现行特权操作归 prima-x86_64-ostd，kernel/src 禁止 unsafe。原脚本见[首次压缩记录](../reports/2026-12-20-documentation-consolidation.md)，合并版本见[恢复索引](../reports/2026-12-21-documentation-body-review.md)。
 
 1. 保持 `prima-kernel` 二进制及 Cargo artifact 名不变，拆出可在 host 测试的安全 lib。历史工具链为 nightly-2026-07-30、Rust 2024、bootloader_api 0.11.17。
 2. `build_inventory` 只统计 Usable 区中完整的 4 KiB 页，镜像覆盖范围向外取整。早期目标中的“保留”指核对镜像占用。镜像已在非 Usable 区，不能重复扣减。原十项 host 目标覆盖单区、边界截断、忽略非 Usable、镜像不扣减、镜像取整、空镜像、镜像与 Usable 相交、区域重叠、多区求和及镜像位于 Bootloader 区。

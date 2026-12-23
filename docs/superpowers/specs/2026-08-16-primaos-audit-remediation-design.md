@@ -318,7 +318,7 @@ COW 历史计划中“副本复用原物理帧”的断言明确标为错误且�
 
 ```text
 cargo fmt --all --check
-cargo test -p cosir
+cargo test -p prima-cosir
 cargo test --workspace
 cargo clippy --workspace --all-targets --no-deps -- -D warnings
 cargo xtask test

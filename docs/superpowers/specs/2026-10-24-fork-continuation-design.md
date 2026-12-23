@@ -14,8 +14,8 @@ updated: 2026-10-30
 收口 ISSUE-FORK-CONTINUATION-001 的实现缺口：让单线程进程经真实 musl `fork()`、
 `syscall(57)` 和 `__syscall0(57)` 返回，父得到子任务 id、子得到 0，继承的用户栈不被父退栈污染。
 接续 [M17 工作设计](2026-10-23-stage5-m17-fork-exec-design.md)与
-[M17b-4 失败/绕行](../reports/2026-10-23-stage5-m17b4-fork-wait.md)，
-遵守[原语规范](../../../COSIR%20原语规范.md)§12.8/§18 的隔离与 TLB 责任。
+[M17b-4 失败/绕行](../../../archive/reports/2026-10-23-stage5-m17b4-fork-wait.md)，
+遵守[原语规范](../../authority/cosir-primitives.md)§12.8/§18 的隔离与 TLB 责任。
 这是已有内核 COW 细化的修复，不把内核 fork syscall 提升为新的抽象原语或完整用户态 COW 协议。
 
 ## 工作决定与成功契约
@@ -52,19 +52,19 @@ updated: 2026-10-30
 
 host 覆盖每个子表分配点失败、源表逐字不变、所有私有表恰好归还、提交后刷新、用户大页/同根拒绝、
 NX/supervisor 保留、跨页 COW int 写回、各级权限与地址/缺帧反例、模型容量和取消回收。
-QEMU 必须验证真实 C 续执行与 musl 退出；host 不能证明 TLB 硬件生效。实际结果见[报告](../reports/2026-10-24-fork-continuation-report.md)。
+QEMU 必须验证真实 C 续执行与 musl 退出；host 不能证明 TLB 硬件生效。实际结果见[报告](../../../archive/reports/2026-10-24-fork-continuation-report.md)。
 SMP/PCID、设备/共享映射策略、并发撤图、完整故障恢复 copy、信号掩码与 atfork 多线程语义、
 fd close 隔离/子 VFS 授权/完整 execve、子 COW 数据帧独立生命周期、完整寄存器继承证明及尚未接线的fork子FPU状态继承仍在范围外。
 不得以本片关闭阶段5签署、BLK-003 或解释既有 QEMU 启动超时。
 修改页表层级/回收/CPU模型/等待输出/退出与能力继承时须重审。
 
-本片明确修订 [M17b-2a](../reports/2026-10-23-stage5-m17b2-cow-primitives.md) 的用户大页原样共享行为：
+本片明确修订 [M17b-2a](../../../archive/reports/2026-10-23-stage5-m17b2-cow-primitives.md) 的用户大页原样共享行为：
 当前用户映射只支持4KiB，遇到用户大页/global叶按错误返回，不能继续共享可写页。
 这不是大页COW支持；supervisor大页共享保持原机制。
 
 ## 输出准备的后继收紧（2026-10-30）
 
-[S6-M1 内存事务](../reports/2026-10-30-stage6-user-copy-transactions.md)将上文第 5 项允许的
+[S6-M1 内存事务](../../../archive/reports/2026-10-30-stage6-user-copy-transactions.md)将上文第 5 项允许的
 “第二页缺帧时第一页可保留私有化”收紧：现有四字节 wait 输出和至多 4096 字节的通用输出
 共用全范围检查/全量 COW 帧预留，准备失败归还预留并保持所有 PTE、用户字节与帧归属。
 这是内存准备操作的更强保证，不承诺整个 wait/fork/IPC 控制事务的 PTE 回滚，

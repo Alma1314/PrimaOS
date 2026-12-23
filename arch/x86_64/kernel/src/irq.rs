@@ -113,15 +113,15 @@ fn initialize() {
         (0x21, 0xff),
         (0xa1, 0xff),
     ] {
-        prima_ostd::arch::outb(port, value);
+        prima_x86_64_ostd::arch::outb(port, value);
     }
 }
 pub fn set_mask(line: u8, masked: bool) {
     initialize();
     let port = if line < 8 { 0x21 } else { 0xa1 };
-    let current = prima_ostd::arch::inb(port);
+    let current = prima_x86_64_ostd::arch::inb(port);
     let bit = 1 << (line & 7);
-    prima_ostd::arch::outb(
+    prima_x86_64_ostd::arch::outb(
         port,
         if masked {
             current | bit
@@ -130,9 +130,9 @@ pub fn set_mask(line: u8, masked: bool) {
         },
     );
     if line >= 8 {
-        let master = prima_ostd::arch::inb(0x21);
-        let slave = prima_ostd::arch::inb(0xa1);
-        prima_ostd::arch::outb(
+        let master = prima_x86_64_ostd::arch::inb(0x21);
+        let slave = prima_x86_64_ostd::arch::inb(0xa1);
+        prima_x86_64_ostd::arch::outb(
             0x21,
             if slave == 0xff {
                 master | 4
@@ -186,10 +186,10 @@ pub extern "C" fn dispatch(raw_line: u64, _cs: u64) {
     // Spurious IRQ7 sends no EOI; spurious IRQ15 acknowledges only the cascade.
     if line == 7 || line == 15 {
         let command = if line == 7 { 0x20 } else { 0xa0 };
-        prima_ostd::arch::outb(command, 0x0b);
-        if prima_ostd::arch::inb(command) & 0x80 == 0 {
+        prima_x86_64_ostd::arch::outb(command, 0x0b);
+        if prima_x86_64_ostd::arch::inb(command) & 0x80 == 0 {
             if line == 15 {
-                prima_ostd::arch::outb(0x20, 0x20);
+                prima_x86_64_ostd::arch::outb(0x20, 0x20);
             }
             return;
         }
@@ -200,9 +200,9 @@ pub extern "C" fn dispatch(raw_line: u64, _cs: u64) {
         PENDING.fetch_or(1 << line, Ordering::Relaxed);
     }
     if line >= 8 {
-        prima_ostd::arch::outb(0xa0, 0x20);
+        prima_x86_64_ostd::arch::outb(0xa0, 0x20);
     }
-    prima_ostd::arch::outb(0x20, 0x20);
+    prima_x86_64_ostd::arch::outb(0x20, 0x20);
     retry_pending();
 }
 pub fn retry_pending() {

@@ -10,9 +10,9 @@ updated: 2026-11-27
 # S6-M1 递送设计：OS 中立的同步 syscall 门控（proposal）
 
 历史设计输入：下文“未实现/候选号段”等描述是当时基线。现行协议及后继运行证据分别见
-[M1 协议](2026-10-29-stage6-m1-protocol.md)、[阶段 6 统一验收](../reports/2026-11-02-stage6-process-and-differential.md)
-与[阶段跟踪](../../../Prima%20OS%20实现阶段.md)。本文件仍供 D17–D22/失败复审链追溯，
-按[提案清理报告](../reports/2026-11-27-proposal-cleanup.md)保留原契约正文，不作为当前未完成项。
+[M1 协议](2026-10-29-stage6-m1-protocol.md)、[阶段 6 统一验收](../../../archive/reports/2026-11-02-stage6-process-and-differential.md)
+与[阶段跟踪](../../authority/implementation-stages.md)。本文件仍供 D17–D22/失败复审链追溯，
+按[提案清理报告](../../../archive/reports/2026-11-27-proposal-cleanup.md)保留原契约正文，不作为当前未完成项。
 
 ## 问题与范围
 
@@ -29,24 +29,24 @@ updated: 2026-11-27
 | `SYS_VSPACE_ACCESS_ENABLE`(68) | 切换**自己**页表叶的 user/hidden 位 | 不提供跨任务内存访问，不能拿给 LibOS 读请求者参数 |
 
 本文只定义 **S6-M1**：递送机制本身。它不定义 Linux syscall 表（S6-M3）、不定义
-profile、不改白皮书阶段定义。上位契约：[白皮书 §15](../../../Prima%20OS.md)、
+profile、不改白皮书阶段定义。上位契约：[白皮书 §15](../../authority/prima-os.md)、
 [阶段 6–7 细化](../plans/2026-10-27-stage6-7-refinement.md)的 S6-M1 详细范围、
 [阶段 6–7 裁决](../specs/2026-10-28-stage6-7-release-decisions.md)（D10/D13）、
-[准备性切片报告](../reports/2026-10-28-stage6-loader-slice.md)。
+[准备性切片报告](../../../archive/reports/2026-10-28-stage6-loader-slice.md)。
 
 **非目标**：动态链接（D11/7-E）、Linux 号到语义的映射、`fork`/`exec` 的门控语义（S6-M4）、
 SMP 下的门控表分片（D15/7-B）、性能出口门槛（见[验证](#验证与反例)）。
 
-2026-11-01实现后继：[代理复制与G2/G3验收](../reports/2026-11-01-stage6-gate-copy-lifecycle.md)补齐75/76与生命周期矩阵。
+2026-11-01实现后继：[代理复制与G2/G3验收](../../../archive/reports/2026-11-01-stage6-gate-copy-lifecycle.md)补齐75/76与生命周期矩阵。
 本文提案基线与历史待办不作为当前状态；现行接口见协议与原生台账，当前进度只查阶段跟踪。
 
 ## 状态与决定
 
 - **状态：提案（design-proposal）**。未实现、未分配任何 syscall 号。六个开放问题已由
   [D17–D22 机制裁决](2026-10-29-stage6-m1-mechanism-decisions.md)关闭，本文按裁决结果
-  确定了六条路线选择。后续[六项决定复审](../reports/2026-10-29-stage6-m1-decision-review.md)
+  确定了六条路线选择。后续[六项决定复审](../../../archive/reports/2026-10-29-stage6-m1-decision-review.md)
   发现 R1–R6 接线前缺口，本文按复审修订；[协议收口](2026-10-29-stage6-m1-protocol.md)现已确定 M1a 协议，
-  [整改评审](../reports/2026-10-29-stage6-m1-blocker-closure.md)包含模型与 7-A QEMU 双轮探索。
+  [整改评审](../../../archive/reports/2026-10-29-stage6-m1-blocker-closure.md)包含模型与 7-A QEMU 双轮探索。
   机器 ABI 与内核接线尚未发布，不把模型通过当作 S6-D2 完成。
 - **决定（本提案主张，需评审确认）**：
   1. 门控（gate）是**能力对象**，不是任务的隐藏属性；挂接、服务、答复都由能力授权。
@@ -177,7 +177,7 @@ Linux ENOSYS 由 LibOS 经普通 reply/abort 搬运；内核不比较 errno 或�
   （`status = Faulted ⇔ pending_exc ≠ None` 一类），Lean 证明与既有 trace 断言需同步返工。
 
 选择 A 的理由：既有 `Faulted`/`BlockedWait`/`Ready` 已能表达"不在 CPU 上、等待被唤醒、
-由他人决定返回帧"，硬加状态只会让阶段 6 同时改机制与模型。A 已通过[本次 COSIR 技术设计评审](../reports/2026-10-29-stage6-m1-blocker-closure.md)，
+由他人决定返回帧"，硬加状态只会让阶段 6 同时改机制与模型。A 已通过[本次 COSIR 技术设计评审](../../../archive/reports/2026-10-29-stage6-m1-blocker-closure.md)，
 仅认可 M1a 的零 Linux 语义与 W17 投影；真实内核审计/调度的细化验证仍是 M1b 义务。
 
 容量与拓扑已由收口协议选定：单服务、多客户端，门控 16、绑定 64、队列 8、单次 copy≤4096。
@@ -247,9 +247,9 @@ attach 实际预留每绑定 Task 的请求槽/私有等待对象，不以“当
 
 ## 冻结前义务（2026-10-29 复审）
 
-前序 [R1–R6](../reports/2026-10-29-stage6-m1-decision-review.md)的定义阻塞由
+前序 [R1–R6](../../../archive/reports/2026-10-29-stage6-m1-decision-review.md)的定义阻塞由
 [收口协议](2026-10-29-stage6-m1-protocol.md)与
-[整改评审](../reports/2026-10-29-stage6-m1-blocker-closure.md)逐项响应，7-A 有界 QEMU 探索已取得双轮见证。
+[整改评审](../../../archive/reports/2026-10-29-stage6-m1-blocker-closure.md)逐项响应，7-A 有界 QEMU 探索已取得双轮见证。
 M1a 可以按已确定协议推进；提案仍不等于机器 ABI 发布、COSIR 冻结对象扩展或 S6-D2 完成。
 M1b/M1c 必须实现协议列出的能力丢失钩子、私有等待、审计 fail-stop、跨任务页表与 G1–G3；
 发现模型无法细化时重开对应 R 项，不能把本报告当作豁免。D17–D22 原文保留历史依据与显式后继。

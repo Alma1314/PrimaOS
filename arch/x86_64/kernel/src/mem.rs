@@ -1,5 +1,5 @@
 use bootloader_api::info::{MemoryRegion, MemoryRegionKind};
-use prima_ostd::align::AlignExt;
+use prima_x86_64_ostd::align::AlignExt;
 
 pub const FRAME_SIZE: u64 = 4096;
 
@@ -68,12 +68,12 @@ pub fn phys_to_virt(phys: u64, phys_map_offset: u64) -> u64 {
 /// 归还帧仍在空闲池中保留上次归属的字节，故每次 `memseg_create` 取帧后必须调用本函数。
 pub fn zero_frame(phys: u64, phys_map_offset: u64) {
     let base = phys_to_virt(phys, phys_map_offset);
-    prima_ostd::mm::fill_zero(base, FRAME_SIZE as usize);
+    prima_x86_64_ostd::mm::fill_zero(base, FRAME_SIZE as usize);
 }
 
 /// 读取一个物理地址处的字节（经直映射），返回 (虚拟地址, 读到字节)。
 ///
-/// 纯逻辑部分（换算 va）在本模块，真实的裸读取收敛到框架层 [`prima_ostd::mm`]。
+/// 纯逻辑部分（换算 va）在本模块，真实的裸读取收敛到框架层 [`prima_x86_64_ostd::mm`]。
 ///
 /// # 前置约束
 ///
@@ -82,7 +82,7 @@ pub fn zero_frame(phys: u64, phys_map_offset: u64) {
 /// 调用方负责保证 `probed_phys` 是可安全读取的内核可用物理帧。
 pub fn probe_physical_memory(probed_phys: u64, phys_map_offset: u64) -> (u64, u8) {
     let va = phys_to_virt(probed_phys, phys_map_offset);
-    let byte = prima_ostd::mm::read_u8(va);
+    let byte = prima_x86_64_ostd::mm::read_u8(va);
     (va, byte)
 }
 

@@ -9,7 +9,7 @@ updated: 2026-12-23
 
 # 系统层次与源码地图
 
-本页解释代码归属，架构约束以[白皮书](../../Prima%20OS.md)和[原语规范](../../COSIR%20原语规范.md)为准。实现进度只查[阶段跟踪](../../Prima%20OS%20实现阶段.md)。
+本页解释代码归属，架构约束以[白皮书](../authority/prima-os.md)和[原语规范](../authority/cosir-primitives.md)为准。实现进度只查[阶段跟踪](../authority/implementation-stages.md)。
 
 ## 从语义到机器
 
@@ -22,7 +22,7 @@ flowchart TD
   R --> K[HexArc 机制实现 kernel]
   L --> K
   U --> K
-  K --> O[prima-ostd 特权与硬件接口]
+  K --> O[prima-x86_64-ostd 特权与硬件接口]
   O --> H[QEMU x86_64]
   P[POSIR 抽象契约] -. 约束 .-> K
   P -. 有限建模 .-> M[cosir / Lean]
@@ -41,7 +41,7 @@ flowchart TD
 | prima-x86_64-abi | x86_64 异常返回与系统调用帧布局 | [lib.rs](../../arch/x86_64/abi/src/lib.rs) | 仅定义机器布局，特权操作留在 OSTD |
 | kernel | 对象、授权、调度、syscall 与页表机制编排 | [main.rs](../../arch/x86_64/entry/src/main.rs)、[bootstrap.rs](../../arch/x86_64/kernel/src/bootstrap.rs)、[syscall.rs](../../arch/x86_64/kernel/src/syscall.rs) | `arch/x86_64/kernel/src` 零 unsafe；容量与失败原子性 |
 | arch/aarch64 | 7-H 有界 AArch64 单核机制验证后端：ABI、唯一硬件 `unsafe` 的 ostd、零 `unsafe` 机制库、入口对象与 EL0 探针 | [abi](../../arch/aarch64/abi/src/lib.rs)、[ostd](../../arch/aarch64/ostd/src/boot.rs)、[kernel](../../arch/aarch64/kernel/src/kernel.rs)、[entry](../../arch/aarch64/entry/src/main.rs)、[probe](../../arch/aarch64/probe/src/main.rs) | 独立 workspace/目标；仅 QEMU virt 1 vCPU 四类机制，无完整应用/SMP/设备/融合域 |
-| prima-ostd | 唯一允许必要 privileged unsafe 的硬件框架 | [entry.rs](../../arch/x86_64/ostd/src/entry.rs)、[arch.rs](../../arch/x86_64/ostd/src/arch.rs)、[mm.rs](../../arch/x86_64/ostd/src/mm.rs)、[sync.rs](../../arch/x86_64/ostd/src/sync.rs)、[IRQ 锁](../../arch/x86_64/ostd/src/sync/lock.rs)、[align.rs](../../arch/x86_64/ostd/src/align.rs) | 每个硬件操作的安全不变量 |
+| prima-x86_64-ostd | 唯一允许必要 privileged unsafe 的硬件框架 | [entry.rs](../../arch/x86_64/ostd/src/entry.rs)、[arch.rs](../../arch/x86_64/ostd/src/arch.rs)、[mm.rs](../../arch/x86_64/ostd/src/mm.rs)、[sync.rs](../../arch/x86_64/ostd/src/sync.rs)、[IRQ 锁](../../arch/x86_64/ostd/src/sync/lock.rs)、[align.rs](../../arch/x86_64/ostd/src/align.rs) | 每个硬件操作的安全不变量 |
 | prima-abi | 原生号段、boot manifest、boot info、trace 布局 | [lib.rs](../../prima-abi/src/lib.rs) | 实验性 ABI，号段只追加、不复用空洞 |
 | prima-runtime | 原生 safe API、传输抽象、服务协议、批量执行与 VFS 辅助 | [lib.rs](../../prima-runtime/src/lib.rs)、[transport.rs](../../prima-runtime/src/transport.rs)、[protocol.rs](../../prima-runtime/src/protocol.rs)、[bulk_exec.rs](../../prima-runtime/src/bulk_exec.rs) | 包装检查不替代内核授权 |
 | prima-user 与 user/* | 原生 ring3 服务、驱动与应用（含管理器代理会话表）；不承载 personality 语义 | [servicemgr.rs](../../user/services/src/servicemgr.rs)、[service.rs](../../user/services/src/service.rs)、[proxy.rs](../../prima-user/src/proxy.rs) | 按 Task 授权、协议与探针边界 |
@@ -53,9 +53,9 @@ flowchart TD
 | lean | 独立 Lean 状态、CDT 不变量与证明 | [README](../../lean/README.md)、[Formal.lean](../../lean/Formal.lean) | 保留映照契约与 cosir-only 差异 |
 
 融合内核的目标结构见[现行方案 §2](../superpowers/specs/2026-11-24-heterogeneous-isa-hybrid-execution-design.md#2-总体结构)：
-`kernel` 通用机制同源构建，`prima-ostd` 提供 ISA 后端及平台适配，`xtask` 打包统一镜像；
+`kernel` 通用机制同源构建，`prima-x86_64-ostd` 提供 ISA 后端及平台适配，`xtask` 打包统一镜像；
 共享对象/能力/资源权威状态，本地保存架构编码与 CPU 现场。纯 x86、纯 ARM 和混合配置
-使用相同语义并分别验收。该融合结构尚未实现；上图与 `kernel`/`prima-ostd` 行为仍描述
+使用相同语义并分别验收。该融合结构尚未实现；上图与 `kernel`/`prima-x86_64-ostd` 行为仍描述
 现有 x86_64 主路径。`arch/aarch64/` 仅承载 7-H 有界单核机制验证后端（[契约](../superpowers/specs/2026-12-22-stage7-7h-aarch64-mechanisms.md)、
 [报告](../superpowers/reports/2026-12-22-stage7-7h-aarch64-mechanisms.md)），不构成异构融合域、
 完整 ARM SMP 或双 personality 应用对等。FCSA/CHI C2C/UCIe/先进封装的准入和相关项目取舍只在方案维护。
@@ -71,7 +71,7 @@ user/probes → libos/linux（代理客户端）
 user/services → prima-user（代理会话表）及可选 libos/windows（winpe-probe）
 ```
 
-- 中立层 `prima-runtime`/`prima-abi`/`prima-ostd`/`kernel` 不解释 personality；`cargo xtask lint` 的 S6-X3 检查会拒绝 personality 策略与 fixture 词。
+- 中立层 `prima-runtime`/`prima-abi`/`prima-x86_64-ostd`/`kernel` 不解释 personality；`cargo xtask lint` 的 S6-X3 检查会拒绝 personality 策略与 fixture 词。
 - 共享批量执行器与容量常量留在中立层；含根策略的代理会话表留在 `prima-user`。
 - `libos/*` 不得反向依赖 `prima-user`；内核不识别 Linux 号或 PE。
 
@@ -101,7 +101,7 @@ IPC、文件、网络等语义可跨多次调用；一次 syscall 成功不代�
 | 改动点 | 关联更新 |
 |---|---|
 | 原语前置/错误/状态迁移 | COSIR 规范、模型、内核、设计、测试与证据 |
-| 机器入口/页表/中断 | kernel + prima-ostd + 细化边界 + host/QEMU |
+| 机器入口/页表/中断 | kernel + prima-x86_64-ostd + 细化边界 + host/QEMU |
 | syscall 编号/布局 | prima-abi + 分派 + 原生封装 + C 适配/补丁 + trace |
 | ring3 协议 | runtime 协议 + 服务/管理器 + 调用端 + QEMU 校验 |
 | 兼容 API | profile/台账 + symbol-trace + C 探针 + Linux 参考范围 |

@@ -201,14 +201,14 @@ COW/page fault
 1. 添加复现问题的失败测试；
 2. 实施最小修复；
 3. 运行目标模块测试；
-4. 运行 `cargo test -p cosir`；
+4. 运行 `cargo test -p prima-cosir`；
 5. 运行 workspace clippy；
 6. 更新 ISSUE 状态和直接支持的命题。
 
 阶段总验收命令：
 
 ```text
-cargo test -p cosir
+cargo test -p prima-cosir
 cargo clippy --workspace --all-targets --no-deps -- -D warnings
 cargo test --workspace
 cargo xtask test

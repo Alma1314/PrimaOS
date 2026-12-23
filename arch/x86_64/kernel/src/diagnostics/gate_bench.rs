@@ -76,7 +76,7 @@ pub fn stamp(phase: usize, task: u32) {
             assert_eq!(phase, expected);
         }
         assert!(index < sample_count());
-        let now = prima_ostd::arch::timestamp_counter();
+        let now = prima_x86_64_ostd::arch::timestamp_counter();
         if phase >= 5 {
             USER_TIMES.with_mut(|times| times[index][phase - 5] = now);
         } else {

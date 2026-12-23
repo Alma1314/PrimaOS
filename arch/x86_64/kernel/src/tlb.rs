@@ -299,7 +299,7 @@ pub fn service_pending() {
     let base = REQ_BASE[cpu].load(Ordering::Relaxed);
     let pages = REQ_PAGES[cpu].load(Ordering::Relaxed) as usize;
     for page in 0..pages.min(MAX_RANGE_PAGES) {
-        prima_ostd::arch::invlpg(base + page as u64 * crate::mem::FRAME_SIZE);
+        prima_x86_64_ostd::arch::invlpg(base + page as u64 * crate::mem::FRAME_SIZE);
     }
     #[cfg(feature = "shootdown-probe")]
     if PROBE_SUPPRESS.load(Ordering::Acquire) & (1u32 << cpu) != 0 {
@@ -323,7 +323,7 @@ pub fn service_pending() {
 pub(crate) fn interrupt() {
     let lapic = crate::smp::lapic_base();
     if lapic != 0 {
-        prima_ostd::mm::write_u32(lapic + LAPIC_EOI, 0);
+        prima_x86_64_ostd::mm::write_u32(lapic + LAPIC_EOI, 0);
     }
     service_pending();
 }
@@ -494,7 +494,7 @@ fn send_one(cpu: usize) -> bool {
 pub(crate) fn irq_ack() {
     let lapic = crate::smp::lapic_base();
     if lapic != 0 {
-        prima_ostd::mm::write_u32(lapic + 0xb0, 0);
+        prima_x86_64_ostd::mm::write_u32(lapic + 0xb0, 0);
     }
     service_pending();
 }

@@ -1,6 +1,6 @@
 # BLK-002 x86_64 细化草案实现计划
 
-[原设计](../specs/2026-08-07-blk002-refinement-design.md) · [历史全文与恢复版本](../reports/2026-12-21-documentation-body-review.md) · [阶段跟踪](../../../Prima%20OS%20实现阶段.md)
+[原设计](../specs/2026-08-07-blk002-refinement-design.md) · [历史全文与恢复版本](../reports/2026-12-21-documentation-body-review.md) · [阶段跟踪](../../authority/implementation-stages.md)
 
 ## 历史实施顺序与边界
 

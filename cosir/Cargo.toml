@@ -1,14 +1,14 @@
 [package]
-name = "cosir"
+name = "prima-cosir"
 version = "0.1.0"
 edition = "2024"
 publish = false
 license = "GPL-3.0-or-later"
 
 [lib]
-name = "cosir"
+name = "prima_cosir"
 path = "src/lib.rs"
 
 [[bin]]
-name = "cosir-state"
+name = "prima-cosir-state"
 path = "src/main.rs"

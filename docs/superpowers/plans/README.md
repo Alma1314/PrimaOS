@@ -21,11 +21,11 @@ updated: 2026-12-23
 按任务选择：[跨层设计与资源](../../architecture/topics/resources.md) · [组件恢复](../../architecture/topics/recovery.md) · [设备与驱动](../../architecture/topics/devices.md)。
 Windows 的 [M0–M10 计划](2026-10-31-windows-libos-roadmap.md)与[后续扩展路线](../specs/2026-12-01-native-windows-libos-expansion.md)分别阅读，门禁及当前实现以原契约和阶段跟踪为准。
 
-本目录保存任务拆分、依赖和预期验收。计划不是运行证据；旧文中的未开始、候选、工具链和阶段快照按当时基线解释。**当前阶段/阻塞只查[阶段跟踪](../../../Prima%20OS%20实现阶段.md)**，实际结果读[报告索引](../reports/README.md)，按子系统检索用[主题包](../../architecture/topics/README.md)。
+本目录保存任务拆分、依赖和预期验收。计划不是运行证据；旧文中的未开始、候选、工具链和阶段快照按当时基线解释。**当前阶段/阻塞只查[阶段跟踪](../../authority/implementation-stages.md)**，实际结果读[报告索引](../reports/README.md)，按子系统检索用[主题包](../../architecture/topics/README.md)。
 
-阶段 7 范围以[综合交付裁决](../specs/2026-10-31-stage7-scope-decisions.md)为准；Windows 路线需连读[计划审计](../reports/2026-11-27-windows-plan-audit.md)及[阻塞裁决](../specs/2026-11-27-windows-blocker-decisions.md)，不能从旧索引“未启动”推断现状。阶段 5 已由 [SPEC-152](../reports/2026-10-27-stage5-exit-signoff.md)签署，旧完成路线图不再承担当前进度。
+阶段 7 范围以[综合交付裁决](../specs/2026-10-31-stage7-scope-decisions.md)为准；Windows 路线需连读[计划审计](../../../archive/reports/2026-11-27-windows-plan-audit.md)及[阻塞裁决](../specs/2026-11-27-windows-blocker-decisions.md)，不能从旧索引“未启动”推断现状。阶段 5 已由 [SPEC-152](../../../archive/reports/2026-10-27-stage5-exit-signoff.md)签署，旧完成路线图不再承担当前进度。
 
-VFS 五步短计划已合入[设计的历史执行顺序](../specs/2026-10-23-vfs-libos-foundation-design.md#执行顺序历史记录)；早期大计划压缩、合并与原文恢复见[首次整理](../reports/2026-11-27-documentation-consolidation.md)及[后续整理](../reports/2026-12-20-documentation-consolidation.md)。deprecated 计划保留纠偏关系，禁止照旧执行。
+VFS 五步短计划已合入[设计的历史执行顺序](../specs/2026-10-23-vfs-libos-foundation-design.md#执行顺序历史记录)；早期大计划压缩、合并与原文恢复见[首次整理](../../../archive/reports/2026-11-27-documentation-consolidation.md)及[后续整理](../reports/2026-12-20-documentation-consolidation.md)。deprecated 计划保留纠偏关系，禁止照旧执行。
 
 ## 阶段 6–7（路线与切片）
 

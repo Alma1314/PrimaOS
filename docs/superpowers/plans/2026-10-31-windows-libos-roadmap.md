@@ -15,7 +15,7 @@ updated: 2026-12-01
 本计划继续负责 WIN-M0–M10；具体 API、程序和预算按原冻结门处理，M0/M4 门禁不变。
 下文早期基线和候选路线保留为历史讨论，不据此将 Linux/Wine 宿主路径作为本次主线。
 
-> 2026-11-27 审计：[Windows LibOS 计划审计](../reports/2026-11-27-windows-plan-audit.md)
+> 2026-11-27 审计：[Windows LibOS 计划审计](../../../archive/reports/2026-11-27-windows-plan-audit.md)
 > 记录 3 项阻断与 6 项重大建议；阻断处置见
 > [M0 通道、D3b 用户 GS、D4 共享 root 决定](../specs/2026-11-27-windows-blocker-decisions.md)：
 > M0 保持开放并设 M4 硬门；GS 采用内核 `swapgs` 分期、与 P5 解耦；D4 v1 契约冻结。
@@ -23,20 +23,20 @@ updated: 2026-12-01
 >
 > 2026-11-27 后继：WIN-M3 部分交付——多模块按名/按序号/转发导入解析、TEB/PEB 冻结
 > 子集与静态 TLS 模板（宿主模型）、三 DLL + 转发器的 ring3 原型（见
-> [WIN-M3 部分交付](../reports/2026-11-27-windows-m3-loader-runtime.md)）。动态 TLS、
+> [WIN-M3 部分交付](../../../archive/reports/2026-11-27-windows-m3-loader-runtime.md)）。动态 TLS、
 > 运行期 TEB/PEB（用户 GS）、API-set 清单、`DllMain`、堆/错误、参考差分均未覆盖；
 > WIN-M3 未通过，WIN-D3 未决。
 >
 > 2026-11-27 后继：WIN-M2 补片已把替代导入换为真实 `winpe-stub.dll` 导出表解析，并补
-> 发布失败清理负例（见 [WIN-M2 真实 DLL 导出与发布失败清理](../reports/2026-11-27-windows-m2-real-dll.md)）。
+> 发布失败清理负例（见 [WIN-M2 真实 DLL 导出与发布失败清理](../../../archive/reports/2026-11-27-windows-m2-real-dll.md)）。
 > 仍未取得 Windows 参考差分，导入闭包、分节权限、TEB/PEB/TLS、控制台与 WIN-D3 未决；
 > M0 范围冻结与完整 M2 验收仍未完成。
 >
 > 2026-11-26 后继：作者要求推进本计划。已落地的有
 > [WIN-M0 有界基线](../specs/2026-11-26-windows-m0-baseline.md)、
-> [WIN-M1 PE/ABI 宿主模型](../reports/2026-11-26-windows-m1-pe-model.md)、
-> [WIN-M2 前置平铺装载模型](../reports/2026-11-26-windows-m2-preflight.md)与
-> [WIN-M2 ring3 原型](../reports/2026-11-26-windows-m2-ring3.md)。
+> [WIN-M1 PE/ABI 宿主模型](../../../archive/reports/2026-11-26-windows-m1-pe-model.md)、
+> [WIN-M2 前置平铺装载模型](../../../archive/reports/2026-11-26-windows-m2-preflight.md)与
+> [WIN-M2 ring3 原型](../../../archive/reports/2026-11-26-windows-m2-ring3.md)。
 > 本文第 1 节的“尚未启动实现”保留为 2026-10-31 的写作基线。
 
 ## 1. 目标、性质与范围
@@ -49,7 +49,7 @@ updated: 2026-12-01
 本计划是独立的 personality 扩展候选。它不替换
 [阶段 7 已确认的 Linux + Prima 原生/POSIX 组合](../specs/2026-10-31-stage7-scope-decisions.md)，
 不自动成为阶段 7 的第三个必交付 personality，不指定新的阶段编号或排期。
-整体进度与启动仍以[阶段跟踪](../../../Prima%20OS%20实现阶段.md)为准。
+整体进度与启动仍以[阶段跟踪](../../authority/implementation-stages.md)为准。
 
 首轮建议范围：
 
@@ -75,15 +75,15 @@ Winsock、IOCP、重叠 I/O 和复杂运行时扩展按实际程序闭包另开�
 | [Gate 入口台账](../compat/stage6-gate-native-abi.md)：73/74/77/78 已接线 | 75/76 代理复制尚未完成；六参数传输与只写 `rax` 不等于 NT syscall ABI |
 | [当前 Gate 实现](../../../arch/x86_64/kernel/src/gate.rs) | `gate_client_root_is_exclusive` 拒绝多线程共享地址空间客户端；不能直接用于 Win32 多线程 |
 | [线程基址保存](../../../arch/x86_64/kernel/src/sched.rs)、[MSR 支持](../../../arch/x86_64/kernel/src/msr.rs) | 现有 FS 保存不能替代 x64 Windows TLS 所需的用户 GS 上下文及其安全切换审查 |
-| [阶段 5 签署](../reports/2026-10-27-stage5-exit-signoff.md)中的 Process/Task、共享能力视图和有界 POSIX profile | 不等于 Windows 进程句柄、继承、线程终止、TEB、APC 或 NT 访问权已兼容 |
-| [通用等待等候选采纳审核](../reports/2026-10-14-cosir-dual-personality-adoption-review.md) | 规范采纳不等于实际实现覆盖 Windows 的消费型同步对象、多对象原子等待和可警报等待 |
+| [阶段 5 签署](../../../archive/reports/2026-10-27-stage5-exit-signoff.md)中的 Process/Task、共享能力视图和有界 POSIX profile | 不等于 Windows 进程句柄、继承、线程终止、TEB、APC 或 NT 访问权已兼容 |
+| [通用等待等候选采纳审核](../../../archive/reports/2026-10-14-cosir-dual-personality-adoption-review.md) | 规范采纳不等于实际实现覆盖 Windows 的消费型同步对象、多对象原子等待和可警报等待 |
 | [VFS/LibOS 基础](../specs/2026-10-23-vfs-libos-foundation-design.md)与后继证据 | Windows 路径、大小写、共享打开、删除/重命名、字节锁和文件映射需要独立语义 |
 
 历史链必须一起阅读：
-[双人格差距分析](../reports/2026-10-14-cosir-dual-personality-gap-analysis.md) →
-[候选采纳审核](../reports/2026-10-14-cosir-dual-personality-adoption-review.md) →
+[双人格差距分析](../../../archive/reports/2026-10-14-cosir-dual-personality-gap-analysis.md) →
+[候选采纳审核](../../../archive/reports/2026-10-14-cosir-dual-personality-adoption-review.md) →
 [Holder 草案](../specs/2026-10-14-dual-personality-holder-model-design.md) →
-[H0 条件评审](../reports/2026-10-14-dual-personality-holder-model-h0-review.md) →
+[H0 条件评审](../../../archive/reports/2026-10-14-dual-personality-holder-model-h0-review.md) →
 阶段 5 Process/Thread 的后继实现与签署。
 
 早期“没有进程/线程”的描述属于当时基线；H0 条件通过也不能被当作完整 holder 重构已经落地。
@@ -231,7 +231,7 @@ SEH 执行。[Microsoft x64 exception handling](https://learn.microsoft.com/en-u
 | WIN-M2 受保护启动原型 | M1、通用加载/内存支持 | 用户态装载器和最小 DLL，经 `prima-runtime` 使用现有映射/Task 机制；必要中立扩展先评审 | ring3 原样 PE64 调用替代导出、输出并退出；父任务继续运行（双域并存另验）；发布失败无残留可执行映射 |
 | WIN-M3 DLL/运行时基础 | M2、参数复制与用户 GS 设计（GS-1…GS-4） | 拟建兼容 DLL/语义服务：加载、API-set、TEB/PEB、TLS、堆、错误、命令行与环境 | 双 DLL、静态/动态 TLS、回调顺序、动态查找及卸载负例；返回值与线程错误不串扰。运行期 TEB/TLS 以 [D3b 分期](../specs/2026-11-27-windows-blocker-decisions.md) GS-1…GS-4 为前置 |
 | WIN-M4 文件与句柄 | **M0 签署**、M3、授权服务协议 | 兼容层访问通用 VFS/控制台；实现域内句柄表和文件共享策略 | M0 参考与逐 API 行冻结前禁止启动；两打开共享/冲突、重复/关闭/继承、删除与重命名、UTF-16 路径、越权和部分 I/O；对端文件内容核对 |
-| WIN-M5 进程/线程 | M3、holder 复核、D4 v1 契约冻结、共享 root 的受控传输与复制 | 复用 `bootstrap`/调度的 Process/Task 能力；新增通用 GS 上下文按需放 `prima-ostd` | 同进程句柄/TLS/地址空间共享与隔离、子进程继承、退出/终止、等待/退出码；多线程陷入无错绑。D4 未决项冻结前不启动 |
+| WIN-M5 进程/线程 | M3、holder 复核、D4 v1 契约冻结、共享 root 的受控传输与复制 | 复用 `bootstrap`/调度的 Process/Task 能力；新增通用 GS 上下文按需放 `prima-x86_64-ostd` | 同进程句柄/TLS/地址空间共享与隔离、子进程继承、退出/终止、等待/退出码；多线程陷入无错绑。D4 未决项冻结前不启动 |
 | WIN-M6 同步/APC | M5、通用等待/上下文协议 | 域内同步协调及回调分派，host 状态机与调度交错测试 | auto/manual event、semaphore、递归/abandoned mutex、WaitAny/All、超时与 APC 竞争；无部分消费、无丢唤醒 |
 | WIN-M7 SEH | M3/M5、异常上下文评审 | 用户态展开器和异常分派，复用经验证的通用异常递送/恢复 | 软件异常与访问故障的处理、继续/展开/终止；非易失状态、栈界、坏展开表及嵌套负例 |
 | WIN-M8 控制台服务闭环 | M4–M7 的所需 API | 最小服务控制适配，接入 `prima-user` 现有服务管理职责 | 同一 PE 服务在 Windows 与 Prima 完成注册/启动/状态/停止及文件作业；控制拒绝与崩溃清理可审计 |
@@ -240,7 +240,7 @@ SEH 执行。[Microsoft x64 exception handling](https://learn.microsoft.com/en-u
 
 建议只在 M0 的目录/构建设计通过后，创建例如 `libos/windows/` 的最小用户态组件；这是候选
 归属，不是已经存在的源码路径。本次不创建 crate、空接口或预留 syscall 号。
-通用改动沿用 `prima-runtime`、`prima-abi`、`kernel`、`prima-ostd` 现有边界，保持内核零 unsafe。
+通用改动沿用 `prima-runtime`、`prima-abi`、`kernel`、`prima-x86_64-ostd` 现有边界，保持内核零 unsafe。
 
 ## 7. 程序白名单与差分证据
 

@@ -96,7 +96,7 @@ fn install(task: u32, va: u64, code: &Code, offset: u64) {
     let leaf = vspace::read_user_leaf(root, va, |p| crate::mem::phys_to_virt(p, offset)).unwrap();
     let physical = leaf & 0x000f_ffff_ffff_f000;
     for (index, byte) in code.bytes[..code.len].iter().enumerate() {
-        prima_ostd::mm::write_u8_at(
+        prima_x86_64_ostd::mm::write_u8_at(
             crate::mem::phys_to_virt(physical, offset),
             index as u64,
             *byte,

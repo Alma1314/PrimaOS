@@ -21,7 +21,7 @@ updated: 2026-12-04
 - 上位：[阶段 7 执行计划](../plans/2026-11-06-stage7-execution.md)、[范围与冻结门](../specs/2026-10-31-stage7-scope-decisions.md)、[跨层缺口计划](../plans/2026-12-01-design-gap-closure.md)。
 - 恢复契约：[DG-5](../specs/2026-12-04-dg5-recovery-protocol.md)；前序依次为[水位](2026-12-04-dg5-attach-watermark.md)、[确认回收](2026-12-04-dg5-ack-retention.md)、[压实](2026-12-04-dg5-compaction.md)、[opt-in 接线](2026-12-04-dg5-optin-drain.md)、[QUERY 探针](2026-12-04-dg5-query-probe.md)。
 - 设备契约：[DG-7](../specs/2026-12-04-dg7-device-contract.md)、[DRV-0](../specs/2026-12-04-drv0-platform.md)、[PCI 解析首片](2026-12-04-dg7-pci-parser.md)。
-- 同时抽查 `kernel/src/tlb.rs` 的目标选择、根快照/退休与 `MutationGuard`，`kernel/src/time.rs`、`kernel/src/group.rs`，以及 OFD 准入和 `fork_owner` 调用链；结合 [STAB-1q](2026-12-03-stab1q-root-snapshot-lifetime.md)、[DG-3 合并口径](2026-12-04-codex-dg3-merge.md)、[P3 收口限制](2026-11-25-p3-closeout.md)解释现有范围。本轮没有据抽查将这些机制标为完整验证。
+- 同时抽查 `kernel/src/tlb.rs` 的目标选择、根快照/退休与 `MutationGuard`，`kernel/src/time.rs`、`kernel/src/group.rs`，以及 OFD 准入和 `fork_owner` 调用链；结合 [STAB-1q](2026-12-03-stab1q-root-snapshot-lifetime.md)、[DG-3 合并口径](2026-12-04-codex-dg3-merge.md)、[P3 收口限制](../../../archive/reports/2026-11-25-p3-closeout.md)解释现有范围。本轮没有据抽查将这些机制标为完整验证。
 - 本轮代码/探针 diff SHA-256（`git diff -- prima-runtime/src prima-user/src libos/linux/c xtask/src`）：`b8f5dd26bd46dffa89cbd8e5ead8eab1e4bffea499a3fef685604d24cea6504c`。
 - BusyBox SHA-256：`dbac288c29ba568459550a2da9e7ae0ded6b1fc728ee9fad3044c44e62d6ac14`，与冻结输入一致。
 - 工具链沿用 `nightly-2026-07-30`；机器输入为仓库既有 BIOS、单核 TCG、qemu64、128 MiB、QEMU 8.2.2。Linux/开源输入身份由既有构建器与冻结台账检查。
@@ -86,4 +86,4 @@ PRIMA|v=1|seq=12|event=panic|status=error
 - PCI 是未接真实配置空间的 host 模型，不证明枚举、完整 PCI 规格、设备 quiesce、MMIO/DMA/IRQ 或 IOMMU。配置写恢复本身失败时只能显式报错。
 - 未修改 TLB/调度/配额/组模型；未新增 Lean 定理或运行 SMP 专项，不能把本轮宿主/BIOS 回归提升为 7-B/7-C 的新增退出证据。
 - P3 控制面并发语义、认领后取消/发布页竞争等前序未决仍按各自报告保留；本轮不顺带扩展 profile 或以尚未实现的功能当作已修复缺陷。
-- 当前阶段继续进行中，退出项不勾选。本报告补强 DG-5 去重/查询与 DG-7 解析首片，不取代其余失败历史或组织级复核；当前状态见[阶段跟踪](../../../Prima%20OS%20实现阶段.md)。
+- 当前阶段继续进行中，退出项不勾选。本报告补强 DG-5 去重/查询与 DG-7 解析首片，不取代其余失败历史或组织级复核；当前状态见[阶段跟踪](../../authority/implementation-stages.md)。

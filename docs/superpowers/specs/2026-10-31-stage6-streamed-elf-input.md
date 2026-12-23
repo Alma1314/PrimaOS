@@ -13,10 +13,10 @@ updated: 2026-10-31
 
 本切片推进[阶段 6–7 计划](../plans/2026-10-27-stage6-7-refinement.md)的 S6-M2，
 局部细化[M17c-2 原生 exec 契约](2026-10-23-stage5-m17c2-exec-syscall.md)的输入读取。
-延续[装载器硬化](../reports/2026-10-28-stage6-loader-slice.md)与
-[初始栈后继](../reports/2026-10-29-stage6-start.md)，不发布 Linux profile 或新 syscall。
+延续[装载器硬化](../../../archive/reports/2026-10-28-stage6-loader-slice.md)与
+[初始栈后继](../../../archive/reports/2026-10-29-stage6-start.md)，不发布 Linux profile 或新 syscall。
 本契约适用于共用 `exec_call` 的原生 55/62/69；VFS 文件缓存与 LibOS 仍由用户态负责。
-实现和有界证据见[本轮报告](../reports/2026-10-31-stage6-streamed-elf-input.md)。
+实现和有界证据见[本轮报告](../../../archive/reports/2026-10-31-stage6-streamed-elf-input.md)。
 
 ## 输入与失败
 
@@ -45,7 +45,7 @@ Linux 同源只比较成功的合成 ELF 装载；原生页表故障负例不冒
 这不扩大 `MAX_SEGMENT_FRAMES=149`、全局帧归属/逻辑映射容量或 8 页初始栈，
 也不提供大文件的 VFS 来源。稀疏合成 ELF 仅需两页段数据，不能替代白名单 busybox 的
 526 页真实装载、Gate 递送或 Linux LibOS 验收。共享 root、异步输入读取、动态 ELF 或
-扩展物理容量时须重审此契约和事务边界。当前阶段与退出条件只见[阶段跟踪](../../../Prima%20OS%20实现阶段.md)。
+扩展物理容量时须重审此契约和事务边界。当前阶段与退出条件只见[阶段跟踪](../../authority/implementation-stages.md)。
 
 ## 私有映像容量后继
 

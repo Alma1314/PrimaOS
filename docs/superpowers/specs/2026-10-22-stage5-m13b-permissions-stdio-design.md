@@ -4,7 +4,7 @@
 **状态**：已落地（M13b）。VFS 权限位在 `prima-runtime/src/vfs.rs`，协议/服务在
 `prima-runtime/src/protocol.rs`、`prima-user/src/service.rs`，适配层与 umask 在
 `prima-user/c/prima_syscall.c`；证据见
-[M13b 报告](../reports/2026-10-22-stage5-m13b-permissions-stdio.md)。
+[M13b 报告](../../../archive/reports/2026-10-22-stage5-m13b-permissions-stdio.md)。
 **上位计划**：[阶段 5 收尾与阶段 6 入口实施路线图](../plans/2026-10-22-stage5-completion-roadmap.md)
 M13；[用户态 VFS 设计](2026-10-20-stage5-user-vfs-design.md)；[M13a 设计](2026-10-22-stage5-m13a-vfs-links-design.md)。
 **范围**：给 VFS 节点加 POSIX 权限位，补 `chmod`/`fchmod`/`fchmodat` 与

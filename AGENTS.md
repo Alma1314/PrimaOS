@@ -13,7 +13,7 @@ updated: 2026-12-23
 
 - The repository has a root Rust workspace for shared components and host tools, plus independent x86_64 and AArch64 workspaces. Shared kernel policy lives in `kernel/` and safe hardware interfaces in `hal/`.
 - `cosir/` contains the executable, platform-independent model; `arch/x86_64/kernel/` implements x86_64 mechanisms; `arch/x86_64/ostd/` owns privileged hardware support.
-- Both platforms use `arch/<platform>/{abi,entry,kernel,ostd,probe}`. Each role has its own package. x86_64 entry owns the binary and installs diagnostic callbacks. Keep abi, entry, kernel, probe, shared kernel and HAL free of `unsafe`. Privileged x86_64 instructions stay in platform OSTD. Portable mapped memory access lives in `ostd/access/`. Concrete block and net drivers live in `user/drivers/`. User syscall delivery lives in `arch/x86_64/runtime/` and init code generation in `arch/x86_64/init/`.
+- Both platforms use `arch/<platform>/{abi,entry,kernel,ostd,probe}`. Each role has its own package. x86_64 entry owns the binary and installs diagnostic callbacks. Keep abi, entry, kernel, probe, shared kernel and HAL free of `unsafe`. Privileged x86_64 instructions stay in platform OSTD. Portable mapped memory access lives in `mapped-access/`. Concrete block and net drivers live in `user/drivers/`. User syscall delivery lives in `arch/x86_64/runtime/` and init code generation in `arch/x86_64/init/`.
 - Shared syscall definitions live in `prima-abi/`; native user APIs plus shared batch/proxy protocol in `prima-runtime/`; shared service logic in `prima-user/` and ring3 binaries in `user/{apps,services,drivers,probes}/`.
 - OS personalities are separate crates under `libos/`: `libos/linux/` (`prima-linux`: Linux front-end, C adapter, musl port and probes) and `libos/windows/` (`prima-windows`: PE model, WIN-M2 loader and probes).
 - `prima-initgen/` builds boot inputs, while `xtask/` provides build and validation commands.
@@ -29,9 +29,9 @@ Start at `docs/README.md`, then use `docs/architecture/ai-retrieval.md` and the 
 
 Authority depends on the question:
 
-- `Prima OS.md`: architecture, research hypotheses, stage definitions and design boundaries.
-- `COSIR 原语规范.md`: abstract operation semantics, errors and invariants (the historical file name does not make it a machine ABI specification).
-- `Prima OS 实现阶段.md`: sole current stage, exit checkboxes, active blockers and current evidence pointers.
+- `docs/authority/prima-os.md`: architecture, research hypotheses, stage definitions and design boundaries.
+- `docs/authority/cosir-primitives.md`: abstract operation semantics, errors and invariants (the historical file name does not make it a machine ABI specification).
+- `docs/authority/implementation-stages.md`: sole current stage, exit checkboxes, active blockers and current evidence pointers.
 - `docs/superpowers/specs/`: expected behavior; verify proposal/frozen status before treating a document as a contract.
 - `docs/superpowers/plans/`: historical execution plans, not current implementation status.
 - `docs/superpowers/reports/`: evidence within each report's explicit scope. Follow discovery/remediation/review chains; newer dates alone do not establish supersession.
@@ -103,5 +103,5 @@ Use `cargo fmt --all` and four-space Rust indentation. Follow Rust naming conven
 
 - Older stage commits use subjects such as `feat(stage4): ... (SPEC-114)`; the latest commits are short numbered subjects, so history has no single consistent convention.
 - Prefer a descriptive, scoped subject and include a SPEC identifier when applicable.
-- In pull requests, summarize the behavior, link the issue or specification, list commands and results, and update `Prima OS 实现阶段.md` plus relevant reports when evidence or phase status changes.
+- In pull requests, summarize the behavior, link the issue or specification, list commands and results, and update `docs/authority/implementation-stages.md` plus relevant reports when evidence or phase status changes.
 - Include screenshots only for visual changes.

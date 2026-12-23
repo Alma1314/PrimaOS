@@ -49,7 +49,7 @@ RedoxFS 根分区）以及跨重启文件持久化（既有 FS-R3 矩阵 + 系�
 
 | 命令/配置 | 结果与范围 |
 |---|---|
-| `cargo test -p kernel --offline` | PASS，648 passed / 0 failed / 1 ignored；含 DMAR 解析与 IOMMU 页表项编码 host 反例 |
+| `cargo test -p prima-x86_64-kernel --offline` | PASS，648 passed / 0 failed / 1 ignored；含 DMAR 解析与 IOMMU 页表项编码 host 反例 |
 | `cargo test -p prima-runtime --offline` | PASS，87 unit（含 net 帧/槽位与 MBR 分区解析）+ 9/9/5 等集成测试；见日志 |
 | `cargo run -p xtask --features net-probe --offline -- test-virtio-net` | PASS，2 轮逐字节一致：`NET\|probe=1`、`NET\|id=1af4:1041`、`NET\|queue=256`、`NET\|mac=525400123456`、`NET\|tx=2;len=64`、`NET\|rx=2;len=64`、`NET\|bp=1;n=128`、`NET\|reset=1`、`NET\|link=1`、`NET\|done=1` |
 | `cargo run -p xtask --features iommu-probe --offline -- test-iommu` | PASS，2 轮逐字节一致：`IOMMU\|probe=1`、`IOMMU\|id=1af4:1042`、`IOMMU\|bind=1;did=1`、`IOMMU\|read=1;st=0`、`IOMMU\|deny=1;same=1`、`IOMMU\|done=1`；正例读回 `785634125a5aa5a5`，解除登记页哨兵逐字节不变 |

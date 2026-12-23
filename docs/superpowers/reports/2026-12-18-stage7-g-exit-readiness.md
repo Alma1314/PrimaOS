@@ -57,7 +57,7 @@ lifecycle: current
   所有权与再派生、管理器重启服务重建与客户端重连、监督者放弃重启段根释放与
   段移交失败注入、Store 冻结崩溃点注入、恢复路径 Segment 孤儿回收；索引见
   [reports/README](../reports/README.md#2026-12-18-恢复) 与
-  [阶段跟踪](../../../Prima%20OS%20实现阶段.md)。
+  [阶段跟踪](../../authority/implementation-stages.md)。
 - 主题入口：[recovery](../../architecture/topics/recovery.md)。
 
 ## 缺口与未决（阻止 7-G 签署）

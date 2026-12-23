@@ -11,7 +11,7 @@ updated: 2026-12-20
 
 ## 来源与效力
 
-作者要求考察 Theseus OS 可被本项目借鉴与吸收之处，并归档为文档。本评估以 **2026-12-20 工作区快照**为基线，对照 Prima 的对象能力内核、`prima-ostd` 信任边界、用户态服务与恢复体系（DG-5）、Lean/源码细化路线及阶段 7 的未收口范围；文中代码引用是观察与候选，**不构成已批准实施**，不改变[阶段跟踪](../../../Prima%20OS%20实现阶段.md)的阶段、门禁或 profile，也不新增依赖、crate 或阶段承诺。Theseus 一侧依据其 OSDI 2020 论文、官方 *The Theseus OS Book* 与主仓库公开材料；未审计其全部源码，不构成对 Theseus 的完整技术评价或性能结论。
+作者要求考察 Theseus OS 可被本项目借鉴与吸收之处，并归档为文档。本评估以 **2026-12-20 工作区快照**为基线，对照 Prima 的对象能力内核、`prima-x86_64-ostd` 信任边界、用户态服务与恢复体系（DG-5）、Lean/源码细化路线及阶段 7 的未收口范围；文中代码引用是观察与候选，**不构成已批准实施**，不改变[阶段跟踪](../../authority/implementation-stages.md)的阶段、门禁或 profile，也不新增依赖、crate 或阶段承诺。Theseus 一侧依据其 OSDI 2020 论文、官方 *The Theseus OS Book* 与主仓库公开材料；未审计其全部源码，不构成对 Theseus 的完整技术评价或性能结论。
 
 归档与合并（登记到[规格索引](README.md)、主题路由与目录）不等于批准实施；各建议的立项、编号归属与是否进入后继阶段由作者按现有阶段裁决流程决定。维护规则见[文档维护手册](../../architecture/documentation-maintenance.md)。
 
@@ -21,13 +21,13 @@ Theseus OS 与 PrimaOS 处在同一个问题域的两端：都在问"操作系�
 
 | 序号 | 建议 | 落点（2026-12-20 快照） | 成本 | 依赖 |
 |---|---|---|---|---|
-| 一 | 类型层不变量：把 `prima-ostd` 的文档契约改为类型强制 | `prima-ostd/src/{mm,arch,sync}.rs`、`kernel/src/{vspace,frames,cow}.rs` | 中（可分片） | 无 |
+| 一 | 类型层不变量：把 `prima-x86_64-ostd` 的文档契约改为类型强制 | `prima-x86_64-ostd/src/{mm,arch,sync}.rs`、`kernel/src/{vspace,frames,cow}.rs` | 中（可分片） | 无 |
 | 二 | 服务清单与依赖图：重启/再授权从逐 feature 手写变为图的计算结果 | `prima-user/src/{servicemgr,supervisor}.rs`、`prima-abi/src/program_contract.rs`、`prima-initgen`、`xtask` | 中 | 无 |
 | 三 | 状态归属（state spill）账本：资源视角之外补状态视角 | [DG-0 资源生命周期总表](2026-12-03-dg0-resource-lifecycle.md)同格式续作 | 低（文档 + 评审） | 无 |
 | 四 | 计划内热替换：把 DG-5 的崩溃恢复推广到"换实例" | DG-5 既有零件（epoch、WAL、组、段根移交、Namespace 重绑） | 高 | 二、三 |
 | 五 | unsafe 边界的两处小修：固定映射句柄 + 机器可读台账 | `prima-user/src/service.rs`、`cargo xtask lint` | 低 | 无 |
 
-**如果只做一件事**：做建议一里的 `MappedRegion` 与 `VSpaceRoot` 两个类型——它们直接回应 `prima-ostd/src/lib.rs` 自己写下的"本层**不宣称 sound**"，投入最小、覆盖面最大，并能用编译失败负例立刻验收。
+**如果只做一件事**：做建议一里的 `MappedRegion` 与 `VSpaceRoot` 两个类型——它们直接回应 `prima-x86_64-ostd/src/lib.rs` 自己写下的"本层**不宣称 sound**"，投入最小、覆盖面最大，并能用编译失败负例立刻验收。
 
 ---
 
@@ -51,7 +51,7 @@ Theseus OS 与 PrimaOS 处在同一个问题域的两端：都在问"操作系�
 
 | 维度 | Theseus | PrimaOS |
 |---|---|---|
-| 隔离机制 | 单地址空间、单特权级；语言与类型系统 | 对象能力 + 硬件页表 / 特权级；`prima-ostd` 唯一 unsafe 信任面 |
+| 隔离机制 | 单地址空间、单特权级；语言与类型系统 | 对象能力 + 硬件页表 / 特权级；`prima-x86_64-ostd` 唯一 unsafe 信任面 |
 | 内核形状 | cytokernel：大量细胞组成，含动态加载/链接 | HexArc：小型对象能力机制内核；服务、驱动、LibOS 在用户态 |
 | 正确性路线 | 编译期类型与所有权，几乎不写证明 | Lean 模型 + 映照契约 + Charon/Aeneas 源码细化（分片）+ QEMU 见证 |
 | 组件替换 | 核内 cell 热替换，统一机制 | 用户态服务组：监督者重启、WAL、epoch、再授权；**限崩溃路径** |
@@ -66,14 +66,14 @@ Theseus OS 与 PrimaOS 处在同一个问题域的两端：都在问"操作系�
 
 以下六条事实是后续建议的依据；行号随代码演进会漂移，引用时请以符号名为准。
 
-- **O1 · 安全 `fn` 带 UB 前置条件**。`prima-ostd/src/mm.rs` 的访问器全是 safe `fn`（`read_u64(va: u64)`、`write_bytes(va, &[u8])`、`bytes_mut_at(va, len) -> &'static mut [u8]`），契约只存在于注释："`va` 已映射且可读写"。`prima-ostd/src/arch.rs` 的 `write_cr3(phys: u64)`、`wrmsr(msr, value)`、`ltr(selector)` 同样是 safe `fn`。`prima-ostd/src/lib.rs` 模块文档自述"前置条件降级为文档契约，信任调用方……本层**不宣称 sound**"。
+- **O1 · 安全 `fn` 带 UB 前置条件**。`prima-x86_64-ostd/src/mm.rs` 的访问器全是 safe `fn`（`read_u64(va: u64)`、`write_bytes(va, &[u8])`、`bytes_mut_at(va, len) -> &'static mut [u8]`），契约只存在于注释："`va` 已映射且可读写"。`prima-x86_64-ostd/src/arch.rs` 的 `write_cr3(phys: u64)`、`wrmsr(msr, value)`、`ltr(selector)` 同样是 safe `fn`。`prima-x86_64-ostd/src/lib.rs` 模块文档自述"前置条件降级为文档契约，信任调用方……本层**不宣称 sound**"。
 - **O2 · 内存对象没有所有权类型**。`kernel/src/vspace.rs` 的 API 形如 `map_4k(root_phys: u64, va: u64, ...)`、`read_leaf(root_phys: u64, va: u64, map: impl Fn(u64) -> u64)`；`kernel/src/frames.rs` 的分配器返回裸 `u64` 物理帧号，靠 `FrameRegistry` 记账。没有类型表达"这个页表根/帧归谁"。
-- **O3 · 锁序靠人记住**。`kernel/src/cow.rs` 出现过 COW 与 State 的 ABBA（[DG-0 资源生命周期总表](2026-12-03-dg0-resource-lifecycle.md)记录），修法是新增 `offset_cached()` 原子快照，让已持 State 锁的路径不再反向取 COW 锁。`prima-ostd/src/sync.rs` 的 `StaticCell<T>` 不区分锁层级。
+- **O3 · 锁序靠人记住**。`kernel/src/cow.rs` 出现过 COW 与 State 的 ABBA（[DG-0 资源生命周期总表](2026-12-03-dg0-resource-lifecycle.md)记录），修法是新增 `offset_cached()` 原子快照，让已持 State 锁的路径不再反向取 COW 锁。`prima-x86_64-ostd/src/sync.rs` 的 `StaticCell<T>` 不区分锁层级。
 - **O4 · 恢复拓扑是编译期常量与 feature 分支**。`user/services/src/servicemgr.rs` 的 `SERVICE_TABLE: [(u64, u64); SERVICES]` 只有"名字 → 行为码"两列，`SERVICES = 6`、`STORE_SLOT = BASE_FIRST + 2`、`STORE_STACK_PAGES = 40`、`STORE_VOLUME_PAGES = 128` 等全是常量；注释自述"加一个服务 = 表里一行 + 一个二进制 + init 移交一对 cap（'init 零改动'尚未做到）"。`user/services/src/supervisor.rs` 的重启路径大量使用 `#[cfg(feature = "store-restart")]`、`#[cfg(feature = "manager-recovery")]`，每种恢复场景对应一个专用镜像与 `restarts` 标记位。[recovery 主题](../../architecture/topics/recovery.md)明确"重建范围仅基础服务+tty，默认客户端接入、驱动/LibOS 恢复、再派生/Store 重启失败注入与断电持久仍未做"。
 - **O5 · 形式化细化昂贵且分片**。[Rust 句柄源码细化切片](2026-10-31-rust-handle-refinement-design.md)把 Charon/Aeneas 的 Rust → Lean 细化限定在 `kernel/src/handle.rs` 的 `Handle::new` 与 `Handle::next_generation`；设计文档声明"不扩大为整个槽表"。其信任边界包括 rustc / Charon / Aeneas / Rust core 标准模型，且标注"没有形式证明翻译器本身"。
 - **O6 · "声明"机制已有雏形；unsafe 分布比想象中集中**。
   - `prima-abi/src/program_contract.rs` 已有 ELF note 形式的 persona 与 adapter 版本声明（`NOTE_TYPE = 0x5052_494d`、`LAYOUT`、`ADAPTER_MAJOR/MINOR`），由宿主工具与装载器校验——可作为服务清单的种子。
-  - unsafe 实际分布：`kernel/src` 零 unsafe（`#![deny(unsafe_code)]`）；`prima-ostd` 是唯一信任面（约 132 处）；`prima-user` 的 `allow(unsafe_code)` 多数只是给 `#[unsafe(no_mangle)] extern "C" fn _start` 入口标注，真正的 unsafe 集中在 `service.rs` 的 `wal_region` / `store_volume` / `switch_control`（把固定 VA 转成 `&'static mut [u8]`）与 `smp_stress.rs` 一处；`fs/redoxfs` 在堆实现（`GlobalAlloc`/`Allocator`/`Arena::initialize`）与上游 `unsafe fn read_at` trait 适配；`libos/*` 仅入口标注。
+  - unsafe 实际分布：`kernel/src` 零 unsafe（`#![deny(unsafe_code)]`）；`prima-x86_64-ostd` 是唯一信任面（约 132 处）；`prima-user` 的 `allow(unsafe_code)` 多数只是给 `#[unsafe(no_mangle)] extern "C" fn _start` 入口标注，真正的 unsafe 集中在 `service.rs` 的 `wal_region` / `store_volume` / `switch_control`（把固定 VA 转成 `&'static mut [u8]`）与 `smp_stress.rs` 一处；`fs/redoxfs` 在堆实现（`GlobalAlloc`/`Allocator`/`Arena::initialize`）与上游 `unsafe fn read_at` trait 适配；`libos/*` 仅入口标注。
 
 ---
 
@@ -81,13 +81,13 @@ Theseus OS 与 PrimaOS 处在同一个问题域的两端：都在问"操作系�
 
 ### 3.1 Theseus 的对应机制
 
-Theseus 的 intralingual design 主张：OS 的职责应当尽量用实现语言本身的机制表达，让编译器而不是运行时或人来做检查。落到工程上就是两句话：**能用类型表达的约束不要写成注释**；**危险操作只允许出现在受信核心，其余代码接触不到**。PrimaOS 已经做到了第二句的内核部分（零 unsafe 内核 + 唯一 `prima-ostd`），第一句还没有开始。
+Theseus 的 intralingual design 主张：OS 的职责应当尽量用实现语言本身的机制表达，让编译器而不是运行时或人来做检查。落到工程上就是两句话：**能用类型表达的约束不要写成注释**；**危险操作只允许出现在受信核心，其余代码接触不到**。PrimaOS 已经做到了第二句的内核部分（零 unsafe 内核 + 唯一 `prima-x86_64-ostd`），第一句还没有开始。
 
 ### 3.2 为什么 PrimaOS 需要它
 
-O1–O3、O5 描述的是同一件事的三面：PrimaOS 的安全论证目前**集中在形式化一侧**（Lean 模型与源码细化），而**类型系统一侧几乎未被使用**——内核传给 `vspace`/`frames` 的参数全是裸 `u64`，`prima-ostd` 的 safe API 需要调用方自行遵守文档契约。这带来三个后果：
+O1–O3、O5 描述的是同一件事的三面：PrimaOS 的安全论证目前**集中在形式化一侧**（Lean 模型与源码细化），而**类型系统一侧几乎未被使用**——内核传给 `vspace`/`frames` 的参数全是裸 `u64`，`prima-x86_64-ostd` 的 safe API 需要调用方自行遵守文档契约。这带来三个后果：
 
-1. `prima-ostd` 无法宣称 sound，因为 safe `fn` 的误用可导致 UB（例如把物理直映射地址当用户 VA 传给 `mm::read_u64`，或两次调用 `bytes_mut_at` 得到别名 `&'static mut`）。
+1. `prima-x86_64-ostd` 无法宣称 sound，因为 safe `fn` 的误用可导致 UB（例如把物理直映射地址当用户 VA 传给 `mm::read_u64`，或两次调用 `bytes_mut_at` 得到别名 `&'static mut`）。
 2. 每一条要靠 Aeneas/Lean 兜住的契约都要付出"分片提取 + 蒸馏 + 证明 + 工具链锁定"的高成本（O5），而绝大多数契约**不值得上证明**，只值得让错误的调用写不出来。
 3. 用户态与服务层（`prima-user`、`libos`、`fs`）在 Lean 映照边界之外，目前完全靠测试；类型层是唯一能低成本覆盖它们的机制。
 
@@ -182,7 +182,7 @@ pub struct StaticCell<T, const LAYER: u8> { /* ... */ }
 
 ### 3.4 边界与不宣称
 
-- 类型不"证明"unsafe 内部 sound。`MappedRegion` 内部仍调用 `ptr::read_volatile`，其正确性依赖构造器与页表维护逻辑——区别是**误用面从全体调用者缩小到少数构造器**，可以为每个封好的 API 单独声明"仅使用 safe 代码时不会触发 UB"，把 `prima-ostd` 的"不宣称 sound"逐项收窄。
+- 类型不"证明"unsafe 内部 sound。`MappedRegion` 内部仍调用 `ptr::read_volatile`，其正确性依赖构造器与页表维护逻辑——区别是**误用面从全体调用者缩小到少数构造器**，可以为每个封好的 API 单独声明"仅使用 safe 代码时不会触发 UB"，把 `prima-x86_64-ostd` 的"不宣称 sound"逐项收窄。
 - Rust 没有线性类型：`mem::forget` 可泄漏 token，`Drop` 不保证执行（abort 路径）。所以类型层保证的是"**至多一次**"（affine）而非"恰好一次"；"恰好一次"的完成语义仍归 Lean/测试。
 - 不要追求"把 36 个 Right 全参数化到 `Capability<R>`"：位集组合会爆炸。能力句柄先做 newtype 区分（`HandleId`/`TaskId`/`SlotIdx`），再对 2~3 条最高频路径（如 `TaskSend`、`SegMapR`）试用 typestate 即可。
 
@@ -373,9 +373,9 @@ Theseus 的终极主张是"任意组件运行时替换不重启"，且**各层�
 
 ## 10. 适用范围与重审触发
 
-- **适用**：PrimaOS 仓库（HexArc 内核、`prima-ostd`、`prima-user` 服务、`prima-abi`、`prima-initgen`、`xtask`）的架构与工程实践评审。
+- **适用**：PrimaOS 仓库（HexArc 内核、`prima-x86_64-ostd`、`prima-user` 服务、`prima-abi`、`prima-initgen`、`xtask`）的架构与工程实践评审。
 - **不适用**：不构成对 Theseus 的完整技术评价（未审计其全部源码与评估）；不覆盖 `cosir/`、`lean/` 模型的修改建议；不构成性能主张。
-- **重审触发**：PrimaOS 内核签名或 `prima-ostd` 重写；服务清单落地或服务数超过现有 6 个；DG-5 范围扩张到驱动/LibOS 恢复；计划内热替换立项；Theseus 仓库恢复活跃并发布新版本。
+- **重审触发**：PrimaOS 内核签名或 `prima-x86_64-ostd` 重写；服务清单落地或服务数超过现有 6 个；DG-5 范围扩张到驱动/LibOS 恢复；计划内热替换立项；Theseus 仓库恢复活跃并发布新版本。
 
 ## 11. 参考与代码定位（2026-12-20 快照）
 
@@ -385,7 +385,7 @@ Theseus 的终极主张是"任意组件运行时替换不重启"，且**各层�
 - OSDI 2020 论文 §1、§3–§5；KISV 2023（轻量级正确性）；EuroSys 2017（state spill 实证）。
 
 **仓库内（符号优先，行号仅供定位）**
-- `prima-ostd/src/lib.rs`（"不宣称 sound"的自我限定）、`mm.rs`（`read_u64`/`bytes_mut_at`）、`arch.rs`（`write_cr3`/`wrmsr`/`ltr`）、`sync.rs`（`StaticCell`）、`sync/lock.rs`（IRQ-safe 锁与 guard）。
+- `prima-x86_64-ostd/src/lib.rs`（"不宣称 sound"的自我限定）、`mm.rs`（`read_u64`/`bytes_mut_at`）、`arch.rs`（`write_cr3`/`wrmsr`/`ltr`）、`sync.rs`（`StaticCell`）、`sync/lock.rs`（IRQ-safe 锁与 guard）。
 - `kernel/src/vspace.rs`（`map_4k`/`read_leaf`/`clone_root_cow`）、`frames.rs`（`FrameRegistry`/`allocate_root_frame`/`allocate_table_frame`）、`cow.rs`（`offset_cached` 与锁序注释）、`handle.rs`（Aeneas 切片的两个入口）。
 - `prima-user/src/servicemgr.rs`（`SERVICE_TABLE`、`SERVICES`、`STORE_SLOT`、`STORE_STACK_PAGES`）、`supervisor.rs`（`#[cfg(feature = "store-restart")]` 等、`create_store_roots`）、`service.rs`（`wal_region`/`store_volume`/`switch_control`）。
 - `prima-abi/src/program_contract.rs`（ELF note 契约）、`prima-initgen/src/code.rs`（服务/收据/常量布局）、`xtask/src/lint.rs`（lint 门禁）。

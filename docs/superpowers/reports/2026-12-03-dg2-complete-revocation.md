@@ -35,7 +35,7 @@ updated: 2026-12-03
 - 既有输入：[DG-0 资源生命周期](../specs/2026-12-03-dg0-resource-lifecycle.md)、
   [STAB-3 容器退休身份](2026-12-03-stab3-retired-container-token.md)、
   [DG-1 时间与 TLB 期限](2026-12-03-dg1-time-base.md)、
-  [P3 收口](2026-11-25-p3-closeout.md)。
+  [P3 收口](../../../archive/reports/2026-11-25-p3-closeout.md)。
 
 ## 撤销域审计（落表依据）
 

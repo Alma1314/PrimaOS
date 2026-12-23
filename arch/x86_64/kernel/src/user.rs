@@ -43,7 +43,7 @@ use crate::syscall::{
     USER2_RECV_BUF2, USER2_RECV_BUF3, USER2_SHARED_VA,
 };
 use crate::vspace::{self, VspaceError};
-use prima_ostd::sync::{Once, StaticCell};
+use prima_x86_64_ostd::sync::{Once, StaticCell};
 
 /// EXO-1：一个 boot image 条目——只暴露 opaque ELF 字节与装载布局。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -145,7 +145,7 @@ pub fn install_boot_image(ramdisk_va: u64, ramdisk_len: u64) -> Result<(), BootI
         return Err(BootImageError::Missing);
     }
     let len = usize::try_from(ramdisk_len).map_err(|_| BootImageError::TooSmall)?;
-    let bytes = prima_ostd::mm::bytes_at(ramdisk_va, len);
+    let bytes = prima_x86_64_ostd::mm::bytes_at(ramdisk_va, len);
     let (header_qwords, count, platform_witness) = boot_header(bytes)?;
 
     let entry_qwords = prima_abi::boot_image::ENTRY_QWORDS;
@@ -340,7 +340,7 @@ pub fn task_stack_guard_page(index: usize) -> Option<u64> {
 }
 
 pub fn is_stack_guard_page(va: u64) -> bool {
-    va == prima_ostd::entry::syscall_stack_guard_page()
+    va == prima_x86_64_ostd::entry::syscall_stack_guard_page()
         || (0..USER_TASK_KSTACK_COUNT + 2).any(|i| task_stack_guard_page(i) == Some(va))
 }
 
@@ -891,11 +891,11 @@ struct UserCtx {
 static USER_CTX: StaticCell<Option<UserCtx>> = StaticCell::new(None);
 
 fn read_qword(va: u64) -> u64 {
-    prima_ostd::mm::read_u64(va)
+    prima_x86_64_ostd::mm::read_u64(va)
 }
 
 fn write_qword(va: u64, value: u64) {
-    prima_ostd::mm::write_u64(va, value);
+    prima_x86_64_ostd::mm::write_u64(va, value);
 }
 
 /// 切片 R：把一个平台区域建为真实 Segment 对象，返回其根 Capability 与帧向量。
@@ -1027,7 +1027,7 @@ pub fn self_root_witness() -> Option<SelfRootWitness> {
     let (_, offset) = crate::cow::root_and_offset()?;
     let map = |phys: u64| phys_to_virt(phys, offset);
     let root = crate::sched::current_root().unwrap_or(kernel_root);
-    let image_table = prima_ostd::mm::read_u64_at(map(root), IMAGE_SLOT as u64);
+    let image_table = prima_x86_64_ostd::mm::read_u64_at(map(root), IMAGE_SLOT as u64);
     let image_table = image_table & 0x000f_ffff_ffff_f000;
     let owned = matches!(
         crate::frames::owner_of(image_table),
@@ -1190,7 +1190,7 @@ pub fn prepare(offset: u64) -> Result<(), VspaceError> {
         let code = gs_task1_code();
         let code_frame = region_frame(&code_frames)?;
         for (index, &byte) in code.iter().enumerate() {
-            prima_ostd::mm::write_u8_at(map(code_frame), index as u64, byte);
+            prima_x86_64_ostd::mm::write_u8_at(map(code_frame), index as u64, byte);
         }
     }
     for index in 0..(FRAME_SIZE / 8) {
@@ -1208,7 +1208,7 @@ pub fn prepare(offset: u64) -> Result<(), VspaceError> {
         sched::set_gs_base(INIT_TASK_ID, USER_Y_VA);
     }
     for (index, &byte) in NS_PATH_BYTES.iter().enumerate() {
-        prima_ostd::mm::write_u8_at(map(y), (NS_PATH_DATA_OFFSET + index) as u64, byte);
+        prima_x86_64_ostd::mm::write_u8_at(map(y), (NS_PATH_DATA_OFFSET + index) as u64, byte);
     }
 
     // 经授权中介映射进 task 1 根；`memseg_map` 逐页 `invlpg`，故不再显式刷新 TLB。
@@ -1286,7 +1286,7 @@ pub fn prepare_task2(offset: u64) -> Result<(), VspaceError> {
     #[cfg(feature = "gs-probe")]
     let code_bytes = gs_task2_code();
     for (index, &byte) in code_bytes.iter().enumerate() {
-        prima_ostd::mm::write_u8_at(map(code), index as u64, byte);
+        prima_x86_64_ostd::mm::write_u8_at(map(code), index as u64, byte);
     }
     for index in 0..(FRAME_SIZE / 8) {
         write_qword(map(stack) + index * 8, 0);
@@ -1359,7 +1359,7 @@ pub fn prepare_spin(offset: u64) -> Result<(), VspaceError> {
 
         let bytes = spin_code(task_id as u64);
         for (index, &byte) in bytes.iter().enumerate() {
-            prima_ostd::mm::write_u8_at(map(code), index as u64, byte);
+            prima_x86_64_ostd::mm::write_u8_at(map(code), index as u64, byte);
         }
         for index in 0..(FRAME_SIZE / 8) {
             write_qword(map(data) + index * 8, 0);
@@ -1482,11 +1482,11 @@ pub fn install_boot_info(offset: u64) -> Result<(), VspaceError> {
     let base =
         phys_to_virt(stack_phys, offset) + (prima_x86_64_abi::init::BOOT_INFO_VA - USER_STACK_VA);
     for index in 0..prima_abi::boot_abi::AREA_LEN {
-        prima_ostd::mm::write_u8_at(base, index as u64, 0);
+        prima_x86_64_ostd::mm::write_u8_at(base, index as u64, 0);
     }
     let write_u64 = |at: u32, value: u64| {
         for (index, byte) in value.to_le_bytes().into_iter().enumerate() {
-            prima_ostd::mm::write_u8_at(base, (at as usize + index) as u64, byte);
+            prima_x86_64_ostd::mm::write_u8_at(base, (at as usize + index) as u64, byte);
         }
     };
 
@@ -1743,7 +1743,7 @@ fn load_runtime_elf(
         let frame = frames
             .frame_at(page_base + index)
             .ok_or(VspaceError::NoFrame)?;
-        prima_ostd::mm::fill_zero(map(frame), FRAME_SIZE as usize);
+        prima_x86_64_ostd::mm::fill_zero(map(frame), FRAME_SIZE as usize);
     }
 
     let mut dynamic = None;
@@ -1764,7 +1764,7 @@ fn load_runtime_elf(
                     .ok_or(VspaceError::InvalidImage)?;
                 // Owned, ordinary boot-image RAM; resolve the frame once per
                 // page rather than once per byte (large embedded ELF carrier).
-                prima_ostd::mm::write_bytes(map(frame) + within, source);
+                prima_x86_64_ostd::mm::write_bytes(map(frame) + within, source);
                 index += length as u64;
             }
         } else if segment.kind == PT_DYNAMIC {
@@ -1789,7 +1789,7 @@ fn write_image_directory(
     let dir_frame = frames.frame_at(0).ok_or(VspaceError::NoFrame)?;
     let base = map(dir_frame);
     for byte in 0..FRAME_SIZE {
-        prima_ostd::mm::write_u8_at(base, byte, 0);
+        prima_x86_64_ostd::mm::write_u8_at(base, byte, 0);
     }
     // EXO-2D：目录项为 `kind | offset_pages | page_count`；内核只按 manifest 顺序透传。
     let entry_count = layout
@@ -1815,7 +1815,7 @@ fn write_image_directory(
 /// SPEC-109：目录页内写一个 little-endian u64 并推进游标。
 fn write_dir_u64(base: u64, at: &mut usize, value: u64) {
     for (index, byte) in value.to_le_bytes().into_iter().enumerate() {
-        prima_ostd::mm::write_u8_at(base, (*at + index) as u64, byte);
+        prima_x86_64_ostd::mm::write_u8_at(base, (*at + index) as u64, byte);
     }
     *at += 8;
 }
@@ -1830,7 +1830,7 @@ fn write_image_byte(
     let page =
         page_base + usize::try_from(address / FRAME_SIZE).map_err(|_| VspaceError::InvalidImage)?;
     let frame = frames.frame_at(page).ok_or(VspaceError::InvalidImage)?;
-    prima_ostd::mm::write_u8_at(map(frame), address % FRAME_SIZE, value);
+    prima_x86_64_ostd::mm::write_u8_at(map(frame), address % FRAME_SIZE, value);
     Ok(())
 }
 
@@ -1935,7 +1935,7 @@ fn apply_relative_relocations(
 fn write_code(frame: u64, offset: u64, at: u64, code: &[u8]) {
     let base = phys_to_virt(frame, offset) + at;
     for (index, &byte) in code.iter().enumerate() {
-        prima_ostd::mm::write_u8_at(base, index as u64, byte);
+        prima_x86_64_ostd::mm::write_u8_at(base, index as u64, byte);
     }
 }
 

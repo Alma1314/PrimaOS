@@ -1,7 +1,7 @@
 //! host 单测的页表页池（`#[cfg(test)]` 测试基建，**零 `unsafe`**）。
 //!
 //! 页表页用 `Box::new(Page::zeroed())` 在**堆上**按 4096 对齐分配（`Page` 自身
-//! `#[repr(C, align(4096))]`，`Box` 的分配器按该对齐处理），读写一律走 [`prima_ostd::mm`]
+//! `#[repr(C, align(4096))]`，`Box` 的分配器按该对齐处理），读写一律走 [`prima_x86_64_ostd::mm`]
 //! 的安全访问器。相对此前 `std::alloc::{Layout, alloc_zeroed, dealloc}` 的裸 API：无 `unsafe`、
 //! 无手工 `Drop`，且**每页地址稳定**（`Box` 的堆块不随 `Vec` 增长而搬移）——页表项里存的
 //! 帧地址在被 `translate` 掩码后仍指向同一页。
@@ -62,7 +62,7 @@ impl PagePool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use prima_ostd::mm::{read_u64_at, write_u64_at};
+    use prima_x86_64_ostd::mm::{read_u64_at, write_u64_at};
 
     #[test]
     fn pages_are_aligned_zeroed_and_independent() {

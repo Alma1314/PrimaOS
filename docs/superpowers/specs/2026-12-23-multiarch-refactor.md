@@ -11,13 +11,13 @@ updated: 2026-12-23
 
 > 本文保留提案时的基线和目标。实际落地范围、验证和保留差异见[实施记录](../reports/2026-12-23-multiarch-refactor.md)。
 
-本提案回答两个问题。新增一个 CPU 架构时，需要实现哪些平台代码？已有平台迁移后，如何确认内核语义、启动镜像和验证范围没有变化？[实施计划](../plans/2026-12-23-multiarch-refactor.md)按 P1–P7 给出迁移步骤。编号仅用于本专项，项目进度与退出条件以[阶段跟踪表](../../../Prima%20OS%20实现阶段.md)为准。
+本提案回答两个问题。新增一个 CPU 架构时，需要实现哪些平台代码？已有平台迁移后，如何确认内核语义、启动镜像和验证范围没有变化？[实施计划](../plans/2026-12-23-multiarch-refactor.md)按 P1–P7 给出迁移步骤。编号仅用于本专项，项目进度与退出条件以[阶段跟踪表](../../authority/implementation-stages.md)为准。
 
 ## 1. 范围与决策状态
 
 以提交 `54745116432ecdff4c47a73afb9de080ca18ca0a` 为基线。建议先独立构建两个平台，再从已有实现中提取可验证的公共机制。可以在 P2 后单独交付工程整理。P3–P6 涉及接口和代码归属，需要逐项复核后实施。
 
-- [架构白皮书](../../../Prima%20OS.md)约束研究边界，[原语规范](../../../COSIR%20原语规范.md)约束授权、对象生命周期、错误和可观察状态。目录移动不改变这些语义。
+- [架构白皮书](../../authority/prima-os.md)约束研究边界，[原语规范](../../authority/cosir-primitives.md)约束授权、对象生命周期、错误和可观察状态。目录移动不改变这些语义。
 - 保留 [7-H 契约](2026-12-22-stage7-7h-aarch64-mechanisms.md)规定的 AArch64 单核验证范围。共享源码不自动带来 SMP、设备、POSIX 或 Windows 兼容能力。
 - 本专项不新增 syscall 号、权限位、镜像协议版本或磁盘格式，不实施[异构 ISA 联合执行](2026-11-24-heterogeneous-isa-hybrid-execution-design.md)，也不替代[阶段 7.1 联合回归](../plans/2026-12-21-stage7-1-consolidation.md)。
 
@@ -33,7 +33,7 @@ updated: 2026-12-23
 | 构建 | [xtask 清单](../../../xtask/Cargo.toml)静态请求 x86_64 二进制，[AArch64 构建器](../../../xtask/src/aarch64.rs)另行构建探针和入口 | 仅验证 ARM 仍可能要求先构建 x86_64，跨工作区产物可能混用 |
 | 证明与审计 | [Lean 提取入口](../../../lean/refinement/source.rs)、[审计代码](../../../xtask/src/lint.rs)及[打包脚本](../../../scripts/package_evidence.py)依赖源码路径 | 路径更新不完整会让检查遗漏生产源码或许可材料 |
 
-**已知契约偏差。** 7-H §2 写明根清单通过 `exclude` 排除 AArch64。基线根清单只显式排除 third-party/redoxfs，AArch64 自有工作区清单。P1 应核对两个清单实际解析出的 workspace_root 和成员，再统一显式排除规则。保留旧契约和[原始验证报告](../reports/2026-12-22-stage7-7h-aarch64-mechanisms.md)的历史口径。
+**已知契约偏差。** 7-H §2 写明根清单通过 `exclude` 排除 AArch64。基线根清单只显式排除 vendor/redoxfs，AArch64 自有工作区清单。P1 应核对两个清单实际解析出的 workspace_root 和成员，再统一显式排除规则。保留旧契约和[原始验证报告](../reports/2026-12-22-stage7-7h-aarch64-mechanisms.md)的历史口径。
 
 ## 3. 目标布局与所有权
 

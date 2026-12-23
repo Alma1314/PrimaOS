@@ -3,7 +3,7 @@
 > 状态：探索实现；不构成 S4-D2 验收或稳定 ABI
 >
 > 前置：[SPEC-090 服务管理器](2026-10-11-stage4-service-manager-design.md)、
-> [SPEC-091 vspace 存储移出](../reports/2026-10-11-stage4-vspace-arena-report.md)、
+> [SPEC-091 vspace 存储移出](../../../archive/reports/2026-10-11-stage4-vspace-arena-report.md)、
 > [SPEC-088 服务端解析与协商](2026-10-10-stage4-service-negotiation-design.md)
 
 ## 1. 本片要回答的问题

@@ -10,7 +10,7 @@ updated: 2026-10-27
 # 阶段 5 进程与栈边界后继
 
 承接 [前批缺口补强](2026-10-25-stage5-gap-closure-design.md)、[M17](2026-10-23-stage5-m17-fork-exec-design.md)
-和 [M18a 证据](../reports/2026-10-23-stage5-m18a-signal-kill.md)。按用户要求，先完成全部修复，最后统一测试；
+和 [M18a 证据](../../../archive/reports/2026-10-23-stage5-m18a-signal-kill.md)。按用户要求，先完成全部修复，最后统一测试；
 本文是预期契约，不记录 PASS 或阶段签署。
 
 ## 每 Task 中断栈
@@ -226,7 +226,7 @@ W9的SA_RESTART睡眠仍返回EINTR及rem检查。I1输入脚本等待完整mark
 
 ## Socket 的持有、认证与接收提交
 
-承接[M19设计](2026-10-23-stage5-m19-loopback-udp-design.md)和[历史证据](../reports/2026-10-23-stage5-m19-loopback-udp.md)。
+承接[M19设计](2026-10-23-stage5-m19-loopback-udp-design.md)和[历史证据](../../../archive/reports/2026-10-23-stage5-m19-loopback-udp.md)。
 保留IPv4 loopback UDP、4端点×4数据报×64B的边界；后继表移至`prima-user/src/network.rs`。
 Manager只接受认证Task cookie对应的会话，以会话Process cookie校验holder，不相信payload身份。
 线程共享Process holder；fork在Store交接与发布前复制holder，失败、未发布子进程回收及Process死亡释放holder。
@@ -332,5 +332,5 @@ N1同时覆盖阻塞UDP、定时信号及EINTR/重启。信号唤醒与服务回
 
 
 本后继当前实际运行、失败修复及未覆盖项统一查
-[分层验收报告](../reports/2026-10-25-stage0-5-gap-followup.md)；
+[分层验收报告](../../../archive/reports/2026-10-25-stage0-5-gap-followup.md)；
 上文按日期保留各次实现/未验收记录，不以契约文字替代最终技术证据或组织级签署。

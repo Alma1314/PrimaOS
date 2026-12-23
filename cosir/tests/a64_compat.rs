@@ -1,6 +1,6 @@
 //! 7-H 有界 COMPAT-TEST 宿主参考模型测试：固定观察语法与关键语义结果。
 
-use cosir::a64_compat::reference_trace;
+use prima_cosir::a64_compat::reference_trace;
 
 #[test]
 fn reference_trace_is_deterministic_and_well_formed() {

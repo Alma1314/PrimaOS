@@ -98,7 +98,7 @@ Linux 参考命令与 QEMU 默认探针轮（两轮）均要求退出码 37 或 
   失败；
 - 因此不是单一源码问题，而是「新 C 探针/参数载体组合」触发既有启动路径的
   帧/任务调度回归。根因尚未定位，登记为
-  [ISSUE-START-ARGS-001](../reports/2026-10-22-stage5-m12-c-startup.md)，
+  [ISSUE-START-ARGS-001](../../../archive/reports/2026-10-22-stage5-m12-c-startup.md)，
   未通过放宽内核断言绕过。
 
 在该问题关闭前，M12 的任意 argv 端到端证据只到 M5 的 `echo` E1–E6；M12 自身的

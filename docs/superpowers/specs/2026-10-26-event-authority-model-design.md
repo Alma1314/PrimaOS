@@ -10,9 +10,9 @@ updated: 2026-10-27
 # 位置模型与 Timer、异常、等待和远端数据通路的组合
 
 承接[位置/溯源契约](2026-10-25-capability-location-model-design.md)、
-[发现及后继链](../reports/2026-08-17-capability-derivation-model-gap.md)、
-[原语规范](../../../COSIR%20原语规范.md)§8.5/§9/§10/§12/§21。
-本片是cosir可执行host状态模型，非NIC、分布式内核或Rust机器细化证明；新增host用例已纳入本轮workspace并通过，见[统一报告](../reports/2026-10-25-stage0-5-gap-followup.md)。
+[发现及后继链](../../../archive/reports/2026-08-17-capability-derivation-model-gap.md)、
+[原语规范](../../authority/cosir-primitives.md)§8.5/§9/§10/§12/§21。
+本片是cosir可执行host状态模型，非NIC、分布式内核或Rust机器细化证明；新增host用例已纳入本轮workspace并通过，见[统一报告](../../../archive/reports/2026-10-25-stage0-5-gap-followup.md)。
 
 ## 共同载体和通知来源
 

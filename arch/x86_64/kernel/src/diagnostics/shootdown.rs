@@ -124,7 +124,7 @@ pub struct Witness {
 }
 
 fn read_shared() -> u64 {
-    prima_ostd::mm::read_u64(SHARED_VA)
+    prima_x86_64_ostd::mm::read_u64(SHARED_VA)
 }
 
 /// AP 侧：切到共享根、建立旧翻译、按阶段观察并在自旋内确认。
@@ -198,7 +198,7 @@ pub fn ap_run(cpu: usize) -> ! {
             }
             STAGE_OUTPUT_READ if activated && !output_pre => {
                 // 先读一次，把只读 COW 翻译装入本 CPU TLB。
-                let value = prima_ostd::mm::read_u64(OUTPUT_VA);
+                let value = prima_x86_64_ostd::mm::read_u64(OUTPUT_VA);
                 AP_OUTPUT_PRE[cpu].store(if value == OUTPUT_OLD { 1 } else { 2 }, Ordering::SeqCst);
                 AP_OUTPUT_READY.fetch_or(1u32 << cpu, Ordering::SeqCst);
                 output_pre = true;
@@ -206,7 +206,7 @@ pub fn ap_run(cpu: usize) -> ! {
             STAGE_OUTPUT if output_pre && !output_done => {
                 // 输出准备替换叶后，本 CPU 必须看到新帧；stale 翻译会读回旧值。
                 crate::tlb::service_pending();
-                let value = prima_ostd::mm::read_u64(OUTPUT_VA);
+                let value = prima_x86_64_ostd::mm::read_u64(OUTPUT_VA);
                 AP_OUTPUT[cpu].store(if value == OUTPUT_NEW { 1 } else { 2 }, Ordering::SeqCst);
                 output_done = true;
             }
@@ -223,7 +223,7 @@ pub fn ap_run(cpu: usize) -> ! {
                 if crate::tlb::probe_replace_reached() {
                     crate::cpu::write_cr3(root);
                     crate::tlb::activate_current(cpu, task, root);
-                    let value = prima_ostd::mm::read_u64(OUTPUT_VA);
+                    let value = prima_x86_64_ostd::mm::read_u64(OUTPUT_VA);
                     AP_REPLACE_WINDOW[cpu]
                         .store(if value == OUTPUT_NEW { 1 } else { 2 }, Ordering::SeqCst);
                     crate::tlb::probe_replace_arrive();
@@ -233,7 +233,7 @@ pub fn ap_run(cpu: usize) -> ! {
             STAGE_REPLACE if replace_activated && !replace_done => {
                 // 操作返回后写入区分值；旧翻译会读回上一阶段的新值。
                 crate::tlb::service_pending();
-                let value = prima_ostd::mm::read_u64(OUTPUT_VA);
+                let value = prima_x86_64_ostd::mm::read_u64(OUTPUT_VA);
                 AP_REPLACE_RESULT[cpu].store(
                     if value == OUTPUT_OLD {
                         1
@@ -255,12 +255,12 @@ pub fn ap_run(cpu: usize) -> ! {
             }
             STAGE_KERNEL_STOP if left && !kernel_gate_done => {
                 // CS 门控负例：内核来源开中断接收停核 IPI，但不得停放。
-                prima_ostd::arch::sti();
+                prima_x86_64_ostd::arch::sti();
                 AP_KERNEL_READY.fetch_or(1u32 << cpu, Ordering::SeqCst);
                 while STAGE.load(Ordering::Acquire) == STAGE_KERNEL_STOP {
                     core::hint::spin_loop();
                 }
-                prima_ostd::arch::cli();
+                prima_x86_64_ostd::arch::cli();
                 kernel_gate_done = true;
             }
             STAGE_STOP_USER if left => {
@@ -269,14 +269,14 @@ pub fn ap_run(cpu: usize) -> ! {
                 let task2 = TASK2.load(Ordering::Acquire);
                 // 在 AP 根下短暂开中断，排空 shootdown 阶段积压的 pending IPI
                 // （handler 负责 EOI；否则 ISR 优先级会阻塞停核向量）。
-                prima_ostd::arch::sti();
+                prima_x86_64_ostd::arch::sti();
                 for _ in 0..10_000 {
                     core::hint::spin_loop();
                 }
-                prima_ostd::arch::cli();
+                prima_x86_64_ostd::arch::cli();
                 // LAPIC 窗口只在 AP 根/引导根中；切到任务根前读取 SVR。
                 AP_SVR[cpu].store(
-                    prima_ostd::mm::read_u32(crate::smp::lapic_base() + 0xf0),
+                    prima_x86_64_ostd::mm::read_u32(crate::smp::lapic_base() + 0xf0),
                     Ordering::SeqCst,
                 );
                 crate::cpu::write_cr3(root2);
@@ -299,7 +299,7 @@ pub fn ap_run(cpu: usize) -> ! {
     crate::cpu::write_cr3(ap_root);
     crate::tlb::record_current(cpu, 0, 0);
     loop {
-        prima_ostd::arch::hlt();
+        prima_x86_64_ostd::arch::hlt();
     }
 }
 
@@ -660,12 +660,12 @@ pub fn run(offset: u64) -> Result<Witness, &'static str> {
     let marker = vspace::read_user_leaf(made2.root_phys, MARKER_VA, map)
         .map_err(|_| "shootdown-stop-marker-leaf")?;
     let marker_frame = map(marker & vspace::PT_ADDR_MASK);
-    prima_ostd::mm::write_u64(marker_frame, 0);
+    prima_x86_64_ostd::mm::write_u64(marker_frame, 0);
     let pte = vspace::read_user_leaf(made2.root_phys, CODE2_VA, map)
         .map_err(|_| "shootdown-stop-leaf")?;
     // pushfq; pop eax; mov [MARKER_VA+4], eax;
     // mov eax, imm32; mov [MARKER_VA], eax; jmp $
-    prima_ostd::mm::write_bytes(
+    prima_x86_64_ostd::mm::write_bytes(
         map(pte & vspace::PT_ADDR_MASK),
         &[
             0x9c, 0x58, 0x89, 0x04, 0x25, 0x04, 0x00, 0x40, 0x00, 0xb8, 0x78, 0x56, 0x34, 0x12,
@@ -677,14 +677,14 @@ pub fn run(offset: u64) -> Result<Witness, &'static str> {
     STAGE.store(STAGE_STOP_USER, Ordering::SeqCst);
     wait_bits(&AP_USER, mask, "shootdown-stop-user-timeout")?;
     let mut user_spins = 0u32;
-    while prima_ostd::mm::read_u32(marker_frame) != MARKER_VALUE {
+    while prima_x86_64_ostd::mm::read_u32(marker_frame) != MARKER_VALUE {
         if user_spins >= PROBE_LIMIT {
             return Err("shootdown-stop-nouser");
         }
         core::hint::spin_loop();
         user_spins += 1;
     }
-    if prima_ostd::mm::read_u32(marker_frame.wrapping_add(4)) & 0x200 == 0 {
+    if prima_x86_64_ostd::mm::read_u32(marker_frame.wrapping_add(4)) & 0x200 == 0 {
         return Err("shootdown-stop-if");
     }
 
@@ -797,7 +797,7 @@ fn write_marker(
     map: impl Fn(u64) -> u64 + Copy,
 ) -> Result<(), &'static str> {
     let pte = vspace::read_user_leaf(root, va, &map).map_err(|_| "shootdown-leaf")?;
-    prima_ostd::mm::write_u64(map(pte & vspace::PT_ADDR_MASK), marker);
+    prima_x86_64_ostd::mm::write_u64(map(pte & vspace::PT_ADDR_MASK), marker);
     Ok(())
 }
 

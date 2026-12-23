@@ -85,11 +85,11 @@ personality 源码守卫只挡回归，不外推为整个内核没有 Linux 形�
 
 | 证据 | 结果与范围 |
 |---|---|
-| [统一验收（2026-11-02）](2026-11-02-stage6-process-and-differential.md) | host 1118/1119、lint、TCB、G1–G4、七审计停止边界、同 ELF 11 项双轮差分、Lean 11 jobs、D14 桩与完整 BIOS 36 程序/72 轮通过；阶段 6 技术退出 4/4 |
-| [实现复核（2026-11-06）](2026-11-06-stage6-implementation-review.md) | 独立复现 host 1118/1119、lint/TCB、同 ELF 差分与 72/72；登记 RV-1–RV-7（2 中/4 低/1 风险），不改变技术结论 |
-| [RV-1–RV-7 整改](2026-11-06-stage6-review-remediation.md) | RV-2 审计槽按 4×8 推导为 32、RV-5 输入游标有界切片、RV-3/4 文档漂移修正、RV-6 合并 88 项 FROZEN、RV-7 接入 personality 守卫；RV-1 先登记≤1279 边界 |
-| [RV-1 审计承载后继](2026-11-06-gate-request-audit-history.md) | 交付请求根存入既交付审计，解除通用历史槽累计上限；host 1125/1126、Linux 11×2、72/72 与七边界通过；历史仍只追加、审计池仍有界 |
-| [阶段 0–6 跨层整改](2026-11-06-stage0-6-review-remediation.md) | 修复 R1–R8（线程 holder、旧代次容器、直投唤醒审计、Task 创建预检、Linux 共享 SIG_IGN、writev 进度、Path::extend、Namespace 局部计数）；host 1132/1133、同 ELF 差分、Gate/停止边界、D14、72/72 通过；源码细化因缺锁定 Aeneas 未重跑，保留不变 |
+| [统一验收（2026-11-02）](../../../archive/reports/2026-11-02-stage6-process-and-differential.md) | host 1118/1119、lint、TCB、G1–G4、七审计停止边界、同 ELF 11 项双轮差分、Lean 11 jobs、D14 桩与完整 BIOS 36 程序/72 轮通过；阶段 6 技术退出 4/4 |
+| [实现复核（2026-11-06）](../../../archive/reports/2026-11-06-stage6-implementation-review.md) | 独立复现 host 1118/1119、lint/TCB、同 ELF 差分与 72/72；登记 RV-1–RV-7（2 中/4 低/1 风险），不改变技术结论 |
+| [RV-1–RV-7 整改](../../../archive/reports/2026-11-06-stage6-review-remediation.md) | RV-2 审计槽按 4×8 推导为 32、RV-5 输入游标有界切片、RV-3/4 文档漂移修正、RV-6 合并 88 项 FROZEN、RV-7 接入 personality 守卫；RV-1 先登记≤1279 边界 |
+| [RV-1 审计承载后继](../../../archive/reports/2026-11-06-gate-request-audit-history.md) | 交付请求根存入既交付审计，解除通用历史槽累计上限；host 1125/1126、Linux 11×2、72/72 与七边界通过；历史仍只追加、审计池仍有界 |
+| [阶段 0–6 跨层整改](../../../archive/reports/2026-11-06-stage0-6-review-remediation.md) | 修复 R1–R8（线程 holder、旧代次容器、直投唤醒审计、Task 创建预检、Linux 共享 SIG_IGN、writev 进度、Path::extend、Namespace 局部计数）；host 1132/1133、同 ELF 差分、Gate/停止边界、D14、72/72 通过；源码细化因缺锁定 Aeneas 未重跑，保留不变 |
 | 当前 HEAD 复核（2026-12-18） | `cargo test --workspace` **1488 passed / 0 failed / 1 ignored**；`PRIMA_LINUX_ELF=/usr/bin/busybox cargo test --workspace --features xtask/linux-probe` **1489 passed / 0 failed / 1 ignored**；`cargo xtask lint` PASS（fmt、clippy -D warnings、裸机构建、零 unsafe、S6-X3 守卫）；`PRIMA_LINUX_ELF=/usr/bin/busybox cargo run -p xtask --features linux-probe -- test-linux` PASS：pinned Linux 参考 11 项与 Prima 每项双轮通过（同 ELF、stdout/stderr/status/审计相符） |
 
 当前 HEAD 复核在 `6808e6b` 之后工作树（含阶段 7 已提交实现）上运行，输入 busybox
@@ -125,13 +125,13 @@ pinned Linux 6.8.0-31 参考 guest 缓存存在；本次未重跑完整 BIOS 36/
 
 ## 后继关系
 
-- 前序：[阶段 6 统一验收](2026-11-02-stage6-process-and-differential.md)、
-  [实现复核](2026-11-06-stage6-implementation-review.md)、
-  [RV 整改](2026-11-06-stage6-review-remediation.md)、
-  [请求审计历史后继](2026-11-06-gate-request-audit-history.md)、
-  [跨层整改](2026-11-06-stage0-6-review-remediation.md)。
-- 阶段 7 入口：[阶段 7 启动](2026-11-06-stage7-start.md)与
+- 前序：[阶段 6 统一验收](../../../archive/reports/2026-11-02-stage6-process-and-differential.md)、
+  [实现复核](../../../archive/reports/2026-11-06-stage6-implementation-review.md)、
+  [RV 整改](../../../archive/reports/2026-11-06-stage6-review-remediation.md)、
+  [请求审计历史后继](../../../archive/reports/2026-11-06-gate-request-audit-history.md)、
+  [跨层整改](../../../archive/reports/2026-11-06-stage0-6-review-remediation.md)。
+- 阶段 7 入口：[阶段 7 启动](../../../archive/reports/2026-11-06-stage7-start.md)与
   [执行计划](../plans/2026-11-06-stage7-execution.md)。
-- 本次：[阶段跟踪](../../../Prima%20OS%20实现阶段.md)、
+- 本次：[阶段跟踪](../../authority/implementation-stages.md)、
   [profile v1](../compat/stage6-linux-profile-v1.md)、
   [报告索引](README.md)。

@@ -59,7 +59,7 @@ SegmentArena, Audit}**，ABBA 条件消除。COW 语义、错误与事件不变�
 
 ## 失败与限制
 
-1. **一次未复现的 host 并行失败**：首次 `cargo test -p kernel` 并行运行时
+1. **一次未复现的 host 并行失败**：首次 `cargo test -p prima-x86_64-kernel` 并行运行时
    `sched::tests::gs_bases_are_per_task_and_cleared_with_task` 失败；单独复跑与
    全量复跑均通过。该测试不经过 COW/State 调用点，判断为测试间共享全局状态的
    并行干扰，未作为本片修复目标；再次出现需单独调查。

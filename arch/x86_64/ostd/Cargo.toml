@@ -1,5 +1,5 @@
 [package]
-name = "prima-ostd"
+name = "prima-x86_64-ostd"
 version = "0.1.0"
 edition = "2024"
 publish = false
@@ -13,5 +13,5 @@ entry-percpu-probe = ["percpu-entry"]
 
 [dependencies]
 prima-x86_64-abi = { path = "../abi" }
-prima-mapped-access = { path = "../../../ostd/access" }
+prima-mapped-access = { path = "../../../mapped-access" }
 prima-x86_64-fault = { path = "fault" }

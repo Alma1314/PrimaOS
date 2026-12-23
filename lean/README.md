@@ -11,7 +11,7 @@ updated: 2026-12-08
 
 2026-11-27 映照纠偏：`Formal.Revoke.revoked` 使全部后代失效但保留消息/Namespace
 位置，内核 `retire_capability` 则删除位置并退休槽位；两者没有容器生命周期等价性证明。
-`ISSUE-REVOKE-CONTAINER-001` 与[复核报告](../docs/superpowers/reports/2026-11-27-architecture-isa-re-review.md)
+`ISSUE-REVOKE-CONTAINER-001` 与[复核报告](../archive/reports/2026-11-27-architecture-isa-re-review.md)
 登记该具体偏差。以下 Revoke 定理仍只证明其参考模型，不把已有构建通过升级为内核修复证据。
 
 > 证据边界：本切片（BLK-001）以 **MODEL-TEST** 支撑 bootstrap / exc_resume / derive 的可执行状态模型，
@@ -74,7 +74,7 @@ elan run leanprover/lean4:v4.35.0 lake build
 
 ## 内核句柄模型（独立于 CDT）
 
-[设计](../docs/superpowers/specs/2026-10-24-kernel-handle-model-design.md)与[证据报告](../docs/superpowers/reports/2026-10-24-kernel-handle-model-report.md)记录内核 generation 回绕、权限未知位及失败提交顺序的补强。`Formal.KernelHandle` 只证明其中的**单物理槽 generation 生命周期**，权限修复由 Rust 测试验证。
+[设计](../docs/superpowers/specs/2026-10-24-kernel-handle-model-design.md)与[证据报告](../archive/reports/2026-10-24-kernel-handle-model-report.md)记录内核 generation 回绕、权限未知位及失败提交顺序的补强。`Formal.KernelHandle` 只证明其中的**单物理槽 generation 生命周期**，权限修复由 Rust 测试验证。
 
 | Lean KernelHandle | Rust 内核 | 映照限制 |
 |---|---|---|
@@ -127,13 +127,13 @@ elan run leanprover/lean4:v4.35.0 lake build
 ## 已知不覆盖（后续切片）
 
 - **上下文与共享线程（2026-11-01）**：83–89、受管COW进程/映像替换/审计读取、TaskContext、整帧/FXSAVE答复与同Gate共享root
-  未纳入Lean/COSIR Gate模型；[协议与构建报告](../docs/superpowers/reports/2026-11-01-stage6-context-signals-threads.md)
-  不从既有W17/句柄/CDT证明推出该新协议正确。Linux信号、futex与探针属于用户态；新增Rust检查已在[统一验收](../docs/superpowers/reports/2026-11-02-stage6-process-and-differential.md)中执行，不扩大Lean证明范围。
+  未纳入Lean/COSIR Gate模型；[协议与构建报告](../archive/reports/2026-11-01-stage6-context-signals-threads.md)
+  不从既有W17/句柄/CDT证明推出该新协议正确。Linux信号、futex与探针属于用户态；新增Rust检查已在[统一验收](../archive/reports/2026-11-02-stage6-process-and-differential.md)中执行，不扩大Lean证明范围。
 
 - **受管理的初始装载（2026-11-01）**：内核`TaskRecord.launch_held`、`Prepared`初始停车、
   79–82机器入口、原子Gate挂接/发布、目标TLS与boot manifest v3未纳入Lean或COSIR Gate可执行模型。
   该细化与既有prepared fork分开标记，契约见[受管理装载](../docs/superpowers/specs/2026-11-01-stage6-managed-launch.md)。
-  新增Rust检查已在[统一验收](../docs/superpowers/reports/2026-11-02-stage6-process-and-differential.md)中执行；不从现有句柄/CDT/位置定理推导该完整协议正确。
+  新增Rust检查已在[统一验收](../archive/reports/2026-11-02-stage6-process-and-differential.md)中执行；不从现有句柄/CDT/位置定理推导该完整协议正确。
 
 - ~~`tlb_refine`：非一致刷新 / 显式 `invalidate_va` / `flush_all`~~ **最小模型已纳入（2026-11-25，见文末）**：抽象页表与地址/任务守卫取代四级页表、帧所有权和真实 CR3；多核 shootdown 与平台 TLB 行为仍不覆盖。
 - ~~`memseg_refine`：MemorySegment host 四级索引树与 W6/W7 双视图~~ **最小模型已纳入（2026-11-25，见文末）**：四级树、页表帧归属扫描、多页原子映射与 `StillMapped` 枚举被抽象成函数式表与调用方守卫；`cow_refine` 见 2026-11-25 Cow 节。
@@ -142,7 +142,7 @@ elan run leanprover/lean4:v4.35.0 lake build
 - **`raise_exception` 的 Audit（§12.5/§13.1）**：**cosir 侧已补齐**（2026-10-12）——`AuditEvent` 新增 `ExceptionRaised`（§12.5 动作 1）与 `TaskStateChanged`（§13.1），`ops::raise_exception` 按 §12.5 顺序追加；同日续片（`ISSUE-EXC-008`）再把 `AuditEvent` 重构为 §13.1 **信封 `{id, at, actor, kind}`** 并补 `State.now`/`next_event` 与 §6.1 `Actor`。**Lean 侧不建模 `audit`**（`State` 无该字段/无时间），故无对拍项、此分歧为 cosir-only。原bootstrap探针的now初值仍为0；2026-10-26 authority事件组合新增advance_time/Timer，本轮host回归已通过，Lean仍无时间/audit。
 - **§14 步骤 9 的 bootstrap 初始 Audit（`ISSUE-EXC-009`，2026-10-13）**：**cosir 侧已补齐**——`abstract_ops::abstract_state(booted)` 写入第一组 Audit：`Bootstrapped` → 两个 `ObjectCreated`（image Segment、init Namespace，`segment` 标志区分同 id 对象）→ init Task 的**创建**事件。顺序与形态镜像真实内核（`arch/x86_64/kernel/src/bootstrap.rs`）；init Task 用 §13.1 的 `TaskCreated`（**创建非迁移**，故不误用 `TaskStateChanged`）。三条根 Capability **不发 `CapMinted`**（§13.1 该事件用于运行时铸造路径，内核亦不发）。**Lean 侧不建模 `audit`**，故 cosir-only、无对拍项。
 - ~~**能力派生树（CDT）在 cosir 侧未建模（Lean-ahead 分歧）**~~ **已闭合（2026-10-13，SPEC-099）**：cosir `state::Capability` 已补 `parent : Option<CapId>`，新增 `abstract_ops::well_formed`/`derive_capability`，`lean_backtrace::cdt_parity_lean` 对拍 Lean 的 CDT 定理（关 `ISSUE-FORMAL-001`）。**Lean 仍不覆盖**：审计事件载荷完整性（W13 日志核心见 `Formal.Audit` 节，查询与 `WellFormed` 下父链完备性见 `Formal.AuditQuery` 节）、W4 的列表级重复/路径唯一与对象生命周期；§12.4/W15 订阅生命周期见 `Formal.Subscription` 节，§4.6 位置迁移与 W3 表示层唯一见 2026-11-25 `Formal.Move` 节，W4 双向一致见 `Formal.Container` 节，§4.5 单位置 drop 见 `Formal.Drop` 节，§4.7 撤销的 Bootstrap 子集见 `Formal.Revoke` 节（规范第一版仍不提供 `cap_revoke`）。
-  cosir 新增本地 Task/消息/Namespace Bound 的位置、drop 与溯源状态面，见[工作契约](../docs/superpowers/specs/2026-10-25-capability-location-model-design.md)与[分层验证记录](../docs/superpowers/reports/2026-10-25-stage0-5-gap-followup.md)。
+  cosir 新增本地 Task/消息/Namespace Bound 的位置、drop 与溯源状态面，见[工作契约](../docs/superpowers/specs/2026-10-25-capability-location-model-design.md)与[分层验证记录](../archive/reports/2026-10-25-stage0-5-gap-followup.md)。
   原 `Capability.owner` 仅映照创建时拥有者，移动不改它；当前授权改查 `State.locations`。
   2026-10-26新增位置/载体更新的有界Lean证明，2026-10-27 lake build通过，见下节；完整消息/Namespace及事件迁移仍没有Lean保持性证明。CDT显式ID helper不升级为完整用户授权操作。
 - 以上内容在本切片**仅登记为待办**，不标为已完成。
@@ -174,7 +174,7 @@ Timer/异常fan-out/WaitObject/upcall/远端数据的cosir host回归已通过�
 ## 2026-10-29 门控探索的映照边界
 
 [S6-M1 协议](../docs/superpowers/specs/2026-10-29-stage6-m1-protocol.md)与
-[整改报告](../docs/superpowers/reports/2026-10-29-stage6-m1-blocker-closure.md)新增 host-only
+[整改报告](../archive/reports/2026-10-29-stage6-m1-blocker-closure.md)新增 host-only
 `cosir::gate`/`gate_memory` 组合模型；复用真实 `BlockedWait`/WaitObject 双向注册和 W17 检查，
 Gate/Request 是外围实验对象，未加入冻结的 `CapObject`，也没有新增 Lean 构造子或定理。
 模型私有 token 与服务者检查不等于真实 CapTable 派生/移动/drop 已接线；跨任务页复制只证明
@@ -187,7 +187,7 @@ GateAttach/GateServe 仅有协议中的 bit31/32 目标，尚未发布。上表 
 
 ## 2026-10-31 有限内核槽表组合证明
 
-[设计增量](../docs/superpowers/specs/2026-10-24-kernel-handle-model-design.md#2026-10-31-有限槽表组合增量)与[本次证据](../docs/superpowers/reports/2026-10-31-kernel-handle-table-proof.md)将单槽结果组合到 `Formal.KernelHandleTable`；不改变 CDT 模型和阶段 6 机制。
+[设计增量](../docs/superpowers/specs/2026-10-24-kernel-handle-model-design.md#2026-10-31-有限槽表组合增量)与[本次证据](../archive/reports/2026-10-31-kernel-handle-table-proof.md)将单槽结果组合到 `Formal.KernelHandleTable`；不改变 CDT 模型和阶段 6 机制。
 
 | Lean | Rust 映照与边界 |
 |---|---|
@@ -214,7 +214,7 @@ Rust 的 `arch/x86_64/kernel/src/handle_table_tests.rs` 遍历三槽、深度六
 
 ## 2026-10-31 Rust 源码细化：构造与 generation 核心
 
-[契约](../docs/superpowers/specs/2026-10-31-rust-handle-refinement-design.md)与[实测报告](../docs/superpowers/reports/2026-10-31-rust-handle-source-refinement.md)建立第一条自动源码链。`refinement/source.rs` 直接引用生产 `kernel/src/handle.rs`；Charon 从 Rust MIR 提取 LLBC，Aeneas 生成 `refinement/Refinement/Generated/{Types,Funs}.lean`，再由 `refinement/Refinement/Handle.lean` 证明与既有模型的关系。
+[契约](../docs/superpowers/specs/2026-10-31-rust-handle-refinement-design.md)与[实测报告](../archive/reports/2026-10-31-rust-handle-source-refinement.md)建立第一条自动源码链。`refinement/source.rs` 直接引用生产 `kernel/src/handle.rs`；Charon 从 Rust MIR 提取 LLBC，Aeneas 生成 `refinement/Refinement/Generated/{Types,Funs}.lean`，再由 `refinement/Refinement/Handle.lean` 证明与既有模型的关系。
 
 | 源码/提取物 | 映照与证明范围 |
 |---|---|
@@ -366,7 +366,7 @@ elan run leanprover/lean4:v4.35.0 lake env lean Checks/Cow.lean
 
 ## 2026-11-25 Revoke 撤销域切片
 
-[Prima OS §6.2 实现注记](../Prima%20OS.md)给出 Bootstrap 宿主的撤销域定义（对应 COSIR §4.7 撤销边界）；
+[Prima OS §6.2 实现注记](../docs/authority/prima-os.md)给出 Bootstrap 宿主的撤销域定义（对应 COSIR §4.7 撤销边界）；
 本次在 `Formal.Revoke` 建模其最小参考语义，复用 `Formal.State` 的 `Capability`/`Location`/`WellFormed`，未改 Rust。
 
 | Lean | Bootstrap 宿主 / 说明 | 边界 |
@@ -405,7 +405,7 @@ Bootstrap `revoke_capability` 的 Rust 证据（SPEC-022/023）与 host 测试�
 
 ### 2026-11-27 连续撤销证明补强
 
-[修复报告](../docs/superpowers/reports/2026-11-27-lean-revoke-composition.md)记录前述单步
+[修复报告](../archive/reports/2026-11-27-lean-revoke-composition.md)记录前述单步
 定理的衔接缺口：输出 `ActiveWellFormed` 不能重新满足输入 `WellFormed`。
 新增 `ParentOrdered`（包括 inactive 记录的父 ID 递减）与
 `RevokeWellFormed = ParentOrdered ∧ ActiveWellFormed`，证明原 `WellFormed` 蕴含它，
@@ -667,7 +667,7 @@ elan run leanprover/lean4:v4.35.0 lake env lean Checks/AuditQuery.lean
 
 ## 2026-11-27 Audit 对象身份修复
 
-[修复报告](../docs/superpowers/reports/2026-11-27-lean-audit-object-identity.md)纠正 11-25
+[修复报告](../archive/reports/2026-11-27-lean-audit-object-identity.md)纠正 11-25
 Audit/AuditQuery 模型的类型丢失：COSIR 各类 ID 独立分配，Segment(1) 与 Namespace(1)
 不能共享历史或存活位。`AuditKind.objectCreated/objectDestroyed` 的参数、
 `Audit.State.objects` 的键、对象创建/销毁操作与 `objectEvents` 查询参数现均为

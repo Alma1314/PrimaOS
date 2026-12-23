@@ -11,7 +11,7 @@ updated: 2026-12-01
 
 ## 结论与范围
 
-定位并修复 [P5-3b-6](2026-11-28-p5-3b6-program-fork-exec-post-wakeup.md) 登记的
+定位并修复 [P5-3b-6](../../../archive/reports/2026-11-28-p5-3b6-program-fork-exec-post-wakeup.md) 登记的
 “exec 后再次 fork，父/子在同一指令处取指缺页”问题。根因**不在 fork/TLB**：
 两个 CPU 并发执行 `SYS_EXEC_REPLACE` 时，先完成的一次提交会调用
 `reclaim_exec_segments()`，把所有“尚未被 vspace 引用”的私有 exec 段当作垃圾回收；
@@ -70,7 +70,7 @@ updated: 2026-12-01
 | 命令 | 本次结果 | 范围 |
 |---|---|---|
 | `cargo run -q -p xtask --features sched-percpu-probe -- test-sched` | PASS：2/4 vCPU × 2 轮，同 vCPU 双轮逐字节一致 | QEMU BIOS，MTTCG，exec 后 fork |
-| `cargo test -p kernel --features sched-percpu-probe sched_probe::tests` | PASS：5 | host（含新见证与映像布局） |
+| `cargo test -p prima-x86_64-kernel --features sched-percpu-probe sched_probe::tests` | PASS：5 | host（含新见证与映像布局） |
 | `cargo test -p xtask --features sched-percpu-probe smp_tests` | PASS：6 | host（含 `refork_ok` 正反例） |
 | `cargo test --workspace` | PASS：1258 passed、0 failed、1 ignored | host |
 | `cargo xtask lint` | PASS：fmt、clippy、裸机构建、零 unsafe（52 文件）、S6-X3 | host/静态 |
@@ -115,4 +115,4 @@ SMP|sched=cpus=2;online=4;...;post_ok=2;refork_ok=2;PASS
 并补上并发 exec 的机器正例。后继：STAB-2 其余已知失败（N1 信号挂起已另见
 [N1 信号丢唤醒与已交付数据取消语义](2026-12-01-stab2-n1-signal-wakeup.md)）、
 `reclaim_exec_segments` 的 owner/引用计数化、任务中途销毁的 staged 清理。
-当前结论以[阶段跟踪](../../../Prima%20OS%20实现阶段.md)为准。
+当前结论以[阶段跟踪](../../authority/implementation-stages.md)为准。

@@ -44,9 +44,9 @@ STAB-1 的第一片：把跨 CPU 单页失效的目标集、ticket 与确认判�
 
 | 命令 | 本次结果 | 范围 |
 |---|---|---|
-| `cargo test -p kernel --lib tlb::` | PASS：3（目标集、ticket 单调、代次/确认） | host |
-| `cargo test -p kernel --lib --features tlb-probe tlb_probe::tests` | PASS：3 | host |
-| `cargo build -p kernel --target x86_64-unknown-none` | PASS：0 warning | 裸机构建 |
+| `cargo test -p prima-x86_64-kernel --lib tlb::` | PASS：3（目标集、ticket 单调、代次/确认） | host |
+| `cargo test -p prima-x86_64-kernel --lib --features tlb-probe tlb_probe::tests` | PASS：3 | host |
+| `cargo build -p prima-x86_64-kernel --target x86_64-unknown-none` | PASS：0 warning | 裸机构建 |
 | `cargo run -q -p xtask --features tlb-probe -- test-tlb` | PASS：`-smp 2/4` 各两轮 | QEMU BIOS，P5-4-2 回归 |
 | `cargo run -q -p xtask --features sched-percpu-probe -- test-sched` | PASS：`-smp 2/4` 各两轮 | QEMU BIOS，P5-3b 回归 |
 | `cargo run -q -p xtask -- test-net` | PASS：双轮 | QEMU BIOS，默认镜像 |
@@ -73,4 +73,4 @@ STAB-1 的第一片：把跨 CPU 单页失效的目标集、ticket 与确认判�
 后继：1b 将 `memseg_map/unmap/protect`、`vspace_access_enable` 与 COW 的 PTE 修改
 统一到“改叶 → 目标集 → IPI → 有界确认 → 才释放表帧”，并移除 `dead_code` 豁免；
 1c 接入 fork/exec/exit；1d 给出 2/4 vCPU 的迟到/重复/缺确认与并发换根/销毁矩阵。
-当前结论以[阶段跟踪](../../../Prima%20OS%20实现阶段.md)为准。
+当前结论以[阶段跟踪](../../authority/implementation-stages.md)为准。

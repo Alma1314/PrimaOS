@@ -26,9 +26,9 @@ updated: 2026-12-04
 
 | 路径 | 内容 |
 |---|---|
-| `tools/redoxfs-probe/Cargo.toml` | 增加 `prima-runtime` 路径依赖；仍为独立 workspace，不进启动镜像 |
-| `tools/redoxfs-probe/migration.rs` | `PrimaMemory` 实现 `Storage`；`PrimaDisk` 实现 `Disk`；2 项新测试 |
-| `tools/redoxfs-probe/check.py` | 临时 harness 把 `../../prima-runtime` 重写为绝对路径，保留 `--locked` 依赖身份核对 |
+| `archive/tools/redoxfs-probe/Cargo.toml` | 增加 `prima-runtime` 路径依赖；仍为独立 workspace，不进启动镜像 |
+| `archive/tools/redoxfs-probe/migration.rs` | `PrimaMemory` 实现 `Storage`；`PrimaDisk` 实现 `Disk`；2 项新测试 |
+| `archive/tools/redoxfs-probe/check.py` | 临时 harness 把 `../../prima-runtime` 重写为绝对路径，保留 `--locked` 依赖身份核对 |
 
 ### 新增测试
 
@@ -43,10 +43,10 @@ updated: 2026-12-04
 
 | 命令 | 结果 | 范围 |
 |---|---|---|
-| `cargo test --manifest-path tools/redoxfs-probe/Cargo.toml --features host --offline` | PASS：6 passed | host |
-| `python3 tools/redoxfs-probe/check.py --upstream <pinned checkout>` | PASS：patched RedoxFS bare-metal core + host witnesses | host + `x86_64-unknown-none` 核心编译 |
-| `cargo clippy --manifest-path tools/redoxfs-probe/Cargo.toml --features host --tests --offline -- -D warnings` | PASS | host |
-| `cargo fmt --manifest-path tools/redoxfs-probe/Cargo.toml -- --check` | PASS | host |
+| `cargo test --manifest-path archive/tools/redoxfs-probe/Cargo.toml --features host --offline` | PASS：6 passed | host |
+| `python3 archive/tools/redoxfs-probe/check.py --upstream <pinned checkout>` | PASS：patched RedoxFS bare-metal core + host witnesses | host + `x86_64-unknown-none` 核心编译 |
+| `cargo clippy --manifest-path archive/tools/redoxfs-probe/Cargo.toml --features host --tests --offline -- -D warnings` | PASS | host |
+| `cargo fmt --manifest-path archive/tools/redoxfs-probe/Cargo.toml -- --check` | PASS | host |
 
 ## 限制
 

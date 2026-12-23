@@ -13,7 +13,7 @@ updated: 2026-11-08
 
 承接[五项裁决](2026-10-31-stage7-scope-decisions.md#72-先基线后门槛)、
 [执行计划](../plans/2026-11-06-stage7-execution.md)及
-[C1与前序证据链](../reports/2026-11-07-stage7-cow-benchmark.md)。
+[C1与前序证据链](../../../archive/reports/2026-11-07-stage7-cow-benchmark.md)。
 已复核受管装载、linux_main的服务循环、Family/Process分派、VFS读取及Gate复制/答复路径，
 依据[停车装载契约](2026-11-01-stage6-managed-launch.md)、
 [Gate协议](2026-10-29-stage6-m1-protocol.md)和
@@ -63,4 +63,4 @@ nearest-rank p50/p99排名32/64；Prima以u128执行floor(cycles×10^9/hz)，Lin
 
 
 实现、C1自身远端核验、本地专项与普通BIOS失败/后继见
-[L1报告](../reports/2026-11-08-stage7-libos-benchmark.md)。
+[L1报告](../../../archive/reports/2026-11-08-stage7-libos-benchmark.md)。

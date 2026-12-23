@@ -6,11 +6,11 @@
 >
 > 状态：已获用户确认（2026-09-25，方案批准：独立底层 crate / 完整序列 / 纳入 G3）
 >
-> 前置：AE（SPEC-076）建 `prima-ostd::arch`/`sync`；AF（SPEC-077）建 `mm` 并把裸内存访问归零。
+> 前置：AE（SPEC-076）建 `prima-x86_64-ostd::arch`/`sync`；AF（SPEC-077）建 `mm` 并把裸内存访问归零。
 
 ## 1. 目标与范围
 
-把内核的 **38 处 `static mut`** 收敛为框架 `prima-ostd::sync` 的安全封装（`StaticCell<T>` / `Once<T>`），使访问不再需要 `unsafe`。
+把内核的 **38 处 `static mut`** 收敛为框架 `prima-x86_64-ostd::sync` 的安全封装（`StaticCell<T>` / `Once<T>`），使访问不再需要 `unsafe`。
 
 **不属于本片**（留 AH）：**被 asm 直接触碰**的静态必须与 asm 同 crate，故以下 7 处留在原处，AH 随裸入口一起下沉：
 `idt.rs` 的 `FAULT_FRAME`/`FAULT_ADDR`/`FAULT_ERROR`/`USER_FRAME`/`SYSCALL_STACK`/`USER_RSP`、`syscall.rs` 的 `CONTEXT_BASE`。
@@ -51,4 +51,4 @@ AG 后**可移除模块级 `#[allow(unsafe_code)]`** 的模块（其非测试 un
 
 ## 6. 验证
 
-`cargo test --workspace`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo fmt --all --check`、`cargo xtask test`、`cargo xtask compat`、`cargo build -p kernel --target x86_64-unknown-none`；事件流逐条 diff。
+`cargo test --workspace`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo fmt --all --check`、`cargo xtask test`、`cargo xtask compat`、`cargo build -p prima-x86_64-kernel --target x86_64-unknown-none`；事件流逐条 diff。

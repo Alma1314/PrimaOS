@@ -1,11 +1,11 @@
-//! 每 CPU GDT/TSS 的布局与装载；特权指令由 `prima-ostd` 执行，字节编码可 host 单测。
+//! 每 CPU GDT/TSS 的布局与装载；特权指令由 `prima-x86_64-ostd` 执行，字节编码可 host 单测。
 //!
 //! 布局说明：x86-64 下 GDT 描述符按选择子 index 寻址，字节偏移 = `index * 8`；
 //! 16 字节系统描述符（TSS）占据连续两个 8 字节槽。故本模块把 `Gdt` 存为按
 //! `index * 8` 对齐的字节表：槽 0=null、槽 1=内核 code、槽 2=内核 data、槽 3=TSS
 //! （占槽 3..4）、槽 5=用户 data、槽 6=用户 code。`lgdt` limit 覆盖最后一个用户槽。
 
-use prima_ostd::sync::StaticCell;
+use prima_x86_64_ostd::sync::StaticCell;
 
 /// 16 字节段/系统描述符（x86-64）。
 #[repr(C, packed(2))]
@@ -64,7 +64,7 @@ impl Descriptor {
     }
 }
 
-pub use prima_ostd::entry::Tss;
+pub use prima_x86_64_ostd::entry::Tss;
 
 /// GDT 的 x86 字节偏移常量（index * 8）。
 const CODE_OFF: usize = 8; // 槽 1: index*8 = 内核 code
@@ -103,13 +103,13 @@ fn build_gdt_bytes(gdt: &mut Gdt, tss: &Tss) {
 fn init(gdt: &mut Gdt, tss: &Tss) -> Result<(), ()> {
     build_gdt_bytes(gdt, tss);
 
-    prima_ostd::arch::lgdt(gdt.bytes.as_ptr() as u64, GDT_LIMIT);
+    prima_x86_64_ostd::arch::lgdt(gdt.bytes.as_ptr() as u64, GDT_LIMIT);
 
     // ltr 将槽 3 的 available TSS 描述符置为 busy。
-    prima_ostd::arch::ltr(3 * 8);
+    prima_x86_64_ostd::arch::ltr(3 * 8);
 
     // 保留 bootloader 的 SS shadow，仅重装 DS/ES，避免 QEMU 上 mov ss 触发 #GP/三重故障。
-    prima_ostd::arch::reload_data_segments(DATA_OFF as u16);
+    prima_x86_64_ostd::arch::reload_data_segments(DATA_OFF as u16);
     Ok(())
 }
 
@@ -249,8 +249,8 @@ fn decode_tss_base(d: &[u8; 16]) -> u64 {
 /// 这是比只比较 `str` 选择子更强的机器证据：AP 必须真的在自己的 GDT 里把 TSS
 /// 描述符指向本槽。仅在 CPL0、GDT 已装载且可读时调用。
 pub fn loaded_tss_base() -> Option<u64> {
-    let (gdt_base, limit) = prima_ostd::arch::sgdt();
-    let selector = prima_ostd::arch::task_register();
+    let (gdt_base, limit) = prima_x86_64_ostd::arch::sgdt();
+    let selector = prima_x86_64_ostd::arch::task_register();
     if selector == 0 {
         return None;
     }
@@ -260,7 +260,7 @@ pub fn loaded_tss_base() -> Option<u64> {
     }
     let mut bytes = [0u8; 16];
     for (index, byte) in bytes.iter_mut().enumerate() {
-        *byte = prima_ostd::mm::read_u8(gdt_base + offset + index as u64);
+        *byte = prima_x86_64_ostd::mm::read_u8(gdt_base + offset + index as u64);
     }
     Some(decode_tss_base(&bytes))
 }
@@ -305,7 +305,7 @@ mod tests {
     #[test]
     fn tss_rsp0_offset_is_4() {
         let t = Tss::new(0x1234_5678);
-        let bytes = prima_ostd::mm::bytes_of(&t);
+        let bytes = prima_x86_64_ostd::mm::bytes_of(&t);
         assert_eq!(&bytes[4..12], &0x1234_5678u64.to_le_bytes());
     }
 

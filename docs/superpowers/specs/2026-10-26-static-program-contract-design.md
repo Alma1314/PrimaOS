@@ -9,7 +9,7 @@ updated: 2026-10-27
 
 # 静态程序的 persona 与适配层版本护栏
 
-承接 [profile v2](2026-10-25-stage5-profile-v2.md)、[M21](../reports/2026-10-23-stage5-m21-exit-review.md)
+承接 [profile v2](2026-10-25-stage5-profile-v2.md)、[M21](../../../archive/reports/2026-10-23-stage5-m21-exit-review.md)
 及[路线图](../plans/2026-10-22-stage5-completion-roadmap.md) D2/D4/D6。
 本设计补齐可审阅的静态护栏，不发布 profile，不替代 S5-D7 组织级评审。
 
@@ -48,4 +48,4 @@ note 是程序自述及工具/适配层兼容检查，不是身份认证、能�
 ## 统一验收入口
 
 Rust 纯解析器负例、C 同格式解析器负例、C exec 失败原子性与新 crt 见证、R1/R2 及构建产物
-note 检查已纳入本轮统一测试并通过；W7/W7b及R1/R2双轮通过，具体范围和失败链见[统一报告](../reports/2026-10-25-stage0-5-gap-followup.md)。S5-D7静态护栏边界仍待最终范围确认，不发布profile。
+note 检查已纳入本轮统一测试并通过；W7/W7b及R1/R2双轮通过，具体范围和失败链见[统一报告](../../../archive/reports/2026-10-25-stage0-5-gap-followup.md)。S5-D7静态护栏边界仍待最终范围确认，不发布profile。

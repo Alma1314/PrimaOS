@@ -34,8 +34,8 @@ use crate::rights::{Right, Rights};
 use crate::sched;
 use crate::user::{USER_BASE_VA, USER_STORE_VALUE, USER_X_VA, USER_Y_VA};
 use crate::vspace::{self, PT_ADDR_MASK, PT_PRESENT, PT_USER, PT_WRITABLE};
-use prima_ostd::entry::AbiFrame;
-use prima_ostd::sync::StaticCell;
+use prima_x86_64_ostd::entry::AbiFrame;
+use prima_x86_64_ostd::sync::StaticCell;
 
 pub use prima_abi::syscall::{
     SYS_ABI_CHECK, SYS_AUDIT, SYS_AUTHORIZE, SYS_CAP_DERIVE, SYS_CAP_DROP, SYS_CLONE, SYS_COPY_IN,
@@ -431,7 +431,7 @@ impl CapWitness {
 }
 
 fn read_user_qword(va: u64) -> u64 {
-    prima_ostd::mm::read_u64(va)
+    prima_x86_64_ostd::mm::read_u64(va)
 }
 
 /// 读取能力生命周期回执（`user_trap_exit` 中在 task 1 的根下调用）。
@@ -1368,7 +1368,7 @@ fn prepare_fork_root(parent: u32, offset: u64) -> Result<u64, Errno> {
     };
     let map = |phys| crate::mem::phys_to_virt(phys, offset);
     for index in 0..512 {
-        prima_ostd::mm::write_u64_at(map(root), index, 0);
+        prima_x86_64_ostd::mm::write_u64_at(map(root), index, 0);
     }
     if crate::vspace::clone_root_cow(
         parent_root,
@@ -1606,7 +1606,7 @@ pub(crate) fn prepare_task_output(
         },
         |page| {
             if active {
-                prima_ostd::arch::invlpg(page);
+                prima_x86_64_ostd::arch::invlpg(page);
             }
             // STAB-1l：输出目标根可能不在本 CPU 活动，但仍在其它 CPU 上活动
             // （跨任务输出/共享 root）；叶替换后必须按 root 做远程失效，不能
@@ -1744,7 +1744,7 @@ fn copy_exec_page(source: u64, target: u64, count: usize) -> Result<(), Errno> {
     let mut bytes = [0; 4096];
     copy_user_bytes(source, &mut bytes[..count])?;
     // The new private frame is disjoint from the kernel scratch buffer.
-    prima_ostd::mm::write_bytes(target, &bytes[..count]);
+    prima_x86_64_ostd::mm::write_bytes(target, &bytes[..count]);
     Ok(())
 }
 
@@ -1832,7 +1832,7 @@ fn prepare_exec_image(
                 let va = part.map_start + 4096 * page;
                 // Never extend a shared supervisor subtree with user access.
                 let pml4 =
-                    prima_ostd::mm::read_u64_at(map(new_root), vspace::indices(va)[0] as u64);
+                    prima_x86_64_ostd::mm::read_u64_at(map(new_root), vspace::indices(va)[0] as u64);
                 if pml4 & PT_PRESENT != 0 && pml4 & PT_USER == 0 {
                     return Err(Errno::Exec);
                 }
@@ -1904,9 +1904,9 @@ fn prepare_exec_image(
                 .map_err(|_| Errno::Fault)?;
             if index + 1 == EXEC_STACK_PAGES {
                 EXEC_STACK_SCRATCH
-                    .with(|stack| prima_ostd::mm::write_bytes(map(stack_frame), stack));
+                    .with(|stack| prima_x86_64_ostd::mm::write_bytes(map(stack_frame), stack));
             } else {
-                prima_ostd::mm::fill_zero(map(stack_frame), 4096);
+                prima_x86_64_ostd::mm::fill_zero(map(stack_frame), 4096);
             }
         }
         for index in 0..retained_count {
@@ -3068,13 +3068,13 @@ pub fn timer_witness() -> TimerWitness {
 
 /// 当前 `int 0x80` 现场的完整用户上下文。
 ///
-/// 裸入口把保存块基址写入 [`prima_ostd::entry`] 的 `CONTEXT_BASE`；本函数把它展开为
+/// 裸入口把保存块基址写入 [`prima_x86_64_ostd::entry`] 的 `CONTEXT_BASE`；本函数把它展开为
 /// [`SretFrame`]。**保存块与 `SretFrame` 的槽位不同**，逐槽映射由
-/// [`prima_ostd::entry::SaveBlock::to_sret_frame`] 负责（切片 AH 下沉）。
+/// [`prima_x86_64_ostd::entry::SaveBlock::to_sret_frame`] 负责（切片 AH 下沉）。
 ///
 /// 契约：只可在 `syscall_entry` 递送的处理函数内部调用（此时保存块必已写入）。
 fn current_context() -> SretFrame {
-    prima_ostd::entry::context_base()
+    prima_x86_64_ostd::entry::context_base()
         .expect("syscall handler runs inside an int 0x80 frame")
         .to_sret_frame()
 }
@@ -3909,7 +3909,7 @@ fn read_task_req(ptr: u64) -> Result<bootstrap::TaskCreateRequest, Errno> {
     task_req_ok(ptr)?;
     let mut words = [0u64; TASK_CREATE_REQ_QWORDS];
     for (index, word) in words.iter_mut().enumerate() {
-        *word = prima_ostd::mm::read_u64_at(ptr, index as u64);
+        *word = prima_x86_64_ostd::mm::read_u64_at(ptr, index as u64);
     }
     Ok(bootstrap::TaskCreateRequest {
         code_seg_cap: decode_optional_handle(words[0])?,
@@ -4368,7 +4368,7 @@ pub const fn validate_gs_base(base: u64) -> Result<(), Errno> {
 /// 进入，二者硬件 GS 处于不同半交换态；此处只存槽，使新值在下一个 `sched::resume` 恢复点
 /// 由 `activate_gs` 一次性装入，避免误写半交换态。GS 探针关闭时确定性 `ENOSYS`。
 fn set_gs_base_call(base: u64) -> u64 {
-    if !prima_ostd::entry::gs_swap_enabled() {
+    if !prima_x86_64_ostd::entry::gs_swap_enabled() {
         return encode_errno(Errno::NoSys);
     }
     if let Err(errno) = validate_gs_base(base) {
@@ -4395,7 +4395,7 @@ fn copy_in(ptr: u64, len: u64) -> Result<u64, Errno> {
     let mut i = 0;
     while i < len {
         // 单核 boot 早期；指针已由上面的页表检查证明可达。
-        let byte = prima_ostd::mm::read_u8(ptr + i);
+        let byte = prima_x86_64_ostd::mm::read_u8(ptr + i);
         value |= (byte as u64) << (8 * i);
         i += 1;
     }
@@ -5379,7 +5379,7 @@ static FAST: StaticCell<FastRecord> = StaticCell::new(FastRecord {
 /// 由框架裸入口 `syscall_fast_entry` 调用的内核侧处理（与 [`handle`] 共用 [`serve`]）。
 ///
 /// `frame` 布局与 `int 0x80` 路径相同：`[0]=号`、`[1..7]=参数`、`[7]=CS`（快路径由入口
-/// 填 [`prima_ostd::entry::set_fast_syscall_cs`] 设定的用户 `CS`，因为 `syscall` 不压栈 CS）。
+/// 填 [`prima_x86_64_ostd::entry::set_fast_syscall_cs`] 设定的用户 `CS`，因为 `syscall` 不压栈 CS）。
 pub extern "C" fn handle_fast(frame: AbiFrame) -> u64 {
     let num = frame.num();
     let mut args = [0u64; MAX_ARGS];
@@ -5415,11 +5415,11 @@ pub const FAST_ARG: u64 = 0x0FED_CBA9_8765_4321;
 fn syscall_fast_entry_addr() -> u64 {
     #[cfg(feature = "percpu-entry")]
     {
-        prima_ostd::entry::syscall_fast_entry_percpu_addr()
+        prima_x86_64_ostd::entry::syscall_fast_entry_percpu_addr()
     }
     #[cfg(not(feature = "percpu-entry"))]
     {
-        prima_ostd::entry::syscall_fast_entry_addr()
+        prima_x86_64_ostd::entry::syscall_fast_entry_addr()
     }
 }
 
@@ -5437,8 +5437,8 @@ pub fn configure_fast_path() {
     crate::msr::wrmsr(crate::msr::IA32_STAR, crate::msr::STAR_VALUE);
     // 快路径入口不压 CS/SS，故先把用户 CS/SS 告知框架（写入 ABI 帧的 CS 槽与保存块
     // 硬件帧的 SS 槽）。
-    prima_ostd::entry::set_fast_syscall_cs(USER_CS as u64);
-    prima_ostd::entry::set_fast_syscall_ss(crate::gdt::USER_DS as u64);
+    prima_x86_64_ostd::entry::set_fast_syscall_cs(USER_CS as u64);
+    prima_x86_64_ostd::entry::set_fast_syscall_ss(crate::gdt::USER_DS as u64);
     crate::msr::wrmsr(crate::msr::IA32_LSTAR, syscall_fast_entry_addr());
     crate::msr::wrmsr(crate::msr::IA32_FMASK, crate::msr::SYSCALL_FMASK);
 }
@@ -5505,7 +5505,7 @@ pub fn fast_witness() -> FastWitness {
         star,
         fmask,
         lstar_ok: (lstar == syscall_fast_entry_addr()) as u32,
-        stack_canary: prima_ostd::entry::syscall_stack_canary_intact() as u32,
+        stack_canary: prima_x86_64_ostd::entry::syscall_stack_canary_intact() as u32,
         stack_guard: syscall_guard_unmapped() as u32,
     }
 }
@@ -5521,7 +5521,7 @@ fn syscall_guard_unmapped() -> bool {
         crate::vspace::leaf_phys_or_none(root, va, |phys| crate::mem::phys_to_virt(phys, offset))
             .is_none()
     };
-    unmapped(prima_ostd::entry::syscall_stack_guard_page())
+    unmapped(prima_x86_64_ostd::entry::syscall_stack_guard_page())
         && (0..crate::user::USER_TASK_KSTACK_COUNT + 2)
             .all(|i| crate::user::task_stack_guard_page(i).is_some_and(unmapped))
 }
@@ -5586,7 +5586,7 @@ impl SyscallWitness {
 }
 
 fn read_qword(va: u64) -> u64 {
-    prima_ostd::mm::read_u64(va)
+    prima_x86_64_ostd::mm::read_u64(va)
 }
 
 /// 切片 O：从 task 2 回执页 Y2 的**物理帧**读一个 qword（经直映射）。
@@ -6726,7 +6726,7 @@ mod tests {
 
     /// 构造可区分的保存块：槽 i 的值为 `base + i`，用于逐槽钉死映射。
     ///
-    /// 映射实现已下沉 [`prima_ostd::entry::SaveBlock::to_sret_frame`]（切片 AH），此处仍以
+    /// 映射实现已下沉 [`prima_x86_64_ostd::entry::SaveBlock::to_sret_frame`]（切片 AH），此处仍以
     /// 内核调用方视角对同一契约回归。
     #[test]
     fn save_block_maps_every_slot_by_name() {
@@ -6734,7 +6734,7 @@ mod tests {
         for (index, slot) in block.iter_mut().enumerate() {
             *slot = 0x1000 + index as u64;
         }
-        let frame = prima_ostd::entry::SaveBlock::new(block.as_ptr()).to_sret_frame();
+        let frame = prima_x86_64_ostd::entry::SaveBlock::new(block.as_ptr()).to_sret_frame();
         assert_eq!(frame.rax, 0x1000);
         assert_eq!(frame.rbx, 0x1001);
         assert_eq!(frame.rcx, 0x1002);

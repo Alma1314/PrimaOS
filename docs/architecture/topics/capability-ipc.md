@@ -9,7 +9,7 @@ updated: 2026-12-21
 
 # Capability、句柄、Task 与 IPC
 
-返回[主题地图](README.md) · [AI 检索协议](../ai-retrieval.md) · [当前阶段](../../../Prima%20OS%20实现阶段.md)
+返回[主题地图](README.md) · [AI 检索协议](../ai-retrieval.md) · [当前阶段](../../authority/implementation-stages.md)
 
 ## 解决的问题与检索词
 
@@ -27,21 +27,21 @@ updated: 2026-12-21
 
 ## 契约、计划与证据入口
 
-- [COSIR 原语规范.md](../../../COSIR%20%E5%8E%9F%E8%AF%AD%E8%A7%84%E8%8C%83.md)
+- [COSIR 原语规范.md](../../authority/cosir-primitives.md)
 - [2026-09-16-stage2-handles-caps-segments-design.md](../../superpowers/specs/2026-09-16-stage2-handles-caps-segments-design.md)
 - [2026-09-16-stage2-ipc-user-surface-design.md](../../superpowers/specs/2026-09-16-stage2-ipc-user-surface-design.md)
 - [2026-09-17-stage2-task-lifecycle-design.md](../../superpowers/specs/2026-09-17-stage2-task-lifecycle-design.md)
-- [2026-09-16-stage2-opening-report.md](../../superpowers/reports/2026-09-16-stage2-opening-report.md)
-- [2026-09-16-stage2-ipc-user-surface-report.md](../../superpowers/reports/2026-09-16-stage2-ipc-user-surface-report.md)
-- [2026-09-17-stage2-task-lifecycle-report.md](../../superpowers/reports/2026-09-17-stage2-task-lifecycle-report.md)
-- [2026-10-17-stage2-exit-review-spec147.md](../../superpowers/reports/2026-10-17-stage2-exit-review-spec147.md)
-- [2026-10-18-stage2-ipc-review-remediation.md](../../superpowers/reports/2026-10-18-stage2-ipc-review-remediation.md)
-- [2026-10-13-ipc-capability-move-audit-report.md](../../superpowers/reports/2026-10-13-ipc-capability-move-audit-report.md)
+- [2026-09-16-stage2-opening-report.md](../../../archive/reports/2026-09-16-stage2-opening-report.md)
+- [2026-09-16-stage2-ipc-user-surface-report.md](../../../archive/reports/2026-09-16-stage2-ipc-user-surface-report.md)
+- [2026-09-17-stage2-task-lifecycle-report.md](../../../archive/reports/2026-09-17-stage2-task-lifecycle-report.md)
+- [2026-10-17-stage2-exit-review-spec147.md](../../../archive/reports/2026-10-17-stage2-exit-review-spec147.md)
+- [2026-10-18-stage2-ipc-review-remediation.md](../../../archive/reports/2026-10-18-stage2-ipc-review-remediation.md)
+- [2026-10-13-ipc-capability-move-audit-report.md](../../../archive/reports/2026-10-13-ipc-capability-move-audit-report.md)
 
 - [内核句柄与 Lean 补强设计](../../superpowers/specs/2026-10-24-kernel-handle-model-design.md)
-- [实现、证明与回归报告](../../superpowers/reports/2026-10-24-kernel-handle-model-report.md)
+- [实现、证明与回归报告](../../../archive/reports/2026-10-24-kernel-handle-model-report.md)
 
-- [2026-11-25-lean-revoke.md](../../superpowers/reports/2026-11-25-lean-revoke.md)
+- [2026-11-25-lean-revoke.md](../../../archive/reports/2026-11-25-lean-revoke.md)
 
 ## 源码定位
 
@@ -73,15 +73,15 @@ updated: 2026-12-21
 
 内核句柄的有界 generation/永久退役模型独立于 CDT：`freed_handle_never_live` 覆盖单槽任意后续迁移序列；不证明完整 Rust 内核、整表分配、权限或硬件。范围以 [Lean 映照契约](../../../lean/README.md)为准。
 
-2026-11-25 [Revoke 撤销域最小模型](../../superpowers/reports/2026-11-25-lean-revoke.md)在 `Formal.Revoke` 中建模 Bootstrap 子树的失效、HeldBy 删除、非 HeldBy 保留与原子/幂等；子树判定为可执行有界 `Bool` 遍历（`descB`，`WellFormed` 下完备），公理仅 `propext`/`Quot.sound`，不改变“第一版无 cap_revoke”的抽象基线与 7-D 退出条件。
+2026-11-25 [Revoke 撤销域最小模型](../../../archive/reports/2026-11-25-lean-revoke.md)在 `Formal.Revoke` 中建模 Bootstrap 子树的失效、HeldBy 删除、非 HeldBy 保留与原子/幂等；子树判定为可执行有界 `Bool` 遍历（`descB`，`WellFormed` 下完备），公理仅 `propext`/`Quot.sound`，不改变“第一版无 cap_revoke”的抽象基线与 7-D 退出条件。
 
-2026-11-25 [cap_drop 最小模型](../../superpowers/reports/2026-11-25-lean-drop.md)把 §4.5 的单位置删除、不传播、记录/位置保持与 structural 守卫纳入可执行 `Formal.Drop`；它与 `Formal.Revoke`（子树失效）正交，订阅终止与审计事件仍不覆盖。
+2026-11-25 [cap_drop 最小模型](../../../archive/reports/2026-11-25-lean-drop.md)把 §4.5 的单位置删除、不传播、记录/位置保持与 structural 守卫纳入可执行 `Formal.Drop`；它与 `Formal.Revoke`（子树失效）正交，订阅终止与审计事件仍不覆盖。
 
-2026-11-25 [Move 位置迁移最小模型](../../superpowers/reports/2026-11-25-lean-move.md)把 §4.6 转移表（send/recv/task_create/ns_* / 删除）、原子更新、直投 `MsgId`、跨节点不移动与 W3 表示层唯一纳入可执行 `Formal.Move`；W4 容器双向一致与审计事件仍不覆盖。
+2026-11-25 [Move 位置迁移最小模型](../../../archive/reports/2026-11-25-lean-move.md)把 §4.6 转移表（send/recv/task_create/ns_* / 删除）、原子更新、直投 `MsgId`、跨节点不移动与 W3 表示层唯一纳入可执行 `Formal.Move`；W4 容器双向一致与审计事件仍不覆盖。
 
 容器位置与订阅生命周期的形式化范围见[W4 与 W15](semantics.md#容器订阅与审计模型)。内核退休句柄和槽复用另见[STAB-3 整改](../../superpowers/reports/2026-12-03-stab3-retired-container-token.md)。
 
-2026-11-26 [P4-0 Gate/IPC 分段基线](../../superpowers/reports/2026-11-26-p4-baseline.md)用 I1/N1/G5 两轮样本固定 Gate 递送与恢复的阶段占比（本机 `queue-deliver` 约 48%、`deliver-reply` 约 29%）；这是测量输入，不是性能门槛或实现证据，P4 切片见[计划](../../superpowers/plans/2026-11-26-p4-path-narrowing.md)。
+2026-11-26 [P4-0 Gate/IPC 分段基线](../../../archive/reports/2026-11-26-p4-baseline.md)用 I1/N1/G5 两轮样本固定 Gate 递送与恢复的阶段占比（本机 `queue-deliver` 约 48%、`deliver-reply` 约 29%）；这是测量输入，不是性能门槛或实现证据，P4 切片见[计划](../../superpowers/plans/2026-11-26-p4-path-narrowing.md)。
 
 [Lean 审计模型](semantics.md#容器订阅与审计模型)分别处理日志追加与父链查询。查询的完备性依赖良构条件，两者均不证明载荷完整性。
 

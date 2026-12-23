@@ -3,7 +3,7 @@
 **日期**：2026-10-23
 **状态**：已落地（M14a）。行规程在 `prima-user/src/servicemgr.rs`，适配层在
 `prima-user/c/prima_syscall.c`，探针 `prima-user/c/stage5_ttyin.c`；证据见
-[M14 报告](../reports/2026-10-23-stage5-m14-tty-input.md)。
+[M14 报告](../../../archive/reports/2026-10-23-stage5-m14-tty-input.md)。
 **上位计划**：[阶段 5 收尾与阶段 6 入口实施路线图](../plans/2026-10-22-stage5-completion-roadmap.md)
 M14。**范围**：fd 0 的 `read`/`readv`、canonical/raw 最小行规程、`Ctrl-D` EOF、
 回显、`termios` 子集与 QEMU 串口输入注入。**不**做 job control、`SIGINT`、

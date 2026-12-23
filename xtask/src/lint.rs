@@ -170,7 +170,7 @@ fn check_personality_boundary(root: &Path) -> Result<(), String> {
     for directory in SAFE_DIRS.into_iter().chain([
         "cosir/src",
         TRUSTED_DIR,
-        "ostd/access/src",
+        "mapped-access/src",
         "arch/x86_64/ostd/fault/src",
         "arch/x86_64/runtime/src",
         "prima-runtime/src",
@@ -315,7 +315,7 @@ impl TcbReport {
 fn tcb_report(root: &Path) -> Result<TcbReport, String> {
     let trusted = scan_unsafe(&root.join(TRUSTED_DIR))?;
     let fault = scan_unsafe(&root.join("arch/x86_64/ostd/fault/src"))?;
-    let access = scan_unsafe(&root.join("ostd/access/src"))?;
+    let access = scan_unsafe(&root.join("mapped-access/src"))?;
     let mechanism = scan_safe_sources(root)?;
     Ok(TcbReport {
         trusted_lines: trusted.code_lines + access.code_lines + fault.code_lines,

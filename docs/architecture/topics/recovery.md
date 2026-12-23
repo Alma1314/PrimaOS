@@ -9,7 +9,7 @@ updated: 2026-12-21
 
 # 用户态组件恢复、WAL 与监督
 
-返回[主题地图](README.md) · [当前阶段](../../../Prima%20OS%20实现阶段.md)
+返回[主题地图](README.md) · [当前阶段](../../authority/implementation-stages.md)
 
 ## 解决的问题与检索词
 

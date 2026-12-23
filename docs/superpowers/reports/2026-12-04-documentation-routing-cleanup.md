@@ -20,16 +20,16 @@ updated: 2026-12-04
 - 基线：`efc55316b8f16e71654fa2e4c418770b40e5ade1`；开始时工作树干净。
 - 初始检查：`python3 scripts/docs.py check`，exit 0，539 documents。
 - 规则：[文档治理契约](../specs/2026-10-23-documentation-system-design.md)、[维护手册](../../architecture/documentation-maintenance.md)、[AI 检索协议](../../architecture/ai-retrieval.md)。
-- 前序：[2026-11-27 合并与压缩](2026-11-27-documentation-consolidation.md)；本轮补近期跨层入口，不重新裁决前序证据或退役决定。
+- 前序：[2026-11-27 合并与压缩](../../../archive/reports/2026-11-27-documentation-consolidation.md)；本轮补近期跨层入口，不重新裁决前序证据或退役决定。
 
 ## 移除与纠偏
 
 | 位置 | 原问题 | 本轮处理与依据 |
 |---|---|---|
 | [Specs 索引](../specs/README.md) | 连续追加实现快照，例如 SMP 仍写“未启动 AP”、P2b 仍待接线、DG-5 组模型仍未实现；正文与后继报告已发生分化 | 移除重复进度段落，改为按问题分组的来源表；352 行压缩为 251 行，原 154 个链接目标全部保留。状态从阶段跟踪、规格正文与对应报告读取 |
-| [runtime 主题](../../architecture/topics/runtime.md) | 将 P2a 时点的 host/lint 范围当作当前代理通路状态 | 改指 [P2b 收口](2026-11-18-p2b-closeout.md)与 [P3 收口](2026-11-25-p3-closeout.md)，区分默认 BIOS 与代理/异步专项，不扩大组织级签署 |
+| [runtime 主题](../../architecture/topics/runtime.md) | 将 P2a 时点的 host/lint 范围当作当前代理通路状态 | 改指 [P2b 收口](../../../archive/reports/2026-11-18-p2b-closeout.md)与 [P3 收口](../../../archive/reports/2026-11-25-p3-closeout.md)，区分默认 BIOS 与代理/异步专项，不扩大组织级签署 |
 | libos、vfs、memory、namespace-time-audit 四个主题 | 逐字复制 OFD/页表帧/审计常数，且继续写“跨 Process 共享域聚合未实现”，遗漏合并后的能力空间聚合 | 删除常数副本，保留 DG-3 契约及前序报告链接，追加[合并口径复核](2026-12-04-codex-dg3-merge.md)；区分 owner 局部号、能力空间与 fork 家族 |
-| [开发手册](../../architecture/development.md) | PE 探针仍描述手写导入桩；缺恢复、shootdown 与每 CPU 调度专项入口 | 根据 [WIN-M3 部分报告](2026-11-27-windows-m3-loader-runtime.md)更正 DLL/转发链范围；核对 `xtask/src/main.rs` 的实际命令与 feature 后补表，不宣称已完成 Windows 兼容 |
+| [开发手册](../../architecture/development.md) | PE 探针仍描述手写导入桩；缺恢复、shootdown 与每 CPU 调度专项入口 | 根据 [WIN-M3 部分报告](../../../archive/reports/2026-11-27-windows-m3-loader-runtime.md)更正 DLL/转发链范围；核对 `xtask/src/main.rs` 的实际命令与 feature 后补表，不宣称已完成 Windows 兼容 |
 
 ## 补充与组织
 

@@ -15,15 +15,15 @@ updated: 2026-12-21
 ## Start here
 
 1. Read [repository instructions](AGENTS.md) and the [documentation center](docs/README.md).
-2. Check the [current stage](Prima%20OS%20实现阶段.md#当前快照), [blockers](Prima%20OS%20实现阶段.md#已知问题与当前阻塞) and [exit criteria](Prima%20OS%20实现阶段.md#九轨退出条件). The [joint regression plan](docs/superpowers/plans/2026-12-21-stage7-1-consolidation.md) and [later roadmap](docs/superpowers/plans/2026-12-21-post-stage7-roadmap.md) are proposals.
+2. Check the [current stage](docs/authority/implementation-stages.md#当前快照), [blockers](docs/authority/implementation-stages.md#已知问题与当前阻塞) and [exit criteria](docs/authority/implementation-stages.md#九轨退出条件). The [joint regression plan](docs/superpowers/plans/2026-12-21-stage7-1-consolidation.md) and [later roadmap](docs/superpowers/plans/2026-12-21-post-stage7-roadmap.md) are proposals.
 3. Pick a [topic](docs/architecture/topics/README.md) and run `python3 scripts/docs.py pack process` with the appropriate ID. Follow the [retrieval protocol](docs/architecture/ai-retrieval.md) from the governing contract through failures and follow-up reports to code and tests.
 
 Common routes include [LibOS boundaries](docs/architecture/topics/libos.md), [ownership and quotas](docs/architecture/topics/resources.md), [recovery](docs/architecture/topics/recovery.md) and [devices](docs/architecture/topics/devices.md).
 
 ## Contracts and evidence
 
-- [Architecture](Prima%20OS.md): research goals, layers, boundaries, stage definitions.
-- [Abstract semantics](COSIR%20原语规范.md): states, operations, failures, invariants.
+- [Architecture](docs/authority/prima-os.md): research goals, layers, boundaries, stage definitions.
+- [Abstract semantics](docs/authority/cosir-primitives.md): states, operations, failures, invariants.
 - [Subsystem topics](docs/architecture/topics/README.md): contract → report chain → code → tests → limits.
 - [Evidence rules](docs/architecture/evidence.md): host, Lean, QEMU, compatibility, sign-off scopes.
 - [License](LICENSE): GPL-3.0-or-later; MPL-2.0 exceptions and third-party notices in [licensing](docs/architecture/licensing.md).

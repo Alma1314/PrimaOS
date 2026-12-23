@@ -17,7 +17,7 @@ updated: 2026-11-26
 引入新的 fast path 绕过 Gate 校验，不替代 P5（SMP）与 P6（撤销/恢复）。
 
 - 基线提交：`7590743`（P3-4 收口材料已提交）。
-- 本机基线：[P4-0 报告](../reports/2026-11-26-p4-baseline.md)（2026-11-26）。
+- 本机基线：[P4-0 报告](../../../archive/reports/2026-11-26-p4-baseline.md)（2026-11-26）。
 - 上位：[LibOS 数据通路完整改造计划](2026-11-10-libos-data-path.md)。
 - 测量入口：`PRIMA_GATE_CASE=I1|N1|G5 cargo run --locked -p xtask --features gate-probe -- test-gate`。
 
@@ -53,11 +53,11 @@ P4-0 ─→ P4-1 ─→ P4-2 ─→ P4-3
   帧保存/恢复、`SYS_SEND` 直投写回、`gate_copy` scratch 双拷贝），为每个候选
   写出可能收益、风险与可证伪断言。
 - 停止条件：候选需要改变抽象语义或放宽校验时停止。
-- 2026-11-26：审查完成，见[分段确认报告](../reports/2026-11-26-p4-segmentation.md)。
+- 2026-11-26：审查完成，见[分段确认报告](../../../archive/reports/2026-11-26-p4-segmentation.md)。
   `queue-deliver`/`deliver-reply` 主要是两次任务切换与恢复（FXSAVE/FXRSTOR 512 B、
   CR3、iretq），现有 5 阶段不足以细分；候选排序先补细分探针，再评估 FPU 惰性、
   绑定索引与 `gate_copy` scratch。
-- 2026-11-26：细分探针落盘，见[细分采样报告](../reports/2026-11-26-p4-segmentation-probe.md)。
+- 2026-11-26：细分探针落盘，见[细分采样报告](../../../archive/reports/2026-11-26-p4-segmentation-probe.md)。
   G5 新增服务/客户端 resume 入口与 `GATE_WAIT` 内核入口；旧 G4 事件逐字节不变，
   G5 追加 `S7PHASE` 行与 5 个派生字段。两轮 G5 显示 `wait-output` 是
   `queue-deliver` 中最大子段；P4-2 据此选择单项收窄。
@@ -70,7 +70,7 @@ P4-0 ─→ P4-1 ─→ P4-2 ─→ P4-3
   2. 保持错误码、审计事件、失败原子性与 Gate 权限校验。
   3. 同负载 I1/N1/G5 两轮对比；不达标就保留现状并记录。
 - 停止条件：收窄改变成功/失败语义或审计顺序时停止并登记。
-- 2026-11-26：候选评估完成，见[细分采样报告](../reports/2026-11-26-p4-segmentation-probe.md)。
+- 2026-11-26：候选评估完成，见[细分采样报告](../../../archive/reports/2026-11-26-p4-segmentation-probe.md)。
   本轮无符合“不改故障原子性”的低风险项：绑定索引收益在噪声内，`gate_copy`
   直拷改变失败原子性，FPU 惰性需独立设计。P4-2 保留现状，不宣称收益。
 
@@ -81,7 +81,7 @@ P4-0 ─→ P4-1 ─→ P4-2 ─→ P4-3
   72 轮 BIOS；失败保留。
 - 不做：性能门槛的最终冻结（需要独立审查与更多宿主样本）。
 - 2026-11-26：回归完成——workspace 1205、lint、G4/G5/I1/N1/C1 各两轮与完整
-  72 轮通过；证据包见[收口报告](../reports/2026-11-26-p4-closeout.md)。P4-2
+  72 轮通过；证据包见[收口报告](../../../archive/reports/2026-11-26-p4-closeout.md)。P4-2
   保留现状，门槛与组织级复核未做。
 
 ## 排序与停止规则

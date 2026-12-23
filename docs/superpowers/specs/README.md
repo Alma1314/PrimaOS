@@ -19,7 +19,7 @@ updated: 2026-12-23
 |  | [跨阶段 / 兼容性验证](#跨阶段--兼容性验证) · [跨阶段 / 架构专题](#跨阶段--架构专题) · [形式化与运行时后继](#形式化与运行时后继) |
 | 按批次定位 | [12-22 7-H AArch64 机制](#2026-12-22-7-h-aarch64-机制验证) · [12-22 7-F 设备与持久化](#2026-12-22-7-f-设备与持久化) · [12-20 7-C 配额](#2026-12-20-7-c-配额) · [12-05 并行批次](#2026-12-05-并行批次) |
 
-本目录保存预期语义、接口与设计约束。先读各文档的 status、适用范围及后继修订；规格不表示实现完成。**当前阶段、退出条件与阻塞只查[阶段跟踪](../../../Prima%20OS%20实现阶段.md)**，实跑结果查[报告索引](../reports/README.md)。本页按问题路由，不重复维护实现进度、测试计数或待办快照。
+本目录保存预期语义、接口与设计约束。先读各文档的 status、适用范围及后继修订；规格不表示实现完成。**当前阶段、退出条件与阻塞只查[阶段跟踪](../../authority/implementation-stages.md)**，实跑结果查[报告索引](../reports/README.md)。本页按问题路由，不重复维护实现进度、测试计数或待办快照。
 
 按任务进入：[资源生命周期、配额与撤销](../../architecture/topics/resources.md) · [组件恢复与监督](../../architecture/topics/recovery.md) · [设备与驱动](../../architecture/topics/devices.md) · [全部主题](../../architecture/topics/README.md)。新增文档同步本页、主题路由并运行文档校验；规则见[维护手册](../../architecture/documentation-maintenance.md)，总入口见[文档中心](../../README.md)。
 
@@ -121,8 +121,8 @@ updated: 2026-12-23
 
 - [DG-3：会话/OFD、页表帧与审计准入后继](../reports/2026-12-04-dg3-remaining-quotas.md)
 - [codex/dg3-remaining-quotas 合并与 DG-3 口径复核](../reports/2026-12-04-codex-dg3-merge.md)
-- [失效候选提案清理与 Git 恢复](../reports/2026-11-27-proposal-cleanup.md)
-- [阶段 0–5 缺口后继工作记录与统一验收](../reports/2026-10-25-stage0-5-gap-followup.md)
+- [失效候选提案清理与 Git 恢复](../../../archive/reports/2026-11-27-proposal-cleanup.md)
+- [阶段 0–5 缺口后继工作记录与统一验收](../../../archive/reports/2026-10-25-stage0-5-gap-followup.md)
 
 ## OSTD / 跨项目代码复用
 
@@ -146,27 +146,27 @@ updated: 2026-12-23
 |---|---|
 | 2026-12-05 | [7-0 G6 门槛冻结协议（数值待定）](2026-12-05-stage7-g6-freeze-protocol.md) |
 | 2026-11-06 | [阶段7首片：共享镜像工件互斥契约](2026-11-06-stage7-artifact-exclusion.md) |
-| 2026-11-06 | [阶段7启动与首个7-0工程增量](../reports/2026-11-06-stage7-start.md) |
+| 2026-11-06 | [阶段7启动与首个7-0工程增量](../../../archive/reports/2026-11-06-stage7-start.md) |
 | 2026-11-06 | [7-0 CI分组、锁定输入与验收身份契约](2026-11-06-stage7-ci-evidence.md) |
-| 2026-11-06 | [7-0 CI分组、锁定输入与验收身份](../reports/2026-11-06-stage7-ci-evidence.md) |
-| 2026-11-07 | [7-0首次远端CI：嵌套bootloader输入准备整改](../reports/2026-11-07-stage7-ci-remediation.md) |
+| 2026-11-06 | [7-0 CI分组、锁定输入与验收身份](../../../archive/reports/2026-11-06-stage7-ci-evidence.md) |
+| 2026-11-07 | [7-0首次远端CI：嵌套bootloader输入准备整改](../../../archive/reports/2026-11-07-stage7-ci-remediation.md) |
 | 2026-10-31 | [阶段 7 范围裁决：双 personality、系统硬化与 AArch64 机制验证](2026-10-31-stage7-scope-decisions.md#72-先基线后门槛) |
 | 2026-11-07 | [7-0原始串口证据与Gate内核路径基线](2026-11-07-stage7-gate-baseline.md) |
-| 2026-11-07 | [7-0九组CI通过与可复核Gate内核路径基线](../reports/2026-11-07-stage7-ci-green-gate-baseline.md) |
+| 2026-11-07 | [7-0九组CI通过与可复核Gate内核路径基线](../../../archive/reports/2026-11-07-stage7-ci-green-gate-baseline.md) |
 | 2026-11-08 | [7-0 Cargo 锁定输入源码与 NOTICE 材料](2026-11-08-stage7-cargo-materials.md) |
-| 2026-11-08 | [7-0 根Cargo图依赖源码与NOTICE材料](../reports/2026-11-08-stage7-cargo-materials.md) |
+| 2026-11-08 | [7-0 根Cargo图依赖源码与NOTICE材料](../../../archive/reports/2026-11-08-stage7-cargo-materials.md) |
 | 2026-11-08 | [7-0 源码与验收证据包首片](2026-11-08-stage7-evidence-package.md) |
-| 2026-11-08 | [7-0 源码/验收证据包与73056ba主分支CI后继](../reports/2026-11-08-stage7-evidence-package.md) |
+| 2026-11-08 | [7-0 源码/验收证据包与73056ba主分支CI后继](../../../archive/reports/2026-11-08-stage7-evidence-package.md) |
 | 2026-11-08 | [7-0 L1 端到端 LibOS read 基准](2026-11-08-stage7-libos-benchmark.md) |
-| 2026-11-08 | [7-0 L1 端到端 LibOS 基准与 C1 自身远端后继](../reports/2026-11-08-stage7-libos-benchmark.md) |
+| 2026-11-08 | [7-0 L1 端到端 LibOS 基准与 C1 自身远端后继](../../../archive/reports/2026-11-08-stage7-libos-benchmark.md) |
 | 2026-11-07 | [7-0 C1 用户写保护故障与 COW 测量](2026-11-07-stage7-cow-benchmark.md) |
-| 2026-11-07 | [7-0 C1 COW 基准与 IPC 整改自身远端后继](../reports/2026-11-07-stage7-cow-benchmark.md) |
+| 2026-11-07 | [7-0 C1 COW 基准与 IPC 整改自身远端后继](../../../archive/reports/2026-11-07-stage7-cow-benchmark.md) |
 | 2026-11-07 | [7-0 I1 授权 IPC 用户往返测量](2026-11-07-stage7-ipc-benchmark.md) |
-| 2026-11-07 | [7-0 I1授权IPC往返基线与N1远端后继](../reports/2026-11-07-stage7-ipc-benchmark.md) |
+| 2026-11-07 | [7-0 I1授权IPC往返基线与N1远端后继](../../../archive/reports/2026-11-07-stage7-ipc-benchmark.md) |
 | 2026-11-07 | [7-0 N1原生syscall用户往返测量](2026-11-07-stage7-native-syscall-benchmark.md) |
-| 2026-11-07 | [7-0 N1原生syscall基线与G5远端后继](../reports/2026-11-07-stage7-native-syscall-benchmark.md) |
+| 2026-11-07 | [7-0 N1原生syscall基线与G5远端后继](../../../archive/reports/2026-11-07-stage7-native-syscall-benchmark.md) |
 | 2026-11-07 | [7-0 G5用户态Gate调用往返测量](2026-11-07-stage7-gate-user-benchmark.md) |
-| 2026-11-07 | [7-0 G5用户态Gate往返基线与普通回归](../reports/2026-11-07-stage7-gate-user-benchmark.md) |
+| 2026-11-07 | [7-0 G5用户态Gate往返基线与普通回归](../../../archive/reports/2026-11-07-stage7-gate-user-benchmark.md) |
 | 2026-11-06 | [Gate请求根的审计承载历史](2026-11-06-gate-request-audit-history.md) |
 | 2026-11-02 | [S6-M4：受管进程复制和映像替换](2026-11-02-stage6-gate-process.md) |
 | 2026-11-01 | [S6-M4：独立授权的 Gate 用户上下文](2026-11-01-stage6-gate-context.md) |
@@ -180,7 +180,7 @@ updated: 2026-12-23
 | 2026-10-28 | [阶段 6–7 前置裁决（D11–D16）](2026-10-28-stage6-7-release-decisions.md) |
 | 2026-10-29 | [S6-M1 递送设计：OS 中立的同步 syscall 门控（proposal）](2026-10-29-stage6-m1-delivery-design.md) |
 | 2026-10-29 | [S6-M1 递送机制的六项裁决（D17–D22）](2026-10-29-stage6-m1-mechanism-decisions.md) |
-| 2026-10-29 | [S6-M1 六项决定复审：保留最小路线，纠正安全与活性主张](../reports/2026-10-29-stage6-m1-decision-review.md) |
+| 2026-10-29 | [S6-M1 六项决定复审：保留最小路线，纠正安全与活性主张](../../../archive/reports/2026-10-29-stage6-m1-decision-review.md) |
 
 ## 阶段 5
 
@@ -304,5 +304,5 @@ updated: 2026-12-23
 | 2026-10-26 | [位置模型与 Timer、异常、等待和远端数据通路的组合](2026-10-26-event-authority-model-design.md) |
 | 2026-10-27 | [Prima POSIX std 后端](2026-10-27-posix-std-backend-design.md) |
 | 2026-10-29 | [S6-M1 协议收口：候选 A、单服务者与不可警报等待](2026-10-29-stage6-m1-protocol.md) |
-| 2026-10-29 | [S6-M1 当前评审阻塞整改、COSIR 技术评审与 7-A 有界探索](../reports/2026-10-29-stage6-m1-blocker-closure.md) |
+| 2026-10-29 | [S6-M1 当前评审阻塞整改、COSIR 技术评审与 7-A 有界探索](../../../archive/reports/2026-10-29-stage6-m1-blocker-closure.md) |
 | 2026-10-31 | [Rust 句柄源码到 Lean 的首个细化切片](2026-10-31-rust-handle-refinement-design.md) |

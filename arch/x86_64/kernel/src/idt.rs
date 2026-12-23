@@ -1,14 +1,14 @@
 //! IDT 门编码与装载的细化（refine）模块。
 //!
 //! 切片 AH 后，**裸入口、`extern "x86-interrupt"` handler、`lidt`/`int3` 与 asm 直接触碰
-//! 的静态**全部下沉 [`prima_ostd::entry`]；本模块只保留可在 safe Rust 中完成的**门描述符
+//! 的静态**全部下沉 [`prima_x86_64_ostd::entry`]；本模块只保留可在 safe Rust 中完成的**门描述符
 //! 字节编码**与装载调用点，以及对外仍以 `crate::idt::*` 暴露的薄转发（保持既有调用方与
 //! host 单测不变）。`no_std` 由 crate 根 (`lib.rs`) 统一设置。
 
 use core::mem::size_of;
 
 use crate::exc::SretFrame;
-use prima_ostd::sync::StaticCell;
+use prima_x86_64_ostd::sync::StaticCell;
 
 /// IDT 条目（64-bit interrupt gate，16 字节）。
 ///
@@ -94,7 +94,7 @@ impl Default for Idt {
     }
 }
 
-extern "C" fn cpu_exception(tag: u64, block: prima_ostd::entry::SaveBlock, error: u64) -> ! {
+extern "C" fn cpu_exception(tag: u64, block: prima_x86_64_ostd::entry::SaveBlock, error: u64) -> ! {
     let with_error = tag & 0x100 != 0;
     let cs = if with_error {
         block.cs_with_error()
@@ -125,11 +125,11 @@ extern "C" fn cpu_exception(tag: u64, block: prima_ostd::entry::SaveBlock, error
     crate::sched::fault_to(next)
 }
 
-/// 装载 IDT（委派 [`prima_ostd::entry::load_idt`] 执行 `lidt`）。
+/// 装载 IDT（委派 [`prima_x86_64_ostd::entry::load_idt`] 执行 `lidt`）。
 #[allow(clippy::result_unit_err)]
 pub fn load_idt(idt: &Idt) -> Result<(), ()> {
     let limit = (size_of::<Idt>() - 1) as u16;
-    prima_ostd::entry::load_idt(idt as *const Idt as u64, limit);
+    prima_x86_64_ostd::entry::load_idt(idt as *const Idt as u64, limit);
     Ok(())
 }
 
@@ -142,17 +142,17 @@ pub fn load_shared() {
 
 /// 切片 G：注册用户 `int3` 收尾回调（委派框架）。
 pub fn set_user_trap_handler(handler: extern "C" fn() -> !) {
-    prima_ostd::entry::set_user_trap_handler(handler);
+    prima_x86_64_ostd::entry::set_user_trap_handler(handler);
 }
 
 /// 触发一次 int3（breakpoint）。由 IDT vector 3 处理，返回后继续。
 pub fn trigger_int3() {
-    prima_ostd::arch::int3();
+    prima_x86_64_ostd::arch::int3();
 }
 
 /// 读取已触发的向量号（初始 0；int3 后为 3）。
 pub fn trap_seen() -> u8 {
-    prima_ostd::entry::trap_seen()
+    prima_x86_64_ostd::entry::trap_seen()
 }
 
 /// 触发 #PF 的故障指令长度（字节）。
@@ -176,37 +176,37 @@ pub const SYSCALL_VECTOR: u8 = 0x80;
 /// CPU 的入口槽；CPL0 嵌套故障也按同一槽读取（见报告的嵌套限制）。
 #[cfg(feature = "percpu-entry")]
 pub fn fault_addr() -> u64 {
-    prima_ostd::entry::percpu_fault_addr(crate::cpu::local::index_from_gs_base())
+    prima_x86_64_ostd::entry::percpu_fault_addr(crate::cpu::local::index_from_gs_base())
 }
 
 /// 读取最近一次 #PF 的 CR2 地址（初始 0）。
 #[cfg(not(feature = "percpu-entry"))]
 pub fn fault_addr() -> u64 {
-    prima_ostd::entry::fault_addr()
+    prima_x86_64_ostd::entry::fault_addr()
 }
 
 /// 读取最近一次 #PF 的 error code（初始 0；CPU 压入为 64 位零扩展，低 32 位有效）。
 #[cfg(feature = "percpu-entry")]
 pub fn last_fault_err() -> u64 {
-    prima_ostd::entry::percpu_fault_error(crate::cpu::local::index_from_gs_base())
+    prima_x86_64_ostd::entry::percpu_fault_error(crate::cpu::local::index_from_gs_base())
 }
 
 /// 读取最近一次 #PF 的 error code（初始 0；CPU 压入为 64 位零扩展，低 32 位有效）。
 #[cfg(not(feature = "percpu-entry"))]
 pub fn last_fault_err() -> u64 {
-    prima_ostd::entry::last_fault_err()
+    prima_x86_64_ostd::entry::last_fault_err()
 }
 
 /// 读取最近一次 #PF 捕获的完整现场帧（初始全零）。
 #[cfg(feature = "percpu-entry")]
 pub fn fault_frame() -> SretFrame {
-    prima_ostd::entry::percpu_fault_frame(crate::cpu::local::index_from_gs_base())
+    prima_x86_64_ostd::entry::percpu_fault_frame(crate::cpu::local::index_from_gs_base())
 }
 
 /// 读取最近一次 #PF 捕获的完整现场帧（初始全零）。
 #[cfg(not(feature = "percpu-entry"))]
 pub fn fault_frame() -> SretFrame {
-    prima_ostd::entry::fault_frame()
+    prima_x86_64_ostd::entry::fault_frame()
 }
 
 /// 触发一次写只读页的 page fault：向 `addr` 写入，若该页 present 但只读则 #PF。
@@ -214,12 +214,12 @@ pub fn fault_frame() -> SretFrame {
 /// 故障指令固定为 `mov qword ptr [rax], rax`（`48 89 00`，3 字节），与 [`FAULT_SKIP_LEN`]
 /// 成对。写故障的 error code 为 `P|W`（0x3），`fault::classify` 判为 `WriteProtection`。
 pub fn trigger_page_fault_write(addr: u64) {
-    prima_ostd::entry::trigger_page_fault_write(addr);
+    prima_x86_64_ostd::entry::trigger_page_fault_write(addr);
 }
 
 /// 触发一次读 `addr` 的 page fault：读该线性地址，若未映射则 #PF。
 pub fn trigger_page_fault(addr: u64) {
-    prima_ostd::entry::trigger_page_fault(addr);
+    prima_x86_64_ostd::entry::trigger_page_fault(addr);
 }
 
 // 静态持有 IDT：lidt 后需存活整个执行。
@@ -231,36 +231,36 @@ static IDT_ITEM: StaticCell<Idt> = StaticCell::new(Idt::new());
 /// 时钟之前执行，故不存在"handler 未注册即被触发"的窗口。
 #[allow(clippy::result_unit_err)]
 pub fn init_idt() -> Result<(), ()> {
-    prima_ostd::entry::set_page_fault_handler(crate::cow::dispatch);
-    prima_ostd::entry::set_cpu_exception_handler(cpu_exception);
-    prima_ostd::entry::set_external_irq_handler(crate::irq::dispatch);
-    prima_ostd::entry::set_syscall_handler(crate::syscall::handle);
-    prima_ostd::entry::set_fast_syscall_handler(crate::syscall::handle_fast);
+    prima_x86_64_ostd::entry::set_page_fault_handler(crate::cow::dispatch);
+    prima_x86_64_ostd::entry::set_cpu_exception_handler(cpu_exception);
+    prima_x86_64_ostd::entry::set_external_irq_handler(crate::irq::dispatch);
+    prima_x86_64_ostd::entry::set_syscall_handler(crate::syscall::handle);
+    prima_x86_64_ostd::entry::set_fast_syscall_handler(crate::syscall::handle_fast);
     IDT_ITEM.with_mut(|idt| {
         *idt = Idt::new();
         // vector 3 用 DPL3 门：切片 G 的用户任务在 CPL3 执行 `int3` 陷入内核。
-        idt.set_handler_addr_dpl3(3, prima_ostd::entry::breakpoint_handler_addr());
+        idt.set_handler_addr_dpl3(3, prima_x86_64_ostd::entry::breakpoint_handler_addr());
         for vector in [0, 6, 12, 13, 16, 17, 19] {
             idt.set_handler_addr(
                 vector,
-                prima_ostd::entry::cpu_exception_entry_addr(vector).expect("registered CPU vector"),
+                prima_x86_64_ostd::entry::cpu_exception_entry_addr(vector).expect("registered CPU vector"),
             );
         }
         for line in 1..16u8 {
-            if let Some(address) = prima_ostd::entry::external_irq_entry_addr(line) {
+            if let Some(address) = prima_x86_64_ostd::entry::external_irq_entry_addr(line) {
                 idt.set_handler_addr(0x20 + line, address);
             }
         }
         // 探针镜像的 CPL0/CPL3 入口使用每 CPU 现场槽。
         #[cfg(feature = "percpu-entry")]
         let (fault_entry, syscall_entry) = (
-            prima_ostd::entry::page_fault_entry_percpu_addr(),
-            prima_ostd::entry::syscall_entry_percpu_addr(),
+            prima_x86_64_ostd::entry::page_fault_entry_percpu_addr(),
+            prima_x86_64_ostd::entry::syscall_entry_percpu_addr(),
         );
         #[cfg(not(feature = "percpu-entry"))]
         let (fault_entry, syscall_entry) = (
-            prima_ostd::entry::page_fault_entry_addr(),
-            prima_ostd::entry::syscall_entry_addr(),
+            prima_x86_64_ostd::entry::page_fault_entry_addr(),
+            prima_x86_64_ostd::entry::syscall_entry_addr(),
         );
         // #PF 用裸入口（自带现场处理与 iretq）。
         idt.set_handler_addr(14, fault_entry);
@@ -269,15 +269,15 @@ pub fn init_idt() -> Result<(), ()> {
         // 切片 O：IRQ0（PIT 时钟）用裸入口；中断门 DPL0，IF 由门自动清除。
         idt.set_handler_addr(
             crate::preempt::TIMER_VECTOR,
-            prima_ostd::entry::timer_entry_addr(),
+            prima_x86_64_ostd::entry::timer_entry_addr(),
         );
         // GS-2：受控探针镜像注册 NMI（vector 2）IST 门；默认镜像不注册（保持既有行为）。
         #[cfg(feature = "gs-probe")]
         {
-            idt.set_handler_addr_ist(2, prima_ostd::entry::nmi_entry_addr(), 1);
+            idt.set_handler_addr_ist(2, prima_x86_64_ostd::entry::nmi_entry_addr(), 1);
             // 另把 IRQ line 5（vector 0x25）改成 DPL3 门，供 ring3 用 `int 0x25` 触发
             // external_irq_entry，验证 IRQ 入口/出口 swapgs 配对（line 5 无设备，安全）。
-            if let Some(addr) = prima_ostd::entry::external_irq_entry_addr(5) {
+            if let Some(addr) = prima_x86_64_ostd::entry::external_irq_entry_addr(5) {
                 idt.set_handler_addr_dpl3(0x20 + 5, addr);
             }
         }
@@ -288,7 +288,7 @@ pub fn init_idt() -> Result<(), ()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use prima_ostd::entry::InterruptStackFrame;
+    use prima_x86_64_ostd::entry::InterruptStackFrame;
 
     #[test]
     fn idt_entry_size_is_16() {
@@ -309,7 +309,7 @@ mod tests {
     #[test]
     fn breakpoint_gate_encodes_offsets_and_selector() {
         let mut idt = Idt::new();
-        let handler_addr = prima_ostd::entry::breakpoint_handler_addr();
+        let handler_addr = prima_x86_64_ostd::entry::breakpoint_handler_addr();
         idt.set_handler_addr(3, handler_addr);
         let e = idt.entries[3];
         let encoded =
@@ -323,7 +323,7 @@ mod tests {
     #[test]
     fn set_handler_addr_encodes_naked_entry_offsets_and_selector() {
         let mut idt = Idt::new();
-        let entry_addr = prima_ostd::entry::page_fault_entry_addr();
+        let entry_addr = prima_x86_64_ostd::entry::page_fault_entry_addr();
         idt.set_handler_addr(14, entry_addr);
         let e = idt.entries[14];
         let encoded =
@@ -337,7 +337,7 @@ mod tests {
     #[test]
     fn set_handler_addr_dpl3_encodes_naked_entry_with_dpl3() {
         let mut idt = Idt::new();
-        let entry_addr = prima_ostd::entry::syscall_entry_addr();
+        let entry_addr = prima_x86_64_ostd::entry::syscall_entry_addr();
         idt.set_handler_addr_dpl3(SYSCALL_VECTOR, entry_addr);
         let e = idt.entries[SYSCALL_VECTOR as usize];
         let encoded =
@@ -357,13 +357,13 @@ mod tests {
     #[test]
     fn set_handler_addr_dpl3_sets_gate_dpl() {
         let mut idt = Idt::new();
-        idt.set_handler_addr_dpl3(3, prima_ostd::entry::breakpoint_handler_addr());
+        idt.set_handler_addr_dpl3(3, prima_x86_64_ostd::entry::breakpoint_handler_addr());
         let e = idt.entries[3];
         // present | DPL3 | 64-bit interrupt gate = 0xee
         assert_eq!(e.type_attr, 0xee);
         // 其余 DPL0 门不受影响。
         let mut idt2 = Idt::new();
-        idt2.set_handler_addr(3, prima_ostd::entry::breakpoint_handler_addr());
+        idt2.set_handler_addr(3, prima_x86_64_ostd::entry::breakpoint_handler_addr());
         assert_eq!(idt2.entries[3].type_attr, 0x8e);
     }
 
@@ -385,7 +385,7 @@ mod tests {
             code_segment: 0x8,
             cpu_flags: 0x202,
         };
-        let bytes = prima_ostd::mm::bytes_of(&f);
+        let bytes = prima_x86_64_ostd::mm::bytes_of(&f);
         assert_eq!(&bytes[0..8], &0xdead_beefu64.to_le_bytes());
         assert_eq!(&bytes[8..16], &0x8u64.to_le_bytes());
         assert_eq!(&bytes[16..24], &0x202u64.to_le_bytes());

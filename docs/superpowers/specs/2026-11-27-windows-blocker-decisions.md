@@ -12,7 +12,7 @@ updated: 2026-11-27
 ## 1. 身份与效力
 
 作者在 2026-11-27 要求“解决阻断”，针对
-[Windows 计划审计](../reports/2026-11-27-windows-plan-audit.md)的 B1–B3。本文冻结三项
+[Windows 计划审计](../../../archive/reports/2026-11-27-windows-plan-audit.md)的 B1–B3。本文冻结三项
 处置：M0 前原型通道（B1）、WIN-D3b 用户 GS 的联合决定（B2）、D4 共享 root 多线程的
 v1 契约（B3）。冻结的是**方向、门禁与不变量**；实现、参考 Windows 与逐 API 语义仍为
 未完成，不构成 M0–M10 任何签署。
@@ -112,7 +112,7 @@ NMI 命中交换前后窗口和双任务切换。不得仅依 CS 判定 NMI 的�
 3. 入口先交换、再触碰每 CPU 状态；出口最后交换；异常路径与正常路径共用同一不变量。
 4. NMI/IST 必须使用不依赖半交换状态的栈与指针；否则记反例并停止 GS-2。
 5. 任务切换保存/恢复用户 GS；内核 GS 基址属于 CPU，不属于任务。
-6. 所有汇编留在 `prima-ostd`/入口层，`kernel/src` 保持零 `unsafe`。
+6. 所有汇编留在 `prima-x86_64-ostd`/入口层，`kernel/src` 保持零 `unsafe`。
 
 ### 3.5 残差
 

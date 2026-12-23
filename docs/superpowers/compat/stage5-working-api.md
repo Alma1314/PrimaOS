@@ -14,8 +14,8 @@ updated: 2026-12-06
 > 的 API/符号/profile 支持状态，也不提供跨重启或 fsync 持久化承诺。
 
 本表是当前源码的逐入口映射；全部行均为 **partial**，不提升为完整POSIX支持。
-前序执行范围见[分层验证](../reports/2026-10-25-stage0-5-gap-followup.md)；其68轮及20项Linux参考保留。
-最新[文件I/O与接收归账后继](../reports/2026-10-27-posix-std-file-io-report.md)取得单次36组72轮及22项Linux参考PASS，仍按下表限制解释。
+前序执行范围见[分层验证](../../../archive/reports/2026-10-25-stage0-5-gap-followup.md)；其68轮及20项Linux参考保留。
+最新[文件I/O与接收归账后继](../../../archive/reports/2026-10-27-posix-std-file-io-report.md)取得单次36组72轮及22项Linux参考PASS，仍按下表限制解释。
 历史支持范围仍查[兼容台账](compat-state.md)、[符号追溯](symbol-trace.md)及其报告链。
 本轮预期范围见[profile v2](../specs/2026-10-25-stage5-profile-v2.md)，尚未发布。
 公开libc符号走musl对应包装及 `__syscall0..6`，下表按实际Linux号单列，不等同整个POSIX符号闭包。
@@ -127,9 +127,9 @@ R1/R2直接经原生Runtime，使用persona 0 / adapter 0.0。core/alloc、stdio
 明确Unsupported/NULL/panic边界逐模块见[D6具体裁决表](../specs/2026-10-26-rust-d6-scope-decision.md)。
 D6原选择A的记录保留；2026-10-27后继任务扩到B，新增 `x86_64-prima-posix`、标准main/lang_start、
 默认System/musl allocator、Unix文件/环境/网络/进程/线程与pthread-key TLS后端。
-R3逐项验证文件/UDP/环境/线程及同步，初始证据见[POSIX std报告](../reports/2026-10-27-posix-std-backend-report.md)。
+R3逐项验证文件/UDP/环境/线程及同步，初始证据见[POSIX std报告](../../../archive/reports/2026-10-27-posix-std-backend-report.md)。
 后继补入File::set_len与FileExt显式偏移I/O，经V4/R3同源参考及各双轮通过；
-范围和全量状态见[文件I/O与接收归账报告](../reports/2026-10-27-posix-std-file-io-report.md)。
+范围和全量状态见[文件I/O与接收归账报告](../../../archive/reports/2026-10-27-posix-std-file-io-report.md)。
 C符号可链接不自动构成Rust API支持；Command创建子进程、TCP/DNS、wall-clock、安全随机数、
 文件同步等底层尚未支持的功能不升级。后端的模块接入不等于完整POSIX符合性。
 
@@ -142,7 +142,7 @@ C符号可链接不自动构成Rust API支持；Command创建子进程、TCP/DNS
 QueueFull→EAGAIN、AuditFull→ENOSPC的区别必须保留。
 
 xtask的台账回归只检查C分派入口均有行，不证明符号执行、错误全集或语义正确。
-实际执行/容量/差分结果按版本及轮次记录于[工作报告](../reports/2026-10-25-stage0-5-gap-followup.md)。
+实际执行/容量/差分结果按版本及轮次记录于[工作报告](../../../archive/reports/2026-10-25-stage0-5-gap-followup.md)。
 
 
 2026-10-27：sendto接受MSG_NOSIGNAL（UDP本就不产生SIGPIPE），其余未登记flags仍EINVAL；
@@ -151,7 +151,7 @@ R3实际使用该flag，适配层host检查接受后进入长度检查并拒绝�
 
 ## 2026-10-30 原生权限载体增量
 
-[S6-M1 整改](../reports/2026-10-29-stage6-m1-blocker-closure.md)将内核/Runtime 的 Rights
+[S6-M1 整改](../../../archive/reports/2026-10-29-stage6-m1-blocker-closure.md)将内核/Runtime 的 Rights
 从 u32 扩为 u64；Rust `from_bits`/`bits` 的类型随之改变。机器调用参数原本就是 u64，
 低位含义与号段 1–72 不变；未定义的 bit31–63 保留到校验并拒绝，不再截断成低位请求。
 此次没有新增 Gate 对象/权利或 73–78 调用。候选 Gate 的审计耗尽 fail-stop 仅属于其

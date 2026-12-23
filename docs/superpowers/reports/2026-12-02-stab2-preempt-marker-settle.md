@@ -60,7 +60,7 @@ updated: 2026-12-02
 | `cargo run -q -p xtask -- test-net` | PASS：双轮；`preempt_ready` 行与修复前逐字节相同 | QEMU BIOS，30 s 门限 |
 | 高负载 `test-net`（10 忙循环，120 s 诊断门限） | 12 轮：10 轮全 PASS，2 轮整体超时（其中一轮已到 `cancel=1`，无标记失败） | QEMU BIOS，宿主饥饿 |
 | 高负载 `test-net`（同负载，300 s 诊断门限） | PASS：6/6 轮 | QEMU BIOS，宿主饥饿 |
-| `cargo test -p kernel --lib preempt::tests` | PASS：9（含新收尾判定正反例） | host |
+| `cargo test -p prima-x86_64-kernel --lib preempt::tests` | PASS：9（含新收尾判定正反例） | host |
 | `cargo test --workspace` | PASS：1261、0 failed（25 个测试二进制） | host |
 | `cargo xtask lint` | PASS：fmt、clippy `-D warnings`、裸机构建、零 unsafe（52 文件）、S6-X3 | host/静态 |
 
@@ -94,4 +94,4 @@ preempt_ready|status=ok|data=ticks=4;pre1=2;pre2=2;root1=0x55000;root2=0x5e000;.
 干净环境 `preempt_ready` 事件逐字节不变，高负载下的收尾延后仅影响探针自身轮转次数。
 后继：V2 超时的同族定位、宿主饥饿下启动期整体慢的分离、完整 72 轮套件、STAB-1
 的 shootdown/COW/帧回收接线。当前结论以
-[阶段跟踪](../../../Prima%20OS%20实现阶段.md)为准。
+[阶段跟踪](../../authority/implementation-stages.md)为准。

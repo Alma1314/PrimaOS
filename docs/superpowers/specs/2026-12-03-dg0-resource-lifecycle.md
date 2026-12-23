@@ -67,7 +67,7 @@ updated: 2026-12-04
 
 - **单元锁**：每个 `StaticCell` 是一把独立、IRQ-safe 的自旋锁；获取前关闭本地
   中断，争用时调用安装的 spin hook（有界服务 TLB shootdown），hook 不得取同一锁
-  （`prima-ostd/src/sync.rs`、`sync/lock.rs`）。
+  （`prima-x86_64-ostd/src/sync.rs`、`sync/lock.rs`）。
 - **顶层状态**：`BOOTSTRAP_STATE` 是单一状态单元，承载 Task/能力/Namespace/
   Segment/IPC/审计等表；`SEGMENT_ARENA`、`AUDIT_ARENA`、帧注册表和 COW 上下文
   各为独立单元。

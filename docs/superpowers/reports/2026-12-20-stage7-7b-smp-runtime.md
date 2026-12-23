@@ -33,7 +33,7 @@ guest TSC 曲线样本。
   `percpu-gs`、`percpu-entry`、`percpu-sched`、`tlb-runtime`、`smp-runtime`；探针特性
   （`gs3-probe`/`entry-percpu-probe`/`sched-percpu-probe`/`shootdown-probe` 等）保留为
   附加组合，普通镜像不启用任何 SMP 特性。新增专用测试特性 `smp-stress = ["smp-runtime"]`。
-- `prima-ostd/Cargo.toml`、`prima-ostd/src/entry.rs`：把每 CPU 入口（CPL0/CPL3
+- `prima-x86_64-ostd/Cargo.toml`、`prima-x86_64-ostd/src/entry.rs`：把每 CPU 入口（CPL0/CPL3
   `int 0x80`/`#PF`、快路径 `syscall`/`swapgs`、`USER_RSP`/保存块槽、`resume` 跳板与
   每 CPU `SYSCALL_STACKS`）作为 `percpu-entry` 能力；为异常/断点入口补齐 CPL3→CPL0
   `swapgs`（修复 4 vCPU 下提前 `#PF`/int3 后 GS 基址错乱导致的嵌套故障）。

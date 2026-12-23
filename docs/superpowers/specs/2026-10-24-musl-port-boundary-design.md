@@ -59,4 +59,4 @@ Linux x86_64 调用号只属于 musl 与 C personality 之间的用户态接口�
 
 `cargo xtask test-musl --host-only` 运行实际适配层的宿主测试、取消点汇编参数测试、快照/缓存/反汇编拒绝测试和 Linux 同源 F1；不启动 QEMU，不重建 sysroot。`cargo xtask test-musl` 再运行 F1 与 W4 的双轮 BIOS 验收，沿用原 30 秒期限、完整 trace、退出/清理/容量及 IPC 一致性断言。全量 `cargo xtask test` 也先运行这些 host 检查。
 
-本切片不关闭 fork 包装续执行、任意 argv 组合回归、信号掩码、线程分离/取消、动态链接、可信随机数、完整 libc-test 或 Rust std 缺口。实跑结论见[验证报告](../reports/2026-10-24-musl-port-boundary-report.md)。
+本切片不关闭 fork 包装续执行、任意 argv 组合回归、信号掩码、线程分离/取消、动态链接、可信随机数、完整 libc-test 或 Rust std 缺口。实跑结论见[验证报告](../../../archive/reports/2026-10-24-musl-port-boundary-report.md)。

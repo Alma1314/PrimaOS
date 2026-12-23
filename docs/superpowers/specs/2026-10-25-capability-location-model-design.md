@@ -9,7 +9,7 @@ updated: 2026-10-27
 
 # Capability 位置与溯源 host 模型补齐
 
-承接 [ISSUE-CAP-001 发现记录](../reports/2026-08-17-capability-derivation-model-gap.md)、
+承接 [ISSUE-CAP-001 发现记录](../../../archive/reports/2026-08-17-capability-derivation-model-gap.md)、
 [Lean 映照](../../../lean/README.md)以及原语规范 §4、§6.3、§9、§11、W2–W5/W13。
 适用于本次 cosir host 模型；不改变原生 ABI、阶段退出条件或 Lean 定理的覆盖范围。
 
@@ -59,5 +59,5 @@ Lean位置保持性草稿及扩展的精确映照仅查[唯一映照契约](../.
 
 本契约及事件组合的cosir host回归已通过；Lean位置保持性与既有CDT模块lake build通过。
 内核对应边界的host及完整单次BIOS68轮通过。精确版本、失败链与未覆盖项见
-[统一报告](../reports/2026-10-25-stage0-5-gap-followup.md)，Lean映照仍以README为准。
+[统一报告](../../../archive/reports/2026-10-25-stage0-5-gap-followup.md)，Lean映照仍以README为准。
 这不证明完整Rust迁移、远端机器实现或COSIR到机器的完整细化，不更改既有阶段签署范围。

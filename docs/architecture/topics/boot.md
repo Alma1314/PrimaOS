@@ -9,7 +9,7 @@ updated: 2026-12-23
 
 # 启动、硬件与可信边界
 
-返回[主题地图](README.md) · [AI 检索协议](../ai-retrieval.md) · [当前阶段](../../../Prima%20OS%20实现阶段.md)
+返回[主题地图](README.md) · [AI 检索协议](../ai-retrieval.md) · [当前阶段](../../authority/implementation-stages.md)
 
 ## 解决的问题与检索词
 
@@ -34,18 +34,18 @@ stage1 boot 设计/计划 → SPEC-146 退出复核 → SPEC-150/151 后续整�
 ## 契约、计划与证据入口
 
 - [用户态驱动补齐计划](../../superpowers/plans/2026-12-01-user-drivers-roadmap.md)：平台/PCI/MMIO/IRQ/DMA 与隔离→Virtio 传输→块设备、RedoxFS 和网络；显示输入与实机扩展另列。具体 profile 待冻结，不是设备验收证据。
-- [COSIR 原语规范.md](../../../COSIR%20%E5%8E%9F%E8%AF%AD%E8%A7%84%E8%8C%83.md)
+- [COSIR 原语规范.md](../../authority/cosir-primitives.md)
 - [2026-08-04-stage1-boot-slice-design.md](../../superpowers/specs/2026-08-04-stage1-boot-slice-design.md)
 - [2026-08-04-stage1-boot-slice.md](../../superpowers/plans/2026-08-04-stage1-boot-slice.md)
 - [2026-09-25-framekernel-skeleton-design.md](../../superpowers/specs/2026-09-25-framekernel-skeleton-design.md)
 - [2026-09-25-framekernel-entry-inversion-design.md](../../superpowers/specs/2026-09-25-framekernel-entry-inversion-design.md)
-- [2026-09-25-framekernel-closure-report.md](../../superpowers/reports/2026-09-25-framekernel-closure-report.md)
-- [2026-10-17-stage1-exit-review-spec146.md](../../superpowers/reports/2026-10-17-stage1-exit-review-spec146.md)
-- [2026-10-18-stage1-open-issues-spec151.md](../../superpowers/reports/2026-10-18-stage1-open-issues-spec151.md)
-- [2026-10-16-exo2d-manifest-boot-abi-report.md](../../superpowers/reports/2026-10-16-exo2d-manifest-boot-abi-report.md)
+- [2026-09-25-framekernel-closure-report.md](../../../archive/reports/2026-09-25-framekernel-closure-report.md)
+- [2026-10-17-stage1-exit-review-spec146.md](../../../archive/reports/2026-10-17-stage1-exit-review-spec146.md)
+- [2026-10-18-stage1-open-issues-spec151.md](../../../archive/reports/2026-10-18-stage1-open-issues-spec151.md)
+- [2026-10-16-exo2d-manifest-boot-abi-report.md](../../../archive/reports/2026-10-16-exo2d-manifest-boot-abi-report.md)
 
 OSTD 后继补强：[Asterinas 移植契约](../../superpowers/specs/2026-10-24-asterinas-reuse-design.md)与
-[验证报告](../../superpowers/reports/2026-10-24-asterinas-reuse-report.md)限定对齐工具、StaticCell IRQ-safe 锁与调度跳转；
+[验证报告](../../../archive/reports/2026-10-24-asterinas-reuse-report.md)限定对齐工具、StaticCell IRQ-safe 锁与调度跳转；
 来源与许可见 [来源与许可](../asterinas-provenance.md)。候选组件不等于已迁入。
 
 ## 源码定位
@@ -78,19 +78,19 @@ OSTD 后继补强：[Asterinas 移植契约](../../superpowers/specs/2026-10-24-
 
 ## 限制与修改注意
 
-arch/x86_64/kernel/src 必须零 unsafe，必要特权操作放在 prima-ostd 并说明不变量。Authority 退出条件已接受的 image/vspace 细化分叉不等于完整§14 细化证明。BIOS 验收不能外推为 UEFI 执行已验收。
+arch/x86_64/kernel/src 必须零 unsafe，必要特权操作放在 prima-x86_64-ostd 并说明不变量。Authority 退出条件已接受的 image/vspace 细化分叉不等于完整§14 细化证明。BIOS 验收不能外推为 UEFI 执行已验收。
 
 ## POD 与借用缓冲后继
 
 [Asterinas POD/恢复帧契约](../../superpowers/specs/2026-10-24-asterinas-pod-buffer-design.md)和
-[本轮证据](../../superpowers/reports/2026-10-24-asterinas-pod-buffer-report.md)覆盖
+[本轮证据](../../../archive/reports/2026-10-24-asterinas-pod-buffer-report.md)覆盖
 [pod.rs](../../../arch/x86_64/ostd/src/pod.rs) 的类型审计、TSS 布局及恢复缓冲的 checked slice / 临界区。
 仍不提供完整用户内存权限验证或 fault-safe 拷贝；原始 VA 接口的契约边界保留。
 
 ## 启动信息的一次发布（OSTD 后继）
 
 [契约](../../superpowers/specs/2026-10-24-asterinas-once-publication-design.md)与
-[验证报告](../../superpowers/reports/2026-10-24-asterinas-once-publication-report.md)限定 Once 的错误/unwind 重试、
+[验证报告](../../../archive/reports/2026-10-24-asterinas-once-publication-report.md)限定 Once 的错误/unwind 重试、
 IRQ-safe 初始化和析构，以及 user::KernelRootInfo 的根/镜像描述整体发布。
 get 无等待；set 争用返回原值；递归初始化仍禁止。self_root_ready.published_once 来自重复构建与帧计数不变见证。
 检索：Once、get_or_try_init、KernelRootInfo、published_once；实现见
@@ -105,7 +105,7 @@ get 无等待；set 争用返回原值；递归初始化仍禁止。self_root_re
 
 [工件互斥](../../superpowers/specs/2026-11-06-stage7-artifact-exclusion.md)、
 [CI分组契约](../../superpowers/specs/2026-11-06-stage7-ci-evidence.md)及
-[本地验收身份报告](../../superpowers/reports/2026-11-06-stage7-ci-evidence.md)限定宿主工具范围。
+[本地验收身份报告](../../../archive/reports/2026-11-06-stage7-ci-evidence.md)限定宿主工具范围。
 入口为[scripts/ci.py](../../../scripts/ci.py)，用法见[开发手册](../development.md#ci分组与验收身份)。
 九轨退出、远端CI和性能基准以阶段跟踪器为准；这些工具不实现OS配额、SMP或透明恢复。
 
@@ -113,8 +113,8 @@ get 无等待；set 争用返回原值；递归初始化仍禁止。self_root_re
 
 先读 [S7-B.1 状态分区设计](../../superpowers/specs/2026-11-27-stage7-smp-state-partition.md)
 与其 §5.1 活动 root 限制、§5.3 传输探针边界，再读
-[AP 启动失败链](../../superpowers/reports/2026-11-27-p5-2-ap-bringup.md)和
-[P5-4-1 定向 IPI 报告](../../superpowers/reports/2026-11-28-p5-4-1-directed-ipi.md)。
+[AP 启动失败链](../../../archive/reports/2026-11-27-p5-2-ap-bringup.md)和
+[P5-4-1 定向 IPI 报告](../../../archive/reports/2026-11-28-p5-4-1-directed-ipi.md)。
 实现入口为 [smp.rs](../../../arch/x86_64/kernel/src/smp.rs)、[ipi_probe.rs](../../../arch/x86_64/probe/src/ipi_probe.rs)
 与 [IRQ 分派](../../../arch/x86_64/kernel/src/irq.rs)；验收命令为
 `cargo run -p xtask --features ipi-probe -- test-ipi`。该命令只证明 CPL0 的定向往返与

@@ -31,7 +31,7 @@ Store 的共同路径/OFD 与 RedoxFS
 ## 基线、输入与实现
 
 - 基线 `fbd5f67b4fbda78eeae114a19ad1dfc24eb0e602`，RedoxFS 仍为发布包 0.9.1、磁盘 v8、
-  Prima v1；本地补丁身份见 `third-party/redoxfs/prima-provenance.toml`，不升级磁盘格式。
+  Prima v1；本地补丁身份见 `vendor/redoxfs/prima-provenance.toml`，不升级磁盘格式。
 - QEMU 8.2.2（Debian 1:8.2.2+ds-0ubuntu1.18），原 BIOS 启动盘保持 IDE；独立 16 MiB
   raw 数据盘，slot 04.0、1af4:1042、modern-only、队列 128、512 B 扇区、cache=none，
   TCG 与原 30 s 门限。无 IOMMU，不宣称 DMA 隔离。
@@ -65,7 +65,7 @@ Store 的共同路径/OFD 与 RedoxFS
 | `cargo run -p xtask --features disk-test -- test-storage` | PASS，两轮共 24 次全新 QEMU：正常写/重开、四个窗口各停机/重开、坏盘与真实只读盘拒绝且字节不变；exit 0，30 s 门限不变 |
 | `cargo xtask test` | PASS，最后一次完整调用 36 程序 / 72 轮，exit 0；Linux N1 回环参考与 stage1 均通过；在允许本机回环套接字的环境执行 |
 | `cargo xtask test-async` | PASS，P3ASYNC 13 cases × 2 runs，exit 0 |
-| `cargo check -p kernel --features sched-percpu-probe --target x86_64-unknown-none --offline` | PASS；定向交接的同 owner/终止状态分支编译，不是 SMP 存储运行证据 |
+| `cargo check -p prima-x86_64-kernel --features sched-percpu-probe --target x86_64-unknown-none --offline` | PASS；定向交接的同 owner/终止状态分支编译，不是 SMP 存储运行证据 |
 | `run-storage` 普通配置启动 | PASS，新建 16 MiB rootfs，未启用 disk-test；独立 `timeout -k 2s 30s target/debug/xtask run-storage ...` exit 0，boot_complete；不是专用提前退出见证 |
 | 文档 self-test/build/check/check --base 与 diff --check | PASS；602 文档，base=fbd5f67；无日志/镜像附件入库 |
 
@@ -113,7 +113,7 @@ cargo run -p xtask --features disk-test -- test-storage
 验证。未覆盖任意扇区撕裂、恶意镜像审计、在途 DMA 竞争、真实驱动崩溃重绑、IOMMU、
 从数据盘装载内核、受管 Store/WAL 跨整机透明重启、应用域块 I/O 回溯计费与性能。
 没有扩大 Linux/Windows fsync profile，也未重跑此前已知失败的 Linux proxy 场景。
-本片不关闭整个 DG-4/DG-7 或 7-F；当前阶段只由[阶段跟踪](../../../Prima%20OS%20实现阶段.md)维护。
+本片不关闭整个 DG-4/DG-7 或 7-F；当前阶段只由[阶段跟踪](../../authority/implementation-stages.md)维护。
 
 ## 后继关系
 

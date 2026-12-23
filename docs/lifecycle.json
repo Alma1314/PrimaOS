@@ -8,7 +8,7 @@
       "updated": "2026-10-24",
       "reason": "初建阶段跟踪的执行脚本；仍断言无代码、非 Git 和旧 Windows 路径。维护规则已由阶段跟踪与治理契约承接，不含运行证据。",
       "replacements": [
-        "Prima OS 实现阶段.md",
+        "docs/authority/implementation-stages.md",
         "docs/architecture/documentation-maintenance.md"
       ],
       "revision": "e71caef0ef1bfeb9dfd5d200615d6f96ee1d2abc",
@@ -21,8 +21,8 @@
       "updated": "2026-10-24",
       "reason": "一次性早期修文步骤；Faulted/跨节点规则已发生后继修订，不能继续执行旧替换块。现行语义与签署材料保留。",
       "replacements": [
-        "COSIR 原语规范.md",
-        "docs/superpowers/reports/2026-10-17-stage0-frozen-re-review-spec145.md"
+        "docs/authority/cosir-primitives.md",
+        "archive/reports/2026-10-17-stage0-frozen-re-review-spec145.md"
       ],
       "revision": "e71caef0ef1bfeb9dfd5d200615d6f96ee1d2abc",
       "sha256": "ca23ed694cf9afd0fbfcf72a13c91c6e61e1afa31404808109544a9e3e5df66e"
@@ -35,7 +35,7 @@
       "reason": "已完成的文档搭建步骤，与维护手册重复；验收报告单独保留。",
       "replacements": [
         "docs/architecture/documentation-maintenance.md",
-        "docs/superpowers/reports/2026-10-23-documentation-restructure-report.md"
+        "archive/reports/2026-10-23-documentation-restructure-report.md"
       ],
       "revision": "e71caef0ef1bfeb9dfd5d200615d6f96ee1d2abc",
       "sha256": "084c6d1e922b6b9498cf3bb1b413f0301ff3944f1922413003153dadafe552d0"
@@ -47,9 +47,9 @@
       "updated": "2026-10-24",
       "reason": "明确声明非证据的会话交接快照；旧的下一阶段描述已失效，采纳审核与 H0 原始评审保留。",
       "replacements": [
-        "COSIR 原语规范.md",
+        "docs/authority/cosir-primitives.md",
         "docs/architecture/topics/process.md",
-        "docs/superpowers/reports/2026-10-14-dual-personality-holder-model-h0-review.md"
+        "archive/reports/2026-10-14-dual-personality-holder-model-h0-review.md"
       ],
       "revision": "e71caef0ef1bfeb9dfd5d200615d6f96ee1d2abc",
       "sha256": "ccc271e5c71c9a2fa0c561c4bedfefde4d1c329aa9eb7886ceb88f9b5a865081"
@@ -61,7 +61,7 @@
       "updated": "2026-10-24",
       "reason": "重复的对话整理，含单文件存储、缺 stdin/exec 等过时实现摘要；无独立契约或实验效力。",
       "replacements": [
-        "Prima OS.md",
+        "docs/authority/prima-os.md",
         "docs/architecture/system-map.md",
         "docs/architecture/topics/vfs.md",
         "docs/architecture/topics/process.md"
@@ -94,8 +94,8 @@
       "updated": "2026-11-25",
       "reason": "阶段 5 已于 2026-10-27 由 SPEC-152 签署，原“未签署前排序入口”前提失效；保留为 M12–M21/S6-A–E 时期的执行记录，当前状态只由阶段跟踪与后继报告判断。",
       "replacements": [
-        "Prima OS 实现阶段.md",
-        "docs/superpowers/reports/2026-10-27-stage5-exit-signoff.md"
+        "docs/authority/implementation-stages.md",
+        "archive/reports/2026-10-27-stage5-exit-signoff.md"
       ]
     },
     {
@@ -104,7 +104,7 @@
       "updated": "2026-11-27",
       "reason": "外部 RuxOS 候选不再承担当前设计；SPEC-152 与正式 profile/裁决承接有界范围，未采纳 ABI/性能/排期和走查风险在清理报告保留，原文可按 Git/哈希恢复。",
       "replacements": [
-        "docs/superpowers/reports/2026-11-27-proposal-cleanup.md",
+        "archive/reports/2026-11-27-proposal-cleanup.md",
         "docs/superpowers/specs/2026-10-26-stage5-release-decisions.md",
         "docs/superpowers/specs/2026-10-25-stage5-profile-v2.md"
       ],
@@ -118,7 +118,7 @@
       "updated": "2026-11-27",
       "reason": "外部 RuxOS 候选不再承担当前设计；SPEC-152 与正式 profile/裁决承接有界范围，未采纳 ABI/性能/排期和走查风险在清理报告保留，原文可按 Git/哈希恢复。",
       "replacements": [
-        "docs/superpowers/reports/2026-11-27-proposal-cleanup.md",
+        "archive/reports/2026-11-27-proposal-cleanup.md",
         "docs/superpowers/specs/2026-10-26-stage5-release-decisions.md",
         "docs/superpowers/specs/2026-10-25-stage5-profile-v2.md"
       ],
@@ -581,8 +581,8 @@
       "reason": "Gate 初期设计仍承载机制裁决与复审/失败输入；实现已由协议及阶段 6 统一验收承接，不再作为当前未实现提案。",
       "replacements": [
         "docs/superpowers/specs/2026-10-29-stage6-m1-protocol.md",
-        "docs/superpowers/reports/2026-11-02-stage6-process-and-differential.md",
-        "docs/superpowers/reports/2026-11-27-proposal-cleanup.md"
+        "archive/reports/2026-11-02-stage6-process-and-differential.md",
+        "archive/reports/2026-11-27-proposal-cleanup.md"
       ]
     },
     {
@@ -633,7 +633,7 @@
       "reason": "五步一次性操作顺序已完整合入既有VFS设计；没有独立决定或实跑，原报告的失败和范围不变。",
       "replacements": [
         "docs/superpowers/specs/2026-10-23-vfs-libos-foundation-design.md",
-        "docs/superpowers/reports/2026-10-23-vfs-libos-foundation-report.md"
+        "archive/reports/2026-10-23-vfs-libos-foundation-report.md"
       ],
       "revision": "5ebf2791fcf01f21cf6e396227483e74ef1b2dd9",
       "sha256": "4923bf4e3563771fa31f23408484f70c13b39f080722f076d15626115bcf4baa"
@@ -689,6 +689,3354 @@
       ],
       "revision": "7c3960753a2f63d44a153762810073272e475198",
       "sha256": "23112b334ec3051d6fcbbfd52bae3096e49170524c3d7830b74253dce9353478"
+    },
+    {
+      "path": "Prima OS.md",
+      "lifecycle": "removed",
+      "id": "project-architecture",
+      "updated": "2026-12-23",
+      "reason": "权威文档统一迁入 docs/authority/ 并去除文件名空格；内容与替代入口见 docs/authority/prima-os.md。",
+      "replacements": [
+        "docs/authority/prima-os.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "90841ce8d130f54d0d64b559a917f9c1d9ec11c99aeed5403b62cd8a45fca2db"
+    },
+    {
+      "path": "COSIR 原语规范.md",
+      "lifecycle": "removed",
+      "id": "posir-abstract-semantics",
+      "updated": "2026-12-23",
+      "reason": "权威文档统一迁入 docs/authority/ 并去除文件名空格；内容与替代入口见 docs/authority/cosir-primitives.md。",
+      "replacements": [
+        "docs/authority/cosir-primitives.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "cf6ccf4c450bf1ee0a823eb13fbcabc36802a4b472f89956cb8df3faa6e39a13"
+    },
+    {
+      "path": "Prima OS 实现阶段.md",
+      "lifecycle": "removed",
+      "id": "project-status",
+      "updated": "2026-12-23",
+      "reason": "权威文档统一迁入 docs/authority/ 并去除文件名空格；内容与替代入口见 docs/authority/implementation-stages.md。",
+      "replacements": [
+        "docs/authority/implementation-stages.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "b161fa06b4cffc1887108d2290106eae6a69c0a5cd088ab3849d8297c61683ba"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-08-13-task-6-historical-artifact-consistency.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-08-13-task-6-historical-artifact-consistency.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-08-13-task-6-historical-artifact-consistency.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "dd67fe00b0b517a9191d75828abf7f1566bd6a2c8b6bc521ebcc48a2f8281c96"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-08-16-framekernel-gap-analysis.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-08-16-framekernel-gap-analysis.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-08-16-framekernel-gap-analysis.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "44ac8063ce21c00651b36f6d747bc382c18b19fb2c27062e066f6b26abcc7c7e"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-08-17-capability-derivation-model-gap.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-08-17-capability-derivation-model-gap.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-08-17-capability-derivation-model-gap.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "d76962f7a9e1253583425191970df71af226f561af0221e9cf37ec97f78089ac"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-09-13-s0x1-fix-reverification.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-09-13-s0x1-fix-reverification.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-09-13-s0x1-fix-reverification.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "40d0ebb44023b75267e4be5346e141e5f5981013dee94c8ee82928a5366954ad"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-09-13-s0x1-independent-lifecycle-review.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-09-13-s0x1-independent-lifecycle-review.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-09-13-s0x1-independent-lifecycle-review.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "ced7dbf8448b4b46d942fa5186087607cc4e04ab5c34b59e03f03ff525b51e26"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-09-13-s0x2-operation-coverage.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-09-13-s0x2-operation-coverage.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-09-13-s0x2-operation-coverage.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "d4cd130b79ef218de08fe91bf35ab0d37141d02fd6545160c5e0bc60884918ec"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-09-13-spec058-lifecycle-unification.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-09-13-spec058-lifecycle-unification.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-09-13-spec058-lifecycle-unification.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "c0a1c73dd270d93974cbbe1a7b7ac4030a1ab61c4a57ccb4fa6dcc5f3682a680"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-09-15-linux-trace-compat-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-09-15-linux-trace-compat-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-09-15-linux-trace-compat-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "f95e15b7d111f4499ec2ce0825242413c59f53b7819ea33eeda52ccc6f9941a1"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-09-16-stage1-closure-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-09-16-stage1-closure-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-09-16-stage1-closure-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "183b3c8f9a9f28a58701b52bab5f7bf2f9dfbaea444be63050544af47480629a"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-09-16-stage2-bringup-segment-migration-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-09-16-stage2-bringup-segment-migration-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-09-16-stage2-bringup-segment-migration-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "308474a4f8b4d68e8e9afcf1ee3f59815e970e04573895aa7355ec335e3d2c75"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-09-16-stage2-ipc-user-surface-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-09-16-stage2-ipc-user-surface-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-09-16-stage2-ipc-user-surface-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "94a8c17440e351984bcdb4a0e0d68568aa16a68e9fe272e166b9010e208400c3"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-09-16-stage2-opening-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-09-16-stage2-opening-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-09-16-stage2-opening-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "884407731606733d2ebf2ea263fafcf6be747d9e975a1d8a94dd22dd94839dce"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-09-17-stage2-platform-cap-handover-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-09-17-stage2-platform-cap-handover-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-09-17-stage2-platform-cap-handover-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "c0f80dad92aa359527cb1e401ebbbbfb9e6ff19840decdbbd10d6ef16490289f"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-09-17-stage2-task-lifecycle-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-09-17-stage2-task-lifecycle-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-09-17-stage2-task-lifecycle-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "72009f42955c922e54cea9dd74801922633883f3035cb8b3ed7295f8c134e73a"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-09-17-stage2-task-self-destroy-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-09-17-stage2-task-self-destroy-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-09-17-stage2-task-self-destroy-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "c40811f0eae04d692995382fde7c822107b69a333f4c6f195d1fb54d6b94db32"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-09-23-stage2-image-frame-vector-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-09-23-stage2-image-frame-vector-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-09-23-stage2-image-frame-vector-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "1503d9c7841c2b95f178e92556464c651ae850cf06b67fa97b7f4d79f8f5cc3d"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-09-24-stage2-audit-storage-refactor-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-09-24-stage2-audit-storage-refactor-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-09-24-stage2-audit-storage-refactor-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "69cfa4f99df8febc92eaa388da42a99d20bd16d0dd5085b82f91bdfa4a2a21d6"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-09-24-stage2-exc-resume-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-09-24-stage2-exc-resume-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-09-24-stage2-exc-resume-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "1c1143c05b8629dea640642e3cd809a92413d164becfafb9218aeafae16dd0fb"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-09-24-stage2-faulted-state-machine-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-09-24-stage2-faulted-state-machine-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-09-24-stage2-faulted-state-machine-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "f4aface148e05de50648888ef3d0ce319bb3609fdd106658937f13fcfdc570cc"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-09-24-stage2-kernel-reclaim-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-09-24-stage2-kernel-reclaim-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-09-24-stage2-kernel-reclaim-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "e7c113e9bde2bb9e51011175a3a0710117db88b62211125e74bdba46b5e9d13c"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-09-24-stage2-reclaim-predicate-tightening-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-09-24-stage2-reclaim-predicate-tightening-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-09-24-stage2-reclaim-predicate-tightening-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "6ac7449b2ebd13ed6d3c2e85a6d3171d948bb8ade97d458d7e20f2d63275eac6"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-09-24-stage2-scheduler-state-audit-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-09-24-stage2-scheduler-state-audit-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-09-24-stage2-scheduler-state-audit-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "2b75ce2a7ac8ea5348ae55b255767dc196925768fb414e0388acc0060d807538"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-09-24-stage2-self-built-cr3-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-09-24-stage2-self-built-cr3-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-09-24-stage2-self-built-cr3-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "b8fd316fbf72e2916560c306b45f6d47c1ab9703eb3cefa3e2695aec45547094"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-09-25-framekernel-closure-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-09-25-framekernel-closure-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-09-25-framekernel-closure-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "7139fc7461fa0e0025257aa1fd20298a7a081150c4af99f4507661f3013257a6"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-09-25-framekernel-entry-inversion-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-09-25-framekernel-entry-inversion-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-09-25-framekernel-entry-inversion-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "979c7e5a0547607e8f8ebb36d970acddf99aa73ea06b6e226eea64c80c32540a"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-09-25-framekernel-global-state-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-09-25-framekernel-global-state-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-09-25-framekernel-global-state-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "19bd9a7abe59c7fc82e594f2d1f3ec964e8444a06ccce1c54cd5c7562633e2a6"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-09-25-framekernel-mm-pod-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-09-25-framekernel-mm-pod-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-09-25-framekernel-mm-pod-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "1f1d0c1c5b41ae08729f080537c42931e4f2df01b8c6e9f68df7aec01b2ad6d0"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-09-25-framekernel-skeleton-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-09-25-framekernel-skeleton-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-09-25-framekernel-skeleton-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "0ca8afc1a3e58578f4a711d3675d75d1f05edc1b05a493f31ee8b7f968b2795c"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-09-25-stage3-audit-trace-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-09-25-stage3-audit-trace-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-09-25-stage3-audit-trace-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "2c312d26381024c3d965e4070912515174db86b2fa4f60a7110d0755e69656e2"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-09-25-stage3-namespace-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-09-25-stage3-namespace-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-09-25-stage3-namespace-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "1c4ae816d8c8dd4bb2a7ef7d17929a8f90300ec56519907dfdaa0345fe2dd907"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-09-25-stage3-timer-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-09-25-stage3-timer-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-09-25-stage3-timer-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "22849ea71052a8bc44d59e3f313cbbfff1519ca7c59a408c2e17fdcc18a4b89c"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-09-25-stage4-runtime-api-prototype-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-09-25-stage4-runtime-api-prototype-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-09-25-stage4-runtime-api-prototype-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "986d4f586e580e8c1a00fa7f3399bffdb9055361f770304dd91a60653c725132"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-10-stage3-audit-trace-restore-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-10-stage3-audit-trace-restore-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-10-stage3-audit-trace-restore-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "c0df756bccd02b317578a1866ff115a43ab7047218b110b97dea7dfd19cdb870"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-10-stage4-init-client-handshake-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-10-stage4-init-client-handshake-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-10-stage4-init-client-handshake-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "566f5db8191577faf02c030bd3a5cfef4a7fb8bd8a18567b8a8a86d8fcb04907"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-10-stage4-mm-vspace-fixes-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-10-stage4-mm-vspace-fixes-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-10-stage4-mm-vspace-fixes-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "014b413406c2942905dac9927f2684b0e881cec8ae1fe37ba09ae3bc0ccaa2c9"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-10-stage4-ring3-runtime-hello-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-10-stage4-ring3-runtime-hello-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-10-stage4-ring3-runtime-hello-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "877ccf3b59714aaba03dd5db7ed18353b87152f69aeaac383314141cef0e608e"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-10-stage4-service-negotiation-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-10-stage4-service-negotiation-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-10-stage4-service-negotiation-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "3bc28e12e82bcb3f064591a6df4acd262bd0018b44de631e05a9343276071b51"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-11-stage4-independent-service-images-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-11-stage4-independent-service-images-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-11-stage4-independent-service-images-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "3eaae88375e59fdc0ceaeca203de0d13fbd0f269335c2a623214a25e01f50fc6"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-11-stage4-malformed-handle-bounds-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-11-stage4-malformed-handle-bounds-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-11-stage4-malformed-handle-bounds-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "ed091eaf104848c9b65517abb49eb3f30e9c7a9fb6b30925bbd17fae14a9cba1"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-11-stage4-multi-endpoint-service-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-11-stage4-multi-endpoint-service-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-11-stage4-multi-endpoint-service-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "567d10577e2a27d8255bd6378193018896f4f8990ed6df4a1ae7f2665ba8fcfd"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-11-stage4-service-manager-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-11-stage4-service-manager-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-11-stage4-service-manager-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "ada5e30874226ad9c4dc164bef9d71a3149bb47e47df65b6cb5f39c0753a6ec2"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-11-stage4-vspace-arena-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-11-stage4-vspace-arena-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-11-stage4-vspace-arena-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "c5b9f24d9f083ed2569d570f1c3bb10f481ff0395126b5bb2692f208b33b5db0"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-12-stage0-code-review.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-12-stage0-code-review.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-12-stage0-code-review.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "95f3e622f93329edf5f04dd1eaa8f847142b2b4521edb14248edf424813cb23e"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-12-stage4-alpha-independent-stack-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-12-stage4-alpha-independent-stack-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-12-stage4-alpha-independent-stack-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "174f14cb65ef00a85665548a3c812d561853b8f6733298d9f388e2088a34a36b"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-12-stage4-cap-slot-separation-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-12-stage4-cap-slot-separation-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-12-stage4-cap-slot-separation-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "affb3ec9844ba71e65802158446e582693bfc54cb1ac8e622d0f5b74159b7866"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-12-stage4-runtime-service-registry-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-12-stage4-runtime-service-registry-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-12-stage4-runtime-service-registry-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "54e34b83bcc6dffd6b25dcc041baa9f05d667a25e61f98a8cb9455e5e7aa30ca"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-13-cosir-cdt-parent-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-13-cosir-cdt-parent-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-13-cosir-cdt-parent-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "9619e999c4826b075e13981a1a6fc2eae81a1470779434657d8a76030fbfcf81"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-13-exc-source-destroy-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-13-exc-source-destroy-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-13-exc-source-destroy-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "e5b84d70240e1807d04974ab9ff571ba940d9e5c4c25b99aa9721f0f2f2e99ca"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-13-ipc-capability-move-audit-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-13-ipc-capability-move-audit-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-13-ipc-capability-move-audit-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "f9610e7195b7709f05b029dd04f58cbd35d27bea0f22f07f5595e6138bb2c737"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-13-lean-cdt-forest-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-13-lean-cdt-forest-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-13-lean-cdt-forest-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "9dc171f34ce33d7ab39955c846cfc3b224ae785c91944d360d70d0a8c6cfbb34"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-13-lean-cdt-invariant-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-13-lean-cdt-invariant-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-13-lean-cdt-invariant-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "a90475490a45dea93691eda98837de436f88028a075619a9b9faac2c2e89a885"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-13-stage0-bootstrap-taskcreated-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-13-stage0-bootstrap-taskcreated-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-13-stage0-bootstrap-taskcreated-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "313e2489dd78cdd056495589ea87dfe92dec01a31d3edfd76ce3e39be1d107b0"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-13-stage4-string-service-names-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-13-stage4-string-service-names-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-13-stage4-string-service-names-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "0ae254758013fedf7bd24ea19cc05b85d1e154c39abd10a9293e15d1650fc05d"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-13-task-create-capability-audit-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-13-task-create-capability-audit-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-13-task-create-capability-audit-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "6ebb7e29b241a2d7f04afb42817c727ee97723ba7ebbc813ba0d73e6181cbc9a"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-14-cosir-dual-personality-adoption-review.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-14-cosir-dual-personality-adoption-review.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-14-cosir-dual-personality-adoption-review.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "8e35cf6b9b1a58aa523232224e6c73a44c76119a2f3badff2074bccaf87b3fa3"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-14-cosir-dual-personality-gap-analysis.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-14-cosir-dual-personality-gap-analysis.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-14-cosir-dual-personality-gap-analysis.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "a2e522fdd8afeaee5e19014e0869da0c6747eddc1997ca9f139c1990b5a55647"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-14-dual-personality-holder-model-h0-review.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-14-dual-personality-holder-model-h0-review.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-14-dual-personality-holder-model-h0-review.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "53818e1c1001484d3fbcb27310d2a675b8d753c9928ccd8d2f37238ae3fead91"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-14-stage4-destroy-stack-snapshot-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-14-stage4-destroy-stack-snapshot-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-14-stage4-destroy-stack-snapshot-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "a94ae0880369af47dce54a70777c011a1bc849a060794007a8019eb6530998f3"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-14-stage4-namespace-service-proxy-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-14-stage4-namespace-service-proxy-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-14-stage4-namespace-service-proxy-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "8c5af7c3e22e88e5844c418098ae955a0a2fda5037ffb5baa881405be3a2c4b5"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-14-stage4-peer-id-entry-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-14-stage4-peer-id-entry-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-14-stage4-peer-id-entry-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "47b4c78affe0258330c08de6084a6c43b4bff4698c6f0635d9835df2353db1a6"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-14-stage4-ring3-servicemgr-task-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-14-stage4-ring3-servicemgr-task-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-14-stage4-ring3-servicemgr-task-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "526c48709be218f91aedf284fe89b4f5f5c418f21ddc0107c0ef50a488bf6135"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-14-stage4-service-image-segment-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-14-stage4-service-image-segment-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-14-stage4-service-image-segment-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "2ac8d80d7fffa0e155a5fd4ecd11df4008080aa12a8d8322f538d188051efc6d"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-14-stage4-servicemgr-endpoint-creation-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-14-stage4-servicemgr-endpoint-creation-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-14-stage4-servicemgr-endpoint-creation-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "236f43e8b822f98b5a6f40f18f20f06cca55a87cf98f4b6f0f7e38fcae18274a"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-14-stage4-servicemgr-migration-body-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-14-stage4-servicemgr-migration-body-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-14-stage4-servicemgr-migration-body-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "533629916a3d2c58b48525b30796a15692d71ab9c20210ea2050d5c184824433"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-14-stage4-stack-segment-creation-sink-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-14-stage4-stack-segment-creation-sink-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-14-stage4-stack-segment-creation-sink-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "bb612999ee693efd26d3abc7b4fd2a887047c43396792360a9fc2ba9f0c31171"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-14-stage4-stateful-service-protocol-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-14-stage4-stateful-service-protocol-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-14-stage4-stateful-service-protocol-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "d824ce42cc6f28634f222595914cd4ee1ab3aa2019f0ddbb5b50e8b1eeb591bb"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-14-stage4-three-base-services-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-14-stage4-three-base-services-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-14-stage4-three-base-services-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "b87e409ecb35020d098d698263d9b1f93bbf1dcadb4eef03da62fa4e87a21688"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-15-exo1-boot-image-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-15-exo1-boot-image-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-15-exo1-boot-image-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "ec6b8f58acedd2143894492f781cb62bc2c278221c26ad5b5542496f992df56c"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-15-exo2a-name-free-service-directory-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-15-exo2a-name-free-service-directory-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-15-exo2a-name-free-service-directory-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "c475d5525eb7ce308e380ccc558d548e8b7d22918f0a4b427562636ec1cc6509"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-15-exo2b-exo4a-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-15-exo2b-exo4a-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-15-exo2b-exo4a-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "96c9985e90064f641cd4416dbaa66523bac563e72bb40fdc82b1bc6201b0d079"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-15-exo3a-kernel-name-decoupling-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-15-exo3a-kernel-name-decoupling-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-15-exo3a-kernel-name-decoupling-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "3348ed621afc471e0467b77801230ce3cdbe5e3f18fe9797f7bc9a031d1eff12"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-15-exo3b-witness-expectations-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-15-exo3b-witness-expectations-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-15-exo3b-witness-expectations-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "7958b77ccf0efb15245007fd94f4f9c853ecef88a89459a0df167132b8441c17"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-15-exo5-mechanism-baseline-review.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-15-exo5-mechanism-baseline-review.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-15-exo5-mechanism-baseline-review.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "a39fc2cb8529fa48753abc3ab2ebfc6badbdf104713e8a880d3e07dc6b2b2caa"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-15-stage4-device-ioport-capability-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-15-stage4-device-ioport-capability-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-15-stage4-device-ioport-capability-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "50197d86895eee194a2580548411ee110c8ce2975000cd89815452aaeaa4fda8"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-15-stage4-service-storage-segment-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-15-stage4-service-storage-segment-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-15-stage4-service-storage-segment-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "0c77f94146ea73bfada93bbb6ff8964915d105c4e0e21e9d5c7647352aa920c2"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-15-stage4-user-driver-ioport-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-15-stage4-user-driver-ioport-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-15-stage4-user-driver-ioport-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "94be78c953eb3cf9975cbf1bc015de14d0edbbad451875834363f312505f4fb9"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-16-exo2c-init-loader-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-16-exo2c-init-loader-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-16-exo2c-init-loader-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "40fc694ab3af67564b4d024e2b7adf691c18df652e51b7f73f412ba72a3f3e30"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-16-exo2d-manifest-boot-abi-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-16-exo2d-manifest-boot-abi-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-16-exo2d-manifest-boot-abi-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "0375d85c69574d5b7bedc37231ec58c499d55d4f7669fe68d5829bf288bf5f4c"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-16-exo3c-protocol-tag-decoupling-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-16-exo3c-protocol-tag-decoupling-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-16-exo3c-protocol-tag-decoupling-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "5480e326d56626c4f8ff03997aeb43f0be26bf0d389d554328935e933cd4a648"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-16-exo3d-generic-trace-runtime-hello-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-16-exo3d-generic-trace-runtime-hello-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-16-exo3d-generic-trace-runtime-hello-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "8b85ca2d5b9200c3354093aa849a1e775c50e92001fa8df79160fb7b017c913d"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-16-exo3e-service-reply-trace-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-16-exo3e-service-reply-trace-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-16-exo3e-service-reply-trace-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "949a067e6c2277a14293d6ff55f82036cb38df89bdf40073cc823484aa2924b6"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-16-exo3f-service-negotiated-trace-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-16-exo3f-service-negotiated-trace-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-16-exo3f-service-negotiated-trace-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "043ba8f16ee7e9bcec466b3eeaec0107197cc5bf2e283ffdcd9c9aa189bae86e"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-16-exo3g-service-selected-trace-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-16-exo3g-service-selected-trace-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-16-exo3g-service-selected-trace-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "cabdc4d02b40edd773a17f55c7d8f0b35f2002718eea9e09a5fc9fd6001674f3"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-16-exo3h-servicemgr-trace-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-16-exo3h-servicemgr-trace-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-16-exo3h-servicemgr-trace-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "41f8e55629e3fda9e04b96a382d41c742a19e8cf80e79a11c2498ea3d282cc97"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-16-exo3i-raw-trace-debug-channel-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-16-exo3i-raw-trace-debug-channel-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-16-exo3i-raw-trace-debug-channel-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "93a56231ae81a55914888fb4566340e390540e11098a97470741dda3893277d9"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-16-stage4-closure-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-16-stage4-closure-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-16-stage4-closure-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "5b787b2d07c005f30421dc0ebdcdc49fb25d245f88c2a617396fdb7d3e9079a3"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-16-stage4-native-shared-segment-app-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-16-stage4-native-shared-segment-app-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-16-stage4-native-shared-segment-app-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "d0190d892415adb4cda3fbfa5195e8a467caa0c778005bcc9195f39c9689865f"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-17-exo3j-raw-trace-validation-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-17-exo3j-raw-trace-validation-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-17-exo3j-raw-trace-validation-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "a01534227d912a2d6deb7c8d1f5201768746cc6fbace036052c3c3da616d4e32"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-17-exo3k-shared-trace-bytes-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-17-exo3k-shared-trace-bytes-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-17-exo3k-shared-trace-bytes-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "58f362f6e6619ea57a04c7cf0afff3cfbfbc0b11babe6f7a60dc6471e243c716"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-17-exo3l-shared-trace-only-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-17-exo3l-shared-trace-only-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-17-exo3l-shared-trace-only-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "5b7ab38e099e1ef3c720bceda40cb62f954b8002cb1b479f72f5fe89091f49a9"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-17-exo3m-kernel-service-witness-retirement-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-17-exo3m-kernel-service-witness-retirement-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-17-exo3m-kernel-service-witness-retirement-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "fc6178f6933c34efe9a7def87a222d549cc4e07da49696059ec4bf65adafc005"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-17-kernel-primitives-comparative-review.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-17-kernel-primitives-comparative-review.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-17-kernel-primitives-comparative-review.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "766667b4c36e3446fe655c0105e3e67d99535667d095ea7ef4eae40b744282b9"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-17-s0x2-coverage-increment-doc007.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-17-s0x2-coverage-increment-doc007.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-17-s0x2-coverage-increment-doc007.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "c95271790394727a9166f859a73417f5441bc38011bac43fef364fb6d4bb84e3"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-17-stage0-4-gap-audit.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-17-stage0-4-gap-audit.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-17-stage0-4-gap-audit.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "9d7c6ef9b6c6c555095674b9029d277e50d66de1a2de3fa49214f6407ea9c2f3"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-17-stage0-frozen-re-review-spec145.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-17-stage0-frozen-re-review-spec145.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-17-stage0-frozen-re-review-spec145.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "d068cd0ab6abb4160bddccc3e256ba52760cff3c1d2b26a5cba743d15e720594"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-17-stage0-organizational-review-remediation.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-17-stage0-organizational-review-remediation.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-17-stage0-organizational-review-remediation.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "0d7649c54ffb68e848db6bf2c737d9d0917d944fd060d03088e15e17fd5c6716"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-17-stage0-re-review-spec144.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-17-stage0-re-review-spec144.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-17-stage0-re-review-spec144.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "932af7aea4f914ce51ffa00625d2072bcb32d4320b2a23e2fb7a49abf679b2e7"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-17-stage0-review-remediation-spec140.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-17-stage0-review-remediation-spec140.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-17-stage0-review-remediation-spec140.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "feb87aacc578caf0ffb421cb0b2d8de504c9efbb5e8dd25565c04a9cf9489348"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-17-stage0-review-remediation-spec141.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-17-stage0-review-remediation-spec141.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-17-stage0-review-remediation-spec141.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "05c2f0e83a72178e8cc7f60ae43626231128cf122888cf7866c2f7e48285b4c2"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-17-stage0-review-remediation-spec143.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-17-stage0-review-remediation-spec143.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-17-stage0-review-remediation-spec143.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "b969581babff638508394b83a04ae86b46ce303fd378ea83bc15f597b2ef6310"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-17-stage0-third-party-review-remediation.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-17-stage0-third-party-review-remediation.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-17-stage0-third-party-review-remediation.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "4b698ec75208d4db300920edc38e7a2be0617cc7f187b4e63c095db1e2fe3a45"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-17-stage0-thirdparty-organizational-review-verdict.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-17-stage0-thirdparty-organizational-review-verdict.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-17-stage0-thirdparty-organizational-review-verdict.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "9dcdcec357c6d67baa8b98e38d90c88372d33533f5eaf683bd585583e1ca9a05"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-17-stage1-exit-review-spec146.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-17-stage1-exit-review-spec146.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-17-stage1-exit-review-spec146.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "93b36fd563b95250b9badc00259ab22a62d572f2e7093eef032deecab8657839"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-17-stage1-review-remediation-spec150.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-17-stage1-review-remediation-spec150.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-17-stage1-review-remediation-spec150.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "4d47366572fa39c9e7a00022a768fdcd4841a8a831142fe64723a71fae79a728"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-17-stage2-exit-review-spec147.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-17-stage2-exit-review-spec147.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-17-stage2-exit-review-spec147.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "533910707b2de926d27a37d4301a5553487c842b273c761d92621755d0384c5e"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-17-stage3-exit-review-spec148.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-17-stage3-exit-review-spec148.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-17-stage3-exit-review-spec148.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "ac5db2a655a2d5ed56ed6f0d142f6637431f44045b25ab5e7d803d740aeb01f0"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-17-stage4-exit-review-spec149.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-17-stage4-exit-review-spec149.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-17-stage4-exit-review-spec149.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "4aa3d62eb53a59f1b7feebe9f3ba1d093fc963bc029c358ffd4d1f144e10a368"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-17-stage4-init-dynamic-handles-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-17-stage4-init-dynamic-handles-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-17-stage4-init-dynamic-handles-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "93a93f7d35f7412a5ef1aa5a0116ed123bf380c6756ffe63415e5be9a586d1a2"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-17-stage4-manifest-index-report.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-17-stage4-manifest-index-report.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-17-stage4-manifest-index-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "50fd99a1aa2a771a17f0b2898e593ee24bcabd15859b92e5fd755b2ff93d99b3"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-18-stage1-4-implementation-review.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-18-stage1-4-implementation-review.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-18-stage1-4-implementation-review.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "710a0a79694c439479fabb36707e2306d3422160a5037672fb614d77a7426e07"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-18-stage1-open-issues-spec151.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-18-stage1-open-issues-spec151.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-18-stage1-open-issues-spec151.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "5137cf16b2b83d20631e243263dd1e206550589c30bfe26a3ef6d91ecd84619e"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-18-stage2-ipc-review-remediation.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-18-stage2-ipc-review-remediation.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-18-stage2-ipc-review-remediation.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "a53967378fb895c2fe453aa325f1bb92d93fcaaeaffd0785c7a8d7bb3c0c11b9"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-18-stage3-review-remediation.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-18-stage3-review-remediation.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-18-stage3-review-remediation.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "3b724a9558c1e4956f976cc1341c0428b87a9fd0035c5b4cc82c14ba7d9c4ab2"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-18-stage5-c-elf-qemu.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-18-stage5-c-elf-qemu.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-18-stage5-c-elf-qemu.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "8b37255c44e3791e1ce9482595c6dce553a9dbaf0fc71eb2b450b41b60fe2c0d"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-18-stage5-c-start-stack.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-18-stage5-c-start-stack.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-18-stage5-c-start-stack.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "7a58c0ce33649bc699c1153d645c701137351c7f1e0bdbf2a01155f0b814527a"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-18-stage5-c-tty-write.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-18-stage5-c-tty-write.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-18-stage5-c-tty-write.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "1b2b49c8b693d0b90dd7c05c0d2ed2a4bb8e9b03c9fc0cf9a44a03b90da25396"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-18-stage5-capacity-watermarks.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-18-stage5-capacity-watermarks.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-18-stage5-capacity-watermarks.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "68a51c77944fb0fe8f628654e32c93406ad622ce560052c5f51fd1833be87495"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-18-stage5-entry-analysis.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-18-stage5-entry-analysis.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-18-stage5-entry-analysis.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "8bc902b50a546e29321fc8068ff3542a99c936c33e86204f8e6531a991a53a89"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-18-stage5-kickoff.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-18-stage5-kickoff.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-18-stage5-kickoff.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "f684407ff318f02ef9c7d2d7464dbb20b4f2f79f27efdfebf85e43213b9bd92f"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-18-stage5-main-return-status.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-18-stage5-main-return-status.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-18-stage5-main-return-status.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "30a5a730e31436c0df989faa62375a21115f82a651aa972d8cbb2182599acb81"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-18-stage5-musl-m0-inventory.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-18-stage5-musl-m0-inventory.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-18-stage5-musl-m0-inventory.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "294e9fc1d7e97747255912b3cbdafdd069e1433ecea1d90de2cac15be73e6c86"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-18-stage5-musl-m2-boundary.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-18-stage5-musl-m2-boundary.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-18-stage5-musl-m2-boundary.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "771ad577c58720ec9d7e3f7db6c873ed853407b392fcafd20620b0b548dba60c"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-18-stage5-musl-m3-base.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-18-stage5-musl-m3-base.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-18-stage5-musl-m3-base.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "5315f3de8b491e4949998dd935611df48cc4c5cdb9107171e3064379ad8ee397"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-18-stage5-musl-m4-file.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-18-stage5-musl-m4-file.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-18-stage5-musl-m4-file.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "b6b3110c194556ae30e48ae9229bc7b587d93f4acea8fc2aeb3b6938cc161ab7"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-18-stage5-native-abi-check.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-18-stage5-native-abi-check.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-18-stage5-native-abi-check.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "3d2e31f85f1292309c391bc56b418cefbffb6de7c4753e69df99445f33c018a2"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-18-stage5-ptload-wx.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-18-stage5-ptload-wx.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-18-stage5-ptload-wx.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "95f87463ae898d631512cf1350fd495febea251a533c369c4ec5fe1ed7e57259"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-18-stage5-task16-qemu.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-18-stage5-task16-qemu.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-18-stage5-task16-qemu.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "bbca925245a6caca2d14ee1e54f236107a1c13aaa4edee80a352b660d0b21091"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-19-stage5-m5-sbase-echo.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-19-stage5-m5-sbase-echo.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-19-stage5-m5-sbase-echo.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "4123de6cbf5886cca37bcbb59247c25ae960125d7fe07825ee85b8762df735b0"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-19-stage5-m6-time.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-19-stage5-m6-time.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-19-stage5-m6-time.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "1516726e4f5abded23dd0866bd1e4b7166051f5c544127268a853d78237e8efb"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-19-stage5-m7-fd-table.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-19-stage5-m7-fd-table.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-19-stage5-m7-fd-table.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "cb1449172da6cb104003aca395bf4e96239e4bac7db9f2ae7d1c35223d0fca7a"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-20-stage5-m8-user-vfs.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-20-stage5-m8-user-vfs.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-20-stage5-m8-user-vfs.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "8d0acd237cf840a7b6f1018da947faba690733af2f6086abf453b09297b2e3b6"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-21-stage5-m10-anon-memory.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-21-stage5-m10-anon-memory.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-21-stage5-m10-anon-memory.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "e345d1cd51c25ebc8da607ee2bc08ccb156db42451918ea62648a464ed9ee2ef"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-21-stage5-m9-metadata-cwd.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-21-stage5-m9-metadata-cwd.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-21-stage5-m9-metadata-cwd.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "3d9104f516433a802229bf87026882ac5f03e8120bef315a88bb47ac5c6f5110"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-22-stage5-m11-file-mutation.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-22-stage5-m11-file-mutation.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-22-stage5-m11-file-mutation.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "1d2ba93f84fd6a7a36514595e37bf7172de9cb48e76f6b59d8923919616930f2"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-22-stage5-m12-c-startup.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-22-stage5-m12-c-startup.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-22-stage5-m12-c-startup.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "4ff0a7c87cc3f49c7f66a65102b31b0edb9796db41c32b64e500f8be2979a194"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-22-stage5-m13a-vfs-links.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-22-stage5-m13a-vfs-links.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-22-stage5-m13a-vfs-links.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "8e6a1e2720b0e0dece1919cbda6261a7265a484491d38a3adcef2ee76b997c89"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-22-stage5-m13b-permissions-stdio.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-22-stage5-m13b-permissions-stdio.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-22-stage5-m13b-permissions-stdio.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "dcdc546a3dfc809d0efddd621f4413ff46cd87b0fa12d39a2f713e9fc8f0c04b"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-23-documentation-restructure-report.md",
+      "lifecycle": "removed",
+      "id": "report-documentation-restructure",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-23-documentation-restructure-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "683bcc125140c6a41f2941aeda67e088d5d0f97161c284a72ee5570e61587a50"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-23-stage5-m14-tty-input.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-23-stage5-m14-tty-input.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m14-tty-input.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "ca4d44f9ccb841f02582152d127c056c0473b5c59d05733ac7059c18566b5576"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-23-stage5-m15a-waitobject.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-23-stage5-m15a-waitobject.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m15a-waitobject.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "a4bc63b271c0024b391ef70336f91b84e49c5ced743eaa805fdb36dda974ef10"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-23-stage5-m15a2-waitobject-blocking.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-23-stage5-m15a2-waitobject-blocking.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m15a2-waitobject-blocking.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "fe13730936d92d75c40ecbd8dd9c18fa95ea98e872620103d0a4269cfa10bf2c"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-23-stage5-m15b1-process-metadata.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-23-stage5-m15b1-process-metadata.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m15b1-process-metadata.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "d738c87a6aed1ea2ca6f0dd56ce90806cb36dd9c0efda95659ecd634ee6e9a4f"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-23-stage5-m15b2a-thread-create.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-23-stage5-m15b2a-thread-create.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m15b2a-thread-create.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "7a2a7123c1ab745a863fcd0f2366171de94e6f64c562c28de7765bde3c75c3d9"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-23-stage5-m15b2b-thread-slots.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-23-stage5-m15b2b-thread-slots.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m15b2b-thread-slots.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "3a0bdefe130e1ce9437636f77062587c664be3beb4f01c87e7252991842c0e81"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-23-stage5-m16a-futex.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-23-stage5-m16a-futex.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m16a-futex.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "22b3ace0cd972ca66a5e39f57b11a359a2b371dee7a8fdddca515cf011ff05fa"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-23-stage5-m16b1-clone-basis.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-23-stage5-m16b1-clone-basis.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m16b1-clone-basis.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "128dd36835ee8207eaa97c709914fb97c87a748942167b7b315c72f256f54b29"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-23-stage5-m16b2-musl-clone.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-23-stage5-m16b2-musl-clone.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m16b2-musl-clone.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "6ac3f2d03cafee62992761e78b0a277fc1e5b6a4f2afc680e27a2b6f80e4a24d"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-23-stage5-m16b3-pthread-join.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-23-stage5-m16b3-pthread-join.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m16b3-pthread-join.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "74f74704ab184e8bc2c56d11499e04919703a99ba2dd2799d70050627f8d301f"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-23-stage5-m17b1-wait4-model.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-23-stage5-m17b1-wait4-model.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m17b1-wait4-model.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "b2cd041f2652ba9da087cc31e307e00521d12fb056e320ad0a1342742f5f9ee5"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-23-stage5-m17b2-cow-fork.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-23-stage5-m17b2-cow-fork.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m17b2-cow-fork.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "097cc8db406c10f6bfa11240ee860026bed330eb745702482677d4b9f202ca11"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-23-stage5-m17b2-cow-primitives.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-23-stage5-m17b2-cow-primitives.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m17b2-cow-primitives.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "fffd6bab8ceac3050cd652bc1984d63560792c257b5ff8f237b506432c3b7a07"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-23-stage5-m17b3-zombie-wait.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-23-stage5-m17b3-zombie-wait.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m17b3-zombie-wait.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "aa417efa4545f4b52f66e5c59d16c28678acee0b726d4acf2ac3ac606a4a09e8"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-23-stage5-m17b4-fork-wait.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-23-stage5-m17b4-fork-wait.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m17b4-fork-wait.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "a27a15320ec7c817c683fc464d67f318833c432c9882f5572bec1d0ece906494"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-23-stage5-m17c1-elf-plan.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-23-stage5-m17c1-elf-plan.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m17c1-elf-plan.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "925cacbb3f19303df7daab899385b2ba3b47411abd2ee6c573f2497416ce52fc"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-23-stage5-m17c3-exec.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-23-stage5-m17c3-exec.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m17c3-exec.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "3c9877b7697e30946e95abeadfc88dc0977f974ccae76b54e05620506457f009"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-23-stage5-m17c4-execve-vfs.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-23-stage5-m17c4-execve-vfs.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m17c4-execve-vfs.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "10ce7e5d5303cd92079fc43f9796fc5e4d3d4cc82f29f97b3f264a0dfb3c7984"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-23-stage5-m18a-signal-kill.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-23-stage5-m18a-signal-kill.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m18a-signal-kill.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "b3006020b701beb9a696514e653305c9f83cd8245fd3832795dfc5b1a13c8213"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-23-stage5-m18b-sigaction.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-23-stage5-m18b-sigaction.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m18b-sigaction.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "d6a21ec7dd6c4ffbc153130ffeb7c27b63f1a450b9df02a306ef4f8a4201dfac"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-23-stage5-m19-loopback-udp.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-23-stage5-m19-loopback-udp.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m19-loopback-udp.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "d918c269ea813b39829728ef697d5eb4b56c757dae23bdb7e94e453d2b42e0aa"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-23-stage5-m20-compat-final.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-23-stage5-m20-compat-final.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m20-compat-final.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "3ddea5dada4c12bdcc356aa4bf02558a525c5387e81ded5703f469573c2c5768"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-23-stage5-m21-exit-review.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-23-stage5-m21-exit-review.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m21-exit-review.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "eba66997b1e33c618bc38cb4aa52a658ee09eb74a0d6e0dc88650bfc0561458b"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-23-stage5-thread-capacity-investigation.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/reports/2026-10-23-stage5-thread-capacity-investigation.md",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-thread-capacity-investigation.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "bbbc9d2aad075c90835d6f7840781a11d7bc5e3155bd5f1ded8085beb2fbade7"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-23-vfs-libos-foundation-report.md",
+      "lifecycle": "removed",
+      "id": "report-vfs-libos-foundation",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-23-vfs-libos-foundation-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "132b8bddb787403d867a303d588ec6354ff746753eba1b6eb1f2af586ef2e29b"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-24-asterinas-once-publication-report.md",
+      "lifecycle": "removed",
+      "id": "report-asterinas-once-publication",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-24-asterinas-once-publication-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "6bef007fbd22b2bd2315abe15b908a44575fe163c5d979032f2b97355c6b5110"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-24-asterinas-pod-buffer-report.md",
+      "lifecycle": "removed",
+      "id": "report-asterinas-pod-buffer",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-24-asterinas-pod-buffer-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "b035f9a023f4045c3789da815b6672632a9393b7a92e85229b4bfe150d42494d"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-24-asterinas-reuse-report.md",
+      "lifecycle": "removed",
+      "id": "report-asterinas-reuse",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-24-asterinas-reuse-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "3c56a6bf61d11b7b177d2310b22a3536284a791d5d13875e48f3b4a817f26e65"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-24-documentation-lifecycle-report.md",
+      "lifecycle": "removed",
+      "id": "report-documentation-lifecycle",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-24-documentation-lifecycle-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "b2d274312cd41f769cc890d713029f8a39c744765c9dc5ca03941f874fb351c5"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-24-fork-continuation-report.md",
+      "lifecycle": "removed",
+      "id": "report-fork-continuation",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-24-fork-continuation-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "83248e57425979407b1443b8c8c8b6a302e5e96ac385713e4925b084dc9a6eb9"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-24-kernel-handle-model-report.md",
+      "lifecycle": "removed",
+      "id": "report-kernel-handle-model",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-24-kernel-handle-model-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "bb280ac923188975c2568724dd1b5d88282b7e5425659bc56d1f9051197f858d"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-24-musl-port-boundary-report.md",
+      "lifecycle": "removed",
+      "id": "report-musl-port-boundary",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-24-musl-port-boundary-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "c9c6daf5fa6f7e14eb662791f6b1d0a38662e45b51fc4fc240150ffb634d5284"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-24-native-runtime-service-report.md",
+      "lifecycle": "removed",
+      "id": "report-native-runtime-service",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-24-native-runtime-service-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "4128c28827e4b01099f1d7ff2ba6589a1d726710522fd96768c779acd9238910"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-25-stage0-5-gap-followup.md",
+      "lifecycle": "removed",
+      "id": "report-stage0-5-gap-followup",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-25-stage0-5-gap-followup.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "1554736871cba26028bc118eeef22223b6790e6c315354e45197292c039b894b"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-25-stage5-gap-closure-report.md",
+      "lifecycle": "removed",
+      "id": "report-stage5-gap-closure",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-25-stage5-gap-closure-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "5bff2ec442ab1b4d0fa3d8554f9d39ed0b34aa07ee1085b86b6b29e056f9e867"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-27-implementation-quality-review.md",
+      "lifecycle": "removed",
+      "id": "report-implementation-quality-review",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-27-implementation-quality-review.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "4047fee1053f833c05deb2d621ecb0041956619a76807c65664ed3bc15daabe2"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-27-posix-std-backend-report.md",
+      "lifecycle": "removed",
+      "id": "report-posix-std-backend",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-27-posix-std-backend-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "21b916a11ee1b5883b5d9725a6b47fac8da9ea8ff279af4fb10f958c2a8884a4"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-27-posix-std-file-io-report.md",
+      "lifecycle": "removed",
+      "id": "report-posix-std-file-io",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-27-posix-std-file-io-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "3669792093d2e2ece731d5691d3961ca6492e5a23166a62bcd5b5613d88bbc5d"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-27-stage5-exit-signoff.md",
+      "lifecycle": "removed",
+      "id": "report-stage5-exit-signoff",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-27-stage5-exit-signoff.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "6697eedc9cab11d506597b60d14a3d32becbb4211833bcdf4e23e2c01fa2788e"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-28-stage6-loader-slice.md",
+      "lifecycle": "removed",
+      "id": "report-stage6-loader-slice",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-28-stage6-loader-slice.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "ed80da54c332a302726deade383c4203522c2938cf8f5b1a73a9b7320cc88651"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-29-stage6-m1-blocker-closure.md",
+      "lifecycle": "removed",
+      "id": "report-stage6-m1-blocker-closure",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-29-stage6-m1-blocker-closure.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "c4d51856896d390ee2675f2c1a230e996aa997dbfc15936f48bd841608f5f7f4"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-29-stage6-m1-decision-review.md",
+      "lifecycle": "removed",
+      "id": "report-stage6-m1-decision-review",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-29-stage6-m1-decision-review.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "433ff812375a8f6cae3434181ad94bb9871dbaa3809b6564e0ef66c45427eee0"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-29-stage6-start.md",
+      "lifecycle": "removed",
+      "id": "report-stage6-start",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-29-stage6-start.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "61c706f4e37da4e8ef11e75f94cc32b95d644529180ec1a9ed62aad38f624a1c"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-30-stage6-audit-fail-stop.md",
+      "lifecycle": "removed",
+      "id": "report-stage6-audit-fail-stop",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-30-stage6-audit-fail-stop.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "200481dad48b202cf1ac606a8d0cae0dde3640d418e7c94c62d0a5f0019bcba5"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-30-stage6-audit-stop-qemu.md",
+      "lifecycle": "removed",
+      "id": "report-stage6-audit-stop-qemu",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-30-stage6-audit-stop-qemu.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "9fb80309ef614643526f65bb804db2c4858812da3ebd709efa8c2629dadc5185"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-30-stage6-freeze-ledgers.md",
+      "lifecycle": "removed",
+      "id": "report-stage6-freeze-ledgers",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-30-stage6-freeze-ledgers.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "b98621cb9b4fb63448189a7d1f6f0aac09f7aff0530cc5f92d1adf8a636ac05a"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-30-stage6-private-completion-waits.md",
+      "lifecycle": "removed",
+      "id": "report-stage6-private-completion-waits",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-30-stage6-private-completion-waits.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "ef7decf79ee643642d30506cbe8d65d9dfbb362544fedef6abbaf330c8035e7f"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-30-stage6-user-copy-transactions.md",
+      "lifecycle": "removed",
+      "id": "report-stage6-user-copy-transactions",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-30-stage6-user-copy-transactions.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "f2d747389db5db8d2bf6a1428843c684d4dc60b86977610f6be101f73f99e04f"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-31-documentation-log-inline.md",
+      "lifecycle": "removed",
+      "id": "report-documentation-log-inline",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-31-documentation-log-inline.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "4f4110b416f846c6d15aa5626347d426480dfbb1777257cf6f84091ada450040"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-31-kernel-handle-table-proof.md",
+      "lifecycle": "removed",
+      "id": "report-kernel-handle-table-proof-20261031",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-31-kernel-handle-table-proof.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "48b2f30d05e96705dd224a9cc9c42bea02bc97d1fbccdef59a5477269714ff4d"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-31-rust-handle-source-refinement.md",
+      "lifecycle": "removed",
+      "id": "report-rust-handle-source-refinement",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-31-rust-handle-source-refinement.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "c603b25f75e627ff2611db776a6fb074e36fd254087506c4e8f998e9bbc03366"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-31-stage1-5-regression-remediation.md",
+      "lifecycle": "removed",
+      "id": "report-stage1-5-regression-remediation-20261031",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-31-stage1-5-regression-remediation.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "d76f3537b2972b56982562ddb3a5732f082fbf5ae10e518748c246c5af43b64c"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-31-stage6-exec-frame-capacity.md",
+      "lifecycle": "removed",
+      "id": "report-stage6-exec-frame-capacity",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-31-stage6-exec-frame-capacity.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "5030e750fdcb7c2594f7666b9c7c874b6294b0a91e96d25718f31cb768a95b88"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-31-stage6-gate-admission.md",
+      "lifecycle": "removed",
+      "id": "report-stage6-gate-admission",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-31-stage6-gate-admission.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "f200bed86e1971602de48bcb828ffe088e5e4c068166a29284b550396f78a421"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-31-stage6-gate-authority-loss.md",
+      "lifecycle": "removed",
+      "id": "report-stage6-gate-authority-loss",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-31-stage6-gate-authority-loss.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "ee62d4134f6695f3157b0872bfe0bdf6997d0e1d08ea5882746eebfcae5a4df6"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-31-stage6-gate-control-rejections.md",
+      "lifecycle": "removed",
+      "id": "report-stage6-gate-control-rejections",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-31-stage6-gate-control-rejections.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "161a2c70ef5e4f49e4872ff3eba65d039b9dbbb06dc4e30771186c8c0291ec01"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-31-stage6-gate-dispatch.md",
+      "lifecycle": "removed",
+      "id": "report-stage6-gate-dispatch",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-31-stage6-gate-dispatch.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "6665895910192f4b489fc4b7f1ef3c713bddba1d8803611559a096d6401b06d6"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-31-stage6-gate-lifecycle.md",
+      "lifecycle": "removed",
+      "id": "report-stage6-gate-lifecycle",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-31-stage6-gate-lifecycle.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "8255d99495e711fff1e42a454d5547ea12a3b2467a7fd447bf874ffd6ce5471f"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-31-stage6-main-merge.md",
+      "lifecycle": "removed",
+      "id": "report-stage6-main-merge",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-31-stage6-main-merge.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "ece6a571864b0210d8a6d1d2bc3ce5c9513e2aae07f016e6de6444751198adea"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-10-31-stage6-streamed-elf-input.md",
+      "lifecycle": "removed",
+      "id": "report-stage6-streamed-elf-input",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-10-31-stage6-streamed-elf-input.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "73dea18cf1daaf5fcc959126aab74e9dc6386ee510620cae08a74f29f621a9fe"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-01-stage6-context-signals-threads.md",
+      "lifecycle": "removed",
+      "id": "report-stage6-context-signals-threads",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-01-stage6-context-signals-threads.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "572d8f9c8a195c582fb3fecff53a9f49aa60acebcc762266c9da4419d49e13f6"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-01-stage6-gate-copy-lifecycle.md",
+      "lifecycle": "removed",
+      "id": "report-stage6-gate-copy-lifecycle",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-01-stage6-gate-copy-lifecycle.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "88681f6c3e1bccfe3990c7251df8f6563006a13c7c090ca962be3c48d62e5dd1"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-01-stage6-loader-geometry.md",
+      "lifecycle": "removed",
+      "id": "report-stage6-loader-geometry",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-01-stage6-loader-geometry.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "a6c41804574ec16ca44f25577b629880636be71e0f0d0e8dd18c8c22bbcf6767"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-01-stage6-managed-linux-loader.md",
+      "lifecycle": "removed",
+      "id": "report-stage6-managed-linux-loader",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-01-stage6-managed-linux-loader.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "cda2c2d179e5f53331cd4d1a20b936d1a6d6ba12c021f923eb931ad81a69a078"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-01-stage6-measurement-and-boot-span.md",
+      "lifecycle": "removed",
+      "id": "report-stage6-measurement-and-boot-span",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-01-stage6-measurement-and-boot-span.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "68085dad7a08e3eddf5643a6a4b69d72e08e32556b30c9bc866199e24ed34a8a"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-01-stage6-w7-timing-diagnosis.md",
+      "lifecycle": "removed",
+      "id": "report-stage6-w7-timing-diagnosis",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-01-stage6-w7-timing-diagnosis.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "b1bf73d7541a7745816d343d7bd23077d206185b3be2491080918aab2c540a66"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-02-stage6-process-and-differential.md",
+      "lifecycle": "removed",
+      "id": "report-stage6-process-and-differential",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-02-stage6-process-and-differential.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "6977c1ae7af8cee7300a722b1c3b192d71130610510dafba17dc1f2bb599967b"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-06-gate-request-audit-history.md",
+      "lifecycle": "removed",
+      "id": "report-gate-request-audit-history",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-06-gate-request-audit-history.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "64d3cb0e30f769a4a1f45ae9e412eb1461444948d21402d75f9f1229ba24efdc"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-06-stage0-6-review-remediation.md",
+      "lifecycle": "removed",
+      "id": "report-stage0-6-review-remediation",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-06-stage0-6-review-remediation.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "a684ea1c5cda0802839cff7808151333e9b7ce1bd79053131d9f30750bfe7e86"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-06-stage6-implementation-review.md",
+      "lifecycle": "removed",
+      "id": "report-stage6-implementation-review",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-06-stage6-implementation-review.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "a08fd8190a6fd3c70f96d80991328ddb6d0f0f6baee50efaa3d465440ca98be5"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-06-stage6-review-remediation.md",
+      "lifecycle": "removed",
+      "id": "report-stage6-review-remediation",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-06-stage6-review-remediation.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "7ebd9163811f57123ad81f4d1c78c38c28fae855d609d2864dc0f93d88595b8c"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-06-stage7-ci-evidence.md",
+      "lifecycle": "removed",
+      "id": "report-stage7-ci-evidence",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-06-stage7-ci-evidence.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "a742255a802cc33636419e20f3c7ee2f97190b65047d822da0349456a2c21e4b"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-06-stage7-start.md",
+      "lifecycle": "removed",
+      "id": "report-stage7-start",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-06-stage7-start.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "96e3ae70ab7341ef1941d78d2588ed7bc8fb68657cefc6b9f0079dc88367fbef"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-07-stage7-ci-green-gate-baseline.md",
+      "lifecycle": "removed",
+      "id": "report-stage7-ci-green-gate-baseline",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-07-stage7-ci-green-gate-baseline.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "d3c7b7fdd20f5b187109dbdcc3d19065c389a553d3a946031a4a3b7e237dfabb"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-07-stage7-ci-remediation.md",
+      "lifecycle": "removed",
+      "id": "report-stage7-ci-remediation",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-07-stage7-ci-remediation.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "30ce4b2d6007deb3af9b6e67384f8768665c24f0260c79cd6cd17045b9258863"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-07-stage7-cow-benchmark.md",
+      "lifecycle": "removed",
+      "id": "report-stage7-cow-benchmark",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-07-stage7-cow-benchmark.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "fc44e980e39c6553a00cedc6d214dcad5f701bdcb20c94dc86196d1f6d0d8a6b"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-07-stage7-gate-user-benchmark.md",
+      "lifecycle": "removed",
+      "id": "report-stage7-gate-user-benchmark",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-07-stage7-gate-user-benchmark.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "c143798242d3d721bfacea48159b8b4f789ea0fecea5be166781a904ef9d9c56"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-07-stage7-ipc-audit-order.md",
+      "lifecycle": "removed",
+      "id": "report-stage7-ipc-audit-order",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-07-stage7-ipc-audit-order.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "2267b2b11a32e4921fae13167d6d7acd9baef95d65fd06cf6fd4c74ec542854f"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-07-stage7-ipc-benchmark.md",
+      "lifecycle": "removed",
+      "id": "report-stage7-ipc-benchmark",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-07-stage7-ipc-benchmark.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "315823282561504f95c9f7fca3fc8687f80040f1dbf7c4025bc3d91e16647c19"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-07-stage7-native-syscall-benchmark.md",
+      "lifecycle": "removed",
+      "id": "report-stage7-native-syscall-benchmark",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-07-stage7-native-syscall-benchmark.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "efe0f837eaf7e76794d57f1200ac11f73d6a34e6d088281a0c229da41d1160db"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-08-stage7-cargo-materials.md",
+      "lifecycle": "removed",
+      "id": "report-stage7-cargo-materials",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-08-stage7-cargo-materials.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "1153ffe59dd8edabcc437c2384e4dcb701dd35aac603f92c5b3b8e4527a2520f"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-08-stage7-evidence-package.md",
+      "lifecycle": "removed",
+      "id": "report-stage7-evidence-package",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-08-stage7-evidence-package.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "b8f8beb89c373990c5e4e690e60fa73ea23a2a651a124e3f9ece096be97cf108"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-08-stage7-libos-benchmark.md",
+      "lifecycle": "removed",
+      "id": "report-stage7-libos-benchmark",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-08-stage7-libos-benchmark.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "f33a414e79d360f1f6fc01e24e14ce1777b8a76f0e9e011e34e5008f8efdf950"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-10-libos-data-path.md",
+      "lifecycle": "removed",
+      "id": "report-libos-data-path",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-10-libos-data-path.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "dea9d99436884c441fdda677067d70ed6ba628d18e486d90af8f5f01af6289cc"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-16-stage7-proxy-session.md",
+      "lifecycle": "removed",
+      "id": "report-stage7-proxy-session",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-16-stage7-proxy-session.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "156f1fedb21f83202d1bb6e00f9c956af493ae0a905b0f744b9ff784e6b5ade7"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-17-p2b-fork-exit.md",
+      "lifecycle": "removed",
+      "id": "report-p2b-fork-exit",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-17-p2b-fork-exit.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "51b145e9c37e5f1ad57be32271a854004ac6543e777902f13415086c413fcf7d"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-17-p2b-linux-frontend.md",
+      "lifecycle": "removed",
+      "id": "report-p2b-linux-frontend",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-17-p2b-linux-frontend.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "75f600f031f9c1d15fa8398b6c77edf5c9f90469840ffd714793b11e8daf013c"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-17-p2b-store-batch-ops.md",
+      "lifecycle": "removed",
+      "id": "report-p2b-store-batch-ops",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-17-p2b-store-batch-ops.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "d4c0d87d246de7ca5633d5174334527b4c9510982b3545807aee9968b0ac7a8d"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-18-p2b-closeout.md",
+      "lifecycle": "removed",
+      "id": "report-p2b-closeout",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-18-p2b-closeout.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "c7d9c0ee5f509eb0c040b6467e0fcaa8ee3cd514ef514b45e27c3f14445b743f"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-18-p2b-proxy-matrix.md",
+      "lifecycle": "removed",
+      "id": "report-p2b-proxy-matrix",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-18-p2b-proxy-matrix.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "49427ba145409506dbf048c8cfb90b4cf5648622303c92f898d322c8ec86774b"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-18-p2b-proxy-wiring.md",
+      "lifecycle": "removed",
+      "id": "report-p2b-proxy-wiring",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-18-p2b-proxy-wiring.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "9f45b2a67d5ab2e43d2d5c7cf6d6567c460c36e9cee7310f3983f6d6c22b5710"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-18-p3-async-state-machine.md",
+      "lifecycle": "removed",
+      "id": "report-p3-async-state-machine",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-18-p3-async-state-machine.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "3b2dcff22ea4c02e595bb5471499a6a7c3778b79e0349d0345a45fa22d5c4397"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-18-p3-store-v2.md",
+      "lifecycle": "removed",
+      "id": "report-p3-store-v2",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-18-p3-store-v2.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "f4c52a09edd46e9d05f6ec8b802344fc59c43bc24f713c57280e3196eefbeac7"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-19-p3-frontend-v2.md",
+      "lifecycle": "removed",
+      "id": "report-p3-frontend-v2",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-19-p3-frontend-v2.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "512c2b643b003d86a9434d5ace3f575f3dceb28a9e8553c4148a8bbfa90b3ecd"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-24-p3-adapter-lock-split.md",
+      "lifecycle": "removed",
+      "id": "report-p3-adapter-lock-split",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-24-p3-adapter-lock-split.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "9bd27c4b5980a92332c38b4772427bfdc5dd05234e56aa2c29d57ccf2df50849"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-24-p3-frontend-v2-data-plane.md",
+      "lifecycle": "removed",
+      "id": "report-p3-frontend-v2-data-plane",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-24-p3-frontend-v2-data-plane.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "7555303dd751b462e025fae05fd39261621528fb3fd6d6481004ff91b2c09bc5"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-25-lean-audit-query.md",
+      "lifecycle": "removed",
+      "id": "report-lean-audit-query",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-25-lean-audit-query.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "05c84ebe3a58d48ffa21eb35b01d67edc7db4ea1c3182b4e541db10f3bd1826a"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-25-lean-audit.md",
+      "lifecycle": "removed",
+      "id": "report-lean-audit",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-25-lean-audit.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "2f2c9e07840559f8606b14c4bbc8609a15c901884c690984a1b1e8fed8904539"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-25-lean-container.md",
+      "lifecycle": "removed",
+      "id": "report-lean-container",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-25-lean-container.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "ebbacc1bedd5b2734718f36923e4fdf45978f1b54d84aed7c288e351c85cbc18"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-25-lean-cow-refine.md",
+      "lifecycle": "removed",
+      "id": "report-lean-cow-refine",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-25-lean-cow-refine.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "06f4744c67ea68bec15de8b239a08a65a74314fd7639cc43ea09b8cb7fce4ba6"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-25-lean-drop.md",
+      "lifecycle": "removed",
+      "id": "report-lean-drop",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-25-lean-drop.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "e07d00cfbfb696295a16e9c7c4d32504d90f5302cc757769eb312c7d97fa49a3"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-25-lean-memseg-refine.md",
+      "lifecycle": "removed",
+      "id": "report-lean-memseg-refine",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-25-lean-memseg-refine.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "9ba5e612b8b972da2ae6a844c5e71803c6357ccaa9fa2e15f5b6cad487c9a20a"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-25-lean-move.md",
+      "lifecycle": "removed",
+      "id": "report-lean-move",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-25-lean-move.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "eed12d2175d27c37e3191802a55e453543c5aa7f25f8b223620ce1bf0af440fe"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-25-lean-revoke.md",
+      "lifecycle": "removed",
+      "id": "report-lean-revoke",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-25-lean-revoke.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "9d0949bb4f6c7244a3c31046947abafe6f80206ee5d131c05aca10ff43bc4f6c"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-25-lean-subscription.md",
+      "lifecycle": "removed",
+      "id": "report-lean-subscription",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-25-lean-subscription.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "37675988c6da923d99fceee4a937d47dac8e83d523331555a0d48652ccd8c8ca"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-25-lean-tlb-refine.md",
+      "lifecycle": "removed",
+      "id": "report-lean-tlb-refine",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-25-lean-tlb-refine.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "40e418f2439faf8562776b7cc41048a5b9e8263798c2ebf12dcc981a24cb21f3"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-25-p3-adapter-control-lock.md",
+      "lifecycle": "removed",
+      "id": "report-p3-adapter-control-lock",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-25-p3-adapter-control-lock.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "ddba4110d01a6b60414548110aa99f9715575cc78729183ddd1bed6668fe6fde"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-25-p3-async-matrix.md",
+      "lifecycle": "removed",
+      "id": "report-p3-async-matrix",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-25-p3-async-matrix.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "f3a6b2f263febf074f821c4334323f3cac898882f63b9d64f80a1b1f5196f8e7"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-25-p3-closeout.md",
+      "lifecycle": "removed",
+      "id": "report-p3-closeout",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-25-p3-closeout.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "f6d4de0fff26c07c502e33f74e8d850ecbbd7bfd1857cd45f89a360c32286740"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-26-p4-baseline.md",
+      "lifecycle": "removed",
+      "id": "report-p4-baseline",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-26-p4-baseline.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "36db03864f8e9255ab0a7774a918760d9417cab0b88737dd6b315aba06dbc4e5"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-26-p4-closeout.md",
+      "lifecycle": "removed",
+      "id": "report-p4-closeout",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-26-p4-closeout.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "d298f44f5ecd1336244fbf84e5c0e09a3898e8f3d90f82c560996cdfcc8611c2"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-26-p4-segmentation-probe.md",
+      "lifecycle": "removed",
+      "id": "report-p4-segmentation-probe",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-26-p4-segmentation-probe.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "1e493a8c584139d279cbfc8cf129e479f36044009c8c2d6436788bd36a41deb8"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-26-p4-segmentation.md",
+      "lifecycle": "removed",
+      "id": "report-p4-segmentation",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-26-p4-segmentation.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "230965c12fb6a68c0013a5f4021860743ae4826d58df69b5ed1bf7e4169822ca"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-26-windows-m1-pe-model.md",
+      "lifecycle": "removed",
+      "id": "report-windows-m1-pe-model",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-26-windows-m1-pe-model.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "e9ba4ff8e861ce6ceacb82a07dbf564c9afcc4bdb1f6ed9d0ff757fd8664c9df"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-26-windows-m2-preflight.md",
+      "lifecycle": "removed",
+      "id": "report-windows-m2-preflight",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-26-windows-m2-preflight.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "1e1dbc9e51fc826e0f0b78951adc84b8f23bfd51b496f5f198c580274ecb2ce8"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-26-windows-m2-ring3.md",
+      "lifecycle": "removed",
+      "id": "report-windows-m2-ring3",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-26-windows-m2-ring3.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "5d2177d7b927596587945951a7c3525f4805e439f61729bf32baf7220a898dfc"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-27-architecture-isa-re-review.md",
+      "lifecycle": "removed",
+      "id": "report-architecture-isa-re-review",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-27-architecture-isa-re-review.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "6ed46b02c1d959fd12ee3b2096ce57ae6cfbbd32e6e0781afed96d3352a7a2c6"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-27-documentation-consolidation.md",
+      "lifecycle": "removed",
+      "id": "report-documentation-consolidation",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-27-documentation-consolidation.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "7ed777daed79885d0ecdb65bdcb2b766bad65d0d794ac99df8255b2bf5120ec6"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-27-lean-audit-object-identity.md",
+      "lifecycle": "removed",
+      "id": "report-lean-audit-object-identity",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-27-lean-audit-object-identity.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "a2705a55bafc9174aa37c5604abac9a098d3245997f5fb4717b9376e0b1b52e9"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-27-lean-revoke-composition.md",
+      "lifecycle": "removed",
+      "id": "report-lean-revoke-composition",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-27-lean-revoke-composition.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "19b7650f072ead642c95588b36a4d8d4e1badbcfceeb0b44ed75c4773cb33647"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-27-p5-0-state-partition.md",
+      "lifecycle": "removed",
+      "id": "report-p5-0-state-partition",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-27-p5-0-state-partition.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "58cc26b63e8ca898f6523a9e6accc4c556a39c672db0f3b7ba4bd7b4fb4ce525"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-27-p5-1-acpi-madt-host.md",
+      "lifecycle": "removed",
+      "id": "report-p5-1-acpi-madt-host",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-27-p5-1-acpi-madt-host.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "d31482806870ec7291b766bc16918e1c25811103df6cd9fb86e7f14091d7f005"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-27-p5-2-ap-bringup.md",
+      "lifecycle": "removed",
+      "id": "report-p5-2-ap-bringup",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-27-p5-2-ap-bringup.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "ef6827238fefd285d47dad5086ae99465097991369fcbe9da248c9cf558657dd"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-27-p5-3a-percpu-gdt-tss.md",
+      "lifecycle": "removed",
+      "id": "report-p5-3a-percpu-gdt-tss",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-27-p5-3a-percpu-gdt-tss.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "21f273a1658dc1b6ddcd2112c2a3f0dceca66b93c6a7c41b191191971b40ec33"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-27-p5-3b1-entry-percpu.md",
+      "lifecycle": "removed",
+      "id": "report-p5-3b1-entry-percpu",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-27-p5-3b1-entry-percpu.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "f846c99e0a4db587ea180a4ab305be565205539ade774fabbd70671ab6a6c732"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-27-p5-gs1-syscall-swapgs.md",
+      "lifecycle": "removed",
+      "id": "report-p5-gs1-syscall-swapgs",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-27-p5-gs1-syscall-swapgs.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "6bb03bd8300cca4f3ab80fd6b5c7cd2c3a1097fe47390a0f56dd665515d04359"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-27-p5-gs2-trap-swapgs-nmi.md",
+      "lifecycle": "removed",
+      "id": "report-p5-gs2-trap-swapgs-nmi",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-27-p5-gs2-trap-swapgs-nmi.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "669ed5181731a0741176f56f5d704cdbd7baab0c53f1c4b157c132292a8d932d"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-27-p5-gs3-percpu-gs-area.md",
+      "lifecycle": "removed",
+      "id": "report-p5-gs3-percpu-gs-area",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-27-p5-gs3-percpu-gs-area.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "fc57c713b049fd741a39b3901c7ca7c15797d1b60b19e512741bcac829ca1ba7"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-27-proposal-cleanup.md",
+      "lifecycle": "removed",
+      "id": "report-proposal-cleanup",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-27-proposal-cleanup.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "9154f7e1e563b0bb0517d09895221b95761f4dde17294cccd7cfe35e55cbcf27"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-27-windows-m2-real-dll.md",
+      "lifecycle": "removed",
+      "id": "report-windows-m2-real-dll",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-27-windows-m2-real-dll.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "85db27ba9ae004348a56ff2a05a923e92d8eb27217735af24426b819f8fa1411"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-27-windows-m3-loader-runtime.md",
+      "lifecycle": "removed",
+      "id": "report-windows-m3-loader-runtime",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-27-windows-m3-loader-runtime.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "59dec0c0a5f9e578b30488b16b2f175fda3cd3676cb23814d0c4116365464658"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-27-windows-plan-audit.md",
+      "lifecycle": "removed",
+      "id": "report-windows-plan-audit",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-27-windows-plan-audit.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "ce452c37693f2eced888379f916a845189873f4f02f70b17701f8588a42ddb13"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-28-p5-3b2-user-fastpath-percpu.md",
+      "lifecycle": "removed",
+      "id": "report-p5-3b2-user-fastpath-percpu",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-28-p5-3b2-user-fastpath-percpu.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "289ff2e96cdfe1aedba6716c1c099e4c5e8c2138f5baa073f2b97dd5e32f57b4"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-28-p5-3b3-queue-placement.md",
+      "lifecycle": "removed",
+      "id": "report-p5-3b3-queue-placement",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-28-p5-3b3-queue-placement.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "4843d28bbbaadb4015660988f082cc34574a16ffd37136f50e545e04c17a8ab6"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-28-p5-3b4-launch-exec-lost-wakeup.md",
+      "lifecycle": "removed",
+      "id": "report-p5-3b4-launch-exec-lost-wakeup",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-28-p5-3b4-launch-exec-lost-wakeup.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "11de2685c8811a7a0438ee64f92785583211572b53028a267298d54d1f8186d8"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-28-p5-3b5-gate-placement-reverse-wakeup.md",
+      "lifecycle": "removed",
+      "id": "report-p5-3b5-gate-placement-reverse-wakeup",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-28-p5-3b5-gate-placement-reverse-wakeup.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "27e6b79384f448e71c1b287926665e5988ede8437f79b4eebd0dc332a19f3dc9"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-28-p5-3b6-program-fork-exec-post-wakeup.md",
+      "lifecycle": "removed",
+      "id": "report-p5-3b6-program-fork-exec-post-wakeup",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-28-p5-3b6-program-fork-exec-post-wakeup.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "d601c6cb8c8057f4bfea06f7e05b0daa35c25e7f47bb592ae56373ecd18a8a79"
+    },
+    {
+      "path": "docs/superpowers/reports/2026-11-28-p5-4-1-directed-ipi.md",
+      "lifecycle": "removed",
+      "id": "report-p5-4-1-directed-ipi",
+      "updated": "2026-12-23",
+      "reason": "2026-12 之前的历史报告归档至 archive/reports/2026-11-28-p5-4-1-directed-ipi.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。",
+      "replacements": [
+        "docs/superpowers/reports/README.md"
+      ],
+      "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
+      "sha256": "d3b3ea3eaf87d46d7d734048f64b45a22c35330d5c11ffb5a2366b8a0a606d62"
     }
   ]
 }

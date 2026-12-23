@@ -2,7 +2,7 @@
 
 > 文档类型：阶段 0 细化层设计
 >
-> 关联规范：[COSIR 原语规范](../../../COSIR%20%E5%8E%9F%E8%AF%AD%E8%A7%84%E8%8C%83.md)（§14 Bootstrap、§18.0 边界清单）；[Prima OS](../../../Prima%20OS.md)（§13.2 COSIR 细化验证）
+> 关联规范：[COSIR 原语规范](../../authority/cosir-primitives.md)（§14 Bootstrap、§18.0 边界清单）；[Prima OS](../../authority/prima-os.md)（§13.2 COSIR 细化验证）
 >
 > 状态：已获批准，待实现
 
@@ -123,7 +123,7 @@ Bootstrap 的 `AlreadyBooted` 在 α 层表示为：对已 booted 机器态再�
 
 ### 5.3 验收
 
-- `cargo test -p cosir` 全绿（既含 exc_resume 12 测试，含新增 bootstrap 测试）；
+- `cargo test -p prima-cosir` 全绿（既含 exc_resume 12 测试，含新增 bootstrap 测试）；
 - `cargo clippy --workspace --all-targets --no-deps -- -D warnings` 零警告；
 - `cargo xtask test` 六条 PASS 不破坏启动闭环；
 - 实施文档登记 SPEC-013，BLK-002 状态从"无细化草案"变为"细化草案已定义"（不关闭 —— S0-X1/X2/X3 仍需覆盖报告；BLK-001 仍 Open）。

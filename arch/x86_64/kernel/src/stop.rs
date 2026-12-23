@@ -146,7 +146,7 @@ pub(crate) fn interrupt(cs: u64) {
 fn eoi() {
     let lapic = crate::smp::lapic_base();
     if lapic != 0 {
-        prima_ostd::mm::write_u32(lapic + 0xb0, 0);
+        prima_x86_64_ostd::mm::write_u32(lapic + 0xb0, 0);
     }
 }
 
@@ -165,7 +165,7 @@ fn park(cpu: usize) -> ! {
         crate::tlb::drain_retired_roots();
         crate::cpu::local::set_current_task(0);
         loop {
-            prima_ostd::arch::hlt();
+            prima_x86_64_ostd::arch::hlt();
         }
     }
 }

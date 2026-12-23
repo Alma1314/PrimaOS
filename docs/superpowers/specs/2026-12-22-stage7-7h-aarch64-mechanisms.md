@@ -89,8 +89,8 @@ case 名称与编号位于 `arch/aarch64/abi/src/lib.rs` 的 `case_name` 表，�
 任务映射表、就绪/阻塞调度与邮箱）重放同一冻结场景并生成期望行；它不依赖
 AArch64 代码，也不把 AArch64 串口输出硬编码为期望。`cargo xtask test-aarch64`：
 
-1. 顺序以 `aarch64-unknown-none-softfloat` 构建 `prima-probe-aarch64` 与
-   `prima-a64-entry` 内核 ELF，`PRIMA_AARCH64_PROBE` 注入冻结探针字节；
+1. 顺序以 `aarch64-unknown-none-softfloat` 构建 `prima-aarch64-probe` 与
+   `prima-aarch64-entry` 内核 ELF，`PRIMA_AARCH64_PROBE` 注入冻结探针字节；
 2. 在冻结 QEMU 配置上运行两轮；每轮要求正常终止（非信号、未超时）、恰有一条
    `A64DONE|fail=0`，且全部 `A64|` 行与参考模型**逐行同序相等**；
 3. 两轮观察行彼此相等；原始串口只写 ignored `target/prima-os/aarch64-run*.log`。

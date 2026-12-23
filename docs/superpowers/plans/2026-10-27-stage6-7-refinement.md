@@ -10,26 +10,26 @@ updated: 2026-10-28
 # 阶段 6–7 细化提案：从 Linux 静态 ELF 到多 LibOS 并存
 
 > 性质：**执行计划提案**，不是阶段定义，也不产生运行证据。阶段定义以
-> [架构白皮书](../../../Prima%20OS.md)为准；本计划把它拆成可审阅的工作项与判据，
+> [架构白皮书](../../authority/prima-os.md)为准；本计划把它拆成可审阅的工作项与判据，
 > 供组织级评审取舍。计划通过不自动签署阶段。
 >
-> 约束：阶段 5 已于 2026-10-27 签署（[SPEC-152](../reports/2026-10-27-stage5-exit-signoff.md)），
+> 约束：阶段 5 已于 2026-10-27 签署（[SPEC-152](../../../archive/reports/2026-10-27-stage5-exit-signoff.md)），
 > 阶段 6 具备合法入口；按 D10 它不自动启动，但作者已于 2026-10-28 指示启动（进行中）。
 >
 > **裁决状态（2026-10-28）**：D11–D16 已由[D11–D16 前置裁决](../specs/2026-10-28-stage6-7-release-decisions.md)
 > 关闭——本计划由 `proposed` 转 `accepted`。裁决解除的是 S6-M2/S6-M3 的定义阻塞；
 > S6-M1 仍需架构评审。**阶段 6 已于 2026-10-29 由作者指令启动（进行中）**，但没有任何
-> 退出条件达成；首个增量见[启动报告](../reports/2026-10-29-stage6-start.md)。
+> 退出条件达成；首个增量见[启动报告](../../../archive/reports/2026-10-29-stage6-start.md)。
 > 阶段 7 的子轨结构已按 D16 写入白皮书，但范围仍不冻结。
 
 ## 目标、范围与基线
 
 - **目标**：把阶段 6（未修改 Linux x86_64 静态 ELF）与阶段 7（扩展与硬化）拆成带退出判据的子阶段，
   并回答一个白皮书未回答的问题：**多 personality 并存**应归入哪一阶段、排在哪一步。
-- **基线**：commit `6f0dfea`；上位契约是[白皮书第 15 节](../../../Prima%20OS.md)、
-  [阶段跟踪](../../../Prima%20OS%20实现阶段.md)与[静态程序契约](../specs/2026-10-26-static-program-contract-design.md)。
+- **基线**：commit `6f0dfea`；上位契约是[白皮书第 15 节](../../authority/prima-os.md)、
+  [阶段跟踪](../../authority/implementation-stages.md)与[静态程序契约](../specs/2026-10-26-static-program-contract-design.md)。
 - **相关问题**：`BLK-003`（ABI 归属）仍 Open；`ld.so` 归属在 DOC-002 与白皮书之间冲突
-  （阶段跟踪已标注）；[质量审查](../reports/2026-10-27-implementation-quality-review.md)
+  （阶段跟踪已标注）；[质量审查](../../../archive/reports/2026-10-27-implementation-quality-review.md)
   记录的门禁缺陷（musl 审计 locale 依赖）不影响本计划，但会阻塞验收命令的跨环境复现。
 - **排除项**：本计划不改白皮书的阶段定义、不发布 profile、不承诺任何估算为测量值；
   工作量估算按"单人 + 现有 QEMU 双轮验收 + AI 辅助"口径给出，属判断。
@@ -107,7 +107,7 @@ updated: 2026-10-28
 | 7-E | 动态链接 | P2 | `PT_INTERP`/ld.so、GNU 版本解析、共享库映射 | 未修改动态 ELF 白名单运行（若阶段 6 未裁决归此） | 阶段 6 | 8–12 |
 | 7-F | IOMMU 与用户态驱动/持久化 | P2 | virtio-blk/net、DMA 能力、IOMMU 域、磁盘后端 | 从盘启动；文件跨重启持久化；网卡收发 | 阶段 5/6 | 10–16 |
 | 7-G | 故障恢复与监督 | P2 | 服务监督、重启协议、崩溃域、配额与审计恢复 | 注入崩溃后服务自愈，配额与审计一致 | 7-A、7-D | 4–6 |
-| 7-H | 第二架构 | P2（最后） | RISC-V/AArch64 的 `prima-ostd` + COSIR 细化 | 同一 POSIR 规范在第二架构通过 `COMPAT-TEST`；语义冻结后才做 | 7-A–7-D 语义冻结 | 12–20 |
+| 7-H | 第二架构 | P2（最后） | RISC-V/AArch64 的 `prima-x86_64-ostd` + COSIR 细化 | 同一 POSIR 规范在第二架构通过 `COMPAT-TEST`；语义冻结后才做 | 7-A–7-D 语义冻结 | 12–20 |
 
 **推荐顺序**：
 
@@ -117,7 +117,7 @@ updated: 2026-10-28
 ```
 
 - **7-A 必须最先**：它是唯一无法被"内核直接实现 Linux ABI"路线复制的差异点（参见
-  [framekernel 差距分析](../reports/2026-08-16-framekernel-gap-analysis.md)的 H4 反方基线）；
+  [framekernel 差距分析](../../../archive/reports/2026-08-16-framekernel-gap-analysis.md)的 H4 反方基线）；
   单核即可验证；越晚做，per-LibOS 根视图、服务发现与崩溃恢复的架构债越大。
 - **7-B 是可信度门槛**：白皮书成功标准不含 SMP，但任何评审都会问多核；它依赖 7-A 的状态划分，
   在单个全局 `BOOTSTRAP_STATE` 上直接加锁会先死在性能上。

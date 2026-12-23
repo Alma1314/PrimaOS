@@ -11,11 +11,11 @@
 
 /// `SretFrame` 的字节长度（20 × u64）。
 ///
-/// 帧类型与编解码已下沉框架 [`prima_ostd::entry`]；此别名保留内核侧既有引用。
-pub const SRET_FRAME_LEN: usize = prima_ostd::entry::SRET_FRAME_LEN;
+/// 帧类型与编解码已下沉框架 [`prima_x86_64_ostd::entry`]；此别名保留内核侧既有引用。
+pub const SRET_FRAME_LEN: usize = prima_x86_64_ostd::entry::SRET_FRAME_LEN;
 
 /// `SretFrame` 的对齐要求。
-pub const SRET_FRAME_ALIGN: usize = prima_ostd::entry::SRET_FRAME_ALIGN;
+pub const SRET_FRAME_ALIGN: usize = prima_x86_64_ostd::entry::SRET_FRAME_ALIGN;
 
 /// 内核代码段选择子（`gdt.rs` 槽位 1）。
 pub const KERNEL_CS: u64 = 0x8;
@@ -29,8 +29,8 @@ pub const RESUME_SENTINEL_A: u64 = 0x1234_5678_9abc_def0;
 /// 恢复帧哨兵 B：与 A 互异，防单条车道误判。
 pub const RESUME_SENTINEL_B: u64 = 0x0fed_cba9_8765_4321;
 
-/// x86_64 异常返回帧（布局定义与编解码见 [`prima_ostd::entry::SretFrame`]）。
-pub use prima_ostd::entry::SretFrame;
+/// x86_64 异常返回帧（布局定义与编解码见 [`prima_x86_64_ostd::entry::SretFrame`]）。
+pub use prima_x86_64_ostd::entry::SretFrame;
 
 /// x86_64 canonical 地址判定（bits 63:47 全等于 bit 47）。
 ///
@@ -148,12 +148,12 @@ pub fn validate_for_kernel_resume(
     Ok(())
 }
 
-/// 经真实 `iretq` 恢复进一帧（跳板与帧指针存储已下沉 [`prima_ostd::entry`]）。
+/// 经真实 `iretq` 恢复进一帧（跳板与帧指针存储已下沉 [`prima_x86_64_ostd::entry`]）。
 ///
 /// 契约（信任调用方）：必须先经 [`validate_for_kernel_resume`] 校验该帧，并保证帧在整个
 /// 跳转期间有效、`rsp` 指向可写 canonical 栈、`cs`/`ss` 为合法内核选择子。不返回。
 pub fn resume(frame: &SretFrame) -> ! {
-    prima_ostd::entry::resume(frame)
+    prima_x86_64_ostd::entry::resume(frame)
 }
 
 #[cfg(test)]

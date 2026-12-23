@@ -16,7 +16,7 @@
 | [子系统主题](#子系统主题) | 14 | 14 | 0 | 0 | — |
 | [规格与设计](#规格与设计) | 158 | 94 | 63 | 1 | [2026-12](#规格与设计-2026-12) · [2026-11](#规格与设计-2026-11) · [2026-10](#规格与设计-2026-10) · [2026-09](#规格与设计-2026-09) · [2026-08](#规格与设计-2026-08) |
 | [执行计划](#执行计划) | 30 | 15 | 14 | 1 | [2026-12](#执行计划-2026-12) · [2026-11](#执行计划-2026-11) · [2026-10](#执行计划-2026-10) · [2026-09](#执行计划-2026-09) · [2026-08](#执行计划-2026-08) |
-| [证据与复核](#证据与复核) | 447 | 206 | 241 | 0 | [2026-12](#证据与复核-2026-12) · [2026-11](#证据与复核-2026-11) · [2026-10](#证据与复核-2026-10) · [2026-09](#证据与复核-2026-09) · [2026-08](#证据与复核-2026-08) |
+| [证据与复核](#证据与复核) | 171 | 156 | 15 | 0 | [2026-12](#证据与复核-2026-12) |
 | [兼容性](#兼容性) | 5 | 5 | 0 | 0 | — |
 | [台账](#台账) | 1 | 1 | 0 | 0 | — |
 | [导航索引](#导航索引) | 8 | 8 | 0 | 0 | — |
@@ -31,10 +31,10 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
-| 2026-12-23 | [Prima OS 实现阶段](../../Prima%20OS%20%E5%AE%9E%E7%8E%B0%E9%98%B6%E6%AE%B5.md) | current | maintained |
 | 2026-12-23 | [许可证：GPLv3 与本仓库的许可分布](licensing.md) | current | maintained |
-| 2026-12-21 | [Prima OS：架构与研究白皮书](../../Prima%20OS.md) | current | maintained |
+| 2026-12-23 | [Prima OS 实现阶段](../authority/implementation-stages.md) | current | maintained |
 | 2026-12-21 | [证据范围与结论规则](evidence.md) | current | maintained |
+| 2026-12-21 | [Prima OS：架构与研究白皮书](../authority/prima-os.md) | current | maintained |
 | 2026-12-08 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | maintained |
 | 2026-12-07 | [接口、号段与版本边界](interfaces.md) | current | maintained |
 | 2026-12-06 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | partial |
@@ -86,7 +86,7 @@
 | 2026-12-22 | [阶段 7 子轨 7-E：双 personality 有界动态链接契约](../superpowers/specs/2026-12-22-stage7-7e-dynamic-linking-contract.md) | current | partial |
 | 2026-12-22 | [阶段 7-F 设备与持久化：IOMMU 域、virtio-net 与系统盘启动契约](../superpowers/specs/2026-12-22-stage7-7f-device-persistence.md) | current | contract |
 | 2026-12-22 | [阶段 7 子轨 7-H：AArch64 单核机制验证契约](../superpowers/specs/2026-12-22-stage7-7h-aarch64-mechanisms.md) | current | partial |
-| 2026-12-21 | [COSIR 原语规范：平台无关抽象语义](../../COSIR%20%E5%8E%9F%E8%AF%AD%E8%A7%84%E8%8C%83.md) | current | maintained |
+| 2026-12-21 | [COSIR 原语规范：平台无关抽象语义](../authority/cosir-primitives.md) | current | maintained |
 | 2026-12-20 | [RedoxFS 替换 PVFS 与长期 Btrfs 路线](../superpowers/specs/2026-12-01-redoxfs-migration.md) | current | proposed |
 | 2026-12-20 | [Redox 工程资产与架构借鉴评估](../superpowers/specs/2026-12-06-redox-engineering-adoption.md) | current | proposed |
 | 2026-12-20 | [7-C：核心资源及 I/O 配额的全部维度口径（补充冻结）](../superpowers/specs/2026-12-20-7c-quota-full-dimensions.md) | current | partial |
@@ -516,310 +516,6 @@
 | 2026-12-01 | [STAB-2：exec 后二次 fork 缺页根因（并发 exec 段过早回收）与修复](../superpowers/reports/2026-12-01-stab2-exec-refork-reclaim.md) | current | verified |
 | 2026-12-01 | [STAB-2：N1 信号丢唤醒与已交付数据取消语义](../superpowers/reports/2026-12-01-stab2-n1-signal-wakeup.md) | current | verified |
 
-### 证据与复核 2026-11
-
-[返回分类导航](#分类导航)
-
-| 日期 | 文档 | 生命周期 | 检索分类 |
-|---|---|---|---|
-| 2026-11-28 | [文档整理、合并与压缩记录](../superpowers/reports/2026-11-27-documentation-consolidation.md) | historical | verified |
-| 2026-11-28 | [P5-3b-2：CPL3 入口、`syscall` 快路径与恢复跳板的每 CPU 分区](../superpowers/reports/2026-11-28-p5-3b2-user-fastpath-percpu.md) | current | verified |
-| 2026-11-28 | [P5-3b-3：每 CPU 可运行队列、创建时放置、唯一运行者与真实双核负载](../superpowers/reports/2026-11-28-p5-3b3-queue-placement.md) | current | verified |
-| 2026-11-28 | [P5-3b-4：held-launch 放置、prepared fork/线程发布、双核 exec 与丢唤醒矩阵](../superpowers/reports/2026-11-28-p5-3b4-launch-exec-lost-wakeup.md) | current | verified |
-| 2026-11-28 | [P5-3b-5：Gate 创建路径放置与反向跨核丢唤醒矩阵](../superpowers/reports/2026-11-28-p5-3b5-gate-placement-reverse-wakeup.md) | current | verified |
-| 2026-11-28 | [P5-3b-6：程序级 fork/exec 与 fork/exec 后双向丢唤醒矩阵](../superpowers/reports/2026-11-28-p5-3b6-program-fork-exec-post-wakeup.md) | current | verified |
-| 2026-11-28 | [P5-4-1：AP LAPIC 窗口与有界定向 IPI 往返](../superpowers/reports/2026-11-28-p5-4-1-directed-ipi.md) | historical | verified |
-| 2026-11-27 | [Lean `Formal.AuditQuery`：§13.2 `audit(cap)` 查询最小模型](../superpowers/reports/2026-11-25-lean-audit-query.md) | current | verified |
-| 2026-11-27 | [Lean `Formal.Audit`：§13.1 事件信封与 W13 日志核心最小模型](../superpowers/reports/2026-11-25-lean-audit.md) | current | verified |
-| 2026-11-27 | [架构规划修订与异构 ISA 复核记录](../superpowers/reports/2026-11-27-architecture-isa-re-review.md) | historical | partial |
-| 2026-11-27 | [Lean 审计对象类型丢失修复](../superpowers/reports/2026-11-27-lean-audit-object-identity.md) | historical | verified |
-| 2026-11-27 | [Lean 撤销不变量的连续操作闭合修复](../superpowers/reports/2026-11-27-lean-revoke-composition.md) | historical | verified |
-| 2026-11-27 | [P5-0：SMP 状态所有权设计与 CPU 本地状态基座](../superpowers/reports/2026-11-27-p5-0-state-partition.md) | current | partial |
-| 2026-11-27 | [P5-1：ACPI/MADT 解析与 2/4 vCPU 只读探测](../superpowers/reports/2026-11-27-p5-1-acpi-madt-host.md) | current | verified |
-| 2026-11-27 | [P5-2：AP 启动原型（INIT-SIPI-SIPI 到长模式）](../superpowers/reports/2026-11-27-p5-2-ap-bringup.md) | current | verified |
-| 2026-11-27 | [P5-3a：每 CPU GDT/TSS 与共享 IDT](../superpowers/reports/2026-11-27-p5-3a-percpu-gdt-tss.md) | current | verified |
-| 2026-11-27 | [P5-3b-1：CPL0 `int 0x80`/#PF 每 CPU 入口现场探针](../superpowers/reports/2026-11-27-p5-3b1-entry-percpu.md) | current | verified |
-| 2026-11-27 | [GS-1：`syscall` 路径 `swapgs` 与每任务用户 GS（受控探针）](../superpowers/reports/2026-11-27-p5-gs1-syscall-swapgs.md) | current | verified |
-| 2026-11-27 | [GS-2：异常/中断/IRQ 入口出口 `swapgs` 与 NMI/IST](../superpowers/reports/2026-11-27-p5-gs2-trap-swapgs-nmi.md) | current | verified |
-| 2026-11-27 | [GS-3：每 CPU GS 区与经 `%gs` 的 CPU 索引](../superpowers/reports/2026-11-27-p5-gs3-percpu-gs-area.md) | current | verified |
-| 2026-11-27 | [失效候选提案清理与 Git 恢复](../superpowers/reports/2026-11-27-proposal-cleanup.md) | historical | verified |
-| 2026-11-27 | [WIN-M2 补片：真实 DLL 导出与发布失败清理](../superpowers/reports/2026-11-27-windows-m2-real-dll.md) | current | verified |
-| 2026-11-27 | [WIN-M3 部分：多模块导入、静态 TLS 布局与三 DLL ring3 原型](../superpowers/reports/2026-11-27-windows-m3-loader-runtime.md) | current | partial |
-| 2026-11-27 | [Windows LibOS 计划书审计（2026-11-27）](../superpowers/reports/2026-11-27-windows-plan-audit.md) | current | partial |
-| 2026-11-26 | [P4-0：Gate/IPC 分段测量基线与候选](../superpowers/reports/2026-11-26-p4-baseline.md) | current | verified |
-| 2026-11-26 | [P4 收口：Gate/IPC 测量、候选评估与回归证据包](../superpowers/reports/2026-11-26-p4-closeout.md) | current | partial |
-| 2026-11-26 | [P4-2a：G5 细分采样探针与阶段分解](../superpowers/reports/2026-11-26-p4-segmentation-probe.md) | current | verified |
-| 2026-11-26 | [P4-1：Gate 递送/恢复分段确认与候选](../superpowers/reports/2026-11-26-p4-segmentation.md) | current | partial |
-| 2026-11-26 | [WIN-M1：PE32+ 解析与 Win64 ABI 宿主模型](../superpowers/reports/2026-11-26-windows-m1-pe-model.md) | current | verified |
-| 2026-11-26 | [WIN-M2 前置：PE32+ 平铺装载宿主模型](../superpowers/reports/2026-11-26-windows-m2-preflight.md) | current | verified |
-| 2026-11-26 | [WIN-M2 ring3 原型：原样 PE32+ 子任务执行](../superpowers/reports/2026-11-26-windows-m2-ring3.md) | current | verified |
-| 2026-11-25 | [P3-2：C 适配层数据面锁拆分与在途引用](../superpowers/reports/2026-11-24-p3-adapter-lock-split.md) | current | verified |
-| 2026-11-25 | [Lean `Formal.Container`：W4 容器/位置双向一致最小模型](../superpowers/reports/2026-11-25-lean-container.md) | current | verified |
-| 2026-11-25 | [Lean `Formal.Cow`：COW 组合最小参考模型（BLK-001 后续切片）](../superpowers/reports/2026-11-25-lean-cow-refine.md) | current | verified |
-| 2026-11-25 | [Lean `Formal.Drop`：`cap_drop` 规范层最小模型（§4.5）](../superpowers/reports/2026-11-25-lean-drop.md) | current | verified |
-| 2026-11-25 | [Lean `Formal.Memseg`：双视图与帧归属最小参考模型（BLK-001 后续切片）](../superpowers/reports/2026-11-25-lean-memseg-refine.md) | current | verified |
-| 2026-11-25 | [Lean `Formal.Move`：§4.6 位置迁移与 W3 唯一位置最小模型](../superpowers/reports/2026-11-25-lean-move.md) | current | verified |
-| 2026-11-25 | [Lean `Formal.Revoke`：选择性撤销域最小参考模型（7-D 抽象前瞻）](../superpowers/reports/2026-11-25-lean-revoke.md) | current | verified |
-| 2026-11-25 | [Lean `Formal.Subscription`：§12.4 / W15 订阅生命周期最小模型](../superpowers/reports/2026-11-25-lean-subscription.md) | current | verified |
-| 2026-11-25 | [Lean `Formal.Tlb`：TLB 缓存最小参考模型（BLK-001 后续切片）](../superpowers/reports/2026-11-25-lean-tlb-refine.md) | current | verified |
-| 2026-11-25 | [P3-2：C 适配层控制面锁拆分（工作项 3 完成）](../superpowers/reports/2026-11-25-p3-adapter-control-lock.md) | current | verified |
-| 2026-11-25 | [P3-3：直连 v2 会话 QEMU 正反例矩阵](../superpowers/reports/2026-11-25-p3-async-matrix.md) | current | verified |
-| 2026-11-25 | [P3 收口：有界异步批量证据包与复核输入](../superpowers/reports/2026-11-25-p3-closeout.md) | current | partial |
-| 2026-11-24 | [P3-2：C 适配层数据面 v2（fork 反例修复）](../superpowers/reports/2026-11-24-p3-frontend-v2-data-plane.md) | current | verified |
-| 2026-11-19 | [P3-2：前端 v2 接线（Rust 侧交付，C 数据面受阻）](../superpowers/reports/2026-11-19-p3-frontend-v2.md) | current | verified |
-| 2026-11-18 | [P2b-6：P2b 收口](../superpowers/reports/2026-11-18-p2b-closeout.md) | current | partial |
-| 2026-11-18 | [P2b-5：代理路径正反例矩阵](../superpowers/reports/2026-11-18-p2b-proxy-matrix.md) | current | verified |
-| 2026-11-18 | [P2b-4：镜像接线、管理器签发会话与两 ABI 场景](../superpowers/reports/2026-11-18-p2b-proxy-wiring.md) | current | verified |
-| 2026-11-18 | [P3-0：异步批量契约与状态机](../superpowers/reports/2026-11-18-p3-async-state-machine.md) | current | verified |
-| 2026-11-18 | [P3-1：Store v2 会话](../superpowers/reports/2026-11-18-p3-store-v2.md) | current | verified |
-| 2026-11-17 | [P2b-3：fork/exec/exit 文件生命周期迁移](../superpowers/reports/2026-11-17-p2b-fork-exit.md) | historical | verified |
-| 2026-11-17 | [P2b-2：Linux 前端切换到 Store 批量数据面](../superpowers/reports/2026-11-17-p2b-linux-frontend.md) | historical | verified |
-| 2026-11-17 | [P2b-0/P2b-1：Linux Store 批量数据面](../superpowers/reports/2026-11-17-p2b-store-batch-ops.md) | historical | verified |
-| 2026-11-16 | [P2a：管理器签发代理会话与受限根视图](../superpowers/reports/2026-11-16-stage7-proxy-session.md) | current | verified |
-| 2026-11-11 | [LibOS 数据通路改造：共享批量文件首片](../superpowers/reports/2026-11-10-libos-data-path.md) | historical | verified |
-| 2026-11-08 | [7-0 C1 COW 基准与 IPC 整改自身远端后继](../superpowers/reports/2026-11-07-stage7-cow-benchmark.md) | historical | verified |
-| 2026-11-08 | [7-0 IPC 审计排序整改与 I1 远端后继](../superpowers/reports/2026-11-07-stage7-ipc-audit-order.md) | historical | verified |
-| 2026-11-08 | [7-0 根Cargo图依赖源码与NOTICE材料](../superpowers/reports/2026-11-08-stage7-cargo-materials.md) | historical | verified |
-| 2026-11-08 | [7-0 源码/验收证据包与73056ba主分支CI后继](../superpowers/reports/2026-11-08-stage7-evidence-package.md) | historical | verified |
-| 2026-11-08 | [7-0 L1 端到端 LibOS 基准与 C1 自身远端后继](../superpowers/reports/2026-11-08-stage7-libos-benchmark.md) | historical | verified |
-| 2026-11-07 | [7-0 CI分组、锁定输入与验收身份](../superpowers/reports/2026-11-06-stage7-ci-evidence.md) | historical | verified |
-| 2026-11-07 | [7-0九组CI通过与可复核Gate内核路径基线](../superpowers/reports/2026-11-07-stage7-ci-green-gate-baseline.md) | historical | verified |
-| 2026-11-07 | [7-0首次远端CI：嵌套bootloader输入准备整改](../superpowers/reports/2026-11-07-stage7-ci-remediation.md) | historical | partial |
-| 2026-11-07 | [7-0 G5用户态Gate往返基线与普通回归](../superpowers/reports/2026-11-07-stage7-gate-user-benchmark.md) | historical | verified |
-| 2026-11-07 | [7-0 I1授权IPC往返基线与N1远端后继](../superpowers/reports/2026-11-07-stage7-ipc-benchmark.md) | historical | verified |
-| 2026-11-07 | [7-0 N1原生syscall基线与G5远端后继](../superpowers/reports/2026-11-07-stage7-native-syscall-benchmark.md) | historical | verified |
-| 2026-11-06 | [RV-1后继：解除Gate交付的通用能力历史上限](../superpowers/reports/2026-11-06-gate-request-audit-history.md) | historical | verified |
-| 2026-11-06 | [阶段0–6实现审查与跨阶段整改](../superpowers/reports/2026-11-06-stage0-6-review-remediation.md) | historical | verified |
-| 2026-11-06 | [阶段 6 实现复核（2026-11-06）](../superpowers/reports/2026-11-06-stage6-implementation-review.md) | current | partial |
-| 2026-11-06 | [阶段6实现复核整改（RV-1–RV-7）](../superpowers/reports/2026-11-06-stage6-review-remediation.md) | historical | verified |
-| 2026-11-06 | [阶段7启动与首个7-0工程增量](../superpowers/reports/2026-11-06-stage7-start.md) | historical | verified |
-| 2026-11-04 | [阶段6：进程、线程信号、逐调用差分与统一验收](../superpowers/reports/2026-11-02-stage6-process-and-differential.md) | current | verified |
-| 2026-11-01 | [阶段6续做：独立上下文、Linux信号及共享线程/futex](../superpowers/reports/2026-11-01-stage6-context-signals-threads.md) | historical | partial |
-| 2026-11-01 | [S6-M1 / M1c–M1d：代理复制与 G2/G3 生命周期验收](../superpowers/reports/2026-11-01-stage6-gate-copy-lifecycle.md) | historical | verified |
-| 2026-11-01 | [S6-M2：RAM 复制、四段装载几何与八页栈](../superpowers/reports/2026-11-01-stage6-loader-geometry.md) | historical | verified |
-| 2026-11-01 | [阶段6续做：停车装载、用户态LibOS与冻结制品镜像](../superpowers/reports/2026-11-01-stage6-managed-linux-loader.md) | historical | partial |
-| 2026-11-01 | [阶段 6：计量、内核映射跨度与原生 Gate 封装（未完成整阶段）](../superpowers/reports/2026-11-01-stage6-measurement-and-boot-span.md) | historical | partial |
-| 2026-11-01 | [W7：30秒预算的分段定位](../superpowers/reports/2026-11-01-stage6-w7-timing-diagnosis.md) | historical | partial |
-
-### 证据与复核 2026-10
-
-[返回分类导航](#分类导航)
-
-| 日期 | 文档 | 生命周期 | 检索分类 |
-|---|---|---|---|
-| 2026-10-31 | [阶段 6 准备性切片：静态 ELF 装载一致性与初始 auxv](../superpowers/reports/2026-10-28-stage6-loader-slice.md) | current | verified |
-| 2026-10-31 | [S6-M1 当前评审阻塞整改、COSIR 技术评审与 7-A 有界探索](../superpowers/reports/2026-10-29-stage6-m1-blocker-closure.md) | historical | verified |
-| 2026-10-31 | [阶段 6 启动与首个 S6-M2 增量：确定性 `AT_RANDOM`](../superpowers/reports/2026-10-29-stage6-start.md) | current | verified |
-| 2026-10-31 | [S6-M1 审计耗尽：首次诊断与全局停止控制器](../superpowers/reports/2026-10-30-stage6-audit-fail-stop.md) | historical | verified |
-| 2026-10-31 | [S6-M1 审计停止控制器：裸机耗尽与停止边界验收](../superpowers/reports/2026-10-30-stage6-audit-stop-qemu.md) | historical | verified |
-| 2026-10-31 | [S6-M1 内核私有等待：登记、信号隔离与代次完成](../superpowers/reports/2026-10-30-stage6-private-completion-waits.md) | historical | verified |
-| 2026-10-31 | [S6-M1 接线前置：真实页表输出预检与 COW 事务](../superpowers/reports/2026-10-30-stage6-user-copy-transactions.md) | historical | verified |
-| 2026-10-31 | [文档日志附件整理：关键证据内嵌 Markdown](../superpowers/reports/2026-10-31-documentation-log-inline.md) | historical | verified |
-| 2026-10-31 | [内核有限能力槽表的 Lean 组合证明](../superpowers/reports/2026-10-31-kernel-handle-table-proof.md) | historical | verified |
-| 2026-10-31 | [Rust 句柄源码到 Lean 模型的细化证明](../superpowers/reports/2026-10-31-rust-handle-source-refinement.md) | historical | verified |
-| 2026-10-31 | [阶段 1～5 复核与整改](../superpowers/reports/2026-10-31-stage1-5-regression-remediation.md) | historical | verified |
-| 2026-10-31 | [S6-M2：526 页映像、额度失败与大映像再次 exec](../superpowers/reports/2026-10-31-stage6-exec-frame-capacity.md) | historical | verified |
-| 2026-10-31 | [S6-M1 Ready 目标挂接准入整改](../superpowers/reports/2026-10-31-stage6-gate-admission.md) | historical | verified |
-| 2026-10-31 | [S6-M1/M1b 最后服务授权丢失钩子](../superpowers/reports/2026-10-31-stage6-gate-authority-loss.md) | historical | verified |
-| 2026-10-31 | [S6-M1 原生 Gate 控制失败尝试审计](../superpowers/reports/2026-10-31-stage6-gate-control-rejections.md) | historical | verified |
-| 2026-10-31 | [S6-M1/M1b trap 接线与 G1 裸机见证](../superpowers/reports/2026-10-31-stage6-gate-dispatch.md) | historical | verified |
-| 2026-10-31 | [S6-M1/M1b 内核门控对象与请求生命周期](../superpowers/reports/2026-10-31-stage6-gate-lifecycle.md) | historical | verified |
-| 2026-10-31 | [阶段6主分支整合：输入、容量与冻结台账](../superpowers/reports/2026-10-31-stage6-main-merge.md) | historical | verified |
-| 2026-10-31 | [S6-M2：按需 ELF 输入与 exec 失败退栈回收](../superpowers/reports/2026-10-31-stage6-streamed-elf-input.md) | historical | verified |
-| 2026-10-30 | [S6-M2 机械项：冻结台账、单一 `auxv` 键源与映像长度窗口](../superpowers/reports/2026-10-30-stage6-freeze-ledgers.md) | historical | verified |
-| 2026-10-29 | [S6-M1 六项决定复审：保留最小路线，纠正安全与活性主张](../superpowers/reports/2026-10-29-stage6-m1-decision-review.md) | historical | partial |
-| 2026-10-27 | [阶段 0–5 缺口后继工作记录与统一验收](../superpowers/reports/2026-10-25-stage0-5-gap-followup.md) | historical | verified |
-| 2026-10-27 | [实现质量独立审查（2026-10-27）](../superpowers/reports/2026-10-27-implementation-quality-review.md) | historical | partial |
-| 2026-10-27 | [POSIX std 后端实现与验证](../superpowers/reports/2026-10-27-posix-std-backend-report.md) | historical | verified |
-| 2026-10-27 | [POSIX std 后继：文件I/O与IPC接收归账](../superpowers/reports/2026-10-27-posix-std-file-io-report.md) | historical | verified |
-| 2026-10-27 | [阶段 5 出口签署（SPEC-152）](../superpowers/reports/2026-10-27-stage5-exit-signoff.md) | current | verified |
-| 2026-10-25 | [fork 续执行与进程边界整改验证](../superpowers/reports/2026-10-24-fork-continuation-report.md) | historical | partial |
-| 2026-10-25 | [阶段 5 缺口补强验证记录](../superpowers/reports/2026-10-25-stage5-gap-closure-report.md) | historical | verified |
-| 2026-10-24 | [Asterinas 参考续篇：一次初始化与启动发布验证](../superpowers/reports/2026-10-24-asterinas-once-publication-report.md) | historical | partial |
-| 2026-10-24 | [Asterinas 参考续篇：POD 与恢复帧缓冲验证](../superpowers/reports/2026-10-24-asterinas-pod-buffer-report.md) | historical | verified |
-| 2026-10-24 | [Asterinas 复用与 OSTD 临界区验证报告](../superpowers/reports/2026-10-24-asterinas-reuse-report.md) | historical | verified |
-| 2026-10-24 | [文档生命周期治理与过时材料清理报告](../superpowers/reports/2026-10-24-documentation-lifecycle-report.md) | historical | verified |
-| 2026-10-24 | [内核句柄、权限与 Lean 模型补强](../superpowers/reports/2026-10-24-kernel-handle-model-report.md) | historical | verified |
-| 2026-10-24 | [musl 移植补强：调用边界与 fd/stdio 验证](../superpowers/reports/2026-10-24-musl-port-boundary-report.md) | historical | verified |
-| 2026-10-24 | [原生运行时与服务重构验证](../superpowers/reports/2026-10-24-native-runtime-service-report.md) | historical | verified |
-| 2026-10-23 | [文档体系重构与验收报告](../superpowers/reports/2026-10-23-documentation-restructure-report.md) | historical | maintained |
-| 2026-10-23 | [阶段 5 / M14：tty 输入与最小 console 实现报告](../superpowers/reports/2026-10-23-stage5-m14-tty-input.md) | historical | record |
-| 2026-10-23 | [阶段 5 / M15a-1：WaitObject 无阻塞切片实现报告](../superpowers/reports/2026-10-23-stage5-m15a-waitobject.md) | historical | record |
-| 2026-10-23 | [阶段 5 / M15a-2：WaitObject 阻塞/唤醒/超时实现报告](../superpowers/reports/2026-10-23-stage5-m15a2-waitobject-blocking.md) | historical | record |
-| 2026-10-23 | [阶段 5 / M15b-1：Process/Thread 元数据实现报告](../superpowers/reports/2026-10-23-stage5-m15b1-process-metadata.md) | historical | record |
-| 2026-10-23 | [阶段 5 / M15b-2a：共享能力空间的线程创建实现报告](../superpowers/reports/2026-10-23-stage5-m15b2a-thread-create.md) | historical | record |
-| 2026-10-23 | [阶段 5 / M15b-2b：线程槽位回收与 W2 端到端报告](../superpowers/reports/2026-10-23-stage5-m15b2b-thread-slots.md) | historical | record |
-| 2026-10-23 | [阶段 5 / M16a：futex WAIT/WAKE 子集实现报告](../superpowers/reports/2026-10-23-stage5-m16a-futex.md) | historical | record |
-| 2026-10-23 | [阶段 5 / M16b-1：clone/线程退出的内核基础与 musl 阻塞点](../superpowers/reports/2026-10-23-stage5-m16b1-clone-basis.md) | historical | record |
-| 2026-10-23 | [阶段 5 / M16b-2：musl clone 路由与 pthread 进展](../superpowers/reports/2026-10-23-stage5-m16b2-musl-clone.md) | historical | record |
-| 2026-10-23 | [阶段 5 / M16b-3：pthread 创建/join 打通与 clear_child_tid](../superpowers/reports/2026-10-23-stage5-m16b3-pthread-join.md) | historical | record |
-| 2026-10-23 | [阶段 5 / M17b-1：wait4 状态机模型实现报告](../superpowers/reports/2026-10-23-stage5-m17b1-wait4-model.md) | historical | record |
-| 2026-10-23 | [阶段 5 / M17b-2b：general COW 与 fork syscall（W6 部分通过）](../superpowers/reports/2026-10-23-stage5-m17b2-cow-fork.md) | historical | record |
-| 2026-10-23 | [阶段 5 / M17b-2a：COW 页表原语实现报告](../superpowers/reports/2026-10-23-stage5-m17b2-cow-primitives.md) | historical | record |
-| 2026-10-23 | [阶段 5 / M17b-3：fork 子进程僵尸保留与唤醒回收](../superpowers/reports/2026-10-23-stage5-m17b3-zombie-wait.md) | historical | record |
-| 2026-10-23 | [阶段 5 / M17b-4：fork/wait 打通（W6）](../superpowers/reports/2026-10-23-stage5-m17b4-fork-wait.md) | historical | record |
-| 2026-10-23 | [阶段 5 / M17c-1：静态 ELF 解析与初始栈（host 证据）](../superpowers/reports/2026-10-23-stage5-m17c1-elf-plan.md) | historical | record |
-| 2026-10-23 | [阶段 5 / M17c-3：exec_replace 打通（W7）](../superpowers/reports/2026-10-23-stage5-m17c3-exec.md) | historical | record |
-| 2026-10-23 | [阶段 5 / M17c-4：VFS 镜像 → fork → exec_replace（W7b）](../superpowers/reports/2026-10-23-stage5-m17c4-execve-vfs.md) | historical | record |
-| 2026-10-23 | [阶段 5 / M18a：最小信号（kill 默认终止）与 wait4 信号状态](../superpowers/reports/2026-10-23-stage5-m18a-signal-kill.md) | historical | record |
-| 2026-10-23 | [阶段 5 / M18b：sigaction + handler 递送 + sigreturn](../superpowers/reports/2026-10-23-stage5-m18b-sigaction.md) | historical | record |
-| 2026-10-23 | [阶段 5 / M19：用户态 loopback IPv4/UDP 子集实现报告](../superpowers/reports/2026-10-23-stage5-m19-loopback-udp.md) | historical | record |
-| 2026-10-23 | [阶段 5 / M20：兼容矩阵定稿](../superpowers/reports/2026-10-23-stage5-m20-compat-final.md) | historical | record |
-| 2026-10-23 | [阶段 5 / M21：出口评审（未签署）](../superpowers/reports/2026-10-23-stage5-m21-exit-review.md) | historical | record |
-| 2026-10-23 | [阶段 5 / ISSUE-THREAD-CAPACITY-001 调查记录](../superpowers/reports/2026-10-23-stage5-thread-capacity-investigation.md) | historical | record |
-| 2026-10-23 | [VFS / LibOS 基础重构验证报告](../superpowers/reports/2026-10-23-vfs-libos-foundation-report.md) | historical | verified |
-| 2026-10-22 | [阶段 5 / M11：文件树变更（`mkdir`/`rmdir`/`unlink`）](../superpowers/reports/2026-10-22-stage5-m11-file-mutation.md) | historical | record |
-| 2026-10-22 | [阶段 5 / M12：C 启动栈与退出清理（M12a/M12b）](../superpowers/reports/2026-10-22-stage5-m12-c-startup.md) | historical | record |
-| 2026-10-22 | [阶段 5 / M13a：符号链接、rename 与 fchdir 实现报告](../superpowers/reports/2026-10-22-stage5-m13a-vfs-links.md) | historical | record |
-| 2026-10-22 | [阶段 5 / M13b：权限位、umask 与 stdio 文件 API 报告](../superpowers/reports/2026-10-22-stage5-m13b-permissions-stdio.md) | historical | record |
-| 2026-10-21 | [阶段 5 / M10：匿名内存与保护（`mmap`/`munmap`/`mprotect` + 内核 `memseg_protect`）](../superpowers/reports/2026-10-21-stage5-m10-anon-memory.md) | historical | record |
-| 2026-10-21 | [阶段 5 / M9：`statx` 元数据、`chdir`/`getcwd` 与 sbase `cat`/`ls`](../superpowers/reports/2026-10-21-stage5-m9-metadata-cwd.md) | historical | record |
-| 2026-10-20 | [阶段 5 / M8：用户态 VFS/rootfs、通用 fd 与多级路径](../superpowers/reports/2026-10-20-stage5-m8-user-vfs.md) | historical | record |
-| 2026-10-19 | [阶段 5 · M5 首切片：sbase `echo` E1–E6](../superpowers/reports/2026-10-19-stage5-m5-sbase-echo.md) | historical | record |
-| 2026-10-19 | [阶段 5 M6：POSIX 时间首切片（clock_gettime / nanosleep）](../superpowers/reports/2026-10-19-stage5-m6-time.md) | historical | record |
-| 2026-10-19 | [阶段 5 M7：完整本地 fd 表、`dup` 与 `getpid`](../superpowers/reports/2026-10-19-stage5-m7-fd-table.md) | historical | record |
-| 2026-10-18 | [阶段 1–4 实现复核（阶段 5 输入）](../superpowers/reports/2026-10-18-stage1-4-implementation-review.md) | historical | record |
-| 2026-10-18 | [SPEC-151：阶段 1 遗留 Open ISSUE 整改（AUTH-003/004、AUDIT-007、CAP-004）](../superpowers/reports/2026-10-18-stage1-open-issues-spec151.md) | historical | record |
-| 2026-10-18 | [阶段 2 实现复核与 IPC 整改](../superpowers/reports/2026-10-18-stage2-ipc-review-remediation.md) | historical | record |
-| 2026-10-18 | [阶段 3 实现复核与整改（2026-10-18）](../superpowers/reports/2026-10-18-stage3-review-remediation.md) | historical | record |
-| 2026-10-18 | [阶段 5：首个 C ELF 的服务后 QEMU 见证](../superpowers/reports/2026-10-18-stage5-c-elf-qemu.md) | historical | record |
-| 2026-10-18 | [阶段 5：C Task 初始栈见证](../superpowers/reports/2026-10-18-stage5-c-start-stack.md) | historical | record |
-| 2026-10-18 | [阶段 5 片 C：tty 字节流、`write(1/2)` 与同源 `_exit` 见证](../superpowers/reports/2026-10-18-stage5-c-tty-write.md) | historical | record |
-| 2026-10-18 | [阶段 5：服务后静态容量水位](../superpowers/reports/2026-10-18-stage5-capacity-watermarks.md) | historical | record |
-| 2026-10-18 | [阶段 5 准入分析：POSIX 源码兼容](../superpowers/reports/2026-10-18-stage5-entry-analysis.md) | historical | record |
-| 2026-10-18 | [阶段 5 启动：首个新 Task 容量与 profile 草案](../superpowers/reports/2026-10-18-stage5-kickoff.md) | historical | record |
-| 2026-10-18 | [阶段 5：同源 C `main` 返回码见证](../superpowers/reports/2026-10-18-stage5-main-return-status.md) | historical | record |
-| 2026-10-18 | [阶段 5：musl M0 依赖盘点](../superpowers/reports/2026-10-18-stage5-musl-m0-inventory.md) | historical | record |
-| 2026-10-18 | [阶段 5 · musl M2：C 系统边界与 per-task FS base](../superpowers/reports/2026-10-18-stage5-musl-m2-boundary.md) | historical | record |
-| 2026-10-18 | [阶段 5 · musl M3：SSE/FPU 契约与静态 musl 基座](../superpowers/reports/2026-10-18-stage5-musl-m3-base.md) | historical | record |
-| 2026-10-18 | [阶段 5 / M4：文件与 fd 生命周期（首切片）](../superpowers/reports/2026-10-18-stage5-musl-m4-file.md) | historical | record |
-| 2026-10-18 | [阶段 5：原生 ABI 版本握手见证](../superpowers/reports/2026-10-18-stage5-native-abi-check.md) | historical | record |
-| 2026-10-18 | [阶段 5：`PT_LOAD` 写段/BSS 私有装载与 W^X](../superpowers/reports/2026-10-18-stage5-ptload-wx.md) | historical | record |
-| 2026-10-18 | [阶段 5：服务后 Task 16 的 QEMU 见证](../superpowers/reports/2026-10-18-stage5-task16-qemu.md) | historical | record |
-| 2026-10-17 | [SPEC-133 / EXO-3J：原始 trace 进入 QEMU 验收](../superpowers/reports/2026-10-17-exo3j-raw-trace-validation-report.md) | historical | record |
-| 2026-10-17 | [SPEC-135 / EXO-3K：共享页原始 trace 字节流](../superpowers/reports/2026-10-17-exo3k-shared-trace-bytes-report.md) | historical | record |
-| 2026-10-17 | [SPEC-136 / EXO-3L：共享 trace 成为唯一记录通道](../superpowers/reports/2026-10-17-exo3l-shared-trace-only-report.md) | historical | record |
-| 2026-10-17 | [SPEC-138 / EXO-3M：内核服务 witness 组装退役](../superpowers/reports/2026-10-17-exo3m-kernel-service-witness-retirement-report.md) | historical | record |
-| 2026-10-17 | [Prima OS 内核原语对照评估](../superpowers/reports/2026-10-17-kernel-primitives-comparative-review.md) | historical | record |
-| 2026-10-17 | [SPEC-134：S0-X2 逐操作覆盖报告（DOC-007 增量复核）](../superpowers/reports/2026-10-17-s0x2-coverage-increment-doc007.md) | historical | record |
-| 2026-10-17 | [阶段 0–4 缺口复核包](../superpowers/reports/2026-10-17-stage0-4-gap-audit.md) | historical | record |
-| 2026-10-17 | [SPEC-145：阶段 0 冻结基线复核与签署](../superpowers/reports/2026-10-17-stage0-frozen-re-review-spec145.md) | historical | record |
-| 2026-10-17 | [SPEC-139：组织级阶段 0 审查发现项整改（9 项）](../superpowers/reports/2026-10-17-stage0-organizational-review-remediation.md) | historical | record |
-| 2026-10-17 | [SPEC-144：SPEC-143 复核残修（3 项）](../superpowers/reports/2026-10-17-stage0-re-review-spec144.md) | historical | record |
-| 2026-10-17 | [SPEC-140：阶段 0 对抗式复核发现项整改（12 项）](../superpowers/reports/2026-10-17-stage0-review-remediation-spec140.md) | historical | record |
-| 2026-10-17 | [SPEC-141：阶段 0 第二轮组织级复核发现项整改（11 项）](../superpowers/reports/2026-10-17-stage0-review-remediation-spec141.md) | historical | record |
-| 2026-10-17 | [SPEC-143：阶段 0 第三方组织级复核发现项整改（29 项）](../superpowers/reports/2026-10-17-stage0-review-remediation-spec143.md) | historical | record |
-| 2026-10-17 | [SPEC-137：阶段 0 范畴外复核发现项整改](../superpowers/reports/2026-10-17-stage0-third-party-review-remediation.md) | historical | record |
-| 2026-10-17 | [阶段 0 第三方组织级复核结论（未通过）](../superpowers/reports/2026-10-17-stage0-thirdparty-organizational-review-verdict.md) | historical | record |
-| 2026-10-17 | [SPEC-146：阶段 1 退出条件复核与签署](../superpowers/reports/2026-10-17-stage1-exit-review-spec146.md) | historical | record |
-| 2026-10-17 | [SPEC-150：阶段 1 补充复核与整改](../superpowers/reports/2026-10-17-stage1-review-remediation-spec150.md) | historical | record |
-| 2026-10-17 | [SPEC-147：阶段 2 退出条件复核与签署](../superpowers/reports/2026-10-17-stage2-exit-review-spec147.md) | historical | record |
-| 2026-10-17 | [SPEC-148：阶段 3 退出条件复核与签署](../superpowers/reports/2026-10-17-stage3-exit-review-spec148.md) | historical | record |
-| 2026-10-17 | [SPEC-149：阶段 4 退出条件复核与签署](../superpowers/reports/2026-10-17-stage4-exit-review-spec149.md) | historical | record |
-| 2026-10-17 | [SPEC-131：init 自检读取动态 Capability 句柄](../superpowers/reports/2026-10-17-stage4-init-dynamic-handles-report.md) | historical | record |
-| 2026-10-17 | [SPEC-132：从 manifest 顺序确定 init 服务索引](../superpowers/reports/2026-10-17-stage4-manifest-index-report.md) | historical | record |
-| 2026-10-16 | [SPEC-120 / EXO-2C：init 机器码迁移到 ramdisk 的 ring3 opaque ELF](../superpowers/reports/2026-10-16-exo2c-init-loader-report.md) | historical | record |
-| 2026-10-16 | [SPEC-121 / EXO-2D：通用 entry ABI + 用户态 manifest](../superpowers/reports/2026-10-16-exo2d-manifest-boot-abi-report.md) | historical | record |
-| 2026-10-16 | [SPEC-122 / EXO-3C：协议 tag 不再进入内核 witness](../superpowers/reports/2026-10-16-exo3c-protocol-tag-decoupling-report.md) | historical | record |
-| 2026-10-16 | [SPEC-123 / EXO-3D：通用 trace 通道 + `runtime_hello_ready` 迁移](../superpowers/reports/2026-10-16-exo3d-generic-trace-runtime-hello-report.md) | historical | record |
-| 2026-10-16 | [SPEC-124 / EXO-3E：`service_reply_ready` 迁移到通用 trace](../superpowers/reports/2026-10-16-exo3e-service-reply-trace-report.md) | historical | record |
-| 2026-10-16 | [SPEC-125 / EXO-3F：`service_negotiated_ready` 迁移到通用 trace](../superpowers/reports/2026-10-16-exo3f-service-negotiated-trace-report.md) | historical | record |
-| 2026-10-16 | [SPEC-126 / EXO-3G：`service_selected_ready` 迁移到通用 trace](../superpowers/reports/2026-10-16-exo3g-service-selected-trace-report.md) | historical | record |
-| 2026-10-16 | [SPEC-127 / EXO-3H：`servicemgr_ready` 迁移到通用 trace](../superpowers/reports/2026-10-16-exo3h-servicemgr-trace-report.md) | historical | record |
-| 2026-10-16 | [SPEC-128 / EXO-3I：原始 trace 调试通道](../superpowers/reports/2026-10-16-exo3i-raw-trace-debug-channel-report.md) | historical | record |
-| 2026-10-16 | [SPEC-130：阶段 4 原生应用、最小权限与故障隔离收口](../superpowers/reports/2026-10-16-stage4-closure-report.md) | historical | record |
-| 2026-10-16 | [SPEC-129：原生应用的消息控制与共享 Segment 数据路径](../superpowers/reports/2026-10-16-stage4-native-shared-segment-app-report.md) | historical | record |
-| 2026-10-15 | [SPEC-115 / EXO-1：通用 boot image（ramdisk）装载](../superpowers/reports/2026-10-15-exo1-boot-image-report.md) | historical | record |
-| 2026-10-15 | [SPEC-116 / EXO-2A：无服务名的映像目录](../superpowers/reports/2026-10-15-exo2a-name-free-service-directory-report.md) | historical | record |
-| 2026-10-15 | [SPEC-117 / EXO-2B + EXO-4A：共享映像格式与设备可见撤销](../superpowers/reports/2026-10-15-exo2b-exo4a-report.md) | historical | record |
-| 2026-10-15 | [SPEC-118 / EXO-3A：内核不再解释服务名](../superpowers/reports/2026-10-15-exo3a-kernel-name-decoupling-report.md) | historical | record |
-| 2026-10-15 | [SPEC-119 / EXO-3B：witness 期望值移出内核](../superpowers/reports/2026-10-15-exo3b-witness-expectations-report.md) | historical | record |
-| 2026-10-15 | [DOC-008 / EXO-5：机制基线再评估（审查记录）](../superpowers/reports/2026-10-15-exo5-mechanism-baseline-review.md) | historical | record |
-| 2026-10-15 | [SPEC-113：设备 `IOPortRange` 对象与受控 I/O 端口路径（S4-D4 内核侧）](../superpowers/reports/2026-10-15-stage4-device-ioport-capability-report.md) | historical | record |
-| 2026-10-15 | [SPEC-112：日志/存储服务持内核 MemorySegment 落数据（S4-D3 收口）](../superpowers/reports/2026-10-15-stage4-service-storage-segment-report.md) | historical | record |
-| 2026-10-15 | [SPEC-114：第一个 ring3 用户态驱动（`prima-driver`，S4-D4 第二步）](../superpowers/reports/2026-10-15-stage4-user-driver-ioport-report.md) | historical | record |
-| 2026-10-14 | [COSIR/POSIR 双人格扩展候选采纳审核](../superpowers/reports/2026-10-14-cosir-dual-personality-adoption-review.md) | historical | record |
-| 2026-10-14 | [COSIR/POSIR 双人格底座差距分析](../superpowers/reports/2026-10-14-cosir-dual-personality-gap-analysis.md) | historical | record |
-| 2026-10-14 | [双人格 Holder 模型 H0 评审报告](../superpowers/reports/2026-10-14-dual-personality-holder-model-h0-review.md) | historical | record |
-| 2026-10-14 | [SPEC-107 报告：销毁路径 vspace 栈快照治本（滚动拆除取代栈上 VA 快照）](../superpowers/reports/2026-10-14-stage4-destroy-stack-snapshot-report.md) | historical | record |
-| 2026-10-14 | [SPEC-111：Namespace 服务代理内核解析（S4-D3 收口）](../superpowers/reports/2026-10-14-stage4-namespace-service-proxy-report.md) | historical | record |
-| 2026-10-14 | [SPEC-104（前置片）报告：对端 task id 的入口 ABI](../superpowers/reports/2026-10-14-stage4-peer-id-entry-report.md) | historical | record |
-| 2026-10-14 | [SPEC-103 报告：ring3 服务管理器任务的引入（迁移第一片）](../superpowers/reports/2026-10-14-stage4-ring3-servicemgr-task-report.md) | historical | record |
-| 2026-10-14 | [SPEC-109：单一服务映像段（代码段移交下沉到 ring3 服务管理器）](../superpowers/reports/2026-10-14-stage4-service-image-segment-report.md) | historical | record |
-| 2026-10-14 | [SPEC-105 报告：ring3 服务管理器**表驱动创建端点**](../superpowers/reports/2026-10-14-stage4-servicemgr-endpoint-creation-report.md) | historical | record |
-| 2026-10-14 | [SPEC-104（主体）报告：注册表/按名解析/路由转发迁入 ring3 servicemgr](../superpowers/reports/2026-10-14-stage4-servicemgr-migration-body-report.md) | historical | record |
-| 2026-10-14 | [SPEC-108 报告：服务**栈段创建**下沉到 ring3 服务管理器](../superpowers/reports/2026-10-14-stage4-stack-segment-creation-sink-report.md) | historical | record |
-| 2026-10-14 | [SPEC-110：有状态服务请求协议（三服务语义下沉）](../superpowers/reports/2026-10-14-stage4-stateful-service-protocol-report.md) | historical | record |
-| 2026-10-14 | [SPEC-106 报告：S4-D3 三个基础服务（日志 / Namespace / 基础存储）接入 ring3 服务表](../superpowers/reports/2026-10-14-stage4-three-base-services-report.md) | historical | record |
-| 2026-10-13 | [cosir 侧补能力派生树 `parent` 并建模 CDT（关 ISSUE-FORMAL-001）](../superpowers/reports/2026-10-13-cosir-cdt-parent-report.md) | historical | record |
-| 2026-10-13 | [异常源销毁 `exc_source_destroy`（§12.6 补齐）](../superpowers/reports/2026-10-13-exc-source-destroy-report.md) | historical | record |
-| 2026-10-13 | [IPC 携带 Capability 的位置变化审计（ISSUE-EXC-012）](../superpowers/reports/2026-10-13-ipc-capability-move-audit-report.md) | historical | record |
-| 2026-10-13 | [形式化推进（参考 seL4）：Lean 证成能力派生树的森林性（无环）](../superpowers/reports/2026-10-13-lean-cdt-forest-report.md) | historical | record |
-| 2026-10-13 | [形式化推进（参考 seL4）：Lean 模型的能力派生树（CDT）不变量与保持性证明](../superpowers/reports/2026-10-13-lean-cdt-invariant-report.md) | historical | record |
-| 2026-10-13 | [阶段 0 / 内核 Audit 修复：bootstrap init Task 的创建事件（ISSUE-EXC-010）](../superpowers/reports/2026-10-13-stage0-bootstrap-taskcreated-report.md) | historical | record |
-| 2026-10-13 | [SPEC-101 报告：字符串服务名与端点名的运行期指派（闭合 SPEC-095 §5.1）](../superpowers/reports/2026-10-13-stage4-string-service-names-report.md) | historical | record |
-| 2026-10-13 | [Task Capability 审计与派生链（ISSUE-EXC-011）+ 审计存储扩容](../superpowers/reports/2026-10-13-task-create-capability-audit-report.md) | historical | record |
-| 2026-10-12 | [阶段 0（语义基线）代码评审报告](../superpowers/reports/2026-10-12-stage0-code-review.md) | historical | record |
-| 2026-10-12 | [SPEC-094 报告：`ALPHA` 端点独立栈段（闭合 SPEC-093 §5.1）](../superpowers/reports/2026-10-12-stage4-alpha-independent-stack-report.md) | historical | record |
-| 2026-10-12 | [Capability 槽位区间分离（`ISSUE-CAP-002`）](../superpowers/reports/2026-10-12-stage4-cap-slot-separation-report.md) | historical | record |
-| 2026-10-12 | [SPEC-095 报告：运行期服务注册表（闭合 SPEC-093 §5.2）](../superpowers/reports/2026-10-12-stage4-runtime-service-registry-report.md) | historical | record |
-| 2026-10-11 | [SPEC-093 报告：独立第二服务端点（独立二进制映像 + 独立物理栈段）](../superpowers/reports/2026-10-11-stage4-independent-service-images-report.md) | historical | record |
-| 2026-10-11 | [SPEC-089 报告：畸形句柄越界（阶段 4 缺陷修复，`ISSUE-CAP-001`）](../superpowers/reports/2026-10-11-stage4-malformed-handle-bounds-report.md) | historical | record |
-| 2026-10-11 | [SPEC-092 报告：独立第二服务端点（init 按名路由到不同任务）](../superpowers/reports/2026-10-11-stage4-multi-endpoint-service-report.md) | historical | record |
-| 2026-10-11 | [SPEC-090 报告：服务管理器（init 按名解析并路由，阶段 4 S4-D2 前置）](../superpowers/reports/2026-10-11-stage4-service-manager-report.md) | historical | record |
-| 2026-10-11 | [SPEC-091 报告：逻辑 vspace 存储移出 `BootstrapState`（arena 化）](../superpowers/reports/2026-10-11-stage4-vspace-arena-report.md) | historical | record |
-| 2026-10-10 | [SPEC-083 实现恢复报告：`audit(cap)` 在 master 上落地（§13.2）](../superpowers/reports/2026-10-10-stage3-audit-trace-restore-report.md) | historical | record |
-| 2026-10-10 | [SPEC-087 报告：init ↔ 存活 ring3 客户端双向握手](../superpowers/reports/2026-10-10-stage4-init-client-handshake-report.md) | historical | record |
-| 2026-10-10 | [SPEC-086 报告：阶段 4 期内的 mm/vspace 正确性与性能修复批次](../superpowers/reports/2026-10-10-stage4-mm-vspace-fixes-report.md) | historical | record |
-| 2026-10-10 | [SPEC-085 报告：独立 ring3 原生客户端与 IPC Hello 握手](../superpowers/reports/2026-10-10-stage4-ring3-runtime-hello-report.md) | historical | record |
-| 2026-10-10 | [SPEC-088 报告：服务端解析与协商（阶段 4 S4-D2 前置）](../superpowers/reports/2026-10-10-stage4-service-negotiation-report.md) | historical | record |
-
-### 证据与复核 2026-09
-
-[返回分类导航](#分类导航)
-
-| 日期 | 文档 | 生命周期 | 检索分类 |
-|---|---|---|---|
-| 2026-09-25 | [切片 AI 报告：收口与 TCB 量化（SPEC-080）](../superpowers/reports/2026-09-25-framekernel-closure-report.md) | historical | record |
-| 2026-09-25 | [切片 AH 报告：trap/syscall 入口回调反转 + IDT/GDT 下沉（SPEC-079）](../superpowers/reports/2026-09-25-framekernel-entry-inversion-report.md) | historical | record |
-| 2026-09-25 | [切片 AG 报告：内核全局状态 safe 化（SPEC-078）](../superpowers/reports/2026-09-25-framekernel-global-state-report.md) | historical | record |
-| 2026-09-25 | [切片 AF 报告：物理内存与页表 POD 收敛（SPEC-077）](../superpowers/reports/2026-09-25-framekernel-mm-pod-report.md) | historical | record |
-| 2026-09-25 | [切片 AE 报告：framekernel 分层与 unsafe 收敛（SPEC-076）](../superpowers/reports/2026-09-25-framekernel-skeleton-report.md) | historical | record |
-| 2026-09-25 | [切片 AL 报告：阶段 3 第三片 —— `audit(cap)` 审计查询（§13.2）](../superpowers/reports/2026-09-25-stage3-audit-trace-report.md) | historical | record |
-| 2026-09-25 | [切片 AJ 报告：阶段 3 第一片 —— Namespace 路径操作（§11 全量）](../superpowers/reports/2026-09-25-stage3-namespace-report.md) | historical | record |
-| 2026-09-25 | [切片 AK 报告：阶段 3 第二片 —— Timer（§10 全量）](../superpowers/reports/2026-09-25-stage3-timer-report.md) | historical | record |
-| 2026-09-25 | [SPEC-084 报告：阶段 4 原生运行时 API 初始实现](../superpowers/reports/2026-09-25-stage4-runtime-api-prototype-report.md) | historical | record |
-| 2026-09-24 | [切片 AD 报告：审计存储重构（SPEC-075）](../superpowers/reports/2026-09-24-stage2-audit-storage-refactor-report.md) | historical | record |
-| 2026-09-24 | [切片 AB 报告：§12.10 `exc_resume` 用户化（`KernelActor` 代调）](../superpowers/reports/2026-09-24-stage2-exc-resume-report.md) | historical | record |
-| 2026-09-24 | [切片 Y 报告：`TaskStatus::Faulted` 状态机与 §12.5 迁移入口（ISSUE-TASK-001）](../superpowers/reports/2026-09-24-stage2-faulted-state-machine-report.md) | historical | record |
-| 2026-09-24 | [切片 AA 报告：§8.2 内核回收路径（`KernelActor`，无 `task_cap`）](../superpowers/reports/2026-09-24-stage2-kernel-reclaim-report.md) | historical | record |
-| 2026-09-24 | [切片 AC 报告：内核回收判据收紧（SPEC-074）](../superpowers/reports/2026-09-24-stage2-reclaim-predicate-tightening-report.md) | historical | record |
-| 2026-09-24 | [切片 Z 报告：调度路径的 `TaskStateChanged` 与审计容量（ISSUE-TASK-003）](../superpowers/reports/2026-09-24-stage2-scheduler-state-audit-report.md) | historical | record |
-| 2026-09-24 | [切片 X 报告：自建内核 CR3 与镜像逐页映射（ISSUE-AUTH-001）](../superpowers/reports/2026-09-24-stage2-self-built-cr3-report.md) | historical | record |
-| 2026-09-23 | [切片 W 报告：image Segment 的真实逐帧向量（ISSUE-FRAME-001）](../superpowers/reports/2026-09-23-stage2-image-frame-vector-report.md) | historical | record |
-| 2026-09-17 | [切片 U 报告：平台段 Capability 按属主移交（ISSUE-AUTH-002 剩余项）](../superpowers/reports/2026-09-17-stage2-platform-cap-handover-report.md) | historical | record |
-| 2026-09-17 | [切片 T 报告：Task create/yield/destroy 用户原语与单核调度](../superpowers/reports/2026-09-17-stage2-task-lifecycle-report.md) | historical | record |
-| 2026-09-17 | [切片 V 报告：Task 自毁与延迟帧归还（ISSUE-TASK-002）](../superpowers/reports/2026-09-17-stage2-task-self-destroy-report.md) | historical | record |
-| 2026-09-16 | [切片 P 报告：阶段 1 退出条件——帧唯一归属与初始 Authority 物化](../superpowers/reports/2026-09-16-stage1-closure-report.md) | historical | record |
-| 2026-09-16 | [切片 R 报告：bring-up 13 区域迁移为真实 Segment 对象](../superpowers/reports/2026-09-16-stage2-bringup-segment-migration-report.md) | historical | record |
-| 2026-09-16 | [切片 S 报告：IPC 用户化与两 ring3 任务共享 Segment](../superpowers/reports/2026-09-16-stage2-ipc-user-surface-report.md) | historical | record |
-| 2026-09-16 | [切片 Q 报告：阶段 2 启动——句柄编码、Capability 生命周期、Segment 原语](../superpowers/reports/2026-09-16-stage2-opening-report.md) | historical | record |
-| 2026-09-15 | [切片 P 报告：Linux trace 与有界差分（`cow-write-fault`）](../superpowers/reports/2026-09-15-linux-trace-compat-report.md) | historical | record |
-| 2026-09-13 | [S0-X1 修复独立复核报告：SPEC-056 九项生命周期修复的对抗式再验证](../superpowers/reports/2026-09-13-s0x1-fix-reverification.md) | historical | record |
-| 2026-09-13 | [S0-X1 独立规格审查报告：对象生命周期](../superpowers/reports/2026-09-13-s0x1-independent-lifecycle-review.md) | historical | record |
-| 2026-09-13 | [S0-X2 逐操作覆盖报告（修订后复核）](../superpowers/reports/2026-09-13-s0x2-operation-coverage.md) | historical | record |
-| 2026-09-13 | [SPEC-058 统一修订记录：对象生命周期 19 项 Open ISSUE](../superpowers/reports/2026-09-13-spec058-lifecycle-unification.md) | historical | record |
-
-### 证据与复核 2026-08
-
-[返回分类导航](#分类导航)
-
-| 日期 | 文档 | 生命周期 | 检索分类 |
-|---|---|---|---|
-| 2026-08-17 | [Capability 派生 / 位置 / 溯源建模缺口备忘](../superpowers/reports/2026-08-17-capability-derivation-model-gap.md) | historical | record |
-| 2026-08-16 | [Prima OS × Framekernel 差距分析报告](../superpowers/reports/2026-08-16-framekernel-gap-analysis.md) | historical | record |
-| 2026-08-13 | [Task 6 Historical Artifact Consistency Report](../superpowers/reports/2026-08-13-task-6-historical-artifact-consistency.md) | historical | record |
-
 ## 兼容性
 
 [返回分类导航](#分类导航)
@@ -894,3 +590,282 @@
 - `docs/superpowers/plans/2026-12-06-redoxfs-block-persistence.md`：真实盘五步执行顺序与后端主计划重复。将基线、接线顺序和验收边界并入主计划，原契约和实跑报告独立保留。
 - `docs/superpowers/plans/2026-08-17-physmem-discovery.md`：S1-D3 的切片顺序、验收目标和作者自审已并入原设计的历史附录。没有单独运行记录。
 - `docs/superpowers/plans/2026-08-17-page-gdt-idt-trap.md`：S1-D4 的切片顺序、验收目标和作者自审已并入原设计的历史附录。没有单独运行记录。
+- `Prima OS.md`：权威文档统一迁入 docs/authority/ 并去除文件名空格；内容与替代入口见 docs/authority/prima-os.md。
+- `COSIR 原语规范.md`：权威文档统一迁入 docs/authority/ 并去除文件名空格；内容与替代入口见 docs/authority/cosir-primitives.md。
+- `Prima OS 实现阶段.md`：权威文档统一迁入 docs/authority/ 并去除文件名空格；内容与替代入口见 docs/authority/implementation-stages.md。
+- `docs/superpowers/reports/2026-08-13-task-6-historical-artifact-consistency.md`：2026-12 之前的历史报告归档至 archive/reports/2026-08-13-task-6-historical-artifact-consistency.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-08-16-framekernel-gap-analysis.md`：2026-12 之前的历史报告归档至 archive/reports/2026-08-16-framekernel-gap-analysis.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-08-17-capability-derivation-model-gap.md`：2026-12 之前的历史报告归档至 archive/reports/2026-08-17-capability-derivation-model-gap.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-09-13-s0x1-fix-reverification.md`：2026-12 之前的历史报告归档至 archive/reports/2026-09-13-s0x1-fix-reverification.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-09-13-s0x1-independent-lifecycle-review.md`：2026-12 之前的历史报告归档至 archive/reports/2026-09-13-s0x1-independent-lifecycle-review.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-09-13-s0x2-operation-coverage.md`：2026-12 之前的历史报告归档至 archive/reports/2026-09-13-s0x2-operation-coverage.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-09-13-spec058-lifecycle-unification.md`：2026-12 之前的历史报告归档至 archive/reports/2026-09-13-spec058-lifecycle-unification.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-09-15-linux-trace-compat-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-09-15-linux-trace-compat-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-09-16-stage1-closure-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-09-16-stage1-closure-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-09-16-stage2-bringup-segment-migration-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-09-16-stage2-bringup-segment-migration-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-09-16-stage2-ipc-user-surface-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-09-16-stage2-ipc-user-surface-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-09-16-stage2-opening-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-09-16-stage2-opening-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-09-17-stage2-platform-cap-handover-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-09-17-stage2-platform-cap-handover-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-09-17-stage2-task-lifecycle-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-09-17-stage2-task-lifecycle-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-09-17-stage2-task-self-destroy-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-09-17-stage2-task-self-destroy-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-09-23-stage2-image-frame-vector-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-09-23-stage2-image-frame-vector-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-09-24-stage2-audit-storage-refactor-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-09-24-stage2-audit-storage-refactor-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-09-24-stage2-exc-resume-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-09-24-stage2-exc-resume-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-09-24-stage2-faulted-state-machine-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-09-24-stage2-faulted-state-machine-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-09-24-stage2-kernel-reclaim-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-09-24-stage2-kernel-reclaim-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-09-24-stage2-reclaim-predicate-tightening-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-09-24-stage2-reclaim-predicate-tightening-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-09-24-stage2-scheduler-state-audit-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-09-24-stage2-scheduler-state-audit-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-09-24-stage2-self-built-cr3-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-09-24-stage2-self-built-cr3-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-09-25-framekernel-closure-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-09-25-framekernel-closure-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-09-25-framekernel-entry-inversion-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-09-25-framekernel-entry-inversion-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-09-25-framekernel-global-state-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-09-25-framekernel-global-state-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-09-25-framekernel-mm-pod-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-09-25-framekernel-mm-pod-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-09-25-framekernel-skeleton-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-09-25-framekernel-skeleton-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-09-25-stage3-audit-trace-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-09-25-stage3-audit-trace-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-09-25-stage3-namespace-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-09-25-stage3-namespace-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-09-25-stage3-timer-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-09-25-stage3-timer-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-09-25-stage4-runtime-api-prototype-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-09-25-stage4-runtime-api-prototype-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-10-stage3-audit-trace-restore-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-10-stage3-audit-trace-restore-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-10-stage4-init-client-handshake-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-10-stage4-init-client-handshake-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-10-stage4-mm-vspace-fixes-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-10-stage4-mm-vspace-fixes-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-10-stage4-ring3-runtime-hello-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-10-stage4-ring3-runtime-hello-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-10-stage4-service-negotiation-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-10-stage4-service-negotiation-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-11-stage4-independent-service-images-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-11-stage4-independent-service-images-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-11-stage4-malformed-handle-bounds-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-11-stage4-malformed-handle-bounds-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-11-stage4-multi-endpoint-service-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-11-stage4-multi-endpoint-service-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-11-stage4-service-manager-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-11-stage4-service-manager-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-11-stage4-vspace-arena-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-11-stage4-vspace-arena-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-12-stage0-code-review.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-12-stage0-code-review.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-12-stage4-alpha-independent-stack-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-12-stage4-alpha-independent-stack-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-12-stage4-cap-slot-separation-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-12-stage4-cap-slot-separation-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-12-stage4-runtime-service-registry-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-12-stage4-runtime-service-registry-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-13-cosir-cdt-parent-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-13-cosir-cdt-parent-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-13-exc-source-destroy-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-13-exc-source-destroy-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-13-ipc-capability-move-audit-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-13-ipc-capability-move-audit-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-13-lean-cdt-forest-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-13-lean-cdt-forest-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-13-lean-cdt-invariant-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-13-lean-cdt-invariant-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-13-stage0-bootstrap-taskcreated-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-13-stage0-bootstrap-taskcreated-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-13-stage4-string-service-names-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-13-stage4-string-service-names-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-13-task-create-capability-audit-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-13-task-create-capability-audit-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-14-cosir-dual-personality-adoption-review.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-14-cosir-dual-personality-adoption-review.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-14-cosir-dual-personality-gap-analysis.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-14-cosir-dual-personality-gap-analysis.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-14-dual-personality-holder-model-h0-review.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-14-dual-personality-holder-model-h0-review.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-14-stage4-destroy-stack-snapshot-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-14-stage4-destroy-stack-snapshot-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-14-stage4-namespace-service-proxy-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-14-stage4-namespace-service-proxy-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-14-stage4-peer-id-entry-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-14-stage4-peer-id-entry-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-14-stage4-ring3-servicemgr-task-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-14-stage4-ring3-servicemgr-task-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-14-stage4-service-image-segment-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-14-stage4-service-image-segment-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-14-stage4-servicemgr-endpoint-creation-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-14-stage4-servicemgr-endpoint-creation-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-14-stage4-servicemgr-migration-body-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-14-stage4-servicemgr-migration-body-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-14-stage4-stack-segment-creation-sink-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-14-stage4-stack-segment-creation-sink-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-14-stage4-stateful-service-protocol-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-14-stage4-stateful-service-protocol-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-14-stage4-three-base-services-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-14-stage4-three-base-services-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-15-exo1-boot-image-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-15-exo1-boot-image-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-15-exo2a-name-free-service-directory-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-15-exo2a-name-free-service-directory-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-15-exo2b-exo4a-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-15-exo2b-exo4a-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-15-exo3a-kernel-name-decoupling-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-15-exo3a-kernel-name-decoupling-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-15-exo3b-witness-expectations-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-15-exo3b-witness-expectations-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-15-exo5-mechanism-baseline-review.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-15-exo5-mechanism-baseline-review.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-15-stage4-device-ioport-capability-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-15-stage4-device-ioport-capability-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-15-stage4-service-storage-segment-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-15-stage4-service-storage-segment-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-15-stage4-user-driver-ioport-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-15-stage4-user-driver-ioport-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-16-exo2c-init-loader-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-16-exo2c-init-loader-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-16-exo2d-manifest-boot-abi-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-16-exo2d-manifest-boot-abi-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-16-exo3c-protocol-tag-decoupling-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-16-exo3c-protocol-tag-decoupling-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-16-exo3d-generic-trace-runtime-hello-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-16-exo3d-generic-trace-runtime-hello-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-16-exo3e-service-reply-trace-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-16-exo3e-service-reply-trace-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-16-exo3f-service-negotiated-trace-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-16-exo3f-service-negotiated-trace-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-16-exo3g-service-selected-trace-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-16-exo3g-service-selected-trace-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-16-exo3h-servicemgr-trace-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-16-exo3h-servicemgr-trace-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-16-exo3i-raw-trace-debug-channel-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-16-exo3i-raw-trace-debug-channel-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-16-stage4-closure-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-16-stage4-closure-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-16-stage4-native-shared-segment-app-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-16-stage4-native-shared-segment-app-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-17-exo3j-raw-trace-validation-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-17-exo3j-raw-trace-validation-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-17-exo3k-shared-trace-bytes-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-17-exo3k-shared-trace-bytes-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-17-exo3l-shared-trace-only-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-17-exo3l-shared-trace-only-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-17-exo3m-kernel-service-witness-retirement-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-17-exo3m-kernel-service-witness-retirement-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-17-kernel-primitives-comparative-review.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-17-kernel-primitives-comparative-review.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-17-s0x2-coverage-increment-doc007.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-17-s0x2-coverage-increment-doc007.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-17-stage0-4-gap-audit.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-17-stage0-4-gap-audit.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-17-stage0-frozen-re-review-spec145.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-17-stage0-frozen-re-review-spec145.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-17-stage0-organizational-review-remediation.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-17-stage0-organizational-review-remediation.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-17-stage0-re-review-spec144.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-17-stage0-re-review-spec144.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-17-stage0-review-remediation-spec140.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-17-stage0-review-remediation-spec140.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-17-stage0-review-remediation-spec141.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-17-stage0-review-remediation-spec141.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-17-stage0-review-remediation-spec143.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-17-stage0-review-remediation-spec143.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-17-stage0-third-party-review-remediation.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-17-stage0-third-party-review-remediation.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-17-stage0-thirdparty-organizational-review-verdict.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-17-stage0-thirdparty-organizational-review-verdict.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-17-stage1-exit-review-spec146.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-17-stage1-exit-review-spec146.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-17-stage1-review-remediation-spec150.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-17-stage1-review-remediation-spec150.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-17-stage2-exit-review-spec147.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-17-stage2-exit-review-spec147.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-17-stage3-exit-review-spec148.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-17-stage3-exit-review-spec148.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-17-stage4-exit-review-spec149.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-17-stage4-exit-review-spec149.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-17-stage4-init-dynamic-handles-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-17-stage4-init-dynamic-handles-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-17-stage4-manifest-index-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-17-stage4-manifest-index-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-18-stage1-4-implementation-review.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-18-stage1-4-implementation-review.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-18-stage1-open-issues-spec151.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-18-stage1-open-issues-spec151.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-18-stage2-ipc-review-remediation.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-18-stage2-ipc-review-remediation.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-18-stage3-review-remediation.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-18-stage3-review-remediation.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-18-stage5-c-elf-qemu.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-18-stage5-c-elf-qemu.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-18-stage5-c-start-stack.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-18-stage5-c-start-stack.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-18-stage5-c-tty-write.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-18-stage5-c-tty-write.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-18-stage5-capacity-watermarks.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-18-stage5-capacity-watermarks.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-18-stage5-entry-analysis.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-18-stage5-entry-analysis.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-18-stage5-kickoff.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-18-stage5-kickoff.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-18-stage5-main-return-status.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-18-stage5-main-return-status.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-18-stage5-musl-m0-inventory.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-18-stage5-musl-m0-inventory.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-18-stage5-musl-m2-boundary.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-18-stage5-musl-m2-boundary.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-18-stage5-musl-m3-base.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-18-stage5-musl-m3-base.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-18-stage5-musl-m4-file.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-18-stage5-musl-m4-file.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-18-stage5-native-abi-check.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-18-stage5-native-abi-check.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-18-stage5-ptload-wx.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-18-stage5-ptload-wx.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-18-stage5-task16-qemu.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-18-stage5-task16-qemu.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-19-stage5-m5-sbase-echo.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-19-stage5-m5-sbase-echo.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-19-stage5-m6-time.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-19-stage5-m6-time.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-19-stage5-m7-fd-table.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-19-stage5-m7-fd-table.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-20-stage5-m8-user-vfs.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-20-stage5-m8-user-vfs.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-21-stage5-m10-anon-memory.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-21-stage5-m10-anon-memory.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-21-stage5-m9-metadata-cwd.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-21-stage5-m9-metadata-cwd.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-22-stage5-m11-file-mutation.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-22-stage5-m11-file-mutation.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-22-stage5-m12-c-startup.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-22-stage5-m12-c-startup.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-22-stage5-m13a-vfs-links.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-22-stage5-m13a-vfs-links.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-22-stage5-m13b-permissions-stdio.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-22-stage5-m13b-permissions-stdio.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-23-documentation-restructure-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-23-documentation-restructure-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-23-stage5-m14-tty-input.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m14-tty-input.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-23-stage5-m15a-waitobject.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m15a-waitobject.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-23-stage5-m15a2-waitobject-blocking.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m15a2-waitobject-blocking.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-23-stage5-m15b1-process-metadata.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m15b1-process-metadata.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-23-stage5-m15b2a-thread-create.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m15b2a-thread-create.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-23-stage5-m15b2b-thread-slots.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m15b2b-thread-slots.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-23-stage5-m16a-futex.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m16a-futex.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-23-stage5-m16b1-clone-basis.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m16b1-clone-basis.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-23-stage5-m16b2-musl-clone.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m16b2-musl-clone.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-23-stage5-m16b3-pthread-join.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m16b3-pthread-join.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-23-stage5-m17b1-wait4-model.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m17b1-wait4-model.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-23-stage5-m17b2-cow-fork.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m17b2-cow-fork.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-23-stage5-m17b2-cow-primitives.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m17b2-cow-primitives.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-23-stage5-m17b3-zombie-wait.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m17b3-zombie-wait.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-23-stage5-m17b4-fork-wait.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m17b4-fork-wait.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-23-stage5-m17c1-elf-plan.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m17c1-elf-plan.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-23-stage5-m17c3-exec.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m17c3-exec.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-23-stage5-m17c4-execve-vfs.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m17c4-execve-vfs.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-23-stage5-m18a-signal-kill.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m18a-signal-kill.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-23-stage5-m18b-sigaction.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m18b-sigaction.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-23-stage5-m19-loopback-udp.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m19-loopback-udp.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-23-stage5-m20-compat-final.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m20-compat-final.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-23-stage5-m21-exit-review.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-m21-exit-review.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-23-stage5-thread-capacity-investigation.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-23-stage5-thread-capacity-investigation.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-23-vfs-libos-foundation-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-23-vfs-libos-foundation-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-24-asterinas-once-publication-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-24-asterinas-once-publication-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-24-asterinas-pod-buffer-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-24-asterinas-pod-buffer-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-24-asterinas-reuse-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-24-asterinas-reuse-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-24-documentation-lifecycle-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-24-documentation-lifecycle-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-24-fork-continuation-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-24-fork-continuation-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-24-kernel-handle-model-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-24-kernel-handle-model-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-24-musl-port-boundary-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-24-musl-port-boundary-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-24-native-runtime-service-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-24-native-runtime-service-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-25-stage0-5-gap-followup.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-25-stage0-5-gap-followup.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-25-stage5-gap-closure-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-25-stage5-gap-closure-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-27-implementation-quality-review.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-27-implementation-quality-review.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-27-posix-std-backend-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-27-posix-std-backend-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-27-posix-std-file-io-report.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-27-posix-std-file-io-report.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-27-stage5-exit-signoff.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-27-stage5-exit-signoff.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-28-stage6-loader-slice.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-28-stage6-loader-slice.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-29-stage6-m1-blocker-closure.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-29-stage6-m1-blocker-closure.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-29-stage6-m1-decision-review.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-29-stage6-m1-decision-review.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-29-stage6-start.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-29-stage6-start.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-30-stage6-audit-fail-stop.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-30-stage6-audit-fail-stop.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-30-stage6-audit-stop-qemu.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-30-stage6-audit-stop-qemu.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-30-stage6-freeze-ledgers.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-30-stage6-freeze-ledgers.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-30-stage6-private-completion-waits.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-30-stage6-private-completion-waits.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-30-stage6-user-copy-transactions.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-30-stage6-user-copy-transactions.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-31-documentation-log-inline.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-31-documentation-log-inline.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-31-kernel-handle-table-proof.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-31-kernel-handle-table-proof.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-31-rust-handle-source-refinement.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-31-rust-handle-source-refinement.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-31-stage1-5-regression-remediation.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-31-stage1-5-regression-remediation.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-31-stage6-exec-frame-capacity.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-31-stage6-exec-frame-capacity.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-31-stage6-gate-admission.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-31-stage6-gate-admission.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-31-stage6-gate-authority-loss.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-31-stage6-gate-authority-loss.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-31-stage6-gate-control-rejections.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-31-stage6-gate-control-rejections.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-31-stage6-gate-dispatch.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-31-stage6-gate-dispatch.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-31-stage6-gate-lifecycle.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-31-stage6-gate-lifecycle.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-31-stage6-main-merge.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-31-stage6-main-merge.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-10-31-stage6-streamed-elf-input.md`：2026-12 之前的历史报告归档至 archive/reports/2026-10-31-stage6-streamed-elf-input.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-01-stage6-context-signals-threads.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-01-stage6-context-signals-threads.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-01-stage6-gate-copy-lifecycle.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-01-stage6-gate-copy-lifecycle.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-01-stage6-loader-geometry.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-01-stage6-loader-geometry.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-01-stage6-managed-linux-loader.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-01-stage6-managed-linux-loader.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-01-stage6-measurement-and-boot-span.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-01-stage6-measurement-and-boot-span.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-01-stage6-w7-timing-diagnosis.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-01-stage6-w7-timing-diagnosis.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-02-stage6-process-and-differential.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-02-stage6-process-and-differential.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-06-gate-request-audit-history.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-06-gate-request-audit-history.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-06-stage0-6-review-remediation.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-06-stage0-6-review-remediation.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-06-stage6-implementation-review.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-06-stage6-implementation-review.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-06-stage6-review-remediation.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-06-stage6-review-remediation.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-06-stage7-ci-evidence.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-06-stage7-ci-evidence.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-06-stage7-start.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-06-stage7-start.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-07-stage7-ci-green-gate-baseline.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-07-stage7-ci-green-gate-baseline.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-07-stage7-ci-remediation.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-07-stage7-ci-remediation.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-07-stage7-cow-benchmark.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-07-stage7-cow-benchmark.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-07-stage7-gate-user-benchmark.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-07-stage7-gate-user-benchmark.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-07-stage7-ipc-audit-order.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-07-stage7-ipc-audit-order.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-07-stage7-ipc-benchmark.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-07-stage7-ipc-benchmark.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-07-stage7-native-syscall-benchmark.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-07-stage7-native-syscall-benchmark.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-08-stage7-cargo-materials.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-08-stage7-cargo-materials.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-08-stage7-evidence-package.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-08-stage7-evidence-package.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-08-stage7-libos-benchmark.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-08-stage7-libos-benchmark.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-10-libos-data-path.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-10-libos-data-path.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-16-stage7-proxy-session.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-16-stage7-proxy-session.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-17-p2b-fork-exit.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-17-p2b-fork-exit.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-17-p2b-linux-frontend.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-17-p2b-linux-frontend.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-17-p2b-store-batch-ops.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-17-p2b-store-batch-ops.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-18-p2b-closeout.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-18-p2b-closeout.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-18-p2b-proxy-matrix.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-18-p2b-proxy-matrix.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-18-p2b-proxy-wiring.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-18-p2b-proxy-wiring.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-18-p3-async-state-machine.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-18-p3-async-state-machine.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-18-p3-store-v2.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-18-p3-store-v2.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-19-p3-frontend-v2.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-19-p3-frontend-v2.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-24-p3-adapter-lock-split.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-24-p3-adapter-lock-split.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-24-p3-frontend-v2-data-plane.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-24-p3-frontend-v2-data-plane.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-25-lean-audit-query.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-25-lean-audit-query.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-25-lean-audit.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-25-lean-audit.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-25-lean-container.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-25-lean-container.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-25-lean-cow-refine.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-25-lean-cow-refine.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-25-lean-drop.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-25-lean-drop.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-25-lean-memseg-refine.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-25-lean-memseg-refine.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-25-lean-move.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-25-lean-move.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-25-lean-revoke.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-25-lean-revoke.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-25-lean-subscription.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-25-lean-subscription.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-25-lean-tlb-refine.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-25-lean-tlb-refine.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-25-p3-adapter-control-lock.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-25-p3-adapter-control-lock.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-25-p3-async-matrix.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-25-p3-async-matrix.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-25-p3-closeout.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-25-p3-closeout.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-26-p4-baseline.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-26-p4-baseline.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-26-p4-closeout.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-26-p4-closeout.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-26-p4-segmentation-probe.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-26-p4-segmentation-probe.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-26-p4-segmentation.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-26-p4-segmentation.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-26-windows-m1-pe-model.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-26-windows-m1-pe-model.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-26-windows-m2-preflight.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-26-windows-m2-preflight.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-26-windows-m2-ring3.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-26-windows-m2-ring3.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-27-architecture-isa-re-review.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-27-architecture-isa-re-review.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-27-documentation-consolidation.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-27-documentation-consolidation.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-27-lean-audit-object-identity.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-27-lean-audit-object-identity.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-27-lean-revoke-composition.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-27-lean-revoke-composition.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-27-p5-0-state-partition.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-27-p5-0-state-partition.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-27-p5-1-acpi-madt-host.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-27-p5-1-acpi-madt-host.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-27-p5-2-ap-bringup.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-27-p5-2-ap-bringup.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-27-p5-3a-percpu-gdt-tss.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-27-p5-3a-percpu-gdt-tss.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-27-p5-3b1-entry-percpu.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-27-p5-3b1-entry-percpu.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-27-p5-gs1-syscall-swapgs.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-27-p5-gs1-syscall-swapgs.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-27-p5-gs2-trap-swapgs-nmi.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-27-p5-gs2-trap-swapgs-nmi.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-27-p5-gs3-percpu-gs-area.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-27-p5-gs3-percpu-gs-area.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-27-proposal-cleanup.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-27-proposal-cleanup.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-27-windows-m2-real-dll.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-27-windows-m2-real-dll.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-27-windows-m3-loader-runtime.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-27-windows-m3-loader-runtime.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-27-windows-plan-audit.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-27-windows-plan-audit.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-28-p5-3b2-user-fastpath-percpu.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-28-p5-3b2-user-fastpath-percpu.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-28-p5-3b3-queue-placement.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-28-p5-3b3-queue-placement.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-28-p5-3b4-launch-exec-lost-wakeup.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-28-p5-3b4-launch-exec-lost-wakeup.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-28-p5-3b5-gate-placement-reverse-wakeup.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-28-p5-3b5-gate-placement-reverse-wakeup.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-28-p5-3b6-program-fork-exec-post-wakeup.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-28-p5-3b6-program-fork-exec-post-wakeup.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/reports/2026-11-28-p5-4-1-directed-ipi.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-28-p5-4-1-directed-ipi.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。

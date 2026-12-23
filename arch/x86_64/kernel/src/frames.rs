@@ -19,7 +19,7 @@
 //! 逐帧归属查询与不交性判定都覆盖它，不再有「区间判断」这条旁路。
 
 use crate::mem::{FrameInventory, FreeFrameAllocator};
-use prima_ostd::sync::StaticCell;
+use prima_x86_64_ostd::sync::StaticCell;
 
 /// 平台 bring-up 的活动 Segment ID（S1-X3 的归属标签；切片 R 起这些标签**就是** Segment 槽位 id：
 /// `frame_label` 的独立命名空间已取消，归属标签与 `bootstrap::SegmentObject::id` 恒等）。

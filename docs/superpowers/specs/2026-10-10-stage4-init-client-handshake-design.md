@@ -41,7 +41,7 @@ init 收到、把共享 Segment 映射进自己的根、应答客户端 → 客�
 
 ## 4. 本切片定位并修复的两个真实缺陷
 
-### 4.1 `syscall` 快路径的阻塞/让出上下文（`prima-ostd/src/entry.rs`）
+### 4.1 `syscall` 快路径的阻塞/让出上下文（`prima-x86_64-ostd/src/entry.rs`）
 
 `syscall` 指令**不换栈、不压帧**，故快路径入口原先把 15 个 GPR 压栈后即把 `rbp` 当保存块，
 但**既不写 `CONTEXT_BASE`，也没有模拟中断路径的 5-qword 硬件帧**。后果：

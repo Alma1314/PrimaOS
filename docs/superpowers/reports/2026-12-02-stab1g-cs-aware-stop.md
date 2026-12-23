@@ -32,7 +32,7 @@ STAB-1 的第七片：建立“停止并确认组内远程 CPU 不再执行用�
 
 | 路径 | 内容 |
 |---|---|
-| `prima-ostd/src/entry.rs` | 外部 IRQ handler 签名改为 `(line, interrupted_cs)`；入口从硬件帧偏移 128 读 CS |
+| `prima-x86_64-ostd/src/entry.rs` | 外部 IRQ handler 签名改为 `(line, interrupted_cs)`；入口从硬件帧偏移 128 读 CS |
 | `kernel/src/stop.rs` | 停核 ticket、CPL3 判定、停放入口（新增） |
 | `kernel/src/irq.rs` | 停核向量与 shootdown 排空路由 |
 | `kernel/src/smp.rs` | `stop_cpu`；`inherit_lapic_window` 把 LAPIC 窗口 PML4 项复制进自建内核根 |
@@ -79,4 +79,4 @@ CPL3 后若以未路由/未 EOI 的方式交付，ISR 优先级会阻塞更低�
 不勾选 7-B 或任何阶段退出条件；不改变 profile、默认事件与默认 `-smp 1`。
 后继：把停核重排进进程组退出（预检后释放 `bootstrap` 锁）、覆盖目标处于内核
 的停点或拒绝语义、并发销毁与全量回归。当前结论以
-[阶段跟踪](../../../Prima%20OS%20实现阶段.md)为准。
+[阶段跟踪](../../authority/implementation-stages.md)为准。

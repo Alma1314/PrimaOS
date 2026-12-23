@@ -48,7 +48,7 @@ Store 崩溃自毁时其异步通道根 Segment 的根 Capability 随任务销�
 
 | 命令 | 结果 |
 |---|---|
-| `cargo test -q -p kernel` | PASS：638 passed / 1 ignored（含 `orphan_segment_slot_requires_no_capability_mapping_or_exec_mark`、`orphan_segment_reclamation_destroys_unreferenced_user_segment`） |
+| `cargo test -q -p prima-x86_64-kernel` | PASS：638 passed / 1 ignored（含 `orphan_segment_slot_requires_no_capability_mapping_or_exec_mark`、`orphan_segment_reclamation_destroys_unreferenced_user_segment`） |
 | `cargo test -q --workspace` | PASS |
 | `cargo run -q -p xtask --features store-restart -- test-crash-points` | PASS：`DG5CRASHPOINTS cases=6 runs=2` |
 | `cargo run -q -p xtask --features store-restart -- test-restart` | PASS：`DG5RESTART cases=14 runs=2` |

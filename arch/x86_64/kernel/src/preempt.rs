@@ -18,8 +18,8 @@ use crate::bootstrap::INIT_TASK_ID;
 use crate::mem::phys_to_virt;
 use crate::sched;
 use crate::syscall::TASK2_ID;
-use prima_ostd::entry::SaveBlock;
-use prima_ostd::sync::StaticCell;
+use prima_x86_64_ostd::entry::SaveBlock;
+use prima_x86_64_ostd::sync::StaticCell;
 
 /// 8259 主片命令/数据口。
 const PIC1_CMD: u16 = 0x20;
@@ -80,7 +80,7 @@ pub fn set_finish_handler(handler: fn() -> !) {
 
 /// 发 EOI 给主片（IRQ0 只需主片）。
 fn eoi() {
-    prima_ostd::arch::outb(PIC1_CMD, 0x20);
+    prima_x86_64_ostd::arch::outb(PIC1_CMD, 0x20);
 }
 
 /// Calibrate the single-CPU timestamp counter over two PIT periods. Deadlines
@@ -91,11 +91,11 @@ pub fn start_time_counter() -> bool {
         if slot.is_some() {
             return true;
         }
-        prima_ostd::arch::outb(PIT_CMD, 0x34);
-        prima_ostd::arch::outb(PIT_CH0, (PIT_DIVISOR & 0xff) as u8);
-        prima_ostd::arch::outb(PIT_CH0, (PIT_DIVISOR >> 8) as u8);
+        prima_x86_64_ostd::arch::outb(PIT_CMD, 0x34);
+        prima_x86_64_ostd::arch::outb(PIT_CH0, (PIT_DIVISOR & 0xff) as u8);
+        prima_x86_64_ostd::arch::outb(PIT_CH0, (PIT_DIVISOR >> 8) as u8);
         let mut last = read_pit_count().min(PIT_DIVISOR);
-        let base = prima_ostd::arch::timestamp_counter();
+        let base = prima_x86_64_ostd::arch::timestamp_counter();
         let mut clocks = 0u64;
         for _ in 0..2_000_000 {
             let now = read_pit_count().min(PIT_DIVISOR);
@@ -105,7 +105,7 @@ pub fn start_time_counter() -> bool {
                 break;
             }
         }
-        let end = prima_ostd::arch::timestamp_counter();
+        let end = prima_x86_64_ostd::arch::timestamp_counter();
         if clocks < u64::from(PIT_DIVISOR) * 2 || end <= base {
             return false;
         }
@@ -124,7 +124,7 @@ pub fn start_time_counter() -> bool {
         true
     });
     if ready {
-        prima_ostd::entry::set_timer_handler(preempt_tick);
+        prima_x86_64_ostd::entry::set_timer_handler(preempt_tick);
         crate::irq::set_mask(0, false);
     }
     ready
@@ -132,9 +132,9 @@ pub fn start_time_counter() -> bool {
 
 /// 锁存并读取通道 0 的当前倒计数（先低字节后高字节）。
 fn read_pit_count() -> u16 {
-    prima_ostd::arch::outb(PIT_CMD, 0x00);
-    let low = prima_ostd::arch::inb(PIT_CH0) as u16;
-    let high = prima_ostd::arch::inb(PIT_CH0) as u16;
+    prima_x86_64_ostd::arch::outb(PIT_CMD, 0x00);
+    let low = prima_x86_64_ostd::arch::inb(PIT_CH0) as u16;
+    let high = prima_x86_64_ostd::arch::inb(PIT_CH0) as u16;
     (high << 8) | low
 }
 
@@ -143,7 +143,7 @@ fn read_pit_count() -> u16 {
 pub fn time_ticks() -> u64 {
     TIME_COUNTER.with_mut(|slot| match slot {
         Some(counter) => {
-            let cycles = prima_ostd::arch::timestamp_counter().saturating_sub(counter.base);
+            let cycles = prima_x86_64_ostd::arch::timestamp_counter().saturating_sub(counter.base);
             counter.last_tick = counter.last_tick.max(cycles / counter.cycles_per_tick);
             counter.last_tick
         }
@@ -165,29 +165,29 @@ const fn counter_delta(last: u16, now: u16) -> u16 {
 /// 在 IF=0 的内核态调用：PIC/PIT 就绪后由 `iretq` 恢复到 IF=1 的用户帧，时钟才开始到达。
 pub fn init_timer() {
     // ICW1：初始化 + 需要 ICW4。
-    prima_ostd::arch::outb(PIC1_CMD, 0x11);
-    prima_ostd::arch::outb(PIC2_CMD, 0x11);
+    prima_x86_64_ostd::arch::outb(PIC1_CMD, 0x11);
+    prima_x86_64_ostd::arch::outb(PIC2_CMD, 0x11);
     // ICW2：主片偏移 0x20、从片偏移 0x28。
-    prima_ostd::arch::outb(PIC1_DATA, TIMER_VECTOR);
-    prima_ostd::arch::outb(PIC2_DATA, 0x28);
+    prima_x86_64_ostd::arch::outb(PIC1_DATA, TIMER_VECTOR);
+    prima_x86_64_ostd::arch::outb(PIC2_DATA, 0x28);
     // ICW3：主片 IRQ2 接从片；从片接在 IRQ2。
-    prima_ostd::arch::outb(PIC1_DATA, 0x04);
-    prima_ostd::arch::outb(PIC2_DATA, 0x02);
+    prima_x86_64_ostd::arch::outb(PIC1_DATA, 0x04);
+    prima_x86_64_ostd::arch::outb(PIC2_DATA, 0x02);
     // ICW4：8086 模式。
-    prima_ostd::arch::outb(PIC1_DATA, 0x01);
-    prima_ostd::arch::outb(PIC2_DATA, 0x01);
+    prima_x86_64_ostd::arch::outb(PIC1_DATA, 0x01);
+    prima_x86_64_ostd::arch::outb(PIC2_DATA, 0x01);
     // OCW1：主片只放行 IRQ0（0xFE），从片全屏蔽。
-    prima_ostd::arch::outb(PIC1_DATA, 0xFE);
-    prima_ostd::arch::outb(PIC2_DATA, 0xFF);
+    prima_x86_64_ostd::arch::outb(PIC1_DATA, 0xFE);
+    prima_x86_64_ostd::arch::outb(PIC2_DATA, 0xFF);
     // 8254 通道 0：模式 3（方波）、先低后高写分频。
-    prima_ostd::arch::outb(PIT_CMD, 0x36);
-    prima_ostd::arch::outb(PIT_CH0, (PIT_DIVISOR & 0xff) as u8);
-    prima_ostd::arch::outb(PIT_CH0, (PIT_DIVISOR >> 8) as u8);
+    prima_x86_64_ostd::arch::outb(PIT_CMD, 0x36);
+    prima_x86_64_ostd::arch::outb(PIT_CH0, (PIT_DIVISOR & 0xff) as u8);
+    prima_x86_64_ostd::arch::outb(PIT_CH0, (PIT_DIVISOR >> 8) as u8);
 }
 
 /// 两次 PIT tick 之间的纳秒差；未校准或首次 tick 返回 0（只建立基线）。
 fn quota_tick_ns() -> u64 {
-    let now = prima_ostd::arch::timestamp_counter();
+    let now = prima_x86_64_ostd::arch::timestamp_counter();
     let last = LAST_QUOTA_TSC.swap(now, Ordering::Relaxed);
     if last == 0 {
         return 0;
@@ -266,7 +266,7 @@ fn finish() -> ! {
         handler();
     }
     loop {
-        prima_ostd::arch::hlt();
+        prima_x86_64_ostd::arch::hlt();
     }
 }
 
@@ -323,7 +323,7 @@ impl PreemptWitness {
 
 /// 读取一个 qword（经直映射）。
 fn read_phys_qword(phys: u64, offset: u64) -> u64 {
-    prima_ostd::mm::read_u64(phys_to_virt(phys, offset))
+    prima_x86_64_ostd::mm::read_u64(phys_to_virt(phys, offset))
 }
 
 /// 某任务根的 PML4 虚拟地址（直映射），用于 `cpu::translate`。
@@ -411,8 +411,8 @@ pub fn witness() -> PreemptWitness {
 ///
 /// `init_timer` 自己用 OCW1 只放行 IRQ0（`0xFE`），故时钟抢占阶段不受影响。
 pub fn mask_all_irqs() {
-    prima_ostd::arch::outb(PIC1_DATA, 0xff);
-    prima_ostd::arch::outb(PIC2_DATA, 0xff);
+    prima_x86_64_ostd::arch::outb(PIC1_DATA, 0xff);
+    prima_x86_64_ostd::arch::outb(PIC2_DATA, 0xff);
 }
 
 /// 进入时钟抢占阶段：装入两任务空转帧、启动 PIT/PIC，然后恢复 task 1（不返回）。
@@ -420,7 +420,7 @@ pub fn mask_all_irqs() {
 /// 由 `user_trap_exit` 在所有既有 witness 之后调用；此时 task 1 为 Running、task 2 为 Ready。
 pub fn run() -> ! {
     // 先把 tick 回调注册进框架裸入口，再放行 IRQ0（此前 PIC 全屏蔽，不会有时钟到达）。
-    prima_ostd::entry::set_timer_handler(preempt_tick);
+    prima_x86_64_ostd::entry::set_timer_handler(preempt_tick);
     let (f1, f2) = crate::user::spin_frames();
     sched::set_frame(INIT_TASK_ID, f1);
     sched::set_frame(TASK2_ID, f2);

@@ -1,7 +1,7 @@
 #![cfg_attr(not(test), no_std)]
 #![deny(unsafe_op_in_unsafe_fn)]
 // framekernel 边界（SPEC-076/079）：本 crate 为上层机制，**零 unsafe**（含测试代码），全部
-// 硬件触面收敛进唯一信任面 `prima-ostd`。本 crate 内不存在任何 `#[allow(unsafe_code)]`。
+// 硬件触面收敛进唯一信任面 `prima-x86_64-ostd`。本 crate 内不存在任何 `#[allow(unsafe_code)]`。
 #![deny(unsafe_code)]
 
 pub mod acpi;

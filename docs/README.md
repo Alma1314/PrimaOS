@@ -9,7 +9,7 @@ updated: 2026-12-23
 
 # PrimaOS 文档中心
 
-PrimaOS 以对象能力机制承载原生运行时和可替换的 OS personality。查当前进度、退出条件与阻塞，请直接打开[阶段跟踪表](../Prima%20OS%20实现阶段.md)。
+PrimaOS 以对象能力机制承载原生运行时和可替换的 OS personality。查当前进度、退出条件与阻塞，请直接打开[阶段跟踪表](authority/implementation-stages.md)。
 
 [首次阅读](#首次阅读) · [子系统主题](architecture/topics/README.md) · [权威来源](#权威来源按问题分工) · [全量目录](architecture/catalog.md) · [离线检索](#离线检索)
 
@@ -32,8 +32,8 @@ PrimaOS 以对象能力机制承载原生运行时和可替换的 OS personality
 | 关注范围 | 阅读顺序 |
 |---|---|
 | 阶段 0–4 | [抽象语义](architecture/topics/semantics.md) → [启动](architecture/topics/boot.md) → [能力与 IPC](architecture/topics/capability-ipc.md) → [命名、时间与审计](architecture/topics/namespace-time-audit.md) → [原生运行时](architecture/topics/runtime.md) |
-| 阶段 5–6 | [POSIX 签署范围](superpowers/reports/2026-10-27-stage5-exit-signoff.md) → [Linux 签署范围](superpowers/reports/2026-12-18-stage6-exit-signoff.md) → [逐项兼容台账](superpowers/compat/README.md) |
-| 阶段 7 | [九轨范围裁决](superpowers/specs/2026-10-31-stage7-scope-decisions.md) → [执行依赖](superpowers/plans/2026-11-06-stage7-execution.md) → [阶段跟踪](../Prima%20OS%20实现阶段.md) |
+| 阶段 5–6 | [POSIX 签署范围](../archive/reports/2026-10-27-stage5-exit-signoff.md) → [Linux 签署范围](superpowers/reports/2026-12-18-stage6-exit-signoff.md) → [逐项兼容台账](superpowers/compat/README.md) |
+| 阶段 7 | [九轨范围裁决](superpowers/specs/2026-10-31-stage7-scope-decisions.md) → [执行依赖](superpowers/plans/2026-11-06-stage7-execution.md) → [阶段跟踪](authority/implementation-stages.md) |
 | 后续提案 | [7.1 联合回归](superpowers/plans/2026-12-21-stage7-1-consolidation.md) → [阶段 8–10 与独立研究方向](superpowers/plans/2026-12-21-post-stage7-roadmap.md) |
 
 ## 首次阅读
@@ -42,22 +42,22 @@ PrimaOS 以对象能力机制承载原生运行时和可替换的 OS personality
 
 | 工作 | 最小充分上下文 |
 |---|---|
-| 内核机制 | 主题原语、对应 W 不变量、kernel/prima-ostd 边界、后继整改 |
+| 内核机制 | 主题原语、对应 W 不变量、kernel/prima-x86_64-ostd 边界、后继整改 |
 | 原生运行时/服务 | runtime 主题、ABI/协议定义、阶段 4 收口与复核 |
 | C/musl 或其它 personality | libos/compatibility 主题、profile、兼容台账、探针与补丁 |
 | 模型/证明 | semantics 主题、Lean 映照契约、明确的证明边界 |
 | 项目评审 | 阶段退出条件、签署报告、后续整改、活跃问题 |
 | 文档维护 | 治理规范、维护手册、[设计](architecture/templates/spec.md)/[计划](architecture/templates/plan.md)/[报告](architecture/templates/report.md)/[决策](architecture/templates/decision.md)模板 |
 
-修改前用主题包定位契约、实现、报告及前序失败；交付顺序和验证命令见[维护手册](architecture/documentation-maintenance.md)与[开发手册](architecture/development.md)。原入门页和两层目录介绍已合入本页，删除理由与恢复身份见[2026-11-27 合并记录](superpowers/reports/2026-11-27-documentation-consolidation.md)；近期索引去重与跨层主题补齐见[2026-12-04 整理记录](superpowers/reports/2026-12-04-documentation-routing-cleanup.md)。
+修改前用主题包定位契约、实现、报告及前序失败；交付顺序和验证命令见[维护手册](architecture/documentation-maintenance.md)与[开发手册](architecture/development.md)。原入门页和两层目录介绍已合入本页，删除理由与恢复身份见[2026-11-27 合并记录](../archive/reports/2026-11-27-documentation-consolidation.md)；近期索引去重与跨层主题补齐见[2026-12-04 整理记录](superpowers/reports/2026-12-04-documentation-routing-cleanup.md)。
 
 ## 权威来源按问题分工
 
 | 问题 | 权威来源 | 使用限制 |
 |---|---|---|
-| 研究目标、层次、阶段定义 | [Prima OS 白皮书](../Prima%20OS.md) | 研究目标不能直接当作已实现能力 |
-| 抽象状态、原语、不变量、失败语义 | [COSIR 原语规范](../COSIR%20原语规范.md) | POSIR 抽象契约不等同于机器 ABI |
-| 当前阶段、退出勾选、活跃阻塞 | [Prima OS 实现阶段](../Prima%20OS%20实现阶段.md) | 报告通过不能自动替代阶段签署 |
+| 研究目标、层次、阶段定义 | [Prima OS 白皮书](authority/prima-os.md) | 研究目标不能直接当作已实现能力 |
+| 抽象状态、原语、不变量、失败语义 | [COSIR 原语规范](authority/cosir-primitives.md) | POSIR 抽象契约不等同于机器 ABI |
+| 当前阶段、退出勾选、活跃阻塞 | [Prima OS 实现阶段](authority/implementation-stages.md) | 报告通过不能自动替代阶段签署 |
 | 某切片的设计约束 | [specs 索引](superpowers/specs/README.md) | 先确认该文档是提案、冻结契约还是已被局部修订 |
 | 当时的执行步骤 | [plans 索引](superpowers/plans/README.md) | 计划中的“尚未实现”描述属于当时基线 |
 | 实际运行、修复、失败和复核 | [reports 索引](superpowers/reports/README.md) | 按范围与后续整改链解释 |

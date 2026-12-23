@@ -4,10 +4,10 @@
 //! L1[2] 起为用户映射（内核固定只映射用户区间 `[0x8000_0000, 0xC000_0000)`）。
 //! 内核在身份映射下直接读写页表帧；映射变更后单核全量 TLB 失效。
 
-use prima_a64_abi::{ACCESS_R, ACCESS_W, ACCESS_X, USER_BASE, USER_END};
-use prima_ostd_aarch64::boot;
-use prima_ostd_aarch64::mm;
-use prima_ostd_aarch64::sync::StaticCell;
+use prima_aarch64_abi::{ACCESS_R, ACCESS_W, ACCESS_X, USER_BASE, USER_END};
+use prima_aarch64_ostd::boot;
+use prima_aarch64_ostd::mm;
+use prima_aarch64_ostd::sync::StaticCell;
 
 use crate::frames;
 

@@ -48,7 +48,7 @@ STAB-1 的第九片：冻结“终止中任务不再进入用户态”的语义�
 | 命令 | 本次结果 | 范围 |
 |---|---|---|
 | `cargo test --workspace` | PASS（一次早轮出现 1 个未复现失败，见限制 5） | host |
-| `cargo test -p kernel --lib --features sched-percpu-probe terminating_mask` | PASS：1 | host（仅该用例） |
+| `cargo test -p prima-x86_64-kernel --lib --features sched-percpu-probe terminating_mask` | PASS：1 | host（仅该用例） |
 | `cargo xtask lint` | PASS：fmt、clippy `-D warnings`、裸机、零 `unsafe`、S6-X3 | host + 构建 |
 | `cargo run -q -p xtask --features sched-percpu-probe -- test-sched` | PASS：`-smp 2/4` 各两轮 | QEMU BIOS，MTTCG |
 | `cargo run -q -p xtask --features shootdown-probe -- test-shootdown` | PASS：停核/门控计数不变 | QEMU BIOS，MTTCG |
@@ -68,7 +68,7 @@ STAB-1 的第九片：冻结“终止中任务不再进入用户态”的语义�
    另行清位。
 5. **一次未复现的 host 失败**：整仓测试首轮 `gs_bases_are_per_task_and_cleared_with_task`
    失败；单测通过，随后三次完整 kernel 测试全绿，原因未定位，保留记录。
-6. **host 特性测试**：`cargo test -p kernel --lib --features sched-percpu-probe`
+6. **host 特性测试**：`cargo test -p prima-x86_64-kernel --lib --features sched-percpu-probe`
    全量在宿主触发 `fault_frame` 的 `rdmsr` SIGSEGV，属既有 host 限制；本片只用
    单用例验证终止位，不宣称该组合的 host 全量通过。
 7. **未跑完整 72 轮**。
@@ -77,4 +77,4 @@ STAB-1 的第九片：冻结“终止中任务不再进入用户态”的语义�
 
 不勾选 7-B 或任何阶段退出条件；不改变 profile、默认事件与默认 `-smp 1`。
 后继：构造 Gate/管理放置下跨 CPU 成员的退出用例；把屏障超时与服务管理器重试
-语义对齐；完整回归。当前结论以[阶段跟踪](../../../Prima%20OS%20实现阶段.md)为准。
+语义对齐；完整回归。当前结论以[阶段跟踪](../../authority/implementation-stages.md)为准。

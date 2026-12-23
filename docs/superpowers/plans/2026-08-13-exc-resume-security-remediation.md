@@ -1,6 +1,6 @@
 # exc_resume Security Remediation Implementation Plan
 
-[设计与验收约束](../specs/2026-08-12-refinement-audit-remediation-design.md) · [原文恢复](../reports/2026-12-21-documentation-body-review.md) · [阶段跟踪](../../../Prima%20OS%20实现阶段.md)
+[设计与验收约束](../specs/2026-08-12-refinement-audit-remediation-design.md) · [原文恢复](../reports/2026-12-21-documentation-body-review.md) · [阶段跟踪](../../authority/implementation-stages.md)
 
 ## 已知问题与纠偏计划
 

@@ -17,7 +17,7 @@ use crate::frames;
 use crate::mem::{FRAME_SIZE, phys_to_virt};
 use crate::vspace::{self, VspaceError};
 use core::sync::atomic::{AtomicU64, Ordering};
-use prima_ostd::sync::StaticCell;
+use prima_x86_64_ostd::sync::StaticCell;
 
 /// COW 见证使用的虚拟地址：i4 槽 16。
 ///
@@ -159,11 +159,11 @@ pub fn register_user_region(va: u64, shared: u64) {
 }
 
 fn read_qword(va: u64) -> u64 {
-    prima_ostd::mm::read_u64(va)
+    prima_x86_64_ostd::mm::read_u64(va)
 }
 
 fn write_qword(va: u64, value: u64) {
-    prima_ostd::mm::write_u64(va, value);
+    prima_x86_64_ostd::mm::write_u64(va, value);
 }
 
 /// 准备 COW 见证：分配共享帧、写入可识别模式、建立只读映射，并登记 COW 区域。
@@ -203,7 +203,7 @@ pub fn prepare(root_phys: u64, offset: u64) -> Result<(), VspaceError> {
             let _ = crate::frames::release_table_frame(frame);
         },
     )?;
-    prima_ostd::arch::invlpg(COW_VA);
+    prima_x86_64_ostd::arch::invlpg(COW_VA);
 
     COW_CTX.with_mut(|slot| {
         *slot = Some(CowContext {
@@ -241,7 +241,7 @@ fn cow_region(root_phys: u64, offset: u64, va: u64, shared: u64, user: bool) -> 
 
     // 换映射为可写并刷新，使重试的原故障指令成功。
     vspace::set_leaf(root_phys, va, map, private, true, user).ok()?;
-    prima_ostd::arch::invlpg(va);
+    prima_x86_64_ostd::arch::invlpg(va);
     // STAB-1b：共享该叶的其它 CPU 可能仍持有只读翻译。
     crate::tlb::shootdown_range(root_phys, va, 1);
     Some(private)
@@ -287,7 +287,7 @@ pub extern "C" fn dispatch(frame: &SretFrame) -> u64 {
                     crate::frames::allocate_for_segment(segment).ok()
                 });
                 if resolved.is_ok() {
-                    prima_ostd::arch::invlpg(va);
+                    prima_x86_64_ostd::arch::invlpg(va);
                     crate::tlb::shootdown_range(user_root, va, 1);
                     return Some(frame.rip);
                 }

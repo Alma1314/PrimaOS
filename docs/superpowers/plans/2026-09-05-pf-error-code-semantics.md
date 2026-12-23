@@ -1,6 +1,6 @@
 # PF error-code capture + write-protect semantics (slice C continuation) Implementation Plan
 
-[原设计](../specs/2026-09-05-pf-error-code-semantics-design.md) · [历史全文与恢复版本](../reports/2026-12-21-documentation-body-review.md) · [阶段跟踪](../../../Prima%20OS%20实现阶段.md)
+[原设计](../specs/2026-09-05-pf-error-code-semantics-design.md) · [历史全文与恢复版本](../reports/2026-12-21-documentation-body-review.md) · [阶段跟踪](../../authority/implementation-stages.md)
 
 ## 历史实施顺序与边界
 

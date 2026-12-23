@@ -72,11 +72,11 @@ host测试必须覆盖：失败后停止与旧制品排除、成功的新制品�
 宿主超时清理和同工作区组竞争。以相同入口实际运行host、lint、docs及聚焦smoke，
 并检查一次缺失形式化工具的确定失败。完整BIOS/Linux/Gate/formal只在实际执行后登记PASS。
 本片的工作流接线与本地验证不构成7-0退出，远端九组及基准门槛仍须独立完成。
-实际通过、失败/中断及环境偏差见[实现报告](../reports/2026-11-06-stage7-ci-evidence.md)。
+实际通过、失败/中断及环境偏差见[实现报告](../../../archive/reports/2026-11-06-stage7-ci-evidence.md)。
 首次远端九组结果、嵌套bootloader准备修复及本地复核见
-[2026-11-07整改报告](../reports/2026-11-07-stage7-ci-remediation.md)。
+[2026-11-07整改报告](../../../archive/reports/2026-11-07-stage7-ci-remediation.md)。
 1921757干净远端九组通过，以及原始串口/探针子目录身份后继的本地证据见
-[九组CI与Gate基线](../reports/2026-11-07-stage7-ci-green-gate-baseline.md)。
+[九组CI与Gate基线](../../../archive/reports/2026-11-07-stage7-ci-green-gate-baseline.md)。
 
 ## 2026-11-26 优化：分层安装与可验证缓存
 

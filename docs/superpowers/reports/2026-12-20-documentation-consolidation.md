@@ -11,7 +11,7 @@ updated: 2026-12-20
 
 ## 基线与取舍
 
-基线 `f37a13d88ef0e0810c8986ef4042989263985481`，初始工作树干净。按[治理契约](../specs/2026-10-23-documentation-system-design.md)与[维护手册](../../architecture/documentation-maintenance.md)检查全文、`inspect`、裸路径、索引和主题路由。延续[前次合并](2026-11-27-documentation-consolidation.md)与[导航整理](2026-12-04-documentation-routing-cleanup.md)。本次仅维护文档，不新增 OS 运行证据，不改变阶段勾选、ABI、profile 或证明范围。
+基线 `f37a13d88ef0e0810c8986ef4042989263985481`，初始工作树干净。按[治理契约](../specs/2026-10-23-documentation-system-design.md)与[维护手册](../../architecture/documentation-maintenance.md)检查全文、`inspect`、裸路径、索引和主题路由。延续[前次合并](../../../archive/reports/2026-11-27-documentation-consolidation.md)与[导航整理](2026-12-04-documentation-routing-cleanup.md)。本次仅维护文档，不新增 OS 运行证据，不改变阶段勾选、ABI、profile 或证明范围。
 
 ## 退役路径与承接范围
 

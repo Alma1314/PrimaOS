@@ -12,7 +12,7 @@ updated: 2026-11-08
 ## 范围与实现前复核
 
 承接[源码/验收证据包](2026-11-08-stage7-evidence-package.md)、
-[首片实跑及许可缺口](../reports/2026-11-08-stage7-evidence-package.md)、
+[首片实跑及许可缺口](../../../archive/reports/2026-11-08-stage7-evidence-package.md)、
 [执行计划S7-0.3](../plans/2026-11-06-stage7-execution.md)与[许可登记](../../architecture/licensing.md)。
 已检查Cargo.lock、pinned Cargo metadata输出、注册表原始归档、bootloader构建脚本及独立Rust探针。
 本片只增加宿主材料收集/复核工具，不改变依赖、OS机制、ABI、探针或QEMU门限。

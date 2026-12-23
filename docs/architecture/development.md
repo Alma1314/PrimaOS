@@ -45,7 +45,7 @@ AArch64 需要 `rustup target add aarch64-unknown-none-softfloat`。运行需要
 | `cargo run -p xtask --features disk-test -- test-storage` | 两轮真实盘跨启动、提交窗口、坏盘/只读拒绝 | 独立设备矩阵，不计作默认 72 轮；见 [FS-R3 契约](../superpowers/specs/2026-12-06-redoxfs-block-persistence.md) |
 | `cargo xtask test-musl --host-only` | C 适配层、取消点汇编、构建护栏与 Linux F1 参考 | 不运行 QEMU、不重建 sysroot，适合快速迭代 |
 | `cargo xtask test-musl` | 上述检查 + F1/W4 各双轮 BIOS | 共享原有 30 秒门限、trace、容量和清理断言 |
-| `PRIMA_WINPE_PROBE=1 cargo run -p xtask --features windows-pe-probe -- test-winpe` | PE ring3 原型的两次 QEMU 见证 | 真实 DLL 导出与转发链见 [WIN-M3 部分报告](../superpowers/reports/2026-11-27-windows-m3-loader-runtime.md)；不代表完整 Win32/CRT 或 Windows 参考差分 |
+| `PRIMA_WINPE_PROBE=1 cargo run -p xtask --features windows-pe-probe -- test-winpe` | PE ring3 原型的两次 QEMU 见证 | 真实 DLL 导出与转发链见 [WIN-M3 部分报告](../../archive/reports/2026-11-27-windows-m3-loader-runtime.md)；不代表完整 Win32/CRT 或 Windows 参考差分 |
 | `PRIMA_LINUX_ELF=<pinned ELF> cargo run -p xtask --features linux-probe -- test-linux` | 用冻结输入运行 Linux 前端与代理场景；同族 `test-linux-proxy`、`--features libos-bench -- test-libos-bench` | 需要预置输入；缺输入时保持未验证，不用 host 测试替代 |
 | `sh libos/linux/musl/build.sh --check` | 锁定输入与归档审查；缓存缺失/过期/不完整时失败 | 不构建、不下载；不是运行时兼容证据 |
 | `cargo xtask test-vfs [V1|V2|V3|V4]` | V1/V2/V3/V4 的 Linux 参考与 BIOS 双轮 | 与全量 test 共用同一实现、30 秒门限和断言；便于文件服务迭代 |
@@ -59,7 +59,7 @@ AArch64 需要 `rustup target add aarch64-unknown-none-softfloat`。运行需要
 | `cargo xtask tcb` | 特权框架/机制层代码和耦合指标 | x86_64 的 ostd 与 kernel、entry、probe、abi 四个目录的对照 |
 | `cargo run -p xtask --features ipi-probe -- test-ipi` | 独立 CPL0 定向 IPI 往返与丢确认超时探针 | BIOS `-smp 2/4` 各双轮；无用户负载、TLB 失效或帧回收；不与其它入口/调度探针组合 |
 | `cd lean && elan run leanprover/lean4:v4.35.0 lake build` | 编译 Lean 工件与定理 | lean/README 声明的模型范围 |
-| `python3 scripts/check_handle_refinement.py [--mutation-test]` | 重新提取实际 Rust 并检查生成物/源码细化/公理 | 独立安装锁定 Charon/Aeneas/Rust 及其 Lean 依赖；范围见 [源码细化报告](../superpowers/reports/2026-10-31-rust-handle-source-refinement.md)，不证明整表或机器码 |
+| `python3 scripts/check_handle_refinement.py [--mutation-test]` | 重新提取实际 Rust 并检查生成物/源码细化/公理 | 独立安装锁定 Charon/Aeneas/Rust 及其 Lean 依赖；范围见 [源码细化报告](../../archive/reports/2026-10-31-rust-handle-source-refinement.md)，不证明整表或机器码 |
 | `python3 scripts/docs.py check` | 文档目录、ID、主题、路径与 Markdown 锚点 | 本地链接；不探测远端网页，不判定技术结论 |
 
 ## 共享镜像工件与并发
@@ -73,7 +73,7 @@ AArch64 需要 `rustup target add aarch64-unknown-none-softfloat`。运行需要
 该锁不监督直接启动的QEMU或异常终止后残留的子进程，也不限制Cargo先行编译、跨工作区CPU/RAM/端口预算。
 若QEMU仍占镜像，核对其归属并结束本轮残留进程，再重新验收；不要改断言或延长门限。
 契约与验证见[7-0首片设计](../superpowers/specs/2026-11-06-stage7-artifact-exclusion.md)和
-[启动报告](../superpowers/reports/2026-11-06-stage7-start.md)。
+[启动报告](../../archive/reports/2026-11-06-stage7-start.md)。
 
 ## CI分组与验收身份
 
@@ -84,16 +84,16 @@ CI附加`--require-clean`；本地脏树会明确标dirty，验证期间不要�
 Gate组现有九配置各双轮（六种Gate探针、N1原生、I1 IPC及C1 COW测量）；G4为1000样本pre-iret内核路径，G5为128样本user-wrapper。
 N1沿同一构建通道测128次未绑定Gate的SYS_TASK_ID int80，方法与基线见
 [N1契约](../superpowers/specs/2026-11-07-stage7-native-syscall-benchmark.md)及
-[报告](../superpowers/reports/2026-11-07-stage7-native-syscall-benchmark.md)；下述命令把G5替换成N1即可复现原生测量。
+[报告](../../archive/reports/2026-11-07-stage7-native-syscall-benchmark.md)；下述命令把G5替换成N1即可复现原生测量。
 替换成I1可复现两Task各64条认证请求/答复的IPC往返，方法与验证见
 [I1契约](../superpowers/specs/2026-11-07-stage7-ipc-benchmark.md)及
-[报告](../superpowers/reports/2026-11-07-stage7-ipc-benchmark.md)。
+[报告](../../archive/reports/2026-11-07-stage7-ipc-benchmark.md)。
 替换成C1可复现64个新共享页的真实用户写保护故障与COW，计时含可选观察器；
 [C1方法](../superpowers/specs/2026-11-07-stage7-cow-benchmark.md)及
-[验证报告](../superpowers/reports/2026-11-07-stage7-cow-benchmark.md)限定其现有内核复制路径范围。
+[验证报告](../../archive/reports/2026-11-07-stage7-cow-benchmark.md)限定其现有内核复制路径范围。
 单独复现G5可用`CARGO_NET_OFFLINE=true PRIMA_GATE_CASE=G5 cargo run -p xtask --features gate-probe -- test-gate`；
 测量边界与实际数据见[G5方法](../superpowers/specs/2026-11-07-stage7-gate-user-benchmark.md)及
-[基线报告](../superpowers/reports/2026-11-07-stage7-gate-user-benchmark.md)，两种边界/样本数的数据不混算。
+[基线报告](../../archive/reports/2026-11-07-stage7-gate-user-benchmark.md)，两种边界/样本数的数据不混算。
 
 同工作区一次只运行一个组；每组内部串行，Cargo/musl各2 worker，组预算不替代原QEMU门限。
 GitHub 工作流按组安装工具并恢复固定 commit 的缓存（Rust/Cargo、musl/sbase、Linux 参考、
@@ -112,9 +112,9 @@ Aeneas）；缓存路径必须在 `--prepare` 中重新通过哈希/commit/stamp
 发布镜像包另按7-0工件要求制作。工作流最多2独立作业并行，host工具/runner实际版本会记录，
 不声称跨宿主逐字节相同。具体契约、输入和本地实跑见
 [CI契约](../superpowers/specs/2026-11-06-stage7-ci-evidence.md)与
-[CI报告](../superpowers/reports/2026-11-06-stage7-ci-evidence.md)；首次远端结果与准备修复见
-[CI整改](../superpowers/reports/2026-11-07-stage7-ci-remediation.md)，干净远端九组后继及原始证据修复见
-[九组CI与Gate基线](../superpowers/reports/2026-11-07-stage7-ci-green-gate-baseline.md)。
+[CI报告](../../archive/reports/2026-11-06-stage7-ci-evidence.md)；首次远端结果与准备修复见
+[CI整改](../../archive/reports/2026-11-07-stage7-ci-remediation.md)，干净远端九组后继及原始证据修复见
+[九组CI与Gate基线](../../archive/reports/2026-11-07-stage7-ci-green-gate-baseline.md)。
 
 ## 变更对应验证
 
@@ -122,7 +122,7 @@ Aeneas）；缓存路径必须在 `--prepare` 中重新通过哈希/commit/stamp
 
 内核句柄/权限的维护模式见[补强设计](../superpowers/specs/2026-10-24-kernel-handle-model-design.md)：机器计数器必须检查溢出，槽与逻辑 ID 在共同入口提交；不能把“无效句柄”当成可复用状态，不能以遍历已知权限的方式忽略未知输入位。新增或改变模型迁移时，更新 [Lean 映照契约](../../lean/README.md)，同时给出失败原子性、边界反例、不变量保持与实际证明范围。
 
-修改内核对象/调度时关注状态原子性、审计容量、资源回收与负例；改硬件入口时检查 prima-ostd 安全不变量；改兼容 API 时补 Linux 同源探针并更新 profile/台账及报告，不以一次 stdout 相同代替所有错误语义。改 `libos/linux` 或 `libos/windows` 时同步更新对应 profile/冻结门、报告与 [LibOS 主题](topics/libos.md)，并保持中立层无 personality 策略。
+修改内核对象/调度时关注状态原子性、审计容量、资源回收与负例；改硬件入口时检查 prima-x86_64-ostd 安全不变量；改兼容 API 时补 Linux 同源探针并更新 profile/台账及报告，不以一次 stdout 相同代替所有错误语义。改 `libos/linux` 或 `libos/windows` 时同步更新对应 profile/冻结门、报告与 [LibOS 主题](topics/libos.md)，并保持中立层无 personality 策略。
 
 ## 失败定位
 

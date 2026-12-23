@@ -9,13 +9,13 @@ updated: 2026-12-21
 
 # 阶段 7.1 — 阶段 1–7 联合回归与交付基线
 
-[阶段跟踪表](../../../Prima%20OS%20实现阶段.md) · [白皮书](../../../Prima%20OS.md) · [后续路线图](2026-12-21-post-stage7-roadmap.md) · [原语规范](../../../COSIR%20原语规范.md)
+[阶段跟踪表](../../authority/implementation-stages.md) · [白皮书](../../authority/prima-os.md) · [后续路线图](2026-12-21-post-stage7-roadmap.md) · [原语规范](../../authority/cosir-primitives.md)
 
 ## 定位与范围
 
 基线为 7c3960753a2f63d44a153762810073272e475198 的文档与报告。阶段 1–6 的签署回答了各自冻结范围内的问题。阶段 7 引入多核、并存、资源限制和恢复后，需要再回答一个问题：用同一份候选源码重建系统时，早期承诺在各自适用的配置上是否仍成立，几项机制同时工作时能否保持这些承诺？
 
-建议在阶段 7 正式退出后、阶段 8 安装器接入前安排一次有界复核。现在可以准备测试和修复回归。阶段 7 的[九轨必交付](../specs/2026-10-31-stage7-scope-decisions.md)、冻结、证明及独立复核仍归原轨。已签署阶段若出现反例，按[晋级规则](../../../Prima%20OS%20实现阶段.md#阶段晋级规则)重审受影响的结论。7.1 不扩大 ABI、应用白名单、硬件支持或恢复保证。
+建议在阶段 7 正式退出后、阶段 8 安装器接入前安排一次有界复核。现在可以准备测试和修复回归。阶段 7 的[九轨必交付](../specs/2026-10-31-stage7-scope-decisions.md)、冻结、证明及独立复核仍归原轨。已签署阶段若出现反例，按[晋级规则](../../authority/implementation-stages.md#阶段晋级规则)重审受影响的结论。7.1 不扩大 ABI、应用白名单、硬件支持或恢复保证。
 
 ## 按来源阶段补强
 
@@ -23,12 +23,12 @@ updated: 2026-12-21
 
 |来源与依据|值得完善的地方|7.1 新增对照与验收观察|
 |---|---|---|
-|1 启动与平台，[SPEC-146](../reports/2026-10-17-stage1-exit-review-spec146.md) → [150](../reports/2026-10-17-stage1-review-remediation-spec150.md) → [151](../reports/2026-10-18-stage1-open-issues-spec151.md)|初始授权和页帧守恒已有检查。服务与 CPU 增多后，需要解释各镜像新增的根、映射和保留资源。|从同一提交构建默认与选定扩展镜像，各冷启动两次。按清单比对 init 初始能力、结构根、保留区和空闲帧；将每项差异指向配置。用删去一项声明的负例验证检查器能发现多授。|
-|2 能力、内存与 IPC，[SPEC-147](../reports/2026-10-17-stage2-exit-review-spec147.md) → [模型补强](../reports/2026-10-25-stage0-5-gap-followup.md) → [STAB-3](../reports/2026-12-03-stab3-retired-container-token.md)|ISSUE-CAP-001 已在有界模型范围收口，退休句柄已有整改。进一步核对模型和内核在撤销、复用、清理三个时点的可观察行为。|同一派生树分别走消息和名称容器。撤销后复用槽位，给新对象写入不同标记，再接收或解绑。旧引用不得访问新对象，独立授权仍有效；新域映射的复用页不得含旧域数据。|
-|3 命名、时间与审计，[SPEC-148](../reports/2026-10-17-stage3-exit-review-spec148.md)|死挂载清理、历史记录保留和 Timer 统计有各自口径。需要防止把历史记录当活动资源，或把销毁计数当通知。|销毁被挂载目标，核对 MountTargetDead、卸载、同名重绑；在期限等于当前时间时触发 Timer。分别记录触发、通知、消费与销毁。加入审计容量边界，按原契约核对拒绝前后状态及可重建的授权链。|
-|4 原生运行时与服务，[SPEC-149](../reports/2026-10-17-stage4-exit-review-spec149.md) 与 [8 KiB 样例](../reports/2026-10-16-stage4-native-shared-segment-app-report.md)|独立自举与故障隔离应在服务清单、协议和存储后端变化后继续成立。|先在不加载 POSIX LibOS 的配置重跑原生任务，再在并存配置复用相同输入。注入跨页越界、执行前取消和旧会话回复，核对无关客户端进展、服务实际授权与缓冲归还。恢复只在协议明确支持的服务上验证。|
-|5 POSIX 源码，[SPEC-152](../reports/2026-10-27-stage5-exit-signoff.md) 与[兼容台账](../compat/compat-state.md)|v2 的 30 行均为 partial。单个程序成功容易掩盖未触发的错误分支；E6 在整套与单项中有不同结果。|逐行关联映射、已有用例和未覆盖参数，缺少证据的格子明确标出。复跑 sbase echo E1–E6、cat C1、ls L1–L3，分别对照退出码和输出字节。单列 E6 的参数、镜像、启动进度及同套前序负载。|
-|6 Linux 静态 ELF，[SPEC-153](../reports/2026-12-18-stage6-exit-signoff.md) 与[复核整改](../reports/2026-11-06-stage6-review-remediation.md)|动态装载和后端演进可能改变静态程序路径。S6-X3 对 Gate 和 COSIR 的结论有边界，原生 clone 适配需单列。|锁定 [D12 八成员](../compat/stage6-static-whitelist.md)与参考环境，重跑[有界差分](../reports/2026-11-02-stage6-process-and-differential.md)。核对未支持调用的 ENOSYS、原号和一次性终结；审查新增跨层分支。D13 的确定输入不作为可信熵证据。|
+|1 启动与平台，[SPEC-146](../../../archive/reports/2026-10-17-stage1-exit-review-spec146.md) → [150](../../../archive/reports/2026-10-17-stage1-review-remediation-spec150.md) → [151](../../../archive/reports/2026-10-18-stage1-open-issues-spec151.md)|初始授权和页帧守恒已有检查。服务与 CPU 增多后，需要解释各镜像新增的根、映射和保留资源。|从同一提交构建默认与选定扩展镜像，各冷启动两次。按清单比对 init 初始能力、结构根、保留区和空闲帧；将每项差异指向配置。用删去一项声明的负例验证检查器能发现多授。|
+|2 能力、内存与 IPC，[SPEC-147](../../../archive/reports/2026-10-17-stage2-exit-review-spec147.md) → [模型补强](../../../archive/reports/2026-10-25-stage0-5-gap-followup.md) → [STAB-3](../reports/2026-12-03-stab3-retired-container-token.md)|ISSUE-CAP-001 已在有界模型范围收口，退休句柄已有整改。进一步核对模型和内核在撤销、复用、清理三个时点的可观察行为。|同一派生树分别走消息和名称容器。撤销后复用槽位，给新对象写入不同标记，再接收或解绑。旧引用不得访问新对象，独立授权仍有效；新域映射的复用页不得含旧域数据。|
+|3 命名、时间与审计，[SPEC-148](../../../archive/reports/2026-10-17-stage3-exit-review-spec148.md)|死挂载清理、历史记录保留和 Timer 统计有各自口径。需要防止把历史记录当活动资源，或把销毁计数当通知。|销毁被挂载目标，核对 MountTargetDead、卸载、同名重绑；在期限等于当前时间时触发 Timer。分别记录触发、通知、消费与销毁。加入审计容量边界，按原契约核对拒绝前后状态及可重建的授权链。|
+|4 原生运行时与服务，[SPEC-149](../../../archive/reports/2026-10-17-stage4-exit-review-spec149.md) 与 [8 KiB 样例](../../../archive/reports/2026-10-16-stage4-native-shared-segment-app-report.md)|独立自举与故障隔离应在服务清单、协议和存储后端变化后继续成立。|先在不加载 POSIX LibOS 的配置重跑原生任务，再在并存配置复用相同输入。注入跨页越界、执行前取消和旧会话回复，核对无关客户端进展、服务实际授权与缓冲归还。恢复只在协议明确支持的服务上验证。|
+|5 POSIX 源码，[SPEC-152](../../../archive/reports/2026-10-27-stage5-exit-signoff.md) 与[兼容台账](../compat/compat-state.md)|v2 的 30 行均为 partial。单个程序成功容易掩盖未触发的错误分支；E6 在整套与单项中有不同结果。|逐行关联映射、已有用例和未覆盖参数，缺少证据的格子明确标出。复跑 sbase echo E1–E6、cat C1、ls L1–L3，分别对照退出码和输出字节。单列 E6 的参数、镜像、启动进度及同套前序负载。|
+|6 Linux 静态 ELF，[SPEC-153](../reports/2026-12-18-stage6-exit-signoff.md) 与[复核整改](../../../archive/reports/2026-11-06-stage6-review-remediation.md)|动态装载和后端演进可能改变静态程序路径。S6-X3 对 Gate 和 COSIR 的结论有边界，原生 clone 适配需单列。|锁定 [D12 八成员](../compat/stage6-static-whitelist.md)与参考环境，重跑[有界差分](../../../archive/reports/2026-11-02-stage6-process-and-differential.md)。核对未支持调用的 ENOSYS、原号和一次性终结；审查新增跨层分支。D13 的确定输入不作为可信熵证据。|
 |7 扩展与硬化，[执行计划](2026-11-06-stage7-execution.md)、[7-B](../reports/2026-12-20-stage7-7b-smp-runtime.md)、[7-C](../reports/2026-12-20-7c-quota-completion.md)、[7-D](../reports/2026-12-20-7d-revocation-completion.md)|不同探针的覆盖不能相加成任意并发保证。7-D 报告区分了 host 的 owner 槽耗尽与来宾会话复用，也区分了多核失效确认与并发撤销。|在原轨支持的同一配置上组合额度耗尽、撤销、延迟确认、服务恢复与另一域进展。检查旧请求、帧复用与资源结算。若 owner 耗尽只能在 host 重现，保留该限制；涉及原轨硬门则回原轨处理。|
 
 ## 执行顺序与责任路径
@@ -43,7 +43,7 @@ updated: 2026-12-21
 
 ### 7.1-B 核对模型与真实行为
 
-按上表 1–4 先建立单核对照，再增加受支持的并存与多核配置。cosir、kernel、prima-ostd 分别给出抽象转换、实际对象表变化、失效确认和硬件假设。以[Lean 字段映照](../../../lean/README.md)为准，比较授权集合、可观察返回、容器可清理性和资源余额。允许表示不同，需说明如何映射。凡模型没有表示的字段，列为未证明项。
+按上表 1–4 先建立单核对照，再增加受支持的并存与多核配置。cosir、kernel、prima-x86_64-ostd 分别给出抽象转换、实际对象表变化、失效确认和硬件假设。以[Lean 字段映照](../../../lean/README.md)为准，比较授权集合、可观察返回、容器可清理性和资源余额。允许表示不同，需说明如何映射。凡模型没有表示的字段，列为未证明项。
 
 优先追踪三个反例：失败返回却已删除名称、失效确认前页帧已交付另一域、同一完成事件重复返还额度。使用局部测试夹具验证检查器能发现错误，不把注入逻辑带入发布镜像。
 

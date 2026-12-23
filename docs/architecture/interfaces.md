@@ -33,7 +33,7 @@ Linux 风格 `syscall(57)` 在 C 边界表示 fork，Prima 原生 57 表示 siga
 ## 当前追加接口与有界验收
 
 [工作契约](../superpowers/specs/2026-10-25-process-boundary-followup-design.md)与
-[工作记录](../superpowers/reports/2026-10-25-stage0-5-gap-followup.md)记录以下增量；本轮host及具体验收程序已通过，不继承历史版本证据，不表示全部参数组合均有机器见证。
+[工作记录](../../archive/reports/2026-10-25-stage0-5-gap-followup.md)记录以下增量；本轮host及具体验收程序已通过，不继承历史版本证据，不表示全部参数组合均有机器见证。
 
 | 原生号 | 作用 |
 |---|---|

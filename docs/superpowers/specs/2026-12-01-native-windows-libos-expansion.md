@@ -23,7 +23,7 @@ PrimaOS 扩展 `prima-windows`，通过原生兼容 DLL、用户态 Windows 语�
 不等于已选择完整 Windows Native NT syscall ABI、原版系统 DLL 或驱动兼容。
 用户选择确认路线；下述后继切片、API 集、技术接口和性能门槛仍为提案。
 
-上位来源为[白皮书 §7](../../../Prima%20OS.md#7-运行时与多-libos-模型)、
+上位来源为[白皮书 §7](../../authority/prima-os.md#7-运行时与多-libos-模型)、
 [Windows 控制台/服务计划](../plans/2026-10-31-windows-libos-roadmap.md)、
 [WIN-M0 基线](2026-11-26-windows-m0-baseline.md)和
 [阻断处置](2026-11-27-windows-blocker-decisions.md)。本文补充原生路线选择及 M10 后的
@@ -43,7 +43,7 @@ prima-windows：对象、句柄、进程、同步与 I/O 语义
            ↓ 已授权的中立协议
 文件 / 网络 / 终端 / 时钟 / 显示等共同服务
            ↓
-Prima 内核机制与 prima-ostd 硬件支持
+Prima 内核机制与 prima-x86_64-ostd 硬件支持
 ```
 
 兼容 DLL 处理 Win64 参数、局部状态和错误转换；超出寄存器数量的参数与嵌套 UTF-16
@@ -92,14 +92,14 @@ Windows 的共享打开、删除和锁约束须在共同资源服务或所有相
    恢复，发布有界 profile。尽早设计参数回显、标准输出/错误与退出码的差分切片；其中
    涉及文件/句柄可观察语义的部分仍受 M0 门禁，不新增绕过门禁的里程碑。
 
-必须连读[计划审计](../reports/2026-11-27-windows-plan-audit.md)、阻断处置与
-[M2 真实 DLL](../reports/2026-11-27-windows-m2-real-dll.md)、
-[M3 部分交付](../reports/2026-11-27-windows-m3-loader-runtime.md)。当前 ring3 原型有多 DLL
+必须连读[计划审计](../../../archive/reports/2026-11-27-windows-plan-audit.md)、阻断处置与
+[M2 真实 DLL](../../../archive/reports/2026-11-27-windows-m2-real-dll.md)、
+[M3 部分交付](../../../archive/reports/2026-11-27-windows-m3-loader-runtime.md)。当前 ring3 原型有多 DLL
 和转发导入见证；其宿主 TEB/TLS 模型不能作为 Windows 运行期兼容证据。
 
-[GS-1](../reports/2026-11-27-p5-gs1-syscall-swapgs.md)、
-[GS-2](../reports/2026-11-27-p5-gs2-trap-swapgs-nmi.md)和
-[GS-3](../reports/2026-11-27-p5-gs3-percpu-gs-area.md)已有各自受控探针证据，
+[GS-1](../../../archive/reports/2026-11-27-p5-gs1-syscall-swapgs.md)、
+[GS-2](../../../archive/reports/2026-11-27-p5-gs2-trap-swapgs-nmi.md)和
+[GS-3](../../../archive/reports/2026-11-27-p5-gs3-percpu-gs-area.md)已有各自受控探针证据，
 不能再将其概括为“从未实现 swapgs”。这些证据也不等于普通运行期与 Windows TEB/TLS 已接通；
 仍须完成用户/内核 GS 与 CPU 本地状态的联合调度恢复规则、GS-4，以及适用的 GS-5 验收。
 多核活动映射修改与帧回收同时依赖对应 TLB 一致性机制。
@@ -148,7 +148,7 @@ host 测试、QEMU 运行、参考差分、模型证明和源码映照分别记�
 
 行为变更运行 workspace 测试、`cargo xtask lint` 和适用的 Windows/GS/调度探针；
 boot/协议变更增加完整 QEMU 回归。发布时维护对应 profile、两份兼容台账、报告索引和
-[阶段跟踪](../../../Prima%20OS%20实现阶段.md)。本次只有路线记录，不新增运行证据。
+[阶段跟踪](../../authority/implementation-stages.md)。本次只有路线记录，不新增运行证据。
 
 重审触发包括：扩大 Windows build/架构/API、引入第三方实现、改变 GS/异常或共享 root
 协议、增加跨实例共享、修改持久化/恢复点、采用新 GPU/设备后端或支持直接 NT syscall。

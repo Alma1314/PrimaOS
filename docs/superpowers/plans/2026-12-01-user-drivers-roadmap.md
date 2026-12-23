@@ -21,12 +21,12 @@ updated: 2026-12-01
 
 Prima 基线为 `ce5cee2001ad045c88a93eec3ac397c89227324b`；工作树保留本次讨论的
 Linux/Windows/COSMIC/RedoxFS 路线与 FS-R0 探针。当前阶段、实现状态与活跃失败以
-[阶段跟踪](../../../Prima%20OS%20实现阶段.md)为准，不从计划日期推导已完成。
+[阶段跟踪](../../authority/implementation-stages.md)为准，不从计划日期推导已完成。
 
 上位是[阶段 7 九轨范围](../specs/2026-10-31-stage7-scope-decisions.md)、
 [阶段 7 执行计划](2026-11-06-stage7-execution.md)、
-[白皮书 §10](../../../Prima%20OS.md#10-驱动与-io-架构)与
-[原语规范](../../../COSIR%20原语规范.md)的设备、内存、授权、异常和审计契约。
+[白皮书 §10](../../authority/prima-os.md#10-驱动与-io-架构)与
+[原语规范](../../authority/cosir-primitives.md)的设备、内存、授权、异常和审计契约。
 本文细化 S7-F.1，与 7-B/C/D/G 联合，不新增第三个必交付 personality。
 
 已选定的[RedoxFS 迁移](../specs/2026-12-01-redoxfs-migration.md)保持 FS-R0–R4 编号，
@@ -37,12 +37,12 @@ Linux/Windows/COSMIC/RedoxFS 路线与 FS-R0 探针。当前阶段、实现状�
 ## 2. 复用基线与事实边界
 
 - `prima-driver` 已有 COM1 Scratch 读写、端口范围拒绝与驱动故障隔离见证，
-  [阶段 4 报告](../reports/2026-10-16-stage4-closure-report.md)不覆盖磁盘、网卡或通用设备框架。
+  [阶段 4 报告](../../../archive/reports/2026-10-16-stage4-closure-report.md)不覆盖磁盘、网卡或通用设备框架。
 - 串口/tty、8259/PIT、ACPI/MADT、LAPIC/AP/IPI 的现有切片按各自范围复用；
-  [定向 IPI 报告](../reports/2026-11-28-p5-4-1-directed-ipi.md)不等于设备 MSI 或 TLB shootdown。
+  [定向 IPI 报告](../../../archive/reports/2026-11-28-p5-4-1-directed-ipi.md)不等于设备 MSI 或 TLB shootdown。
   该报告保留 V2/N1 超时，exec 后二次 fork 失败沿其前序链处理。
-- [P2b](../reports/2026-11-18-p2b-closeout.md)和
-  [P3](../reports/2026-11-25-p3-closeout.md)提供 Store 授权、根视图、批量及背压基础；
+- [P2b](../../../archive/reports/2026-11-18-p2b-closeout.md)和
+  [P3](../../../archive/reports/2026-11-25-p3-closeout.md)提供 Store 授权、根视图、批量及背压基础；
   它们的组织级复核、并发限制和恢复缺口不由新增驱动消除。
 - [RedoxFS FS-R0](../reports/2026-12-01-redoxfs-preflight.md)只有宿主和补丁核心编译证据；
   默认 Store 仍为 PVFS，没有真实磁盘持久化或用户态 DMA/IOMMU 验收。
@@ -94,7 +94,7 @@ DRV-8 是完整恢复验收，不是把基本故障清理推迟到最后。DRV-1
 - DMA 缓冲在设备仍可能访问时不得解除固定或复用。退出/撤销先停止提交，静默/重置设备，
   完成适用的 IRQ/DMA/IOMMU 失效和在途结算，再释放内存；超时进入明确故障状态。
 - 不能通过关闭审计、取消 Capability 校验、无限队列或静默重试消除压力失败。
-  内核机制保持 OS 中立，特权硬件操作放 `prima-ostd`，设备协议优先留用户态 Task。
+  内核机制保持 OS 中立，特权硬件操作放 `prima-x86_64-ostd`，设备协议优先留用户态 Task。
 - 网络发送、文件写入和 flush 各有提交点。完成丢失时不得默认重发；完整恢复另依赖
   去重、结果查询与对应故障模型，块请求完成不等于文件系统操作已经持久化。
 
@@ -122,7 +122,7 @@ DRV-8 是完整恢复验收，不是把基本故障清理推迟到最后。DRV-1
 
 | 位置 | 职责 |
 |---|---|
-| `prima-ostd/`、`kernel/` | 经审定的硬件封装和中立内存/中断/授权机制；内核零 unsafe |
+| `prima-x86_64-ostd/`、`kernel/` | 经审定的硬件封装和中立内存/中断/授权机制；内核零 unsafe |
 | `prima-runtime/`、`prima-abi/` | 冻结后的中立设备/块/网络服务接口；不把内部 Virtio 结构直接当稳定 ABI |
 | `prima-user/` | 驱动 Task、管理器绑定、块/网络服务与生命周期；依实际规模拆模块 |
 | `xtask/`、`prima-initgen/` | 设备 profile、独立测试盘/对端、镜像与 trace 验收；输入身份和失败归档 |

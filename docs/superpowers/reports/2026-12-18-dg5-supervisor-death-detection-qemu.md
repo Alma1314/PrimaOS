@@ -48,10 +48,10 @@ lifecycle: current
 | `cargo run -p xtask --features service-supervisor -- test-supervisor-death` | PASS：`PASS qemu bios supervisor-death run=1/2`、`PASS DG5SUPERVISORDEATH cases=13 runs=2 manager=8 supervisor=5 tasks=13` |
 | `cargo run -p xtask --features service-supervisor -- test-supervisor` | PASS：`PASS DG5SUPERVISOR cases=13 runs=2 manager=8 supervisor=5`（正常路径监督者不误报死亡） |
 | `cargo run -p xtask -- test-async` | PASS：`PASS P3ASYNC cases=13 runs=2`（默认镜像未启用新 syscall 调用/测试钩子） |
-| `cargo test -p kernel` / `cargo test -p kernel --features service-supervisor` | PASS：各 636 passed / 0 failed / 1 ignored |
+| `cargo test -p prima-x86_64-kernel` / `cargo test -p prima-x86_64-kernel --features service-supervisor` | PASS：各 636 passed / 0 failed / 1 ignored |
 | `cargo test -p prima-abi` | PASS：9 passed（含新增 syscall 台账/名称断言） |
 | `cargo test -p prima-runtime`、`-p prima-initgen`、`-p prima-user --features service-supervisor` | PASS：5 / 2 / 45 passed |
-| `cargo clippy -p kernel --features service-supervisor --all-targets -- -D warnings`、`cargo clippy -p xtask --features service-supervisor --all-targets -- -D warnings`、`cargo clippy -p prima-user --all-targets -- -D warnings` | PASS |
+| `cargo clippy -p prima-x86_64-kernel --features service-supervisor --all-targets -- -D warnings`、`cargo clippy -p xtask --features service-supervisor --all-targets -- -D warnings`、`cargo clippy -p prima-user --all-targets -- -D warnings` | PASS |
 | `cargo fmt --all -- --check`、`cargo run -p xtask -- lint` | PASS |
 
 ## 关键语义与反例

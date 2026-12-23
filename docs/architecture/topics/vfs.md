@@ -9,7 +9,7 @@ updated: 2026-12-21
 
 # 用户态 VFS、文件描述符与路径
 
-返回[主题地图](README.md) · [AI 检索协议](../ai-retrieval.md) · [当前阶段](../../../Prima%20OS%20实现阶段.md)
+返回[主题地图](README.md) · [AI 检索协议](../ai-retrieval.md) · [当前阶段](../../authority/implementation-stages.md)
 
 ## 解决的问题与检索词
 
@@ -64,7 +64,7 @@ fs/<format>             未来格式，按实际需求新增
 storage/<service>       可选：文件系统之下的块/卷服务（分区、RAID、卷管理、块加密）
 prima-runtime/src/vfs/  中立接口、对象身份、实例 epoch、OFD 与配额
 prima-user/             Store 策略、会话、根视图与后端选择
-third-party/redoxfs/    上游 vendored 源码与 provenance
+vendor/redoxfs/    上游 vendored 源码与 provenance
 ```
 
 - **`fs/`** 只放理解目录、文件、对象号、事务、提交头与名字映射的格式实现；不承载块组装或冗余策略。
@@ -76,25 +76,25 @@ third-party/redoxfs/    上游 vendored 源码与 provenance
 ## 契约、计划与证据入口
 
 - [原生握手与分片事务契约](../../superpowers/specs/2026-10-24-native-runtime-service-design.md)
-- [运行时/服务后继验证](../../superpowers/reports/2026-10-24-native-runtime-service-report.md)
+- [运行时/服务后继验证](../../../archive/reports/2026-10-24-native-runtime-service-report.md)
 
 - [LibOS 基础设计](../../superpowers/specs/2026-10-23-vfs-libos-foundation-design.md)
 - [LibOS 重构顺序（已合入设计）](../../superpowers/specs/2026-10-23-vfs-libos-foundation-design.md#执行顺序历史记录)
-- [LibOS 重构验证报告](../../superpowers/reports/2026-10-23-vfs-libos-foundation-report.md)
+- [LibOS 重构验证报告](../../../archive/reports/2026-10-23-vfs-libos-foundation-report.md)
 - [LibOS 数据通路契约](../../superpowers/specs/2026-11-10-libos-data-path.md)
 - [LibOS 数据通路计划](../../superpowers/plans/2026-11-10-libos-data-path.md)
-- [P2a 代理会话与受限根视图报告](../../superpowers/reports/2026-11-16-stage7-proxy-session.md)
+- [P2a 代理会话与受限根视图报告](../../../archive/reports/2026-11-16-stage7-proxy-session.md)
 - [P2b 与 holder 模型切片计划](../../superpowers/plans/2026-11-16-p2b-holder-model-slices.md)
 - [2026-10-20-stage5-user-vfs-design.md](../../superpowers/specs/2026-10-20-stage5-user-vfs-design.md)
 - [2026-10-20-stage5-profile-v1.md](../../superpowers/specs/2026-10-20-stage5-profile-v1.md)
 - [2026-10-22-stage5-m11-file-mutation-design.md](../../superpowers/specs/2026-10-22-stage5-m11-file-mutation-design.md)
 - [2026-10-22-stage5-m13a-vfs-links-design.md](../../superpowers/specs/2026-10-22-stage5-m13a-vfs-links-design.md)
 - [2026-10-22-stage5-m13b-permissions-stdio-design.md](../../superpowers/specs/2026-10-22-stage5-m13b-permissions-stdio-design.md)
-- [2026-10-20-stage5-m8-user-vfs.md](../../superpowers/reports/2026-10-20-stage5-m8-user-vfs.md)
-- [2026-10-21-stage5-m9-metadata-cwd.md](../../superpowers/reports/2026-10-21-stage5-m9-metadata-cwd.md)
-- [2026-10-22-stage5-m11-file-mutation.md](../../superpowers/reports/2026-10-22-stage5-m11-file-mutation.md)
-- [2026-10-22-stage5-m13a-vfs-links.md](../../superpowers/reports/2026-10-22-stage5-m13a-vfs-links.md)
-- [2026-10-22-stage5-m13b-permissions-stdio.md](../../superpowers/reports/2026-10-22-stage5-m13b-permissions-stdio.md)
+- [2026-10-20-stage5-m8-user-vfs.md](../../../archive/reports/2026-10-20-stage5-m8-user-vfs.md)
+- [2026-10-21-stage5-m9-metadata-cwd.md](../../../archive/reports/2026-10-21-stage5-m9-metadata-cwd.md)
+- [2026-10-22-stage5-m11-file-mutation.md](../../../archive/reports/2026-10-22-stage5-m11-file-mutation.md)
+- [2026-10-22-stage5-m13a-vfs-links.md](../../../archive/reports/2026-10-22-stage5-m13a-vfs-links.md)
+- [2026-10-22-stage5-m13b-permissions-stdio.md](../../../archive/reports/2026-10-22-stage5-m13b-permissions-stdio.md)
 - [compat-state.md](../../superpowers/compat/compat-state.md)
 
 ## 源码定位
@@ -128,7 +128,7 @@ third-party/redoxfs/    上游 vendored 源码与 provenance
 
 普通文件 unlink/rename 替换后，旧打开对象保留到最后 close；打开目录仍拒绝删除/替换。挂载仅接受 RedoxFS/Prima v1 配置，不自动格式化；历史 PVFS 数据须显式导出/导入。
 
-节点、路径、句柄和内容区都有固定容量；硬链接、跨启动持久化等能力按具体契约判断。P2a 的代理会话/受限根视图及 P2b 的 Linux 数据面、fork 生命周期、镜像与代理矩阵须连读至 [P2b 收口证据](../../superpowers/reports/2026-11-18-p2b-closeout.md)，再读 [P3 收口证据](../../superpowers/reports/2026-11-25-p3-closeout.md)确认 v2 后继及未覆盖项；旧 P2a 报告中的待办不是当前状态。子任务 rootfs 授权与 fd/cap 继承另见 process 主题；profile 发布及签署以阶段跟踪和正式裁决为准。
+节点、路径、句柄和内容区都有固定容量；硬链接、跨启动持久化等能力按具体契约判断。P2a 的代理会话/受限根视图及 P2b 的 Linux 数据面、fork 生命周期、镜像与代理矩阵须连读至 [P2b 收口证据](../../../archive/reports/2026-11-18-p2b-closeout.md)，再读 [P3 收口证据](../../../archive/reports/2026-11-25-p3-closeout.md)确认 v2 后继及未覆盖项；旧 P2a 报告中的待办不是当前状态。子任务 rootfs 授权与 fd/cap 继承另见 process 主题；profile 发布及签署以阶段跟踪和正式裁决为准。
 
 ## DG-3 现有资源配额后继
 

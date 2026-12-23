@@ -18,7 +18,7 @@ QEMU 镜像中并存时的两条真实白名单、独立语义状态/根/能力�
 [旧阶段 6–7 计划](../plans/2026-10-27-stage6-7-refinement.md)。
 
 本契约不新增内核可见 personality 域类型，不替代既有 profile/白名单冻结，也不
-勾选 7-A。组织和独立复核状态以[阶段跟踪](../../../Prima%20OS%20实现阶段.md)为准。
+勾选 7-A。组织和独立复核状态以[阶段跟踪](../../authority/implementation-stages.md)为准。
 
 ## 双路径 profile 与真实白名单
 

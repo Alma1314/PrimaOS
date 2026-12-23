@@ -30,7 +30,7 @@ USABLE-0 的撤销残差片：修复 `ISSUE-REVOKE-CONTAINER-001` 的实现路�
 
 - 代码基线：`dedbe3d`（STAB-1p）。
 - 上位：[USABLE-0 路线](../plans/2026-12-01-usable-system-roadmap.md)（STAB-3）、
-  [架构与异重复核](../reports/2026-11-27-architecture-isa-re-review.md)
+  [架构与异重复核](../../../archive/reports/2026-11-27-architecture-isa-re-review.md)
   的 `ISSUE-REVOKE-CONTAINER-001` 精确范围。
 
 ## 实现内容
@@ -80,4 +80,4 @@ USABLE-0 的撤销残差片：修复 `ISSUE-REVOKE-CONTAINER-001` 的实现路�
 
 不勾选 7-D 或任何阶段退出条件；不改变 profile、默认事件与默认 `-smp 1`。
 后继：DG-2 的完整撤销完成点（会话、映射、DMA、未决请求）与跨节点容器引用。
-当前结论以[阶段跟踪](../../../Prima%20OS%20实现阶段.md)为准。
+当前结论以[阶段跟踪](../../authority/implementation-stages.md)为准。

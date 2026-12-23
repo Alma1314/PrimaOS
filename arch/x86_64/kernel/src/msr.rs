@@ -29,17 +29,17 @@ pub const SYSCALL_FMASK: u64 = 0x700;
 
 /// 读 MSR（特权指令，仅 CPL0）。
 ///
-/// 契约随 [`prima_ostd::arch::rdmsr`]：只能在 CPL0 调用；host 用户态单测不得调用。
+/// 契约随 [`prima_x86_64_ostd::arch::rdmsr`]：只能在 CPL0 调用；host 用户态单测不得调用。
 pub fn rdmsr(msr: u32) -> u64 {
-    prima_ostd::arch::rdmsr(msr)
+    prima_x86_64_ostd::arch::rdmsr(msr)
 }
 
 /// 写 MSR（特权指令，仅 CPL0）。
 ///
-/// 契约随 [`prima_ostd::arch::wrmsr`]：只能在 CPL0 调用；写入错误值会使后续
+/// 契约随 [`prima_x86_64_ostd::arch::wrmsr`]：只能在 CPL0 调用；写入错误值会使后续
 /// `syscall`/`sysret` 行为未定义。
 pub fn wrmsr(msr: u32, value: u64) {
-    prima_ostd::arch::wrmsr(msr, value);
+    prima_x86_64_ostd::arch::wrmsr(msr, value);
 }
 
 /// 在 EFER 值上置位 SCE（纯函数，供 host 单测）。

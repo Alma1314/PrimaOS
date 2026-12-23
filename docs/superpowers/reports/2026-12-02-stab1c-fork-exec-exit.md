@@ -47,7 +47,7 @@ STAB-1 的第三片：把“清叶 → 目标集 → 确认 → 才归还/延迟
 
 | 命令 | 本次结果 | 范围 |
 |---|---|---|
-| `cargo test -p kernel --lib` | PASS：588 passed / 1 ignored | host |
+| `cargo test -p prima-x86_64-kernel --lib` | PASS：588 passed / 1 ignored | host |
 | `cargo test --workspace` | PASS：全部 crate | host |
 | `cargo xtask lint` | PASS：fmt、clippy `-D warnings`、裸机 `deny(unsafe_code)`、零 `unsafe`、S6-X3 | host + 构建 |
 | `cargo run -q -p xtask --features sched-percpu-probe -- test-sched` | PASS：`-smp 2/4` 各两轮 | QEMU BIOS |
@@ -73,4 +73,4 @@ STAB-1 的第三片：把“清叶 → 目标集 → 确认 → 才归还/延迟
 不勾选 7-B 或任何阶段退出条件；不改变 profile、默认 boot 事件与默认 `-smp 1`。
 后继 1d：固定 `-smp 2/4` 构造共享 root 的并发映射/保护/卸载，覆盖迟到、重复、
 缺确认、并发换根/销毁，并给出完整回归与稳定性结论。当前结论以
-[阶段跟踪](../../../Prima%20OS%20实现阶段.md)为准。
+[阶段跟踪](../../authority/implementation-stages.md)为准。

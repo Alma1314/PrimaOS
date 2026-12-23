@@ -19,12 +19,12 @@ updated: 2026-12-01
 “写成提案”。本文件记录建议架构与评审输入；该指令授权编写提案，不表示已选定 COSMIC、
 批准实现、冻结接口或启动新阶段。
 
-上位来源为[白皮书 §7/§11](../../../Prima%20OS.md)、
+上位来源为[白皮书 §7/§11](../../authority/prima-os.md)、
 [阶段 7 范围裁决](2026-10-31-stage7-scope-decisions.md)、
 [LibOS 数据通路契约](2026-11-10-libos-data-path.md)及
 [VFS/LibOS 边界](2026-10-23-vfs-libos-foundation-design.md)。
-现有原语语义仍以[COSIR 规范](../../../COSIR%20原语规范.md)为准；
-当前进度只查[阶段跟踪](../../../Prima%20OS%20实现阶段.md)。
+现有原语语义仍以[COSIR 规范](../../authority/cosir-primitives.md)为准；
+当前进度只查[阶段跟踪](../../authority/implementation-stages.md)。
 
 本文不分配 syscall、协议 tag、Capability 权限位或公开 ABI，不发布兼容 profile，
 不改变阶段 7 九轨、退出勾选及 Windows 控制台与服务优先的范围。
@@ -259,7 +259,7 @@ Windows 后继至少要实现冻结的 USER32/GDI 窗口、绘图、消息泵、
 再由适配层生成 Wayland 请求。PE 装载、DLL 调用和 syscall 转换不构成这些 GUI 语义。
 其范围独立于现行[Windows 控制台/服务路线](../plans/2026-10-31-windows-libos-roadmap.md)，
 并衔接已选定方向的[原生 Windows LibOS 扩展路线](2026-12-01-native-windows-libos-expansion.md)。
-必须承接[计划审计](../reports/2026-11-27-windows-plan-audit.md)与
+必须承接[计划审计](../../../archive/reports/2026-11-27-windows-plan-audit.md)与
 [阻断处置](2026-11-27-windows-blocker-decisions.md)的参考环境、运行时和多线程门禁。
 
 COSMIC 的窗口外框、桌面布局和焦点可以统一；应用内部控件仍由各自工具包绘制。
@@ -302,13 +302,13 @@ Windows、异构融合及完整 GPU 栈不作为最小原生/Linux 桌面的默�
 | `prima-runtime/` | 实际共用的传输、缓冲与版本协商接口；不解释 Linux/Windows 语义 |
 | `libos/linux/` | Unix fd/socket、事件与图形依赖的兼容适配及 profile |
 | `libos/windows/` | 独立后继图形 API、消息和句柄适配；不挪入内核或中立层 |
-| `prima-ostd/`、`kernel/` | 仅在已有机制不能表达具体需求时评审中立硬件支持；保持 kernel 零 unsafe |
+| `prima-x86_64-ostd/`、`kernel/` | 仅在已有机制不能表达具体需求时评审中立硬件支持；保持 kernel 零 unsafe |
 | `xtask/`、`cosir/`、`lean/` | 后继集成见证、状态模型和关键性质；本次不新增实现 |
 
 当前工作区基线为 `ce5cee2001ad045c88a93eec3ac397c89227324b`。本次未构建 COSMIC、
 未运行图形应用，也没有 COSMIC/Wayland 与 Prima 的运行证据。前序边界必须保留：
 
-- [SMP 最新传输探针](../reports/2026-11-28-p5-4-1-directed-ipi.md)不构成运行期 TLB
+- [SMP 最新传输探针](../../../archive/reports/2026-11-28-p5-4-1-directed-ipi.md)不构成运行期 TLB
   shootdown、帧回收或完整多核桌面证据；报告保留 V2/N1 超时，不能据此宣称整套稳定。
 - [撤销映照缺口](../../../lean/README.md)中的 `ISSUE-REVOKE-CONTAINER-001` 仍开放；
   参考模型、容器位置与内核退休槽位不等价，不据已有定理承诺桌面撤销已成立。

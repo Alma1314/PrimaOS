@@ -14,7 +14,7 @@ updated: 2026-10-27
 **冻结记录（2026-10-27，SPEC-152）**：本文件自 2026-10-27 起是阶段 5 的冻结
 POSIX profile，承接[冻结 v0](2026-10-18-stage5-profile-v0.md)与
 [v1 delta](2026-10-20-stage5-profile-v1.md)。冻结判据、验收命令与未覆盖范围见
-[阶段 5 出口签署报告](../reports/2026-10-27-stage5-exit-signoff.md)。v0/v1 保留为历史契约，
+[阶段 5 出口签署报告](../../../archive/reports/2026-10-27-stage5-exit-signoff.md)。v0/v1 保留为历史契约，
 不删除、不重编号；v1 的变更行并入本文件解释。
 
 **变更控制**：本文件的行、状态字、参数边界与错误语义一经冻结，修改必须发布 v3 并重新评审；
@@ -81,7 +81,7 @@ std::random的数据生成函数明确panic；HashMap地址种子fallback不是�
 crt强链接版本锚点与PRIMA_LIBC_1_0符号可见性脚本；C exec提交前拒绝不兼容声明。
 这不建立内核persona、运行时人格选择或动态GNU符号版本解析；动态装载仍unsupported。
 Rust vendor标识本身不作为persona；其原生程序声明与C静态POSIX声明分别验证。
-v2 的冻结与阶段签署记录见[阶段 5 出口签署报告](../reports/2026-10-27-stage5-exit-signoff.md)；
+v2 的冻结与阶段签署记录见[阶段 5 出口签署报告](../../../archive/reports/2026-10-27-stage5-exit-signoff.md)；
 本节只描述契约内容，签署状态以该报告为准。
 
 ## 2026-10-26 未验收工作增量（不升级上述支持状态）
@@ -100,9 +100,9 @@ System保持NULL。具体边界和D6待选项见[Rust裁决工件](2026-10-26-ru
 ## 2026-10-27 统一技术证据（v2 冻结依据）
 
 前两节2026-10-26“未验收”保留为当时实现记录；本轮新增路径的实际结果以
-[统一报告第19节](../reports/2026-10-25-stage0-5-gap-followup.md#19-最终统一验收与评审边界2026-10-27)为准。
+[统一报告第19节](../../../archive/reports/2026-10-25-stage0-5-gap-followup.md#19-最终统一验收与评审边界2026-10-27)为准。
 workspace1016、lint、Rust两种Clippy、Lean构建、musl锁定归档/host、compat、
 全部20项Linux参考及完整单次BIOS68轮通过。D6 A已由用户选定并完成R1/R2双轮。
 I1/N1跨轮验收按明确时序不变量，失败记录不删除；Miri只覆盖authority模型21项；没有取得全包Miri或#AC机器证据。
 本矩阵保留partial；冻结时的最终复跑、计数与环境限制见
-[阶段 5 出口签署报告](../reports/2026-10-27-stage5-exit-signoff.md)。
+[阶段 5 出口签署报告](../../../archive/reports/2026-10-27-stage5-exit-signoff.md)。

@@ -13,13 +13,13 @@ updated: 2026-11-18
 
 作者于2026-11-10要求全部改造此前讨论的数据通路：域内语义前端、共同服务、共享缓冲、
 批量/异步、背压及多核扩展。授权实施不等于所有技术契约已冻结或阶段退出。
-上位为[白皮书§7/性能成本映射](../../../Prima%20OS.md)、
+上位为[白皮书§7/性能成本映射](../../authority/prima-os.md)、
 [阶段7范围](2026-10-31-stage7-scope-decisions.md)与
 [VFS契约](2026-10-23-vfs-libos-foundation-design.md)。
 [原生协议](2026-10-24-native-runtime-service-design.md)的旧分片协议保留；
 本协议在认证会话之上新增独立版本入口，修订其单在途/共享缓冲限制的适用范围。
-前序会话/OFD/fork边界及失败见[后继报告](../reports/2026-10-25-stage0-5-gap-followup.md)，
-Gate与测量限制见[L1](../reports/2026-11-08-stage7-libos-benchmark.md)。
+前序会话/OFD/fork边界及失败见[后继报告](../../../archive/reports/2026-10-25-stage0-5-gap-followup.md)，
+Gate与测量限制见[L1](../../../archive/reports/2026-11-08-stage7-libos-benchmark.md)。
 
 总体结构为应用域内personality前端直接访问授权资源服务；不同personality不串联转发。
 Linux原样ELF继续经过Gate，域内库不自动替换其中的syscall指令。

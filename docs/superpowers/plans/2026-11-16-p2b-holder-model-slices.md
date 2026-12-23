@@ -12,12 +12,12 @@ updated: 2026-11-17
 > 2026-11-18 进度：P2b-0 至 P2b-6 已全部落盘，P2b 作为证据包收口；workspace/lint、
 > 既有 Linux 差分、`test-linux-proxy` 两次启动与完整 36 组 72 轮 BIOS 套件通过。
 > P2 不签署、7-A 未勾选；P2b-6 的组织级复核仍待办，holder H0–H7 未开始。证据见
-> [P2b-0/P2b-1 报告](../reports/2026-11-17-p2b-store-batch-ops.md)、
-> [P2b-2 报告](../reports/2026-11-17-p2b-linux-frontend.md)、
-> [P2b-3 报告](../reports/2026-11-17-p2b-fork-exit.md)、
-> [P2b-4 报告](../reports/2026-11-18-p2b-proxy-wiring.md)、
-> [P2b-5 报告](../reports/2026-11-18-p2b-proxy-matrix.md) 与
-> [P2b-6 收口](../reports/2026-11-18-p2b-closeout.md)。
+> [P2b-0/P2b-1 报告](../../../archive/reports/2026-11-17-p2b-store-batch-ops.md)、
+> [P2b-2 报告](../../../archive/reports/2026-11-17-p2b-linux-frontend.md)、
+> [P2b-3 报告](../../../archive/reports/2026-11-17-p2b-fork-exit.md)、
+> [P2b-4 报告](../../../archive/reports/2026-11-18-p2b-proxy-wiring.md)、
+> [P2b-5 报告](../../../archive/reports/2026-11-18-p2b-proxy-matrix.md) 与
+> [P2b-6 收口](../../../archive/reports/2026-11-18-p2b-closeout.md)。
 
 ## 目标、范围与基线
 
@@ -30,8 +30,8 @@ ShareGroup 的能力持有者语义）。本计划只确定顺序、交付物、
   P2b 从干净工作树继续。
 - 上位契约：[LibOS 数据通路契约](../specs/2026-11-10-libos-data-path.md)、
   [LibOS 数据通路计划](2026-11-10-libos-data-path.md)、
-  [COSIR 原语规范](../../../COSIR%20原语规范.md)、
-  [双人格采纳审核](../reports/2026-10-14-cosir-dual-personality-adoption-review.md)、
+  [COSIR 原语规范](../../authority/cosir-primitives.md)、
+  [双人格采纳审核](../../../archive/reports/2026-10-14-cosir-dual-personality-adoption-review.md)、
   [阶段7范围裁决](../specs/2026-10-31-stage7-scope-decisions.md)。
 - 排除项：SMP、配额、完整撤销、透明恢复、动态链接、设备/持久化、Windows
   personality、7-A 退出。除 H 切片明确要求外不新增 syscall。
@@ -139,7 +139,7 @@ H0 ───→ H1 ───→ H2 ───→ H3 ───→ H4 ────�
 - 2026-11-17：前端已切到 `linux_store::Session`，`Shared` 不再持有 `Ram`/`OpenFiles`。
   管理器签发的真实代理会话尚未接线，QEMU 暂由进程内 `Local` transport 提供字节；
   fork/exec/exit 的 Store owner 预留与关闭按切片顺序留给 P2b-3。见
-  [报告](../reports/2026-11-17-p2b-linux-frontend.md)。
+  [报告](../../../archive/reports/2026-11-17-p2b-linux-frontend.md)。
 
 ### P2b-3 fork/exit 生命周期迁移
 
@@ -161,7 +161,7 @@ H0 ───→ H1 ───→ H2 ───→ H3 ───→ H4 ────�
   `PROXY_RESERVE/PUBLISH/RELEASE` 代理消息；`Local` 以按 owner 序号与槽位复用
   提供 host 证据。真实代理会话发送端仍属 P2b-4；fork 成功后发布失败的窗口（内核
   子已存在）未闭合，已在报告登记。见
-  [报告](../reports/2026-11-17-p2b-fork-exit.md)。
+  [报告](../../../archive/reports/2026-11-17-p2b-fork-exit.md)。
 
 ### P2b-4 镜像与启动 fixture 接线
 
@@ -184,7 +184,7 @@ H0 ───→ H1 ───→ H2 ───→ H3 ───→ H4 ────�
   管理器签发会话并收齐 `S7ABI` 见证；场景栈 64 页/基址 `0x0B00_0060_0000` 与
   personality 根 `Derive|NsResolve` 已登记为容量契约。代理 fork 子注册、共享资源
   授权与正反例矩阵留待 P2b-5。见
-  [报告](../reports/2026-11-18-p2b-proxy-wiring.md)。
+  [报告](../../../archive/reports/2026-11-18-p2b-proxy-wiring.md)。
 
 ### P2b-5 QEMU 正反例矩阵
 
@@ -205,13 +205,13 @@ H0 ───→ H1 ───→ H2 ───→ H3 ───→ H4 ────�
   `S7HALF` 记录单侧先完成。发现并修正两处真实路径缺陷：受管 gate fork 无内核
   Process 父系（改为 TaskSend 能力绑定）、代理页槽位复用的延迟销毁未重试。
   既有 72 轮 BIOS 套件未在本片实跑，留作 P2b-6 停止条件。见
-  [报告](../reports/2026-11-18-p2b-proxy-matrix.md)。
+  [报告](../../../archive/reports/2026-11-18-p2b-proxy-matrix.md)。
 
 ### P2b-6 P2b 收口
 
 - 依赖：P2b-5。
 - 交付路径：新报告（建议 `docs/superpowers/reports/2026-11-16-p2b-data-plane.md`）、
-  [阶段跟踪](../../../Prima%20OS%20实现阶段.md)、
+  [阶段跟踪](../../authority/implementation-stages.md)、
   [LibOS 数据通路计划](2026-11-10-libos-data-path.md)。
 - 工作：登记实际命令、结果、失败与限制；更新 P2 状态；链接阶段跟踪与索引；
   需要组织级复核的部分单独记录。
@@ -220,7 +220,7 @@ H0 ───→ H1 ───→ H2 ───→ H3 ───→ H4 ────�
 - 不包含：7-A 勾选。
 - 2026-11-18：收口报告已落盘，完整 BIOS 套件 36 程序/72 轮通过；`Direct` 裁决为
   保留。组织级复核尚未执行，故 P2b-6 仍不是“已复核关闭”。见
-  [收口报告](../reports/2026-11-18-p2b-closeout.md)。
+  [收口报告](../../../archive/reports/2026-11-18-p2b-closeout.md)。
 
 ## Holder 模型切片
 
@@ -260,7 +260,7 @@ H0 ───→ H1 ───→ H2 ───→ H3 ───→ H4 ────�
   `cosir/src/authority.rs`、`cosir/tests/lean_backtrace.rs`。
 - 工作：引入 holder 位置与 Process/Thread/ShareGroup 状态；更新操作、错误、审计、
   不变量与映照；Lean 模型给出相应保持性定理或有界检查；cosir 与 Lean 对拍。
-- 验收：固定版本 `lake build`、`cargo test -p cosir`、映照测试通过。
+- 验收：固定版本 `lake build`、`cargo test -p prima-cosir`、映照测试通过。
 - 停止条件：模型无法保持 W3/W4/W17 时停止并修订 H0；不得先改内核。
 - 不包含：内核实现。
 
@@ -334,7 +334,7 @@ python3 scripts/docs.py check --base 5a163e9
 cargo test --workspace
 cargo xtask lint
 cargo xtask test
-cargo test -p cosir
+cargo test -p prima-cosir
 cd lean && elan run leanprover/lean4:v4.35.0 lake build
 python3 prima-user/musl/test_port.py
 ```

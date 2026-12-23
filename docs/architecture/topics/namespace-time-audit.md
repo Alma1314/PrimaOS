@@ -9,7 +9,7 @@ updated: 2026-12-21
 
 # Namespace、Timer 与 Audit
 
-返回[主题地图](README.md) · [AI 检索协议](../ai-retrieval.md) · [当前阶段](../../../Prima%20OS%20实现阶段.md)
+返回[主题地图](README.md) · [AI 检索协议](../ai-retrieval.md) · [当前阶段](../../authority/implementation-stages.md)
 
 ## 解决的问题与检索词
 
@@ -27,15 +27,15 @@ stage3 namespace/timer/audit 设计与实现 → audit 恢复 → SPEC-148 签�
 
 ## 契约、计划与证据入口
 
-- [COSIR 原语规范.md](../../../COSIR%20%E5%8E%9F%E8%AF%AD%E8%A7%84%E8%8C%83.md)
+- [COSIR 原语规范.md](../../authority/cosir-primitives.md)
 - [2026-09-25-stage3-namespace-design.md](../../superpowers/specs/2026-09-25-stage3-namespace-design.md)
 - [2026-09-25-stage3-timer-design.md](../../superpowers/specs/2026-09-25-stage3-timer-design.md)
 - [2026-09-25-stage3-audit-trace-design.md](../../superpowers/specs/2026-09-25-stage3-audit-trace-design.md)
-- [2026-09-25-stage3-namespace-report.md](../../superpowers/reports/2026-09-25-stage3-namespace-report.md)
-- [2026-09-25-stage3-timer-report.md](../../superpowers/reports/2026-09-25-stage3-timer-report.md)
-- [2026-10-10-stage3-audit-trace-restore-report.md](../../superpowers/reports/2026-10-10-stage3-audit-trace-restore-report.md)
-- [2026-10-17-stage3-exit-review-spec148.md](../../superpowers/reports/2026-10-17-stage3-exit-review-spec148.md)
-- [2026-10-18-stage3-review-remediation.md](../../superpowers/reports/2026-10-18-stage3-review-remediation.md)
+- [2026-09-25-stage3-namespace-report.md](../../../archive/reports/2026-09-25-stage3-namespace-report.md)
+- [2026-09-25-stage3-timer-report.md](../../../archive/reports/2026-09-25-stage3-timer-report.md)
+- [2026-10-10-stage3-audit-trace-restore-report.md](../../../archive/reports/2026-10-10-stage3-audit-trace-restore-report.md)
+- [2026-10-17-stage3-exit-review-spec148.md](../../../archive/reports/2026-10-17-stage3-exit-review-spec148.md)
+- [2026-10-18-stage3-review-remediation.md](../../../archive/reports/2026-10-18-stage3-review-remediation.md)
 
 ## 源码定位
 

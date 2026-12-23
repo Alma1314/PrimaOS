@@ -14,7 +14,7 @@ updated: 2026-11-06
 
 **冻结含义**：成员、制品版本或 `sha256` 任一变化都算新裁决；`S6-X1` 只对本台账的
 集合成立，不得用"换一个能跑起来的二进制"关闭它。本台账是**契约**，不是实现状态——
-全部八个成员已在本系统双轮执行，并与pinned Linux guest对比通过；运行和失败修复见[统一报告](../reports/2026-11-02-stage6-process-and-differential.md)。整体阶段退出仍以阶段跟踪为准。
+全部八个成员已在本系统双轮执行，并与pinned Linux guest对比通过；运行和失败修复见[统一报告](../../../archive/reports/2026-11-02-stage6-process-and-differential.md)。整体阶段退出仍以阶段跟踪为准。
 
 ## 制品
 
@@ -36,7 +36,7 @@ updated: 2026-11-06
 | `GNU_RELRO` | 存在（覆盖 `.data.rel.ro`/`.got`） | 装载期必须可写，只读化属装载后 `mprotect` |
 | `GNU_STACK` | `RW`（非可执行） | 装载器拒绝可执行栈 |
 | SSP | 开启：2 402 处 `%fs:0x28` | D13：必须提供 `AT_RANDOM` 兼容字段 |
-| 页需求 | 526 页（`1+424+83+18`） | 普通段仍≤149页；[容量后继](../reports/2026-10-31-stage6-exec-frame-capacity.md)将私有exec扩至640页（含栈），覆盖本制品526载入页的预算，非本制品实际运行 |
+| 页需求 | 526 页（`1+424+83+18`） | 普通段仍≤149页；[容量后继](../../../archive/reports/2026-10-31-stage6-exec-frame-capacity.md)将私有exec扩至640页（含栈），覆盖本制品526载入页的预算，非本制品实际运行 |
 
 复现命令（宿主）：
 
@@ -74,14 +74,14 @@ LC_ALL=C objdump -d /usr/bin/busybox | grep -c 'fs:0x28'
 
 ## 当前状态
 
-[2026-11-02后继](../reports/2026-11-02-stage6-process-and-differential.md)加入额外M3/M4验收见证；不扩大D12八个成员。11项全部双轮通过，最终普通完整回归通过。
+[2026-11-02后继](../../../archive/reports/2026-11-02-stage6-process-and-differential.md)加入额外M3/M4验收见证；不扩大D12八个成员。11项全部双轮通过，最终普通完整回归通过。
 
 | 项 | 状态 |
 |---|---|
 | 白名单定义（D12） | **已冻结** |
-| 装载器解析该制品 | 已成立（2026-10-28 装载切片；2026-10-30 用同一 `sha256` 的二进制重跑 `PRIMA_ELF_SAMPLE` 演练，解析与 526 页页数均按断言复核，原长度窗口已由[按需输入](../reports/2026-10-31-stage6-streamed-elf-input.md)取代，见[本轮机械项报告](../reports/2026-10-30-stage6-freeze-ledgers.md)） |
-| 八个成员在本系统运行 | **全部双轮通过**：同一原始ELF在Prima与pinned Linux 6.8.0-31 guest；stdout/stderr/status及审计闭合均核对。首次失败与修复见[统一报告](../reports/2026-11-02-stage6-process-and-differential.md)，不以编译或host执行替代 |
-| 容量/验证缺口 | [输入](../reports/2026-10-31-stage6-streamed-elf-input.md)与[容量后继](../reports/2026-10-31-stage6-exec-frame-capacity.md)已移除原生exec的1 MiB/首个4 KiB程序头/149页私有映像限制，并补齐有界全局预算；只读原生映像大制品载体、停车装载与镜像打包已由[后继](../reports/2026-11-01-stage6-managed-linux-loader.md)推进；普通VFS大文件execve未实现，本制品真实几何/8页初始栈及已冻结八案例实际启动通过；不证明任意Linux应用或VFS大文件执行 |
+| 装载器解析该制品 | 已成立（2026-10-28 装载切片；2026-10-30 用同一 `sha256` 的二进制重跑 `PRIMA_ELF_SAMPLE` 演练，解析与 526 页页数均按断言复核，原长度窗口已由[按需输入](../../../archive/reports/2026-10-31-stage6-streamed-elf-input.md)取代，见[本轮机械项报告](../../../archive/reports/2026-10-30-stage6-freeze-ledgers.md)） |
+| 八个成员在本系统运行 | **全部双轮通过**：同一原始ELF在Prima与pinned Linux 6.8.0-31 guest；stdout/stderr/status及审计闭合均核对。首次失败与修复见[统一报告](../../../archive/reports/2026-11-02-stage6-process-and-differential.md)，不以编译或host执行替代 |
+| 容量/验证缺口 | [输入](../../../archive/reports/2026-10-31-stage6-streamed-elf-input.md)与[容量后继](../../../archive/reports/2026-10-31-stage6-exec-frame-capacity.md)已移除原生exec的1 MiB/首个4 KiB程序头/149页私有映像限制，并补齐有界全局预算；只读原生映像大制品载体、停车装载与镜像打包已由[后继](../../../archive/reports/2026-11-01-stage6-managed-linux-loader.md)推进；普通VFS大文件execve未实现，本制品真实几何/8页初始栈及已冻结八案例实际启动通过；不证明任意Linux应用或VFS大文件执行 |
 
 ## 本次实际观察
 
@@ -102,5 +102,5 @@ P1/P2的本次原始ELF哈希见统一报告；busybox仍为上文固定原字�
 ## 后继关系
 
 - 上游裁决：[D11–D16](../specs/2026-10-28-stage6-7-release-decisions.md)（D12 白名单、D13 `AT_RANDOM`）
-- 实现入口：[阶段 6 启动与首个 S6-M2 增量](../reports/2026-10-29-stage6-start.md)
+- 实现入口：[阶段 6 启动与首个 S6-M2 增量](../../../archive/reports/2026-10-29-stage6-start.md)
 - 相关台账：[compat-state.md](compat-state.md)（阶段 5 有界 POSIX 子集，不是本白名单）

@@ -19,10 +19,10 @@ PrimaOS 通过扩展 `prima-linux` 提高原样 Linux 二进制兼容能力：Li
 该选择确认原生扩展方向；本文件的里程碑、接口细节、程序集合和量化门槛仍为设计提案。
 不以 Linux 客体替代这条路线的兼容证据，不引入虚拟化必交付项。
 
-上位为[白皮书 §7](../../../Prima%20OS.md#7-运行时与多-libos-模型)、
+上位为[白皮书 §7](../../authority/prima-os.md#7-运行时与多-libos-模型)、
 [阶段 7 范围裁决](2026-10-31-stage7-scope-decisions.md)、
 [LibOS 数据通路契约](2026-11-10-libos-data-path.md)和
-[原语规范](../../../COSIR%20原语规范.md)的能力、映射、等待及审计约束。
+[原语规范](../../authority/cosir-primitives.md)的能力、映射、等待及审计约束。
 本文件不替换这些契约，不分配 syscall，不修改阶段定义、退出勾选或冻结 profile。
 
 首轮目标为 x86_64 Linux 用户态 ABI。每个发布范围固定参考 Linux 内核、配置、CPU 特性、
@@ -35,11 +35,11 @@ AArch64、32 位 ABI、Linux 内核模块和任意设备驱动不由 x86_64 用�
 | 现有来源 | 可以复用的内容 | 扩展时必须保留的边界 |
 |---|---|---|
 | [Linux profile v1](../compat/stage6-linux-profile-v1.md) | 原样静态 ELF、Gate、进程/线程/信号及命名差分 | 全部按行 partial；有限参数、映射、进程和线程预算；不是动态发行版环境 |
-| [P2b 收口](../reports/2026-11-18-p2b-closeout.md) | 受限根、Store 代理、fork/exec 会话与显式共享 | P2 未签署；共享文件服务接通不代表全部 Linux 文件语义已实现 |
-| [P3 收口](../reports/2026-11-25-p3-closeout.md) | 有界异步队列、在途引用、数据/控制面锁拆分 | P3 未签署；并发控制面弱化、页改写快照机器证据、恢复与 SMP 限制仍须处理 |
-| [P5-4-1](../reports/2026-11-28-p5-4-1-directed-ipi.md)及其前序链 | AP、每 CPU 调度与定向 IPI 的有界证据 | 未实现 TLB shootdown；exec 后二次 fork 缺页及默认 V2/N1 超时仍登记 |
+| [P2b 收口](../../../archive/reports/2026-11-18-p2b-closeout.md) | 受限根、Store 代理、fork/exec 会话与显式共享 | P2 未签署；共享文件服务接通不代表全部 Linux 文件语义已实现 |
+| [P3 收口](../../../archive/reports/2026-11-25-p3-closeout.md) | 有界异步队列、在途引用、数据/控制面锁拆分 | P3 未签署；并发控制面弱化、页改写快照机器证据、恢复与 SMP 限制仍须处理 |
+| [P5-4-1](../../../archive/reports/2026-11-28-p5-4-1-directed-ipi.md)及其前序链 | AP、每 CPU 调度与定向 IPI 的有界证据 | 未实现 TLB shootdown；exec 后二次 fork 缺页及默认 V2/N1 超时仍登记 |
 
-实现状态只查[阶段跟踪](../../../Prima%20OS%20实现阶段.md)。扩展前先沿上述报告读取失败、
+实现状态只查[阶段跟踪](../../authority/implementation-stages.md)。扩展前先沿上述报告读取失败、
 整改和复核链；不把旧 profile 的 unsupported 清单直接当作后继 C/POSIX 路径的现状，
 也不把 C/POSIX 后继测试自动登记成原样 Linux ELF 已支持。
 
@@ -168,7 +168,7 @@ N0 不以完成所有 syscall 的枚举为退出条件；它应产生一个可�
 | `libos/linux/src/linux.rs` 与 `linux_process.rs/linux_thread.rs/linux_signal.rs` | syscall 语义、进程/线程、信号与共享状态，按真实复杂度拆分 |
 | `libos/linux/src/linux_store.rs`、`libos/linux/c/prima_syscall.c` | Store 适配与 C 路径语义对账，不混同两类证据 |
 | `prima-user/`、`prima-runtime/` | 服务与中立协议，复用现有授权、批量和在途生命周期 |
-| `kernel/`、`prima-ostd/`、`prima-abi/` | 经审定的通用装载/映射/等待/硬件机制，保持 kernel 零 unsafe 与 S6-X3 |
+| `kernel/`、`prima-x86_64-ostd/`、`prima-abi/` | 经审定的通用装载/映射/等待/硬件机制，保持 kernel 零 unsafe 与 S6-X3 |
 | `xtask/`、`prima-initgen/` | 版本化制品打包、参考 guest 与 QEMU 差分、负例检查 |
 
 每个工作包按四层提供证据：纯语义 host 测试、Prima QEMU 机器见证、同一制品参考 Linux

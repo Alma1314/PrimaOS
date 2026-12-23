@@ -9,7 +9,7 @@ updated: 2026-10-27
 
 # fork 隔离所需的能力继承裁决
 
-上位：[COSIR §4/§8](../../../COSIR%20原语规范.md)、[M17 工作假设](2026-10-23-stage5-m17-fork-exec-design.md)、
+上位：[COSIR §4/§8](../../authority/cosir-primitives.md)、[M17 工作假设](2026-10-23-stage5-m17-fork-exec-design.md)、
 [路线图 D3 决策门](../plans/2026-10-22-stage5-completion-roadmap.md#3-决策门)。
 适用于替换 ISSUE-FORK-CAPS-001 的共享 cap_space；用户已于2026-10-25明确选择A，本轮有界实现与技术验收已完成。该选择不是阶段/profile签署或测试证据。
 
@@ -65,4 +65,4 @@ Task Capability 的不可变描述保存目标 incarnation，派生链同时保�
 用户选定A后，服务交接使用[64准备/交接/发布事务](2026-10-25-process-boundary-followup-design.md#fork-的准备交接发布)。
 新增ticket是新Task的创建管理根，沿用Task创建者取得管理权的边界；不改变普通派生的Derive门槛，也不重绑定其它显式Task目标。
 Prepared不代表fork已经对调用者成功；服务回复权限与OFD holder先交接，随后才进入Ready和wait可见集合。
-这部分已取得本轮host及W6/N1机器有界见证，见[统一报告](../reports/2026-10-25-stage0-5-gap-followup.md)；它是受控发布的实施细化，不扩大本次用户选择到阶段冻结或签署。
+这部分已取得本轮host及W6/N1机器有界见证，见[统一报告](../../../archive/reports/2026-10-25-stage0-5-gap-followup.md)；它是受控发布的实施细化，不扩大本次用户选择到阶段冻结或签署。

@@ -72,4 +72,4 @@ STAB-1 的第四片：新建 `shootdown-probe` 专用镜像，让 BSP 用一个�
 不勾选 7-B 或任何阶段退出条件；不改变 profile、默认事件与默认 `-smp 1`。
 1d 完成后 STAB-1 的协议与真实路径接入均有受控证据；7-B 仍需准入规则、
 并发换根/销毁窗口、扩展性曲线与完整回归。当前结论以
-[阶段跟踪](../../../Prima%20OS%20实现阶段.md)为准。
+[阶段跟踪](../../authority/implementation-stages.md)为准。

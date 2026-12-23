@@ -11,7 +11,7 @@ updated: 2026-12-01
 
 ## 结论与范围
 
-定位并修复 [P5-4-1](2026-11-28-p5-4-1-directed-ipi.md) 登记、[STAB-2](../plans/2026-12-01-usable-system-roadmap.md)
+定位并修复 [P5-4-1](../../../archive/reports/2026-11-28-p5-4-1-directed-ipi.md) 登记、[STAB-2](../plans/2026-12-01-usable-system-roadmap.md)
 保留的 Linux N1（loopback UDP 信号探针）在高负载下挂起问题。失败形态是
 `NET|...;fork=1;interrupt=0` 之后 QEMU 超时：第一次 `recvfrom` 没有按 `EINTR`
 被 `SIGUSR1` 打断，而是吞掉了 30 ms 后才到达的 `cancel` 报文；第二次
@@ -37,7 +37,7 @@ updated: 2026-12-01
 
 - 代码基线：`cdd6aa7`（STAB-2 exec 段回收修复），本切片未提交时开始。
 - 上位：[STAB-2](../plans/2026-12-01-usable-system-roadmap.md)、
-  [P5-4-1 定向 IPI 证据](2026-11-28-p5-4-1-directed-ipi.md)、
+  [P5-4-1 定向 IPI 证据](../../../archive/reports/2026-11-28-p5-4-1-directed-ipi.md)、
   [S7-B.1](../specs/2026-11-27-stage7-smp-state-partition.md)。
 - QEMU：`pc-i440fx-8.2`、`qemu64`、128 MiB，默认单核镜像（`test-net` 既有配置）。
 - 宿主饥饿注入：10 个忙循环 + `nice -n 10` 运行测试（load average 9–16，8 核）。
@@ -97,7 +97,7 @@ updated: 2026-12-01
 | `cargo run -q -p xtask -- test-net`（10 忙循环，诊断 120 s 门限） | 修复前 5/6 轮 `interrupt=0` 后挂起；修复后 12/12 轮 N1 输出完整，9 轮全 PASS、3 轮 `preempt_ready` 失败 | QEMU BIOS，宿主饥饿 |
 | 同负载对照（去掉内核 pending 检查） | 12 轮：2 轮 `preempt_ready` 失败、1 轮 120 s 收尾超时，N1 均完成 | QEMU BIOS |
 | `cargo test -p prima-user --lib network::tests` | PASS：3 | host |
-| `cargo test -p kernel --lib -- bootstrap::tests::receive_message_does_not_block_when_signal_is_already_pending` | PASS | host |
+| `cargo test -p prima-x86_64-kernel --lib -- bootstrap::tests::receive_message_does_not_block_when_signal_is_already_pending` | PASS | host |
 | `cargo test -p xtask timed_ipc` | PASS：1（新模型正反例） | host |
 | `cargo test --workspace` | PASS：1260、0 failed（25 个测试二进制） | host |
 | `cargo xtask lint` | PASS：fmt、clippy `-D warnings`、裸机构建、零 unsafe（52 文件）、S6-X3 | host/静态 |
@@ -141,4 +141,4 @@ NET|pair=1;zero=1;large=1;drop=1;reuse=1;badfam=1;fork=1;interrupt=1;cancel=1;re
 （在当前探针与单核范围），并显式登记高负载 `preempt_ready` 偶发失败的复现输入、
 无因果对照与未决状态。后继：`preempt_ready` 标记高负载失败根因；V2 超时的同族
 定位；完整 `cargo xtask test` 72 轮；STAB-1 的 shootdown/COW/帧回收接线。
-当前结论以[阶段跟踪](../../../Prima%20OS%20实现阶段.md)为准。
+当前结论以[阶段跟踪](../../authority/implementation-stages.md)为准。

@@ -2,7 +2,7 @@
 
 use core::fmt::{self, Write};
 
-use prima_ostd_aarch64::boot;
+use prima_aarch64_ostd::boot;
 
 struct Writer;
 
@@ -14,7 +14,7 @@ impl fmt::Write for Writer {
 }
 
 pub fn emit(case: u32, value: i64) {
-    let name = prima_a64_abi::case_name(case).unwrap_or("unknown");
+    let name = prima_aarch64_abi::case_name(case).unwrap_or("unknown");
     let _ = writeln!(Writer, "A64|{}|status={}", name, value);
 }
 

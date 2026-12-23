@@ -4,11 +4,12 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 PLATFORM = {'abi', 'entry', 'kernel', 'ostd', 'probe'}
 MEMBERS = {
-    '.': {'cosir', 'kernel', 'hal', 'ostd/access', 'prima-abi', 'prima-runtime', 'prima-user',
+    '.': {'cosir', 'kernel', 'hal', 'mapped-access', 'prima-abi', 'prima-runtime', 'prima-user',
           'user/apps', 'user/services', 'user/drivers', 'user/probes',
           'fs/redoxfs', 'libos/linux', 'libos/windows', 'prima-initgen', 'xtask'},
     'arch/x86_64': PLATFORM | {'init', 'runtime', 'ostd/fault'},
@@ -62,7 +63,7 @@ def check(root):
                 raise ValueError(f'{relative} pulls in {target}')
             if relative.startswith('arch/') and target.startswith('arch/') and not paths[dep].is_relative_to(base):
                 raise ValueError(f'{relative} pulls in foreign platform {target}')
-            if relative == 'ostd/access':
+            if relative == 'mapped-access':
                 raise ValueError(f'portable access depends on {target}')
             if relative.endswith(('/kernel', '/entry')) and (
                     (relative.endswith('/kernel') and target.endswith('/probe'))
@@ -97,7 +98,34 @@ def features():
         raise ValueError('missing IRQ15 conflict rejection')
 
 
+def check_lockfiles():
+    """Shared packages must resolve to the same version and source in every lockfile.
+
+    Archived migration experiments under `archive/` are intentionally outside every
+    build root, so they are not compared.
+    """
+    resolved = {}
+    for workspace in MEMBERS:
+        lockfile = ROOT / workspace / 'Cargo.lock'
+        data = tomllib.loads(lockfile.read_text())
+        for package in data['package']:
+            name = package['name']
+            entry = (package.get('version'), package.get('source'))
+            resolved.setdefault(name, {}).setdefault(workspace, set()).add(entry)
+    for name, by_workspace in sorted(resolved.items()):
+        if len(by_workspace) < 2:
+            continue
+        versions = set().union(*by_workspace.values())
+        if len(versions) > 1:
+            detail = ', '.join(
+                f'{workspace}={sorted(entries)}'
+                for workspace, entries in sorted(by_workspace.items()))
+            raise ValueError(f'lockfile drift for {name}: {detail}')
+    print(f'PASS lockfiles ({len(MEMBERS)} workspaces)')
+
+
 if __name__ == '__main__':
+    check_lockfiles()
     for workspace in MEMBERS:
         check(workspace)
     check_portable_runtime()

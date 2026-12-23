@@ -1,6 +1,6 @@
 //! Published once by the BSP before enabling interrupts or starting APs.
 //! No lock or allocation on the IRQ and scheduler paths.
-use prima_ostd::sync::Once;
+use prima_x86_64_ostd::sync::Once;
 pub struct Hooks {
     #[cfg(feature = "ipi-probe")]
     pub ipi_enable_local: fn(),

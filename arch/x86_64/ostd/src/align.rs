@@ -22,7 +22,7 @@ pub trait AlignExt: Sized {
     /// # Examples
     ///
     /// ```
-    /// use prima_ostd::align::AlignExt;
+    /// use prima_x86_64_ostd::align::AlignExt;
     /// assert_eq!(12usize.align_up(2), 12);
     /// assert_eq!(12usize.align_up(4), 12);
     /// assert_eq!(12usize.align_up(8), 16);
@@ -39,7 +39,7 @@ pub trait AlignExt: Sized {
     /// # Examples
     ///
     /// ```
-    /// use prima_ostd::align::AlignExt;
+    /// use prima_x86_64_ostd::align::AlignExt;
     /// assert_eq!(12usize.align_down(2), 12);
     /// assert_eq!(12usize.align_down(4), 12);
     /// assert_eq!(12usize.align_down(8), 8);

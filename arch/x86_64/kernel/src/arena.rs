@@ -15,7 +15,7 @@
 
 use core::sync::atomic::{AtomicUsize, Ordering};
 
-use prima_ostd::sync::StaticCell;
+use prima_x86_64_ostd::sync::StaticCell;
 
 /// 一次 [`Arena::claim`] 得到的区段句柄。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

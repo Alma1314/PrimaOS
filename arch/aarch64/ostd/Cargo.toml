@@ -1,5 +1,5 @@
 [package]
-name = "prima-ostd-aarch64"
+name = "prima-aarch64-ostd"
 version = "0.1.0"
 edition = "2024"
 publish = false

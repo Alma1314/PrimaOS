@@ -9,18 +9,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "49f4c2ef60a76c1858ef43c30b6b95c2f5ee4d7c4f9bc47409c3a8dc8910adb9"
 
 [[package]]
-name = "kernel"
-version = "0.1.0"
-dependencies = [
- "bootloader_api",
- "prima-abi",
- "prima-hal",
- "prima-kernel-core",
- "prima-ostd",
- "prima-x86_64-abi",
-]
-
-[[package]]
 name = "prima-abi"
 version = "0.1.0"
 
@@ -37,15 +25,6 @@ name = "prima-mapped-access"
 version = "0.1.0"
 
 [[package]]
-name = "prima-ostd"
-version = "0.1.0"
-dependencies = [
- "prima-mapped-access",
- "prima-x86_64-abi",
- "prima-x86_64-fault",
-]
-
-[[package]]
 name = "prima-x86_64-abi"
 version = "0.1.0"
 
@@ -54,9 +33,9 @@ name = "prima-x86_64-entry"
 version = "0.1.0"
 dependencies = [
  "bootloader_api",
- "kernel",
  "prima-abi",
- "prima-ostd",
+ "prima-x86_64-kernel",
+ "prima-x86_64-ostd",
  "prima-x86_64-probe",
 ]
 
@@ -73,11 +52,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "prima-x86_64-kernel"
+version = "0.1.0"
+dependencies = [
+ "bootloader_api",
+ "prima-abi",
+ "prima-hal",
+ "prima-kernel-core",
+ "prima-x86_64-abi",
+ "prima-x86_64-ostd",
+]
+
+[[package]]
+name = "prima-x86_64-ostd"
+version = "0.1.0"
+dependencies = [
+ "prima-mapped-access",
+ "prima-x86_64-abi",
+ "prima-x86_64-fault",
+]
+
+[[package]]
 name = "prima-x86_64-probe"
 version = "0.1.0"
 dependencies = [
- "kernel",
- "prima-ostd",
+ "prima-x86_64-kernel",
+ "prima-x86_64-ostd",
 ]
 
 [[package]]

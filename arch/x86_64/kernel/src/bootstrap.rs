@@ -6,7 +6,7 @@ use crate::handle::Handle;
 use crate::mem::FrameInventory;
 use crate::namespace::{MAX_PATH_COMPONENTS, NsEntry, NsEntryKind, Path};
 use crate::rights::{DeviceKind, ObjectKind, Right, Rights};
-use prima_ostd::sync::StaticCell;
+use prima_x86_64_ostd::sync::StaticCell;
 
 #[path = "completion.rs"]
 pub mod completion;
@@ -7296,7 +7296,7 @@ impl BootstrapState {
                 .expect("mmio leaf never executable");
             crate::vspace::set_uncached(root_phys, va, map).expect("mmio leaf uncached");
             if flush_local {
-                prima_ostd::arch::invlpg(va);
+                prima_x86_64_ostd::arch::invlpg(va);
             }
         }
         crate::tlb::shootdown_range(root_phys, target_base, pages);
@@ -7336,7 +7336,7 @@ impl BootstrapState {
             })
             .map_err(|_| DeviceError::PortOutOfRange)?;
             if flush_local {
-                prima_ostd::arch::invlpg(va);
+                prima_x86_64_ostd::arch::invlpg(va);
             }
         }
         crate::tlb::shootdown_range(root_phys, target_base, record.pages as usize);
@@ -7634,9 +7634,9 @@ impl BootstrapState {
         }
         self.authorize_ioport(caller, cap, port, width, Right::DevIOWrite)?;
         if width == 4 {
-            prima_ostd::arch::outl(port, value);
+            prima_x86_64_ostd::arch::outl(port, value);
         } else {
-            prima_ostd::arch::outb(port, value as u8);
+            prima_x86_64_ostd::arch::outb(port, value as u8);
         }
         Ok(())
     }
@@ -7656,9 +7656,9 @@ impl BootstrapState {
         }
         self.authorize_ioport(caller, cap, port, width, Right::DevIORead)?;
         Ok(if width == 4 {
-            prima_ostd::arch::inl(port)
+            prima_x86_64_ostd::arch::inl(port)
         } else {
-            u32::from(prima_ostd::arch::inb(port))
+            u32::from(prima_x86_64_ostd::arch::inb(port))
         })
     }
 
@@ -10369,7 +10369,7 @@ impl BootstrapState {
         for index in 0..page_count {
             let va = target_base + (index as u64) * crate::mem::FRAME_SIZE;
             let pml4 =
-                prima_ostd::mm::read_u64_at(map(root_phys), crate::vspace::indices(va)[0] as u64);
+                prima_x86_64_ostd::mm::read_u64_at(map(root_phys), crate::vspace::indices(va)[0] as u64);
             if pml4 & crate::vspace::PT_PRESENT != 0 && pml4 & crate::vspace::PT_USER == 0 {
                 return Err(MemsegError::Overlap);
             }
@@ -10426,7 +10426,7 @@ impl BootstrapState {
             crate::vspace::set_executable(root_phys, va, access.contains(Right::SegMapX), map)
                 .expect("mapped leaf execution permission");
             if flush_local {
-                prima_ostd::arch::invlpg(va);
+                prima_x86_64_ostd::arch::invlpg(va);
             }
             self.vspace.insert(VspaceEntry {
                 task_id: NonZeroU32::new(task_id).expect("task id is nonzero"),
@@ -10462,7 +10462,7 @@ impl BootstrapState {
             })
             .map_err(|_| MemsegError::NotMapped)?;
             if flush_local {
-                prima_ostd::arch::invlpg(va);
+                prima_x86_64_ostd::arch::invlpg(va);
             }
             let _ = self.vspace.remove(task_id, va);
         }
@@ -10675,7 +10675,7 @@ impl BootstrapState {
             crate::vspace::write_leaf_raw(root_phys, va, next, map)
                 .map_err(|_| MemsegError::NotMapped)?;
             if flush_local {
-                prima_ostd::arch::invlpg(va);
+                prima_x86_64_ostd::arch::invlpg(va);
             }
             if !self.vspace.set_access(task_id, va, new_access) {
                 return Err(MemsegError::NotMapped);
@@ -10732,7 +10732,7 @@ impl BootstrapState {
             };
             crate::vspace::write_leaf_raw(root, va, leaf, map).expect("preflight path");
             if needs_local_tlb_flush(root, crate::sched::current_root()) {
-                prima_ostd::arch::invlpg(va);
+                prima_x86_64_ostd::arch::invlpg(va);
             }
         }
         // STAB-1b：可访问性变化同样要覆盖共享 root 的其它 CPU。

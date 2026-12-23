@@ -10,7 +10,7 @@ path = "src/lib.rs"
 
 [dependencies]
 prima-abi = { path = "../prima-abi" }
-prima-mapped-access = { path = "../ostd/access" }
+prima-mapped-access = { path = "../mapped-access" }
 
 [target.'cfg(target_arch = "x86_64")'.dependencies]
 prima-x86_64-runtime = { path = "../arch/x86_64/runtime" }

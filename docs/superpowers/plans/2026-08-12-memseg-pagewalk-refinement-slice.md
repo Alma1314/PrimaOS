@@ -25,7 +25,7 @@
 - `.obsidian/` 是未跟踪目录，不读取、不修改、不提交。
 - 每个任务仅提交该任务列出的文件，不使用 `git add .` 或 `git add -A`。
 - **注意**：`Prima OS 实现阶段.md` 与 `COSIR 原语规范.md` 当前有 BLK-002 会话遗留的未提交改动（`COSIR 原语规范.md` 是 markdown 表格格式化调整；`Prima OS 实现阶段.md` 是 SPEC-012 的 9→12 同步）。**不要**在本计划任务里勾选这些历史遗留文件；本计划只提交它明确列出的部分。
-- 验收命令：`cargo test -p cosir` 全绿、`cargo clippy --workspace --all-targets --no-deps -- -D warnings` 零警告、`cargo xtask test` 六条 PASS。
+- 验收命令：`cargo test -p prima-cosir` 全绿、`cargo clippy --workspace --all-targets --no-deps -- -D warnings` 零警告、`cargo xtask test` 六条 PASS。
 
 ---
 
@@ -49,18 +49,18 @@
 
 **Interfaces:**
 - Consumes: 现有 workspace（`kernel`/`xtask`/`cosir`）。
-- Produces: 证明当前 `cargo xtask test` 与 `cargo test -p cosir` 通过，为后续不破坏闭环提供基线。
+- Produces: 证明当前 `cargo xtask test` 与 `cargo test -p prima-cosir` 通过，为后续不破坏闭环提供基线。
 
 - [ ] **Step 1: 运行现有验收，确认基线**
 
 Run：
 
 ```bash
-cargo test -p cosir
+cargo test -p prima-cosir
 cargo xtask test
 ```
 
-Historical expected output（测试数和 PASS 字符串已过时；当前以实际输出和纠偏设计为准）：`cargo test -p cosir` 当时预期输出 `test result: ok. 17 passed; 0 failed`（12 exc_resume + 5 bootstrap）；`cargo xtask test` 当时预期输出尾部：
+Historical expected output（测试数和 PASS 字符串已过时；当前以实际输出和纠偏设计为准）：`cargo test -p prima-cosir` 当时预期输出 `test result: ok. 17 passed; 0 failed`（12 exc_resume + 5 bootstrap）；`cargo xtask test` 当时预期输出尾部：
 
 ```text
 PASS build kernel
@@ -211,7 +211,7 @@ mod pagewalk_tests;
 
 - [ ] **Step 4: 运行测试确认编译失败（红灯）**
 
-Run：`cargo test -p cosir pagewalk`
+Run：`cargo test -p prima-cosir pagewalk`
 Expected：由于 `pagewalk` 模块中 `translate`/`map_vaddr` 等尚不存在，编译报 `cannot find function ... in this scope` 或类似 E0425/E0412、测试失败。
 
 - [ ] **Step 5: 写最小实现 pagewalk.rs**
@@ -628,12 +628,12 @@ impl FrameAllocator {
 
 - [ ] **Step 6: 运行测试确认通过（绿灯）**
 
-Run：`cargo test -p cosir pagewalk`
+Run：`cargo test -p prima-cosir pagewalk`
 Expected：`test result: ok. 5 passed; 0 failed`（四个 pagewalk_tests + 其它按名字过滤）。
 
 - [ ] **Step 7: 运行既有 17 测试确认未破坏**
 
-Run：`cargo test -p cosir`
+Run：`cargo test -p prima-cosir`
 Expected：`test result: ok. 22 passed; 0 failed`（17 既有 + 5 新增）。
 
 - [ ] **Step 8: 提交 pagewalk 机制与测试**
@@ -761,7 +761,7 @@ mod memseg_refine_tests;
 
 - [ ] **Step 4: 运行测试确认编译失败（红灯）**
 
-Run：`cargo test -p cosir memseg_refine`
+Run：`cargo test -p prima-cosir memseg_refine`
 Expected：编译报 `cannot find ... in module` / E0433 等，测试失败。
 
 - [ ] **Step 5: 写最小实现 memseg_refine.rs**
@@ -995,12 +995,12 @@ pub fn memseg_destroy(
 
 - [ ] **Step 6: 运行测试确认通过（绿灯）**
 
-Run：`cargo test -p cosir memseg_refine`
+Run：`cargo test -p prima-cosir memseg_refine`
 注意：Task 3 的 `memseg_refine_tests` 中 Step 2 已含 `alpha_detects_vspace_view_divergence` 依赖 `SegmentRef` 构造与 `vspace.insert`，对应实现已就位；但未含对 `memseg_map/unmap/destroy` 的调用，因此占位 `todo!()` 不会触发 panic。`test result: ok. 5 passed; 0 failed`。
 
 - [ ] **Step 7: 运行全量确认未破坏**
 
-Run：`cargo test -p cosir`
+Run：`cargo test -p prima-cosir`
 Expected：`test result: ok. 27 passed; 0 failed`（17 既有 + 5 pagewalk + 5 memseg_refine）。
 
 - [ ] **Step 8: 提交 create + spawn + α**
@@ -1121,7 +1121,7 @@ fn map_out_of_bounds_rejected() {
 
 - [ ] **Step 2: 运行测试确认编译失败/运行失败（红灯）**
 
-Run：`cargo test -p cosir memseg_refine::tests::map`
+Run：`cargo test -p prima-cosir memseg_refine::tests::map`
 Expected：现有实现是 `todo!()` 占位，调用 `memseg_map` 会 `panic!`（`todo!()`）或测试失败。
 
 - [ ] **Step 3: 实现 memseg_map**
@@ -1208,7 +1208,7 @@ pub fn memseg_map(
 
 - [ ] **Step 4: 运行测试确认通过（绿灯）**
 
-Run：`cargo test -p cosir memseg_refine`
+Run：`cargo test -p prima-cosir memseg_refine`
 Expected：`test result: ok. 10 passed; 0 failed`（Task 3 的 5 + map 的 5）。
 
 - [ ] **Step 5: 复核常量位域一致性**
@@ -1226,7 +1226,7 @@ Expected：`test result: ok. 10 passed; 0 failed`（Task 3 的 5 + map 的 5）�
 
 - [ ] **Step 6: 运行全量确认未破坏**
 
-Run：`cargo test -p cosir`
+Run：`cargo test -p prima-cosir`
 Expected：`test result: ok. 32 passed; 0 failed`（27 + 5）。
 
 - [ ] **Step 7: 提交 memseg_map**
@@ -1306,7 +1306,7 @@ fn unmap_missing_task_vspace_right_rejected() {
 
 - [ ] **Step 2: 运行测试确认失败（红灯）**
 
-Run：`cargo test -p cosir memseg_refine::tests::unmap`
+Run：`cargo test -p prima-cosir memseg_refine::tests::unmap`
 Expected：现有 `todo!()` → `panic!`，测试失败。
 
 - [ ] **Step 3: 实现 memseg_unmap**
@@ -1358,12 +1358,12 @@ pub fn memseg_unmap(
 
 - [ ] **Step 4: 运行测试确认通过（绿灯）**
 
-Run：`cargo test -p cosir memseg_refine`
+Run：`cargo test -p prima-cosir memseg_refine`
 Expected：`test result: ok. 14 passed; 0 failed`（10 + 4）。
 
 - [ ] **Step 5: 运行全量确认未破坏**
 
-Run：`cargo test -p cosir`
+Run：`cargo test -p prima-cosir`
 Expected：`test result: ok. 36 passed; 0 failed`（32 + 4）。
 
 - [ ] **Step 6: 提交 memseg_unmap**
@@ -1463,7 +1463,7 @@ fn full_memseg_lifecycle_alpha_preserved() {
 
 - [ ] **Step 2: 运行测试确认失败（红灯）**
 
-Run：`cargo test -p cosir memseg_refine::tests::destroy`
+Run：`cargo test -p prima-cosir memseg_refine::tests::destroy`
 Expected：现有 `todo!()` → `panic!`，测试失败。
 
 - [ ] **Step 3: 实现 memseg_destroy**
@@ -1499,12 +1499,12 @@ pub fn memseg_destroy(
 
 - [ ] **Step 4: 运行测试确认通过（绿灯）**
 
-Run：`cargo test -p cosir memseg_refine`
+Run：`cargo test -p prima-cosir memseg_refine`
 Expected：`test result: ok. 20 passed; 0 failed`（14 + 6）。
 
 - [ ] **Step 5: 运行全量确认未破坏**
 
-Run：`cargo test -p cosir`
+Run：`cargo test -p prima-cosir`
 Expected：`test result: ok. 42 passed; 0 failed`（36 + 6）。
 
 - [ ] **Step 6: 提交 memseg_destroy + 生命周期测试**
@@ -1564,7 +1564,7 @@ git commit -m "feat: implement memseg_destroy page return and full lifecycle tes
 
 - [ ] **Step 2: 运行线束与 lint**
 
-Run：`cargo test -p cosir`
+Run：`cargo test -p prima-cosir`
 Historical expected output（测试数已过时；当前以实际输出和纠偏设计为准）：`test result: ok. 42 passed; 0 failed`。
 
 Run：`cargo clippy --workspace --all-targets --no-deps -- -D warnings`
@@ -1613,7 +1613,7 @@ Expected：无警告、退出码 0。若 `#![allow(dead_code)]` 或未用 `PAGE_
 在 `Prima OS 实现阶段.md`：
 
 1. **证据索引**新增一行（追加到 SPEC-013 之后）：
-   `| SPEC-014 | 细化规范与可执行模型 | COSIR 原语规范 §20.5、cosir/src/pagewalk.rs、cosir/src/memseg_refine.rs | 2026-08-12 | 定义 MemorySegment 四级页表↔vspace 细化（页表位编码、四操作树映射、W6/W7/W8 α 验证）；cargo test -p cosir 42 tests 通过；cargo xtask test 六条 PASS | S0-D4 |`
+   `| SPEC-014 | 细化规范与可执行模型 | COSIR 原语规范 §20.5、cosir/src/pagewalk.rs、cosir/src/memseg_refine.rs | 2026-08-12 | 定义 MemorySegment 四级页表↔vspace 细化（页表位编码、四操作树映射、W6/W7/W8 α 验证）；cargo test -p prima-cosir 42 tests 通过；cargo xtask test 六条 PASS | S0-D4 |`
 2. **当前快照**表 "BLK-002 细化（本切片）" 行更新为记录 MemorySegment 细化；"最近细化证据" 行改为引用 SPEC-014。
 3. **BLK-002 阻塞项行**：把问题表述更新为「草案已放宽——已覆盖 MemorySegment 页表↔vspace 细化」；解除条件维持「定义 MachineState、抽象函数和至少 Bootstrap（及 MemorySegment）细化对应」；状态改为「草案已成」。
 
@@ -1622,7 +1622,7 @@ Expected：无警告、退出码 0。若 `#![allow(dead_code)]` 或未用 `PAGE_
 - [ ] **Step 5: 全 workspace 静态与单元校验**
 
 Run：`cargo clippy --workspace --all-targets --no-deps -- -D warnings`（应零警告）
-Run：`cargo test -p cosir`（42 passed）
+Run：`cargo test -p prima-cosir`（42 passed）
 
 - [ ] **Step 6: 重新运行启动验收，确保未破坏闭环**
 
@@ -1658,7 +1658,7 @@ git commit -m "docs: record memseg page-walk refinement (SPEC-014) in COSIR spec
 - [ ] **Step 1: 全量静态 + 单元 + 集成终极校验**
 
 Run：`cargo clippy --workspace --all-targets --no-deps -- -D warnings`（0 警告）
-Run：`cargo test -p cosir`（42 passed）
+Run：`cargo test -p prima-cosir`（42 passed）
 Run：`cargo xtask test`（六条 PASS，退出码 0）
 
 - [ ] **Step 2: 校验差异与文档边界**

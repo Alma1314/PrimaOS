@@ -32,7 +32,7 @@ updated: 2026-12-03
 - 契约：[DG-3 配额维度与审计可用性](../specs/2026-12-03-dg3-quota-audit.md)。
 - 决策：2026-12-03 作者选择方案 A（域预算 + 全局保留），并指定审计域预算为下一实现片。
 - 既有证据：[STAB-4a..4f](../specs/2026-12-03-stab4-ipc-queue-quota.md) 的域隔离；
-  [阶段 6 审计 fail-stop](2026-10-30-stage6-audit-fail-stop.md) 的全局语义。
+  [阶段 6 审计 fail-stop](../../../archive/reports/2026-10-30-stage6-audit-fail-stop.md) 的全局语义。
 
 ## 实现
 

@@ -39,14 +39,14 @@ Copy verbatim from `docs/superpowers/specs/2026-09-16-stage1-closure-design.md`:
 
 - [x] **Step 1:** `Right`(20 项)/`Rights`(u32 位集)/`ObjectKind` + `parse`/`render`/`subset_of`/`well_typed`。
 - [x] **Step 2:** `bootstrap.rs` 权限常量改 `Rights`，`NAMESPACE_RIGHTS` 去 `"all"`；`derive/revoke/validate/authorize` 改用位集；`syscall::right_name` → `right_of -> Option<Right>`。
-- [x] **Step 3:** `cargo test -p kernel`。Expected: 全绿（原 206 → 新增 rights 9 + 类型匹配 1）。
+- [x] **Step 3:** `cargo test -p prima-x86_64-kernel`。Expected: 全绿（原 206 → 新增 rights 9 + 类型匹配 1）。
 
 ### Task 2: 帧注册表 — `kernel/src/frames.rs`
 
 - [x] **Step 1:** `FrameRegistry::new` 按 §14 定 universe（含 image）；`open_segment`/`allocate_for_segment`/`allocate_table_frame`/`check_conservation`/`witness`。
 - [x] **Step 2:** 全局 `install`/`allocate_*` 入口（`unsafe` 收敛于此）。
 - [x] **Step 3:** 迁移 `main.rs`（install）、`vspace::run_witness`、`cow.rs`（删分配器副本）、`user.rs`（每区域先 `open_segment`，页表帧走 `allocate_table_frame`）。
-- [x] **Step 4:** `cargo test -p kernel`（frames 13 条）+ `cargo xtask test`。Expected: 既有帧号逐字节不变。
+- [x] **Step 4:** `cargo test -p prima-x86_64-kernel`（frames 13 条）+ `cargo xtask test`。Expected: 既有帧号逐字节不变。
 
 ### Task 3: 初始 Authority 物化 — `kernel/src/bootstrap.rs`
 
@@ -54,7 +54,7 @@ Copy verbatim from `docs/superpowers/specs/2026-09-16-stage1-closure-design.md`:
 - [x] **Step 2:** `create_state(image_base, image_len, entry, inventory)`：入口范围前置、image Segment、空 Namespace、初始 Audit、`booted`、`AlreadyBooted`。
 - [x] **Step 3:** `TaskRecord.root_ns_cap`；init 初始 `Ready`；`activate_init()` 迁 `Running` + `TaskStateChanged`；main 进入用户态前调用。
 - [x] **Step 4:** `validate_authority` 增类型匹配、对象存在性、W5 结构性根。
-- [x] **Step 5:** `cargo test -p kernel` + `cargo xtask test`。
+- [x] **Step 5:** `cargo test -p prima-x86_64-kernel` + `cargo xtask test`。
 
 ### Task 4: 见证事件与 xtask 校验
 

@@ -48,11 +48,11 @@ lifecycle: current
 |---|---|
 | `cargo run -p xtask --features service-supervisor -- test-supervisor` | PASS：`PASS qemu bios supervisor run=1/2`、`PASS DG5SUPERVISOR cases=13 runs=2 manager=8 supervisor=5`（两轮 case 流一致） |
 | `cargo run -p xtask -- test-async` | PASS：`PASS P3ASYNC cases=13 runs=2`（默认镜像不含监督者） |
-| `cargo test -p kernel` / `cargo test -p kernel --features service-supervisor` | PASS：各 636 passed / 0 failed / 1 ignored |
+| `cargo test -p prima-x86_64-kernel` / `cargo test -p prima-x86_64-kernel --features service-supervisor` | PASS：各 636 passed / 0 failed / 1 ignored |
 | `cargo test -p prima-initgen` | PASS：2 passed（默认生成哈希不变） |
 | `cargo test -p prima-user` | PASS：45 passed |
 | `cargo test -p prima-abi` | PASS：9 passed |
-| `cargo clippy -p kernel --features service-supervisor --all-targets -- -D warnings`、`cargo clippy -p xtask --features service-supervisor --all-targets -- -D warnings` | PASS |
+| `cargo clippy -p prima-x86_64-kernel --features service-supervisor --all-targets -- -D warnings`、`cargo clippy -p xtask --features service-supervisor --all-targets -- -D warnings` | PASS |
 | `cargo run -p xtask -- lint` | PASS：fmt、clippy -D warnings、kernel bare-metal `deny(unsafe_code)`、零 unsafe、S6-X3 边界 |
 
 ## 关键语义与反例

@@ -13,11 +13,11 @@ updated: 2026-12-01
 
 作者2026-11-06指示“启动阶段7”；基线`d171139`，阶段1–6已有有界技术退出与后继整改证据。
 上位范围为[作者九轨裁决](../specs/2026-10-31-stage7-scope-decisions.md)、
-[白皮书阶段7](../../../Prima%20OS.md#阶段-7--扩展与硬化)、
+[白皮书阶段7](../../authority/prima-os.md#阶段-7--扩展与硬化)、
 [D11–D16](../specs/2026-10-28-stage6-7-release-decisions.md)。
 本计划局部承接[旧阶段6–7计划](2026-10-27-stage6-7-refinement.md)的阶段7执行部分；
 旧估算、较弱恢复目标与阶段6当时状态保留为历史，不作为本轮范围或工期。
-当前状态与退出勾选仍只由[阶段跟踪器](../../../Prima%20OS%20实现阶段.md)维护。
+当前状态与退出勾选仍只由[阶段跟踪器](../../authority/implementation-stages.md)维护。
 
 启动不关闭技术冻结门或自动签署阶段6/7。首片是7-0的宿主工件互斥，
 具体[实现前契约](../specs/2026-11-06-stage7-artifact-exclusion.md)先于代码；其余机制按依赖逐片评审。
@@ -60,9 +60,9 @@ S7-F.1 的设备依赖由[用户态驱动补齐计划](2026-12-01-user-drivers-r
 显示/音频等后继项不自动加入九轨必交付，计划不代表任何设备或 7-F 已通过。
 
 以下保留首片的作业拆分依据。后继[CI契约](../specs/2026-11-06-stage7-ci-evidence.md)已具体化九组矩阵、
-预算与输入准备，[实现报告](../reports/2026-11-06-stage7-ci-evidence.md)记录本地实跑；
-[远端整改后继](../reports/2026-11-07-stage7-ci-remediation.md)记录首次九组结果；
-[九组通过与Gate基线](../reports/2026-11-07-stage7-ci-green-gate-baseline.md)记录1921757干净远端全部通过，
+预算与输入准备，[实现报告](../../../archive/reports/2026-11-06-stage7-ci-evidence.md)记录本地实跑；
+[远端整改后继](../../../archive/reports/2026-11-07-stage7-ci-remediation.md)记录首次九组结果；
+[九组通过与Gate基线](../../../archive/reports/2026-11-07-stage7-ci-green-gate-baseline.md)记录1921757干净远端全部通过，
 以及逐步原始串口/探针子目录制品身份修复的本地验证。
 
 | 组 | 现有入口 | 资源/边界 |
@@ -76,30 +76,30 @@ S7-F.1 的设备依赖由[用户态驱动补齐计划](2026-12-01-user-drivers-r
 
 0.2后继已定义独立工作区、最多2作业及Cargo/musl各2 worker、组预算与验收manifest；
 没有主张跨宿主RAM/端口统一保留或完整发布包；首次干净托管runner的2组通过/7组失败与共同根因
-见[2026-11-07整改](../reports/2026-11-07-stage7-ci-remediation.md)；1921757的九组远端功能结果已通过，
-faf551a后继已取得干净远端九组及86份归档/探针身份核对，见[G5推进报告](../reports/2026-11-07-stage7-gate-user-benchmark.md)。
+见[2026-11-07整改](../../../archive/reports/2026-11-07-stage7-ci-remediation.md)；1921757的九组远端功能结果已通过，
+faf551a后继已取得干净远端九组及86份归档/探针身份核对，见[G5推进报告](../../../archive/reports/2026-11-07-stage7-gate-user-benchmark.md)。
 既有G4的单核内核路径基线方法和原始样本后继见
-[测量契约](../specs/2026-11-07-stage7-gate-baseline.md)及[报告](../reports/2026-11-07-stage7-ci-green-gate-baseline.md)。
+[测量契约](../specs/2026-11-07-stage7-gate-baseline.md)及[报告](../../../archive/reports/2026-11-07-stage7-ci-green-gate-baseline.md)。
 作者2026-11-07已确认原生syscall、IPC往返、Gate往返、页故障/COW、端到端LibOS操作五类基准，
 详见[范围裁决§7.2](../specs/2026-10-31-stage7-scope-decisions.md#72-先基线后门槛)；
 0.3已提供[Gate G5 user-wrapper方法](../specs/2026-11-07-stage7-gate-user-benchmark.md)及本地有界单核基线；
 后继[N1原生方法](../specs/2026-11-07-stage7-native-syscall-benchmark.md)及
-[推进报告](../reports/2026-11-07-stage7-native-syscall-benchmark.md)补齐fe83e59自身远端九组/88份归档与N1本地基线。
+[推进报告](../../../archive/reports/2026-11-07-stage7-native-syscall-benchmark.md)补齐fe83e59自身远端九组/88份归档与N1本地基线。
 后继[I1 IPC方法](../specs/2026-11-07-stage7-ipc-benchmark.md)与
-[推进报告](../reports/2026-11-07-stage7-ipc-benchmark.md)补充38f92bb自身远端九组/90份归档、
+[推进报告](../../../archive/reports/2026-11-07-stage7-ipc-benchmark.md)补充38f92bb自身远端九组/90份归档、
 N1分位数重算及I1本地有界单核往返。该片完成时其余两类方法/探针、多核、数值门槛与发布许可检查仍待完成；
 I1的2e3b95f自身远端九组/92份归档及IPC审计排序整改见
-[后继报告](../reports/2026-11-07-stage7-ipc-audit-order.md)；
-[C1方法](../specs/2026-11-07-stage7-cow-benchmark.md)及[报告](../reports/2026-11-07-stage7-cow-benchmark.md)
+[后继报告](../../../archive/reports/2026-11-07-stage7-ipc-audit-order.md)；
+[C1方法](../specs/2026-11-07-stage7-cow-benchmark.md)及[报告](../../../archive/reports/2026-11-07-stage7-cow-benchmark.md)
 补充a40c487自身远端九组/92份归档与第四类本地单核基线；C1新提交仍待自身远端，
 端到端LibOS操作、多核、数值门槛与发布许可检查继续待完成。
 后继[L1方法](../specs/2026-11-08-stage7-libos-benchmark.md)与
-[报告](../reports/2026-11-08-stage7-libos-benchmark.md)补充8933a5c自身干净远端九组/94份归档，
+[报告](../../../archive/reports/2026-11-08-stage7-libos-benchmark.md)补充8933a5c自身干净远端九组/94份归档，
 以及第五类端到端LibOS本地单核基线；普通BIOS本机时限失败和后继干净CI分别记录，
 不把前述历史待办或中断轮当作当前通过结论。多核、基线后门槛与发布检查仍由阶段跟踪器维护。
 
 S7-0.3发布材料的后继首片见[源码/证据包契约](../specs/2026-11-08-stage7-evidence-package.md)与
-[实跑报告](../reports/2026-11-08-stage7-evidence-package.md)：以指定Git快照绑定九组清单、原始归档及许可事实。
+[实跑报告](../../../archive/reports/2026-11-08-stage7-evidence-package.md)：以指定Git快照绑定九组清单、原始归档及许可事实。
 这只是源码/证据包，不替代完整二进制组件/NOTICE、外部源码/构建材料、镜像字节绑定和数值门槛。
 
 G6 中无需等待 2/4 vCPU 数据的部分已先冻结为
@@ -108,7 +108,7 @@ G6 中无需等待 2/4 vCPU 数据的部分已先冻结为
 7-B 提供非探针 SMP 运行配置；`sched-percpu-probe` 等专用探针镜像不能冒充生产基准。
 
 根Cargo输入材料后继见[契约](../specs/2026-11-08-stage7-cargo-materials.md)与
-[报告](../reports/2026-11-08-stage7-cargo-materials.md)：收集锁定原始注册表归档及文本候选并保留缺口，
+[报告](../../../archive/reports/2026-11-08-stage7-cargo-materials.md)：收集锁定原始注册表归档及文本候选并保留缺口，
 不替代嵌套构建图、工具链/其它外部输入或最终二进制链接清单。
 
 ## 验证与停止条件
@@ -122,6 +122,6 @@ G6 中无需等待 2/4 vCPU 数据的部分已先冻结为
 
 ## 证据与后继
 
-首片实际结果见[阶段7启动报告](../reports/2026-11-06-stage7-start.md)，
-0.2与验收身份后继见[CI报告](../reports/2026-11-06-stage7-ci-evidence.md)。计划不保存滚动实现状态表；
+首片实际结果见[阶段7启动报告](../../../archive/reports/2026-11-06-stage7-start.md)，
+0.2与验收身份后继见[CI报告](../../../archive/reports/2026-11-06-stage7-ci-evidence.md)。计划不保存滚动实现状态表；
 各包完成后链接对应报告，阶段跟踪器维护当前状态与未关闭冻结门。

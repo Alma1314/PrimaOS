@@ -13,11 +13,11 @@ updated: 2026-11-08
 
 承接[五项基准裁决](2026-10-31-stage7-scope-decisions.md#72-先基线后门槛)、
 [执行计划](../plans/2026-11-06-stage7-execution.md)及
-[I1 审计整改后继](../reports/2026-11-07-stage7-ipc-audit-order.md)。
+[I1 审计整改后继](../../../archive/reports/2026-11-07-stage7-ipc-audit-order.md)。
 已读[抽象 COW 组合设计](2026-08-14-cow-refinement-design.md)、其历史计划、
-[页表原语](../reports/2026-10-23-stage5-m17b2-cow-primitives.md)、
-[general COW 接线及当时失败](../reports/2026-10-23-stage5-m17b2-cow-fork.md)与
-[阶段0–6整改](../reports/2026-11-06-stage0-6-review-remediation.md)。
+[页表原语](../../../archive/reports/2026-10-23-stage5-m17b2-cow-primitives.md)、
+[general COW 接线及当时失败](../../../archive/reports/2026-10-23-stage5-m17b2-cow-fork.md)与
+[阶段0–6整改](../../../archive/reports/2026-11-06-stage0-6-review-remediation.md)。
 复核 cow::dispatch、resolve_cow、cow_leaf、memseg_map、帧归属、裸 #PF 入口及探针发射器。
 
 本片测量现有机器实现的内核 general COW 路径，不改变抽象§12.8的用户态LibOS责任，
@@ -65,4 +65,4 @@ CI在八配置后追加C1双轮，保留逐步串口和制品身份，单轮30�
 无新增Lean证明，不将单核TCG/dev结果推广到KVM、实机、其他页面尺寸或完整异常协议。
 页面数量、平台、负载或计时边界变化需修订本方法。
 
-实际验证及整改自身远端后继见[C1报告](../reports/2026-11-07-stage7-cow-benchmark.md)。
+实际验证及整改自身远端后继见[C1报告](../../../archive/reports/2026-11-07-stage7-cow-benchmark.md)。

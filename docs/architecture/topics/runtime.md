@@ -9,7 +9,7 @@ updated: 2026-12-20
 
 # 原生运行时、ring3 服务与用户态 I/O
 
-返回[主题地图](README.md) · [AI 检索协议](../ai-retrieval.md) · [当前阶段](../../../Prima%20OS%20实现阶段.md)
+返回[主题地图](README.md) · [AI 检索协议](../ai-retrieval.md) · [当前阶段](../../authority/implementation-stages.md)
 
 ## 解决的问题与检索词
 
@@ -28,25 +28,25 @@ runtime 原型 → 独立服务/管理器/协议切片 → SPEC-130 原生应用
 ## 契约、计划与证据入口
 
 - [Redox 架构借鉴候选](../../superpowers/specs/2026-12-06-redox-engineering-adoption.md)：请求/事件规则、启动依赖与就绪、设备管理分工、设备类别接口及一致连接惯例；仍为提案，不替代现有契约或实现证据。
-- [Theseus 架构借鉴评估](../../superpowers/specs/2026-12-20-theseus-architecture-adoption.md)：服务清单与依赖图、计划内热替换、`prima-ostd` 类型层候选；仍为提案，不替代现有契约或实现证据。
+- [Theseus 架构借鉴评估](../../superpowers/specs/2026-12-20-theseus-architecture-adoption.md)：服务清单与依赖图、计划内热替换、`prima-x86_64-ostd` 类型层候选；仍为提案，不替代现有契约或实现证据。
 - [系统可用性与命令行任务闭环计划](../../superpowers/plans/2026-12-01-usable-system-roadmap.md)：稳定性、存储、Shell/PTY、真实网络、管理安装更新与后续桌面的任务依赖及跨重启验收；沿用 FS-R/DRV/LIN/WIN/COS 编号。
 - [跨层设计缺口收口计划](../../superpowers/plans/2026-12-01-design-gap-closure.md)：资源生命周期、提交/撤销/回收完成点、配额审计和恢复协议的跨轨依赖；实现偏差与验证缺口分别收口，非运行证据。
 - [用户态驱动补齐计划](../../superpowers/plans/2026-12-01-user-drivers-roadmap.md)：管理器按设备绑定授权，块/网服务与驱动 Task 分责；完整故障恢复依赖 7-D/G。候选设备与接口仍待逐片冻结。
 - [原生握手与分片事务契约](../../superpowers/specs/2026-10-24-native-runtime-service-design.md)
-- [运行时/服务后继验证](../../superpowers/reports/2026-10-24-native-runtime-service-report.md)
+- [运行时/服务后继验证](../../../archive/reports/2026-10-24-native-runtime-service-report.md)
 
-- [Prima OS.md](../../../Prima%20OS.md)
+- [Prima OS.md](../../authority/prima-os.md)
 - [2026-09-25-stage4-runtime-api-design.md](../../superpowers/specs/2026-09-25-stage4-runtime-api-design.md)
 - [2026-10-13-stage4-ring3-service-manager-design.md](../../superpowers/specs/2026-10-13-stage4-ring3-service-manager-design.md)
 - [2026-10-15-exokernel-alignment-design.md](../../superpowers/specs/2026-10-15-exokernel-alignment-design.md)
-- [2026-10-16-stage4-closure-report.md](../../superpowers/reports/2026-10-16-stage4-closure-report.md)
-- [2026-10-17-stage4-exit-review-spec149.md](../../superpowers/reports/2026-10-17-stage4-exit-review-spec149.md)
-- [2026-10-18-stage1-4-implementation-review.md](../../superpowers/reports/2026-10-18-stage1-4-implementation-review.md)
-- [2026-10-16-exo2d-manifest-boot-abi-report.md](../../superpowers/reports/2026-10-16-exo2d-manifest-boot-abi-report.md)
-- [2026-10-17-exo3m-kernel-service-witness-retirement-report.md](../../superpowers/reports/2026-10-17-exo3m-kernel-service-witness-retirement-report.md)
+- [2026-10-16-stage4-closure-report.md](../../../archive/reports/2026-10-16-stage4-closure-report.md)
+- [2026-10-17-stage4-exit-review-spec149.md](../../../archive/reports/2026-10-17-stage4-exit-review-spec149.md)
+- [2026-10-18-stage1-4-implementation-review.md](../../../archive/reports/2026-10-18-stage1-4-implementation-review.md)
+- [2026-10-16-exo2d-manifest-boot-abi-report.md](../../../archive/reports/2026-10-16-exo2d-manifest-boot-abi-report.md)
+- [2026-10-17-exo3m-kernel-service-witness-retirement-report.md](../../../archive/reports/2026-10-17-exo3m-kernel-service-witness-retirement-report.md)
 - [LibOS 数据通路契约](../../superpowers/specs/2026-11-10-libos-data-path.md)
 - [LibOS 数据通路计划](../../superpowers/plans/2026-11-10-libos-data-path.md)
-- [P2a 代理会话与受限根视图报告](../../superpowers/reports/2026-11-16-stage7-proxy-session.md)
+- [P2a 代理会话与受限根视图报告](../../../archive/reports/2026-11-16-stage7-proxy-session.md)
 - [P2b 与 holder 模型切片计划](../../superpowers/plans/2026-11-16-p2b-holder-model-slices.md)
 
 ## 源码定位
@@ -78,6 +78,6 @@ runtime 原型 → 独立服务/管理器/协议切片 → SPEC-130 原生应用
 
 原生 API/版本规则与稳定外部 ABI 不同。用户态驱动的受控 COM1/IO port 子集不能当成通用设备栈、NIC 或 IOMMU 已完成。测试见证属于 xtask/用户态协议，不应把服务语义重新耦合进内核。Hello 先校验头/offer 一致性；路径分片仅接受顺序组装，错误后必须重新开始，双路径确认与消费规则见后继契约。
 
-P2a 的 host/lint 证据须连读至 [P2b 收口](../../superpowers/reports/2026-11-18-p2b-closeout.md)的镜像接线与独立代理机器矩阵，再读 [P3 收口](../../superpowers/reports/2026-11-25-p3-closeout.md)的 v2 后继。默认 BIOS 套件不能替代 `test-linux-proxy` / `test-async` 专项；组织级复核与阶段签署以阶段跟踪为准。
+P2a 的 host/lint 证据须连读至 [P2b 收口](../../../archive/reports/2026-11-18-p2b-closeout.md)的镜像接线与独立代理机器矩阵，再读 [P3 收口](../../../archive/reports/2026-11-25-p3-closeout.md)的 v2 后继。默认 BIOS 套件不能替代 `test-linux-proxy` / `test-async` 专项；组织级复核与阶段签署以阶段跟踪为准。
 
 WAL、QUERY、重连和监督者/服务组的阅读链见 [recovery](recovery.md)；设备平台与 PCI/MMIO/IRQ/DMA 边界见 [devices](devices.md)，资源归属与配额见 [resources](resources.md)。

@@ -11,10 +11,10 @@ updated: 2026-11-06
 
 ## 适用范围与效力
 
-本切片落实[六项决定复审 R1–R6](../reports/2026-10-29-stage6-m1-decision-review.md)，
+本切片落实[六项决定复审 R1–R6](../../../archive/reports/2026-10-29-stage6-m1-decision-review.md)，
 作为[递送提案](2026-10-29-stage6-m1-delivery-design.md)在 M1a 的具体协议。
-上位语义仍是 [COSIR W9/W17/§21](../../../COSIR%20原语规范.md)。
-[整改与技术评审](../reports/2026-10-29-stage6-m1-blocker-closure.md)给出可执行模型证据及范围。
+上位语义仍是 [COSIR W9/W17/§21](../../authority/cosir-primitives.md)。
+[整改与技术评审](../../../archive/reports/2026-10-29-stage6-m1-blocker-closure.md)给出可执行模型证据及范围。
 这是机制设计评审，不是组织级签署、Lean 定理、机器 ABI 发布或 S6-D2 完成。
 M1b 必须按本文落实真实 trap/能力/页表/审计事务，再取得 G1–G3；不能把 host 模型接线成内核实现。
 
@@ -72,7 +72,7 @@ reply 的受控提交直接清理 wait_request/waiters、写保存帧 rax、置 
 ## 3. 输出与候选调用布局
 
 73/74/77/78按[接线检查点](#12-trap-与机器入口实现检查点2026-10-31)追加，75/76由
-[代理复制后继](../reports/2026-11-01-stage6-gate-copy-lifecycle.md)追加并接入分派。六个入口仍为实验性ABI，不更改1–72。
+[代理复制后继](../../../archive/reports/2026-11-01-stage6-gate-copy-lifecycle.md)追加并接入分派。六个入口仍为实验性ABI，不更改1–72。
 
 | 候选号 | 调用 | 寄存器参数与结果 |
 |---|---|---|
@@ -144,7 +144,7 @@ M1c 再落实硬件页表/COW 事务与 G3。上述属于已定义的实现/细�
 
 ## 7. 内核前置实现检查点（2026-10-30）
 
-[后继页表事务报告](../reports/2026-10-30-stage6-user-copy-transactions.md)实现了显式 root 读入、
+[后继页表事务报告](../../../archive/reports/2026-10-30-stage6-user-copy-transactions.md)实现了显式 root 读入、
 全范围输出预检、COW 帧全部先预留与分配失败回滚，接入已有原生输出、IPC 接收与 wait 写回。
 底层写计划只在独占 root 的非调度区间内有效；它不是授权对象，不能跨服务阻塞保存。
 这补强 §3–4 的内存前置，不改变本文协议或发布 ABI；Gate 的句柄/审计/出队提交与身份检查
@@ -152,7 +152,7 @@ M1c 再落实硬件页表/COW 事务与 G3。上述属于已定义的实现/细�
 
 ## 8. 私有等待实现检查点（2026-10-30）
 
-[后继私有等待报告](../reports/2026-10-30-stage6-private-completion-waits.md)实现真实内核
+[后继私有等待报告](../../../archive/reports/2026-10-30-stage6-private-completion-waits.md)实现真实内核
 WaitObject/WaitRequest 的预留、不可警报登记、代次 ticket 完成及所有者销毁清理；普通
 等待权限与原生信号/超时出口不能完成它。公共 32 与私有 80 个对象的存储预算分离。
 这是候选 A 的内核等待基础；未接入 Gate attach/trap/reply，也未改保存帧或实现 Gate
@@ -161,21 +161,21 @@ WaitObject/WaitRequest 的预留、不可警报登记、代次 ticket 完成及�
 
 ## 9. 审计停止实现检查点（2026-10-30）
 
-[后继控制器证据](../reports/2026-10-30-stage6-audit-fail-stop.md)实现独立首次耗尽诊断、
+[后继控制器证据](../../../archive/reports/2026-10-30-stage6-audit-fail-stop.md)实现独立首次耗尽诊断、
 持久停止、私有等待/销毁预检，以及分派、调度和 IRQ 的全局停止检查。单核实现采用既有
 terminal panic 停止整个系统。Gate 能力/请求/复制事务尚未接入；其审计字段与原子提交
 仍是后继义务，不能将 host 耗尽测试当作 G1–G3。
 
 ## 10. 裸机停止验证检查点（2026-10-30）
 
-[QEMU 后继报告](../reports/2026-10-30-stage6-audit-stop-qemu.md)针对七个既有执行边界
+[QEMU 后继报告](../../../archive/reports/2026-10-30-stage6-audit-stop-qemu.md)针对七个既有执行边界
 提供独立编译启用的审计压力注入及严格终止记录校验；移除停止调用的变异必须被拒绝。
 证据使用真实私有等待与 AuditLog 容量预检，仍无 Gate/Request 能力或门控 trap，
 不能替代 Gate 全事务的审计接线与 G1–G3。普通镜像不包含探针。
 
 ## 11. 服务授权丢失实现检查点（2026-10-31）
 
-[内核后继报告](../reports/2026-10-31-stage6-gate-authority-loss.md)将 drop、批量 drop、move、
+[内核后继报告](../../../archive/reports/2026-10-31-stage6-gate-authority-loss.md)将 drop、批量 drop、move、
 revoke、Namespace 绑定和 IPC 转移接入总审计预检与孤儿化提交。根句柄消失后依然按
 实际服务别名判断授权，请求终结按对象身份回收别名。已退役请求句柄在容器中只保留原
 身份供 recv/unbind 返回，不重建位置或权限；这不是 COSIR §4.3 中仍活动的 stale token。
@@ -185,7 +185,7 @@ revoke、Namespace 绑定和 IPC 转移接入总审计预检与孤儿化提交�
 
 ## 12. trap 与机器入口实现检查点（2026-10-31）
 
-[接线与 G1 报告](../reports/2026-10-31-stage6-gate-dispatch.md)落实 syscall/int80 截获、
+[接线与 G1 报告](../../../archive/reports/2026-10-31-stage6-gate-dispatch.md)落实 syscall/int80 截获、
 原生 attach/wait/reply/abort、wait 全范围输出与本地句柄视图预检、不可警报服务等待重试、
 门控信号保留和原生控制错误映射。已实现入口登记于[实验性机器台账](../compat/stage6-gate-native-abi.md)。
 G1 逐寄存器核对及部分重复/孤儿/输出失败路径不代表完整 G2/G3；代理复制仍属 M1c，
@@ -195,7 +195,7 @@ G1 逐寄存器核对及部分重复/孤儿/输出失败路径不代表完整 G2
 
 ## 13. Ready 目标准入整改检查点（2026-10-31）
 
-[准入后继](../reports/2026-10-31-stage6-gate-admission.md)在共用 attach 入口、任何资源预留之前
+[准入后继](../../../archive/reports/2026-10-31-stage6-gate-admission.md)在共用 attach 入口、任何资源预留之前
 检查任务表及细化层的待领取 IPC/等待结果、恢复帧、进程状态写回、原生重启和活动信号返回上下文；
 保持原续体并拒绝挂接，原生错误为 EAGAIN。排队的信号仍允许保留，不因历史输出指针非零而拒绝。
 24 个 host 拒绝组合及 ring3 注入恢复帧的双轮反例补齐 §12 记录的准入偏差，
@@ -204,7 +204,7 @@ G1 逐寄存器核对及部分重复/孤儿/输出失败路径不代表完整 G2
 
 ## 14. 普通控制失败审计检查点（2026-10-31）
 
-[失败尝试后继](../reports/2026-10-31-stage6-gate-control-rejections.md)为已接线的 73/74/77/78
+[失败尝试后继](../../../archive/reports/2026-10-31-stage6-gate-control-rejections.md)为已接线的 73/74/77/78
 在共用入口补齐 `GateControlRejected`：尝试者 id/含代次 cookie、原始控制号/六参数和返回错误编码。
 参数中的本地句柄保持原值，非法或失效句柄不被断言为有效对象身份。入口在任何验证/输出准备前
 检查失败日志容量；耗尽封存首次 Control 诊断并停止，成功事务仍各自预检全成本。
@@ -213,7 +213,7 @@ G1 逐寄存器核对及部分重复/孤儿/输出失败路径不代表完整 G2
 
 ## 15. 代理复制与G2/G3实现检查点（2026-11-01）
 
-[代理复制与生命周期后继](../reports/2026-11-01-stage6-gate-copy-lifecycle.md)落实75/76、双端显式root、
+[代理复制与生命周期后继](../../../archive/reports/2026-11-01-stage6-gate-copy-lifecycle.md)落实75/76、双端显式root、
 Task/root代次和Segment权限/普通RAM归属、完整输入scratch与COW输出事务。绑定期间冻结管理者的
 map/unmap/protect/access-enable，并拒绝exec/fork/新增共享线程；映射身份由该冻结与单核不可调度事务保持。
 copy成功/失败审计共用既有全局fail-stop规则。销毁容量等待或Delivered请求不再在队列仍满时错误晋级。

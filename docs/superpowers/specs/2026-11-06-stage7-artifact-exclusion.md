@@ -12,7 +12,7 @@ updated: 2026-11-06
 ## 问题与范围
 
 作者于2026-11-06指示“启动阶段7”。本片承接[范围裁决](2026-10-31-stage7-scope-decisions.md)的
-7-0工程底座，以[阶段0–6整改](../reports/2026-11-06-stage0-6-review-remediation.md)中的实际失败为输入：
+7-0工程底座，以[阶段0–6整改](../../../archive/reports/2026-11-06-stage0-6-review-remediation.md)中的实际失败为输入：
 完整BIOS验收与compat并发重建同一个`target/prima-os/prima-os-bios.img`，导致镜像缺失；
 另有中止验收后残留QEMU占用镜像的独立失败。
 
@@ -69,4 +69,4 @@ G6五项基准的具体清单与数值门槛继续待确认/实测后冻结；�
 | CLI负例 | 外部进程持有真实工作区锁，build/compat/test-process W5立即非零；已有镜像哈希和mtime不变 |
 | 正常QEMU | 无竞争时test-process W5与compat沿原验收路径通过；不放宽任何断言 |
 
-执行结果写入[启动报告](../reports/2026-11-06-stage7-start.md)，计划和本契约本身不构成PASS证据。
+执行结果写入[启动报告](../../../archive/reports/2026-11-06-stage7-start.md)，计划和本契约本身不构成PASS证据。

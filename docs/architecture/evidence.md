@@ -9,7 +9,7 @@ updated: 2026-12-21
 
 # 证据范围与结论规则
 
-本页整理[白皮书§13](../../Prima%20OS.md)与[阶段跟踪维护规则](../../Prima%20OS%20实现阶段.md)。各类证据证明的对象不同，不存在“QEMU 通过即可升级为证明”的自动层级。
+本页整理[白皮书§13](../authority/prima-os.md)与[阶段跟踪维护规则](../authority/implementation-stages.md)。各类证据证明的对象不同，不存在“QEMU 通过即可升级为证明”的自动层级。
 
 ## 主张与工件对应
 
@@ -38,9 +38,9 @@ Lean 当前的 CDT 良构保持性和森林性有独立定理，不能笼统写�
 
 ## 当前状态与历史证据
 
-[阶段跟踪](../../Prima%20OS%20实现阶段.md)维护当前状态；报告保留运行时刻的事实。M17b-2 的 fork/wait 不完整与 M17b-4 的 W6 通过可以同时为真，区别是实现版本与观测范围。W6 仍保留原生 SYS_FORK workaround，不能抹掉适配层续执行问题。
+[阶段跟踪](../authority/implementation-stages.md)维护当前状态；报告保留运行时刻的事实。M17b-2 的 fork/wait 不完整与 M17b-4 的 W6 通过可以同时为真，区别是实现版本与观测范围。W6 仍保留原生 SYS_FORK workaround，不能抹掉适配层续执行问题。
 
-[阶段 5 M21](../superpowers/reports/2026-10-23-stage5-m21-exit-review.md)记录技术评审时尚未签署。后续 [SPEC-152](../superpowers/reports/2026-10-27-stage5-exit-signoff.md)给出了 profile v2 的签署范围。引用前者说明当时的缺口，引用后者判断冻结范围。
+[阶段 5 M21](../../archive/reports/2026-10-23-stage5-m21-exit-review.md)记录技术评审时尚未签署。后续 [SPEC-152](../../archive/reports/2026-10-27-stage5-exit-signoff.md)给出了 profile v2 的签署范围。引用前者说明当时的缺口，引用后者判断冻结范围。
 
 ## 统计与性能
 

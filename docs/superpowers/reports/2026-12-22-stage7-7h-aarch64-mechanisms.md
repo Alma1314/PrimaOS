@@ -118,8 +118,8 @@ R/RW/RX 设 `AP/UXN/PXN`。
    实测进程退出码为 1（最小汇编复现），契约明确验收判决依赖正常终止、完整观察
    流与单一 `A64DONE|fail=0`，超时或信号终止失败；不把退出码 1 当通过证据。
 4. **内核零 unsafe 与导出符号冲突**：`#[unsafe(no_mangle)]` 触发 `deny(unsafe_code)`；
-   将机制逻辑拆为零 `unsafe` 的 `prima-kernel-aarch64` 库，另设仅含两个导出符号
-   与 panic 处理的入口对象 `prima-a64-entry`，保持机制库零 `unsafe` 且不新增
+   将机制逻辑拆为零 `unsafe` 的 `prima-aarch64-kernel` 库，另设仅含两个导出符号
+   与 panic 处理的入口对象 `prima-aarch64-entry`，保持机制库零 `unsafe` 且不新增
    `#[allow(unsafe_code)]` 豁免。
 5. **Clippy 收口**：AArch64 后端与 `cosir` 参考模型的 `identity_op`、手工范围/
    `is_multiple_of`、过宽参数（参考模型 `seg_map`）等问题按 lint 修正；`cargo xtask

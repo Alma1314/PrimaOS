@@ -4,7 +4,7 @@
 >
 > 文档类型：历史阶段 0 细化层设计
 >
-> 关联规范：[COSIR 原语规范](../../../COSIR%20%E5%8E%9F%E8%AF%AD%E8%A7%84%E8%8C%83.md)（§5 Segment/vspace、§7 memseg 操作、§18.0 边界清单 #5/#6、§20 细化层）；[Prima OS](../../../Prima%20OS.md)（§13.2 COSIR 细化验证）
+> 关联规范：[COSIR 原语规范](../../authority/cosir-primitives.md)（§5 Segment/vspace、§7 memseg 操作、§18.0 边界清单 #5/#6、§20 细化层）；[Prima OS](../../authority/prima-os.md)（§13.2 COSIR 细化验证）
 >
 > 状态：历史设计记录；实现和证据表述以纠偏设计及现行规范为准
 
@@ -169,7 +169,7 @@ pub struct SegmentRef {   // 规范 §5.2 PageMapping 的细化层忠实表达
 
 ## 9. 验收
 
-- `cargo test -p cosir` 全绿（既有 exc_resume + bootstrap + 本切片新增）；
+- `cargo test -p prima-cosir` 全绿（既有 exc_resume + bootstrap + 本切片新增）；
 - `cargo clippy --workspace --all-targets --no-deps -- -D warnings` 零警告；
 - `cargo xtask test` 的启动闭环不回归（不作为 SPEC-014 的直接功能证据）；
 - `main.rs` 线束仅输出校准后的 `PASS model-test memseg page-walk dual view` 与 `PASS model-test memseg W6/W7 checks`；

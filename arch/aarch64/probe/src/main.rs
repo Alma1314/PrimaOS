@@ -4,7 +4,7 @@
 use core::arch::asm;
 use core::panic::PanicInfo;
 
-use prima_a64_abi::*;
+use prima_aarch64_abi::*;
 
 #[panic_handler]
 fn panic(_info: &PanicInfo) -> ! {

@@ -1,10 +1,10 @@
-use cosir::abstract_ops;
-use cosir::cow_refine;
-use cosir::machine;
-use cosir::memseg_refine;
-use cosir::ops;
-use cosir::state;
-use cosir::tlb_refine;
+use prima_cosir::abstract_ops;
+use prima_cosir::cow_refine;
+use prima_cosir::machine;
+use prima_cosir::memseg_refine;
+use prima_cosir::ops;
+use prima_cosir::state;
+use prima_cosir::tlb_refine;
 
 use abstract_ops::bootstrap;
 use ops::{exc_resume, raise_exception};

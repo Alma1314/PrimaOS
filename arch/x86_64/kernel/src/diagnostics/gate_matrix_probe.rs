@@ -65,7 +65,7 @@ fn fill(task: u32, va: u64, byte: u8, offset: u64) {
     .unwrap()
         & 0x000f_ffff_ffff_f000;
     for i in 0..512 {
-        prima_ostd::mm::write_u64_at(
+        prima_x86_64_ostd::mm::write_u64_at(
             crate::mem::phys_to_virt(p, offset),
             i,
             u64::from_le_bytes([byte; 8]),
@@ -562,7 +562,7 @@ extern "C" fn checkpoint() -> ! {
             // Distinct input/output sentinels expose partial byte writes as well
             // as partial COW. The second client page will be made inaccessible.
             let physical = leaf(2, BASE) & 0x000f_ffff_ffff_f000;
-            prima_ostd::mm::write_u64(
+            prima_x86_64_ostd::mm::write_u64(
                 crate::mem::phys_to_virt(physical + 4088, r.offset),
                 0x3333_3333_3333_3333,
             );

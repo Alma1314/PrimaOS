@@ -1,7 +1,7 @@
 # 阶段 5 / M17c-2：execve 的 syscall 契约（设计）
 
 **日期**：2026-10-23
-**状态**：设计（未实现）。前置：[M17c-1](../reports/2026-10-23-stage5-m17c1-elf-plan.md)
+**状态**：设计（未实现）。前置：[M17c-1](../../../archive/reports/2026-10-23-stage5-m17c1-elf-plan.md)
 （`exec::plan`/`build_stack`）、M17b-4（fork/wait）。
 **范围**：`execve` 的内核入口、地址空间替换、argv/envp 与初始栈；不做
 动态链接/PIE/`CLOEXEC`/`fexecve`。

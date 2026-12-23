@@ -70,7 +70,7 @@ impl<T> StaticCell<T> {
 /// 发布后引用绑定到单元生命周期，快路径不取锁、不改变 IF。
 ///
 /// ```compile_fail
-/// use prima_ostd::sync::Once;
+/// use prima_x86_64_ostd::sync::Once;
 /// let value = {
 ///     let cell = Once::new();
 ///     cell.get_or_init(|| 7u8)

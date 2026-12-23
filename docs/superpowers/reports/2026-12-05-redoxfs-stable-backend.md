@@ -30,7 +30,7 @@ updated: 2026-12-06
 - [发布包](https://crates.io/api/v1/crates/redoxfs/0.9.1/download) SHA-256：
   `a66d0c043a5768739851a7e5775192a70fdffdbf3418c22fd7927415d41a87c3`，
   与 crates.io API checksum 比较一致；包内 VCS 为 `473b4baeb041ebe14504f30693393b1cae52558c`。
-- `third-party/redoxfs` 保留发布包源码、原 `LICENSE` 与 `prima-provenance.toml`；
+- `vendor/redoxfs` 保留发布包源码、原 `LICENSE` 与 `prima-provenance.toml`；
   no_std 修补只增加两处 `Vec` 导入，将 BlockLevel 导入限制为 std，并修复 cfg(log)
   关闭时的未使用变量；其余本地源码变化为 pinned cargo fmt。
 - 格式版本 8、块 4096 B，与旧 FS-R0 的同名 Git 包源码身份不同；旧探针与报告保留

@@ -20,7 +20,7 @@ pub mod tlb_probe;
     feature = "sched-percpu-probe"
 ))]
 pub fn install() {
-    kernel::diagnostics::install(kernel::diagnostics::Hooks {
+    prima_x86_64_kernel::diagnostics::install(prima_x86_64_kernel::diagnostics::Hooks {
         #[cfg(feature = "ipi-probe")]
         ipi_enable_local: ipi_probe::enable_local,
         #[cfg(feature = "ipi-probe")]

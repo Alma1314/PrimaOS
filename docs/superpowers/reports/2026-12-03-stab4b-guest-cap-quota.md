@@ -65,4 +65,4 @@ Task 域**执行一次真实的 Capability 配额检查。
 
 不勾选 7-C 或任何阶段退出条件；不改变 profile、默认事件与默认 `-smp 1`。
 后继：guest 内 Task 域耗尽、Process 共享 `cap_space` 与页帧/队列/审计维度。
-当前结论以[阶段跟踪](../../../Prima%20OS%20实现阶段.md)为准。
+当前结论以[阶段跟踪](../../authority/implementation-stages.md)为准。

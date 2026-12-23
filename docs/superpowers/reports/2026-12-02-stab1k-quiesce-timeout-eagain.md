@@ -62,7 +62,7 @@ STAB-1 的第十一片：验证 1i 的“停核屏障超时 → 清位 → `EAGA
 | 命令 | 本次结果 | 范围 |
 |---|---|---|
 | `cargo test --workspace` | PASS（kernel lib 588 passed / 1 ignored） | host |
-| `cargo test -p kernel --lib --features sched-percpu-probe exit_code_keeps` | PASS：1 | host（仅该用例） |
+| `cargo test -p prima-x86_64-kernel --lib --features sched-percpu-probe exit_code_keeps` | PASS：1 | host（仅该用例） |
 | `cargo test -p xtask` | PASS：235 | host |
 | `cargo xtask lint` | PASS：fmt、clippy `-D warnings`、裸机、零 `unsafe`、S6-X3 | host + 构建 |
 | `cargo run -q -p xtask --features sched-percpu-probe -- test-sched` | PASS：`-smp 2/4` 各两轮，stopexit 与 stopperr 均为 `stopped=1` | QEMU BIOS，MTTCG |
@@ -94,4 +94,4 @@ STAB-1 的第十一片：验证 1i 的“停核屏障超时 → 清位 → `EAGA
 不勾选 7-B 或任何阶段退出条件；不改变 profile、默认事件与默认 `-smp 1`。
 后继：用用户可达的迁移/管理放置路径重测；构造“撤回与投递并发”的反例；
 把探针组建立迁到 `memseg_*` 记账。当前结论以
-[阶段跟踪](../../../Prima%20OS%20实现阶段.md)为准。
+[阶段跟踪](../../authority/implementation-stages.md)为准。

@@ -1,6 +1,6 @@
 //! 自建 4 级页表映射的细化（refine）模块：在 bootloader CR3 之上新增一条隔离的
 //! 低半区映射。映射构建的**纯逻辑**（级别遍历、PTE 装载、缺页表页的预分配）可 host
-//! 单测；真实 `invlpg` 由 [`prima_ostd::arch::invlpg`] 承载，仅内核/QEMU 内执行。
+//! 单测；真实 `invlpg` 由 [`prima_x86_64_ostd::arch::invlpg`] 承载，仅内核/QEMU 内执行。
 //!
 //! **范围边界：** 本模块不替换 CR3、不重建整棵页表，只在空闲 PML4 槽（见
 //! [`VSPACE_VA`]）下装一条 4KiB 映射，用于见证真实 PTE 翻译与 TLB 刷新。
@@ -103,11 +103,11 @@ pub const fn table_flags() -> u64 {
 }
 
 fn read_raw(addr: u64) -> u64 {
-    prima_ostd::mm::read_u64(addr)
+    prima_x86_64_ostd::mm::read_u64(addr)
 }
 
 fn write_raw(addr: u64, value: u64) {
-    prima_ostd::mm::write_u64(addr, value);
+    prima_x86_64_ostd::mm::write_u64(addr, value);
 }
 
 /// 把一页（512 项）清零。
@@ -618,19 +618,19 @@ pub fn run_witness(root_phys: u64, offset: u64) -> Result<Witness, VspaceError> 
             let _ = crate::frames::release_table_frame(frame);
         },
     )?;
-    prima_ostd::arch::invlpg(VSPACE_VA);
+    prima_x86_64_ostd::arch::invlpg(VSPACE_VA);
     let read_before = read_raw(VSPACE_VA);
 
     set_leaf(root_phys, VSPACE_VA, map, frame_b, true, false)?;
     let stale_read = read_raw(VSPACE_VA); // 信息：刷新前
-    prima_ostd::arch::invlpg(VSPACE_VA);
+    prima_x86_64_ostd::arch::invlpg(VSPACE_VA);
     let read_after = read_raw(VSPACE_VA);
 
     let translated = crate::cpu::translate(map(root_phys), VSPACE_VA, map).unwrap_or(0);
 
     // 只读叶 + 写 → 真实 `present∧write` #PF（classify → WriteProtection）。
     set_leaf(root_phys, VSPACE_VA, map, frame_a, false, false)?;
-    prima_ostd::arch::invlpg(VSPACE_VA);
+    prima_x86_64_ostd::arch::invlpg(VSPACE_VA);
     crate::idt::trigger_page_fault_write(VSPACE_VA);
     let wp_err = crate::idt::last_fault_err();
     let wp_addr = crate::idt::fault_addr();
@@ -910,7 +910,7 @@ impl PreparedUserWrite {
         let mut copied = 0;
         for chunk in &self.chunks {
             for index in 0..chunk.len {
-                prima_ostd::mm::write_u8_at(
+                prima_x86_64_ostd::mm::write_u8_at(
                     map(chunk.physical),
                     index as u64,
                     bytes[copied + index],
@@ -944,7 +944,7 @@ pub fn read_user_bytes(
             // Validated user pages are ordinary RAM; keep full-range preflight
             // above, then copy each physical chunk without per-byte MMIO reads.
             output[copied..copied + chunk.len]
-                .copy_from_slice(prima_ostd::mm::bytes_at(map(chunk.physical), chunk.len));
+                .copy_from_slice(prima_x86_64_ostd::mm::bytes_at(map(chunk.physical), chunk.len));
         }
         copied += chunk.len;
     }
@@ -1560,7 +1560,7 @@ mod tests {
                 )
                 .unwrap();
                 for offset in 0..4096 {
-                    prima_ostd::mm::write_u8_at(
+                    prima_x86_64_ostd::mm::write_u8_at(
                         data,
                         offset,
                         if which == 0 { offset as u8 } else { 0xa5 },
@@ -1660,7 +1660,7 @@ mod tests {
         )
         .unwrap();
         for offset in 0..4096 {
-            prima_ostd::mm::write_u8_at(data, offset, 0x5a);
+            prima_x86_64_ostd::mm::write_u8_at(data, offset, 0x5a);
         }
         let mut bytes = [0xa5; 96];
         assert_eq!(

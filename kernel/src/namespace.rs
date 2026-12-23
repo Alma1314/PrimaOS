@@ -1,4 +1,4 @@
-//! SPEC-081：`COSIR 原语规范.md` §3.1 的 `Path` 与 §5.4 的 `NsEntry`。
+//! SPEC-081：`docs/authority/cosir-primitives.md` §3.1 的 `Path` 与 §5.4 的 `NsEntry`。
 //!
 //! 阶段 3 第一片（切片 AJ）把 Namespace 从「只物化一个空 init Namespace」推进到 §11 的七个
 //! 路径操作。本模块只承载**数据类型与路径语法**（纯函数、可 host 单测）；操作语义在

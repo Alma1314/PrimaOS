@@ -3,15 +3,36 @@
 version = 4
 
 [[package]]
-name = "prima-a64-abi"
+name = "prima-aarch64-abi"
 version = "0.1.0"
 
 [[package]]
-name = "prima-a64-entry"
+name = "prima-aarch64-entry"
 version = "0.1.0"
 dependencies = [
- "prima-kernel-aarch64",
- "prima-ostd-aarch64",
+ "prima-aarch64-kernel",
+ "prima-aarch64-ostd",
+]
+
+[[package]]
+name = "prima-aarch64-kernel"
+version = "0.1.0"
+dependencies = [
+ "prima-aarch64-abi",
+ "prima-aarch64-ostd",
+ "prima-hal",
+ "prima-kernel-core",
+]
+
+[[package]]
+name = "prima-aarch64-ostd"
+version = "0.1.0"
+
+[[package]]
+name = "prima-aarch64-probe"
+version = "0.1.0"
+dependencies = [
+ "prima-aarch64-abi",
 ]
 
 [[package]]
@@ -19,26 +40,5 @@ name = "prima-hal"
 version = "0.1.0"
 
 [[package]]
-name = "prima-kernel-aarch64"
-version = "0.1.0"
-dependencies = [
- "prima-a64-abi",
- "prima-hal",
- "prima-kernel-core",
- "prima-ostd-aarch64",
-]
-
-[[package]]
 name = "prima-kernel-core"
 version = "0.1.0"
-
-[[package]]
-name = "prima-ostd-aarch64"
-version = "0.1.0"
-
-[[package]]
-name = "prima-probe-aarch64"
-version = "0.1.0"
-dependencies = [
- "prima-a64-abi",
-]

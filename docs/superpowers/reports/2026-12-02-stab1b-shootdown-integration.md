@@ -35,7 +35,7 @@ STAB-1 的第二片：把 1a 的目标集/ticket/确认接口接入真实 PTE �
 | 路径 | 内容 |
 |---|---|
 | `kernel/src/tlb.rs` | 在线位图、定向发送、每 CPU 请求/已服务/确认、区间目标集、`service_pending`、`shootdown_range`、`issue`；超时为 fail-stop；移除模块级 `dead_code` 豁免 |
-| `prima-ostd/src/sync/lock.rs` | 可选锁自旋钩子；核在 `sched-percpu-probe` 下安装 `tlb::service_pending`，使关中断等锁的 CPU 仍能确认 |
+| `prima-x86_64-ostd/src/sync/lock.rs` | 可选锁自旋钩子；核在 `sched-percpu-probe` 下安装 `tlb::service_pending`，使关中断等锁的 CPU 仍能确认 |
 | `kernel/src/smp.rs` | `ONLINE` 收敛到 `tlb`；记录 LAPIC 窗口与每 CPU APIC ID；AP 在发布在线位前启用本 CPU LAPIC；新增定向 shootdown 发送 |
 | `kernel/src/irq.rs` | `sched-percpu-probe` 镜像把 IRQ15/vector `0x2f` 路由到 `tlb::interrupt`（与 ipi/tlb 专用探针互斥） |
 | `kernel/src/sched.rs` | 空闲循环进入时撤出根快照，循环内服务待处理请求 |
@@ -48,7 +48,7 @@ STAB-1 的第二片：把 1a 的目标集/ticket/确认接口接入真实 PTE �
 
 | 命令 | 本次结果 | 范围 |
 |---|---|---|
-| `cargo test -p kernel --lib tlb::` | PASS：5（目标集、区间共享叶、空集、ticket、代次确认） | host |
+| `cargo test -p prima-x86_64-kernel --lib tlb::` | PASS：5（目标集、区间共享叶、空集、ticket、代次确认） | host |
 | `cargo test --workspace` | PASS：全部 crate；kernel lib 588 passed / 1 ignored | host |
 | `cargo xtask lint` | PASS：fmt、clippy `-D warnings`、裸机 `deny(unsafe_code)`、零 `unsafe`、S6-X3 | host + 构建 |
 | `cargo run -q -p xtask --features sched-percpu-probe -- test-sched` | PASS：`-smp 2/4` 各两轮 | QEMU BIOS |
@@ -80,4 +80,4 @@ SERIAL/ticket/IPI。
 不勾选 7-B 或任何阶段退出条件；不改变 profile、默认 boot 事件与默认 `-smp 1`。
 后继：1c 接入 fork/exec/exit 与 `prepare_user_write`；1d 给出共享 root 的
 2/4 vCPU 迟到/重复/缺确认、并发换根/销毁与确认前帧不复用矩阵，并补完整回归。
-当前结论以[阶段跟踪](../../../Prima%20OS%20实现阶段.md)为准。
+当前结论以[阶段跟踪](../../authority/implementation-stages.md)为准。

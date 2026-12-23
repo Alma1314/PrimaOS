@@ -15,13 +15,13 @@ pub(crate) fn init() {
         return;
     }
 
-    prima_ostd::arch::outb(COM1 + 1, 0x00);
-    prima_ostd::arch::outb(COM1 + 3, 0x80);
-    prima_ostd::arch::outb(COM1, 0x03);
-    prima_ostd::arch::outb(COM1 + 1, 0x00);
-    prima_ostd::arch::outb(COM1 + 3, 0x03);
-    prima_ostd::arch::outb(COM1 + 2, 0xc7);
-    prima_ostd::arch::outb(COM1 + 4, 0x0b);
+    prima_x86_64_ostd::arch::outb(COM1 + 1, 0x00);
+    prima_x86_64_ostd::arch::outb(COM1 + 3, 0x80);
+    prima_x86_64_ostd::arch::outb(COM1, 0x03);
+    prima_x86_64_ostd::arch::outb(COM1 + 1, 0x00);
+    prima_x86_64_ostd::arch::outb(COM1 + 3, 0x03);
+    prima_x86_64_ostd::arch::outb(COM1 + 2, 0xc7);
+    prima_x86_64_ostd::arch::outb(COM1 + 4, 0x0b);
 
     INITIALIZED.store(true, Ordering::Release);
 }
@@ -29,16 +29,16 @@ pub(crate) fn init() {
 pub(crate) fn write_bytes(bytes: &[u8]) {
     init();
     for &byte in bytes {
-        while prima_ostd::arch::inb(LINE_STATUS) & TRANSMITTER_EMPTY == 0 {
+        while prima_x86_64_ostd::arch::inb(LINE_STATUS) & TRANSMITTER_EMPTY == 0 {
             spin_loop();
         }
-        prima_ostd::arch::outb(COM1, byte);
+        prima_x86_64_ostd::arch::outb(COM1, byte);
     }
 }
 
 pub(crate) fn flush() {
     init();
-    while prima_ostd::arch::inb(LINE_STATUS) & TRANSMITTER_IDLE == 0 {
+    while prima_x86_64_ostd::arch::inb(LINE_STATUS) & TRANSMITTER_IDLE == 0 {
         spin_loop();
     }
 }

@@ -21,7 +21,7 @@ updated: 2026-12-01
 
 上位契约与执行入口：
 
-- [白皮书](../../../Prima%20OS.md)、[原语规范](../../../COSIR%20原语规范.md)：层次边界与抽象操作语义。
+- [白皮书](../../authority/prima-os.md)、[原语规范](../../authority/cosir-primitives.md)：层次边界与抽象操作语义。
 - [阶段7范围与 G1–G8](../specs/2026-10-31-stage7-scope-decisions.md)：必交付、恢复范围、资源与撤销义务。
 - [阶段7执行计划](2026-11-06-stage7-execution.md)：九轨实施；本计划补充跨轨冻结顺序。
 - [SMP 状态分区](../specs/2026-11-27-stage7-smp-state-partition.md)、
@@ -29,7 +29,7 @@ updated: 2026-12-01
 - [RedoxFS 迁移](../specs/2026-12-01-redoxfs-migration.md)、
   [用户态驱动计划](2026-12-01-user-drivers-roadmap.md)：沿用 FS-R0–R4、DRV-0–DRV-8，禁止另建平行迁移流程。
 
-当前实现与活跃阻塞只由[阶段跟踪](../../../Prima%20OS%20实现阶段.md)维护。
+当前实现与活跃阻塞只由[阶段跟踪](../../authority/implementation-stages.md)维护。
 下述 DG 编号表示设计工作包，优先级表示设计先后，不重排阶段7既有九轨优先级。
 Windows 独立路线和后续桌面/产品化不自动成为阶段7必交付。
 
@@ -72,7 +72,7 @@ DG-4 中跨 personality 文件权限、锁、删除共享等共同约束由资�
 | 层 | 负责路径与约束 |
 |---|---|
 | 抽象语义/证明 | `cosir/src/authority.rs` 及子模块、`lean/`；新增配额/撤销/恢复性质须明确假设、字段和操作映照 |
-| 内核机制/硬件 | `kernel/src/smp.rs`、`irq.rs`、`vspace.rs`、`frames.rs`、`namespace.rs`，`prima-ostd/`；kernel 保持零 unsafe，必要特权操作下沉 |
+| 内核机制/硬件 | `kernel/src/smp.rs`、`irq.rs`、`vspace.rs`、`frames.rs`、`namespace.rs`，`prima-x86_64-ostd/`；kernel 保持零 unsafe，必要特权操作下沉 |
 | 公共服务/协议 | `prima-runtime/src/bulk.rs`、`bulk_exec.rs`、`vfs.rs` 与 `vfs/handles.rs`，`prima-user/src/store.rs`、`sessions.rs`、`servicemgr.rs`；公共资源权威集中执行 |
 | personality | `libos/linux/`、`libos/windows/`；Linux 号/flags、Windows 句柄/API 语义留在用户态，装载/退出复用中立机制 |
 | 设备/验收 | `prima-user/src/driver.rs`、`xtask/`；具体驱动模块随 DRV 切片确定；探针输出与真实访问、隔离、持久化分别举证 |
@@ -83,10 +83,10 @@ DG-4 中跨 personality 文件权限、锁、删除共享等共同约束由资�
 
 | 项目 | 处理工作与预期收口 |
 |---|---|
-| `ISSUE-REVOKE-CONTAINER-001` | 依[架构复核](../reports/2026-11-27-architecture-isa-re-review.md)固定退休 token/容器映照；补消息/Namespace、槽复用、unbind 失败原子性反例，再修实现；普通子树偏差不由 Gate/HeldBy 特例或新增抽象证明关闭 |
-| P3 并发控制面语义 | 沿[P3 收口](../reports/2026-11-25-p3-closeout.md)与[锁拆分报告](../reports/2026-11-25-p3-adapter-control-lock.md)，对 close/getdents 竞争、chdir/termios 最后写者及 mkdir+chmod 窗口逐项决定修复或显式修订契约；代码现状不自动成为规范 |
+| `ISSUE-REVOKE-CONTAINER-001` | 依[架构复核](../../../archive/reports/2026-11-27-architecture-isa-re-review.md)固定退休 token/容器映照；补消息/Namespace、槽复用、unbind 失败原子性反例，再修实现；普通子树偏差不由 Gate/HeldBy 特例或新增抽象证明关闭 |
+| P3 并发控制面语义 | 沿[P3 收口](../../../archive/reports/2026-11-25-p3-closeout.md)与[锁拆分报告](../../../archive/reports/2026-11-25-p3-adapter-control-lock.md)，对 close/getdents 竞争、chdir/termios 最后写者及 mkdir+chmod 窗口逐项决定修复或显式修订契约；代码现状不自动成为规范 |
 | P3 机器见证缺口 | 为认领后取消、发布后页改写与服务复制竞争、死会话槽位回收补可达的机器负例；若某项仅有 host 证据，冻结可接受范围并保留限制；公平进展不能当作吞吐/时限保证 |
-| P5 失败与回归稳定性 | 沿[定向 IPI 报告](../reports/2026-11-28-p5-4-1-directed-ipi.md)追踪 V2/N1 超时及前序 exec 后二次 fork 取指缺页；给出复现、根因、修复和回归；IPI 往返成功不等于 TLB 协议完成 |
+| P5 失败与回归稳定性 | 沿[定向 IPI 报告](../../../archive/reports/2026-11-28-p5-4-1-directed-ipi.md)追踪 V2/N1 超时及前序 exec 后二次 fork 取指缺页；给出复现、根因、修复和回归；IPI 往返成功不等于 TLB 协议完成 |
 
 ## 5. 后续桌面与产品化设计
 

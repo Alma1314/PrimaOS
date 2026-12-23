@@ -11,7 +11,7 @@ updated: 2026-10-31
 
 ## 目标与范围
 
-承接[有限槽表证明](../reports/2026-10-31-kernel-handle-table-proof.md)的明确缺口，建立生产 Rust 源码 → 编译器 MIR/Charon LLBC → Aeneas Lean → 已有 `Formal.KernelHandle` 模型的检查链。
+承接[有限槽表证明](../../../archive/reports/2026-10-31-kernel-handle-table-proof.md)的明确缺口，建立生产 Rust 源码 → 编译器 MIR/Charon LLBC → Aeneas Lean → 已有 `Formal.KernelHandle` 模型的检查链。
 
 本切片只覆盖 `kernel/src/handle.rs` 中 `Handle::new` 与 `Handle::next_generation`，以及后者投影到单槽 release 的 generation 更新。不扩大为整个 Rust `CapabilitySlotTable::free/alloc/reserve/check`、编解码、Authority、内存写入或机器码的细化证明。后续模型序列仍由既有 `KernelHandle.Reachable` 给出，尚未证明所有真实 Rust 后续操作细化这些序列。
 
@@ -49,4 +49,4 @@ Aeneas 的 U32 用有界 BitVec 表示，投影为 `.val : Nat`。`generationAft
 
 任何生产源码、入口、工具/后端/标准库模型、Rust/Lean/依赖版本、generation 表示或抽取选项变化都应重放该链。下一步需扩大自动提取范围至真实槽表读写/选择过程，再证明相应状态投影；本切片不能先行把整表手写模型结果标为已落实到 Rust。
 
-本次实测与失败见[源码细化报告](../reports/2026-10-31-rust-handle-source-refinement.md)，逐字段边界由 [Lean 映照契约](../../../lean/README.md)维护。
+本次实测与失败见[源码细化报告](../../../archive/reports/2026-10-31-rust-handle-source-refinement.md)，逐字段边界由 [Lean 映照契约](../../../lean/README.md)维护。

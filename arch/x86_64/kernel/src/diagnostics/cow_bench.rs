@@ -69,7 +69,7 @@ pub(super) fn enter(offset: u64, terminal: extern "C" fn() -> !) -> ! {
         let original = leaf(1, index, offset) & vspace::PT_ADDR_MASK;
         assert_eq!(leaf(2, index, offset) & vspace::PT_ADDR_MASK, original);
         for word in 0..512 {
-            prima_ostd::mm::write_u64(map(original) + word * 8, pattern(index, word));
+            prima_x86_64_ostd::mm::write_u64(map(original) + word * 8, pattern(index, word));
         }
         for task in [1, 2] {
             // Fixture only: same transform used by fork, without cloning the
@@ -119,7 +119,7 @@ pub(super) fn enter(offset: u64, terminal: extern "C" fn() -> !) -> ! {
     let audit = BOOTSTRAP_STATE.with(|slot| slot.as_ref().unwrap().audit.count);
     START.with_mut(|s| *s = Some((frames::witness().unwrap(), audit, segment)));
     assert!(crate::preempt::start_time_counter());
-    prima_ostd::entry::set_page_fault_handler(observe_fault);
+    prima_x86_64_ostd::entry::set_page_fault_handler(observe_fault);
     crate::idt::set_user_trap_handler(terminal);
     sched::init();
     sched::set_frame(2, user::task2_frame());
@@ -188,7 +188,7 @@ pub(super) fn verify() {
         }
         for word in 0..512 {
             let read =
-                |phys| prima_ostd::mm::read_u64(crate::mem::phys_to_virt(phys, offset) + word * 8);
+                |phys| prima_x86_64_ostd::mm::read_u64(crate::mem::phys_to_virt(phys, offset) + word * 8);
             assert_eq!(read(shared), pattern(index, word));
             assert_eq!(
                 read(private),

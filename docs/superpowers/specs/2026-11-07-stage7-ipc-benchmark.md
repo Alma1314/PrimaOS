@@ -13,12 +13,12 @@ updated: 2026-11-07
 
 承接[五项基准裁决](2026-10-31-stage7-scope-decisions.md#72-先基线后门槛)、
 [N1方法](2026-11-07-stage7-native-syscall-benchmark.md)及其
-[证据链](../reports/2026-11-07-stage7-native-syscall-benchmark.md)。已核对抽象规范§6.3/§9、
+[证据链](../../../archive/reports/2026-11-07-stage7-native-syscall-benchmark.md)。已核对抽象规范§6.3/§9、
 [IPC用户化设计](2026-09-16-stage2-ipc-user-surface-design.md)、
-[直投整改](../reports/2026-10-18-stage2-ipc-review-remediation.md)、
-[直投唤醒审计预算后继R3](../reports/2026-11-06-stage0-6-review-remediation.md#r3--p1阻塞ipc直投少预留唤醒审计)、现行send/recv_meta、调度与审计路径。
+[直投整改](../../../archive/reports/2026-10-18-stage2-ipc-review-remediation.md)、
+[直投唤醒审计预算后继R3](../../../archive/reports/2026-11-06-stage0-6-review-remediation.md#r3--p1阻塞ipc直投少预留唤醒审计)、现行send/recv_meta、调度与审计路径。
 旧设计中携cap直投限制已经由该整改关闭；首片不改生产语义、ABI或发送授权。
-[审计排序后继](../reports/2026-11-07-stage7-ipc-audit-order.md)按既有§6.3修正事件顺序，并加强测后检查；ABI与发送授权保持。
+[审计排序后继](../../../archive/reports/2026-11-07-stage7-ipc-audit-order.md)按既有§6.3修正事件顺序，并加强测后检查；ABI与发送授权保持。
 
 ## 测量方法v0.1与审计验收v0.2
 
@@ -33,7 +33,7 @@ payload=64-index的请求，再阻塞接收；服务核对序号后发送payload
 非零msg-id；服务端同样保留Task 2身份及请求msg-id。全部消息ID严格递增，
 每条均须有且只有一对匹配的MessageSent/MessageReceived审计，发送先于接收。
 身份代次从实际Task记录捕获，不把Task ID当作incarnation。结束无未决接收，Gate/完成等待良构。
-v0.1只检查Sent先于Received，曾按[首片报告](../reports/2026-11-07-stage7-ipc-benchmark.md)登记
+v0.1只检查Sent先于Received，曾按[首片报告](../../../archive/reports/2026-11-07-stage7-ipc-benchmark.md)登记
 ISSUE-IPC-AUDIT-ORDER-001。v0.2在每对Sent/Received间要求恰一条相邻且接收者匹配的Ready事件，
 对应无cap直投Sent→Ready→Received；历史v0.1样本不升级为加强校验后的结果。
 测量端点、用户协议、样本数及输出格式仍为v0.1，不宣称完整抽象审计序列等价。
@@ -62,4 +62,4 @@ CI在既有七配置后追加I1双轮，保留单轮30秒与组预算、逐步�
 本片仅为单核无cap直投的有界往返基线，不扩大兼容或形式化主张；
 页故障/COW、端到端LibOS、多核、数值门槛与发布检查仍待独立完成。
 
-实际基线、回归及N1干净远端后继见[验收报告](../reports/2026-11-07-stage7-ipc-benchmark.md)。
+实际基线、回归及N1干净远端后继见[验收报告](../../../archive/reports/2026-11-07-stage7-ipc-benchmark.md)。

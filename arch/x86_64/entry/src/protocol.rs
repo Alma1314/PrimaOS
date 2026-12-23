@@ -1,7 +1,7 @@
 use crate::serial;
 use core::sync::atomic::{AtomicU32, Ordering};
-use kernel::bootstrap::BootstrapSnapshot;
-use kernel::mem::{FrameInventory, MemError};
+use prima_x86_64_kernel::bootstrap::BootstrapSnapshot;
+use prima_x86_64_kernel::mem::{FrameInventory, MemError};
 
 static NEXT_SEQUENCE: AtomicU32 = AtomicU32::new(1);
 
@@ -94,7 +94,7 @@ pub(crate) fn smp_begin() {
 }
 
 #[cfg(feature = "topology")]
-pub(crate) fn smp_ready(report: &kernel::topology::Report) {
+pub(crate) fn smp_ready(report: &prima_x86_64_kernel::topology::Report) {
     serial::write_bytes(b"SMP|rsdp=");
     write_u32(u32::from(report.rsdp_revision));
     serial::write_bytes(b";xsdt=");
@@ -149,7 +149,7 @@ pub(crate) fn smp_pass() {
 
 /// 7-B：非探针 SMP 运行镜像收尾见证（每 CPU 实际恢复进入用户态次数）。
 #[cfg(feature = "smp-runtime")]
-pub(crate) fn smp_runtime_ready(witness: &kernel::smp_runtime::RuntimeWitness) {
+pub(crate) fn smp_runtime_ready(witness: &prima_x86_64_kernel::smp_runtime::RuntimeWitness) {
     serial::write_bytes(b"SMP|runtime=cpus=");
     write_u32(witness.cpus);
     serial::write_bytes(b";online=");
@@ -185,7 +185,7 @@ pub(crate) fn smp_runtime_ready(witness: &kernel::smp_runtime::RuntimeWitness) {
     not(feature = "entry-percpu-probe"),
     not(feature = "shootdown-probe")
 ))]
-pub(crate) fn gs3_ready(witness: &kernel::smp::GsWitness) {
+pub(crate) fn gs3_ready(witness: &prima_x86_64_kernel::smp::GsWitness) {
     serial::write_bytes(b"SMP|gs=cpus=");
     write_u32(witness.cpus);
     serial::write_bytes(b";index_ok=");
@@ -309,7 +309,7 @@ pub(crate) fn entry_user_progress(flags: &[[u32; 8]; 4]) {
         serial::write_bytes(b";canary=");
         write_u32(slots[6]);
         serial::write_bytes(b";rsp=");
-        write_hex_u64(kernel::cpu::local::user_rsp_on(cpu));
+        write_hex_u64(prima_x86_64_kernel::cpu::local::user_rsp_on(cpu));
         serial::write_bytes(b"\r\n");
     }
 }
@@ -632,7 +632,7 @@ pub(crate) fn sched_progress(progress: &prima_x86_64_probe::sched_probe::Progres
 
 /// GS-1：输出一次 ring3 用户 GS 探针见证（`GS|...;ok=0/1`，随后 `GS|PASS`/`GS|FAIL`）。
 #[cfg(feature = "gs-probe")]
-pub(crate) fn gs_ready(witness: &kernel::user::GsWitness) {
+pub(crate) fn gs_ready(witness: &prima_x86_64_kernel::user::GsWitness) {
     serial::write_bytes(b"GS|read1=");
     write_hex_u64(witness.read1);
     serial::write_bytes(b";read2=");
@@ -700,7 +700,7 @@ pub(crate) fn boot_complete() {
 /// 调用点仍在 init 的页表上，串口行由 xtask 解码。
 pub(crate) fn trace_bytes_dump(page: u64, slot: u8) {
     let base = page + prima_abi::trace::SHARED_OFFSET;
-    let count = prima_ostd::mm::read_u64(base);
+    let count = prima_x86_64_ostd::mm::read_u64(base);
     serial::write_bytes(b"TRACEBYTES|slot=");
     write_u32(slot as u32);
     serial::write_bytes(b";count=");
@@ -709,7 +709,7 @@ pub(crate) fn trace_bytes_dump(page: u64, slot: u8) {
     let bytes = count.min(prima_abi::trace::SHARED_RECORDS as u64) as usize
         * prima_abi::trace::RECORD_BYTES;
     for index in 0..bytes {
-        let byte = prima_ostd::mm::read_u8(base + 8 + index as u64);
+        let byte = prima_x86_64_ostd::mm::read_u8(base + 8 + index as u64);
         let hex = b"0123456789abcdef";
         serial::write_bytes(&[hex[(byte >> 4) as usize], hex[(byte & 0xf) as usize]]);
     }
@@ -722,20 +722,20 @@ pub(crate) fn trace_bytes_dump(page: u64, slot: u8) {
 pub(crate) fn stage5_task_capacity_dump() {
     serial::write_bytes(b"TASKCAP|id=17;dead=");
     write_u32(u32::from(
-        kernel::bootstrap::task_status(17) == Some(kernel::bootstrap::TaskStatus::Dead),
+        prima_x86_64_kernel::bootstrap::task_status(17) == Some(prima_x86_64_kernel::bootstrap::TaskStatus::Dead),
     ));
     serial::write_bytes(b";root_cleared=");
-    write_u32(u32::from(kernel::sched::root(17).is_none()));
+    write_u32(u32::from(prima_x86_64_kernel::sched::root(17).is_none()));
     serial::write_bytes(b";tasks=");
-    write_u64(kernel::bootstrap::live_task_count() as u64);
+    write_u64(prima_x86_64_kernel::bootstrap::live_task_count() as u64);
     serial::write_bytes(b";caps=");
-    write_u64(kernel::bootstrap::live_cap_count() as u64);
+    write_u64(prima_x86_64_kernel::bootstrap::live_cap_count() as u64);
     serial::write_bytes(b"\r\n");
 }
 
 /// 阶段 5：从内核池的实际计数输出服务后容量水位。
 pub(crate) fn stage5_capacity_dump() {
-    let Some(usage) = kernel::bootstrap::capacity_usage() else {
+    let Some(usage) = prima_x86_64_kernel::bootstrap::capacity_usage() else {
         return;
     };
     serial::write_bytes(b"CAPACITY|caps_live=");
@@ -763,7 +763,7 @@ pub(crate) fn stage5_capacity_dump() {
 
 /// 硬件故障原始证据；与应用 trace 一样放在 PRIMA 事件序列之外。
 pub(crate) fn user_fault_dump() {
-    let Some(record) = kernel::cow::user_fault_record() else {
+    let Some(record) = prima_x86_64_kernel::cow::user_fault_record() else {
         return;
     };
     serial::write_bytes(b"FAULT|task=");
@@ -774,7 +774,7 @@ pub(crate) fn user_fault_dump() {
     write_hex_u64(record.err);
     serial::write_bytes(b";faulted=");
     write_u32(u32::from(
-        kernel::bootstrap::task_status(record.task) == Some(kernel::bootstrap::TaskStatus::Faulted),
+        prima_x86_64_kernel::bootstrap::task_status(record.task) == Some(prima_x86_64_kernel::bootstrap::TaskStatus::Faulted),
     ));
     serial::write_bytes(b"\r\n");
 }
@@ -807,12 +807,12 @@ pub(crate) fn bootstrap_ready(snapshot: &BootstrapSnapshot) {
 }
 
 /// S2-D1：按 `(generation << 32) | index` 渲染句柄（hex，与 xtask 侧镜像一致）。
-fn write_handle(handle: kernel::handle::Handle) {
+fn write_handle(handle: prima_x86_64_kernel::handle::Handle) {
     write_hex_u64(handle.encode());
 }
 
 /// 按 §4.1 的规范顺序渲染权限有限集合（缓冲在栈上，无分配）。
-fn write_rights(rights: kernel::rights::Rights) {
+fn write_rights(rights: prima_x86_64_kernel::rights::Rights) {
     let mut buffer = [0u8; 256];
     match rights.render(&mut buffer) {
         Some(text) => serial::write_bytes(text.as_bytes()),
@@ -821,7 +821,7 @@ fn write_rights(rights: kernel::rights::Rights) {
 }
 
 /// 切片 P：初始 Authority 见证（`bootstrap`/`activate_init` 之后只读全局记录）。
-pub(crate) fn authority_ready(record: &kernel::bootstrap::BootstrapRecord) {
+pub(crate) fn authority_ready(record: &prima_x86_64_kernel::bootstrap::BootstrapRecord) {
     write_prefix("authority_ready", "ok");
     serial::write_bytes(b"|data=caps=");
     write_u32(record.caps);
@@ -847,7 +847,7 @@ pub(crate) fn authority_ready(record: &kernel::bootstrap::BootstrapRecord) {
 }
 
 /// 切片 P：帧唯一归属（W6）守恒见证。
-pub(crate) fn frames_ready(witness: &kernel::frames::FrameWitness) {
+pub(crate) fn frames_ready(witness: &prima_x86_64_kernel::frames::FrameWitness) {
     write_prefix("frames_ready", "ok");
     serial::write_bytes(b"|data=universe=");
     write_u64(witness.universe);
@@ -867,7 +867,7 @@ pub(crate) fn frames_ready(witness: &kernel::frames::FrameWitness) {
 }
 
 /// SPEC-069：自建 CR3 见证（独立事件，落在 `frames_ready` 之后，只顺移 `boot_complete` 的 seq）。
-pub(crate) fn self_root_ready(witness: &kernel::user::SelfRootWitness) {
+pub(crate) fn self_root_ready(witness: &prima_x86_64_kernel::user::SelfRootWitness) {
     write_prefix("self_root_ready", "ok");
     serial::write_bytes(b"|data=root=");
     write_hex_u64(witness.root);
@@ -887,7 +887,7 @@ pub(crate) fn self_root_ready(witness: &kernel::user::SelfRootWitness) {
 }
 
 /// SPEC-070：`Faulted` 状态机见证（独立事件，落在 `self_root_ready` 之后）。
-pub(crate) fn fault_ready(witness: &kernel::bootstrap::FaultWitness) {
+pub(crate) fn fault_ready(witness: &prima_x86_64_kernel::bootstrap::FaultWitness) {
     write_prefix("fault_ready", "ok");
     serial::write_bytes(b"|data=task=");
     write_u32(witness.task_id);
@@ -911,8 +911,8 @@ pub(crate) fn fault_ready(witness: &kernel::bootstrap::FaultWitness) {
 }
 
 /// SPEC-070：Task 状态的稳定编码（协议/镜像常量共用）。
-fn status_code(status: kernel::bootstrap::TaskStatus) -> u32 {
-    use kernel::bootstrap::TaskStatus;
+fn status_code(status: prima_x86_64_kernel::bootstrap::TaskStatus) -> u32 {
+    use prima_x86_64_kernel::bootstrap::TaskStatus;
     match status {
         TaskStatus::Ready => 0,
         TaskStatus::Prepared => 6,
@@ -925,7 +925,7 @@ fn status_code(status: kernel::bootstrap::TaskStatus) -> u32 {
 }
 
 /// SPEC-071：§13.1/W13 Task 状态迁移审计汇总（独立事件，落在 `fault_ready` 之后）。
-pub(crate) fn state_audit_ready(audit: &kernel::bootstrap::TaskStateAudit) {
+pub(crate) fn state_audit_ready(audit: &prima_x86_64_kernel::bootstrap::TaskStateAudit) {
     write_prefix("state_audit_ready", "ok");
     serial::write_bytes(b"|data=total=");
     write_u32(audit.total());
@@ -945,7 +945,7 @@ pub(crate) fn state_audit_ready(audit: &kernel::bootstrap::TaskStateAudit) {
 }
 
 /// SPEC-072：§8.2 内核回收路径见证（独立事件，落在 `state_audit_ready` 之后）。
-pub(crate) fn reclaim_ready(witness: &kernel::bootstrap::ReclaimWitness) {
+pub(crate) fn reclaim_ready(witness: &prima_x86_64_kernel::bootstrap::ReclaimWitness) {
     write_prefix("reclaim_ready", "ok");
     serial::write_bytes(b"|data=task=");
     write_u32(witness.task_id);
@@ -967,7 +967,7 @@ pub(crate) fn reclaim_ready(witness: &kernel::bootstrap::ReclaimWitness) {
 }
 
 /// SPEC-073：§12.10 `exc_resume` 见证（独立事件，落在 `reclaim_ready` 之后）。
-pub(crate) fn resume_ready(witness: &kernel::bootstrap::ResumeWitness) {
+pub(crate) fn resume_ready(witness: &prima_x86_64_kernel::bootstrap::ResumeWitness) {
     write_prefix("resume_ready", "ok");
     serial::write_bytes(b"|data=task=");
     write_u32(witness.task_id);
@@ -995,7 +995,7 @@ pub(crate) fn resume_ready(witness: &kernel::bootstrap::ResumeWitness) {
 }
 
 /// SPEC-081：§11 Namespace 路径操作的阶段末见证（ring3 回执 + 内核审计计数）。
-pub(crate) fn namespace_ready(witness: &kernel::syscall::NsWitness) {
+pub(crate) fn namespace_ready(witness: &prima_x86_64_kernel::syscall::NsWitness) {
     let audit = witness.audit;
     write_prefix("namespace_ready", "ok");
     serial::write_bytes(b"|data=namespaces=");
@@ -1025,16 +1025,16 @@ pub(crate) fn namespace_ready(witness: &kernel::syscall::NsWitness) {
     serial::write_bytes(b";resolve_ok=");
     write_u32((witness.resolve_lib != 0 && witness.resolve_sub != 0) as u32);
     serial::write_bytes(b";overlap_rejected=");
-    write_u32((witness.bind_overlap == kernel::syscall::ERRNO_EXIST) as u32);
+    write_u32((witness.bind_overlap == prima_x86_64_kernel::syscall::ERRNO_EXIST) as u32);
     serial::write_bytes(b";cycle_rejected=");
-    write_u32((witness.mount_cycle == kernel::syscall::ERRNO_INVALID) as u32);
+    write_u32((witness.mount_cycle == prima_x86_64_kernel::syscall::ERRNO_INVALID) as u32);
     serial::write_bytes(b";evidence_ok=");
     write_u32(witness.evidence_ok() as u32);
     serial::write_bytes(b"\r\n");
 }
 
 /// SPEC-082：§10 Timer 的阶段末见证（ring3 回执缓存 + 内核审计计数 + exactly-once）。
-pub(crate) fn timer_ready(witness: &kernel::syscall::TimerWitness) {
+pub(crate) fn timer_ready(witness: &prima_x86_64_kernel::syscall::TimerWitness) {
     let audit = witness.audit;
     write_prefix("timer_ready", "ok");
     serial::write_bytes(b"|data=now=");
@@ -1058,10 +1058,10 @@ pub(crate) fn timer_ready(witness: &kernel::syscall::TimerWitness) {
     serial::write_bytes(b";sets_ok=");
     write_u32((witness.t1 != 0 && witness.t2 != 0 && witness.t3 != 0) as u32);
     serial::write_bytes(b";cancel_ok=");
-    write_u32((witness.cancel == kernel::syscall::TIMER_CANCEL_OUTCOME_CANCELLED) as u32);
+    write_u32((witness.cancel == prima_x86_64_kernel::syscall::TIMER_CANCEL_OUTCOME_CANCELLED) as u32);
     serial::write_bytes(b";already_cancelled_ok=");
     write_u32(
-        (witness.cancel_again == kernel::syscall::TIMER_CANCEL_OUTCOME_ALREADY_CANCELLED) as u32,
+        (witness.cancel_again == prima_x86_64_kernel::syscall::TIMER_CANCEL_OUTCOME_ALREADY_CANCELLED) as u32,
     );
     serial::write_bytes(b";evidence_ok=");
     write_u32(witness.evidence_ok() as u32);
@@ -1069,7 +1069,7 @@ pub(crate) fn timer_ready(witness: &kernel::syscall::TimerWitness) {
 }
 
 /// SPEC-083 / §13.2：`audit(cap)` 纯查询的判决性见证。
-pub(crate) fn audit_ready(witness: &kernel::syscall::AuditWitness) {
+pub(crate) fn audit_ready(witness: &prima_x86_64_kernel::syscall::AuditWitness) {
     write_prefix("audit_ready", "ok");
     serial::write_bytes(b"|data=chain_len=");
     write_u64(witness.chain_len as u64);
@@ -1177,7 +1177,7 @@ pub(crate) fn idt_error() {
 }
 
 /// 切片 E：自建映射见证（PTE 翻译 / 重映射 + invlpg / 真实写保护 #PF）。
-pub(crate) fn vspace_ready(witness: &kernel::vspace::Witness) {
+pub(crate) fn vspace_ready(witness: &prima_x86_64_kernel::vspace::Witness) {
     write_prefix("vspace_ready", "ok");
     serial::write_bytes(b"|data=va=");
     write_hex_u64(witness.va);
@@ -1198,12 +1198,12 @@ pub(crate) fn vspace_ready(witness: &kernel::vspace::Witness) {
     serial::write_bytes(b";wp_err=");
     write_hex_u64(witness.wp_err);
     serial::write_bytes(b";class=");
-    serial::write_bytes(kernel::fault::classify(witness.wp_err).as_str().as_bytes());
+    serial::write_bytes(prima_x86_64_kernel::fault::classify(witness.wp_err).as_str().as_bytes());
     serial::write_bytes(b"\r\n");
 }
 
 /// 切片 F：真实 COW（写故障 → 帧字节复制 → 换映射 → 重试原指令）的证据。
-pub(crate) fn cow_ready(witness: &kernel::cow::CowWitness) {
+pub(crate) fn cow_ready(witness: &prima_x86_64_kernel::cow::CowWitness) {
     write_prefix("cow_ready", "ok");
     serial::write_bytes(b"|data=va=");
     write_hex_u64(witness.va);
@@ -1229,7 +1229,7 @@ pub(crate) fn cow_ready(witness: &kernel::cow::CowWitness) {
 }
 
 /// 切片 G：ring3 用户任务的用户态 COW 证据。
-pub(crate) fn user_cow_ready(witness: &kernel::user::UserWitness) {
+pub(crate) fn user_cow_ready(witness: &prima_x86_64_kernel::user::UserWitness) {
     write_prefix("user_cow_ready", "ok");
     serial::write_bytes(b"|data=va=");
     write_hex_u64(witness.va);
@@ -1249,7 +1249,7 @@ pub(crate) fn user_cow_ready(witness: &kernel::user::UserWitness) {
 }
 
 /// 切片 H：最小 syscall ABI 的见证（CPL3 `int 0x80` → 内核分派 → 返回 CPL3）。
-pub(crate) fn syscall_ready(witness: &kernel::syscall::SyscallWitness) {
+pub(crate) fn syscall_ready(witness: &prima_x86_64_kernel::syscall::SyscallWitness) {
     write_prefix("syscall_ready", "ok");
     serial::write_bytes(b"|data=calls=");
     write_u64(witness.calls);
@@ -1287,7 +1287,7 @@ pub(crate) fn syscall_ready(witness: &kernel::syscall::SyscallWitness) {
 }
 
 /// 切片 K：能力授权查询见证（授予 / 缺权限拒绝 / 不存在 Capability）。
-pub(crate) fn syscall_auth_ready(witness: &kernel::syscall::AuthWitness) {
+pub(crate) fn syscall_auth_ready(witness: &prima_x86_64_kernel::syscall::AuthWitness) {
     write_prefix("syscall_auth_ready", "ok");
     serial::write_bytes(b"|data=cs_all=");
     write_u32(witness.cs_all);
@@ -1307,7 +1307,7 @@ pub(crate) fn syscall_auth_ready(witness: &kernel::syscall::AuthWitness) {
 }
 
 /// 切片 L：异常订阅/取消订阅见证（真实 Capability 门控 + Audit 计数）。
-pub(crate) fn exc_ready(witness: &kernel::syscall::ExcWitness) {
+pub(crate) fn exc_ready(witness: &prima_x86_64_kernel::syscall::ExcWitness) {
     write_prefix("exc_ready", "ok");
     serial::write_bytes(b"|data=cs_all=");
     write_u32(witness.cs_all);
@@ -1345,7 +1345,7 @@ pub(crate) fn exc_ready(witness: &kernel::syscall::ExcWitness) {
 }
 
 /// 切片 L：平台初始化那次 pending 直投见证（BlockedRecv → pending → Ready）。
-pub(crate) fn exc_pending_ready(witness: &kernel::syscall::PendingWitness) {
+pub(crate) fn exc_pending_ready(witness: &prima_x86_64_kernel::syscall::PendingWitness) {
     write_prefix("exc_pending_ready", "ok");
     serial::write_bytes(b"|data=delivered=");
     write_u32(witness.delivered as u32);
@@ -1363,7 +1363,7 @@ pub(crate) fn exc_pending_ready(witness: &kernel::syscall::PendingWitness) {
 }
 
 /// 切片 M：双 ring3 任务协作切换见证（真实 Task 身份 + 两次 yield 往返）。
-pub(crate) fn multitask_ready(witness: &kernel::syscall::MtWitness) {
+pub(crate) fn multitask_ready(witness: &prima_x86_64_kernel::syscall::MtWitness) {
     write_prefix("multitask_ready", "ok");
     serial::write_bytes(b"|data=cs1_before=");
     write_hex_u64(witness.task1_cs_before);
@@ -1399,7 +1399,7 @@ pub(crate) fn multitask_ready(witness: &kernel::syscall::MtWitness) {
 }
 
 /// 切片 N：跨任务阻塞 raise/wait 见证（task 2 trap → 内核 actor raise → task 1 pending 唤醒）。
-pub(crate) fn exc_wait_ready(witness: &kernel::syscall::ExcWaitWitness) {
+pub(crate) fn exc_wait_ready(witness: &prima_x86_64_kernel::syscall::ExcWaitWitness) {
     write_prefix("exc_wait_ready", "ok");
     serial::write_bytes(b"|data=cs_wait=");
     write_hex_u64(witness.cs_wait);
@@ -1424,25 +1424,25 @@ pub(crate) fn exc_wait_ready(witness: &kernel::syscall::ExcWaitWitness) {
 
 /// S2-D1：句柄编码见证（严格 `(generation << 32) | index` + 初始/异常源句柄）。
 pub(crate) fn handle_ready() {
-    let malformed_rejected = kernel::handle::Handle::decode(999).is_err();
+    let malformed_rejected = prima_x86_64_kernel::handle::Handle::decode(999).is_err();
     write_prefix("handle_ready", "ok");
     serial::write_bytes(b"|data=index_bits=32;generation_bits=32;image=");
-    write_hex_u64(kernel::bootstrap::IMAGE_CAP_HANDLE.encode());
+    write_hex_u64(prima_x86_64_kernel::bootstrap::IMAGE_CAP_HANDLE.encode());
     serial::write_bytes(b";namespace=");
-    write_hex_u64(kernel::bootstrap::NAMESPACE_CAP_HANDLE.encode());
+    write_hex_u64(prima_x86_64_kernel::bootstrap::NAMESPACE_CAP_HANDLE.encode());
     serial::write_bytes(b";task=");
-    write_hex_u64(kernel::bootstrap::TASK_CAP_HANDLE.encode());
+    write_hex_u64(prima_x86_64_kernel::bootstrap::TASK_CAP_HANDLE.encode());
     serial::write_bytes(b";page_fault=");
-    write_hex_u64(kernel::bootstrap::EXC_PAGE_FAULT_HANDLE.encode());
+    write_hex_u64(prima_x86_64_kernel::bootstrap::EXC_PAGE_FAULT_HANDLE.encode());
     serial::write_bytes(b";syscall_trap=");
-    write_hex_u64(kernel::bootstrap::EXC_SYSCALL_TRAP_HANDLE.encode());
+    write_hex_u64(prima_x86_64_kernel::bootstrap::EXC_SYSCALL_TRAP_HANDLE.encode());
     serial::write_bytes(b";malformed_rejected=");
     write_u32(malformed_rejected as u32);
     serial::write_bytes(b"\r\n");
 }
 
 /// S2-D2：Capability 生命周期用户化见证（派生/drop/stale/结构性根保护）。
-pub(crate) fn cap_lifecycle_ready(witness: &kernel::syscall::CapWitness) {
+pub(crate) fn cap_lifecycle_ready(witness: &prima_x86_64_kernel::syscall::CapWitness) {
     write_prefix("cap_lifecycle_ready", "ok");
     serial::write_bytes(b"|data=derive=");
     write_hex_u64(witness.child1);
@@ -1466,7 +1466,7 @@ pub(crate) fn cap_lifecycle_ready(witness: &kernel::syscall::CapWitness) {
 }
 
 /// S2-D3：MemorySegment 原语见证（create/map/清零/写回/unmap/destroy/stale/复用帧清零）。
-pub(crate) fn memseg_ready(witness: &kernel::syscall::MemsegWitness) {
+pub(crate) fn memseg_ready(witness: &prima_x86_64_kernel::syscall::MemsegWitness) {
     write_prefix("memseg_ready", "ok");
     serial::write_bytes(b"|data=create=");
     write_hex_u64(witness.create);
@@ -1500,7 +1500,7 @@ pub(crate) fn memseg_ready(witness: &kernel::syscall::MemsegWitness) {
 /// 断言的是"这些区域不再是裸归属标签"：每个区域都有真实 `SegmentObject`（`segments`）、
 /// 一条内核持有的可授权根 Capability（`roots`）、`TaskVspaceTable` 中的逻辑映射（`vspace`），
 /// 且逐帧归属标签与 Segment id **恒等**（`unified`，即 `100+id` 命名空间已消除）。
-pub(crate) fn platform_segments_ready(record: &kernel::bootstrap::PlatformSegmentsRecord) {
+pub(crate) fn platform_segments_ready(record: &prima_x86_64_kernel::bootstrap::PlatformSegmentsRecord) {
     write_prefix("platform_segments_ready", "ok");
     serial::write_bytes(b"|data=segments=");
     write_u32(record.segments);
@@ -1542,7 +1542,7 @@ pub(crate) fn platform_segments_ready(record: &kernel::bootstrap::PlatformSegmen
     serial::write_bytes(b";vspace=");
     write_u32(record.vspace);
     serial::write_bytes(b";slot_base=");
-    write_u32(kernel::bootstrap::PLATFORM_SEGMENT_CAP_SLOT_BASE);
+    write_u32(prima_x86_64_kernel::bootstrap::PLATFORM_SEGMENT_CAP_SLOT_BASE);
     serial::write_bytes(b";task1_cap=");
     write_hex_u64(record.task_cap_handles[0].encode());
     serial::write_bytes(b";task2_cap=");
@@ -1571,7 +1571,7 @@ pub(crate) fn platform_segments_ready(record: &kernel::bootstrap::PlatformSegmen
 /// 断言两个不可信 Task 的交互只能走「授权消息」与「共享 Segment」：段 cap 经**授权消息**
 /// 转交（排队路径，位置经历 `InMessage`），task 2 把它映射进**自己的**根并读回 task 1 写的
 /// 魔数；跨任务映射与未授权发送都被 `EACCES` 拒绝；直投路径同时交付 payload 与 Cap。
-pub(crate) fn ipc_ready(witness: &kernel::syscall::IpcWitness) {
+pub(crate) fn ipc_ready(witness: &prima_x86_64_kernel::syscall::IpcWitness) {
     write_prefix("ipc_ready", "ok");
     serial::write_bytes(b"|data=create=");
     write_hex_u64(witness.create);
@@ -1611,7 +1611,7 @@ pub(crate) fn ipc_ready(witness: &kernel::syscall::IpcWitness) {
     serial::write_bytes(b"IPCRECV|");
     for (index, (name, value)) in ["kernel", "uart", "interrupted", "retired", "faults", "live"]
         .iter()
-        .zip(kernel::syscall::ipc_receive_counts())
+        .zip(prima_x86_64_kernel::syscall::ipc_receive_counts())
         .enumerate()
     {
         if index != 0 {
@@ -1625,7 +1625,7 @@ pub(crate) fn ipc_ready(witness: &kernel::syscall::IpcWitness) {
 }
 
 /// S2-D4：Task create/yield/destroy 用户原语（单核调度）见证。
-pub(crate) fn task_ready(witness: &kernel::syscall::TaskWitness) {
+pub(crate) fn task_ready(witness: &prima_x86_64_kernel::syscall::TaskWitness) {
     write_prefix("task_ready", "ok");
     serial::write_bytes(b"|data=stack_seg=");
     write_hex_u64(witness.stack_seg);
@@ -1695,7 +1695,7 @@ pub(crate) fn y_bytes_dump(page: u64) {
     serial::write_bytes(b"YBYTES|data=");
     let hex = b"0123456789abcdef";
     for offset in 0..4096u64 {
-        let byte = prima_ostd::mm::read_u8(page + offset);
+        let byte = prima_x86_64_ostd::mm::read_u8(page + offset);
         serial::write_bytes(&[hex[(byte >> 4) as usize], hex[(byte & 0xf) as usize]]);
     }
     serial::write_bytes(b"\r\n");
@@ -1708,17 +1708,17 @@ pub(crate) fn y_bytes_dump(page: u64) {
 pub(crate) fn trace_live_handles_dump(page: u64, slot: u8) {
     let base = page + prima_abi::trace::SHARED_OFFSET;
     let count =
-        prima_ostd::mm::read_u64(base).min(prima_abi::trace::SHARED_RECORDS as u64) as usize;
+        prima_x86_64_ostd::mm::read_u64(base).min(prima_abi::trace::SHARED_RECORDS as u64) as usize;
     for record in 0..count {
         let record_base = base + 8 + (record * prima_abi::trace::RECORD_BYTES) as u64;
         for arg in 0..prima_abi::trace::ARGS {
-            let raw = prima_ostd::mm::read_u64(record_base + ((arg + 1) * 8) as u64);
-            let Ok(handle) = kernel::bootstrap::decode_handle(raw) else {
+            let raw = prima_x86_64_ostd::mm::read_u64(record_base + ((arg + 1) * 8) as u64);
+            let Ok(handle) = prima_x86_64_kernel::bootstrap::decode_handle(raw) else {
                 continue;
             };
-            let kind = if kernel::bootstrap::segment_of_cap(handle).is_some() {
+            let kind = if prima_x86_64_kernel::bootstrap::segment_of_cap(handle).is_some() {
                 b"seg".as_slice()
-            } else if kernel::bootstrap::device_of_cap(handle).is_some() {
+            } else if prima_x86_64_kernel::bootstrap::device_of_cap(handle).is_some() {
                 b"dev".as_slice()
             } else {
                 continue;
@@ -1741,13 +1741,13 @@ pub(crate) fn trace_live_handles_dump(page: u64, slot: u8) {
 /// EXO-3M：对用户证据页的每个 qword 做通用句柄存活检查（偏移由 xtask 解释）。
 pub(crate) fn page_live_handles_dump(page: u64) {
     for offset in (0..4096u64).step_by(8) {
-        let raw = prima_ostd::mm::read_u64(page + offset);
-        let Ok(handle) = kernel::bootstrap::decode_handle(raw) else {
+        let raw = prima_x86_64_ostd::mm::read_u64(page + offset);
+        let Ok(handle) = prima_x86_64_kernel::bootstrap::decode_handle(raw) else {
             continue;
         };
-        let kind = if kernel::bootstrap::segment_of_cap(handle).is_some() {
+        let kind = if prima_x86_64_kernel::bootstrap::segment_of_cap(handle).is_some() {
             b"seg".as_slice()
-        } else if kernel::bootstrap::device_of_cap(handle).is_some() {
+        } else if prima_x86_64_kernel::bootstrap::device_of_cap(handle).is_some() {
             b"dev".as_slice()
         } else {
             continue;
@@ -1763,7 +1763,7 @@ pub(crate) fn page_live_handles_dump(page: u64) {
 }
 
 /// 切片 O：PIT 时钟抢占见证（per-task CR3/内核栈 + 时钟轮转空转任务）。
-pub(crate) fn preempt_ready(witness: &kernel::preempt::PreemptWitness) {
+pub(crate) fn preempt_ready(witness: &prima_x86_64_kernel::preempt::PreemptWitness) {
     write_prefix("preempt_ready", "ok");
     serial::write_bytes(b"|data=ticks=");
     write_u32(witness.ticks as u32);
@@ -1799,7 +1799,7 @@ pub(crate) fn preempt_ready(witness: &kernel::preempt::PreemptWitness) {
 }
 
 /// 切片 J：x86-64 `syscall`/`sysret` 快路径见证（MSR 配置 + 一次真实快路径往返）。
-pub(crate) fn syscall_fast_ready(witness: &kernel::syscall::FastWitness) {
+pub(crate) fn syscall_fast_ready(witness: &prima_x86_64_kernel::syscall::FastWitness) {
     write_prefix("syscall_fast_ready", "ok");
     serial::write_bytes(b"|data=cs=");
     write_hex_u64(witness.cs);

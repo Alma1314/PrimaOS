@@ -9,11 +9,11 @@ updated: 2026-12-23
 
 # LibOS 布局、personality 边界与验证入口
 
-返回[主题地图](README.md) · [AI 检索协议](../ai-retrieval.md) · [当前阶段](../../../Prima%20OS%20实现阶段.md)
+返回[主题地图](README.md) · [AI 检索协议](../ai-retrieval.md) · [当前阶段](../../authority/implementation-stages.md)
 
 ## 架构重构后的模块边界
 
-[服务包](../../../user/services/Cargo.toml)按 `windows-pe-probe` 装配 Windows 原型，[探针包](../../../user/probes/Cargo.toml)构建原生 Linux 代理对照程序。Windows 暂存区使用 [mapped-access](../../../ostd/access/src/lib.rs) 的独占切片接口。重新核对 ELF、PE 或服务包依赖时运行 [工作区检查](../../../scripts/check_workspaces.py) 及原有专项，兼容范围仍按原 profile 判定。
+[服务包](../../../user/services/Cargo.toml)按 `windows-pe-probe` 装配 Windows 原型，[探针包](../../../user/probes/Cargo.toml)构建原生 Linux 代理对照程序。Windows 暂存区使用 [mapped-access](../../../mapped-access/src/lib.rs) 的独占切片接口。重新核对 ELF、PE 或服务包依赖时运行 [工作区检查](../../../scripts/check_workspaces.py) 及原有专项，兼容范围仍按原 profile 判定。
 
 ## 文件后端输入后继
 
@@ -33,7 +33,7 @@ updated: 2026-12-23
 
 ## 权威章节与阅读顺序
 
-白皮书§4.3/§7（LibOS 边界与多 LibOS 模型）、[仓库约束](../../../AGENTS.md)与[系统地图](../system-map.md)。先查[阶段跟踪](../../../Prima%20OS%20实现阶段.md)确认 personality 是否属于当前阶段必交付，再读计划/规格与报告链；计划里的“未实现”属于当时基线。
+白皮书§4.3/§7（LibOS 边界与多 LibOS 模型）、[仓库约束](../../../AGENTS.md)与[系统地图](../system-map.md)。先查[阶段跟踪](../../authority/implementation-stages.md)确认 personality 是否属于当前阶段必交付，再读计划/规格与报告链；计划里的“未实现”属于当时基线。
 
 Windows 已选定原生 LibOS 路线，仍是阶段 7 组合之外的独立扩展，不替换 Linux + Prima 原生/POSIX，也不构成第三个必交付 personality。其 M0 尚未通过。
 
@@ -108,7 +108,7 @@ Linux/Windows personality 分离，复用授权 Store；格式切换不自动扩
 | `prima-user/` | 原生服务与程序 | servicemgr、store/log/ns/tty/driver、代理会话表、原生探针 | personality 语义解释与 fixture 根策略 |
 | `prima-runtime/` | 原生 API 与中立协议 | `bulk_exec`、`protocol` 容量常量、vfs、transport | personality 策略与 fixture 名称（S6-X3 门禁） |
 
-依赖方向：`libos/* → prima-runtime → prima-abi/prima-ostd`；`prima-user → libos/linux`（仅代理客户端）与可选的 `libos/windows`（`winpe-probe`）。禁止 `libos/* → prima-user` 的反向依赖。
+依赖方向：`libos/* → prima-runtime → prima-abi/prima-x86_64-ostd`；`prima-user → libos/linux`（仅代理客户端）与可选的 `libos/windows`（`winpe-probe`）。禁止 `libos/* → prima-user` 的反向依赖。
 
 共享逻辑的放置判据：能被多个 personality 复用、且不含 personality 词与根策略的代码放 `prima-runtime`（如批量执行器、容量常量）；服务侧会话与策略留在 `prima-user`。把含 Linux fixture 的代理表移入中立层会触发 `cargo xtask lint` 的 S6-X3 检查。
 
@@ -133,7 +133,7 @@ Linux/Windows personality 分离，复用授权 Store；格式切换不自动扩
 
 - [阶段 7 范围裁决](../../superpowers/specs/2026-10-31-stage7-scope-decisions.md)：Linux + Prima 原生/POSIX 为已确认组合。[LibOS 数据通路](../../superpowers/specs/2026-11-10-libos-data-path.md)与 [VFS/LibOS 基础](../../superpowers/specs/2026-10-23-vfs-libos-foundation-design.md)限定共享服务与前端职责。
 - [Linux profile v1](../../superpowers/compat/stage6-linux-profile-v1.md)：逐行 partial 的冻结范围；不表示完整 Linux/POSIX 兼容。
-- Windows：[路线计划](../../superpowers/plans/2026-10-31-windows-libos-roadmap.md) → [WIN-M0 基线](../../superpowers/specs/2026-11-26-windows-m0-baseline.md) → [WIN-M1 PE/ABI](../../superpowers/reports/2026-11-26-windows-m1-pe-model.md) → [WIN-M2 前置平铺](../../superpowers/reports/2026-11-26-windows-m2-preflight.md) → [WIN-M2 ring3](../../superpowers/reports/2026-11-26-windows-m2-ring3.md)。
+- Windows：[路线计划](../../superpowers/plans/2026-10-31-windows-libos-roadmap.md) → [WIN-M0 基线](../../superpowers/specs/2026-11-26-windows-m0-baseline.md) → [WIN-M1 PE/ABI](../../../archive/reports/2026-11-26-windows-m1-pe-model.md) → [WIN-M2 前置平铺](../../../archive/reports/2026-11-26-windows-m2-preflight.md) → [WIN-M2 ring3](../../../archive/reports/2026-11-26-windows-m2-ring3.md)。
 
 ## 限制与修改注意
 

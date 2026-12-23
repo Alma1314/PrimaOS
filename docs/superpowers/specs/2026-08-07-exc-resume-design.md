@@ -2,7 +2,7 @@
 
 > 文档类型：阶段 0 细化层历史设计
 >
-> 关联规范：[COSIR 原语规范](../../../COSIR%20%E5%8E%9F%E8%AF%AD%E8%A7%84%E8%8C%83.md)（§12.9、§12.10、§18.2 细化要求 #16、边界清单 #1/#2）
+> 关联规范：[COSIR 原语规范](../../authority/cosir-primitives.md)（§12.9、§12.10、§18.2 细化要求 #16、边界清单 #1/#2）
 >
 > 状态：已由 [`2026-08-12-refinement-audit-remediation-design.md`](2026-08-12-refinement-audit-remediation-design.md) §5 修订；本文已同步修订后的现行接口
 >
@@ -105,8 +105,8 @@ cosir/src/main.rs   // host MODEL-TEST（含 #[cfg(test)] 测试）
 
 ## 初建计划与纠偏
 
-合并自 2026-08-07 的 host 计划（[旧路径与恢复](../../lifecycle.json)）。原顺序为先定义契约，再建立独立 cosir 状态机与反例，最后检查 workspace 和 BIOS 双轮回归。计划仅拟登记 SPEC-012、S0-D1/D2，不含独立实跑，不关闭 BLK-001/002。最初 978 行模板及压缩历史见[前次整理](../reports/2026-11-27-documentation-consolidation.md)。
+合并自 2026-08-07 的 host 计划（[旧路径与恢复](../../lifecycle.json)）。原顺序为先定义契约，再建立独立 cosir 状态机与反例，最后检查 workspace 和 BIOS 双轮回归。计划仅拟登记 SPEC-012、S0-D1/D2，不含独立实跑，不关闭 BLK-001/002。最初 978 行模板及压缩历史见[前次整理](../../../archive/reports/2026-11-27-documentation-consolidation.md)。
 
 当时九类目标为异常触发后进入 Faulted、成功恢复到 Ready、无 pending、重复消费、DoubleFault 不恢复且不销毁、坏帧地址、不可执行目标、Faulted 调度不重播及 Ready 正常调度。调度只让 Ready 进入 Running；成功恢复才清 pending。
 
-旧模型以 pending 代替订阅检查，以 `seg_ok/exec_ok` 布尔值代替真实校验，并使用独立 `resume_vaddr` 与 0x88 字节短帧。[纠偏设计](2026-08-12-refinement-audit-remediation-design.md)改为 0xA0 字节帧内 RIP。不可从早期占位实现推断完整失败原子性、真实 trap 或 iretq。另见[阶段 2 机器证据](../reports/2026-09-24-stage2-exc-resume-report.md)和[Lean 映照](../../../lean/README.md)。
+旧模型以 pending 代替订阅检查，以 `seg_ok/exec_ok` 布尔值代替真实校验，并使用独立 `resume_vaddr` 与 0x88 字节短帧。[纠偏设计](2026-08-12-refinement-audit-remediation-design.md)改为 0xA0 字节帧内 RIP。不可从早期占位实现推断完整失败原子性、真实 trap 或 iretq。另见[阶段 2 机器证据](../../../archive/reports/2026-09-24-stage2-exc-resume-report.md)和[Lean 映照](../../../lean/README.md)。

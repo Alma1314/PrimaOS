@@ -16,13 +16,13 @@ updated: 2026-10-24
 上游读取版本是 `ceb65e3f850096d30283137845ac01ad51dfcdaf`，来源文件与许可证记录于
 [来源与许可](../../architecture/asterinas-provenance.md)。不依赖该 checkout 在其他机器上存在。
 
-上位边界仍是[白皮书](../../../Prima%20OS.md)的多 personality 与机制/策略分离，
-[原语规范](../../../COSIR%20原语规范.md)的帧所有权/授权，及[当前阶段](../../../Prima%20OS%20实现阶段.md)。
-前序 [framekernel 差距分析](../reports/2026-08-16-framekernel-gap-analysis.md)、
+上位边界仍是[白皮书](../../authority/prima-os.md)的多 personality 与机制/策略分离，
+[原语规范](../../authority/cosir-primitives.md)的帧所有权/授权，及[当前阶段](../../authority/implementation-stages.md)。
+前序 [framekernel 差距分析](../../../archive/reports/2026-08-16-framekernel-gap-analysis.md)、
 [AE 设计](2026-09-25-framekernel-skeleton-design.md)、
 [AG 设计](2026-09-25-framekernel-global-state-design.md)、
-[AG 报告](../reports/2026-09-25-framekernel-global-state-report.md)和
-[AI 收口报告](../reports/2026-09-25-framekernel-closure-report.md)保留历史判断。
+[AG 报告](../../../archive/reports/2026-09-25-framekernel-global-state-report.md)和
+[AI 收口报告](../../../archive/reports/2026-09-25-framekernel-closure-report.md)保留历史判断。
 本契约只后继修订“StaticCell 闭包仍仅靠单核顺序访问”的假设；不追认整个 OSTD soundness。
 
 ## 复用选择
@@ -31,7 +31,7 @@ updated: 2026-10-24
 |---|---|
 | `ostd/libs/align_ext` | 迁入实际源码、原测试；补充 checked_align_up，并接入物理帧发现、空闲帧构造、镜像边界计算，删除旧私有重复实现 |
 | `ostd/src/sync/spin.rs`、IRQ guard、x86 IRQ ops | 移植最小原子锁和 IRQ 保存/恢复，不带入抢占/task 框架；用于全部既有 StaticCell 闭包 |
-| framekernel 的 unsafe 收敛、所有权与临界区 RAII | 采纳：内核仍零 unsafe，底层原语留在 prima-ostd；锁 guard 不跨不返回的调度跳转 |
+| framekernel 的 unsafe 收敛、所有权与临界区 RAII | 采纳：内核仍零 unsafe，底层原语留在 prima-x86_64-ostd；锁 guard 不跨不返回的调度跳转 |
 | `ostd-pod`、`VmReader`/`VmWriter` | 后续候选，未迁入。本地 mm 裸地址 API 仍有映射/别名契约缺口；仅复制 trait 名称不能建立类型安全。迁移须覆盖现有 TSS、帧和读写调用链 |
 | Frame/Segment/PageTableCursor、RangeAllocator、IdAlloc | 后续候选，未迁入。上游依赖 alloc、CPU-local、页表元数据与资源释放；直接替换会绕过 PrimaOS 的 W6/Segment/Capability 归属与固定容量失败语义 |
 | WaitQueue/Waker、CPU-local、RCU、SMP TLB shootdown | 后续候选，未迁入。需要与 Prima Task/WaitObject/generation 及调度契约对接；局部锁升级不等于 SMP 支持 |
@@ -91,7 +91,7 @@ host 测试逐字节破坏全部 64 字节并验证拒绝；现有 BIOS 每轮�
 保留上游对齐示例/测试，补充全 u8 输入/对齐枚举、机器字边界、非法值，及物理内存既有回归；
 host 验证并行加法、panic 后再次访问、IRQ 模型嵌套/恢复、真实裸入口静态地址和对齐。
 完整 workspace、lint/零 unsafe、TCB 度量及双轮 BIOS 验收验证接线，结果见
-[报告](../reports/2026-10-24-asterinas-reuse-report.md)。原有 QEMU 业务输出/容量/确定性断言不放宽，增加上述栈哨兵要求。
+[报告](../../../archive/reports/2026-10-24-asterinas-reuse-report.md)。原有 QEMU 业务输出/容量/确定性断言不放宽，增加上述栈哨兵要求。
 
 不修改 syscall 号段、能力编码、VFS 镜像格式、profile 支持范围、Lean 模型或阶段出口。
 新增锁会增加静态尺寸与执行开销，没有吞吐/延迟提升主张；生成镜像、栈地址与空闲帧计数允许随构建布局变化，

@@ -1,6 +1,6 @@
 //! 极小 ELF64 解析器：只接受 AArch64、ET_EXEC、最多 4 个 PT_LOAD 探针段。
 
-use prima_a64_abi::{USER_BASE, USER_END};
+use prima_aarch64_abi::{USER_BASE, USER_END};
 
 pub const MAX_LOAD_SEGMENTS: usize = 4;
 

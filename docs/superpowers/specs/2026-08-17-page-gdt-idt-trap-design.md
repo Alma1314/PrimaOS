@@ -121,7 +121,7 @@
 
 - **依赖与组织**：沿用切片 A 的 lib+bin 结构；GDT/TSS/IDT/页表均用 `#[repr(C)]` 自行编码，**不引入外部 `x86_64` crate**。`asm!`/`global_asm!` 用到 `unsafe`，但收敛到 `kernel/src/cpu.rs`、`kernel/src/gdt.rs`、`kernel/src/idt.rs` 等**细化层模块**（承接 G2「唯一允许 unsafe 的细化 crate + safe 机制 crate」方向）；纯逻辑（`phys_to_virt`、`translate`、描述符编码）可 host 单测。
 - **不新增依赖**；`bootloader_api` 保持 `=0.11.17`。
-- **验收**：每子片 `cargo fmt --all --check`、`cargo test -p kernel`、`cargo test -p xtask`、`cargo test -p cosir`、`cargo clippy --workspace --all-targets --no-deps -- -D warnings`、`cargo xtask test`（六 PASS，QEMU 退出码 33）对齐 TEST-006。
+- **验收**：每子片 `cargo fmt --all --check`、`cargo test -p prima-x86_64-kernel`、`cargo test -p xtask`、`cargo test -p prima-cosir`、`cargo clippy --workspace --all-targets --no-deps -- -D warnings`、`cargo xtask test`（六 PASS，QEMU 退出码 33）对齐 TEST-006。
 - **证据边界**：本切片证明"真实内核建立了物理直映射、能读 CR3 页表、装载 GDT/TSS、装载 IDT 并完成一次 trap 闭环"。**不宣称**：自建页表、进入用户态 ring3、完整异常分派/IRQ/PIC、多核、`KERNEL-TRACE`（COW 端到端）、`REFINEMENT-PROOF`。
 
 ## 六、子片依赖与增量提交划分
@@ -139,7 +139,7 @@ B1 → B2 → B3 → B4
 
 ## 历史计划与自审
 
-以下保留原计划的验证顺序与作者判断。所述内联实现和工具链均属当时设计。现行特权操作归 prima-ostd，kernel/src 禁止 unsafe。原脚本见[首次压缩记录](../reports/2026-12-20-documentation-consolidation.md)，合并版本见[恢复索引](../reports/2026-12-21-documentation-body-review.md)。
+以下保留原计划的验证顺序与作者判断。所述内联实现和工具链均属当时设计。现行特权操作归 prima-x86_64-ostd，kernel/src 禁止 unsafe。原脚本见[首次压缩记录](../reports/2026-12-20-documentation-consolidation.md)，合并版本见[恢复索引](../reports/2026-12-21-documentation-body-review.md)。
 
 原计划采用 nightly-2026-07-30、Rust 2024、bootloader_api 0.11.17，复用切片 A 的 lib/bin 分层。仅探测 bootloader 创建的页表，不修改 CR3 所指结构。纯地址计算和描述符编码由 host 测试，实际加载与返回由 BIOS 双轮检查。保留前三个启动事件的相对顺序，各子片在 boot_complete 前增加一条事件。
 

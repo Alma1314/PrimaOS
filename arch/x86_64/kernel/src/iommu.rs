@@ -1,6 +1,6 @@
 //! 7-F / DRV-1：Intel VT-d 第二级翻译域与 DMA 缓冲映射（q35 + intel-iommu）。
 //!
-//! 内核保持零 `unsafe`；IOMMU 寄存器经 `prima_ostd::mm` 访问已建立的 PCD 内核窗口。
+//! 内核保持零 `unsafe`；IOMMU 寄存器经 `prima_x86_64_ostd::mm` 访问已建立的 PCD 内核窗口。
 //! 每个绑定的驱动任务拥有独立域（DID + 独立第二级页表），`dev_dma_register` 只把
 //! 已登记且物理连续的缓冲按固定方向映射进该域；未映射地址的 DMA 由 IOMMU 拒绝。
 //! 无 DMAR 的平台 `active()` 为假，保持既有 guest-physical DMA 语义不变。
@@ -11,8 +11,8 @@ use crate::acpi::{self, AcpiError, DmarInfo};
 use crate::bootstrap::DmaDirection;
 use crate::mem::phys_to_virt;
 use crate::vspace;
-use prima_ostd::mm::{read_u32, read_u64, write_u32, write_u64};
-use prima_ostd::sync::StaticCell;
+use prima_x86_64_ostd::mm::{read_u32, read_u64, write_u32, write_u64};
+use prima_x86_64_ostd::sync::StaticCell;
 
 pub const MAX_DOMAINS: usize = 8;
 pub const MAX_BINDINGS: usize = 16;
@@ -151,17 +151,17 @@ pub const fn iova_indices(address: u64) -> [usize; 3] {
 
 fn table_bytes(phys: u64, offset: u64, limit: usize) -> Result<&'static [u8], IommuError> {
     let va = phys_to_virt(phys, offset);
-    let header = prima_ostd::mm::bytes_at(va, acpi::TABLE_HEADER_LEN);
+    let header = prima_x86_64_ostd::mm::bytes_at(va, acpi::TABLE_HEADER_LEN);
     let length = u32::from_le_bytes(header[4..8].try_into().expect("4 bytes")) as usize;
     if !(acpi::TABLE_HEADER_LEN..=limit).contains(&length) {
         return Err(IommuError::Unavailable);
     }
-    Ok(prima_ostd::mm::bytes_at(va, length))
+    Ok(prima_x86_64_ostd::mm::bytes_at(va, length))
 }
 
 fn find_dmar(rsdp_phys: u64, offset: u64) -> Result<DmarInfo, IommuError> {
     let rsdp_va = phys_to_virt(rsdp_phys, offset);
-    let rsdp_bytes = prima_ostd::mm::bytes_at(rsdp_va, 36);
+    let rsdp_bytes = prima_x86_64_ostd::mm::bytes_at(rsdp_va, 36);
     let rsdp = acpi::parse_rsdp(rsdp_bytes).map_err(|_| IommuError::Unavailable)?;
     let (root_phys, is_xsdt) = match rsdp.xsdt_phys {
         Some(xsdt) => (xsdt, true),
@@ -178,7 +178,7 @@ fn find_dmar(rsdp_phys: u64, offset: u64) -> Result<DmarInfo, IommuError> {
         let Some(phys) = acpi::table_phys(root, index) else {
             continue;
         };
-        let signature = prima_ostd::mm::bytes_at(phys_to_virt(phys, offset), 4);
+        let signature = prima_x86_64_ostd::mm::bytes_at(phys_to_virt(phys, offset), 4);
         if signature == b"DMAR" {
             let dmar = table_bytes(phys, offset, 64 * 1024)?;
             return acpi::parse_dmar(dmar).map_err(|error| match error {
@@ -222,7 +222,7 @@ pub fn discover(rsdp_phys: u64, phys_offset: u64) -> Result<(), IommuError> {
     vspace::set_executable(root, IOMMU_WINDOW_VA, false, map)
         .map_err(|_| IommuError::Unavailable)?;
     vspace::set_uncached(root, IOMMU_WINDOW_VA, map).map_err(|_| IommuError::Unavailable)?;
-    prima_ostd::arch::invlpg(IOMMU_WINDOW_VA);
+    prima_x86_64_ostd::arch::invlpg(IOMMU_WINDOW_VA);
     let root_table = crate::frames::allocate_table_frame().map_err(|_| IommuError::Unavailable)?;
     crate::mem::zero_frame(root_table, phys_offset);
     STATE.with_mut(|state| {

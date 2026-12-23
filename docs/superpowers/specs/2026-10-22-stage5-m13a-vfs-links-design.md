@@ -4,7 +4,7 @@
 **状态**：已落地（M13a）。VFS 实体现在 `prima-runtime/src/vfs.rs`，协议与服务端在
 `prima-runtime/src/protocol.rs`、`prima-user/src/service.rs`，适配层在
 `prima-user/c/prima_syscall.c`；证据见
-[M13a 报告](../reports/2026-10-22-stage5-m13a-vfs-links.md)。
+[M13a 报告](../../../archive/reports/2026-10-22-stage5-m13a-vfs-links.md)。
 **上位计划**：[阶段 5 收尾与阶段 6 入口实施路线图](../plans/2026-10-22-stage5-completion-roadmap.md)
 M13；[用户态 VFS 设计](2026-10-20-stage5-user-vfs-design.md)。
 **范围**：补上 `rename`/`renameat`、`symlink`/`symlinkat`、`readlink`/`readlinkat`、
@@ -125,7 +125,7 @@ opt-level = 1
 opt-level = 1
 ```
 
-内核与 `prima-ostd` 的构建参数不变。优化后服务映像段实测约 86 页（含目录页），
+内核与 `prima-x86_64-ostd` 的构建参数不变。优化后服务映像段实测约 86 页（含目录页），
 默认探针合计约 105 页、`ls` 约 112 页、V2 约 98 页，均低于 149；`MAX_SEGMENT_FRAMES`
 保持 149，不再次放宽。该改动只影响用户态 crates 的代码生成，不改变
 `prima-abi` 号段、内核对象或 `deny(unsafe_code)` 边界。

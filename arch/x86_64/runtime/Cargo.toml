@@ -6,5 +6,5 @@ publish = false
 license = "MPL-2.0"
 
 [dependencies]
-prima-mapped-access = { path = "../../../ostd/access" }
+prima-mapped-access = { path = "../../../mapped-access" }
 prima-x86_64-fault = { path = "../ostd/fault" }

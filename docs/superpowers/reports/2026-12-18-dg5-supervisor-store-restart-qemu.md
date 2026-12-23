@@ -55,7 +55,7 @@ lifecycle: current
 | `cargo run -q -p xtask --features supervisor-store -- test-supervisor-store` | PASS：`PASS DG5SUPERVISORSTORE cases=15 runs=2 manager=8 supervisor=5 tasks=13` |
 | `cargo run -q -p xtask --features store-restart -- test-restart` | PASS：`PASS DG5RESTART cases=14 runs=2` |
 | `cargo run -q -p xtask -- test-async` | PASS：`PASS P3ASYNC cases=13 runs=2` |
-| `cargo test -p kernel` | PASS：636 passed / 0 failed / 1 ignored |
+| `cargo test -p prima-x86_64-kernel` | PASS：636 passed / 0 failed / 1 ignored |
 | `cargo test -p prima-user --features service-supervisor,store-restart,service-group` | PASS：45 passed / 0 failed |
 | `cargo clippy -p prima-user --features service-supervisor,store-restart,service-group --all-targets -- -D warnings`、`cargo clippy -p xtask --features supervisor-store-restart --all-targets -- -D warnings`、`cargo clippy -p xtask --features supervisor-restart --all-targets -- -D warnings` | PASS |
 | `cargo fmt --all -- --check`、`cargo run -q -p xtask -- lint` | PASS：fmt、clippy -D warnings、kernel bare-metal `deny(unsafe_code)`、57 文件零 `unsafe`、S6-X3 边界 |

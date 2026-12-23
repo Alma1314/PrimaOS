@@ -22,14 +22,14 @@ updated: 2026-12-20
 删除实现须在调用方迁移、等价语义和 QEMU 回归之后完成，不能把删除本身视为迁移完成。
 执行与剩余项见[全面替换计划](../plans/2026-12-05-redoxfs-full-replacement.md)。
 
-上位为[白皮书 §11](../../../Prima%20OS.md#11-namespace-与文件系统)、
-[原语规范](../../../COSIR%20原语规范.md)、
+上位为[白皮书 §11](../../authority/prima-os.md#11-namespace-与文件系统)、
+[原语规范](../../authority/cosir-primitives.md)、
 [VFS/打开对象契约](2026-10-23-vfs-libos-foundation-design.md)、
 [LibOS 数据通路](2026-11-10-libos-data-path.md)和
 [阶段 7 范围](2026-10-31-stage7-scope-decisions.md)。该指令选择迁移路线，
 不签署阶段、发布新 profile 或冻结全部 G2/G3/G4/G5。各实现切片先明确其接口与失败语义。
 
-当前实现及验收只查[阶段跟踪](../../../Prima%20OS%20实现阶段.md)；早期 PVFS 契约和
+当前实现及验收只查[阶段跟踪](../../authority/implementation-stages.md)；早期 PVFS 契约和
 报告中的容量、镜像与 syscall 观察保留原范围。迁移偏差必须登记，不能用上游行为覆盖原契约。
 
 ## 2. 首片输入与来源
@@ -37,9 +37,9 @@ updated: 2026-12-20
 首片 FS-R0（历史输入）使用上游 [redox-os/redoxfs](https://github.com/redox-os/redoxfs)
 提交 `c2d3d048a3dfb873c666f2e22fa0bf2c987b774f`，包声明 `0.9.1`，格式版本 `8`，
 块大小 4096；格式与接口按该提交源码解释，不按同名旧发布包或滚动分支推断。
-独立探针 [Cargo manifest](../../../tools/redoxfs-probe/Cargo.toml)锁定提交，
+独立探针 [Cargo manifest](../../../archive/tools/redoxfs-probe/Cargo.toml)锁定提交，
 其 Cargo.lock 锁定传递依赖，运行结果与失败归入[FS-R0 报告](../reports/2026-12-01-redoxfs-preflight.md)。
-原版 no_std 编译缺少 alloc 导入；[最小补丁](../../../tools/redoxfs-probe/no-std-alloc.patch)
+原版 no_std 编译缺少 alloc 导入；[最小补丁](../../../archive/tools/redoxfs-probe/no-std-alloc.patch)
 仅用于前置验证，正式接入须携带同版本补丁或经复核的上游修复，不能把原版标为直接可编译。
 
 RedoxFS 上游为 MIT，来源与许可文本在集成或分发时按[仓库许可规则](../../architecture/licensing.md)
@@ -124,9 +124,9 @@ Btrfs 在实际需要子卷/快照/增量管理且原生可写实现可评估时
 
 ## 6. 验证、登记与重审
 
-读取链：[VFS 基础报告](../reports/2026-10-23-vfs-libos-foundation-report.md)→
-[P2b 收口](../reports/2026-11-18-p2b-closeout.md)→
-[P3 收口](../reports/2026-11-25-p3-closeout.md)，结合各自的发现/整改链解释。
+读取链：[VFS 基础报告](../../../archive/reports/2026-10-23-vfs-libos-foundation-report.md)→
+[P2b 收口](../../../archive/reports/2026-11-18-p2b-closeout.md)→
+[P3 收口](../../../archive/reports/2026-11-25-p3-closeout.md)，结合各自的发现/整改链解释。
 实现切片运行 workspace 测试、lint 与相关 VFS/进程/代理/异步探针；boot/协议变更
 运行完整 `cargo xtask test`。独立实验另跑其 fmt、Clippy 与固定依赖检查。
 

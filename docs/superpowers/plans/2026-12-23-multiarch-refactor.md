@@ -11,7 +11,7 @@ updated: 2026-12-23
 
 > 本文保留提案时的基线和目标。实际落地范围、验证和保留差异见[实施记录](../reports/2026-12-23-multiarch-refactor.md)。
 
-本计划落实[多架构工程与公共内核设计](../specs/2026-12-23-multiarch-refactor.md)。起点为 `54745116432ecdff4c47a73afb9de080ca18ca0a`。P1–P7 是工作包，均为拟议任务。项目阶段、未决阻塞与正式证据以[阶段跟踪表](../../../Prima%20OS%20实现阶段.md)为准。
+本计划落实[多架构工程与公共内核设计](../specs/2026-12-23-multiarch-refactor.md)。起点为 `54745116432ecdff4c47a73afb9de080ca18ca0a`。P1–P7 是工作包，均为拟议任务。项目阶段、未决阻塞与正式证据以[阶段跟踪表](../../authority/implementation-stages.md)为准。
 
 ## 1. 交付顺序
 
@@ -180,6 +180,6 @@ python3 scripts/check_handle_refinement.py --mutation-test
 
 文档修改后以本批次修改前的提交为基准，执行 `python3 scripts/docs.py self-test`、`build`、`check` 和 `check --base <提交>`。额外检查 `python3 scripts/docs.py pack boot` 可定位新路径。
 
-实施报告按[报告模板](../../architecture/templates/report.md)记录候选提交、命令、退出状态、输入摘要、必要输出、失败、修复与复测范围。原始日志留在 target 或 /tmp。新增证据时更新[报告索引](../reports/README.md)与[阶段跟踪表](../../../Prima%20OS%20实现阶段.md)。未完成平台和未具备的外部输入分别列明。项目阶段裁决仍遵循上位契约。
+实施报告按[报告模板](../../architecture/templates/report.md)记录候选提交、命令、退出状态、输入摘要、必要输出、失败、修复与复测范围。原始日志留在 target 或 /tmp。新增证据时更新[报告索引](../reports/README.md)与[阶段跟踪表](../../authority/implementation-stages.md)。未完成平台和未具备的外部输入分别列明。项目阶段裁决仍遵循上位契约。
 
 若正式变更了工作区边界、ABI、平台支持范围或交付顺序，应先修订设计与本计划。执行结束后链接真实报告，按文档治理规则调整生命周期。

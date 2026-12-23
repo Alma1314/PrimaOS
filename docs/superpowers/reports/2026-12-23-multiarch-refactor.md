@@ -17,7 +17,7 @@ updated: 2026-12-23
 
 | 工作包 | 已迁移的职责 | 仍由原实现承担的职责 |
 |---|---|---|
-| P1 | [x86_64](../../../arch/x86_64/Cargo.toml) 和 [AArch64](../../../arch/aarch64/Cargo.toml) 均有 abi、entry、kernel、ostd、probe。x86_64 另有 init、runtime 和 ostd/fault。平台无关的 [映射访问](../../../ostd/access/src/lib.rs) 归根工作区 | x86_64 入口生成原名 `prima-kernel`。ARM 探针独立生成 EL0 ELF |
+| P1 | [x86_64](../../../arch/x86_64/Cargo.toml) 和 [AArch64](../../../arch/aarch64/Cargo.toml) 均有 abi、entry、kernel、ostd、probe。x86_64 另有 init、runtime 和 ostd/fault。平台无关的 [映射访问](../../../mapped-access/src/lib.rs) 归根工作区 | x86_64 入口生成原名 `prima-kernel`。ARM 探针独立生成 EL0 ELF |
 | P2 | [分派器](../../../xtask/src/dispatch.rs)选择目标，[ELF 检查](../../../xtask/src/elf.rs)验证机器类型及可执行文件段内入口，[CI](../../../scripts/ci.py)增加平台宿主和 ARM 验收 | 专用 feature 命令继续由 `cargo run -p xtask --features …` 启用 |
 | P3 | [init 地址](../../../arch/x86_64/abi/src/init.rs)由装载端和发送端共用。R15 传参、用户态 syscall 和代码生成归 x86_64。映射访问从特权库拆出，保留原调用方关于有效映射、对齐和独占访问的责任 | 公共 ABI 保留 boot info 字段与原调用号。Rust 源码中的 `prima_abi::boot_abi::BOOT_INFO_VA` 改从 `prima_x86_64_abi::init` 引用，值不变 |
 | P4 | [HAL](../../../hal/src/lib.rs)统一 4 KiB 页表索引、非零对齐页根和本地切换接口，提供时钟换算 | CR3、TTBR0、屏障、跨核确认、时钟源和中断控制器留在平台。页根检查不证明映射有效性或所有权 |
@@ -56,7 +56,7 @@ Gate 见证和故障注入需要在私有状态锁内保存与核对任务、等
 | `python3 scripts/docs.py` 的 `self-test`、`build`、`check`、`check --base 5474511`、`pack boot` | 退出 0，检查目录、生命周期、相对链接与启动主题路径 |
 | `python3 scripts/check_workspaces.py` | 退出 0。根、x86_64、AArch64、独立 Rust 探针分别有 16、8、5、1 个成员。12 个特性逐项裸机检查，TLB 3 项和调度 6 项特性测试通过，IPI 与 TLB 组合按预期拒绝 |
 | `cargo check --locked -p prima-abi -p prima-runtime --target aarch64-unknown-none-softfloat` | 退出 0。拆分前公共设备模块引用 x86_64 传输类型导致失败，驱动迁移后通过 |
-| `cargo test --workspace --locked`，另加 `--manifest-path arch/x86_64/Cargo.toml` | 两次退出 0。最终拆包后根工作区 884 项通过，x86_64 670 项通过，1 项默认忽略。用 `PRIMA_ELF_SAMPLE=/usr/bin/busybox cargo test --locked --manifest-path arch/x86_64/Cargo.toml -p kernel plan_accepts_operator_supplied_static_linux_elf -- --ignored` 单独运行该项，退出 0 |
+| `cargo test --workspace --locked`，另加 `--manifest-path arch/x86_64/Cargo.toml` | 两次退出 0。最终拆包后根工作区 884 项通过，x86_64 670 项通过，1 项默认忽略。用 `PRIMA_ELF_SAMPLE=/usr/bin/busybox cargo test --locked --manifest-path arch/x86_64/Cargo.toml -p prima-x86_64-kernel plan_accepts_operator_supplied_static_linux_elf -- --ignored` 单独运行该项，退出 0 |
 | `cargo xtask lint --all-arch`，拆包后复跑 `cargo xtask lint` 和 `cargo xtask lint --all-arch` | 均退出 0。公共内核、HAL 及 x86_64 四个安全目录共扫描 73 个文件，S6-X3 边界通过 |
 | `python3 scripts/check_handle_refinement.py --regenerate`、`--mutation-test` | 均退出 0。重新提取[生产句柄源码](../../../kernel/src/handle.rs)，生成物新鲜度、证明和公理审计通过，代际重置为 1 的变异被拒绝。其余内核模块未由此证明 |
 | `python3 scripts/test_ci.py`、`python3 scripts/test_package_evidence.py`、`python3 scripts/test_package_cargo_materials.py` | 均退出 0，分别通过 15、7、7 项。打包脚本测试不代表已从提交创建发行材料 |
@@ -92,4 +92,4 @@ Gate 见证和故障注入需要在私有状态锁内保存与核对任务、等
 
 ## 阶段影响
 
-本记录补充 [7-H 原始验证](2026-12-22-stage7-7h-aarch64-mechanisms.md)和[阶段跟踪](../../../Prima%20OS%20实现阶段.md)的工程路径。保留原有阶段、阻塞和退出条件。
+本记录补充 [7-H 原始验证](2026-12-22-stage7-7h-aarch64-mechanisms.md)和[阶段跟踪](../../authority/implementation-stages.md)的工程路径。保留原有阶段、阻塞和退出条件。

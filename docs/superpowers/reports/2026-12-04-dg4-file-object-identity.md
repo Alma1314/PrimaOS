@@ -29,7 +29,7 @@ updated: 2026-12-04
 - 代码基线：`eb835a7`（DG-4-0 契约）。
 - 契约：[DG-4-0](../specs/2026-12-03-dg4-file-objects.md)。
 - 既有语义：unlink/rename 延迟回收、dup/fork 共享 OFD 与 owner 位、v3 RAM 镜像
-  的 `open_refs` 恢复（见 [VFS 基础报告](2026-10-23-vfs-libos-foundation-report.md)）。
+  的 `open_refs` 恢复（见 [VFS 基础报告](../../../archive/reports/2026-10-23-vfs-libos-foundation-report.md)）。
 
 ## 实现
 

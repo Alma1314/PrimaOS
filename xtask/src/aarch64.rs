@@ -1,5 +1,5 @@
 //! 7-H AArch64 单核机制验证验收入口：构建 EL0 探针与 EL1 内核镜像，在 QEMU
-//! `virt`（GICv2、1 vCPU）上运行两轮，并与宿主 `cosir::a64_compat` 参考观察逐行
+//! `virt`（GICv2、1 vCPU）上运行两轮，并与宿主 `prima_cosir::a64_compat` 参考观察逐行
 //! 差分。原始串口输出只保存在 ignored 的 `target/prima-os/`。
 
 use std::env;
@@ -12,10 +12,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const TARGET: &str = "aarch64-unknown-none-softfloat";
-const PROBE_PACKAGE: &str = "prima-probe-aarch64";
-const ENTRY_PACKAGE: &str = "prima-a64-entry";
-const PROBE_BIN: &str = "prima-probe-aarch64";
-const KERNEL_BIN: &str = "prima-a64-kernel";
+const PROBE_PACKAGE: &str = "prima-aarch64-probe";
+const ENTRY_PACKAGE: &str = "prima-aarch64-entry";
+const PROBE_BIN: &str = "prima-aarch64-probe";
+const KERNEL_BIN: &str = "prima-aarch64-kernel";
 const TIMEOUT: Duration = Duration::from_secs(30);
 const DONE_OK: &str = "A64DONE|fail=0";
 
@@ -293,7 +293,7 @@ pub fn test() -> Result<(), String> {
     let root = workspace_root()?;
     let qemu = locate_qemu()?;
     let kernel = build()?;
-    let expected = cosir::a64_compat::reference_trace();
+    let expected = prima_cosir::a64_compat::reference_trace();
     let mut previous: Option<Vec<String>> = None;
     for round in 1..=2 {
         let lines = run_qemu_once(&qemu, &root, &kernel, round)?;

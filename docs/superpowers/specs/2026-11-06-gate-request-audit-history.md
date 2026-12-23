@@ -11,10 +11,10 @@ updated: 2026-11-06
 
 ## 问题、范围与上位契约
 
-承接[RV-1发现](../reports/2026-11-06-stage6-implementation-review.md)和
-[首轮边界登记](../reports/2026-11-06-stage6-review-remediation.md)。
+承接[RV-1发现](../../../archive/reports/2026-11-06-stage6-implementation-review.md)和
+[首轮边界登记](../../../archive/reports/2026-11-06-stage6-review-remediation.md)。
 每次Gate交付既写审计又占1280项通用能力历史表，造成单次启动累计交付至多1279次、实际更低。
-本修订消除请求根对通用历史槽的重复占用，不改变[原语规范](../../../COSIR%20原语规范.md)
+本修订消除请求根对通用历史槽的重复占用，不改变[原语规范](../../authority/cosir-primitives.md)
 §4.2/§13/W13的历史不可变和只追加义务，也不启动阶段7。
 上位机制仍是[Gate协议](2026-10-29-stage6-m1-protocol.md)；73–89布局、授权和一次性终结保持。
 

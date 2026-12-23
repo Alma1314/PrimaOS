@@ -38,9 +38,9 @@
 
 | 文件 | 变化 |
 |---|---|
-| `prima-ostd/src/entry.rs` | 新增：`UserFrame`、`AbiFrame`、`SaveBlock`、5 个 handler 类型 + 注册 setter、5 个裸入口（含 `page_fault_entry` 150 行 asm 原样搬移）、`InterruptStackFrame` + `breakpoint_handler`（需 `#![feature(abi_x86_interrupt)]`）、`load_idt`、`trigger_int3`/`trigger_page_fault(_write)`、全部静态与只读访问器、各入口地址 getter |
-| `prima-ostd/src/lib.rs` | 加 `#![feature(abi_x86_interrupt)]` |
-| `prima-ostd/src/arch.rs` | 新增 `lgdt(base,limit)`/`ltr(sel)`/`reload_data_segments(sel)`（GDT 下沉），`lidt`/`int3`/`hlt` 已具备或补 |
+| `prima-x86_64-ostd/src/entry.rs` | 新增：`UserFrame`、`AbiFrame`、`SaveBlock`、5 个 handler 类型 + 注册 setter、5 个裸入口（含 `page_fault_entry` 150 行 asm 原样搬移）、`InterruptStackFrame` + `breakpoint_handler`（需 `#![feature(abi_x86_interrupt)]`）、`load_idt`、`trigger_int3`/`trigger_page_fault(_write)`、全部静态与只读访问器、各入口地址 getter |
+| `prima-x86_64-ostd/src/lib.rs` | 加 `#![feature(abi_x86_interrupt)]` |
+| `prima-x86_64-ostd/src/arch.rs` | 新增 `lgdt(base,limit)`/`ltr(sel)`/`reload_data_segments(sel)`（GDT 下沉），`lidt`/`int3`/`hlt` 已具备或补 |
 | `kernel/src/idt.rs` | 删裸入口/asm 静态/`transmute`；`HandlerFunc` 改 `u64` 地址；`load_idt` 委派框架；`set_user_trap_handler`/`trap_seen`/`fault_*` 变薄包装；`init_idt` 注册 4 个 handler |
 | `kernel/src/syscall.rs` | `CONTEXT_BASE`/`save_block`/`frame_from_save_block` 删（改用框架 `context_base()`/`SaveBlock::to_sret_frame()`）；`handle`/`handle_fast` 变**安全** `extern "C" fn(AbiFrame) -> u64`；`configure_fast_path` 用 `syscall_fast_entry_addr()` |
 | `kernel/src/preempt.rs` | 删 `timer_entry`/本地 `outb`；`outb`→`arch::outb`、`hlt`→`arch::hlt`；`preempt_tick(SaveBlock, u64)`（安全）；`finish` 用 `StaticCell<Option<fn() -> !>>` 去 `transmute`；`run()` 注册 `TimerHandler` |
@@ -63,4 +63,4 @@ AH 后：lib 模块 allow **4 → 0**、bin allow **1 → 0**、`static mut` **5
 
 ## 6. 验证
 
-`cargo test --workspace`（cosir 145 / cosir_state 40 / lean_backtrace 2 / kernel 305 / xtask 167 / prima-ostd 13，只增不减）、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo fmt --all --check`、`cargo xtask test`（六条 PASS）、`cargo xtask compat`、`cargo build -p kernel --target x86_64-unknown-none`；QEMU 事件流与上一片终点逐条 diff。
+`cargo test --workspace`（cosir 145 / cosir_state 40 / lean_backtrace 2 / kernel 305 / xtask 167 / prima-x86_64-ostd 13，只增不减）、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo fmt --all --check`、`cargo xtask test`（六条 PASS）、`cargo xtask compat`、`cargo build -p prima-x86_64-kernel --target x86_64-unknown-none`；QEMU 事件流与上一片终点逐条 diff。

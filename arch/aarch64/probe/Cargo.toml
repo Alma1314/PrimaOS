@@ -1,5 +1,5 @@
 [package]
-name = "prima-probe-aarch64"
+name = "prima-aarch64-probe"
 version = "0.1.0"
 edition = "2024"
 publish = false
@@ -7,10 +7,10 @@ license = "GPL-3.0-or-later"
 build = "build.rs"
 
 [[bin]]
-name = "prima-probe-aarch64"
+name = "prima-aarch64-probe"
 path = "src/main.rs"
 test = false
 bench = false
 
 [dependencies]
-prima-a64-abi = { path = "../abi" }
+prima-aarch64-abi = { path = "../abi" }

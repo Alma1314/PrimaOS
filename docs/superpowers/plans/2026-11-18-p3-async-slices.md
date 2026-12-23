@@ -32,34 +32,34 @@ v2 会话，最后用 QEMU 正反例矩阵取证。本计划不改变 v1 同步�
 > 重开、独立代理 tag 族与服务栈预算修复；host 1181、lint、72 轮与
 > `test-linux-proxy` 通过。C 数据面 v2 在 W6/W7b 暴露 fork 后父进程 fd
 > EACCES 反例，已回退未交付；C 文件锁拆分未开始，P3-2 不关闭。见
-> [P3-0 报告](../reports/2026-11-18-p3-async-state-machine.md)、
-> [P3-1 报告](../reports/2026-11-18-p3-store-v2.md) 与
-> [P3-2 报告](../reports/2026-11-19-p3-frontend-v2.md)。
+> [P3-0 报告](../../../archive/reports/2026-11-18-p3-async-state-machine.md)、
+> [P3-1 报告](../../../archive/reports/2026-11-18-p3-store-v2.md) 与
+> [P3-2 报告](../../../archive/reports/2026-11-19-p3-frontend-v2.md)。
 >
 > 2026-11-24：P3-2 的 C 数据面 v2 已落盘——`prima_bulk_close` 同时清理 v1 页与
 > v2 会话（修复 fork 继承控制页映射的 W6/W7b 反例），per-op 失败也推进生产者
 > 序号（修复 V4 悬挂）；workspace 1181、musl 7、lint、test-process W4–W9、
 > test-vfs V1–V4 与完整 72 轮通过。见
-> [P3-2 数据面报告](../reports/2026-11-24-p3-frontend-v2-data-plane.md)。
+> [P3-2 数据面报告](../../../archive/reports/2026-11-24-p3-frontend-v2-data-plane.md)。
 > 同日数据面锁拆分落盘：read/write/readv/writev/pread/pwrite 以短表锁快照加
 > 每 wire fd 在途计数、延迟 CLOSE，不再跨 IPC 持锁；控制面 open/close/路径仍
 > 持表锁，工作项 3 未完整，P3-2 不关闭。独立只读复核后补了多线程 fork 限制、
 > 丢失完成的 desync 毒化、重置/ESTALE 重开与校验泄漏修复。见
-> [锁拆分报告](../reports/2026-11-24-p3-adapter-lock-split.md)。
+> [锁拆分报告](../../../archive/reports/2026-11-24-p3-adapter-lock-split.md)。
 >
 > 2026-11-25：工作项 3 完成——控制面 open/close/dup/fcntl/stat/路径与目录变更/
 > termios/socket 改为短表锁本地段加锁外 IPC；in-flight 引用扩展到目录与 socket，
 > fork 不再持表锁，子进程与 exec 清零继承计数。host 1181、musl 7、lint、
 > V1–V4、W4–W9、代理矩阵与完整 72 轮通过。见
-> [控制面锁报告](../reports/2026-11-25-p3-adapter-control-lock.md)。
+> [控制面锁报告](../../../archive/reports/2026-11-25-p3-adapter-control-lock.md)。
 >
 > 2026-11-25：P3-3 已落盘——V5 验收镜像与 `test-async` 两轮 10 个 case：合并
 > 完成、满窗 EAGAIN、重放、回退/保留位重置、取消前 ECANCELED、两会话公平与单侧
 > 退出后继续；host 1181、musl 7、lint 与完整 72 轮通过。认领后取消与页改写快照
-> 限制见[矩阵报告](../reports/2026-11-25-p3-async-matrix.md)。
+> 限制见[矩阵报告](../../../archive/reports/2026-11-25-p3-async-matrix.md)。
 >
 > 2026-11-25：P3-4 收口材料就绪——交付清单、汇总命令、失败历史、未覆盖项与
-> 复核问题整理为[证据包](../reports/2026-11-25-p3-closeout.md)。P3 未签署，
+> 复核问题整理为[证据包](../../../archive/reports/2026-11-25-p3-closeout.md)。P3 未签署，
 > 组织级复核未做，7-A 未勾选；P4–P6 未开始。
 
 ## 依赖总览
@@ -97,7 +97,7 @@ P3-0 ─→ P3-1 ─→ P3-2 ─→ P3-3 ─→ P3-4
 - 不包含：Store/前端接线、QEMU。
 - 2026-11-18：`prima-runtime/src/async_batch.rs` 已实现 `Session`/`Producer`、
   满窗口、取消、重置、关闭与 `u64` 回绕；host 6 项测试与有界交错通过。见
-  [报告](../reports/2026-11-18-p3-async-state-machine.md)。
+  [报告](../../../archive/reports/2026-11-18-p3-async-state-machine.md)。
 
 ## P3-1 Store v2 会话
 
@@ -119,7 +119,7 @@ P3-0 ─→ P3-1 ─→ P3-2 ─→ P3-3 ─→ P3-4
   async_batch.rs`（`Store<N>` 调度）与 `prima-user/src/service.rs`（未新开
   sessions 模块）；控制页校验、`generation_low8`、CANCEL/CLOSE 折算 `tail`、
   重置回收与 Store 栈 4→8 页均已落盘。host 1181、lint、既有 72 轮与
-  `test-linux-proxy` 通过。见 [报告](../reports/2026-11-18-p3-store-v2.md)。
+  `test-linux-proxy` 通过。见 [报告](../../../archive/reports/2026-11-18-p3-store-v2.md)。
 
 ## P3-2 前端 v2 接线
 
@@ -142,20 +142,20 @@ P3-0 ─→ P3-1 ─→ P3-2 ─→ P3-3 ─→ P3-4
   栈预算）已落盘并通过 72 轮/代理矩阵；`M4-fork` 冒烟由代理矩阵覆盖。C 数据面
   v2 在 V1 通过、W6/W7b 因 fork 后父进程 `read(/dev/null)` 返回 EACCES 回退；
   C 锁拆分未开始。P3-2 保持未关闭，见
-  [报告](../reports/2026-11-19-p3-frontend-v2.md)。
+  [报告](../../../archive/reports/2026-11-19-p3-frontend-v2.md)。
 - 2026-11-24：C 数据面 v2 落盘：`prima_bulk.h` 的直连 5 页会话、fork/exec/线程
   退出统一关闭、per-op 失败仍推进生产者序号；W6/W7b 反例根因为 `prima_bulk_close`
   只看 v1 页导致 v2 会话与映射被子进程继承。V4 同时验证 v1 探针与 v2 数据面并存。
-  见[数据面报告](../reports/2026-11-24-p3-frontend-v2-data-plane.md)。
+  见[数据面报告](../../../archive/reports/2026-11-24-p3-frontend-v2-data-plane.md)。
 - 2026-11-24：数据面锁拆分第一段：`prima_fd_snapshot`/`prima_file_unref` 与
   `prima_file_inflight`/`prima_file_retire` 落地，数据路径不再持有进程级锁跨
   同步 IPC；控制面（open/close/dup/路径）仍持表锁，工作项 3 未完整，P3-2 保持
-  未关闭，见[锁拆分报告](../reports/2026-11-24-p3-adapter-lock-split.md)。
+  未关闭，见[锁拆分报告](../../../archive/reports/2026-11-24-p3-adapter-lock-split.md)。
 - 2026-11-25：工作项 3 完成：控制面分段为短锁本地操作加锁外往返；目录与 socket
   加入在途引用，`prima_fd_drop_locked` 只输出应发送的 wire CLOSE；cwd/umask/
   termios/目录缓存均在锁内拷贝或更新；fork 移到只屏蔽信号的分支。host 1181、
   musl 7、lint、V1–V4、W4–W9、代理矩阵与完整 72 轮通过，见
-  [控制面锁报告](../reports/2026-11-25-p3-adapter-control-lock.md)。
+  [控制面锁报告](../../../archive/reports/2026-11-25-p3-adapter-control-lock.md)。
 
 ## P3-3 QEMU 正反例矩阵
 
@@ -174,7 +174,7 @@ P3-0 ─→ P3-1 ─→ P3-2 ─→ P3-3 ─→ P3-4
   覆盖合并完成、两会话公平与单侧退出后继续；负例覆盖满窗 `EAGAIN`、重放、
   回退/保留位重置与取消前 `ECANCELED`。认领后取消（单线程不可达）与页改写
   快照（竞态不可稳定断言）登记为限制，见
-  [矩阵报告](../reports/2026-11-25-p3-async-matrix.md)。
+  [矩阵报告](../../../archive/reports/2026-11-25-p3-async-matrix.md)。
 
 ## P3-4 P3 收口
 
@@ -184,7 +184,7 @@ P3-0 ─→ P3-1 ─→ P3-2 ─→ P3-3 ─→ P3-4
 - 验收：文档工具通过；复核记录存在（本步之前 P3 不得称为已复核关闭）。
 - 不包含：7-A 勾选、P5/P6。
 - 2026-11-25：证据包与复核输入就绪，见
-  [P3 收口报告](../reports/2026-11-25-p3-closeout.md)；组织级复核未做，P3 未签署。
+  [P3 收口报告](../../../archive/reports/2026-11-25-p3-closeout.md)；组织级复核未做，P3 未签署。
 
 ## 排序与停止规则
 

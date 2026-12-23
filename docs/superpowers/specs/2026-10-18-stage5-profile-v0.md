@@ -1,6 +1,6 @@
 # 阶段 5 POSIX profile v0（冻结）
 
-**状态**：**冻结 v0**（2026-10-18，独立技术复核后定稿）。这是阶段 5 的 API 准入契约；S5-D1 的组织级确认仍属阶段出口程序，未经组织级确认前不在跟踪页勾选。权威目标见[阶段跟踪](../../../Prima%20OS%20实现阶段.md)，实施顺序见[修订计划](../plans/2026-10-18-stage5-revised-plan.md)。
+**状态**：**冻结 v0**（2026-10-18，独立技术复核后定稿）。这是阶段 5 的 API 准入契约；S5-D1 的组织级确认仍属阶段出口程序，未经组织级确认前不在跟踪页勾选。权威目标见[阶段跟踪](../../authority/implementation-stages.md)，实施顺序见[修订计划](../plans/2026-10-18-stage5-revised-plan.md)。
 
 **变更控制**：本文件的 API 行、参数、错误边界与状态定义一经冻结，修改必须发布 v1 并重新评审。实现状态可以在**不改变冻结边界**的前提下由 `planned` 推进到 `supported`/`partial`，但必须同时提交 Linux/Prima 差分证据与测试 ID；不得只改状态字。
 
@@ -34,7 +34,7 @@
   - `auxv`：`{AT_PAGESZ=6, 4096}`、`{AT_NULL=0, 0}`。
 - 当前只冻结 **argc=2、argv=["stage5-probe","stack-ready"]、envp=["PRIMA_ABI=1"]** 的固定探针形态；
   完整 auxv 与任意 argv 仍为 `planned`；`PT_LOAD` 写段已按权限分别装载（见
-  [PT_LOAD/W^X 报告](../reports/2026-10-18-stage5-ptload-wx.md)）。
+  [PT_LOAD/W^X 报告](../../../archive/reports/2026-10-18-stage5-ptload-wx.md)）。
 - 初始 fd/Capability：仅 fd 1/2 的字节流（由服务管理器与 tty 服务提供）；无继承 fd 表，无
   `stdin`。
 - 代码段按 W^X 只读映射；可写 `PT_LOAD` 建私有 `R|W` 段并按 vaddr 复制已重定位字节，
@@ -47,20 +47,20 @@
 
 | ID | API / 契约 | Linux 参考 | Prima 后端/授权 | 状态 | 冻结边界（partial 必读） | 测试/证据 |
 |---|---|---|---|---|---|---|
-| P5-ABI-01 | 原生 ABI 版本握手 | 不适用（原生行） | `SYS_ABI_CHECK=37` | supported | `major=1, minimum_minor=0, reserved=0`；版本 `0`、其它 major/minor、非零保留位均返回 `-EINVAL`；成功返回 `0x0000000100000000` | [ABI 报告](../reports/2026-10-18-stage5-native-abi-check.md) |
-| P5-BOOT-01 | C 入口 `argc/argv/envp/auxv` | `_start` + auxv | 通用 ELF 装载 + 固定初始栈 | partial | 仅第 3 节固定探针形态；无完整 auxv、无任意 argv。`PT_LOAD` 写段/私有 BSS 与 W^X 已实现（每映像最多 4 个写段） | [初始栈](../reports/2026-10-18-stage5-c-start-stack.md)、[PT_LOAD/W^X](../reports/2026-10-18-stage5-ptload-wx.md) |
-| P5-PROC-01 | `main` 返回码与 `_exit` 观察 | `exit_group(status)` | Task 自毁 + 管理器观察 | partial | 仅返回码低 8 位；无 Process/zombie/父子等待/信号终止状态 | [同源返回码](../reports/2026-10-18-stage5-main-return-status.md)、[tty/exit](../reports/2026-10-18-stage5-c-tty-write.md) |
-| P5-PROC-02 | `getpid` | 稳定 PID | 可映射 `SYS_TASK_ID` | partial | **M7**：返回当前 Prima Task id；任务存活期间稳定，id 单调分配、u32 回绕前不复用。无 Process/Thread 区分、无 `getppid`/进程组 | [M7 报告](../reports/2026-10-19-stage5-m7-fd-table.md) |
-| P5-IO-01 | `write(fd, buf, len)` | 返回写入字节数；`EBADF/EFAULT/EPIPE` | tty 字节流（fd 1/2）；存储服务（fd 3..10） | partial | fd 1/2：逐字节 IPC、不限长度、非法 fd 拒绝。**M4/M7**：本地 fd 3..10（含 `dup` 项）经存储服务写，单条 IPC 3 字节、由适配层分片；无短写/`EPIPE`/非阻塞 | [tty 报告](../reports/2026-10-18-stage5-c-tty-write.md)、[M4 报告](../reports/2026-10-18-stage5-musl-m4-file.md)、[M7 报告](../reports/2026-10-19-stage5-m7-fd-table.md) |
-| P5-IO-02 | `read(fd, buf, len)` | 阻塞/EOF/中断 | 存储服务（fd 3..10） | partial | **M4/M7**：本地 fd 3..10 读（含 `dup` 项），EOF 与短读由服务端容量决定；tty `read`/`readv`/阻塞/EINTR 未实现 | [M4 报告](../reports/2026-10-18-stage5-musl-m4-file.md)、[M7 报告](../reports/2026-10-19-stage5-m7-fd-table.md) |
-| P5-FD-01 | `close(fd)`、`dup/dup2/dup3` | 释放 fd；共享打开描述；`EBADF/EINVAL` | 本地 fd 表（3..10）+ 存储服务句柄引用计数 | partial | **M7**：本地 fd 表 3..10；`dup`/`dup2`/`dup3` 共享服务端句柄与 offset，最后一个引用才关闭；失效句柄 `EBADF`、`dup3` 同 fd/非法 flags `EINVAL`。无 fd 0；`dup2`/`dup3` 目标仅 3..10；表满 `EAGAIN`；`O_CLOEXEC` 被接受但无 exec 语义；无进程退出自动关闭 | [M7 报告](../reports/2026-10-19-stage5-m7-fd-table.md) |
-| P5-FS-01 | `openat(dirfd, path, flags, mode)` | 路径解析与错误码 | 存储服务；Namespace `f` 仅作授权入口 | partial | **M4**：`AT_FDCWD`、唯一文件名 `f`（≤3 字节、无 `/`）、access/CREAT/TRUNC；无目录/枚举/多级路径/`O_APPEND` | [M4 报告](../reports/2026-10-18-stage5-musl-m4-file.md) |
-| P5-FS-02 | `lseek(fd, off, whence)` | 偏移与不可 seek 错误 | 服务端共享偏移 | partial | **M4/M7**：SET/CUR/END、服务端 offset、每次 open 独立；同一句柄经 `dup` 共享 offset；无跨 open 共享 | [M4 报告](../reports/2026-10-18-stage5-musl-m4-file.md)、[M7 报告](../reports/2026-10-19-stage5-m7-fd-table.md) |
+| P5-ABI-01 | 原生 ABI 版本握手 | 不适用（原生行） | `SYS_ABI_CHECK=37` | supported | `major=1, minimum_minor=0, reserved=0`；版本 `0`、其它 major/minor、非零保留位均返回 `-EINVAL`；成功返回 `0x0000000100000000` | [ABI 报告](../../../archive/reports/2026-10-18-stage5-native-abi-check.md) |
+| P5-BOOT-01 | C 入口 `argc/argv/envp/auxv` | `_start` + auxv | 通用 ELF 装载 + 固定初始栈 | partial | 仅第 3 节固定探针形态；无完整 auxv、无任意 argv。`PT_LOAD` 写段/私有 BSS 与 W^X 已实现（每映像最多 4 个写段） | [初始栈](../../../archive/reports/2026-10-18-stage5-c-start-stack.md)、[PT_LOAD/W^X](../../../archive/reports/2026-10-18-stage5-ptload-wx.md) |
+| P5-PROC-01 | `main` 返回码与 `_exit` 观察 | `exit_group(status)` | Task 自毁 + 管理器观察 | partial | 仅返回码低 8 位；无 Process/zombie/父子等待/信号终止状态 | [同源返回码](../../../archive/reports/2026-10-18-stage5-main-return-status.md)、[tty/exit](../../../archive/reports/2026-10-18-stage5-c-tty-write.md) |
+| P5-PROC-02 | `getpid` | 稳定 PID | 可映射 `SYS_TASK_ID` | partial | **M7**：返回当前 Prima Task id；任务存活期间稳定，id 单调分配、u32 回绕前不复用。无 Process/Thread 区分、无 `getppid`/进程组 | [M7 报告](../../../archive/reports/2026-10-19-stage5-m7-fd-table.md) |
+| P5-IO-01 | `write(fd, buf, len)` | 返回写入字节数；`EBADF/EFAULT/EPIPE` | tty 字节流（fd 1/2）；存储服务（fd 3..10） | partial | fd 1/2：逐字节 IPC、不限长度、非法 fd 拒绝。**M4/M7**：本地 fd 3..10（含 `dup` 项）经存储服务写，单条 IPC 3 字节、由适配层分片；无短写/`EPIPE`/非阻塞 | [tty 报告](../../../archive/reports/2026-10-18-stage5-c-tty-write.md)、[M4 报告](../../../archive/reports/2026-10-18-stage5-musl-m4-file.md)、[M7 报告](../../../archive/reports/2026-10-19-stage5-m7-fd-table.md) |
+| P5-IO-02 | `read(fd, buf, len)` | 阻塞/EOF/中断 | 存储服务（fd 3..10） | partial | **M4/M7**：本地 fd 3..10 读（含 `dup` 项），EOF 与短读由服务端容量决定；tty `read`/`readv`/阻塞/EINTR 未实现 | [M4 报告](../../../archive/reports/2026-10-18-stage5-musl-m4-file.md)、[M7 报告](../../../archive/reports/2026-10-19-stage5-m7-fd-table.md) |
+| P5-FD-01 | `close(fd)`、`dup/dup2/dup3` | 释放 fd；共享打开描述；`EBADF/EINVAL` | 本地 fd 表（3..10）+ 存储服务句柄引用计数 | partial | **M7**：本地 fd 表 3..10；`dup`/`dup2`/`dup3` 共享服务端句柄与 offset，最后一个引用才关闭；失效句柄 `EBADF`、`dup3` 同 fd/非法 flags `EINVAL`。无 fd 0；`dup2`/`dup3` 目标仅 3..10；表满 `EAGAIN`；`O_CLOEXEC` 被接受但无 exec 语义；无进程退出自动关闭 | [M7 报告](../../../archive/reports/2026-10-19-stage5-m7-fd-table.md) |
+| P5-FS-01 | `openat(dirfd, path, flags, mode)` | 路径解析与错误码 | 存储服务；Namespace `f` 仅作授权入口 | partial | **M4**：`AT_FDCWD`、唯一文件名 `f`（≤3 字节、无 `/`）、access/CREAT/TRUNC；无目录/枚举/多级路径/`O_APPEND` | [M4 报告](../../../archive/reports/2026-10-18-stage5-musl-m4-file.md) |
+| P5-FS-02 | `lseek(fd, off, whence)` | 偏移与不可 seek 错误 | 服务端共享偏移 | partial | **M4/M7**：SET/CUR/END、服务端 offset、每次 open 独立；同一句柄经 `dup` 共享 offset；无跨 open 共享 | [M4 报告](../../../archive/reports/2026-10-18-stage5-musl-m4-file.md)、[M7 报告](../../../archive/reports/2026-10-19-stage5-m7-fd-table.md) |
 | P5-MM-01 | `mmap/munmap/mprotect` | 匿名/文件映射、flags | `MemorySegment` + 页表 | planned | 仅承诺匿名子集；装载器已按 `PT_LOAD` 做 W^X，但 `mmap` 三路径未实现；文件映射不支持 | P5-MM-01 |
-| P5-TIME-01 | `clock_gettime/nanosleep` | CLOCK_MONOTONIC 等 | PIT 自由运行计数（`SYS_TIME_ENABLE=39`/`SYS_TIME_TICKS=40`）+ 用户态轮询 | partial | **M6**：仅 `CLOCK_MONOTONIC` 可查询；10 ms 分辨率；`nanosleep`/`clock_nanosleep` 为轮询实现，无 `EINTR`、`rem` 不写回；`CLOCK_REALTIME` 查询返回 `EINVAL`；无 `clock_getres`/`clock_settime`/`gettimeofday`。相邻 tick 读取间隔须 <55 ms | [M6 报告](../reports/2026-10-19-stage5-m6-time.md) |
+| P5-TIME-01 | `clock_gettime/nanosleep` | CLOCK_MONOTONIC 等 | PIT 自由运行计数（`SYS_TIME_ENABLE=39`/`SYS_TIME_TICKS=40`）+ 用户态轮询 | partial | **M6**：仅 `CLOCK_MONOTONIC` 可查询；10 ms 分辨率；`nanosleep`/`clock_nanosleep` 为轮询实现，无 `EINTR`、`rem` 不写回；`CLOCK_REALTIME` 查询返回 `EINVAL`；无 `clock_getres`/`clock_settime`/`gettimeofday`。相邻 tick 读取间隔须 <55 ms | [M6 报告](../../../archive/reports/2026-10-19-stage5-m6-time.md) |
 | P5-THREAD-01 | `pthread_create/join`、mutex/cond | POSIX 线程 | 无 Thread/TLS/WaitObject | unsupported | 阶段 5 不承诺；禁止用成功空实现占位 | P5-THREAD-01 |
 | P5-NET-01 | `socket/bind/sendto/recvfrom` | BSD socket | 无网络服务 | unsupported | 阶段 5 不承诺；loopback IPC 不算网络 | P5-NET-01 |
-| P5-LIB-01 | `strcmp`、`fputs`、`fputc`、`putchar`、`fflush`、`fclose`、`ferror` | musl/stdio | 静态 musl 基座（M3/M4/M5） | supported | **M5**：上述冻结符号由 sbase `echo` E1–E6 双轮验收（含 `fclose(stdout)` 与 `exit`）；stdio **文件** API（`fopen`/`fread`/`fwrite`）仍不在本行 | [musl 计划](../plans/2026-10-18-musl-port-plan.md)、[M5 报告](../reports/2026-10-19-stage5-m5-sbase-echo.md) |
+| P5-LIB-01 | `strcmp`、`fputs`、`fputc`、`putchar`、`fflush`、`fclose`、`ferror` | musl/stdio | 静态 musl 基座（M3/M4/M5） | supported | **M5**：上述冻结符号由 sbase `echo` E1–E6 双轮验收（含 `fclose(stdout)` 与 `exit`）；stdio **文件** API（`fopen`/`fread`/`fwrite`）仍不在本行 | [musl 计划](../plans/2026-10-18-musl-port-plan.md)、[M5 报告](../../../archive/reports/2026-10-19-stage5-m5-sbase-echo.md) |
 
 ## 5. 目标程序冻结：sbase `echo`
 
@@ -73,7 +73,7 @@
 | 构建 | 阶段 5 用锁定 musl sysroot **静态链接**；不链接宿主 glibc；补丁须可从该 commit 重放 |
 | 依赖闭包 | `echo` 需要 `argc/argv`、`strcmp`、stdio（`fputs`/`fputc`/`putchar`/`fflush`/`fclose`/`ferror`）、`write(1)` 与退出状态；对应 P5-BOOT-01/P5-IO-01/P5-PROC-01/P5-LIB-01 |
 | 已知阻塞 | 可写 `.data`/`.bss` 的装载阻塞已解除；M5 已用冻结源码重编译并双轮通过 E1–E6。剩余边界是完整 auxv/任意 argv（P5-BOOT-01 仍为 `partial`，当前 argv 上限 8 项/32 字节）与 stdio 文件 API |
-| 锁定状态 | 目标已选定并锁定；S5-X3 **证据已具备**（2026-10-19：E1–E6 双轮 QEMU PASS，见 [M5 报告](../reports/2026-10-19-stage5-m5-sbase-echo.md)），待组织级复核后勾选 |
+| 锁定状态 | 目标已选定并锁定；S5-X3 **证据已具备**（2026-10-19：E1–E6 双轮 QEMU PASS，见 [M5 报告](../../../archive/reports/2026-10-19-stage5-m5-sbase-echo.md)），待组织级复核后勾选 |
 
 ### 冻结用例（Linux 参考已用锁定源码实测）
 

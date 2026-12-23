@@ -13,7 +13,7 @@ updated: 2026-11-07
 
 承接[五项基准与G6](2026-10-31-stage7-scope-decisions.md#72-先基线后门槛)、
 [G4内核路径方法](2026-11-07-stage7-gate-baseline.md)及其
-[实际基线与失败链](../reports/2026-11-07-stage7-ci-green-gate-baseline.md)。
+[实际基线与失败链](../../../archive/reports/2026-11-07-stage7-ci-green-gate-baseline.md)。
 本片增加独立的G5 selector，复用生产Gate路径、两个平台Task与既有安全代码发射器，
 不增加ABI或改变G4的记录格式/1000样本边界。G5只扩展可选测量探针，不构成五项基准全部交付或性能门槛。
 
@@ -53,4 +53,4 @@ CI Gate组在原五配置之后增加G5，仍每配置双轮、单轮30秒；现
 测量边界、样本数、平台或负载变化时修订方法；本片运行不扩大任何兼容profile或形式化证明范围。
 
 实际结果、faf551a远端归档修复证据与本地完整回归见
-[G5基线报告](../reports/2026-11-07-stage7-gate-user-benchmark.md)。
+[G5基线报告](../../../archive/reports/2026-11-07-stage7-gate-user-benchmark.md)。

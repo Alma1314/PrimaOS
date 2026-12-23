@@ -1,4 +1,4 @@
-use cosir::{authority::*, gate::*, gate_memory::*, state::*};
+use prima_cosir::{authority::*, gate::*, gate_memory::*, state::*};
 use std::{collections::BTreeMap, sync::Arc};
 
 fn frame() -> SretFrame {

@@ -15,7 +15,7 @@ updated: 2026-12-20
 
 **暂缓完整 Fuchsia LibOS。** 组件管理、协议演进、驱动隔离和只读诊断均可独立受益。仅在有限的 Zircon 语义实验能回答现有 Linux、Windows 和原生样例无法回答的问题时，建议单独立项。无需为评估创建空 crate，也不预留 syscall、协议编号或 persona 值。
 
-本文以 PrimaOS 提交 `1917344` 为基线，依据官方公开接口与项目契约比较，未审计 Fuchsia 全部源码，未进行两系统性能对比。下文的字段、拒绝行为和里程碑均为候选。参见[实施计划](../plans/2026-12-20-fuchsia-adoption-roadmap.md)、[白皮书 H2/H3](../../../Prima%20OS.md)、[COSIR 原语规范](../../../COSIR%20原语规范.md)与[阶段跟踪](../../../Prima%20OS%20实现阶段.md)。本提案无权改变阶段顺序、退出条件、内核语义或已冻结 profile。
+本文以 PrimaOS 提交 `1917344` 为基线，依据官方公开接口与项目契约比较，未审计 Fuchsia 全部源码，未进行两系统性能对比。下文的字段、拒绝行为和里程碑均为候选。参见[实施计划](../plans/2026-12-20-fuchsia-adoption-roadmap.md)、[白皮书 H2/H3](../../authority/prima-os.md)、[COSIR 原语规范](../../authority/cosir-primitives.md)与[阶段跟踪](../../authority/implementation-stages.md)。本提案无权改变阶段顺序、退出条件、内核语义或已冻结 profile。
 
 ## 一、从现有问题选择借鉴对象
 

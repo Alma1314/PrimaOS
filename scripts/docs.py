@@ -73,9 +73,9 @@ STATUS_CLASS_MEANING = {
 }
 ABSTRACT_LIMIT = 280
 ROLES = {
-    "Prima OS.md": "architecture-contract",
-    "COSIR 原语规范.md": "abstract-semantics",
-    "Prima OS 实现阶段.md": "current-status",
+    "docs/authority/prima-os.md": "architecture-contract",
+    "docs/authority/cosir-primitives.md": "abstract-semantics",
+    "docs/authority/implementation-stages.md": "current-status",
     "lean/README.md": "lean-model-mapping",
     "docs/superpowers/compat/compat-state.md": "compatibility-ledger",
     "docs/superpowers/compat/symbol-trace.md": "symbol-trace",
@@ -299,7 +299,8 @@ def validate_lifecycle(catalog):
             errors.append(f"{path}: lifecycle source is missing or unindexed")
         for replacement in entry["replacements"]:
             successor = documents.get(replacement)
-            if replacement == path or successor is None or successor["lifecycle"] == "deprecated":
+            archived = replacement.startswith("archive/") and (ROOT / replacement).is_file()
+            if replacement == path or successor is not None and successor["lifecycle"] == "deprecated" or (successor is None and not archived):
                 errors.append(f"{path}: replacement must be a retained, non-deprecated document: {replacement}")
     for document in documents.values():
         state = document["lifecycle"]

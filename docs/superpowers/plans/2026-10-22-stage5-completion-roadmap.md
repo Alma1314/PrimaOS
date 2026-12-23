@@ -1,15 +1,15 @@
 # 阶段 5 收尾与阶段 6 入口实施路线图
 
-> **2026-11-25 状态**：阶段 5 已于 2026-10-27 由 [SPEC-152](../reports/2026-10-27-stage5-exit-signoff.md)
+> **2026-11-25 状态**：阶段 5 已于 2026-10-27 由 [SPEC-152](../../../archive/reports/2026-10-27-stage5-exit-signoff.md)
 > 签署；本文转为历史执行记录，不再作为当前总入口。当前阶段状态与剩余工作只查
-> [阶段跟踪](../../../Prima%20OS%20实现阶段.md)，步骤完成情况按本文件与后继报告的历史基线解释。
+> [阶段跟踪](../../authority/implementation-stages.md)，步骤完成情况按本文件与后继报告的历史基线解释。
 
 **日期**：2026-10-22
 **性质**：执行计划。计划本身不代表实现完成，也不勾选任何阶段条件。
 **基线**：`de6e064`（M11，工作树干净）
-**上位文档**：[`Prima OS 实现阶段.md`](../../../Prima%20OS%20实现阶段.md)（当前状态与退出条件）、
-[`Prima OS.md`](../../../Prima%20OS.md) §8.2/§15（阶段定义）、
-[`COSIR 原语规范.md`](../../../COSIR%20原语规范.md)（操作语义）。
+**上位文档**：[`Prima OS 实现阶段.md`](../../authority/implementation-stages.md)（当前状态与退出条件）、
+[`Prima OS.md`](../../authority/prima-os.md) §8.2/§15（阶段定义）、
+[`COSIR 原语规范.md`](../../authority/cosir-primitives.md)（操作语义）。
 **当前契约**：[profile v0](../specs/2026-10-18-stage5-profile-v0.md) 已冻结但 S5-D1 未获组织级确认；
 [profile v1 delta](../specs/2026-10-20-stage5-profile-v1.md) 仍是提案。
 
@@ -29,7 +29,7 @@
 - 不把 DOC-002《基础库栈技术规格 v1.1》中未评审的号段、命名、时延目标带入 ABI；
 - 不把阶段 7 的候选工作（SMP、NIC/IOMMU、动态链接、配额、第二架构）算作阶段 5/6 交付。
 
-状态判断始终以 [`Prima OS 实现阶段.md`](../../../Prima%20OS%20实现阶段.md)、冻结 profile 和最新报告为准；本文件只负责计划。
+状态判断始终以 [`Prima OS 实现阶段.md`](../../authority/implementation-stages.md)、冻结 profile 和最新报告为准；本文件只负责计划。
 
 ## 2. 现状基线
 
@@ -37,18 +37,18 @@
 
 | 里程碑 | 主题 | 主要证据 | 已覆盖的 profile 行 | 明确未覆盖 |
 |---|---|---|---|---|
-| M0 | musl 1.2.5 依赖盘点 | [M0 报告](../reports/2026-10-18-stage5-musl-m0-inventory.md) | P5-LIB-01 符号盘点 | 符号清单缺口、TLS 假设 |
-| M1 | 固定 C 入口栈与返回码 | [初始栈](../reports/2026-10-18-stage5-c-start-stack.md)、[返回码](../reports/2026-10-18-stage5-main-return-status.md) | P5-BOOT-01、P5-PROC-01（partial） | 任意 argv、完整 auxv |
-| M2 | C 系统边界与 per-task FS base | [M2 报告](../reports/2026-10-18-stage5-musl-m2-boundary.md) | P5-ABI-01 的前置 | 通用 fd/进程语义 |
-| M3/M3b | 静态 musl 基座、SSE/FPU、匿名内存 | [M3 报告](../reports/2026-10-18-stage5-musl-m3-base.md) | P5-LIB-01（部分） | 通用 `mmap`、线程 |
-| M4 | 单文件 fd 生命周期 | [M4 报告](../reports/2026-10-18-stage5-musl-m4-file.md) | P5-IO-01/02、P5-FD-01、P5-FS-01/02（partial） | 目录、多级路径、退出自动关闭 |
-| M5 | sbase `echo` E1–E6 | [M5 报告](../reports/2026-10-19-stage5-m5-sbase-echo.md) | P5-LIB-01（supported 子集）、S5-X3 证据 | 任意 argv/auxv、更多开源程序 |
-| M6 | POSIX 时间首切片 | [M6 报告](../reports/2026-10-19-stage5-m6-time.md) | P5-TIME-01（partial） | 墙上时钟、`EINTR`、阻塞睡眠 |
-| M7 | 本地 fd 表、`dup`、`getpid` | [M7 报告](../reports/2026-10-19-stage5-m7-fd-table.md) | P5-FD-01、P5-PROC-02（partial） | 进程模型、`CLOEXEC` 语义 |
-| M8 | 用户态 VFS/rootfs、多级路径 | [M8 报告](../reports/2026-10-20-stage5-m8-user-vfs.md) | P5-FS-01/03、P5-FD-01（partial） | 符号链接、`rename`、持久化 |
-| M9 | `statx`、`chdir`/`getcwd`、sbase `cat`/`ls` | [M9 报告](../reports/2026-10-21-stage5-m9-metadata-cwd.md) | P5-FS-04/05（partial） | 时间戳、`st_dev`、`fchdir` |
-| M10 | 匿名内存/保护 | [M10 报告](../reports/2026-10-21-stage5-m10-anon-memory.md) | P5-MM-01（partial） | 文件映射、`MAP_SHARED`、NX |
-| M11 | `mkdir`/`rmdir`/`unlink` | [M11 报告](../reports/2026-10-22-stage5-m11-file-mutation.md) | P5-FS-06（partial） | `rename`、链接、权限、持久化 |
+| M0 | musl 1.2.5 依赖盘点 | [M0 报告](../../../archive/reports/2026-10-18-stage5-musl-m0-inventory.md) | P5-LIB-01 符号盘点 | 符号清单缺口、TLS 假设 |
+| M1 | 固定 C 入口栈与返回码 | [初始栈](../../../archive/reports/2026-10-18-stage5-c-start-stack.md)、[返回码](../../../archive/reports/2026-10-18-stage5-main-return-status.md) | P5-BOOT-01、P5-PROC-01（partial） | 任意 argv、完整 auxv |
+| M2 | C 系统边界与 per-task FS base | [M2 报告](../../../archive/reports/2026-10-18-stage5-musl-m2-boundary.md) | P5-ABI-01 的前置 | 通用 fd/进程语义 |
+| M3/M3b | 静态 musl 基座、SSE/FPU、匿名内存 | [M3 报告](../../../archive/reports/2026-10-18-stage5-musl-m3-base.md) | P5-LIB-01（部分） | 通用 `mmap`、线程 |
+| M4 | 单文件 fd 生命周期 | [M4 报告](../../../archive/reports/2026-10-18-stage5-musl-m4-file.md) | P5-IO-01/02、P5-FD-01、P5-FS-01/02（partial） | 目录、多级路径、退出自动关闭 |
+| M5 | sbase `echo` E1–E6 | [M5 报告](../../../archive/reports/2026-10-19-stage5-m5-sbase-echo.md) | P5-LIB-01（supported 子集）、S5-X3 证据 | 任意 argv/auxv、更多开源程序 |
+| M6 | POSIX 时间首切片 | [M6 报告](../../../archive/reports/2026-10-19-stage5-m6-time.md) | P5-TIME-01（partial） | 墙上时钟、`EINTR`、阻塞睡眠 |
+| M7 | 本地 fd 表、`dup`、`getpid` | [M7 报告](../../../archive/reports/2026-10-19-stage5-m7-fd-table.md) | P5-FD-01、P5-PROC-02（partial） | 进程模型、`CLOEXEC` 语义 |
+| M8 | 用户态 VFS/rootfs、多级路径 | [M8 报告](../../../archive/reports/2026-10-20-stage5-m8-user-vfs.md) | P5-FS-01/03、P5-FD-01（partial） | 符号链接、`rename`、持久化 |
+| M9 | `statx`、`chdir`/`getcwd`、sbase `cat`/`ls` | [M9 报告](../../../archive/reports/2026-10-21-stage5-m9-metadata-cwd.md) | P5-FS-04/05（partial） | 时间戳、`st_dev`、`fchdir` |
+| M10 | 匿名内存/保护 | [M10 报告](../../../archive/reports/2026-10-21-stage5-m10-anon-memory.md) | P5-MM-01（partial） | 文件映射、`MAP_SHARED`、NX |
+| M11 | `mkdir`/`rmdir`/`unlink` | [M11 报告](../../../archive/reports/2026-10-22-stage5-m11-file-mutation.md) | P5-FS-06（partial） | `rename`、链接、权限、持久化 |
 
 ### 2.2 代码与证据层面的实质缺口
 
@@ -112,7 +112,7 @@
 | D10 | 阶段 6 Linux persona 位置 | 内核内 / 用户态 LibOS | 用户态 persona；内核只做 OS 中立 trap/exception 递送 | S6-B/S6-C |
 
 **决策记录方式**：关闭 D1–D10 时，新增/更新对应 spec 或决策报告，并在
-[`Prima OS 实现阶段.md`](../../../Prima%20OS%20实现阶段.md) 的决策日志登记；本路线图只保留
+[`Prima OS 实现阶段.md`](../../authority/implementation-stages.md) 的决策日志登记；本路线图只保留
 “建议/阻塞/关闭证据”的指针。
 
 ## 4. 里程碑总表
@@ -522,7 +522,7 @@ W^X、无硬件 NX、SSP/fortify 关闭、`PROT_NONE` 近似只读等已知限�
 - [musl 移植计划](2026-10-18-musl-port-plan.md) 仍是 libc 适配主线（M0–M5 历史、
   M6–M11 已完成的增量记录）；本路线图负责跨子系统排序与阶段 6 入口。
 - 旧计划保留为历史执行记录；当前“下一步”以本路线图和
-  [`Prima OS 实现阶段.md`](../../../Prima%20OS%20实现阶段.md) 为准。
+  [`Prima OS 实现阶段.md`](../../authority/implementation-stages.md) 为准。
 
 ## 12. 本文件不代表的结论
 

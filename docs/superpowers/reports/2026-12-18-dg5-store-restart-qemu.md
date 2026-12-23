@@ -50,9 +50,9 @@ lifecycle: current
 |---|---|
 | `cargo run -p xtask --features store-restart -- test-restart` | PASS：`PASS qemu bios V5 run=1/2`、`PASS DG5RESTART cases=14 runs=2`（两轮逐字节一致） |
 | `cargo run -p xtask -- test-async` | PASS：`PASS P3ASYNC cases=13 runs=2`（默认镜像未启用新 tag/用例） |
-| `cargo test -p kernel` | PASS：636 passed / 0 failed / 1 ignored（含新增死槽复用测试） |
+| `cargo test -p prima-x86_64-kernel` | PASS：636 passed / 0 failed / 1 ignored（含新增死槽复用测试） |
 | `cargo test -p prima-user --features store-restart` | PASS：45 passed / 0 failed |
-| `cargo clippy -p kernel --all-targets -- -D warnings` | PASS |
+| `cargo clippy -p prima-x86_64-kernel --all-targets -- -D warnings` | PASS |
 | `cargo clippy -p prima-user --features store-restart --all-targets -- -D warnings` | PASS |
 | `cargo clippy -p prima-user --all-targets -- -D warnings` | PASS |
 | `cargo fmt --all -- --check` | PASS |

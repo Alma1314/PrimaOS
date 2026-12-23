@@ -4,7 +4,7 @@
 > 初始创建事件改为 `TaskCreated`（非 `TaskStateChanged`）；bootstrap 追加三条初始
 > `CapMinted`（§14 步骤 9）；`authority_ready.root_ns` 为严格句柄 `0x100000002`；
 > `frames_ready` 增 `disjoint=1`（`ISSUE-FRAME-002` 已关闭）。现行结论见
-> [SPEC-150 报告](../reports/2026-10-17-stage1-review-remediation-spec150.md)。
+> [SPEC-150 报告](../../../archive/reports/2026-10-17-stage1-review-remediation-spec150.md)。
 
 > 文档类型：真实内核实现设计（阶段 1 退出条件）
 >
@@ -22,7 +22,7 @@
 - **S1-X3**「活动 Segment 与空闲页帧满足唯一归属不变量」。
 
 冻结的垂直切片（COW→PF→`exc_resume`→TLB→Linux trace）已收口，阶段 2 未开始。本切片按
-[COSIR 原语规范](../../../COSIR%20%E5%8E%9F%E8%AF%AD%E8%A7%84%E8%8C%83.md) §14（Bootstrap 初始 Authority）、§4.1（权限）、§5.1/§5.4（对象）、
+[COSIR 原语规范](../../authority/cosir-primitives.md) §14（Bootstrap 初始 Authority）、§4.1（权限）、§5.1/§5.4（对象）、
 §7（Segment）、§16 W5/W6/W7（不变量）、§20.5（页表帧守恒式）补齐实现。
 
 ### 0.1 规范与实现的差距（动手前核对）

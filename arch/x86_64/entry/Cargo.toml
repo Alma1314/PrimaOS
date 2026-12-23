@@ -6,27 +6,27 @@ publish = false
 license = "GPL-3.0-or-later"
 
 [features]
-gate-audit-probe = ["kernel/gate-audit-probe"]
-gate-probe = ["kernel/gate-probe"]
-gs-probe = ["kernel/gs-probe", "prima-x86_64-probe/gs-probe"]
-smp-ap = ["topology", "kernel/smp-ap"]
-smp-probe = ["topology", "kernel/smp-probe"]
-topology = ["kernel/topology"]
-percpu-gs = ["kernel/percpu-gs"]
-percpu-entry = ["percpu-gs", "kernel/percpu-entry"]
-percpu-sched = ["percpu-entry", "kernel/percpu-sched"]
-tlb-runtime = ["percpu-sched", "kernel/tlb-runtime"]
-smp-runtime = ["smp-ap", "percpu-gs", "percpu-entry", "percpu-sched", "tlb-runtime", "kernel/smp-runtime"]
-smp-stress = ["smp-runtime", "kernel/smp-stress"]
-smp-diagnostics = ["smp-stress", "kernel/smp-diagnostics"]
-gs3-probe = ["smp-ap", "percpu-gs", "kernel/gs3-probe"]
-ipi-probe = ["gs3-probe", "kernel/ipi-probe", "prima-x86_64-probe/ipi-probe"]
-tlb-probe = ["gs3-probe", "kernel/tlb-probe", "prima-x86_64-probe/tlb-probe"]
-shootdown-probe = ["tlb-runtime", "smp-ap", "kernel/shootdown-probe", "prima-x86_64-probe/shootdown-probe"]
-entry-percpu-probe = ["smp-ap", "percpu-entry", "kernel/entry-percpu-probe", "prima-x86_64-probe/entry-percpu-probe"]
-sched-percpu-probe = ["entry-percpu-probe", "percpu-sched", "kernel/sched-percpu-probe", "prima-x86_64-probe/sched-percpu-probe"]
-timestamp-probe = ["kernel/timestamp-probe"]
-service-supervisor = ["kernel/service-supervisor"]
+gate-audit-probe = ["prima-x86_64-kernel/gate-audit-probe"]
+gate-probe = ["prima-x86_64-kernel/gate-probe"]
+gs-probe = ["prima-x86_64-kernel/gs-probe", "prima-x86_64-probe/gs-probe"]
+smp-ap = ["topology", "prima-x86_64-kernel/smp-ap"]
+smp-probe = ["topology", "prima-x86_64-kernel/smp-probe"]
+topology = ["prima-x86_64-kernel/topology"]
+percpu-gs = ["prima-x86_64-kernel/percpu-gs"]
+percpu-entry = ["percpu-gs", "prima-x86_64-kernel/percpu-entry"]
+percpu-sched = ["percpu-entry", "prima-x86_64-kernel/percpu-sched"]
+tlb-runtime = ["percpu-sched", "prima-x86_64-kernel/tlb-runtime"]
+smp-runtime = ["smp-ap", "percpu-gs", "percpu-entry", "percpu-sched", "tlb-runtime", "prima-x86_64-kernel/smp-runtime"]
+smp-stress = ["smp-runtime", "prima-x86_64-kernel/smp-stress"]
+smp-diagnostics = ["smp-stress", "prima-x86_64-kernel/smp-diagnostics"]
+gs3-probe = ["smp-ap", "percpu-gs", "prima-x86_64-kernel/gs3-probe"]
+ipi-probe = ["gs3-probe", "prima-x86_64-kernel/ipi-probe", "prima-x86_64-probe/ipi-probe"]
+tlb-probe = ["gs3-probe", "prima-x86_64-kernel/tlb-probe", "prima-x86_64-probe/tlb-probe"]
+shootdown-probe = ["tlb-runtime", "smp-ap", "prima-x86_64-kernel/shootdown-probe", "prima-x86_64-probe/shootdown-probe"]
+entry-percpu-probe = ["smp-ap", "percpu-entry", "prima-x86_64-kernel/entry-percpu-probe", "prima-x86_64-probe/entry-percpu-probe"]
+sched-percpu-probe = ["entry-percpu-probe", "percpu-sched", "prima-x86_64-kernel/sched-percpu-probe", "prima-x86_64-probe/sched-percpu-probe"]
+timestamp-probe = ["prima-x86_64-kernel/timestamp-probe"]
+service-supervisor = ["prima-x86_64-kernel/service-supervisor"]
 
 [[bin]]
 name = "prima-kernel"
@@ -37,6 +37,6 @@ bench = false
 [dependencies]
 bootloader_api = "=0.11.17"
 prima-abi = { path = "../../../prima-abi" }
-prima-ostd = { path = "../ostd" }
-kernel = { path = "../kernel" }
+prima-x86_64-ostd = { path = "../ostd" }
+prima-x86_64-kernel = { path = "../kernel" }
 prima-x86_64-probe = { path = "../probe", optional = true }

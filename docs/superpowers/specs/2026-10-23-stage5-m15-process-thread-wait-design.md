@@ -5,7 +5,7 @@
 **工作决定**，作为 M15a（WaitObject）与 M15b（Process/Thread）的实现契约，但不
 宣称 COSIR 已修订或阶段条件已满足。
 **上位计划**：[路线图](../plans/2026-10-22-stage5-completion-roadmap.md) M15；
-[COSIR §5.2/§5.6/§21](../../../COSIR%20原语规范.md) 已有 WaitObject 冻结语义。
+[COSIR §5.2/§5.6/§21](../../authority/cosir-primitives.md) 已有 WaitObject 冻结语义。
 
 ## 1. 决策（工作决定，未关闭）
 

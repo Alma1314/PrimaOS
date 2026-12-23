@@ -71,4 +71,4 @@ CPU 的当前根仍等于该帧**时才 `release_table_frame`。`drain_retired_r
 
 不勾选 7-B 或任何阶段退出条件；不改变 profile、默认事件与默认 `-smp 1`。
 后继：进程组停核准入（停止并确认组内远程 CPU 后再拆模型/根）、完整并发销毁
-反例与全量回归。当前结论以[阶段跟踪](../../../Prima%20OS%20实现阶段.md)为准。
+反例与全量回归。当前结论以[阶段跟踪](../../authority/implementation-stages.md)为准。

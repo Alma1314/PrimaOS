@@ -21,7 +21,7 @@ PrimaOS 整体以 **GNU General Public License v3.0 或任何更新版本** 发�
 | 项 | 值 |
 |---|---|
 | 许可全文 | [LICENSE](../../LICENSE)（逐字复制 gnu.org `gpl-3.0.txt`，674 行，`sha256=3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986`） |
-| Cargo 标识 | 各包声明以各自清单为准。x86_64 的 ABI、OSTD、[映射访问](../../ostd/access/Cargo.toml)、[用户递送](../../arch/x86_64/runtime/Cargo.toml)及 AArch64 OSTD 声明 MPL-2.0，公共内核和 HAL 声明 GPL-3.0-or-later |
+| Cargo 标识 | 各包声明以各自清单为准。x86_64 的 ABI、OSTD、[映射访问](../../mapped-access/Cargo.toml)、[用户递送](../../arch/x86_64/runtime/Cargo.toml)及 AArch64 OSTD 声明 MPL-2.0，公共内核和 HAL 声明 GPL-3.0-or-later |
 | 为何 "or-later" | 作者于 2026-10-29 选择 GPLv3 起、允许后续 GPL 版本（GPLv3 §14 的"or any later version"）。下游可按 GPLv3 或 FSF 发布的任何更新版本分发 |
 | "or-later" 的法律含义 | GPLv3 §14：被许可方可在 GPLv3 与 FSF 发布的任何更新版本之间选择；这不改写 `LICENSE` 的条款，也不增加额外限制 |
 | 如何改为 "only" | 把各 crate 的 `license` 改回 `"GPL-3.0-only"` 并在本表登记；`LICENSE` 全文不变 |
@@ -29,9 +29,9 @@ PrimaOS 整体以 **GNU General Public License v3.0 或任何更新版本** 发�
 GPLv3 不要求每个源文件带许可头；本仓库以 `LICENSE` + `Cargo.toml` + 本文件三处声明为
 准（声明为 "or-later"，所以 `LICENSE` 全文保持 FSF 原文，不改写任何条款）。逐文件 SPDX 头是可选加固（见[后继](#后继与未覆盖)）。
 
-## 例外：`prima-ostd` 的三个 MPL-2.0 文件
+## 例外：`prima-x86_64-ostd` 的三个 MPL-2.0 文件
 
-`prima-ostd` 中移植自 [Asterinas](https://github.com/asterinas/asterinas) 的文件保留
+`prima-x86_64-ostd` 中移植自 [Asterinas](https://github.com/asterinas/asterinas) 的文件保留
 **MPL-2.0**，不改为 GPL：
 
 | 文件 | 许可 | 来源 |
@@ -48,7 +48,7 @@ GPLv3 不要求每个源文件带许可头；本仓库以 `LICENSE` + `Cargo.tom
   （MPL-2.0 §3.3），且这些文件**没有**附带 Exhibit B 的 "Incompatible With Secondary
   Licenses" 通知（本仓库原文核对：该字样只出现在许可全文的模板段落）。因此整个产物可按
   GPLv3 分发，而 MPL 文件的源码形式仍按 MPL-2.0、且已随仓库提供。
-- 其余 `prima-ostd` 文件为 PrimaOS 原创，适用 GPL-3.0-or-later。
+- 其余 `prima-x86_64-ostd` 文件为 PrimaOS 原创，适用 GPL-3.0-or-later。
 
 ## 第三方材料
 
@@ -56,8 +56,8 @@ GPLv3 不要求每个源文件带许可头；本仓库以 `LICENSE` + `Cargo.tom
 |---|---|---|---|
 | [musl](https://musl.libc.org/) 1.2.5（构建期快照） | MIT | **不随仓库分发**：快照在 `target/musl-1.2.5`，由 `docs/superpowers/compat/musl-snapshot.lock.toml` 锁定并校验 | 已把 MIT 通知逐字入库为 [`libos/linux/musl/COPYRIGHT`](../../libos/linux/musl/COPYRIGHT)（`sha256=f9bc4423…`，与锁定值一致），覆盖 `libos/linux/musl/patches/` 中源自 musl 的 `clone.s`、`restore.s`、`syscall_arch.h` 等修改文件 |
 | Rust 依赖（`bootloader_api` 等） | 各自许可（MIT/ Apache-2.0 等） | 不 vendored，由 `Cargo.lock` 锁定 | 若将来 `cargo vendor`，必须随之引入各自 NOTICE |
-| RedoxFS（独立前置探针） | 上游 MIT；依赖各自许可 | `tools/redoxfs-probe/Cargo.toml` 固定 `c2d3d048a3dfb873c666f2e22fa0bf2c987b774f`，独立 Cargo.lock 锁图；补丁与证据见 [FS-R0](../superpowers/reports/2026-12-01-redoxfs-preflight.md) | 未进入默认镜像、未 vendored；正式集成或分发时登记对应源码/NOTICE，根工作区旧材料包不覆盖此图 |
-| RedoxFS 稳定版集成核心 | MIT | `third-party/redoxfs/` 为 crates.io 0.9.1 发布包，保留原始 `LICENSE`；校验身份与补丁见[集成报告](../superpowers/reports/2026-12-05-redoxfs-stable-backend.md) | 以 `prima-redoxfs` 进入根依赖图和默认 Store 启动镜像；再分发须保留 MIT 通知，传递依赖仍由根 Cargo.lock 锁定；后继补丁见[默认替换报告](../superpowers/reports/2026-12-06-redoxfs-default-replacement.md) |
+| RedoxFS（独立前置探针） | 上游 MIT；依赖各自许可 | `archive/tools/redoxfs-probe/Cargo.toml` 固定 `c2d3d048a3dfb873c666f2e22fa0bf2c987b774f`，独立 Cargo.lock 锁图；补丁与证据见 [FS-R0](../superpowers/reports/2026-12-01-redoxfs-preflight.md) | 未进入默认镜像、未 vendored；正式集成或分发时登记对应源码/NOTICE，根工作区旧材料包不覆盖此图 |
+| RedoxFS 稳定版集成核心 | MIT | `vendor/redoxfs/` 为 crates.io 0.9.1 发布包，保留原始 `LICENSE`；校验身份与补丁见[集成报告](../superpowers/reports/2026-12-05-redoxfs-stable-backend.md) | 以 `prima-redoxfs` 进入根依赖图和默认 Store 启动镜像；再分发须保留 MIT 通知，传递依赖仍由根 Cargo.lock 锁定；后继补丁见[默认替换报告](../superpowers/reports/2026-12-06-redoxfs-default-replacement.md) |
 | 用户态堆/种子压缩 | dlmalloc 0.2.13、spinning_top 0.2.5 为 MIT/Apache-2.0；lz4_flex 0.11.7 为 MIT | 复用 registry 包，根 Cargo.lock 锁定，未 vendored | 分发保留各包许可；未改成 Prima 自有许可 |
 | [busybox](https://busybox.net/) 1.36.1（阶段 6 白名单） | **GPLv2** | **不随仓库分发**：只登记 `sha256` 与 ELF 属性，见[白名单台账](../superpowers/compat/stage6-static-whitelist.md) | 见下节 |
 | Ubuntu 参考内核（差分 guest） | GPLv2 | 不随仓库分发（`target/linux-ref`，仅差分时下载） | 不进入仓库；不要在发行物中打包 |
@@ -68,14 +68,14 @@ GPLv3 不要求每个源文件带许可头；本仓库以 `LICENSE` + `Cargo.tom
   offer）。当前仓库只引用其 `sha256`，不构成分发；发布带 busybox 的镜像前，需在发行说明
   中附源码获取方式。这与本项目的 GPLv3 不冲突（GPLv2-only 与 GPLv3-only 不能互相并入同一
   作品——因此**不把 busybox 代码拷进 PrimaOS 源码树**）。
-- 本项目的 GPLv3 覆盖 PrimaOS 自身源码；`prima-ostd` 的 MPL 文件在再分发时仍需保留 MPL
+- 本项目的 GPLv3 覆盖 PrimaOS 自身源码；`prima-x86_64-ostd` 的 MPL 文件在再分发时仍需保留 MPL
   声明与源码可得性。
 - 任何"安全/加固"表述不因许可选择而改变：见
-  [阶段 6 启动报告](../superpowers/reports/2026-10-29-stage6-start.md)对 `AT_RANDOM` 的限制。
+  [阶段 6 启动报告](../../archive/reports/2026-10-29-stage6-start.md)对 `AT_RANDOM` 的限制。
 
 ## 后继与未覆盖
 
-- **逐文件 SPDX 头**：尚未添加。若添加，必须跳过 `prima-ostd` 的三个 MPL 文件与
+- **逐文件 SPDX 头**：尚未添加。若添加，必须跳过 `prima-x86_64-ostd` 的三个 MPL 文件与
   `libos/linux/musl/patches/` 下的 musl 派生文件，并在本文件登记批次与例外。
 - **发行物许可清单**：随 7-0（工程底座）的 release artifact 一并产出（源码 offer、第三方
   NOTICE、镜像内许可清单）。
@@ -84,7 +84,7 @@ GPLv3 不要求每个源文件带许可头；本仓库以 `LICENSE` + `Cargo.tom
 ## 7-0 源码与验收证据包首片
 
 [打包契约](../superpowers/specs/2026-11-08-stage7-evidence-package.md)与
-[实际核验](../superpowers/reports/2026-11-08-stage7-evidence-package.md)记录首片：
+[实际核验](../../archive/reports/2026-11-08-stage7-evidence-package.md)记录首片：
 指定Git提交的tracked源码、九组验收清单/日志、根LICENSE、MPL全文和musl COPYRIGHT随包保留，
 并记录Cargo license原值与三个MPL文件的SPDX/内容哈希。独立Rust探针缺少license字段时原样记null，
 不由工具补填；crate字段、逐文件声明与本页政策分别保留，不据字段登记裁决法律归属。
@@ -96,7 +96,7 @@ GPLv3 不要求每个源文件带许可头；本仓库以 `LICENSE` + `Cargo.tom
 ## 7-0 根Cargo锁定输入材料
 
 [材料契约](../superpowers/specs/2026-11-08-stage7-cargo-materials.md)及
-[实跑记录](../superpowers/reports/2026-11-08-stage7-cargo-materials.md)补充根工作区68包图：
+[实跑记录](../../archive/reports/2026-11-08-stage7-cargo-materials.md)补充根工作区68包图：
 60份原始注册表.crate逐个匹配Cargo.lock，110份文本候选与原归档字节一致，并保留声明和VCS线索。
 归档与材料包只落在ignored target，不作为vendor源码入库，不修改原始归档或选择许可分支。
 
@@ -108,5 +108,5 @@ musl/sbase/glibc/busybox/Linux等其它材料，不是完整镜像组件/NOTICE�
 ## 重审触发
 
 更换许可或改成 `-only`、新增 vendored 第三方代码、发布包含第三方二进制的镜像、
-或 `prima-ostd` 新增上游移植文件时，更新本文件与
+或 `prima-x86_64-ostd` 新增上游移植文件时，更新本文件与
 [Asterinas 来源](asterinas-provenance.md)，不要静默改归属。

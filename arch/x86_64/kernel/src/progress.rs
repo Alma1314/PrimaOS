@@ -22,9 +22,9 @@ static PAGE: Page = Page {
 
 pub fn begin() {
     PAGE.epoch
-        .store(prima_ostd::arch::timestamp_counter(), Relaxed);
+        .store(prima_x86_64_ostd::arch::timestamp_counter(), Relaxed);
     PAGE.injection
-        .store(prima_ostd::arch::inb(0xe9) as u64, Relaxed);
+        .store(prima_x86_64_ostd::arch::inb(0xe9) as u64, Relaxed);
     PAGE.magic.store(u64::from_le_bytes(*b"PR7Bdiag"), Release);
     mark(0, ROOT_START);
 }
@@ -40,7 +40,7 @@ fn update(cpu: usize, f: impl FnOnce(&[AtomicU64; 8])) {
     let slot = &PAGE.slots[cpu];
     slot[0].fetch_add(1, AcqRel);
     f(slot);
-    slot[7].store(prima_ostd::arch::timestamp_counter(), Relaxed);
+    slot[7].store(prima_x86_64_ostd::arch::timestamp_counter(), Relaxed);
     slot[0].fetch_add(1, Release);
 }
 pub fn mark(cpu: usize, flag: u64) {

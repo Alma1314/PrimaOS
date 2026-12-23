@@ -9,7 +9,7 @@ updated: 2026-11-26
 
 # 术语与检索别名
 
-本页用于检索。精确定义以[原语规范](../../COSIR%20原语规范.md)及[白皮书](../../Prima%20OS.md)为准。
+本页用于检索。精确定义以[原语规范](../authority/cosir-primitives.md)及[白皮书](../authority/prima-os.md)为准。
 
 | 术语 / 别名 | 含义与边界 | 首查 |
 |---|---|---|
@@ -37,7 +37,7 @@ updated: 2026-11-26
 | WaitObject / generation / wait_objects | 代际观察与等待唤醒机制；futex 是其上的适配子集 | 原语规范§21 |
 | Timer / PIT / time_now / ticks | 抽象 Timer 时间推进与 POSIX PIT 轮询时钟有不同路径 | 同步主题；prima-abi |
 | Audit / 审计 / trace / witness | Audit 是语义事件；trace/witness 是观测与测试机制，两者不能互换 | 原语规范§13；证据规则 |
-| framekernel / prima-ostd / TCB | 特权硬件框架与 safe 机制层分离；TCB 指标按 xtask 的限定口径 | 系统地图；开发手册 |
+| framekernel / prima-x86_64-ostd / TCB | 特权硬件框架与 safe 机制层分离；TCB 指标按 xtask 的限定口径 | 系统地图；开发手册 |
 | profile / supported / partial / unsupported | 明确冻结的兼容范围与逐项状态；不是完整 POSIX/Linux 声明 | compat 台账 |
 | SPEC / PLAN / REPORT / DOC | 历史编号与工件引用；编号提及不保证唯一身份或批准状态 | 机器目录 mentioned_ids |
 | Sx-Dy / Sx-Xy | 阶段 x 的交付项 / 退出条件 | 阶段跟踪 |

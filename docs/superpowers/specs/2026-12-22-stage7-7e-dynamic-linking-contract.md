@@ -22,7 +22,7 @@ Prima 原生/POSIX 人格运行同源的动态 ELF 与共享库。两条路径�
 [原生 Linux 扩展路线](2026-12-01-native-linux-libos-expansion.md)与
 [Linux profile v1](../compat/stage6-linux-profile-v1.md)的已冻结范围。本契约**不**
 扩张为任意 glibc/musl 动态程序兼容，不替代 7-F/7-G，也不勾选 7-E；当前状态与
-独立复核只查[阶段跟踪](../../../Prima%20OS%20实现阶段.md)。范围化实跑证据见
+独立复核只查[阶段跟踪](../../authority/implementation-stages.md)。范围化实跑证据见
 [报告](../reports/2026-12-22-7e-dynamic-linking-completion.md)，白名单清单见
 [动态白名单台账](../compat/2026-12-22-stage7-7e-dynamic-whitelist.md)。
 

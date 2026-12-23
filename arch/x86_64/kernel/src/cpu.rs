@@ -49,7 +49,7 @@ impl Default for PageTableEntry {
 ///
 /// 读 cr3 无副作用，但需在内核已由 bootloader 装载 CR3 后调用。
 pub fn cr3() -> PhysAddr {
-    PhysAddr(prima_ostd::arch::read_cr3())
+    PhysAddr(prima_x86_64_ostd::arch::read_cr3())
 }
 
 /// 当前 CR3 的页表根物理地址（清掉低 12 位的标志/PCID 位）。
@@ -59,11 +59,11 @@ pub fn cr3_phys() -> u64 {
 
 /// 写 CR3，切换到另一张 PML4（per-task 地址空间）。
 ///
-/// 契约随 [`prima_ostd::arch::write_cr3`]：特权指令，仅 CPL0 可执行。调用瞬间的指令流与栈
+/// 契约随 [`prima_x86_64_ostd::arch::write_cr3`]：特权指令，仅 CPL0 可执行。调用瞬间的指令流与栈
 /// 必须在新根下仍被映射（本项目通过 [`crate::vspace::clone_root`] 复制 bootloader 根的全部
 /// PML4 项来保证），否则写 CR3 后立即取指失败。
 pub fn write_cr3(phys: u64) {
-    prima_ostd::arch::write_cr3(phys);
+    prima_x86_64_ostd::arch::write_cr3(phys);
 }
 
 /// CR0 的 WP 位掩码（bit 16）。WP=1 ⇒ supervisor 写只读页产生 #PF；0 = 允许通过。
@@ -82,7 +82,7 @@ pub fn wp_of(cr0: u64) -> bool {
 /// 读 cr0 无副作用，但属特权操作，仅在内核已运行于 CPL0（由 bootloader 进入）时可读，
 /// 切不可在 host 用户态单测直接调用。
 pub fn read_cr0_wp() -> bool {
-    wp_of(prima_ostd::arch::read_cr0())
+    wp_of(prima_x86_64_ostd::arch::read_cr0())
 }
 
 /// CR0.EM：置位时 SSE 指令非法（#UD）。
@@ -108,16 +108,16 @@ pub fn cr4_for_sse(cr4: u64) -> u64 {
 ///
 /// 在进入 CPL3 之前调用一次；per-task 状态切换见 [`crate::sched`]。
 pub fn enable_sse() {
-    let cr0 = prima_ostd::arch::read_cr0();
-    prima_ostd::arch::write_cr0(cr0_for_sse(cr0));
-    let cr4 = prima_ostd::arch::read_cr4();
-    prima_ostd::arch::write_cr4(cr4_for_sse(cr4));
+    let cr0 = prima_x86_64_ostd::arch::read_cr0();
+    prima_x86_64_ostd::arch::write_cr0(cr0_for_sse(cr0));
+    let cr4 = prima_x86_64_ostd::arch::read_cr4();
+    prima_x86_64_ostd::arch::write_cr4(cr4_for_sse(cr4));
 }
 
 /// 读一个 `PageTableEntry` 数组的第 `index` 项。
 /// `table_mapped_va` 是页表页已映射到虚拟地址空间中的地址（调用方负责转换）。
 fn read_entry(table_mapped_va: u64, index: usize) -> Result<PageTableEntry, TranslateError> {
-    let raw = prima_ostd::mm::read_u64_at(table_mapped_va, index as u64);
+    let raw = prima_x86_64_ostd::mm::read_u64_at(table_mapped_va, index as u64);
     let e = PageTableEntry { flags: raw };
     if e.is_present() {
         Ok(e)
@@ -187,7 +187,7 @@ pub fn audit_reachable_page_tables(
 
         let table_va = map(table_phys);
         for index in 0..512 {
-            let raw = prima_ostd::mm::read_u64_at(table_va, index as u64);
+            let raw = prima_x86_64_ostd::mm::read_u64_at(table_va, index as u64);
             let entry = PageTableEntry { flags: raw };
             if !entry.is_present() {
                 continue;
@@ -337,7 +337,7 @@ pub mod local {
             LOCALS[cpu].user_rsp.store(0, Ordering::Relaxed);
             LOCALS[cpu]
                 .entry_slot
-                .store(prima_ostd::entry::percpu_slot_addr(cpu), Ordering::Relaxed);
+                .store(prima_x86_64_ostd::entry::percpu_slot_addr(cpu), Ordering::Relaxed);
         }
         crate::msr::wrmsr(crate::msr::IA32_GS_BASE, area_ptr(cpu));
         crate::msr::wrmsr(crate::msr::IA32_KERNEL_GS_BASE, 0);
@@ -353,7 +353,7 @@ pub mod local {
     /// GS-3：经 `%gs` 读本 CPU 区记录的 APIC ID。
     #[cfg(all(feature = "percpu-gs", not(test)))]
     pub fn local_apic_id() -> u32 {
-        prima_ostd::arch::read_gs_u32::<4>()
+        prima_x86_64_ostd::arch::read_gs_u32::<4>()
     }
 
     /// host 测试桩：不读 `%gs`，返回本 CPU 槽记录的 APIC ID。
@@ -366,7 +366,7 @@ pub mod local {
     /// （AP 上线前唯一在线 CPU，且内核未安装 GS 区）。
     #[cfg(all(feature = "percpu-gs", not(test)))]
     pub fn current_index() -> usize {
-        let index = prima_ostd::arch::read_gs_u32::<0>() as usize;
+        let index = prima_x86_64_ostd::arch::read_gs_u32::<0>() as usize;
         assert!(index < MAX_CPUS, "gs cpu index out of range");
         index
     }
@@ -437,10 +437,10 @@ pub mod local {
             use core::mem::offset_of;
             assert_eq!(offset_of!(CpuLocal, index), 0);
             assert_eq!(offset_of!(CpuLocal, apic_id), 4);
-            // P5-3b-2：入口汇编经 `%gs` 直接读写的字段必须与 prima-ostd 常量一致。
+            // P5-3b-2：入口汇编经 `%gs` 直接读写的字段必须与 prima-x86_64-ostd 常量一致。
             #[cfg(feature = "percpu-entry")]
             {
-                use prima_ostd::entry::{
+                use prima_x86_64_ostd::entry::{
                     GS_ENTRY_SLOT_OFF, GS_SYSCALL_STACK_TOP_OFF, GS_USER_RSP_OFF,
                 };
                 assert_eq!(
@@ -483,7 +483,7 @@ mod tests {
     use super::*;
     use crate::test_support::PagePool;
     use core::mem::size_of;
-    use prima_ostd::mm::write_u64_at;
+    use prima_x86_64_ostd::mm::write_u64_at;
 
     /// 页表页由 [`PagePool`] 在堆上按 4 KiB 对齐分配、全零且地址稳定；读写走 `mm` 安全访问器。
     /// `translate` 经 `next_phys()` 会清除地址低 12 位，故分配必须按页对齐（否则页表项里存的

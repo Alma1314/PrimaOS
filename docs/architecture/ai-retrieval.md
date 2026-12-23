@@ -13,7 +13,7 @@ updated: 2026-11-27
 
 ## 检索顺序
 
-1. 读取根目录 `AGENTS.md`，确认任务约束；读取[阶段跟踪](../../Prima%20OS%20实现阶段.md)确认进度与活跃问题。
+1. 读取根目录 `AGENTS.md`，确认任务约束；读取[阶段跟踪](../authority/implementation-stages.md)确认进度与活跃问题。
 2. 用主题路由选一个或多个包：`python3 scripts/docs.py pack process` 直接得到该主题的有界上下文包（来源、摘要、章节行范围、代码与测试路径）；`topic process` 只输出原始路由 JSON。
 3. 读取原语规范的相关章节及不变量，再读包中的设计、计划、最新报告和前序失败。
 4. 用标识符检索精确命中，例如 `ISSUE-FORK-CONTINUATION-001`、`S5-D6`；用英文符号与中文别名交叉检索。

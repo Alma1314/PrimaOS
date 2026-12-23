@@ -1,6 +1,6 @@
 //! D14 bounded, single-threaded feasibility experiment using existing COSIR
 //! authority operations. This is not two real LibOS binaries or a QEMU witness.
-use cosir::{authority::*, state::*};
+use prima_cosir::{authority::*, state::*};
 
 fn mint(s: &mut State, owner: TaskId, object: CapObject, rights: u32) -> CapId {
     let id = s.next_cap.max(1) as CapId;

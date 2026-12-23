@@ -98,4 +98,4 @@ S5-D6 仅取得工作目标/受限子集进展，完整范围冻结和组织级�
 修改完成后运行 workspace tests、musl host、lint、全量 BIOS、compat、tcb 和文档四项检查。
 R1/R2、A2 与 W6 纳入全量双轮，保留原 30 秒门限和逐字节/IPC/容量断言；不自动重试。
 失败原样登记，重跑属于修复后新版本验证，不合并不同版本冒充全量单次通过。
-实际证据见[报告](../reports/2026-10-25-stage5-gap-closure-report.md)。
+实际证据见[报告](../../../archive/reports/2026-10-25-stage5-gap-closure-report.md)。

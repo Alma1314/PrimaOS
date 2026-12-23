@@ -53,7 +53,7 @@ updated: 2026-12-04
 
 | 命令 | 结果 | 范围 |
 |---|---|---|
-| `cargo test -p kernel group` | PASS：5 个组测试（+2 既有过滤） | host |
+| `cargo test -p prima-x86_64-kernel group` | PASS：5 个组测试（+2 既有过滤） | host |
 | `cargo test --workspace` | PASS：1348 passed / 0 failed / 1 ignored | host |
 | `cargo xtask lint` | PASS：fmt、clippy `-D warnings`、裸机构建、零 `unsafe`（57 文件）、S6-X3 | host + 构建 |
 

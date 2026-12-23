@@ -24,7 +24,7 @@ pub fn note_aps(aps: u32) {
 pub fn release_aps() {
     #[cfg(feature = "smp-diagnostics")]
     crate::progress::inject(1);
-    prima_ostd::entry::enable_gs_swap();
+    prima_x86_64_ostd::entry::enable_gs_swap();
     GO.store(true, Ordering::SeqCst);
     #[cfg(feature = "smp-diagnostics")]
     crate::progress::mark(0, crate::progress::RELEASED);

@@ -1,7 +1,7 @@
 //! Bounded user upcall state. Slots coalesce; this is not a realtime queue.
 //! Dispositions belong to a Process, masks/pending/return stacks to each Task.
 use crate::sched::MAX_TASKS;
-use prima_ostd::{entry::SretFrame, sync::StaticCell};
+use prima_x86_64_ostd::{entry::SretFrame, sync::StaticCell};
 
 pub const MAX_SIGNALS: usize = 64;
 pub const MAX_NESTING: usize = 8;

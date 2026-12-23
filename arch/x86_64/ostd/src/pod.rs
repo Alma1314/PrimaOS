@@ -22,22 +22,22 @@
 /// an incorrect unsafe implementation:
 ///
 /// ```compile_fail
-/// prima_ostd::mm::bytes_of(&true);
+/// prima_x86_64_ostd::mm::bytes_of(&true);
 /// ```
 /// ```compile_fail
 /// #[repr(C)]
 /// #[derive(Clone, Copy)]
 /// struct Padded { tag: u8, value: u64 }
-/// prima_ostd::mm::bytes_of(&Padded { tag: 0, value: 0 });
+/// prima_x86_64_ostd::mm::bytes_of(&Padded { tag: 0, value: 0 });
 /// ```
 /// ```compile_fail
-/// prima_ostd::mm::bytes_of(&&42u64);
+/// prima_x86_64_ostd::mm::bytes_of(&&42u64);
 /// ```
 /// ```compile_fail
 /// let bytes;
 /// {
 ///     let value = 42u64;
-///     bytes = prima_ostd::mm::bytes_of(&value);
+///     bytes = prima_x86_64_ostd::mm::bytes_of(&value);
 /// }
 /// assert_eq!(bytes.len(), 8);
 /// ```

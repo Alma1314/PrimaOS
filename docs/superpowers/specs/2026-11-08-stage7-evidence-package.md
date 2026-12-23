@@ -13,7 +13,7 @@ updated: 2026-11-08
 
 承接[执行计划S7-0.3](../plans/2026-11-06-stage7-execution.md)、
 [CI身份契约](2026-11-06-stage7-ci-evidence.md)、
-[L1及本机超时链](../reports/2026-11-08-stage7-libos-benchmark.md)和
+[L1及本机超时链](../../../archive/reports/2026-11-08-stage7-libos-benchmark.md)和
 [仓库许可登记](../../architecture/licensing.md)。已复核CI的source_identity、逐步归档与失败状态、
 Git归档/文件模式、许可文本和八crate声明；本片只增加宿主打包/复核工具。
 不改OS、ABI、构建镜像或QEMU协议，不新增性能门槛，不勾选任何阶段退出项。
@@ -37,7 +37,7 @@ Git归档/文件模式、许可文本和八crate声明；本片只增加宿主�
 4. 所有引用路径必须规范相对路径，无绝对路径、回退、反斜杠和符号链接组件；归档不解包到磁盘。
    Git快照仅接受普通文件、目录和不逃出快照的相对符号链接；拒绝其它类型及重复路径。
    单文件64MiB、总载荷256MiB、10000成员上限；超限明确失败，不静默截断。
-5. 附根LICENSE、prima-ostd/LICENSE-MPL及musl COPYRIGHT，校验现有登记哈希；
+5. 附根LICENSE、prima-x86_64-ostd/LICENSE-MPL及musl COPYRIGHT，校验现有登记哈希；
    从快照Cargo.toml逐项记录license原值，另列三个MPL文件的SPDX/哈希。
    crate字段、逐文件声明与现有许可政策分别保留，不由脚本裁决法律归属或宣称二进制合规。
 6. 包内manifest记录源码身份、工具源码哈希、九组摘要、逐成员长度/哈希、许可事实和仍待二进制材料。

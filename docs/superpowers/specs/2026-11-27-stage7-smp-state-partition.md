@@ -17,7 +17,7 @@ updated: 2026-12-03
 全局状态上直接加锁）继续有效。
 
 本文是工作设计，不是 7-B 的冻结契约，也不勾选任何退出条件。它不改变
-[阶段跟踪](../../../Prima%20OS%20实现阶段.md)的阶段状态、profile、QEMU 参数或既有
+[阶段跟踪](../../authority/implementation-stages.md)的阶段状态、profile、QEMU 参数或既有
 证据；AP 启动、IPI、TLB shootdown 与 2/4 vCPU 验收仍待后续切片。
 
 ## 2. 事实基线（2026-11-27，`0386ca3` 之后的工作树）
@@ -32,10 +32,10 @@ updated: 2026-12-03
 | 时钟/预抢占状态为全局：tick 计数、校准、per-task 抢占计数 | `kernel/src/preempt.rs` | `TIME_COUNTER`/`TICKS` 应每 CPU；per-task 计数属任务级 |
 | IRQ 待决位为全局 `AtomicU16` | `kernel/src/irq.rs` | 中断属于 CPU 本地；P5-3 分区 |
 | COW 故障上下文与用户故障记录为全局单槽 | `kernel/src/cow.rs` | 陷入上下文必须每 CPU；P5-3 分区 |
-| 入口汇编使用单个 `SYSCALL_STACK`、`USER_RSP`、`CONTEXT_BASE`、`RESUME_FRAME_PTR`，#PF 记录也为单槽 | `prima-ostd/src/entry.rs` | Rust 分派前即可发生覆盖；必须在 AP 执行用户任务前完成入口状态分区 |
+| 入口汇编使用单个 `SYSCALL_STACK`、`USER_RSP`、`CONTEXT_BASE`、`RESUME_FRAME_PTR`，#PF 记录也为单槽 | `prima-x86_64-ostd/src/entry.rs` | Rust 分派前即可发生覆盖；必须在 AP 执行用户任务前完成入口状态分区 |
 | 页帧注册表、Gate arena、审计 arena/cursor 为全局共享 | `frames.rs`、`gate.rs`、`bootstrap.rs` | 保持共享，按锁顺序访问 |
-| `StaticCell` 是 IRQ-safe CAS 自旋锁 | `prima-ostd/src/sync/lock.rs` | 已能提供互斥；问题在粒度、锁顺序与阻塞，不是缺少原子性 |
-| 内核零 `unsafe` | `kernel/src/lib.rs` | AP 实模式跳板、LAPIC、GS 访问只能进 `prima-ostd` |
+| `StaticCell` 是 IRQ-safe CAS 自旋锁 | `prima-x86_64-ostd/src/sync/lock.rs` | 已能提供互斥；问题在粒度、锁顺序与阻塞，不是缺少原子性 |
+| 内核零 `unsafe` | `kernel/src/lib.rs` | AP 实模式跳板、LAPIC、GS 访问只能进 `prima-x86_64-ostd` |
 | bootloader 提供 RSDP | `bootloader_api` `BootInfo.rsdp_addr` | AP 枚举可走 ACPI MADT，不需另找 BIOS 表 |
 | QEMU 固定 `-smp 1` | `xtask/src/qemu.rs` | 2/4 vCPU 属新启动配置，需独立测试命令与见证，不改默认事件 |
 
@@ -79,7 +79,7 @@ updated: 2026-12-03
 - host 测试钉住“两个 CPU 槽互不影响”和越界拒绝。
 
 这一步不引入任何锁、不改变 QEMU 参数、不改变启动事件。`cpu::local` 是内核调度侧的
-CPU 身份入口；汇编直接访问的状态仍归 `prima-ostd`，后续须通过同一 CPU 索引映照分区，
+CPU 身份入口；汇编直接访问的状态仍归 `prima-x86_64-ostd`，后续须通过同一 CPU 索引映照分区，
 并为嵌套陷入保留独立现场。**GS-3（探针范围）已把该入口扩展为每 CPU GS 区**：
 `CpuLocal` 在偏移 0/4 保存索引与 APIC ID，`gs3-probe` 镜像安装 `IA32_GS_BASE` 后
 `current_index()` 读 `%gs:0`，`-smp 2/4` 下每 CPU 自识别通过；普通镜像仍返回 BSP，
@@ -94,7 +94,7 @@ AP parked、任务切换仍只写 BSP 的 `TSS.rsp0`，不证明运行期分区�
   `0xFEE0_0000` 经专用内核窗口（AP 根须包含同一窗口项，见 §5.3）；低于 1 MiB 的
   实模式跳板承载 INIT-SIPI-SIPI；AP 进长模式后
   装载共享 IDT、本 CPU GDT/TSS 与内核栈，以原子在线位握手。全部 `unsafe` 收敛在
-  `prima-ostd`，`kernel/src` 保持零 unsafe。
+  `prima-x86_64-ostd`，`kernel/src` 保持零 unsafe。
 - **调度边界**（P5-3）：AP 上线初期只进 idle，不取任务；任务分区/迁移与可运行队列在
   独立切片引入，避免“AP 一上线就并发改任务表”的不可审查状态。
 - **TLB 与 IPI**（P5-4）：本地 `invlpg` 保持；共享内核映射或跨任务撤销导致的失效，需要
@@ -219,42 +219,42 @@ P5-4 须冻结 active-CPU 集合、generation/ticket、确认与超时失败策�
 2026-11-27 执行顺序（作者）：先落盘 P5-3 的每 CPU GDT/TSS/IDT；随后 GS-1（仅
 `syscall` 路径的 `swapgs`）；再 GS-2（异常/IRQ）。Windows 运行期 TEB/TLS 不早于
 GS-4；P5-3 不等待 GS。其中 **P5-3a、GS-1 与 GS-2 已落盘**（GS-1 见
-[报告](../reports/2026-11-27-p5-gs1-syscall-swapgs.md)，GS-2 见
-[报告](../reports/2026-11-27-p5-gs2-trap-swapgs-nmi.md)：异常/中断/IRQ 入口出口 `swapgs`
+[报告](../../../archive/reports/2026-11-27-p5-gs1-syscall-swapgs.md)，GS-2 见
+[报告](../../../archive/reports/2026-11-27-p5-gs2-trap-swapgs-nmi.md)：异常/中断/IRQ 入口出口 `swapgs`
 与 NMI/IST，受控探针双轮通过、普通镜像不启用；IRQ0 的 GS 注入与 AP NMI 未单独覆盖），
 GS-3（每 CPU GS 区与热路径 CPU 索引）**探针已落盘**（见
-[报告](../reports/2026-11-27-p5-gs3-percpu-gs-area.md)：`-smp 2/4` 下每 CPU 经 `%gs`
+[报告](../../../archive/reports/2026-11-27-p5-gs3-percpu-gs-area.md)：`-smp 2/4` 下每 CPU 经 `%gs`
 自识别、GS 基址互异、APIC ID 与 MADT/CPUID 一致；普通镜像仍返回 BSP、AP 仍 parked，
 不构成运行期启用）。P5-3b 首片 **P5-3b-1 已落盘**（见
-[报告](../reports/2026-11-27-p5-3b1-entry-percpu.md)：CPL0 `int 0x80` 的保存块基址与
+[报告](../../../archive/reports/2026-11-27-p5-3b1-entry-percpu.md)：CPL0 `int 0x80` 的保存块基址与
 #PF 的 CR2/error/现场帧改为每 CPU 槽）。**P5-3b-2 已落盘**（见
-[报告](../reports/2026-11-28-p5-3b2-user-fastpath-percpu.md)：CPL3 `int 0x80`/#PF 与
+[报告](../../../archive/reports/2026-11-28-p5-3b2-user-fastpath-percpu.md)：CPL3 `int 0x80`/#PF 与
 `USER_FRAME`、`syscall` 快路径（每 CPU 栈/`USER_RSP`/保存块基址）与 `resume` 跳板改为
 每 CPU 槽；每 CPU 构造最小用户根从 CPL3 自检，`-smp 2/4` 下每 CPU 六项计数等于 vCPU
 数；AP 共享跳板根覆盖叶，可运行队列/创建时放置/唯一运行者与阻塞恢复/嵌套故障反例
 未做，AP 用户态调度仍受 §5.1 准入阻断）。**P5-3b-3 已落盘**（见
-[报告](../reports/2026-11-28-p5-3b3-queue-placement.md)：每 CPU 可运行队列、owner 与
+[报告](../../../archive/reports/2026-11-28-p5-3b3-queue-placement.md)：每 CPU 可运行队列、owner 与
 单运行者守卫，AP 进入真实调度循环运行真实 Task；双核同时驻留屏障、跨核 `SEND`/`RECV`
 阻塞唤醒、真实 `SYS_FORK`（子随父 CPU）与用户 #PF 内嵌套 CPL0 #PF 在 `test-sched`
 `-smp 2/4` 两轮通过；顺带修复 `ICR_INIT` 广播简写会重置已上线 AP 的缺陷。仍只让
 CPU0/CPU1 承载负载、本命令用 MTTCG，held-launch 放置、`SYS_EXEC_REPLACE` 并发、完整
 丢唤醒矩阵与 IPI 未做）。**P5-3b-4 已落盘**（见
-[报告](../reports/2026-11-28-p5-3b4-launch-exec-lost-wakeup.md)：`SYS_TASK_START` 的
+[报告](../../../archive/reports/2026-11-28-p5-3b4-launch-exec-lost-wakeup.md)：`SYS_TASK_START` 的
 held-launch、prepared fork 与线程创建接入创建时放置；双核同时 `SYS_EXEC_REPLACE` 换根
 后完成 4 轮跨核阻塞/唤醒矩阵；顺带修复 `SYS_SEND` 直投判定使用锁外快照导致的真实丢
 唤醒。Gate 内部创建路径、服务管理器 held-launch 流程、程序级并行 fork/exec、IPI/TLB
 未做）。**P5-3b-5 已落盘**（见
-[报告](../reports/2026-11-28-p5-3b5-gate-placement-reverse-wakeup.md)：`SYS_GATE_SPAWN_THREAD`/
+[报告](../../../archive/reports/2026-11-28-p5-3b5-gate-placement-reverse-wakeup.md)：`SYS_GATE_SPAWN_THREAD`/
 `SYS_GATE_FORK` 创建的子任务按客户 owner CPU 发布（host 单测规则，探针未构造 Gate
 端到端流程）；exec 后新映像增加 CPU1→CPU0 反向 4 轮跨核阻塞/唤醒，`reverse_ok=2`。
 服务管理器 held-launch、程序级 fork/exec 矩阵、Gate 端到端双核行为、IPI/TLB 未做）。
 **P5-3b-6 已落盘**（见
-[报告](../reports/2026-11-28-p5-3b6-program-fork-exec-post-wakeup.md)：pre-exec fork 子进程
+[报告](../../../archive/reports/2026-11-28-p5-3b6-program-fork-exec-post-wakeup.md)：pre-exec fork 子进程
 并发 exec 第二映像（独立根槽），父进程 exec 后核对换根、停放与 owner；随后做 fork/exec
 后双向一轮唤醒。exec 后的二次 fork 触发取指缺页，未采用并登记；Gate 端到端、服务管理器
 流程与 IPI/TLB 在该切片仍未做）。GS-4 待做。
 **P5-4-1 已取得传输探针证据**（见
-[报告](../reports/2026-11-28-p5-4-1-directed-ipi.md)）：AP 根纳入 LAPIC 窗口，
+[报告](../../../archive/reports/2026-11-28-p5-4-1-directed-ipi.md)）：AP 根纳入 LAPIC 窗口，
 独立 CPL0 镜像验证每个 AP 定向往返与丢确认超时；不接调度、TLB 失效或帧回收。
 **P5-4-2 已落盘单页 shootdown 协议探针**（见
 [报告](../reports/2026-12-01-p5-4-2-tlb-shootdown.md)）：单调 ticket 广播、目标先观测旧
@@ -267,10 +267,10 @@ held-launch、prepared fork 与线程创建接入创建时放置；双核同时 
 | 包 | 范围 | 验收观察 | 状态 |
 |---|---|---|---|
 | P5-0 | 本文 + CPU 本地入口 + 调度当前任务分区 | host 测试与既有 BIOS 启动逐字节回归；不声称 SMP | **本片** |
-| P5-1 | MADT/RSDP 解析、LAPIC MMIO、CPU 索引表（宿主模型 + 只读探测） | 宿主夹具用例；BSP 上读出自身 APIC ID；不改默认启动 | **完成**：解析 + `-smp 2/4` 只读探测（AP 未启动，[报告](../reports/2026-11-27-p5-1-acpi-madt-host.md)）；运行期索引与 AP 属 P5-2 |
-| P5-2 | AP 实模式跳板、每 CPU GDT/TSS/栈、在线握手、AP idle | 专用 QEMU `-smp 2/4` 见证 `online=2/4`；既有事件不改 | **原型完成**：跳板 + INIT-SIPI-SIPI + 在线位，`-smp 2/4` 通过（AP parked，[报告](../reports/2026-11-27-p5-2-ap-bringup.md)）；每 CPU GDT/TSS/IDT 与调度属 P5-3 |
-| P5-3 | 调度分区、可运行队列、锁域拆分、唤醒与阻塞反例 | 受 §5.1 准入限制；并行 fork/exec 无丢唤醒、入口现场无串扰；任务状态与根一致 | 进行中：**P5-3a 完成**（每 CPU GDT/TSS/共享 IDT，AP 仍 IF=0，[报告](../reports/2026-11-27-p5-3a-percpu-gdt-tss.md)）；**P5-3b-1/2 完成**（CPL0 与 CPL3 `int 0x80`/#PF、`USER_FRAME`、`syscall` 快路径与 `resume` 每 CPU 槽，[P5-3b-1 报告](../reports/2026-11-27-p5-3b1-entry-percpu.md)、[P5-3b-2 报告](../reports/2026-11-28-p5-3b2-user-fastpath-percpu.md)）；**P5-3b-3 完成探针范围**（每 CPU 队列/owner/单运行者、AP 真实调度、双核屏障/跨核唤醒/真实 fork/嵌套 #PF，[报告](../reports/2026-11-28-p5-3b3-queue-placement.md)）；**P5-3b-4 完成探针范围**（held-launch/prepared fork/线程创建放置、双核 exec 换根、4 轮跨核丢唤醒矩阵，并修复 `SYS_SEND` 直投判定丢唤醒，[报告](../reports/2026-11-28-p5-3b4-launch-exec-lost-wakeup.md)；Gate 内部创建路径与服务管理器流程未接）；**P5-3b-5 完成放置规则与反向矩阵**（Gate spawn/fork 子任务按客户 owner CPU 发布，host 单测；exec 后 CPU1→CPU0 反向 4 轮跨核阻塞/唤醒，[报告](../reports/2026-11-28-p5-3b5-gate-placement-reverse-wakeup.md)；Gate 端到端、服务管理器流程与程序级 fork/exec 矩阵未做）；**P5-3b-6 完成程序级 fork/exec 探针**（pre-exec fork 子进程并发 exec 第二映像、父进程 exec 后核对，随后双向唤醒；exec 后二次 fork 缺页未采用，[报告](../reports/2026-11-28-p5-3b6-program-fork-exec-post-wakeup.md)；Gate 端到端与服务管理器流程未做）；P5-3c 先冻结统一期限时间域再接 AP 预抢占 |
-| P5-4 | IPI 与 TLB shootdown，跨 CPU 撤销失效 | 旧映射失效、确认前帧不复用、超时不静默成功 | 进行中：P5-4-1 定向 IPI 传输探针（[报告](../reports/2026-11-28-p5-4-1-directed-ipi.md)）；P5-4-2 单页 ticket/确认/超时探针（[报告](../reports/2026-12-01-p5-4-2-tlb-shootdown.md)）；迁移到运行期映射与回收路径前必须继续交付 |
+| P5-1 | MADT/RSDP 解析、LAPIC MMIO、CPU 索引表（宿主模型 + 只读探测） | 宿主夹具用例；BSP 上读出自身 APIC ID；不改默认启动 | **完成**：解析 + `-smp 2/4` 只读探测（AP 未启动，[报告](../../../archive/reports/2026-11-27-p5-1-acpi-madt-host.md)）；运行期索引与 AP 属 P5-2 |
+| P5-2 | AP 实模式跳板、每 CPU GDT/TSS/栈、在线握手、AP idle | 专用 QEMU `-smp 2/4` 见证 `online=2/4`；既有事件不改 | **原型完成**：跳板 + INIT-SIPI-SIPI + 在线位，`-smp 2/4` 通过（AP parked，[报告](../../../archive/reports/2026-11-27-p5-2-ap-bringup.md)）；每 CPU GDT/TSS/IDT 与调度属 P5-3 |
+| P5-3 | 调度分区、可运行队列、锁域拆分、唤醒与阻塞反例 | 受 §5.1 准入限制；并行 fork/exec 无丢唤醒、入口现场无串扰；任务状态与根一致 | 进行中：**P5-3a 完成**（每 CPU GDT/TSS/共享 IDT，AP 仍 IF=0，[报告](../../../archive/reports/2026-11-27-p5-3a-percpu-gdt-tss.md)）；**P5-3b-1/2 完成**（CPL0 与 CPL3 `int 0x80`/#PF、`USER_FRAME`、`syscall` 快路径与 `resume` 每 CPU 槽，[P5-3b-1 报告](../../../archive/reports/2026-11-27-p5-3b1-entry-percpu.md)、[P5-3b-2 报告](../../../archive/reports/2026-11-28-p5-3b2-user-fastpath-percpu.md)）；**P5-3b-3 完成探针范围**（每 CPU 队列/owner/单运行者、AP 真实调度、双核屏障/跨核唤醒/真实 fork/嵌套 #PF，[报告](../../../archive/reports/2026-11-28-p5-3b3-queue-placement.md)）；**P5-3b-4 完成探针范围**（held-launch/prepared fork/线程创建放置、双核 exec 换根、4 轮跨核丢唤醒矩阵，并修复 `SYS_SEND` 直投判定丢唤醒，[报告](../../../archive/reports/2026-11-28-p5-3b4-launch-exec-lost-wakeup.md)；Gate 内部创建路径与服务管理器流程未接）；**P5-3b-5 完成放置规则与反向矩阵**（Gate spawn/fork 子任务按客户 owner CPU 发布，host 单测；exec 后 CPU1→CPU0 反向 4 轮跨核阻塞/唤醒，[报告](../../../archive/reports/2026-11-28-p5-3b5-gate-placement-reverse-wakeup.md)；Gate 端到端、服务管理器流程与程序级 fork/exec 矩阵未做）；**P5-3b-6 完成程序级 fork/exec 探针**（pre-exec fork 子进程并发 exec 第二映像、父进程 exec 后核对，随后双向唤醒；exec 后二次 fork 缺页未采用，[报告](../../../archive/reports/2026-11-28-p5-3b6-program-fork-exec-post-wakeup.md)；Gate 端到端与服务管理器流程未做）；P5-3c 先冻结统一期限时间域再接 AP 预抢占 |
+| P5-4 | IPI 与 TLB shootdown，跨 CPU 撤销失效 | 旧映射失效、确认前帧不复用、超时不静默成功 | 进行中：P5-4-1 定向 IPI 传输探针（[报告](../../../archive/reports/2026-11-28-p5-4-1-directed-ipi.md)）；P5-4-2 单页 ticket/确认/超时探针（[报告](../reports/2026-12-01-p5-4-2-tlb-shootdown.md)）；迁移到运行期映射与回收路径前必须继续交付 |
 | P5-5 | 2/4 vCPU 并发 I/O 与扩展曲线 | 1/2/4 vCPU 曲线与门槛登记 | 待做 |
 
 7-B 退出仍要求全部四项：2/4 vCPU 启动、并行 fork/exec 无丢唤醒、TLB shootdown 正确、
@@ -291,8 +291,8 @@ held-launch、prepared fork 与线程创建接入创建时放置；双核同时 
 - 上位：[阶段 7 执行计划](../plans/2026-11-06-stage7-execution.md) S7-B.1；
   [LibOS 数据通路计划](../plans/2026-11-10-libos-data-path.md) P5；
   [D15](../specs/2026-10-28-stage6-7-release-decisions.md#d15smp-之前的状态分区)。
-- 本片证据：[P5-0 报告](../reports/2026-11-27-p5-0-state-partition.md)。
+- 本片证据：[P5-0 报告](../../../archive/reports/2026-11-27-p5-0-state-partition.md)。
 - P6（撤销/恢复与总验收）依赖 P5 的机器证据；其契约设计可在 P5 并行准备，但不得把
   host 模型当作 7-D/7-G 验收。
-- 2026-11-27 [架构修订与异构 ISA 复核](../reports/2026-11-27-architecture-isa-re-review.md)
+- 2026-11-27 [架构修订与异构 ISA 复核](../../../archive/reports/2026-11-27-architecture-isa-re-review.md)
   补齐入口状态、准入、初次放置与统一期限要求；本次只修订设计，未实现上述机制。

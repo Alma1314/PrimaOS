@@ -9,7 +9,7 @@
 
 use crate::bootstrap;
 use crate::exc::SretFrame;
-use prima_ostd::sync::StaticCell;
+use prima_x86_64_ostd::sync::StaticCell;
 
 /// 调度器与 Task 表共用同一上限，避免新增 Task 只有模型槽、没有上下文槽。
 pub const MAX_TASKS: usize = bootstrap::MAX_TASKS;
@@ -24,7 +24,7 @@ mod queues {
     use super::MAX_TASKS;
     use crate::cpu::local::MAX_CPUS;
     use core::sync::atomic::{AtomicU32, Ordering};
-    use prima_ostd::sync::StaticCell;
+    use prima_x86_64_ostd::sync::StaticCell;
 
     /// 未指定所有者。
     pub const NO_CPU: u8 = 0xff;
@@ -325,7 +325,7 @@ mod queues {
 mod deferred {
     use super::MAX_TASKS;
     use crate::cpu::local::MAX_CPUS;
-    use prima_ostd::sync::StaticCell;
+    use prima_x86_64_ostd::sync::StaticCell;
 
     const EMPTY: u32 = u32::MAX;
 
@@ -599,7 +599,7 @@ pub fn write_user_word(task: u32, ptr: u64, bytes: [u8; 4]) -> Result<(), crate:
         || None,
         |_| unreachable!("preflight leaves no COW allocation"),
         |page| {
-            prima_ostd::arch::invlpg(page);
+            prima_x86_64_ostd::arch::invlpg(page);
             // STAB-1c：目标 root 可能正由共享它的兄弟线程在其它 CPU 上使用。
             crate::tlb::shootdown_range(root, page, 1);
         },
@@ -785,7 +785,7 @@ pub fn gs_base(task_id: u32) -> Option<u64> {
 /// GS-3 之前内核不读 `%gs`，0 即可。开关关闭时整个函数是 no-op（普通镜像不触碰 GS MSR）。
 #[cfg(not(feature = "percpu-sched"))]
 fn activate_gs(task_id: u32) {
-    if !prima_ostd::entry::gs_swap_enabled() {
+    if !prima_x86_64_ostd::entry::gs_swap_enabled() {
         return;
     }
     let base = GS_BASES.with(|bases| bases.get(task_id as usize).copied().unwrap_or(0));
@@ -797,7 +797,7 @@ fn activate_gs(task_id: u32) {
 fn save_fpu(task_id: u32) {
     FPU_AREAS.with_mut(|areas| {
         if let Some(area) = areas.get_mut(task_id as usize) {
-            prima_ostd::arch::fxsave(area.0.as_mut_ptr());
+            prima_x86_64_ostd::arch::fxsave(area.0.as_mut_ptr());
         }
     });
 }
@@ -837,7 +837,7 @@ pub fn inherit_current_fpu(child: u32) {
 fn restore_fpu(task_id: u32) {
     FPU_AREAS.with_mut(|areas| {
         if let Some(area) = areas.get_mut(task_id as usize) {
-            prima_ostd::arch::fxrstor(area.0.as_ptr());
+            prima_x86_64_ostd::arch::fxrstor(area.0.as_ptr());
         }
     });
 }
@@ -848,7 +848,7 @@ fn restore_fpu(task_id: u32) {
 /// 无 TLS 的任务写入 0，保证任务之间不继承对方的基址。
 fn activate_fs(task_id: u32) {
     let base = FS_BASES.with(|bases| bases.get(task_id as usize).copied().unwrap_or(0));
-    prima_ostd::arch::load_fs_selector(crate::gdt::USER_DS);
+    prima_x86_64_ostd::arch::load_fs_selector(crate::gdt::USER_DS);
     crate::msr::wrmsr(crate::msr::IA32_FS_BASE, base);
 }
 
@@ -1158,7 +1158,7 @@ fn idle_until_ready() -> ! {
             set_current(next);
             resume(next);
         }
-        prima_ostd::arch::wait_for_interrupt();
+        prima_x86_64_ostd::arch::wait_for_interrupt();
     }
 }
 
@@ -1253,9 +1253,9 @@ pub fn idle_for(cpu: usize) -> ! {
         // IPI 才能在内核空闲态送达并唤醒等待者；窗口内不持任何锁、不切任务。
         #[cfg(not(feature = "sched-percpu-probe"))]
         {
-            prima_ostd::arch::sti();
+            prima_x86_64_ostd::arch::sti();
             core::hint::spin_loop();
-            prima_ostd::arch::cli();
+            prima_x86_64_ostd::arch::cli();
         }
         #[cfg(feature = "sched-percpu-probe")]
         core::hint::spin_loop();
@@ -1460,7 +1460,7 @@ pub fn resume(task_id: u32) -> ! {
     let user_gs = gs_base(task_id).unwrap_or(0);
     #[cfg(feature = "smp-diagnostics")]
     crate::progress::mark(cpu, crate::progress::RESUMED);
-    prima_ostd::entry::resume_percpu_user(cpu, &frame, user_gs)
+    prima_x86_64_ostd::entry::resume_percpu_user(cpu, &frame, user_gs)
 }
 
 #[cfg(test)]

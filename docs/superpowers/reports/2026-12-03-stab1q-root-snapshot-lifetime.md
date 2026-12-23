@@ -64,8 +64,8 @@ Cargo 命令均以 `CARGO_NET_OFFLINE=true` 运行；完整输出保留在 `/tmp
 
 | 命令/输入 | 本次结果 | 范围 |
 |---|---|---|
-| 修复前 `cargo test -p kernel --lib tlb::tests::` | FAIL，5 passed / 2 failed；见下节 | host 反例 |
-| 修复后 `cargo test -p kernel --lib tlb::tests::` | 首轮 PASS：6；后续增加槽独占/忙根恢复用例 | host |
+| 修复前 `cargo test -p prima-x86_64-kernel --lib tlb::tests::` | FAIL，5 passed / 2 failed；见下节 | host 反例 |
+| 修复后 `cargo test -p prima-x86_64-kernel --lib tlb::tests::` | 首轮 PASS：6；后续增加槽独占/忙根恢复用例 | host |
 | `cargo test --workspace` | PASS：kernel 596 passed / 1 ignored，xtask 235；最终源码含 7 个 TLB 用例 | host |
 | `cargo xtask lint` | PASS：fmt、Clippy `-D warnings`、裸机、零 `unsafe`、S6-X3 | host + 裸机构建 |
 | `cargo run -q -p xtask --features shootdown-probe -- test-shootdown` | 最终 PASS：2/4 vCPU 各两轮（同 vCPU 两轮逐字节一致）；首批超时保留 | QEMU BIOS，MTTCG |
@@ -114,4 +114,4 @@ Cargo 命令均以 `CARGO_NET_OFFLINE=true` 运行；完整输出保留在 `/tmp
 系统调用 ABI、默认单核配置或阶段退出勾选。
 本报告补强 1b/1f/1o 的生命周期结论，保留各前序失败和验证范围；1p 仍验证
 请求发布前的首次读取，后激活 CPU 在本片后也可接收额外失效请求。
-当前结论以[阶段跟踪](../../../Prima%20OS%20实现阶段.md)为准。
+当前结论以[阶段跟踪](../../authority/implementation-stages.md)为准。

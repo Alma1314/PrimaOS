@@ -14,8 +14,8 @@ updated: 2026-10-24
 增量修订 [SPEC-084](2026-09-25-stage4-runtime-api-design.md) 的 Hello 校验和
 [M13a](2026-10-22-stage5-m13a-vfs-links-design.md) 的分片暂存状态机。
 服务/VFS 分层沿用 [LibOS 基础契约](2026-10-23-vfs-libos-foundation-design.md)；
-[SPEC-130](../reports/2026-10-16-stage4-closure-report.md) 与
-[SPEC-149](../reports/2026-10-17-stage4-exit-review-spec149.md) 的退出证据范围不扩大。
+[SPEC-130](../../../archive/reports/2026-10-16-stage4-closure-report.md) 与
+[SPEC-149](../../../archive/reports/2026-10-17-stage4-exit-review-spec149.md) 的退出证据范围不扩大。
 这是本轮实现契约，不是稳定外部 ABI、组织级 profile 裁决或内核证明。
 
 ## 成功和失败契约

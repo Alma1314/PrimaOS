@@ -130,9 +130,9 @@ reason），由监督者写入；xtask 按 epoch 单调、成员 Dead、无重�
 
 | 命令 | 结果 | 范围 |
 |---|---|---|
-| `cargo test -p kernel` | PASS：635 passed / 0 failed / 1 ignored（含新增监督者组测试） | host（隔离） |
-| `cargo check -p kernel --features service-supervisor` | PASS（隔离副本临时加 feature；仓库未改 Cargo） | feature 构建 |
-| `cargo clippy -p kernel --features service-supervisor --all-targets -- -D warnings` | PASS | feature 静态 |
+| `cargo test -p prima-x86_64-kernel` | PASS：635 passed / 0 failed / 1 ignored（含新增监督者组测试） | host（隔离） |
+| `cargo check -p prima-x86_64-kernel --features service-supervisor` | PASS（隔离副本临时加 feature；仓库未改 Cargo） | feature 构建 |
+| `cargo clippy -p prima-x86_64-kernel --features service-supervisor --all-targets -- -D warnings` | PASS | feature 静态 |
 | `cargo test -p prima-user` | PASS：40 passed（26 基线 + 8 第一波 + 6 执行器） | host（隔离） |
 | `cargo clippy -p prima-user --features service-group --all-targets -- -D warnings` | PASS | feature 静态 |
 | `cargo fmt --all -- --check` | PASS | 格式（隔离） |

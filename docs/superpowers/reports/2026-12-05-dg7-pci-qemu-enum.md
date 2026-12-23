@@ -15,7 +15,7 @@ updated: 2026-12-05
 枚举 bus 0，识别 i440fx 平台设备与 `virtio-rng-pci` 的 `1af4:1005`，并用窄能力
 （仅地址端口）验证数据端口的 4 字节访问被内核拒绝。
 
-本片新增**4 字节端口访问**（内核 + `prima-ostd` + `prima-runtime`），因为实测
+本片新增**4 字节端口访问**（内核 + `prima-x86_64-ostd` + `prima-runtime`），因为实测
 QEMU pc-i440fx 不保证配置地址寄存器的子双字写。默认镜像与既有字节路径不变；
 仍无 MMIO/IRQ/DMA、无桥后总线、无 BAR 分配，不勾选 7-F。
 
@@ -23,7 +23,7 @@ QEMU pc-i440fx 不保证配置地址寄存器的子双字写。默认镜像与�
 
 | 路径 | 内容 |
 |---|---|
-| `prima-ostd/src/arch.rs` | `outl`/`inl`（CPL0 端口双字访问） |
+| `prima-x86_64-ostd/src/arch.rs` | `outl`/`inl`（CPL0 端口双字访问） |
 | `kernel/src/bootstrap.rs` | `dev_ioport_out/in` 增加 `width`（1 或 4）；授权改为校验**整个** `[port, port+width)`；新增 `DeviceError::InvalidWidth` |
 | `kernel/src/syscall.rs` | `SYS_DEV_IOPORT_OUT` 读 `args[3]`、`SYS_DEV_IOPORT_IN` 读 `args[2]` 为宽度（0 兼容旧调用方按 1）；`InvalidWidth → EINVAL` |
 | `prima-runtime/src/device.rs` | 字节方法显式传 1；新增 `dev_ioport_out32`/`dev_ioport_in32` |
@@ -87,7 +87,7 @@ PCI|done=1
 | 命令 | 结果 | 范围 |
 |---|---|---|
 | `cargo test -p prima-runtime device` | PASS：10 passed | host |
-| `cargo test -p kernel dev_ioport` | PASS：3 passed | host |
+| `cargo test -p prima-x86_64-kernel dev_ioport` | PASS：3 passed | host |
 | `cargo test --workspace` | PASS：1366 passed / 0 failed | host |
 | `cargo xtask lint` | PASS：fmt、Clippy `-D warnings`、裸机构建、57 文件零 `unsafe`、S6-X3 | 构建/静态 |
 | `cargo run -p xtask --features pci-probe -- test-pci` | PASS：两轮，PCI 行一致 | QEMU |

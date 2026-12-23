@@ -59,12 +59,12 @@ impl ProbeError {
 /// 读一张表的完整字节；长度取自表头且必须在 `[36, 1 MiB]`。
 fn table(phys: u64, phys_offset: u64) -> Result<&'static [u8], ProbeError> {
     let va = phys_to_virt(phys, phys_offset);
-    let header = prima_ostd::mm::bytes_at(va, acpi::TABLE_HEADER_LEN);
+    let header = prima_x86_64_ostd::mm::bytes_at(va, acpi::TABLE_HEADER_LEN);
     let length = u32::from_le_bytes(header[4..8].try_into().expect("4 bytes")) as usize;
     if !(acpi::TABLE_HEADER_LEN..=MAX_TABLE_LEN).contains(&length) {
         return Err(ProbeError::BadTableLength);
     }
-    Ok(prima_ostd::mm::bytes_at(va, length))
+    Ok(prima_x86_64_ostd::mm::bytes_at(va, length))
 }
 
 fn find_madt(root: &[u8], root_is_xsdt: bool, phys_offset: u64) -> Result<u64, ProbeError> {
@@ -80,7 +80,7 @@ fn find_madt(root: &[u8], root_is_xsdt: bool, phys_offset: u64) -> Result<u64, P
         let Some(phys) = acpi::table_phys(root, index) else {
             continue;
         };
-        let signature = prima_ostd::mm::bytes_at(phys_to_virt(phys, phys_offset), 4);
+        let signature = prima_x86_64_ostd::mm::bytes_at(phys_to_virt(phys, phys_offset), 4);
         if signature == b"APIC" {
             return Ok(phys);
         }
@@ -90,7 +90,7 @@ fn find_madt(root: &[u8], root_is_xsdt: bool, phys_offset: u64) -> Result<u64, P
 
 fn read_bsp_apic_id() -> u32 {
     // CPUID leaf 1 EBX[31:24] = 初始 APIC ID。
-    (prima_ostd::arch::cpuid(1, 0)[1] >> 24) & 0xff
+    (prima_x86_64_ostd::arch::cpuid(1, 0)[1] >> 24) & 0xff
 }
 
 fn read_lapic_id(topology: &CpuTopology, phys_offset: u64) -> u32 {
@@ -101,14 +101,14 @@ fn read_lapic_id(topology: &CpuTopology, phys_offset: u64) -> u32 {
             u64::from(topology.local_apic_phys()) + u64::from(LAPIC_ID_OFFSET),
             phys_offset,
         );
-        (prima_ostd::mm::read_u32(va) >> 24) & 0xff
+        (prima_x86_64_ostd::mm::read_u32(va) >> 24) & 0xff
     }
 }
 
 /// 执行一次只读探测。`rsdp_phys` 来自 `BootInfo.rsdp_addr`（物理地址）。
 pub fn run(rsdp_phys: u64, phys_offset: u64) -> Result<Report, ProbeError> {
     let rsdp_va = phys_to_virt(rsdp_phys, phys_offset);
-    let rsdp_bytes = prima_ostd::mm::bytes_at(rsdp_va, acpi::TABLE_HEADER_LEN);
+    let rsdp_bytes = prima_x86_64_ostd::mm::bytes_at(rsdp_va, acpi::TABLE_HEADER_LEN);
     let rsdp = acpi::parse_rsdp(rsdp_bytes).map_err(ProbeError::Rsdp)?;
     let revision = rsdp_bytes[15];
 

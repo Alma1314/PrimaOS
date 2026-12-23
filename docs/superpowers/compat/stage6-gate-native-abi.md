@@ -13,7 +13,7 @@ updated: 2026-11-03
 入口，参数契约为 [M1 协议 §1–5](../specs/2026-10-29-stage6-m1-protocol.md)。号码的唯一源码
 为 `prima-abi::syscall::NUMBERS`；既有 1–72（52 保留）逐号冻结测试保持。此处不发布稳定
 外部 ABI、不改变阶段 5 profile，也不提供 Linux syscall 语义或 Runtime 高层包装。
-入口初次接线与运行范围见[接线报告](../reports/2026-10-31-stage6-gate-dispatch.md)：G1两轮通过，
+入口初次接线与运行范围见[接线报告](../../../archive/reports/2026-10-31-stage6-gate-dispatch.md)：G1两轮通过，
 该轮普通BIOS全套有W7一轮30秒超时；本表登记入口，不作整套验收或阶段签署。
 
 | 原生号 | 入口 | 六个参数 | 成功结果 |
@@ -25,20 +25,20 @@ updated: 2026-11-03
 | 77 | `SYS_GATE_REPLY` | request_cap, value, 0, 0, 0, 0 | 0；只改客户端 rax |
 | 78 | `SYS_GATE_ABORT` | request_cap, value, 0, 0, 0, 0 | 0；与 reply 同提交，审计原因不同 |
 
-75/76已由[代理复制与G2/G3后继](../reports/2026-11-01-stage6-gate-copy-lifecycle.md)接入。后续增加入口、共享 root 或整帧答复
+75/76已由[代理复制与G2/G3后继](../../../archive/reports/2026-11-01-stage6-gate-copy-lifecycle.md)接入。后续增加入口、共享 root 或整帧答复
 必须同步更新本表、源码号表、协议与证据，不能修改既有号。
 
 控制调用的普通错误为 EINVAL（编码/保留参数/输出形状/复制长度超过4096）、ENOENT（失效）、EACCES（授权/身份）、
 EAGAIN（准入状态/未消费原生返回或恢复续体/共享 root）、ENOSPC（能力/等待/绑定容量）和 EFAULT（输出页权限/范围）。
 COW 帧不足为 ENOSPC；审计耗尽先封存诊断并全局 fail-stop，绝不向用户返回 ENOSPC。
-[失败尝试后继](../reports/2026-10-31-stage6-gate-control-rejections.md)在这四个入口补齐逐次拒绝事件：
+[失败尝试后继](../../../archive/reports/2026-10-31-stage6-gate-control-rejections.md)在这四个入口补齐逐次拒绝事件：
 尝试者 id/cookie、原始控制号/六参数和返回错误编码。非法句柄只作为原始参数，不断言其对象身份；
 入口先预检一条失败日志容量，耗尽先停止；成功事务仍预检全成本。
-[复制后继](../reports/2026-11-01-stage6-gate-copy-lifecycle.md)将同一拒绝审计接入75/76，范围不扩至其它原生调用；
+[复制后继](../../../archive/reports/2026-11-01-stage6-gate-copy-lifecycle.md)将同一拒绝审计接入75/76，范围不扩至其它原生调用；
 成功复制另记`GateCopied`（Gate/Request、双端cookie、地址、长度、方向）。
 这些是原生控制错误；客户端收到的 value/orphan_value 是不透明 u64，不按 errno 解释。
 
-[Ready 准入后继](../reports/2026-10-31-stage6-gate-admission.md)补齐旧 IPC、等待、异常／信号恢复、
+[Ready 准入后继](../../../archive/reports/2026-10-31-stage6-gate-admission.md)补齐旧 IPC、等待、异常／信号恢复、
 进程状态写回及原生重启检查；排队信号保留，旧 wait4 地址自身不构成未决返回。
 
 wait 输出要求 8 字节对齐、总长恰为 96；字段为
@@ -71,7 +71,7 @@ request=0不是可交付请求。两条审计空间不足先停止，不能用�
 
 79–82复用普通控制拒绝审计及全局fail-stop；成功另记停车/发布迁移、TaskImageLoaded和TaskTlsSet。
 80保留ENOEXEC与EFAULT的区别；82拒绝非用户规范基址。TaskInfo selector8返回当前结构性Namespace的既有句柄。
-本轮[统一验收](../reports/2026-11-02-stage6-process-and-differential.md)实际双轮执行D12白名单及M3/M4；
+本轮[统一验收](../../../archive/reports/2026-11-02-stage6-process-and-differential.md)实际双轮执行D12白名单及M3/M4；
 范围为只读原始ELF载体和固定服务者，不扩为任意VFS执行或稳定外部ABI。
 
 ## 独立上下文与共享线程（83–86，实验性）
@@ -90,8 +90,8 @@ TaskContext为Task权利bit33；普通Task管理根不自动获得。新根有�
 20字帧沿用SretFrame线序；672字节格式在160后追加512字节FXSAVE，不支持XSAVE/AVX。
 86还需实际GateAttach；新Task共享当前Process/root，继承请求者保存FPU，子绑定安装及可选id写出先于调度。
 只有显式共享模式允许同Process/同Gate的受管root共享者；所有copy/context/VM逐次重验完整共享域。
-成功访问/授予/创建与普通拒绝均审计；耗尽仍全局fail-stop。[构建记录](../reports/2026-11-01-stage6-context-signals-threads.md)
-的未运行范围由[统一验收](../reports/2026-11-02-stage6-process-and-differential.md)显式后继：host反例及P1/P2/pthread双轮运行通过，
+成功访问/授予/创建与普通拒绝均审计；耗尽仍全局fail-stop。[构建记录](../../../archive/reports/2026-11-01-stage6-context-signals-threads.md)
+的未运行范围由[统一验收](../../../archive/reports/2026-11-02-stage6-process-and-differential.md)显式后继：host反例及P1/P2/pthread双轮运行通过，
 只覆盖报告登记的拒绝与往返组合，不声称完整Linux信号或全部硬件故障组合。
 
 
@@ -108,5 +108,5 @@ TaskContext为Task权利bit33；普通Task管理根不自动获得。新根有�
 
 87不登记原生wait4亲缘或僵尸；Linux亲缘/退出/wait由用户态维护。
 88完整构建成功前保留旧映像，成功后不从旧PC返回。89的16字布局及无记录不写输出语义见契约；
-读取不消耗审计，不在内核识别Linux号/errno。[统一验收](../reports/2026-11-02-stage6-process-and-differential.md)
+读取不消耗审计，不在内核识别Linux号/errno。[统一验收](../../../archive/reports/2026-11-02-stage6-process-and-differential.md)
 记录host反例、M4 fork/exec/wait及11项原始审计双轮核对；不外推多代进程、任意VFS执行或全部上下文组合。

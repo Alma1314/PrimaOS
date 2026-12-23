@@ -42,14 +42,14 @@ impl Clock {
         }
         Some(Self {
             hz,
-            base: prima_ostd::arch::timestamp_counter(),
+            base: prima_x86_64_ostd::arch::timestamp_counter(),
             last: 0,
         })
     }
 
     /// 相对 `start` 的单调经过时间（ns）；回退/溢出返回上次值并计数。
     pub fn elapsed_ns(&mut self) -> u64 {
-        let now = prima_ostd::arch::timestamp_counter();
+        let now = prima_x86_64_ostd::arch::timestamp_counter();
         match ns_from_cycles(self.base, now, self.hz) {
             Some(ns) if ns > self.last => self.last = ns,
             Some(_) => {}

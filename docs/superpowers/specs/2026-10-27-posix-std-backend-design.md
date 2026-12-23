@@ -57,7 +57,7 @@ C对象、libc.a及链接脚本内容纳入Cargo指纹，路径不变不能复�
 `python3 scripts/test_posix_std.py`提供参数边界host回归。
 
 运行 workspace tests、lint、R1/R2/R3、完整BIOS、Clippy、compat、musl及文档四项检查。
-实跑结论与编译/运行失败保留在[后端报告](../reports/2026-10-27-posix-std-backend-report.md)。
+实跑结论与编译/运行失败保留在[后端报告](../../../archive/reports/2026-10-27-posix-std-backend-report.md)。
 更换nightly、libc版本、ABI选择、TLS、allocator或入口时重新审查并重跑。
 
 
@@ -75,7 +75,7 @@ read无data，保留位及count>2拒绝。错误或短传输保留此前字节�
 dup/fork共享游标不变；长度增长清零，不泄漏截断前数据；unlink后存活OFD仍可操作，最后close回收。
 WRITE_AT按POSIX忽略APPEND，与Linux在APPEND上的pwrite行为有明确差异，不能用host相同输出掩盖。
 现有节点级vfs::truncate保留旧权限及只缩小契约。fsync仍ENOSYS，不伪造持久化。
-V4及扩充R3纳入完整双轮，验收记录见[后继报告](../reports/2026-10-27-posix-std-file-io-report.md)。
+V4及扩充R3纳入完整双轮，验收记录见[后继报告](../../../archive/reports/2026-10-27-posix-std-file-io-report.md)。
 
 ## 后继：I1接收路径的验收修订
 

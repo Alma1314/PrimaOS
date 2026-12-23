@@ -14,7 +14,7 @@ updated: 2026-11-07
 承接[五类基准清单与G6](2026-10-31-stage7-scope-decisions.md#72-先基线后门槛)、
 [CI证据契约](2026-11-06-stage7-ci-evidence.md)和[阶段7执行计划](../plans/2026-11-06-stage7-execution.md)。
 本片复用现有G4，不修改OS机制、样本挂钩、双轮或QEMU时限，不新增性能门槛。
-实现前核对[阶段6测量边界](../reports/2026-11-01-stage6-measurement-and-boot-span.md#m1e-计量探针)
+实现前核对[阶段6测量边界](../../../archive/reports/2026-11-01-stage6-measurement-and-boot-span.md#m1e-计量探针)
 与kernel/src/gate_bench.rs、xtask/src/qemu.rs：G4是Gate内核路径测量，**不是完整用户态往返**。
 本片只冻结该已有测量的复现和归档方法，不能据此关闭G6或五项基准交付。
 
@@ -55,7 +55,7 @@ linux-probe一层子目录；首次九组通过的Gate/审计manifest因此没�
 该基线不包含客户端陷入前指令、硬件陷入入口、最终iret和用户态续执行；不能把它写成完整Gate往返，
 更不能把四段p99之和当作total p99。用户态Gate首个有界方法后继为
 [G5 user-wrapper](2026-11-07-stage7-gate-user-benchmark.md)，其单核基线与完整普通回归见
-[G5报告](../reports/2026-11-07-stage7-gate-user-benchmark.md)。其余四类基准仍待完成；
+[G5报告](../../../archive/reports/2026-11-07-stage7-gate-user-benchmark.md)。其余四类基准仍待完成；
 多核基线依赖7-B，数值门槛仍按作者选择在基线后确认。
 
 ## 验证与重审
@@ -66,4 +66,4 @@ host反例须验证旧日志排除、同名覆盖前的逐步副本、失败日�
 改变采样边界、负载、校准、平台或归档范围时修订本契约，不能跨方法沿用数值比较或退出结论。
 
 实际远端九组结果、归档发现/修复与本地基线见
-[九组CI及Gate基线报告](../reports/2026-11-07-stage7-ci-green-gate-baseline.md)。
+[九组CI及Gate基线报告](../../../archive/reports/2026-11-07-stage7-ci-green-gate-baseline.md)。

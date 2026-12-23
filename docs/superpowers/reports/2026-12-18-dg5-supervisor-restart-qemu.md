@@ -56,7 +56,7 @@ Effect/Result 中途崩溃/断电未覆盖。DG-5 不关闭、7-G 不勾选。
 | `cargo run -p xtask --features service-supervisor -- test-supervisor` | PASS：`PASS DG5SUPERVISOR cases=13 runs=2 manager=8 supervisor=5` |
 | `cargo run -p xtask --features service-supervisor -- test-supervisor-death` | PASS：`PASS DG5SUPERVISORDEATH cases=13 runs=2 manager=8 supervisor=5 tasks=13` |
 | `cargo run -p xtask -- test-async` | PASS：`PASS P3ASYNC cases=13 runs=2`（默认镜像未启用新标签/钩子） |
-| `cargo test -p kernel` / `cargo test -p kernel --features service-supervisor` | PASS：各 636 passed / 0 failed / 1 ignored |
+| `cargo test -p prima-x86_64-kernel` / `cargo test -p prima-x86_64-kernel --features service-supervisor` | PASS：各 636 passed / 0 failed / 1 ignored |
 | `cargo test -p prima-user`、`-p prima-runtime`、`-p prima-abi` | PASS：45 / 5 / 9 passed |
 | `cargo clippy -p prima-user --features service-supervisor,service-group --all-targets -- -D warnings`、`cargo clippy -p xtask --features supervisor-restart --all-targets -- -D warnings` | PASS |
 | `cargo fmt --all -- --check`、`cargo run -p xtask -- lint` | PASS |

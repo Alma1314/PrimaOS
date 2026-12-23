@@ -15,15 +15,15 @@ updated: 2026-10-24
 `ceb65e3f850096d30283137845ac01ad51dfcdaf` 的 boot INFO/EARLY_INFO、ACPI_INFO、LOGGER
 用 Once 整体发布只读信息的设计；本地实现复用既有 IRQ-safe lock，不复制 spin crate 实现，不增加依赖。
 [来源登记](../../architecture/asterinas-provenance.md)记录设计输入；参考项目的代理说明不是用户需求。
-上位约束仍为[白皮书](../../../Prima%20OS.md)、[原语规范](../../../COSIR%20原语规范.md)§14/W6，
-与[当前阶段](../../../Prima%20OS%20实现阶段.md)。
+上位约束仍为[白皮书](../../authority/prima-os.md)、[原语规范](../../authority/cosir-primitives.md)§14/W6，
+与[当前阶段](../../authority/implementation-stages.md)。
 
 前序 [AE](2026-09-25-framekernel-skeleton-design.md)、[AG 设计](2026-09-25-framekernel-global-state-design.md)、
-[AG 报告](../reports/2026-09-25-framekernel-global-state-report.md)、
-[AI 报告](../reports/2026-09-25-framekernel-closure-report.md)保留当时的 Once 未接入偏差；
+[AG 报告](../../../archive/reports/2026-09-25-framekernel-global-state-report.md)、
+[AI 报告](../../../archive/reports/2026-09-25-framekernel-closure-report.md)保留当时的 Once 未接入偏差；
 本契约局部后继修订 [OSTD 复用契约](2026-10-24-asterinas-reuse-design.md)中“Once 保持原样”的范围。
 只迁移小型自建根描述，帧注册表仍就地初始化，避免历史大对象启动栈溢出。
-根构造沿用[自建 CR3 设计](2026-09-24-stage2-self-built-cr3-design.md)与[报告](../reports/2026-09-24-stage2-self-built-cr3-report.md)；
+根构造沿用[自建 CR3 设计](2026-09-24-stage2-self-built-cr3-design.md)与[报告](../../../archive/reports/2026-09-24-stage2-self-built-cr3-report.md)；
 镜像可写/W^X、装载及抽象 image 的细化偏差不由本次一次发布解决。
 
 ## Once 成功、失败与借用
@@ -63,6 +63,6 @@ xtask 严格拒绝缺字段、0/2 等值；原 root/owned/pages/translated、事
 
 host 检查并发只执行一个成功初始化、等待者在错误/异常后重试、初始化中 get/set 不暴露值、
 拒绝值所有权、已发布/空单元析构，以及 IRQ 模型下成功/失败/异常的 IF 恢复。
-workspace/lint、原完整双轮 BIOS、TCB 与文档检查结果见[报告](../reports/2026-10-24-asterinas-once-publication-report.md)。
+workspace/lint、原完整双轮 BIOS、TCB 与文档检查结果见[报告](../../../archive/reports/2026-10-24-asterinas-once-publication-report.md)。
 不改变 Lean 模型、阶段勾选、profile、BLK-003 或既有恢复细化偏差；没有性能、整体 soundness 或 SMP 证明主张。
 修改初始化顺序、IRQ 模型、Once 锁/析构、描述字段、底层页表失败回收或上游版本时重审。

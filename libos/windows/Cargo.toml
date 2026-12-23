@@ -14,4 +14,4 @@ winpe-probe = ["dep:prima-runtime", "dep:prima-mapped-access"]
 
 [dependencies]
 prima-runtime = { path = "../../prima-runtime", optional = true }
-prima-mapped-access = { path = "../../ostd/access", optional = true }
+prima-mapped-access = { path = "../../mapped-access", optional = true }

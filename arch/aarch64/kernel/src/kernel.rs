@@ -1,12 +1,12 @@
 //! AArch64 单核机制内核状态机：能力、Segment/页表、任务/IPC 与抢占调度。
 //!
 //! 所有可变状态集中在 `STATE`；内核态硬件中断被硬件入口屏蔽，因此无锁。
-//! 所有内存访问经 `prima_ostd_aarch64::mm` 或安全切片，保持零 `unsafe`。
+//! 所有内存访问经 `prima_aarch64_ostd::mm` 或安全切片，保持零 `unsafe`。
 
-use prima_a64_abi::*;
-use prima_ostd_aarch64::boot::{self, TrapFrame};
-use prima_ostd_aarch64::mm;
-use prima_ostd_aarch64::sync::StaticCell;
+use prima_aarch64_abi::*;
+use prima_aarch64_ostd::boot::{self, TrapFrame};
+use prima_aarch64_ostd::mm;
+use prima_aarch64_ostd::sync::StaticCell;
 
 use crate::elf;
 use crate::frames;

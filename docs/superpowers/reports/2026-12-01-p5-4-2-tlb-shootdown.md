@@ -26,8 +26,8 @@ fail-stop 均未实现。
 - 代码基线：`eed144f`，开始时工作区干净；本次改动未提交。
 - 上位：[S7-B.1 §5.3/§5.4](../specs/2026-11-27-stage7-smp-state-partition.md#54-p5-4-2-单页-shootdown-协议与探针边界)、
   [阶段 7 执行计划 S7-B.1](../plans/2026-11-06-stage7-execution.md)。
-- 前序：[定向 IPI 传输](2026-11-28-p5-4-1-directed-ipi.md)、
-  [P5-3b-6 程序级 fork/exec](2026-11-28-p5-3b6-program-fork-exec-post-wakeup.md)。
+- 前序：[定向 IPI 传输](../../../archive/reports/2026-11-28-p5-4-1-directed-ipi.md)、
+  [P5-3b-6 程序级 fork/exec](../../../archive/reports/2026-11-28-p5-3b6-program-fork-exec-post-wakeup.md)。
 - 工具链：`nightly-2026-07-30`；QEMU 8.2.2、`pc-i440fx-8.2`、`qemu64`、128 MiB、
   TCG 单线程，沿用 `qemu_args_smp`。
 - 运行日志不入库，保留于 `target/prima-os/TLB-*.log`。
@@ -54,7 +54,7 @@ fail-stop 均未实现。
 | 命令 | 本次结果 | 范围 |
 |---|---|---|
 | `cargo run -q -p xtask --features tlb-probe -- test-tlb` | PASS，2/4 vCPU 各两轮，exit=0；同 vCPU 双轮逐字节一致 | QEMU BIOS，CPL0 单页失效与超时反例 |
-| `cargo test -p kernel --features tlb-probe tlb_probe` | PASS，3 项，exit=0 | host；代次单调、迟到确认与新 ticket 完成 |
+| `cargo test -p prima-x86_64-kernel --features tlb-probe tlb_probe` | PASS，3 项，exit=0 | host；代次单调、迟到确认与新 ticket 完成 |
 | `cargo run -q -p xtask --features smp-ap -- test-smp-ap` | PASS，2/4 vCPU 各两轮，exit=0 | QEMU BIOS，AP 启动回归 |
 | `cargo run -q -p xtask --features gs3-probe -- test-gs3` | PASS，2/4 vCPU 各两轮，exit=0 | QEMU BIOS，GS 自识别回归 |
 | `cargo test --workspace` | PASS，1258 passed、0 failed、1 ignored，exit=0 | host（默认 feature；探针用例另以 feature 单跑） |
@@ -100,4 +100,4 @@ P5-4 仍未完成：运行期映射变更与回收路径、地址范围失效、
 普通镜像不编译 `tlb-probe`；默认参数、profile 与阶段退出勾选不变。后继按
 [STAB-1](../plans/2026-12-01-usable-system-roadmap.md) 把协议接入统一映射/COW/fork/exec/exit
 路径，并处理 exec 后二次 fork 缺页与 V2/N1 超时。当前结论以
-[阶段跟踪](../../../Prima%20OS%20实现阶段.md)为准。
+[阶段跟踪](../../authority/implementation-stages.md)为准。

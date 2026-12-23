@@ -9,9 +9,9 @@ updated: 2026-10-27
 
 # S5-D6：Rust 目标与 std 范围裁决
 
-上位：[阶段定义](../../../Prima%20OS.md)、[D6/M20路线图](../plans/2026-10-22-stage5-completion-roadmap.md)、
-[现行工作目标](2026-10-25-stage5-gap-closure-design.md#rust-工作目标)、[M21出口评审](../reports/2026-10-23-stage5-m21-exit-review.md)。
-用户于2026-10-26明确选择A：原生OS接口的单线程std子集。本选择确定本轮实现及验收范围，不签署阶段出口；本轮R1/R2双轮与两种Clippy已通过，完整结果见[统一报告](../reports/2026-10-25-stage0-5-gap-followup.md)。
+上位：[阶段定义](../../authority/prima-os.md)、[D6/M20路线图](../plans/2026-10-22-stage5-completion-roadmap.md)、
+[现行工作目标](2026-10-25-stage5-gap-closure-design.md#rust-工作目标)、[M21出口评审](../../../archive/reports/2026-10-23-stage5-m21-exit-review.md)。
+用户于2026-10-26明确选择A：原生OS接口的单线程std子集。本选择确定本轮实现及验收范围，不签署阶段出口；本轮R1/R2双轮与两种Clippy已通过，完整结果见[统一报告](../../../archive/reports/2026-10-25-stage0-5-gap-followup.md)。
 
 ## 触发问题
 

@@ -9,9 +9,9 @@ updated: 2026-11-27
 
 # Prima OS 阶段 1 启动闭环 Implementation Plan
 
-本页保留 2026-08-04 起的执行顺序、设计例外及原计划内的审查/失败记录；逐行代码模板、安装脚本、重复提交命令与旧阶段快照已压缩。上位来源为[启动设计](../specs/2026-08-04-stage1-boot-slice-design.md)，当前命令见[开发手册](../../architecture/development.md)，当前进度只查[阶段跟踪](../../../Prima%20OS%20实现阶段.md)。
+本页保留 2026-08-04 起的执行顺序、设计例外及原计划内的审查/失败记录；逐行代码模板、安装脚本、重复提交命令与旧阶段快照已压缩。上位来源为[启动设计](../specs/2026-08-04-stage1-boot-slice-design.md)，当前命令见[开发手册](../../architecture/development.md)，当前进度只查[阶段跟踪](../../authority/implementation-stages.md)。
 
-原 1844 行全文可由 `git show 5ebf2791fcf01f21cf6e396227483e74ef1b2dd9:docs/superpowers/plans/2026-08-04-stage1-boot-slice.md` 恢复；压缩清单与哈希见[整理记录](../reports/2026-11-27-documentation-consolidation.md)。下文“预期”不是本次实跑，原有实际观察单独标明。
+原 1844 行全文可由 `git show 5ebf2791fcf01f21cf6e396227483e74ef1b2dd9:docs/superpowers/plans/2026-08-04-stage1-boot-slice.md` 恢复；压缩清单与哈希见[整理记录](../../../archive/reports/2026-11-27-documentation-consolidation.md)。下文“预期”不是本次实跑，原有实际观察单独标明。
 
 ## Global Constraints
 

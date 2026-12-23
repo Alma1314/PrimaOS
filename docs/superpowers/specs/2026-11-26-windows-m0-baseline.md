@@ -21,7 +21,7 @@ WIN-D 门保持为未决。**这不是 WIN-M0 的通过或签署**：参考 Wind
 与 D4 共享 root 的裁决见
 [阻断处置规格](2026-11-27-windows-blocker-decisions.md)。本文不因此改变退出条件。
 
-本文不改变[阶段跟踪](../../../Prima%20OS%20实现阶段.md)的阶段状态或勾选，不把 Windows
+本文不改变[阶段跟踪](../../authority/implementation-stages.md)的阶段状态或勾选，不把 Windows
 LibOS 变成阶段 7 必交付 personality，也不替换 Linux + Prima 原生/POSIX 组合。
 
 ## 2. 本切片冻结的输入
@@ -68,7 +68,7 @@ thunk 名称、重定位块与 TLS 回调数组的越界分别报告，不静默
 已提交的验证是宿主测试：合成 PE 夹具覆盖头部、RVA、导入、重定位、TLS 与坏输入负例；
 Win64 ABI 探针覆盖 8 参数、浮点位置分配、shadow space 第 5 槽与非易失寄存器保存。
 另有一次性真实 PE32+ 夹具（clang + lld-link 生成，不随仓库提交）通过解析示例，
-其命令、哈希与限制记录在[M1 报告](../reports/2026-11-26-windows-m1-pe-model.md)。
+其命令、哈希与限制记录在[M1 报告](../../../archive/reports/2026-11-26-windows-m1-pe-model.md)。
 
 这些结果只证明宿主解析器与 ABI 子集，不构成 PE 装载、DLL 生命周期、Win32 API、Prima
 ring3 运行或 Windows 参考差分的证据。

@@ -11,10 +11,10 @@ static LAPIC: AtomicU64 = AtomicU64::new(0);
 static BSP_APIC: AtomicU32 = AtomicU32::new(0);
 static FAILED: AtomicBool = AtomicBool::new(false);
 static SILENT: AtomicBool = AtomicBool::new(false);
-static RECEIVED: [AtomicU32; kernel::cpu::local::MAX_CPUS] =
-    [const { AtomicU32::new(0) }; kernel::cpu::local::MAX_CPUS];
-static REPLIED: [AtomicBool; kernel::cpu::local::MAX_CPUS] =
-    [const { AtomicBool::new(false) }; kernel::cpu::local::MAX_CPUS];
+static RECEIVED: [AtomicU32; prima_x86_64_kernel::cpu::local::MAX_CPUS] =
+    [const { AtomicU32::new(0) }; prima_x86_64_kernel::cpu::local::MAX_CPUS];
+static REPLIED: [AtomicBool; prima_x86_64_kernel::cpu::local::MAX_CPUS] =
+    [const { AtomicBool::new(false) }; prima_x86_64_kernel::cpu::local::MAX_CPUS];
 
 pub(crate) fn prepare(lapic: u64, bsp_apic: u32) {
     LAPIC.store(lapic, Ordering::Relaxed);
@@ -22,17 +22,17 @@ pub(crate) fn prepare(lapic: u64, bsp_apic: u32) {
 }
 
 pub(crate) fn enable_local() {
-    kernel::diagnostics::enable_lapic(LAPIC.load(Ordering::Relaxed));
+    prima_x86_64_kernel::diagnostics::enable_lapic(LAPIC.load(Ordering::Relaxed));
 }
 
 pub(crate) fn interrupt() {
-    let cpu = kernel::cpu::local::current_index();
+    let cpu = prima_x86_64_kernel::cpu::local::current_index();
     let lapic = LAPIC.load(Ordering::Relaxed);
     RECEIVED[cpu].fetch_add(1, Ordering::SeqCst);
-    prima_ostd::mm::write_u32(lapic + EOI, 0);
-    if cpu != kernel::cpu::local::BSP
+    prima_x86_64_ostd::mm::write_u32(lapic + EOI, 0);
+    if cpu != prima_x86_64_kernel::cpu::local::BSP
         && !SILENT.load(Ordering::SeqCst)
-        && kernel::diagnostics::send_ipi(lapic, BSP_APIC.load(Ordering::Relaxed), VECTOR).is_err()
+        && prima_x86_64_kernel::diagnostics::send_ipi(lapic, BSP_APIC.load(Ordering::Relaxed), VECTOR).is_err()
     {
         FAILED.store(true, Ordering::SeqCst);
     }
@@ -41,7 +41,7 @@ pub(crate) fn interrupt() {
 
 /// Called by BSP with IF=0, after all APs publish online with LAPIC enabled.
 /// Always returns with IF=0; neither ICR completion nor acknowledgement may spin forever.
-pub fn run(report: &kernel::topology::Report, aps: u32) -> Result<(), &'static str> {
+pub fn run(report: &prima_x86_64_kernel::topology::Report, aps: u32) -> Result<(), &'static str> {
     if cfg!(feature = "entry-percpu-probe") {
         return Err("ipi-feature-conflict");
     }
@@ -54,7 +54,7 @@ pub fn run(report: &kernel::topology::Report, aps: u32) -> Result<(), &'static s
         }
         index += 1;
         // BSP sends with IF=0; its pong handler never writes the ICR pair.
-        kernel::diagnostics::send_ipi(lapic, apic, VECTOR).map_err(|_| "ipi-icr-timeout")?;
+        prima_x86_64_kernel::diagnostics::send_ipi(lapic, apic, VECTOR).map_err(|_| "ipi-icr-timeout")?;
         wait_ack(index as u32, index)?;
         // Check both target and non-target counts after each round trip.
         if !counts_match(aps, index) {
@@ -71,7 +71,7 @@ pub fn run(report: &kernel::topology::Report, aps: u32) -> Result<(), &'static s
         .filter_map(|order| report.topology.apic_id(order))
         .find(|apic| *apic != report.bsp_apic_id)
         .ok_or("ipi-no-target")?;
-    kernel::diagnostics::send_ipi(lapic, first_ap, VECTOR).map_err(|_| "ipi-icr-timeout")?;
+    prima_x86_64_kernel::diagnostics::send_ipi(lapic, first_ap, VECTOR).map_err(|_| "ipi-icr-timeout")?;
     if wait_ack(aps + 1, 1) != Err("ipi-ack-timeout")
         || RECEIVED[1].load(Ordering::SeqCst) != 2
         || RECEIVED[0].load(Ordering::SeqCst) != aps
@@ -82,13 +82,13 @@ pub fn run(report: &kernel::topology::Report, aps: u32) -> Result<(), &'static s
 }
 
 fn wait_ack(expected: u32, target: usize) -> Result<(), &'static str> {
-    prima_ostd::arch::sti();
-    let acknowledged = kernel::diagnostics::poll_bounded(ACK_POLL_LIMIT, || {
+    prima_x86_64_ostd::arch::sti();
+    let acknowledged = prima_x86_64_kernel::diagnostics::poll_bounded(ACK_POLL_LIMIT, || {
         FAILED.load(Ordering::SeqCst)
             || (RECEIVED[0].load(Ordering::SeqCst) >= expected
                 && REPLIED[target].load(Ordering::SeqCst))
     });
-    prima_ostd::arch::cli();
+    prima_x86_64_ostd::arch::cli();
     if FAILED.load(Ordering::SeqCst) {
         Err("ipi-pong-icr-timeout")
     } else if !acknowledged {

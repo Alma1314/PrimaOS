@@ -130,12 +130,12 @@ tlb_flush_all(state, task_id) -> Result<(), TlbError>
 
 ## 7. 测试与验收
 
-- `cargo test -p cosir`：新增 `tlb_refine_tests`，覆盖 T1 对照（未 flush 驳回 / 显式失效后成功）、T2 单地址作用域、T3 Task 隔离、R1 不填充未映射、R2 陈旧物理帧承接。
+- `cargo test -p prima-cosir`：新增 `tlb_refine_tests`，覆盖 T1 对照（未 flush 驳回 / 显式失效后成功）、T2 单地址作用域、T3 Task 隔离、R1 不填充未映射、R2 陈旧物理帧承接。
 - `cow_refine` 既有 117 测试不回归；`memseg_refine`、`pagewalk` 不回归。
 - `cargo clippy --workspace --all-targets --no-deps -- -D warnings` 零告警。
 - `cargo test --workspace`（cosir + xtask 全绿）。
 - `cargo xtask test`（QEMU 启动闭环 no regression）。
-- `cargo run -p cosir` 冒烟新增 TLB 条目 PASS。
+- `cargo run -p prima-cosir` 冒烟新增 TLB 条目 PASS。
 
 ## 8. 证据边界
 

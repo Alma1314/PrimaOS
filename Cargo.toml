@@ -5,7 +5,7 @@ members = [
     "cosir",
     "kernel",
     "hal",
-    "ostd/access",
+    "mapped-access",
 
     # 原生接口与用户态
     "prima-abi",
@@ -26,7 +26,7 @@ members = [
     "xtask",
 ]
 default-members = ["xtask"]
-exclude = ["arch/x86_64", "arch/aarch64", "third-party/redoxfs"]
+exclude = ["arch/x86_64", "arch/aarch64", "vendor/redoxfs"]
 
 [profile.dev]
 panic = "abort"

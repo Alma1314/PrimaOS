@@ -25,7 +25,7 @@ updated: 2026-12-05
 
 | 路径 | 内容 |
 |---|---|
-| `prima-ostd/src/mm.rs` | `read_u16`/`write_u16`（MMIO 半字） |
+| `prima-x86_64-ostd/src/mm.rs` | `read_u16`/`write_u16`（MMIO 半字） |
 | `prima-runtime/src/memory.rs` | `read_user_u8/u16`、`write_user_u8/u16/u32`；对齐/溢出拒绝的 host 测试 |
 | `prima-user/src/pci_probe.rs` | `virtio_rng`：状态协商、4 页 DMA（方向固定）、队列编程、notify、轮询 used |
 | `xtask/src/main.rs` | `test-pci` 新增 `PCI|rng=` 断言 |

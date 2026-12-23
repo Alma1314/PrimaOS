@@ -130,7 +130,7 @@ check` 单独通过，本片未把这些整仓命令（`cargo test --workspace` 
 
 ## 阶段与证据影响
 
-- 更新[阶段跟踪](../../../Prima%20OS%20实现阶段.md)：7-E 行链接到本报告/契约，
+- 更新[阶段跟踪](../../authority/implementation-stages.md)：7-E 行链接到本报告/契约，
   证据表与验证明细新增条目；**7-E 勾选保持 `[ ]`**，当前阶段 7 仍为进行中。
 - 更新[reports/README](../reports/README.md)、[specs/README](../specs/README.md)、
   [compat/README](../compat/README.md) 与架构主题路由；不改变既有 profile v1/静态

@@ -1,23 +1,23 @@
 # 阶段 5 兼容状态台账与历史基线
 
-> 阅读范围：§1–4 保留 M0–M11 时期的 profile/链接盘点与实现基线，其中“未实现”不是当前总状态。§5–6 为 M20 后继汇总，§7 记录 2026-10-24 musl 补强；当前阶段与签署以[阶段跟踪](../../../Prima%20OS%20实现阶段.md)和[SPEC-152](../reports/2026-10-27-stage5-exit-signoff.md)为准；[profile v2](../specs/2026-10-25-stage5-profile-v2.md) 已于 2026-10-27 冻结（SPEC-152）。本台账是证据索引，不另行发布 profile。
+> 阅读范围：§1–4 保留 M0–M11 时期的 profile/链接盘点与实现基线，其中“未实现”不是当前总状态。§5–6 为 M20 后继汇总，§7 记录 2026-10-24 musl 补强；当前阶段与签署以[阶段跟踪](../../authority/implementation-stages.md)和[SPEC-152](../../../archive/reports/2026-10-27-stage5-exit-signoff.md)为准；[profile v2](../specs/2026-10-25-stage5-profile-v2.md) 已于 2026-10-27 冻结（SPEC-152）。本台账是证据索引，不另行发布 profile。
 
 **日期**：2026-10-18（2026-10-23 更新 M14–M18 与 M20 矩阵）。**性质**：M0 依赖盘点的状态记录，不是新的 ABI 承诺；M3/M3b 补充了
 musl 基座与 `malloc/free` 证据，M4 首切片补充了单文件 fd 生命周期与 `printf` 输出证据。
 M4 当时冻结的 profile 为 [profile v0](../specs/2026-10-18-stage5-profile-v0.md)；M4 把
 `P5-IO-02`/`P5-FD-01`/`P5-FS-01`/`P5-FS-02`/`P5-LIB-01` 推进到 `partial`；M5 的
 sbase `echo` E1–E6 把 `P5-LIB-01` 的冻结符号集推进到 `supported`（见
-[M5 报告](../reports/2026-10-19-stage5-m5-sbase-echo.md)）；M6 把 `P5-TIME-01` 推进到
-`partial`（`CLOCK_MONOTONIC` + 轮询睡眠，见 [M6 报告](../reports/2026-10-19-stage5-m6-time.md)）；
+[M5 报告](../../../archive/reports/2026-10-19-stage5-m5-sbase-echo.md)）；M6 把 `P5-TIME-01` 推进到
+`partial`（`CLOCK_MONOTONIC` + 轮询睡眠，见 [M6 报告](../../../archive/reports/2026-10-19-stage5-m6-time.md)）；
 M7 把 `P5-PROC-02` 推进到 `partial`（`getpid` → `SYS_TASK_ID`），并给 `P5-FD-01` 补上
-本地 fd 表 3..10 与 `dup`/`dup2`/`dup3`（见 [M7 报告](../reports/2026-10-19-stage5-m7-fd-table.md)）；
+本地 fd 表 3..10 与 `dup`/`dup2`/`dup3`（见 [M7 报告](../../../archive/reports/2026-10-19-stage5-m7-fd-table.md)）；
 M8 把文件后端推进到用户态 VFS/rootfs，新增通用 fd 0..18、多级路径与 `getdents64`
-（见 [M8 报告](../reports/2026-10-20-stage5-m8-user-vfs.md) 与
+（见 [M8 报告](../../../archive/reports/2026-10-20-stage5-m8-user-vfs.md) 与
 [profile v1 delta](../specs/2026-10-20-stage5-profile-v1.md)）；M9 新增 stat 家族
 （x86_64 musl 走 kstat 4/5/6/262，另实现 `statx(332)`）与 `chdir`/`getcwd`，并用 sbase `cat`/`ls` 做端到端
-验收（见 [M9 报告](../reports/2026-10-21-stage5-m9-metadata-cwd.md)）；M10 追加
+验收（见 [M9 报告](../../../archive/reports/2026-10-21-stage5-m9-metadata-cwd.md)）；M10 追加
 `SYS_MEMSEG_PROTECT=41` 与 C 侧 56 页匿名 mmap 区的按页分配/真正 unmap/复映射/改权，
-把 `P5-MM-01` 推进到 `partial`（见 [M10 报告](../reports/2026-10-21-stage5-m10-anon-memory.md)）；M11 追加单路径 `mkdir`/`unlink`/`rmdir` 与删除槽位复用，把 `P5-FS-06` 推进到 `partial`（见 [M11 报告](../reports/2026-10-22-stage5-m11-file-mutation.md)）；M12 追加固定探针 envp/auxv 与退出自动关闭、`getppid`、`O_CLOEXEC` 记录（见 [M12 报告](../reports/2026-10-22-stage5-m12-c-startup.md)），M13a 追加符号链接/`readlink`/`rename`/`fchdir` 与内容区压实（见 [M13a 报告](../reports/2026-10-22-stage5-m13a-vfs-links.md)），M13b 追加节点 mode 位、`chmod`/`fchmod`/`fchmodat`/`umask`、`readv` 与 stdio 文件 API（见 [M13b 报告](../reports/2026-10-22-stage5-m13b-permissions-stdio.md)），M19 追加用户态 loopback IPv4/UDP 子集（见 [M19 报告](../reports/2026-10-23-stage5-m19-loopback-udp.md)），M14 追加 fd 0 tty 输入与 termios 子集（见 [M14 报告](../reports/2026-10-23-stage5-m14-tty-input.md)），
+把 `P5-MM-01` 推进到 `partial`（见 [M10 报告](../../../archive/reports/2026-10-21-stage5-m10-anon-memory.md)）；M11 追加单路径 `mkdir`/`unlink`/`rmdir` 与删除槽位复用，把 `P5-FS-06` 推进到 `partial`（见 [M11 报告](../../../archive/reports/2026-10-22-stage5-m11-file-mutation.md)）；M12 追加固定探针 envp/auxv 与退出自动关闭、`getppid`、`O_CLOEXEC` 记录（见 [M12 报告](../../../archive/reports/2026-10-22-stage5-m12-c-startup.md)），M13a 追加符号链接/`readlink`/`rename`/`fchdir` 与内容区压实（见 [M13a 报告](../../../archive/reports/2026-10-22-stage5-m13a-vfs-links.md)），M13b 追加节点 mode 位、`chmod`/`fchmod`/`fchmodat`/`umask`、`readv` 与 stdio 文件 API（见 [M13b 报告](../../../archive/reports/2026-10-22-stage5-m13b-permissions-stdio.md)），M19 追加用户态 loopback IPv4/UDP 子集（见 [M19 报告](../../../archive/reports/2026-10-23-stage5-m19-loopback-udp.md)），M14 追加 fd 0 tty 输入与 termios 子集（见 [M14 报告](../../../archive/reports/2026-10-23-stage5-m14-tty-input.md)），
 但**没有**勾选 S5-D*/S5-X*。`malloc/free` 仍只代表 mallocng 在 96 页 arena 上工作，不代表通用 `mmap`；
 VFS 的 `mkdir`/`unlink`/`rmdir`、`rename`、符号链接/`readlink` 与 `fchdir` 已是 `partial`（P5-FS-06/07），但仍无硬链接、
 跨启动持久化；M13b 已有 owner mode/umask 与 stdio，M13a 已有内容压实，M12 已有退出自动关闭。时间只是 10 ms 粒度的 PIT 轮询，
@@ -28,7 +28,7 @@ VFS 的 `mkdir`/`unlink`/`rmdir`、`rename`、符号链接/`readlink` 与 `fchdi
 符号级 `UNTEST` 沿用候选规格的术语：musl 会把它链接进来，但本阶段不承诺其行为。`UNTEST`
 不进入 profile 支持表。
 
-2026-10-23 的[VFS / LibOS 后继报告](../reports/2026-10-23-vfs-libos-foundation-report.md)记录打开对象提取、延迟回收与稀疏写修复；P5-FS-01/06/07、P5-FD-01 保持 partial，不据此发布新 profile 或声明第二种 OS personality 可用。
+2026-10-23 的[VFS / LibOS 后继报告](../../../archive/reports/2026-10-23-vfs-libos-foundation-report.md)记录打开对象提取、延迟回收与稀疏写修复；P5-FS-01/06/07、P5-FD-01 保持 partial，不据此发布新 profile 或声明第二种 OS personality 可用。
 
 ## 1. profile v0 行与 M8/M9 的 v1 delta
 
@@ -121,7 +121,7 @@ sbase `echo` 在锁定 commit 上的对象级未解析符号（`nm -u`，`-O2 -s
 - M4 有新的 QEMU 运行证据（双轮 `cargo xtask test`）。既有 h/i/xyz 字节流保持；
   容量与调度事件的变化（`ipc_ready` direct/blocks、`task_ready`/`TASKCAP` caps、
   `namespace_ready` entries/binds/resolves、`CAPACITY` 与 `state_audit_ready` 数值）
-  逐条登记在 [M4 报告](../reports/2026-10-18-stage5-musl-m4-file.md) §4，属真实计数
+  逐条登记在 [M4 报告](../../../archive/reports/2026-10-18-stage5-musl-m4-file.md) §4，属真实计数
   增长，不是断言放宽。`frames_ready` 的 image/free 数值随内核镜像变化。
 - SSP/fortify 在 Prima 构建中预计关闭（避免 `AT_RANDOM` 与 glibc 专有 `*_chk` 符号）；
   这不是安全承诺，需在 M3 中作为已知边界登记。
@@ -133,12 +133,12 @@ sbase `echo` 在锁定 commit 上的对象级未解析符号（`nm -u`，`-O2 -s
 
 | 号 | 名称 | 状态 | 证据 |
 |---|---|---|---|
-| 42–46 | `SYS_WAIT_CREATE`、`SYS_WAIT_OBSERVE`、`SYS_WAIT_OBJECTS`、`SYS_WAIT_SIGNAL`、`SYS_WAIT_DESTROY` | 已实现 | [M15a-1](../reports/2026-10-23-stage5-m15a-waitobject.md) / [M15b-2b](../reports/2026-10-23-stage5-m15b2b-thread-slots.md)，W1/W2 双轮 |
+| 42–46 | `SYS_WAIT_CREATE`、`SYS_WAIT_OBSERVE`、`SYS_WAIT_OBJECTS`、`SYS_WAIT_SIGNAL`、`SYS_WAIT_DESTROY` | 已实现 | [M15a-1](../../../archive/reports/2026-10-23-stage5-m15a-waitobject.md) / [M15b-2b](../../../archive/reports/2026-10-23-stage5-m15b2b-thread-slots.md)，W1/W2 双轮 |
 | 47 | `SYS_THREAD_CREATE` | 已实现 | W2 探针双轮（fresh entry 线程） |
 | 48 | `SYS_CLONE` | 已实现 | W4（musl clone 路由、pthread_create/join） |
 | 49 | `SYS_THREAD_EXIT` | 已实现 | W4、W2 |
 | 50 | `SYS_THREAD_CLEAR_TID` | 已实现 | M16b-3（clear_child_tid 唤醒） |
-| 51 | `SYS_FORK` | 单线程 COW；本轮 W6 双轮覆盖真实 musl fork/syscall/C适配层续执行，父同步 TLB、子正常 `_exit` | [续执行后继](../reports/2026-10-24-fork-continuation-report.md)；M17b-4 保留原绕行 |
+| 51 | `SYS_FORK` | 单线程 COW；本轮 W6 双轮覆盖真实 musl fork/syscall/C适配层续执行，父同步 TLB、子正常 `_exit` | [续执行后继](../../../archive/reports/2026-10-24-fork-continuation-report.md)；M17b-4 保留原绕行 |
 | 52 | （预留） | — | — |
 | 53 | `SYS_WAIT4` | 已实现（W6 双轮）：阻塞/唤醒/回收/ECHILD；WNOHANG 有 host 用例 | M17b-4 报告 |
 | 57 | `SYS_SIGACTION` | 已实现（W9 双轮）：登记 handler；无掩码/siginfo | M18b 报告 |
@@ -154,7 +154,7 @@ sbase `echo` 在锁定 commit 上的对象级未解析符号（`nm -u`，`-O2 -s
 
 本节是 **M20 定稿矩阵**：按已验收的 QEMU/Linux 同源证据汇总各子系统的当前
 状态；`partial` 表示该子集可用但不完整，`supported` 表示有双轮证据且边界
-已登记。证据链接见各行与 [M20 报告](../reports/2026-10-23-stage5-m20-compat-final.md)。
+已登记。证据链接见各行与 [M20 报告](../../../archive/reports/2026-10-23-stage5-m20-compat-final.md)。
 
 | 子系统 | 状态 | 证据 | 主要边界 |
 |---|---|---|---|
@@ -178,7 +178,7 @@ VFS 子任务内路径；动态链接。
 
 ## 7. 2026-10-24 musl 调用边界与 fd/stdio 后继
 
-下表为[工作实现契约](../specs/2026-10-24-musl-port-boundary-design.md)中的子集，证据见[本次报告](../reports/2026-10-24-musl-port-boundary-report.md)。未发布新冻结 profile，已有 API 行保持 partial，不用此表覆盖历史验收或阶段签署。
+下表为[工作实现契约](../specs/2026-10-24-musl-port-boundary-design.md)中的子集，证据见[本次报告](../../../archive/reports/2026-10-24-musl-port-boundary-report.md)。未发布新冻结 profile，已有 API 行保持 partial，不用此表覆盖历史验收或阶段签署。
 
 | API / 关联行 | 当前子集状态 | 已实现与实跑证据 | 仍有限制 |
 |---|---|---|---|
@@ -196,7 +196,7 @@ VFS 子任务内路径；动态链接。
 ## 8. fork 续执行与等待输出后继（2026-10-24）
 
 [工作契约](../specs/2026-10-24-fork-continuation-design.md)与
-[实际运行](../reports/2026-10-24-fork-continuation-report.md)接续 M17b-4：W6 三种C路径、
+[实际运行](../../../archive/reports/2026-10-24-fork-continuation-report.md)接续 M17b-4：W6 三种C路径、
 父子栈/全局/TLS errno、musl子 `_exit`、waitpid/wait4、int邻接哨兵与ECHILD；W7/W7b/W8撤去内联51。
 COW克隆增加同步TLB、构造失败回收及NX保留，wait状态四字节、跨页/逐级权限检查和COW写回。
 本片不扩充已冻结profile：共享cap/close隔离、子VFS授权、CLOEXEC、信号掩码、多线程fork和完整生命周期仍受原限制。
@@ -205,7 +205,7 @@ COW克隆增加同步TLB、构造失败回收及NX保留，wait状态四字节�
 ## 9. 2026-10-25 启动/退出/Rust 工作增量
 
 本节依据[工作契约](../specs/2026-10-25-stage5-gap-closure-design.md)，运行结果读取
-[本轮报告](../reports/2026-10-25-stage5-gap-closure-report.md)。新profile为[v2提案](../specs/2026-10-25-stage5-profile-v2.md)，仍待组织级评审；旧冻结边界不改。
+[本轮报告](../../../archive/reports/2026-10-25-stage5-gap-closure-report.md)。新profile为[v2提案](../specs/2026-10-25-stage5-profile-v2.md)，仍待组织级评审；旧冻结边界不改。
 
 | 路径 | 当前工作边界 | 测试与未覆盖项 |
 |---|---|---|
@@ -220,7 +220,7 @@ Rust最小目标不关闭S5-D6，profile提案不关闭S5-D1；能力隔离、�
 ## 2026-10-26 未验收实现增量
 
 本节只登记工作代码，不能把上表状态升级为supported。契约见[进程边界后继](../specs/2026-10-25-process-boundary-followup-design.md)，
-状态见[工作记录](../reports/2026-10-25-stage0-5-gap-followup.md)。
+状态见[工作记录](../../../archive/reports/2026-10-25-stage0-5-gap-followup.md)。
 
 | 工作路径 | 增量 | 待验收入口 |
 |---|---|---|
@@ -233,7 +233,7 @@ Rust最小目标不关闭S5-D6，profile提案不关闭S5-D1；能力隔离、�
 
 ### Socket 后继待统一验收（2026-10-26）
 
-[后继记录](../reports/2026-10-25-stage0-5-gap-followup.md)第11节已写入Process holder/fork关闭隔离、逐Task发送与接收快照、请求序号/认证来源及CANCEL/FINISH握手。N1扩充fork/dup、EINTR/取消、SA_RESTART/嵌套stat；内部网络布局替换历史client字段，范围见[工作契约](../specs/2026-10-25-process-boundary-followup-design.md)。全部待运行，不扩大M19证据或profile支持状态。
+[后继记录](../../../archive/reports/2026-10-25-stage0-5-gap-followup.md)第11节已写入Process holder/fork关闭隔离、逐Task发送与接收快照、请求序号/认证来源及CANCEL/FINISH握手。N1扩充fork/dup、EINTR/取消、SA_RESTART/嵌套stat；内部网络布局替换历史client字段，范围见[工作契约](../specs/2026-10-25-process-boundary-followup-design.md)。全部待运行，不扩大M19证据或profile支持状态。
 
 ### 完整新 C crt 后继待统一验收（2026-10-26）
 
@@ -250,11 +250,11 @@ W7b保留真实execve(path)紧凑ELF，另经共享交接的原生C `prima_exec_
 ## 2026-10-27 当前后继证据与历史范围
 
 上文2026-10-26“未运行/待选择”是当时工作记录；当前以
-[逐入口表](stage5-working-api.md)与[统一报告](../reports/2026-10-25-stage0-5-gap-followup.md)为准。
+[逐入口表](stage5-working-api.md)与[统一报告](../../../archive/reports/2026-10-25-stage0-5-gap-followup.md)为准。
 用户已选择D6 A，原生stdout/stderr/Instant/sleep/yield及确定失败路径完成R2双轮，R1也双轮通过；
 不支持的std文件/网络/进程等仍不纳入。workspace1016、lint、两种Rust Clippy、Lean、
 musl八补丁归档/5项host、compat、20项Linux参考和完整单次68轮BIOS均通过。
 
 fork、exec、信号、TTY、UDP 与时钟的逐项见证和未覆盖边界见[后继调用链表](symbol-trace.md#2026-10-27-当前后继证据与历史范围)。
 
-汇编入口号与 #AC 的证据边界见同一调用链表下方。历史状态保留原范围。[评审工件](../specs/2026-10-26-stage5-release-decisions.md)记录决策输入，签署结论见 [SPEC-152](../reports/2026-10-27-stage5-exit-signoff.md)。
+汇编入口号与 #AC 的证据边界见同一调用链表下方。历史状态保留原范围。[评审工件](../specs/2026-10-26-stage5-release-decisions.md)记录决策输入，签署结论见 [SPEC-152](../../../archive/reports/2026-10-27-stage5-exit-signoff.md)。

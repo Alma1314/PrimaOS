@@ -1,7 +1,7 @@
 //! P5-2/P5-3a：AP 启动与每 CPU 特权状态（仅在 `smp-ap` feature 下编译）。
 //!
 //! 流程：为 AP 建立只共享内核高半区、并把跳板页标识映射到低地址的页表根；复制
-//! [`prima_ostd::smp`] 跳板模板到 1 MiB 以下的可执行帧；经 LAPIC INIT-SIPI-SIPI 唤醒；
+//! [`prima_x86_64_ostd::smp`] 跳板模板到 1 MiB 以下的可执行帧；经 LAPIC INIT-SIPI-SIPI 唤醒；
 //! AP 在长模式下跳到 [`ap_entry`]，装载本 CPU 的 GDT/TSS 与 BSP 的只读 IDT，置在线位并
 //! `hlt`。
 //!
@@ -15,7 +15,7 @@ use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use crate::acpi::CpuTopology;
 use crate::mem::phys_to_virt;
 use crate::topology::Report;
-use prima_ostd::mm::{read_u32, read_u64, write_u32, write_u64};
+use prima_x86_64_ostd::mm::{read_u32, read_u64, write_u32, write_u64};
 
 /// 帧注册表里给 AP 跳板使用的保留归属标签（不暴露为 Capability）。
 const SMP_FRAME_SEGMENT: u32 = u32::MAX;
@@ -128,7 +128,7 @@ pub fn gs_progress() -> (
 /// GS-3：从 CPUID leaf 1 EBX[31:24] 读本 CPU 的初始 APIC ID（AP 自识别）。
 #[cfg(feature = "percpu-gs")]
 fn cpuid_apic_id() -> u32 {
-    (prima_ostd::arch::cpuid(1, 0)[1] >> 24) & 0xff
+    (prima_x86_64_ostd::arch::cpuid(1, 0)[1] >> 24) & 0xff
 }
 
 /// 诊断用：最近触碰的地址。
@@ -180,7 +180,7 @@ impl ApError {
 }
 
 fn cycles() -> u64 {
-    prima_ostd::arch::timestamp_counter()
+    prima_x86_64_ostd::arch::timestamp_counter()
 }
 
 fn delay_cycles(limit: u64) {
@@ -235,7 +235,7 @@ extern "C" fn ap_entry(index: u32) -> ! {
     if crate::gdt::init_cpu_gdt(index as usize, stack_top(index)).is_ok() {
         // 装载本 CPU GDT 后，旧的 CS 选择子可能在新表中不再指向代码段；任何中断/异常
         // 返回都会按新表重新校验它。用远返回把 CS 切到本表的内核代码段。
-        prima_ostd::arch::reload_code_segment(crate::gdt::KERNEL_CODE_SELECTOR);
+        prima_x86_64_ostd::arch::reload_code_segment(crate::gdt::KERNEL_CODE_SELECTOR);
         crate::idt::load_shared();
         AP_TSS_BASE[index as usize]
             .store(crate::gdt::loaded_tss_base().unwrap_or(0), Ordering::SeqCst);
@@ -262,14 +262,14 @@ extern "C" fn ap_entry(index: u32) -> ! {
         // real shootdown as soon as start_aps returns.
         enable_lapic(LAPIC_BASE.load(Ordering::Relaxed));
         crate::tlb::mark_online(index as usize);
-        prima_ostd::entry::enable_gs_swap();
+        prima_x86_64_ostd::entry::enable_gs_swap();
         #[cfg(feature = "sched-percpu-probe")]
         (crate::diagnostics::hooks().sched_ap_enter)(index as usize);
         #[cfg(all(feature = "smp-runtime", not(feature = "sched-percpu-probe")))]
         crate::smp_runtime::ap_enter(index as usize);
         #[cfg(not(any(feature = "sched-percpu-probe", feature = "smp-runtime")))]
         loop {
-            prima_ostd::arch::hlt();
+            prima_x86_64_ostd::arch::hlt();
         }
     }
     #[cfg(feature = "ipi-probe")]
@@ -277,7 +277,7 @@ extern "C" fn ap_entry(index: u32) -> ! {
         (crate::diagnostics::hooks().ipi_enable_local)();
         crate::tlb::mark_online(index as usize);
         loop {
-            prima_ostd::arch::wait_for_interrupt();
+            prima_x86_64_ostd::arch::wait_for_interrupt();
         }
     }
     // P5-4-2：AP 触摸共享测试页以持有旧翻译，发布就绪位后等待失效 IPI。
@@ -287,7 +287,7 @@ extern "C" fn ap_entry(index: u32) -> ! {
         crate::tlb::mark_online(index as usize);
         (crate::diagnostics::hooks().tlb_ap_arm)(index as usize);
         loop {
-            prima_ostd::arch::wait_for_interrupt();
+            prima_x86_64_ostd::arch::wait_for_interrupt();
         }
     }
     // STAB-1d：受控共享 root 矩阵；AP 在自旋内确认 shootdown。
@@ -299,7 +299,7 @@ extern "C" fn ap_entry(index: u32) -> ! {
     }
     crate::tlb::mark_online(index as usize);
     loop {
-        prima_ostd::arch::hlt();
+        prima_x86_64_ostd::arch::hlt();
     }
 }
 
@@ -423,7 +423,7 @@ fn build_ap_root(tramp_phys: u64, phys_offset: u64) -> Result<u64, ApError> {
 /// 模板里的 GDTR 基址与远跳偏移不保证 4 字节对齐，逐字节写避免对齐前置条件。
 fn store_u32_le(va: u64, value: u32) {
     for (index, byte) in value.to_le_bytes().iter().enumerate() {
-        prima_ostd::mm::write_u8(va + index as u64, *byte);
+        prima_x86_64_ostd::mm::write_u8(va + index as u64, *byte);
     }
 }
 
@@ -435,29 +435,29 @@ fn write_trampoline(
     entry: u64,
     note: &mut dyn FnMut(&'static str),
 ) -> Result<(), ApError> {
-    let template = prima_ostd::smp::template();
-    if template.len() != prima_ostd::smp::TEMPLATE_LEN {
+    let template = prima_x86_64_ostd::smp::template();
+    if template.len() != prima_x86_64_ostd::smp::TEMPLATE_LEN {
         return Err(ApError::Frame);
     }
     LAST_ADDR.store(base, Ordering::Relaxed);
     note("tramp-copy");
     for (offset, byte) in template.iter().enumerate() {
-        prima_ostd::mm::write_u8(base + offset as u64, *byte);
+        prima_x86_64_ostd::mm::write_u8(base + offset as u64, *byte);
     }
-    let jumps = prima_ostd::smp::far_jumps();
-    LAST_ADDR.store(base + prima_ostd::smp::CR3_OFF as u64, Ordering::Relaxed);
+    let jumps = prima_x86_64_ostd::smp::far_jumps();
+    LAST_ADDR.store(base + prima_x86_64_ostd::smp::CR3_OFF as u64, Ordering::Relaxed);
     note("tramp-cr3");
-    write_u32(base + prima_ostd::smp::CR3_OFF as u64, ap_root as u32);
-    write_u32(base + prima_ostd::smp::INDEX_OFF as u64, index);
+    write_u32(base + prima_x86_64_ostd::smp::CR3_OFF as u64, ap_root as u32);
+    write_u32(base + prima_x86_64_ostd::smp::INDEX_OFF as u64, index);
     write_u64(
-        base + prima_ostd::smp::STACK_TOP_OFF as u64,
+        base + prima_x86_64_ostd::smp::STACK_TOP_OFF as u64,
         stack_top(index),
     );
-    write_u64(base + prima_ostd::smp::ENTRY_OFF as u64, entry);
+    write_u64(base + prima_x86_64_ostd::smp::ENTRY_OFF as u64, entry);
     // GDTR 的 limit（0x1f）由模板提供，只需改写 32 位基址。
     store_u32_le(
-        base + prima_ostd::smp::GDTR_OFF as u64 + 2,
-        (page + prima_ostd::smp::GDT_OFF as u64) as u32,
+        base + prima_x86_64_ostd::smp::GDTR_OFF as u64 + 2,
+        (page + prima_x86_64_ostd::smp::GDT_OFF as u64) as u32,
     );
     store_u32_le(
         base + jumps.pm32 as u64,

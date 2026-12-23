@@ -2,7 +2,7 @@
 
 **日期**：2026-10-22
 **状态**：设计已落地；实现与 QEMU 证据见
-[2026-10-22-stage5-m11-file-mutation.md](../reports/2026-10-22-stage5-m11-file-mutation.md)。
+[2026-10-22-stage5-m11-file-mutation.md](../../../archive/reports/2026-10-22-stage5-m11-file-mutation.md)。
 **上位计划**：[阶段 5 修订计划](../plans/2026-10-18-stage5-revised-plan.md)片 D 与
 [musl 移植计划](../plans/2026-10-18-musl-port-plan.md)。
 **范围**：在 M8/M9 的用户态 VFS/rootfs 上补齐**单路径**目录/文件删除与目录创建：

@@ -32,44 +32,44 @@ P1不替代P2–P6。完整阶段7其它义务保持原计划；本计划不把�
 2026-11-27 设计复核补充：P5 的 AP 用户态执行、创建时放置、统一期限与最小 shootdown
 前置按 [S7-B.1 §5](../specs/2026-11-27-stage7-smp-state-partition.md#5-cpu-身份与后续机制)
 执行；P5-3/4 的编号不允许在失效协议未完成时开放跨 CPU 活动页表修改。文本修订与仍开放的
-撤销容器偏差见[复核报告](../reports/2026-11-27-architecture-isa-re-review.md)，本条不代表代码已交付。
+撤销容器偏差见[复核报告](../../../archive/reports/2026-11-27-architecture-isa-re-review.md)，本条不代表代码已交付。
 
 2026-11-11：P1已实现并通过host、lint及完整36组72轮BIOS，详见
-[本片报告](../reports/2026-11-10-libos-data-path.md)。P2–P6尚未实现，完整计划仍进行中。
+[本片报告](../../../archive/reports/2026-11-10-libos-data-path.md)。P2–P6尚未实现，完整计划仍进行中。
 
 2026-11-16：P2拆为P2a/P2b。P2a（代理会话签发、Store绑定与受限根视图）已实现并取得
-host/lint证据，详见[P2a报告](../reports/2026-11-16-stage7-proxy-session.md)；这只是授权与
+host/lint证据，详见[P2a报告](../../../archive/reports/2026-11-16-stage7-proxy-session.md)；这只是授权与
 视图原语，**Linux数据面迁移、fork生命周期、镜像接线和QEMU正反例仍未实现**，P2b继续。
 P2b 与其后 holder 模型的依赖切片见[P2b与holder模型依赖切片计划](2026-11-16-p2b-holder-model-slices.md)；该计划不冻结 holder 语义，也不关闭 7-A。
 
 2026-11-18：P2b-0 至 P2b-6 已落盘，Linux 数据面、管理器签发、镜像接线与代理
 正反例矩阵均有 QEMU 证据；完整 36 组 72 轮 BIOS 套件通过。P2b 作为证据包收口，
 **P2 本身未签署**（组织级复核待做），P3–P6 未开始。见
-[P2b 收口报告](../reports/2026-11-18-p2b-closeout.md)。
+[P2b 收口报告](../../../archive/reports/2026-11-18-p2b-closeout.md)。
 
 2026-11-27：P5-0 已落盘——按 D15 先做 SMP 状态所有权设计与 CPU 本地基座（调度当前
 任务从全局静态迁到每 CPU 槽），host/lint 与完整 72 轮 BIOS 通过。**未启动 AP、未做
 `-smp 2/4`、未分区 `BOOTSTRAP_STATE`**；P5 未签署，P6 未开始。见
 [S7-B.1 设计](../specs/2026-11-27-stage7-smp-state-partition.md)与
-[P5-0 报告](../reports/2026-11-27-p5-0-state-partition.md)。
+[P5-0 报告](../../../archive/reports/2026-11-27-p5-0-state-partition.md)。
 
 2026-11-27：P5-1 完成——`kernel/src/acpi.rs` 的 RSDP/RSDT/XSDT 与 MADT 纯解析，加
 `smp_probe` 从 `BootInfo.rsdp_addr` 经物理直映射读表、CPUID 与 LAPIC 自识别；专用
 `test-smp` 在 `-smp 2/4` 各两轮通过并复用既有启动校验器。**AP 未启动**（`online=1`），
 默认 `-smp 1` 与 72 轮 BIOS 不变。见
-[P5-1 报告](../reports/2026-11-27-p5-1-acpi-madt-host.md)。
+[P5-1 报告](../../../archive/reports/2026-11-27-p5-1-acpi-madt-host.md)。
 
-2026-11-27：P5-2 AP 启动原型——`prima-ostd::smp` 实模式→长模式跳板与 `kernel::smp`
+2026-11-27：P5-2 AP 启动原型——`prima-x86_64-ostd::smp` 实模式→长模式跳板与 `kernel::smp`
 INIT-SIPI-SIPI，`test-smp-ap` 在 `-smp 2/4` 各两轮通过，AP 置在线位后 `hlt` 停放；
 剔除 SMP 行后两种 vCPU 数输出逐字节相同。**AP 不参与调度**，无每 CPU GDT/TSS/IDT、
 IPI、TLB shootdown；默认镜像与 72 轮不变。见
-[P5-2 报告](../reports/2026-11-27-p5-2-ap-bringup.md)。
+[P5-2 报告](../../../archive/reports/2026-11-27-p5-2-ap-bringup.md)。
 
 2026-11-27：P5-3a 每 CPU GDT/TSS/共享 IDT——GDT/TSS 改为每 CPU 槽，AP 入口装载本槽
 并从自身 GDTR/TR 读回描述符基址，BSP 校验 BSP+AP 基址互异；`test-smp-ap` 在 `-smp 2/4`
 各两轮通过（`percpu=1/3;tss=distinct`）并复用既有校验器。**AP 仍 `hlt` 且 IF=0**，无
 调度/IPI/TLB；P5-3 整体未完成。见
-[P5-3a 报告](../reports/2026-11-27-p5-3a-percpu-gdt-tss.md)。
+[P5-3a 报告](../../../archive/reports/2026-11-27-p5-3a-percpu-gdt-tss.md)。
 
 ## P2的具体接线与待解决边界
 

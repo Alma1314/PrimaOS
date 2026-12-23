@@ -2,7 +2,7 @@
 
 **日期**：2026-10-21
 **状态**：设计已落地；实现与 QEMU 证据见
-[2026-10-21-stage5-m10-anon-memory.md](../reports/2026-10-21-stage5-m10-anon-memory.md)。
+[2026-10-21-stage5-m10-anon-memory.md](../../../archive/reports/2026-10-21-stage5-m10-anon-memory.md)。
 **上位计划**：[阶段 5 修订计划](../plans/2026-10-18-stage5-revised-plan.md)片 E 与
 [musl 移植计划](../plans/2026-10-18-musl-port-plan.md) M10。
 **范围**：把 M3b 的“预映射 bump arena + 空 `munmap`/`mprotect`”推进为按页分配、

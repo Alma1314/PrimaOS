@@ -3,8 +3,8 @@
 //! 保留区：内核镜像及 BSS 位于 0x4008_0000 起；帧池从 0x4200_0000 到 0x5000_0000
 //!（QEMU `-m 256M` 的上半部）。分配时清零，释放时校验范围与占用位。
 
-use prima_ostd_aarch64::mm;
-use prima_ostd_aarch64::sync::StaticCell;
+use prima_aarch64_ostd::mm;
+use prima_aarch64_ostd::sync::StaticCell;
 
 pub const MAX_TASK_FRAMES: usize = 64;
 

@@ -9,7 +9,7 @@ updated: 2026-12-23
 
 # 设备授权、用户态驱动与 I/O
 
-返回[主题地图](README.md) · [当前阶段](../../../Prima%20OS%20实现阶段.md)
+返回[主题地图](README.md) · [当前阶段](../../authority/implementation-stages.md)
 
 ## 解决的问题与检索词
 
