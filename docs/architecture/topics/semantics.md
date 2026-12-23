@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-21
+updated: 2026-12-23
 ---
 
 # 抽象语义与形式化
@@ -40,6 +40,7 @@ updated: 2026-12-21
 
 - [内核句柄与 Lean 补强设计](../../superpowers/specs/2026-10-24-kernel-handle-model-design.md)
 - [实现、证明与回归报告](../../../archive/reports/2026-10-24-kernel-handle-model-report.md)
+- [Rattle 设计借鉴提案：契约分层、信任边界账本与面向 Agent 的证明纪律](../../superpowers/specs/2026-12-23-rattle-design-adoption.md)
 
 ## 源码定位
 

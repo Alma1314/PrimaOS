@@ -14,7 +14,7 @@
 | [参考资料](#参考资料) | 9 | 9 | 0 | 0 | — |
 | [架构与开发指南](#架构与开发指南) | 5 | 5 | 0 | 0 | — |
 | [子系统主题](#子系统主题) | 14 | 14 | 0 | 0 | — |
-| [规格与设计](#规格与设计) | 158 | 94 | 63 | 1 | [2026-12](#规格与设计-2026-12) · [2026-11](#规格与设计-2026-11) · [2026-10](#规格与设计-2026-10) · [2026-09](#规格与设计-2026-09) · [2026-08](#规格与设计-2026-08) |
+| [规格与设计](#规格与设计) | 159 | 95 | 63 | 1 | [2026-12](#规格与设计-2026-12) · [2026-11](#规格与设计-2026-11) · [2026-10](#规格与设计-2026-10) · [2026-09](#规格与设计-2026-09) · [2026-08](#规格与设计-2026-08) |
 | [执行计划](#执行计划) | 30 | 15 | 14 | 1 | [2026-12](#执行计划-2026-12) · [2026-11](#执行计划-2026-11) · [2026-10](#执行计划-2026-10) · [2026-09](#执行计划-2026-09) · [2026-08](#执行计划-2026-08) |
 | [证据与复核](#证据与复核) | 171 | 156 | 15 | 0 | [2026-12](#证据与复核-2026-12) |
 | [兼容性](#兼容性) | 5 | 5 | 0 | 0 | — |
@@ -62,13 +62,13 @@
 | 2026-12-23 | [启动、硬件与可信边界](topics/boot.md) | current | maintained |
 | 2026-12-23 | [设备授权、用户态驱动与 I/O](topics/devices.md) | current | maintained |
 | 2026-12-23 | [LibOS 布局、personality 边界与验证入口](topics/libos.md) | current | maintained |
+| 2026-12-23 | [抽象语义与形式化](topics/semantics.md) | current | maintained |
 | 2026-12-21 | [Capability、句柄、Task 与 IPC](topics/capability-ipc.md) | current | maintained |
 | 2026-12-21 | [POSIX/Linux 兼容与 Windows LibOS 候选](topics/compatibility.md) | current | maintained |
 | 2026-12-21 | [页帧、映射、TLB 与 COW](topics/memory.md) | current | maintained |
 | 2026-12-21 | [Namespace、Timer 与 Audit](topics/namespace-time-audit.md) | current | maintained |
 | 2026-12-21 | [进程、线程、fork、exec 与信号](topics/process.md) | current | maintained |
 | 2026-12-21 | [用户态组件恢复、WAL 与监督](topics/recovery.md) | current | maintained |
-| 2026-12-21 | [抽象语义与形式化](topics/semantics.md) | current | maintained |
 | 2026-12-21 | [等待、唤醒、futex、时间与 TTY](topics/synchronization.md) | current | maintained |
 | 2026-12-21 | [用户态 VFS、文件描述符与路径](topics/vfs.md) | current | maintained |
 | 2026-12-20 | [资源生命周期、配额与撤销完成点](topics/resources.md) | current | maintained |
@@ -83,6 +83,7 @@
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
 | 2026-12-23 | [PrimaOS 多架构工程与公共内核重构设计](../superpowers/specs/2026-12-23-multiarch-refactor.md) | current | proposed |
+| 2026-12-23 | [Rattle 设计借鉴提案：契约分层、信任边界账本与面向 Agent 的证明纪律](../superpowers/specs/2026-12-23-rattle-design-adoption.md) | current | proposed |
 | 2026-12-22 | [阶段 7 子轨 7-E：双 personality 有界动态链接契约](../superpowers/specs/2026-12-22-stage7-7e-dynamic-linking-contract.md) | current | partial |
 | 2026-12-22 | [阶段 7-F 设备与持久化：IOMMU 域、virtio-net 与系统盘启动契约](../superpowers/specs/2026-12-22-stage7-7f-device-persistence.md) | current | contract |
 | 2026-12-22 | [阶段 7 子轨 7-H：AArch64 单核机制验证契约](../superpowers/specs/2026-12-22-stage7-7h-aarch64-mechanisms.md) | current | partial |

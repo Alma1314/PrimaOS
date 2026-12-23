@@ -100,10 +100,11 @@ updated: 2026-12-23
 
 ## 其它设计与范围入口
 
-[Fuchsia 架构借鉴与 Zircon LibOS 立项评估（提案）](2026-12-20-fuchsia-architecture-adoption.md) · [Theseus 架构借鉴评估（提案）](2026-12-20-theseus-architecture-adoption.md) · [Redox 资产复用与架构借鉴评估（提案）](2026-12-06-redox-engineering-adoption.md) · [FS-R3 / DRV-4 真实盘契约](2026-12-06-redoxfs-block-persistence.md)
+[Fuchsia 架构借鉴与 Zircon LibOS 立项评估（提案）](2026-12-20-fuchsia-architecture-adoption.md) · [Theseus 架构借鉴评估（提案）](2026-12-20-theseus-architecture-adoption.md) · [Redox 资产复用与架构借鉴评估（提案）](2026-12-06-redox-engineering-adoption.md) · [FS-R3 / DRV-4 真实盘契约](2026-12-06-redoxfs-block-persistence.md) · [Rattle 设计借鉴提案](2026-12-23-rattle-design-adoption.md)
 
 | 日期 | 文档 |
 |---|---|
+| 2026-12-23 | [Rattle 设计借鉴提案：契约分层、信任边界账本与面向 Agent 的证明纪律](2026-12-23-rattle-design-adoption.md) |
 | 2026-11-24 | [PrimaOS 异构 ISA 融合内核方案](2026-11-24-heterogeneous-isa-hybrid-execution-design.md) |
 | 2026-11-27 | [Windows 计划审计阻断处置：M0 通道、D3b 用户 GS、D4 共享 root](2026-11-27-windows-blocker-decisions.md) |
 | 2026-11-27 | [阶段 7 S7-B.1：SMP 状态所有权与按 CPU 分区设计](2026-11-27-stage7-smp-state-partition.md) |
