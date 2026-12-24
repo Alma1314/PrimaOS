@@ -31,11 +31,11 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
+| 2026-12-24 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | maintained |
 | 2026-12-23 | [许可证：GPLv3 与本仓库的许可分布](licensing.md) | current | maintained |
 | 2026-12-23 | [Prima OS 实现阶段](../authority/implementation-stages.md) | current | maintained |
 | 2026-12-21 | [证据范围与结论规则](evidence.md) | current | maintained |
 | 2026-12-21 | [Prima OS：架构与研究白皮书](../authority/prima-os.md) | current | maintained |
-| 2026-12-08 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | maintained |
 | 2026-12-07 | [接口、号段与版本边界](interfaces.md) | current | maintained |
 | 2026-12-06 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | partial |
 | 2026-11-26 | [术语与检索别名](glossary.md) | current | maintained |
@@ -47,7 +47,7 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
-| 2026-12-23 | [开发、构建与验证手册](development.md) | current | maintained |
+| 2026-12-24 | [开发、构建与验证手册](development.md) | current | maintained |
 | 2026-12-23 | [系统层次与源码地图](system-map.md) | current | maintained |
 | 2026-12-21 | [文档编写、复查与废弃操作手册](documentation-maintenance.md) | current | maintained |
 | 2026-12-21 | [PrimaOS 操作系统对照研究指南](os-references.md) | current | maintained |

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "toolchain_lock_sha256": "9f2cee44463c3d244350afaae057cdc1c1a27ce6918f336743fc9a765cc9214a",
+  "toolchain_lock_sha256": "3a97f41d5182fe6eba1d4f8dd986e9e6c05205f87fccd43482181bce83e9db7e",
   "inputs": {
     "kernel/src/handle.rs": "526cfcbfd073bdaf171d4ea87988704bfd075d1bdb27b7200483750dea1fbd59",
     "lean/refinement/source.rs": "a55120205f1e089cbcc1a8a3cfa30944882fbca37e411dccf15308f9b68a9f4a"

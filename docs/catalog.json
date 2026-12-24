@@ -5794,8 +5794,8 @@
       "status": "maintained",
       "status_class": "maintained",
       "abstract": "命令以xtask 入口为实现来源，项目约束见AGENTS.md。以下命令从仓库根目录执行。",
-      "date": "2026-12-23",
-      "sha256": "a0e623eeaafbb48d2fb1891b76ca61d22424cd1873cded4d2be5bcf2bf8de51d",
+      "date": "2026-12-24",
+      "sha256": "0e790287b0b87414ca568693c704161706c78870b95b7e58d918eb65260e6437",
       "topic_ids": [],
       "lines": 137,
       "sections": [
@@ -61655,19 +61655,19 @@
       "status": "maintained",
       "status_class": "maintained",
       "abstract": "2026-11-27 映照纠偏：Formal.Revoke.revoked 使全部后代失效但保留消息/Namespace 位置，内核 retire_capability 则删除位置并退休槽位；两者没有容器生命周期等价性证明。 ISSUE-REVOKE-CONTAINER-001 与复核报告 登记该具体偏差。以下 Revoke 定理仍只证明其参考模型，不把已有构建通过升级为内核修复证据。 证据边界：本切片（BLK-001）以 MODEL-TEST 支撑 bootstrap / exc_resume / derive 的可执行状态模型， 并以 REFINE…",
-      "date": "2026-12-08",
-      "sha256": "5b1050721737e319aeb86632fb57816a9bec28d27886ac66dfe3482c64dcd3a2",
+      "date": "2026-12-24",
+      "sha256": "34f9bf7348726c93f4df1f418e633dfccdffa1953e5f18a5780c6ebe3edbf7f2",
       "topic_ids": [
         "semantics"
       ],
-      "lines": 2368,
+      "lines": 2370,
       "sections": [
         {
           "level": 1,
           "title": "形式化模型与内核映照（Lean）",
           "line": 10,
           "anchor": "形式化模型与内核映照lean",
-          "end_line": 2368
+          "end_line": 2370
         },
         {
           "level": 2,
@@ -61681,532 +61681,532 @@
           "title": "构建与复现",
           "line": 65,
           "anchor": "构建与复现",
-          "end_line": 74
+          "end_line": 76
         },
         {
           "level": 2,
           "title": "内核句柄模型（独立于 CDT）",
-          "line": 75,
+          "line": 77,
           "anchor": "内核句柄模型独立于-cdt",
-          "end_line": 91
+          "end_line": 93
         },
         {
           "level": 2,
           "title": "证据边界",
-          "line": 92,
+          "line": 94,
           "anchor": "证据边界",
-          "end_line": 99
+          "end_line": 101
         },
         {
           "level": 2,
           "title": "映照契约（Lean ↔ cosir 逐字段）",
-          "line": 100,
+          "line": 102,
           "anchor": "映照契约lean--cosir-逐字段",
-          "end_line": 115
+          "end_line": 117
         },
         {
           "level": 2,
           "title": "对拍机制",
-          "line": 116,
+          "line": 118,
           "anchor": "对拍机制",
-          "end_line": 126
+          "end_line": 128
         },
         {
           "level": 2,
           "title": "已知不覆盖（后续切片）",
-          "line": 127,
+          "line": 129,
           "anchor": "已知不覆盖后续切片",
-          "end_line": 150
+          "end_line": 152
         },
         {
           "level": 2,
           "title": "2026-10-26 映照增量与2026-10-27验证范围",
-          "line": 151,
+          "line": 153,
           "anchor": "2026-10-26-映照增量与2026-10-27验证范围",
-          "end_line": 173
+          "end_line": 175
         },
         {
           "level": 2,
           "title": "2026-10-29 门控探索的映照边界",
-          "line": 174,
+          "line": 176,
           "anchor": "2026-10-29-门控探索的映照边界",
-          "end_line": 187
+          "end_line": 189
         },
         {
           "level": 2,
           "title": "2026-10-31 有限内核槽表组合证明",
-          "line": 188,
+          "line": 190,
           "anchor": "2026-10-31-有限内核槽表组合证明",
-          "end_line": 214
+          "end_line": 216
         },
         {
           "level": 2,
           "title": "2026-10-31 Rust 源码细化：构造与 generation 核心",
-          "line": 215,
+          "line": 217,
           "anchor": "2026-10-31-rust-源码细化构造与-generation-核心",
-          "end_line": 251
+          "end_line": 253
         },
         {
           "level": 2,
           "title": "2026-11-25 TLB 缓存映照切片",
-          "line": 252,
+          "line": 254,
           "anchor": "2026-11-25-tlb-缓存映照切片",
-          "end_line": 291
+          "end_line": 293
         },
         {
           "level": 2,
           "title": "2026-11-25 Memseg 双视图与帧归属切片",
-          "line": 292,
+          "line": 294,
           "anchor": "2026-11-25-memseg-双视图与帧归属切片",
-          "end_line": 329
+          "end_line": 331
         },
         {
           "level": 2,
           "title": "2026-11-25 Cow 组合切片",
-          "line": 330,
+          "line": 332,
           "anchor": "2026-11-25-cow-组合切片",
-          "end_line": 366
+          "end_line": 368
         },
         {
           "level": 2,
           "title": "2026-11-25 Revoke 撤销域切片",
-          "line": 367,
+          "line": 369,
           "anchor": "2026-11-25-revoke-撤销域切片",
-          "end_line": 439
+          "end_line": 441
         },
         {
           "level": 3,
           "title": "2026-11-27 连续撤销证明补强",
-          "line": 406,
+          "line": 408,
           "anchor": "2026-11-27-连续撤销证明补强",
-          "end_line": 417
+          "end_line": 419
         },
         {
           "level": 3,
           "title": "2026-12-03 DG-2 撤销完成点的映照边界",
-          "line": 418,
+          "line": 420,
           "anchor": "2026-12-03-dg-2-撤销完成点的映照边界",
-          "end_line": 439
+          "end_line": 441
         },
         {
           "level": 2,
           "title": "2026-11-25 Drop 切片",
-          "line": 440,
+          "line": 442,
           "anchor": "2026-11-25-drop-切片",
-          "end_line": 470
+          "end_line": 472
         },
         {
           "level": 2,
           "title": "2026-11-25 Move 位置迁移切片",
-          "line": 471,
+          "line": 473,
           "anchor": "2026-11-25-move-位置迁移切片",
-          "end_line": 509
+          "end_line": 511
         },
         {
           "level": 2,
           "title": "2026-11-25 Container 切片（W4）",
-          "line": 510,
+          "line": 512,
           "anchor": "2026-11-25-container-切片w4",
-          "end_line": 550
+          "end_line": 552
         },
         {
           "level": 2,
           "title": "2026-11-25 Subscription 切片（§12.4 / W15）",
-          "line": 551,
+          "line": 553,
           "anchor": "2026-11-25-subscription-切片124--w15",
-          "end_line": 591
+          "end_line": 593
         },
         {
           "level": 2,
           "title": "2026-11-25 Audit 切片（§13.1 / W13）",
-          "line": 592,
+          "line": 594,
           "anchor": "2026-11-25-audit-切片131--w13",
-          "end_line": 630
+          "end_line": 632
         },
         {
           "level": 2,
           "title": "2026-11-25 AuditQuery 切片（§13.2）",
-          "line": 631,
+          "line": 633,
           "anchor": "2026-11-25-auditquery-切片132",
-          "end_line": 667
+          "end_line": 669
         },
         {
           "level": 2,
           "title": "2026-11-27 Audit 对象身份修复",
-          "line": 668,
+          "line": 670,
           "anchor": "2026-11-27-audit-对象身份修复",
-          "end_line": 682
+          "end_line": 684
         },
         {
           "level": 2,
           "title": "2026-12-04 DG-3 配额映照边界",
-          "line": 683,
+          "line": 685,
           "anchor": "2026-12-04-dg-3-配额映照边界",
-          "end_line": 693
+          "end_line": 695
         },
         {
           "level": 2,
           "title": "2026-12-05 Quota 配额计数切片",
-          "line": 694,
+          "line": 696,
           "anchor": "2026-12-05-quota-配额计数切片",
-          "end_line": 2302
+          "end_line": 2304
         },
         {
           "level": 3,
           "title": "2026-12-05 多域扩展：`Formal.QuotaPool`",
-          "line": 734,
+          "line": 736,
           "anchor": "2026-12-05-多域扩展formalquotapool",
-          "end_line": 772
+          "end_line": 774
         },
         {
           "level": 3,
           "title": "2026-12-05 恢复去重：`Formal.RecoveryDedup`",
-          "line": 773,
+          "line": 775,
           "anchor": "2026-12-05-恢复去重formalrecoverydedup",
-          "end_line": 812
+          "end_line": 814
         },
         {
           "level": 3,
           "title": "2026-12-05 Unknown 状态：`Formal.RecoveryUnknown`",
-          "line": 813,
+          "line": 815,
           "anchor": "2026-12-05-unknown-状态formalrecoveryunknown",
-          "end_line": 841
+          "end_line": 843
         },
         {
           "level": 3,
           "title": "2026-12-05 WAL 顺序与崩溃点：`Formal.RecoveryWAL`",
-          "line": 842,
+          "line": 844,
           "anchor": "2026-12-05-wal-顺序与崩溃点formalrecoverywal",
-          "end_line": 908
+          "end_line": 910
         },
         {
           "level": 3,
           "title": "2026-12-05 波次2：`KIND_ACK` 持久水位、压实视图与 `PWSW` 两槽切换",
-          "line": 909,
+          "line": 911,
           "anchor": "2026-12-05-波次2kind_ack-持久水位压实视图与-pwsw-两槽切换",
-          "end_line": 965
+          "end_line": 967
         },
         {
           "level": 3,
           "title": "2026-12-08 波次3：双 bank 控制块、恢复一致性与确认原子性",
-          "line": 966,
+          "line": 968,
           "anchor": "2026-12-08-波次3双-bank-控制块恢复一致性与确认原子性",
-          "end_line": 1028
+          "end_line": 1030
         },
         {
           "level": 3,
           "title": "2026-12-08 波次4：多 cookie 请求表键重构",
-          "line": 1029,
+          "line": 1031,
           "anchor": "2026-12-08-波次4多-cookie-请求表键重构",
-          "end_line": 1076
+          "end_line": 1078
         },
         {
           "level": 3,
           "title": "2026-12-08 波次5：恢复期 fail-closed 与结算迁移对齐",
-          "line": 1077,
+          "line": 1079,
           "anchor": "2026-12-08-波次5恢复期-fail-closed-与结算迁移对齐",
-          "end_line": 1124
+          "end_line": 1126
         },
         {
           "level": 3,
           "title": "2026-12-08 波次6：请求表槽物理布局",
-          "line": 1125,
+          "line": 1127,
           "anchor": "2026-12-08-波次6请求表槽物理布局",
-          "end_line": 1183
+          "end_line": 1185
         },
         {
           "level": 3,
           "title": "2026-12-09 波次7：确认槽表与函数式水位表一致；数值边界 fail-closed",
-          "line": 1184,
+          "line": 1186,
           "anchor": "2026-12-09-波次7确认槽表与函数式水位表一致数值边界-fail-closed",
-          "end_line": 1235
+          "end_line": 1237
         },
         {
           "level": 3,
           "title": "2026-12-09 波次8：字节级尾部丢弃、中部 fail-closed 与 `open` 重开",
-          "line": 1236,
+          "line": 1238,
           "anchor": "2026-12-09-波次8字节级尾部丢弃中部-fail-closed-与-open-重开",
-          "end_line": 1267
+          "end_line": 1269
         },
         {
           "level": 3,
           "title": "2026-12-09 波次9：32 B 段头解析与 `open` 段头尺寸更正",
-          "line": 1268,
+          "line": 1270,
           "anchor": "2026-12-09-波次932-b-段头解析与-open-段头尺寸更正",
-          "end_line": 1293
+          "end_line": 1295
         },
         {
           "level": 3,
           "title": "2026-12-10 波次10：CRC32C 实现与段头编码往返",
-          "line": 1294,
+          "line": 1296,
           "anchor": "2026-12-10-波次10crc32c-实现与段头编码往返",
-          "end_line": 1320
+          "end_line": 1322
         },
         {
           "level": 3,
           "title": "2026-12-10 波次11：记录编码器与五种负载往返",
-          "line": 1321,
+          "line": 1323,
           "anchor": "2026-12-10-波次11记录编码器与五种负载往返",
-          "end_line": 1348
+          "end_line": 1350
         },
         {
           "level": 3,
           "title": "2026-12-10 波次12：`WalWriter::append` 容量、错误与状态更新",
-          "line": 1349,
+          "line": 1351,
           "anchor": "2026-12-10-波次12walwriterappend-容量错误与状态更新",
-          "end_line": 1377
+          "end_line": 1379
         },
         {
           "level": 3,
           "title": "2026-12-10 波次13：追加尾部解析与单记录扫描",
-          "line": 1378,
+          "line": 1380,
           "anchor": "2026-12-10-波次13追加尾部解析与单记录扫描",
-          "end_line": 1406
+          "end_line": 1408
         },
         {
           "level": 3,
           "title": "2026-12-10 波次14：多记录扫描与损坏/截断尾部",
-          "line": 1407,
+          "line": 1409,
           "anchor": "2026-12-10-波次14多记录扫描与损坏截断尾部",
-          "end_line": 1435
+          "end_line": 1437
         },
         {
           "level": 3,
           "title": "2026-12-10 波次15：任意 N 条递增记录的扫描归纳",
-          "line": 1436,
+          "line": 1438,
           "anchor": "2026-12-10-波次15任意-n-条递增记录的扫描归纳",
-          "end_line": 1468
+          "end_line": 1470
         },
         {
           "level": 3,
           "title": "2026-12-10 波次16：N 条记录后的任意尾部与逐记录拒绝",
-          "line": 1469,
+          "line": 1471,
           "anchor": "2026-12-10-波次16n-条记录后的任意尾部与逐记录拒绝",
-          "end_line": 1499
+          "end_line": 1501
         },
         {
           "level": 3,
           "title": "2026-12-17 波次45：单遍字节恢复错误优先级与字节查询桥",
-          "line": 1500,
+          "line": 1502,
           "anchor": "2026-12-17-波次45单遍字节恢复错误优先级与字节查询桥",
-          "end_line": 1523
+          "end_line": 1525
         },
         {
           "level": 3,
           "title": "2026-12-17 波次44：整段字节解码与 restore/open/attach 桥",
-          "line": 1524,
+          "line": 1526,
           "anchor": "2026-12-17-波次44整段字节解码与-restoreopenattach-桥",
-          "end_line": 1551
+          "end_line": 1553
         },
         {
           "level": 3,
           "title": "2026-12-17 波次43：scan_segment 短缓冲、WalWriter 访问器与 RequestLog 只读视图",
-          "line": 1552,
+          "line": 1554,
           "anchor": "2026-12-17-波次43scan_segment-短缓冲walwriter-访问器与-requestlog-只读视图",
-          "end_line": 1575
+          "end_line": 1577
         },
         {
           "level": 3,
           "title": "2026-12-17 波次42：switch.rs PWSW 双 bank 控制块与原子切换",
-          "line": 1576,
+          "line": 1578,
           "anchor": "2026-12-17-波次42switchrs-pwsw-双-bank-控制块与原子切换",
-          "end_line": 1603
+          "end_line": 1605
         },
         {
           "level": 3,
           "title": "2026-12-17 波次41：RequestLog compact_into 段压实生命周期",
-          "line": 1604,
+          "line": 1606,
           "anchor": "2026-12-17-波次41requestlog-compact_into-段压实生命周期",
-          "end_line": 1630
+          "end_line": 1632
         },
         {
           "level": 3,
           "title": "2026-12-17 波次40：acknowledge 确认水位生命周期",
-          "line": 1631,
+          "line": 1633,
           "anchor": "2026-12-17-波次40acknowledge-确认水位生命周期",
-          "end_line": 1656
+          "end_line": 1658
         },
         {
           "level": 3,
           "title": "2026-12-17 波次39：RequestLog open/create/attach 生命周期",
-          "line": 1657,
+          "line": 1659,
           "anchor": "2026-12-17-波次39requestlog-opencreateattach-生命周期",
-          "end_line": 1682
+          "end_line": 1684
         },
         {
           "level": 3,
           "title": "2026-12-17 波次38：RequestLog 实时请求 API 状态机",
-          "line": 1683,
+          "line": 1685,
           "anchor": "2026-12-17-波次38requestlog-实时请求-api-状态机",
-          "end_line": 1707
+          "end_line": 1709
         },
         {
           "level": 3,
           "title": "2026-12-17 波次37：精确记录字段解码与错误分类",
-          "line": 1708,
+          "line": 1710,
           "anchor": "2026-12-17-波次37精确记录字段解码与错误分类",
-          "end_line": 1733
+          "end_line": 1735
         },
         {
           "level": 3,
           "title": "2026-12-17 波次36：请求表精确重建与确认水位恢复模型",
-          "line": 1734,
+          "line": 1736,
           "anchor": "2026-12-17-波次36请求表精确重建与确认水位恢复模型",
-          "end_line": 1763
+          "end_line": 1765
         },
         {
           "level": 3,
           "title": "2026-12-15 波次35：校验和尾零区的重开-发布代次生命周期",
-          "line": 1764,
+          "line": 1766,
           "anchor": "2026-12-15-波次35校验和尾零区的重开-发布代次生命周期",
-          "end_line": 1781
+          "end_line": 1783
         },
         {
           "level": 3,
           "title": "2026-12-15 波次34：撕裂尾上的重开-发布代次生命周期",
-          "line": 1782,
+          "line": 1784,
           "anchor": "2026-12-15-波次34撕裂尾上的重开-发布代次生命周期",
-          "end_line": 1800
+          "end_line": 1802
         },
         {
           "level": 3,
           "title": "2026-12-15 波次33：撕裂尾恢复稳定性与短尾剩余容量",
-          "line": 1801,
+          "line": 1803,
           "anchor": "2026-12-15-波次33撕裂尾恢复稳定性与短尾剩余容量",
-          "end_line": 1818
+          "end_line": 1820
         },
         {
           "level": 3,
           "title": "2026-12-15 波次32：容量感知拒绝后的重开与扫描",
-          "line": 1819,
+          "line": 1821,
           "anchor": "2026-12-15-波次32容量感知拒绝后的重开与扫描",
-          "end_line": 1839
+          "end_line": 1841
         },
         {
           "level": 3,
           "title": "2026-12-15 波次31：跨带后缀段与撕裂尾的实例代次更新",
-          "line": 1840,
+          "line": 1842,
           "anchor": "2026-12-15-波次31跨带后缀段与撕裂尾的实例代次更新",
-          "end_line": 1864
+          "end_line": 1866
         },
         {
           "level": 3,
           "title": "2026-12-15 波次30：容量内撕裂尾部与带后缀段重开",
-          "line": 1865,
+          "line": 1867,
           "anchor": "2026-12-15-波次30容量内撕裂尾部与带后缀段重开",
-          "end_line": 1890
+          "end_line": 1892
         },
         {
           "level": 3,
           "title": "2026-12-15 波次29：容量感知拒绝路径与 format 拒绝生命周期",
-          "line": 1891,
+          "line": 1893,
           "anchor": "2026-12-15-波次29容量感知拒绝路径与-format-拒绝生命周期",
-          "end_line": 1920
+          "end_line": 1922
         },
         {
           "level": 3,
           "title": "2026-12-15 波次28：带后缀段的重开与容量感知 format 生命周期",
-          "line": 1921,
+          "line": 1923,
           "anchor": "2026-12-15-波次28带后缀段的重开与容量感知-format-生命周期",
-          "end_line": 1947
+          "end_line": 1949
         },
         {
           "level": 3,
           "title": "2026-12-15 波次27：容量参数化追加与缓冲后缀保留",
-          "line": 1948,
+          "line": 1950,
           "anchor": "2026-12-15-波次27容量参数化追加与缓冲后缀保留",
-          "end_line": 1974
+          "end_line": 1976
         },
         {
           "level": 3,
           "title": "2026-12-15 波次26：具体拒绝分支与重开序号计算",
-          "line": 1975,
+          "line": 1977,
           "anchor": "2026-12-15-波次26具体拒绝分支与重开序号计算",
-          "end_line": 1998
+          "end_line": 2000
         },
         {
           "level": 3,
           "title": "2026-12-15 波次25：原地更新段头实例代次",
-          "line": 1999,
+          "line": 2001,
           "anchor": "2026-12-15-波次25原地更新段头实例代次",
-          "end_line": 2024
+          "end_line": 2026
         },
         {
           "level": 3,
           "title": "2026-12-15 波次24：超容量缓冲后缀与 format→追加→重开",
-          "line": 2025,
+          "line": 2027,
           "anchor": "2026-12-15-波次24超容量缓冲后缀与-format追加重开",
-          "end_line": 2054
+          "end_line": 2056
         },
         {
           "level": 3,
           "title": "2026-12-15 波次23：format、连续追加与扫描生命周期",
-          "line": 2055,
+          "line": 2057,
           "anchor": "2026-12-15-波次23format连续追加与扫描生命周期",
-          "end_line": 2081
+          "end_line": 2083
         },
         {
           "level": 3,
           "title": "2026-12-15 波次22：连续追加的拒绝路径",
-          "line": 2082,
+          "line": 2084,
           "anchor": "2026-12-15-波次22连续追加的拒绝路径",
-          "end_line": 2110
+          "end_line": 2112
         },
         {
           "level": 3,
           "title": "2026-12-15 波次21：重开段与前缀规范状态的桥接",
-          "line": 2111,
+          "line": 2113,
           "anchor": "2026-12-15-波次21重开段与前缀规范状态的桥接",
-          "end_line": 2137
+          "end_line": 2139
         },
         {
           "level": 3,
           "title": "2026-12-15 波次20：段头前缀下的规范状态与连续追加",
-          "line": 2138,
+          "line": 2140,
           "anchor": "2026-12-15-波次20段头前缀下的规范状态与连续追加",
-          "end_line": 2164
+          "end_line": 2166
         },
         {
           "level": 3,
           "title": "2026-12-15 波次19：payload 级有效性消解追加与扫描前提",
-          "line": 2165,
+          "line": 2167,
           "anchor": "2026-12-15-波次19payload-级有效性消解追加与扫描前提",
-          "end_line": 2192
+          "end_line": 2194
         },
         {
           "level": 3,
           "title": "2026-12-15 波次18：连续 N 次追加与最终扫描",
-          "line": 2193,
+          "line": 2195,
           "anchor": "2026-12-15-波次18连续-n-次追加与最终扫描",
-          "end_line": 2223
+          "end_line": 2225
         },
         {
           "level": 3,
           "title": "2026-12-11 波次17：append 与 N 条记录扫描的状态级集成",
-          "line": 2224,
+          "line": 2226,
           "anchor": "2026-12-11-波次17append-与-n-条记录扫描的状态级集成",
-          "end_line": 2253
+          "end_line": 2255
         },
         {
           "level": 3,
           "title": "2026-12-09 监督者重启预算：`Formal.Supervisor`",
-          "line": 2254,
+          "line": 2256,
           "anchor": "2026-12-09-监督者重启预算formalsupervisor",
-          "end_line": 2302
+          "end_line": 2304
         },
         {
           "level": 2,
           "title": "2026-12-20 7-C CPU 时间配额与磁盘/块/网络账本边界",
-          "line": 2303,
+          "line": 2305,
           "anchor": "2026-12-20-7-c-cpu-时间配额与磁盘块网络账本边界",
-          "end_line": 2335
+          "end_line": 2337
         },
         {
           "level": 2,
           "title": "2026-12-20 7-D Incarnation 生命周期与死会话校验模型",
-          "line": 2336,
+          "line": 2338,
           "anchor": "2026-12-20-7-d-incarnation-生命周期与死会话校验模型",
-          "end_line": 2368
+          "end_line": 2370
         }
       ],
       "mentioned_ids": [
@@ -62228,279 +62228,279 @@
           "target": "../docs/superpowers/reports/2026-12-18-stage7-g-exit-readiness.md"
         },
         {
-          "line": 77,
+          "line": 79,
           "target": "../docs/superpowers/specs/2026-10-24-kernel-handle-model-design.md"
         },
         {
-          "line": 77,
+          "line": 79,
           "target": "../archive/reports/2026-10-24-kernel-handle-model-report.md"
         },
         {
-          "line": 130,
+          "line": 132,
           "target": "../archive/reports/2026-11-01-stage6-context-signals-threads.md"
         },
         {
-          "line": 131,
+          "line": 133,
           "target": "../archive/reports/2026-11-02-stage6-process-and-differential.md"
         },
         {
-          "line": 135,
+          "line": 137,
           "target": "../docs/superpowers/specs/2026-11-01-stage6-managed-launch.md"
         },
         {
-          "line": 136,
+          "line": 138,
           "target": "../archive/reports/2026-11-02-stage6-process-and-differential.md"
         },
         {
-          "line": 145,
+          "line": 147,
           "target": "../docs/superpowers/specs/2026-10-25-capability-location-model-design.md"
         },
         {
-          "line": 145,
+          "line": 147,
           "target": "../archive/reports/2026-10-25-stage0-5-gap-followup.md"
         },
         {
-          "line": 153,
+          "line": 155,
           "target": "../docs/superpowers/specs/2026-10-26-event-authority-model-design.md"
         },
         {
-          "line": 176,
+          "line": 178,
           "target": "../docs/superpowers/specs/2026-10-29-stage6-m1-protocol.md"
         },
         {
-          "line": 177,
+          "line": 179,
           "target": "../archive/reports/2026-10-29-stage6-m1-blocker-closure.md"
         },
         {
-          "line": 190,
+          "line": 192,
           "target": "../docs/superpowers/specs/2026-10-24-kernel-handle-model-design.md#2026-10-31-有限槽表组合增量"
         },
         {
-          "line": 190,
+          "line": 192,
           "target": "../archive/reports/2026-10-31-kernel-handle-table-proof.md"
         },
         {
-          "line": 217,
+          "line": 219,
           "target": "../docs/superpowers/specs/2026-10-31-rust-handle-refinement-design.md"
         },
         {
-          "line": 217,
+          "line": 219,
           "target": "../archive/reports/2026-10-31-rust-handle-source-refinement.md"
         },
         {
-          "line": 254,
+          "line": 256,
           "target": "../docs/superpowers/plans/2026-08-18-blk001-lean-formal-model.md"
         },
         {
-          "line": 294,
+          "line": 296,
           "target": "../docs/superpowers/plans/2026-08-18-blk001-lean-formal-model.md"
         },
         {
-          "line": 332,
+          "line": 334,
           "target": "../docs/superpowers/plans/2026-08-18-blk001-lean-formal-model.md"
         },
         {
-          "line": 369,
+          "line": 371,
           "target": "../docs/authority/prima-os.md"
         },
         {
-          "line": 408,
+          "line": 410,
           "target": "../archive/reports/2026-11-27-lean-revoke-composition.md"
         },
         {
-          "line": 420,
+          "line": 422,
           "target": "../docs/superpowers/specs/2026-12-03-dg2-complete-revocation.md"
         },
         {
-          "line": 670,
+          "line": 672,
           "target": "../archive/reports/2026-11-27-lean-audit-object-identity.md"
         },
         {
-          "line": 685,
+          "line": 687,
           "target": "../docs/superpowers/reports/2026-12-04-dg3-remaining-quotas.md"
         },
         {
-          "line": 696,
+          "line": 698,
           "target": "../docs/superpowers/specs/2026-12-03-dg3-quota-audit.md"
         },
         {
-          "line": 911,
+          "line": 913,
           "target": "../docs/superpowers/specs/2026-12-05-dg5-wal-ack-switch.md"
         },
         {
-          "line": 968,
+          "line": 970,
           "target": "../docs/superpowers/specs/2026-12-05-dg5-wal-ack-switch.md"
         },
         {
-          "line": 1260,
+          "line": 1262,
           "target": "../docs/superpowers/reports/2026-12-09-lean-wal-wave8.md"
         },
         {
-          "line": 1286,
+          "line": 1288,
           "target": "../docs/superpowers/reports/2026-12-09-lean-wal-wave9.md"
         },
         {
-          "line": 1313,
+          "line": 1315,
           "target": "../docs/superpowers/reports/2026-12-10-lean-wal-wave10.md"
         },
         {
-          "line": 1340,
+          "line": 1342,
           "target": "../docs/superpowers/reports/2026-12-10-lean-wal-wave11.md"
         },
         {
-          "line": 1370,
+          "line": 1372,
           "target": "../docs/superpowers/reports/2026-12-10-lean-wal-wave12.md"
         },
         {
-          "line": 1397,
+          "line": 1399,
           "target": "../docs/superpowers/reports/2026-12-10-lean-wal-wave13.md"
         },
         {
-          "line": 1426,
+          "line": 1428,
           "target": "../docs/superpowers/reports/2026-12-10-lean-wal-wave14.md"
         },
         {
-          "line": 1458,
+          "line": 1460,
           "target": "../docs/superpowers/reports/2026-12-10-lean-wal-wave15.md"
         },
         {
-          "line": 1489,
+          "line": 1491,
           "target": "../docs/superpowers/reports/2026-12-10-lean-wal-wave16.md"
         },
         {
-          "line": 1514,
+          "line": 1516,
           "target": "../docs/superpowers/reports/2026-12-17-lean-wal-wave45.md"
         },
         {
-          "line": 1540,
+          "line": 1542,
           "target": "../docs/superpowers/reports/2026-12-17-lean-wal-wave44.md"
         },
         {
-          "line": 1566,
+          "line": 1568,
           "target": "../docs/superpowers/reports/2026-12-17-lean-wal-wave43.md"
         },
         {
-          "line": 1592,
+          "line": 1594,
           "target": "../docs/superpowers/reports/2026-12-17-lean-wal-wave42.md"
         },
         {
-          "line": 1619,
+          "line": 1621,
           "target": "../docs/superpowers/reports/2026-12-17-lean-wal-wave41.md"
         },
         {
-          "line": 1646,
+          "line": 1648,
           "target": "../docs/superpowers/reports/2026-12-17-lean-wal-wave40.md"
         },
         {
-          "line": 1673,
+          "line": 1675,
           "target": "../docs/superpowers/reports/2026-12-17-lean-wal-wave39.md"
         },
         {
-          "line": 1698,
+          "line": 1700,
           "target": "../docs/superpowers/reports/2026-12-17-lean-wal-wave38.md"
         },
         {
-          "line": 1724,
+          "line": 1726,
           "target": "../docs/superpowers/reports/2026-12-17-lean-wal-wave37.md"
         },
         {
-          "line": 1754,
+          "line": 1756,
           "target": "../docs/superpowers/reports/2026-12-17-lean-wal-wave36.md"
         },
         {
-          "line": 1773,
+          "line": 1775,
           "target": "../docs/superpowers/reports/2026-12-15-lean-wal-wave35.md"
         },
         {
-          "line": 1792,
+          "line": 1794,
           "target": "../docs/superpowers/reports/2026-12-15-lean-wal-wave34.md"
         },
         {
-          "line": 1810,
+          "line": 1812,
           "target": "../docs/superpowers/reports/2026-12-15-lean-wal-wave33.md"
         },
         {
-          "line": 1831,
+          "line": 1833,
           "target": "../docs/superpowers/reports/2026-12-15-lean-wal-wave32.md"
         },
         {
-          "line": 1855,
+          "line": 1857,
           "target": "../docs/superpowers/reports/2026-12-15-lean-wal-wave31.md"
         },
         {
-          "line": 1880,
+          "line": 1882,
           "target": "../docs/superpowers/reports/2026-12-15-lean-wal-wave30.md"
         },
         {
-          "line": 1910,
+          "line": 1912,
           "target": "../docs/superpowers/reports/2026-12-15-lean-wal-wave29.md"
         },
         {
-          "line": 1938,
+          "line": 1940,
           "target": "../docs/superpowers/reports/2026-12-15-lean-wal-wave28.md"
         },
         {
-          "line": 1965,
+          "line": 1967,
           "target": "../docs/superpowers/reports/2026-12-15-lean-wal-wave27.md"
         },
         {
-          "line": 1989,
+          "line": 1991,
           "target": "../docs/superpowers/reports/2026-12-15-lean-wal-wave26.md"
         },
         {
-          "line": 2015,
+          "line": 2017,
           "target": "../docs/superpowers/reports/2026-12-15-lean-wal-wave25.md"
         },
         {
-          "line": 2044,
+          "line": 2046,
           "target": "../docs/superpowers/reports/2026-12-15-lean-wal-wave24.md"
         },
         {
-          "line": 2072,
+          "line": 2074,
           "target": "../docs/superpowers/reports/2026-12-15-lean-wal-wave23.md"
         },
         {
-          "line": 2099,
+          "line": 2101,
           "target": "../docs/superpowers/reports/2026-12-15-lean-wal-wave22.md"
         },
         {
-          "line": 2128,
+          "line": 2130,
           "target": "../docs/superpowers/reports/2026-12-15-lean-wal-wave21.md"
         },
         {
-          "line": 2154,
+          "line": 2156,
           "target": "../docs/superpowers/reports/2026-12-15-lean-wal-wave20.md"
         },
         {
-          "line": 2183,
+          "line": 2185,
           "target": "../docs/superpowers/reports/2026-12-15-lean-wal-wave19.md"
         },
         {
-          "line": 2212,
+          "line": 2214,
           "target": "../docs/superpowers/reports/2026-12-15-lean-wal-wave18.md"
         },
         {
-          "line": 2243,
+          "line": 2245,
           "target": "../docs/superpowers/reports/2026-12-11-lean-wal-wave17.md"
         },
         {
-          "line": 2305,
+          "line": 2307,
           "target": "../docs/superpowers/reports/2026-12-20-7c-quota-completion.md"
         },
         {
-          "line": 2306,
+          "line": 2308,
           "target": "Formal/CpuQuota.lean"
         },
         {
-          "line": 2338,
+          "line": 2340,
           "target": "../docs/superpowers/reports/2026-12-20-7d-revocation-completion.md"
         },
         {
-          "line": 2339,
+          "line": 2341,
           "target": "Formal/Incarnation.lean"
         },
         {
-          "line": 2340,
+          "line": 2342,
           "target": "Checks/Incarnation.lean"
         }
       ]

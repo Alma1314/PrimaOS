@@ -4,7 +4,7 @@ kind: reference
 authority: model-mapping
 status: maintained
 lifecycle: current
-updated: 2026-12-08
+updated: 2026-12-24
 ---
 
 # 形式化模型与内核映照（Lean）
@@ -64,13 +64,15 @@ updated: 2026-12-08
 
 ## 构建与复现
 
-`lean-toolchain` 固定 `leanprover/lean4:v4.35.0`；模型只用 Lean 自带库，无外部 Git package。Lake 对库模块启用 `autoImplicit=false` 与 `warningAsError=true`，拒绝未声明隐式变量与含警告的证明构建。已安装该版本后，模型构建本身不需要下载第三方依赖。在 `lean/` 运行：
+`lean-toolchain` 固定 `leanprover/lean4:v4.36.0`；模型只用 Lean 自带库，无外部 Git package。Lake 对库模块启用 `autoImplicit=false` 与 `warningAsError=true`，拒绝未声明隐式变量与含警告的证明构建。已安装该版本后，模型构建本身不需要下载第三方依赖。在 `lean/` 运行：
 
 ```sh
-elan run leanprover/lean4:v4.35.0 lake build
+elan run leanprover/lean4:v4.36.0 lake build
 ```
 
 通常 elan shim 下 `lake build` 也会读取固定版本。若 PATH 直接指向其他版本的二进制，则使用上面的显式命令，不能只凭文件内容声称实际使用了固定版本。本次升级重新构建全部既有模块，移除旧版本弃用定理名，不改变 CDT 迁移定义。
+
+`refinement/` 与主模型统一使用 `leanprover/lean4:v4.36.0`；Aeneas/Charon 与 mathlib4 锁定版本见 `refinement/toolchain.lock.json` 与 `refinement/lake-manifest.json`，其构建与审计由 `scripts/check_handle_refinement.py` 驱动。
 
 ## 内核句柄模型（独立于 CDT）
 
@@ -205,7 +207,7 @@ GateAttach/GateServe 仅有协议中的 bit31/32 目标，尚未发布。上表 
 复现：在 `lean/` 执行固定版本 `lake build`，再运行：
 
 ```sh
-elan run leanprover/lean4:v4.35.0 lake env lean Checks/KernelHandleTable.lean
+elan run leanprover/lean4:v4.36.0 lake env lean Checks/KernelHandleTable.lean
 ```
 
 此文件审计全部 10 条一般定理的公理依赖；本次仅有 Lean 标准 `propext`/`Quot.sound`，无 `sorryAx` 或 native 求值依赖。
@@ -279,8 +281,8 @@ Lake 包的依赖缓存；检查命令使用离线配置。工具与缓存均不
 
 ```sh
 cd lean
-elan run leanprover/lean4:v4.35.0 lake build
-elan run leanprover/lean4:v4.35.0 lake env lean Checks/Tlb.lean
+elan run leanprover/lean4:v4.36.0 lake build
+elan run leanprover/lean4:v4.36.0 lake env lean Checks/Tlb.lean
 ```
 
 `Checks/Tlb.lean` 对全部 31 条定理打印公理依赖；本次只有 `propext`/`Quot.sound`，无 `sorryAx` 或 native 求值依赖。`#eval` 锚覆盖命中陈旧帧、失效后新帧、单地址/单任务作用域、刷新/移除清空、三类错误面与权限位矩阵。
@@ -317,8 +319,8 @@ elan run leanprover/lean4:v4.35.0 lake env lean Checks/Tlb.lean
 
 ```sh
 cd lean
-elan run leanprover/lean4:v4.35.0 lake build
-elan run leanprover/lean4:v4.35.0 lake env lean Checks/Memseg.lean
+elan run leanprover/lean4:v4.36.0 lake build
+elan run leanprover/lean4:v4.36.0 lake env lean Checks/Memseg.lean
 ```
 
 `Checks/Memseg.lean` 对 29 条定理打印公理依赖；只有 `propext`/`Quot.sound`，无 `sorryAx`/native。`#eval` 锚覆盖创建/销毁的 owner 转移、map 成功与五类错误、unmap 的 entry/未映射、spawn 表帧转移与任务销毁归还。
@@ -354,8 +356,8 @@ elan run leanprover/lean4:v4.35.0 lake env lean Checks/Memseg.lean
 
 ```sh
 cd lean
-elan run leanprover/lean4:v4.35.0 lake build
-elan run leanprover/lean4:v4.35.0 lake env lean Checks/Cow.lean
+elan run leanprover/lean4:v4.36.0 lake build
+elan run leanprover/lean4:v4.36.0 lake env lean Checks/Cow.lean
 ```
 
 `Checks/Cow.lean` 对 25 条定理打印公理依赖；只有 `propext`（两条无公理），无 `sorryAx`/native。`#eval` 锚覆盖建立/冲突、读允许、写故障（present=true）、未映射故障、非当前拒绝、私有化回 Ready、调度忙/空闲、销毁任务/段守卫。
@@ -393,8 +395,8 @@ elan run leanprover/lean4:v4.35.0 lake env lean Checks/Cow.lean
 
 ```sh
 cd lean
-elan run leanprover/lean4:v4.35.0 lake build
-elan run leanprover/lean4:v4.35.0 lake env lean Checks/Revoke.lean
+elan run leanprover/lean4:v4.36.0 lake build
+elan run leanprover/lean4:v4.36.0 lake env lean Checks/Revoke.lean
 ```
 
 `Checks/Revoke.lean` 打印 25 条定理的公理依赖；4 条无公理，其余仅 `propext`/`Quot.sound`，无 `Classical.choice`/`sorryAx`/native。`revoked`/`revoke` 为普通可执行定义，`#eval` 锚覆盖成功/失败守卫、根与子项失效、HeldBy 删除、`InMessage` 保留、域外不变与二次撤销失败。**子树定理在 `WellFormed` 下陈述**（燃料 `c + 1` 的完备性依赖父 CapId 严格递减）；该前提在 `revoked_loc_root`/`revoke_*`/`revoked_parent` 与表外隔离性质中不需要。
@@ -458,8 +460,8 @@ structural 根受保护。复用 `Formal.TokenLocation` 的 `Snapshot`/`dropToke
 
 ```sh
 cd lean
-elan run leanprover/lean4:v4.35.0 lake build
-elan run leanprover/lean4:v4.35.0 lake env lean Checks/Drop.lean
+elan run leanprover/lean4:v4.36.0 lake build
+elan run leanprover/lean4:v4.36.0 lake env lean Checks/Drop.lean
 ```
 
 `#eval` 锚覆盖：派生子项 drop 成功、structural 根与错误持有者拒绝、目标位置清空、
@@ -495,8 +497,8 @@ COSIR §4.6 规定 Capability 只能在列出的原子操作内改变位置，�
 
 ```sh
 cd lean
-elan run leanprover/lean4:v4.35.0 lake build
-elan run leanprover/lean4:v4.35.0 lake env lean Checks/Move.lean
+elan run leanprover/lean4:v4.36.0 lake build
+elan run leanprover/lean4:v4.36.0 lake env lean Checks/Move.lean
 ```
 
 `#eval` 锚覆盖：排队 send 成功/源不匹配失败、新位置与 carrier 同步、直投 `MsgId`、
@@ -535,8 +537,8 @@ Namespace `n` 的条目 `p` 引用该 token。本次在 `Formal.Container` 建�
 
 ```sh
 cd lean
-elan run leanprover/lean4:v4.35.0 lake build
-elan run leanprover/lean4:v4.35.0 lake env lean Checks/Container.lean
+elan run leanprover/lean4:v4.36.0 lake build
+elan run leanprover/lean4:v4.36.0 lake env lean Checks/Container.lean
 ```
 
 `#eval` 锚覆盖：send 成功/源或消息不匹配失败、位置与消息 caps 同步、recv 移除
@@ -575,8 +577,8 @@ CDT 不变量，需与 `WellFormed` 独立组合。
 
 ```sh
 cd lean
-elan run leanprover/lean4:v4.35.0 lake build
-elan run leanprover/lean4:v4.35.0 lake env lean Checks/Subscription.lean
+elan run leanprover/lean4:v4.36.0 lake build
+elan run leanprover/lean4:v4.36.0 lake env lean Checks/Subscription.lean
 ```
 
 `#eval` 锚覆盖：subscribe 成功/无权限/非持有者/重复订阅失败、成功加位、退订清位、
@@ -615,8 +617,8 @@ drop/send 失去最后一个授权 Cap 时位置与订阅同步、源销毁移�
 
 ```sh
 cd lean
-elan run leanprover/lean4:v4.35.0 lake build
-elan run leanprover/lean4:v4.35.0 lake env lean Checks/Audit.lean
+elan run leanprover/lean4:v4.36.0 lake build
+elan run leanprover/lean4:v4.36.0 lake env lean Checks/Audit.lean
 ```
 
 本切片无 `#eval` 锚（日志以列表与函数记录表示，未选执行入口）；证据为
@@ -655,8 +657,8 @@ elan run leanprover/lean4:v4.35.0 lake env lean Checks/Audit.lean
 
 ```sh
 cd lean
-elan run leanprover/lean4:v4.35.0 lake build
-elan run leanprover/lean4:v4.35.0 lake env lean Checks/AuditQuery.lean
+elan run leanprover/lean4:v4.36.0 lake build
+elan run leanprover/lean4:v4.36.0 lake env lean Checks/AuditQuery.lean
 ```
 
 本切片无 `#eval` 锚；证据为 `lake build` 与公理审计。
@@ -727,8 +729,8 @@ Audit 现 21 条、AuditQuery 现 23 条，前述 19/20 条为 11-25 基线。
 
 ```sh
 cd lean
-elan run leanprover/lean4:v4.35.0 lake build
-elan run leanprover/lean4:v4.35.0 lake env lean Checks/Quota.lean
+elan run leanprover/lean4:v4.36.0 lake build
+elan run leanprover/lean4:v4.36.0 lake env lean Checks/Quota.lean
 ```
 
 ### 2026-12-05 多域扩展：`Formal.QuotaPool`
@@ -766,8 +768,8 @@ IPC 全局 32、页表帧/空间 128/全局 256、表根 64、审计全局 16384
 
 ```sh
 cd lean
-elan run leanprover/lean4:v4.35.0 lake build
-elan run leanprover/lean4:v4.35.0 lake env lean Checks/QuotaPool.lean
+elan run leanprover/lean4:v4.36.0 lake build
+elan run leanprover/lean4:v4.36.0 lake env lean Checks/QuotaPool.lean
 ```
 
 ### 2026-12-05 恢复去重：`Formal.RecoveryDedup`
@@ -806,8 +808,8 @@ elan run leanprover/lean4:v4.35.0 lake env lean Checks/QuotaPool.lean
 
 ```sh
 cd lean
-elan run leanprover/lean4:v4.35.0 lake build
-elan run leanprover/lean4:v4.35.0 lake env lean Checks/RecoveryDedup.lean
+elan run leanprover/lean4:v4.36.0 lake build
+elan run leanprover/lean4:v4.36.0 lake env lean Checks/RecoveryDedup.lean
 ```
 
 ### 2026-12-05 Unknown 状态：`Formal.RecoveryUnknown`
@@ -835,8 +837,8 @@ elan run leanprover/lean4:v4.35.0 lake env lean Checks/RecoveryDedup.lean
 
 ```sh
 cd lean
-elan run leanprover/lean4:v4.35.0 lake build
-elan run leanprover/lean4:v4.35.0 lake env lean Checks/RecoveryUnknown.lean
+elan run leanprover/lean4:v4.36.0 lake build
+elan run leanprover/lean4:v4.36.0 lake env lean Checks/RecoveryUnknown.lean
 ```
 
 ### 2026-12-05 WAL 顺序与崩溃点：`Formal.RecoveryWAL`
@@ -897,8 +899,8 @@ elan run leanprover/lean4:v4.35.0 lake env lean Checks/RecoveryUnknown.lean
 
 ```sh
 cd lean
-elan run leanprover/lean4:v4.35.0 lake build
-elan run leanprover/lean4:v4.35.0 lake env lean Checks/RecoveryWAL.lean
+elan run leanprover/lean4:v4.36.0 lake build
+elan run leanprover/lean4:v4.36.0 lake env lean Checks/RecoveryWAL.lean
 ```
 
 边界：本片是**模型证据**，不是精化证明，不绑定 WAL 字节格式、CRC、fsync/持久化
@@ -954,8 +956,8 @@ elan run leanprover/lean4:v4.35.0 lake env lean Checks/RecoveryWAL.lean
 
 ```sh
 cd lean
-elan run leanprover/lean4:v4.35.0 lake build
-elan run leanprover/lean4:v4.35.0 lake env lean Checks/RecoveryWAL.lean
+elan run leanprover/lean4:v4.36.0 lake build
+elan run leanprover/lean4:v4.36.0 lake env lean Checks/RecoveryWAL.lean
 ```
 
 边界：本波仍是**模型证据**，不是精化证明。不绑定 `PWSW`/`PWLR` 字节、CRC、
@@ -1012,8 +1014,8 @@ id 映射为 `notFound`，会静默退休在途请求。波次3 的 `reclaimOk`/
 
 ```sh
 cd lean
-elan run leanprover/lean4:v4.35.0 lake build
-elan run leanprover/lean4:v4.35.0 lake env lean Checks/RecoveryWAL.lean
+elan run leanprover/lean4:v4.36.0 lake build
+elan run leanprover/lean4:v4.36.0 lake env lean Checks/RecoveryWAL.lean
 ```
 
 公理依赖（191 条）：18 条无公理、131 条仅 `propext`、42 条 `propext` + `Quot.sound`；
@@ -1061,8 +1063,8 @@ host 表键 `(client_cookie, client_seq)` 的多 cookie 同表并发、按 cooki
 
 ```sh
 cd lean
-elan run leanprover/lean4:v4.35.0 lake build
-elan run leanprover/lean4:v4.35.0 lake env lean Checks/RecoveryWAL.lean
+elan run leanprover/lean4:v4.36.0 lake build
+elan run leanprover/lean4:v4.36.0 lake env lean Checks/RecoveryWAL.lean
 ```
 
 公理依赖（216 条）：19 条无公理、154 条仅 `propext`、43 条 `propext` + `Quot.sound`；
@@ -1107,8 +1109,8 @@ elan run leanprover/lean4:v4.35.0 lake env lean Checks/RecoveryWAL.lean
 
 ```sh
 cd lean
-elan run leanprover/lean4:v4.35.0 lake build
-elan run leanprover/lean4:v4.35.0 lake env lean Checks/RecoveryWAL.lean
+elan run leanprover/lean4:v4.36.0 lake build
+elan run leanprover/lean4:v4.36.0 lake env lean Checks/RecoveryWAL.lean
 ```
 
 公理依赖（253 条）：19 条无公理、189 条仅 `propext`、45 条 `propext` + `Quot.sound`；
@@ -1157,9 +1159,9 @@ host 的请求表是固定数组 `entries: [Option<Entry>; MAX_TRACKED_REQUESTS]
 
 ```sh
 cd lean
-elan run leanprover/lean4:v4.35.0 lake env lean -j 1 \
+elan run leanprover/lean4:v4.36.0 lake env lean -j 1 \
   -DautoImplicit=false -DwarningAsError=true Formal/RecoveryWAL.lean
-elan run leanprover/lean4:v4.35.0 lake env lean -j 1 \
+elan run leanprover/lean4:v4.36.0 lake env lean -j 1 \
   -DautoImplicit=false -DwarningAsError=true Checks/RecoveryWAL.lean
 ```
 
@@ -1215,9 +1217,9 @@ host 固定 16 槽的 `recordAck`。波次3 只证了槽模型自身性质，没
 
 ```sh
 cd lean
-elan run leanprover/lean4:v4.35.0 lake env lean -j 1 \
+elan run leanprover/lean4:v4.36.0 lake env lean -j 1 \
   -DautoImplicit=false -DwarningAsError=true Formal/RecoveryWAL.lean
-elan run leanprover/lean4:v4.35.0 lake env lean -j 1 \
+elan run leanprover/lean4:v4.36.0 lake env lean -j 1 \
   -DautoImplicit=false -DwarningAsError=true Checks/RecoveryWAL.lean
 ```
 
@@ -2283,9 +2285,9 @@ DG-5，不勾选 7-G。
 
 ```sh
 cd lean
-elan run leanprover/lean4:v4.35.0 lake env lean -j 1 \
+elan run leanprover/lean4:v4.36.0 lake env lean -j 1 \
   -DautoImplicit=false -DwarningAsError=true Formal/Supervisor.lean
-elan run leanprover/lean4:v4.35.0 lake env lean -j 1 \
+elan run leanprover/lean4:v4.36.0 lake env lean -j 1 \
   -DautoImplicit=false -DwarningAsError=true Checks/Supervisor.lean
 ```
 
@@ -2322,8 +2324,8 @@ elan run leanprover/lean4:v4.35.0 lake env lean -j 1 \
 
 ```sh
 cd lean
-elan run leanprover/lean4:v4.35.0 lake env lean Formal/CpuQuota.lean
-elan run leanprover/lean4:v4.35.0 lake env lean Checks/CpuQuota.lean
+elan run leanprover/lean4:v4.36.0 lake env lean Formal/CpuQuota.lean
+elan run leanprover/lean4:v4.36.0 lake env lean Checks/CpuQuota.lean
 ```
 
 映照边界：生产 `arch/x86_64/kernel/src/quota.rs` 的静态账本、TSC→ns 换算、`task_domain`
@@ -2354,8 +2356,8 @@ generation 递增与退休句柄拒绝、容器释放不改表、Task cookie `(g
 
 ```sh
 cd lean
-elan run leanprover/lean4:v4.35.0 lake build Formal.Incarnation
-elan run leanprover/lean4:v4.35.0 lake env lean Checks/Incarnation.lean
+elan run leanprover/lean4:v4.36.0 lake build Formal.Incarnation
+elan run leanprover/lean4:v4.36.0 lake env lean Checks/Incarnation.lean
 ```
 
 公理依赖：`freed_handle_rejected`/`free_idempotent` 使用 `propext`、
