@@ -31,8 +31,8 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
+| 2026-12-24 | [许可证：GPLv3 与本仓库的许可分布](licensing.md) | current | maintained |
 | 2026-12-24 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | maintained |
-| 2026-12-23 | [许可证：GPLv3 与本仓库的许可分布](licensing.md) | current | maintained |
 | 2026-12-23 | [Prima OS 实现阶段](../authority/implementation-stages.md) | current | maintained |
 | 2026-12-21 | [证据范围与结论规则](evidence.md) | current | maintained |
 | 2026-12-21 | [Prima OS：架构与研究白皮书](../authority/prima-os.md) | current | maintained |
@@ -82,6 +82,7 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
+| 2026-12-24 | [7-0 源码与验收证据包首片](../superpowers/specs/2026-11-08-stage7-evidence-package.md) | current | proposed |
 | 2026-12-23 | [PrimaOS 多架构工程与公共内核重构设计](../superpowers/specs/2026-12-23-multiarch-refactor.md) | current | proposed |
 | 2026-12-23 | [Rattle 设计借鉴提案：契约分层、信任边界账本与面向 Agent 的证明纪律](../superpowers/specs/2026-12-23-rattle-design-adoption.md) | current | proposed |
 | 2026-12-22 | [阶段 7 子轨 7-E：双 personality 有界动态链接契约](../superpowers/specs/2026-12-22-stage7-7e-dynamic-linking-contract.md) | current | partial |
@@ -147,7 +148,6 @@
 | 2026-11-18 | [LibOS 数据通路改造与批量文件协议首片](../superpowers/specs/2026-11-10-libos-data-path.md) | current | contract |
 | 2026-11-08 | [7-0 C1 用户写保护故障与 COW 测量](../superpowers/specs/2026-11-07-stage7-cow-benchmark.md) | current | proposed |
 | 2026-11-08 | [7-0 Cargo 锁定输入源码与 NOTICE 材料](../superpowers/specs/2026-11-08-stage7-cargo-materials.md) | current | proposed |
-| 2026-11-08 | [7-0 源码与验收证据包首片](../superpowers/specs/2026-11-08-stage7-evidence-package.md) | current | proposed |
 | 2026-11-08 | [7-0 L1 端到端 LibOS read 基准](../superpowers/specs/2026-11-08-stage7-libos-benchmark.md) | current | proposed |
 | 2026-11-07 | [阶段 7 范围裁决：双 personality、系统硬化与 AArch64 机制验证](../superpowers/specs/2026-10-31-stage7-scope-decisions.md) | current | proposed |
 | 2026-11-07 | [7-0原始串口证据与Gate内核路径基线](../superpowers/specs/2026-11-07-stage7-gate-baseline.md) | current | proposed |
@@ -543,13 +543,13 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
+| 2026-12-24 | [PrimaOS](../../llms.md) | current | maintained |
 | 2026-12-23 | [Prima OS](../../README.md) | current | maintained |
 | 2026-12-23 | [PrimaOS 文档中心](../README.md) | current | maintained |
 | 2026-12-23 | [Plans 索引](../superpowers/plans/README.md) | current | maintained |
 | 2026-12-23 | [Reports 索引](../superpowers/reports/README.md) | current | maintained |
 | 2026-12-23 | [Specs 索引](../superpowers/specs/README.md) | current | maintained |
 | 2026-12-21 | [兼容性台账索引](../superpowers/compat/README.md) | current | maintained |
-| 2026-12-21 | [PrimaOS](../../llms.md) | current | maintained |
 | 2026-12-04 | [按子系统检索](topics/README.md) | current | maintained |
 
 ## 写作模板

@@ -4,7 +4,7 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-12-21
+updated: 2026-12-24
 ---
 
 # PrimaOS
@@ -26,7 +26,7 @@ Common routes include [LibOS boundaries](docs/architecture/topics/libos.md), [ow
 - [Abstract semantics](docs/authority/cosir-primitives.md): states, operations, failures, invariants.
 - [Subsystem topics](docs/architecture/topics/README.md): contract → report chain → code → tests → limits.
 - [Evidence rules](docs/architecture/evidence.md): host, Lean, QEMU, compatibility, sign-off scopes.
-- [License](LICENSE): GPL-3.0-or-later; MPL-2.0 exceptions and third-party notices in [licensing](docs/architecture/licensing.md).
+- [License](LICENSE): GPL-3.0-or-later; LGPL-3.0-or-later for `prima-abi` and `prima-runtime`; MPL-2.0 exceptions and third-party notices in [licensing](docs/architecture/licensing.md).
 - [Lean mapping](lean/README.md): exact model mapping and unmodeled fields.
 - [Compatibility ledger](docs/superpowers/compat/README.md): scoped API status.
 - [Symbol trace](docs/superpowers/compat/symbol-trace.md): public symbols to service/syscall routes.

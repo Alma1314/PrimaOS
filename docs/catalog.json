@@ -6410,74 +6410,81 @@
       "authority": "license-policy",
       "status": "maintained",
       "status_class": "maintained",
-      "abstract": "本文件说明 PrimaOS 的许可选择、哪些文件不适用该选择、第三方材料的归属，以及分发时的 额外义务。许可事实以根目录 LICENSE 全文与各 crate 的 Cargo.toml license 字段为准；本文件是解释与登记，不改变任何文件的许可归属。",
-      "date": "2026-12-23",
-      "sha256": "1ed33809e954a2ec63499684b23656ead6849a489e46924f0686689f63235d28",
+      "abstract": "本文件说明 PrimaOS 的许可选择、哪些文件不适用该选择、第三方材料的归属，以及分发时的 额外义务。许可事实以根目录 LICENSE 全文、各 crate 目录内的许可文本与 各 crate 的 Cargo.toml license 字段为准；本文件是解释与登记，不改变任何文件的 许可归属。",
+      "date": "2026-12-24",
+      "sha256": "136bc7255054f0c9787613be458a8424a3d51f8268c9e2cbfc89cbf48e0ec465",
       "topic_ids": [],
-      "lines": 112,
+      "lines": 129,
       "sections": [
         {
           "level": 1,
           "title": "许可证：GPLv3 与本仓库的许可分布",
           "line": 10,
           "anchor": "许可证gplv3-与本仓库的许可分布",
-          "end_line": 112
+          "end_line": 129
         },
         {
           "level": 2,
           "title": "项目许可",
-          "line": 16,
+          "line": 17,
           "anchor": "项目许可",
-          "end_line": 31
+          "end_line": 32
+        },
+        {
+          "level": 2,
+          "title": "例外：`prima-abi` 与 `prima-runtime` 的 LGPL-3.0-or-later",
+          "line": 33,
+          "anchor": "例外prima-abi-与-prima-runtime-的-lgpl-30-or-later",
+          "end_line": 47
         },
         {
           "level": 2,
           "title": "例外：`prima-x86_64-ostd` 的三个 MPL-2.0 文件",
-          "line": 32,
+          "line": 48,
           "anchor": "例外prima-x86_64-ostd-的三个-mpl-20-文件",
-          "end_line": 52
+          "end_line": 68
         },
         {
           "level": 2,
           "title": "第三方材料",
-          "line": 53,
+          "line": 69,
           "anchor": "第三方材料",
-          "end_line": 64
+          "end_line": 80
         },
         {
           "level": 2,
           "title": "分发约束（现在不影响仓库，影响将来的发行物）",
-          "line": 65,
+          "line": 81,
           "anchor": "分发约束现在不影响仓库影响将来的发行物",
-          "end_line": 75
+          "end_line": 92
         },
         {
           "level": 2,
           "title": "后继与未覆盖",
-          "line": 76,
+          "line": 93,
           "anchor": "后继与未覆盖",
-          "end_line": 83
+          "end_line": 100
         },
         {
           "level": 2,
           "title": "7-0 源码与验收证据包首片",
-          "line": 84,
+          "line": 101,
           "anchor": "7-0-源码与验收证据包首片",
-          "end_line": 95
+          "end_line": 112
         },
         {
           "level": 2,
           "title": "7-0 根Cargo锁定输入材料",
-          "line": 96,
+          "line": 113,
           "anchor": "7-0-根cargo锁定输入材料",
-          "end_line": 107
+          "end_line": 124
         },
         {
           "level": 2,
           "title": "重审触发",
-          "line": 108,
+          "line": 125,
           "anchor": "重审触发",
-          "end_line": 112
+          "end_line": 129
         }
       ],
       "mentioned_ids": [],
@@ -6487,95 +6494,131 @@
           "target": "../../LICENSE"
         },
         {
-          "line": 23,
+          "line": 24,
           "target": "../../LICENSE"
         },
         {
-          "line": 24,
+          "line": 25,
           "target": "../../mapped-access/Cargo.toml"
         },
         {
-          "line": 24,
+          "line": 25,
           "target": "../../arch/x86_64/runtime/Cargo.toml"
         },
         {
-          "line": 30,
+          "line": 25,
+          "target": "../../prima-abi/Cargo.toml"
+        },
+        {
+          "line": 25,
+          "target": "../../prima-runtime/Cargo.toml"
+        },
+        {
+          "line": 31,
           "target": "#后继与未覆盖"
         },
         {
-          "line": 34,
+          "line": 35,
+          "target": "../../prima-abi/Cargo.toml"
+        },
+        {
+          "line": 35,
+          "target": "../../prima-runtime/Cargo.toml"
+        },
+        {
+          "line": 43,
+          "target": "../../prima-abi/LICENSE-LGPL"
+        },
+        {
+          "line": 43,
+          "target": "../../prima-runtime/LICENSE-LGPL"
+        },
+        {
+          "line": 43,
+          "target": "../../LICENSE"
+        },
+        {
+          "line": 45,
+          "target": "../../mapped-access/Cargo.toml"
+        },
+        {
+          "line": 45,
+          "target": "../../arch/x86_64/runtime/Cargo.toml"
+        },
+        {
+          "line": 50,
           "target": "https://github.com/asterinas/asterinas"
         },
         {
-          "line": 39,
+          "line": 55,
           "target": "../../arch/x86_64/ostd/src/align.rs"
         },
         {
-          "line": 40,
+          "line": 56,
           "target": "../../arch/x86_64/ostd/src/sync/lock.rs"
         },
         {
-          "line": 41,
+          "line": 57,
           "target": "../../arch/x86_64/ostd/src/pod.rs"
         },
         {
-          "line": 44,
+          "line": 60,
           "target": "../../arch/x86_64/ostd/LICENSE-MPL"
         },
         {
-          "line": 46,
+          "line": 62,
           "target": "asterinas-provenance.md"
         },
         {
-          "line": 57,
+          "line": 73,
           "target": "https://musl.libc.org/"
         },
         {
-          "line": 57,
-          "target": "../../libos/linux/musl/COPYRIGHT"
+          "line": 73,
+          "target": "../../libos/linux/musl/LICENSE-MIT"
         },
         {
-          "line": 59,
+          "line": 75,
           "target": "../superpowers/reports/2026-12-01-redoxfs-preflight.md"
         },
         {
-          "line": 60,
+          "line": 76,
           "target": "../superpowers/reports/2026-12-05-redoxfs-stable-backend.md"
         },
         {
-          "line": 60,
+          "line": 76,
           "target": "../superpowers/reports/2026-12-06-redoxfs-default-replacement.md"
         },
         {
-          "line": 62,
+          "line": 78,
           "target": "https://busybox.net/"
         },
         {
-          "line": 62,
+          "line": 78,
           "target": "../superpowers/compat/stage6-static-whitelist.md"
         },
         {
-          "line": 74,
+          "line": 91,
           "target": "../../archive/reports/2026-10-29-stage6-start.md"
         },
         {
-          "line": 86,
+          "line": 103,
           "target": "../superpowers/specs/2026-11-08-stage7-evidence-package.md"
         },
         {
-          "line": 87,
+          "line": 104,
           "target": "../../archive/reports/2026-11-08-stage7-evidence-package.md"
         },
         {
-          "line": 98,
+          "line": 115,
           "target": "../superpowers/specs/2026-11-08-stage7-cargo-materials.md"
         },
         {
-          "line": 99,
+          "line": 116,
           "target": "../../archive/reports/2026-11-08-stage7-cargo-materials.md"
         },
         {
-          "line": 112,
+          "line": 129,
           "target": "asterinas-provenance.md"
         }
       ]
@@ -53186,8 +53229,8 @@
       "status": "reviewed-for-source-evidence-package",
       "status_class": "proposed",
       "abstract": "承接执行计划S7-0.3、 CI身份契约、 L1及本机超时链和 仓库许可登记。已复核CI的source_identity、逐步归档与失败状态、 Git归档/文件模式、许可文本和八crate声明；本片只增加宿主打包/复核工具。 不改OS、ABI、构建镜像或QEMU协议，不新增性能门槛，不勾选任何阶段退出项。 首片输出源码/证据包，包含指定Git提交的tracked源码快照、九组CI清单及其命令日志/归档串口， 以及实际许可文本和声明清单。现有Actions没有镜像字节，不能将其制品身份当成可运行镜像包。 完整二进制组件/第三方NOTICE、对应外部源码/…",
-      "date": "2026-11-08",
-      "sha256": "09895cd4993994b9442e98f46d923f97f2352c2cdfdc579b611777ce55e9afff",
+      "date": "2026-12-24",
+      "sha256": "4c9e493aad649c89b6ec39e4d38994a354bbcd6e292137784c04a20a06f3b1b8",
       "topic_ids": [
         "boot"
       ],
@@ -62517,8 +62560,8 @@
       "status": "maintained",
       "status_class": "maintained",
       "abstract": "Research OS: object-capability mechanisms, native runtime, user-space OS personalities. Read the same source documents used by humans. Navigation is not implementation evidence.",
-      "date": "2026-12-21",
-      "sha256": "f141625ff11d9ac493030e1d04d5ad6d346079d7c5b354dc48a895f624dd64a3",
+      "date": "2026-12-24",
+      "sha256": "4d01bd99133e11059558ef8d3ed440a75048cbd4fd1aafd4b0287ae00b9a9cbc",
       "topic_ids": [],
       "lines": 44,
       "sections": [
