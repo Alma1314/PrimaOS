@@ -4,7 +4,7 @@ kind: reference
 authority: current-status
 status: maintained
 lifecycle: current
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 # Prima OS 实现阶段
@@ -1630,6 +1630,7 @@ OFD 与节点引用分离、最小后端操作与显式长度/部分完成语义
 | S6-M2 装载资源 | **冻结制品范围收口**：640页预算、实际PT_LOAD/BSS/8页栈和D12双轮运行；任意VFS执行不在范围 | [统一验收](../../archive/reports/2026-11-02-stage6-process-and-differential.md)；不外推任意应用 |
 | S6-M1 M1b–M1d 接线 | **有界技术范围收口**：G1–G4、七审计边界与D14原探针双轮通过；S6-D2整体复核完成 | [统一验收](../../archive/reports/2026-11-02-stage6-process-and-differential.md)；历史协议/失败及TCG/单CPU限制保留 |
 | 阶段7 Gate矩阵时限（本轮观察） | 本轮前两次矩阵分别在G5第1轮、G4第2轮启动至cow_ready后30秒超时；带异常日志的G4聚焦双轮通过。最终完整结果与C1基线按后继报告独立记录，早期超时因果仍未定位，不以重跑PASS宣称修复 | [本轮失败与验证范围](../../archive/reports/2026-11-07-stage7-cow-benchmark.md)；保持原门限，后续需分段诊断及稳定性证据 |
+| 7-0 工程底座 | 十组证据包 v2、命令日志校验、超时诊断和 G6 候选筛查已接线。远端复验、正式基线与门槛、镜像字节复现仍待完成 | [本地整改](../superpowers/reports/2026-12-26-stage7-ci-hardening.md) |
 | 7-0发布输入材料 | 根Cargo图60份原始归档/110份文本候选已校验；bootloader_api、bootloader-boot-config、r-efi三个逐归档文本缺口，嵌套构建图/工具链/独立Rust探针及其它外部输入和镜像字节绑定待完成；不把Cargo图当作镜像链接清单 | [Cargo输入材料与边界](../../archive/reports/2026-11-08-stage7-cargo-materials.md) |
 | LibOS P2a 代理会话/根视图 | 管理器签发、Store内核元数据绑定、受限根视图与代理批量通道已实现；host 1152 passed（7项新增）、lint、musl 7及既有36组72轮BIOS回归通过。Linux数据面迁移、fork生命周期、镜像接线和代理路径QEMU正反例未完成，P2未关闭 | [P2a报告](../../archive/reports/2026-11-16-stage7-proxy-session.md)、[P2b/holder切片计划](../superpowers/plans/2026-11-16-p2b-holder-model-slices.md)；72轮不执行代理路径，不能替代双personality验收 |
 | 阶段7 L1普通BIOS时限 | 本机首轮T1/F1/V1/V2共7次30秒超时、次轮E1一次，分别17/6轮通过后中断；宿主CPU争用实测但因果未定位。保持门限，e6dce41干净远端36组72轮通过；本机中断不计完整回归PASS | [L1失败与验证范围](../../archive/reports/2026-11-08-stage7-libos-benchmark.md) |

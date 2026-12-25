@@ -16,7 +16,7 @@
 | [子系统主题](#子系统主题) | 14 | 14 | 0 | 0 | — |
 | [规格与设计](#规格与设计) | 162 | 98 | 63 | 1 | [2026-12](#规格与设计-2026-12) · [2026-11](#规格与设计-2026-11) · [2026-10](#规格与设计-2026-10) · [2026-09](#规格与设计-2026-09) · [2026-08](#规格与设计-2026-08) |
 | [执行计划](#执行计划) | 34 | 19 | 14 | 1 | [2026-12](#执行计划-2026-12) · [2026-11](#执行计划-2026-11) · [2026-10](#执行计划-2026-10) · [2026-09](#执行计划-2026-09) · [2026-08](#执行计划-2026-08) |
-| [证据与复核](#证据与复核) | 171 | 156 | 15 | 0 | [2026-12](#证据与复核-2026-12) |
+| [证据与复核](#证据与复核) | 172 | 156 | 16 | 0 | [2026-12](#证据与复核-2026-12) |
 | [兼容性](#兼容性) | 5 | 5 | 0 | 0 | — |
 | [台账](#台账) | 1 | 1 | 0 | 0 | — |
 | [导航索引](#导航索引) | 8 | 8 | 0 | 0 | — |
@@ -31,7 +31,7 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
-| 2026-12-25 | [Prima OS 实现阶段](../authority/implementation-stages.md) | current | maintained |
+| 2026-12-26 | [Prima OS 实现阶段](../authority/implementation-stages.md) | current | maintained |
 | 2026-12-24 | [许可证：GPLv3 与本仓库的许可分布](licensing.md) | current | maintained |
 | 2026-12-24 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | maintained |
 | 2026-12-21 | [证据范围与结论规则](evidence.md) | current | maintained |
@@ -82,11 +82,13 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
+| 2026-12-26 | [7-0 CI分组、锁定输入与验收身份契约](../superpowers/specs/2026-11-06-stage7-ci-evidence.md) | current | proposed |
+| 2026-12-26 | [7-0 源码与验收证据包首片](../superpowers/specs/2026-11-08-stage7-evidence-package.md) | current | proposed |
+| 2026-12-26 | [7-0 G6 门槛冻结协议（数值待定）](../superpowers/specs/2026-12-05-stage7-g6-freeze-protocol.md) | current | proposed |
 | 2026-12-25 | [Rattle 设计借鉴提案：契约分层、信任边界账本与面向 Agent 的证明纪律](../superpowers/specs/2026-12-23-rattle-design-adoption.md) | current | proposed |
 | 2026-12-25 | [Genode 借鉴提案：服务委托与资源回收](../superpowers/specs/2026-12-25-genode-architecture-adoption.md) | current | proposed |
 | 2026-12-25 | [MINIX 3 借鉴提案：用户态驱动监督与故障恢复](../superpowers/specs/2026-12-25-minix3-architecture-adoption.md) | current | proposed |
 | 2026-12-25 | [seL4 借鉴提案：能力引用、撤销与源码细化](../superpowers/specs/2026-12-25-sel4-architecture-adoption.md) | current | proposed |
-| 2026-12-24 | [7-0 源码与验收证据包首片](../superpowers/specs/2026-11-08-stage7-evidence-package.md) | current | proposed |
 | 2026-12-23 | [PrimaOS 多架构工程与公共内核重构设计](../superpowers/specs/2026-12-23-multiarch-refactor.md) | current | proposed |
 | 2026-12-22 | [阶段 7 子轨 7-E：双 personality 有界动态链接契约](../superpowers/specs/2026-12-22-stage7-7e-dynamic-linking-contract.md) | current | partial |
 | 2026-12-22 | [阶段 7-F 设备与持久化：IOMMU 域、virtio-net 与系统盘启动契约](../superpowers/specs/2026-12-22-stage7-7f-device-persistence.md) | current | contract |
@@ -114,7 +116,6 @@
 | 2026-12-05 | [DG-7-2：IRQ 与 DMA 归属契约（DRV-0 平台）](../superpowers/specs/2026-12-05-dg7-irq-dma-contract.md) | current | contract |
 | 2026-12-05 | [DG-7-1c：MMIO 窗口授权与受限映射](../superpowers/specs/2026-12-05-dg7-mmio-authorization.md) | current | contract |
 | 2026-12-05 | [DRV-3c/d：virtio-blk 故障矩阵、IRQ 有界唤醒与多请求归属契约](../superpowers/specs/2026-12-05-drv3-matrix-contract.md) | current | contract |
-| 2026-12-05 | [7-0 G6 门槛冻结协议（数值待定）](../superpowers/specs/2026-12-05-stage7-g6-freeze-protocol.md) | current | proposed |
 | 2026-12-04 | [DG-0：资源生命周期总表与一条文件请求的责任链](../superpowers/specs/2026-12-03-dg0-resource-lifecycle.md) | current | proposed |
 | 2026-12-04 | [DG-3：配额维度与审计可用性](../superpowers/specs/2026-12-03-dg3-quota-audit.md) | current | partial |
 | 2026-12-04 | [DG-5-4b-3a：受管服务组（G1）](../superpowers/specs/2026-12-04-dg5-service-group.md) | current | contract |
@@ -146,7 +147,6 @@
 | 2026-11-27 | [S6-M1 递送设计：OS 中立的同步 syscall 门控（proposal）](../superpowers/specs/2026-10-29-stage6-m1-delivery-design.md) | historical | proposed |
 | 2026-11-27 | [PrimaOS 异构 ISA 融合内核方案](../superpowers/specs/2026-11-24-heterogeneous-isa-hybrid-execution-design.md) | current | proposed |
 | 2026-11-27 | [Windows 计划审计阻断处置：M0 通道、D3b 用户 GS、D4 共享 root](../superpowers/specs/2026-11-27-windows-blocker-decisions.md) | current | contract |
-| 2026-11-26 | [7-0 CI分组、锁定输入与验收身份契约](../superpowers/specs/2026-11-06-stage7-ci-evidence.md) | current | proposed |
 | 2026-11-26 | [WIN-M0 有界基线：PE64 宿主模型与未决冻结门](../superpowers/specs/2026-11-26-windows-m0-baseline.md) | current | partial |
 | 2026-11-18 | [LibOS 数据通路改造与批量文件协议首片](../superpowers/specs/2026-11-10-libos-data-path.md) | current | contract |
 | 2026-11-08 | [7-0 C1 用户写保护故障与 COW 测量](../superpowers/specs/2026-11-07-stage7-cow-benchmark.md) | current | proposed |
@@ -352,6 +352,7 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
+| 2026-12-26 | [7-0 十组证据包与基准采集整改](../superpowers/reports/2026-12-26-stage7-ci-hardening.md) | historical | verified |
 | 2026-12-23 | [多架构工作区、公共内核与用户态拆包记录](../superpowers/reports/2026-12-23-multiarch-refactor.md) | historical | partial |
 | 2026-12-22 | [7-E 双 personality 有界动态链接：ELF 解释器、共享库绑定、TLS、白名单与正反例](../superpowers/reports/2026-12-22-7e-dynamic-linking-completion.md) | current | partial |
 | 2026-12-22 | [阶段 7-F：IOMMU DMA 域、virtio-net 与系统盘启动/持久化](../superpowers/reports/2026-12-22-stage7-7f-devices-iommu-persistence.md) | current | verified |
@@ -550,12 +551,12 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
+| 2026-12-26 | [Reports 索引](../superpowers/reports/README.md) | current | maintained |
 | 2026-12-25 | [Plans 索引](../superpowers/plans/README.md) | current | maintained |
 | 2026-12-25 | [Specs 索引](../superpowers/specs/README.md) | current | maintained |
 | 2026-12-24 | [PrimaOS](../../llms.md) | current | maintained |
 | 2026-12-23 | [Prima OS](../../README.md) | current | maintained |
 | 2026-12-23 | [PrimaOS 文档中心](../README.md) | current | maintained |
-| 2026-12-23 | [Reports 索引](../superpowers/reports/README.md) | current | maintained |
 | 2026-12-21 | [兼容性台账索引](../superpowers/compat/README.md) | current | maintained |
 | 2026-12-04 | [按子系统检索](topics/README.md) | current | maintained |
 

@@ -153,7 +153,10 @@ def tool_identity(env):
             tools[name] = dict(exit_code=result.returncode, version=(result.stdout + result.stderr).strip())
         except (OSError, subprocess.TimeoutExpired) as error:
             tools[name] = dict(error=str(error))
-    return dict(platform=platform.platform(), python=sys.version, tools=tools,
+    cpuinfo = Path('/proc/cpuinfo')
+    model = next((line.partition(':')[2].strip() for line in cpuinfo.read_text().splitlines()
+                  if line.startswith('model name')), None) if cpuinfo.is_file() else None
+    return dict(platform=platform.platform(), python=sys.version, tools=tools, cpu_model=model,
                 runner_image=os.environ.get('ImageVersion'), cpu_count=os.cpu_count())
 
 
@@ -217,6 +220,7 @@ def run_group(group, items, root=ROOT, budget=None, require_clean=False, version
                 elapsed = time.monotonic()
                 try:
                     remaining = data['budget_seconds'] - (elapsed - started)
+                    record['remaining_seconds_at_start'] = round(remaining, 3)
                     code = run_step(item, root, env, directory / record['log'], remaining)
                     record.update(exit_code=code, status='passed' if code == 0 else 'failed')
                 except subprocess.TimeoutExpired:
@@ -230,6 +234,15 @@ def run_group(group, items, root=ROOT, budget=None, require_clean=False, version
                     raise
                 finally:
                     record['seconds'] = round(time.monotonic() - elapsed, 3)
+                    log = directory / record['log']
+                    if log.is_file():
+                        record['log_identity'] = dict(size=log.stat().st_size, sha256=digest(log))
+                        if record['status'] == 'timed_out':
+                            with log.open('rb') as stream:
+                                stream.seek(max(0, log.stat().st_size - 4096))
+                                record['timeout_tail'] = stream.read().decode('utf-8', 'replace')
+                            print(f"TIMEOUT {group} step {index + 1}, remaining at start "
+                                  f"{remaining:.3f}s, log {log}", flush=True)
                     # Preserve each configuration before later steps overwrite its guest logs.
                     record['traces'] = []
                     for source, state in sorted(outputs(root, ('*.log',)).items()):
@@ -260,6 +273,7 @@ def run_group(group, items, root=ROOT, budget=None, require_clean=False, version
         data.update(status='timed_out', error=str(error))
     except Exception as error:
         data.update(status='failed', error=str(error))
+        print(f'FAILED {group}: {error}', flush=True)
     finally:
         data['seconds'] = round(time.monotonic() - started, 3)
         write_result(path, data)

@@ -4,7 +4,7 @@ kind: specification
 authority: scoped-tooling-contract
 status: reviewed-for-ci-slice
 lifecycle: current
-updated: 2026-11-26
+updated: 2026-12-26
 ---
 
 # 7-0 CI分组、锁定输入与验收身份契约
@@ -96,3 +96,11 @@ host测试必须覆盖：失败后停止与旧制品排除、成功的新制品�
 - 本次未重跑远端九组；远端通过仍须下一次干净 runner 的九组结果。本地检查为
   `scripts/test_ci.py`、`scripts/ci.py <group> --plan` 与工作流 YAML 解析，不构成
   QEMU 或远端证据。
+
+## 2026-12-26 十组与诊断补充
+
+当前矩阵在原九组基础上包含 aarch64。仅 apt 获取阶段设置三次重试，验收命令不自动重试。
+每步关闭日志后记录 log_identity 的 size 与 sha256。组预算耗尽返回步骤码 124，
+记录开始时剩余秒数和最后至多 4096 字节日志（UTF-8 替换解码），未启动时可无日志。
+外部强杀或 runner 丢失可能无法完成归档。手动 baseline 输入在 linux 通过后独立采集，
+不改变各组预算、QEMU 断言或单次超时。

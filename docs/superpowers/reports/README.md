@@ -4,7 +4,7 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-12-23
+updated: 2026-12-26
 ---
 
 # Reports 索引
@@ -380,6 +380,8 @@ POSIX std最新续做：[文件I/O与接收归账](../../../archive/reports/2026
 | 2026-10-18 | [2026-10-18-stage5-c-elf-qemu.md](../../../archive/reports/2026-10-18-stage5-c-elf-qemu.md) | 阶段 5：首个 C ELF 的服务后 QEMU 见证 |
 
 ## 阶段 7（进行中）
+
+2026-12-26 [7-0 十组证据包与基准采集整改](2026-12-26-stage7-ci-hardening.md)。
 
 2026-11-08发布输入后继：[根Cargo图依赖源码与NOTICE材料](../../../archive/reports/2026-11-08-stage7-cargo-materials.md)，
 68包/60份原始归档、110份文本候选与3处逐归档缺口；191成员包的锁定校验和、独立复核/确定性、

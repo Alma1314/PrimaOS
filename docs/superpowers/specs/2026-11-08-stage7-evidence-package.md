@@ -4,7 +4,7 @@ kind: specification
 authority: scoped-tooling-contract
 status: reviewed-for-source-evidence-package
 lifecycle: current
-updated: 2026-12-24
+updated: 2026-12-26
 ---
 
 # 7-0 源码与验收证据包首片
@@ -57,3 +57,10 @@ Git归档/文件模式、许可文本和八crate声明；本片只增加宿主�
 实跑本地host/lint与文档四项检查，并用73056ba主分支真实九组结果构包、复核、独立核对成员。
 此处仅复用该提交已实际通过的QEMU/Lean证据，不据宿主打包操作冒充本片新QEMU运行。
 输入schema、CI分组、摘要算法、许可声明、包内容或输出类型变化时重审本契约。
+
+## 2026-12-26 十组证据包 v2
+
+上文九组描述保留为 v1 历史口径。新包只生成 schema_version=2，要求原九组和 aarch64
+各一次。组内 result.json 仍为 v1，每步必须有 log_identity，打包和复核均比对命令日志长度与 SHA-256。
+旧包仅按原九组规则复核，不满足新验收要求。确定性限定于相同源码、工具和同一批证据，
+不覆盖重跑时的计时变化或镜像字节。

@@ -4,7 +4,7 @@ kind: specification
 authority: scoped-measurement-contract
 status: design-proposal
 lifecycle: current
-updated: 2026-12-05
+updated: 2026-12-26
 ---
 
 # 7-0 G6 门槛冻结协议（数值待定）
@@ -120,3 +120,11 @@ CPU 数和调度路径变化；必须先提交方法修订，再采集，不得�
 - 不新增 OS 机制、ABI、探针或采样钩子。
 - 不把 host 测试、单核基线或远端 CI 通过当作数值门槛或 7-0 退出。
 - 不宣称完整内核性能、跨平台可移植性或统计显著性。
+
+## 2026-12-26 采集资格补充
+
+手动运行 Bounded acceptance 并启用 baseline，在 linux 作业中串行采集五类各五次，
+结果位于该作业证据的 g6 目录。续采需保持输入、命令、环境及源码一致，拒绝已知源码漂移，
+聚合前复核每轮归档哈希。baseline_eligible 只表示候选通过自动筛查，要求所选类各至少五次、
+成功且源码干净稳定、未放宽漂移检查、记录 runner 镜像和 CPU 型号及 Rust/Cargo/QEMU 版本探测成功。
+仍须复核 runner 隔离、镜像身份和方法适用范围，不自动冻结阈值。

@@ -46,6 +46,7 @@ class PackageTests(unittest.TestCase):
             trace.write_bytes(b'raw guest receipt\n')
             manifest = dict(schema_version=1, group=group, status='passed', source=self.source,
                             steps=[dict(status='passed', exit_code=0, argv=['cargo', 'test'], log='00.log',
+                                        log_identity=pack.identity((directory / '00.log').read_bytes()),
                                         traces=[dict(path='traces/guest.log', source='target/prima-os/guest.log',
                                                      **pack.identity(trace.read_bytes()))])],
                             artifacts=[dict(path='target/prima-os/final.img', size=5, sha256='a' * 64)])
@@ -82,12 +83,31 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(files['source.tar'], raw)
         self.assertEqual(first['source'], self.source)
         self.assertEqual(set(first['groups']), pack.GROUPS)
-        self.assertEqual(sum(g['traces'] for g in first['groups'].values()), 9)
+        self.assertEqual(sum(g['traces'] for g in first['groups'].values()), 10)
         self.assertFalse(first['image_release_eligible'])
         self.assertFalse(any(name.endswith('.img') for name in files))
         self.assertNotIn('unreferenced-secret', files)
         self.assertEqual(len(first['licenses']['texts']), 3)
         self.assertEqual(len(first['licenses']['file_declarations']), 3)
+
+    def test_new_bundle_requires_current_groups_and_legacy_remains_verifiable(self):
+        self.assertEqual(pack.GROUPS, set(ci.GROUPS) - {'smoke'})
+        manifest = self.build()
+        payload = {name: data for name, (_, data) in pack.tar_members(self.output.read_bytes()).items()
+                   if not name.startswith('evidence/aarch64/') and name != 'manifest.json'}
+        del manifest['groups']['aarch64']
+        for group in pack.LEGACY_GROUPS:
+            name = f'evidence/{group}/result.json'
+            run = json.loads(payload[name])
+            del run['steps'][0]['log_identity']
+            payload[name] = pack.encoded(run)
+        manifest['members'] = {name: pack.identity(data) for name, data in payload.items()}
+        legacy = self.root / 'target/legacy.tar.gz'
+        pack.publish(payload | {'manifest.json': pack.encoded(dict(manifest, schema_version=1))}, legacy)
+        self.assertEqual(pack.verify(self.root, legacy)['schema_version'], 1)
+        (self.evidence / 'aarch64/result.json').unlink()
+        with self.assertRaisesRegex(ValueError, 'exactly ten'):
+            self.build(self.root / 'target/incomplete.tar.gz')
 
     def test_failed_dirty_mixed_or_duplicate_manifests_cannot_publish(self):
         for change in ('schema', 'status', 'dirty', 'revision', 'hash', 'empty', 'step', 'exit', 'argv', 'duplicate', 'unknown', 'trace_type', 'artifact_type'):
@@ -116,6 +136,8 @@ class PackageTests(unittest.TestCase):
 
     def test_missing_changed_or_unsafe_traces_are_rejected(self):
         log = self.evidence / 'linux/00.log'
+        log.write_bytes(b'forged')
+        with self.assertRaisesRegex(ValueError, 'command log identity'): self.build()
         log.unlink()
         with self.assertRaises(ValueError): self.build()
         log.write_bytes(b'passed command\n')

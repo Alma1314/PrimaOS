@@ -348,6 +348,21 @@ class BenchBaselineTests(unittest.TestCase):
         self.assertTrue(all("-retry1" in entry["path"] for entry in retry["rounds"]))
         self.assertEqual(resumed["summary"]["N1"]["rounds"], 4)
 
+    def test_smoke_is_ineligible_and_resume_checks_environment_and_rounds(self):
+        options = dict(cases=["N1"], runs=1, outdir=self.out, linux_elf=None,
+                       versions=False, runner=self.gate_runner)
+        first = bench_baseline.collect(self.root, **options)
+        self.assertFalse(first["qualification"]["baseline_eligible"])
+        path = self.out / "manifest.json"
+        path.write_text(json.dumps(dict(first, environment={"cpu_model": "other"})))
+        with self.assertRaisesRegex(bench_baseline.InputError, "environment changed"):
+            bench_baseline.collect(self.root, resume=True, **options)
+        path.write_text(json.dumps(first))
+        (self.out / first["runs"][0]["rounds"][0]["path"]).write_text(native_log(2000))
+        result = bench_baseline.collect(self.root, resume=True, **options)
+        self.assertEqual(result["status"], "failed")
+        self.assertIn("identity mismatch", result["error"])
+
     def test_resume_refuses_changed_source(self):
         def always_fail(argv, env, cwd, log, timeout):
             Path(log).write_text("failed\n")

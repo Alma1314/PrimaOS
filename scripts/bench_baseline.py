@@ -315,7 +315,7 @@ def run_case(root: Path, outdir: Path, run_index: int, item: dict,
             archived = copy_archive(root / source, step / f"round-{number}.log", outdir)
             try:
                 stats = bench_stats.parse_log(
-                    (root / source).read_text(encoding="utf-8", errors="strict"), str(root / source))
+                    (outdir / archived["path"]).read_text(encoding="utf-8", errors="strict"), str(root / source))
                 if stats.kind != KIND_BY_CASE[case]:
                     raise bench_stats.FormatError(
                         f"{source}: kind {stats.kind} does not match case {case}")
@@ -353,7 +353,15 @@ def passed_records(runs: list[dict], run_count: int) -> dict[tuple[int, str], di
 
 
 def summarize(outdir: Path, case: str, records: list[dict]) -> dict:
-    paths = [outdir / entry["path"] for record in records for entry in record["rounds"]]
+    paths = []
+    for record in records:
+        if len(record["rounds"]) != 2:
+            raise bench_stats.FormatError("expected two archived rounds")
+        for entry in record["rounds"]:
+            path = outdir / entry["path"]
+            if not path.resolve().is_relative_to(outdir.resolve()) or digest(path) != entry["sha256"]:
+                raise bench_stats.FormatError("archived round identity mismatch")
+            paths.append(path)
     runs = [bench_stats.parse_log(path.read_text(encoding="utf-8", errors="strict"), str(path))
             for path in paths]
     return {"rounds": len(runs), "aggregate": bench_stats.aggregate(runs),
@@ -424,8 +432,14 @@ def collect(root: Path, *, cases: list[str], runs: int, outdir: Path,
     source = ci.source_identity(root)
     started_wall = utc_now()
     started = time.monotonic()
+    environment = ci.tool_identity(ci.environment(root)) if versions else {}
     if previous is not None:
         check_resume(previous, source, cases, runs)
+        if (previous.get("inputs") != inputs or previous.get("commands") != plans
+                or previous.get("environment", {}) != environment):
+            raise InputError("--resume: inputs, commands or environment changed")
+        if previous.get("qualification", {}).get("source_stable") is False:
+            raise InputError("--resume: source changed during prior collection")
         manifest = previous
         manifest["source"] = source
         manifest["inputs"] = inputs
@@ -471,10 +485,10 @@ def collect(root: Path, *, cases: list[str], runs: int, outdir: Path,
     manifest["qualification"] = dict(manifest.get("qualification", {}),
                                      checkout_clean=not source["dirty"],
                                      source_stable=True,
-                                     baseline_eligible=not source["dirty"])
+                                     baseline_eligible=False)
     manifest["qualification"]["runner_clean_claimed"] = False
     if versions:
-        manifest["environment"] = ci.tool_identity(ci.environment(root))
+        manifest["environment"] = environment
     manifest_path = outdir / "manifest.json"
     write_json(manifest_path, manifest)
 
@@ -579,6 +593,13 @@ def collect(root: Path, *, cases: list[str], runs: int, outdir: Path,
     if failure:
         manifest["error"] = failure
         manifest["summary"] = {}
+    tools = environment.get("tools", {})
+    manifest["qualification"]["baseline_eligible"] = (
+        manifest["status"] == "passed" and runs >= 5 and not source["dirty"]
+        and manifest["qualification"]["source_stable"] and not allow_source_change
+        and bool(environment.get("runner_image")) and bool(environment.get("cpu_model"))
+        and all(tools.get(name, {}).get("exit_code") == 0
+                for name in ("rustc", "cargo", "qemu-system-x86_64")))
     manifest["finished"] = utc_now()
     manifest["seconds"] = round(time.monotonic() - started, 3)
     manifest["artifacts"] = artifacts(outdir)
@@ -586,7 +607,7 @@ def collect(root: Path, *, cases: list[str], runs: int, outdir: Path,
     summary_payload = {
         "schema": 1, "kind": "g6-baseline", "label": manifest["label"],
         "status": manifest["status"], "source": source, "config": manifest["config"],
-        "summary": manifest["summary"],
+        "summary": manifest["summary"], "qualification": manifest["qualification"],
     }
     if failure:
         summary_payload["error"] = failure

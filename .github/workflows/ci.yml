@@ -5,6 +5,11 @@ on:
     branches: [master]
   pull_request:
   workflow_dispatch:
+    inputs:
+      baseline:
+        description: Collect five single-vCPU G6 candidates after Linux acceptance
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -82,8 +87,8 @@ jobs:
       - name: Install host tools
         if: matrix.packages != ''
         run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y ${{ matrix.packages }}
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install --no-install-recommends -y ${{ matrix.packages }}
       - name: Cache Rust toolchain and registry
         if: matrix.rust_cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -132,6 +137,10 @@ jobs:
         run: echo "PRIMA_CI_BASE=$BASE_SHA" >> "$GITHUB_ENV"
       - name: Prepare locked inputs and run group
         run: python3 scripts/ci.py '${{ matrix.group }}' --prepare --require-clean
+      - name: Collect G6 candidates
+        if: matrix.group == 'linux' && inputs.baseline
+        timeout-minutes: 50
+        run: python3 scripts/bench_baseline.py --runs 5 --require-clean --out target/ci/g6
       - name: Retain validation evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

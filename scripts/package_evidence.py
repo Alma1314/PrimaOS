@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package a Git source snapshot and consistent nine-group CI evidence, not images."""
+"""Package a Git source snapshot and consistent ten-group CI evidence, not images."""
 import argparse
 import gzip
 import hashlib
@@ -16,7 +16,8 @@ import tempfile
 import tomllib
 
 ROOT = Path(__file__).resolve().parent.parent
-GROUPS = {'host', 'lint', 'docs', 'bios', 'linux', 'gate', 'gate-audit', 'domains', 'formal'}
+LEGACY_GROUPS = {'host', 'lint', 'docs', 'bios', 'linux', 'gate', 'gate-audit', 'domains', 'formal'}
+GROUPS = LEGACY_GROUPS | {'aarch64'}
 MAX_FILE = 64 * 1024 * 1024
 MAX_TOTAL = 256 * 1024 * 1024
 MAX_MEMBERS = 10000
@@ -141,7 +142,7 @@ def check_record(record):
         raise ValueError('invalid recorded file identity')
 
 
-def validate_run(raw, source, read):
+def validate_run(raw, source, read, *, legacy=False):
     manifest = json.loads(raw)
     if (not isinstance(manifest, dict) or manifest.get('schema_version') != 1
             or not isinstance(manifest.get('group'), str) or manifest['group'] not in GROUPS
@@ -160,6 +161,8 @@ def validate_run(raw, source, read):
         if '/' in log or not log.endswith('.log') or log in files:
             raise ValueError('invalid or duplicate command log')
         files[log] = read(log)
+        if not legacy and step.get('log_identity') != identity(files[log]):
+            raise ValueError('command log identity mismatch')
         for trace in step['traces']:
             check_record(trace)
             name = relative(trace['path']).as_posix()
@@ -200,8 +203,8 @@ def package(repo, evidence_root, revision, output):
         for name, data in files.items():
             payload[f'evidence/{group}/{name}'] = data
     if groups.keys() != GROUPS:
-        raise ValueError('evidence package requires exactly nine CI groups')
-    manifest = dict(schema_version=1, kind='prima-source-validation-evidence', source=source,
+        raise ValueError('evidence package requires exactly ten CI groups')
+    manifest = dict(schema_version=2, kind='prima-source-validation-evidence', source=source,
                     packaging_tools=dict(python=platform.python_version(), git=subprocess.check_output(['git', '--version'], text=True).strip()),
                     binary_images_included=False, image_release_eligible=False, pending_binary_materials=PENDING,
                     licenses=license_facts, groups=groups, members={name: identity(data) for name, data in payload.items()})
@@ -246,11 +249,13 @@ def verify(repo, path):
     if files.keys() != expected.keys() | {'manifest.json'} or any(identity(files[name]) != record for name, record in expected.items()):
         raise ValueError('package member set or identity mismatch')
     source_tar, source, source_files = snapshot(repo, manifest['source']['revision'])
-    if (manifest.get('schema_version') != 1 or manifest.get('kind') != 'prima-source-validation-evidence'
+    legacy = manifest.get('schema_version') == 1
+    required = LEGACY_GROUPS if legacy else GROUPS
+    if (manifest.get('schema_version') not in (1, 2) or manifest.get('kind') != 'prima-source-validation-evidence'
             or manifest['source'] != source or files['source.tar'] != source_tar
             or manifest.get('binary_images_included') is not False or manifest.get('image_release_eligible') is not False
             or manifest.get('pending_binary_materials') != PENDING or manifest.get('licenses') != licenses(source_files)
-            or not isinstance(manifest.get('groups'), dict) or manifest['groups'].keys() != GROUPS):
+            or not isinstance(manifest.get('groups'), dict) or manifest['groups'].keys() != required):
         raise ValueError('package source, scope or license facts mismatch')
     referenced = {'manifest.json', 'source.tar', 'tools/package_evidence.py'}
     referenced.update(f'licenses/{name}' for name in LICENSES)
@@ -259,7 +264,7 @@ def verify(repo, path):
             raise ValueError('packaged license text mismatch')
     for group, summary in manifest['groups'].items():
         prefix = f'evidence/{group}/'
-        run, evidence = validate_run(files[prefix + 'result.json'], source, lambda name: files[prefix + name])
+        run, evidence = validate_run(files[prefix + 'result.json'], source, lambda name: files[prefix + name], legacy=legacy)
         if (run['group'] != group or summary != dict(steps=len(run['steps']), traces=sum(len(s['traces']) for s in run['steps']),
                                                    artifact_identities=run['artifacts'], image_bytes_verified=False)):
             raise ValueError('CI group summary mismatch')
@@ -284,7 +289,7 @@ def main():
         parser.error('building requires --evidence-root and --output')
     try:
         result = verify(args.repo, args.verify) if args.verify else package(args.repo, args.evidence_root, args.revision, args.output)
-        print(f'PASS source-evidence revision={result["source"]["revision"]} groups=9 traces={sum(g["traces"] for g in result["groups"].values())} images=0')
+        print(f'PASS source-evidence revision={result["source"]["revision"]} groups={len(result["groups"])} traces={sum(g["traces"] for g in result["groups"].values())} images=0')
     except (ValueError, OSError, EOFError, KeyError, TypeError, tarfile.TarError, subprocess.CalledProcessError) as error:
         parser.exit(1, f'ERROR {error}\n')
 
