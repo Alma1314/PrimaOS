@@ -4,7 +4,7 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-12-23
+updated: 2026-12-25
 ---
 
 # Specs 索引
@@ -22,6 +22,10 @@ updated: 2026-12-23
 本目录保存预期语义、接口与设计约束。先读各文档的 status、适用范围及后继修订；规格不表示实现完成。**当前阶段、退出条件与阻塞只查[阶段跟踪](../../authority/implementation-stages.md)**，实跑结果查[报告索引](../reports/README.md)。本页按问题路由，不重复维护实现进度、测试计数或待办快照。
 
 按任务进入：[资源生命周期、配额与撤销](../../architecture/topics/resources.md) · [组件恢复与监督](../../architecture/topics/recovery.md) · [设备与驱动](../../architecture/topics/devices.md) · [全部主题](../../architecture/topics/README.md)。新增文档同步本页、主题路由并运行文档校验；规则见[维护手册](../../architecture/documentation-maintenance.md)，总入口见[文档中心](../../README.md)。
+
+## 2026-12-25 架构借鉴提案
+
+[seL4](2026-12-25-sel4-architecture-adoption.md) · [Genode](2026-12-25-genode-architecture-adoption.md) · [MINIX 3](2026-12-25-minix3-architecture-adoption.md)
 
 ## 2026-12-22 7-H AArch64 机制验证
 

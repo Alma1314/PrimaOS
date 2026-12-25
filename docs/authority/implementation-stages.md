@@ -4,7 +4,7 @@ kind: reference
 authority: current-status
 status: maintained
 lifecycle: current
-updated: 2026-12-23
+updated: 2026-12-25
 ---
 
 # Prima OS 实现阶段
@@ -1911,6 +1911,10 @@ D14仅单核双人格桩探索与模型，不冒充7-A完整交付。前序构�
 
 [九轨退出条件](#九轨退出条件) · [阶段 7 重点证据](#阶段-7-重点证据) · [早期工作记录](#阶段-7-早期工作记录) · [阶段 7.1 提案](#阶段-71--联合回归与交付基线)
 
+**并行质量工作**　[Rattle 证明复核试点](../superpowers/plans/2026-12-21-post-stage7-roadmap.md)已排期，尚未执行。首轮复核句柄代次细化证明、变异拒绝和证据时效。后续按[提案](../superpowers/specs/2026-12-23-rattle-design-adoption.md)逐项评审，不改变九轨退出条件。
+
+[seL4、Genode、MINIX 3 三项独立提案](../superpowers/plans/2026-12-21-post-stage7-roadmap.md)已列入评估计划，分别对接 7-D、7-C 和 7-F/7-G，尚无新增验收结论。
+
 ### 九轨退出条件
 
 [2026-10-31 范围裁决](../superpowers/specs/2026-10-31-stage7-scope-decisions.md)承接 [D16](../superpowers/specs/2026-10-28-stage6-7-release-decisions.md)，确认九轨均为必交付。以 QEMU 为正式验收平台，AArch64 限单核机制验证。顺序可随证据调整，规格、白名单与量化门槛逐片冻结。
@@ -2084,7 +2088,9 @@ SDK、程序白名单与 WIN-D1–D7 仍未冻结；ring3 仅以专用 feature �
 |9|应用交付与持续运行|SDK、升级回退、联网对端与长期运行指标|
 |10|共享桌面与日常使用|显示输入、原生与 Linux 客户端、跨域交互与故障恢复|
 
-系统内开发、Windows、实机、异构执行、持久状态与跨节点研究按各自输入独立评估。单项结果按原范围登记，组合主张需要同一配置下的联合验证。
+[Btrfs 可选后端](../superpowers/plans/2026-12-21-post-stage7-roadmap.md)拟在 7.1 交接后启动，允许用户态 C 实现。阶段 8 先只读再争取单设备可写，阶段 9 验证快照回滚。该扩展尚未启动，不增加阶段退出条件，RedoxFS 仍为默认后端。
+
+系统内开发、Windows、实机与 Zircon 兼容性按各自输入独立评估。单项结果按原范围登记，组合主张需要同一配置下的联合验证。
 
 ## 阶段晋级规则
 

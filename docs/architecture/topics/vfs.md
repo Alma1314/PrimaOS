@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-21
+updated: 2026-12-25
 ---
 
 # 用户态 VFS、文件描述符与路径
@@ -30,7 +30,7 @@ M4 单文件 → M7 fd/dup → M8 多级 VFS/rootfs → M9 metadata/cwd → M11 
 [驱动补齐计划](../../superpowers/plans/2026-12-01-user-drivers-roadmap.md)的 DRV-3/4 提供块设备
 与磁盘闭环前置，对接 FS-R3；RAM 接线、块设备读写、文件持久化与从盘启动分别取证。
 
-作者已选定[RedoxFS 替换 PVFS、长期考虑 Btrfs](../../superpowers/specs/2026-12-01-redoxfs-migration.md)。
+作者已选定[RedoxFS 替换 PVFS、长期考虑 Btrfs](../../superpowers/specs/2026-12-01-redoxfs-migration.md)。[后续路线图](../../superpowers/plans/2026-12-21-post-stage7-roadmap.md)拟在 7.1 后引入可选 Btrfs 用户态后端，允许采用 C 核心。阶段 8 目标为单设备读写，阶段 9 验证快照回滚。
 Store 的认证、根视图与 OFD 语义继续保留；后端节点、打开引用、内存预算和磁盘提交契约分片改造。
 [FS-R0 前置报告](../../superpowers/reports/2026-12-01-redoxfs-preflight.md)记录固定上游与独立探针，
 不等于默认 Store 已切换；后续 RAM/QEMU、真实磁盘与恢复门仍需完成。

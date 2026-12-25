@@ -4,7 +4,7 @@ kind: guide
 authority: operational
 status: maintained
 lifecycle: current
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # 开发、构建与验证手册
@@ -18,6 +18,14 @@ Rust 工具链由[rust-toolchain.toml](../../rust-toolchain.toml)锁定为 `nigh
 镜像/C 探针构建还使用 clang、llvm-ar、objdump、make、Python 3.11+、宿主 C 编译器和 shell；QEMU 验收需要 `qemu-system-x86_64`。Windows 原型的 PE 夹具另需 clang 与 lld-link，只在 `windows-pe-probe` feature 下构建。确切参数和查找逻辑见[image.rs](../../xtask/src/image.rs)与[qemu.rs](../../xtask/src/qemu.rs)。
 
 musl 快照不入 Git。身份、commit、校验值及获取说明见[musl 锁文件](../superpowers/compat/musl-snapshot.lock.toml)；预期路径 `target/musl-1.2.5`。构建入口[build.sh](../../libos/linux/musl/build.sh)调用 Python 3.11+ 标准库实现的[build.py](../../libos/linux/musl/build.py)，从锁文件重放八个替换文件并构建 `target/musl-prefix`。缓存命中前也检查快照身份和干净状态；只复制 Git 跟踪文件，跳过 ignored 的宿主生成物。缓存覆盖锁、全部补丁、构建脚本、工具版本和固定参数；构建后用 objdump 检查 libc.a 的原生陷入白名单。默认 `make -j2`，可用 `PRIMA_MUSL_JOBS=1` 等正整数调整；Rust 并行度可另用 `CARGO_BUILD_JOBS` 控制，QEMU 仍可能占满一个核。详见[musl 边界设计](../superpowers/specs/2026-10-24-musl-port-boundary-design.md)。
+
+## 实现语言与可选工具链
+
+核心系统和服务优先使用 Rust，C 用于兼容接口与第三方组件复用，Lean 用于形式化建模和证明。必要的架构相关汇编遵循平台边界，x86_64 特权指令留在 OSTD。
+
+默认构建、测试和计划中的 Btrfs C 后端均无需安装 Zig。允许按需试用 `zig cc` 交叉编译 C 代码，或评估 Zig 用户态应用与第三方组件。试验须显式启用并记录工具版本、目标平台和复现步骤。保留现有 Rust 和 C 实现，不为引入 Zig 重写组件或扩大内核信任边界。
+
+可选工具链和原生 SDK 的[分阶段评估计划](../superpowers/plans/2026-12-21-post-stage7-roadmap.md)尚未启动，当前不承诺 Zig 应用兼容性。
 
 ## 工作区和平台选择
 

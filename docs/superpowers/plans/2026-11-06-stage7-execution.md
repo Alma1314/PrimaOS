@@ -4,10 +4,14 @@ kind: plan
 authority: execution-plan
 status: executing-foundation
 lifecycle: current
-updated: 2026-12-01
+updated: 2026-12-25
 ---
 
 # 阶段7执行计划：工程底座与九轨冻结顺序
+
+## 并行质量试点
+
+2026-12-25 将 [Rattle 证明复核试点](2026-12-21-post-stage7-roadmap.md)纳入阶段 7 计划。先按[提案第 5.1 节](../specs/2026-12-23-rattle-design-adoption.md)复核句柄源码细化链，通过后再开展能力操作对拍。试点不增加第十轨，不替代 7-D 的撤销验收。
 
 ## 目标与依据
 

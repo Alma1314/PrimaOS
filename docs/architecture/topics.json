@@ -22,7 +22,10 @@
       "docs/superpowers/specs/2026-12-23-rattle-design-adoption.md",
       "docs/superpowers/reports/2026-12-05-lean-quota-model.md",
       "docs/superpowers/reports/2026-12-05-lean-recovery-dedup.md",
-      "docs/superpowers/specs/2026-11-24-heterogeneous-isa-hybrid-execution-design.md"
+      "docs/superpowers/specs/2026-11-24-heterogeneous-isa-hybrid-execution-design.md",
+      "docs/superpowers/specs/2026-12-25-sel4-architecture-adoption.md",
+      "docs/superpowers/plans/2026-12-25-core-assurance.md",
+      "docs/superpowers/plans/2026-12-25-roadmap-execution.md"
     ],
     "code": [
       "cosir/src/state.rs",
@@ -147,7 +150,9 @@
       "docs/superpowers/plans/2026-12-01-usable-system-roadmap.md",
       "docs/superpowers/specs/2026-12-20-stage7-7b-smp-runtime.md",
       "docs/superpowers/reports/2026-12-20-stage7-7b-smp-runtime.md",
-      "docs/superpowers/reports/2026-12-20-fuchsia-routes-smp.md"
+      "docs/superpowers/reports/2026-12-20-fuchsia-routes-smp.md",
+      "docs/superpowers/plans/2026-12-25-delivery-platform.md",
+      "docs/superpowers/plans/2026-12-25-roadmap-execution.md"
     ],
     "code": [
       "Cargo.toml",
@@ -271,7 +276,9 @@
       "docs/superpowers/specs/2026-11-07-stage7-cow-benchmark.md",
       "docs/superpowers/specs/2026-11-27-stage7-smp-state-partition.md",
       "docs/superpowers/reports/2026-12-03-stab1q-root-snapshot-lifetime.md",
-      "docs/superpowers/reports/2026-12-04-codex-dg3-merge.md"
+      "docs/superpowers/reports/2026-12-04-codex-dg3-merge.md",
+      "docs/superpowers/plans/2026-12-25-core-assurance.md",
+      "docs/superpowers/plans/2026-12-25-roadmap-execution.md"
     ],
     "code": [
       "arch/x86_64/kernel/src/frames.rs",
@@ -365,7 +372,10 @@
       "docs/superpowers/plans/2026-11-16-p2b-holder-model-slices.md",
       "docs/superpowers/plans/2026-11-26-p4-path-narrowing.md",
       "docs/superpowers/specs/2026-12-20-7d-selective-revocation-completion.md",
-      "docs/superpowers/reports/2026-12-20-7d-revocation-completion.md"
+      "docs/superpowers/reports/2026-12-20-7d-revocation-completion.md",
+      "docs/superpowers/specs/2026-12-25-sel4-architecture-adoption.md",
+      "docs/superpowers/plans/2026-12-25-core-assurance.md",
+      "docs/superpowers/plans/2026-12-25-roadmap-execution.md"
     ],
     "code": [
       "kernel/src/handle.rs",
@@ -450,7 +460,9 @@
       "docs/superpowers/specs/2026-09-25-stage3-audit-trace-design.md",
       "docs/superpowers/specs/2026-10-26-event-authority-model-design.md",
       "docs/superpowers/specs/2026-11-06-gate-request-audit-history.md",
-      "docs/superpowers/reports/2026-12-04-codex-dg3-merge.md"
+      "docs/superpowers/reports/2026-12-04-codex-dg3-merge.md",
+      "docs/superpowers/plans/2026-12-25-system-services.md",
+      "docs/superpowers/plans/2026-12-25-roadmap-execution.md"
     ],
     "code": [
       "kernel/src/namespace.rs",
@@ -516,7 +528,11 @@
       "docs/superpowers/plans/2026-11-16-p2b-holder-model-slices.md",
       "docs/superpowers/plans/2026-12-01-user-drivers-roadmap.md",
       "docs/superpowers/plans/2026-12-01-design-gap-closure.md",
-      "docs/superpowers/plans/2026-12-01-usable-system-roadmap.md"
+      "docs/superpowers/plans/2026-12-01-usable-system-roadmap.md",
+      "docs/superpowers/specs/2026-12-25-genode-architecture-adoption.md",
+      "docs/superpowers/plans/2026-12-25-system-services.md",
+      "docs/superpowers/plans/2026-12-25-delivery-platform.md",
+      "docs/superpowers/plans/2026-12-25-roadmap-execution.md"
     ],
     "code": [
       "prima-runtime/src/lib.rs",
@@ -608,7 +624,9 @@
       "docs/superpowers/reports/2026-12-04-codex-dg3-merge.md",
       "docs/superpowers/reports/2026-12-05-redoxfs-stable-backend.md",
       "docs/superpowers/plans/2026-12-05-redoxfs-full-replacement.md",
-      "docs/superpowers/reports/2026-12-06-redoxfs-default-replacement.md"
+      "docs/superpowers/reports/2026-12-06-redoxfs-default-replacement.md",
+      "docs/superpowers/plans/2026-12-25-system-services.md",
+      "docs/superpowers/plans/2026-12-25-roadmap-execution.md"
     ],
     "code": [
       "prima-runtime/src/vfs.rs",
@@ -703,7 +721,9 @@
       "docs/superpowers/specs/2026-11-01-stage6-linux-futex.md",
       "docs/superpowers/specs/2026-11-02-stage6-gate-process.md",
       "docs/superpowers/plans/2026-11-16-p2b-holder-model-slices.md",
-      "docs/superpowers/specs/2026-12-04-dg6-process-transactions.md"
+      "docs/superpowers/specs/2026-12-04-dg6-process-transactions.md",
+      "docs/superpowers/plans/2026-12-25-delivery-platform.md",
+      "docs/superpowers/plans/2026-12-25-roadmap-execution.md"
     ],
     "code": [
       "arch/x86_64/kernel/src/bootstrap.rs",
@@ -777,7 +797,9 @@
       "docs/architecture/asterinas-provenance.md",
       "docs/superpowers/specs/2026-10-24-asterinas-once-publication-design.md",
       "docs/superpowers/specs/2026-10-26-event-authority-model-design.md",
-      "docs/superpowers/specs/2026-10-29-stage6-m1-protocol.md"
+      "docs/superpowers/specs/2026-10-29-stage6-m1-protocol.md",
+      "docs/superpowers/plans/2026-12-25-core-assurance.md",
+      "docs/superpowers/plans/2026-12-25-roadmap-execution.md"
     ],
     "code": [
       "arch/x86_64/kernel/src/bootstrap.rs",
@@ -906,7 +928,9 @@
       "docs/superpowers/reports/2026-12-20-fuchsia-routes-smp.md",
       "docs/superpowers/specs/2026-12-22-stage7-7e-dynamic-linking-contract.md",
       "docs/superpowers/reports/2026-12-22-7e-dynamic-linking-completion.md",
-      "docs/superpowers/compat/2026-12-22-stage7-7e-dynamic-whitelist.md"
+      "docs/superpowers/compat/2026-12-22-stage7-7e-dynamic-whitelist.md",
+      "docs/superpowers/plans/2026-12-25-delivery-platform.md",
+      "docs/superpowers/plans/2026-12-25-roadmap-execution.md"
     ],
     "code": [
       "libos/linux/Cargo.toml",
@@ -1024,7 +1048,9 @@
       "docs/superpowers/specs/2026-12-01-native-windows-libos-expansion.md",
       "docs/superpowers/specs/2026-12-22-stage7-7e-dynamic-linking-contract.md",
       "docs/superpowers/reports/2026-12-22-7e-dynamic-linking-completion.md",
-      "docs/superpowers/compat/2026-12-22-stage7-7e-dynamic-whitelist.md"
+      "docs/superpowers/compat/2026-12-22-stage7-7e-dynamic-whitelist.md",
+      "docs/superpowers/plans/2026-12-25-delivery-platform.md",
+      "docs/superpowers/plans/2026-12-25-roadmap-execution.md"
     ],
     "code": [
       "libos/linux/c/prima_crt.c",
@@ -1144,7 +1170,11 @@
       "docs/superpowers/reports/2026-12-04-dg3-remaining-quotas.md",
       "docs/superpowers/reports/2026-12-04-codex-dg3-merge.md",
       "docs/superpowers/specs/2026-12-20-7c-quota-full-dimensions.md",
-      "docs/superpowers/reports/2026-12-20-7c-quota-completion.md"
+      "docs/superpowers/reports/2026-12-20-7c-quota-completion.md",
+      "docs/superpowers/specs/2026-12-25-genode-architecture-adoption.md",
+      "docs/superpowers/plans/2026-12-25-core-assurance.md",
+      "docs/superpowers/plans/2026-12-25-system-services.md",
+      "docs/superpowers/plans/2026-12-25-roadmap-execution.md"
     ],
     "code": [
       "arch/x86_64/kernel/src/bootstrap.rs",
@@ -1198,7 +1228,10 @@
       "docs/superpowers/specs/2026-12-04-dg5-supervisor-restart.md",
       "docs/superpowers/specs/2026-12-04-dg5-service-group.md",
       "docs/superpowers/reports/2026-12-04-dg5-group-model.md",
-      "docs/superpowers/reports/2026-12-04-stage7-implementation-review.md"
+      "docs/superpowers/reports/2026-12-04-stage7-implementation-review.md",
+      "docs/superpowers/specs/2026-12-25-minix3-architecture-adoption.md",
+      "docs/superpowers/plans/2026-12-25-system-services.md",
+      "docs/superpowers/plans/2026-12-25-roadmap-execution.md"
     ],
     "code": [
       "prima-runtime/src/recovery.rs",
@@ -1258,7 +1291,11 @@
       "docs/superpowers/reports/2026-12-04-dg4-redoxfs-adapter.md",
       "docs/superpowers/reports/2026-12-04-stage7-implementation-review.md",
       "docs/superpowers/specs/2026-12-22-stage7-7f-device-persistence.md",
-      "docs/superpowers/reports/2026-12-22-stage7-7f-devices-iommu-persistence.md"
+      "docs/superpowers/reports/2026-12-22-stage7-7f-devices-iommu-persistence.md",
+      "docs/superpowers/specs/2026-12-25-minix3-architecture-adoption.md",
+      "docs/superpowers/plans/2026-12-25-system-services.md",
+      "docs/superpowers/plans/2026-12-25-delivery-platform.md",
+      "docs/superpowers/plans/2026-12-25-roadmap-execution.md"
     ],
     "code": [
       "prima-runtime/src/device.rs",

@@ -4,7 +4,7 @@ kind: specification
 authority: scoped-design-proposal
 status: proposal
 lifecycle: current
-updated: 2026-12-23
+updated: 2026-12-25
 ---
 
 # Rattle 设计借鉴提案：契约分层、信任边界账本与面向 Agent 的证明纪律
@@ -13,6 +13,8 @@ updated: 2026-12-23
 现有“Rust 实现—Lean 参考语义—host/QEMU 证据”的信任边界写清楚，再考虑源码级契约和无
 panic 义务。它不引入新语言、新工具或上游代码，不改变原语语义、ABI、阶段状态或任何退出
 勾选。
+
+**排期更新（2026-12-25）**　[阶段 7 执行计划](../plans/2026-11-06-stage7-execution.md)和[综合路线图](../plans/2026-12-21-post-stage7-roadmap.md)已纳入分阶段试点。下文保留原提案范围，排期不代表已完成重放或批准新增 CI 门禁。
 
 **建议先批准的工作范围**是为一个已有源码细化的函数补齐证据索引，并验证审阅者能发现过期或越界的结论。第二步才扩展到有状态的能力操作。引入实验性语法、扩大 CI 阻断范围和更换工具链分别决策。本提案中的“采纳”均指建议，尚无新增验收结果。
 

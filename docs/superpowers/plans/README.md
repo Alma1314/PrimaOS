@@ -4,12 +4,14 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-12-23
+updated: 2026-12-25
 ---
 
 # Plans 索引
 
 [文档中心](../../README.md) · [主题地图](../../architecture/topics/README.md) · [规格](../specs/README.md) · [报告](../reports/README.md) · [兼容台账](../compat/README.md)
+
+实施时按[任务拆分与联合验收](2026-12-25-roadmap-execution.md)查找代码位置、执行顺序、已有命令和失败判据。
 
 | 查阅范围 | 页内跳转 |
 |---|---|
@@ -17,6 +19,8 @@ updated: 2026-12-23
 | 专题与复核 | [跨阶段](#跨阶段) · [兼容性验证](#兼容性验证) |
 
 复核阶段 1–7 的交接质量，先读[阶段 7.1 联合回归计划](2026-12-21-stage7-1-consolidation.md)。后续分期见[阶段 7 后综合路线图](2026-12-21-post-stage7-roadmap.md)。按工作包回到原计划核对技术依赖和失败记录。
+
+18 个方向的专项计划见 [内核与可靠性](2026-12-25-core-assurance.md) · [系统服务](2026-12-25-system-services.md) · [应用与发行](2026-12-25-delivery-platform.md)。
 
 按任务选择：[跨层设计与资源](../../architecture/topics/resources.md) · [组件恢复](../../architecture/topics/recovery.md) · [设备与驱动](../../architecture/topics/devices.md)。
 Windows 的 [M0–M10 计划](2026-10-31-windows-libos-roadmap.md)与[后续扩展路线](../specs/2026-12-01-native-windows-libos-expansion.md)分别阅读，门禁及当前实现以原契约和阶段跟踪为准。
