@@ -82,7 +82,7 @@ def prepare():
         socket = copied / 'std/src/sys/net/connection/socket/unix.rs'
         socket.write_text(socket.read_text().replace(
             'any(target_os = "linux", target_os = "prima")', 'target_os = "linux"', 1))
-        replace(copied / 'std/src/sys/pal/unix/futex.rs',
+        replace(copied / 'std/src/sys/sync/futex/unix.rs',
                 '                target_os = "freebsd" => {',
                 '''                target_os = "prima" => {
                     let relative = timespec.as_ref().map(|deadline| {
@@ -143,6 +143,8 @@ def prepare():
         for path in (source_root / 'lib/rustlib').iterdir():
             if path.name != 'src':
                 link = sysroot / 'lib/rustlib' / path.name
+                if link.is_symlink() and link.readlink() != path:
+                    link.unlink()
                 if not link.exists():
                     link.symlink_to(path, target_is_directory=path.is_dir())
         (sysroot / 'source-provenance.json').write_text(json.dumps({

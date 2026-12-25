@@ -164,6 +164,9 @@ fn run_qemu_once(
             "256M",
             "-display",
             "none",
+            // The witness uses UART only. Avoid the default NIC and its PXE ROM.
+            "-nic",
+            "none",
             "-serial",
             "stdio",
             "-monitor",

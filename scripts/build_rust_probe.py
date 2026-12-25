@@ -21,8 +21,6 @@ ROOT = Path(__file__).resolve().parent.parent
 def prepare_sysroot():
     source_root = Path(subprocess.check_output(["rustc", "--print", "sysroot"], text=True).strip())
     version = subprocess.check_output(["rustc", "-Vv"], text=True)
-    if "1a833e165" not in version:
-        raise ValueError("Prima std overlay requires the repository's pinned rustc 1a833e165")
     library = source_root / "lib/rustlib/src/rust/library"
     files = ["std/src/sys/alloc/mod.rs", "std/src/sys/io/error/mod.rs",
              "std/src/sys/thread_local/mod.rs", "std/src/sys/random/mod.rs",
@@ -50,9 +48,9 @@ def prepare_sysroot():
         # Explicit native modules; unsupported operations retain upstream PAL.
         # No Unix identity or libc ABI is introduced.
         replacements = {
-            files[0]: ('cfg_select! {\n    any(\n        target_family = "unix",', 'cfg_select! {\n    target_vendor = "prima" => { mod prima; use prima as imp; }\n    any(\n        target_family = "unix",'),
+            files[0]: ('cfg_select! {\n    any(target_family = "unix",', 'cfg_select! {\n    target_vendor = "prima" => { mod prima; use prima as imp; }\n    any(target_family = "unix",'),
             files[1]: ("cfg_select! {", 'cfg_select! {\n    target_vendor = "prima" => { mod generic; pub use generic::*; }'),
-            files[2]: ('cfg_select! {\n    any(\n        all(target_family = "wasm", not(target_feature = "atomics"), not(target_os = "wasi")),', 'cfg_select! {\n    any(\n        target_vendor = "prima",\n        all(target_family = "wasm", not(target_feature = "atomics"), not(target_os = "wasi")),'),
+            files[2]: ('cfg_select! {\n    any(\n        all(target_family = "wasm", not(target_feature = "atomics"), not(target_env = "p3")),', 'cfg_select! {\n    any(\n        target_vendor = "prima",\n        all(target_family = "wasm", not(target_feature = "atomics"), not(target_env = "p3")),'),
             files[3]: ('        target_os = "vexos",', '        target_vendor = "prima",\n        target_os = "vexos",'),
             files[4]: ('cfg_select! {', 'cfg_select! {\n    target_vendor = "prima" => { mod prima; pub use prima::*; }'),
             files[5]: ('cfg_select! {', 'cfg_select! {\n    target_vendor = "prima" => {\n        mod prima; use prima as imp;\n        #[expect(dead_code)] mod unsupported;\n    }'),
@@ -67,8 +65,8 @@ def prepare_sysroot():
                 raise ValueError(f"rust-src patch anchor changed: {name}")
             path.write_text(content.replace(before, after, 1))
         for name, before, after in [
-            (files[2], '        any(\n            all(target_family = "wasm", not(target_os = "wasi")),',
-             '        any(\n            target_vendor = "prima",\n            all(target_family = "wasm", not(target_os = "wasi")),'),
+            (files[2], '        any(\n            all(target_family = "wasm", not(target_env = "p3")),',
+             '        any(\n            target_vendor = "prima",\n            all(target_family = "wasm", not(target_env = "p3")),'),
             (files[3], '#[cfg(not(any(\n', '#[cfg(not(any(\n    target_vendor = "prima",\n'),
         ]:
             path = copied / name
@@ -89,6 +87,8 @@ pub unsafe fn realloc(_: *mut u8, _: Layout, _: usize) -> *mut u8 { crate::ptr::
             if name.name == "src":
                 continue
             link = destination / "lib/rustlib" / name.name
+            if link.is_symlink() and link.readlink() != name:
+                link.unlink()
             if not link.exists():
                 link.symlink_to(name, target_is_directory=name.is_dir())
         (destination / "source-provenance.json").write_text(json.dumps({
