@@ -63,7 +63,7 @@ updated: 2026-12-26
 
 ## 2026-12-19 7-A
 
-- [7-A 双 personality 并存：真实白名单、单侧故障与额度耗尽隔离（QEMU/宿主）](2026-12-19-7a-dual-personality-isolation-whitelist.md)
+- [7-A 双 personality 并存：真实白名单、单侧故障与额度耗尽隔离（含 12-26 运行时复核与连续进展）](2026-12-19-7a-dual-personality-isolation-whitelist.md)
 
 ## 2026-12-18 阶段签署
 

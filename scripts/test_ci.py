@@ -81,12 +81,12 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual([g['env'] for g in gate[-5:]],
                          [{'PRIMA_GATE_CASE': c} for c in ('G4', 'G5', 'N1', 'I1', 'C1')])
         linux = ci.commands('linux')
-        self.assertEqual(len(linux), 3)
+        self.assertEqual(len(linux), 7)
         self.assertEqual(linux[0]['argv'][-1], 'test-linux')
-        self.assertIn('libos_benchmark', linux[1]['argv'])
-        self.assertIn('libos-bench', linux[2]['argv'])
-        self.assertEqual(linux[2]['argv'][-1], 'test-libos-bench')
-        self.assertEqual(linux[0]['env'], linux[2]['env'])
+        self.assertIn('libos_benchmark', linux[-2]['argv'])
+        self.assertIn('libos-bench', linux[-1]['argv'])
+        self.assertEqual(linux[-1]['argv'][-1], 'test-libos-bench')
+        self.assertEqual(linux[0]['env'], linux[-1]['env'])
 
     def test_guest_logs_survive_overwrite_and_failure_without_collecting_stale_logs(self):
         directory = self.root / 'target/prima-os'
@@ -166,6 +166,15 @@ class EvidenceTests(unittest.TestCase):
     def test_host_group_runs_benchmark_stats_tests(self):
         commands = [' '.join(item['argv']) for item in ci.commands('host', self.root)]
         self.assertTrue(any(command.endswith('scripts/test_bench_stats.py') for command in commands))
+
+    def test_linux_group_runs_dual_personality_checks_with_pinned_elf(self):
+        steps = ci.commands('linux', self.root)
+        checks = [item for item in steps if 'linux-proxy-lean' in item['argv']]
+        self.assertEqual([item['argv'][-1] for item in checks],
+                         ['test-abi-routes', 'test-abi-isolation', 'test-abi-whitelist', 'test-linux-proxy'])
+        for item in checks:
+            self.assertEqual(item['env']['PRIMA_LINUX_ELF'],
+                             str(self.root / 'target/ci-inputs/busybox/usr/bin/busybox'))
 
     def test_formal_group_builds_and_audits_quota_checks(self):
         lock = self.root / 'lean/refinement/toolchain.lock.json'

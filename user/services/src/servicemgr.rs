@@ -45,9 +45,10 @@ use core::panic::PanicInfo;
 use prima_runtime::protocol::SERVICE_NET_REQUEST_TAG;
 use prima_runtime::protocol::SERVICE_SESSION_ROUTE_TAG;
 use prima_runtime::protocol::{
-    SERVICE_ROOT_NATIVE, SERVICE_ROOT_SERVICE, SERVICE_SESSION_FORK_ACK_TAG,
-    SERVICE_SESSION_FORK_REGISTER_TAG, SERVICE_SESSION_POLICY_SHIFT, SERVICE_SESSION_PREPARED_FLAG,
-    SERVICE_SESSION_PROXY_ADD_TAG, SERVICE_SESSION_PROXY_REGISTER_TAG,
+    SERVICE_FILE_EACCES, SERVICE_ROOT_LINUX, SERVICE_ROOT_NATIVE, SERVICE_ROOT_SERVICE,
+    SERVICE_SESSION_FORK_ACK_TAG, SERVICE_SESSION_FORK_REGISTER_TAG, SERVICE_SESSION_POLICY_SHIFT,
+    SERVICE_SESSION_PREPARED_FLAG, SERVICE_SESSION_PROXY_ADD_TAG,
+    SERVICE_SESSION_PROXY_REGISTER_TAG,
 };
 use prima_runtime::protocol::{
     SERVICE_SESSION_ACK_TAG, SERVICE_SESSION_ADD_TAG, SERVICE_SESSION_REGISTER_TAG,
@@ -74,21 +75,22 @@ use prima_runtime::{
         SERVICE_IMAGE_KIND_SERVICEMGR, SERVICE_IMAGE_KIND_TTY, SERVICE_IMAGE_MAGIC,
         SERVICE_MARKER_KIND_SHIFT, SERVICE_MARKER_MASK, SERVICE_MARKER_TAG, SERVICE_NAME_ABI_FAULT,
         SERVICE_NAME_ABI_QUOTA, SERVICE_NAME_ALPHA, SERVICE_NAME_BETA, SERVICE_NAME_DRIVER,
-        SERVICE_NAME_LINUX_MATRIX, SERVICE_NAME_LINUX_SCENARIO, SERVICE_NAME_LINUX_SHARED,
-        SERVICE_NAME_LOG, SERVICE_NAME_MASK, SERVICE_NAME_NATIVE_SCENARIO, SERVICE_NAME_NS,
-        SERVICE_NAME_OFFSET, SERVICE_NAME_STORE, SERVICE_NS_CAP_TAG, SERVICE_PROXY_DONE_TAG,
-        SERVICE_SEG_TAG, SERVICE_SERVE_ARG_A, SERVICE_SERVE_ARG_B, SERVICE_SERVE_OP_ADVANCE,
-        SERVICE_SERVE_OP_IOPORT_OOR, SERVICE_SERVE_OP_IOPORT_RW, SERVICE_SERVE_OP_QUERY,
-        SERVICE_SERVE_OP_RESOLVE, SERVICE_SERVE_PROBES, SERVICE_SERVE_TAG, SERVICE_SETUP_TAG,
-        SERVICE_VFS_CHMOD_TAG, SERVICE_VFS_COMMIT_CLIENT_SHIFT, SERVICE_VFS_COMMIT_TAG,
-        SERVICE_VFS_LINK_CLIENT_SHIFT, SERVICE_VFS_LINK_OFFSET_SHIFT, SERVICE_VFS_LINK_READ_TAG,
-        SERVICE_VFS_LINK_REPLY_TAG, SERVICE_VFS_MUTATE_TAG, SERVICE_VFS_OPEN_TAG,
-        SERVICE_VFS_PAIR_COMMIT_TAG, SERVICE_VFS_PAIR_OP_MASK, SERVICE_VFS_PAIR_OP_SHIFT,
-        SERVICE_VFS_PAIR_REPLY_TAG, SERVICE_VFS_PAIR_TAG, SERVICE_VFS_PATH_TAG,
-        SERVICE_VFS_ROOT_PATH, SERVICE_VFS_STATUS_CLIENT_SHIFT, SERVICE_VFS_STATUS_COUNT_MASK,
-        SERVICE_VFS_STATUS_TAG, SERVICE_VMA_CAP_REQUEST_TAG, SERVICE_VMA_CLIENT_SHIFT,
-        SERVICE_WAKE_TAG, SERVICEMGR_HELLO_TAG, STAGE5_C_PROBE_TAG, STAGE5_ECHO_WRITE_TAG,
-        STAGE5_TTY_ACK_TAG, STAGE5_TTY_LINE_MAX, STAGE5_TTY_MODE_TAG, STAGE5_TTY_READ_CHUNK,
+        SERVICE_NAME_LINUX_MATRIX, SERVICE_NAME_LINUX_QUOTA, SERVICE_NAME_LINUX_SCENARIO,
+        SERVICE_NAME_LINUX_SHARED, SERVICE_NAME_LOG, SERVICE_NAME_MASK,
+        SERVICE_NAME_NATIVE_SCENARIO, SERVICE_NAME_NS, SERVICE_NAME_OFFSET, SERVICE_NAME_STORE,
+        SERVICE_NS_CAP_TAG, SERVICE_PROXY_DONE_TAG, SERVICE_SEG_TAG, SERVICE_SERVE_ARG_A,
+        SERVICE_SERVE_ARG_B, SERVICE_SERVE_OP_ADVANCE, SERVICE_SERVE_OP_IOPORT_OOR,
+        SERVICE_SERVE_OP_IOPORT_RW, SERVICE_SERVE_OP_QUERY, SERVICE_SERVE_OP_RESOLVE,
+        SERVICE_SERVE_PROBES, SERVICE_SERVE_TAG, SERVICE_SETUP_TAG, SERVICE_VFS_CHMOD_TAG,
+        SERVICE_VFS_COMMIT_CLIENT_SHIFT, SERVICE_VFS_COMMIT_TAG, SERVICE_VFS_LINK_CLIENT_SHIFT,
+        SERVICE_VFS_LINK_OFFSET_SHIFT, SERVICE_VFS_LINK_READ_TAG, SERVICE_VFS_LINK_REPLY_TAG,
+        SERVICE_VFS_MUTATE_TAG, SERVICE_VFS_OPEN_TAG, SERVICE_VFS_PAIR_COMMIT_TAG,
+        SERVICE_VFS_PAIR_OP_MASK, SERVICE_VFS_PAIR_OP_SHIFT, SERVICE_VFS_PAIR_REPLY_TAG,
+        SERVICE_VFS_PAIR_TAG, SERVICE_VFS_PATH_TAG, SERVICE_VFS_ROOT_PATH,
+        SERVICE_VFS_STATUS_CLIENT_SHIFT, SERVICE_VFS_STATUS_COUNT_MASK, SERVICE_VFS_STATUS_TAG,
+        SERVICE_VMA_CAP_REQUEST_TAG, SERVICE_VMA_CLIENT_SHIFT, SERVICE_WAKE_TAG,
+        SERVICEMGR_HELLO_TAG, STAGE5_C_PROBE_TAG, STAGE5_ECHO_WRITE_TAG, STAGE5_TTY_ACK_TAG,
+        STAGE5_TTY_LINE_MAX, STAGE5_TTY_MODE_TAG, STAGE5_TTY_READ_CHUNK,
         STAGE5_TTY_READ_COUNT_SHIFT, STAGE5_TTY_READ_MAX_SHIFT, STAGE5_TTY_READ_REPLY_TAG,
         STAGE5_TTY_READ_TAG, STAGE5_TTY_READY_TAG, STAGE5_TTY_SYNC_ACK_TAG, STAGE5_TTY_SYNC_TAG,
         STAGE5_TTY_WRITE_TAG, native_app_hash, native_app_reply, pack_file_reply,
@@ -454,6 +456,7 @@ struct Scenario {
     native_id: Option<u64>,
     isolation_id: Option<u64>,
     linux_cookie: u64,
+    native_cookie: u64,
     linux_task: Option<Capability>,
     isolation_cookie: u64,
     isolation_reply: Option<Capability>,
@@ -475,6 +478,7 @@ impl Scenario {
         native_id: None,
         isolation_id: None,
         linux_cookie: 0,
+        native_cookie: 0,
         linux_task: None,
         isolation_cookie: 0,
         isolation_reply: None,
@@ -506,10 +510,16 @@ impl Scenario {
             self.reported & 0b11 == 0b11
         }
     }
-    fn authorized(&self, task: u64) -> bool {
-        self.linux_id == Some(task)
-            || self.native_id == Some(task)
-            || self.isolation_id == Some(task)
+    fn view(&self, cookie: u64) -> Option<u8> {
+        if cookie == 0 {
+            None
+        } else if cookie == self.linux_cookie {
+            Some(SERVICE_ROOT_LINUX)
+        } else if cookie == self.native_cookie || cookie == self.isolation_cookie {
+            Some(SERVICE_ROOT_NATIVE)
+        } else {
+            None
+        }
     }
 }
 
@@ -1188,7 +1198,7 @@ pub extern "C" fn _start(
                     false
                 }
             };
-            let authorized = scenario.authorized(u64::from(subject as u32))
+            let authorized = scenario.view(subject).is_some()
                 || (file_authorized
                     && (root
                         || file_sessions
@@ -1199,12 +1209,15 @@ pub extern "C" fn _start(
             // 7-A：双 personality 镜像中的原生/POSIX 白名单 C 任务（manager 的
             // capacity_probe）使用独立的 `/native` + `/shared` 策略视图；普通 C
             // 探针的 policy 为 0（服务根）。policy 由管理器固定，客户端不能选择。
-            let session_policy = if scenario.enabled()
+            let session_policy = if let Some(view) = scenario.view(subject) {
+                view
+            } else if scenario.enabled()
                 && scenario.native_id.is_none()
                 && scenario.isolation_id.is_none()
                 && capacity_probe.is_some_and(|(probe, _, _, _)| {
                     runtime.send_target_cookie(probe).ok() == Some(subject)
-                }) {
+                })
+            {
                 SERVICE_ROOT_NATIVE
             } else {
                 SERVICE_ROOT_SERVICE
@@ -1320,11 +1333,11 @@ pub extern "C" fn _start(
                 .filter(|client| client.cookie == source_cookie);
             // P2b-5：受管 gate fork 在内核里没有 Process 父系；主体绑定改为
             // 客户端出示的 TaskSend 能力本身（内核只允许持有者派生该能力）。
-            let valid = (file_authorized || scenario.authorized(u64::from(source_cookie as u32)))
+            let valid = scenario.view(source_cookie) == Some(policy)
                 && parent.is_some()
                 && subject_cookie != 0
                 && reply_cookie == source_cookie
-                && policy != SERVICE_ROOT_SERVICE;
+                && message.payload == SERVICE_SESSION_PROXY_REGISTER_TAG | u64::from(policy);
             let forwarded = if valid && let Some(store) = registry[STORE_SLOT] {
                 let add = SERVICE_SESSION_PROXY_ADD_TAG
                     | ((policy as u64) << 32)
@@ -1341,6 +1354,14 @@ pub extern "C" fn _start(
                 false
             };
             if !forwarded {
+                if reply_cookie == source_cookie && source_cookie != 0 {
+                    let _ = runtime.send(
+                        TaskId::from_raw(source_cookie as u32),
+                        reply,
+                        SERVICE_SESSION_ACK_TAG | SERVICE_FILE_EACCES,
+                        &[],
+                    );
+                }
                 let _ = runtime.cap_drop(subject);
                 let _ = runtime.cap_drop(reply);
             }
@@ -1373,14 +1394,17 @@ pub extern "C" fn _start(
                     {
                         let mut killed = false;
                         if let Some(task) = scenario.linux_task.take() {
-                            let _ = runtime.task_destroy(task);
+                            let destroyed = runtime.task_destroy(task).is_ok();
                             let _ = runtime.cap_drop(task);
-                            killed = scenario.linux_id.is_none_or(|linux_id| {
-                                runtime.task_cookie(TaskId::from_raw(linux_id as u32)).ok()
-                                    != Some(scenario.linux_cookie)
-                            });
+                            killed = destroyed
+                                && scenario.linux_id.is_some_and(|linux_id| {
+                                    runtime.task_cookie(TaskId::from_raw(linux_id as u32))
+                                        == Err(Error::NotFound)
+                                });
                         }
-                        if !killed {
+                        if killed {
+                            scenario.linux_cookie = 0;
+                        } else {
                             scenario.done |= 0x4000_0000;
                         }
                         scenario.isolation_stage = 0x11;
@@ -1435,9 +1459,9 @@ pub extern "C" fn _start(
         }
         if scenario.enabled() && message.payload >> 48 == SERVICE_PROXY_DONE_TAG >> 48 {
             let id = u64::from(source_cookie as u32);
-            let bit = if scenario.linux_id == Some(id) {
+            let bit = if scenario.linux_id == Some(id) && scenario.linux_cookie == source_cookie {
                 0b01
-            } else if scenario.native_id == Some(id) {
+            } else if scenario.native_id == Some(id) && scenario.native_cookie == source_cookie {
                 0b10
             } else {
                 0
@@ -2203,9 +2227,10 @@ pub extern "C" fn _start(
                         scenario.linux_task = Some(task);
                     }
                     if let Some(spec) = scenario.native
-                        && let Some((id, _cookie, _task)) = create_client(spec)
+                        && let Some((id, cookie, _task)) = create_client(spec)
                     {
                         scenario.native_id = Some(id);
+                        scenario.native_cookie = cookie;
                     }
                     if let Some(spec) = scenario.isolation_fault
                         && let Some((id, cookie, _task)) = create_client(spec)
@@ -2215,12 +2240,15 @@ pub extern "C" fn _start(
                     }
                 }
             }
-            // 7-A 配额隔离：原生侧报告自身能力空间耗尽并保持后，才创建 Linux 侧；
+            // 7-A 配额隔离：原生侧报告自身 OFD 配额耗尽并保持后，才创建 Linux 侧；
             // 这样另一侧在耗尽窗口内的进展是确定的，不依赖调度顺序。
             if scenario.isolation_mode() == 1
                 && scenario.isolation_stage == 1
                 && scenario.linux_id.is_none()
-                && let Some(spec) = scenario.linux.or(scenario.linux_matrix)
+                && let Some(spec) = scenario.linux.or(scenario.linux_matrix).map(|mut spec| {
+                    spec.name = SERVICE_NAME_LINUX_QUOTA;
+                    spec
+                })
                 && let Some((_token, manager, _entry, _stack, _data)) = create_service(
                     &runtime,
                     &self_cap,

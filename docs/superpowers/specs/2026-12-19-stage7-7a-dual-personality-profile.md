@@ -4,7 +4,7 @@ kind: specification
 authority: scoped-design-contract
 status: accepted-scoped
 lifecycle: current
-updated: 2026-12-19
+updated: 2026-12-26
 ---
 
 # 阶段 7 子轨 7-A：双 personality profile、视图与隔离契约
@@ -58,14 +58,22 @@ QEMU 镜像中并存时的两条真实白名单、独立语义状态/根/能力�
 发送者 cookie，路径策略与 owner 隔离由 Store 统一执行，不在 personality 前端单独
 做字符串前缀判断。
 
+## 运行时视图复核（2026-12-26）
+
+管理器按创建时的完整 Task cookie 为 Linux、原生代理和隔离探针指定直连视图。
+代理注册必须来自同一世代的已登记会话，带有效主体 TaskSend 和指向发送方的回信能力，
+请求策略与固定视图一致且无保留位。错误视图经有效回信能力返回管理器 EACCES，
+成功必须由已绑定的 Store 回应。Store 再次核对代理会话策略与主体任务。
+两种隔离场景都用原生探针携真实主体和回信能力请求 Linux 视图，要求拒绝后仍能登记原生代理。
+
 ## 单侧故障与额度耗尽隔离
 
 - **额度耗尽**：原生侧占满其 Store OFD owner 配额（每 owner 8，全局 9），第 9 个
   打开得到 `EMFILE=24`，此时保持 8 个句柄不放；管理器随后才创建 Linux 侧，要求
-  Linux 真实白名单用例 `cat-shared` 完成（`S7LX|read=1;proxy=1;status=0`）并由
+  Linux 真实白名单用例 `cat-shared` 连续执行两次，每次输出 `shared\n` 并成功退出（`S7LX|read=1;proxy=1;status=0`）并由
   管理器签认 `S7ISOQ`，再放行原生侧释放句柄并完成 `/shared/note` 读取。
 - **单侧故障**：管理器在原生侧探针就绪后销毁 Linux 任务并确认其 cookie 失效；
-  原生侧收到放行后仍能建立自己的 `/native` 会话读取 `/shared/note`。
+  销毁调用须成功，旧 Task 查询须返回 NotFound。原生侧收到成功放行后建立自己的 `/native` 会话，连续三次打开、读取并关闭 `/shared/note`。
 - **全局预算不放宽**：本契约不提高 64 Segment、1280 能力历史、149 页单段、
   1024 页 boot service 镜像等既有预算。Linux 代理镜像以 `local-store` feature
   裁剪掉仅主差分二进制与测试需要的进程内 RedoxFS/Local 实现，代理仍使用共享

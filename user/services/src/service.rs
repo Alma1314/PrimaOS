@@ -1642,6 +1642,7 @@ pub fn run<const KIND: u64>(
             let target = runtime.send_target_cookie(subject).ok();
             let _ = runtime.cap_drop(subject);
             let bound = sessions.client(proxy_cookie).is_some()
+                && session_policies.get(proxy_cookie as u32 as usize) == Some(&policy)
                 && app_cookie != 0
                 && target
                     .is_some_and(|target| target == app_cookie && target as u32 == app_id as u32)

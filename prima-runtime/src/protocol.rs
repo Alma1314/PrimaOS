@@ -112,6 +112,8 @@ pub const SERVICE_IMAGE_KIND_ABI_ISOLATION_FAULT: u64 = 0x10A;
 pub const SERVICE_NAME_LINUX_SCENARIO: u64 = pack_service_name(b"lxsc");
 pub const SERVICE_NAME_NATIVE_SCENARIO: u64 = pack_service_name(b"nasc");
 pub const SERVICE_NAME_LINUX_MATRIX: u64 = pack_service_name(b"lxmx");
+/// 7-A 配额窗口内连续运行两次 cat-shared。
+pub const SERVICE_NAME_LINUX_QUOTA: u64 = pack_service_name(b"lxqt");
 /// 7-A 双白名单：单用例 `cat-shared` 的 Linux 场景名。
 pub const SERVICE_NAME_LINUX_SHARED: u64 = pack_service_name(b"lxsh");
 /// 7-E：双 personality 动态链接验收场景名（5 字节内，仅专用镜像使用）。

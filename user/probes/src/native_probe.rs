@@ -16,8 +16,9 @@ use prima_runtime::{
     Capability, Message, Rights, Runtime, TaskId, X86_64Transport,
     bulk::{self, DIRFD_ROOT},
     protocol::{
-        SERVICE_ABI_ISOLATION_TAG, SERVICE_NAME_ABI_FAULT, SERVICE_NAME_ABI_QUOTA,
-        SERVICE_PROXY_DONE_TAG, SERVICE_ROOT_NATIVE, SERVICEMGR_ABI_RELEASE_TAG,
+        SERVICE_ABI_ISOLATION_TAG, SERVICE_FILE_EACCES, SERVICE_NAME_ABI_FAULT,
+        SERVICE_NAME_ABI_QUOTA, SERVICE_PROXY_DONE_TAG, SERVICE_ROOT_LINUX, SERVICE_ROOT_NATIVE,
+        SERVICE_SESSION_ACK_TAG, SERVICE_SESSION_PROXY_REGISTER_TAG, SERVICEMGR_ABI_RELEASE_TAG,
     },
 };
 
@@ -102,7 +103,7 @@ fn wait_manager(rt: &Native, manager_cookie: u64, tag: u64) -> bool {
         };
         if sender_cookie(&message) == manager_cookie && message.payload >> 48 == tag >> 48 {
             drop_caps(rt, &message);
-            return true;
+            return message.payload == tag | 1;
         }
         drop_caps(rt, &message);
     }
@@ -133,22 +134,63 @@ fn send_stage(
     };
 }
 
-fn connect_and_read(rt: &Native, manager: Capability) -> Result<bool, i64> {
+// Use valid subject and reply capabilities so only the requested view is wrong.
+fn denied_linux_view(
+    rt: &Native,
+    serial: Capability,
+    manager: Capability,
+    self_cap: Capability,
+) -> bool {
+    let (Ok(cookie), Ok(subject), Ok(reply)) = (
+        rt.send_target_cookie(manager),
+        rt.cap_derive(self_cap, TASK_SEND),
+        rt.cap_derive(self_cap, TASK_SEND),
+    ) else {
+        return false;
+    };
+    if rt
+        .send(
+            TaskId::from_raw(cookie as u32),
+            manager,
+            SERVICE_SESSION_PROXY_REGISTER_TAG | u64::from(SERVICE_ROOT_LINUX),
+            &[subject, reply],
+        )
+        .is_err()
+    {
+        return false;
+    }
+    let Ok(message) = rt.receive() else {
+        return false;
+    };
+    drop_caps(rt, &message);
+    let denied = sender_cookie(&message) == cookie
+        && message.payload == SERVICE_SESSION_ACK_TAG | SERVICE_FILE_EACCES;
+    if denied {
+        emit(rt, serial, b"S7AUTH|caller=native;view=linux;errno=13\n");
+    }
+    denied
+}
+
+fn read_shared(session: &mut Session, remote: &mut Remote<'_, X86_64Transport>) -> bool {
+    let mut note = [0u8; 16];
+    let Ok(fd) = session.open(remote, DIRFD_ROOT, b"/shared/note", 0) else {
+        return false;
+    };
+    let read = session.read(remote, fd, &mut note);
+    session.close(remote, fd).is_ok()
+        && read.is_ok_and(|count| note.get(..count) == Some(b"shared\n"))
+}
+
+fn connect_and_read(rt: &Native, serial: Capability, manager: Capability) -> Result<bool, i64> {
     let mut remote = Remote::connect(rt, manager, SERVICE_ROOT_NATIVE)?;
     let self_cap = rt.self_capability().map_err(|_| -13)?;
+    if !denied_linux_view(rt, serial, manager, self_cap) {
+        return Ok(false);
+    }
     remote.register_owner(1, self_cap)?;
     let mut session = Session::new();
     session.set_owner(1);
-    let mut note = [0u8; 16];
-    let ok = session
-        .open(&mut remote, DIRFD_ROOT, b"/shared/note", 0)
-        .and_then(|fd| {
-            let count = session.read(&mut remote, fd, &mut note)?;
-            let _ = session.close(&mut remote, fd);
-            Ok(count)
-        })
-        .is_ok_and(|count| &note[..count] == b"shared\n");
-    Ok(ok)
+    Ok((0..3).all(|_| read_shared(&mut session, &mut remote)))
 }
 
 /// 7-A quota isolation: fill this task's Store OFD owner quota (8 of the
@@ -162,6 +204,7 @@ fn quota_isolation(rt: &Native, serial: Capability, manager: Capability, manager
     session.set_owner(1);
     let mut setup_ok = false;
     if let (Some(remote), Some(self_cap)) = (remote.as_mut(), self_cap)
+        && denied_linux_view(rt, serial, manager, self_cap)
         && remote.register_owner(1, self_cap).is_ok()
     {
         setup_ok = true;
@@ -192,23 +235,13 @@ fn quota_isolation(rt: &Native, serial: Capability, manager: Capability, manager
     number(rt, serial, u64::from(!exhausted));
     emit(rt, serial, b"\n");
     send_stage(rt, manager, manager_cookie, 1, exhausted, reply);
-    let _ = wait_manager(rt, manager_cookie, SERVICEMGR_ABI_RELEASE_TAG);
-    for fd in fds.iter().take(held) {
-        if let Some(remote) = remote.as_mut() {
-            let _ = session.close(remote, *fd);
-        }
-    }
-    let read_ok = setup_ok
+    let released = wait_manager(rt, manager_cookie, SERVICEMGR_ABI_RELEASE_TAG);
+    let read_ok = released
         && remote.as_mut().is_some_and(|remote| {
-            let mut note = [0u8; 16];
-            session
-                .open(remote, DIRFD_ROOT, b"/shared/note", 0)
-                .and_then(|fd| {
-                    let count = session.read(remote, fd, &mut note)?;
-                    let _ = session.close(remote, fd);
-                    Ok(count)
-                })
-                .is_ok_and(|count| &note[..count] == b"shared\n")
+            fds[..held]
+                .iter()
+                .all(|&fd| session.close(remote, fd).is_ok())
+                && read_shared(&mut session, remote)
         });
     let ok = setup_ok && exhausted && read_ok;
     emit(rt, serial, b"S7QOK|read=");
@@ -230,10 +263,10 @@ fn fault_isolation(rt: &Native, serial: Capability, manager: Capability, manager
         .ok()
         .and_then(|cap| rt.cap_derive(cap, TASK_SEND).ok());
     send_stage(rt, manager, manager_cookie, 0x10, false, reply);
-    let _ = wait_manager(rt, manager_cookie, SERVICEMGR_ABI_RELEASE_TAG);
-    let read_ok = connect_and_read(rt, manager).unwrap_or(false);
-    emit(rt, serial, b"S7FOK|side=native;read=");
-    number(rt, serial, u64::from(read_ok));
+    let read_ok = wait_manager(rt, manager_cookie, SERVICEMGR_ABI_RELEASE_TAG)
+        && connect_and_read(rt, serial, manager).unwrap_or(false);
+    emit(rt, serial, b"S7FOK|side=native;reads=");
+    number(rt, serial, 3 * u64::from(read_ok));
     emit(rt, serial, b";status=");
     number(rt, serial, u64::from(!read_ok));
     emit(rt, serial, b"\n");

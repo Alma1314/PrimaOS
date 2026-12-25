@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-23
+updated: 2026-12-26
 ---
 
 # LibOS 布局、personality 边界与验证入口
@@ -78,8 +78,9 @@ COSMIC 原提案的阶段 8/9 编号保留为历史建议。[综合路线图](..
 [隔离/白名单报告](../../superpowers/reports/2026-12-19-7a-dual-personality-isolation-whitelist.md)
 记录双侧 stdout、原生 ECHO 哈希、管理器签认和隔离事件顺序。同一镜像内 Linux D12 busybox `cat-shared` 与原生/POSIX 冻结 sbase
 `cat /shared/note` 分别经 `/linux`、`/native` 策略视图读取显式共享 Store；
-原生侧占满每 owner OFD 配额时 Linux 侧仍完成白名单，管理器销毁 Linux 任务后
-原生侧仍可读共享资源。代理 v2 tag 偏移改为 `0x30` 以免与直连确认/查询 tag
+[运行时授权复核](../../superpowers/reports/2026-12-19-7a-dual-personality-isolation-whitelist.md)覆盖原生侧请求 Linux 视图得到 EACCES。
+原生侧占满每 owner OFD 配额时 Linux 侧连续两次完成共享读取，管理器销毁 Linux 任务后
+原生侧连续三次打开、读取并关闭共享文件。代理 v2 tag 偏移改为 `0x30` 以免与直连确认/查询 tag
 冲突；Linux 代理以 `local-store` feature 裁剪进程内 RedoxFS/Local 以满足既有
 boot service 1024 页预算。7-A 仍未签署，默认 LibOS 客户端与 7-E/7-F 范围不变。
 

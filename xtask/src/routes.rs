@@ -106,14 +106,8 @@ fn baseline(profile: u64, components: Vec<u64>) -> Result<Input, String> {
             "/README",
             8,
         );
-        grant(
-            linux,
-            SERVICE_ROOT_LINUX,
-            SERVICE_ROOT_LINUX,
-            "/fixture.txt",
-            1,
-        );
-    } else if profile == DUAL {
+    }
+    if matches!(profile, DUAL | QUOTA) {
         grant(
             linux,
             SERVICE_ROOT_LINUX,

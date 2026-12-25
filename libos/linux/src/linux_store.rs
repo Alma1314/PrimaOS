@@ -16,9 +16,10 @@ use prima_runtime::{
     async_batch::Producer,
     bulk::{self, MAX_PATH, NEUTRAL_STAT_BYTES, PAGE_BYTES, Request, WIRE_FD_BASE},
     protocol::{
-        SERVICE_FILE_HANDLES_PER_OWNER, SERVICE_SESSION_ACK_TAG, SERVICE_SESSION_FORK_ACK_TAG,
-        SERVICE_SESSION_PROXY_CLOSE_TAG, SERVICE_SESSION_PROXY_REGISTER_TAG,
-        SERVICE_SESSION_REGISTER_TAG, SERVICE_SESSION_ROUTE_TAG,
+        SERVICE_FILE_EACCES, SERVICE_FILE_HANDLES_PER_OWNER, SERVICE_SESSION_ACK_TAG,
+        SERVICE_SESSION_FORK_ACK_TAG, SERVICE_SESSION_PROXY_CLOSE_TAG,
+        SERVICE_SESSION_PROXY_REGISTER_TAG, SERVICE_SESSION_REGISTER_TAG,
+        SERVICE_SESSION_ROUTE_TAG,
     },
 };
 
@@ -703,6 +704,12 @@ impl<'a, T: SyscallTransport> Remote<'a, T> {
             .map_err(|_| -13)?;
         loop {
             let message = self.rt.receive().map_err(|_| -5)?;
+            if sender_cookie(&message) == manager_cookie
+                && message.payload == SERVICE_SESSION_ACK_TAG | SERVICE_FILE_EACCES
+            {
+                drop_caps(self.rt, &message);
+                return Err(-13);
+            }
             if sender_cookie(&message) != store_cookie
                 || message.payload & 0xffff_0000_0000_0000 != SERVICE_SESSION_ACK_TAG
             {

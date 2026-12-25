@@ -4,7 +4,7 @@ kind: report
 authority: scoped-implementation-and-validation
 status: evidence-complete-review-pending
 lifecycle: current
-updated: 2026-12-19
+updated: 2026-12-26
 ---
 
 # 7-A 双 personality 并存：真实白名单、单侧故障与额度耗尽隔离（QEMU/宿主）
@@ -112,3 +112,37 @@ boot service 镜像预算。
 ## 后续静态检查与复测
 
 见[双人格路由与四核直投竞态](2026-12-20-fuchsia-routes-smp.md)。后续证据保留本报告的原始失败与验证范围。
+
+## 2026-12-26 运行时授权复核与连续进展
+
+以 fe8851d 为基线。12-20 静态检查指出原耗尽场景执行的是私有 cat 和 M4-fork。
+旧结果只能证明私有读取。此前管理器检查策略非零，没有核对所请求的视图是否属于发送方。
+此次保留旧代理矩阵，给耗尽窗口单独分配 lxqt 场景名，静态路由同步改为共享 note。
+
+- 管理器在创建时记录完整内核 cookie，按该身份下发直连策略并核对代理请求和完成消息。
+  Store 在预留 owner 前比对会话策略、代理 cookie、主体 TaskSend 目标和存活世代。
+  两种场景均以真实原生会话、有效主体与回信能力请求 Linux 视图。探针核对管理器来源和
+  EACCES，输出 `S7AUTH|caller=native;view=linux;errno=13` 后再注册合法原生代理。
+  该反例测到管理器拒绝，未绕开管理器直接向 Store 注入错误策略。
+- 两轮配额场景分别记录持有 8 个 OFD、第九次 EMFILE，随后两次 Linux stdout
+  `7368617265640a` 和两次 cat-shared 成功退出。收到成功放行后逐一关闭 8 个句柄，
+  原生侧重新打开、读取、关闭共享文件。没有提高全局 9 个 OFD 的预算。
+- 两轮故障场景均要求销毁成功及旧任务查询 NotFound。管理器清除 Linux 授权身份，
+  原生侧确认放行后连续三次打开、核对共享内容、关闭，输出 `S7FOK|side=native;reads=3;status=0`。
+  隔离串口按模式与轮次分别保存。以上只证明指定窗口内有限次进展，不推导长期公平、
+  反向耗尽、任意崩溃恢复或组织级独立复核结论。
+
+### 本地回归
+
+PATH 前置 /usr/lib/llvm-18/bin，PRIMA_LINUX_ELF 使用 ci-inputs 锁定的 BusyBox。
+`cargo test -p xtask --features linux-proxy-lean`、`cargo test --workspace`、
+`cargo test --workspace --manifest-path arch/x86_64/Cargo.toml`、
+`python3 scripts/check_workspaces.py`、`cargo xtask lint` 退出 0。
+Linux CI 增加四步后原三步计数断言失败，更新顺序与输入检查后
+`python3 scripts/test_ci.py` 16 项通过。尚未运行 GitHub Actions。
+
+`cargo run -q -p xtask --features linux-proxy-lean -- <命令>` 逐项执行。
+`test-abi-routes` 三种 manifest 重建一致，`test-abi-isolation` 配额和故障各两轮、
+`test-abi-whitelist` 双白名单两轮均退出 0。未执行默认全量 BIOS 套件。
+`test-linux-proxy` 两个镜像退出 0，既有私有读取、fork、共享、限额与七个反例通过。
+文档工具 self-test、build、check、check --base fe8851d 退出 0。

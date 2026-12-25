@@ -15,6 +15,7 @@ use prima_runtime::protocol::{
 };
 use std::{fs, path::Path};
 
+const DENIED_VIEW: &str = "S7AUTH|caller=native;view=linux;errno=13";
 const LINUX_WITNESS: &str = "S7LX|read=1;proxy=1;status=0";
 /// `hello from prima\n` 的 `S6WRITE` 十六进制流。
 const LINUX_BYTES: &str = "S6WRITE|fd=1;hex=68656c6c6f2066726f6d207072696d610a";
@@ -166,7 +167,7 @@ fn run_round(linux_kind: u64) -> Result<String, String> {
     Ok(output)
 }
 
-/// 7-A 隔离矩阵：同一双 personality 镜像里，一侧耗尽自身能力配额或故障死亡，
+/// 7-A 隔离矩阵：同一双 personality 镜像里，一侧耗尽自身 OFD 配额或故障死亡，
 /// 另一侧仍完成真实白名单读取与共享 Store 访问。
 pub(crate) fn test_isolation() -> Result<(), String> {
     for (kind, mode, expected) in [
@@ -174,8 +175,12 @@ pub(crate) fn test_isolation() -> Result<(), String> {
             SERVICE_IMAGE_KIND_ABI_ISOLATION_QUOTA,
             "quota",
             [
+                DENIED_VIEW,
                 "S7QEX|side=native;errno=24;held=8;status=0",
-                "S6EXIT|case=cat;status=0",
+                SHARED_BYTES[0],
+                "S6EXIT|case=cat-shared;status=0",
+                SHARED_BYTES[0],
+                "S6EXIT|case=cat-shared;status=0",
                 LINUX_WITNESS,
                 "S7ISOQ|case=quota;exhausted=native;other=linux;progress=1;status=0",
                 "S7QOK|read=1;status=0",
@@ -187,14 +192,15 @@ pub(crate) fn test_isolation() -> Result<(), String> {
             SERVICE_IMAGE_KIND_ABI_ISOLATION_FAULT,
             "fault",
             [
-                "S7FOK|side=native;read=1;status=0",
+                DENIED_VIEW,
+                "S7FOK|side=native;reads=3;status=0",
                 "S7ISO|mode=fault;fault=linux;survivor=native;progress=1;status=0",
             ]
             .as_slice(),
         ),
     ] {
         for run in 1..=2 {
-            let output = run_isolation_round(kind)?;
+            let output = run_isolation_round(kind, run)?;
             if !isolation_passed(&output, expected) {
                 return Err(format!(
                     "7-A isolation {mode} run {run} invalid witness sequence\n{}",
@@ -237,7 +243,7 @@ pub(crate) fn test_whitelist() -> Result<(), String> {
     Ok(())
 }
 
-fn run_isolation_round(isolation_kind: u64) -> Result<String, String> {
+fn run_isolation_round(isolation_kind: u64, run: usize) -> Result<String, String> {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap()
@@ -248,7 +254,7 @@ fn run_isolation_round(isolation_kind: u64) -> Result<String, String> {
     let images = image::package_images(|target| image::write_manifest(target, manifest))?;
     let output = qemu::run_bios_linux_capture(&images.bios)?;
     fs::write(
-        directory.join(format!("S7ISO-{isolation_kind:#x}.log")),
+        directory.join(format!("S7ISO-{isolation_kind:#x}-{run}.log")),
         &output,
     )
     .map_err(|error| error.to_string())?;
@@ -320,17 +326,34 @@ fn isolation_passed(output: &str, expected: &[&str]) -> bool {
         .lines()
         .map(str::trim)
         .filter_map(|line| {
-            if line.starts_with("S6EXIT|case=cat;") {
+            if line.starts_with("S6EXIT|") {
                 return Some(exit_status(line));
             }
             let (tag, _) = line.split_once('|')?;
             matches!(
                 tag,
-                "S7QEX" | "S7LX" | "S7ISOQ" | "S7QOK" | "S7FOK" | "S7ISO"
+                "S7AUTH" | "S6WRITE" | "S7QEX" | "S7LX" | "S7ISOQ" | "S7QOK" | "S7FOK" | "S7ISO"
             )
             .then_some(line)
         })
         .eq(expected.iter().copied())
+}
+
+#[test]
+fn isolation_requires_denial_and_two_shared_reads() {
+    let exit = "S6EXIT|case=cat-shared;status=0";
+    let expected = [DENIED_VIEW, SHARED_BYTES[0], exit, SHARED_BYTES[0], exit];
+    let ok = expected.join("\n");
+    assert!(isolation_passed(&ok, &expected));
+    for bad in [
+        expected[1..].join("\n"),
+        expected[..3].join("\n"),
+        ok.replace("errno=13", "errno=0"),
+        ok.replace("cat-shared", "cat"),
+        ok.replace(SHARED_BYTES[0], LINUX_BYTES),
+    ] {
+        assert!(!isolation_passed(&bad, &expected));
+    }
 }
 
 #[test]

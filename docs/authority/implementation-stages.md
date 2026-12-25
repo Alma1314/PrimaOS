@@ -46,7 +46,7 @@ updated: 2026-12-26
 
 | 问题 | 先读 | 需要保留的限制 |
 |---|---|---|
-| 双人格隔离与启动稳定性 | [7-A 隔离](../superpowers/reports/2026-12-19-7a-dual-personality-isolation-whitelist.md) · [路由诊断](../superpowers/reports/2026-12-20-fuchsia-routes-smp.md) | 耗尽镜像的实际路径与规格有差异。E6 单项重跑不能解释整套超时。 |
+| 双人格隔离与启动稳定性 | [7-A 隔离](../superpowers/reports/2026-12-19-7a-dual-personality-isolation-whitelist.md) · [路由诊断](../superpowers/reports/2026-12-20-fuchsia-routes-smp.md) | 耗尽镜像已改为两次共享读取，独立复核待做。E6 单项重跑不能解释整套超时。 |
 | 多核与映射 | [7-B 运行与压力测试](../superpowers/reports/2026-12-20-stage7-7b-smp-runtime.md) | 2/4 vCPU 结果限受测配置，不推出运行中迁移或性能门槛。 |
 | 配额与撤销 | [7-C 计量](../superpowers/reports/2026-12-20-7c-quota-completion.md) · [7-D 失效与回收](../superpowers/reports/2026-12-20-7d-revocation-completion.md) | 区分 host、来宾和模型覆盖，DMA 停止与域级 IOMMU 隔离分别验收。 |
 | 存储与恢复 | [块持久化](../superpowers/reports/2026-12-06-redoxfs-block-persistence.md) · [7-G 就绪评估](../superpowers/reports/2026-12-18-stage7-g-exit-readiness.md) | 服务重启、跨启动持久化与掉电恢复分别取证。 |
@@ -104,7 +104,7 @@ linux-probe` 23 passed，契约/白名单/实现哈希落地。保留限制：�
 4 核曲线曾两次在 cow_ready 后超时，后续复现时已进入调度空闲循环。
 [双人格静态授权与 SMP 诊断](../superpowers/reports/2026-12-20-fuchsia-routes-smp.md)记录直投漏写元数据的反例、任务自毁同步和复测范围。
 2026-12-21 最终复测中 2/4 核运行、压力和 shootdown 各双轮通过，曲线 15/15。历史串口不足以逐次归因。
-7-A 耗尽镜像的实际 Linux 路径与规格仍有差异。完整 BIOS 套件 E6 第二轮超时，单独复测两轮通过。
+当时 7-A 耗尽镜像的实际 Linux 路径与规格有差异，12-26 修复。完整 BIOS 套件 E6 第二轮超时，单独复测两轮通过。
 共享根仍采用单 owner CPU，不外推运行中迁移或性能门槛。组织级独立复核未完成。
 
 2026-12-20 [7-D 选择性撤销收口：死会话槽回收机证、重启规则与 Incarnation 模型](../superpowers/reports/2026-12-20-7d-revocation-completion.md)：
@@ -136,10 +136,14 @@ host 反例（workspace 1512 passed/0 failed/1 ignored），`cargo xtask lint` �
 耗尽仅 host 反例、无生产额度转移与网络接收方向；**7-C 的组织级独立复核未完成，勾选
 保持 `[ ]`**。
 
+2026-12-26 [7-A 运行时复核与连续进展](../superpowers/reports/2026-12-19-7a-dual-personality-isolation-whitelist.md)：
+完整 cookie 绑定视图，Store 复核会话策略。两种场景均验证原生请求 Linux 视图被拒。
+耗尽期间两次 cat-shared，销毁后原生三次共享读取。仅有界机证，独立复核待做。
+
 2026-12-19 [7-A 双 personality 并存：真实白名单、单侧故障与额度耗尽隔离（QEMU/宿主）](../superpowers/reports/2026-12-19-7a-dual-personality-isolation-whitelist.md)：
 同一镜像运行 Linux D12 `busybox cat-shared` 与原生/POSIX 冻结 sbase
 `cat /shared/note`，各自经 `/linux`、`/native` 策略视图读取 `/shared`；原生侧
-占满 Store 每 owner OFD 配额（8/全局 9）时 Linux 侧完成 `cat-shared`，管理器销毁
+占满 Store 每 owner OFD 配额（8/全局 9）时 Linux 侧当时仅完成私有读取（12-20 纠正），管理器销毁
 Linux 任务后原生侧继续读共享资源；修复代理 v2 `ASYNC_PROXY_OFFSET` 与直连
 `ASYNC_CONFIRM`/查询 tag 的冲突，并为 Linux 代理新增 `local-store` 裁剪的 lean
 构建（846→770 页，守住 1024 页 boot 镜像预算）。`test-abi-isolation` 与

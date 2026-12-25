@@ -10,8 +10,9 @@ use prima_linux::linux_store::{Remote, Store};
 use prima_runtime::{
     Capability, Error, Rights, Runtime, TaskId, TaskSpec, X86_64Transport,
     protocol::{
-        SERVICE_NAME_LINUX_DYN, SERVICE_NAME_LINUX_MATRIX, SERVICE_NAME_LINUX_SCENARIO,
-        SERVICE_NAME_LINUX_SHARED, SERVICE_PROXY_DONE_TAG, SERVICE_ROOT_LINUX,
+        SERVICE_NAME_LINUX_DYN, SERVICE_NAME_LINUX_MATRIX, SERVICE_NAME_LINUX_QUOTA,
+        SERVICE_NAME_LINUX_SCENARIO, SERVICE_NAME_LINUX_SHARED, SERVICE_PROXY_DONE_TAG,
+        SERVICE_ROOT_LINUX,
     },
 };
 
@@ -156,6 +157,7 @@ pub fn run<const PROXY_ONLY: bool>(
     let proxy = PROXY_ONLY
         || selection == SERVICE_NAME_LINUX_SCENARIO
         || selection == SERVICE_NAME_LINUX_MATRIX
+        || selection == SERVICE_NAME_LINUX_QUOTA
         || selection == SERVICE_NAME_LINUX_SHARED;
     #[cfg(feature = "local-store")]
     if !proxy && prima_redoxfs::guest::initialize_heap(&prima_redoxfs::guest::HEAP).is_err() {
@@ -173,6 +175,8 @@ pub fn run<const PROXY_ONLY: bool>(
         &["cat", "M4-fork"][..]
     } else if selection == SERVICE_NAME_LINUX_MATRIX {
         &["cat-shared", "fork-limit"][..]
+    } else if selection == SERVICE_NAME_LINUX_QUOTA {
+        &["cat-shared", "cat-shared"][..]
     } else if selection == SERVICE_NAME_LINUX_SHARED {
         &["cat-shared"][..]
     } else if selection == 0 {

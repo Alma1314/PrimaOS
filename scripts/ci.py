@@ -97,6 +97,10 @@ def commands(group, root=ROOT):
     if group == 'linux':
         env = {'PRIMA_LINUX_ELF': str(root / 'target/ci-inputs/busybox/usr/bin/busybox')}
         return [probe('linux-probe', 'test-linux', env),
+                probe('linux-proxy-lean', 'test-abi-routes', env),
+                probe('linux-proxy-lean', 'test-abi-isolation', env),
+                probe('linux-proxy-lean', 'test-abi-whitelist', env),
+                probe('linux-proxy-lean', 'test-linux-proxy', env),
                 step(cargo('test', '--locked', '-p', 'xtask', '--features', 'libos-bench', 'libos_benchmark'), env),
                 probe('libos-bench', 'test-libos-bench', env)]
     if group == 'gate':
