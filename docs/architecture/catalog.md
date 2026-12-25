@@ -15,7 +15,7 @@
 | [架构与开发指南](#架构与开发指南) | 5 | 5 | 0 | 0 | — |
 | [子系统主题](#子系统主题) | 14 | 14 | 0 | 0 | — |
 | [规格与设计](#规格与设计) | 162 | 98 | 63 | 1 | [2026-12](#规格与设计-2026-12) · [2026-11](#规格与设计-2026-11) · [2026-10](#规格与设计-2026-10) · [2026-09](#规格与设计-2026-09) · [2026-08](#规格与设计-2026-08) |
-| [执行计划](#执行计划) | 34 | 19 | 14 | 1 | [2026-12](#执行计划-2026-12) · [2026-11](#执行计划-2026-11) · [2026-10](#执行计划-2026-10) · [2026-09](#执行计划-2026-09) · [2026-08](#执行计划-2026-08) |
+| [执行计划](#执行计划) | 35 | 20 | 14 | 1 | [2026-12](#执行计划-2026-12) · [2026-11](#执行计划-2026-11) · [2026-10](#执行计划-2026-10) · [2026-09](#执行计划-2026-09) · [2026-08](#执行计划-2026-08) |
 | [证据与复核](#证据与复核) | 172 | 156 | 16 | 0 | [2026-12](#证据与复核-2026-12) |
 | [兼容性](#兼容性) | 5 | 5 | 0 | 0 | — |
 | [台账](#台账) | 1 | 1 | 0 | 0 | — |
@@ -32,10 +32,10 @@
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
 | 2026-12-26 | [Prima OS 实现阶段](../authority/implementation-stages.md) | current | maintained |
+| 2026-12-25 | [Prima OS：架构与研究白皮书](../authority/prima-os.md) | current | maintained |
 | 2026-12-24 | [许可证：GPLv3 与本仓库的许可分布](licensing.md) | current | maintained |
 | 2026-12-24 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | maintained |
 | 2026-12-21 | [证据范围与结论规则](evidence.md) | current | maintained |
-| 2026-12-21 | [Prima OS：架构与研究白皮书](../authority/prima-os.md) | current | maintained |
 | 2026-12-07 | [接口、号段与版本边界](interfaces.md) | current | maintained |
 | 2026-12-06 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | partial |
 | 2026-11-26 | [术语与检索别名](glossary.md) | current | maintained |
@@ -283,12 +283,13 @@
 |---|---|---|---|
 | 2026-12-25 | [阶段7执行计划：工程底座与九轨冻结顺序](../superpowers/plans/2026-11-06-stage7-execution.md) | current | partial |
 | 2026-12-25 | [阶段 7 之后的综合路线图](../superpowers/plans/2026-12-21-post-stage7-roadmap.md) | current | proposed |
+| 2026-12-25 | [阶段 7.1 — 阶段 1–7 联合回归与交付基线](../superpowers/plans/2026-12-21-stage7-1-consolidation.md) | current | proposed |
 | 2026-12-25 | [内核验证、性能与可靠性](../superpowers/plans/2026-12-25-core-assurance.md) | current | proposed |
 | 2026-12-25 | [应用交付、硬件、桌面与版本维护](../superpowers/plans/2026-12-25-delivery-platform.md) | current | proposed |
+| 2026-12-25 | [内核资源管理：容量审计、按需扩容与回收](../superpowers/plans/2026-12-25-kernel-resource-management.md) | current | proposed |
 | 2026-12-25 | [18 个方向的任务拆分与联合验收](../superpowers/plans/2026-12-25-roadmap-execution.md) | current | proposed |
 | 2026-12-25 | [故障恢复、设备与单机系统服务](../superpowers/plans/2026-12-25-system-services.md) | current | proposed |
 | 2026-12-23 | [PrimaOS 多架构重构实施与验收计划](../superpowers/plans/2026-12-23-multiarch-refactor.md) | current | proposed |
-| 2026-12-21 | [阶段 7.1 — 阶段 1–7 联合回归与交付基线](../superpowers/plans/2026-12-21-stage7-1-consolidation.md) | current | proposed |
 | 2026-12-20 | [RedoxFS 稳定版全面替换 PVFS](../superpowers/plans/2026-12-05-redoxfs-full-replacement.md) | current | partial |
 | 2026-12-20 | [Fuchsia 借鉴实施计划与 Zircon 兼容实验](../superpowers/plans/2026-12-20-fuchsia-adoption-roadmap.md) | current | proposed |
 | 2026-12-01 | [Windows LibOS 计划书：PE64 控制台与服务兼容路径](../superpowers/plans/2026-10-31-windows-libos-roadmap.md) | current | partial |

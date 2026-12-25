@@ -281,6 +281,7 @@
         "docs/superpowers/specs/2026-11-27-stage7-smp-state-partition.md",
         "docs/superpowers/reports/2026-12-03-stab1q-root-snapshot-lifetime.md",
         "docs/superpowers/reports/2026-12-04-codex-dg3-merge.md",
+        "docs/superpowers/plans/2026-12-25-kernel-resource-management.md",
         "docs/superpowers/plans/2026-12-25-core-assurance.md",
         "docs/superpowers/plans/2026-12-25-roadmap-execution.md"
       ],
@@ -1176,6 +1177,7 @@
         "docs/superpowers/specs/2026-12-20-7c-quota-full-dimensions.md",
         "docs/superpowers/reports/2026-12-20-7c-quota-completion.md",
         "docs/superpowers/specs/2026-12-25-genode-architecture-adoption.md",
+        "docs/superpowers/plans/2026-12-25-kernel-resource-management.md",
         "docs/superpowers/plans/2026-12-25-core-assurance.md",
         "docs/superpowers/plans/2026-12-25-system-services.md",
         "docs/superpowers/plans/2026-12-25-roadmap-execution.md"
@@ -13379,18 +13381,18 @@
       "status_class": "maintained",
       "abstract": "当前快照 · 证据索引 · 已知问题与当前阻塞 · 决策日志 · 晋级规则 阶段入口 0 · 1 · 2 · 3 · 4 · 5 · 6 · 7 · 7.1 提案 · 后续规划 本表维护进度、阻塞与退出勾选。2026-10-23 的文档与 Rust 回归只覆盖当时版本。 架构见白皮书，抽象语义见原语规范。 文档中心 · 主题地图 · 证据规则",
       "date": "2026-12-26",
-      "sha256": "feb01d4e6e093a1918bafc15173b55d3be8bf620229c51b73683999fa0437540",
+      "sha256": "95329ccd428e2658939b0d5da0d81b19eee419df3ef384126980e663f5455322",
       "topic_ids": [
         "compatibility"
       ],
-      "lines": 2102,
+      "lines": 2103,
       "sections": [
         {
           "level": 1,
           "title": "Prima OS 实现阶段",
           "line": 10,
           "anchor": "prima-os-实现阶段",
-          "end_line": 2102
+          "end_line": 2103
         },
         {
           "level": 2,
@@ -13712,21 +13714,21 @@
           "title": "阶段 7.1 — 联合回归与交付基线",
           "line": 2071,
           "anchor": "阶段-71--联合回归与交付基线",
-          "end_line": 2081
+          "end_line": 2082
         },
         {
           "level": 2,
           "title": "阶段 7.1 之后的候选工作",
-          "line": 2082,
+          "line": 2083,
           "anchor": "阶段-71-之后的候选工作",
-          "end_line": 2095
+          "end_line": 2096
         },
         {
           "level": 2,
           "title": "阶段晋级规则",
-          "line": 2096,
+          "line": 2097,
           "anchor": "阶段晋级规则",
-          "end_line": 2102
+          "end_line": 2103
         }
       ],
       "mentioned_ids": [
@@ -16248,11 +16250,19 @@
           "target": "../superpowers/plans/2026-12-21-stage7-1-consolidation.md"
         },
         {
-          "line": 2084,
+          "line": 2078,
+          "target": "../superpowers/plans/2026-12-21-stage7-1-consolidation.md"
+        },
+        {
+          "line": 2078,
+          "target": "../superpowers/plans/2026-12-25-kernel-resource-management.md"
+        },
+        {
+          "line": 2085,
           "target": "../superpowers/plans/2026-12-21-post-stage7-roadmap.md"
         },
         {
-          "line": 2092,
+          "line": 2093,
           "target": "../superpowers/plans/2026-12-21-post-stage7-roadmap.md"
         }
       ]
@@ -16269,8 +16279,8 @@
       "status": "maintained",
       "status_class": "maintained",
       "abstract": "文档类型：决策型架构白皮书 状态：研究架构与目标；实际实现状态以阶段跟踪为准 首个实现目标：QEMU x86_64 原型 架构基线日期：2026-08-26；文档定位与证明范围说明维护：2026-10-23（不改变抽象语义） 精确语义规范：COSIR 原语规范",
-      "date": "2026-12-21",
-      "sha256": "c6eef93771f52a7d70fd1d583381a492da5e903d98786a9347aa905410c4f094",
+      "date": "2026-12-25",
+      "sha256": "3d9b322d44fd4f187e17d1a7da53d8541279004b73f02b7f67412d2b043f9552",
       "topic_ids": [
         "semantics",
         "runtime",
@@ -22456,7 +22466,7 @@
       "status_class": "proposed",
       "abstract": "以 7c3960753a2f63d44a153762810073272e475198 的文档为基线，合并仍有后续工作的计划与设计提案。本文负责跨项目排序，原文负责技术细节和历史决策。白皮书定义阶段，阶段跟踪表记录实际进度。以下编号与退出条件均待裁决，不表示已启动。允许提前验证单项风险。",
       "date": "2026-12-25",
-      "sha256": "c732a18ef3d4a25fc7472673d8835f4c8f0db3b47bb3ad9968be66595d20d184",
+      "sha256": "f71cff81f9fd04c6879fbe64bfcc9891637e0525bad0e1ada29945c928677c41",
       "topic_ids": [],
       "lines": 207,
       "sections": [
@@ -22782,17 +22792,17 @@
       "status": "proposal",
       "status_class": "proposed",
       "abstract": "阶段跟踪表 · 白皮书 · 后续路线图 · 原语规范",
-      "date": "2026-12-21",
-      "sha256": "03a782153d917c724715c498e225763fb12e6f7f7d9bad8836bc45dc3e109794",
+      "date": "2026-12-25",
+      "sha256": "308fd146d527b29f5d5a2f97489110a892d104f263add19cbe6c6306a137ca8d",
       "topic_ids": [],
-      "lines": 82,
+      "lines": 101,
       "sections": [
         {
           "level": 1,
           "title": "阶段 7.1 — 阶段 1–7 联合回归与交付基线",
           "line": 10,
           "anchor": "阶段-71--阶段-17-联合回归与交付基线",
-          "end_line": 82
+          "end_line": 101
         },
         {
           "level": 2,
@@ -22813,7 +22823,7 @@
           "title": "执行顺序与责任路径",
           "line": 34,
           "anchor": "执行顺序与责任路径",
-          "end_line": 74
+          "end_line": 92
         },
         {
           "level": 3,
@@ -22824,31 +22834,38 @@
         },
         {
           "level": 3,
-          "title": "7.1-B 核对模型与真实行为",
+          "title": "7.1-R 七项架构风险整改",
           "line": 44,
+          "anchor": "71-r-七项架构风险整改",
+          "end_line": 61
+        },
+        {
+          "level": 3,
+          "title": "7.1-B 核对模型与真实行为",
+          "line": 62,
           "anchor": "71-b-核对模型与真实行为",
-          "end_line": 49
+          "end_line": 67
         },
         {
           "level": 3,
           "title": "7.1-C 重放兼容性和跨层场景",
-          "line": 50,
+          "line": 68,
           "anchor": "71-c-重放兼容性和跨层场景",
-          "end_line": 63
+          "end_line": 81
         },
         {
           "level": 3,
           "title": "7.1-D 验证与交接",
-          "line": 64,
+          "line": 82,
           "anchor": "71-d-验证与交接",
-          "end_line": 74
+          "end_line": 92
         },
         {
           "level": 2,
           "title": "候选退出条件与停止规则",
-          "line": 75,
+          "line": 93,
           "anchor": "候选退出条件与停止规则",
-          "end_line": 82
+          "end_line": 101
         }
       ],
       "mentioned_ids": [
@@ -22968,14 +22985,26 @@
         },
         {
           "line": 46,
+          "target": "2026-12-25-roadmap-execution.md"
+        },
+        {
+          "line": 50,
+          "target": "2026-12-25-kernel-resource-management.md"
+        },
+        {
+          "line": 55,
+          "target": "2026-12-25-core-assurance.md"
+        },
+        {
+          "line": 64,
           "target": "../../../lean/README.md"
         },
         {
-          "line": 62,
+          "line": 80,
           "target": "../reports/2026-12-06-redoxfs-block-persistence.md"
         },
         {
-          "line": 82,
+          "line": 101,
           "target": "../../architecture/evidence.md"
         }
       ]
@@ -23227,7 +23256,7 @@
       "status_class": "proposed",
       "abstract": "基线为 f48a4d7 及同日综合路线图的规划修订。服务于阶段 7 和 7.1 联合复核，长期负载随应用在阶段 8、9 接入。以下编号仅用于定位计划。沿用阶段跟踪表的签署范围，所有新增实验均待执行。 实施时按任务拆分与联合验收查找代码位置、执行顺序、已有命令和失败判据。",
       "date": "2026-12-25",
-      "sha256": "e5a41a0c442b9a6c4757bd3575ec0e4ef6aab50decdaa7bc33b35450bd74c5c7",
+      "sha256": "5eda940b1a0f26c86f392db5cd454bb7c45485539e686d16551259b8f3e0e5fa",
       "topic_ids": [
         "semantics",
         "memory",
@@ -23235,14 +23264,14 @@
         "synchronization",
         "resources"
       ],
-      "lines": 93,
+      "lines": 95,
       "sections": [
         {
           "level": 1,
           "title": "内核验证、性能与可靠性",
           "line": 10,
           "anchor": "内核验证性能与可靠性",
-          "end_line": 93
+          "end_line": 95
         },
         {
           "level": 2,
@@ -23270,28 +23299,28 @@
           "title": "04 内存管理与压力控制（P0）",
           "line": 57,
           "anchor": "04-内存管理与压力控制p0",
-          "end_line": 68
+          "end_line": 70
         },
         {
           "level": 2,
           "title": "05 调度与 QoS（P0）",
-          "line": 69,
+          "line": 71,
           "anchor": "05-调度与-qosp0",
-          "end_line": 78
+          "end_line": 80
         },
         {
           "level": 2,
           "title": "06 安全与威胁模型（P0）",
-          "line": 79,
+          "line": 81,
           "anchor": "06-安全与威胁模型p0",
-          "end_line": 90
+          "end_line": 92
         },
         {
           "level": 2,
           "title": "验证与交接",
-          "line": 91,
+          "line": 93,
           "anchor": "验证与交接",
-          "end_line": 93
+          "end_line": 95
         }
       ],
       "mentioned_ids": [],
@@ -23342,26 +23371,30 @@
         },
         {
           "line": 59,
+          "target": "2026-12-25-kernel-resource-management.md"
+        },
+        {
+          "line": 61,
           "target": "../../architecture/topics/memory.md"
         },
         {
-          "line": 71,
+          "line": 73,
           "target": "../reports/2026-12-20-stage7-7b-smp-runtime.md"
         },
         {
-          "line": 75,
+          "line": 77,
           "target": "../specs/2026-12-25-genode-architecture-adoption.md"
         },
         {
-          "line": 81,
+          "line": 83,
           "target": "../../architecture/licensing.md"
         },
         {
-          "line": 93,
+          "line": 95,
           "target": "2026-12-25-system-services.md"
         },
         {
-          "line": 93,
+          "line": 95,
           "target": "../../architecture/evidence.md"
         }
       ]
@@ -23500,6 +23533,153 @@
       ]
     },
     {
+      "path": "docs/superpowers/plans/2026-12-25-kernel-resource-management.md",
+      "id": "plan-kernel-resource-management",
+      "title": "内核资源管理：容量审计、按需扩容与回收",
+      "kind": "plan",
+      "lifecycle": "current",
+      "lifecycle_reason": null,
+      "replacements": [],
+      "authority": "execution-plan",
+      "status": "proposal",
+      "status_class": "proposed",
+      "abstract": "基线为 e283e8a，不含工作区的 exec 碎片回退原型。本计划细化专项 04，与 7-B/C/D/G 及阶段 7.1 联合回归衔接。先回答三件事：什么会先耗尽，谁承担扩容成本，何时可以安全复用。先交付容量清单和设计评审，再逐项决定是否实施。 下列设计、实验和排序均为提案，不增加阶段退出条件。 遵守原语规范的能力历史、逐帧向量和 W6 唯一归属，以及7-C 配额契约和7-A 预算边界。保留已冻结的公开接口、错误结果、隔离配额与测试配置。涉及语义变化时先提规格，按晋级规则重审受影响的检查项。",
+      "date": "2026-12-25",
+      "sha256": "453a0446e4204b24a3680f41024eafb1ce5acc84564b54115e4e747d6775f5a0",
+      "topic_ids": [
+        "memory",
+        "resources"
+      ],
+      "lines": 80,
+      "sections": [
+        {
+          "level": 1,
+          "title": "内核资源管理：容量审计、按需扩容与回收",
+          "line": 10,
+          "anchor": "内核资源管理容量审计按需扩容与回收",
+          "end_line": 80
+        },
+        {
+          "level": 2,
+          "title": "目标、范围与基线",
+          "line": 12,
+          "anchor": "目标范围与基线",
+          "end_line": 29
+        },
+        {
+          "level": 3,
+          "title": "已知问题与待核对边界",
+          "line": 18,
+          "anchor": "已知问题与待核对边界",
+          "end_line": 29
+        },
+        {
+          "level": 2,
+          "title": "实施窗口与交接",
+          "line": 30,
+          "anchor": "实施窗口与交接",
+          "end_line": 35
+        },
+        {
+          "level": 2,
+          "title": "工作项与依赖",
+          "line": 36,
+          "anchor": "工作项与依赖",
+          "end_line": 64
+        },
+        {
+          "level": 3,
+          "title": "P0　审计与方案评审",
+          "line": 38,
+          "anchor": "p0-审计与方案评审",
+          "end_line": 46
+        },
+        {
+          "level": 3,
+          "title": "P1–P6　通过评审后分批验证",
+          "line": 47,
+          "anchor": "p1p6-通过评审后分批验证",
+          "end_line": 57
+        },
+        {
+          "level": 3,
+          "title": "关键设计约束",
+          "line": 58,
+          "anchor": "关键设计约束",
+          "end_line": 64
+        },
+        {
+          "level": 2,
+          "title": "验证与停止条件",
+          "line": 65,
+          "anchor": "验证与停止条件",
+          "end_line": 77
+        },
+        {
+          "level": 2,
+          "title": "收口与生命周期",
+          "line": 78,
+          "anchor": "收口与生命周期",
+          "end_line": 80
+        }
+      ],
+      "mentioned_ids": [],
+      "links": [
+        {
+          "line": 14,
+          "target": "2026-12-25-core-assurance.md"
+        },
+        {
+          "line": 14,
+          "target": "2026-12-21-stage7-1-consolidation.md"
+        },
+        {
+          "line": 16,
+          "target": "../../authority/cosir-primitives.md"
+        },
+        {
+          "line": 16,
+          "target": "../specs/2026-12-20-7c-quota-full-dimensions.md"
+        },
+        {
+          "line": 16,
+          "target": "../specs/2026-12-19-stage7-7a-dual-personality-profile.md"
+        },
+        {
+          "line": 16,
+          "target": "../../authority/implementation-stages.md#阶段晋级规则"
+        },
+        {
+          "line": 24,
+          "target": "../reports/2026-12-20-7c-quota-completion.md"
+        },
+        {
+          "line": 26,
+          "target": "../../../archive/reports/2026-10-31-stage6-exec-frame-capacity.md"
+        },
+        {
+          "line": 27,
+          "target": "../reports/2026-12-18-stage7-g-exit-readiness.md"
+        },
+        {
+          "line": 32,
+          "target": "2026-12-21-stage7-1-consolidation.md"
+        },
+        {
+          "line": 43,
+          "target": "../specs/2026-12-25-genode-architecture-adoption.md"
+        },
+        {
+          "line": 56,
+          "target": "2026-12-25-roadmap-execution.md"
+        },
+        {
+          "line": 71,
+          "target": "../../../lean/README.md"
+        }
+      ]
+    },
+    {
       "path": "docs/superpowers/plans/2026-12-25-roadmap-execution.md",
       "id": "plan-roadmap-execution",
       "title": "18 个方向的任务拆分与联合验收",
@@ -23512,7 +23692,7 @@
       "status_class": "proposed",
       "abstract": "基于 f48a4d7 和 2026-12-25 综合路线图。本文把专项设计转为可分批评审的任务。编号如 07A 仅指本文第 07 行 A 列。每行先 A 再 B 再 C，跨行依赖标在对应单元格。路径相对仓库根目录。新增场景、观察字段和数据样本均为计划输入，不代表当前实现或新增 ABI。",
       "date": "2026-12-25",
-      "sha256": "e093d3335e3e61aa70bada10e19ea5ca2ea303360500d840459c13e02351f710",
+      "sha256": "797e9f2bd67a5797c0781a8fb80677184fa113ac520185376082fbf3156f15d8",
       "topic_ids": [
         "semantics",
         "boot",
@@ -23621,6 +23801,10 @@
         {
           "line": 12,
           "target": "2026-12-21-post-stage7-roadmap.md"
+        },
+        {
+          "line": 20,
+          "target": "2026-12-21-stage7-1-consolidation.md"
         },
         {
           "line": 25,
@@ -23828,60 +24012,60 @@
       "authority": "navigation",
       "status": "maintained",
       "status_class": "maintained",
-      "abstract": "文档中心 · 主题地图 · 规格 · 报告 · 兼容台账 实施时按任务拆分与联合验收查找代码位置、执行顺序、已有命令和失败判据。 复核阶段 1–7 的交接质量，先读阶段 7.1 联合回归计划。后续分期见阶段 7 后综合路线图。按工作包回到原计划核对技术依赖和失败记录。 18 个方向的专项计划见 内核与可靠性 · 系统服务 · 应用与发行。 按任务选择：跨层设计与资源 · 组件恢复 · 设备与驱动。 Windows 的 M0–M10 计划与后续扩展路线分别阅读，门禁及当前实现以原契约和阶段跟踪为准。 本目录保存任务拆分、依赖和预期验收。计划不是运行证据；…",
+      "abstract": "文档中心 · 主题地图 · 规格 · 报告 · 兼容台账 实施时按任务拆分与联合验收查找代码位置、执行顺序、已有命令和失败判据。 复核阶段 1–7 的交接质量，先读阶段 7.1 联合回归计划。后续分期见阶段 7 后综合路线图。按工作包回到原计划核对技术依赖和失败记录。 18 个方向的专项计划见 内核与可靠性 · 系统服务 · 应用与发行。 专项 04 的分步评审见内核资源管理与容量审计。 按任务选择：跨层设计与资源 · 组件恢复 · 设备与驱动。 Windows 的 M0–M10 计划与后续扩展路线分别阅读，门禁及当前实现以原契约和阶段跟踪为准。 本目…",
       "date": "2026-12-25",
-      "sha256": "299c2f754d4177c3eb254ac749a8225c8f40e885200f12861b268a7208a313ff",
+      "sha256": "64e07935c6877556199a8d268cc0d7f004f5d816b7e749058c0a5ba50e6faad1",
       "topic_ids": [],
-      "lines": 95,
+      "lines": 97,
       "sections": [
         {
           "level": 1,
           "title": "Plans 索引",
           "line": 10,
           "anchor": "plans-索引",
-          "end_line": 95
+          "end_line": 97
         },
         {
           "level": 2,
           "title": "阶段 6–7（路线与切片）",
-          "line": 34,
+          "line": 36,
           "anchor": "阶段-67路线与切片",
-          "end_line": 50
+          "end_line": 52
         },
         {
           "level": 2,
           "title": "阶段 5",
-          "line": 51,
+          "line": 53,
           "anchor": "阶段-5",
-          "end_line": 58
+          "end_line": 60
         },
         {
           "level": 2,
           "title": "阶段 1",
-          "line": 59,
+          "line": 61,
           "anchor": "阶段-1",
-          "end_line": 65
+          "end_line": 67
         },
         {
           "level": 2,
           "title": "阶段 0–1 细化 / 审计",
-          "line": 66,
+          "line": 68,
           "anchor": "阶段-01-细化--审计",
-          "end_line": 81
+          "end_line": 83
         },
         {
           "level": 2,
           "title": "跨阶段",
-          "line": 82,
+          "line": 84,
           "anchor": "跨阶段",
-          "end_line": 88
+          "end_line": 90
         },
         {
           "level": 2,
           "title": "兼容性验证",
-          "line": 89,
+          "line": 91,
           "anchor": "兼容性验证",
-          "end_line": 95
+          "end_line": 97
         }
       ],
       "mentioned_ids": [
@@ -23962,194 +24146,198 @@
         },
         {
           "line": 25,
+          "target": "2026-12-25-kernel-resource-management.md"
+        },
+        {
+          "line": 27,
           "target": "../../architecture/topics/resources.md"
         },
         {
-          "line": 25,
+          "line": 27,
           "target": "../../architecture/topics/recovery.md"
         },
         {
-          "line": 25,
+          "line": 27,
           "target": "../../architecture/topics/devices.md"
         },
         {
-          "line": 26,
+          "line": 28,
           "target": "2026-10-31-windows-libos-roadmap.md"
         },
         {
-          "line": 26,
+          "line": 28,
           "target": "../specs/2026-12-01-native-windows-libos-expansion.md"
         },
         {
-          "line": 28,
+          "line": 30,
           "target": "../../authority/implementation-stages.md"
         },
         {
-          "line": 28,
+          "line": 30,
           "target": "../reports/README.md"
         },
         {
-          "line": 28,
+          "line": 30,
           "target": "../../architecture/topics/README.md"
         },
         {
-          "line": 30,
+          "line": 32,
           "target": "../specs/2026-10-31-stage7-scope-decisions.md"
         },
         {
-          "line": 30,
+          "line": 32,
           "target": "../../../archive/reports/2026-11-27-windows-plan-audit.md"
         },
         {
-          "line": 30,
+          "line": 32,
           "target": "../specs/2026-11-27-windows-blocker-decisions.md"
         },
         {
-          "line": 30,
+          "line": 32,
           "target": "../../../archive/reports/2026-10-27-stage5-exit-signoff.md"
         },
         {
-          "line": 32,
+          "line": 34,
           "target": "../specs/2026-10-23-vfs-libos-foundation-design.md#执行顺序历史记录"
         },
         {
-          "line": 32,
+          "line": 34,
           "target": "../../../archive/reports/2026-11-27-documentation-consolidation.md"
         },
         {
-          "line": 32,
+          "line": 34,
           "target": "../reports/2026-12-20-documentation-consolidation.md"
         },
         {
-          "line": 38,
+          "line": 40,
           "target": "2026-12-20-fuchsia-adoption-roadmap.md"
         },
         {
-          "line": 39,
+          "line": 41,
           "target": "2026-12-05-redoxfs-full-replacement.md"
         },
         {
-          "line": 39,
+          "line": 41,
           "target": "2026-12-05-redoxfs-full-replacement.md#真实盘闭环执行顺序"
         },
         {
-          "line": 40,
+          "line": 42,
           "target": "2026-12-01-usable-system-roadmap.md"
         },
         {
-          "line": 41,
+          "line": 43,
           "target": "2026-12-01-design-gap-closure.md"
         },
         {
-          "line": 42,
+          "line": 44,
           "target": "2026-12-01-user-drivers-roadmap.md"
         },
         {
-          "line": 43,
+          "line": 45,
           "target": "2026-11-26-p4-path-narrowing.md"
         },
         {
-          "line": 44,
+          "line": 46,
           "target": "2026-11-18-p3-async-slices.md"
         },
         {
-          "line": 45,
+          "line": 47,
           "target": "2026-11-16-p2b-holder-model-slices.md"
         },
         {
-          "line": 46,
+          "line": 48,
           "target": "2026-11-10-libos-data-path.md"
         },
         {
-          "line": 47,
+          "line": 49,
           "target": "2026-11-06-stage7-execution.md"
         },
         {
-          "line": 48,
+          "line": 50,
           "target": "2026-10-31-windows-libos-roadmap.md"
         },
         {
-          "line": 49,
+          "line": 51,
           "target": "2026-10-27-stage6-7-refinement.md"
         },
         {
-          "line": 55,
+          "line": 57,
           "target": "2026-10-22-stage5-completion-roadmap.md"
         },
         {
-          "line": 56,
+          "line": 58,
           "target": "2026-10-18-stage5-revised-plan.md"
         },
         {
-          "line": 57,
+          "line": 59,
           "target": "2026-10-18-musl-port-plan.md"
         },
         {
-          "line": 63,
+          "line": 65,
           "target": "2026-09-16-stage1-closure.md"
         },
         {
-          "line": 64,
+          "line": 66,
           "target": "2026-08-04-stage1-boot-slice.md"
         },
         {
-          "line": 70,
+          "line": 72,
           "target": "2026-09-05-pf-error-code-semantics.md"
         },
         {
-          "line": 71,
+          "line": 73,
           "target": "../specs/2026-08-17-physmem-discovery-design.md#历史计划与自审"
         },
         {
-          "line": 72,
+          "line": 74,
           "target": "../specs/2026-08-17-page-gdt-idt-trap-design.md#历史计划与自审"
         },
         {
-          "line": 73,
+          "line": 75,
           "target": "2026-08-16-primaos-audit-remediation.md"
         },
         {
-          "line": 74,
+          "line": 76,
           "target": "2026-08-15-tlb-refine.md"
         },
         {
-          "line": 75,
+          "line": 77,
           "target": "2026-08-14-cow-refinement-slice.md"
         },
         {
-          "line": 76,
+          "line": 78,
           "target": "2026-08-13-exc-resume-security-remediation.md"
         },
         {
-          "line": 77,
+          "line": 79,
           "target": "2026-08-12-memseg-refinement-remediation.md"
         },
         {
-          "line": 78,
+          "line": 80,
           "target": "2026-08-12-memseg-pagewalk-refinement-slice.md"
         },
         {
-          "line": 79,
+          "line": 81,
           "target": "../specs/2026-08-07-exc-resume-design.md#初建计划与纠偏"
         },
         {
-          "line": 80,
+          "line": 82,
           "target": "2026-08-07-blk002-refinement-slice.md"
         },
         {
-          "line": 86,
+          "line": 88,
           "target": "2026-12-23-multiarch-refactor.md"
         },
         {
-          "line": 87,
+          "line": 89,
           "target": "2026-08-18-blk001-lean-formal-model.md"
         },
         {
-          "line": 93,
+          "line": 95,
           "target": "2026-09-15-linux-trace-compat.md"
         },
         {
-          "line": 95,
+          "line": 97,
           "target": "../../architecture/documentation-maintenance.md"
         }
       ]

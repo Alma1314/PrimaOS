@@ -277,6 +277,7 @@
       "docs/superpowers/specs/2026-11-27-stage7-smp-state-partition.md",
       "docs/superpowers/reports/2026-12-03-stab1q-root-snapshot-lifetime.md",
       "docs/superpowers/reports/2026-12-04-codex-dg3-merge.md",
+      "docs/superpowers/plans/2026-12-25-kernel-resource-management.md",
       "docs/superpowers/plans/2026-12-25-core-assurance.md",
       "docs/superpowers/plans/2026-12-25-roadmap-execution.md"
     ],
@@ -1172,6 +1173,7 @@
       "docs/superpowers/specs/2026-12-20-7c-quota-full-dimensions.md",
       "docs/superpowers/reports/2026-12-20-7c-quota-completion.md",
       "docs/superpowers/specs/2026-12-25-genode-architecture-adoption.md",
+      "docs/superpowers/plans/2026-12-25-kernel-resource-management.md",
       "docs/superpowers/plans/2026-12-25-core-assurance.md",
       "docs/superpowers/plans/2026-12-25-system-services.md",
       "docs/superpowers/plans/2026-12-25-roadmap-execution.md"

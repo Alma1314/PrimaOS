@@ -22,6 +22,8 @@ updated: 2026-12-25
 
 18 个方向的专项计划见 [内核与可靠性](2026-12-25-core-assurance.md) · [系统服务](2026-12-25-system-services.md) · [应用与发行](2026-12-25-delivery-platform.md)。
 
+专项 04 的分步评审见[内核资源管理与容量审计](2026-12-25-kernel-resource-management.md)。
+
 按任务选择：[跨层设计与资源](../../architecture/topics/resources.md) · [组件恢复](../../architecture/topics/recovery.md) · [设备与驱动](../../architecture/topics/devices.md)。
 Windows 的 [M0–M10 计划](2026-10-31-windows-libos-roadmap.md)与[后续扩展路线](../specs/2026-12-01-native-windows-libos-expansion.md)分别阅读，门禁及当前实现以原契约和阶段跟踪为准。
 
