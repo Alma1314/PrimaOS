@@ -2994,22 +2994,53 @@ pub enum SegmentFrames {
     },
     External {
         slice: crate::arena::ArenaSlice,
-        start: usize,
+        slots: ExternalSlots,
         count: usize,
     },
 }
 
+// Slot order is logical page order, never physical address order. The bitmap
+// fits inside the existing inline vector budget even at maximum fragmentation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(clippy::large_enum_variant)]
+pub enum ExternalSlots {
+    Run(usize),
+    Scattered([u64; crate::frames::MAX_FRAME_OWNERS.div_ceil(64)]),
+}
+
+impl ExternalSlots {
+    fn index(&self, mut page: usize) -> usize {
+        match self {
+            Self::Run(start) => start + page,
+            Self::Scattered(words) => {
+                for (i, &word) in words.iter().enumerate() {
+                    let n = word.count_ones() as usize;
+                    if page < n {
+                        let mut bits = word;
+                        for _ in 0..page {
+                            bits &= bits - 1;
+                        }
+                        return MAX_BOOT_SERVICE_FRAMES + i * 64 + bits.trailing_zeros() as usize;
+                    }
+                    page -= n;
+                }
+                unreachable!("page outside selected exec slots")
+            }
+        }
+    }
+}
+
 impl SegmentFrames {
-    /// Release metadata only after the ownership ledger has returned all frames.
+    /// Release only the filled prefix, including on partial allocation failure.
     fn clear_external(&self) {
         if let Self::External {
             slice,
-            start,
+            slots,
             count,
-        } = *self
+        } = self
         {
-            for index in start..start + count {
-                EXTERNAL_FRAME_ARENA.set(slice, index, None);
+            for page in 0..*count {
+                EXTERNAL_FRAME_ARENA.set(*slice, slots.index(page), None);
             }
         }
     }
@@ -3040,10 +3071,10 @@ impl SegmentFrames {
             }
             SegmentFrames::External {
                 slice,
-                start,
+                slots,
                 count,
             } => (index < *count)
-                .then(|| EXTERNAL_FRAME_ARENA.get(*slice, start + index))
+                .then(|| EXTERNAL_FRAME_ARENA.get(*slice, slots.index(index)))
                 .flatten(),
         }
     }
@@ -9711,7 +9742,7 @@ impl BootstrapState {
         phys_offset: u64,
         cap_at: Option<(CapabilityLocation, u32)>,
     ) -> Result<(Handle, SegmentFrames), MemsegError> {
-        let external_start = if page_count <= MAX_SEGMENT_FRAMES {
+        let external_slots = if page_count <= MAX_SEGMENT_FRAMES {
             None
         } else if page_count <= MAX_BOOT_SERVICE_FRAMES
             && id == USER_SEGMENT_ID_FIRST
@@ -9722,12 +9753,12 @@ impl BootstrapState {
                     SERVICE_IMAGE_CAP_SLOT,
                 ))
         {
-            Some(0)
+            Some(ExternalSlots::Run(0))
         } else if creator == KERNEL_ACTOR
             && matches!(cap_at, Some((CapabilityLocation::HeldByKernel, _)))
         {
             Some(
-                self.exec_frame_start(page_count)
+                self.exec_frame_slots(page_count)
                     .ok_or(MemsegError::CapacityExceeded)?,
             )
         } else {
@@ -9751,10 +9782,10 @@ impl BootstrapState {
         if crate::frames::open_segment(id, crate::frames::Pool::Cpu).is_err() {
             return Err(MemsegError::NoMemory);
         }
-        let mut segment_frames = if let Some(start) = external_start {
+        let mut segment_frames = if let Some(slots) = external_slots {
             SegmentFrames::External {
                 slice: self.external_frames,
-                start,
+                slots,
                 count: 0,
             }
         } else {
@@ -9786,10 +9817,10 @@ impl BootstrapState {
                 }
                 SegmentFrames::External {
                     slice,
-                    start,
+                    slots,
                     count: length,
                 } => {
-                    EXTERNAL_FRAME_ARENA.set(*slice, *start + count, Some(frame));
+                    EXTERNAL_FRAME_ARENA.set(*slice, slots.index(count), Some(frame));
                     *length += 1;
                 }
                 SegmentFrames::Image { .. } => unreachable!(),
@@ -12674,28 +12705,34 @@ impl BootstrapState {
         Ok(())
     }
 
-    /// Bounded first-fit pool, serialized by exclusive BootstrapState access.
-    /// ponytail: contiguous runs may fragment; use indexed chunks if workloads
-    /// need to admit an image despite fragmentation, without enlarging values.
-    fn exec_frame_start(&self, pages: usize) -> Option<usize> {
+    /// Prefer a contiguous run. Exclusive BootstrapState access keeps the
+    /// selected slots stable until filling or rollback, without reservations.
+    fn exec_frame_slots(&self, pages: usize) -> Option<ExternalSlots> {
         if pages == 0 || pages > MAX_EXEC_IMAGE_FRAMES {
             return None;
         }
-        let mut free = 0;
+        let mut words = [0u64; crate::frames::MAX_FRAME_OWNERS.div_ceil(64)];
+        let mut selected = 0;
+        let mut run = 0;
         for index in MAX_BOOT_SERVICE_FRAMES..MAX_EXTERNAL_FRAMES {
             if EXTERNAL_FRAME_ARENA
                 .get(self.external_frames, index)
-                .is_none()
+                .is_some()
             {
-                free += 1;
-                if free == pages {
-                    return Some(index + 1 - pages);
-                }
-            } else {
-                free = 0;
+                run = 0;
+                continue;
+            }
+            run += 1;
+            if run == pages {
+                return Some(ExternalSlots::Run(index + 1 - pages));
+            }
+            if selected < pages {
+                let offset = index - MAX_BOOT_SERVICE_FRAMES;
+                words[offset / 64] |= 1 << (offset % 64);
+                selected += 1;
             }
         }
-        None
+        (selected == pages).then_some(ExternalSlots::Scattered(words))
     }
 
     /// Stage an exec image in a private Segment; no user receives its root cap.
@@ -19742,7 +19779,7 @@ mod tests {
         );
         let frames = SegmentFrames::External {
             slice: state.external_frames,
-            start: 0,
+            slots: super::ExternalSlots::Run(0),
             count: super::MAX_BOOT_SERVICE_FRAMES,
         };
         assert_eq!(frames.frame_at(0), Some(0x9000));
@@ -19755,20 +19792,71 @@ mod tests {
     }
 
     #[test]
+    fn fragmented_exec_pool_preserves_order_neighbors_and_partial_rollback() {
+        use super::{
+            EXTERNAL_FRAME_ARENA as arena, MAX_BOOT_SERVICE_FRAMES as base,
+            MAX_EXEC_IMAGE_FRAMES as pages, MAX_EXTERNAL_FRAMES as end,
+        };
+        let state = fresh_state();
+        let slice = state.external_frames;
+        // Exactly enough isolated slots, including the very last slot.
+        for index in base - 1..end {
+            if index < end - 2 * pages || index % 2 == end % 2 {
+                arena.set(slice, index, Some(0x9000));
+            }
+        }
+        let slots = state.exec_frame_slots(pages).unwrap();
+        for page in 0..pages {
+            let index = end - 2 * pages + 1 + 2 * page;
+            assert_eq!(slots.index(page), index);
+            arena.set(slice, index, Some((pages - page - 1) as u64 * 4096));
+        }
+        assert_eq!(state.exec_frame_slots(1), None);
+        let frames = SegmentFrames::External {
+            slice,
+            slots,
+            count: pages,
+        };
+        assert_eq!(frames.frame_at(0), Some((pages - 1) as u64 * 4096));
+        assert_eq!(frames.frame_at(pages - 1), Some(0));
+        assert_eq!(frames.frame_at(pages), None);
+        frames.clear_external();
+        assert_eq!(state.exec_frame_slots(pages), Some(slots));
+        arena.set(slice, slots.index(0), Some(0));
+        assert_eq!(state.exec_frame_slots(pages), None);
+        SegmentFrames::External {
+            slice,
+            slots,
+            count: 1,
+        }
+        .clear_external();
+        assert_eq!(state.exec_frame_slots(pages), Some(slots));
+        for index in base - 1..end {
+            if index < end - 2 * pages || index % 2 == end % 2 {
+                assert_eq!(arena.get(slice, index), Some(0x9000));
+            }
+        }
+    }
+
+    #[test]
     fn exec_vectors_reuse_only_their_own_run_and_keep_public_quotas() {
         let mut state = fresh_state();
         let other = fresh_state();
         let boot = SegmentFrames::External {
             slice: state.external_frames,
-            start: 0,
+            slots: super::ExternalSlots::Run(0),
             count: super::MAX_BOOT_SERVICE_FRAMES,
         };
         super::EXTERNAL_FRAME_ARENA.set(state.external_frames, 0, Some(0));
-        let start = state.exec_frame_start(534).unwrap();
-        assert_eq!(start, super::MAX_BOOT_SERVICE_FRAMES);
+        let start = super::MAX_BOOT_SERVICE_FRAMES;
+        assert_eq!(
+            state.exec_frame_slots(534),
+            Some(super::ExternalSlots::Run(start))
+        );
+
         let first = SegmentFrames::External {
             slice: state.external_frames,
-            start,
+            slots: super::ExternalSlots::Run(start),
             count: 534,
         };
         for i in 0..534 {
@@ -19778,11 +19866,14 @@ mod tests {
                 Some((534 - i) as u64 * 4096),
             );
         }
-        let next = state.exec_frame_start(534).unwrap();
-        assert_eq!(next, start + 534);
+        let next = start + 534;
+        assert_eq!(
+            state.exec_frame_slots(534),
+            Some(super::ExternalSlots::Run(next))
+        );
         let second = SegmentFrames::External {
             slice: state.external_frames,
-            start: next,
+            slots: super::ExternalSlots::Run(next),
             count: 534,
         };
         for i in 0..534 {
@@ -19796,13 +19887,19 @@ mod tests {
             Some(0),
             "physical frame zero occupies a slot"
         );
-        assert_eq!(other.exec_frame_start(534), Some(start));
+        assert_eq!(
+            other.exec_frame_slots(534),
+            Some(super::ExternalSlots::Run(start))
+        );
         first.clear_external();
-        assert_eq!(state.exec_frame_start(534), Some(start));
+        assert_eq!(
+            state.exec_frame_slots(534),
+            Some(super::ExternalSlots::Run(start))
+        );
         assert_eq!(boot.frame_at(0), Some(0));
         assert_eq!(second.frame_at(533), Some(533 * 4096));
         assert_eq!(
-            state.exec_frame_start(super::MAX_EXEC_IMAGE_FRAMES + 1),
+            state.exec_frame_slots(super::MAX_EXEC_IMAGE_FRAMES + 1),
             None
         );
         let before = (state.slots, state.audit.count, state.segment_count);
@@ -19825,14 +19922,14 @@ mod tests {
         );
         second.clear_external();
         assert_eq!(
-            state.exec_frame_start(super::MAX_EXEC_IMAGE_FRAMES),
-            Some(start)
+            state.exec_frame_slots(super::MAX_EXEC_IMAGE_FRAMES),
+            Some(super::ExternalSlots::Run(start))
         );
-        assert_eq!(state.exec_frame_start(0), None);
+        assert_eq!(state.exec_frame_slots(0), None);
         for index in start..super::MAX_EXTERNAL_FRAMES {
             super::EXTERNAL_FRAME_ARENA.set(state.external_frames, index, Some(0));
         }
-        assert_eq!(state.exec_frame_start(1), None);
+        assert_eq!(state.exec_frame_slots(1), None);
     }
 
     #[test]
