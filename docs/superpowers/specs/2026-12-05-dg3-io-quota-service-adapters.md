@@ -82,8 +82,9 @@ updated: 2026-12-05
   预留回执；BEGIN/END、`drop_client`、`release_owner` 接入；新增 opt-in 构造与三个
   只读访问器。
 - 未改 `prima-user/src/servicemgr.rs` 的 `NetState::new()`，默认路径与既有冻结事件不变。
-- 栈影响：`Network` 增加约 1.4 KiB 配额表，`Sending[18]` 增加约 0.6 KiB；管理器栈为
-  8 页，需由 lead 在 QEMU 中确认无溢出。本片只有 host 证据。
+- 栈影响：`Network` 增加约 1.4 KiB 配额表，`Sending[18]` 增加约 0.6 KiB；管理器入口帧超过
+  20 KiB，8 页（32 KiB）栈在 `read_image_directory` 调用期溢出，已随启动修复扩为 16 页
+  （64 KiB；监督者栈同步），并由 QEMU 滴定确认。
 
 ## 验证与反例
 

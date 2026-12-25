@@ -126,10 +126,11 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(result['steps'], [])
 
     def test_timeout_terminates_child_group(self):
-        source = ('import subprocess, sys, time; from pathlib import Path; '
-                  'p=subprocess.Popen([sys.executable,"-c","import time; time.sleep(60)"]); '
-                  'Path("target/child.pid").write_text(str(p.pid)); time.sleep(60)')
-        result, _ = self.execute([source], budget=0.5)
+        # Use a shell rather than Python so a slow interpreter startup cannot
+        # consume the whole budget before the child PID is recorded.
+        source = 'sleep 60 & echo $! > target/child.pid; sleep 60'
+        result, _ = ci.run_group('host', [ci.step(['/bin/sh', '-c', source])],
+                                 root=self.root, versions=False, budget=2.0)
         self.assertEqual(result['status'], 'timed_out')
         self.assertEqual(result['steps'][0]['exit_code'], 124)
         child = int((self.root / 'target/child.pid').read_text())

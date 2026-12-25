@@ -2805,7 +2805,7 @@ pub const SUPERVISOR_SEND_CAP_SLOT: u32 = 68;
 pub const SUPERVISOR_STACK_CAP_SLOT: u32 = 69;
 /// 监督者栈段页数（仅栈；其逻辑与内核 KSTACK 分离）。
 #[cfg(feature = "service-supervisor")]
-pub const SUPERVISOR_STACK_PAGES: usize = 8;
+pub const SUPERVISOR_STACK_PAGES: usize = 16;
 /// 监督者的 `initial_cap0`：目标 `Task(1)` + `TaskSend`。
 #[cfg(feature = "service-supervisor")]
 pub const SUPERVISOR_SEND_CAP_HANDLE: Handle =
@@ -10066,8 +10066,8 @@ impl BootstrapState {
             ObjectRef::Segment(USER_SEGMENT_ID_FIRST),
         )
         .map_err(|_| MemsegError::CapacityExceeded)?;
-        // 服务管理器独立栈段：TTY/网络事务表使入口帧达到 14584 B，
-        // 另需 create_service 等调用栈，扩为 8 页（32 KiB）。
+        // 服务管理器独立栈段：入口帧已超过 20 KiB（7-C 配额表增大后），
+        // 另需 create_service 等调用栈；8 页（32 KiB）会在启动期溢出，扩为 16 页（64 KiB）。
         let stack3_id = self
             .alloc_segment_slot()
             .ok_or(MemsegError::CapacityExceeded)?;
@@ -10075,7 +10075,7 @@ impl BootstrapState {
         self.create_segment_object(
             stack3_id,
             KERNEL_ACTOR,
-            8,
+            16,
             stack3_access,
             phys_offset,
             Some((

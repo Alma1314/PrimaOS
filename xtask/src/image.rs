@@ -1432,7 +1432,10 @@ pub(crate) fn check_stage5_linux_probe() -> Result<(), String> {
     for (argument, environment, expected) in [(true, true, 37), (false, true, 2), (true, false, 3)]
     {
         let mut command = Command::new(&binary);
-        command.env_clear().current_dir(&probe_cwd);
+        command
+            .stdin(Stdio::null())
+            .env_clear()
+            .current_dir(&probe_cwd);
         if argument {
             command.arg("stack-ready");
         }

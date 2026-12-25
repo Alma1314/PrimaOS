@@ -596,11 +596,16 @@ impl Process {
                     if a[1] == 0 || a[2] & !7 != 0 {
                         return Err(-22);
                     }
-                    if (a[4] as i64) != -1 || a[5] != 0 {
+                    // musl 的 syscall 包装会把 `int -1` 以零扩展的 32 位
+                    // 0xffffffff 传入 mmap；-1 的两种宽度都表示匿名映射。
+                    let anonymous_fd = a[4] == u64::MAX || a[4] == u32::MAX as u64;
+                    if !anonymous_fd || a[5] != 0 {
                         return Err(-38);
                     }
                     let fixed = a[3] & 0x10 != 0;
-                    if a[3] & !(0x10 | 0x20 | 0x2) != 0 || a[3] & 0x2 == 0 {
+                    // MAP_STACK (0x20000) is advisory on Linux and is used by
+                    // glibc pthread_create for thread stacks.
+                    if a[3] & !(0x10 | 0x20 | 0x2 | 0x20000) != 0 || a[3] & 0x2 == 0 {
                         return Err(-38);
                     }
                     let pages = a[1].checked_add(PAGE - 1).ok_or(-12)? / PAGE;

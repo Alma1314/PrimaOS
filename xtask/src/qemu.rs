@@ -1411,7 +1411,10 @@ pub(crate) fn run_bios_capture(image: &Path) -> Result<String, String> {
 /// ordinary native-service acceptance traces checked by run_bios_capture.
 #[cfg(any(feature = "linux-probe", feature = "linux-proxy-lean"))]
 pub(crate) fn run_bios_linux_capture(image: &Path) -> Result<String, String> {
-    let output = run_captured(image)?;
+    // 11 例 Linux 差分中 M3 原始 ABI 矩阵约 471 次陷门，TCG 单核下超过
+    // 默认 30s 预算；该切片使用与参考 guest 同量级的更宽超时。
+    const LINUX_TIMEOUT: Duration = Duration::from_secs(120);
+    let output = run_captured_with(qemu_args(image), LINUX_TIMEOUT)?;
     validate_exit_code(output.status.code(), SUCCESS_EXIT_CODE)
         .map_err(|error| with_output(error, &output))?;
     Ok(output.stdout)
