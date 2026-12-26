@@ -3,9 +3,7 @@
 //! refused without rewinding the client's completed position.
 
 use prima_runtime::async_batch::{CREDITS, Claim, Producer, Session};
-use prima_runtime::recovery::{
-    MAX_RECOVERY_SKIP, continue_sequence, recovery_skip_target,
-};
+use prima_runtime::recovery::{MAX_RECOVERY_SKIP, continue_sequence, recovery_skip_target};
 
 #[test]
 fn ten_thousand_fault_free_batches_never_hit_the_skip_bound() {
@@ -22,8 +20,9 @@ fn ten_thousand_fault_free_batches_never_hit_the_skip_bound() {
             target, completed,
             "a synchronous one-request client has zero skip span"
         );
-        let ordinal = producer.try_publish().unwrap();
+        let ordinal = producer.next_publish().unwrap();
         assert_eq!(ordinal, seq - 1);
+        assert!(producer.commit_publish(seq));
         session.publish(1, ordinal + 1).unwrap();
         assert_eq!(session.claim(), Claim::Execute(ordinal));
         assert_eq!(session.complete(), Some(ordinal));
@@ -75,9 +74,8 @@ fn bounded_skip_is_chunked_within_the_session_credit_window() {
     let mut chunks = 0u64;
     while completed < target {
         let end = (completed + CREDITS).min(target);
-        for ordinal in completed..end {
-            assert_eq!(producer.try_publish(), Some(ordinal));
-        }
+        assert_eq!(producer.next_publish(), Some(completed));
+        assert!(producer.commit_publish(end));
         session.publish(9, end).unwrap();
         for ordinal in completed..end {
             assert_eq!(session.claim(), Claim::Execute(ordinal));

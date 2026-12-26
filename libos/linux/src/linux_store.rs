@@ -571,18 +571,87 @@ struct RemoteEntry {
 
 /// Internal sentinel: the Store Task died and the session must be rebuilt.
 const STORE_DEAD: i64 = i64::MIN;
+/// Internal/errno timeout for one bounded receive or wait on a live Store.
+const STORE_TIMEOUT: i64 = -110;
+/// Physical-clock budget for one receive/wait (100 Hz ticks: 2 s).
+const STORE_RECV_TIMEOUT_TICKS: u64 = 200;
+/// Fallback bound when the physical clock is unavailable on this platform.
+const STORE_WAIT_MAX_SPINS: u32 = 250_000;
+
+/// Outcome of waiting for one Store reply.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StoreWait {
+    /// The expected `ASYNC_COMPLETE` covering the request arrived.
+    Complete,
+    /// The Store explicitly rejected the request/action.
+    Rejected(i64),
+    /// Reply lost or Store dead; the request may have been accepted.
+    Unavailable(i64),
+}
 
 fn store_alive<T: SyscallTransport>(rt: &Runtime<T>, store_cookie: u64) -> bool {
     rt.task_cookie(TaskId::from_raw(store_cookie as u32)).ok() == Some(store_cookie)
 }
 
+/// One bounded wait's budget: checks Store liveness and enforces a total
+/// deadline (physical ticks, or a bounded spin ceiling without a clock) so a
+/// live but silent Store cannot stall a query/receive forever.
+struct WaitBudget {
+    start: Option<u64>,
+    spins: u32,
+}
+
+impl WaitBudget {
+    const fn new() -> Self {
+        Self {
+            start: None,
+            spins: 0,
+        }
+    }
+
+    /// Account one empty poll; checks liveness first at each 32-spin boundary,
+    /// then enforces the total deadline (physical ticks, or spin ceiling).
+    fn on_empty<T: SyscallTransport>(
+        &mut self,
+        rt: &Runtime<T>,
+        alive: impl FnOnce() -> bool,
+    ) -> Result<(), i64> {
+        self.spins = self.spins.wrapping_add(1);
+        if !self.spins.is_multiple_of(32) {
+            return Ok(());
+        }
+        if !alive() {
+            return Err(STORE_DEAD);
+        }
+        if self.start.is_none() {
+            self.start = rt
+                .physical_time_enable()
+                .ok()
+                .and_then(|()| rt.physical_ticks().ok());
+        }
+        if let Some(start) = self.start {
+            match rt.physical_ticks() {
+                Ok(now) if now.saturating_sub(start) >= STORE_RECV_TIMEOUT_TICKS => {
+                    return Err(STORE_TIMEOUT);
+                }
+                Ok(_) => {}
+                Err(_) => self.start = None,
+            }
+        }
+        if self.start.is_none() && self.spins >= STORE_WAIT_MAX_SPINS {
+            return Err(STORE_TIMEOUT);
+        }
+        Ok(())
+    }
+}
+
 /// Non-blocking receive from the current Store instance with bounded liveness
-/// checks, so a dead Store is detected instead of blocking forever.
+/// checks and a total deadline per receive.
 fn receive_store<T: SyscallTransport>(
     rt: &Runtime<T>,
     store_cookie: u64,
 ) -> Result<prima_runtime::Message, i64> {
-    let mut spins: u32 = 0;
+    let mut budget = WaitBudget::new();
     loop {
         match rt.try_receive() {
             Ok(Some(message)) => {
@@ -592,10 +661,7 @@ fn receive_store<T: SyscallTransport>(
                 drop_caps(rt, &message);
             }
             Ok(None) => {
-                spins = spins.wrapping_add(1);
-                if spins.is_multiple_of(32) && !store_alive(rt, store_cookie) {
-                    return Err(STORE_DEAD);
-                }
+                budget.on_empty(rt, || store_alive(rt, store_cookie))?;
                 let _ = rt.yield_task();
             }
             Err(_) => return Err(-5),
@@ -796,14 +862,14 @@ impl<'a, T: SyscallTransport> Remote<'a, T> {
                 &[subject, reply],
             )
             .map_err(|_| -13)?;
+        let mut budget = WaitBudget::new();
         loop {
             let message = match self.rt.try_receive() {
                 Ok(Some(message)) => message,
                 Ok(None) => {
-                    if !store_alive(self.rt, store_cookie) || !store_alive(self.rt, manager_cookie)
-                    {
-                        return Err(STORE_DEAD);
-                    }
+                    budget.on_empty(self.rt, || {
+                        store_alive(self.rt, store_cookie) && store_alive(self.rt, manager_cookie)
+                    })?;
                     let _ = self.rt.yield_task();
                     continue;
                 }
@@ -889,6 +955,31 @@ impl<'a, T: SyscallTransport> Remote<'a, T> {
         }
     }
 
+    /// Best-effort raw session close without local page state, used only to
+    /// retire a Store-side session whose OPEN reply was lost (next OPEN would
+    /// otherwise return EAGAIN forever).
+    fn raw_close_slot(&mut self, index: u8) -> Result<(), i64> {
+        let (store_cookie, store) = self.store.ok_or(STORE_DEAD)?;
+        let payload = (bulk::ASYNC_CLOSE + bulk::ASYNC_PROXY_OFFSET)
+            | (u64::from(index) << bulk::PROXY_SLOT_SHIFT);
+        send_store(self.rt, (store_cookie, store), payload, &[])?;
+        loop {
+            let message = receive_store(self.rt, store_cookie)?;
+            if message.payload & 0xffff_0000_0000_0000 != bulk::ASYNC_ACK + bulk::ASYNC_PROXY_OFFSET
+            {
+                drop_caps(self.rt, &message);
+                continue;
+            }
+            let status = message.payload & 0xff;
+            drop_caps(self.rt, &message);
+            return if status == 0 {
+                Ok(())
+            } else {
+                Err(-(status as i64))
+            };
+        }
+    }
+
     /// `ASYNC_OPEN_RECOVERY`: map the control page plus `ASYNC_CREDITS` data
     /// pages, adopt the Store-issued generation and parse the continuation
     /// watermark returned in the ACK payload. A recovery session is required
@@ -900,74 +991,90 @@ impl<'a, T: SyscallTransport> Remote<'a, T> {
         };
         let payload = (bulk::ASYNC_OPEN_RECOVERY + bulk::ASYNC_PROXY_OFFSET)
             | (u64::from(index) << bulk::PROXY_SLOT_SHIFT);
-        send_store(self.rt, (store_cookie, store), payload, &[])?;
-        let message = loop {
-            let message = receive_store(self.rt, store_cookie)?;
-            if message.payload & 0xffff_0000_0000_0000 != bulk::ASYNC_ACK + bulk::ASYNC_PROXY_OFFSET
-            {
+        let mut retried_after_close = false;
+        loop {
+            send_store(self.rt, (store_cookie, store), payload, &[])?;
+            let message = loop {
+                let message = receive_store(self.rt, store_cookie)?;
+                if message.payload & 0xffff_0000_0000_0000
+                    != bulk::ASYNC_ACK + bulk::ASYNC_PROXY_OFFSET
+                {
+                    drop_caps(self.rt, &message);
+                    continue;
+                }
+                break message;
+            };
+            let status = message.payload & 0xff;
+            let slot = ((message.payload >> 8) & 0xff) as u8;
+            let watermark = prima_runtime::recovery::decode_open_watermark(message.payload);
+            let Some(cap) = message.capabilities[0] else {
                 drop_caps(self.rt, &message);
-                continue;
+                if status == 11 && !retried_after_close {
+                    // A previous OPEN reply was lost; retire the active session
+                    // and retry once instead of sticking on EAGAIN.
+                    retried_after_close = true;
+                    let _ = self.raw_close_slot(index);
+                    continue;
+                }
+                return Err(if status != 0 { -(status as i64) } else { -5 });
+            };
+            for extra in message.capabilities[1..].iter().flatten() {
+                let _ = self.rt.cap_drop(*extra);
             }
-            break message;
-        };
-        let status = message.payload & 0xff;
-        let slot = ((message.payload >> 8) & 0xff) as u8;
-        let watermark = prima_runtime::recovery::decode_open_watermark(message.payload);
-        let Some(cap) = message.capabilities[0] else {
-            drop_caps(self.rt, &message);
-            return Err(if status != 0 { -(status as i64) } else { -5 });
-        };
-        for extra in message.capabilities[1..].iter().flatten() {
-            let _ = self.rt.cap_drop(*extra);
+            if status != 0 || slot != index {
+                let _ = self.rt.cap_drop(cap);
+                if status == 11 && !retried_after_close {
+                    retried_after_close = true;
+                    let _ = self.raw_close_slot(index);
+                    continue;
+                }
+                return Err(if status != 0 { -(status as i64) } else { -5 });
+            }
+            if self
+                .rt
+                .memseg_map(
+                    cap,
+                    self.self_cap,
+                    0,
+                    Self::async_va(index),
+                    bulk::ASYNC_PAGES as u64,
+                    SEGMENT_RW,
+                )
+                .is_err()
+            {
+                let _ = self.rt.cap_drop(cap);
+                return Err(-12);
+            }
+            let mut header = [0u8; bulk::ASYNC_HEADER_BYTES];
+            if self
+                .rt
+                .read_user_bytes(Self::async_va(index), &mut header)
+                .is_err()
+            {
+                let _ = self.rt.memseg_unmap(
+                    self.self_cap,
+                    Self::async_va(index),
+                    bulk::ASYNC_PAGES as u64,
+                );
+                let _ = self.rt.cap_drop(cap);
+                return Err(-14);
+            }
+            let Ok(fields) = bulk::validate_async(&header) else {
+                let _ = self.rt.memseg_unmap(
+                    self.self_cap,
+                    Self::async_va(index),
+                    bulk::ASYNC_PAGES as u64,
+                );
+                let _ = self.rt.cap_drop(cap);
+                return Err(-5);
+            };
+            self.async_pages[index as usize] = Some(cap);
+            self.generations[index as usize] = fields.generation;
+            self.producers[index as usize] = Producer::new(fields.generation);
+            self.completed[index as usize] = 0;
+            self.watermarks[index as usize] = if watermark == 0 { 1 } else { watermark };
+            return Ok(());
         }
-        if status != 0 || slot != index {
-            let _ = self.rt.cap_drop(cap);
-            return Err(if status != 0 { -(status as i64) } else { -5 });
-        }
-        if self
-            .rt
-            .memseg_map(
-                cap,
-                self.self_cap,
-                0,
-                Self::async_va(index),
-                bulk::ASYNC_PAGES as u64,
-                SEGMENT_RW,
-            )
-            .is_err()
-        {
-            let _ = self.rt.cap_drop(cap);
-            return Err(-12);
-        }
-        let mut header = [0u8; bulk::ASYNC_HEADER_BYTES];
-        if self
-            .rt
-            .read_user_bytes(Self::async_va(index), &mut header)
-            .is_err()
-        {
-            let _ = self.rt.memseg_unmap(
-                self.self_cap,
-                Self::async_va(index),
-                bulk::ASYNC_PAGES as u64,
-            );
-            let _ = self.rt.cap_drop(cap);
-            return Err(-14);
-        }
-        let Ok(fields) = bulk::validate_async(&header) else {
-            let _ = self.rt.memseg_unmap(
-                self.self_cap,
-                Self::async_va(index),
-                bulk::ASYNC_PAGES as u64,
-            );
-            let _ = self.rt.cap_drop(cap);
-            return Err(-5);
-        };
-        self.async_pages[index as usize] = Some(cap);
-        self.generations[index as usize] = fields.generation;
-        self.producers[index as usize] = Producer::new(fields.generation);
-        self.completed[index as usize] = 0;
-        self.watermarks[index as usize] = if watermark == 0 { 1 } else { watermark };
-        Ok(())
     }
 
     /// Consume ordinals up to `target` with invalid pages so the fresh session's
@@ -987,13 +1094,13 @@ impl<'a, T: SyscallTransport> Remote<'a, T> {
         let base = Self::async_va(index);
         while self.completed[slot] < target {
             let start = self.completed[slot];
-            let end = start
-                .saturating_add(bulk::ASYNC_CREDITS as u64)
-                .min(target);
+            if self.producers[slot].published() != start
+                || self.producers[slot].completed() != start
+            {
+                return Err(-11);
+            }
+            let end = start.saturating_add(bulk::ASYNC_CREDITS as u64).min(target);
             for ordinal in start..end {
-                if self.producers[slot].try_publish() != Some(ordinal) {
-                    return Err(-11);
-                }
                 let page = base + (1 + ordinal % bulk::ASYNC_CREDITS as u64) * PAGE_BYTES as u64;
                 self.rt.write_user_bytes(page, &zero).map_err(|_| -14)?;
             }
@@ -1007,29 +1114,60 @@ impl<'a, T: SyscallTransport> Remote<'a, T> {
                 | (u64::from(index) << bulk::PROXY_SLOT_SHIFT)
                 | u64::from(tail as u32);
             send_store(self.rt, (store_cookie, store_cap), payload, &[])?;
-            loop {
-                let message = receive_store(self.rt, store_cookie)?;
-                match message.payload & 0xffff_0000_0000_0000 {
-                    tag if tag == bulk::ASYNC_COMPLETE + bulk::ASYNC_PROXY_OFFSET => {
-                        let completed_slot = ((message.payload >> bulk::PROXY_SLOT_SHIFT)
-                            & bulk::PROXY_SLOT_MASK)
-                            as u8;
-                        let head = message.payload as u32 as u64;
-                        drop_caps(self.rt, &message);
-                        if completed_slot == index && head >= tail {
-                            break;
+            if !self.producers[slot].commit_publish(tail) {
+                return Err(-11);
+            }
+            let waited = loop {
+                match receive_store(self.rt, store_cookie) {
+                    Ok(message) => match message.payload & 0xffff_0000_0000_0000 {
+                        tag if tag == bulk::ASYNC_COMPLETE + bulk::ASYNC_PROXY_OFFSET => {
+                            let completed_slot = ((message.payload >> bulk::PROXY_SLOT_SHIFT)
+                                & bulk::PROXY_SLOT_MASK)
+                                as u8;
+                            let head = message.payload as u32 as u64;
+                            drop_caps(self.rt, &message);
+                            if completed_slot == index && head >= tail {
+                                break StoreWait::Complete;
+                            }
                         }
-                    }
-                    tag if tag == bulk::ASYNC_ACK + bulk::ASYNC_PROXY_OFFSET => {
-                        let status = message.payload & 0xff;
-                        drop_caps(self.rt, &message);
-                        return Err(if status != 0 { -(status as i64) } else { -5 });
-                    }
-                    _ => drop_caps(self.rt, &message),
+                        tag if tag == bulk::ASYNC_ACK + bulk::ASYNC_PROXY_OFFSET => {
+                            let status = message.payload & 0xff;
+                            drop_caps(self.rt, &message);
+                            break StoreWait::Rejected(if status != 0 {
+                                -(status as i64)
+                            } else {
+                                -5
+                            });
+                        }
+                        _ => drop_caps(self.rt, &message),
+                    },
+                    Err(error) => break StoreWait::Unavailable(error),
+                }
+            };
+            match waited {
+                StoreWait::Complete => {
+                    self.producers[slot].observe(tail).map_err(|_| -5)?;
+                    self.completed[slot] = tail;
+                }
+                // The invalid skip pages have no side effects. A lost reply may
+                // still have advanced the Store head, so adopt the announced tail
+                // locally and surface the explicit timeout instead of reusing or
+                // rewinding ordinals on the next chunk.
+                StoreWait::Unavailable(error) if error != STORE_DEAD => {
+                    let _ = self.producers[slot].observe(tail);
+                    self.completed[slot] = tail;
+                    return Err(error);
+                }
+                StoreWait::Unavailable(_) | StoreWait::Rejected(_) => {
+                    // Rejected doorbell or dead Store: the tail was not published.
+                    let _ = self.producers[slot].rollback_publish(start);
+                    let error = match waited {
+                        StoreWait::Rejected(error) | StoreWait::Unavailable(error) => error,
+                        StoreWait::Complete => unreachable!(),
+                    };
+                    return Err(error);
                 }
             }
-            self.producers[slot].observe(tail).map_err(|_| -5)?;
-            self.completed[slot] = tail;
         }
         Ok(())
     }
@@ -1130,9 +1268,10 @@ impl<'a, T: SyscallTransport> Remote<'a, T> {
         Ok(())
     }
 
-    /// Resolve a pending same-id request after the Store was replaced.
-    /// Only a recorded `Complete` returns success; non-idempotent `Unknown`
-    /// stays an explicit error and the sequence is never reused.
+    /// Resolve a pending same-id request after reply loss, timeout, a Store
+    /// rejection or Store replacement. Only a recorded `Complete` returns
+    /// success; non-idempotent `Unknown` stays an explicit error and the
+    /// sequence is never reused. Query failures never become replays.
     fn resolve_pending(
         &mut self,
         owner: u8,
@@ -1149,10 +1288,22 @@ impl<'a, T: SyscallTransport> Remote<'a, T> {
             self.open_slot_v2(slot)?;
         }
         let mut tracker = QueryTracker::new(seq, true, class, entry.ack_floor);
-        let mut status = self.query_slot(slot, seq)?;
+        let mut status = match self.query_slot(slot, seq) {
+            Ok(status) => status,
+            Err(error) => {
+                let _ = tracker.on_query_failure();
+                if error == STORE_DEAD {
+                    self.drop_slot_local(slot);
+                    return Err(STORE_DEAD);
+                }
+                self.abandon_unresolved(owner, slot, seq)?;
+                return Err(error);
+            }
+        };
         let step = loop {
             match status {
                 s if s == bulk::QUERY_COMPLETE => {
+                    self.mark_complete_state(slot, seq);
                     let data = Self::async_va(slot) + PAGE_BYTES as u64;
                     self.rt.read_user_bytes(data, page).map_err(|_| -14)?;
                     self.finish_success(owner, slot, seq)?;
@@ -1162,7 +1313,18 @@ impl<'a, T: SyscallTransport> Remote<'a, T> {
                     match tracker.on_query(QueryResult::InProgress) {
                         RecoveryStep::PollAgain => {
                             let _ = self.rt.yield_task();
-                            status = self.query_slot(slot, seq)?;
+                            status = match self.query_slot(slot, seq) {
+                                Ok(status) => status,
+                                Err(error) => {
+                                    let _ = tracker.on_query_failure();
+                                    if error == STORE_DEAD {
+                                        self.drop_slot_local(slot);
+                                        return Err(STORE_DEAD);
+                                    }
+                                    self.abandon_unresolved(owner, slot, seq)?;
+                                    return Err(error);
+                                }
+                            };
                         }
                         other => break other,
                     }
@@ -1174,77 +1336,196 @@ impl<'a, T: SyscallTransport> Remote<'a, T> {
             }
         };
         match step {
-            RecoveryStep::RetrySameId => {
-                // Fast-forward to this sequence's slot, then submit the same
-                // page with the same ClientRequestId. The Store deduplicates
-                // and executes at most once.
-                let entry_index = self.entry_index(owner)?;
-                let slot = self.entries[entry_index].unwrap().slot;
-                let index = slot as usize;
-                let target = match prima_runtime::recovery::recovery_skip_target(
-                    seq,
-                    self.completed[index],
-                ) {
-                    Some(target) => target,
-                    None => return Err(-11),
-                };
-                if self.completed[index] < target {
-                    self.skip_to(slot, target)?;
+            RecoveryStep::RetrySameId => self.retry_same_id(owner, seq, slot, status, page),
+            RecoveryStep::Unknown
+            | RecoveryStep::Abandon
+            | RecoveryStep::PollAgain
+            | RecoveryStep::ResendUnsent
+            | RecoveryStep::ReturnExisting => {
+                self.abandon_unresolved(owner, slot, seq)?;
+                Err(-5)
+            }
+        }
+    }
+
+    /// Submit the same `ClientRequestId` at most once more after a bounded
+    /// query. An idle live session consumed this ordinal already, so a fresh
+    /// Store generation is opened; an in-progress batch merely needs its
+    /// idempotent doorbell re-sent. Any failure after this point advances the
+    /// sequence so the identity is never blindly reused.
+    fn retry_same_id(
+        &mut self,
+        owner: u8,
+        seq: u64,
+        slot: u8,
+        last_query: u64,
+        page: &mut [u8; PAGE_BYTES],
+    ) -> Result<(), i64> {
+        let index = slot as usize;
+        let ordinal = seq - 1;
+        let in_progress = last_query == bulk::QUERY_IN_PROGRESS;
+        if self.producers[index].published() == seq && !in_progress {
+            match self.close_slot_v2(slot) {
+                Ok(()) => {}
+                Err(STORE_DEAD) => return Err(STORE_DEAD),
+                Err(error) => {
+                    self.abandon_unresolved(owner, slot, seq)?;
+                    return Err(error);
                 }
-                let data = Self::async_va(slot)
-                    + (1 + (seq - 1) % bulk::ASYNC_CREDITS as u64) * PAGE_BYTES as u64;
-                page[8..16].copy_from_slice(&seq.to_le_bytes());
-                self.rt.write_user_bytes(data, page).map_err(|_| -14)?;
-                if self.producers[index].try_publish() != Some(seq - 1) {
-                    return Err(-11);
+            }
+            match self.open_slot_v2(slot) {
+                Ok(()) => {}
+                Err(STORE_DEAD) => return Err(STORE_DEAD),
+                Err(error) => {
+                    self.abandon_unresolved(owner, slot, seq)?;
+                    return Err(error);
                 }
-                let base = Self::async_va(slot);
-                self.rt
-                    .write_user_bytes(base + bulk::ASYNC_TAIL_OFFSET as u64, &seq.to_le_bytes())
-                    .map_err(|_| -14)?;
-                let (store_cookie, store_cap) = self.store.ok_or(STORE_DEAD)?;
-                let generation = self.generations[index];
-                let payload = (bulk::ASYNC_DOORBELL + bulk::ASYNC_PROXY_OFFSET)
-                    | ((generation & bulk::ASYNC_GENERATION_MASK) << bulk::ASYNC_GENERATION_SHIFT)
-                    | (u64::from(slot) << bulk::PROXY_SLOT_SHIFT)
-                    | u64::from(seq as u32);
-                send_store(self.rt, (store_cookie, store_cap), payload, &[])?;
-                loop {
-                    let message = receive_store(self.rt, store_cookie)?;
-                    match message.payload & 0xffff_0000_0000_0000 {
-                        tag if tag == bulk::ASYNC_COMPLETE + bulk::ASYNC_PROXY_OFFSET => {
-                            let completed_slot = ((message.payload >> bulk::PROXY_SLOT_SHIFT)
-                                & bulk::PROXY_SLOT_MASK)
-                                as u8;
-                            let head = message.payload as u32 as u64;
-                            drop_caps(self.rt, &message);
-                            if completed_slot == slot && head >= seq {
-                                break;
-                            }
+            }
+        }
+        let target = match prima_runtime::recovery::recovery_skip_target(seq, self.completed[index])
+        {
+            Some(target) => target,
+            None => {
+                self.abandon_unresolved(owner, slot, seq)?;
+                return Err(-11);
+            }
+        };
+        if self.completed[index] < target {
+            match self.skip_to(slot, target) {
+                Ok(()) => {}
+                Err(STORE_DEAD) => {
+                    self.drop_slot_local(slot);
+                    return Err(STORE_DEAD);
+                }
+                Err(error) => {
+                    self.abandon_unresolved(owner, slot, seq)?;
+                    return Err(error);
+                }
+            }
+        }
+        let published = self.producers[index].published();
+        let announced = published == seq;
+        if published != ordinal && !announced {
+            self.abandon_unresolved(owner, slot, seq)?;
+            return Err(-11);
+        }
+        let base = Self::async_va(slot);
+        let data = base + (1 + ordinal % bulk::ASYNC_CREDITS as u64) * PAGE_BYTES as u64;
+        page[8..16].copy_from_slice(&seq.to_le_bytes());
+        if !announced {
+            if self.rt.write_user_bytes(data, page).is_err() {
+                self.abandon_unresolved(owner, slot, seq)?;
+                return Err(-14);
+            }
+            if self
+                .rt
+                .write_user_bytes(base + bulk::ASYNC_TAIL_OFFSET as u64, &seq.to_le_bytes())
+                .is_err()
+            {
+                self.abandon_unresolved(owner, slot, seq)?;
+                return Err(-14);
+            }
+            if !self.producers[index].commit_publish(seq) {
+                self.abandon_unresolved(owner, slot, seq)?;
+                return Err(-11);
+            }
+        }
+        let (store_cookie, store_cap) = match self.store {
+            Some(store) => store,
+            None => {
+                self.drop_slot_local(slot);
+                return Err(STORE_DEAD);
+            }
+        };
+        let generation = self.generations[index];
+        let payload = (bulk::ASYNC_DOORBELL + bulk::ASYNC_PROXY_OFFSET)
+            | ((generation & bulk::ASYNC_GENERATION_MASK) << bulk::ASYNC_GENERATION_SHIFT)
+            | (u64::from(slot) << bulk::PROXY_SLOT_SHIFT)
+            | u64::from(seq as u32);
+        if let Err(error) = send_store(self.rt, (store_cookie, store_cap), payload, &[]) {
+            if !announced {
+                let _ = self.producers[index].rollback_publish(ordinal);
+            }
+            if error == STORE_DEAD {
+                self.drop_slot_local(slot);
+                return Err(STORE_DEAD);
+            }
+            self.abandon_unresolved(owner, slot, seq)?;
+            return Err(error);
+        }
+        let waited = loop {
+            match receive_store(self.rt, store_cookie) {
+                Ok(message) => match message.payload & 0xffff_0000_0000_0000 {
+                    tag if tag == bulk::ASYNC_COMPLETE + bulk::ASYNC_PROXY_OFFSET => {
+                        let completed_slot = ((message.payload >> bulk::PROXY_SLOT_SHIFT)
+                            & bulk::PROXY_SLOT_MASK)
+                            as u8;
+                        let head = message.payload as u32 as u64;
+                        drop_caps(self.rt, &message);
+                        if completed_slot == slot && head >= seq {
+                            break StoreWait::Complete;
                         }
-                        tag if tag == bulk::ASYNC_ACK + bulk::ASYNC_PROXY_OFFSET => {
-                            let status = message.payload & 0xff;
-                            drop_caps(self.rt, &message);
-                            let _ = self.abandon_sequence(owner, seq);
-                            return Err(if status != 0 { -(status as i64) } else { -5 });
-                        }
-                        _ => drop_caps(self.rt, &message),
                     }
-                }
+                    tag if tag == bulk::ASYNC_ACK + bulk::ASYNC_PROXY_OFFSET => {
+                        let status = message.payload & 0xff;
+                        drop_caps(self.rt, &message);
+                        break StoreWait::Rejected(if status != 0 { -(status as i64) } else { -5 });
+                    }
+                    _ => drop_caps(self.rt, &message),
+                },
+                Err(error) => break StoreWait::Unavailable(error),
+            }
+        };
+        match waited {
+            StoreWait::Complete => {
                 self.producers[index].observe(seq).map_err(|_| -5)?;
-                self.completed[index] = seq;
+                if self.completed[index] < seq {
+                    self.completed[index] = seq;
+                }
                 self.rt.read_user_bytes(data, page).map_err(|_| -14)?;
                 self.finish_success(owner, slot, seq)?;
                 Ok(())
             }
-            RecoveryStep::PollAgain | RecoveryStep::ResendUnsent | RecoveryStep::ReturnExisting => {
-                Err(-5)
+            StoreWait::Unavailable(STORE_DEAD) => {
+                self.drop_slot_local(slot);
+                Err(STORE_DEAD)
             }
-            RecoveryStep::Unknown | RecoveryStep::Abandon => {
-                let _ = self.abandon_sequence(owner, seq);
-                Err(-5)
+            StoreWait::Unavailable(error) | StoreWait::Rejected(error) => {
+                self.abandon_unresolved(owner, slot, seq)?;
+                Err(error)
             }
         }
+    }
+
+    /// Query proved a completion on a live session; adopt it into producer
+    /// state when the local ordinal was already announced.
+    fn mark_complete_state(&mut self, slot: u8, seq: u64) {
+        let index = slot as usize;
+        if self.producers[index].published() >= seq {
+            if self.producers[index].completed() < seq {
+                let _ = self.producers[index].adopt_completion(seq);
+            }
+            if self.completed[index] < seq {
+                self.completed[index] = seq;
+            }
+        }
+    }
+
+    /// The sequence's outcome is unknown and it must never be reused. Advance
+    /// `next_seq` past it and reconcile the local producer position if the
+    /// ordinal had already been announced, so the following request publishes
+    /// at the next ordinal instead of failing a sequence/ordinal check.
+    fn abandon_unresolved(&mut self, owner: u8, slot: u8, seq: u64) -> Result<(), i64> {
+        let index = slot as usize;
+        if self.producers[index].published() >= seq {
+            if self.producers[index].completed() < seq {
+                let _ = self.producers[index].adopt_completion(seq);
+            }
+            if self.completed[index] < seq {
+                self.completed[index] = seq;
+            }
+        }
+        self.abandon_sequence(owner, seq)
     }
 
     fn finish_success(&mut self, owner: u8, slot: u8, seq: u64) -> Result<(), i64> {
@@ -1421,13 +1702,11 @@ impl<'a, T: SyscallTransport> Remote<'a, T> {
                 }
                 next
             };
-            let target = match prima_runtime::recovery::recovery_skip_target(
-                seq,
-                self.completed[index],
-            ) {
-                Some(target) => target,
-                None => return Err(-11),
-            };
+            let target =
+                match prima_runtime::recovery::recovery_skip_target(seq, self.completed[index]) {
+                    Some(target) => target,
+                    None => return Err(-11),
+                };
             if self.completed[index] < target {
                 match self.skip_to(slot, target) {
                     Ok(()) => {}
@@ -1444,11 +1723,17 @@ impl<'a, T: SyscallTransport> Remote<'a, T> {
                 Ok(class) => class,
                 Err(_) => return Err(-22),
             };
-            if self.producers[index].try_publish() != Some(seq - 1) {
+            let ordinal = seq - 1;
+            if self.producers[index].published() != ordinal
+                || self.producers[index].completed() != ordinal
+            {
                 return Err(-11);
             }
             let base = Self::async_va(slot);
-            let data = base + (1 + (seq - 1) % bulk::ASYNC_CREDITS as u64) * PAGE_BYTES as u64;
+            let data = base + (1 + ordinal % bulk::ASYNC_CREDITS as u64) * PAGE_BYTES as u64;
+            // Fill the data page and tail before announcing. A failure here leaves
+            // the producer position untouched, so the retry prepares the same
+            // ordinal instead of skipping or mismatching it.
             self.rt.write_user_bytes(data, page).map_err(|_| -14)?;
             self.rt
                 .write_user_bytes(base + bulk::ASYNC_TAIL_OFFSET as u64, &seq.to_le_bytes())
@@ -1457,6 +1742,7 @@ impl<'a, T: SyscallTransport> Remote<'a, T> {
                 Some(store) => store,
                 None => {
                     if recovered {
+                        self.drop_slot_local(slot);
                         return Err(-13);
                     }
                     recovered = true;
@@ -1464,19 +1750,31 @@ impl<'a, T: SyscallTransport> Remote<'a, T> {
                     continue;
                 }
             };
+            if !self.producers[index].commit_publish(seq) {
+                return Err(-11);
+            }
             let generation = self.generations[index];
             let payload = (bulk::ASYNC_DOORBELL + bulk::ASYNC_PROXY_OFFSET)
                 | ((generation & bulk::ASYNC_GENERATION_MASK) << bulk::ASYNC_GENERATION_SHIFT)
                 | (u64::from(slot) << bulk::PROXY_SLOT_SHIFT)
                 | u64::from(seq as u32);
             if let Err(error) = send_store(self.rt, (store_cookie, store_cap), payload, &[]) {
-                if error == STORE_DEAD && !recovered {
-                    self.recover_store()?;
-                    self.resolve_pending(owner, seq, class, page)
-                        .map_err(|error| if error == STORE_DEAD { -5 } else { error })?;
-                    return Ok(());
+                // Not accepted for delivery: undo the commit so the same ordinal
+                // is prepared again.
+                if !self.producers[index].rollback_publish(ordinal) {
+                    return Err(-11);
                 }
-                return Err(if error == STORE_DEAD { -5 } else { error });
+                if error == STORE_DEAD {
+                    if !recovered {
+                        self.recover_store()?;
+                        self.resolve_pending(owner, seq, class, page)
+                            .map_err(|error| if error == STORE_DEAD { -5 } else { error })?;
+                        return Ok(());
+                    }
+                    self.drop_slot_local(slot);
+                    return Err(-5);
+                }
+                return Err(error);
             }
             let outcome = loop {
                 match receive_store(self.rt, store_cookie) {
@@ -1488,35 +1786,76 @@ impl<'a, T: SyscallTransport> Remote<'a, T> {
                             let head = message.payload as u32 as u64;
                             drop_caps(self.rt, &message);
                             if completed_slot == slot && head >= seq {
-                                break Ok(());
+                                break StoreWait::Complete;
                             }
                         }
                         tag if tag == bulk::ASYNC_ACK + bulk::ASYNC_PROXY_OFFSET => {
                             let status = message.payload & 0xff;
                             drop_caps(self.rt, &message);
-                            break Err(if status != 0 { -(status as i64) } else { -5 });
+                            break StoreWait::Rejected(if status != 0 {
+                                -(status as i64)
+                            } else {
+                                -5
+                            });
                         }
                         _ => drop_caps(self.rt, &message),
                     },
-                    Err(error) => break Err(error),
+                    Err(error) => break StoreWait::Unavailable(error),
                 }
             };
             match outcome {
-                Ok(()) => {
+                StoreWait::Complete => {
                     self.producers[index].observe(seq).map_err(|_| -5)?;
-                    self.completed[index] = seq;
+                    if self.completed[index] < seq {
+                        self.completed[index] = seq;
+                    }
                     self.rt.read_user_bytes(data, page).map_err(|_| -14)?;
                     self.finish_success(owner, slot, seq)?;
                     return Ok(());
                 }
-                Err(STORE_DEAD) if !recovered => {
-                    self.recover_store()?;
-                    self.resolve_pending(owner, seq, class, page)
-                        .map_err(|error| if error == STORE_DEAD { -5 } else { error })?;
-                    return Ok(());
+                StoreWait::Unavailable(STORE_DEAD) => {
+                    if !recovered {
+                        self.recover_store()?;
+                        self.resolve_pending(owner, seq, class, page)
+                            .map_err(|error| if error == STORE_DEAD { -5 } else { error })?;
+                        return Ok(());
+                    }
+                    self.drop_slot_local(slot);
+                    return Err(-5);
                 }
-                Err(STORE_DEAD) => return Err(-5),
-                Err(error) => return Err(error),
+                StoreWait::Rejected(error) => {
+                    // The Store explicitly refused the doorbell without accepting
+                    // it; restore the ordinal so the next request still aligns.
+                    if !self.producers[index].rollback_publish(ordinal) {
+                        return Err(-11);
+                    }
+                    if error == -13 || error == -116 {
+                        // Stale/revoked session: rebuild a recovery session lazily.
+                        self.drop_slot_local(slot);
+                    }
+                    return Err(error);
+                }
+                StoreWait::Unavailable(_) => {
+                    // Reply lost / timeout: the request may have been accepted.
+                    // Resolve the same ClientRequestId by query, never by blindly
+                    // publishing it again under a new sequence.
+                    match self.resolve_pending(owner, seq, class, page) {
+                        Ok(()) => return Ok(()),
+                        Err(STORE_DEAD) if !recovered => {
+                            self.recover_store()?;
+                            self.resolve_pending(owner, seq, class, page)
+                                .map_err(|error| if error == STORE_DEAD { -5 } else { error })?;
+                            return Ok(());
+                        }
+                        Err(resolve_error) => {
+                            return Err(if resolve_error == STORE_DEAD {
+                                -5
+                            } else {
+                                resolve_error
+                            });
+                        }
+                    }
+                }
             }
         }
     }

@@ -210,15 +210,52 @@ impl Producer {
         self.generation
     }
 
-    /// Publish the next credit if the bounded window has room, returning the
-    /// ordinal whose page must be filled before the doorbell is sent.
-    pub fn try_publish(&mut self) -> Option<u64> {
+    /// Ordinal the next doorbell will publish, if the bounded window has room.
+    /// Peeking never advances producer state: the caller must fill the page and
+    /// update the tail before announcing it.
+    pub fn next_publish(&self) -> Option<u64> {
         if self.published.wrapping_sub(self.completed) >= CREDITS {
             return None;
         }
-        let ordinal = self.published;
-        self.published = self.published.wrapping_add(1);
-        Some(ordinal)
+        Some(self.published)
+    }
+
+    /// Highest ordinal announced plus one (committed producer position).
+    pub const fn published(&self) -> u64 {
+        self.published
+    }
+
+    /// Highest ordinal observed complete.
+    pub const fn completed(&self) -> u64 {
+        self.completed
+    }
+
+    /// Commit `tail` as announced after its page/tail are ready and the doorbell
+    /// has been accepted for delivery. `tail` must be at most one bounded window
+    /// ahead of both `published` and `completed`.
+    pub fn commit_publish(&mut self, tail: u64) -> bool {
+        let advance = tail.wrapping_sub(self.published);
+        if advance == 0 || advance > CREDITS {
+            return false;
+        }
+        if tail.wrapping_sub(self.completed) > CREDITS {
+            return false;
+        }
+        self.published = tail;
+        true
+    }
+
+    /// Revert a commit when the doorbell was rejected or never accepted for
+    /// delivery, so the same ordinal can be prepared again instead of skipping.
+    pub fn rollback_publish(&mut self, tail: u64) -> bool {
+        if self.published.wrapping_sub(tail) > CREDITS {
+            return false;
+        }
+        if tail.wrapping_sub(self.completed) > CREDITS {
+            return false;
+        }
+        self.published = tail;
+        true
     }
 
     /// Observe a store `COMPLETE` carrying `head`.
@@ -228,6 +265,19 @@ impl Producer {
         }
         self.completed = head;
         Ok(())
+    }
+
+    /// Adopt a query-proven completion on a live session. If the request was
+    /// delivered without a local commit, advance `published` to match the store
+    /// `head` before observing it; a jump beyond the bounded window is refused.
+    pub fn adopt_completion(&mut self, head: u64) -> Result<(), PublishError> {
+        if head.wrapping_sub(self.published) as i64 > 0 {
+            if head.wrapping_sub(self.completed) > CREDITS {
+                return Err(PublishError::Protocol);
+            }
+            self.published = head;
+        }
+        self.observe(head)
     }
 
     /// Whether an `ASYNC_CLOSE` may be sent.
@@ -325,12 +375,13 @@ mod tests {
         let mut producer = Producer::new(7);
         let mut session = Session::new(7);
         for expected in 0..CREDITS {
-            let ordinal = producer.try_publish().unwrap();
+            let ordinal = producer.next_publish().unwrap();
             assert_eq!(ordinal, expected);
             assert_eq!(Session::page(ordinal), expected as usize);
+            assert!(producer.commit_publish(ordinal + 1));
             session.publish(7, ordinal + 1).unwrap();
         }
-        assert_eq!(producer.try_publish(), None);
+        assert_eq!(producer.next_publish(), None);
         assert_eq!(session.publish(7, CREDITS + 1), Err(PublishError::Full));
         for expected in 0..CREDITS {
             assert_eq!(session.claim(), Claim::Execute(expected));
@@ -340,7 +391,40 @@ mod tests {
         assert_eq!(session.claim(), Claim::Idle);
         assert_eq!(session.close(), Ok(()));
         assert!(producer.drained());
-        assert_eq!(producer.try_publish(), Some(CREDITS));
+        assert_eq!(producer.next_publish(), Some(CREDITS));
+    }
+
+    #[test]
+    fn publish_peek_does_not_advance_and_failed_attempts_reuse_the_ordinal() {
+        let mut producer = Producer::new(3);
+        assert_eq!(producer.next_publish(), Some(0));
+        assert_eq!(producer.next_publish(), Some(0));
+        assert_eq!(producer.published(), 0);
+        assert_eq!(producer.completed(), 0);
+        // A tail beyond the bounded window cannot move the committed position.
+        assert!(!producer.commit_publish(CREDITS + 1));
+        assert_eq!(producer.published(), 0);
+        // Commit then roll back (e.g. a rejected doorbell) restores the same ordinal.
+        assert!(producer.commit_publish(1));
+        assert_eq!(producer.next_publish(), Some(1));
+        assert!(producer.rollback_publish(0));
+        assert_eq!(producer.next_publish(), Some(0));
+        assert!(producer.commit_publish(1));
+        producer.observe(1).unwrap();
+        assert_eq!(producer.next_publish(), Some(1));
+        // Multi-ordinal skip commits within the bounded window only.
+        assert!(producer.commit_publish(1 + CREDITS));
+        assert_eq!(producer.next_publish(), None);
+        assert!(!producer.commit_publish(2 + CREDITS));
+        assert!(producer.rollback_publish(1));
+        assert_eq!(producer.next_publish(), Some(1));
+        // A query-proven completion may reconcile a delivered/uncommitted request.
+        assert!(producer.adopt_completion(2).is_ok());
+        assert_eq!(producer.published(), 2);
+        assert_eq!(producer.completed(), 2);
+        assert_eq!(producer.next_publish(), Some(2));
+        // Never adopt a completion beyond the bounded window.
+        assert!(producer.adopt_completion(2 + CREDITS + 1).is_err());
     }
 
     #[test]
