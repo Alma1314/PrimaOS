@@ -44,33 +44,34 @@ use prima_runtime::{
     async_batch::{self, Cancel, Claim, CloseError, PublishError, Session},
     bulk,
     protocol::{
-        SERVICE_BEHAVIOR_LOG, SERVICE_BEHAVIOR_STORE, SERVICE_DATA_VA, SERVICE_FILE_ARG_MASK,
-        SERVICE_FILE_CHUNK, SERVICE_FILE_EACCES, SERVICE_FILE_EAGAIN, SERVICE_FILE_EALREADY,
-        SERVICE_FILE_EBADF, SERVICE_FILE_EBUSY, SERVICE_FILE_ECANCELED, SERVICE_FILE_EEXIST,
-        SERVICE_FILE_EFAULT, SERVICE_FILE_EINVAL, SERVICE_FILE_ELOOP, SERVICE_FILE_EMFILE,
-        SERVICE_FILE_ENOENT, SERVICE_FILE_ENOSPC, SERVICE_FILE_ENOSYS, SERVICE_FILE_ENOTDIR,
-        SERVICE_FILE_EOVERFLOW, SERVICE_FILE_ESTALE, SERVICE_FILE_FD_SHIFT, SERVICE_FILE_HANDLES,
-        SERVICE_FILE_OP_CLOSE, SERVICE_FILE_OP_LSEEK, SERVICE_FILE_OP_OPEN, SERVICE_FILE_OP_READ,
-        SERVICE_FILE_OP_READ_AT, SERVICE_FILE_OP_RESIZE, SERVICE_FILE_OP_SHIFT,
-        SERVICE_FILE_OP_STAT, SERVICE_FILE_OP_WRITE, SERVICE_FILE_OP_WRITE_AT,
-        SERVICE_FILE_REQUEST_TAG, SERVICE_FILE_SEEK_OFFSET_MASK, SERVICE_FILE_SEEK_WHENCE_SHIFT,
-        SERVICE_FILE_WRITE_COUNT_SHIFT, SERVICE_MARKER_MASK, SERVICE_NAME_MASK, SERVICE_NS_CAP_TAG,
-        SERVICE_SEG_TAG, SERVICE_SERVE_OP_ADVANCE, SERVICE_SERVE_OP_RESOLVE,
-        SERVICE_SERVE_OP_SHIFT, SERVICE_SERVE_TAG, SERVICE_VFS_ACCESS_SHIFT,
-        SERVICE_VFS_CHMOD_MODE_MASK, SERVICE_VFS_CHMOD_MODE_SHIFT, SERVICE_VFS_CHMOD_TAG,
-        SERVICE_VFS_COMMIT_TAG, SERVICE_VFS_FIRST_BYTES_MASK, SERVICE_VFS_FLAG_APPEND,
-        SERVICE_VFS_FLAG_CREATE, SERVICE_VFS_FLAG_DIRECTORY, SERVICE_VFS_FLAG_EXCLUSIVE,
-        SERVICE_VFS_FLAG_STAT, SERVICE_VFS_FLAG_TRUNC, SERVICE_VFS_FLAGS_MASK,
-        SERVICE_VFS_FLAGS_SHIFT, SERVICE_VFS_LINK_CHUNK, SERVICE_VFS_LINK_OFFSET_SHIFT,
-        SERVICE_VFS_LINK_READ_TAG, SERVICE_VFS_LINK_REPLY_TAG, SERVICE_VFS_MUTATE_OP_MASK,
-        SERVICE_VFS_MUTATE_OP_SHIFT, SERVICE_VFS_MUTATE_TAG, SERVICE_VFS_OPEN_TAG,
-        SERVICE_VFS_PAIR_COMMIT_TAG, SERVICE_VFS_PAIR_OP_MASK, SERVICE_VFS_PAIR_OP_READLINK,
-        SERVICE_VFS_PAIR_OP_RENAME, SERVICE_VFS_PAIR_OP_SHIFT, SERVICE_VFS_PAIR_OP_SYMLINK,
-        SERVICE_VFS_PAIR_SLOT_SHIFT, SERVICE_VFS_PAIR_TAG, SERVICE_VFS_PATH_BYTES_MASK,
-        SERVICE_VFS_PATH_LEN_SHIFT, SERVICE_VFS_PATH_MAX, SERVICE_VFS_PATH_OFFSET_SHIFT,
-        SERVICE_VFS_PATH_TAG, SERVICE_VFS_START_SHIFT, SERVICE_VFS_STATUS_CLIENT_SHIFT,
-        SERVICE_VFS_STATUS_COUNT_MASK, SERVICE_VFS_STATUS_TAG, SERVICE_WAKE_TAG, pack_file_reply,
-        pack_service_marker, pack_service_reply, pack_vfs_pair_reply, try_pack_vfs_node,
+        SERVICE_BEHAVIOR_LOG, SERVICE_BEHAVIOR_NS, SERVICE_BEHAVIOR_STORE, SERVICE_DATA_VA,
+        SERVICE_FILE_ARG_MASK, SERVICE_FILE_CHUNK, SERVICE_FILE_EACCES, SERVICE_FILE_EAGAIN,
+        SERVICE_FILE_EALREADY, SERVICE_FILE_EBADF, SERVICE_FILE_EBUSY, SERVICE_FILE_ECANCELED,
+        SERVICE_FILE_EEXIST, SERVICE_FILE_EFAULT, SERVICE_FILE_EINVAL, SERVICE_FILE_ELOOP,
+        SERVICE_FILE_EMFILE, SERVICE_FILE_ENOENT, SERVICE_FILE_ENOSPC, SERVICE_FILE_ENOSYS,
+        SERVICE_FILE_ENOTDIR, SERVICE_FILE_EOVERFLOW, SERVICE_FILE_ESTALE, SERVICE_FILE_FD_SHIFT,
+        SERVICE_FILE_HANDLES, SERVICE_FILE_OP_CLOSE, SERVICE_FILE_OP_LSEEK, SERVICE_FILE_OP_OPEN,
+        SERVICE_FILE_OP_READ, SERVICE_FILE_OP_READ_AT, SERVICE_FILE_OP_RESIZE,
+        SERVICE_FILE_OP_SHIFT, SERVICE_FILE_OP_STAT, SERVICE_FILE_OP_WRITE,
+        SERVICE_FILE_OP_WRITE_AT, SERVICE_FILE_REQUEST_TAG, SERVICE_FILE_SEEK_OFFSET_MASK,
+        SERVICE_FILE_SEEK_WHENCE_SHIFT, SERVICE_FILE_WRITE_COUNT_SHIFT, SERVICE_MARKER_MASK,
+        SERVICE_NAME_MASK, SERVICE_NS_CAP_TAG, SERVICE_SEG_TAG, SERVICE_SERVE_OP_ADVANCE,
+        SERVICE_SERVE_OP_RESOLVE, SERVICE_SERVE_OP_SHIFT, SERVICE_SERVE_TAG,
+        SERVICE_VFS_ACCESS_SHIFT, SERVICE_VFS_CHMOD_MODE_MASK, SERVICE_VFS_CHMOD_MODE_SHIFT,
+        SERVICE_VFS_CHMOD_TAG, SERVICE_VFS_COMMIT_TAG, SERVICE_VFS_FIRST_BYTES_MASK,
+        SERVICE_VFS_FLAG_APPEND, SERVICE_VFS_FLAG_CREATE, SERVICE_VFS_FLAG_DIRECTORY,
+        SERVICE_VFS_FLAG_EXCLUSIVE, SERVICE_VFS_FLAG_STAT, SERVICE_VFS_FLAG_TRUNC,
+        SERVICE_VFS_FLAGS_MASK, SERVICE_VFS_FLAGS_SHIFT, SERVICE_VFS_LINK_CHUNK,
+        SERVICE_VFS_LINK_OFFSET_SHIFT, SERVICE_VFS_LINK_READ_TAG, SERVICE_VFS_LINK_REPLY_TAG,
+        SERVICE_VFS_MUTATE_OP_MASK, SERVICE_VFS_MUTATE_OP_SHIFT, SERVICE_VFS_MUTATE_TAG,
+        SERVICE_VFS_OPEN_TAG, SERVICE_VFS_PAIR_COMMIT_TAG, SERVICE_VFS_PAIR_OP_MASK,
+        SERVICE_VFS_PAIR_OP_READLINK, SERVICE_VFS_PAIR_OP_RENAME, SERVICE_VFS_PAIR_OP_SHIFT,
+        SERVICE_VFS_PAIR_OP_SYMLINK, SERVICE_VFS_PAIR_SLOT_SHIFT, SERVICE_VFS_PAIR_TAG,
+        SERVICE_VFS_PATH_BYTES_MASK, SERVICE_VFS_PATH_LEN_SHIFT, SERVICE_VFS_PATH_MAX,
+        SERVICE_VFS_PATH_OFFSET_SHIFT, SERVICE_VFS_PATH_TAG, SERVICE_VFS_START_SHIFT,
+        SERVICE_VFS_STATUS_CLIENT_SHIFT, SERVICE_VFS_STATUS_COUNT_MASK, SERVICE_VFS_STATUS_TAG,
+        SERVICE_WAKE_TAG, pack_file_reply, pack_service_marker, pack_service_reply,
+        pack_vfs_pair_reply, try_pack_vfs_node,
     },
     vfs::{self, AccessMode, HandleId, NodeKind, OpenFiles, OpenFlags, SeekFrom},
 };
@@ -418,6 +419,9 @@ struct AsyncChannel {
     mapped: bool,
     active: bool,
     cookie: u64,
+    /// 稳定请求身份 cookie：直接会话是客户端 Task cookie；代理会话是被代理
+    /// 应用的 Task 实例 cookie（槽位复用产生新 cookie，不命中旧结果）。
+    identity: u64,
     peer: u32,
     reply: Option<Capability>,
     owner: u8,
@@ -433,6 +437,7 @@ impl AsyncChannel {
         mapped: false,
         active: false,
         cookie: 0,
+        identity: 0,
         peer: 0,
         reply: None,
         owner: 0,
@@ -452,6 +457,7 @@ impl AsyncChannel {
 
     fn retire(&mut self, rt: &Runtime<impl SyscallTransport>, task: Capability, address: u64) {
         self.active = false;
+        self.identity = 0;
         let Some(root) = self.root else {
             return;
         };
@@ -539,6 +545,7 @@ fn async_request<const N: usize, T: SyscallTransport, F: Fn(usize) -> u64 + Copy
     offset: u64,
     index: usize,
     cookie: u64,
+    identity: u64,
     peer: TaskId,
     reply: Capability,
     owner: u8,
@@ -562,8 +569,23 @@ fn async_request<const N: usize, T: SyscallTransport, F: Fn(usize) -> u64 + Copy
         let _ = ack(SERVICE_FILE_EINVAL, &[]);
         return false;
     }
+    // 稳定请求身份必须带 generation；零值或槽位号本身不能作为身份。
+    if !prima_runtime::recovery::valid_client_cookie(identity) {
+        let _ = ack(SERVICE_FILE_EACCES, &[]);
+        return false;
+    }
     let channel = &mut channels[index];
     if tag != bulk::ASYNC_OPEN && tag != bulk::ASYNC_OPEN_RECOVERY && channel.cookie != cookie {
+        let _ = ack(SERVICE_FILE_EACCES, &[]);
+        return false;
+    }
+    if tag != bulk::ASYNC_OPEN
+        && tag != bulk::ASYNC_OPEN_RECOVERY
+        && channel.active
+        && !prima_runtime::recovery::same_incarnation(channel.identity, identity)
+    {
+        // 槽位/会话被复用后，调用方身份必须仍是本会话绑定时的同一实例；
+        // 已关闭（inactive）会话的重复 CLOSE 保持幂等，不做身份拒绝。
         let _ = ack(SERVICE_FILE_EACCES, &[]);
         return false;
     }
@@ -600,7 +622,7 @@ fn async_request<const N: usize, T: SyscallTransport, F: Fn(usize) -> u64 + Copy
             let _ = ack(SERVICE_FILE_ENOSYS, &[]);
             return false;
         };
-        match log.acknowledge(channel.cookie, u64::from(confirm.watermark)) {
+        match log.acknowledge(channel.identity, u64::from(confirm.watermark)) {
             Ok(_) => {
                 let _ = ack(0, &[]);
             }
@@ -634,7 +656,7 @@ fn async_request<const N: usize, T: SyscallTransport, F: Fn(usize) -> u64 + Copy
             return false;
         };
         let id = prima_runtime::recovery::ClientRequestId {
-            client_cookie: channel.cookie,
+            client_cookie: channel.identity,
             client_seq: u64::from(query.sequence),
         };
         match log.query(id) {
@@ -733,6 +755,7 @@ fn async_request<const N: usize, T: SyscallTransport, F: Fn(usize) -> u64 + Copy
         channel.generation = generation;
         channel.active = true;
         channel.cookie = cookie;
+        channel.identity = identity;
         channel.peer = peer.as_raw();
         channel.reply = Some(reply);
         channel.owner = owner;
@@ -748,7 +771,7 @@ fn async_request<const N: usize, T: SyscallTransport, F: Fn(usize) -> u64 + Copy
                 let _ = ack(SERVICE_FILE_ENOSYS, &[]);
                 return false;
             };
-            open_status = prima_runtime::recovery::encode_open_watermark(log.watermark(cookie));
+            open_status = prima_runtime::recovery::encode_open_watermark(log.watermark(identity));
         }
         if !ack(open_status, &[view_cap]) {
             let _ = rt.cap_drop(view_cap);
@@ -894,6 +917,8 @@ fn async_drain<const N: usize, T: SyscallTransport, F: Fn(usize) -> u64 + Copy>(
                 if channel.recover {
                     if wal.is_none() {
                         failure = Some(SERVICE_FILE_ENOSYS as u32);
+                    } else if !prima_runtime::recovery::valid_client_cookie(channel.identity) {
+                        failure = Some(SERVICE_FILE_EACCES as u32);
                     } else {
                         // 接近满时先压实到非活动槽，避免批写到一半才 Full。
                         let near_full = wal.as_ref().is_some_and(|log| {
@@ -926,7 +951,7 @@ fn async_drain<const N: usize, T: SyscallTransport, F: Fn(usize) -> u64 + Copy>(
                                     files,
                                     &mut *storage,
                                     channel.view,
-                                    channel.cookie,
+                                    channel.identity,
                                     ordinal.wrapping_add(1),
                                     &mut page,
                                     |error| proxy_status(error) as u32,
@@ -943,7 +968,7 @@ fn async_drain<const N: usize, T: SyscallTransport, F: Fn(usize) -> u64 + Copy>(
                                         files,
                                         &mut *storage,
                                         channel.view,
-                                        channel.cookie,
+                                        channel.identity,
                                         ordinal.wrapping_add(1),
                                         &mut page,
                                         |error| proxy_status(error) as u32,
@@ -956,6 +981,17 @@ fn async_drain<const N: usize, T: SyscallTransport, F: Fn(usize) -> u64 + Copy>(
                                     | prima_runtime::recovery::RecoveredBatch::Duplicate { .. },
                                 ) => {}
                                 Ok(prima_runtime::recovery::RecoveredBatch::Unknown { .. }) => {
+                                    // 显式结算 Unknown 记录，使客户端确认水位可以回收该
+                                    // 序号；后续查询仍返回 UNKNOWN，不伪造完成页。
+                                    if let Some(log) = wal.as_mut() {
+                                        let _ = log.unknown(
+                                            prima_runtime::recovery::ClientRequestId {
+                                                client_cookie: channel.identity,
+                                                client_seq: ordinal.wrapping_add(1),
+                                            },
+                                            SERVICE_FILE_EAGAIN as i32,
+                                        );
+                                    }
                                     failure = Some(SERVICE_FILE_EAGAIN as u32);
                                 }
                                 Ok(prima_runtime::recovery::RecoveredBatch::StaleHandle {
@@ -1026,6 +1062,7 @@ fn bulk_request<T: SyscallTransport>(
     self_cap: Capability,
     files: &mut OpenFiles<SERVICE_FILE_HANDLES>,
     channel: &mut BulkChannel,
+    view: vfs::View,
     cookie: u64,
     reply: Capability,
     payload: u64,
@@ -1119,7 +1156,7 @@ fn bulk_request<T: SyscallTransport>(
                 match prima_runtime::bulk_exec::execute(
                     files,
                     &mut *storage,
-                    vfs::View::ROOT,
+                    view,
                     &mut page,
                     sequence,
                     |e| vfs_status(e) as u32,
@@ -1555,18 +1592,20 @@ pub fn run<const KIND: u64>(
                     && parent_client.is_some()
                     && runtime.task_prepared(task).ok() == Some(true);
             let old = sessions.client(cookie);
-            // DG-3-2：会话 owner 绑定内核能力空间，配额按空间（而非仅按 owner）计。
+            let session_policy = ((message.payload >> SERVICE_SESSION_POLICY_SHIFT)
+                & SERVICE_SESSION_POLICY_MASK) as u8;
+            // Store independently validates the manager-fixed policy value; an
+            // unknown policy never falls back to the service root view.
             let accepted_owner = valid
-                .then(|| runtime.task_space(task).ok())
-                .flatten()
+                .then_some(session_policy)
+                .filter(|policy| proxy::valid_session_policy(*policy))
+                .and_then(|_| runtime.task_space(task).ok())
                 .and_then(|space| {
                     sessions
                         .register(cookie, process, parent, reply, message.payload as u32)
                         .map(|owner| (owner, space))
                 });
             let accepted = accepted_owner.is_some();
-            let session_policy = ((message.payload >> SERVICE_SESSION_POLICY_SHIFT)
-                & SERVICE_SESSION_POLICY_MASK) as u8;
             if let Some((owner, space)) = accepted_owner {
                 let _ = files.set_owner_space(owner, space);
                 let index = task.as_raw() as usize;
@@ -1641,12 +1680,22 @@ pub fn run<const KIND: u64>(
             // 保证只出现在其持有者手里。
             let target = runtime.send_target_cookie(subject).ok();
             let _ = runtime.cap_drop(subject);
-            let bound = sessions.client(proxy_cookie).is_some()
-                && session_policies.get(proxy_cookie as u32 as usize) == Some(&policy)
-                && app_cookie != 0
-                && target
-                    .is_some_and(|target| target == app_cookie && target as u32 == app_id as u32)
-                && policy != SERVICE_ROOT_SERVICE;
+            let proxy_policy = session_policies
+                .get(proxy_cookie as u32 as usize)
+                .copied()
+                .unwrap_or(SERVICE_ROOT_SERVICE);
+            // Store-side independent check: even a message that bypasses the
+            // manager must present a live proxy session, the same manager-fixed
+            // policy, and a TaskSend bound to the named application Task.
+            let bound = proxy::authorize_proxy_add(
+                sessions.client(proxy_cookie).is_some(),
+                proxy_policy,
+                policy,
+                proxy_cookie,
+                app_cookie,
+                app_id as u32,
+                target,
+            );
             let mut index = None;
             // A forked child already owns the slot published by its parent's
             // reservation. Re-registration must not release that live owner.
@@ -1700,6 +1749,9 @@ pub fn run<const KIND: u64>(
         }
         if !from_manager {
             if kind != SERVICE_BEHAVIOR_STORE {
+                for cap in message.capabilities.iter().flatten() {
+                    let _ = runtime.cap_drop(*cap);
+                }
                 continue;
             }
             let Some(client) = sessions.client(source_cookie) else {
@@ -1723,7 +1775,8 @@ pub fn run<const KIND: u64>(
                             }
                             view
                         }
-                        Err(_) => vfs::View::ROOT,
+                        // Unknown or unavailable policy view grants nothing.
+                        Err(_) => vfs::View::new(vfs::FREE_PARENT),
                     },
                 };
             }
@@ -1781,10 +1834,11 @@ pub fn run<const KIND: u64>(
                     0,
                     staging_slot,
                     client.cookie,
+                    client.cookie,
                     reply_peer,
                     reply_send,
                     client.owner,
-                    vfs::View::ROOT,
+                    view,
                     message.payload,
                     message.capabilities,
                 );
@@ -1812,6 +1866,7 @@ pub fn run<const KIND: u64>(
                     self_cap,
                     &mut files,
                     &mut bulk_channels[staging_slot],
+                    view,
                     client.cookie,
                     client.reply,
                     message.payload,
@@ -2132,6 +2187,7 @@ pub fn run<const KIND: u64>(
                     bulk::ASYNC_PROXY_OFFSET,
                     index,
                     client.cookie,
+                    entry.app,
                     reply_peer,
                     reply_send,
                     entry.owner,
@@ -2343,11 +2399,28 @@ pub fn run<const KIND: u64>(
             }
             continue;
         }
+        // 服务端独立准入：仅 Namespace 服务可接收管理器移交的 NsResolve 副本；
+        // 非管理器或非 NS 服务收到的能力一律丢弃，不能借此获得 Namespace 授权。
         if tag == SERVICE_NS_CAP_TAG >> 48 {
-            // SPEC-111：接管移交的只读 Namespace 副本（带 cap 消息）。
-            if let Some(cap) = message.capabilities[0] {
-                ns_cap = Some(cap);
+            let accepted = kind == SERVICE_BEHAVIOR_NS
+                && from_manager
+                && ns_cap.is_none()
+                && message.capabilities[0].is_some();
+            if accepted {
+                ns_cap = message.capabilities[0];
             }
+            for (index, cap) in message.capabilities.iter().flatten().enumerate() {
+                if accepted && index == 0 {
+                    continue;
+                }
+                let _ = runtime.cap_drop(*cap);
+            }
+        } else if tag == SERVICE_SEG_TAG >> 48 && !(from_manager && kind != SERVICE_BEHAVIOR_NS) {
+            // 仅管理器可移交持久段，且 Namespace 服务不持段。
+            for cap in message.capabilities.iter().flatten() {
+                let _ = runtime.cap_drop(*cap);
+            }
+            continue;
         } else if tag == SERVICE_SEG_TAG >> 48 && from_manager {
             // SPEC-112：接管移交的持久化段并映射进**自身根**（RW）。映射失败则退回纯寄存器语义
             // （不 panic）——但那样管理器侧的内存句柄见证会落空，故失败可见。

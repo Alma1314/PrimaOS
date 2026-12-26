@@ -14,9 +14,9 @@
 | [参考资料](#参考资料) | 9 | 9 | 0 | 0 | — |
 | [架构与开发指南](#架构与开发指南) | 5 | 5 | 0 | 0 | — |
 | [子系统主题](#子系统主题) | 14 | 14 | 0 | 0 | — |
-| [规格与设计](#规格与设计) | 164 | 100 | 63 | 1 | [2026-12](#规格与设计-2026-12) · [2026-11](#规格与设计-2026-11) · [2026-10](#规格与设计-2026-10) · [2026-09](#规格与设计-2026-09) · [2026-08](#规格与设计-2026-08) |
+| [规格与设计](#规格与设计) | 165 | 101 | 63 | 1 | [2026-12](#规格与设计-2026-12) · [2026-11](#规格与设计-2026-11) · [2026-10](#规格与设计-2026-10) · [2026-09](#规格与设计-2026-09) · [2026-08](#规格与设计-2026-08) |
 | [执行计划](#执行计划) | 35 | 20 | 14 | 1 | [2026-12](#执行计划-2026-12) · [2026-11](#执行计划-2026-11) · [2026-10](#执行计划-2026-10) · [2026-09](#执行计划-2026-09) · [2026-08](#执行计划-2026-08) |
-| [证据与复核](#证据与复核) | 179 | 159 | 20 | 0 | [2026-12](#证据与复核-2026-12) |
+| [证据与复核](#证据与复核) | 180 | 160 | 20 | 0 | [2026-12](#证据与复核-2026-12) |
 | [兼容性](#兼容性) | 5 | 5 | 0 | 0 | — |
 | [台账](#台账) | 1 | 1 | 0 | 0 | — |
 | [导航索引](#导航索引) | 8 | 8 | 0 | 0 | — |
@@ -91,6 +91,7 @@
 | 2026-12-26 | [阶段 7 子轨 7-E：双 personality 有界动态链接契约](../superpowers/specs/2026-12-22-stage7-7e-dynamic-linking-contract.md) | current | partial |
 | 2026-12-26 | [阶段 7-F 设备与持久化：IOMMU 域、virtio-net 与系统盘启动契约](../superpowers/specs/2026-12-22-stage7-7f-device-persistence.md) | current | contract |
 | 2026-12-26 | [7-G / 7-F：驱动任务在途 I/O 死亡、安全停止与迟到完成拒绝契约](../superpowers/specs/2026-12-26-driver-task-death-recovery.md) | current | contract |
+| 2026-12-26 | [阶段 7 补充契约：默认客户端稳定请求身份、有界恢复与服务端独立授权](../superpowers/specs/2026-12-26-stage7-client-identity-recovery.md) | current | partial |
 | 2026-12-26 | [DG-5 / 7-G：监督者与管理器对驱动任务实例的独立监督、重绑与预算](../superpowers/specs/2026-12-26-supervisor-driver-instance-supervision.md) | current | contract |
 | 2026-12-25 | [Rattle 设计借鉴提案：契约分层、信任边界账本与面向 Agent 的证明纪律](../superpowers/specs/2026-12-23-rattle-design-adoption.md) | current | proposed |
 | 2026-12-25 | [Genode 借鉴提案：服务委托与资源回收](../superpowers/specs/2026-12-25-genode-architecture-adoption.md) | current | proposed |
@@ -368,6 +369,7 @@
 | 2026-12-26 | [7-B SMP 曲线隔离复测清单、耗时归因诊断与 G6 资格工具复核](../superpowers/reports/2026-12-26-stage7-7b-smp-curve-review.md) | historical | verified |
 | 2026-12-26 | [7-0 十组证据包与基准采集整改](../superpowers/reports/2026-12-26-stage7-ci-hardening.md) | historical | verified |
 | 2026-12-26 | [7-0 CI 回归门：监督者恢复矩阵与失败阻断补强](../superpowers/reports/2026-12-26-stage7-ci-regression-gate.md) | historical | verified |
+| 2026-12-26 | [阶段 7 客户端稳定身份、有界恢复、服务端独立授权与动态装载重试（宿主证据）](../superpowers/reports/2026-12-26-stage7-client-identity-recovery-report.md) | current | verified |
 | 2026-12-26 | [阶段 7 九轨缺口审查与整改顺序](../superpowers/reports/2026-12-26-stage7-gap-review.md) | historical | partial |
 | 2026-12-26 | [监督者/管理器：驱动任务实例接管、重绑、撤销重叠与预算（宿主片）](../superpowers/reports/2026-12-26-supervisor-driver-instance-takeover.md) | current | verified |
 | 2026-12-23 | [多架构工作区、公共内核与用户态拆包记录](../superpowers/reports/2026-12-23-multiarch-refactor.md) | historical | partial |

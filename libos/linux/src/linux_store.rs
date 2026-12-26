@@ -560,6 +560,70 @@ const SEGMENT_RW: Rights = Rights::from_bits((1 << 1) | (1 << 2));
 struct RemoteEntry {
     owner: u8,
     slot: u8,
+    /// Authenticated application Task capability (copy handle) used to
+    /// re-register the proxy entry after a Store restart.
+    app: Capability,
+    /// Next absolute `ClientRequestId` sequence for this application identity.
+    next_seq: u64,
+    /// Client-confirmed watermark: sequences below it left the retention window.
+    ack_floor: u64,
+}
+
+/// Internal sentinel: the Store Task died and the session must be rebuilt.
+const STORE_DEAD: i64 = i64::MIN;
+
+fn store_alive<T: SyscallTransport>(rt: &Runtime<T>, store_cookie: u64) -> bool {
+    rt.task_cookie(TaskId::from_raw(store_cookie as u32)).ok() == Some(store_cookie)
+}
+
+/// Non-blocking receive from the current Store instance with bounded liveness
+/// checks, so a dead Store is detected instead of blocking forever.
+fn receive_store<T: SyscallTransport>(
+    rt: &Runtime<T>,
+    store_cookie: u64,
+) -> Result<prima_runtime::Message, i64> {
+    let mut spins: u32 = 0;
+    loop {
+        match rt.try_receive() {
+            Ok(Some(message)) => {
+                if sender_cookie(&message) == store_cookie {
+                    return Ok(message);
+                }
+                drop_caps(rt, &message);
+            }
+            Ok(None) => {
+                spins = spins.wrapping_add(1);
+                if spins % 32 == 0 && !store_alive(rt, store_cookie) {
+                    return Err(STORE_DEAD);
+                }
+                let _ = rt.yield_task();
+            }
+            Err(_) => return Err(-5),
+        }
+    }
+}
+
+fn send_store<T: SyscallTransport>(
+    rt: &Runtime<T>,
+    store: (u64, Capability),
+    payload: u64,
+    capabilities: &[Capability],
+) -> Result<(), i64> {
+    match rt.send(
+        TaskId::from_raw(store.0 as u32),
+        store.1,
+        payload,
+        capabilities,
+    ) {
+        Ok(()) => Ok(()),
+        Err(_) => {
+            if store_alive(rt, store.0) {
+                Err(-13)
+            } else {
+                Err(STORE_DEAD)
+            }
+        }
+    }
 }
 
 /// Manager-issued proxy transport. Every batch goes through the Store service:
@@ -575,6 +639,8 @@ pub struct Remote<'a, T: SyscallTransport> {
     async_pages: [Option<Capability>; prima_runtime::protocol::MAX_PROXIES],
     generations: [u64; prima_runtime::protocol::MAX_PROXIES],
     producers: [Producer; prima_runtime::protocol::MAX_PROXIES],
+    completed: [u64; prima_runtime::protocol::MAX_PROXIES],
+    watermarks: [u64; prima_runtime::protocol::MAX_PROXIES],
     v2: bool,
     entries: [Option<RemoteEntry>; REMOTE_OWNERS],
 }
@@ -613,36 +679,62 @@ fn open_session<T: SyscallTransport>(
 }
 
 /// The manager announces the store route, then the store ACKs with the one
-/// send capability whose target is its own live incarnation.
+/// send capability whose target is its own live incarnation. Bounded nonblocking
+/// wait so a dead manager/Store fails explicitly instead of blocking forever.
 fn accept_store<T: SyscallTransport>(
     rt: &Runtime<T>,
     manager_cookie: u64,
 ) -> Result<(u64, Capability), i64> {
     let mut expected = 0u64;
+    let mut spins = 0u32;
     loop {
-        let message = rt.receive().map_err(|_| -5)?;
+        let message = match rt.try_receive() {
+            Ok(Some(message)) => {
+                spins = 0;
+                message
+            }
+            Ok(None) => {
+                spins = spins.wrapping_add(1);
+                if spins % 64 == 0
+                    && rt.task_cookie(TaskId::from_raw(manager_cookie as u32)).ok()
+                        != Some(manager_cookie)
+                {
+                    return Err(-5);
+                }
+                if spins > 1_000_000 {
+                    return Err(-11);
+                }
+                let _ = rt.yield_task();
+                continue;
+            }
+            Err(_) => return Err(-5),
+        };
         let cookie = sender_cookie(&message);
         let tag = message.payload & 0xffff_0000_0000_0000;
         if tag == SERVICE_SESSION_ROUTE_TAG && cookie == manager_cookie {
             expected = (message.payload & 0xff) | (((message.payload >> 8) & 0xffff_ffff) << 32);
             continue;
         }
-        if tag == SERVICE_SESSION_ACK_TAG
-            && let Some(cap) = message.capabilities[0]
-        {
-            let target = rt.send_target_cookie(cap).ok();
+        if tag == SERVICE_SESSION_ACK_TAG {
             let status = message.payload & 0xff;
-            if status == 0
-                && expected != 0
-                && target == Some(cookie)
-                && message.capabilities[1].is_none()
-            {
-                return Ok((cookie, cap));
+            if cookie == manager_cookie && message.capabilities[0].is_none() && status != 0 {
+                drop_caps(rt, &message);
+                return Err(-(status as i64));
             }
-            for cap in message.capabilities.iter().flatten() {
-                let _ = rt.cap_drop(*cap);
+            if let Some(cap) = message.capabilities[0] {
+                let target = rt.send_target_cookie(cap).ok();
+                if status == 0
+                    && expected != 0
+                    && target == Some(cookie)
+                    && message.capabilities[1].is_none()
+                {
+                    return Ok((cookie, cap));
+                }
+                for cap in message.capabilities.iter().flatten() {
+                    let _ = rt.cap_drop(*cap);
+                }
+                continue;
             }
-            continue;
         }
         drop_caps(rt, &message);
     }
@@ -679,6 +771,8 @@ impl<'a, T: SyscallTransport> Remote<'a, T> {
             async_pages: [None; prima_runtime::protocol::MAX_PROXIES],
             generations: [0; prima_runtime::protocol::MAX_PROXIES],
             producers: [Producer::new(0); prima_runtime::protocol::MAX_PROXIES],
+            completed: [0; prima_runtime::protocol::MAX_PROXIES],
+            watermarks: [0; prima_runtime::protocol::MAX_PROXIES],
             v2,
             entries: [None; REMOTE_OWNERS],
         })
@@ -703,7 +797,18 @@ impl<'a, T: SyscallTransport> Remote<'a, T> {
             )
             .map_err(|_| -13)?;
         loop {
-            let message = self.rt.receive().map_err(|_| -5)?;
+            let message = match self.rt.try_receive() {
+                Ok(Some(message)) => message,
+                Ok(None) => {
+                    if !store_alive(self.rt, store_cookie) || !store_alive(self.rt, manager_cookie)
+                    {
+                        return Err(STORE_DEAD);
+                    }
+                    let _ = self.rt.yield_task();
+                    continue;
+                }
+                Err(_) => return Err(-5),
+            };
             if sender_cookie(&message) == manager_cookie
                 && message.payload == SERVICE_SESSION_ACK_TAG | SERVICE_FILE_EACCES
             {
@@ -784,88 +889,383 @@ impl<'a, T: SyscallTransport> Remote<'a, T> {
         }
     }
 
-    /// `ASYNC_OPEN`: map the control page plus `ASYNC_CREDITS` data pages and
-    /// adopt the Store-issued generation. The page was initialized before the
-    /// reply was sent, so the mapped header is already visible.
+    /// `ASYNC_OPEN_RECOVERY`: map the control page plus `ASYNC_CREDITS` data
+    /// pages, adopt the Store-issued generation and parse the continuation
+    /// watermark returned in the ACK payload. A recovery session is required
+    /// for stable `ClientRequestId` accounting, query and confirmation.
     fn open_slot_v2(&mut self, index: u8) -> Result<(), i64> {
-        let (store_cookie, store) = self.store.ok_or(-13)?;
-        self.rt
-            .send(
-                TaskId::from_raw(store_cookie as u32),
-                store,
-                (bulk::ASYNC_OPEN + bulk::ASYNC_PROXY_OFFSET)
-                    | (u64::from(index) << bulk::PROXY_SLOT_SHIFT),
-                &[],
+        let (store_cookie, store) = match self.store {
+            Some(store) => store,
+            None => return Err(STORE_DEAD),
+        };
+        let payload = (bulk::ASYNC_OPEN_RECOVERY + bulk::ASYNC_PROXY_OFFSET)
+            | (u64::from(index) << bulk::PROXY_SLOT_SHIFT);
+        send_store(self.rt, (store_cookie, store), payload, &[])?;
+        let message = loop {
+            let message = receive_store(self.rt, store_cookie)?;
+            if message.payload & 0xffff_0000_0000_0000 != bulk::ASYNC_ACK + bulk::ASYNC_PROXY_OFFSET
+            {
+                drop_caps(self.rt, &message);
+                continue;
+            }
+            break message;
+        };
+        let status = message.payload & 0xff;
+        let slot = ((message.payload >> 8) & 0xff) as u8;
+        let watermark = prima_runtime::recovery::decode_open_watermark(message.payload);
+        let Some(cap) = message.capabilities[0] else {
+            drop_caps(self.rt, &message);
+            return Err(if status != 0 { -(status as i64) } else { -5 });
+        };
+        for extra in message.capabilities[1..].iter().flatten() {
+            let _ = self.rt.cap_drop(*extra);
+        }
+        if status != 0 || slot != index {
+            let _ = self.rt.cap_drop(cap);
+            return Err(if status != 0 { -(status as i64) } else { -5 });
+        }
+        if self
+            .rt
+            .memseg_map(
+                cap,
+                self.self_cap,
+                0,
+                Self::async_va(index),
+                bulk::ASYNC_PAGES as u64,
+                SEGMENT_RW,
             )
-            .map_err(|_| -13)?;
+            .is_err()
+        {
+            let _ = self.rt.cap_drop(cap);
+            return Err(-12);
+        }
+        let mut header = [0u8; bulk::ASYNC_HEADER_BYTES];
+        if self
+            .rt
+            .read_user_bytes(Self::async_va(index), &mut header)
+            .is_err()
+        {
+            let _ = self.rt.memseg_unmap(
+                self.self_cap,
+                Self::async_va(index),
+                bulk::ASYNC_PAGES as u64,
+            );
+            let _ = self.rt.cap_drop(cap);
+            return Err(-14);
+        }
+        let Ok(fields) = bulk::validate_async(&header) else {
+            let _ = self.rt.memseg_unmap(
+                self.self_cap,
+                Self::async_va(index),
+                bulk::ASYNC_PAGES as u64,
+            );
+            let _ = self.rt.cap_drop(cap);
+            return Err(-5);
+        };
+        self.async_pages[index as usize] = Some(cap);
+        self.generations[index as usize] = fields.generation;
+        self.producers[index as usize] = Producer::new(fields.generation);
+        self.completed[index as usize] = 0;
+        self.watermarks[index as usize] = if watermark == 0 { 1 } else { watermark };
+        Ok(())
+    }
+
+    /// Consume ordinals up to `target` with invalid pages so the fresh session's
+    /// head reaches `next_seq - 1` without reusing an already-admitted identity.
+    /// Bounded by [`prima_runtime::recovery::MAX_RECOVERY_SKIP`].
+    fn skip_to(&mut self, index: u8, target: u64) -> Result<(), i64> {
+        let slot = index as usize;
+        let (store_cookie, store_cap) = self.store.ok_or(STORE_DEAD)?;
+        let zero = [0u8; bulk::HEADER_BYTES];
+        let base = Self::async_va(index);
+        while self.completed[slot] < target {
+            let start = self.completed[slot];
+            let end = (start + bulk::ASYNC_CREDITS as u64).min(target);
+            for ordinal in start..end {
+                if self.producers[slot].try_publish() != Some(ordinal) {
+                    return Err(-11);
+                }
+                let page = base + (1 + ordinal % bulk::ASYNC_CREDITS as u64) * PAGE_BYTES as u64;
+                self.rt.write_user_bytes(page, &zero).map_err(|_| -14)?;
+            }
+            let tail = end;
+            self.rt
+                .write_user_bytes(base + bulk::ASYNC_TAIL_OFFSET as u64, &tail.to_le_bytes())
+                .map_err(|_| -14)?;
+            let generation = self.generations[slot];
+            let payload = (bulk::ASYNC_DOORBELL + bulk::ASYNC_PROXY_OFFSET)
+                | ((generation & bulk::ASYNC_GENERATION_MASK) << bulk::ASYNC_GENERATION_SHIFT)
+                | (u64::from(index) << bulk::PROXY_SLOT_SHIFT)
+                | u64::from(tail as u32);
+            send_store(self.rt, (store_cookie, store_cap), payload, &[])?;
+            loop {
+                let message = receive_store(self.rt, store_cookie)?;
+                match message.payload & 0xffff_0000_0000_0000 {
+                    tag if tag == bulk::ASYNC_COMPLETE + bulk::ASYNC_PROXY_OFFSET => {
+                        let completed_slot = ((message.payload >> bulk::PROXY_SLOT_SHIFT)
+                            & bulk::PROXY_SLOT_MASK)
+                            as u8;
+                        let head = message.payload as u32 as u64;
+                        drop_caps(self.rt, &message);
+                        if completed_slot == index && head >= tail {
+                            break;
+                        }
+                    }
+                    tag if tag == bulk::ASYNC_ACK + bulk::ASYNC_PROXY_OFFSET => {
+                        let status = message.payload & 0xff;
+                        drop_caps(self.rt, &message);
+                        return Err(if status != 0 { -(status as i64) } else { -5 });
+                    }
+                    _ => drop_caps(self.rt, &message),
+                }
+            }
+            self.producers[slot].observe(tail).map_err(|_| -5)?;
+            self.completed[slot] = tail;
+        }
+        Ok(())
+    }
+
+    /// Query one recorded request on the recovery session. Complete writes the
+    /// recorded result page into data page 0; callers copy it themselves.
+    fn query_slot(&mut self, index: u8, sequence: u64) -> Result<u64, i64> {
+        let (store_cookie, store_cap) = self.store.ok_or(STORE_DEAD)?;
+        let slot = index as usize;
+        let payload = bulk::encode_async_query(slot, self.generations[slot], sequence as u32)
+            + bulk::ASYNC_PROXY_OFFSET;
+        send_store(self.rt, (store_cookie, store_cap), payload, &[])?;
         loop {
-            let message = self.rt.receive().map_err(|_| -5)?;
-            if sender_cookie(&message) != store_cookie
-                || message.payload & 0xffff_0000_0000_0000
-                    != bulk::ASYNC_ACK + bulk::ASYNC_PROXY_OFFSET
+            let message = receive_store(self.rt, store_cookie)?;
+            if message.payload & 0xffff_0000_0000_0000 != bulk::ASYNC_ACK + bulk::ASYNC_PROXY_OFFSET
             {
                 drop_caps(self.rt, &message);
                 continue;
             }
             let status = message.payload & 0xff;
-            let slot = ((message.payload >> 8) & 0xff) as u8;
-            let Some(cap) = message.capabilities[0] else {
-                drop_caps(self.rt, &message);
-                if status != 0 {
-                    return Err(-(status as i64));
-                }
-                continue;
+            drop_caps(self.rt, &message);
+            return if status <= bulk::QUERY_NOT_FOUND {
+                Ok(status)
+            } else {
+                Err(-(status as i64))
             };
-            for extra in message.capabilities[1..].iter().flatten() {
-                let _ = self.rt.cap_drop(*extra);
-            }
-            if status != 0 || slot != index {
-                let _ = self.rt.cap_drop(cap);
-                return Err(if status != 0 { -(status as i64) } else { -5 });
-            }
-            if self
-                .rt
-                .memseg_map(
-                    cap,
-                    self.self_cap,
-                    0,
-                    Self::async_va(index),
-                    bulk::ASYNC_PAGES as u64,
-                    SEGMENT_RW,
-                )
-                .is_err()
-            {
-                let _ = self.rt.cap_drop(cap);
-                return Err(-12);
-            }
-            let mut header = [0u8; bulk::ASYNC_HEADER_BYTES];
-            if self
-                .rt
-                .read_user_bytes(Self::async_va(index), &mut header)
-                .is_err()
-            {
-                let _ = self.rt.memseg_unmap(
-                    self.self_cap,
-                    Self::async_va(index),
-                    bulk::ASYNC_PAGES as u64,
-                );
-                let _ = self.rt.cap_drop(cap);
-                return Err(-14);
-            }
-            let Ok(fields) = bulk::validate_async(&header) else {
-                let _ = self.rt.memseg_unmap(
-                    self.self_cap,
-                    Self::async_va(index),
-                    bulk::ASYNC_PAGES as u64,
-                );
-                let _ = self.rt.cap_drop(cap);
-                return Err(-5);
-            };
-            self.async_pages[index as usize] = Some(cap);
-            self.generations[index as usize] = fields.generation;
-            self.producers[index as usize] = Producer::new(fields.generation);
-            return Ok(());
         }
+    }
+
+    /// Persist the client-confirmed watermark. Failure is ignored by callers
+    /// after a successful batch; the next recovery watermark still covers it.
+    fn confirm_slot(&mut self, index: u8, watermark: u64) -> Result<(), i64> {
+        let (store_cookie, store_cap) = self.store.ok_or(STORE_DEAD)?;
+        let slot = index as usize;
+        let payload = bulk::encode_async_confirm(slot, self.generations[slot], watermark as u32)
+            + bulk::ASYNC_PROXY_OFFSET;
+        send_store(self.rt, (store_cookie, store_cap), payload, &[])?;
+        loop {
+            let message = receive_store(self.rt, store_cookie)?;
+            if message.payload & 0xffff_0000_0000_0000 != bulk::ASYNC_ACK + bulk::ASYNC_PROXY_OFFSET
+            {
+                drop_caps(self.rt, &message);
+                continue;
+            }
+            let status = message.payload & 0xff;
+            drop_caps(self.rt, &message);
+            return if status == 0 {
+                Ok(())
+            } else {
+                Err(-(status as i64))
+            };
+        }
+    }
+
+    /// Drop every local token of the dead Store instance and rebuild the
+    /// manager-issued session and proxy registrations for live applications.
+    fn recover_store(&mut self) -> Result<(), i64> {
+        for slot in 0..prima_runtime::protocol::MAX_PROXIES {
+            if let Some(cap) = self.async_pages[slot].take() {
+                let _ = self.rt.memseg_unmap(
+                    self.self_cap,
+                    Self::async_va(slot as u8),
+                    bulk::ASYNC_PAGES as u64,
+                );
+                let _ = self.rt.cap_drop(cap);
+            }
+            self.generations[slot] = 0;
+            self.producers[slot] = Producer::new(0);
+            self.completed[slot] = 0;
+            self.watermarks[slot] = 0;
+        }
+        if let Some((_, cap)) = self.store.take() {
+            let _ = self.rt.cap_drop(cap);
+        }
+        let (self_cap, store_cookie, store_cap) = open_session(self.rt, self.manager.1)?;
+        self.self_cap = self_cap;
+        self.store = Some((store_cookie, store_cap));
+        let old = self.entries;
+        self.entries = [None; REMOTE_OWNERS];
+        for entry in old.into_iter().flatten() {
+            match self.register_proxy(entry.app) {
+                Ok(slot) => {
+                    if let Some(target) = self.entries.iter_mut().find(|e| e.is_none()) {
+                        *target = Some(RemoteEntry {
+                            owner: entry.owner,
+                            slot,
+                            app: entry.app,
+                            next_seq: entry.next_seq,
+                            ack_floor: entry.ack_floor,
+                        });
+                    }
+                }
+                // The application Task died while the Store was down.
+                Err(-13) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+
+    /// Resolve a pending same-id request after the Store was replaced.
+    /// Only a recorded `Complete` returns success; non-idempotent `Unknown`
+    /// stays an explicit error and the sequence is never reused.
+    fn resolve_pending(
+        &mut self,
+        owner: u8,
+        seq: u64,
+        class: prima_runtime::recovery::EffectClass,
+        page: &mut [u8; PAGE_BYTES],
+    ) -> Result<(), i64> {
+        use prima_runtime::recovery::{QueryResult, QueryTracker, RecoveryStep};
+        let entry_index = self.entry_index(owner)?;
+        let entry = self.entries[entry_index].unwrap();
+        let slot = entry.slot;
+        let index = slot as usize;
+        if self.async_pages[index].is_none() {
+            self.open_slot_v2(slot)?;
+        }
+        let mut tracker = QueryTracker::new(seq, true, class, entry.ack_floor);
+        let mut status = self.query_slot(slot, seq)?;
+        let step = loop {
+            match status {
+                s if s == bulk::QUERY_COMPLETE => {
+                    let data = Self::async_va(slot) + PAGE_BYTES as u64;
+                    self.rt.read_user_bytes(data, page).map_err(|_| -14)?;
+                    self.finish_success(owner, slot, seq)?;
+                    return Ok(());
+                }
+                s if s == bulk::QUERY_IN_PROGRESS => {
+                    match tracker.on_query(QueryResult::InProgress) {
+                        RecoveryStep::PollAgain => {
+                            let _ = self.rt.yield_task();
+                            status = self.query_slot(slot, seq)?;
+                        }
+                        other => break other,
+                    }
+                }
+                s if s == bulk::QUERY_UNKNOWN => {
+                    break tracker.on_query(QueryResult::Unknown { status: None });
+                }
+                _ => break tracker.on_query(QueryResult::NotFound),
+            }
+        };
+        match step {
+            RecoveryStep::RetrySameId => {
+                // Fast-forward to this sequence's slot, then submit the same
+                // page with the same ClientRequestId. The Store deduplicates
+                // and executes at most once.
+                let entry_index = self.entry_index(owner)?;
+                let slot = self.entries[entry_index].unwrap().slot;
+                let index = slot as usize;
+                let target = match prima_runtime::recovery::recovery_skip_target(seq) {
+                    Some(target) => target,
+                    None => return Err(-11),
+                };
+                if self.completed[index] < target {
+                    self.skip_to(slot, target)?;
+                }
+                let data = Self::async_va(slot)
+                    + (1 + (seq - 1) % bulk::ASYNC_CREDITS as u64) * PAGE_BYTES as u64;
+                page[8..16].copy_from_slice(&seq.to_le_bytes());
+                self.rt.write_user_bytes(data, page).map_err(|_| -14)?;
+                if self.producers[index].try_publish() != Some(seq - 1) {
+                    return Err(-11);
+                }
+                let base = Self::async_va(slot);
+                self.rt
+                    .write_user_bytes(base + bulk::ASYNC_TAIL_OFFSET as u64, &seq.to_le_bytes())
+                    .map_err(|_| -14)?;
+                let (store_cookie, store_cap) = self.store.ok_or(STORE_DEAD)?;
+                let generation = self.generations[index];
+                let payload = (bulk::ASYNC_DOORBELL + bulk::ASYNC_PROXY_OFFSET)
+                    | ((generation & bulk::ASYNC_GENERATION_MASK) << bulk::ASYNC_GENERATION_SHIFT)
+                    | (u64::from(slot) << bulk::PROXY_SLOT_SHIFT)
+                    | u64::from(seq as u32);
+                send_store(self.rt, (store_cookie, store_cap), payload, &[])?;
+                loop {
+                    let message = receive_store(self.rt, store_cookie)?;
+                    match message.payload & 0xffff_0000_0000_0000 {
+                        tag if tag == bulk::ASYNC_COMPLETE + bulk::ASYNC_PROXY_OFFSET => {
+                            let completed_slot = ((message.payload >> bulk::PROXY_SLOT_SHIFT)
+                                & bulk::PROXY_SLOT_MASK)
+                                as u8;
+                            let head = message.payload as u32 as u64;
+                            drop_caps(self.rt, &message);
+                            if completed_slot == slot && head >= seq {
+                                break;
+                            }
+                        }
+                        tag if tag == bulk::ASYNC_ACK + bulk::ASYNC_PROXY_OFFSET => {
+                            let status = message.payload & 0xff;
+                            drop_caps(self.rt, &message);
+                            let _ = self.abandon_sequence(owner, seq);
+                            return Err(if status != 0 { -(status as i64) } else { -5 });
+                        }
+                        _ => drop_caps(self.rt, &message),
+                    }
+                }
+                self.producers[index].observe(seq).map_err(|_| -5)?;
+                self.completed[index] = seq;
+                self.rt.read_user_bytes(data, page).map_err(|_| -14)?;
+                self.finish_success(owner, slot, seq)?;
+                return Ok(());
+            }
+            RecoveryStep::PollAgain | RecoveryStep::ResendUnsent | RecoveryStep::ReturnExisting => {
+                return Err(-5);
+            }
+            RecoveryStep::Unknown | RecoveryStep::Abandon => {
+                let _ = self.abandon_sequence(owner, seq);
+                return Err(-5);
+            }
+        }
+    }
+
+    fn finish_success(&mut self, owner: u8, slot: u8, seq: u64) -> Result<(), i64> {
+        let entry_index = self.entry_index(owner)?;
+        let watermark = self.watermarks[slot as usize];
+        let next = prima_runtime::recovery::continue_sequence(seq.saturating_add(1), watermark);
+        if let Some(entry) = self.entries[entry_index].as_mut() {
+            entry.next_seq = next;
+        }
+        if self.confirm_slot(slot, next).is_ok()
+            && let Some(entry) = self.entries[entry_index].as_mut()
+        {
+            entry.ack_floor = next;
+        }
+        Ok(())
+    }
+
+    fn abandon_sequence(&mut self, owner: u8, seq: u64) -> Result<(), i64> {
+        let entry_index = self.entry_index(owner)?;
+        let slot = self.entries[entry_index].unwrap().slot;
+        let watermark = self.watermarks[slot as usize];
+        let next = prima_runtime::recovery::continue_sequence(seq.saturating_add(1), watermark);
+        if let Some(entry) = self.entries[entry_index].as_mut() {
+            entry.next_seq = next;
+        }
+        Ok(())
+    }
+
+    fn entry_index(&self, owner: u8) -> Result<usize, i64> {
+        self.entries
+            .iter()
+            .position(|entry| entry.is_some_and(|entry| entry.owner == owner))
+            .ok_or(-9)
     }
 
     fn entry(&self, owner: u8) -> Result<RemoteEntry, i64> {
@@ -882,15 +1282,11 @@ impl<'a, T: SyscallTransport> Remote<'a, T> {
     }
 
     fn send_control_caps(&mut self, payload: u64, caps: &[Capability]) -> Result<u64, i64> {
-        let (store_cookie, store) = self.store.ok_or(-13)?;
-        self.rt
-            .send(TaskId::from_raw(store_cookie as u32), store, payload, caps)
-            .map_err(|_| -13)?;
+        let (store_cookie, store) = self.store.ok_or(STORE_DEAD)?;
+        send_store(self.rt, (store_cookie, store), payload, caps)?;
         loop {
-            let message = self.rt.receive().map_err(|_| -5)?;
-            if sender_cookie(&message) != store_cookie
-                || message.payload & 0xffff_0000_0000_0000 != SERVICE_SESSION_FORK_ACK_TAG
-            {
+            let message = receive_store(self.rt, store_cookie)?;
+            if message.payload & 0xffff_0000_0000_0000 != SERVICE_SESSION_FORK_ACK_TAG {
                 drop_caps(self.rt, &message);
                 continue;
             }
@@ -909,15 +1305,11 @@ impl<'a, T: SyscallTransport> Remote<'a, T> {
     /// unregistered slots must be rejected by the store, not by the client.
     pub fn probe(&mut self, owner: u8, payload: u64) -> Result<u64, i64> {
         self.entry(owner)?;
-        let (store_cookie, store) = self.store.ok_or(-13)?;
-        self.rt
-            .send(TaskId::from_raw(store_cookie as u32), store, payload, &[])
-            .map_err(|_| -13)?;
+        let (store_cookie, store) = self.store.ok_or(STORE_DEAD)?;
+        send_store(self.rt, (store_cookie, store), payload, &[])?;
         loop {
-            let message = self.rt.receive().map_err(|_| -5)?;
-            if sender_cookie(&message) != store_cookie
-                || message.payload & 0xffff_0000_0000_0000 != bulk::COMPLETE
-            {
+            let message = receive_store(self.rt, store_cookie)?;
+            if message.payload & 0xffff_0000_0000_0000 != bulk::COMPLETE {
                 drop_caps(self.rt, &message);
                 continue;
             }
@@ -930,140 +1322,247 @@ impl<'a, T: SyscallTransport> Remote<'a, T> {
     /// Register a forked child against its published owner. The reservation was
     /// published on the parent's entry, so the store reuses the inherited OFDs.
     pub fn register_owner(&mut self, owner: u8, task: Capability) -> Result<(), i64> {
-        let index = self.register_proxy(task)?;
-        if let Err(error) = self.open_slot(index) {
-            let (store_cookie, store) = self.store.ok_or(-13)?;
-            let _ = self.rt.send(
-                TaskId::from_raw(store_cookie as u32),
-                store,
-                SERVICE_SESSION_PROXY_CLOSE_TAG | u64::from(index),
-                &[],
-            );
-            return Err(error);
-        }
-        let slot = self
+        let index = match self.register_proxy(task) {
+            Ok(index) => index,
+            Err(STORE_DEAD) => {
+                self.recover_store()?;
+                self.register_proxy(task)?
+            }
+            Err(error) => return Err(error),
+        };
+        let target = self
             .entries
             .iter_mut()
             .find(|entry| entry.is_none())
             .ok_or(-11)?;
-        *slot = Some(RemoteEntry { owner, slot: index });
-        Ok(())
+        *target = Some(RemoteEntry {
+            owner,
+            slot: index,
+            app: task,
+            next_seq: 1,
+            ack_floor: 0,
+        });
+        self.completed[index as usize] = 0;
+        self.watermarks[index as usize] = 0;
+        match self.open_slot(index) {
+            Ok(()) => Ok(()),
+            // Store died during registration: rebuild and lazily open later.
+            Err(STORE_DEAD) => {
+                self.recover_store()?;
+                Ok(())
+            }
+            Err(error) => {
+                if let Some((store_cookie, store)) = self.store {
+                    let _ = self.rt.send(
+                        TaskId::from_raw(store_cookie as u32),
+                        store,
+                        SERVICE_SESSION_PROXY_CLOSE_TAG | u64::from(index),
+                        &[],
+                    );
+                }
+                if let Some(entry) = self.entries.iter_mut().find(|entry| {
+                    entry.is_some_and(|entry| entry.owner == owner && entry.slot == index)
+                }) {
+                    *entry = None;
+                }
+                Err(error)
+            }
+        }
     }
 }
 
 impl<'a, T: SyscallTransport> Remote<'a, T> {
-    /// One v2 batch: publish the ordinal's data page, doorbell, wait for the
-    /// merged COMPLETE covering it, then read results back in place.
-    fn exchange_v2(&mut self, slot: u8, page: &mut [u8; PAGE_BYTES]) -> Result<(), i64> {
-        let index = slot as usize;
-        if index >= prima_runtime::protocol::MAX_PROXIES || self.async_pages[index].is_none() {
-            return Err(-9);
-        }
-        let ordinal = self.producers[index].try_publish().ok_or(-11)?;
-        let tail = ordinal.wrapping_add(1);
-        let generation = self.generations[index];
-        let base = Self::async_va(slot);
-        // The v2 data page header carries the absolute ordinal + 1, independent
-        // of the client's own v1 batch counter.
-        page[8..16].copy_from_slice(&tail.to_le_bytes());
-        let data = base + (1 + ordinal % (bulk::ASYNC_CREDITS as u64)) * PAGE_BYTES as u64;
-        if self.rt.write_user_bytes(data, page).is_err() {
-            return Err(-14);
-        }
-        if self
-            .rt
-            .write_user_bytes(base + bulk::ASYNC_TAIL_OFFSET as u64, &tail.to_le_bytes())
-            .is_err()
-        {
-            return Err(-14);
-        }
-        let (store_cookie, store) = self.store.ok_or(-13)?;
-        let payload = (bulk::ASYNC_DOORBELL + bulk::ASYNC_PROXY_OFFSET)
-            | ((generation & bulk::ASYNC_GENERATION_MASK) << bulk::ASYNC_GENERATION_SHIFT)
-            | (u64::from(slot) << bulk::PROXY_SLOT_SHIFT)
-            | u64::from(tail as u32);
-        if self
-            .rt
-            .send(TaskId::from_raw(store_cookie as u32), store, payload, &[])
-            .is_err()
-        {
-            return Err(-13);
-        }
+    /// One v2 batch: publish the next absolute sequence's data page, doorbell,
+    /// wait for the merged COMPLETE covering it, then read results back.
+    ///
+    /// The Store session is opened as a recovery session, so the sequence is a
+    /// stable `ClientRequestId` continuation from the watermark. On reply loss
+    /// or Store death the client re-registers with the manager and resolves the
+    /// same sequence by query; only a recorded result or a same-id retry counts,
+    /// and non-idempotent `Unknown` stays an explicit error.
+    fn exchange_v2(&mut self, owner: u8, page: &mut [u8; PAGE_BYTES]) -> Result<(), i64> {
+        let mut recovered = false;
         loop {
-            let message = self.rt.receive().map_err(|_| -5)?;
-            if sender_cookie(&message) != store_cookie {
-                drop_caps(self.rt, &message);
-                continue;
+            let entry_index = self.entry_index(owner)?;
+            let entry = self.entries[entry_index].unwrap();
+            let slot = entry.slot;
+            let index = slot as usize;
+            if index >= prima_runtime::protocol::MAX_PROXIES {
+                return Err(-9);
             }
-            match message.payload & 0xffff_0000_0000_0000 {
-                tag if tag == bulk::ASYNC_COMPLETE + bulk::ASYNC_PROXY_OFFSET => {
-                    let completed_slot =
-                        ((message.payload >> bulk::PROXY_SLOT_SHIFT) & bulk::PROXY_SLOT_MASK) as u8;
-                    let head = message.payload as u32 as u64;
-                    drop_caps(self.rt, &message);
-                    if completed_slot != slot {
+            if self.async_pages[index].is_none() {
+                match self.open_slot_v2(slot) {
+                    Ok(()) => {}
+                    Err(STORE_DEAD) if !recovered => {
+                        recovered = true;
+                        self.recover_store()?;
                         continue;
                     }
-                    // With one batch in flight the Store's head is our tail.
-                    if head != tail as u32 as u64 {
-                        return Err(-5);
+                    Err(error) => return Err(error),
+                }
+            }
+            let seq = {
+                let watermark = self.watermarks[index];
+                let next = prima_runtime::recovery::continue_sequence(entry.next_seq, watermark);
+                if next != entry.next_seq {
+                    self.entries[entry_index].as_mut().unwrap().next_seq = next;
+                }
+                next
+            };
+            let target = match prima_runtime::recovery::recovery_skip_target(seq) {
+                Some(target) => target,
+                None => return Err(-11),
+            };
+            if self.completed[index] < target {
+                match self.skip_to(slot, target) {
+                    Ok(()) => {}
+                    Err(STORE_DEAD) if !recovered => {
+                        recovered = true;
+                        self.recover_store()?;
+                        continue;
                     }
-                    self.producers[index].observe(tail).map_err(|_| -5)?;
-                    self.rt.read_user_bytes(data, page).map_err(|_| -14)?;
+                    Err(error) => return Err(error),
+                }
+            }
+            page[8..16].copy_from_slice(&seq.to_le_bytes());
+            let class = match prima_runtime::recovery::classify_request_page(page, seq) {
+                Ok(class) => class,
+                Err(_) => return Err(-22),
+            };
+            if self.producers[index].try_publish() != Some(seq - 1) {
+                return Err(-11);
+            }
+            let base = Self::async_va(slot);
+            let data = base + (1 + (seq - 1) % bulk::ASYNC_CREDITS as u64) * PAGE_BYTES as u64;
+            self.rt.write_user_bytes(data, page).map_err(|_| -14)?;
+            self.rt
+                .write_user_bytes(base + bulk::ASYNC_TAIL_OFFSET as u64, &seq.to_le_bytes())
+                .map_err(|_| -14)?;
+            let (store_cookie, store_cap) = match self.store {
+                Some(store) => store,
+                None => {
+                    if recovered {
+                        return Err(-13);
+                    }
+                    recovered = true;
+                    self.recover_store()?;
+                    continue;
+                }
+            };
+            let generation = self.generations[index];
+            let payload = (bulk::ASYNC_DOORBELL + bulk::ASYNC_PROXY_OFFSET)
+                | ((generation & bulk::ASYNC_GENERATION_MASK) << bulk::ASYNC_GENERATION_SHIFT)
+                | (u64::from(slot) << bulk::PROXY_SLOT_SHIFT)
+                | u64::from(seq as u32);
+            if let Err(error) = send_store(self.rt, (store_cookie, store_cap), payload, &[]) {
+                if error == STORE_DEAD && !recovered {
+                    self.recover_store()?;
+                    self.resolve_pending(owner, seq, class, page)
+                        .map_err(|error| if error == STORE_DEAD { -5 } else { error })?;
                     return Ok(());
                 }
-                tag if tag == bulk::ASYNC_ACK + bulk::ASYNC_PROXY_OFFSET => {
-                    let status = message.payload & 0xff;
-                    drop_caps(self.rt, &message);
-                    return Err(-(status as i64));
+                return Err(if error == STORE_DEAD { -5 } else { error });
+            }
+            let outcome = loop {
+                match receive_store(self.rt, store_cookie) {
+                    Ok(message) => match message.payload & 0xffff_0000_0000_0000 {
+                        tag if tag == bulk::ASYNC_COMPLETE + bulk::ASYNC_PROXY_OFFSET => {
+                            let completed_slot = ((message.payload >> bulk::PROXY_SLOT_SHIFT)
+                                & bulk::PROXY_SLOT_MASK)
+                                as u8;
+                            let head = message.payload as u32 as u64;
+                            drop_caps(self.rt, &message);
+                            if completed_slot == slot && head >= seq {
+                                break Ok(());
+                            }
+                        }
+                        tag if tag == bulk::ASYNC_ACK + bulk::ASYNC_PROXY_OFFSET => {
+                            let status = message.payload & 0xff;
+                            drop_caps(self.rt, &message);
+                            break Err(if status != 0 { -(status as i64) } else { -5 });
+                        }
+                        _ => drop_caps(self.rt, &message),
+                    },
+                    Err(error) => break Err(error),
                 }
-                _ => drop_caps(self.rt, &message),
+            };
+            match outcome {
+                Ok(()) => {
+                    self.producers[index].observe(seq).map_err(|_| -5)?;
+                    self.completed[index] = seq;
+                    self.rt.read_user_bytes(data, page).map_err(|_| -14)?;
+                    self.finish_success(owner, slot, seq)?;
+                    return Ok(());
+                }
+                Err(STORE_DEAD) if !recovered => {
+                    self.recover_store()?;
+                    self.resolve_pending(owner, seq, class, page)
+                        .map_err(|error| if error == STORE_DEAD { -5 } else { error })?;
+                    return Ok(());
+                }
+                Err(STORE_DEAD) => return Err(-5),
+                Err(error) => return Err(error),
             }
         }
     }
 
     /// Close the v2 session of one proxy slot; the mapping and capability are
-    /// released only after the Store accepts the close.
+    /// released only after the Store accepts the close (or died with it).
     fn close_slot_v2(&mut self, index: u8) -> Result<(), i64> {
         if self.async_pages[index as usize].is_none() {
             return Ok(());
         }
-        let (store_cookie, store) = self.store.ok_or(-13)?;
-        self.rt
-            .send(
-                TaskId::from_raw(store_cookie as u32),
-                store,
-                (bulk::ASYNC_CLOSE + bulk::ASYNC_PROXY_OFFSET)
-                    | (u64::from(index) << bulk::PROXY_SLOT_SHIFT),
-                &[],
-            )
-            .map_err(|_| -13)?;
-        loop {
-            let message = self.rt.receive().map_err(|_| -5)?;
-            if sender_cookie(&message) != store_cookie
-                || message.payload & 0xffff_0000_0000_0000
-                    != bulk::ASYNC_ACK + bulk::ASYNC_PROXY_OFFSET
-            {
-                drop_caps(self.rt, &message);
-                continue;
-            }
-            let status = message.payload & 0xff;
-            drop_caps(self.rt, &message);
-            if status != 0 {
-                return Err(-(status as i64));
-            }
-            if let Some(cap) = self.async_pages[index as usize].take() {
-                let _ = self.rt.memseg_unmap(
-                    self.self_cap,
-                    Self::async_va(index),
-                    bulk::ASYNC_PAGES as u64,
-                );
-                let _ = self.rt.cap_drop(cap);
-            }
-            self.producers[index as usize] = Producer::new(0);
-            self.generations[index as usize] = 0;
+        let Some((store_cookie, store)) = self.store else {
+            self.drop_slot_local(index);
             return Ok(());
+        };
+        let payload = (bulk::ASYNC_CLOSE + bulk::ASYNC_PROXY_OFFSET)
+            | (u64::from(index) << bulk::PROXY_SLOT_SHIFT);
+        match send_store(self.rt, (store_cookie, store), payload, &[]) {
+            Ok(()) => {
+                loop {
+                    match receive_store(self.rt, store_cookie) {
+                        Ok(message) => {
+                            if message.payload & 0xffff_0000_0000_0000
+                                != bulk::ASYNC_ACK + bulk::ASYNC_PROXY_OFFSET
+                            {
+                                drop_caps(self.rt, &message);
+                                continue;
+                            }
+                            let status = message.payload & 0xff;
+                            drop_caps(self.rt, &message);
+                            if status != 0 {
+                                return Err(-(status as i64));
+                            }
+                            break;
+                        }
+                        // The Store died: the session went with it.
+                        Err(STORE_DEAD) => break,
+                        Err(error) => return Err(error),
+                    }
+                }
+            }
+            Err(STORE_DEAD) => {}
+            Err(error) => return Err(error),
         }
+        self.drop_slot_local(index);
+        Ok(())
+    }
+
+    fn drop_slot_local(&mut self, index: u8) {
+        let slot = index as usize;
+        if let Some(cap) = self.async_pages[slot].take() {
+            let _ = self.rt.memseg_unmap(
+                self.self_cap,
+                Self::async_va(index),
+                bulk::ASYNC_PAGES as u64,
+            );
+            let _ = self.rt.cap_drop(cap);
+        }
+        self.producers[slot] = Producer::new(0);
+        self.generations[slot] = 0;
+        self.completed[slot] = 0;
+        self.watermarks[slot] = 0;
     }
 }
 
@@ -1076,7 +1575,7 @@ impl<T: SyscallTransport> Store for Remote<'_, T> {
     ) -> Result<(), i64> {
         let entry = self.entry(owner)?;
         if self.v2 {
-            return self.exchange_v2(entry.slot, page);
+            return self.exchange_v2(owner, page);
         }
         let va = Self::page_va(entry.slot);
         self.rt.write_user_bytes(va, page).map_err(|_| -14)?;
@@ -1203,7 +1702,16 @@ impl<T: SyscallTransport> Store for Remote<'_, T> {
         }
         let entry = self.entry(owner)?;
         self.close_slot_v2(entry.slot)?;
-        self.open_slot_v2(entry.slot)
+        match self.open_slot_v2(entry.slot) {
+            Ok(()) => Ok(()),
+            // Store died during the exec fence: rebuild and open lazily on the
+            // next batch, preserving the application's request sequence.
+            Err(STORE_DEAD) => {
+                self.recover_store()?;
+                Ok(())
+            }
+            Err(error) => Err(error),
+        }
     }
 
     fn register_child(&mut self, owner: u8, task: Capability) -> Result<(), i64> {

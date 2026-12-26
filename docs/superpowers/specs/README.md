@@ -69,6 +69,7 @@ updated: 2026-12-25
 
 | 日期 | 文档 |
 |---|---|
+| 2026-12-26 | [阶段 7 补充契约：默认客户端稳定请求身份、有界恢复与服务端独立授权](2026-12-26-stage7-client-identity-recovery.md) |
 | 2026-12-26 | [7-G / 7-F：驱动任务在途 I/O 死亡、安全停止与迟到完成拒绝契约](2026-12-26-driver-task-death-recovery.md) |
 | 2026-12-26 | [DG-5 / 7-G：监督者与管理器对驱动任务实例的独立监督、重绑与预算](2026-12-26-supervisor-driver-instance-supervision.md) |
 | 2026-12-20 | [Theseus OS 架构借鉴评估（提案）](2026-12-20-theseus-architecture-adoption.md) |

@@ -20,8 +20,11 @@ pub use batch::{
     execute_version_2_with_checkpoint,
 };
 pub use client::{
-    ClientAction, OPEN_WATERMARK_MASK, OPEN_WATERMARK_SHIFT, decide, decode_open_watermark,
-    encode_open_watermark,
+    ClientAction, EffectClass, MAX_QUERY_POLLS, MAX_RECOVERY_SKIP, MAX_SAME_ID_RETRIES,
+    OPEN_WATERMARK_MASK, OPEN_WATERMARK_SHIFT, QueryTracker, RecoveryStep, Resolution,
+    classify_request_page, continue_sequence, decide, decide_class, decode_open_watermark,
+    direct_identity, encode_open_watermark, proxy_identity, recovery_skip_target, request_identity,
+    resolve, same_incarnation, valid_client_cookie,
 };
 pub use reconcile::{Reconcile, reconcile_version_2};
 pub use requests::{

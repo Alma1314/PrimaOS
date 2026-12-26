@@ -230,6 +230,16 @@ pub fn authorize_exec(path: &[u8]) -> core::result::Result<(), i64> {
     }
 }
 
+/// 装载/镜像切换后 Store 请求恢复的有界重试次数。
+pub const MAX_LOAD_RECOVERY_RETRIES: u8 = 1;
+
+/// 仅服务死亡/请求恢复导致的显式错误（EIO=-5、EAGAIN=-11）允许有界重试；
+/// 白名单、ELF 格式与权限错误一律不重试，且总尝试次数不超过
+/// [`MAX_LOAD_RECOVERY_RETRIES`]。
+pub const fn should_retry_load(error: i64, attempts: u8) -> bool {
+    attempts < MAX_LOAD_RECOVERY_RETRIES && matches!(error, -5 | -11)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -291,6 +301,16 @@ mod tests {
 
     const INTERP: &[u8] = b"/lib/prima-ld.so";
     const DEPS: [&[u8]; 1] = [b"libdyn.so"];
+
+    #[test]
+    fn load_recovery_retry_is_bounded_and_never_retries_whitelist_errors() {
+        assert!(should_retry_load(-5, 0));
+        assert!(should_retry_load(-11, 0));
+        assert!(!should_retry_load(-5, MAX_LOAD_RECOVERY_RETRIES));
+        for error in [-2, -8, -13, -22, 0] {
+            assert!(!should_retry_load(error, 0), "error {error} must not retry");
+        }
+    }
 
     #[test]
     fn accepts_contract_matching_dynamic_elf_and_reports_header_fields() {

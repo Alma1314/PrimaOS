@@ -193,6 +193,44 @@ fn write_fixture<S: NodeBackend>(
     vfs::write(storage, opened.id, &mut node, 0, bytes).map(|_| ())
 }
 
+/// Manager-fixed session policy must be one of the explicit views. Unknown
+/// values are rejected by the Store itself, not trusted from a client payload.
+pub fn valid_session_policy(policy: u8) -> bool {
+    matches!(
+        policy,
+        SERVICE_ROOT_SERVICE | SERVICE_ROOT_SHARED | SERVICE_ROOT_LINUX | SERVICE_ROOT_NATIVE
+    )
+}
+
+/// Store-side independent authorization for `SERVICE_SESSION_PROXY_ADD_TAG`.
+///
+/// Even if a client bypasses the manager and crafts the Store message, the
+/// Store accepts a proxy registration only when the proxy Task has a live
+/// authenticated session, the policy equals the manager-fixed session policy,
+/// the policy is an explicit non-legacy view, and the named application Task
+/// matches the presented TaskSend capability target and its kernel cookie.
+/// A native direct application may be its own proxy (`proxy == app`); the
+/// stable request identity is still its Task cookie.
+pub fn authorize_proxy_add(
+    proxy_registered: bool,
+    proxy_policy: u8,
+    requested_policy: u8,
+    proxy_cookie: u64,
+    app_cookie: u64,
+    app_id: u32,
+    target_cookie: Option<u64>,
+) -> bool {
+    proxy_registered
+        && requested_policy != SERVICE_ROOT_SERVICE
+        && valid_session_policy(requested_policy)
+        && proxy_policy == requested_policy
+        && proxy_cookie != 0
+        && app_cookie != 0
+        && app_cookie >> 32 != 0
+        && app_id != 0
+        && target_cookie.is_some_and(|target| target == app_cookie && target as u32 == app_id)
+}
+
 /// Resolve the store-fixed root policy for a proxy entry. Unknown policies are
 /// rejected before any data request can select them.
 pub fn prepare_policy<S: NodeBackend>(storage: &mut S, policy: u8) -> Result<vfs::View, VfsError> {
@@ -297,6 +335,103 @@ mod tests {
         let extra = ((MAX_PROXIES as u64 + 5) << 32) | 9;
         assert_eq!(table.register(PROXY, extra, extra, 9, 1), None);
         assert_eq!(table.iter().count(), MAX_PROXIES);
+    }
+
+    #[test]
+    fn store_independently_rejects_wrong_policy_and_foreign_subjects() {
+        let proxy = (6u64 << 32) | 1;
+        let app = (7u64 << 32) | 2;
+        let id = app as u32;
+        // Valid: live proxy session, matching non-legacy policy, bound subject.
+        assert!(authorize_proxy_add(
+            true,
+            SERVICE_ROOT_LINUX,
+            SERVICE_ROOT_LINUX,
+            proxy,
+            app,
+            id,
+            Some(app)
+        ));
+        // Wrong authorization: native-policy proxy cannot request the Linux view.
+        assert!(!authorize_proxy_add(
+            true,
+            SERVICE_ROOT_NATIVE,
+            SERVICE_ROOT_LINUX,
+            proxy,
+            app,
+            id,
+            Some(app)
+        ));
+        // Legacy service root is never a proxy policy, and unknown values fail.
+        assert!(!authorize_proxy_add(
+            true,
+            SERVICE_ROOT_SERVICE,
+            SERVICE_ROOT_SERVICE,
+            proxy,
+            app,
+            id,
+            Some(app)
+        ));
+        assert!(!authorize_proxy_add(
+            true,
+            SERVICE_ROOT_SERVICE,
+            9,
+            proxy,
+            app,
+            9,
+            Some(app)
+        ));
+        // A forged TaskSend for another app, or a mangled app id, is rejected.
+        assert!(!authorize_proxy_add(
+            true,
+            SERVICE_ROOT_LINUX,
+            SERVICE_ROOT_LINUX,
+            proxy,
+            app,
+            id,
+            Some((8u64 << 32) | 2)
+        ));
+        assert!(!authorize_proxy_add(
+            true,
+            SERVICE_ROOT_LINUX,
+            SERVICE_ROOT_LINUX,
+            proxy,
+            app,
+            id + 1,
+            Some(app)
+        ));
+        // No authenticated proxy session (manager bypass) or generationless app.
+        assert!(!authorize_proxy_add(
+            false,
+            SERVICE_ROOT_LINUX,
+            SERVICE_ROOT_LINUX,
+            proxy,
+            app,
+            id,
+            Some(app)
+        ));
+        assert!(!authorize_proxy_add(
+            true,
+            SERVICE_ROOT_LINUX,
+            SERVICE_ROOT_LINUX,
+            proxy,
+            2,
+            id,
+            Some(2)
+        ));
+        // A native direct application may proxy itself; its own Task cookie is
+        // both proxy and application identity.
+        assert!(authorize_proxy_add(
+            true,
+            SERVICE_ROOT_LINUX,
+            SERVICE_ROOT_LINUX,
+            app,
+            app,
+            id,
+            Some(app)
+        ));
+        assert!(valid_session_policy(SERVICE_ROOT_SHARED));
+        assert!(!valid_session_policy(7));
     }
 }
 

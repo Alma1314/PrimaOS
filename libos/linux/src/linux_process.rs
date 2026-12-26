@@ -286,6 +286,53 @@ impl Family {
         )
         .map_err(native_error)?;
         self.sessions[owner].set_owner(process.owner);
+        let mut wires = [None; 16];
+        for fd in 3..16 {
+            if process.fd_flags[fd] != 0 {
+                wires[fd] = process.fds[fd];
+            }
+        }
+        // The whitelist/ELF checks above already chose the image. After the
+        // gate replaced it, the old image's fd closes may hit a Store restart:
+        // allow one bounded request-recovery retry (never a new path/image).
+        let attempts = 0u8;
+        let mut close_skipped = false;
+        loop {
+            let mut failed = None;
+            for fd in 3..16 {
+                if process.fd_flags[fd] == 0 {
+                    continue;
+                }
+                if let Some(wire) = wires[fd]
+                    && let Err(error) = self.sessions[owner].close(store, wire)
+                {
+                    failed = Some(error);
+                    break;
+                }
+            }
+            if let Some(error) = failed {
+                if crate::dynamic::should_retry_load(error, attempts) {
+                    // The Store may have been replaced; old-instance closes need
+                    // not be replayed against the new instance.
+                    close_skipped = true;
+                    break;
+                }
+                return Err(error);
+            }
+            // P3 exec fence: the old image closed every fd, so a v2 session is
+            // re-opened under a new generation; v1 keeps its single session.
+            match self.sessions[owner].reopen(store) {
+                Ok(()) => break,
+                Err(error) if crate::dynamic::should_retry_load(error, attempts) => {
+                    self.sessions[owner].reopen(store)?;
+                    break;
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        if close_skipped {
+            self.sessions[owner].reopen(store)?;
+        }
         for fd in 0..16 {
             if process.fd_flags[fd] == 0 {
                 continue;
@@ -293,17 +340,11 @@ impl Family {
             if fd < 3 {
                 process.standard_open[fd] = false;
             } else {
-                if let Some(wire) = process.fds[fd] {
-                    self.sessions[owner].close(store, wire)?;
-                }
                 process.fds[fd] = None;
                 process.dirs[fd] = false;
             }
             process.fd_flags[fd] = 0;
         }
-        // P3 exec fence: the old image closed every fd, so a v2 session is
-        // re-opened under a new generation; v1 keeps its single session.
-        self.sessions[owner].reopen(store)?;
         for allocation in &mut process.allocations {
             if let Some((cap, _, _)) = allocation.take() {
                 self.shared.release_segment(rt, cap, process.owner)?;
