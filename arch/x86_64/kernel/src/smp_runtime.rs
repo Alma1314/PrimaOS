@@ -82,26 +82,32 @@ pub struct RuntimeWitness {
     pub forks: u64,
     pub execs: u64,
     pub wakes: u64,
+    pub ownership_ok: bool,
 }
 
 impl RuntimeWitness {
     pub fn evidence_ok(&self) -> bool {
         let expected = (1u32 << self.cpus.min(MAX_CPUS as u32)) - 1;
-        let base = self.cpus >= 1
+        let base = self.ownership_ok
+            && self.cpus >= 1
             && self.cpus as usize <= MAX_CPUS
             && self.online == expected
-            && self.resumes[0] > 0
+            && self.resumes[self.cpus as usize..]
+                .iter()
+                .all(|count| *count == 0)
             && self.resumes[..self.cpus as usize]
                 .iter()
                 .all(|count| *count > 0);
         // 多核时运行期路径必须实际发出并确认过 TLB shootdown；单核无远端目标。
-        let tlb_ok =
-            self.cpus < 2 || (self.tlb[0] > 0 && self.tlb[1] > 0 && self.tlb[0] == self.tlb[2]);
+        let [batches, targets, confirmed, ..] = self.tlb;
+        let tlb_ok = batches == confirmed
+            && (self.cpus == 1 || batches > 0)
+            && targets >= batches
+            && targets <= batches.saturating_mul(u64::from(self.cpus.saturating_sub(1)));
         base && tlb_ok
     }
 
-    /// 压力镜像：4 个 worker、每 worker 4 轮 fork/exec，且跨核直投唤醒至少来自
-    /// 非 BSP 的 worker 汇报（多核要求）。具体串口文本由驱动另报 `SMPS|`。
+    /// 压力镜像：4 个 worker、每 worker 4 轮 fork/exec，且多核至少一次跨核直投唤醒（包括服务通信）。具体串口文本由驱动另报 `SMPS|`。
     pub fn stress_ok(&self) -> bool {
         let base = self.evidence_ok() && self.forks >= 16 && self.execs >= 16;
         base && (self.cpus < 2 || self.wakes > 0)
@@ -120,9 +126,11 @@ pub fn witness() -> RuntimeWitness {
     );
     #[cfg(not(feature = "smp-stress"))]
     let (forks, execs, wakes) = (0, 0, 0);
+    let online = crate::tlb::online_mask();
     RuntimeWitness {
         cpus,
-        online: crate::tlb::online_mask(),
+        online,
+        ownership_ok: crate::sched::ownership_ok(online),
         resumes,
         tlb: crate::tlb::runtime_stats(),
         forks,
@@ -141,12 +149,36 @@ mod tests {
             cpus: 2,
             online: 0b11,
             resumes: [4, 2, 0, 0],
-            tlb: [3, 2, 3, 0, 0],
+            tlb: [3, 3, 3, 0, 0],
             forks: 0,
             execs: 0,
+            ownership_ok: true,
             wakes: 0,
         };
         assert!(base.evidence_ok());
+        for targets in [2, 4] {
+            assert!(
+                !RuntimeWitness {
+                    tlb: [3, targets, 3, 0, 0],
+                    ..base
+                }
+                .evidence_ok()
+            );
+        }
+        assert!(
+            !RuntimeWitness {
+                resumes: [4, 2, 1, 0],
+                ..base
+            }
+            .evidence_ok()
+        );
+        assert!(
+            !RuntimeWitness {
+                ownership_ok: false,
+                ..base
+            }
+            .evidence_ok()
+        );
         assert!(
             !RuntimeWitness {
                 online: 0b01,
@@ -176,9 +208,10 @@ mod tests {
             cpus: 2,
             online: 0b11,
             resumes: [4, 2, 0, 0],
-            tlb: [3, 4, 3, 0, 0],
+            tlb: [3, 3, 3, 0, 0],
             forks: 16,
             execs: 16,
+            ownership_ok: true,
             wakes: 2,
         };
         assert!(base.stress_ok());
@@ -192,6 +225,7 @@ mod tests {
             tlb: [0, 0, 0, 0, 0],
             forks: 16,
             execs: 16,
+            ownership_ok: true,
             wakes: 0,
         };
         assert!(single.stress_ok());

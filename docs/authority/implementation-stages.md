@@ -47,7 +47,7 @@ updated: 2026-12-26
 | 问题 | 先读 | 需要保留的限制 |
 |---|---|---|
 | 双人格隔离与启动稳定性 | [7-A 隔离](../superpowers/reports/2026-12-19-7a-dual-personality-isolation-whitelist.md) · [路由诊断](../superpowers/reports/2026-12-20-fuchsia-routes-smp.md) | 耗尽镜像已改为两次共享读取，独立复核待做。E6 单项重跑不能解释整套超时。 |
-| 多核与映射 | [7-B 运行与压力测试](../superpowers/reports/2026-12-20-stage7-7b-smp-runtime.md) | 2/4 vCPU 结果限受测配置，不推出运行中迁移或性能门槛。 |
+| 多核与映射 | [7-B 运行与压力测试](../superpowers/reports/2026-12-20-stage7-7b-smp-runtime.md) | 运行期联合核对队列归属、跨核唤醒与 TLB 确认。限受测配置，不推出运行中迁移或性能门槛。 |
 | 配额与撤销 | [7-C 计量](../superpowers/reports/2026-12-20-7c-quota-completion.md) · [7-D 失效与回收](../superpowers/reports/2026-12-20-7d-revocation-completion.md) | 区分 host、来宾和模型覆盖，DMA 停止与域级 IOMMU 隔离分别验收。 |
 | 存储与恢复 | [块持久化](../superpowers/reports/2026-12-06-redoxfs-block-persistence.md) · [7-G 就绪评估](../superpowers/reports/2026-12-18-stage7-g-exit-readiness.md) | 服务重启、跨启动持久化与掉电恢复分别取证。 |
 | 动态链接 | [7-E 有界实现与正反例](../superpowers/reports/2026-12-22-7e-dynamic-linking-completion.md) | 自定义有界 ELF64 ABI/极小共享库；非上游 ld.so/glibc，文件映射/动态 TLS/懒绑定未做，组织级独立复核未做。 |
@@ -97,6 +97,12 @@ Linux 侧新增固定匿名映射/权限收缩与 `/dyn/dhello` 白名单 exec �
 linux-probe` 23 passed，契约/白名单/实现哈希落地。保留限制：自定义有界 ELF64 ABI
 与极小共享库，非上游 musl/glibc `ld.so`；无文件映射、懒绑定/IFUNC/符号版本/
 动态 TLS、原生通用 exec 或配额/撤销/恢复/SMP 组合；组织级独立复核未做，7-E 保持 `[ ]`。
+
+2026-12-26 [7-B 并发与资源归属复核](../superpowers/reports/2026-12-20-stage7-7b-smp-runtime.md)：
+队列锁外执行配额过滤，合并唤醒使旧丢弃请求失效，延迟页表帧队列按 CPU 分区。
+运行期要求队列归属检查，压力驱动逐项核对 worker 身份与共享回执。普通与压力构建分别验证，
+服务管理器启动握手在 IPC 排队耗尽时让出重试，单核回归与 2/4 核压力、TLB 正反例纳入 BIOS CI。
+保留单 owner 根和不迁移边界。阶段状态未变。
 
 2026-12-20 [7-B 多核运行与压测](../superpowers/reports/2026-12-20-stage7-7b-smp-runtime.md)：
 2/4 vCPU 启动、并行 fork/exec、跨核唤醒和 TLB 确认已有 QEMU 记录。

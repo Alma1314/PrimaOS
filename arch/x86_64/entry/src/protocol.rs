@@ -176,6 +176,8 @@ pub(crate) fn smp_runtime_ready(witness: &prima_x86_64_kernel::smp_runtime::Runt
     write_u64(witness.execs);
     serial::write_bytes(b";wakes=");
     write_u64(witness.wakes);
+    serial::write_bytes(b";owners=");
+    write_u32(u32::from(witness.ownership_ok));
     serial::write_bytes(b"\r\n");
 }
 

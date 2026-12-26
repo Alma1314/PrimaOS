@@ -381,12 +381,18 @@ pub mod local {
     ///
     /// 早期 boot（GS 区尚未安装、`IA32_GS_BASE` 为 0）必须能安全定位 #PF 现场；
     /// 此时返回 BSP。`%gs:0` 版本在这是不可读的（基址 0 可能未映射低页）。
-    #[cfg(feature = "percpu-gs")]
+    #[cfg(all(feature = "percpu-gs", not(test)))]
     pub fn index_from_gs_base() -> usize {
         let base = crate::msr::rdmsr(crate::msr::IA32_GS_BASE);
         (0..MAX_CPUS)
             .find(|&cpu| area_ptr(cpu) == base)
             .unwrap_or(BSP)
+    }
+
+    // Host tests have no kernel GS area and cannot execute RDMSR.
+    #[cfg(all(feature = "percpu-gs", test))]
+    pub fn index_from_gs_base() -> usize {
+        current_index()
     }
 
     /// 本 CPU 的当前 Task id。

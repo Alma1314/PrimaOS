@@ -18449,7 +18449,14 @@ mod tests {
             .unwrap();
         state.move_capability(cap, INIT_TASK_ID, 2).unwrap();
         assert_eq!(state.tasks.entries[0].unwrap().status, TaskStatus::Running);
-        state.schedule_task(2).unwrap_err();
+        #[cfg(not(feature = "percpu-sched"))]
+        assert_eq!(state.schedule_task(2), Err(TaskError::AlreadyRunning));
+        #[cfg(feature = "percpu-sched")]
+        {
+            state.schedule_task(2).unwrap();
+            assert_eq!(state.schedule_task(2), Err(TaskError::AlreadyRunning));
+            state.yield_task(2).unwrap();
+        }
         state.yield_task(INIT_TASK_ID).unwrap();
         state.schedule_task(2).unwrap();
         assert_eq!(state.tasks.entries[1].unwrap().status, TaskStatus::Running);
@@ -20770,9 +20777,23 @@ mod tests {
         }
         assert_eq!(table.next_free_id(), Some(17));
         table.create(17).unwrap();
+        #[cfg(feature = "smp-stress")]
+        for id in 18..=25 {
+            assert_eq!(table.next_free_id(), Some(id));
+            table.create(id).unwrap();
+        }
         assert_eq!(table.next_free_id(), None);
     }
 
+    // Only the stress fixture has 26 tasks and 256 capabilities. Pin its
+    // measured footprint separately, without changing the runtime stack.
+    #[cfg(feature = "smp-stress")]
+    #[test]
+    fn stress_bootstrap_state_does_not_grow() {
+        assert!(core::mem::size_of::<super::BootstrapState>() <= 17_080);
+    }
+
+    #[cfg(not(feature = "smp-stress"))]
     #[test]
     fn bootstrap_state_stays_within_the_stack_budget() {
         println!(

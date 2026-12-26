@@ -51,7 +51,7 @@ updated: 2026-12-26
 
 ## 2026-12-20 7-B
 
-- [7-B 非探针 SMP 运行镜像：2/4 vCPU 启动、并行 fork/exec、运行期 TLB 与扩展曲线](2026-12-20-stage7-7b-smp-runtime.md)
+- [7-B 非探针 SMP 运行镜像：2/4 vCPU、队列与帧归属、运行期 TLB 和扩展曲线](2026-12-20-stage7-7b-smp-runtime.md)
 
 ## 2026-12-20 7-D
 

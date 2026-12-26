@@ -326,6 +326,9 @@ fn run() -> Result<(), String> {
                 );
             }
             let images = build_and_report()?;
+            // With no AP draining IPC, the startup burst exercises sender
+            // backpressure. Reserve sample zero outside the five benchmark runs.
+            qemu::run_bios_smp_curve(&images.bios, 1, 0)?;
             for round in 1..=2 {
                 qemu::run_bios_smp_stress(&images.bios, 2, round)?;
                 qemu::run_bios_smp_stress(&images.bios, 4, round)?;

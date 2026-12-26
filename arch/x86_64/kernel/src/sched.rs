@@ -14,7 +14,7 @@ use prima_x86_64_ostd::sync::StaticCell;
 /// 调度器与 Task 表共用同一上限，避免新增 Task 只有模型槽、没有上下文槽。
 pub const MAX_TASKS: usize = bootstrap::MAX_TASKS;
 
-/// P5-3b-3：每 CPU 可运行队列、唯一所有者与单运行者守卫（仅 `sched-percpu-probe`）。
+/// P5-3b-3：每 CPU 可运行队列、唯一所有者与单运行者守卫（`percpu-sched`）。
 ///
 /// 状态全部在一个 IRQ-safe 自旋锁内维护；调用方**不得**在持有本锁时再取
 /// `BOOTSTRAP_STATE`（锁序固定为 bootstrap → 本队列），故这里的操作都不查任务状态，
@@ -33,6 +33,8 @@ mod queues {
         owner: [u8; MAX_TASKS],
         running: [bool; MAX_TASKS],
         queued: [bool; MAX_TASKS],
+        // Even a coalesced wake invalidates an earlier stale-candidate observation.
+        revision: [u64; MAX_TASKS],
         len: [u8; MAX_CPUS],
         items: [[u32; MAX_TASKS]; MAX_CPUS],
     }
@@ -43,6 +45,7 @@ mod queues {
                 owner: [NO_CPU; MAX_TASKS],
                 running: [false; MAX_TASKS],
                 queued: [false; MAX_TASKS],
+                revision: [0; MAX_TASKS],
                 len: [0; MAX_CPUS],
                 items: [[0; MAX_TASKS]; MAX_CPUS],
             }
@@ -78,6 +81,7 @@ mod queues {
             if will_enqueue && len >= MAX_TASKS {
                 return Err(());
             }
+            state.revision[slot] = state.revision[slot].wrapping_add(1);
             state.owner[slot] = cpu as u8;
             if will_enqueue {
                 state.items[cpu][len] = task;
@@ -94,58 +98,109 @@ mod queues {
         if crate::sched::is_terminating(task) {
             return false;
         }
-        STATE.with_mut(|state| {
-            let slot = task as usize;
-            if slot >= MAX_TASKS || state.owner[slot] == NO_CPU || state.queued[slot] {
-                return false;
+        STATE.with_mut(|state| wake_locked(state, task))
+    }
+
+    fn wake_locked(state: &mut State, task: u32) -> bool {
+        let slot = task as usize;
+        if slot >= MAX_TASKS || state.owner[slot] == NO_CPU || crate::sched::is_terminating(task) {
+            return false;
+        }
+        state.revision[slot] = state.revision[slot].wrapping_add(1);
+        if state.queued[slot] {
+            return false;
+        }
+        let cpu = state.owner[slot] as usize;
+        let len = state.len[cpu] as usize;
+        if len >= MAX_TASKS {
+            return false;
+        }
+        state.items[cpu][len] = task;
+        state.len[cpu] = (len + 1) as u8;
+        state.queued[slot] = true;
+        ENQ[cpu].fetch_add(1, Ordering::Relaxed);
+        true
+    }
+
+    #[derive(Clone, Copy, Default)]
+    pub struct Candidate {
+        pub task: u32,
+        revision: u64,
+    }
+
+    impl State {
+        fn candidate(&self, task: u32) -> Candidate {
+            Candidate {
+                task,
+                revision: self.revision[task as usize],
             }
-            let cpu = state.owner[slot] as usize;
-            let len = state.len[cpu] as usize;
-            if len >= MAX_TASKS {
-                return false;
+        }
+
+        fn matches(&self, cpu: usize, candidate: Candidate) -> bool {
+            let slot = candidate.task as usize;
+            self.queued[slot]
+                && self.owner[slot] as usize == cpu
+                && self.revision[slot] == candidate.revision
+        }
+    }
+
+    pub fn peek(cpu: usize) -> Option<Candidate> {
+        STATE.with(|state| {
+            if cpu >= MAX_CPUS || state.len[cpu] == 0 {
+                return None;
             }
-            state.items[cpu][len] = task;
-            state.len[cpu] = (len + 1) as u8;
-            state.queued[slot] = true;
-            ENQ[cpu].fetch_add(1, Ordering::Relaxed);
-            true
+            let items = &state.items[cpu][..state.len[cpu] as usize];
+            #[cfg(feature = "smp-runtime")]
+            let task = items[0];
+            #[cfg(not(feature = "smp-runtime"))]
+            let task = *items.iter().min()?;
+            Some(state.candidate(task))
         })
     }
 
-    /// 读取队首（不消费）。`skip` 用于排除正在运行的任务（通常不在队列里）。
-    pub fn peek(cpu: usize, skip: u32) -> Option<u32> {
-        peek_matching(cpu, skip, &mut |_| true)
-    }
-
-    /// 读取首个满足过滤条件的候选（不消费）。
+    // Quota filters can acquire BOOTSTRAP_STATE. Never call them under STATE.
     pub fn peek_matching(
         cpu: usize,
         skip: u32,
         allow: &mut impl FnMut(u32) -> bool,
-    ) -> Option<u32> {
-        STATE.with(|state| {
-            if cpu >= MAX_CPUS {
-                return None;
+    ) -> Option<Candidate> {
+        if cpu >= MAX_CPUS {
+            return None;
+        }
+        let mut entries = [Candidate::default(); MAX_TASKS];
+        let len = STATE.with(|state| {
+            let len = state.len[cpu] as usize;
+            for (entry, &task) in entries.iter_mut().zip(&state.items[cpu][..len]) {
+                *entry = state.candidate(task);
             }
-            state.items[cpu][..state.len[cpu] as usize]
-                .iter()
-                .copied()
-                .filter(|task| *task != skip && allow(*task))
-                .min()
-        })
+            len
+        });
+        #[cfg(not(feature = "smp-runtime"))]
+        entries[..len].sort_unstable_by_key(|entry| entry.task);
+        entries[..len]
+            .iter()
+            .copied()
+            .find(|entry| entry.task != skip && allow(entry.task))
     }
 
-    /// 丢弃一个候选（状态已不是 Ready）。
-    pub fn discard(task: u32) {
+    pub fn discard(cpu: usize, candidate: Candidate) {
         STATE.with_mut(|state| {
-            let slot = task as usize;
-            if slot >= MAX_TASKS || !state.queued[slot] {
-                return;
+            if state.matches(cpu, candidate) && remove_locked(state, cpu, candidate.task) {
+                STALE.fetch_add(1, Ordering::Relaxed);
             }
-            let cpu = state.owner[slot] as usize;
-            remove_locked(state, cpu, task);
-            STALE.fetch_add(1, Ordering::Relaxed);
         });
+    }
+
+    #[test]
+    fn coalesced_wake_invalidates_stale_discard() {
+        let mut state = State::new();
+        state.owner[1] = 0;
+        state.queued[1] = true;
+        let old = state.candidate(1);
+        assert!(state.matches(0, old));
+        assert!(!state.matches(1, old));
+        assert!(!wake_locked(&mut state, 1));
+        assert!(!state.matches(0, old));
     }
 
     fn remove_locked(state: &mut State, cpu: usize, task: u32) -> bool {
@@ -209,6 +264,7 @@ mod queues {
                     let old = state.owner[slot] as usize;
                     remove_locked(state, old, task);
                 }
+                state.revision[slot] = state.revision[slot].wrapping_add(1);
                 state.owner[slot] = cpu as u8;
                 state.queued[slot] = false;
                 state.running[slot] = false;
@@ -248,7 +304,7 @@ mod queues {
         #[cfg(feature = "sched-percpu-probe")]
         let online = online & crate::diagnostics::hooks().sched_placement_mask;
         let mut owned = *extra;
-        STATE.with(|state| {
+        let lengths = STATE.with(|state| {
             for slot in 0..MAX_TASKS {
                 let owner = state.owner[slot];
                 if owner != NO_CPU && (owner as usize) < MAX_CPUS {
@@ -258,6 +314,7 @@ mod queues {
             for (count, len) in owned.iter_mut().zip(state.len) {
                 *count += u32::from(len);
             }
+            state.len
         });
         let mut best = crate::cpu::local::BSP;
         let mut best_key = (u32::MAX, u8::MAX);
@@ -265,7 +322,7 @@ mod queues {
             if online & (1 << cpu) == 0 {
                 continue;
             }
-            let key = (count, STATE.with(|state| state.len[cpu]));
+            let key = (count, lengths[cpu]);
             if key < best_key {
                 best = cpu;
                 best_key = key;
@@ -280,6 +337,51 @@ mod queues {
         place(task, cpu, false).map(|()| {
             PLACED.fetch_add(1, Ordering::Relaxed);
         })
+    }
+
+    // The owner, FIFO and membership bitmap must describe the same set.
+    #[cfg(any(feature = "smp-runtime", test))]
+    fn consistent(state: &State, online: u32) -> bool {
+        let mut seen = [false; MAX_TASKS];
+        for (cpu, items) in state.items.iter().enumerate() {
+            for &task in &items[..state.len[cpu] as usize] {
+                let id = task as usize;
+                if !valid(task, cpu) || seen[id] || state.owner[id] as usize != cpu {
+                    return false;
+                }
+                seen[id] = true;
+            }
+        }
+        seen == state.queued
+            && state.owner.iter().enumerate().all(|(id, &cpu)| {
+                if cpu == NO_CPU {
+                    !state.running[id]
+                } else {
+                    (cpu as usize) < MAX_CPUS && online & (1 << cpu) != 0
+                }
+            })
+    }
+
+    #[cfg(feature = "smp-runtime")]
+    pub fn ownership_ok(online: u32) -> bool {
+        STATE.with(|state| consistent(state, online) && VIOLATIONS.load(Ordering::Relaxed) == 0)
+    }
+
+    #[test]
+    fn queue_audit_rejects_wrong_owner_duplicate_and_offline_cpu() {
+        let mut state = State::new();
+        state.owner[1] = 1;
+        state.queued[1] = true;
+        state.items[1][0] = 1;
+        state.len[1] = 1;
+        assert!(consistent(&state, 3));
+        assert!(!consistent(&state, 1));
+        state.owner[1] = 0;
+        assert!(!consistent(&state, 3));
+        state.owner[1] = 1;
+        state.items[1][1] = 1;
+        state.len[1] = 2;
+        assert!(!consistent(&state, 3));
     }
 
     pub fn stats() -> (u32, u32, u32, u32, u32) {
@@ -537,10 +639,47 @@ pub fn clear_kernel_resume_frame(task_id: u32) {
 /// 上界 = 根帧 1 + 用户映射拆除回收的空表帧（≤ `MAX_VSPACE_ENTRIES`）。
 const MAX_DEFERRED_FRAMES: usize = 1 + 3 * bootstrap::MAX_VSPACE_ENTRIES;
 
-/// 待归还的页表帧（自毁路径入队，[`flush_deferred_frames`] 清空）。
-static DEFERRED_FRAMES: StaticCell<[u64; MAX_DEFERRED_FRAMES]> =
-    StaticCell::new([0; MAX_DEFERRED_FRAMES]);
-static DEFERRED_COUNT: StaticCell<usize> = StaticCell::new(0);
+// A CR3 switch on a different CPU does not retire our intermediate tables.
+// Root frames themselves remain subject to tlb::retire_root.
+#[cfg(feature = "percpu-sched")]
+const RETIRE_QUEUES: usize = crate::cpu::local::MAX_CPUS;
+#[cfg(not(feature = "percpu-sched"))]
+const RETIRE_QUEUES: usize = 1;
+
+struct DeferredFrames {
+    frames: [u64; MAX_DEFERRED_FRAMES],
+    len: usize,
+}
+
+impl DeferredFrames {
+    fn push(&mut self, frame: u64) -> Result<(), DeferredQueueFull> {
+        *self.frames.get_mut(self.len).ok_or(DeferredQueueFull)? = frame;
+        self.len += 1;
+        Ok(())
+    }
+
+    fn drain(&mut self, mut release: impl FnMut(u64)) {
+        for &frame in &self.frames[..self.len] {
+            release(frame);
+        }
+        self.len = 0;
+    }
+}
+
+static DEFERRED: [StaticCell<DeferredFrames>; RETIRE_QUEUES] = [const {
+    StaticCell::new(DeferredFrames {
+        frames: [0; MAX_DEFERRED_FRAMES],
+        len: 0,
+    })
+}; RETIRE_QUEUES];
+
+fn local_deferred() -> &'static StaticCell<DeferredFrames> {
+    #[cfg(feature = "percpu-sched")]
+    let cpu = crate::cpu::local::current_index();
+    #[cfg(not(feature = "percpu-sched"))]
+    let cpu = 0;
+    &DEFERRED[cpu]
+}
 
 /// M17b：等待任务的 status 写回（在目标任务的地址空间里执行）。
 static PENDING_STATUS: StaticCell<[Option<(u64, bootstrap::ProcessExit)>; MAX_TASKS]> =
@@ -906,13 +1045,14 @@ pub fn pick_next_where(cur: u32, mut allow: impl FnMut(u32) -> bool) -> Option<u
     bootstrap::gate_audit::enforce_stop("pick-next");
     let cpu = crate::cpu::local::current_index();
     loop {
-        let task = queues::peek_matching(cpu, cur, &mut allow)?;
+        let candidate = queues::peek_matching(cpu, cur, &mut allow)?;
+        let task = candidate.task;
         if bootstrap::task_status(task) == Some(bootstrap::TaskStatus::Ready)
             && !is_terminating(task)
         {
             return Some(task);
         }
-        queues::discard(task);
+        queues::discard(cpu, candidate);
     }
 }
 
@@ -1001,6 +1141,11 @@ pub fn wake_enqueue(task: u32) {
 #[cfg(feature = "percpu-sched")]
 pub fn owner(task: u32) -> Option<usize> {
     queues::owner(task)
+}
+
+#[cfg(feature = "smp-runtime")]
+pub(crate) fn ownership_ok(online: u32) -> bool {
+    queues::ownership_ok(online)
 }
 
 /// P5-3b-3：队列/单运行者见证计数。
@@ -1185,6 +1330,8 @@ pub fn idle_for(cpu: usize) -> ! {
     crate::cpu::local::set_current_task(0);
     // 空闲 CPU 不再使用任何用户根：撤出 shootdown 目标集；仍服务已投递的请求。
     crate::tlb::record_current(cpu, 0, 0);
+    // This CPU may not receive another user task. Its old CR3 is already gone.
+    flush_deferred_frames();
     crate::tlb::drain_retired_roots();
     loop {
         crate::tlb::service_pending();
@@ -1194,7 +1341,8 @@ pub fn idle_for(cpu: usize) -> ! {
         }
         #[cfg(feature = "sched-percpu-probe")]
         (crate::diagnostics::hooks().sched_note_stage)(cpu, 20);
-        if let Some(next) = queues::peek(cpu, 0) {
+        if let Some(candidate) = queues::peek(cpu) {
+            let next = candidate.task;
             #[cfg(feature = "sched-percpu-probe")]
             {
                 (crate::diagnostics::hooks().sched_note_stage)(cpu, 21);
@@ -1244,7 +1392,7 @@ pub fn idle_for(cpu: usize) -> ! {
             } else {
                 #[cfg(feature = "sched-percpu-probe")]
                 (crate::diagnostics::hooks().sched_note_sched_err)(cpu, if ready { 2 } else { 3 });
-                queues::discard(next);
+                queues::discard(cpu, candidate);
             }
         }
         #[cfg(feature = "sched-percpu-probe")]
@@ -1334,36 +1482,23 @@ pub fn fault_idle() -> ! {
 pub struct DeferredQueueFull;
 
 pub fn can_defer_frames(needed: usize) -> bool {
-    DEFERRED_COUNT.with(|count| needed <= MAX_DEFERRED_FRAMES - *count)
+    needed <= MAX_DEFERRED_FRAMES - deferred_frame_count()
 }
 
-/// 切片 V：登记一个待归还页表帧（自毁路径）。队列满返回 `Err`，不静默丢弃。
 pub fn defer_table_frame(frame: u64) -> Result<(), DeferredQueueFull> {
-    DEFERRED_COUNT.with_mut(|count| {
-        if *count >= MAX_DEFERRED_FRAMES {
-            return Err(DeferredQueueFull);
-        }
-        DEFERRED_FRAMES.with_mut(|frames| frames[*count] = frame);
-        *count += 1;
-        Ok(())
-    })
+    local_deferred().with_mut(|queue| queue.push(frame))
 }
 
-/// 待归还帧数（供 host 单测断言「切换前不释放」）。
 pub fn deferred_frame_count() -> usize {
-    DEFERRED_COUNT.with(|count| *count)
+    local_deferred().with(|queue| queue.len)
 }
 
-/// 归还全部待释放页表帧。
-///
-/// **只允许在 `write_cr3` 已切到别的根之后调用**——见 [`resume`] 中的释放点。
+/// Only the CPU that switched away from the old root can drain this queue.
 pub fn flush_deferred_frames() {
-    DEFERRED_COUNT.with_mut(|count| {
-        for index in 0..*count {
-            let frame = DEFERRED_FRAMES.with(|frames| frames[index]);
+    local_deferred().with_mut(|queue| {
+        queue.drain(|frame| {
             let _ = crate::frames::release_table_frame(frame);
-        }
-        *count = 0;
+        })
     });
 }
 
@@ -1445,6 +1580,7 @@ pub fn resume(task_id: u32) -> ! {
     if let Some(root) = root(task_id) {
         prima_hal::activate::<LocalRoot>(root);
         crate::tlb::activate_current(cpu, task_id, root);
+        flush_deferred_frames();
         write_pending_status(task_id);
         crate::syscall::complete_pending_recv(task_id);
     }
@@ -1455,7 +1591,6 @@ pub fn resume(task_id: u32) -> ! {
         frame = handler;
         set_frame(task_id, frame);
     }
-    flush_deferred_frames();
     RESUMES[cpu].fetch_add(1, core::sync::atomic::Ordering::Relaxed);
     let user_gs = gs_base(task_id).unwrap_or(0);
     #[cfg(feature = "smp-diagnostics")]
@@ -1467,7 +1602,7 @@ pub fn resume(task_id: u32) -> ! {
 mod tests {
     use super::*;
 
-    // Both tests mutate the same global deferred-frame queue.
+    // Deferred-frame tests share the simulated BSP queue.
     static DEFERRED_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     /// STAB-1i：成员位图置位后拒绝调度/唤醒，清除后恢复正常。
@@ -1616,6 +1751,20 @@ mod tests {
         FPU_AREAS.with(|areas| assert_eq!(areas[4].0, default));
         // 越界 id 不 panic、不越界写。
         clear_task(MAX_TASKS as u32);
+    }
+
+    #[cfg(feature = "percpu-sched")]
+    #[test]
+    fn remote_switch_does_not_drain_local_frames() {
+        let _guard = DEFERRED_TEST_LOCK.lock().unwrap();
+        defer_table_frame(0x1000).unwrap();
+        DEFERRED[1].with_mut(|remote| {
+            remote.push(0x2000).unwrap();
+            remote.drain(|frame| assert_eq!(frame, 0x2000));
+        });
+        assert_eq!(deferred_frame_count(), 1);
+        local_deferred().with_mut(|queue| queue.drain(|frame| assert_eq!(frame, 0x1000)));
+        assert_eq!(deferred_frame_count(), 0);
     }
 
     /// 切片 V：页表帧的归还被推迟到 `flush_deferred_frames`——入队期间 `count > 0`

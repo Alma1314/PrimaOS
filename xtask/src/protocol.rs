@@ -7897,6 +7897,7 @@ fn runtime_witness(output: &str, smp: u8, stress: bool) -> Result<String, String
     let mut forks = None;
     let mut execs = None;
     let mut wakes = None;
+    let mut owners = None;
     let mut seen = std::collections::BTreeSet::new();
     for field in runtime.split(';') {
         let (key, value) = field.split_once('=').ok_or("malformed runtime field")?;
@@ -7918,12 +7919,19 @@ fn runtime_witness(output: &str, smp: u8, stress: bool) -> Result<String, String
             "forks" => forks = Some(parse_decimal(value, key)?),
             "execs" => execs = Some(parse_decimal(value, key)?),
             "wakes" => wakes = Some(parse_decimal(value, key)?),
+            "owners" => owners = Some(parse_decimal(value, key)?),
             _ => return Err(format!("unknown smp-runtime field: {key}")),
         }
     }
     let expected_online = (1u64 << smp) - 1;
     if runtime_cpus != Some(u64::from(smp)) || runtime_online != Some(expected_online) {
         return Err("smp-runtime must report every requested CPU online at exit".to_owned());
+    }
+    if resumes[smp as usize..]
+        .iter()
+        .any(|count| *count != Some(0))
+    {
+        return Err("offline CPUs must report zero resumes".into());
     }
     let mut counts = Vec::new();
     for (cpu, count) in resumes.iter().enumerate().take(smp as usize) {
@@ -7933,7 +7941,7 @@ fn runtime_witness(output: &str, smp: u8, stress: bool) -> Result<String, String
                 "CPU{cpu} never resumed a user task under -smp {smp}"
             ));
         }
-        counts.push(count as u32);
+        counts.push(count);
     }
     let shootdowns = shootdowns.ok_or("missing smp-runtime shootdowns count")?;
     let targets = targets.ok_or("missing smp-runtime targets count")?;
@@ -7943,12 +7951,20 @@ fn runtime_witness(output: &str, smp: u8, stress: bool) -> Result<String, String
     let forks = forks.ok_or("missing smp-runtime forks count")?;
     let execs = execs.ok_or("missing smp-runtime execs count")?;
     let wakes = wakes.ok_or("missing smp-runtime wakes count")?;
+    if owners != Some(1) {
+        return Err("missing or inconsistent SMP queue ownership".into());
+    }
     if stress && (forks < 16 || execs < 16 || (smp > 1 && wakes == 0)) {
         return Err(format!(
             "insufficient stress counters: forks={forks} execs={execs} wakes={wakes}"
         ));
     }
-    if confirmed != shootdowns || (smp >= 2 && (shootdowns == 0 || targets == 0)) {
+    // Each nonempty batch targets a subset of the other online CPUs.
+    if confirmed != shootdowns
+        || (smp >= 2 && shootdowns == 0)
+        || targets < shootdowns
+        || targets > shootdowns.saturating_mul(u64::from(smp - 1))
+    {
         return Err(format!(
             "smp-runtime must complete every non-empty TLB shootdown (batches={shootdowns}, targets={targets}, confirmed={confirmed})"
         ));
@@ -8031,13 +8047,13 @@ pub(crate) fn smp_curve_cycles(output: &str, smp: u8) -> Result<u64, String> {
 mod smp_runtime_tests {
     use super::*;
 
-    const VALID: &str = "SMP|begin\nSMP|rsdp=2;xsdt=1;cpus=2;bsp_apic=0;bsp_index=0;lapic=0xfee00000;lapic_id=0;x2apic=0;online=1\nSMP|aps=1;online=2;percpu=1;tss=distinct\nSMP|PASS\nSMP|runtime=cpus=2;online=3;r0=5;r1=2;r2=0;r3=0;shootdowns=3;targets=4;confirmed=3;activations=0;retired=1;forks=0;execs=0;wakes=0\n";
+    const VALID: &str = "SMP|begin\nSMP|rsdp=2;xsdt=1;cpus=2;bsp_apic=0;bsp_index=0;lapic=0xfee00000;lapic_id=0;x2apic=0;online=1\nSMP|aps=1;online=2;percpu=1;tss=distinct\nSMP|PASS\nSMP|runtime=cpus=2;online=3;r0=5;r1=2;r2=0;r3=0;shootdowns=3;targets=3;confirmed=3;activations=0;retired=1;forks=0;execs=0;wakes=0;owners=1\n";
 
     #[test]
     fn smp_runtime_accepts_full_boot_witness() {
         assert_eq!(
             smp_runtime_summary(VALID, 2),
-            Ok("online=3 resumes=[5, 2] shootdowns=3 targets=4 activations=0 retired=1 forks=0 execs=0 wakes=0".to_owned())
+            Ok("online=3 resumes=[5, 2] shootdowns=3 targets=3 activations=0 retired=1 forks=0 execs=0 wakes=0".to_owned())
         );
         assert!(validate_smp_runtime(VALID, 4).is_err());
         for bad in [
@@ -8047,7 +8063,7 @@ mod smp_runtime_tests {
             VALID.replace("SMP|PASS", "SMP|FAIL"),
             VALID.replace("r0=5", "r0=0"),
             VALID.replace(
-                "shootdowns=3;targets=4;confirmed=3",
+                "shootdowns=3;targets=3;confirmed=3",
                 "shootdowns=0;targets=0;confirmed=0",
             ),
             VALID.replace("confirmed=3", "confirmed=2"),
@@ -8059,7 +8075,7 @@ mod smp_runtime_tests {
 
     #[test]
     fn smp_stress_requires_witness_and_kernel_counters() {
-        let stress = "boot|event=boot_complete|status=ok\nSMP|begin\nSMP|rsdp=2;xsdt=1;cpus=2;bsp_apic=0;bsp_index=0;lapic=0xfee00000;lapic_id=0;x2apic=0;online=1\nSMP|aps=1;online=2;percpu=1;tss=distinct\nSMP|PASS\nSMP|runtime=cpus=2;online=3;r0=5;r1=2;r2=0;r3=0;shootdowns=3;targets=4;confirmed=3;activations=0;retired=1;forks=16;execs=16;wakes=2\nSMPS|workers=4;rounds=4;ok=1;cycles=12345\n".to_owned();
+        let stress = "boot|event=boot_complete|status=ok\nSMP|begin\nSMP|rsdp=2;xsdt=1;cpus=2;bsp_apic=0;bsp_index=0;lapic=0xfee00000;lapic_id=0;x2apic=0;online=1\nSMP|aps=1;online=2;percpu=1;tss=distinct\nSMP|PASS\nSMP|runtime=cpus=2;online=3;r0=5;r1=2;r2=0;r3=0;shootdowns=3;targets=3;confirmed=3;activations=0;retired=1;forks=16;execs=16;wakes=2;owners=1\nSMPS|workers=4;rounds=4;ok=1;cycles=12345\n".to_owned();
         assert!(validate_smp_stress(&stress, 2).is_ok());
         assert_eq!(smp_curve_cycles(&stress, 2), Ok(12345));
         let single = stress
@@ -8068,7 +8084,7 @@ mod smp_runtime_tests {
             .replace("online=3", "online=1")
             .replace("r1=2", "r1=0")
             .replace(
-                "shootdowns=3;targets=4;confirmed=3",
+                "shootdowns=3;targets=3;confirmed=3",
                 "shootdowns=0;targets=0;confirmed=0",
             )
             .replace("wakes=2", "wakes=0");
@@ -8078,6 +8094,12 @@ mod smp_runtime_tests {
         for bad in [
             stress.replace("SMPS|workers=4;rounds=4;ok=1;cycles=12345\n", ""),
             stress.replace("ok=1", "ok=0"),
+            stress.replace(";owners=1", ""),
+            stress.replace("owners=1", "owners=0"),
+            stress.replace("targets=3", "targets=2"),
+            stress.replace("targets=3", "targets=4"),
+            stress.replace("r2=0", "r2=1"),
+            stress.replace(";r3=0", ""),
             stress.replace("workers=4", "workers=40"),
             stress.replace("confirmed=3", "confirmed=2"),
             stress.replace("online=3", "online=31"),

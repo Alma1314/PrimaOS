@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-23
+updated: 2026-12-26
 ---
 
 # 启动、硬件与可信边界
@@ -124,6 +124,8 @@ get 无等待；set 争用返回原值；递归初始化仍禁止。self_root_re
 接入正常启动与调度，并配套专用 `smp-stress` 并行 fork/exec/TLB 压测及 1/2/4 vCPU
 曲线。契约见[7-B 非探针 SMP 运行契约](../../superpowers/specs/2026-12-20-stage7-7b-smp-runtime.md)，
 实现、命令与曲线见[7-B 报告](../../superpowers/reports/2026-12-20-stage7-7b-smp-runtime.md)。
+2026-12-26 起运行时要求队列归属检查 `owners=1`。压测驱动逐项验证 worker cookie 和邮箱。
+中间页表帧延迟回收队列按 CPU 分区，根帧仍走 TLB 退休协议。
 故障定位见[四核直投复现与 B2](../../superpowers/reports/2026-12-20-fuchsia-routes-smp.md)。
 `--features smp-diagnostics -- test-smp-diagnostics` 专门核对每核进度、缺失与故障注入。
 验收入口为 `cargo run -p xtask --features smp-runtime -- test-smp-runtime`、

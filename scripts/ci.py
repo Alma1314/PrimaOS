@@ -77,6 +77,9 @@ def commands(group, root=ROOT):
     if group == 'host':
         return [step(cargo('test', '--locked', '--workspace')),
                 step(cargo('test', '--locked', '--workspace', '--manifest-path', 'arch/x86_64/Cargo.toml')),
+                step(cargo('test', '--locked', '--manifest-path', 'arch/x86_64/Cargo.toml',
+                           '-p', 'prima-x86_64-kernel', '--features', 'smp-stress', '--lib',
+                           '--', '--test-threads=1')),
                 step(['python3', 'libos/linux/musl/test_port.py']),
                 step(['python3', 'scripts/test_posix_std.py']),
                 step(['python3', 'scripts/test_ci.py']),
@@ -91,7 +94,10 @@ def commands(group, root=ROOT):
             result += [step(['python3', 'scripts/docs.py', 'check', '--base', os.environ['PRIMA_CI_BASE']])]
         return result
     if group == 'bios':
-        return [step(xtask('test'))]
+        return [probe('smp-runtime', 'test-smp-runtime'),
+                probe('smp-stress', 'test-smp-stress'),
+                probe('shootdown-probe', 'test-shootdown'),
+                step(xtask('test'))]
     if group == 'smoke':
         return [step(xtask('test-process', 'W5')), step(xtask('compat'))]
     if group == 'linux':

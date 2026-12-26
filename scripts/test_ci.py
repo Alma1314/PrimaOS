@@ -167,6 +167,22 @@ class EvidenceTests(unittest.TestCase):
         commands = [' '.join(item['argv']) for item in ci.commands('host', self.root)]
         self.assertTrue(any(command.endswith('scripts/test_bench_stats.py') for command in commands))
 
+    def test_bios_runs_smp_witnesses_and_leaves_default_image_last(self):
+        commands = [item['argv'] for item in ci.commands('bios', self.root)]
+        self.assertEqual([argv[-4:] for argv in commands[:-1]], [
+            ['--features', 'smp-runtime', '--', 'test-smp-runtime'],
+            ['--features', 'smp-stress', '--', 'test-smp-stress'],
+            ['--features', 'shootdown-probe', '--', 'test-shootdown'],
+        ])
+        self.assertEqual(commands[-1][-3:], ['xtask', '--', 'test'])
+
+    def test_host_group_exercises_smp_queue_and_frame_ownership(self):
+        commands = [item['argv'] for item in ci.commands('host', self.root)]
+        smp = [argv for argv in commands if 'smp-stress' in argv]
+        self.assertEqual(len(smp), 1)
+        self.assertIn('prima-x86_64-kernel', smp[0])
+        self.assertIn('--test-threads=1', smp[0])
+
     def test_linux_group_runs_dual_personality_checks_with_pinned_elf(self):
         steps = ci.commands('linux', self.root)
         checks = [item for item in steps if 'linux-proxy-lean' in item['argv']]

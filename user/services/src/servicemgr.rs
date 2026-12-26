@@ -112,6 +112,27 @@ use prima_user::supervision::ManagerSupervisor;
 const USER_SEG_VA: u64 = 0x0000_0A00_0000_7000;
 const TRACE_BASE: u64 = USER_SEG_VA + prima_runtime::trace::SHARED_OFFSET;
 
+// The service and driver handshakes together exceed one sender's IPC quota.
+// EAGAIN leaves capabilities with us. Yield so local receivers can drain the
+// queue, then retry only the unaccepted message, preserving transfer order.
+fn send_startup(
+    runtime: &Runtime<impl SyscallTransport>,
+    task: TaskId,
+    authority: Capability,
+    payload: u64,
+    caps: &[Capability],
+) -> Result<(), Error> {
+    for _ in 0..32 {
+        match runtime.send(task, authority, payload, caps) {
+            Err(Error::Again) => {
+                let _ = runtime.yield_task();
+            }
+            result => return result,
+        }
+    }
+    runtime.send(task, authority, payload, caps)
+}
+
 fn trace_emit(
     runtime: &Runtime<impl SyscallTransport>,
     id: u64,
@@ -2430,8 +2451,8 @@ pub extern "C" fn _start(
                 && let Ok(copy) = runtime.cap_derive(ns_cap, NS_RESOLVE_RIGHTS)
             {
                 let task = TaskId::from_raw(ns_ep.id as u32);
-                let _ = runtime.send(task, ns_ep.authority, SERVICE_WAKE_TAG, &[]);
-                let _ = runtime.send(task, ns_ep.authority, SERVICE_NS_CAP_TAG, &[copy]);
+                let _ = send_startup(&runtime, task, ns_ep.authority, SERVICE_WAKE_TAG, &[]);
+                let _ = send_startup(&runtime, task, ns_ep.authority, SERVICE_NS_CAP_TAG, &[copy]);
             }
             // SPEC-112：为日志/存储服务各 `SYS_MEMSEG_CREATE` 一个持久化段并**运行期移交**——
             // 服务把它映射进自身根后据此落日志/落数据。句柄先写回共享段（内核侧核验），再以
@@ -2472,7 +2493,8 @@ pub extern "C" fn _start(
                             store_segment = Some(storage);
                         }
                         let task = TaskId::from_raw(endpoint.id as u32);
-                        let _ = runtime.send(task, endpoint.authority, SERVICE_WAKE_TAG, &[]);
+                        let _ =
+                            send_startup(&runtime, task, endpoint.authority, SERVICE_WAKE_TAG, &[]);
                         #[cfg(all(feature = "store-restart", not(feature = "service-supervisor")))]
                         if slot == STORE_SLOT {
                             for (index, slot_chunk) in store_volume.iter_mut().enumerate() {
@@ -2481,7 +2503,8 @@ pub extern "C" fn _start(
                                 {
                                     *slot_chunk = Some(chunk);
                                     if let Ok(copy) = runtime.cap_derive(chunk, RW_DERIVE) {
-                                        let _ = runtime.send(
+                                        let _ = send_startup(
+                                            &runtime,
                                             task,
                                             endpoint.authority,
                                             prima_runtime::protocol::SERVICE_STORE_VOLUME_TAG
@@ -2496,7 +2519,8 @@ pub extern "C" fn _start(
                         if slot == STORE_SLOT {
                             for (index, slot_chunk) in store_volume.iter_mut().enumerate() {
                                 if let Some(chunk) = slot_chunk.take() {
-                                    let _ = runtime.send(
+                                    let _ = send_startup(
+                                        &runtime,
                                         task,
                                         endpoint.authority,
                                         prima_runtime::protocol::SERVICE_STORE_VOLUME_TAG
@@ -2518,7 +2542,13 @@ pub extern "C" fn _start(
                         ))]
                         let forward = Some(storage);
                         if let Some(seg) = forward {
-                            let _ = runtime.send(task, endpoint.authority, SERVICE_SEG_TAG, &[seg]);
+                            let _ = send_startup(
+                                &runtime,
+                                task,
+                                endpoint.authority,
+                                SERVICE_SEG_TAG,
+                                &[seg],
+                            );
                         }
                     }
                 }
@@ -2528,19 +2558,22 @@ pub extern "C" fn _start(
             while slot < BASE_FIRST + BASE_COUNT {
                 if let Some(endpoint) = registry[slot] {
                     let task = TaskId::from_raw(endpoint.id as u32);
-                    let _ = runtime.send(
+                    let _ = send_startup(
+                        &runtime,
                         task,
                         endpoint.authority,
                         pack_service_request(SERVICE_SERVE_OP_ADVANCE, SERVICE_SERVE_ARG_A),
                         &[],
                     );
-                    let _ = runtime.send(
+                    let _ = send_startup(
+                        &runtime,
                         task,
                         endpoint.authority,
                         pack_service_request(SERVICE_SERVE_OP_ADVANCE, SERVICE_SERVE_ARG_B),
                         &[],
                     );
-                    let _ = runtime.send(
+                    let _ = send_startup(
+                        &runtime,
                         task,
                         endpoint.authority,
                         pack_service_request(SERVICE_SERVE_OP_QUERY, 0),
@@ -2549,7 +2582,8 @@ pub extern "C" fn _start(
                     // SPEC-111：Namespace 服务多一条**代理解析**请求——它持有内核给的 `NsResolve`
                     // 结构性根，据此调 `SYS_NS_RESOLVE` 返回内核命名空间树的句柄。
                     if slot == NS_SLOT {
-                        let _ = runtime.send(
+                        let _ = send_startup(
+                            &runtime,
                             task,
                             endpoint.authority,
                             pack_service_request(SERVICE_SERVE_OP_RESOLVE, 0),
@@ -2578,15 +2612,23 @@ pub extern "C" fn _start(
                 let _ = seg;
             }
             let task = TaskId::from_raw(driver.id as u32);
-            let _ = runtime.send(task, driver.authority, SERVICE_WAKE_TAG, &[]);
-            let _ = runtime.send(task, driver.authority, SERVICE_DEV_CAP_TAG, &[dev]);
-            let _ = runtime.send(
+            let _ = send_startup(&runtime, task, driver.authority, SERVICE_WAKE_TAG, &[]);
+            let _ = send_startup(
+                &runtime,
+                task,
+                driver.authority,
+                SERVICE_DEV_CAP_TAG,
+                &[dev],
+            );
+            let _ = send_startup(
+                &runtime,
                 task,
                 driver.authority,
                 pack_service_request(SERVICE_SERVE_OP_IOPORT_RW, 0),
                 &[],
             );
-            let _ = runtime.send(
+            let _ = send_startup(
+                &runtime,
                 task,
                 driver.authority,
                 pack_service_request(SERVICE_SERVE_OP_IOPORT_OOR, 0),

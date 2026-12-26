@@ -285,6 +285,7 @@ fn worker_code(slot: usize, exec_len: usize) -> ([u8; 2048], usize) {
     let mb = MAILBOX_VA + slot as u64 * MAILBOX_STRIDE;
     let mut c = Code::new();
     c.sub_rsp(96);
+    c.store_rsp(24, RDX); // mailbox mapping authority, retained across fork
     c.mov_rr(RBX, RDI);
     c.mov_rr(R13, RSI);
     c.mov_rr(RBP, R8);
@@ -384,6 +385,19 @@ fn worker_code(slot: usize, exec_len: usize) -> ([u8; 2048], usize) {
     let loop_back = c.jb();
     c.patch(loop_back, round_loop);
 
+    // Map only after the last fork. A writable mapping inherited across fork
+    // can become private on the first write and cannot serve as a receipt.
+    c.mov_ri(RAX, SYS_MEMSEG_MAP);
+    c.load_rsp(RDI, 24);
+    c.mov_rr(RSI, RBX);
+    c.xor_rr(RDX, RDX);
+    c.mov_ri(R10, MAILBOX_VA);
+    c.mov_ri(R8, 1);
+    c.mov_ri(R9, RW.bits());
+    c.int80();
+    c.test_rax();
+    c.js();
+
     // 成功：共享邮箱 done=1，向驱动发汇总消息，随后阻塞等待管理器回收。
     c.mov_ri(RDI, mb);
     c.mov_ri(RAX, 1);
@@ -405,16 +419,13 @@ fn worker_code(slot: usize, exec_len: usize) -> ([u8; 2048], usize) {
     c.zero_args(&[RDX, R10, R8, R9]);
     c.int80();
 
-    // 失败路径：共享邮箱 done=2，随后阻塞。
+    // 失败路径：邮箱可能尚未映射，发送独立失败载荷。
     let fail = c.at;
     for index in 0..c.fail_count {
         let site = c.failures[index];
         c.patch(site, fail);
     }
-    c.mov_ri(RDI, mb);
-    c.mov_ri(RAX, 2);
-    c.store_rdi(RAX);
-    c.mov_ri(RDX, SUMMARY_BASE + slot as u64);
+    c.mov_ri(RDX, SUMMARY_BASE + WORKERS as u64 + slot as u64);
     c.mov_ri(RAX, SYS_SEND);
     c.mov_rr(RDI, RBP);
     c.mov_rr(RSI, R13);
@@ -524,7 +535,7 @@ fn report_exit(
     // 避免管理器永久等待而掩盖失败（成功路径已写完整 SMPS 行）。
     if status != 0 {
         let _ = write_serial_byte(runtime, manager_id, send_cap, self_id, b'!');
-        let _ = write_serial_byte(runtime, manager_id, send_cap, self_id, b'!');
+        let _ = write_serial_byte(runtime, manager_id, send_cap, self_id, b'A' + status as u8);
     }
     let payload = STAGE5_C_PROBE_TAG | ((status & 0xff) << 16) | (self_id & 0xff);
     while runtime.send(manager_id, send_cap, payload, &[]).is_err() {
@@ -581,7 +592,8 @@ pub extern "C" fn _start(
         }
     }
 
-    for slot in 0..WORKERS {
+    let mut cookies = [0u64; WORKERS];
+    for (slot, cookie) in cookies.iter_mut().enumerate() {
         let Ok(code_seg) = runtime.memseg_create(1, RXW) else {
             report_exit(&runtime, manager_id, send_cap, self_id, 5);
         };
@@ -609,6 +621,9 @@ pub extern "C" fn _start(
         let Ok(initial_send) = runtime.cap_derive(self_cap, TASK_SEND_RIGHTS) else {
             report_exit(&runtime, manager_id, send_cap, self_id, 9);
         };
+        let Ok(receipt) = runtime.cap_derive(mailbox, Rights::from_bits(7)) else {
+            report_exit(&runtime, manager_id, send_cap, self_id, 16);
+        };
         let spec = TaskSpec {
             code_segment: code_seg,
             code_offset: 0,
@@ -618,18 +633,19 @@ pub extern "C" fn _start(
             stack_top: WORK_STACK_VA + FRAME - 8,
             parent_namespace: Some(namespace),
             root_rights: NS_RESOLVE_RIGHTS,
-            initial_capabilities: [Some(initial_send), None],
+            initial_capabilities: [Some(initial_send), Some(receipt)],
             name: 0,
         };
         let Ok(worker) = runtime.task_create_reclaim(&spec) else {
             report_exit(&runtime, manager_id, send_cap, self_id, 10);
         };
+        let Ok(identity) = runtime.send_target_cookie(worker) else {
+            report_exit(&runtime, manager_id, send_cap, self_id, 12);
+        };
+        *cookie = identity;
         if runtime
             .memseg_map(stack_seg, worker, 0, WORK_STACK_VA, 1, RW)
             .is_err()
-            || runtime
-                .memseg_map(mailbox, worker, 0, MAILBOX_VA, 1, RW)
-                .is_err()
         {
             report_exit(&runtime, manager_id, send_cap, self_id, 11);
         }
@@ -640,15 +656,20 @@ pub extern "C" fn _start(
     let mut summaries = 0usize;
     while summaries < WORKERS {
         let Ok(message) = runtime.receive() else {
-            continue;
+            report_exit(&runtime, manager_id, send_cap, self_id, 13);
         };
-        if message.payload >= SUMMARY_BASE && message.payload < SUMMARY_BASE + WORKERS as u64 {
-            let slot = (message.payload - SUMMARY_BASE) as usize;
-            if !seen[slot] {
-                seen[slot] = true;
-                summaries += 1;
-            }
+        let slot = message.payload.wrapping_sub(SUMMARY_BASE) as usize;
+        let sender = message
+            .sender
+            .map(|task| u64::from(task.as_raw()) | (u64::from(message.sender_generation) << 32));
+        if slot >= WORKERS || seen[slot] || sender != Some(cookies[slot]) {
+            report_exit(&runtime, manager_id, send_cap, self_id, 14);
         }
+        if runtime.read_user_u64(MAILBOX_VA + slot as u64 * MAILBOX_STRIDE) != Ok(1) {
+            report_exit(&runtime, manager_id, send_cap, self_id, 15);
+        }
+        seen[slot] = true;
+        summaries += 1;
     }
     let cycles = rdtsc().wrapping_sub(start);
 
