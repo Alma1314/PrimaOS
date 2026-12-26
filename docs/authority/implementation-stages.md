@@ -127,6 +127,11 @@ host 反例（workspace 1512 passed/0 failed/1 ignored），`cargo xtask lint` �
 （无 IOMMU/每域映射，依赖 7-F/DRV-1）、`ns_destroy` 活动 cap 不收槽偏差；**7-D 的
 组织级独立复核未完成，勾选保持 `[ ]`**。
 
+2026-12-26 [7-C 多核计费与设备配额复测](../superpowers/reports/2026-12-20-7c-quota-completion.md)：
+每核定时器与系统调用边界按同一墙钟周期合并 CPU 预算。启动和压力校验区分计量、超限、
+停放与恢复。存储矩阵新增真实文件扩展拒绝、块租约及内存 UDP 在途额度耗尽检查。
+未证明物理设备并行饱和下的公平性，保留独立复核。
+
 2026-12-20 [7-C 配额维度收口：CPU 时间、磁盘空间、块请求与网络带宽（QEMU/宿主/Lean）](../superpowers/reports/2026-12-20-7c-quota-completion.md)：
 新增内核 `quota.rs` 周期 CPU 时间账本（100 ms 周期/每域 50 ms，PIT TSC 计费、
 `pick_next_where` 局部节流、跨周期补给、内核域豁免）并接入 `preempt_tick`；
@@ -138,7 +143,7 @@ host 反例（workspace 1512 passed/0 failed/1 ignored），`cargo xtask lint` �
 129 条 PASS、仅 W7 因配额代码增大服务 ELF 使帧所有者元数据 2048 触顶而失败；将
 `MAX_FRAME_OWNERS` 扩到 2304（物理帧配额不变）后 W7 双轮通过。合并后整套复跑 W7/W7b 均通过，E1–E4、V3 超时，五组单独双轮通过；
 `Formal.CpuQuota` 17 定理通过 `Checks/CpuQuota.lean` 公理审计（整套 `lake build`
-曾受线程上限影响，合并后 LEAN_NUM_THREADS=2 构建通过）。CPU 仅单核 PIT 钩子、磁盘/块/网络
+曾受线程上限影响，合并后 LEAN_NUM_THREADS=2 构建通过）。当时 CPU 仅单核 PIT 钩子、磁盘/块/网络
 耗尽仅 host 反例、无生产额度转移与网络接收方向；**7-C 的组织级独立复核未完成，勾选
 保持 `[ ]`**。
 
@@ -1937,7 +1942,7 @@ D14 人格桩不等同于 7-A 退出。D15 状态分区要求见 [S7-B.1 设计]
 | 7-0 | 工程底座（CI、验收分组、基准、发布工件） | P0 | `test/lint/tcb/docs check` 在 CI 通过；5项基准及制品可复核；基线后冻结的性能门槛通过 | [ ] |
 | 7-A | Linux + Prima 原生/POSIX 并存 | P0 | 真实白名单、独立语义状态/根/能力视图、显式共享服务；未授权跨域拒绝；单侧故障和耗尽后另一域持续进展（[证据与边界](../superpowers/reports/2026-12-19-7a-dual-personality-isolation-whitelist.md)：隔离与双白名单 QEMU 通过，组织级独立复核未做） | [ ] |
 | 7-B | x86_64 SMP（先做状态按 CPU 分区） | P0 | 2/4 vCPU；并行 fork/exec 无丢唤醒；TLB shootdown 正确；[扩展性曲线与验证范围](../superpowers/reports/2026-12-20-stage7-7b-smp-runtime.md) | [ ] |
-| 7-C | 核心资源及I/O配额 | P1 | CPU/内存/Task/句柄/队列/审计及磁盘空间/I/O请求/网络带宽逐项计量；超限隔离与生命周期对账（[实现与范围](../superpowers/reports/2026-12-20-7c-quota-completion.md)：全部维度已有实现与范围化证据；首次完整套件仅 W7 帧所有者元数据触顶，扩至 2304 后 W7 双轮通过，合并后整套复跑五组超时、单独复验通过；CPU 仅单核 PIT、设备/网络耗尽为 host 反例；组织级独立复核未做） | [ ] |
+| 7-C | 核心资源及I/O配额 | P1 | CPU/内存/Task/句柄/队列/审计及磁盘空间/I/O请求/网络带宽逐项计量；超限隔离与生命周期对账（[实现与范围](../superpowers/reports/2026-12-20-7c-quota-completion.md)：全部维度已有实现与范围化证据；首次完整套件仅 W7 帧所有者元数据触顶，扩至 2304 后 W7 双轮通过，合并后整套复跑五组超时、单独复验通过；SMP 运行期按域计费与节流恢复，guest 覆盖磁盘空间、块账本和内存 UDP 耗尽；组织级独立复核未做） | [ ] |
 | 7-D | 完整选择性撤销 | P1 | 能力、会话、映射、DMA及未决请求分别定义完成点；旧授权不能再访问或因重启复活，无关域不受影响（[实现与范围](../superpowers/reports/2026-12-20-7d-revocation-completion.md)：死会话槽回收 QEMU 探针与敏感反例、重启旧句柄/会话失配、`Formal.Incarnation`；DMA 仅服务自持固定队列、owner 槽耗尽仅 host、无多 CPU 同时撤销压力；组织级独立复核未做） | [ ] |
 | 7-E | 双 personality 动态链接 | P2 | Linux未修改动态ELF与Prima原生/POSIX动态应用分别通过冻结程序/库白名单（[有界实现与证据](../superpowers/reports/2026-12-22-7e-dynamic-linking-completion.md)：两条路径双轮 QEMU 正反例、TLS/重定位与宿主差分通过；自定义有界 ELF64 ABI/极小共享库，非上游 musl/glibc `ld.so`；文件映射/懒绑定/动态 TLS/通用恢复未做；组织级独立复核未做） | [ ] |
 | 7-F | IOMMU、用户态驱动与持久化 | P2 | 块设备与网络驱动、DMA隔离、从盘启动、跨重启文件持久化分别验收（[7-F 证据](../superpowers/reports/2026-12-22-stage7-7f-devices-iommu-persistence.md)：四项各有 host/QEMU 范围证据；无 MSI-X/协议栈/从 RedoxFS 装载内核/物理断电；组织级独立复核未做） | [ ] |

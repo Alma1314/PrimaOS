@@ -176,6 +176,19 @@ pub(crate) fn smp_runtime_ready(witness: &prima_x86_64_kernel::smp_runtime::Runt
     write_u64(witness.execs);
     serial::write_bytes(b";wakes=");
     write_u64(witness.wakes);
+    let (metered, timers, parked, restored) = prima_x86_64_kernel::quota::smp::stats();
+    let (throttles, _, charged) = prima_x86_64_kernel::quota::live_stats();
+    for (label, value) in [
+        (b";metered=".as_slice(), u64::from(metered)),
+        (b";timers=", u64::from(timers)),
+        (b";parked=", parked),
+        (b";restored=", restored),
+        (b";throttles=", throttles),
+        (b";charged=", charged),
+    ] {
+        serial::write_bytes(label);
+        write_u64(value);
+    }
     serial::write_bytes(b";owners=");
     write_u32(u32::from(witness.ownership_ok));
     serial::write_bytes(b"\r\n");

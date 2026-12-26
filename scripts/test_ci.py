@@ -167,6 +167,11 @@ class EvidenceTests(unittest.TestCase):
         commands = [' '.join(item['argv']) for item in ci.commands('host', self.root)]
         self.assertTrue(any(command.endswith('scripts/test_bench_stats.py') for command in commands))
 
+    def test_domains_exercises_guest_quota_exhaustion(self):
+        steps = ci.commands('domains', self.root)
+        self.assertEqual(steps[-1]['argv'][-4:], ['--features', 'disk-test', '--', 'test-storage'])
+        self.assertEqual(steps[-1]['env'], {})
+
     def test_bios_runs_smp_witnesses_and_leaves_default_image_last(self):
         commands = [item['argv'] for item in ci.commands('bios', self.root)]
         self.assertEqual([argv[-4:] for argv in commands[:-1]], [

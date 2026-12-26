@@ -4430,6 +4430,8 @@ static COUNT: AtomicU64 = AtomicU64::new(0);
 /// `[1..7]=参数(rdi,rsi,rdx,r10,r8,r9)`、`[7]=进入时 CS`。解引用由框架的
 /// [`AbiFrame`] 访问器完成，本函数因此是 safe `extern "C" fn`（ABI 不变）。
 pub extern "C" fn handle(frame: AbiFrame) -> u64 {
+    #[cfg(feature = "smp-runtime")]
+    crate::quota::smp::end();
     bootstrap::gate_audit::enforce_stop("int80-entry");
     let num = frame.num();
     let mut args = [0u64; MAX_ARGS];
@@ -4464,6 +4466,12 @@ pub extern "C" fn handle(frame: AbiFrame) -> u64 {
     } else {
         mt_record(current, num, cs, ret);
     }
+    #[cfg(feature = "smp-runtime")]
+    crate::quota::smp::return_user(|| {
+        let mut frame = current_context();
+        frame.rax = ret;
+        frame
+    });
     ret
 }
 
@@ -5383,6 +5391,8 @@ static FAST: StaticCell<FastRecord> = StaticCell::new(FastRecord {
 /// `frame` 布局与 `int 0x80` 路径相同：`[0]=号`、`[1..7]=参数`、`[7]=CS`（快路径由入口
 /// 填 [`prima_x86_64_ostd::entry::set_fast_syscall_cs`] 设定的用户 `CS`，因为 `syscall` 不压栈 CS）。
 pub extern "C" fn handle_fast(frame: AbiFrame) -> u64 {
+    #[cfg(feature = "smp-runtime")]
+    crate::quota::smp::end();
     let num = frame.num();
     let mut args = [0u64; MAX_ARGS];
     let mut i = 0;
@@ -5407,6 +5417,12 @@ pub extern "C" fn handle_fast(frame: AbiFrame) -> u64 {
             }
         });
     }
+    #[cfg(feature = "smp-runtime")]
+    crate::quota::smp::return_user(|| {
+        let mut frame = current_context();
+        frame.rax = ret;
+        frame
+    });
     ret
 }
 

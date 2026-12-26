@@ -27,7 +27,7 @@ ARTIFACT_LOCK = 'target/prima-os-artifacts.lock'
 ARTIFACT_BUSY = 'workspace artifacts busy'
 IMAGE_GROUPS = {'bios', 'linux', 'gate', 'gate-audit', 'domains', 'smoke'}
 BUDGETS = dict(aarch64=900, host=900, lint=900, docs=300, bios=2400, linux=1800, gate=1200,
-               **{'gate-audit': 1200}, domains=600, formal=3600, smoke=600)
+               **{'gate-audit': 1200}, domains=1800, formal=3600, smoke=600)
 SELECTORS = ('PRIMA_GATE_CASE', 'PRIMA_GATE_AUDIT_SITE', 'PRIMA_STAGE6_DOMAINS',
              'PRIMA_LINUX_ELF', 'PRIMA_QEMU_DEBUG_LOG', 'RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS',
              'RUSTC', 'RUSTC_WRAPPER', 'RUSTC_WORKSPACE_WRAPPER', 'PRIMA_REAL_RUSTC', 'PRIMA_RUST_SYSROOT')
@@ -116,7 +116,8 @@ def commands(group, root=ROOT):
         return [probe('gate-audit-probe', 'test-gate-audit', {'PRIMA_GATE_AUDIT_SITE': site})
                 for site in ('int80-entry', 'dispatch', 'int80-return', 'fast-return', 'pick-next', 'resume', 'irq')]
     if group == 'domains':
-        return [step(xtask('test-domains'), {'PRIMA_STAGE6_DOMAINS': '1'})]
+        return [step(xtask('test-domains'), {'PRIMA_STAGE6_DOMAINS': '1'}),
+                probe('disk-test', 'test-storage')]
     if group == 'formal':
         lock = json.loads((root / 'lean/refinement/toolchain.lock.json').read_text())
         checks = ('Audit', 'AuditQuery', 'Container', 'Cow', 'Drop', 'KernelHandleTable',

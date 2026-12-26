@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-20
+updated: 2026-12-26
 ---
 
 # 资源生命周期、配额与撤销完成点
@@ -49,7 +49,7 @@ updated: 2026-12-20
 
 上表指向报告记录，不是本页重新执行的测试。按资源确认 owner、共享计费单位、拒绝时点与释放完成点；局部耗尽和真正全局 fail-stop 分别验收。数值上限只在具体契约中维护。
 
-CPU 时间、磁盘/I/O/网络计量及审计可信导出不能从已存在的内存/句柄配额推导完成；共享能力空间聚合须连读 DG-3 合并链。2026-12-20 补充契约与报告已接入 CPU 周期时间、RedoxFS 已分配空间、块请求与网络默认配额，并登记单核 PIT 钩子、网络接收方向、无生产转移及设备耗尽 host 覆盖等限制；组织级复核未做，仍不勾选 7-C。Lean 覆盖范围以 [Lean 映照](../../../lean/README.md)为准，host、guest 探针和定理不能互相替代；本页不签署 7-C/7-D。
+CPU 时间、磁盘/I/O/网络计量及审计可信导出不能从已存在的内存/句柄配额推导完成；共享能力空间聚合须连读 DG-3 合并链。2026-12-20 补充契约与报告已接入 CPU 周期时间、RedoxFS 已分配空间、块请求与网络默认配额，[后续验证](../../superpowers/reports/2026-12-20-7c-quota-completion.md)补充每核定时器计费和 guest 空间、块租约、内存 UDP 耗尽。网络接收方向、物理设备并行饱和与生产额度转移仍在范围外；组织级复核未做，仍不勾选 7-C。Lean 覆盖范围以 [Lean 映照](../../../lean/README.md)为准，host、guest 探针和定理不能互相替代；本页不签署 7-C/7-D。
 
 
 2026-12-20 [7-D 选择性撤销收口](../../superpowers/reports/2026-12-20-7d-revocation-completion.md)

@@ -14,7 +14,7 @@ pub fn diagnostic(code: u8) {
     line(&[b'0' + code / 10, b'0' + code % 10, b'\n']);
 }
 
-fn line(text: &[u8]) {
+pub(crate) fn line(text: &[u8]) {
     let rt = Runtime::x86_64();
     if let Ok(serial) = rt.dev_ioport_create(0x3f8, 8) {
         for &byte in text {
@@ -69,6 +69,9 @@ fn exercise(fs: &mut RedoxBackend<RemoteDisk>) -> Result<&'static [u8], VfsError
             }
             return Ok(b"FSR3|reopen=1;bytes=8193;rename=1;mode=1\n");
         }
+        space_check(fs)?;
+        network_check().ok_or(VfsError::Io)?;
+        line(b"Q7C|net=1\n");
         let file = fs.create_file(root, b"pending", 0o640)?;
         let file = fs.open(file.object)?;
         if fs.write(file, 0, &data)? != data.len() {
@@ -105,4 +108,124 @@ fn exercise(fs: &mut RedoxBackend<RemoteDisk>) -> Result<&'static [u8], VfsError
     } else {
         Err(VfsError::Invalid)
     }
+}
+
+#[inline(never)]
+fn space_check(fs: &mut RedoxBackend<RemoteDisk>) -> Result<(), VfsError> {
+    let root = fs.root();
+    fs.set_charge_domain(1);
+    let a = fs.create_file(root, b"quota-a", 0o600)?;
+    let before = fs.space_quota().global_usage();
+    if fs.write(
+        a,
+        prima_runtime::protocol::SERVICE_DISK_SPACE_PER_DOMAIN,
+        b"x",
+    ) != Err(VfsError::NoSpace)
+        || fs.size(a)? != 0
+        || fs.space_quota().global_usage() != before
+        || fs.space_quota().active_reservations() != 0
+    {
+        return Err(VfsError::Io);
+    }
+    fs.set_charge_domain(2);
+    let b = fs.create_file(root, b"quota-b", 0o600)?;
+    if fs.write(b, 0, b"b")? != 1 {
+        return Err(VfsError::Io);
+    }
+    fs.unlink_file(root, b"quota-a")?;
+    if fs
+        .space_quota()
+        .usage(1)
+        .is_some_and(|u| u.committed != 0 || u.reserved != 0)
+    {
+        return Err(VfsError::Io);
+    }
+    fs.set_charge_domain(1);
+    let retry = fs.create_file(root, b"quota-a", 0o600)?;
+    if fs.write(retry, 0, b"a")? != 1 {
+        return Err(VfsError::Io);
+    }
+    fs.unlink_file(root, b"quota-a")?;
+    fs.unlink_file(root, b"quota-b")?;
+    fs.set_charge_domain(0);
+    if fs.space_quota().active_reservations() != 0
+        || [1, 2].iter().any(|&d| {
+            fs.space_quota()
+                .usage(d)
+                .is_some_and(|u| u.committed != 0 || u.reserved != 0)
+        })
+    {
+        return Err(VfsError::Io);
+    }
+    line(b"Q7C|space=1\n");
+    Ok(())
+}
+
+#[inline(never)]
+pub fn network_check() -> Option<()> {
+    use prima_runtime::{Capability, device::IoQuotaLimits, protocol::*};
+    let mut net =
+        crate::network::Network::with_network_quota(IoQuotaLimits::new([0, 0, 3, 1], [0, 0, 9, 3]));
+    let cap = Capability::from_raw((1 << 32) | 1).ok()?;
+    let request =
+        |net: &mut crate::network::Network, client, process, op, handle: u64, arg: u64| {
+            net.request(
+                client,
+                process,
+                cap,
+                SERVICE_NET_REQUEST_TAG
+                    | (op << SERVICE_NET_OP_SHIFT)
+                    | (handle << SERVICE_NET_HANDLE_SHIFT)
+                    | (1 << SERVICE_NET_SEQUENCE_SHIFT)
+                    | arg,
+            );
+            let reply = net.next_delivery()?;
+            let payload = reply.payload;
+            net.delivered(reply);
+            Some(payload)
+        };
+    let status = |value: u64| (value >> SERVICE_NET_STATUS_SHIFT) & 255;
+    let a = (10u64 << 32) | 1;
+    let b = (11u64 << 32) | 4;
+    let mut handles = [0; 3];
+    let clients = [
+        ((4u64 << 32) | 2, a),
+        ((5u64 << 32) | 3, a),
+        ((6u64 << 32) | 5, b),
+    ];
+    for (i, (client, process)) in clients.iter().copied().enumerate() {
+        let reply = request(&mut net, client, process, SERVICE_NET_OP_OPEN, 0, 0)?;
+        if status(reply) != 0 {
+            return None;
+        }
+        handles[i] = (reply >> SERVICE_NET_HANDLE_SHIFT) & 3;
+    }
+    let begin = |net: &mut crate::network::Network, i: usize| {
+        request(
+            net,
+            clients[i].0,
+            clients[i].1,
+            SERVICE_NET_OP_SENDTO_BEGIN,
+            handles[i],
+            1234 | (3 << SERVICE_NET_LEN_SHIFT),
+        )
+        .map(status)
+    };
+    if begin(&mut net, 0)? != 0
+        || begin(&mut net, 1)? != SERVICE_FILE_ENOSPC
+        || begin(&mut net, 2)? != 0
+        || net.network_quota_global_in_flight() != (6, 2)
+    {
+        return None;
+    }
+    net.drop_client(clients[0].0);
+    if begin(&mut net, 1)? != 0 {
+        return None;
+    }
+    net.release_owner(a);
+    net.release_owner(b);
+    if net.network_quota_global_in_flight() != (0, 0) {
+        return None;
+    }
+    Some(())
 }

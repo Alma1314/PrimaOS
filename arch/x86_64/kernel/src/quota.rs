@@ -10,11 +10,11 @@
 //! - **超限隔离**：域耗尽只把该域的 Task 从可运行选择中过滤（`throttled`），其它域
 //!   继续进展；到达下一周期自动恢复。不是全局 fail-stop。
 //! - **生命周期**：Task 销毁/迁移不另设计数器；用量按域累计，周期滚动清退。查询由
-//!   账本现算，重复计费只发生在真实计时点（`preempt::preempt_tick`）。
+//!   账本现算，重复计费由用户态区间边界决定。
 //!
 //! 纯账本 `CpuQuota` 可在 host 单测直接构造；静态实例只由计时钩子/探针访问，避免在
-//! 调度器热路径引入独立锁以外的分配。当前接入点是单核 PIT 抢占（`preempt.rs`）；
-//! APIC 定时器/AP 抢占由 7-B 的每 CPU 调度接入同一账本接口。
+//! 调度器热路径引入独立锁以外的分配。默认路径沿用 PIT（`preempt.rs`），
+//! SMP 路径使用每核定时器及系统调用边界，共享同一墙钟与域预算。
 
 use core::sync::atomic::{AtomicU64, Ordering};
 use prima_x86_64_ostd::sync::StaticCell;
@@ -186,5 +186,161 @@ mod tests {
         assert_eq!(probe_cpu_quota(1, 2), Ok(1));
         assert_eq!(probe_cpu_quota(0, 2), Err("cpu-quota-domains"));
         assert_eq!(probe_cpu_quota(1, 1), Err("cpu-quota-domains"));
+    }
+}
+
+#[cfg(feature = "smp-runtime")]
+pub mod smp {
+    use super::*;
+    use crate::cpu::local::{MAX_CPUS, current_index};
+    use core::sync::atomic::AtomicU32;
+    use prima_x86_64_ostd::arch::timestamp_counter;
+
+    static BASE: AtomicU64 = AtomicU64::new(0);
+    static HZ: AtomicU64 = AtomicU64::new(0);
+    static START: [AtomicU64; MAX_CPUS] = [const { AtomicU64::new(0) }; MAX_CPUS];
+    static METERED: AtomicU32 = AtomicU32::new(0);
+    static TIMERS: AtomicU32 = AtomicU32::new(0);
+    static WAITING: AtomicU32 = AtomicU32::new(0);
+    static RESTORED: AtomicU64 = AtomicU64::new(0);
+    static PARKED: AtomicU64 = AtomicU64::new(0);
+
+    pub fn init() {
+        BASE.store(timestamp_counter(), Ordering::Relaxed);
+        HZ.store(
+            crate::preempt::timestamp_hz().expect("SMP timebase"),
+            Ordering::Release,
+        );
+        // One CPU uses the existing PIT. Otherwise IRQ0 stays masked and
+        // each local APIC delivers the same gate on its own CPU.
+        if crate::smp::lapic_base() != 0 {
+            crate::irq::set_mask(0, true);
+        }
+        prima_x86_64_ostd::entry::set_timer_handler(timer);
+        arm();
+    }
+
+    pub fn arm() {
+        let base = crate::smp::lapic_base();
+        if base == 0 {
+            return;
+        }
+        use prima_x86_64_ostd::mm::write_u32;
+        // xAPIC divide by 16, periodic. TSC deltas, not the assumed APIC
+        // frequency, determine elapsed time and replenishment.
+        write_u32(base + 0x3e0, 3);
+        write_u32(
+            base + 0x320,
+            (1 << 17) | u32::from(crate::preempt::TIMER_VECTOR),
+        );
+        write_u32(base + 0x380, 625_000);
+    }
+
+    fn elapsed(tsc: u64) -> u64 {
+        crate::time::ns_from_cycles(
+            BASE.load(Ordering::Relaxed),
+            tsc,
+            HZ.load(Ordering::Acquire),
+        )
+        .unwrap_or(0)
+    }
+
+    pub fn forget(task: u32) {
+        WAITING.fetch_and(!(1 << task), Ordering::Relaxed);
+    }
+
+    pub fn resume(task: u32) {
+        if WAITING.fetch_and(!(1 << task), Ordering::Relaxed) & (1 << task) != 0 {
+            RESTORED.fetch_add(1, Ordering::Relaxed);
+        }
+        begin();
+    }
+
+    fn begin() {
+        START[current_index()].store(timestamp_counter(), Ordering::Relaxed);
+    }
+
+    // Serialize the epoch with the charge. Parallel CPUs share elapsed
+    // wall time, while intervals consumed in one domain add together.
+    pub fn end() {
+        let cpu = current_index();
+        let stop = timestamp_counter();
+        let start = START[cpu].swap(0, Ordering::Relaxed);
+        if start == 0 || stop <= start {
+            return;
+        }
+        let domain = crate::bootstrap::task_domain(crate::sched::current());
+        let start = elapsed(start);
+        let stop = elapsed(stop);
+        if stop <= start {
+            return;
+        }
+        LIVE.with_mut(|ledger| {
+            let now = stop.max(NOW_NS.load(Ordering::Relaxed));
+            NOW_NS.store(now, Ordering::Relaxed);
+            ledger.charge_interval(domain, start, stop, now);
+        });
+        if domain != 0 {
+            METERED.fetch_or(1 << cpu, Ordering::Relaxed);
+        }
+    }
+
+    pub fn eligible(task: u32) -> bool {
+        if HZ.load(Ordering::Acquire) == 0 {
+            return true;
+        }
+        let domain = crate::bootstrap::task_domain(task);
+        LIVE.with(|ledger| {
+            !ledger.throttled(
+                domain,
+                elapsed(timestamp_counter()).max(NOW_NS.load(Ordering::Relaxed)),
+            )
+        })
+    }
+
+    pub fn stats() -> (u32, u32, u64, u64) {
+        (
+            METERED.load(Ordering::Relaxed),
+            TIMERS.load(Ordering::Relaxed),
+            PARKED.load(Ordering::Relaxed),
+            RESTORED.load(Ordering::Relaxed),
+        )
+    }
+
+    extern "C" fn timer(frame: prima_x86_64_ostd::entry::SaveBlock, _rsp: u64) {
+        let base = crate::smp::lapic_base();
+        if base == 0 {
+            prima_x86_64_ostd::arch::outb(0x20, 0x20);
+        } else {
+            prima_x86_64_ostd::mm::write_u32(base + 0xb0, 0);
+        }
+        let cpu = current_index();
+        TIMERS.fetch_or(1 << cpu, Ordering::Relaxed);
+        let user = frame.cs() & 3 == 3;
+        if user {
+            end();
+        }
+        if cpu == 0 {
+            crate::syscall::inject_wait_wakes(&crate::bootstrap::expire_physical_waits(
+                crate::preempt::time_ticks(),
+            ));
+        }
+        if !user {
+            return;
+        }
+        return_user(|| frame.to_sret_frame());
+    }
+
+    // A syscall-heavy task must also be stopped when all timer deliveries
+    // happen outside CPL3. Materialize its return frame only when parked.
+    pub fn return_user(frame: impl FnOnce() -> crate::exc::SretFrame) {
+        let task = crate::sched::current();
+        if !eligible(task) {
+            WAITING.fetch_or(1 << task, Ordering::Relaxed);
+            PARKED.fetch_add(1, Ordering::Relaxed);
+            crate::sched::set_frame(task, frame());
+            crate::sched::park_budget(current_index(), task);
+        }
+        begin();
     }
 }

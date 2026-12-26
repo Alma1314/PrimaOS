@@ -25,6 +25,7 @@ pub fn release_aps() {
     #[cfg(feature = "smp-diagnostics")]
     crate::progress::inject(1);
     prima_x86_64_ostd::entry::enable_gs_swap();
+    crate::quota::smp::init();
     GO.store(true, Ordering::SeqCst);
     #[cfg(feature = "smp-diagnostics")]
     crate::progress::mark(0, crate::progress::RELEASED);
@@ -44,6 +45,7 @@ pub fn ap_enter(cpu: usize) -> ! {
         }
     }
     crate::syscall::configure_fast_path();
+    crate::quota::smp::arm();
     crate::sched::idle_for(cpu)
 }
 

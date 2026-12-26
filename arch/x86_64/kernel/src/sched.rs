@@ -4,8 +4,7 @@
 //! [`crate::bootstrap`] 的 `TaskTable` 管理；切换时先完成 TaskTable 的 Running/Ready 迁移，
 //! 再更新 [`current`]，最后经 [`crate::exc::resume`] 直接 `iretq` 进下一任务的用户上下文。
 //!
-//! **范围边界：** 单核、非抢占、无时钟/中断；仅 `SYS_YIELD` 触发的协作切换；共享单一
-//! `TSS.rsp0` 内核栈（每次 CPL3→CPL0 硬件重置，无需 per-task 内核栈或 `swapgs`）。
+//! 默认协作切换。SMP 运行配置使用每核队列、用户帧和定时器，预算耗尽时保留就绪任务。
 
 use crate::bootstrap;
 use crate::exc::SretFrame;
@@ -305,8 +304,7 @@ mod queues {
         let online = online & crate::diagnostics::hooks().sched_placement_mask;
         let mut owned = *extra;
         let lengths = STATE.with(|state| {
-            for slot in 0..MAX_TASKS {
-                let owner = state.owner[slot];
+            for &owner in &state.owner {
                 if owner != NO_CPU && (owner as usize) < MAX_CPUS {
                     owned[owner as usize] += 1;
                 }
@@ -998,6 +996,8 @@ pub fn clear_task(task_id: u32) {
     #[cfg(feature = "smp-runtime")]
     deferred::cancel(task_id);
     if (task_id as usize) < MAX_TASKS {
+        #[cfg(feature = "smp-runtime")]
+        crate::quota::smp::forget(task_id);
         clear_terminating(1u32 << task_id);
     }
     crate::signal::clear_task(task_id);
@@ -1045,7 +1045,13 @@ pub fn pick_next_where(cur: u32, mut allow: impl FnMut(u32) -> bool) -> Option<u
     bootstrap::gate_audit::enforce_stop("pick-next");
     let cpu = crate::cpu::local::current_index();
     loop {
-        let candidate = queues::peek_matching(cpu, cur, &mut allow)?;
+        let candidate = queues::peek_matching(cpu, cur, &mut |id| {
+            #[cfg(feature = "smp-runtime")]
+            if !crate::quota::smp::eligible(id) {
+                return false;
+            }
+            allow(id)
+        })?;
         let task = candidate.task;
         if bootstrap::task_status(task) == Some(bootstrap::TaskStatus::Ready)
             && !is_terminating(task)
@@ -1164,6 +1170,16 @@ pub fn queue_lengths() -> [u8; crate::cpu::local::MAX_CPUS] {
 #[cfg(feature = "percpu-sched")]
 pub fn queue_cpu_stats(cpu: usize) -> (u32, u32) {
     queues::cpu_stats(cpu)
+}
+
+// A timer interrupt is not a publish point for partially initialized children.
+#[cfg(feature = "smp-runtime")]
+pub fn park_budget(cpu: usize, task: u32) -> ! {
+    bootstrap::yield_task_global(task).expect("budget expiry while running");
+    queues::wake(task);
+    queues::release(task);
+    save_fpu(task);
+    idle_for(cpu)
 }
 
 /// P5-3b-3：停放当前任务（调用方已把它置为阻塞态）并进入本 CPU 空闲循环。
@@ -1341,7 +1357,17 @@ pub fn idle_for(cpu: usize) -> ! {
         }
         #[cfg(feature = "sched-percpu-probe")]
         (crate::diagnostics::hooks().sched_note_stage)(cpu, 20);
-        if let Some(candidate) = queues::peek(cpu) {
+        #[cfg(feature = "smp-runtime")]
+        let candidate = queues::peek(cpu).and_then(|first| {
+            if crate::quota::smp::eligible(first.task) {
+                Some(first)
+            } else {
+                queues::peek_matching(cpu, first.task, &mut crate::quota::smp::eligible)
+            }
+        });
+        #[cfg(not(feature = "smp-runtime"))]
+        let candidate = queues::peek(cpu);
+        if let Some(candidate) = candidate {
             let next = candidate.task;
             #[cfg(feature = "sched-percpu-probe")]
             {
@@ -1595,6 +1621,8 @@ pub fn resume(task_id: u32) -> ! {
     let user_gs = gs_base(task_id).unwrap_or(0);
     #[cfg(feature = "smp-diagnostics")]
     crate::progress::mark(cpu, crate::progress::RESUMED);
+    #[cfg(feature = "smp-runtime")]
+    crate::quota::smp::resume(task_id);
     prima_x86_64_ostd::entry::resume_percpu_user(cpu, &frame, user_gs)
 }
 

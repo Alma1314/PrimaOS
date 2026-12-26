@@ -36,6 +36,14 @@ impl Server {
 
     /// DG-3-4：在块服务提交点启用域配额（默认构造不变）。
     pub fn with_io_quota(mut self, limits: IoQuotaLimits) -> Self {
+        // A synchronous disk-test server cannot otherwise exhaust 4096
+        // in-flight requests before its 64 lease slots run out.
+        #[cfg(feature = "disk-test")]
+        let limits = {
+            let mut fixture = limits;
+            fixture.per_domain[prima_runtime::device::IoDimension::DiskRequests.index()] = 1;
+            fixture
+        };
         *BLOCK_QUOTA.lock() = Some(IoQuotaLedger::new(limits));
         self.quota = true;
         self
@@ -80,7 +88,13 @@ impl Server {
                 self.reply = Some(reply);
                 self.mapped = true;
                 #[cfg(feature = "disk-test")]
-                crate::disk_witness::diagnostic(31);
+                {
+                    if !check_block(client, self.manager) {
+                        crate::disk_witness::finish(b"Q7C|block=0\n");
+                    }
+                    crate::disk_witness::line(b"Q7C|block=1\n");
+                    crate::disk_witness::diagnostic(31);
+                }
             }
             return true;
         }
@@ -100,19 +114,21 @@ impl Server {
         fence(Ordering::Acquire);
         let ctl = SERVER_VA + CONTROL;
         // DG-3-4：在读取设备/提交队列前按受理快照（客户端域）预留本次块请求。
-        let op_hint = rt.read_user_u32(ctl + 4).unwrap_or(0);
-        let request_bytes = match op_hint {
+        // The control page is shared: never re-read the opcode after admission.
+        let operation = rt.read_user_u32(ctl + 4);
+        let request_bytes = match operation.unwrap_or(0) {
             READ | WRITE => BLOCK_BYTES as u64 + 16,
             _ => 16,
         };
         let lease = if self.quota {
-            match BLOCK_QUOTA.lock().as_mut() {
-                Some(quota) => match quota.admit_block(self.client, request_bytes) {
-                    Ok(lease) => Some(lease),
-                    Err(_) => return self.quota_error_reply(rt, seq, ctl),
-                },
-                None => None,
+            let accepted = BLOCK_QUOTA
+                .lock()
+                .as_mut()
+                .and_then(|quota| quota.admit_block(self.client, request_bytes).ok());
+            if accepted.is_none() {
+                return self.quota_error_reply(rt, seq, ctl);
             }
+            accepted
         } else {
             None
         };
@@ -120,7 +136,7 @@ impl Server {
             if rt.read_user_u32(ctl)? != seq {
                 return Err(prima_runtime::Error::InvalidInput);
             }
-            let op = rt.read_user_u32(ctl + 4)?;
+            let op = operation?;
             let block = rt.read_user_u64(ctl + 8)?;
             if self.failed {
                 return Err(prima_runtime::Error::InvalidResponse);
@@ -160,7 +176,7 @@ impl Server {
         if let Some(lease) = lease
             && let Some(quota) = BLOCK_QUOTA.lock().as_mut()
         {
-            let actual = if matches!(op_hint, READ | WRITE) && result.is_ok() {
+            let actual = if matches!(operation, Ok(READ | WRITE)) && result.is_ok() {
                 BLOCK_BYTES as u64
             } else {
                 0
@@ -180,6 +196,49 @@ impl Server {
         }
         true
     }
+}
+
+// Exercise the connected client's real ledger before the first device request.
+// The reservations here never reach the virtqueue.
+#[cfg(feature = "disk-test")]
+fn check_block(client: u64, other: u64) -> bool {
+    use prima_runtime::device::{IoDimension, IoQuotaError};
+    let mut guard = BLOCK_QUOTA.lock();
+    let Some(q) = guard.as_mut() else {
+        return false;
+    };
+    if client == 0 || other == 0 || other == client || q.active_leases() != 0 {
+        return false;
+    }
+    let Ok(full) = q.admit_block(
+        client,
+        prima_runtime::protocol::SERVICE_BLOCK_QUOTA_PER_DOMAIN_BYTES,
+    ) else {
+        return false;
+    };
+    if !matches!(q.admit_block(client,16),Err(IoQuotaError::DomainExhausted{domain,dimension:IoDimension::DiskBytes}) if domain==client)
+    {
+        return false;
+    }
+    let Ok(b) = q.admit_block(other, 16) else {
+        return false;
+    };
+    if q.settle_block(b, BlockIoOutcome::Cancelled).is_err()
+        || q.settle_block(full, BlockIoOutcome::Failed).is_err()
+    {
+        return false;
+    }
+    let Ok(retry) = q.admit_block(client, 16) else {
+        return false;
+    };
+    if !matches!(q.admit_block(client,16),Err(IoQuotaError::DomainExhausted{domain,dimension:IoDimension::DiskRequests}) if domain==client)
+    {
+        return false;
+    }
+    q.settle_block(retry, BlockIoOutcome::Cancelled).is_ok()
+        && q.active_leases() == 0
+        && q.global_in_flight(IoDimension::DiskBytes) == 0
+        && q.global_in_flight(IoDimension::DiskRequests) == 0
 }
 
 #[cfg(test)]

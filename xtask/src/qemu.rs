@@ -1794,8 +1794,22 @@ fn with_output(error: String, output: &CapturedOutput) -> String {
     )
 }
 
-/// FS-R3: keep the same data file across independent QEMU processes.
+#[cfg(any(feature = "disk-test", test))]
+fn validate_storage_quota(output: &str, full: bool) -> Result<(), String> {
+    let quota: Vec<_> = output.lines().filter(|s| s.starts_with("Q7C|")).collect();
+    let required: &[&str] = if full {
+        &["Q7C|block=1", "Q7C|space=1", "Q7C|net=1"]
+    } else {
+        &["Q7C|block=1"]
+    };
+    if quota != required {
+        return Err(format!("quota={quota:?}, expected {required:?}"));
+    }
+    Ok(())
+}
+
 #[cfg(feature = "disk-test")]
+/// FS-R3: keep the same data file across independent QEMU processes.
 fn storage_boot(image: &Path, disk: &Path, read_only: bool) -> Result<String, String> {
     let args = storage_args(image, disk, read_only)?;
     let output = run_captured_with(args, TEST_TIMEOUT)?;
@@ -1838,6 +1852,8 @@ pub(crate) fn test_storage(image: &Path) -> Result<(), String> {
                         _ => "FSR3|recover=1;consistent=1".to_owned(),
                     };
                     let lines: Vec<_> = output.lines().filter(|s| s.starts_with("FSR3|")).collect();
+                    validate_storage_quota(&output, mode == 0 && boot == 1)
+                        .map_err(|why| format!("storage mode={mode} boot={boot}: {why}"))?;
                     if lines != [expected.as_str()] {
                         return Err(format!(
                             "storage round={round} mode={mode} boot={boot}: expected {expected}, got {lines:?}"
@@ -2226,6 +2242,21 @@ pub(crate) fn run_bios_storage(image: &Path, disk: &Path) -> Result<(), String> 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn storage_quota_rejects_missing_repeated_or_failed_checks() {
+        let ok = "Q7C|block=1\nQ7C|space=1\nQ7C|net=1\n";
+        assert!(super::validate_storage_quota(ok, true).is_ok());
+        assert!(super::validate_storage_quota(ok, false).is_err());
+        for bad in [
+            ok.repeat(2),
+            ok.replace("net=1", "net=0"),
+            ok.replace("Q7C|space=1", ""),
+            ok.replace("Q7C|block=1", ""),
+        ] {
+            assert!(super::validate_storage_quota(&bad, true).is_err());
+        }
+    }
+
     use super::{
         ChildControl, PANIC_EXIT_CODE, SUCCESS_EXIT_CODE, TEST_TIMEOUT, join_readers, qemu_args,
         start_readers_with, terminate_child_with, validate_exit_code,
