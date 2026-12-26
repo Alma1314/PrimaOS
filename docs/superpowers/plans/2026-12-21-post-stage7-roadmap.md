@@ -4,7 +4,7 @@ kind: plan
 authority: execution-plan
 status: proposal
 lifecycle: current
-updated: 2026-12-25
+updated: 2026-12-27
 ---
 
 # 阶段 7 之后的综合路线图
@@ -184,6 +184,7 @@ DEV-2、LIN-N3 在 PrimaOS 内运行固定编译器和链接器，构建并测�
 |[Genode](../specs/2026-12-25-genode-architecture-adoption.md)|组件架构、资源委托、配额管理|P0|7-C 与 [DG-0](../specs/2026-12-03-dg0-resource-lifecycle.md)交付组件委托图和共享服务资源账本|
 |EROS / KeyKOS|持久化对象、Capability 生命周期|P1|随 seL4 对照单机文件对象重开后的身份与旧授权失效情况|
 |[MINIX 3](../specs/2026-12-25-minix3-architecture-adoption.md)|用户态驱动恢复、服务监督|P1|7-F、7-G 与阶段 8 救援记录旧实例隔离、DMA 停止、请求去重和恢复失败处理|
+|[Haiku](../specs/2026-12-27-haiku-architecture-adoption.md)|服务监督、撤销与 IPC 性能反例、人格/装载器边界|P1|阶段 7.1 架构借鉴参考（R3/R4/R6/R7 与 A/D），不新增实验或退出门槛；只读包与启动回退留给 USABLE-3/4 与阶段 9|
 |Nemesis|资源计费、QoS、服务资源归属|P1|随 Genode 比较共享服务受压前后的客户端延迟、吞吐与资源归属|
 |Singularity|类型安全 IPC、通信协议契约|P1|随 MINIX 3 区分类型检查可排除的非法消息与运行时须拒绝的协议违规|
 

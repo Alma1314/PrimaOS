@@ -14,9 +14,9 @@
 | [参考资料](#参考资料) | 9 | 9 | 0 | 0 | — |
 | [架构与开发指南](#架构与开发指南) | 5 | 5 | 0 | 0 | — |
 | [子系统主题](#子系统主题) | 14 | 14 | 0 | 0 | — |
-| [规格与设计](#规格与设计) | 165 | 101 | 63 | 1 | [2026-12](#规格与设计-2026-12) · [2026-11](#规格与设计-2026-11) · [2026-10](#规格与设计-2026-10) · [2026-09](#规格与设计-2026-09) · [2026-08](#规格与设计-2026-08) |
+| [规格与设计](#规格与设计) | 166 | 102 | 63 | 1 | [2026-12](#规格与设计-2026-12) · [2026-11](#规格与设计-2026-11) · [2026-10](#规格与设计-2026-10) · [2026-09](#规格与设计-2026-09) · [2026-08](#规格与设计-2026-08) |
 | [执行计划](#执行计划) | 35 | 20 | 14 | 1 | [2026-12](#执行计划-2026-12) · [2026-11](#执行计划-2026-11) · [2026-10](#执行计划-2026-10) · [2026-09](#执行计划-2026-09) · [2026-08](#执行计划-2026-08) |
-| [证据与复核](#证据与复核) | 181 | 160 | 21 | 0 | [2026-12](#证据与复核-2026-12) |
+| [证据与复核](#证据与复核) | 184 | 160 | 24 | 0 | [2026-12](#证据与复核-2026-12) |
 | [兼容性](#兼容性) | 5 | 5 | 0 | 0 | — |
 | [台账](#台账) | 1 | 1 | 0 | 0 | — |
 | [导航索引](#导航索引) | 8 | 8 | 0 | 0 | — |
@@ -82,6 +82,7 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
+| 2026-12-27 | [Haiku 架构借鉴评估：启动与包管理、服务监督、动态链接](../superpowers/specs/2026-12-27-haiku-architecture-adoption.md) | current | proposed |
 | 2026-12-26 | [7-0 CI分组、锁定输入与验收身份契约](../superpowers/specs/2026-11-06-stage7-ci-evidence.md) | current | proposed |
 | 2026-12-26 | [7-0 源码与验收证据包首片](../superpowers/specs/2026-11-08-stage7-evidence-package.md) | current | proposed |
 | 2026-12-26 | [7-0 G6 门槛冻结协议（数值待定）](../superpowers/specs/2026-12-05-stage7-g6-freeze-protocol.md) | current | proposed |
@@ -284,9 +285,9 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
+| 2026-12-27 | [阶段 7 之后的综合路线图](../superpowers/plans/2026-12-21-post-stage7-roadmap.md) | current | proposed |
+| 2026-12-27 | [阶段 7.1 — 阶段 1–7 联合回归与交付基线](../superpowers/plans/2026-12-21-stage7-1-consolidation.md) | current | proposed |
 | 2026-12-25 | [阶段7执行计划：工程底座与九轨冻结顺序](../superpowers/plans/2026-11-06-stage7-execution.md) | current | partial |
-| 2026-12-25 | [阶段 7 之后的综合路线图](../superpowers/plans/2026-12-21-post-stage7-roadmap.md) | current | proposed |
-| 2026-12-25 | [阶段 7.1 — 阶段 1–7 联合回归与交付基线](../superpowers/plans/2026-12-21-stage7-1-consolidation.md) | current | proposed |
 | 2026-12-25 | [内核验证、性能与可靠性](../superpowers/plans/2026-12-25-core-assurance.md) | current | proposed |
 | 2026-12-25 | [应用交付、硬件、桌面与版本维护](../superpowers/plans/2026-12-25-delivery-platform.md) | current | proposed |
 | 2026-12-25 | [内核资源管理：容量审计、按需扩容与回收](../superpowers/plans/2026-12-25-kernel-resource-management.md) | current | proposed |
@@ -356,6 +357,9 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
+| 2026-12-27 | [R7 7-B SMP 曲线 B/C/D 变体工具、隔离归档与耗时分解清单](../superpowers/reports/2026-12-26-stage7-7b-smp-variants.md) | historical | partial |
+| 2026-12-27 | [R8 十组证据包、smoke、aarch64 预检与干净候选串行矩阵](../superpowers/reports/2026-12-26-stage7-clean-candidate-gapfix.md) | historical | verified |
+| 2026-12-27 | [阶段 7 G7 形式化映射复核与 G8 逐轨独立评审证据索引（R9）](../superpowers/reports/2026-12-26-stage7-g7-g8-mapping-review.md) | historical | partial |
 | 2026-12-26 | [阶段 7 子轨 7-G（透明恢复与监督）退出就绪评估](../superpowers/reports/2026-12-18-stage7-g-exit-readiness.md) | current | partial |
 | 2026-12-26 | [7-A 双 personality 并存：真实白名单、单侧故障与额度耗尽隔离（QEMU/宿主）](../superpowers/reports/2026-12-19-7a-dual-personality-isolation-whitelist.md) | current | partial |
 | 2026-12-26 | [7-C 配额维度收口：CPU 时间、磁盘空间、块请求与网络带宽（QEMU/宿主/Lean）](../superpowers/reports/2026-12-20-7c-quota-completion.md) | current | partial |
@@ -564,9 +568,9 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
+| 2026-12-27 | [Specs 索引](../superpowers/specs/README.md) | current | maintained |
 | 2026-12-26 | [Reports 索引](../superpowers/reports/README.md) | current | maintained |
 | 2026-12-25 | [Plans 索引](../superpowers/plans/README.md) | current | maintained |
-| 2026-12-25 | [Specs 索引](../superpowers/specs/README.md) | current | maintained |
 | 2026-12-24 | [PrimaOS](../../llms.md) | current | maintained |
 | 2026-12-23 | [Prima OS](../../README.md) | current | maintained |
 | 2026-12-23 | [PrimaOS 文档中心](../README.md) | current | maintained |
