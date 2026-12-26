@@ -972,15 +972,24 @@ impl<'a, T: SyscallTransport> Remote<'a, T> {
 
     /// Consume ordinals up to `target` with invalid pages so the fresh session's
     /// head reaches `next_seq - 1` without reusing an already-admitted identity.
-    /// Bounded by [`prima_runtime::recovery::MAX_RECOVERY_SKIP`].
+    /// Bounded by the actual skip span [`prima_runtime::recovery::MAX_RECOVERY_SKIP`];
+    /// `target` below the local completed point never rewinds it.
     fn skip_to(&mut self, index: u8, target: u64) -> Result<(), i64> {
         let slot = index as usize;
+        if target < self.completed[slot] {
+            return Err(-22);
+        }
+        if target - self.completed[slot] > prima_runtime::recovery::MAX_RECOVERY_SKIP {
+            return Err(-11);
+        }
         let (store_cookie, store_cap) = self.store.ok_or(STORE_DEAD)?;
         let zero = [0u8; bulk::HEADER_BYTES];
         let base = Self::async_va(index);
         while self.completed[slot] < target {
             let start = self.completed[slot];
-            let end = (start + bulk::ASYNC_CREDITS as u64).min(target);
+            let end = start
+                .saturating_add(bulk::ASYNC_CREDITS as u64)
+                .min(target);
             for ordinal in start..end {
                 if self.producers[slot].try_publish() != Some(ordinal) {
                     return Err(-11);
@@ -1172,7 +1181,10 @@ impl<'a, T: SyscallTransport> Remote<'a, T> {
                 let entry_index = self.entry_index(owner)?;
                 let slot = self.entries[entry_index].unwrap().slot;
                 let index = slot as usize;
-                let target = match prima_runtime::recovery::recovery_skip_target(seq) {
+                let target = match prima_runtime::recovery::recovery_skip_target(
+                    seq,
+                    self.completed[index],
+                ) {
                     Some(target) => target,
                     None => return Err(-11),
                 };
@@ -1409,7 +1421,10 @@ impl<'a, T: SyscallTransport> Remote<'a, T> {
                 }
                 next
             };
-            let target = match prima_runtime::recovery::recovery_skip_target(seq) {
+            let target = match prima_runtime::recovery::recovery_skip_target(
+                seq,
+                self.completed[index],
+            ) {
                 Some(target) => target,
                 None => return Err(-11),
             };

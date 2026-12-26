@@ -183,14 +183,27 @@ pub const fn request_identity(identity_cookie: u64, sequence: u64) -> Option<Cli
 pub const MAX_QUERY_POLLS: u8 = 8;
 /// 同一身份允许的自动重试次数（服务端按 id 去重；一次足以覆盖受理后崩溃）。
 pub const MAX_SAME_ID_RETRIES: u8 = 1;
-/// 恢复会话打开后向水位快进的最大序号跨度；超出即有界失败而不是无限等待。
+/// 恢复会话向水位快进的最大实际跨度（目标相对当前已完成水位）；超出即有界
+/// 失败而不是无限等待或复用旧序号。
 pub const MAX_RECOVERY_SKIP: u64 = 1024;
 
 /// 恢复续发目标：下次发送 `next_seq` 时需先消费到 ordinal `next_seq - 1`。
-pub const fn recovery_skip_target(next_seq: u64) -> Option<u64> {
-    match next_seq.checked_sub(1) {
-        Some(target) if target <= MAX_RECOVERY_SKIP => Some(target),
-        _ => None,
+///
+/// 上限按**实际快进距离** `target - completed` 检查，而不是绝对序号：正常会话在
+/// 任意高序号上零跨度/小跨度续发都通过；只有已完成为 `completed` 而目标远高于
+/// 它（水位远高于本地已完成）时才返回 `None`。`target <= completed` 表示无需快进，
+/// 调用方不得回退已完成序号。
+pub const fn recovery_skip_target(next_seq: u64, completed: u64) -> Option<u64> {
+    let Some(target) = next_seq.checked_sub(1) else {
+        return None;
+    };
+    if target <= completed {
+        return Some(target);
+    }
+    if target - completed <= MAX_RECOVERY_SKIP {
+        Some(target)
+    } else {
+        None
     }
 }
 
@@ -598,13 +611,29 @@ mod tests {
         assert_eq!(continue_sequence(1, 5), 5);
         assert_eq!(continue_sequence(7, 5), 7);
         assert_eq!(continue_sequence(0, 0), 1);
-        assert_eq!(recovery_skip_target(5), Some(4));
-        assert_eq!(recovery_skip_target(1), Some(0));
-        assert_eq!(recovery_skip_target(0), None);
+        assert_eq!(recovery_skip_target(5, 0), Some(4));
+        assert_eq!(recovery_skip_target(1, 0), Some(0));
+        assert_eq!(recovery_skip_target(0, 0), None);
+        // 既有边界：从 0 快进恰好 MAX 通过，再多 1 拒绝。
         assert_eq!(
-            recovery_skip_target(MAX_RECOVERY_SKIP + 1),
+            recovery_skip_target(MAX_RECOVERY_SKIP + 1, 0),
             Some(MAX_RECOVERY_SKIP)
         );
-        assert_eq!(recovery_skip_target(MAX_RECOVERY_SKIP + 2), None);
+        assert_eq!(recovery_skip_target(MAX_RECOVERY_SKIP + 2, 0), None);
+        // R1：上限按实际跨度检查，正常高序号零跨度/小跨度通过。
+        assert_eq!(recovery_skip_target(1026, 1025), Some(1025));
+        assert_eq!(recovery_skip_target(10_001, 10_000), Some(10_000));
+        assert_eq!(recovery_skip_target(10_101, 10_000), Some(10_100));
+        assert_eq!(
+            recovery_skip_target(100_000, 100_000 - MAX_RECOVERY_SKIP - 1),
+            Some(99_999)
+        );
+        // 目标低于已完成水位：不要求快进，调用方不得回退 completed。
+        assert_eq!(recovery_skip_target(5, 9), Some(4));
+        // 真正超限：目标相对水位超过 MAX 跨度即明确拒绝。
+        assert_eq!(
+            recovery_skip_target(100_001, 100_000 - MAX_RECOVERY_SKIP - 1),
+            None
+        );
     }
 }
