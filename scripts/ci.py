@@ -134,12 +134,14 @@ def commands(group, root=ROOT):
                 probe('supervisor-restart', 'test-supervisor-restart'),
                 probe('supervisor-store', 'test-supervisor-store'),
                 probe('supervisor-store-restart', 'test-supervisor-store-restart'),
-                probe('supervisor-store-restart', 'test-supervisor-release')]
+                probe('supervisor-store-restart', 'test-supervisor-release'),
+                probe('driver-death', 'test-driver-death')]
     if group == 'formal':
         lock = json.loads((root / 'lean/refinement/toolchain.lock.json').read_text())
-        checks = ('Audit', 'AuditQuery', 'Container', 'Cow', 'Drop', 'KernelHandleTable',
-                  'Memseg', 'Move', 'Quota', 'QuotaPool', 'RecoveryDedup', 'RecoveryUnknown',
-                  'RecoveryWAL', 'Revoke', 'Subscription', 'Supervisor', 'Tlb')
+        checks = ('Audit', 'AuditQuery', 'Container', 'Cow', 'CpuQuota', 'DmaQuiesce', 'Drop',
+                  'Incarnation', 'KernelHandleTable', 'Memseg', 'Move', 'Quota', 'QuotaPool',
+                  'RecoveryDedup', 'RecoveryUnknown', 'RecoveryWAL', 'Revoke', 'SpaceQuota',
+                  'Subscription', 'Supervisor', 'Tlb')
         return [step(['elan', 'run', lock['lean'], 'lake', 'build'], cwd='lean'),
                 *[step(['elan', 'run', lock['lean'], 'lake', 'env', 'lean',
                         f'Checks/{name}.lean'], cwd='lean') for name in checks],

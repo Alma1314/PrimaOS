@@ -138,3 +138,19 @@ feature 构建组合（`service-supervisor`、`supervisor-restart`、`supervisor
 仅 CI 分组命令、预算、证据校验与宿主测试改动；不改 OS、ABI、profile、白名单或
 退出条件。7-0 不勾选；子片 2（干净候选全组 CI/制品/归档/证据包验收）须待前七轨
 完成与 lead 集成提交后、由 lead 串行执行 QEMU 与全量验证再登记。
+
+## 后继接入：driver-death 回归与 formal 新 Checks
+
+前七轨交接后（基于 `40279f9` 工作树）在本片 owned 文件补两处：
+
+- `domains` 追加 `driver-death` feature 的 `test-driver-death`（q35+intel-iommu+blk0
+  两轮 `DRVDEATH|` 见证），共 17 步，预算 3600s 不变；`test_ci.py` 逐条失败阻断与
+  选择器存在性测试同步。
+- `formal` 的 Checks 元组按 formal-mapping 交接补入 `CpuQuota`、`Incarnation`、
+  `SpaceQuota`、`DmaQuiesce`（共 21 个），`test_ci.py` 改为精确有序断言。运行前需
+  `cd lean && lake build` 生成新 olean；`Checks/Incarnation.lean` 只审计
+  `Formal/Incarnation.lean` 14 条中的 12 条（缺口已由 formal-mapping 报告登记）。
+
+本次实跑：`python3 -B -m unittest discover -s scripts -p test_ci.py` PASS 31 项；
+`ci.py domains --plan` 17 步、`ci.py formal --plan` 列出 21 个 `Checks/*.lean`。
+QEMU 与 Lean 构建未由本片运行。

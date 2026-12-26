@@ -262,6 +262,7 @@ class EvidenceTests(unittest.TestCase):
             ('supervisor-store', 'test-supervisor-store'),
             ('supervisor-store-restart', 'test-supervisor-store-restart'),
             ('supervisor-store-restart', 'test-supervisor-release'),
+            ('driver-death', 'test-driver-death'),
         ]
         self.assertEqual(len(steps), 9 + len(expected))
         for step, (feature, verb) in zip(steps[9:], expected):
@@ -279,7 +280,7 @@ class EvidenceTests(unittest.TestCase):
 
     def test_every_domains_step_failure_blocks_acceptance(self):
         plan = ci.commands('domains', self.root)
-        self.assertEqual(len(plan), 16)
+        self.assertEqual(len(plan), 17)
         with patch('ci.input_identity', return_value={}):
             for index in range(len(plan)):
                 calls = []
@@ -399,9 +400,13 @@ class EvidenceTests(unittest.TestCase):
         lock.parent.mkdir(parents=True)
         lock.write_text(json.dumps({'lean': 'lean-test', 'rust': 'rust-test'}))
         commands = [' '.join(item['argv']) for item in ci.commands('formal', self.root)]
-        for name in ('Audit', 'AuditQuery', 'Container', 'Cow', 'Drop', 'KernelHandleTable',
-                     'Memseg', 'Move', 'Quota', 'QuotaPool', 'RecoveryDedup', 'RecoveryUnknown', 'Revoke',
-                     'Subscription', 'Tlb'):
+        expected = ('Audit', 'AuditQuery', 'Container', 'Cow', 'CpuQuota', 'DmaQuiesce', 'Drop',
+                    'Incarnation', 'KernelHandleTable', 'Memseg', 'Move', 'Quota', 'QuotaPool',
+                    'RecoveryDedup', 'RecoveryUnknown', 'RecoveryWAL', 'Revoke', 'SpaceQuota',
+                    'Subscription', 'Supervisor', 'Tlb')
+        self.assertEqual([command.rsplit('Checks/', 1)[-1][:-5] for command in commands
+                          if 'Checks/' in command], list(expected))
+        for name in expected:
             self.assertTrue(
                 any(command.endswith(f'Checks/{name}.lean') for command in commands),
                 name)

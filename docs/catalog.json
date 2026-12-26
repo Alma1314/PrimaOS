@@ -13430,7 +13430,7 @@
       "status_class": "maintained",
       "abstract": "当前快照 · 证据索引 · 已知问题与当前阻塞 · 决策日志 · 晋级规则 阶段入口 0 · 1 · 2 · 3 · 4 · 5 · 6 · 7 · 7.1 提案 · 后续规划 本表维护进度、阻塞与退出勾选。2026-10-23 的文档与 Rust 回归只覆盖当时版本。 架构见白皮书，抽象语义见原语规范。 文档中心 · 主题地图 · 证据规则",
       "date": "2026-12-26",
-      "sha256": "6778bd010b7b12478f3c7d667987181d8b07d6e8f6f35dec1526be02025260ab",
+      "sha256": "b890a5ba8601ba8669b2210077d104ab2f1d8519c40d145a35de6d8bdcadf8cc",
       "topic_ids": [
         "compatibility"
       ],
@@ -40727,16 +40727,16 @@
       "status_class": "verified",
       "abstract": "在 CI 分组与验收身份契约 与 源码验收证据包契约 的既有十组划分内， 把已有监督者恢复专项回归接入 domains 组，并补齐制品/输入/归档/G6 baseline 门控的失败阻断反例测试： domains 在原有九条命令后追加七条现有 xtask 专项回归（监督者正常路径、死亡检测、 监督者崩溃降级、重启注入与预算耗尽、Store 段根所有权、重启后再派生、段移交失败 释放）。domains 组预算由 1800s 显式改为 3600s（见下文理由，其余九组预算不变）。 scripts/ci.py 要求镜像组通过时必须记录至少一个本组新产生或改写…",
       "date": "2026-12-26",
-      "sha256": "ac1719470e16c2e741232d7b6dfed3e95580d830150e6a1a200b272bd4587239",
+      "sha256": "4dcf1a5046d9f230e7cd702a62254b56ab3dab3496a798009bc970eca9b40deb",
       "topic_ids": [],
-      "lines": 140,
+      "lines": 156,
       "sections": [
         {
           "level": 1,
           "title": "7-0 CI 回归门：监督者恢复矩阵与失败阻断补强",
           "line": 10,
           "anchor": "7-0-ci-回归门监督者恢复矩阵与失败阻断补强",
-          "end_line": 140
+          "end_line": 156
         },
         {
           "level": 2,
@@ -40806,7 +40806,14 @@
           "title": "阶段/profile 影响",
           "line": 136,
           "anchor": "阶段profile-影响",
-          "end_line": 140
+          "end_line": 141
+        },
+        {
+          "level": 2,
+          "title": "后继接入：driver-death 回归与 formal 新 Checks",
+          "line": 142,
+          "anchor": "后继接入driver-death-回归与-formal-新-checks",
+          "end_line": 156
         }
       ],
       "mentioned_ids": [],

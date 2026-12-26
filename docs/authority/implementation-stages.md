@@ -1653,7 +1653,7 @@ OFD 与节点引用分离、最小后端操作与显式长度/部分完成语义
 | S6-M1 M1b–M1d 接线 | **有界技术范围收口**：G1–G4、七审计边界与D14原探针双轮通过；S6-D2整体复核完成 | [统一验收](../../archive/reports/2026-11-02-stage6-process-and-differential.md)；历史协议/失败及TCG/单CPU限制保留 |
 | 阶段7 Gate矩阵时限（本轮观察） | 本轮前两次矩阵分别在G5第1轮、G4第2轮启动至cow_ready后30秒超时；带异常日志的G4聚焦双轮通过。最终完整结果与C1基线按后继报告独立记录，早期超时因果仍未定位，不以重跑PASS宣称修复 | [本轮失败与验证范围](../../archive/reports/2026-11-07-stage7-cow-benchmark.md)；保持原门限，后续需分段诊断及稳定性证据 |
 | 7-0 工程底座 | 十组证据包 v2、命令日志校验、超时诊断和 G6 候选筛查已接线。远端复验、正式基线与门槛、镜像字节复现仍待完成 | [本地整改](../superpowers/reports/2026-12-26-stage7-ci-hardening.md) |
-| 7-0 监督者恢复回归门 | domains 追加七条监督者恢复回归（预算显式 1800→3600s），镜像组须有制品身份，脚本单测 78 项通过；QEMU 耗时与干净候选全组待 lead 验收 | [回归门报告](../superpowers/reports/2026-12-26-stage7-ci-regression-gate.md) |
+| 7-0 监督者恢复回归门 | domains 追加八条监督者/驱动死亡回归（预算显式 1800→3600s），镜像组须有制品身份，formal Checks 扩至 21 个；脚本单测通过，QEMU 耗时与干净候选全组待 lead 验收 | [回归门报告](../superpowers/reports/2026-12-26-stage7-ci-regression-gate.md) |
 | 7-C 容量边界与真实设备路径 | 64 租约槽先于域/全局请求上限，块字节第 4081 笔先于 4096；真实 virtio-net 收发接入 NetworkQuota（默认禁用），真实任务 cookie 域覆盖背压/复位/陈旧完成与对账；宿主测试通过，QEMU 待 lead 串行；不改限额/守卫 | [容量边界与设备配额报告](../superpowers/reports/2026-12-26-7c-capacity-boundaries-device-quota-reconciliation.md) |
 | 7-G/7-F 驱动任务死亡 | after_submit_before_harvest 注入点与身份记录、停止+DMA 失效双确认、迟到完成拒绝、盘侧容量分类；driver-death 特性门控探针与宿主 8 项测试通过；QEMU test-driver-death 待 lead 串行；不放宽预算/限额/守卫 | [驱动死亡报告](../superpowers/reports/2026-12-26-driver-task-death-recovery.md) |
 | 7-G/DG-5 监督者驱动实例接管 | DriverSupervisor/ManagerSupervisor 按完整 cookie/epoch 判死、双确认、Isolated 待结算、重绑/撤销重叠、预算 5 次/10s 不扩、审计 64 满 fail-closed；prima-user 64 项与 recovery::supervisor 5 项通过；QEMU 待 lead；不勾选 7-D/7-G | [接管报告](../superpowers/reports/2026-12-26-supervisor-driver-instance-takeover.md) |
