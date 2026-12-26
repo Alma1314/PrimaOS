@@ -393,6 +393,8 @@ POSIX std最新续做：[文件I/O与接收归账](../../../archive/reports/2026
 
 2026-12-26 [DG-5/7-G 监督者与管理器驱动实例监督、重绑与预算（宿主片）](2026-12-26-supervisor-driver-instance-takeover.md)。
 
+2026-12-26 [G7 映照、Lean SpaceQuota/DmaQuiesce 补强、Rattle 试点与 7-H 同候选复核准备](2026-12-26-g7-mapping-lean-rattle-7h-recheck.md)。
+
 2026-11-08发布输入后继：[根Cargo图依赖源码与NOTICE材料](../../../archive/reports/2026-11-08-stage7-cargo-materials.md)，
 68包/60份原始归档、110份文本候选与3处逐归档缺口；191成员包的锁定校验和、独立复核/确定性、
 host/lint及两套打包测试通过，不构成完整镜像材料或新的QEMU/Lean证据。

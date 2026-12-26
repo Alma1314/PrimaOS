@@ -1,0 +1,19 @@
+import Formal.DmaQuiesce
+
+#print axioms Formal.DmaQuiesce.complete_accepts_matching
+#print axioms Formal.DmaQuiesce.complete_rejects_stale_generation
+#print axioms Formal.DmaQuiesce.complete_rejects_unknown_request
+#print axioms Formal.DmaQuiesce.complete_preserves_generation_and_phase
+#print axioms Formal.DmaQuiesce.beginStop_retains
+#print axioms Formal.DmaQuiesce.beginStop_idempotent
+#print axioms Formal.DmaQuiesce.confirmStop_requires_stopping
+#print axioms Formal.DmaQuiesce.confirmStop_active_rejected
+#print axioms Formal.DmaQuiesce.confirmStop_stopped_rejected
+#print axioms Formal.DmaQuiesce.stop_timeout_retains_resources
+#print axioms Formal.DmaQuiesce.release_requires_stopped_and_drained
+#print axioms Formal.DmaQuiesce.release_rejects_active
+#print axioms Formal.DmaQuiesce.release_rejects_stopping
+#print axioms Formal.DmaQuiesce.release_rejects_pending
+#print axioms Formal.DmaQuiesce.release_wellformed
+#print axioms Formal.DmaQuiesce.stale_completion_rejected_after_release
+#print axioms Formal.DmaQuiesce.stale_completion_rejected_after_release_new_slot
