@@ -381,6 +381,8 @@ POSIX std最新续做：[文件I/O与接收归账](../../../archive/reports/2026
 
 ## 阶段 7（进行中）
 
+[阶段 7 九轨缺口审查与整改顺序](2026-12-26-stage7-gap-review.md)覆盖 6f9cc6c 的证据边界和联合验收建议。
+
 2026-12-26 [7-0 十组证据包与基准采集整改](2026-12-26-stage7-ci-hardening.md)。
 
 2026-11-08发布输入后继：[根Cargo图依赖源码与NOTICE材料](../../../archive/reports/2026-11-08-stage7-cargo-materials.md)，

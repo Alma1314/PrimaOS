@@ -44,6 +44,8 @@ updated: 2026-12-26
 
 ### 阶段 7 重点证据
 
+[九轨缺口审查与整改顺序](../superpowers/reports/2026-12-26-stage7-gap-review.md)以 6f9cc6c 为基线，优先建议验证驱动任务死亡后的跨层恢复。各轨勾选不变。
+
 2026-12-26 [7-E 动态应用恢复](../superpowers/reports/2026-12-22-7e-dynamic-linking-completion.md)与
 [7-F 设备回收](../superpowers/reports/2026-12-22-stage7-7f-devices-iommu-persistence.md)补充了有界 ABI 与驱动关闭条件。
 原生管理器重启、Linux 重新装载、Virtio 复位和持久化分别判定。通用组件崩溃透明恢复
