@@ -13430,7 +13430,7 @@
       "status_class": "maintained",
       "abstract": "当前快照 · 证据索引 · 已知问题与当前阻塞 · 决策日志 · 晋级规则 阶段入口 0 · 1 · 2 · 3 · 4 · 5 · 6 · 7 · 7.1 提案 · 后续规划 本表维护进度、阻塞与退出勾选。2026-10-23 的文档与 Rust 回归只覆盖当时版本。 架构见白皮书，抽象语义见原语规范。 文档中心 · 主题地图 · 证据规则",
       "date": "2026-12-26",
-      "sha256": "50063bca811d346b178da839fbab5a25b475272ac882431d9f00d08b778495ef",
+      "sha256": "8012919bd6f1b0b9b2884b82cecdff38cddca5f46fad4dff0e0075a4e623d926",
       "topic_ids": [
         "compatibility"
       ],
@@ -16045,6 +16045,14 @@
         {
           "line": 1964,
           "target": "../superpowers/reports/2026-12-18-stage7-g-exit-readiness.md"
+        },
+        {
+          "line": 1964,
+          "target": "../superpowers/reports/2026-12-26-driver-task-death-recovery.md"
+        },
+        {
+          "line": 1964,
+          "target": "../superpowers/reports/2026-12-26-stage7-client-identity-recovery-report.md"
         },
         {
           "line": 1965,
@@ -41131,18 +41139,18 @@
       "authority": "scoped-exit-readiness-assessment",
       "status": "prepared-for-review",
       "status_class": "partial",
-      "abstract": "截至 6f9cc6c，建议暂缓整体退出签署。优先验证驱动任务在有未完成 I/O 时死亡，监督者能否安全接管，原应用能否继续执行。这是 7-C、7-D、7-F、7-G 共同依赖的一条路径。现有证据支持继续改进资源管理与恢复机制，尚不足以要求重构微内核。 本次为源码、契约和既有证据审查。审查开始时工作区干净，未改运行代码。按范围裁决及 G1–G8 冻结门对照阶段跟踪表，当时九轨均未勾选。下列风险和整改次序是审查建议，不修改原定优先级、白名单或签署状态。",
+      "abstract": "复审基线为 a821112，覆盖首轮报告提交 6a35b06 后的 13 个提交。建议暂缓阶段 7 签署。优先处理 Rust Linux 代理正常请求的序号上限，再验证发布失败后的恢复和驱动接管顺序。 驱动在途读自毁已有双轮 QEMU 证据，仍需证明独立新任务能安全接管并让原应用继续执行。 首轮审查基线为 6f9cc6c。两轮均对照阶段范围与 G1–G8 冻结门和阶段跟踪表。截至复审，九轨均未勾选。以下风险和整改优先级是技术审查建议，未改变阶段定义或签署状态。",
       "date": "2026-12-26",
-      "sha256": "f77491f448a170cb5a6744190e52a197dbcc5dc22d6094fa25862426cbd03f8f",
+      "sha256": "9164482c5e8480ccb9b7c833674b7b927140268037ad4c19377d23ff887a4360",
       "topic_ids": [],
-      "lines": 75,
+      "lines": 118,
       "sections": [
         {
           "level": 1,
           "title": "阶段 7 九轨缺口审查与整改顺序",
           "line": 10,
           "anchor": "阶段-7-九轨缺口审查与整改顺序",
-          "end_line": 75
+          "end_line": 118
         },
         {
           "level": 2,
@@ -41160,31 +41168,73 @@
         },
         {
           "level": 2,
-          "title": "优先联合验收场景",
+          "title": "复审发现与复现条件",
           "line": 32,
-          "anchor": "优先联合验收场景",
+          "anchor": "复审发现与复现条件",
+          "end_line": 55
+        },
+        {
+          "level": 3,
+          "title": "R1 正常请求也受快进上限限制",
+          "line": 34,
+          "anchor": "r1-正常请求也受快进上限限制",
+          "end_line": 42
+        },
+        {
+          "level": 3,
+          "title": "R2 发布失败和存活但无回复",
+          "line": 43,
+          "anchor": "r2-发布失败和存活但无回复",
           "end_line": 48
+        },
+        {
+          "level": 3,
+          "title": "R3–R4 接管证据与执行顺序",
+          "line": 49,
+          "anchor": "r3r4-接管证据与执行顺序",
+          "end_line": 55
+        },
+        {
+          "level": 2,
+          "title": "优先联合验收场景",
+          "line": 56,
+          "anchor": "优先联合验收场景",
+          "end_line": 72
         },
         {
           "level": 2,
           "title": "性能、容量与模型边界",
-          "line": 49,
+          "line": 73,
           "anchor": "性能容量与模型边界",
-          "end_line": 54
+          "end_line": 79
         },
         {
           "level": 2,
           "title": "命令、失败与证据限制",
-          "line": 55,
+          "line": 80,
           "anchor": "命令失败与证据限制",
-          "end_line": 65
+          "end_line": 101
+        },
+        {
+          "level": 3,
+          "title": "复审证据",
+          "line": 82,
+          "anchor": "复审证据",
+          "end_line": 88
+        },
+        {
+          "level": 3,
+          "title": "首轮记录（6f9cc6c）",
+          "line": 89,
+          "anchor": "首轮记录6f9cc6c",
+          "end_line": 101
         },
         {
           "level": 2,
           "title": "整改顺序与重审触发",
-          "line": 66,
+          "line": 102,
           "anchor": "整改顺序与重审触发",
-          "end_line": 75
+          "end_line": 118
         }
       ],
       "mentioned_ids": [],
@@ -41199,19 +41249,19 @@
         },
         {
           "line": 22,
-          "target": "2026-12-26-stage7-ci-hardening.md"
+          "target": "2026-12-26-stage7-clean-candidate-partial.md"
         },
         {
           "line": 23,
-          "target": "2026-12-19-7a-dual-personality-isolation-whitelist.md"
+          "target": "2026-12-26-stage7-client-identity-recovery-report.md"
         },
         {
           "line": 24,
-          "target": "2026-12-20-stage7-7b-smp-runtime.md"
+          "target": "2026-12-26-stage7-7b-smp-curve-review.md"
         },
         {
           "line": 25,
-          "target": "2026-12-20-7c-quota-completion.md"
+          "target": "2026-12-26-7c-capacity-boundaries-device-quota-reconciliation.md"
         },
         {
           "line": 26,
@@ -41223,70 +41273,114 @@
         },
         {
           "line": 28,
-          "target": "2026-12-22-stage7-7f-devices-iommu-persistence.md"
+          "target": "2026-12-26-driver-task-death-recovery.md"
         },
         {
           "line": 29,
-          "target": "2026-12-18-stage7-g-exit-readiness.md"
+          "target": "2026-12-26-supervisor-driver-instance-takeover.md"
         },
         {
           "line": 30,
           "target": "2026-12-22-stage7-7h-aarch64-mechanisms.md"
         },
         {
-          "line": 34,
-          "target": "../../../prima-user/src/disk_service.rs"
-        },
-        {
-          "line": 35,
-          "target": "../../../prima-user/src/net_probe.rs"
-        },
-        {
           "line": 36,
-          "target": "../../../prima-user/src/iommu_probe.rs"
+          "target": "../specs/2026-12-26-stage7-client-identity-recovery.md"
         },
         {
           "line": 37,
+          "target": "../../../libos/linux/src/linux_store.rs"
+        },
+        {
+          "line": 38,
+          "target": "../../../prima-runtime/src/recovery/client.rs"
+        },
+        {
+          "line": 45,
+          "target": "../../../prima-runtime/src/async_batch.rs"
+        },
+        {
+          "line": 45,
+          "target": "../../../libos/linux/src/linux_store.rs"
+        },
+        {
+          "line": 51,
+          "target": "../../../prima-user/src/driver_recovery.rs"
+        },
+        {
+          "line": 52,
+          "target": "../../../user/services/src/servicemgr.rs"
+        },
+        {
+          "line": 58,
+          "target": "../../../prima-user/src/disk_service.rs"
+        },
+        {
+          "line": 59,
+          "target": "../../../prima-user/src/net_probe.rs"
+        },
+        {
+          "line": 60,
+          "target": "../../../prima-user/src/iommu_probe.rs"
+        },
+        {
+          "line": 61,
           "target": "../specs/2026-12-04-dg5-recovery-protocol.md"
         },
         {
-          "line": 51,
+          "line": 75,
+          "target": "2026-12-26-stage7-7b-smp-curve-review.md"
+        },
+        {
+          "line": 76,
           "target": "2026-12-20-stage7-7b-smp-runtime.md"
         },
         {
-          "line": 51,
+          "line": 76,
           "target": "../specs/2026-12-05-stage7-g6-freeze-protocol.md"
         },
         {
-          "line": 53,
+          "line": 78,
           "target": "../../../lean/README.md"
         },
         {
-          "line": 60,
+          "line": 85,
+          "target": "2026-12-26-stage7-clean-candidate-partial.md"
+        },
+        {
+          "line": 87,
+          "target": "2026-12-26-g7-mapping-lean-rattle-7h-recheck.md"
+        },
+        {
+          "line": 91,
+          "target": "2026-12-26-stage7-ci-regression-gate.md"
+        },
+        {
+          "line": 96,
           "target": "https://github.com/Alma1314/PrimaOS/actions/runs/51818727996"
         },
         {
-          "line": 60,
+          "line": 96,
           "target": "https://github.com/Alma1314/PrimaOS/actions/runs/51942639142"
         },
         {
-          "line": 60,
+          "line": 96,
           "target": "https://github.com/Alma1314/PrimaOS/actions/runs/51943426755"
         },
         {
-          "line": 64,
+          "line": 100,
           "target": "../../../scripts/ci.py"
         },
         {
-          "line": 64,
+          "line": 100,
           "target": "../../../.github/workflows/ci.yml"
         },
         {
-          "line": 75,
+          "line": 118,
           "target": "2026-12-04-stage7-implementation-review.md"
         },
         {
-          "line": 75,
+          "line": 118,
           "target": "../plans/2026-12-21-stage7-1-consolidation.md"
         }
       ]
@@ -41421,7 +41515,7 @@
       "status_class": "maintained",
       "abstract": "文档中心 · 主题地图 · 规格 · 计划 · 兼容台账 本页按主题导航，不复制各报告的测试计数或“待完成”快照。当前状态只查阶段跟踪；报告按其版本、失败、后继关系和未覆盖项解释，新日期不自动取代旧结论。历史 P2/P3/Windows/SMP 逐片报告应连读至后继，不将中间待办当作当前状态。",
       "date": "2026-12-26",
-      "sha256": "13e4060bed3717aea0669f8060f8d0ce46bb8f8b26f2e2dac8d754bb8a752ed6",
+      "sha256": "3fca3a30012246fa88e6a5df5a804c4e35948b2021e03f0bb87fa041591ffbaf",
       "topic_ids": [],
       "lines": 684,
       "sections": [

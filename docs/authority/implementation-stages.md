@@ -44,7 +44,7 @@ updated: 2026-12-26
 
 ### 阶段 7 重点证据
 
-[九轨缺口审查与整改顺序](../superpowers/reports/2026-12-26-stage7-gap-review.md)以 6f9cc6c 为基线，优先建议验证驱动任务死亡后的跨层恢复。各轨勾选不变。
+[九轨缺口审查与整改顺序](../superpowers/reports/2026-12-26-stage7-gap-review.md)保留 6f9cc6c 首轮记录，a821112 复审优先检查正常请求序号、恢复期限与驱动接管顺序。各轨勾选不变。
 
 2026-12-26 [7-E 动态应用恢复](../superpowers/reports/2026-12-22-7e-dynamic-linking-completion.md)与
 [7-F 设备回收](../superpowers/reports/2026-12-22-stage7-7f-devices-iommu-persistence.md)补充了有界 ABI 与驱动关闭条件。
@@ -1961,7 +1961,7 @@ D14 人格桩不等同于 7-A 退出。D15 状态分区要求见 [S7-B.1 设计]
 | 7-D | 完整选择性撤销 | P1 | 能力、会话、映射、DMA及未决请求分别定义完成点；旧授权不能再访问或因重启复活，无关域不受影响（[实现与范围](../superpowers/reports/2026-12-20-7d-revocation-completion.md)：死会话槽回收 QEMU 探针与敏感反例、重启旧句柄/会话失配、`Formal.Incarnation`；历史父链与 Namespace 槽回收、q35 VT-d 旧地址拒绝和设备复位、双域双盘持续读、owner 槽耗尽仅 host、无多 CPU 同时撤销压力；组织级独立复核未做） | [ ] |
 | 7-E | 双 personality 动态链接 | P2 | Linux未修改动态ELF与Prima原生/POSIX动态应用分别通过冻结程序/库白名单（[有界实现与证据](../superpowers/reports/2026-12-22-7e-dynamic-linking-completion.md)：两条路径覆盖正反例、绑定失败后重新装载及 TLS 恢复，原生变体跨管理器重启；自定义有界 ELF64 ABI/极小共享库，非上游 musl/glibc `ld.so`；文件映射/懒绑定/动态 TLS/通用恢复未做；组织级独立复核未做） | [ ] |
 | 7-F | IOMMU、用户态驱动与持久化 | P2 | 块设备与网络驱动、DMA隔离、从盘启动、跨重启文件持久化分别验收（[7-F 证据](../superpowers/reports/2026-12-22-stage7-7f-devices-iommu-persistence.md)：四项各有 host/QEMU 范围证据，补充复位确认、迟到票据拒绝和 DMA 逐页回收；无 MSI-X/协议栈/从 RedoxFS 装载内核/物理断电；组织级独立复核未做） | [ ] |
-| 7-G | 用户态组件透明恢复 | P2 | 冻结端到端协议内，LibOS/服务/驱动崩溃后应用继续执行，请求不丢失、不重复产生副作用；配额/审计一致（[退出就绪评估](../superpowers/reports/2026-12-18-stage7-g-exit-readiness.md)：动态 Store 五窗口、管理器换代与设备实例恢复分项验证，驱动任务死亡、默认客户端与独立复核仍待补齐） | [ ] |
+| 7-G | 用户态组件透明恢复 | P2 | 冻结端到端协议内，LibOS/服务/驱动崩溃后应用继续执行，请求不丢失、不重复产生副作用；配额/审计一致（[退出就绪评估](../superpowers/reports/2026-12-18-stage7-g-exit-readiness.md)：动态 Store 五窗口、管理器换代与设备实例恢复分项验证，已补[在途读自毁与管理器接管](../superpowers/reports/2026-12-26-driver-task-death-recovery.md)和 [Rust Linux 代理稳定身份](../superpowers/reports/2026-12-26-stage7-client-identity-recovery-report.md)，独立驱动重建、长序列、默认 C 客户端与独立复核仍待补齐） | [ ] |
 | 7-H | AArch64 单核机制验证 | P2（后期） | 同一POSIR契约下能力隔离、内存、调度、IPC的对应 `COMPAT-TEST`；不要求完整应用或设备对等（[7-H 契约与证据](../superpowers/reports/2026-12-22-stage7-7h-aarch64-mechanisms.md)：QEMU 单核 61 条规范观察与独立宿主参考两轮逐行一致；仅四类机制/冻结配置，无完整应用、SMP、设备、持久化、恢复或 Lean 新定理；组织级独立复核未做） | [ ] |
 
 顺序：`7-0 → 7-A → 7-B → 7-C/D → 7-G → 7-E/F → 7-H`。D14 按启动记录调整为在 S6-M1 正式架构评审前完成一次 7-A 的**有界探索原型**（单核、≤2 人周、不勾选任何条件）；本轮[ring3 人格桩探索](../../archive/reports/2026-10-29-stage6-m1-blocker-closure.md)已双轮通过，未否定该有界假设；仍不构成完整多 LibOS 或 7-A 退出。若后继原型否定，暂停阶段 6 并回到架构假设评审。SMP 不在白皮书成功标准内，但它是可信度门槛（D15）。
