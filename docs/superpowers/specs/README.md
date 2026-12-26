@@ -69,6 +69,8 @@ updated: 2026-12-25
 
 | 日期 | 文档 |
 |---|---|
+| 2026-12-26 | [7-G / 7-F：驱动任务在途 I/O 死亡、安全停止与迟到完成拒绝契约](2026-12-26-driver-task-death-recovery.md) |
+| 2026-12-26 | [DG-5 / 7-G：监督者与管理器对驱动任务实例的独立监督、重绑与预算](2026-12-26-supervisor-driver-instance-supervision.md) |
 | 2026-12-20 | [Theseus OS 架构借鉴评估（提案）](2026-12-20-theseus-architecture-adoption.md) |
 | 2026-12-20 | [7-B 非探针 SMP 运行配置与运行期并发契约](2026-12-20-stage7-7b-smp-runtime.md) |
 | 2026-12-19 | [阶段 7 子轨 7-A：双 personality profile、视图与隔离契约](2026-12-19-stage7-7a-dual-personality-profile.md) |

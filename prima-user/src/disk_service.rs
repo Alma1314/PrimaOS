@@ -125,14 +125,25 @@ impl Server {
             _ => 16,
         };
         let lease = if self.quota {
-            let accepted = BLOCK_QUOTA
+            let admitted = BLOCK_QUOTA
                 .lock()
                 .as_mut()
-                .and_then(|quota| quota.admit_block(self.client, request_bytes).ok());
-            if accepted.is_none() {
-                return self.quota_error_reply(rt, seq, ctl);
+                .map(|quota| quota.admit_block(self.client, request_bytes));
+            match admitted {
+                Some(Ok(lease)) => Some(lease),
+                Some(Err(error)) => {
+                    // 7-G：区分域额度（1）、账本 64 租约槽（4）等准入结局；
+                    // 只写本地控制页诊断字，不改变既有失败位协议。
+                    #[cfg(feature = "driver-death")]
+                    {
+                        let class = crate::driver_recovery::classify_admission(error);
+                        let _ = rt.write_user_u32(ctl + 28, class.code());
+                    }
+                    let _ = error;
+                    return self.quota_error_reply(rt, seq, ctl);
+                }
+                None => return self.quota_error_reply(rt, seq, ctl),
             }
-            accepted
         } else {
             None
         };
@@ -239,6 +250,22 @@ impl Server {
             !self.quota
         };
         let failed = result.is_err() || !settled;
+        #[cfg(feature = "driver-death")]
+        {
+            // 7-G：设备队列满（6）与轮询超时（7）或其它设备错误（8）分列；
+            // 准入已成功后才可能到达这里，不与配额拒绝混为同一结局。
+            let class = match &result {
+                Ok(()) => crate::driver_recovery::CapacityClass::Admitted,
+                Err(error) => {
+                    let queue_full = self
+                        .device
+                        .as_ref()
+                        .is_some_and(|device| device.queue_full());
+                    crate::driver_recovery::classify_submit_error(*error, queue_full)
+                }
+            };
+            let _ = rt.write_user_u32(ctl + 28, class.code());
+        }
         if failed {
             #[cfg(feature = "disk-test")]
             crate::disk_witness::diagnostic(41);
@@ -319,6 +346,35 @@ mod tests {
         assert!(!server.mapped);
         assert_eq!(server.client, 0);
         assert_eq!(server.sequence, 0);
+    }
+
+    #[test]
+    fn stale_generation_request_is_rejected_without_advancing_sequence() {
+        let runtime = Runtime::x86_64();
+        let mut server = Server::new((2 << 32) | 7);
+        server.mapped = true;
+        server.client = (2 << 32) | 9;
+        server.sequence = 4;
+        // 同 task id、旧代次：即使序号恰好为当前+1也不得受理。
+        let stale = Message {
+            payload: REQUEST | 5,
+            sender: Some(TaskId::from_raw(9)),
+            sender_generation: 1,
+            id: 1,
+            capabilities: [None, None],
+        };
+        assert!(server.handle(&runtime, TaskId::from_raw(7), stale));
+        assert_eq!(server.sequence, 4);
+        // 当前代次但跳号（旧序号重放）同样被拒绝。
+        let replay = Message {
+            payload: REQUEST | 4,
+            sender: Some(TaskId::from_raw(9)),
+            sender_generation: 2,
+            id: 2,
+            capabilities: [None, None],
+        };
+        assert!(server.handle(&runtime, TaskId::from_raw(7), replay));
+        assert_eq!(server.sequence, 4);
     }
 }
 

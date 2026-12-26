@@ -91,6 +91,9 @@ pub extern "C" fn _start(
     // 7-F / DRV-1：q35 + intel-iommu 的域绑定与非法 DMA 拒绝探针。
     #[cfg(feature = "iommu-probe")]
     prima_user::iommu_probe::run(&runtime);
+    // 7-G / 7-F：驱动任务在途 I/O 死亡探针（专用 test-driver-death 构建）。
+    #[cfg(feature = "driver-death")]
+    prima_user::driver_recovery::run(&runtime, self_cap_raw, send_cap_raw, peer_raw);
     if let (Ok(self_cap), Ok(send_cap), Ok(id)) = (
         Capability::from_raw(self_cap_raw),
         Capability::from_raw(send_cap_raw),

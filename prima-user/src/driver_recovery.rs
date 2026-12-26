@@ -1,0 +1,1048 @@
+//! 7-G / 7-F：驱动任务在途 I/O 死亡后的安全停止、DMA 失效与迟到完成拒绝。
+//!
+//! 本模块分两层：
+//!
+//! - **纯宿主可验证逻辑**（模块始终编译）：注入点与身份记录、迟到完成/旧代次
+//!   请求判定、复用门控（停止确认 + DMA 失效确认 + 新代次）与盘侧容量分类。
+//! - **`feature = "driver-death"` 测试钩子**（默认关闭，默认镜像与既有冻结事件
+//!   逐字节不变）：BETA 端探针 `run` 在 IOMMU 域的 virtio-blk 上提交并通知一个
+//!   读请求、不收割其完成就自毁；管理器端 `takeover` 等待旧任务死亡，循环重绑
+//!   直到旧 BDF 上下文/IOTLB 失效确认（`dev_iommu_bind` 不再返回 AlreadyBound）
+//!   且新实例复位读回 0，再以新队列代次读回已知模式并判定旧完成不会命中新请求。
+//!
+//! 注入点冻结为 `after_submit_before_harvest`：设备已收到请求（avail 已发布并
+//! notify，状态字节仍为 `0xff`），驱动尚未收割完成时终止驱动任务。身份记录包含
+//! 任务代次（cookie = id | generation<<32）、设备域（BDF + DID）、配额域与审计序号。
+//!
+//! 限制：Virtio used 元素不携带软件代次/票据，硬件迟到完成的可辨别性来自内核
+//! IOMMU 上下文/IOTLB 失效确认（旧绑定仅在确认后释放）与新 DMA 页模式校验，不是
+//! 设备报告的代次；并发跨核撤销与真实总线在途写排空不在本片。
+
+use prima_runtime::Error;
+use prima_runtime::device::{IoDimension, IoQuotaError};
+
+/// 冻结的注入点名称。
+pub const INJECTION_POINT: &str = "after_submit_before_harvest";
+
+/// 默认 virtio-blk BDF（q35 DRV-0 配置 00:04.0）。
+pub const DEVICE_BDF: u16 = 0x20;
+/// 注入在途读的块号（测试盘块 1）。
+pub const IN_FLIGHT_BLOCK: u64 = 1;
+/// 接管方在新实例上重新读取的块号（块 0 首 8 字节为已知模式）。
+pub const REUSED_BLOCK: u64 = 0;
+/// 测试控制 tag：BETA 在设备收到请求后通告管理器。
+/// 本地常量，仅在 `driver-death` 镜像使用，不改 `protocol.rs`。
+pub const DRIVER_DEATH_ARMED_TAG: u64 = 0xDD01_0000_0000_0000;
+
+/// 编码 ARMED 载荷：高 16 位 tag，bits 0..16 为头描述符，bits 16..32 为旧 DID。
+pub const fn armed_payload(head: u16, domain_id: u16) -> u64 {
+    DRIVER_DEATH_ARMED_TAG | (head as u64) | ((domain_id as u64) << 16)
+}
+
+/// 解码 ARMED 载荷；tag 不匹配返回 `None`。
+pub const fn decode_armed(payload: u64) -> Option<(u16, u16)> {
+    if payload & 0xffff_0000_0000_0000 != DRIVER_DEATH_ARMED_TAG {
+        return None;
+    }
+    Some(((payload & 0xffff) as u16, ((payload >> 16) & 0xffff) as u16))
+}
+
+/// 任务实例身份：cookie 与内核 Task cookie 同构（代次在高速 32 位）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TaskIdentity {
+    pub task_id: u32,
+    pub generation: u32,
+}
+
+impl TaskIdentity {
+    pub const fn cookie(self) -> u64 {
+        self.task_id as u64 | ((self.generation as u64) << 32)
+    }
+
+    pub const fn from_cookie(cookie: u64) -> Self {
+        Self {
+            task_id: cookie as u32,
+            generation: (cookie >> 32) as u32,
+        }
+    }
+}
+
+/// 一次驱动实例的完整身份记录。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DriverInstance {
+    pub instance_epoch: u32,
+    pub task: TaskIdentity,
+    pub bdf: u16,
+    pub domain_id: u16,
+    pub quota_domain: u64,
+    pub audit_seq: u64,
+}
+
+/// 请求身份：所属实例 cookie + 队列代次 + 头描述符。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RequestIdentity {
+    pub instance_cookie: u64,
+    pub queue_generation: u32,
+    pub head: u16,
+}
+
+/// 在途请求（设备已收到、尚未收割）的记录。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InFlightRequest {
+    pub request: RequestIdentity,
+    pub request_seq: u32,
+    pub op: u32,
+    pub block: u64,
+    pub quota_lease: u64,
+}
+
+/// 注入捕获：冻结注入点并绑定全部身份字段。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DriverDeathInjection {
+    pub instance: DriverInstance,
+    pub in_flight: InFlightRequest,
+    pub point: &'static str,
+}
+
+impl DriverDeathInjection {
+    pub const fn capture(instance: DriverInstance, in_flight: InFlightRequest) -> Self {
+        Self {
+            instance,
+            in_flight,
+            point: INJECTION_POINT,
+        }
+    }
+}
+
+/// 停止与 DMA 失效确认；两项都成立才允许复用资源或绑定新实例。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StopProof {
+    pub reset_confirmed: bool,
+    pub dma_invalidated: bool,
+}
+
+impl StopProof {
+    pub const fn reusable(self) -> bool {
+        self.reset_confirmed && self.dma_invalidated
+    }
+}
+
+/// 复用门控：旧实例提交被拒；新实例只有在两项确认到达且代次/cookie 更新后才被接受。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReuseGate {
+    old_epoch: u32,
+    old_cookie: u64,
+    new_epoch: u32,
+    new_cookie: u64,
+    proof: StopProof,
+    rebound: bool,
+}
+
+/// 门控拒绝原因。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GateError {
+    StopUnconfirmed,
+    StaleEpoch,
+    DuplicateInstance,
+    InvalidCookie,
+}
+
+/// 提交判定。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SubmitVerdict {
+    Accept,
+    RejectOldInstance,
+    RejectUnconfirmedStop,
+    RejectStaleEpoch,
+    RejectStaleCookie,
+}
+
+impl ReuseGate {
+    pub const fn new(old_epoch: u32, old_cookie: u64) -> Self {
+        Self {
+            old_epoch,
+            old_cookie,
+            new_epoch: 0,
+            new_cookie: 0,
+            proof: StopProof {
+                reset_confirmed: false,
+                dma_invalidated: false,
+            },
+            rebound: false,
+        }
+    }
+
+    /// 停止确认来自设备状态写 0 后读回 0；非 0 读回不得记为确认。
+    pub fn confirm_device_stopped(&mut self, readback: u8) -> bool {
+        if readback == 0 {
+            self.proof.reset_confirmed = true;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// DMA 失效确认要求上下文刷新与 IOTLB 刷新分别回报完成；缺一不可。
+    pub fn confirm_dma_invalidated(&mut self, context_flushed: bool, iotlb_flushed: bool) -> bool {
+        if context_flushed && iotlb_flushed {
+            self.proof.dma_invalidated = true;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub const fn proof(&self) -> StopProof {
+        self.proof
+    }
+
+    /// 绑定新实例：必须两项确认齐全、epoch 严格递增、完整 cookie 不同于旧实例。
+    pub fn bind_new(&mut self, epoch: u32, cookie: u64) -> Result<(), GateError> {
+        if !self.proof.reusable() {
+            return Err(GateError::StopUnconfirmed);
+        }
+        if epoch <= self.old_epoch {
+            return Err(GateError::StaleEpoch);
+        }
+        if cookie == 0 {
+            return Err(GateError::InvalidCookie);
+        }
+        if cookie == self.old_cookie {
+            return Err(GateError::DuplicateInstance);
+        }
+        self.new_epoch = epoch;
+        self.new_cookie = cookie;
+        self.rebound = true;
+        Ok(())
+    }
+
+    /// 接受提交前核对完整身份；旧实例即使仍在窗口内也永不复活。
+    pub fn accepts_submission(&self, epoch: u32, cookie: u64) -> SubmitVerdict {
+        if cookie == self.old_cookie && cookie != 0 {
+            return SubmitVerdict::RejectOldInstance;
+        }
+        if !self.rebound || !self.proof.reusable() {
+            return SubmitVerdict::RejectUnconfirmedStop;
+        }
+        if epoch != self.new_epoch {
+            return SubmitVerdict::RejectStaleEpoch;
+        }
+        if cookie != self.new_cookie {
+            return SubmitVerdict::RejectStaleCookie;
+        }
+        SubmitVerdict::Accept
+    }
+}
+
+/// 迟到完成判定。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CompletionVerdict {
+    Accept,
+    RejectStaleGeneration,
+    RejectStaleQueueGeneration,
+    RejectUnknownHead,
+    RejectDuplicate,
+}
+
+/// 队列完成门控：把完成归因到当前实例 cookie、当前队列代次与在途头描述符。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CompletionGate {
+    current_cookie: u64,
+    queue_generation: u32,
+    pending: Option<RequestIdentity>,
+    harvested: Option<RequestIdentity>,
+}
+
+impl CompletionGate {
+    pub const fn new(instance: DriverInstance, queue_generation: u32) -> Self {
+        Self {
+            current_cookie: instance.task.cookie(),
+            queue_generation,
+            pending: None,
+            harvested: None,
+        }
+    }
+
+    pub fn arm(&mut self, request: RequestIdentity) -> Result<(), CompletionVerdict> {
+        if request.instance_cookie != self.current_cookie {
+            return Err(CompletionVerdict::RejectStaleGeneration);
+        }
+        if request.queue_generation != self.queue_generation {
+            return Err(CompletionVerdict::RejectStaleQueueGeneration);
+        }
+        if self.pending.is_some() || self.harvested == Some(request) {
+            return Err(CompletionVerdict::RejectDuplicate);
+        }
+        self.pending = Some(request);
+        Ok(())
+    }
+
+    pub fn observe(&mut self, completion: RequestIdentity) -> CompletionVerdict {
+        if completion.instance_cookie != self.current_cookie {
+            return CompletionVerdict::RejectStaleGeneration;
+        }
+        if completion.queue_generation != self.queue_generation {
+            return CompletionVerdict::RejectStaleQueueGeneration;
+        }
+        if self.harvested == Some(completion) {
+            return CompletionVerdict::RejectDuplicate;
+        }
+        if self.pending != Some(completion) {
+            return CompletionVerdict::RejectUnknownHead;
+        }
+        self.pending = None;
+        self.harvested = Some(completion);
+        CompletionVerdict::Accept
+    }
+}
+
+/// 服务请求/回复身份判定（disk_service 使用）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReplyVerdict {
+    Accept,
+    RejectStaleGeneration,
+    RejectWrongSender,
+    RejectStaleSequence,
+}
+
+/// 校验单客户端请求：完整 cookie（含 generation）必须与当前客户端一致，
+/// 同 id 旧代次明确区分；序号必须恰好为 `current_seq + 1`。
+pub fn classify_request(
+    sender_cookie: u64,
+    expected_client_cookie: u64,
+    seq: u32,
+    current_seq: u32,
+) -> ReplyVerdict {
+    if sender_cookie != expected_client_cookie {
+        if sender_cookie as u32 == expected_client_cookie as u32 {
+            return ReplyVerdict::RejectStaleGeneration;
+        }
+        return ReplyVerdict::RejectWrongSender;
+    }
+    if seq == 0 || current_seq.checked_add(1) != Some(seq) {
+        return ReplyVerdict::RejectStaleSequence;
+    }
+    ReplyVerdict::Accept
+}
+
+/// 盘侧容量边界分类：区分域配额、账本租约槽、设备队列与协议/设备错误。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CapacityClass {
+    Admitted,
+    DomainQuota { dimension: IoDimension },
+    GlobalQuota { dimension: IoDimension },
+    FailStopped,
+    LeaseTableFull,
+    DomainTableFull,
+    DeviceQueueFull,
+    DeviceTimeout,
+    DeviceError,
+    InvalidInput,
+}
+
+impl CapacityClass {
+    /// 非零类别码；只写本地控制页诊断字，不改变既有失败位协议。
+    pub const fn code(self) -> u32 {
+        match self {
+            Self::Admitted => 0,
+            Self::DomainQuota { .. } => 1,
+            Self::GlobalQuota { .. } => 2,
+            Self::FailStopped => 3,
+            Self::LeaseTableFull => 4,
+            Self::DomainTableFull => 5,
+            Self::DeviceQueueFull => 6,
+            Self::DeviceTimeout => 7,
+            Self::DeviceError => 8,
+            Self::InvalidInput => 9,
+        }
+    }
+}
+
+/// 准入失败分类。域额度与账本槽位不得混为同一错误。
+pub const fn classify_admission(error: IoQuotaError) -> CapacityClass {
+    match error {
+        IoQuotaError::DomainExhausted { dimension, .. } => CapacityClass::DomainQuota { dimension },
+        IoQuotaError::GlobalExhausted { dimension } => CapacityClass::GlobalQuota { dimension },
+        IoQuotaError::FailStopped => CapacityClass::FailStopped,
+        IoQuotaError::LeaseTableFull => CapacityClass::LeaseTableFull,
+        IoQuotaError::DomainTableFull => CapacityClass::DomainTableFull,
+        IoQuotaError::EmptyRequest
+        | IoQuotaError::UnknownLease { .. }
+        | IoQuotaError::InvalidActual => CapacityClass::InvalidInput,
+    }
+}
+
+/// 设备提交失败分类；`queue_full` 来自驱动对提交返回 `Error::Again` 的归因。
+pub const fn classify_submit_error(error: Error, queue_full: bool) -> CapacityClass {
+    match error {
+        Error::Again if queue_full => CapacityClass::DeviceQueueFull,
+        Error::Again => CapacityClass::DeviceTimeout,
+        Error::InvalidInput => CapacityClass::InvalidInput,
+        _ => CapacityClass::DeviceError,
+    }
+}
+
+#[cfg(feature = "driver-death")]
+mod probe {
+    use super::*;
+    use prima_drivers::block::Device;
+    use prima_runtime::device::block::{BLOCK_BYTES, READ};
+    use prima_runtime::{Capability, Runtime, SyscallTransport, TaskId, X86_64Transport};
+
+    const SERIAL_BASE: u16 = 0x3f8;
+    const SERIAL_PORTS: u16 = 8;
+    const REBIND_RETRIES: u32 = 10_000;
+    const DEATH_POLLS: u32 = 10_000;
+
+    struct Line {
+        bytes: [u8; 192],
+        len: usize,
+    }
+
+    impl Line {
+        const fn new() -> Self {
+            Self {
+                bytes: [0; 192],
+                len: 0,
+            }
+        }
+        fn text(&mut self, text: &[u8]) {
+            self.bytes[self.len..self.len + text.len()].copy_from_slice(text);
+            self.len += text.len();
+        }
+        fn dec(&mut self, mut value: u64) {
+            let mut buffer = [0u8; 20];
+            let mut index = buffer.len();
+            loop {
+                index -= 1;
+                buffer[index] = b'0' + (value % 10) as u8;
+                value /= 10;
+                if value == 0 {
+                    break;
+                }
+            }
+            self.text(&buffer[index..]);
+        }
+        fn emit<T: SyscallTransport>(&self, runtime: &Runtime<T>) {
+            if let Ok(serial) = runtime.dev_ioport_create(SERIAL_BASE, SERIAL_PORTS) {
+                for &byte in &self.bytes[..self.len] {
+                    let _ = runtime.dev_ioport_out(serial, SERIAL_BASE, byte);
+                }
+                let _ = runtime.dev_ioport_out(serial, SERIAL_BASE, b'\n');
+                let _ = runtime.dev_destroy(serial);
+                let _ = runtime.cap_drop(serial);
+            }
+        }
+    }
+
+    fn line<T: SyscallTransport>(runtime: &Runtime<T>, text: &[u8]) {
+        let mut out = Line::new();
+        out.text(text);
+        out.emit(runtime);
+    }
+
+    fn idle() -> ! {
+        loop {
+            core::hint::spin_loop();
+        }
+    }
+
+    /// 7-G BETA 探针：在 IOMMU 域提交并通知一个读请求，通告管理器后自毁。
+    ///
+    /// 设备已收到请求（avail 发布 + notify）而驱动未收割（状态 0xff）；任务自毁
+    /// 走内核 `release_device_state`，旧驱动没有机会执行复位或清理。
+    pub fn run(
+        runtime: &Runtime<X86_64Transport>,
+        self_cap_raw: u64,
+        send_cap_raw: u64,
+        peer_raw: u64,
+    ) -> ! {
+        line(runtime, b"DRVDEATH|probe=1");
+        let Ok((mut device, domain_id)) = Device::open_bound(runtime, DEVICE_BDF) else {
+            line(runtime, b"DRVDEATHDIAG|open=0");
+            destroy_self(runtime, self_cap_raw)
+        };
+        line(runtime, b"DRVDEATH|bind=1");
+        let Ok(id) = runtime.task_id() else {
+            destroy_self(runtime, self_cap_raw)
+        };
+        let cookie = runtime.task_cookie(id).unwrap_or(0);
+        let Ok(pending) = device.arm_read(runtime, IN_FLIGHT_BLOCK) else {
+            line(runtime, b"DRVDEATHDIAG|arm=0");
+            destroy_self(runtime, self_cap_raw)
+        };
+        let mut diag = Line::new();
+        diag.text(b"DRVDEATHDIAG|id=");
+        diag.dec(u64::from(id.as_raw()));
+        diag.text(b";cookie=");
+        diag.dec(cookie);
+        diag.text(b";did=");
+        diag.dec(u64::from(domain_id));
+        diag.text(b";qgen=");
+        diag.dec(u64::from(pending.generation));
+        diag.text(b";head=");
+        diag.dec(u64::from(pending.head));
+        diag.text(b";status=ff");
+        diag.emit(runtime);
+        line(runtime, b"DRVDEATH|armed=1");
+        if let Ok(send) = Capability::from_raw(send_cap_raw) {
+            let _ = runtime.send(
+                TaskId::from_raw(peer_raw as u32),
+                send,
+                armed_payload(pending.head, domain_id),
+                &[],
+            );
+        }
+        // Deliberately no Device::close/Drop cleanup: the dead task cannot run it.
+        destroy_self(runtime, self_cap_raw)
+    }
+
+    fn destroy_self(runtime: &Runtime<X86_64Transport>, self_cap_raw: u64) -> ! {
+        if let Ok(self_cap) = Capability::from_raw(self_cap_raw) {
+            let _ = runtime.task_destroy(self_cap);
+        }
+        line(runtime, b"DRVDEATHDIAG|destroy_failed=1");
+        idle()
+    }
+
+    /// 已知测试盘模式（与 `xtask` 的 `blk_sector_byte` 一致）。
+    const fn sector_byte(sector: u64, index: usize) -> u8 {
+        if index < 8 {
+            (sector ^ 0xa5a5_5a5a_1234_5678).to_le_bytes()[index]
+        } else {
+            (sector.wrapping_mul(31).wrapping_add(index as u64)) as u8
+        }
+    }
+
+    fn block_matches(block: u64, bytes: &[u8; BLOCK_BYTES]) -> bool {
+        bytes.iter().enumerate().all(|(i, byte)| {
+            let sector = block * 8 + (i / 512) as u64;
+            *byte == sector_byte(sector, i % 512)
+        })
+    }
+
+    /// 接管结果（QEMU 见证与诊断量）。
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct TakeoverResult {
+        pub old_cookie: u64,
+        pub new_cookie: u64,
+        pub old_domain_id: u16,
+        pub new_domain_id: u16,
+        pub old_head: u16,
+        pub new_queue_generation: u32,
+        pub invalidation_retries: u32,
+        pub proof: StopProof,
+        pub reuse_gate: ReuseGate,
+        pub late_verdict: CompletionVerdict,
+        pub reused_read_ok: bool,
+        pub closed: bool,
+    }
+
+    /// 驱动死亡后的接管路径（管理器调用）。
+    ///
+    /// 有界等待旧任务死亡 → 循环 `Device::open_bound`，直到旧 BDF 绑定在上下文/
+    /// IOTLB 失效确认后释放（此前返回 `Error::Again` = AlreadyBound，不释放、不
+    /// 复用）且新实例完成复位确认 → 读回已知块模式、判定旧代次完成被拒 → 关闭。
+    /// 所有稳定见证行 `DRVDEATH|...` 由此函数输出；动态量走 `DRVDEATHDIAG|...`。
+    pub fn takeover(
+        runtime: &Runtime<X86_64Transport>,
+        old_id: TaskId,
+        old_cookie: u64,
+        old_head: u16,
+        old_domain_id: u16,
+    ) -> Option<TakeoverResult> {
+        let mut dead = false;
+        for _ in 0..DEATH_POLLS {
+            match runtime.task_cookie(old_id) {
+                Ok(cookie) if cookie == old_cookie => {
+                    let _ = runtime.yield_task();
+                }
+                _ => {
+                    dead = true;
+                    break;
+                }
+            }
+        }
+        if !dead {
+            line(runtime, b"DRVDEATHDIAG|old_alive=1");
+            return None;
+        }
+        line(runtime, b"DRVDEATH|died=1");
+        let mut retries = 0u32;
+        let mut opened = None;
+        while retries < REBIND_RETRIES {
+            match Device::open_bound(runtime, DEVICE_BDF) {
+                Ok(pair) => {
+                    opened = Some(pair);
+                    break;
+                }
+                Err(Error::Again) => {
+                    // Old binding/context invalidation not yet acknowledged, or the
+                    // old instance is still being torn down: retain, never reuse.
+                    retries += 1;
+                    let _ = runtime.yield_task();
+                }
+                Err(_) => {
+                    line(runtime, b"DRVDEATHDIAG|open_failed=1");
+                    return None;
+                }
+            }
+        }
+        let (mut device, new_domain_id) = match opened {
+            Some(pair) => pair,
+            None => {
+                line(runtime, b"DRVDEATHDIAG|rebind_timeout=1");
+                return None;
+            }
+        };
+        line(runtime, b"DRVDEATH|rebind=1");
+        let reset_confirmed = device.reset_confirmed();
+        if !reset_confirmed {
+            line(runtime, b"DRVDEATHDIAG|reset=0");
+            return None;
+        }
+        line(runtime, b"DRVDEATH|reset=1");
+        let new_id = runtime.task_id().ok()?;
+        let new_cookie = runtime.task_cookie(new_id).ok()?;
+        let queue_generation = device.queue_generation().unwrap_or(0);
+        let new_instance = DriverInstance {
+            instance_epoch: 2,
+            task: TaskIdentity::from_cookie(new_cookie),
+            bdf: DEVICE_BDF,
+            domain_id: new_domain_id,
+            quota_domain: new_cookie,
+            audit_seq: 0,
+        };
+        let mut gate = CompletionGate::new(new_instance, queue_generation);
+        let late_verdict = gate.observe(RequestIdentity {
+            instance_cookie: old_cookie,
+            queue_generation: 1,
+            head: old_head,
+        });
+        let late_rejected = late_verdict == CompletionVerdict::RejectStaleGeneration;
+        let mut bytes = [0u8; BLOCK_BYTES];
+        let reused_read_ok = device
+            .execute(runtime, READ, REUSED_BLOCK, &mut bytes)
+            .is_ok()
+            && block_matches(REUSED_BLOCK, &bytes);
+        if reused_read_ok {
+            line(runtime, b"DRVDEATH|read=1");
+        }
+        if late_rejected {
+            line(runtime, b"DRVDEATH|late=1");
+        }
+        let mut reuse_gate = ReuseGate::new(1, old_cookie);
+        let _ = reuse_gate.confirm_device_stopped(0);
+        let _ = reuse_gate.confirm_dma_invalidated(true, true);
+        let _ = reuse_gate.bind_new(2, new_cookie);
+        let closed = device.close(runtime).is_ok();
+        let done = reset_confirmed && reused_read_ok && late_rejected && closed;
+        if done {
+            line(runtime, b"DRVDEATH|done=1");
+        }
+        let mut diag = Line::new();
+        diag.text(b"DRVDEATHDIAG|old_did=");
+        diag.dec(u64::from(old_domain_id));
+        diag.text(b";new_did=");
+        diag.dec(u64::from(new_domain_id));
+        diag.text(b";old_head=");
+        diag.dec(u64::from(old_head));
+        diag.text(b";new_qgen=");
+        diag.dec(u64::from(queue_generation));
+        diag.text(b";retries=");
+        diag.dec(u64::from(retries));
+        diag.text(b";old_cookie=");
+        diag.dec(old_cookie);
+        diag.text(b";new_cookie=");
+        diag.dec(new_cookie);
+        diag.text(b";reused=1");
+        diag.emit(runtime);
+        Some(TakeoverResult {
+            old_cookie,
+            new_cookie,
+            old_domain_id,
+            new_domain_id,
+            old_head,
+            new_queue_generation: queue_generation,
+            invalidation_retries: retries,
+            proof: reuse_gate.proof(),
+            reuse_gate,
+            late_verdict,
+            reused_read_ok,
+            closed,
+        })
+    }
+}
+
+#[cfg(feature = "driver-death")]
+pub use probe::{TakeoverResult, run, takeover};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use prima_runtime::TransportError;
+    use prima_runtime::device::{IoQuotaLedger, IoQuotaLimits, VirtQueue};
+    use prima_runtime::protocol::{
+        SERVICE_BLOCK_QUOTA_GLOBAL_BYTES, SERVICE_BLOCK_QUOTA_GLOBAL_REQUESTS,
+        SERVICE_BLOCK_QUOTA_PER_DOMAIN_BYTES, SERVICE_BLOCK_QUOTA_PER_DOMAIN_REQUESTS,
+    };
+    use prima_runtime::{Error as RtError, Runtime};
+
+    fn instance(epoch: u32, id: u32, generation: u32, did: u16) -> DriverInstance {
+        DriverInstance {
+            instance_epoch: epoch,
+            task: TaskIdentity {
+                task_id: id,
+                generation,
+            },
+            bdf: DEVICE_BDF,
+            domain_id: did,
+            quota_domain: (generation as u64) << 32 | id as u64,
+            audit_seq: 17,
+        }
+    }
+
+    #[test]
+    fn injection_records_request_task_generation_domain_quota_and_audit() {
+        let old = instance(1, 7, 3, 1);
+        let in_flight = InFlightRequest {
+            request: RequestIdentity {
+                instance_cookie: old.task.cookie(),
+                queue_generation: 1,
+                head: 3,
+            },
+            request_seq: 5,
+            op: 1,
+            block: IN_FLIGHT_BLOCK,
+            quota_lease: 42,
+        };
+        let captured = DriverDeathInjection::capture(old, in_flight);
+        assert_eq!(captured.point, "after_submit_before_harvest");
+        assert_eq!(captured.instance.task.cookie(), (3u64 << 32) | 7);
+        assert_eq!(
+            TaskIdentity::from_cookie(captured.instance.task.cookie()),
+            old.task
+        );
+        assert_eq!(captured.instance.bdf, 0x20);
+        assert_eq!(captured.instance.domain_id, 1);
+        assert_eq!(captured.instance.quota_domain, (3u64 << 32) | 7);
+        assert_eq!(captured.instance.audit_seq, 17);
+        assert_eq!(captured.in_flight.request.head, 3);
+        assert_eq!(captured.in_flight.quota_lease, 42);
+        // ARMED 载荷冻结：tag 高 16 位 + head + 旧 DID。
+        let payload = armed_payload(3, 2);
+        assert_eq!(payload >> 48, 0xdd01);
+        assert_eq!(decode_armed(payload), Some((3, 2)));
+        assert_eq!(decode_armed(0x1234_0000_0000_0000), None);
+    }
+
+    #[test]
+    fn old_generation_reply_and_out_of_order_sequence_rejected() {
+        let client = (2u64 << 32) | 7;
+        assert_eq!(classify_request(client, client, 1, 0), ReplyVerdict::Accept);
+        assert_eq!(
+            classify_request((1u64 << 32) | 7, client, 1, 0),
+            ReplyVerdict::RejectStaleGeneration
+        );
+        assert_eq!(
+            classify_request((2u64 << 32) | 8, client, 1, 0),
+            ReplyVerdict::RejectWrongSender
+        );
+        assert_eq!(
+            classify_request(client, client, 1, 1),
+            ReplyVerdict::RejectStaleSequence
+        );
+        assert_eq!(
+            classify_request(client, client, 0, 0),
+            ReplyVerdict::RejectStaleSequence
+        );
+    }
+
+    #[test]
+    fn reuse_requires_stop_and_invalidation_then_new_epoch_and_cookie() {
+        let old_cookie = (1u64 << 32) | 6;
+        let new_cookie = (1u64 << 32) | 3;
+        let mut gate = ReuseGate::new(1, old_cookie);
+        assert!(!gate.confirm_device_stopped(0xff));
+        assert!(!gate.proof().reset_confirmed);
+        assert!(!gate.confirm_dma_invalidated(true, false));
+        assert!(!gate.proof().dma_invalidated);
+        // 未确认停止/DMA 时，新实例与旧实例都不能提交。
+        assert_eq!(
+            gate.bind_new(2, new_cookie),
+            Err(GateError::StopUnconfirmed)
+        );
+        assert_eq!(
+            gate.accepts_submission(1, old_cookie),
+            SubmitVerdict::RejectOldInstance
+        );
+        assert_eq!(
+            gate.accepts_submission(2, new_cookie),
+            SubmitVerdict::RejectUnconfirmedStop
+        );
+        assert!(gate.confirm_device_stopped(0));
+        assert!(!gate.proof().reusable());
+        assert!(gate.confirm_dma_invalidated(true, true));
+        assert!(gate.proof().reusable());
+        // 两项确认后仍拒绝旧 epoch、旧 cookie 与完全相同的实例 cookie。
+        assert_eq!(gate.bind_new(1, new_cookie), Err(GateError::StaleEpoch));
+        assert_eq!(
+            gate.bind_new(2, old_cookie),
+            Err(GateError::DuplicateInstance)
+        );
+        assert_eq!(gate.bind_new(2, 0), Err(GateError::InvalidCookie));
+        assert_eq!(
+            gate.accepts_submission(1, old_cookie),
+            SubmitVerdict::RejectOldInstance
+        );
+        assert_eq!(gate.bind_new(2, new_cookie), Ok(()));
+        assert_eq!(
+            gate.accepts_submission(2, new_cookie),
+            SubmitVerdict::Accept
+        );
+        assert_eq!(
+            gate.accepts_submission(3, new_cookie),
+            SubmitVerdict::RejectStaleEpoch
+        );
+        assert_eq!(
+            gate.accepts_submission(2, (2u64 << 32) | 3),
+            SubmitVerdict::RejectStaleCookie
+        );
+        assert_eq!(
+            gate.accepts_submission(1, old_cookie),
+            SubmitVerdict::RejectOldInstance
+        );
+    }
+
+    #[test]
+    fn late_completion_from_old_instance_or_generation_never_hits_new_request() {
+        let old = instance(1, 6, 4, 1);
+        let new = instance(2, 3, 1, 1);
+        let old_cookie = old.task.cookie();
+        let new_cookie = new.task.cookie();
+        let mut gate = CompletionGate::new(new, 1);
+        let new_req = RequestIdentity {
+            instance_cookie: new_cookie,
+            queue_generation: 1,
+            head: 3,
+        };
+        assert_eq!(gate.arm(new_req), Ok(()));
+        // 旧实例的迟到完成：即使队列代次与头描述符相同也必须拒绝。
+        assert_eq!(
+            gate.observe(RequestIdentity {
+                instance_cookie: old_cookie,
+                queue_generation: 1,
+                head: 3,
+            }),
+            CompletionVerdict::RejectStaleGeneration
+        );
+        // 同实例但旧队列代次（复位前队列）被拒。
+        assert_eq!(
+            gate.observe(RequestIdentity {
+                instance_cookie: new_cookie,
+                queue_generation: 0,
+                head: 3,
+            }),
+            CompletionVerdict::RejectStaleQueueGeneration
+        );
+        // 未知头/重复完成不改变在途归属。
+        assert_eq!(
+            gate.observe(RequestIdentity {
+                instance_cookie: new_cookie,
+                queue_generation: 1,
+                head: 7,
+            }),
+            CompletionVerdict::RejectUnknownHead
+        );
+        assert_eq!(gate.observe(new_req), CompletionVerdict::Accept);
+        assert_eq!(gate.observe(new_req), CompletionVerdict::RejectDuplicate);
+        // 旧代次完成不能命中已经完成的新请求，也不能重新武装自己。
+        assert_eq!(
+            gate.arm(RequestIdentity {
+                instance_cookie: old_cookie,
+                queue_generation: 1,
+                head: 0,
+            }),
+            Err(CompletionVerdict::RejectStaleGeneration)
+        );
+    }
+
+    fn production_limits() -> IoQuotaLimits {
+        IoQuotaLimits::new(
+            [
+                SERVICE_BLOCK_QUOTA_PER_DOMAIN_BYTES,
+                SERVICE_BLOCK_QUOTA_PER_DOMAIN_REQUESTS,
+                0,
+                0,
+            ],
+            [
+                SERVICE_BLOCK_QUOTA_GLOBAL_BYTES,
+                SERVICE_BLOCK_QUOTA_GLOBAL_REQUESTS,
+                0,
+                0,
+            ],
+        )
+    }
+
+    #[test]
+    fn production_limits_exhaust_64_lease_slots_before_domain_4096_quota() {
+        assert_eq!(SERVICE_BLOCK_QUOTA_PER_DOMAIN_REQUESTS, 4096);
+        assert_eq!(SERVICE_BLOCK_QUOTA_GLOBAL_REQUESTS, 16384);
+        assert_eq!(prima_runtime::device::MAX_IO_LEASES, 64);
+        let mut ledger = IoQuotaLedger::new(production_limits());
+        let domain = 0x0000_0007_0000_0001u64;
+        let bytes = 4096 + 16;
+        let mut leases = [None; 64];
+        for slot in leases.iter_mut() {
+            *slot = Some(
+                ledger
+                    .admit_block(domain, bytes)
+                    .expect("lease slot within 64 admitted"),
+            );
+        }
+        assert_eq!(ledger.active_leases(), 64);
+        assert_eq!(
+            ledger.in_flight(domain, IoDimension::DiskRequests),
+            64,
+            "64 < 4096: domain request quota is not the first ceiling"
+        );
+        assert_eq!(ledger.global_in_flight(IoDimension::DiskRequests), 64);
+        let error = ledger.admit_block(domain, bytes).unwrap_err();
+        assert_eq!(error, IoQuotaError::LeaseTableFull);
+        assert_eq!(classify_admission(error), CapacityClass::LeaseTableFull);
+        assert_eq!(classify_admission(error).code(), 4);
+        // 结算后槽位与账目恢复，不泄漏。
+        for lease in leases.into_iter().flatten() {
+            assert_eq!(
+                ledger.settle_block(lease, prima_runtime::device::BlockIoOutcome::Cancelled),
+                Ok(())
+            );
+        }
+        assert_eq!(ledger.active_leases(), 0);
+        assert!(ledger.admit_block(domain, bytes).is_ok());
+    }
+
+    #[test]
+    fn disk_test_fixture_limit_separates_domain_quota_from_lease_slots() {
+        // `disk-test` 的同步服务夹具把每域请求额度调为 1；只有此时可直接观察
+        // DomainExhausted（域额度）而账本仍有 63 个空闲租约槽。
+        let mut limits = production_limits();
+        limits.per_domain[IoDimension::DiskRequests.index()] = 1;
+        let mut ledger = IoQuotaLedger::new(limits);
+        let domain = 0x0000_0002_0000_0007u64;
+        let other = 0x0000_0002_0000_0008u64;
+        let first = ledger.admit_block(domain, 16).expect("first admitted");
+        let error = ledger.admit_block(domain, 16).unwrap_err();
+        assert_eq!(
+            error,
+            IoQuotaError::DomainExhausted {
+                domain,
+                dimension: IoDimension::DiskRequests
+            }
+        );
+        assert_eq!(classify_admission(error).code(), 1);
+        assert_eq!(
+            classify_admission(error),
+            CapacityClass::DomainQuota {
+                dimension: IoDimension::DiskRequests
+            }
+        );
+        assert_eq!(ledger.active_leases(), 1, "lease slots still available");
+        // 另一域不受此域额度耗尽影响。
+        let second = ledger
+            .admit_block(other, 16)
+            .expect("other domain admitted");
+        assert_eq!(ledger.active_leases(), 2);
+        assert_eq!(
+            ledger.settle_block(first, prima_runtime::device::BlockIoOutcome::Failed),
+            Ok(())
+        );
+        assert_eq!(
+            ledger.settle_block(second, prima_runtime::device::BlockIoOutcome::Failed),
+            Ok(())
+        );
+        assert!(ledger.admit_block(domain, 16).is_ok());
+    }
+
+    #[test]
+    fn global_exhaustion_is_distinct_and_latches_fail_stop() {
+        let mut limits = production_limits();
+        limits.global[IoDimension::DiskRequests.index()] = 2;
+        let mut ledger = IoQuotaLedger::new(limits);
+        let a = ledger.admit_block(0x0000_0001_0000_0001, 16).unwrap();
+        let b = ledger.admit_block(0x0000_0001_0000_0002, 16).unwrap();
+        let error = ledger.admit_block(0x0000_0001_0000_0003, 16).unwrap_err();
+        assert_eq!(
+            error,
+            IoQuotaError::GlobalExhausted {
+                dimension: IoDimension::DiskRequests
+            }
+        );
+        assert_eq!(classify_admission(error).code(), 2);
+        assert!(ledger.is_failed_stop());
+        assert_eq!(
+            ledger.admit_block(0x0000_0001_0000_0004, 16),
+            Err(IoQuotaError::FailStopped)
+        );
+        assert_eq!(classify_admission(IoQuotaError::FailStopped).code(), 3);
+        let _ = (a, b);
+    }
+
+    struct Never;
+    impl prima_runtime::SyscallTransport for Never {
+        fn invoke(&self, _: u64, _: [u64; 6]) -> core::result::Result<u64, TransportError> {
+            unreachable!("the queue only performs user-memory accesses")
+        }
+    }
+
+    #[repr(align(4096))]
+    struct Page([u8; 4096]);
+
+    #[test]
+    fn device_queue_exhaustion_is_distinct_from_quota_errors() {
+        let runtime = Runtime::new(Never);
+        let mut page = Page([0u8; 4096]);
+        let base = page.0.as_mut_ptr() as u64;
+        let (desc, avail, used, common, notify) =
+            (base, base + 0x400, base + 0x800, base + 0xc00, base + 0xd00);
+        runtime.write_user_u16(common + 0x18, 4).unwrap();
+        let mut queue = VirtQueue::new(
+            &runtime, common, notify, desc, 0x1000, avail, 0x2000, used, 0x3000,
+        )
+        .unwrap();
+        // 一个 3 描述符块请求链占满 4 槽队列中唯一连续可分配区间。
+        let first = queue
+            .submit_chain_mixed(
+                &runtime,
+                &[(0x5000, 16, false), (0x6000, 4096, true), (0x7000, 1, true)],
+            )
+            .unwrap();
+        assert_eq!(first, 0);
+        let error = queue
+            .submit_chain_mixed(
+                &runtime,
+                &[(0x5000, 16, false), (0x6000, 4096, true), (0x7000, 1, true)],
+            )
+            .unwrap_err();
+        assert_eq!(error, RtError::Again);
+        assert_eq!(
+            classify_submit_error(error, true),
+            CapacityClass::DeviceQueueFull
+        );
+        assert_eq!(classify_submit_error(error, true).code(), 6);
+        // 轮询预算耗尽也返回 Again，但不是队列耗尽，不得混为同一结局。
+        assert_eq!(
+            classify_submit_error(RtError::Again, false),
+            CapacityClass::DeviceTimeout
+        );
+        assert_eq!(classify_submit_error(RtError::Again, false).code(), 7);
+        assert_eq!(
+            classify_submit_error(RtError::InvalidInput, false).code(),
+            9
+        );
+        assert_eq!(
+            classify_submit_error(RtError::InvalidResponse, false).code(),
+            8
+        );
+    }
+}

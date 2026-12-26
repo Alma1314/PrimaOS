@@ -17,7 +17,16 @@ pub mod sessions;
 
 pub mod domain_probe;
 
-#[cfg(any(test, feature = "service-group", feature = "service-supervisor"))]
+/// 7-G / 7-F：驱动任务在途 I/O 死亡后的停止、DMA 失效与迟到完成拒绝（driver-death）。
+#[cfg(any(test, feature = "driver-death"))]
+pub mod driver_recovery;
+
+#[cfg(any(
+    test,
+    feature = "service-group",
+    feature = "service-supervisor",
+    feature = "driver-death"
+))]
 pub mod supervision {
     //! 监督者与管理器重启的纯策略状态机（DG-5-4c，host 片）。
     //!
@@ -107,6 +116,8 @@ pub mod supervision {
         next_epoch: u32,
         next_delay_ms: u32,
         stop: Option<StopReason>,
+        /// DG-5 驱动任务实例监督（独立于管理器预算的按槽状态机）。
+        drivers: DriverSupervisor,
     }
 
     impl ManagerSupervisor {
@@ -135,7 +146,30 @@ pub mod supervision {
                 next_epoch: initial_epoch,
                 next_delay_ms: 0,
                 stop: None,
+                drivers: DriverSupervisor::new(),
             }
+        }
+
+        /// 驱动任务实例监督状态（独立槽位、预算、确认门控与审计）。
+        pub const fn drivers(&self) -> &DriverSupervisor {
+            &self.drivers
+        }
+
+        /// 可变访问供管理器/监督者接线回灌观测（死亡、确认、绑定、就绪）。
+        pub fn drivers_mut(&mut self) -> &mut DriverSupervisor {
+            &mut self.drivers
+        }
+
+        /// 携带 `manager_epoch` 的驱动操作是否仍被接受：管理器必须存活且 epoch
+        /// 匹配，并且驱动实例的 epoch 与完整 Task cookie 均匹配当前绑定。
+        pub fn accepts_driver_operation(
+            &self,
+            manager_epoch: u32,
+            slot: usize,
+            epoch: u32,
+            cookie: u64,
+        ) -> bool {
+            self.accepts(manager_epoch) && self.drivers.accepts_request(slot, epoch, cookie)
         }
 
         /// 当前已发布的管理器 epoch。
@@ -231,6 +265,9 @@ pub mod supervision {
                 return None;
             }
             self.phase = Phase::Destroying;
+            // 管理器死亡立即阻止所有旧驱动实例的提交/接收；停止与 DMA 失效确认
+            // 仍需显式到达后才允许新实例绑定（不假设组销毁等于设备已停止）。
+            self.drivers.on_manager_death(now_ms);
             match self.budget.on_failure(now_ms) {
                 RestartDecision::Restart { epoch, delay_ms } => {
                     self.next_epoch = epoch;
@@ -473,6 +510,925 @@ pub mod supervision {
                     .stop_reason()
                     .unwrap_or(StopReason::UnexpectedState),
             }
+        }
+    }
+
+    /// DG-5 驱动任务实例监督：可独立跟踪的驱动槽位上限（host 记账；真实服务表
+    /// 与内核组容量独立）。
+    pub const MAX_DRIVER_SLOTS: usize = 4;
+
+    /// 驱动监督审计记录上限。满后新转移 fail-closed（返回 `AuditFull`），不静默
+    /// 丢弃历史；默认 5 次预算的完整循环约 41 条，留有余量。
+    pub const MAX_DRIVER_AUDIT: usize = 64;
+
+    /// 停止/DMA 失效确认的默认期限（毫秒）：超时进入隔离态，保留资源与待结算记录。
+    pub const DEFAULT_SETTLE_TIMEOUT_MS: u64 = 1_000;
+
+    /// 单个驱动实例生命周期的阶段。
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum DriverPhase {
+        /// 尚无实例绑定。
+        Unbound,
+        /// 当前实例存活并可提交/接收请求。
+        Running,
+        /// 实例已死亡或随管理器死亡被阻止；等待设备停止与 DMA 域失效确认。
+        Quiescing,
+        /// 确认超时：资源保留隔离、待结算记录可追踪；迟到确认仍可完成结算。
+        Isolated,
+        /// 停止与失效均已确认、资源可复用；等待新 epoch 实例绑定。
+        AwaitingBind,
+        /// 预算耗尽或不可恢复错误：有界停止，不再自动绑定。
+        Stopped,
+    }
+
+    /// 拒绝一次驱动操作的原因（映射到显式客户端结局，见 [`DriverRefusal::outcome`]）。
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum DriverRefusal {
+        InvalidSlot,
+        Unbound,
+        StaleEpoch,
+        StaleCookie,
+        Dead,
+        Quiescing,
+        Isolated,
+        BindNotReady,
+        RevocationPending,
+        /// 新实例复用旧实例的完整 cookie（同 id 同代次）；必须拒绝。
+        DuplicateInstance,
+        Stopped,
+        /// 审计容量已满；fail-closed。
+        AuditFull,
+    }
+
+    /// 客户端可观察的显式结局；绝不把拒绝当作静默成功。
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum DriverOutcome {
+        /// 请求被当前实例接受/完成。
+        Served,
+        /// 尚无可用实例，可在一段有界期限内重试。
+        Retry,
+        /// 副作用是否发生无法判定（按协议返回 Unknown）。
+        Unknown,
+        /// 确定失败，不得重放旧请求。
+        Failed,
+    }
+
+    impl DriverRefusal {
+        pub const fn outcome(self) -> DriverOutcome {
+            match self {
+                DriverRefusal::Quiescing | DriverRefusal::Isolated => DriverOutcome::Unknown,
+                DriverRefusal::BindNotReady => DriverOutcome::Retry,
+                DriverRefusal::InvalidSlot
+                | DriverRefusal::Unbound
+                | DriverRefusal::StaleEpoch
+                | DriverRefusal::StaleCookie
+                | DriverRefusal::Dead
+                | DriverRefusal::RevocationPending
+                | DriverRefusal::DuplicateInstance
+                | DriverRefusal::Stopped
+                | DriverRefusal::AuditFull => DriverOutcome::Failed,
+            }
+        }
+    }
+
+    /// 驱动监督停止原因；预算原因沿用 DG-5-4a 的三类，审计满为确定错误。
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum DriverStopReason {
+        RestartsExhausted,
+        DeadlineExceeded,
+        EpochExhausted,
+        AuditFull,
+    }
+
+    /// 监督者要求调用方执行的动作或终态。
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum DriverEvent {
+        /// 旧实例已被阻止；调用方须停止设备并确认 DMA 域失效。
+        Quiesce { slot: u8, epoch: u32 },
+        /// 停止与失效均已确认；在 `delay_ms` 后绑定 `epoch` 新实例。
+        Bind { slot: u8, epoch: u32, delay_ms: u32 },
+        /// 确认超时：资源保留隔离，记录待结算；不得复用或绑定。
+        Isolated { slot: u8, epoch: u32 },
+        /// 有界停止：不再自动绑定，审计已记录原因。
+        Stopped { slot: u8, reason: DriverStopReason },
+    }
+
+    /// 驱动监督审计条目（不含 cookie 以控制体积；身份由 slot+epoch 与状态机核对）。
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum DriverAuditKind {
+        Bound,
+        Ready,
+        DeathDetected,
+        ManagerDeathBlocked,
+        DeviceStopped,
+        DmaInvalidated,
+        ResourcesReusable,
+        BindRefused,
+        RequestRefused,
+        CompletionRefused,
+        RevocationStarted,
+        RevocationConfirmed,
+        IsolationTimeout,
+        RestartScheduled,
+        Stopped,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct DriverAudit {
+        pub kind: DriverAuditKind,
+        pub slot: u8,
+        pub epoch: u32,
+    }
+
+    impl DriverAudit {
+        const EMPTY: Self = Self {
+            kind: DriverAuditKind::Bound,
+            slot: 0,
+            epoch: 0,
+        };
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    struct DriverSlot {
+        phase: DriverPhase,
+        /// 最近一次绑定（或正在退场的当前）实例的完整 Task cookie。
+        cookie: u64,
+        epoch: u32,
+        /// 上一代已退休实例（供旧句柄/会话/代次核对与同 cookie 重绑定拒绝）。
+        retired_cookie: u64,
+        retired_epoch: u32,
+        next_epoch: u32,
+        delay_ms: u32,
+        stop_confirmed: bool,
+        dma_confirmed: bool,
+        revoke_pending: bool,
+        revoke_epoch: u32,
+        revoke_cookie: u64,
+        settle_deadline_ms: u64,
+        isolated_reported: bool,
+        stop_reason: Option<DriverStopReason>,
+        /// 该域已成功完成的请求计数（无关域进展证据）。
+        progress: u64,
+        budget: Supervisor,
+    }
+
+    impl DriverSlot {
+        const fn new(policy: RestartPolicy, initial_epoch: u32) -> Self {
+            Self {
+                phase: DriverPhase::Unbound,
+                cookie: 0,
+                epoch: initial_epoch,
+                retired_cookie: 0,
+                retired_epoch: 0,
+                next_epoch: initial_epoch,
+                delay_ms: 0,
+                stop_confirmed: false,
+                dma_confirmed: false,
+                revoke_pending: false,
+                revoke_epoch: 0,
+                revoke_cookie: 0,
+                settle_deadline_ms: 0,
+                isolated_reported: false,
+                stop_reason: None,
+                progress: 0,
+                budget: Supervisor::new(policy, initial_epoch),
+            }
+        }
+    }
+
+    /// DG-5：按 Task cookie 代次独立监督驱动任务实例的纯策略状态机。
+    ///
+    /// - 实例身份 `(epoch, cookie)`：cookie 高 32 位为代次，完整比较，数值 id
+    ///   复用（同 id 新代次）永不命中旧实例，同 cookie 重绑定被拒绝。
+    /// - 死亡后立即阻止旧实例提交/接收新请求；只有设备停止与 DMA 域失效**两项
+    ///   显式确认**后资源才可复用、新实例才可绑定；确认超时进入 `Isolated` 保留
+    ///   资源与待结算记录。
+    /// - 预算复用 [`Supervisor`]（默认 5 次/10 ms 起/10 s），不扩预算；成功点
+    ///   收紧到 `on_instance_ready`；耗尽后 `Stopped` 且有界审计。
+    /// - 跨核撤销与重绑重叠：撤销在飞时绑定被拒绝（显式失败），旧 epoch/cookie
+    ///   请求与迟到完成始终被拒；槽位相互独立，无关域持续进展。
+    /// - 并发由调用方线性化（内核对象锁串行）；本模型不声称 SMP 机器证据。
+    #[derive(Clone, Copy, Debug)]
+    pub struct DriverSupervisor {
+        slots: [DriverSlot; MAX_DRIVER_SLOTS],
+        settle_timeout_ms: u64,
+        audit: [DriverAudit; MAX_DRIVER_AUDIT],
+        audit_len: usize,
+    }
+
+    impl DriverSupervisor {
+        pub const fn new() -> Self {
+            Self::with_policy(
+                RestartPolicy::defaults(),
+                INITIAL_EPOCH,
+                DEFAULT_SETTLE_TIMEOUT_MS,
+            )
+        }
+
+        pub const fn with_policy(
+            policy: RestartPolicy,
+            initial_epoch: u32,
+            settle_timeout_ms: u64,
+        ) -> Self {
+            Self {
+                slots: [DriverSlot::new(policy, initial_epoch); MAX_DRIVER_SLOTS],
+                settle_timeout_ms,
+                audit: [DriverAudit::EMPTY; MAX_DRIVER_AUDIT],
+                audit_len: 0,
+            }
+        }
+
+        pub const fn audit_len(&self) -> usize {
+            self.audit_len
+        }
+
+        pub fn audit(&self, index: usize) -> Option<DriverAudit> {
+            (index < self.audit_len).then(|| self.audit[index])
+        }
+
+        fn record(&mut self, kind: DriverAuditKind, slot: usize, epoch: u32) -> bool {
+            if self.audit_len >= MAX_DRIVER_AUDIT {
+                return false;
+            }
+            self.audit[self.audit_len] = DriverAudit {
+                kind,
+                slot: slot as u8,
+                epoch,
+            };
+            self.audit_len += 1;
+            true
+        }
+
+        fn slot(&self, slot: usize) -> Option<&DriverSlot> {
+            self.slots.get(slot)
+        }
+
+        fn slot_mut(&mut self, slot: usize) -> Option<&mut DriverSlot> {
+            self.slots.get_mut(slot)
+        }
+
+        pub fn phase(&self, slot: usize) -> Option<DriverPhase> {
+            self.slot(slot).map(|entry| entry.phase)
+        }
+
+        /// 当前已绑定实例的 `(epoch, cookie)`；仅 `Running` 时存在。
+        pub fn current(&self, slot: usize) -> Option<(u32, u64)> {
+            self.slot(slot)
+                .filter(|entry| entry.phase == DriverPhase::Running && entry.cookie != 0)
+                .map(|entry| (entry.epoch, entry.cookie))
+        }
+
+        /// 该槽位已退休的上一代实例 `(epoch, cookie)`。
+        pub fn retired(&self, slot: usize) -> Option<(u32, u64)> {
+            self.slot(slot)
+                .filter(|entry| entry.retired_cookie != 0)
+                .map(|entry| (entry.retired_epoch, entry.retired_cookie))
+        }
+
+        pub fn progress(&self, slot: usize) -> u64 {
+            self.slot(slot).map_or(0, |entry| entry.progress)
+        }
+
+        pub fn restarts(&self, slot: usize) -> u32 {
+            self.slot(slot).map_or(0, |entry| entry.budget.restarts())
+        }
+
+        pub fn stop_reason(&self, slot: usize) -> Option<DriverStopReason> {
+            self.slot(slot).and_then(|entry| entry.stop_reason)
+        }
+
+        /// 待结算记录：实例已死但仍等待停止/失效确认（含隔离态）时保留其 epoch。
+        pub fn pending_settlement(&self, slot: usize) -> Option<u32> {
+            self.slot(slot).and_then(|entry| {
+                (entry.cookie != 0
+                    && matches!(entry.phase, DriverPhase::Quiescing | DriverPhase::Isolated))
+                .then_some(entry.epoch)
+            })
+        }
+
+        /// 资源是否已可复用：必须已经离开 `Running` 且两项确认均已到达。
+        pub fn resources_reusable(&self, slot: usize) -> bool {
+            self.slot(slot).is_some_and(|entry| {
+                entry.stop_confirmed
+                    && entry.dma_confirmed
+                    && matches!(
+                        entry.phase,
+                        DriverPhase::Quiescing
+                            | DriverPhase::Isolated
+                            | DriverPhase::AwaitingBind
+                            | DriverPhase::Stopped
+                    )
+            })
+        }
+
+        /// 当前绑定是否接受携带完整 `(epoch, cookie)` 的请求。
+        pub fn accepts_request(&self, slot: usize, epoch: u32, cookie: u64) -> bool {
+            self.slot(slot).is_some_and(|entry| {
+                entry.phase == DriverPhase::Running
+                    && cookie != 0
+                    && entry.epoch == epoch
+                    && entry.cookie == cookie
+                    && !(entry.revoke_pending && entry.revoke_epoch == epoch)
+            })
+        }
+
+        /// 旧句柄/会话/票据核对：除实例身份外还要求资源归属 epoch 与当前绑定一致。
+        pub fn accepts_resource(
+            &self,
+            slot: usize,
+            epoch: u32,
+            cookie: u64,
+            resource_epoch: u32,
+        ) -> bool {
+            self.accepts_request(slot, epoch, cookie) && resource_epoch == epoch
+        }
+
+        fn refuse(
+            &mut self,
+            slot: usize,
+            epoch: u32,
+            kind: DriverAuditKind,
+            refusal: DriverRefusal,
+        ) -> DriverRefusal {
+            if self.record(kind, slot, epoch) {
+                refusal
+            } else {
+                DriverRefusal::AuditFull
+            }
+        }
+
+        /// 绑定初始或新代次实例。仅当旧实例已确认资源可复用且无撤销在飞时允许；
+        /// `epoch` 必须等于预算发布的下一个 epoch，`cookie` 不得等于当前或已退休
+        /// 实例的完整 cookie（数值 id 相同但代次不同是不同 cookie）。
+        pub fn bind_instance(
+            &mut self,
+            slot: usize,
+            epoch: u32,
+            cookie: u64,
+            _now_ms: u64,
+        ) -> Result<(), DriverRefusal> {
+            let Some(entry) = self.slot(slot) else {
+                return Err(DriverRefusal::InvalidSlot);
+            };
+            // 仅初始绑定（Unbound）或确认后的 AwaitingBind 允许。
+            let initial = entry.phase == DriverPhase::Unbound;
+            if !initial && entry.phase != DriverPhase::AwaitingBind {
+                let refusal = match entry.phase {
+                    DriverPhase::Running => DriverRefusal::DuplicateInstance,
+                    DriverPhase::Quiescing | DriverPhase::Isolated => DriverRefusal::BindNotReady,
+                    DriverPhase::Stopped => DriverRefusal::Stopped,
+                    _ => DriverRefusal::BindNotReady,
+                };
+                return Err(self.refuse(slot, entry.epoch, DriverAuditKind::BindRefused, refusal));
+            }
+            if epoch != entry.next_epoch {
+                return Err(self.refuse(
+                    slot,
+                    epoch,
+                    DriverAuditKind::BindRefused,
+                    DriverRefusal::StaleEpoch,
+                ));
+            }
+            if entry.revoke_pending {
+                return Err(self.refuse(
+                    slot,
+                    epoch,
+                    DriverAuditKind::BindRefused,
+                    DriverRefusal::RevocationPending,
+                ));
+            }
+            if !initial && !(entry.stop_confirmed && entry.dma_confirmed) {
+                return Err(self.refuse(
+                    slot,
+                    epoch,
+                    DriverAuditKind::BindRefused,
+                    DriverRefusal::BindNotReady,
+                ));
+            }
+            if cookie == 0 {
+                return Err(self.refuse(
+                    slot,
+                    epoch,
+                    DriverAuditKind::BindRefused,
+                    DriverRefusal::StaleCookie,
+                ));
+            }
+            if cookie == entry.cookie || cookie == entry.retired_cookie {
+                return Err(self.refuse(
+                    slot,
+                    epoch,
+                    DriverAuditKind::BindRefused,
+                    DriverRefusal::DuplicateInstance,
+                ));
+            }
+            if self.audit_len >= MAX_DRIVER_AUDIT {
+                // 审计不可写：fail-closed，不发布绑定。
+                if let Some(entry) = self.slot_mut(slot) {
+                    entry.phase = DriverPhase::Stopped;
+                    entry.stop_reason = Some(DriverStopReason::AuditFull);
+                }
+                return Err(DriverRefusal::AuditFull);
+            }
+            let entry = self.slots.get_mut(slot).expect("slot checked above");
+            if !initial {
+                entry.retired_cookie = entry.cookie;
+                entry.retired_epoch = entry.epoch;
+            }
+            entry.cookie = cookie;
+            entry.epoch = epoch;
+            entry.phase = DriverPhase::Running;
+            entry.stop_confirmed = false;
+            entry.dma_confirmed = false;
+            entry.revoke_pending = false;
+            entry.isolated_reported = false;
+            entry.stop_reason = None;
+            entry.next_epoch = epoch;
+            entry.delay_ms = 0;
+            // 外部（管理器重启等）造成 epoch 前进时同步预算游标但不消耗/清零预算。
+            entry.budget.advance_epoch_to(epoch);
+            self.record(DriverAuditKind::Bound, slot, epoch);
+            Ok(())
+        }
+
+        /// 观测到 Task cookie：完整 cookie（含代次）与当前绑定不符即判定死亡并进入
+        /// 隔离确认流程。数值 id 相同不豁免；`None`（无此任务）同样判死。
+        pub fn observe_cookie(
+            &mut self,
+            slot: usize,
+            observed_cookie: Option<u64>,
+            now_ms: u64,
+        ) -> Option<DriverEvent> {
+            let entry = self.slot(slot)?;
+            if entry.phase != DriverPhase::Running {
+                return None;
+            }
+            if observed_cookie == Some(entry.cookie) {
+                return None;
+            }
+            let (epoch, cookie) = (entry.epoch, entry.cookie);
+            self.on_instance_death(slot, epoch, cookie, now_ms)
+        }
+
+        /// 显式死亡通知；携带旧 epoch 或错误 cookie 的迟到通知被忽略。
+        pub fn on_instance_death(
+            &mut self,
+            slot: usize,
+            epoch: u32,
+            cookie: u64,
+            now_ms: u64,
+        ) -> Option<DriverEvent> {
+            let entry = self.slot(slot)?;
+            if entry.phase != DriverPhase::Running
+                || epoch != entry.epoch
+                || cookie != entry.cookie
+                || cookie == 0
+            {
+                return None;
+            }
+            let deadline = now_ms.saturating_add(self.settle_timeout_ms);
+            let decision = {
+                let entry = self.slots.get_mut(slot).expect("slot checked above");
+                entry.phase = DriverPhase::Quiescing;
+                entry.stop_confirmed = false;
+                entry.dma_confirmed = false;
+                entry.isolated_reported = false;
+                // 撤销在飞标记跨死亡保留：新实例绑定必须等撤销确认，旧授权不复活。
+                entry.settle_deadline_ms = deadline;
+                entry.stop_reason = None;
+                entry.budget.on_failure(now_ms)
+            };
+            match decision {
+                RestartDecision::Restart {
+                    epoch: next,
+                    delay_ms,
+                } => {
+                    if self.audit_len + 2 > MAX_DRIVER_AUDIT {
+                        if let Some(entry) = self.slot_mut(slot) {
+                            entry.phase = DriverPhase::Stopped;
+                            entry.stop_reason = Some(DriverStopReason::AuditFull);
+                        }
+                        return Some(DriverEvent::Stopped {
+                            slot: slot as u8,
+                            reason: DriverStopReason::AuditFull,
+                        });
+                    }
+                    let entry = self.slots.get_mut(slot).expect("slot checked above");
+                    entry.next_epoch = next;
+                    entry.delay_ms = delay_ms;
+                    self.record(DriverAuditKind::DeathDetected, slot, epoch);
+                    self.record(DriverAuditKind::RestartScheduled, slot, next);
+                }
+                RestartDecision::GiveUp(reason) => {
+                    let reason = match reason {
+                        GiveUpReason::RestartsExhausted => DriverStopReason::RestartsExhausted,
+                        GiveUpReason::DeadlineExceeded => DriverStopReason::DeadlineExceeded,
+                        GiveUpReason::EpochExhausted => DriverStopReason::EpochExhausted,
+                    };
+                    if self.audit_len + 2 > MAX_DRIVER_AUDIT {
+                        if let Some(entry) = self.slot_mut(slot) {
+                            entry.phase = DriverPhase::Stopped;
+                            entry.stop_reason = Some(DriverStopReason::AuditFull);
+                        }
+                        return Some(DriverEvent::Stopped {
+                            slot: slot as u8,
+                            reason: DriverStopReason::AuditFull,
+                        });
+                    }
+                    let entry = self.slots.get_mut(slot).expect("slot checked above");
+                    entry.stop_reason = Some(reason);
+                    entry.next_epoch = entry.epoch;
+                    self.record(DriverAuditKind::DeathDetected, slot, epoch);
+                    self.record(DriverAuditKind::Stopped, slot, epoch);
+                }
+            }
+            Some(DriverEvent::Quiesce {
+                slot: slot as u8,
+                epoch,
+            })
+        }
+
+        /// 管理器死亡：立即阻止所有旧驱动实例提交/接收（不消耗驱动预算），
+        /// 但**不**假定设备已停止或 DMA 已失效——两项确认仍需显式到达。
+        pub fn on_manager_death(&mut self, now_ms: u64) -> bool {
+            let deadline = now_ms.saturating_add(self.settle_timeout_ms);
+            let mut changed = false;
+            for slot in 0..MAX_DRIVER_SLOTS {
+                let Some(entry) = self.slot(slot) else {
+                    continue;
+                };
+                if entry.phase != DriverPhase::Running || entry.cookie == 0 {
+                    continue;
+                }
+                let (epoch, cookie) = (entry.epoch, entry.cookie);
+                changed = true;
+                let audit_ok = self.record(DriverAuditKind::ManagerDeathBlocked, slot, epoch);
+                let entry = self.slots.get_mut(slot).expect("slot in range");
+                entry.phase = DriverPhase::Quiescing;
+                entry.stop_confirmed = false;
+                entry.dma_confirmed = false;
+                entry.isolated_reported = false;
+                entry.settle_deadline_ms = deadline;
+                entry.stop_reason = None;
+                let _ = cookie;
+                if epoch == u32::MAX || !audit_ok {
+                    entry.phase = DriverPhase::Stopped;
+                    entry.stop_reason = Some(if !audit_ok {
+                        DriverStopReason::AuditFull
+                    } else {
+                        DriverStopReason::EpochExhausted
+                    });
+                } else {
+                    entry.next_epoch = epoch + 1;
+                    entry.delay_ms = 0;
+                }
+            }
+            changed
+        }
+
+        /// 旧实例随管理器受管组终止后的结算：仍需显式停止/DMA 确认，故仅记录
+        /// 审计并保留 `Quiescing`/`Isolated`（不提前发布资源可复用）。
+        pub fn note_group_terminated(&mut self, slot: usize) -> bool {
+            let Some(entry) = self.slot(slot) else {
+                return false;
+            };
+            if !matches!(entry.phase, DriverPhase::Quiescing | DriverPhase::Isolated) {
+                return false;
+            }
+            self.record(DriverAuditKind::ManagerDeathBlocked, slot, entry.epoch)
+        }
+
+        /// 设备停止确认；只接受当前退场实例的 epoch，重复确认幂等。
+        pub fn confirm_device_stopped(&mut self, slot: usize, epoch: u32) -> Option<DriverEvent> {
+            let entry = self.slot(slot)?;
+            if !matches!(entry.phase, DriverPhase::Quiescing | DriverPhase::Isolated)
+                || entry.epoch != epoch
+                || entry.cookie == 0
+                || entry.stop_confirmed
+            {
+                return None;
+            }
+            if !self.record(DriverAuditKind::DeviceStopped, slot, epoch) {
+                let entry = self.slot_mut(slot)?;
+                entry.phase = DriverPhase::Stopped;
+                entry.stop_reason = Some(DriverStopReason::AuditFull);
+                return Some(DriverEvent::Stopped {
+                    slot: slot as u8,
+                    reason: DriverStopReason::AuditFull,
+                });
+            }
+            let entry = self.slot_mut(slot)?;
+            entry.stop_confirmed = true;
+            self.advance_after_confirmations(slot)
+        }
+
+        /// DMA 域失效确认；只接受当前退场实例的 epoch，重复确认幂等。
+        pub fn confirm_dma_invalidated(&mut self, slot: usize, epoch: u32) -> Option<DriverEvent> {
+            let entry = self.slot(slot)?;
+            if !matches!(entry.phase, DriverPhase::Quiescing | DriverPhase::Isolated)
+                || entry.epoch != epoch
+                || entry.cookie == 0
+                || entry.dma_confirmed
+            {
+                return None;
+            }
+            if !self.record(DriverAuditKind::DmaInvalidated, slot, epoch) {
+                let entry = self.slot_mut(slot)?;
+                entry.phase = DriverPhase::Stopped;
+                entry.stop_reason = Some(DriverStopReason::AuditFull);
+                return Some(DriverEvent::Stopped {
+                    slot: slot as u8,
+                    reason: DriverStopReason::AuditFull,
+                });
+            }
+            let entry = self.slot_mut(slot)?;
+            entry.dma_confirmed = true;
+            self.advance_after_confirmations(slot)
+        }
+
+        fn advance_after_confirmations(&mut self, slot: usize) -> Option<DriverEvent> {
+            let entry = self.slot(slot)?;
+            if !(entry.stop_confirmed && entry.dma_confirmed)
+                || !matches!(entry.phase, DriverPhase::Quiescing | DriverPhase::Isolated)
+            {
+                return None;
+            }
+            let epoch = entry.epoch;
+            if !self.record(DriverAuditKind::ResourcesReusable, slot, epoch) {
+                let entry = self.slot_mut(slot)?;
+                entry.phase = DriverPhase::Stopped;
+                entry.stop_reason = Some(DriverStopReason::AuditFull);
+                return Some(DriverEvent::Stopped {
+                    slot: slot as u8,
+                    reason: DriverStopReason::AuditFull,
+                });
+            }
+            let stop_reason = self.slot(slot).and_then(|entry| entry.stop_reason);
+            if let Some(reason) = stop_reason {
+                let entry = self.slot_mut(slot)?;
+                entry.phase = DriverPhase::Stopped;
+                return Some(DriverEvent::Stopped {
+                    slot: slot as u8,
+                    reason,
+                });
+            }
+            let (next_epoch, delay_ms) = {
+                let entry = self.slots.get_mut(slot)?;
+                entry.phase = DriverPhase::AwaitingBind;
+                (entry.next_epoch, entry.delay_ms)
+            };
+            Some(DriverEvent::Bind {
+                slot: slot as u8,
+                epoch: next_epoch,
+                delay_ms,
+            })
+        }
+
+        /// 推进到 `now_ms`：确认超时进入 `Isolated`（只报告一次），保留资源与
+        /// 待结算记录；迟到确认仍可完成结算。
+        pub fn poll(&mut self, slot: usize, now_ms: u64) -> Option<DriverEvent> {
+            let entry = self.slot(slot)?;
+            if entry.phase != DriverPhase::Quiescing
+                || entry.isolated_reported
+                || now_ms < entry.settle_deadline_ms
+            {
+                return None;
+            }
+            let epoch = entry.epoch;
+            self.record(DriverAuditKind::IsolationTimeout, slot, epoch);
+            let entry = self.slot_mut(slot)?;
+            entry.phase = DriverPhase::Isolated;
+            entry.isolated_reported = true;
+            Some(DriverEvent::Isolated {
+                slot: slot as u8,
+                epoch,
+            })
+        }
+
+        /// 新实例完成就绪（可服务）：视为成功启动，清零连续失败与期限。
+        pub fn on_instance_ready(
+            &mut self,
+            slot: usize,
+            epoch: u32,
+            cookie: u64,
+            now_ms: u64,
+        ) -> bool {
+            let Some(entry) = self.slot(slot) else {
+                return false;
+            };
+            if entry.phase != DriverPhase::Running
+                || entry.epoch != epoch
+                || entry.cookie != cookie
+                || cookie == 0
+            {
+                return false;
+            }
+            if !self.record(DriverAuditKind::Ready, slot, epoch) {
+                return false;
+            }
+            let entry = self.slot_mut(slot).expect("slot checked above");
+            entry.budget.on_success(epoch);
+            let _ = now_ms;
+            true
+        }
+
+        /// 请求路由/接收核对：仅当前 `Running` 实例的完整 `(epoch, cookie)` 被接受；
+        /// 旧实例、旧代次、退场/隔离/停止态一律拒绝并审计。
+        pub fn route_request(
+            &mut self,
+            slot: usize,
+            epoch: u32,
+            cookie: u64,
+        ) -> Result<(), DriverRefusal> {
+            let Some(entry) = self.slot(slot) else {
+                return Err(DriverRefusal::InvalidSlot);
+            };
+            match entry.phase {
+                DriverPhase::Running => {
+                    if cookie == 0 {
+                        return Err(self.refuse(
+                            slot,
+                            epoch,
+                            DriverAuditKind::RequestRefused,
+                            DriverRefusal::StaleCookie,
+                        ));
+                    }
+                    if epoch != entry.epoch {
+                        return Err(self.refuse(
+                            slot,
+                            epoch,
+                            DriverAuditKind::RequestRefused,
+                            DriverRefusal::StaleEpoch,
+                        ));
+                    }
+                    if cookie != entry.cookie {
+                        return Err(self.refuse(
+                            slot,
+                            epoch,
+                            DriverAuditKind::RequestRefused,
+                            DriverRefusal::StaleCookie,
+                        ));
+                    }
+                    if entry.revoke_pending && entry.revoke_epoch == epoch {
+                        return Err(self.refuse(
+                            slot,
+                            epoch,
+                            DriverAuditKind::RequestRefused,
+                            DriverRefusal::RevocationPending,
+                        ));
+                    }
+                    Ok(())
+                }
+                DriverPhase::Quiescing | DriverPhase::Isolated => {
+                    let refusal = if epoch == entry.epoch {
+                        if entry.phase == DriverPhase::Isolated {
+                            DriverRefusal::Isolated
+                        } else {
+                            DriverRefusal::Dead
+                        }
+                    } else {
+                        DriverRefusal::StaleEpoch
+                    };
+                    Err(self.refuse(slot, epoch, DriverAuditKind::RequestRefused, refusal))
+                }
+                DriverPhase::AwaitingBind => {
+                    let refusal = if epoch == entry.next_epoch {
+                        DriverRefusal::BindNotReady
+                    } else {
+                        DriverRefusal::StaleEpoch
+                    };
+                    Err(self.refuse(slot, epoch, DriverAuditKind::RequestRefused, refusal))
+                }
+                DriverPhase::Stopped => Err(self.refuse(
+                    slot,
+                    epoch,
+                    DriverAuditKind::RequestRefused,
+                    DriverRefusal::Stopped,
+                )),
+                DriverPhase::Unbound => Err(self.refuse(
+                    slot,
+                    epoch,
+                    DriverAuditKind::RequestRefused,
+                    DriverRefusal::Unbound,
+                )),
+            }
+        }
+
+        /// 旧实例不得继续提交：与 [`Self::route_request`] 同一门控。
+        pub fn accepts_submission(&self, slot: usize, epoch: u32, cookie: u64) -> bool {
+            self.accepts_request(slot, epoch, cookie)
+        }
+
+        /// 迟到完成拒绝：完成必须携带当前绑定身份；否则拒绝并审计。
+        pub fn complete_request(
+            &mut self,
+            slot: usize,
+            epoch: u32,
+            cookie: u64,
+        ) -> Result<(), DriverRefusal> {
+            let Some(entry) = self.slot(slot) else {
+                return Err(DriverRefusal::InvalidSlot);
+            };
+            if entry.phase == DriverPhase::Running
+                && cookie != 0
+                && epoch == entry.epoch
+                && cookie == entry.cookie
+            {
+                let entry = self.slot_mut(slot).expect("slot checked above");
+                entry.progress = entry.progress.saturating_add(1);
+                return Ok(());
+            }
+            let refusal = match entry.phase {
+                DriverPhase::Running => {
+                    if epoch != entry.epoch {
+                        DriverRefusal::StaleEpoch
+                    } else {
+                        DriverRefusal::StaleCookie
+                    }
+                }
+                DriverPhase::Quiescing => DriverRefusal::Quiescing,
+                DriverPhase::Isolated => DriverRefusal::Isolated,
+                DriverPhase::AwaitingBind => DriverRefusal::Dead,
+                DriverPhase::Stopped => DriverRefusal::Stopped,
+                DriverPhase::Unbound => DriverRefusal::Unbound,
+            };
+            Err(self.refuse(slot, epoch, DriverAuditKind::CompletionRefused, refusal))
+        }
+
+        /// 发起撤销（可能来自另一核并与重绑并发）。目标可以是正在退场的当前实例
+        /// 或已退休的旧实例；在飞期间阻止新绑定，旧 epoch 请求始终被拒；迟到撤销
+        /// 只作用于旧代次，不触碰新实例。
+        pub fn begin_revocation(
+            &mut self,
+            slot: usize,
+            epoch: u32,
+            cookie: u64,
+        ) -> Result<(), DriverRefusal> {
+            let Some(entry) = self.slot(slot) else {
+                return Err(DriverRefusal::InvalidSlot);
+            };
+            let targets_current =
+                entry.cookie != 0 && entry.epoch == epoch && entry.cookie == cookie;
+            let targets_retired = entry.retired_cookie != 0
+                && entry.retired_epoch == epoch
+                && entry.retired_cookie == cookie;
+            if !(targets_current || targets_retired) || cookie == 0 {
+                return Err(self.refuse(
+                    slot,
+                    epoch,
+                    DriverAuditKind::RequestRefused,
+                    DriverRefusal::StaleEpoch,
+                ));
+            }
+            if entry.revoke_pending {
+                return Ok(());
+            }
+            if !self.record(DriverAuditKind::RevocationStarted, slot, epoch) {
+                return Err(DriverRefusal::AuditFull);
+            }
+            let entry = self.slot_mut(slot).expect("slot checked above");
+            entry.revoke_pending = true;
+            entry.revoke_epoch = epoch;
+            entry.revoke_cookie = cookie;
+            Ok(())
+        }
+
+        /// 撤销完成确认：清除在飞标记，之后才允许新实例绑定。
+        pub fn confirm_revocation(
+            &mut self,
+            slot: usize,
+            epoch: u32,
+            cookie: u64,
+        ) -> Result<(), DriverRefusal> {
+            let Some(entry) = self.slot(slot) else {
+                return Err(DriverRefusal::InvalidSlot);
+            };
+            if !entry.revoke_pending || entry.revoke_epoch != epoch || entry.revoke_cookie != cookie
+            {
+                return Err(self.refuse(
+                    slot,
+                    epoch,
+                    DriverAuditKind::RequestRefused,
+                    DriverRefusal::StaleEpoch,
+                ));
+            }
+            if !self.record(DriverAuditKind::RevocationConfirmed, slot, epoch) {
+                return Err(DriverRefusal::AuditFull);
+            }
+            let entry = self.slot_mut(slot).expect("slot checked above");
+            entry.revoke_pending = false;
+            entry.revoke_epoch = 0;
+            entry.revoke_cookie = 0;
+            Ok(())
+        }
+
+        pub fn revocation_pending(&self, slot: usize) -> bool {
+            self.slot(slot).is_some_and(|entry| entry.revoke_pending)
+        }
+    }
+
+    impl Default for DriverSupervisor {
+        fn default() -> Self {
+            Self::new()
         }
     }
 
@@ -942,6 +1898,515 @@ pub mod supervision {
                 0,
                 "readiness resets the streak"
             );
+        }
+
+        fn cookie(id: u32, generation: u32) -> u64 {
+            u64::from(id) | (u64::from(generation) << 32)
+        }
+
+        fn confirm_both(
+            drivers: &mut DriverSupervisor,
+            slot: usize,
+            epoch: u32,
+        ) -> Option<DriverEvent> {
+            let first = drivers.confirm_device_stopped(slot, epoch);
+            assert!(first.is_none(), "one confirmation alone must not release");
+            assert!(
+                !drivers.resources_reusable(slot)
+                    || drivers.phase(slot) == Some(DriverPhase::AwaitingBind)
+            );
+            drivers.confirm_dma_invalidated(slot, epoch)
+        }
+
+        #[test]
+        fn driver_death_blocks_old_instance_and_requires_both_confirmations() {
+            let mut drivers = DriverSupervisor::new();
+            let old = cookie(8, 1);
+            assert!(drivers.bind_instance(0, 1, old, 0).is_ok());
+            assert!(drivers.on_instance_ready(0, 1, old, 0));
+            assert_eq!(drivers.route_request(0, 1, old), Ok(()));
+            assert_eq!(drivers.complete_request(0, 1, old), Ok(()));
+            assert_eq!(drivers.progress(0), 1);
+
+            assert_eq!(
+                drivers.observe_cookie(0, Some(old), 1),
+                None,
+                "same cookie is alive"
+            );
+            let event = drivers.observe_cookie(0, None, 2);
+            assert_eq!(event, Some(DriverEvent::Quiesce { slot: 0, epoch: 1 }));
+            assert!(!drivers.accepts_request(0, 1, old));
+            assert!(!drivers.accepts_submission(0, 1, old));
+            assert_eq!(drivers.pending_settlement(0), Some(1));
+            assert!(!drivers.resources_reusable(0));
+            assert_eq!(
+                drivers.route_request(0, 1, old),
+                Err(DriverRefusal::Dead),
+                "old instance must not receive new requests"
+            );
+            assert_eq!(
+                drivers.complete_request(0, 1, old),
+                Err(DriverRefusal::Quiescing)
+            );
+            let new = cookie(8, 2);
+            assert_eq!(
+                drivers.bind_instance(0, 2, new, 3),
+                Err(DriverRefusal::BindNotReady),
+                "no reuse or binding before confirmations"
+            );
+            assert_eq!(drivers.confirm_device_stopped(0, 1), None);
+            assert!(!drivers.resources_reusable(0));
+            assert_eq!(
+                drivers.bind_instance(0, 2, new, 4),
+                Err(DriverRefusal::BindNotReady)
+            );
+            let bind = drivers.confirm_dma_invalidated(0, 1);
+            assert_eq!(
+                bind,
+                Some(DriverEvent::Bind {
+                    slot: 0,
+                    epoch: 2,
+                    delay_ms: 10
+                })
+            );
+            assert!(drivers.resources_reusable(0));
+            assert_eq!(drivers.bind_instance(0, 2, new, 5), Ok(()));
+            // 数值 id 相同但代次不同：旧 cookie 不命中新实例。
+            assert!(!drivers.accepts_request(0, 2, old));
+            assert!(drivers.accepts_request(0, 2, new));
+            assert_eq!(
+                drivers.route_request(0, 2, old),
+                Err(DriverRefusal::StaleCookie)
+            );
+            assert_eq!(
+                drivers.route_request(0, 1, old),
+                Err(DriverRefusal::StaleEpoch)
+            );
+            assert_eq!(drivers.route_request(0, 2, new), Ok(()));
+            assert_eq!(
+                drivers.complete_request(0, 2, old),
+                Err(DriverRefusal::StaleCookie)
+            );
+            // 旧资源归属 epoch 不匹配新绑定。
+            assert!(drivers.accepts_resource(0, 2, new, 2));
+            assert!(!drivers.accepts_resource(0, 2, new, 1));
+            assert_eq!(drivers.retired(0), Some((1, old)));
+        }
+
+        #[test]
+        fn reused_incarnation_cookie_or_stale_epoch_binding_is_refused() {
+            let mut drivers = DriverSupervisor::new();
+            let first = cookie(8, 1);
+            assert!(drivers.bind_instance(0, 1, first, 0).is_ok());
+            assert!(matches!(
+                drivers.on_instance_death(0, 1, first, 1),
+                Some(DriverEvent::Quiesce { .. })
+            ));
+            assert_eq!(
+                confirm_both(&mut drivers, 0, 1),
+                Some(DriverEvent::Bind {
+                    slot: 0,
+                    epoch: 2,
+                    delay_ms: 10
+                })
+            );
+            assert_eq!(
+                drivers.bind_instance(0, 2, first, 2),
+                Err(DriverRefusal::DuplicateInstance),
+                "same cookie must not be rebound"
+            );
+            assert_eq!(
+                drivers.bind_instance(0, 3, cookie(8, 2), 2),
+                Err(DriverRefusal::StaleEpoch)
+            );
+            assert_eq!(
+                drivers.bind_instance(0, 2, 0, 2),
+                Err(DriverRefusal::StaleCookie)
+            );
+            assert!(drivers.bind_instance(0, 2, cookie(8, 2), 2).is_ok());
+            assert_eq!(
+                drivers.bind_instance(0, 2, cookie(8, 3), 3),
+                Err(DriverRefusal::DuplicateInstance),
+                "a running binding cannot be replaced without death"
+            );
+        }
+
+        #[test]
+        fn confirmation_timeout_isolates_resources_and_late_confirmations_still_settle() {
+            let mut drivers = DriverSupervisor::new();
+            let old = cookie(8, 1);
+            assert!(drivers.bind_instance(0, 1, old, 0).is_ok());
+            assert_eq!(
+                drivers.on_instance_death(0, 1, old, 0),
+                Some(DriverEvent::Quiesce { slot: 0, epoch: 1 })
+            );
+            assert_eq!(drivers.poll(0, 999), None);
+            assert_eq!(
+                drivers.poll(0, 1_000),
+                Some(DriverEvent::Isolated { slot: 0, epoch: 1 })
+            );
+            assert_eq!(drivers.poll(0, 2_000), None, "isolation reported once");
+            assert_eq!(drivers.phase(0), Some(DriverPhase::Isolated));
+            assert_eq!(drivers.pending_settlement(0), Some(1));
+            assert!(!drivers.resources_reusable(0));
+            assert_eq!(
+                drivers.route_request(0, 1, old),
+                Err(DriverRefusal::Isolated)
+            );
+            assert_eq!(DriverRefusal::Isolated.outcome(), DriverOutcome::Unknown);
+            assert_eq!(
+                drivers.bind_instance(0, 2, cookie(8, 2), 1_001),
+                Err(DriverRefusal::BindNotReady),
+                "isolated resources must not be reused"
+            );
+            let audit_before = drivers.audit_len();
+            assert_eq!(drivers.confirm_device_stopped(0, 1), None);
+            assert_eq!(
+                drivers.confirm_device_stopped(0, 1),
+                None,
+                "duplicate confirmation is idempotent"
+            );
+            assert_eq!(drivers.audit_len(), audit_before + 1, "no duplicate audit");
+            assert_eq!(
+                drivers.confirm_dma_invalidated(0, 1),
+                Some(DriverEvent::Bind {
+                    slot: 0,
+                    epoch: 2,
+                    delay_ms: 10
+                })
+            );
+            assert!(drivers.resources_reusable(0));
+            assert_eq!(drivers.pending_settlement(0), None);
+            assert!(drivers.bind_instance(0, 2, cookie(8, 2), 1_002).is_ok());
+        }
+
+        #[test]
+        fn repeated_driver_failures_exhaust_the_budget_and_stop_with_audit() {
+            let mut drivers = DriverSupervisor::new();
+            let mut now = 0;
+            let mut epoch = 1;
+            let mut current = cookie(8, 1);
+            for expected in 2..=6u32 {
+                assert!(
+                    drivers.bind_instance(0, epoch, current, now).is_ok(),
+                    "bind epoch {epoch}"
+                );
+                assert_eq!(
+                    drivers.on_instance_death(0, epoch, current, now),
+                    Some(DriverEvent::Quiesce { slot: 0, epoch })
+                );
+                assert_eq!(
+                    confirm_both(&mut drivers, 0, epoch),
+                    Some(DriverEvent::Bind {
+                        slot: 0,
+                        epoch: expected,
+                        delay_ms: 10u32 << (expected - 2)
+                    })
+                );
+                epoch = expected;
+                current = cookie(8, expected);
+                now += 1;
+            }
+            assert!(drivers.bind_instance(0, epoch, current, now).is_ok());
+            assert_eq!(drivers.restarts(0), 5);
+            assert_eq!(
+                drivers.on_instance_death(0, epoch, current, now),
+                Some(DriverEvent::Quiesce { slot: 0, epoch: 6 })
+            );
+            assert_eq!(
+                confirm_both(&mut drivers, 0, epoch),
+                Some(DriverEvent::Stopped {
+                    slot: 0,
+                    reason: DriverStopReason::RestartsExhausted
+                })
+            );
+            assert_eq!(drivers.phase(0), Some(DriverPhase::Stopped));
+            assert_eq!(drivers.restarts(0), 5, "budget is never expanded");
+            assert_eq!(
+                drivers.on_instance_death(0, epoch, current, now + 1),
+                None,
+                "no transition after bounded stop"
+            );
+            assert_eq!(
+                drivers.bind_instance(0, 7, cookie(8, 7), now + 1),
+                Err(DriverRefusal::Stopped)
+            );
+            let audits: [DriverAuditKind; 64] = {
+                let mut out = [DriverAuditKind::Bound; 64];
+                for (index, slot) in out.iter_mut().enumerate().take(drivers.audit_len()) {
+                    *slot = drivers.audit(index).expect("in range").kind;
+                }
+                out
+            };
+            let scheduled = audits[..drivers.audit_len()]
+                .iter()
+                .filter(|kind| **kind == DriverAuditKind::RestartScheduled)
+                .count();
+            assert_eq!(scheduled, 5);
+            assert_eq!(
+                audits[drivers.audit_len() - 1],
+                DriverAuditKind::BindRefused
+            );
+            assert!(
+                drivers.audit_len() < MAX_DRIVER_AUDIT,
+                "full budget cycle fits within bounded audit capacity"
+            );
+            assert_eq!(
+                audits[drivers.audit_len() - 2],
+                DriverAuditKind::ResourcesReusable
+            );
+            assert_eq!(
+                audits[drivers.audit_len() - 3],
+                DriverAuditKind::DmaInvalidated
+            );
+        }
+
+        #[test]
+        fn readiness_resets_the_driver_budget_and_deadline() {
+            let mut drivers = DriverSupervisor::new();
+            let first = cookie(8, 1);
+            assert!(drivers.bind_instance(0, 1, first, 0).is_ok());
+            assert!(matches!(
+                drivers.on_instance_death(0, 1, first, 0),
+                Some(DriverEvent::Quiesce { .. })
+            ));
+            assert!(matches!(
+                confirm_both(&mut drivers, 0, 1),
+                Some(DriverEvent::Bind { epoch: 2, .. })
+            ));
+            let second = cookie(8, 2);
+            assert!(drivers.bind_instance(0, 2, second, 1).is_ok());
+            assert_eq!(drivers.restarts(0), 1, "spawn alone does not reset");
+            assert!(drivers.on_instance_ready(0, 2, second, 2));
+            assert_eq!(drivers.restarts(0), 0);
+            assert!(!drivers.on_instance_ready(0, 1, first, 3));
+            assert_eq!(
+                drivers.on_instance_death(0, 2, second, 500),
+                Some(DriverEvent::Quiesce { slot: 0, epoch: 2 })
+            );
+            assert_eq!(
+                confirm_both(&mut drivers, 0, 2),
+                Some(DriverEvent::Bind {
+                    slot: 0,
+                    epoch: 3,
+                    delay_ms: 10
+                }),
+                "backoff restarts from base after readiness"
+            );
+        }
+
+        #[test]
+        fn overlapping_revocation_blocks_rebind_while_the_other_domain_progresses() {
+            let mut drivers = DriverSupervisor::new();
+            let old = cookie(8, 1);
+            assert!(drivers.bind_instance(0, 1, old, 0).is_ok());
+            assert!(matches!(
+                drivers.on_instance_death(0, 1, old, 0),
+                Some(DriverEvent::Quiesce { .. })
+            ));
+            assert!(matches!(
+                confirm_both(&mut drivers, 0, 1),
+                Some(DriverEvent::Bind { epoch: 2, .. })
+            ));
+            // 另一域独立绑定并持续完成请求。
+            let other = cookie(9, 1);
+            assert!(drivers.bind_instance(1, 1, other, 0).is_ok());
+            // 撤销在飞：旧句柄/票证撤销与新实例重绑并发。
+            assert_eq!(drivers.begin_revocation(0, 1, old), Ok(()));
+            assert!(drivers.revocation_pending(0));
+            let new = cookie(8, 2);
+            assert_eq!(
+                drivers.bind_instance(0, 2, new, 1),
+                Err(DriverRefusal::RevocationPending),
+                "rebind overlaps revocation -> explicit failure"
+            );
+            assert_eq!(
+                drivers.route_request(0, 1, old),
+                Err(DriverRefusal::StaleEpoch)
+            );
+            assert_eq!(drivers.route_request(1, 1, other), Ok(()));
+            assert_eq!(drivers.complete_request(1, 1, other), Ok(()));
+            assert_eq!(drivers.progress(1), 1, "unrelated domain keeps progressing");
+            assert_eq!(drivers.confirm_revocation(0, 1, old), Ok(()));
+            assert!(!drivers.revocation_pending(0));
+            assert!(drivers.bind_instance(0, 2, new, 2).is_ok());
+            assert_eq!(drivers.route_request(1, 1, other), Ok(()));
+            assert_eq!(drivers.complete_request(1, 1, other), Ok(()));
+            assert_eq!(drivers.progress(1), 2);
+            // 新实例生效后，旧代次请求/完成仍被拒；迟到撤销只作用于旧代次。
+            assert_eq!(
+                drivers.route_request(0, 1, old),
+                Err(DriverRefusal::StaleEpoch)
+            );
+            assert_eq!(
+                drivers.complete_request(0, 2, old),
+                Err(DriverRefusal::StaleCookie)
+            );
+            assert_eq!(drivers.route_request(0, 2, new), Ok(()));
+            assert_eq!(drivers.begin_revocation(0, 1, old), Ok(()));
+            assert_eq!(
+                drivers.route_request(0, 2, new),
+                Ok(()),
+                "new instance untouched"
+            );
+            assert_eq!(
+                drivers.confirm_revocation(0, 2, new),
+                Err(DriverRefusal::StaleEpoch)
+            );
+            assert_eq!(drivers.confirm_revocation(0, 1, old), Ok(()));
+            assert_eq!(drivers.route_request(0, 2, new), Ok(()));
+        }
+
+        #[test]
+        fn manager_death_blocks_driver_ops_and_new_manager_binds_after_confirmations() {
+            let mut supervisor = ManagerSupervisor::new();
+            let first = cookie(8, 1);
+            assert!(
+                supervisor
+                    .drivers_mut()
+                    .bind_instance(0, 1, first, 0)
+                    .is_ok()
+            );
+            assert!(supervisor.drivers_mut().on_instance_ready(0, 1, first, 0));
+            assert!(supervisor.accepts_driver_operation(1, 0, 1, first));
+            assert!(matches!(
+                supervisor.on_manager_death(1, 0, DeathSignal::Notified),
+                Some(SupervisorEvent::DestroyGroup { epoch: 1 })
+            ));
+            assert!(!supervisor.accepts_driver_operation(1, 0, 1, first));
+            assert_eq!(
+                supervisor.drivers_mut().route_request(0, 1, first),
+                Err(DriverRefusal::Dead)
+            );
+            assert!(!supervisor.drivers().resources_reusable(0));
+            assert_eq!(
+                supervisor
+                    .drivers_mut()
+                    .bind_instance(0, 2, cookie(8, 2), 1),
+                Err(DriverRefusal::BindNotReady)
+            );
+            assert_eq!(supervisor.drivers_mut().confirm_device_stopped(0, 1), None);
+            assert_eq!(
+                supervisor.drivers_mut().confirm_dma_invalidated(0, 1),
+                Some(DriverEvent::Bind {
+                    slot: 0,
+                    epoch: 2,
+                    delay_ms: 0
+                })
+            );
+            assert!(matches!(
+                supervisor.on_group_destroyed(true),
+                Some(SupervisorEvent::SpawnManager { epoch: 2, .. })
+            ));
+            assert!(supervisor.on_manager_spawned(2, 1));
+            let second = cookie(8, 2);
+            assert!(
+                supervisor
+                    .drivers_mut()
+                    .bind_instance(0, 2, second, 2)
+                    .is_ok()
+            );
+            assert!(supervisor.accepts_driver_operation(2, 0, 2, second));
+            assert!(!supervisor.accepts_driver_operation(2, 0, 2, first));
+            assert!(!supervisor.accepts_driver_operation(2, 0, 1, first));
+            assert!(!supervisor.accepts_driver_operation(1, 0, 2, second));
+        }
+
+        #[test]
+        fn driver_audit_capacity_fails_closed_without_silent_drop() {
+            let mut drivers = DriverSupervisor::new();
+            let live = cookie(8, 1);
+            assert!(drivers.bind_instance(0, 1, live, 0).is_ok());
+            let mut refusals = 0;
+            for _ in 0..(MAX_DRIVER_AUDIT * 2) {
+                match drivers.route_request(0, 1, cookie(8, 99)) {
+                    Err(DriverRefusal::StaleCookie) => refusals += 1,
+                    Err(DriverRefusal::AuditFull) => break,
+                    other => panic!("unexpected route result: {other:?}"),
+                }
+            }
+            assert_eq!(refusals, MAX_DRIVER_AUDIT - 1);
+            assert!(drivers.audit_len() <= MAX_DRIVER_AUDIT);
+            assert_eq!(
+                drivers.route_request(0, 1, live),
+                Ok(()),
+                "valid current requests are unaffected by refusal audit"
+            );
+            assert_eq!(DriverRefusal::AuditFull.outcome(), DriverOutcome::Failed);
+            assert_eq!(
+                drivers.complete_request(0, 1, cookie(8, 99)),
+                Err(DriverRefusal::AuditFull),
+                "audit writes fail closed once full"
+            );
+            assert_eq!(drivers.progress(0), 0, "refused completion does not count");
+        }
+
+        #[test]
+        fn supervisor_loop_blocks_driver_ops_on_manager_death_and_rebinds_after_confirmations() {
+            let mut supervisor = SupervisorLoop::new(MockHost::HEALTHY);
+            let first = cookie(8, 1);
+            assert!(
+                supervisor
+                    .model_mut()
+                    .drivers_mut()
+                    .bind_instance(0, 1, first, 0)
+                    .is_ok()
+            );
+            assert!(
+                supervisor
+                    .model_mut()
+                    .drivers_mut()
+                    .on_instance_ready(0, 1, first, 0)
+            );
+            assert_eq!(supervisor.tick(0), SupervisorTick::Running { epoch: 1 });
+            assert!(supervisor.model().accepts_driver_operation(1, 0, 1, first));
+            supervisor.host_mut().alive = false;
+            // 管理器死亡：监督者销毁旧组，旧驱动实例立刻被阻止且资源未释放。
+            assert!(matches!(
+                supervisor.tick(10),
+                SupervisorTick::Restarting { epoch: 2, .. }
+            ));
+            assert!(!supervisor.model().accepts_driver_operation(1, 0, 1, first));
+            assert_eq!(
+                supervisor
+                    .model_mut()
+                    .drivers_mut()
+                    .route_request(0, 1, first),
+                Err(DriverRefusal::Dead)
+            );
+            assert!(!supervisor.model().drivers().resources_reusable(0));
+            assert_eq!(
+                supervisor
+                    .model_mut()
+                    .drivers_mut()
+                    .confirm_device_stopped(0, 1),
+                None
+            );
+            assert_eq!(
+                supervisor
+                    .model_mut()
+                    .drivers_mut()
+                    .confirm_dma_invalidated(0, 1),
+                Some(DriverEvent::Bind {
+                    slot: 0,
+                    epoch: 2,
+                    delay_ms: 0
+                })
+            );
+            assert!(matches!(
+                supervisor.tick(20),
+                SupervisorTick::Restarted { epoch: 2, .. }
+            ));
+            let second = cookie(8, 2);
+            assert!(
+                supervisor
+                    .model_mut()
+                    .drivers_mut()
+                    .bind_instance(0, 2, second, 21)
+                    .is_ok()
+            );
+            assert!(supervisor.model().accepts_driver_operation(2, 0, 2, second));
+            assert!(!supervisor.model().accepts_driver_operation(2, 0, 2, first));
         }
     }
 }

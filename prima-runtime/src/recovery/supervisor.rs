@@ -115,6 +115,16 @@ impl Supervisor {
         self.first_failure_ms = None;
     }
 
+    /// 外部原因（如管理器重启）使实例 epoch 前进但不消耗、不清零重启预算。
+    /// 只接受严格更大的 epoch；后续失败从该 epoch 递增，耗尽仍 fail-closed。
+    pub fn advance_epoch_to(&mut self, epoch: u32) -> bool {
+        if epoch <= self.running_epoch {
+            return false;
+        }
+        self.running_epoch = epoch;
+        true
+    }
+
     /// 观察到实例失败：返回重启或放弃。`now_ms` 必须是单调时间。
     pub fn on_failure(&mut self, now_ms: u64) -> RestartDecision {
         let first = *self.first_failure_ms.get_or_insert(now_ms);
@@ -218,6 +228,37 @@ mod tests {
         let mut supervisor = Supervisor::new(RestartPolicy::new(10, 1, 1, 10_000), u32::MAX);
         assert_eq!(
             supervisor.on_failure(0),
+            RestartDecision::GiveUp(GiveUpReason::EpochExhausted)
+        );
+    }
+
+    #[test]
+    fn external_epoch_advance_keeps_the_budget_and_stays_monotonic() {
+        let mut supervisor = Supervisor::new(RestartPolicy::new(2, 10, 100, 10_000), 1);
+        assert!(matches!(
+            supervisor.on_failure(0),
+            RestartDecision::Restart { epoch: 2, .. }
+        ));
+        assert!(!supervisor.advance_epoch_to(2), "must strictly advance");
+        assert!(!supervisor.advance_epoch_to(1), "never moves backwards");
+        assert!(supervisor.advance_epoch_to(5));
+        assert_eq!(supervisor.restarts(), 1, "advance consumes no budget");
+        assert_eq!(
+            supervisor.on_failure(1),
+            RestartDecision::Restart {
+                epoch: 6,
+                delay_ms: 20
+            },
+            "next failure continues from the advanced epoch"
+        );
+        assert_eq!(
+            supervisor.on_failure(2),
+            RestartDecision::GiveUp(GiveUpReason::RestartsExhausted)
+        );
+        let mut exhausted = Supervisor::new(RestartPolicy::new(10, 1, 1, 10_000), 1);
+        assert!(exhausted.advance_epoch_to(u32::MAX));
+        assert_eq!(
+            exhausted.on_failure(0),
             RestartDecision::GiveUp(GiveUpReason::EpochExhausted)
         );
     }

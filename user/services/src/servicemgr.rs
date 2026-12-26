@@ -103,10 +103,14 @@ use prima_runtime::{
     },
 };
 use prima_user::console::{CANCEL_SERVED, CANCEL_WAITING, Reads as TtyReads, SERVED};
+#[cfg(feature = "driver-death")]
+use prima_user::driver_recovery;
 use prima_user::network::Network as NetState;
 use prima_user::sessions::{Client as FileClient, MAX_CLIENTS};
 #[cfg(feature = "service-group")]
 use prima_user::supervision::ManagerSupervisor;
+#[cfg(feature = "driver-death")]
+use prima_user::supervision::{DriverEvent, DriverSupervisor};
 
 /// 客户端把共享段映射到的 VA（与本进程自身根内的同一物理帧映射目标；与 `prima-user` 一致）。
 const USER_SEG_VA: u64 = 0x0000_0A00_0000_7000;
@@ -428,6 +432,9 @@ const BASE_COUNT: usize = 3;
 const NS_SLOT: usize = 3;
 /// SPEC-114：用户态驱动的表下标（`SERVICE_BEHAVIOR_DRIVER` = 6 ⇒ 下标 5）。
 const DRIVER_SLOT: usize = 5;
+/// 7-G / 7-F：driver-death 监督槽位（沿用 BETA 表下标 1，独立于 DRIVER_SLOT）。
+#[cfg(feature = "driver-death")]
+const DRIVER_DEATH_SLOT: usize = 1;
 /// SPEC-114：驱动的受控端口请求条数（区间内往返 + 区间外探测）。
 const DRIVER_PROBES: u64 = 2;
 
@@ -782,6 +789,15 @@ pub extern "C" fn _start(
     let mut disk_connected = false;
     // SPEC-114：用户态驱动的受控 I/O 握手是否已发起。
     let mut driver_sent = false;
+    // 7-G / 7-F：驱动任务实例监督（纯策略状态机）；旧实例死亡后按双确认门控重绑。
+    #[cfg(feature = "driver-death")]
+    let _driver_death_timed = runtime.physical_time_enable().is_ok();
+    #[cfg(feature = "driver-death")]
+    let mut driver_supervisor = DriverSupervisor::new();
+    #[cfg(feature = "driver-death")]
+    let mut driver_death_beta: Option<(TaskId, u64)> = None;
+    #[cfg(feature = "driver-death")]
+    let mut driver_death_handled = false;
     // SPEC-110：每个基础服务已收到的应答条数（0..3）与**已答完 3 条**的服务数。
     let mut reply_count: [u64; SERVICES] = [0; SERVICES];
     let mut served = 0u64;
@@ -832,6 +848,60 @@ pub extern "C" fn _start(
         let source_cookie = message.sender.map_or(0, |task| {
             u64::from(task.as_raw()) | (u64::from(message.sender_generation) << 32)
         });
+        #[cfg(feature = "driver-death")]
+        if !driver_death_handled
+            && let Some((old_head, old_domain_id)) = driver_recovery::decode_armed(message.payload)
+            && let Some((beta_task, old_cookie)) = driver_death_beta
+            && source_cookie == old_cookie
+        {
+            // 设备已收到在途读、旧驱动任务即将自毁：立即阻止旧实例提交/接收，
+            // 再由 takeover 等待旧任务死亡并确认设备复位与 DMA 域失效后才绑定新代次。
+            let now = runtime.physical_ticks().unwrap_or(0).saturating_mul(10);
+            let _ = driver_supervisor.on_instance_death(DRIVER_DEATH_SLOT, 1, old_cookie, now);
+            driver_death_handled = true;
+            match driver_recovery::takeover(
+                &runtime,
+                beta_task,
+                old_cookie,
+                old_head,
+                old_domain_id,
+            ) {
+                Some(result) if result.proof.reusable() => {
+                    if result.proof.reset_confirmed {
+                        let _ = driver_supervisor.confirm_device_stopped(DRIVER_DEATH_SLOT, 1);
+                    }
+                    let event = if result.proof.dma_invalidated {
+                        driver_supervisor.confirm_dma_invalidated(DRIVER_DEATH_SLOT, 1)
+                    } else {
+                        None
+                    };
+                    if matches!(event, Some(DriverEvent::Bind { epoch: 2, .. })) {
+                        let manager_id = runtime.task_id().map_or(0, |task| task.as_raw() as u64);
+                        let now = runtime.physical_ticks().unwrap_or(0).saturating_mul(10);
+                        if let Ok(manager_cookie) =
+                            runtime.task_cookie(TaskId::from_raw(manager_id as u32))
+                            && driver_supervisor
+                                .bind_instance(DRIVER_DEATH_SLOT, 2, manager_cookie, now)
+                                .is_ok()
+                        {
+                            let _ = driver_supervisor.on_instance_ready(
+                                DRIVER_DEATH_SLOT,
+                                2,
+                                manager_cookie,
+                                now,
+                            );
+                        }
+                    }
+                }
+                _ => {
+                    // 复位/失效确认超时：进入隔离并保留待结算记录，不释放、不绑定新实例。
+                    let deadline =
+                        now.saturating_add(prima_user::supervision::DEFAULT_SETTLE_TIMEOUT_MS);
+                    let _ = driver_supervisor.poll(DRIVER_DEATH_SLOT, deadline);
+                }
+            }
+            continue;
+        }
         #[cfg(all(feature = "service-supervisor", feature = "service-group"))]
         if message.payload >> 48 == prima_runtime::protocol::SERVICEMGR_TEST_CRASH_TAG >> 48
             && runtime.send_target_cookie(init_cap).ok() == Some(source_cookie)
@@ -1660,6 +1730,17 @@ pub extern "C" fn _start(
                 && behavior != SERVICE_BEHAVIOR_NONE
                 && slot < SERVICES
                 && registry[slot].is_none()
+                && {
+                    #[cfg(feature = "driver-death")]
+                    {
+                        slot != DRIVER_DEATH_SLOT
+                            || driver_death_beta.is_none_or(|(_, cookie)| source_cookie == cookie)
+                    }
+                    #[cfg(not(feature = "driver-death"))]
+                    {
+                        true
+                    }
+                }
             {
                 let id = message.payload & 0xff;
                 registry[slot] = Some(Endpoint {
@@ -2155,6 +2236,25 @@ pub extern "C" fn _start(
                     if slot < 2 {
                         domain_managers[slot] = Some(manager);
                     }
+                    #[cfg(feature = "driver-death")]
+                    if slot == DRIVER_DEATH_SLOT {
+                        // 独立监督 BETA 驱动实例：记录完整 Task cookie（含代次）与 epoch 1。
+                        let now = runtime.physical_ticks().unwrap_or(0).saturating_mul(10);
+                        if let Ok(cookie) = runtime.send_target_cookie(manager)
+                            && cookie != 0
+                            && driver_supervisor
+                                .bind_instance(DRIVER_DEATH_SLOT, 1, cookie, now)
+                                .is_ok()
+                        {
+                            let _ = driver_supervisor.on_instance_ready(
+                                DRIVER_DEATH_SLOT,
+                                1,
+                                cookie,
+                                now,
+                            );
+                            driver_death_beta = Some((TaskId::from_raw(cookie as u32), cookie));
+                        }
+                    }
                     if slot == STORE_SLOT {
                         store_manager = Some(manager);
                         #[cfg(feature = "store-restart")]
@@ -2372,7 +2472,11 @@ pub extern "C" fn _start(
         if let Some(seg) = segment {
             // ④ 首次转发：`ALPHA` 行为（既有 `service_negotiated` 见证的产出方）。以注册表就绪为准，
             // 与基础服务的注册互不耦合。
-            if registry[0].is_some() && registry[1].is_some() && !alpha_forwarded {
+            #[cfg(feature = "driver-death")]
+            let beta_present = registry[1].is_some() || driver_death_handled;
+            #[cfg(not(feature = "driver-death"))]
+            let beta_present = registry[1].is_some();
+            if registry[0].is_some() && beta_present && !alpha_forwarded {
                 if let Some(alpha) = registry[0]
                     && let Ok(copy) = runtime.cap_derive(seg, RW_DERIVE)
                 {
@@ -2396,6 +2500,16 @@ pub extern "C" fn _start(
                 if resolved != SERVICE_BEHAVIOR_NONE
                     && slot < SERVICES
                     && let Some(endpoint) = registry[slot]
+                    && {
+                        #[cfg(feature = "driver-death")]
+                        {
+                            slot != DRIVER_DEATH_SLOT
+                        }
+                        #[cfg(not(feature = "driver-death"))]
+                        {
+                            true
+                        }
+                    }
                     && let Ok(copy) = runtime.cap_derive(seg, RW_DERIVE)
                 {
                     forward(&runtime, &endpoint, copy);

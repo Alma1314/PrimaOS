@@ -23,6 +23,18 @@ pub struct Device {
     pub read_only: bool,
     base_sector: u64,
     failed: bool,
+    /// 7-G：written device_status=0 and observed readback 0 in this instance.
+    reset_confirmed: bool,
+    /// 7-G：the last submit attempt found no free descriptor chain.
+    queue_full: bool,
+}
+
+/// 7-G driver-death hook: identity of a submitted but unharvested read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PendingRead {
+    pub block: u64,
+    pub head: u16,
+    pub generation: u32,
 }
 impl Device {
     pub fn open(rt: &Rt) -> Result<Self> {
@@ -39,6 +51,8 @@ impl Device {
             read_only: false,
             base_sector: 0,
             failed: false,
+            reset_confirmed: false,
+            queue_full: false,
         };
         let config = rt.dev_ioport_create(0xcf8, 8)?;
         let result = device.initialize(rt, config, bdf);
@@ -96,6 +110,7 @@ impl Device {
         rt.dev_mmio_map(window, 0, MMIO, size, true)?;
         self.mapped = true;
         crate::dma::stop(rt, MMIO + 0x14)?;
+        self.reset_confirmed = true;
         rt.write_user_u8(MMIO + 0x14, 3)?;
         rt.write_user_u32(MMIO, 0)?;
         let low = rt.read_user_u32(MMIO + 4)?;
@@ -205,6 +220,55 @@ impl Device {
         self.submit(rt, READ, block, bytes, polls)
     }
 
+    /// 7-G driver-death hook: publish and notify one READ to the device without
+    /// polling for its completion. The status byte remains `0xff`; the caller
+    /// is expected to terminate this driver instance before harvesting it.
+    pub fn arm_read(&mut self, rt: &Rt, block: u64) -> Result<PendingRead> {
+        if self.failed || !valid_request(READ, block, self.capacity, self.read_only) {
+            return Err(Error::InvalidInput);
+        }
+        self.queue_full = false;
+        let ctrl = DMA + 3 * 4096;
+        rt.write_user_u32(ctrl, 0)?;
+        rt.write_user_u32(ctrl + 4, 0)?;
+        let sector = self
+            .base_sector
+            .checked_add(block.checked_mul(8).ok_or(Error::InvalidInput)?)
+            .ok_or(Error::InvalidInput)?;
+        rt.write_user_bytes(ctrl + 8, &sector.to_le_bytes())?;
+        rt.write_user_u8(ctrl + STATUS, 0xff)?;
+        let cp = self.pages[3].as_ref().ok_or(Error::InvalidResponse)?.phys;
+        let dp = self.pages[4].as_ref().ok_or(Error::InvalidResponse)?.phys;
+        let parts = [
+            (cp, 16, false),
+            (dp, BLOCK_BYTES as u32, true),
+            (cp + STATUS, 1, true),
+        ];
+        let submitted = {
+            let queue = self.queue.as_mut().ok_or(Error::InvalidResponse)?;
+            let generation = queue.generation();
+            (queue.submit_chain_mixed(rt, &parts), generation)
+        };
+        let (head, generation) = match submitted {
+            (Ok(head), generation) => (head, generation),
+            (Err(error), _) => {
+                if error == Error::Again {
+                    self.queue_full = true;
+                }
+                return Err(error);
+            }
+        };
+        {
+            let queue = self.queue.as_mut().ok_or(Error::InvalidResponse)?;
+            queue.notify(rt)?;
+        }
+        Ok(PendingRead {
+            block,
+            head,
+            generation,
+        })
+    }
+
     fn submit(
         &mut self,
         rt: &Rt,
@@ -219,6 +283,23 @@ impl Device {
         }
         result
     }
+    /// 7-G：reset has been acknowledged (device_status=0 read back 0) in this
+    /// instance. False before initialization completes or after an explicit
+    /// stop request failed to be acknowledged.
+    pub fn reset_confirmed(&self) -> bool {
+        self.reset_confirmed
+    }
+
+    /// 7-G：whether the last failed submit found the device queue full.
+    pub fn queue_full(&self) -> bool {
+        self.queue_full
+    }
+
+    /// Current virtqueue generation (None before the queue is programmed).
+    pub fn queue_generation(&self) -> Option<u32> {
+        self.queue.as_ref().map(|queue| queue.generation())
+    }
+
     fn transfer(
         &mut self,
         rt: &Rt,
@@ -227,6 +308,7 @@ impl Device {
         bytes: &mut [u8; BLOCK_BYTES],
         polls: u32,
     ) -> Result<()> {
+        self.queue_full = false;
         let ctrl = DMA + 3 * 4096;
         let data = DMA + 4 * 4096;
         let kind = match op {
@@ -254,9 +336,24 @@ impl Device {
             (cp + STATUS, 1, true),
         ];
         let flush = [(cp, 16, false), (cp + STATUS, 1, true)];
+        let submitted = {
+            let queue = self.queue.as_mut().ok_or(Error::InvalidResponse)?;
+            queue.submit_chain_mixed(rt, if op == FLUSH { &flush } else { &parts })
+        };
+        let head = match submitted {
+            Ok(head) => head,
+            Err(error) => {
+                if error == Error::Again {
+                    self.queue_full = true;
+                }
+                return Err(error);
+            }
+        };
+        {
+            let queue = self.queue.as_mut().ok_or(Error::InvalidResponse)?;
+            queue.notify(rt)?;
+        }
         let queue = self.queue.as_mut().ok_or(Error::InvalidResponse)?;
-        let head = queue.submit_chain_mixed(rt, if op == FLUSH { &flush } else { &parts })?;
-        queue.notify(rt)?;
         for _ in 0..polls {
             if let Some(done) = queue.poll(rt)? {
                 let expected = if op == READ {
@@ -302,7 +399,9 @@ impl Device {
     pub fn stop(&mut self, rt: &Rt) -> Result<()> {
         self.failed = true;
         if self.mapped {
-            return crate::dma::stop(rt, MMIO + 0x14);
+            let result = crate::dma::stop(rt, MMIO + 0x14);
+            self.reset_confirmed = result.is_ok();
+            return result;
         }
         Ok(())
     }
