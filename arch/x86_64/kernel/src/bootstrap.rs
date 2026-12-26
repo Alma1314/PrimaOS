@@ -2012,43 +2012,6 @@ impl CapabilityRecordTable {
     fn set_index(&mut self, index: usize, record: Option<CapabilityRecord>) {
         CAPABILITY_RECORD_ARENA.set(self.slice, index, record);
     }
-
-    /// 撤销以 `root` 为根的派生子树，返回被撤销的句柄（含 root）。
-    ///
-    /// 只沿 `parent = Some` 的链传播：`parent = None` 的铸造根不会被「父链」误伤。
-    /// 本方法只读；实际移除由调用方在审计容量预检后逐条执行。
-    fn revoke_subtree(&self, root: Handle) -> ([Handle; MAX_CAPABILITY_SLOTS], usize) {
-        let mut revoked = [Handle::ZERO; MAX_CAPABILITY_SLOTS];
-        revoked[0] = root;
-        let mut revoked_count = 1;
-        if self.find(root).is_none() {
-            // root 不是本表中的 Capability（初始根），仅返回自身。
-            return (revoked, 1);
-        }
-        loop {
-            let mut changed = false;
-            let mut index = 1;
-            while index < MAX_CAPABILITY_SLOTS {
-                if let Some(entry) = CAPABILITY_RECORD_ARENA.get(self.slice, index) {
-                    let matches = entry
-                        .parent
-                        .is_some_and(|parent| revoked[..revoked_count].contains(&parent));
-                    if matches && !revoked[..revoked_count].contains(&entry.handle) {
-                        if revoked_count < MAX_CAPABILITY_SLOTS {
-                            revoked[revoked_count] = entry.handle;
-                            revoked_count += 1;
-                        }
-                        changed = true;
-                    }
-                }
-                index += 1;
-            }
-            if !changed {
-                break;
-            }
-        }
-        (revoked, revoked_count)
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -4375,6 +4338,19 @@ impl DmaRegistrations {
         DMA_ARENA.set(self.slice, self.count - 1, None);
         self.count -= 1;
         removed
+    }
+
+    // No reset witness and no translation barrier: detach ownership but
+    // keep frames pinned. Task IDs may be reused, the sentinel never is.
+    fn quarantine_task(&mut self, task: u32) {
+        for index in 0..self.count {
+            if let Some(mut registration) = self.entry(index)
+                && registration.task == task
+            {
+                registration.task = u32::MAX;
+                DMA_ARENA.set(self.slice, index, Some(registration));
+            }
+        }
     }
 
     fn any_for_segment(&self, seg_id: u32) -> bool {
@@ -6973,11 +6949,10 @@ impl BootstrapState {
         while i < doomed_count {
             let entry = doomed[i].expect("collected namespace entry");
             let cap = entry.cap;
-            // 成功动作 2 / §4.6：删除这些 Bound/Mount Capability 的**位置**（`CapRecord`
-            // 不变）——细化层因此不回收其槽位（无位置 Capability 不可表示），登记见设计 §5。
-            // STAB-3：已被撤销的失效身份没有活动位置，也不重复产生 drop 事件。
+            // Binding already settled Gate holder loss. Keep immutable
+            // ancestry, retire only the contained token, never its children.
             if !self.retired_capability(cap) {
-                self.positions.remove(cap);
+                self.retire_capability(cap);
                 self.audit_append(AuditEvent::CapabilityDropped { cap });
             }
             match entry.kind {
@@ -7000,6 +6975,7 @@ impl BootstrapState {
             object_id: ns,
             kind: ObjectKind::Namespace,
         });
+        self.reclaim_orphaned_segments();
         Ok(())
     }
 
@@ -7405,6 +7381,12 @@ impl BootstrapState {
             },
             Err(_) => return Err(DmaError::NoSuchCapability),
         };
+        let rights = self.rights_of(cap).ok_or(DmaError::NoSuchCapability)?;
+        if (direction != DmaDirection::FromDevice && !rights.contains(Right::SegMapR))
+            || (direction != DmaDirection::ToDevice && !rights.contains(Right::SegMapW))
+        {
+            return Err(DmaError::NotAuthorized);
+        }
         let (frame_count, active) = self
             .segment_property(seg_id, |segment| (segment.frame_count(), segment.active))
             .ok_or(DmaError::TargetDead)?;
@@ -7418,7 +7400,9 @@ impl BootstrapState {
             return Err(DmaError::InvalidRange);
         }
         let task = self.vspace_owner(caller);
-        if self.dma.find_segment(task, seg_id).is_some() {
+        if self.dma.find_segment(task, seg_id).is_some()
+            || self.dma.find_segment(u32::MAX, seg_id).is_some()
+        {
             return Err(DmaError::AlreadyRegistered);
         }
         let first = self
@@ -7444,7 +7428,11 @@ impl BootstrapState {
             })
             .ok_or(DmaError::CapacityExceeded)?;
         // 7-F / DRV-1：IOMMU 平台为任务的域建立受限第二级映射；方向是叶权限来源。
-        if crate::iommu::map_dma(task, first, pages as u32, direction).is_err() {
+        if let Err(error) = crate::iommu::map_dma(task, first, pages as u32, direction) {
+            if error == crate::iommu::IommuError::InvalidationPending {
+                // Keep the segment pinned until unregister or domain teardown succeeds.
+                return Err(DmaError::CapacityExceeded);
+            }
             let _ = self.dma.remove_segment(task, seg_id);
             return Err(DmaError::CapacityExceeded);
         }
@@ -7476,9 +7464,11 @@ impl BootstrapState {
         let task = self.vspace_owner(caller);
         let removed = self
             .dma
-            .remove_segment(task, seg_id)
+            .find_segment(task, seg_id)
             .ok_or(DmaError::NotRegistered)?;
-        let _ = crate::iommu::unmap_dma(task, removed.phys, removed.pages);
+        crate::iommu::unmap_dma(task, removed.phys, removed.pages)
+            .map_err(|_| DmaError::CapacityExceeded)?;
+        self.dma.remove_segment(task, seg_id);
         Ok(removed)
     }
 
@@ -8115,6 +8105,41 @@ impl BootstrapState {
         self.slots.check(cap) != SlotState::Live && self.capability_history_record(cap).is_some()
     }
 
+    /// Walk immutable ancestry across dropped intermediate handles. A parent
+    /// always predates its child, so each history entry is visited at most
+    /// once per live candidate. Compare full handles even after slot reuse.
+    fn revoke_subtree(&self, root: Handle) -> ([Handle; MAX_CAPABILITY_SLOTS], usize) {
+        let mut revoked = [Handle::ZERO; MAX_CAPABILITY_SLOTS];
+        revoked[0] = root;
+        let mut count = 1;
+        for index in 1..MAX_CAPABILITY_SLOTS {
+            let Some(entry) = CAPABILITY_RECORD_ARENA.get(self.records.slice, index) else {
+                continue;
+            };
+            let mut parent = entry.parent;
+            if parent.is_none() || entry.handle == root {
+                continue;
+            }
+            if parent != Some(root) {
+                for i in (0..self.cap_history_count).rev() {
+                    if let Some(record) = CAPABILITY_HISTORY_ARENA.get(self.cap_history, i)
+                        && Some(record.handle) == parent
+                    {
+                        parent = record.parent;
+                        if parent.is_none() || parent == Some(root) {
+                            break;
+                        }
+                    }
+                }
+            }
+            if parent == Some(root) {
+                revoked[count] = entry.handle;
+                count += 1;
+            }
+        }
+        (revoked, count)
+    }
+
     /// 撤销以 `cap` 为根的派生子树（内部模型能力；§4.7 第一版不提供用户可调 `cap_revoke`）。
     pub fn revoke_capability(
         &mut self,
@@ -8133,7 +8158,7 @@ impl BootstrapState {
         if self.is_structural_root_ns_cap(cap) {
             return Err(CapabilityPositionError::StructuralCap);
         }
-        let (revoked, revoked_count) = self.records.revoke_subtree(cap);
+        let (revoked, revoked_count) = self.revoke_subtree(cap);
         let gate_loss = self.gate_cap_loss_plan(&revoked[..revoked_count], None);
         if !self.preflight_gate_cap_loss(gate_loss, revoked_count, holder, false) {
             return Err(CapabilityPositionError::AuditFull);
@@ -8143,6 +8168,7 @@ impl BootstrapState {
             self.audit_append(AuditEvent::CapabilityRevoked { cap: revoked_cap });
         }
         self.commit_gate_cap_loss(gate_loss);
+        self.reclaim_orphaned_segments();
         Ok(())
     }
 
@@ -8958,13 +8984,16 @@ impl BootstrapState {
             return Err(TaskError::AuditFull);
         }
         self.cancel_prepared_children(caller)?;
-        if let Some(root) = root_phys {
+        if root_phys.is_some() {
             let mut mappings = 0;
             self.vspace
                 .for_each_entry(|entry| mappings += usize::from(entry.task_id.get() == caller));
             if !crate::sched::can_defer_frames(1 + 3 * mappings) {
                 return Err(TaskError::CapacityExceeded);
             }
+        }
+        self.release_device_state(caller)?;
+        if let Some(root) = root_phys {
             let map = |phys: u64| crate::mem::phys_to_virt(phys, phys_offset);
             // SPEC-107：逐个挑出该任务的映射并拆除——不复制 VA 到栈上快照，去掉「容量常量放大
             // 即挤压内核栈」的隐式耦合（SPEC-106 §5.4 的 `SYS_TASK_DESTROY` 栈溢出）。
@@ -9063,6 +9092,8 @@ impl BootstrapState {
                 self.cancel_prepared_children(id)?;
             }
         }
+        // Finish the fallible device barrier before deleting any worker.
+        self.release_device_state(leader)?;
         for id in 1..MAX_TASKS as u32 {
             if id != leader && members & (1 << id) != 0 {
                 self.destroy_task_body(id)?;
@@ -9230,6 +9261,16 @@ impl BootstrapState {
         self.destroy_task_body(task_id)
     }
 
+    fn release_device_state(&mut self, task: u32) -> Result<(), TaskError> {
+        if crate::iommu::release_task(task).map_err(|_| TaskError::CapacityExceeded)? {
+            self.dma.remove_task(task);
+        } else {
+            self.dma.quarantine_task(task);
+        }
+        self.mmio.remove_task(task);
+        Ok(())
+    }
+
     /// 拆除目标地址空间（`task_destroy` 与内核回收路径共用）。
     fn teardown_vspace(
         &mut self,
@@ -9237,12 +9278,7 @@ impl BootstrapState {
         root_phys: Option<u64>,
         phys_offset: u64,
     ) -> Result<(), TaskError> {
-        // DG-7-1c：任务销毁即清除其 MMIO 记录；页表随根拆除。
-        self.mmio.remove_task(task_id);
-        // DG-7-2：DMA 登记随属主任务退出失效；Segment 生命周期仍由其 Capability 决定。
-        self.dma.remove_task(task_id);
-        // 7-F / DRV-1：恢复域级 IOMMU 绑定并销毁其第二级页表。
-        crate::iommu::release_task(task_id);
+        self.release_device_state(task_id)?;
         let Some(root) = root_phys else {
             return Ok(());
         };
@@ -14406,7 +14442,7 @@ pub fn dev_iommu_bind(caller: u32, bdf: u16) -> Result<u16, crate::iommu::IommuE
         if !state.tasks.is_live(caller) || !state.device_authority(caller) {
             return Err(crate::iommu::IommuError::NotAuthorized);
         }
-        crate::iommu::bind(caller, bdf)
+        crate::iommu::bind(state.vspace_owner(caller), bdf)
     })
 }
 
@@ -15602,6 +15638,42 @@ mod tests {
 
     /// STAB-3：撤销后 Namespace 保留失效身份；槽位可被复用，但旧条目不得借新句柄
     /// 获得授权，释放时也不得移动新句柄的位置。
+    #[test]
+    fn revoke_crosses_retired_parent_without_touching_reused_slot() {
+        for bound in [false, true] {
+            let mut state = fresh_state();
+            let derive = |s: &mut BootstrapState, from| {
+                s.derive_capability(INIT_TASK_ID, from, rights("Derive,SegMapR"))
+                    .unwrap()
+            };
+            let root = derive(&mut state, IMAGE_CAP_HANDLE);
+            let middle = derive(&mut state, root);
+            let leaf = derive(&mut state, middle);
+            if bound {
+                let ns = state.ns_create(INIT_TASK_ID).unwrap();
+                state
+                    .ns_bind(INIT_TASK_ID, ns, path("mid"), middle)
+                    .unwrap();
+                state.ns_destroy(INIT_TASK_ID, ns).unwrap();
+            } else {
+                state.drop_capability(INIT_TASK_ID, middle).unwrap();
+            }
+            assert!(state.retired_capability(middle));
+            assert_eq!(state.holder_of(leaf), Some(INIT_TASK_ID));
+            let other = derive(&mut state, IMAGE_CAP_HANDLE);
+            assert_eq!(other.index(), middle.index());
+            assert_ne!(other, middle);
+            state.revoke_capability(root, INIT_TASK_ID).unwrap();
+            assert!(state.retired_capability(leaf));
+            assert!(
+                state
+                    .derive_capability(INIT_TASK_ID, leaf, rights("SegMapR"))
+                    .is_err()
+            );
+            derive(&mut state, other);
+        }
+    }
+
     #[test]
     fn revoked_namespace_token_survives_slot_reuse_without_resurrecting_authority() {
         let mut state = fresh_state();
@@ -20941,6 +21013,15 @@ mod tests {
         frames[0] = 0x2000_0000;
         frames[1] = 0x2000_1000;
         let cap = mint(&mut state, uid, frames);
+        let reader = state
+            .derive_capability(INIT_TASK_ID, cap, rights("Derive,SegMapR"))
+            .unwrap();
+        for direction in [1, 2] {
+            assert_eq!(
+                state.dev_dma_register(INIT_TASK_ID, reader, 0, 1, direction),
+                Err(super::DmaError::NotAuthorized)
+            );
+        }
         let first = state.dev_dma_register(INIT_TASK_ID, cap, 0, 2, 1).unwrap();
         assert_eq!((first.phys, first.pages, first.epoch), (0x2000_0000, 2, 1));
         assert_eq!(
@@ -21086,7 +21167,31 @@ mod tests {
         assert_ne!(state.target_of(rebound).expect("rebound cap").id(), id);
     }
 
-    /// DG-7-5a：属主退出清除其全部 DMA 登记，其他属主不受影响；重新登记发布新代次。
+    #[test]
+    fn self_exit_without_translation_quarantines_only_its_own_dma() {
+        let mut state = exc_state();
+        state.create_task(2).unwrap();
+        state.schedule_task(2).unwrap();
+        for task in [INIT_TASK_ID, 2] {
+            state
+                .dma
+                .insert(DmaRegistration {
+                    task,
+                    seg_id: task,
+                    offset: 0,
+                    pages: 1,
+                    phys: u64::from(task) * 4096,
+                    direction: DmaDirection::FromDevice,
+                    epoch: 0,
+                })
+                .unwrap();
+        }
+        state.task_destroy(2, 2, None, 0).unwrap();
+        assert!(state.dma.find_segment(2, 2).is_none());
+        assert!(state.dma.any_for_segment(2));
+        assert!(state.dma.find_segment(INIT_TASK_ID, INIT_TASK_ID).is_some());
+    }
+
     #[test]
     fn dma_task_exit_drops_registrations_and_rebinding_never_reuses_an_epoch() {
         let mut dma = DmaRegistrations::empty();

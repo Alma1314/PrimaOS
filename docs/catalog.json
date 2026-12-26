@@ -8434,19 +8434,19 @@
       "status": "maintained",
       "status_class": "maintained",
       "abstract": "返回主题地图 · AI 检索协议 · 当前阶段",
-      "date": "2026-12-21",
-      "sha256": "f592a828f4ef441065e4f29835a7cdf94fb01c056a1f20888d81f3ed1ae4a091",
+      "date": "2026-12-26",
+      "sha256": "164de2625789d6e53bc63bb4cc3eec20ca5a9300781108f642613ec5f86be839",
       "topic_ids": [
         "capability-ipc"
       ],
-      "lines": 102,
+      "lines": 103,
       "sections": [
         {
           "level": 1,
           "title": "Capability、句柄、Task 与 IPC",
           "line": 10,
           "anchor": "capability句柄task-与-ipc",
-          "end_line": 102
+          "end_line": 103
         },
         {
           "level": 2,
@@ -8488,7 +8488,7 @@
           "title": "限制与修改注意",
           "line": 70,
           "anchor": "限制与修改注意",
-          "end_line": 102
+          "end_line": 103
         }
       ],
       "mentioned_ids": [
@@ -8664,11 +8664,11 @@
           "target": "../../superpowers/specs/2026-12-20-7d-selective-revocation-completion.md"
         },
         {
-          "line": 102,
+          "line": 103,
           "target": "../../superpowers/specs/2026-12-22-stage7-7h-aarch64-mechanisms.md"
         },
         {
-          "line": 102,
+          "line": 103,
           "target": "../../superpowers/reports/2026-12-22-stage7-7h-aarch64-mechanisms.md"
         }
       ]
@@ -10780,18 +10780,18 @@
       "status_class": "maintained",
       "abstract": "返回主题地图 · 当前阶段",
       "date": "2026-12-26",
-      "sha256": "7647c65513401ea0c1e61e8e2cc015fada4003308b43686334b715c70fd6ce41",
+      "sha256": "1af59f3f54707087d08fe515f924213bb023e134f42a4448a8b5185fe7708ff8",
       "topic_ids": [
         "resources"
       ],
-      "lines": 63,
+      "lines": 62,
       "sections": [
         {
           "level": 1,
           "title": "资源生命周期、配额与撤销完成点",
           "line": 10,
           "anchor": "资源生命周期配额与撤销完成点",
-          "end_line": 63
+          "end_line": 62
         },
         {
           "level": 2,
@@ -10826,7 +10826,7 @@
           "title": "证据边界与修改注意",
           "line": 48,
           "anchor": "证据边界与修改注意",
-          "end_line": 63
+          "end_line": 62
         }
       ],
       "mentioned_ids": [],
@@ -11028,7 +11028,7 @@
           "target": "../../superpowers/reports/2026-12-20-7d-revocation-completion.md"
         },
         {
-          "line": 63,
+          "line": 62,
           "target": "../../superpowers/specs/2026-12-20-7d-selective-revocation-completion.md"
         }
       ]
@@ -13389,7 +13389,7 @@
       "status_class": "maintained",
       "abstract": "当前快照 · 证据索引 · 已知问题与当前阻塞 · 决策日志 · 晋级规则 阶段入口 0 · 1 · 2 · 3 · 4 · 5 · 6 · 7 · 7.1 提案 · 后续规划 本表维护进度、阻塞与退出勾选。2026-10-23 的文档与 Rust 回归只覆盖当时版本。 架构见白皮书，抽象语义见原语规范。 文档中心 · 主题地图 · 证据规则",
       "date": "2026-12-26",
-      "sha256": "2e6ce3a3ad1ca229f8c3ff6388820d46b49c2f7a5d9941f4052a946015e40a67",
+      "sha256": "9ef2e151e4b4f80eb3b70f871da4d67dadd11b9ee1318e93d33776308d9921e7",
       "topic_ids": [
         "compatibility"
       ],
@@ -38814,76 +38814,104 @@
       "authority": "scoped-implementation-and-validation",
       "status": "evidence-complete-review-pending",
       "status_class": "partial",
-      "abstract": "本片在 stage7-7d（基于 stage7-7c 的 929b0db，含 7-A 与 7-C）上，按 阶段 7 范围 的 7-D 义务与 DG-2 契约 补齐 DG-2 登记的最后 机器证据与生命周期形式模型： 新增 Store 测试控制面 SERVICE_SESSION_DIAG_TAG（仅 revoke-probe feature 构建）， 在每轮消息扫描之后返回 (clients, owners, active_direct_channels) 占用； 新增 QEMU 验收命令 test-revoke：独立 Task 打开会话后不发送 CLO…",
-      "date": "2026-12-20",
-      "sha256": "d3bef1d76584658353072ebdca58ed2604c42430ce938298a39ddffe629b08fa",
+      "abstract": "早期范围中的 Namespace 不收槽和无 VT-d 限制已由下文 2026-12-26 复测部分更新。原始失败和模型边界保留。",
+      "date": "2026-12-26",
+      "sha256": "b5cc8bff27f94dd8bcf2701f3854722b6586e7f28f1f7c4ed470dab9a70919a5",
       "topic_ids": [
         "capability-ipc"
       ],
-      "lines": 155,
+      "lines": 183,
       "sections": [
         {
           "level": 1,
           "title": "7-D 选择性撤销收口：死会话槽回收机证、重启规则与 Incarnation 模型",
           "line": 10,
           "anchor": "7-d-选择性撤销收口死会话槽回收机证重启规则与-incarnation-模型",
-          "end_line": 155
+          "end_line": 183
         },
         {
           "level": 2,
           "title": "结论与范围",
-          "line": 12,
+          "line": 14,
           "anchor": "结论与范围",
-          "end_line": 35
+          "end_line": 37
         },
         {
           "level": 2,
           "title": "实现内容",
-          "line": 36,
+          "line": 38,
           "anchor": "实现内容",
-          "end_line": 65
+          "end_line": 67
         },
         {
           "level": 3,
           "title": "完整撤销域对照（现有 + 本片证据）",
-          "line": 50,
+          "line": 52,
           "anchor": "完整撤销域对照现有--本片证据",
-          "end_line": 65
+          "end_line": 67
         },
         {
           "level": 2,
           "title": "命令与结果",
-          "line": 66,
+          "line": 68,
           "anchor": "命令与结果",
-          "end_line": 112
+          "end_line": 114
         },
         {
           "level": 2,
           "title": "失败与修复记录",
-          "line": 113,
+          "line": 115,
           "anchor": "失败与修复记录",
-          "end_line": 125
+          "end_line": 127
         },
         {
           "level": 2,
           "title": "限制与未覆盖",
-          "line": 126,
+          "line": 128,
           "anchor": "限制与未覆盖",
-          "end_line": 139
+          "end_line": 141
         },
         {
           "level": 2,
           "title": "阶段与证据影响",
-          "line": 140,
+          "line": 142,
           "anchor": "阶段与证据影响",
-          "end_line": 146
+          "end_line": 148
         },
         {
           "level": 2,
           "title": "2026-12-20 合并后复测",
-          "line": 147,
+          "line": 149,
           "anchor": "2026-12-20-合并后复测",
-          "end_line": 155
+          "end_line": 158
+        },
+        {
+          "level": 2,
+          "title": "2026-12-26 跨层撤销与设备隔离复测",
+          "line": 159,
+          "anchor": "2026-12-26-跨层撤销与设备隔离复测",
+          "end_line": 183
+        },
+        {
+          "level": 3,
+          "title": "完成点与失败处理",
+          "line": 161,
+          "anchor": "完成点与失败处理",
+          "end_line": 167
+        },
+        {
+          "level": 3,
+          "title": "复测记录",
+          "line": 168,
+          "anchor": "复测记录",
+          "end_line": 180
+        },
+        {
+          "level": 3,
+          "title": "保留限制",
+          "line": 181,
+          "anchor": "保留限制",
+          "end_line": 183
         }
       ],
       "mentioned_ids": [
@@ -38891,16 +38919,20 @@
       ],
       "links": [
         {
-          "line": 15,
+          "line": 17,
           "target": "../specs/2026-10-31-stage7-scope-decisions.md"
         },
         {
-          "line": 16,
+          "line": 18,
           "target": "../specs/2026-12-03-dg2-complete-revocation.md"
         },
         {
-          "line": 29,
+          "line": 31,
           "target": "../specs/2026-12-20-7d-selective-revocation-completion.md"
+        },
+        {
+          "line": 166,
+          "target": "2026-12-22-stage7-7f-devices-iommu-persistence.md"
         }
       ]
     },

@@ -600,6 +600,9 @@ pub extern "C" fn _start(
     let init_id = TaskId::from_raw(peer_raw as u32);
     let self_id = runtime.task_id().map_or(0, |task| task.as_raw() as u64);
 
+    #[cfg(feature = "iommu-probe")]
+    let mut iommu_peer = prima_user::iommu_probe::Peer::start(&runtime);
+
     // 自报存活：init 据此见证「管理器已建起且 id 非 init」。
     let _ = runtime.send(
         init_id,
@@ -1669,6 +1672,11 @@ pub extern "C" fn _start(
                         let _ = runtime
                             .write_user_bytes(USER_SEG_VA + OFF_REG_A_NAME, &name.to_le_bytes());
                     } else if behavior == SERVICE_BEHAVIOR_BETA {
+                        // BETA announces itself only after its device probe and reset.
+                        #[cfg(feature = "iommu-probe")]
+                        if let Some(peer) = iommu_peer.take() {
+                            peer.finish(&runtime);
+                        }
                         let _ = runtime
                             .write_user_bytes(USER_SEG_VA + OFF_REG_B_NAME, &name.to_le_bytes());
                         // 把**管理器收集到的**端点 id 写回，与管理器收到的注册名同源。

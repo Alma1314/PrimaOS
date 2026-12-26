@@ -25,6 +25,10 @@ pub struct Device {
 }
 impl Device {
     pub fn open(rt: &Rt) -> Result<Self> {
+        Self::open_inner(rt, None).map(|(device, _)| device)
+    }
+
+    fn open_inner(rt: &Rt, bdf: Option<u16>) -> Result<(Self, u16)> {
         let mut device = Self {
             queue: None,
             window: None,
@@ -36,19 +40,23 @@ impl Device {
             failed: false,
         };
         let config = rt.dev_ioport_create(0xcf8, 8)?;
-        let result = device.initialize(rt, config);
+        let result = device.initialize(rt, config, bdf);
         let _ = rt.dev_destroy(config);
         let _ = rt.cap_drop(config);
-        result?;
-        Ok(device)
+        let domain = result?;
+        Ok((device, domain))
     }
-    fn initialize(&mut self, rt: &Rt, config: Capability) -> Result<()> {
+    fn initialize(&mut self, rt: &Rt, config: Capability, bdf: Option<u16>) -> Result<u16> {
         let mut target = None;
         enumerate_bus(
             0,
             |address| PortPciConfig::new(rt, config, address),
             |device| {
-                if device.address.device == 4
+                let address = device.address;
+                let actual = (u16::from(address.bus) << 8)
+                    | (u16::from(address.device) << 3)
+                    | u16::from(address.function);
+                if actual == bdf.unwrap_or(4 << 3)
                     && device.function.vendor_id == 0x1af4
                     && device.function.device_id == 0x1042
                 {
@@ -72,6 +80,12 @@ impl Device {
         if size < 0x4000 {
             return Err(Error::InvalidResponse);
         }
+        // Even the partition discovery read must run behind translation.
+        let domain = if let Some(requested) = bdf {
+            rt.dev_iommu_bind(requested)?
+        } else {
+            0
+        };
         let mut cfg = PortPciConfig::new(rt, config, address);
         let command = cfg.read_u32(4).ok_or(Error::InvalidResponse)?;
         cfg.write_u32(4, (command & 0xffff) | 6)
@@ -93,7 +107,7 @@ impl Device {
         }
         rt.write_user_u32(MMIO, 1)?;
         let high = rt.read_user_u32(MMIO + 4)?;
-        if high & 1 == 0 {
+        if high & 1 == 0 || (bdf.is_some() && high & 2 == 0) {
             return Err(Error::InvalidResponse);
         }
         // Accept VIRTIO_F_ACCESS_PLATFORM (word 1 bit 1) when offered behind an IOMMU.
@@ -154,7 +168,7 @@ impl Device {
             self.base_sector = base_sector;
             self.capacity = capacity;
         }
-        Ok(())
+        Ok(domain)
     }
     pub fn execute(
         &mut self,
@@ -250,9 +264,23 @@ impl Device {
     /// keeping the no-isolation configuration explicit rather than silently
     /// claiming isolation.
     pub fn open_bound(rt: &Rt, bdf: u16) -> Result<(Self, u16)> {
-        let device = Self::open(rt)?;
-        let domain = rt.dev_iommu_bind(bdf)?;
-        Ok((device, domain))
+        Self::open_inner(rt, Some(bdf))
+    }
+
+    /// Stop submissions permanently and wait for the device to acknowledge reset.
+    pub fn stop(&mut self, rt: &Rt) -> Result<()> {
+        self.failed = true;
+        if self.mapped {
+            rt.write_user_u8(MMIO + 0x14, 0)?;
+            for _ in 0..10_000 {
+                if rt.read_user_u8(MMIO + 0x14)? == 0 {
+                    return Ok(());
+                }
+                core::hint::spin_loop();
+            }
+            return Err(Error::InvalidResponse);
+        }
+        Ok(())
     }
 
     /// Submit one read whose data descriptor targets a registered-then-unregistered
@@ -276,6 +304,9 @@ impl Device {
             // Removing the registration clears the IOMMU leaf mapping; the
             // segment remains mapped so the CPU can still inspect it.
             rt.dev_dma_unregister(segment)?;
+            if rt.dev_dma_unregister(segment) != Err(Error::NotFound) {
+                return Err(Error::InvalidResponse);
+            }
             let ctrl = DMA + 3 * 4096;
             rt.write_user_u32(ctrl, 0)?;
             rt.write_user_u32(ctrl + 4, 0)?;
@@ -330,9 +361,7 @@ impl Device {
 impl Drop for Device {
     fn drop(&mut self) {
         let rt = Runtime::x86_64();
-        if self.mapped
-            && (rt.write_user_u8(MMIO + 0x14, 0).is_err() || rt.read_user_u8(MMIO + 0x14) != Ok(0))
-        {
+        if self.stop(&rt).is_err() {
             // Device quiescence unconfirmed: retain DMA and mappings until teardown.
             return;
         }

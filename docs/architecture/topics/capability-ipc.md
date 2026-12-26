@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-21
+updated: 2026-12-26
 ---
 
 # Capability、句柄、Task 与 IPC
@@ -95,8 +95,9 @@ updated: 2026-12-21
 要求完整 cookie 及死亡清出前拒绝新 cookie/清出后旧 cookie 不可选取；公理审计无
 `sorryAx`/`native`。补充契约见
 [7-D 选择性撤销冻结](../../superpowers/specs/2026-12-20-7d-selective-revocation-completion.md)。
-仍不新增用户可调 `cap_revoke`；owner 槽耗尽仅 host 覆盖、无多 CPU 同时撤销压力、
-DMA 仅服务自持固定队列且无 IOMMU/每域映射、`ns_destroy` 活动 cap 不收槽偏差保留；
+仍不新增用户可调 `cap_revoke`；owner 槽耗尽仅 host 覆盖、无多 CPU 同时撤销压力。
+2026-12-26 复测涵盖 q35 VT-d 旧地址拒绝。`ns_destroy` 回收绑定与挂载的活动槽，
+父链撤销按不可变历史穿过退休中间句柄，独立派生的新代次仍可使用。
 7-D 组织级独立复核未完成，勾选保持 `[ ]`。
 
 7-H 的 AArch64 机制验证在冻结单核 QEMU 上重放能力派生/子树撤销与能力门控 IPC，见[7-H 契约](../../superpowers/specs/2026-12-22-stage7-7h-aarch64-mechanisms.md)与[报告](../../superpowers/reports/2026-12-22-stage7-7h-aarch64-mechanisms.md)；仅四类机制子集，不覆盖 Namespace/会话/DMA 撤销或完整 ABI。

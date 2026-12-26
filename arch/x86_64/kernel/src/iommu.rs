@@ -48,6 +48,7 @@ pub enum IommuError {
     NotInScope,
     CapacityExceeded,
     MappingFailed,
+    InvalidationPending,
 }
 
 #[derive(Clone, Copy)]
@@ -61,7 +62,6 @@ struct Domain {
 struct Binding {
     bdf: u16,
     task: u32,
-    domain: u8,
 }
 
 #[derive(Clone, Copy)]
@@ -75,7 +75,6 @@ struct State {
     dmar: DmarInfo,
     domains: [Option<Domain>; MAX_DOMAINS],
     bindings: [Option<Binding>; MAX_BINDINGS],
-    next_did: u16,
     phys_offset: u64,
 }
 
@@ -96,7 +95,6 @@ impl State {
             },
             domains: [None; MAX_DOMAINS],
             bindings: [None; MAX_BINDINGS],
-            next_did: 1,
             phys_offset: 0,
         }
     }
@@ -235,7 +233,6 @@ pub fn discover(rsdp_phys: u64, phys_offset: u64) -> Result<(), IommuError> {
             dmar,
             domains: [None; MAX_DOMAINS],
             bindings: [None; MAX_BINDINGS],
-            next_did: 1,
             phys_offset,
         };
     });
@@ -288,6 +285,9 @@ fn map_page(
         table
     };
     let l1_va = map(l1_phys);
+    if read_u64(l1_va + (i1 as u64) * 8) & 3 != 0 {
+        return Err(IommuError::AlreadyBound);
+    }
     write_u64(l1_va + (i1 as u64) * 8, slpte_leaf(phys, direction));
     Ok(())
 }
@@ -345,6 +345,9 @@ fn wait_gcmd(state: &State, bit: u32) -> bool {
 fn enable_translation(state: &mut State) -> Result<(), IommuError> {
     write_u64(state.base_va + REG_RTADDR, state.root_phys);
     write_u32(state.base_va + REG_GCMD, GCMD_SRTP);
+    if !wait_gcmd(state, GCMD_SRTP) {
+        return Err(IommuError::MappingFailed);
+    }
     write_u32(state.base_va + REG_GCMD, GCMD_TE);
     if !wait_gcmd(state, GSTS_TES) {
         return Err(IommuError::MappingFailed);
@@ -353,14 +356,52 @@ fn enable_translation(state: &mut State) -> Result<(), IommuError> {
     Ok(())
 }
 
-fn invalidate_context(state: &State) {
-    write_u64(state.base_va + REG_CCMD, CCMD_ICC | CCMD_GLOBAL_INVL);
+fn wait_clear(mut read: impl FnMut() -> u64, busy: u64) -> Result<(), IommuError> {
+    for _ in 0..POLL_LIMIT {
+        if read() & busy == 0 {
+            return Ok(());
+        }
+        core::hint::spin_loop();
+    }
+    Err(IommuError::MappingFailed)
 }
 
-fn invalidate_iotlb(state: &State) {
-    if state.enabled {
-        write_u64(state.base_va + REG_IOTLB, IOTLB_IVT | IOTLB_GLOBAL_FLUSH);
+// Busy clearing alone does not distinguish a failed invalidation (actual
+// granularity zero) from a completed global invalidation (encoding 01).
+fn check_global_flush(status: u64, shift: u32) -> Result<(), IommuError> {
+    if (status >> shift) & 3 == 1 {
+        Ok(())
+    } else {
+        Err(IommuError::MappingFailed)
     }
+}
+
+fn invalidate(
+    state: &State,
+    reg: u64,
+    busy: u64,
+    command: u64,
+    actual_shift: u32,
+) -> Result<(), IommuError> {
+    let addr = state.base_va + reg;
+    let read = || read_u64(addr);
+    wait_clear(read, busy)?;
+    write_u64(addr, busy | command);
+    wait_clear(read, busy)?;
+    check_global_flush(read(), actual_shift)
+}
+
+fn invalidate_context(state: &State) -> Result<(), IommuError> {
+    invalidate(state, REG_CCMD, CCMD_ICC, CCMD_GLOBAL_INVL, 59)
+}
+
+fn invalidate_iotlb(state: &State) -> Result<(), IommuError> {
+    if !state.enabled {
+        return Ok(());
+    }
+    // CAP.DRD/DWD advertise support for draining outstanding reads/writes.
+    let drains = ((read_u64(state.base_va + 8) >> 54) & 3) << 48;
+    invalidate(state, REG_IOTLB, IOTLB_IVT, IOTLB_GLOBAL_FLUSH | drains, 57)
 }
 
 fn in_scope(dmar: &DmarInfo, bdf: u16) -> bool {
@@ -383,12 +424,9 @@ impl State {
             .iter()
             .position(|domain| domain.is_none())
             .ok_or(IommuError::CapacityExceeded)?;
-        let did = self.next_did;
-        if did == 0 {
-            return Err(IommuError::CapacityExceeded);
-        }
+        // Slots become reusable only after context and IOTLB acknowledgement.
+        let did = slot as u16 + 1;
         let slpt = allocate_table(self)?;
-        self.next_did = self.next_did.wrapping_add(1).max(1);
         self.domains[slot] = Some(Domain {
             task,
             did,
@@ -426,56 +464,71 @@ impl State {
             let table = allocate_table(self)?;
             self.context[bus] = table;
             let root_va = phys_to_virt(self.root_phys, self.phys_offset);
-            write_u64(root_va + (bus as u64) * 8, root_entry(table));
+            write_u64(root_va + (bus as u64) * 16, root_entry(table));
             table
         } else {
             self.context[bus]
         };
         let context_va = phys_to_virt(context_phys, self.phys_offset);
         let devfn = u64::from(bdf & 0xff);
-        write_u64(context_va + devfn * 16, context_lo(domain.slpt_phys));
         write_u64(context_va + devfn * 16 + 8, context_hi(domain.did));
-        self.bindings[slot] = Some(Binding {
-            bdf,
-            task,
-            domain: domain_index as u8,
-        });
-        if !self.enabled {
-            enable_translation(self)?;
+        write_u64(context_va + devfn * 16, context_lo(domain.slpt_phys));
+        self.bindings[slot] = Some(Binding { bdf, task });
+        let enabled = if self.enabled {
+            Ok(())
+        } else {
+            enable_translation(self)
+        };
+        if let Err(error) = enabled
+            .and_then(|_| invalidate_context(self))
+            .and_then(|_| invalidate_iotlb(self))
+        {
+            // Keep the binding reserved until teardown can confirm invalidation.
+            write_u64(context_va + devfn * 16, 0);
+            write_u64(context_va + devfn * 16 + 8, 0);
+            return Err(error);
         }
-        invalidate_context(self);
-        invalidate_iotlb(self);
         Ok(domain.did)
     }
 
-    fn release_task(&mut self, task: u32) {
-        let mut changed = false;
-        let mut domains_to_release = [false; MAX_DOMAINS];
-        for binding in &mut self.bindings {
-            if let Some(entry) = *binding
-                && entry.task == task
-            {
-                let bus = usize::from(entry.bdf >> 8);
-                if bus < MAX_BUSES && self.context[bus] != 0 {
-                    let context_va = phys_to_virt(self.context[bus], self.phys_offset);
-                    let devfn = u64::from(entry.bdf & 0xff);
-                    write_u64(context_va + devfn * 16, 0);
-                    write_u64(context_va + devfn * 16 + 8, 0);
-                }
-                domains_to_release[usize::from(entry.domain)] = true;
-                *binding = None;
-                changed = true;
+    fn release_task(&mut self, task: u32) -> Result<bool, IommuError> {
+        let Some(index) = self.domain_index_for_task(task) else {
+            return Ok(false);
+        };
+        if !self.enabled
+            && self
+                .bindings
+                .iter()
+                .flatten()
+                .any(|entry| entry.task == task)
+        {
+            // An enable command may still be in flight after a timeout.
+            if !wait_gcmd(self, GSTS_TES) {
+                return Err(IommuError::InvalidationPending);
+            }
+            self.enabled = true;
+        }
+        // Preserve ownership on timeout so neither BDF nor DID can be reused.
+        for entry in self.bindings.iter().flatten().filter(|b| b.task == task) {
+            let table = self.context[usize::from(entry.bdf >> 8)];
+            let addr = phys_to_virt(table, self.phys_offset) + u64::from(entry.bdf & 0xff) * 16;
+            write_u64(addr, 0);
+            write_u64(addr + 8, 0);
+        }
+        if self.enabled {
+            invalidate_context(self)?;
+            invalidate_iotlb(self)?;
+        }
+        for slot in &mut self.bindings {
+            if slot.is_some_and(|b| b.task == task) {
+                *slot = None;
             }
         }
-        for (index, release) in domains_to_release.iter().enumerate() {
-            if *release && let Some(domain) = self.domains[index].take() {
-                destroy_domain_tables(self, &domain);
-            }
+        // DMA registration can allocate a domain even before the first bind.
+        if let Some(domain) = self.domains[index].take() {
+            destroy_domain_tables(self, &domain);
         }
-        if changed {
-            invalidate_context(self);
-            invalidate_iotlb(self);
-        }
+        Ok(self.enabled)
     }
 }
 
@@ -498,12 +551,31 @@ pub fn map_dma(
         if !state.present {
             return Ok(());
         }
+        if phys & (IOMMU_PAGE - 1) != 0
+            || pages == 0
+            || phys
+                .checked_add(u64::from(pages) * IOMMU_PAGE)
+                .is_none_or(|end| end > 1 << 39)
+        {
+            return Err(IommuError::MappingFailed);
+        }
         let index = state.ensure_domain(task)?;
         let domain = state.domains[index].ok_or(IommuError::MappingFailed)?;
         for page in 0..u64::from(pages) {
-            map_page(state, &domain, phys + page * IOMMU_PAGE, direction)?;
+            if let Err(error) = map_page(state, &domain, phys + page * IOMMU_PAGE, direction) {
+                for previous in 0..page {
+                    unmap_page(state, &domain, phys + previous * IOMMU_PAGE);
+                }
+                invalidate_iotlb(state).map_err(|_| IommuError::InvalidationPending)?;
+                return Err(error);
+            }
         }
-        invalidate_iotlb(state);
+        if invalidate_iotlb(state).is_err() {
+            for page in 0..u64::from(pages) {
+                unmap_page(state, &domain, phys + page * IOMMU_PAGE);
+            }
+            return Err(IommuError::InvalidationPending);
+        }
         Ok(())
     })
 }
@@ -526,26 +598,103 @@ pub fn unmap_dma(task: u32, phys: u64, pages: u32) -> Result<(), IommuError> {
         for page in 0..u64::from(pages) {
             unmap_page(state, &domain, phys + page * IOMMU_PAGE);
         }
-        invalidate_iotlb(state);
-        Ok(())
+        invalidate_iotlb(state)
     })
 }
 
-/// 任务退出：清除其上下文表项、销毁域页表并刷新缓存。
-pub fn release_task(task: u32) {
+/// Clear contexts and wait for invalidation before freeing table frames.
+/// Returns true only when translation was enabled and invalidation completed.
+pub fn release_task(task: u32) -> Result<bool, IommuError> {
     if !active() {
-        return;
+        return Ok(false);
     }
-    STATE.with_mut(|state| {
-        if state.present {
-            state.release_task(task);
-        }
-    });
+    STATE.with_mut(|state| state.release_task(task))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn revoking_same_iova_in_one_domain_keeps_peer_mapping_and_progress() {
+        #[repr(align(4096))]
+        struct Table([u64; 512]);
+        let state = State::empty();
+        let mut tables = [const { Table([0; 512]) }; 6];
+        let mut domain = |i: usize| {
+            let base = i * 3;
+            tables[base].0[0] = slpte_table(tables[base + 1].0.as_mut_ptr() as u64);
+            tables[base + 1].0[0] = slpte_table(tables[base + 2].0.as_mut_ptr() as u64);
+            Domain {
+                task: i as u32 + 1,
+                did: i as u16 + 1,
+                slpt_phys: tables[base].0.as_mut_ptr() as u64,
+            }
+        };
+        let a = domain(0);
+        let b = domain(1);
+        map_page(&state, &a, 4096, DmaDirection::Both).unwrap();
+        map_page(&state, &b, 4096, DmaDirection::ToDevice).unwrap();
+        unmap_page(&state, &a, 4096);
+        assert_eq!(tables[2].0[1], 0);
+        assert_eq!(tables[5].0[1], slpte_leaf(4096, DmaDirection::ToDevice));
+        for page in 2..64 {
+            map_page(&state, &b, page * 4096, DmaDirection::Both).unwrap();
+            assert_eq!(tables[2].0[page as usize], 0);
+            assert_ne!(tables[5].0[page as usize], 0);
+        }
+    }
+
+    #[test]
+    fn stuck_context_command_preserves_ownership_and_other_context() {
+        let mut state = State::empty();
+        let mut context = [0u64; 512];
+        let mut registers = [0u64; 512];
+        registers[REG_CCMD as usize / 8] = CCMD_ICC;
+        state.base_va = registers.as_mut_ptr() as u64;
+        state.enabled = true;
+        state.context[0] = context.as_mut_ptr() as u64;
+        for i in 0..2 {
+            let task = i as u32 + 1;
+            state.domains[i] = Some(Domain {
+                task,
+                did: task as u16,
+                slpt_phys: u64::from(task) << 12,
+            });
+            state.bindings[i] = Some(Binding {
+                task,
+                bdf: i as u16,
+            });
+            context[i * 2] = context_lo(u64::from(task) << 12);
+            context[i * 2 + 1] = context_hi(task as u16);
+        }
+        assert_eq!(state.release_task(1), Err(IommuError::MappingFailed));
+        assert_eq!(&context[..2], &[0, 0]);
+        assert_eq!(&context[2..4], &[context_lo(8192), context_hi(2)]);
+        for i in 0..2 {
+            assert_eq!(state.domain_index_for_task(i as u32 + 1), Some(i));
+            assert!(state.bindings[i].is_some());
+        }
+    }
+
+    #[test]
+    fn invalidation_requires_completion_and_bounds_stuck_hardware() {
+        for shift in [59, 57] {
+            assert_eq!(check_global_flush(0, shift), Err(IommuError::MappingFailed));
+            assert_eq!(
+                check_global_flush(2 << shift, shift),
+                Err(IommuError::MappingFailed)
+            );
+            assert_eq!(check_global_flush(1 << shift, shift), Ok(()));
+        }
+        let mut samples = [CCMD_ICC, CCMD_ICC, 0].into_iter();
+        assert_eq!(wait_clear(|| samples.next().unwrap(), CCMD_ICC), Ok(()));
+        assert_eq!(samples.len(), 0);
+        assert_eq!(
+            wait_clear(|| IOTLB_IVT, IOTLB_IVT),
+            Err(IommuError::MappingFailed)
+        );
+    }
 
     #[test]
     fn context_and_page_entries_encode_expected_fields() {

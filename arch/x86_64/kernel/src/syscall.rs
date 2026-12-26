@@ -1170,7 +1170,7 @@ fn iommu_errno(error: crate::iommu::IommuError) -> Errno {
     match error {
         IommuError::NotAuthorized => Errno::Access,
         IommuError::Unavailable | IommuError::InvalidBus | IommuError::NotInScope => Errno::Invalid,
-        IommuError::AlreadyBound => Errno::Again,
+        IommuError::AlreadyBound | IommuError::InvalidationPending => Errno::Again,
         IommuError::CapacityExceeded | IommuError::MappingFailed => Errno::NoSpace,
     }
 }

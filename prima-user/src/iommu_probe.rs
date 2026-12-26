@@ -102,19 +102,79 @@ pub fn run(runtime: &Runtime<X86_64Transport>) {
             intact: false,
         },
     };
-    let denied = outcome.intact;
+    let denied = outcome.completed && outcome.intact;
     let mut line = Line::new();
     line.text(b"IOMMU|deny=");
     line.byte(if denied { b'1' } else { b'0' });
     line.text(b";same=");
     line.byte(if outcome.intact { b'1' } else { b'0' });
     line.send(runtime, serial);
-    let _ = outcome.completed;
-    let _ = outcome.status;
-    let done = read_ok && denied && domain != 0;
+    block.fill(0);
+    let progress = denied
+        && device.execute(runtime, READ, 0, &mut block).is_ok()
+        && block[..8] == [0x78, 0x56, 0x34, 0x12, 0x5a, 0x5a, 0xa5, 0xa5];
+    let stopped =
+        device.stop(runtime).is_ok() && device.execute(runtime, READ, 0, &mut block).is_err();
+    let mut line = Line::new();
+    line.text(b"IOMMU|progress=");
+    line.byte(if progress { b'1' } else { b'0' });
+    line.text(b";reset=");
+    line.byte(if stopped { b'1' } else { b'0' });
+    line.send(runtime, serial);
+    drop(device);
+    let done = read_ok && progress && stopped && domain != 0;
     let mut line = Line::new();
     line.text(b"IOMMU|done=");
     line.byte(if done { b'1' } else { b'0' });
     line.send(runtime, serial);
     let _ = runtime.dev_destroy(serial);
+}
+
+// The manager owns 00:05.0 throughout BETA's 00:04.0 test. Its queue
+// stays live without a reset, rebind, or second registration.
+pub struct Peer(Device);
+
+impl Peer {
+    #[inline(never)]
+    pub fn start(runtime: &Runtime<X86_64Transport>) -> Option<Self> {
+        let serial = runtime.dev_ioport_create(SERIAL_BASE, SERIAL_PORTS).ok()?;
+        let mut line = Line::new();
+        let mut peer = None;
+        if let Ok((mut device, did)) = Device::open_bound(runtime, 5 << 3) {
+            line.text(b"IOMMU|peer_did=");
+            line.dec(u64::from(did));
+            if peer_read(&mut device, runtime, 0) {
+                line.text(b";before=1");
+                peer = Some(Self(device));
+            }
+        } else {
+            line.text(b"IOMMU|error=peer_open");
+        }
+        line.send(runtime, serial);
+        let _ = runtime.dev_destroy(serial);
+        let _ = runtime.cap_drop(serial);
+        peer
+    }
+
+    #[inline(never)]
+    pub fn finish(mut self, runtime: &Runtime<X86_64Transport>) {
+        let reads = (1..=16)
+            .take_while(|block| peer_read(&mut self.0, runtime, *block))
+            .count();
+        if let Ok(serial) = runtime.dev_ioport_create(SERIAL_BASE, SERIAL_PORTS) {
+            let mut line = Line::new();
+            line.text(b"IOMMU|peer_after=");
+            line.dec(reads as u64);
+            line.send(runtime, serial);
+            let _ = runtime.dev_destroy(serial);
+            let _ = runtime.cap_drop(serial);
+        }
+    }
+}
+
+#[inline(never)]
+fn peer_read(device: &mut Device, runtime: &Runtime<X86_64Transport>, index: u64) -> bool {
+    let mut bytes = [0; BLOCK_BYTES];
+    device.execute(runtime, READ, index, &mut bytes).is_ok()
+        && bytes.iter().all(|byte| *byte == (0x60 + index as u8))
 }

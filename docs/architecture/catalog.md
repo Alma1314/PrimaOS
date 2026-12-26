@@ -60,12 +60,12 @@
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
 | 2026-12-26 | [启动、硬件与可信边界](topics/boot.md) | current | maintained |
+| 2026-12-26 | [Capability、句柄、Task 与 IPC](topics/capability-ipc.md) | current | maintained |
 | 2026-12-26 | [LibOS 布局、personality 边界与验证入口](topics/libos.md) | current | maintained |
 | 2026-12-26 | [资源生命周期、配额与撤销完成点](topics/resources.md) | current | maintained |
 | 2026-12-25 | [用户态 VFS、文件描述符与路径](topics/vfs.md) | current | maintained |
 | 2026-12-23 | [设备授权、用户态驱动与 I/O](topics/devices.md) | current | maintained |
 | 2026-12-23 | [抽象语义与形式化](topics/semantics.md) | current | maintained |
-| 2026-12-21 | [Capability、句柄、Task 与 IPC](topics/capability-ipc.md) | current | maintained |
 | 2026-12-21 | [POSIX/Linux 兼容与 Windows LibOS 候选](topics/compatibility.md) | current | maintained |
 | 2026-12-21 | [页帧、映射、TLB 与 COW](topics/memory.md) | current | maintained |
 | 2026-12-21 | [Namespace、Timer 与 Audit](topics/namespace-time-audit.md) | current | maintained |
@@ -355,6 +355,7 @@
 |---|---|---|---|
 | 2026-12-26 | [7-A 双 personality 并存：真实白名单、单侧故障与额度耗尽隔离（QEMU/宿主）](../superpowers/reports/2026-12-19-7a-dual-personality-isolation-whitelist.md) | current | partial |
 | 2026-12-26 | [7-C 配额维度收口：CPU 时间、磁盘空间、块请求与网络带宽（QEMU/宿主/Lean）](../superpowers/reports/2026-12-20-7c-quota-completion.md) | current | partial |
+| 2026-12-26 | [7-D 选择性撤销收口：死会话槽回收机证、重启规则与 Incarnation 模型](../superpowers/reports/2026-12-20-7d-revocation-completion.md) | current | partial |
 | 2026-12-26 | [7-B 非探针 SMP 运行镜像：2/4 vCPU 启动、并行 fork/exec、运行期 TLB 与扩展曲线](../superpowers/reports/2026-12-20-stage7-7b-smp-runtime.md) | current | verified |
 | 2026-12-26 | [7-0 十组证据包与基准采集整改](../superpowers/reports/2026-12-26-stage7-ci-hardening.md) | historical | verified |
 | 2026-12-23 | [多架构工作区、公共内核与用户态拆包记录](../superpowers/reports/2026-12-23-multiarch-refactor.md) | historical | partial |
@@ -363,7 +364,6 @@
 | 2026-12-22 | [7-H AArch64 单核机制验证：EL1/EL0 能力、内存、抢占调度、IPC 与有界 COMPAT-TEST](../superpowers/reports/2026-12-22-stage7-7h-aarch64-mechanisms.md) | current | partial |
 | 2026-12-21 | [Fuchsia 借鉴 A 与 B2，双人格静态授权及四核直投竞态](../superpowers/reports/2026-12-20-fuchsia-routes-smp.md) | current | verified |
 | 2026-12-21 | [文档正文复核、重复内容合并与历史恢复](../superpowers/reports/2026-12-21-documentation-body-review.md) | historical | verified |
-| 2026-12-20 | [7-D 选择性撤销收口：死会话槽回收机证、重启规则与 Incarnation 模型](../superpowers/reports/2026-12-20-7d-revocation-completion.md) | current | partial |
 | 2026-12-20 | [历史计划合并、启动模板压缩与 WAL 导航整理](../superpowers/reports/2026-12-20-documentation-consolidation.md) | historical | verified |
 | 2026-12-18 | [DG-5：Store 恢复批冻结崩溃点故障注入与结果查询出口（host/QEMU）](../superpowers/reports/2026-12-18-dg5-crash-points-qemu.md) | current | verified |
 | 2026-12-18 | [DG-5-4c：管理器重启后的服务重建、稳定名字再授权与客户端重连（QEMU）](../superpowers/reports/2026-12-18-dg5-manager-recovery-qemu.md) | current | verified |

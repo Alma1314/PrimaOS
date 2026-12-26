@@ -2083,6 +2083,12 @@ pub(crate) fn test_virtio_net(image: &Path) -> Result<(), String> {
 /// 7-F / DRV-1：q35 + intel-iommu 下的域绑定与非法 DMA 拒绝（两轮逐字节见证）。
 pub(crate) fn test_iommu(image: &Path) -> Result<(), String> {
     let disk = ensure_blk_test_disk()?;
+    let peer_disk = disk.with_file_name("iommu-peer.img");
+    let mut peer_data = vec![0u8; 4096 * 17];
+    for (index, block) in peer_data.as_chunks_mut::<4096>().0.iter_mut().enumerate() {
+        block.fill(0x60 + index as u8);
+    }
+    std::fs::write(&peer_disk, peer_data).map_err(|e| format!("IOMMU peer disk: {e}"))?;
     let mut baseline: Option<Vec<String>> = None;
     for run in 1..=2 {
         let mut args = qemu_args(image);
@@ -2109,32 +2115,40 @@ pub(crate) fn test_iommu(image: &Path) -> Result<(), String> {
                 OsString::from(
                     "virtio-blk-pci,id=blk0,drive=data0,addr=04.0,disable-legacy=on,queue-size=128,iommu_platform=on",
                 ),
+                OsString::from("-drive"),
+                OsString::from(format!(
+                    "id=data1,if=none,format=raw,cache=none,file={}",
+                    peer_disk.display()
+                )),
+                OsString::from("-device"),
+                OsString::from(
+                    "virtio-blk-pci,id=blk1,drive=data1,addr=05.0,disable-legacy=on,queue-size=128,iommu_platform=on",
+                ),
             ],
         );
         let output = run_captured_with(args, TEST_TIMEOUT)?;
         validate_exit_code(output.status.code(), SUCCESS_EXIT_CODE)
             .map_err(|error| with_output(error, &output))?;
-        for expected in [
+        let expected = [
+            "IOMMU|peer_did=1;before=1",
             "IOMMU|probe=1",
             "IOMMU|id=1af4:1042",
-            "IOMMU|bind=1;did=1",
+            "IOMMU|bind=1;did=2",
             "IOMMU|read=1;st=0",
             "IOMMU|deny=1;same=1",
+            "IOMMU|progress=1;reset=1",
             "IOMMU|done=1",
-        ] {
-            if !output.stdout.contains(expected) {
-                return Err(format!(
-                    "7-F IOMMU run {run} missing witness {expected:?};\n{}",
-                    output.stdout
-                ));
-            }
-        }
+            "IOMMU|peer_after=16",
+        ];
         let lines: Vec<String> = output
             .stdout
             .lines()
             .filter(|line| line.trim_start().starts_with("IOMMU|"))
             .map(str::to_owned)
             .collect();
+        if lines != expected {
+            return Err(format!("IOMMU run {run} unexpected trace {lines:?}"));
+        }
         match &baseline {
             Some(previous) if previous != &lines => {
                 return Err(format!(

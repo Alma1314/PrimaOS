@@ -56,8 +56,7 @@ CPU 时间、磁盘/I/O/网络计量及审计可信导出不能从已存在的�
 补齐死会话槽回收的 Store 侧计数诊断（仅 `revoke-probe`）与 `test-revoke` 十轮 QEMU
 敏感探针，复跑 2/4 vCPU `test-shootdown`、`test-restart`、`test-crash-points` 与
 `test-storage`，新增 `Formal.Incarnation` 覆盖槽 generation/退休容器/Task 与会话
-cookie 不复活（12 定理）。DMA 完成点在本实现中为块服务自持固定 virtio-blk 队列的
-`Device::drop` reset 确认前保留缓冲；无 IOMMU/每域 DMA 授权映射（7-F/DRV-1）。会话
-证据覆盖 client/direct channel 槽回收，owner 槽耗尽仍为 host 范围；`ns_destroy` 活动
-cap 不收槽偏差保留；组织级独立复核未做，7-D 仍不勾选。契约见
+cookie 不复活（12 定理）。2026-12-26 补测 q35 VT-d 旧地址拒绝、有效读持续进展和块设备复位。
+注销等 IOTLB 确认，退出等上下文与 IOTLB 确认后释放域；无翻译保护时异常退出遗留的登记隔离保留。
+QEMU 两个设备域并存，目标域复位后另一域未重绑即可连续读 16 块。owner 槽耗尽仅 host 覆盖。组织级独立复核未做，7-D 仍不勾选。契约见
 [7-D 冻结](../../superpowers/specs/2026-12-20-7d-selective-revocation-completion.md)。

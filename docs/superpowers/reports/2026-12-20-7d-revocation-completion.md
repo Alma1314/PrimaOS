@@ -4,10 +4,12 @@ kind: report
 authority: scoped-implementation-and-validation
 status: evidence-complete-review-pending
 lifecycle: current
-updated: 2026-12-20
+updated: 2026-12-26
 ---
 
 # 7-D 选择性撤销收口：死会话槽回收机证、重启规则与 Incarnation 模型
+
+早期范围中的 Namespace 不收槽和无 VT-d 限制已由下文 2026-12-26 复测部分更新。原始失败和模型边界保留。
 
 ## 结论与范围
 
@@ -153,3 +155,29 @@ ERROR 7-D revoke run 1 missing witness "S9REVOKE|case=session_slots;status=0"/"S
 `PASS 7DREVOKE cases=1 runs=2`。在 lean 目录执行
 `LEAN_NUM_THREADS=2 ~/.elan/bin/lake build` 退出 0（29 jobs），含缓存重放。
 此前线程上限失败保留，未增加并发撤销或设备直通证据。
+
+## 2026-12-26 跨层撤销与设备隔离复测
+
+### 完成点与失败处理
+
+- `arch/x86_64/kernel/src/bootstrap.rs` 原先只遍历活动父节点。现在每个活动候选沿追加历史逆序查找完整父句柄，跨过已丢弃或随 Namespace 销毁的中间代次。只退休仍活动的子树成员，沿用 Gate 与审计预检。销毁 Namespace 只退休容器里的令牌，后代能独立存活到祖先撤销。抽象 §11.8 的位置删除与历史保留不变。回收用户段仍受能力、CPU 映射、DMA 登记与审计空间约束。
+- DMA 登记要求 Derive 和相应读写权限。BDF 与登记均归地址空间属主，域槽决定 DID。拒绝超出 39 位的地址和重叠叶，部分失败清掉本次新叶。注销先清叶并等待 IOTLB，随后删除登记。任务退出清上下文、等上下文缓存及 IOTLB 失效，再释放绑定、页表和登记。失效使用有界轮询与全局刷新，按 CAP 支持位请求读写排空。忙位清除后还要求 CCMD.CAIG 与 IOTLB.IAIG 分别回报全局失效，零值及范围不足均拒绝。超时不交还被引用资源，允许重试。注册在刷新超时后可能留下需注销的固定登记。
+- 自退、外部销毁与进程退出共用设备清理。无翻译屏障时，意外退出遗留的 DMA 登记移交不可分配的属主标记，阻止任务号复用继承登记及缓冲帧重分配。此隔离不会停止物理设备，仍会消耗 16 个登记槽中的相应槽位，当前无在线解除隔离流程。正常块驱动关闭先停止提交，等待设备状态归零后注销。
+- `open_bound` 在启用总线主控及分区读取前核对实际 BDF、绑定域，要求 ACCESS_PLATFORM。沿用 [7-F 设备报告](2026-12-22-stage7-7f-devices-iommu-persistence.md) 的 q35 和已知扇区。旧 IOVA 的请求必须返回匹配的完成项且整页哨兵不变，重复注销必须为 NotFound。随后清空读缓冲再读已知数据，复位确认后再次提交必须失败。检查完整有序记录，缺失、重复或额外记录均失败。CI domains 增加两个专用探针。
+
+### 复测记录
+
+初次默认启动两轮均拒绝旧期望。临时 Namespace 销毁少占一槽，活动数 136 → 135、峰值 150 → 149。修正计数后服务句柄检查仍失败，按 Y 页与共享记录核对客户端、端点令牌、服务管理句柄分别为 gen1 槽 0x1c、0x37、0x3c。更新精确值，保留错误计数负例。沙箱内 N1 主机参考返回 EPERM，改用可创建本地套接字的环境。镜像锁冲突的一次启动未执行测试。
+
+- `cargo test --workspace --manifest-path arch/x86_64/Cargo.toml` 通过。内核 618 通过、1 忽略。覆盖中间句柄丢弃/绑定销毁、复用后新授权继续派生、只读拒绝设备写、无翻译自退隔离。两个独立三级页表对同一 IOVA 设不同权限，清除一方后另一方继续建立 62 个映射。模拟 CCMD 卡住，目标域和 BDF 未交还，另一上下文未改动。
+- `python3 scripts/test_ci.py` 通过 20 项。`cargo run -q -p xtask --features revoke-probe -- test-revoke` 通过两轮十次死会话回收。
+- `cargo run -q -p xtask --features iommu-probe -- test-iommu` 两轮通过，要求 `IOMMU|deny=1;same=1`、`IOMMU|progress=1;reset=1` 和 `IOMMU|done=1`。
+- 双盘版在独立源码目录使用同一锁定工具链、musl 快照和构建缓存离线重建。最初嵌套 Cargo 解析镜像域名失败，设置 `CARGO_NET_OFFLINE=true` 并补齐锁定的 musl 快照后，`cargo run --locked -j 1 -p xtask --features iommu-probe -- test-iommu` 两轮退出 0。管理器的 00:05.0 在 DID 1 先读成功并保持队列，BETA 的 00:04.0 在 DID 2 验证旧地址拒绝和设备复位。收到 BETA 注册后管理器沿用原队列，读取块 1 至 16，每块 4096 字节逐字节核对独立模式。严格记录首尾为 `IOMMU|peer_did=1;before=1` 和 `IOMMU|peer_after=16`。
+- `cargo test --workspace`、`cargo xtask lint`、`cargo clippy -p xtask --features iommu-probe -- -D warnings` 和 `python3 scripts/check_workspaces.py` 退出 0。初次 Clippy 指出固定尺寸分块应使用 `as_chunks_mut`，修正后通过。
+
+- `cargo xtask test` 完整运行的错误报告仅列 V1 首轮 30 秒超时，整套退出非零。保持同一超时，`cargo xtask test-vfs V1` 两轮均通过，无法确定首次超时原因。未将独立复测记为整套通过。
+- 当前工作区 `cargo run -q -p xtask --features disk-test -- test-storage` 退出 0，两轮共 24 项通过，包含写入重启、四个中断窗口恢复和异常盘保护。加入实际失效范围检查后再次运行 `cargo run -q -p xtask --features iommu-probe -- test-iommu`，双盘两轮通过。以上为本地验证，未运行远程 Actions。
+
+### 保留限制
+
+QEMU 中两个域的授权同时存活，按启动握手顺序发起读请求。未证明两个真实设备并发进展、物理在途写排空、跨 CPU 同时撤销与重绑、公平性或长期无耗尽。沿用单 legacy DRHD 与 q35 寄存器布局，普通无 DMAR 启动不提供硬件隔离。能力、CPU 映射、DMA 登记各有完成点，丢弃能力本身不撤回已发布的映射或已提交 I/O。未新增用户撤销 ABI 或 Lean 证明。组织级复核未完成，7-D 保持未勾选。

@@ -133,7 +133,8 @@ const TASK_MANAGER_CAP: u64 = 0x0000_0001_0000_000A;
 /// COM1 IRQ4 adds a device token and its independent exception-source token.
 // RedoxFS retains one heap Segment root and one additional Store writable
 // PT_LOAD segment: 134 + 2. Volume staging roots are released before mount.
-const TASK_READY_LIVE_CAPS: usize = 136;
+// 7-D: destroying the temporary namespace retires one contained capability.
+const TASK_READY_LIVE_CAPS: usize = 135;
 /// SPEC-067：`task_create` 第二次调用选定的 task id（自毁见证载体，id 不复用已销毁的 3）。
 const TASK_SELF_DESTROY_ID: usize = 4;
 /// SPEC-066：切片 U 的 ring3 块读回自持段映射首 qword 的期望值（X 段共享帧的 COW 模式）。
@@ -829,7 +830,7 @@ pub(crate) fn validate_stage5_echo(
         .collect();
     if lines.len() != 1
         || lines[0].trim_end_matches('\r')
-            != "TASKCAP|id=17;dead=1;root_cleared=1;tasks=12;caps=136"
+            != "TASKCAP|id=17;dead=1;root_cleared=1;tasks=12;caps=135"
     {
         return Err(format!("{case} kernel task state mismatch: {lines:?}"));
     }
@@ -899,7 +900,7 @@ pub(crate) fn validate_stage5_capacity(output: &str) -> Result<(), String> {
         .collect();
     if lines.len() != 1
         || lines[0].trim_end_matches('\r')
-            != "TASKCAP|id=17;dead=1;root_cleared=1;tasks=12;caps=136"
+            != "TASKCAP|id=17;dead=1;root_cleared=1;tasks=12;caps=135"
     {
         return Err(format!("stage5 kernel task state mismatch: {lines:?}"));
     }
@@ -909,7 +910,7 @@ pub(crate) fn validate_stage5_capacity(output: &str) -> Result<(), String> {
         .collect();
     if capacity.len() != 1
         || capacity[0].trim_end_matches('\r')
-            != "CAPACITY|caps_live=136;caps_peak=150;caps_limit=192;segment_slots=42;segment_limit=64;messages_queued=1;messages_peak=14;messages_limit=32;audit_used=1155;audit_limit=16384"
+            != "CAPACITY|caps_live=135;caps_peak=149;caps_limit=192;segment_slots=42;segment_limit=64;messages_queued=1;messages_peak=14;messages_limit=32;audit_used=1155;audit_limit=16384"
     {
         return Err(format!("stage5 capacity high-water mismatch: {capacity:?}"));
     }
@@ -4123,7 +4124,7 @@ fn validate_memory_data(data: Option<&str>) -> Result<u64, String> {
 
 /// SPEC-087：`service_reply_ready` 的镜像常量，与 `arch/x86_64/kernel/src/{user,syscall}.rs` 一致
 /// （跨 crate 需人工同步）。
-const SERVICE_REPLY_CLIENT_CAP: u64 = 0x0000_0001_0000_001d;
+const SERVICE_REPLY_CLIENT_CAP: u64 = 0x0000_0001_0000_001c;
 const SERVICE_REPLY_CLIENT_ID: u64 = 9;
 const SERVICE_REPLY_WORD: u64 = 0x0003_8001_474E_4F50;
 
@@ -4187,11 +4188,11 @@ const IOPORT_MAGIC_READBACK: u64 = 0x5A;
 /// SPEC-088：`service_negotiated_ready` 的镜像常量，与 `arch/x86_64/kernel/src/user.rs` 一致。
 /// SPEC-105：端点令牌由 **ring3 服务管理器**从代码段派生（不再是 init 自建回执，故句柄值改变）。
 // SPEC-151：init 先为服务管理器派生 Namespace 副本（ISSUE-AUTH-004），新增 cap 占用一个最低
-// 空闲槽，使后续管理器派生句柄整体平移。此处按实际运行证据更新常量。
-const SERVICE_NEGOTIATED_TOKEN: u64 = 0x0000_0001_0000_0038;
+// 空闲槽。7-D 回收临时 Namespace 中的令牌后，后续三个句柄的槽号各减一。
+const SERVICE_NEGOTIATED_TOKEN: u64 = 0x0000_0001_0000_0037;
 /// 阶段 5 PT_LOAD/W^X：端点创建路径为可写 `PT_LOAD` 额外铸私有段 cap，改变了管理器侧
 /// 句柄槽位的分配序。令牌仍为 0x37（先于数据段分配），管理器 cap 实测 0x39 → **0x3c**。
-const SERVICE_NEGOTIATED_CAP: u64 = 0x0000_0001_0000_003d;
+const SERVICE_NEGOTIATED_CAP: u64 = 0x0000_0001_0000_003c;
 const SERVICE_NEGOTIATED_ID: u64 = 10;
 const SERVICE_DONE_TAG: u64 = 0x5EC2_0000_0000_0000;
 /// `major<<48 | minor<<32 | max<<16 | features` —— 客户端 offer 与服务端 offer
@@ -4703,8 +4704,8 @@ mod tests {
     #[test]
     fn stage5_capacity_requires_ring3_and_kernel_evidence() {
         let (mut output, _) = service_trace_fixture();
-        output.push_str("TASKCAP|id=17;dead=1;root_cleared=1;tasks=12;caps=136\r\n");
-        output.push_str("CAPACITY|caps_live=136;caps_peak=150;caps_limit=192;segment_slots=42;segment_limit=64;messages_queued=1;messages_peak=14;messages_limit=32;audit_used=1155;audit_limit=16384\r\n");
+        output.push_str("TASKCAP|id=17;dead=1;root_cleared=1;tasks=12;caps=135\r\n");
+        output.push_str("CAPACITY|caps_live=135;caps_peak=149;caps_limit=192;segment_slots=42;segment_limit=64;messages_queued=1;messages_peak=14;messages_limit=32;audit_used=1155;audit_limit=16384\r\n");
         assert_eq!(super::validate_stage5_capacity(&output), Ok(()));
         let wrong_status = output.replace("2500000000000000", "0200000000000000");
         assert_ne!(wrong_status, output);
@@ -4712,7 +4713,7 @@ mod tests {
         assert!(super::validate_stage5_capacity(&output.replace("dead=1", "dead=0")).is_err());
         assert!(super::validate_stage5_capacity(&output.replace("TASKCAP|", "MISSING|")).is_err());
         assert!(
-            super::validate_stage5_capacity(&output.replace("caps_peak=150", "caps_peak=160"))
+            super::validate_stage5_capacity(&output.replace("caps_peak=149", "caps_peak=160"))
                 .is_err()
         );
     }
@@ -4832,7 +4833,7 @@ mod tests {
         "PRIMA|v=1|seq=21|event=cap_lifecycle_ready|status=ok|data=derive=0x100000006;escalate=0xfffffffffffffff3;drop=0x0;drop_again=0xfffffffffffffffe;reuse=0x200000006;stale=0xfffffffffffffffe;grant=0x200000006;drop_new=0x0;structural=0xfffffffffffffff3\n",
         "PRIMA|v=1|seq=22|event=memseg_ready|status=ok|data=create=0x300000006;map=0x0;zero=0x0;write=0xdec0de0012345678;unmap=0x0;destroy=0x0;stale=0xfffffffffffffff3;create2=0x100000007;map2=0x0;zero2=0x0;unmap2=0x0;destroy2=0x0\n",
         "PRIMA|v=1|seq=23|event=ipc_ready|status=ok|data=create=0x100000008;map1=0x0;send1=0x0;send2=0x0;recv1=0x51a5000000000001;cap0=0x100000008;magic=0x51a5000000000001;map2=0x0;cross=0xfffffffffffffff3;send_denied=0xfffffffffffffff3;recv2=0xd1ec700000000002;cap_count=1;direct_cap0=0x100000004;direct_cap_count=1;queued=51;direct=119;blocks=128\n",
-        "PRIMA|v=1|seq=24|event=task_ready|status=ok|data=stack_seg=0x100000009;create=0x10000000a;bad_entry=0xffffffffffffffea;no_x=0xfffffffffffffff3;stack_map=0x0;recv=0x3;deny=0xfffffffffffffff3;destroy=0x0;again=0xfffffffffffffff3;map_dead=0xfffffffffffffffe;map_own=0x0;map_value=0xc0ffee0000000000;map_other=0xfffffffffffffff3;task4_cap=0x20000000b;task4_stack=0x0;task4_recv=0x4;task4_map_dead=0xfffffffffffffffe;child=3;tasks=12;caps=136;root_cleared=1;grandchild=4;tasks_after=12;caps_after=136;root4_cleared=1\n",
+        "PRIMA|v=1|seq=24|event=task_ready|status=ok|data=stack_seg=0x100000009;create=0x10000000a;bad_entry=0xffffffffffffffea;no_x=0xfffffffffffffff3;stack_map=0x0;recv=0x3;deny=0xfffffffffffffff3;destroy=0x0;again=0xfffffffffffffff3;map_dead=0xfffffffffffffffe;map_own=0x0;map_value=0xc0ffee0000000000;map_other=0xfffffffffffffff3;task4_cap=0x20000000b;task4_stack=0x0;task4_recv=0x4;task4_map_dead=0xfffffffffffffffe;child=3;tasks=12;caps=135;root_cleared=1;grandchild=4;tasks_after=12;caps_after=135;root4_cleared=1\n",
         "PRIMA|v=1|seq=30|event=namespace_ready|status=ok|data=namespaces=4;entries=3;binds=4;unbinds=2;mounts=2;unmounts=1;resolves=4;cycles_rejected=1;overlaps_rejected=1;invalid_path_rejected=1;acyclic_ok=2;create_ok=1;resolve_ok=1;overlap_rejected=1;cycle_rejected=1;evidence_ok=1\n",
         "PRIMA|v=1|seq=31|event=preempt_ready|status=ok|data=ticks=4;pre1=2;pre2=2;root1=0x53000;root2=0x5c000;cr31=0x53000;cr32=0x5c000;rsp1=0x10000108a78;rsp2=0x10000110a78;kstack1_top=0x10000108aa0;kstack2_top=0x10000110aa0;data1=0x64000;data2=0x67000;mark1=0x1;mark2=0x2\n",
         "PRIMA|v=1|seq=32|event=timer_ready|status=ok|data=now=4;timers=2;sets=3;fired=2;cancelled=1;destroyed=1;immediate_fired=1;already_cancelled=1;exactly_once_ok=1;sets_ok=1;cancel_ok=1;already_cancelled_ok=1;evidence_ok=1\n",
@@ -4923,7 +4924,7 @@ mod tests {
 
     #[test]
     fn rejects_task_ready_when_child_caps_stay_live() {
-        let output = VALID.replace(";caps=136;root_cleared", ";caps=65;root_cleared");
+        let output = VALID.replace(";caps=135;root_cleared", ";caps=65;root_cleared");
         let error = validate_output(&output).unwrap_err();
         assert!(
             error.contains("self/root-ns tokens must be dropped"),

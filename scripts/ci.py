@@ -117,6 +117,8 @@ def commands(group, root=ROOT):
                 for site in ('int80-entry', 'dispatch', 'int80-return', 'fast-return', 'pick-next', 'resume', 'irq')]
     if group == 'domains':
         return [step(xtask('test-domains'), {'PRIMA_STAGE6_DOMAINS': '1'}),
+                probe('revoke-probe', 'test-revoke'),
+                probe('iommu-probe', 'test-iommu'),
                 probe('disk-test', 'test-storage')]
     if group == 'formal':
         lock = json.loads((root / 'lean/refinement/toolchain.lock.json').read_text())

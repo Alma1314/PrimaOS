@@ -123,8 +123,8 @@ host 反例（workspace 1512 passed/0 failed/1 ignored），`cargo xtask lint` �
 `test-shootdown` 两轮与 `test-storage` 24 条复跑通过。新增 `Formal.Incarnation` 12 条
 定理通过 `Checks/Incarnation.lean` 公理审计（无 `sorryAx`/`native`；整套 `lake build`
 当时受 Recovery 线程上限影响，合并后限制为两线程构建通过）。补充冻结 7-D 全部撤销域完成点/结算/重启规则。
-保留限制：owner 槽耗尽仅 host 覆盖、无多 CPU 同时撤销压力、DMA 仅服务自持固定队列
-（无 IOMMU/每域映射，依赖 7-F/DRV-1）、`ns_destroy` 活动 cap 不收槽偏差；**7-D 的
+2026-12-26 同报告补充历史父链撤销、Namespace 槽回收、任务退出 DMA 隔离、q35 旧地址拒绝及 reset 后停止提交。
+QEMU 双域双盘两轮验证另一域不重绑连续读 16 块。owner 槽耗尽仅有 host 证据，未覆盖多 CPU 同时撤销压力。**7-D 的
 组织级独立复核未完成，勾选保持 `[ ]`**。
 
 2026-12-26 [7-C 多核计费与设备配额复测](../superpowers/reports/2026-12-20-7c-quota-completion.md)：
@@ -1943,7 +1943,7 @@ D14 人格桩不等同于 7-A 退出。D15 状态分区要求见 [S7-B.1 设计]
 | 7-A | Linux + Prima 原生/POSIX 并存 | P0 | 真实白名单、独立语义状态/根/能力视图、显式共享服务；未授权跨域拒绝；单侧故障和耗尽后另一域持续进展（[证据与边界](../superpowers/reports/2026-12-19-7a-dual-personality-isolation-whitelist.md)：隔离与双白名单 QEMU 通过，组织级独立复核未做） | [ ] |
 | 7-B | x86_64 SMP（先做状态按 CPU 分区） | P0 | 2/4 vCPU；并行 fork/exec 无丢唤醒；TLB shootdown 正确；[扩展性曲线与验证范围](../superpowers/reports/2026-12-20-stage7-7b-smp-runtime.md) | [ ] |
 | 7-C | 核心资源及I/O配额 | P1 | CPU/内存/Task/句柄/队列/审计及磁盘空间/I/O请求/网络带宽逐项计量；超限隔离与生命周期对账（[实现与范围](../superpowers/reports/2026-12-20-7c-quota-completion.md)：全部维度已有实现与范围化证据；首次完整套件仅 W7 帧所有者元数据触顶，扩至 2304 后 W7 双轮通过，合并后整套复跑五组超时、单独复验通过；SMP 运行期按域计费与节流恢复，guest 覆盖磁盘空间、块账本和内存 UDP 耗尽；组织级独立复核未做） | [ ] |
-| 7-D | 完整选择性撤销 | P1 | 能力、会话、映射、DMA及未决请求分别定义完成点；旧授权不能再访问或因重启复活，无关域不受影响（[实现与范围](../superpowers/reports/2026-12-20-7d-revocation-completion.md)：死会话槽回收 QEMU 探针与敏感反例、重启旧句柄/会话失配、`Formal.Incarnation`；DMA 仅服务自持固定队列、owner 槽耗尽仅 host、无多 CPU 同时撤销压力；组织级独立复核未做） | [ ] |
+| 7-D | 完整选择性撤销 | P1 | 能力、会话、映射、DMA及未决请求分别定义完成点；旧授权不能再访问或因重启复活，无关域不受影响（[实现与范围](../superpowers/reports/2026-12-20-7d-revocation-completion.md)：死会话槽回收 QEMU 探针与敏感反例、重启旧句柄/会话失配、`Formal.Incarnation`；历史父链与 Namespace 槽回收、q35 VT-d 旧地址拒绝和设备复位、双域双盘持续读、owner 槽耗尽仅 host、无多 CPU 同时撤销压力；组织级独立复核未做） | [ ] |
 | 7-E | 双 personality 动态链接 | P2 | Linux未修改动态ELF与Prima原生/POSIX动态应用分别通过冻结程序/库白名单（[有界实现与证据](../superpowers/reports/2026-12-22-7e-dynamic-linking-completion.md)：两条路径双轮 QEMU 正反例、TLS/重定位与宿主差分通过；自定义有界 ELF64 ABI/极小共享库，非上游 musl/glibc `ld.so`；文件映射/懒绑定/动态 TLS/通用恢复未做；组织级独立复核未做） | [ ] |
 | 7-F | IOMMU、用户态驱动与持久化 | P2 | 块设备与网络驱动、DMA隔离、从盘启动、跨重启文件持久化分别验收（[7-F 证据](../superpowers/reports/2026-12-22-stage7-7f-devices-iommu-persistence.md)：四项各有 host/QEMU 范围证据；无 MSI-X/协议栈/从 RedoxFS 装载内核/物理断电；组织级独立复核未做） | [ ] |
 | 7-G | 用户态组件透明恢复 | P2 | 冻结端到端协议内，LibOS/服务/驱动崩溃后应用继续执行，请求不丢失、不重复产生副作用；配额/审计一致（[退出就绪评估](../superpowers/reports/2026-12-18-stage7-g-exit-readiness.md)：7-E/7-F 与独立复核未满足） | [ ] |

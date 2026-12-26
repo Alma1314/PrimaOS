@@ -167,6 +167,13 @@ class EvidenceTests(unittest.TestCase):
         commands = [' '.join(item['argv']) for item in ci.commands('host', self.root)]
         self.assertTrue(any(command.endswith('scripts/test_bench_stats.py') for command in commands))
 
+    def test_domains_checks_session_reclamation_and_device_revocation(self):
+        steps = ci.commands('domains', self.root)
+        self.assertEqual([step['argv'][-4:] for step in steps[1:3]], [
+            ['--features', 'revoke-probe', '--', 'test-revoke'],
+            ['--features', 'iommu-probe', '--', 'test-iommu'],
+        ])
+
     def test_domains_exercises_guest_quota_exhaustion(self):
         steps = ci.commands('domains', self.root)
         self.assertEqual(steps[-1]['argv'][-4:], ['--features', 'disk-test', '--', 'test-storage'])
