@@ -2,7 +2,7 @@
 id: report-7c-capacity-boundaries-device-quota-reconciliation-20261226
 kind: report
 authority: scoped-implementation-and-validation
-status: implemented-not-runtime-verified
+status: validated-with-limits
 lifecycle: current
 updated: 2026-12-26
 ---
@@ -30,8 +30,9 @@ virtio-net 驱动/探针接线与 QEMU 见证建议**：
 - 跨域转移守恒、失败原子、异常退出 `reclaim_domain` 后逐项对账、另一域在耗尽期间
   持续进展均有宿主断言。
 
-**未做**：本片未运行 QEMU（由 lead 串行执行，命令与见证行见下），未改阶段跟踪表、
-报告索引或生成目录；**7-C 保持 `[ ]`，组织级独立复核未做**。
+**未做**：初版未运行 QEMU；lead 首轮失败后本片在隔离副本复现修复并取得两轮 QEMU
+见证（见下节“首轮挂起原因与修复”），最终候选仍待 lead 在干净 worktree 复跑。未改
+阶段跟踪表、报告索引或生成目录；**7-C 保持 `[ ]`，组织级独立复核未做**。
 
 ## 基线与输入
 
@@ -58,7 +59,7 @@ virtio-net 驱动/探针接线与 QEMU 见证建议**：
 |---|---|
 | `prima-runtime/src/device/quota.rs` | 新增 `IoQuotaLedger::is_consistent`；`NetworkQuotaUsage` 增加 `settled_payload_bytes`/`released_wire_bytes`/`released_packets`；`NetworkCharge` 增加 `payload_bytes`；新增 `NetworkQuota::reserve_with_payload`、`global_settled_payload`、`global_released`、`is_consistent`；`release` 累计释放量、`complete` 累计应用有效字节（`refund` 为共同退还在途部分）；新增 8 项宿主测试。`IoLease`/租约容量/限额常量均未放宽。 |
 | `prima-user/src/network.rs` | 内存 UDP `SENDTO_BEGIN` 改用 `reserve_with_payload(len, len, 1)`（应用字节=数据报长度，只记录）；新增 `network_quota_consistent`；新增 1 项宿主测试（结算应用字节、无接收者/退出释放、完成后 `release_owner` 不二次退费、对账）。默认构造仍禁用配额。 |
-| `user/drivers/src/net.rs` | `NetDevice` 增加默认禁用 `NetworkQuota`、归属域与逐 TX 槽预留；新增 `enable_network_quota` 及只读访问器。`send_frame` 先检查空闲缓冲槽（队列/缓冲耗尽 `Again`，不扣费），再原子预留（耗尽 `ResourceExhausted`）；写入/提交/通知失败释放；`wait_tx` 确认完成后结算一次；超时/错误保留到 `reset`/`close` 拆除成功时按释放各退一次；陈旧票据 `InvalidInput` 不改累计量；`recover` 保留限额与累计量；`fill_tx_queue` 诊断链不扣费；`receive_frame` 在完成点按同一计量记账，额度不足丢弃该帧返回 `ResourceExhausted` 且不锁存设备失败。新增 2 项宿主测试。 |
+| `user/drivers/src/net.rs` | `NetDevice` 增加默认禁用 `NetworkQuota`、归属域与逐 TX 槽预留；新增 `enable_network_quota` 及只读访问器。`send_frame` 先检查空闲缓冲槽（队列/缓冲耗尽 `Again`，不扣费），再原子预留（耗尽 `ResourceExhausted`）；写入/提交/通知失败释放；`wait_tx` 确认完成后结算一次；超时/错误保留到 `reset`/`close` 拆除成功时按释放各退一次；陈旧票据 `InvalidInput` 不改累计量；`recover` 原位重开并保留限额与累计量（见修复节）；`fill_tx_queue` 诊断链不扣费；`receive_frame` 在完成点按同一计量记账，额度不足丢弃该帧返回 `ResourceExhausted` 且不锁存设备失败。新增 2 项宿主测试。 |
 | `prima-user/src/net_probe.rs` | 用 `task_cookie(task_id)` 作为真实域；先以 75 字节线额度证明配额先于提交拒绝（零扣费），再恢复正常额度完成原 3 帧收发；输出确定性配额见证行并纳入 `NET|done=1` 条件；现有 `NET|` 输出与 3 帧对端交换不变，无 xtask 改动即可由现有两轮逐字节比较约束。 |
 
 ### 容量边界：谁先耗尽与错误区分
@@ -155,7 +156,7 @@ admitted/completed/failed/cancelled/abandoned、settled、在途归零、二次�
 释放/结算分离、全局不锁存、报文独立、损坏检测；网络生产常量与设备在途容量关系；
 驱动槽结算/释放各一次与预留失败零扣费。
 
-### 待 lead 串行执行的 QEMU 验证
+### QEMU 验证命令与见证行（已由 lead 接入断言；修复后隔离副本两轮通过）
 
 命令（基线 + 本片 4 个 overlay 文件；需允许本地 socket 的环境）：
 
@@ -175,15 +176,53 @@ NET|qinflight=0,0
 NET|qconsistent=1
 ```
 
-现有 `xtask/src/qemu.rs::test_virtio_net` 的 `contains` 列表不含这些新行，但两轮
-`NET|` 行逐字节比较已约束其确定性；建议 lead 在 `expected` 数组追加上述 5 行以严格
-断言（本片不改 xtask）。若首轮失败，最可能点是任务 cookie 取值为 0（会表现为
-`qreject=0` 且 `done=0`），日志在 `NET|qreject=...` 行可直接定位。
+现有 `xtask/src/qemu.rs::test_virtio_net` 的 `expected` 列表已由 lead 在 `f61d479`
+追加上述 5 行（本片不改 xtask），两轮 `NET|` 行另做逐字节比较。若 `qreject=0` 且
+`done=0`，首查任务 cookie 是否为 0。
+
+## 2026-12-26 QEMU 首轮挂起原因与修复（保留失败）
+
+lead 在隔离 worktree（基线 `40279f9`，已含本片 4 文件与 xtask 新断言）串行运行
+`cargo run -q -p xtask --features net-probe -- test-virtio-net`，第一轮 30 秒超时
+（日志 `/tmp/lead-capq.log`）：串口只到 `NET|probe=1`、`NET|id=1af4:1041`、
+`NET|queue=256`、`NET|mac=525400123456`，无后续 `NET|` 行。不是报告原先猜测的
+cookie=0（`qreject=0`）路径，而是在 `recover(runtime)` 调用处挂起。
+
+- **复现与定位**：在隔离副本 `/tmp/capq`（`git archive 40279f9`）实跑 QEMU，
+  逐点串口诊断显示执行到 `NET|d8=0`（即将调用 `device.recover(runtime)`）后
+  既无返回也无错误行。根因是栈预算：加入 `NetworkQuota`（2184 字节）与逐槽
+  `NetworkCharge` 后 `NetDevice` 由约 2.3 KiB 增大到 4656 字节（宿主
+  `core::mem::size_of` 实测），`recover(mut self) -> Result<Self>` 通过返回值/局部
+  再产生第二份 4.6 KiB 级对象，超出 BETA 服务 4 页（16 KiB）栈预算，触发栈溢出
+  后无串口输出的静默挂起。
+- **修复**：`user/drivers/src/net.rs` 将 `recover` 改为原位
+  `recover(&mut self, rt: &Rt) -> Result<()>`：先成功拆除/释放配额（`release`），
+  把实例重置为与 `open` 相同的未初始化状态（保留 MMIO/DMA 基址、配额限额与累计
+  计数；在途预留已由拆除退费），再调用既有 `initialize`，MAC 不符返回
+  `InvalidResponse`。`prima-user/src/net_probe.rs` 改为 `device.recover(runtime)`，
+  不再返回第二个 `NetDevice`。未改限额/账本槽/xtask/共享文件。
+- **修复后验收**（隔离副本 `/tmp/capq`，`git archive 40279f9` + 修复后的 2 个
+  owned 文件；日志 `/tmp/capq_run4.log`）：
+  `PATH=/usr/lib/llvm-18/bin:$PATH cargo run -q -p xtask --features net-probe -- test-virtio-net`
+  退出 0，`PASS virtio-net run=1`、`PASS virtio-net run=2`；xtask 断言包含
+  `NET|qreject=1;qbp=1;qreset=1;qstale=1`、`NET|qsettled=380,320,5`、
+  `NET|qreleased=76,1`、`NET|qinflight=0,0`、`NET|qconsistent=1` 且两轮 NET 行
+  逐字节一致。宿主复验：`cargo test -p prima-drivers`（5 passed）、
+  `cargo test -p prima-user --lib`（47 passed）、clippy `-D warnings`（含
+  `net-probe` 特性）、裸机 `cargo check -p prima-services --features net-probe
+  --target x86_64-unknown-none`、`cargo fmt --all -- --check` 均退出 0。
+- 修复后 overlay SHA-256：`user/drivers/src/net.rs`
+  `2dfedc0bd70907ac5c80d5a7f3b058bd5e2fd5683a45236196a64df2258fd096`；
+  `prima-user/src/net_probe.rs`
+  `f7851f8391ace272c089a795c5b5c31cddbb37a941bdad518d1053761dc71f34`；
+  `prima-runtime/src/device/quota.rs` 与 `prima-user/src/network.rs` 不变（哈希同上）。
 
 ## 失败、反例与限制
 
-- 本片**未运行 QEMU**；`net-probe` 仅有裸机编译检查与宿主辅助逻辑测试，真实设备
-  见证待 lead 执行。不得把宿主结果外推为设备已运行通过。
+- 首轮 QEMU 挂起已定位并修复（见上节）；修复后两轮通过。该失败保留不删除；最终
+  candidate 仍须由 lead 在干净 worktree 重跑确认。
+- perf/栈余量未测：`NetDevice` 现约 4.6 KiB，原位 `recover` 消除了额外返回副本，
+  但若后续再向 `NetDevice` 增加大字段需重新核对 4 页 BETA 栈预算。
 - `net_probe` 只覆盖单域（真实任务 cookie）；多域隔离、另一域在耗尽期间进展仅在
   host 模型与 `NetworkQuota` 单元测试中验证，QEMU 未注入第二域。
 - 真实设备 RX 配额拒绝（丢弃帧 + `ResourceExhausted`）只在代码路径与模型测试中

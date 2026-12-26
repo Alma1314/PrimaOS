@@ -240,10 +240,9 @@ pub fn run(runtime: &Runtime<X86_64Transport>) {
                 {
                     break;
                 }
-                let Ok(replacement) = device.recover(runtime) else {
+                if device.recover(runtime).is_err() {
                     return;
-                };
-                device = replacement;
+                }
                 // 复位/重开释放未收割的 TX 预留（seq0）：在途归零、已释放一份、
                 // 仅 RX seq0 已结算；配额配置沿用原限额。
                 quota_reset_ok = device.network_quota_enabled()

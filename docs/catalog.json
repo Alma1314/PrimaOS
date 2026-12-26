@@ -13430,7 +13430,7 @@
       "status_class": "maintained",
       "abstract": "当前快照 · 证据索引 · 已知问题与当前阻塞 · 决策日志 · 晋级规则 阶段入口 0 · 1 · 2 · 3 · 4 · 5 · 6 · 7 · 7.1 提案 · 后续规划 本表维护进度、阻塞与退出勾选。2026-10-23 的文档与 Rust 回归只覆盖当时版本。 架构见白皮书，抽象语义见原语规范。 文档中心 · 主题地图 · 证据规则",
       "date": "2026-12-26",
-      "sha256": "4860582c180264dcb2bf0382fb192849f6b441a66d573cac005f9e4feba28ca1",
+      "sha256": "c16cb9a04e346daec8f1acdbf73c6e00a259f6ca47207816611d7b17faa95211",
       "topic_ids": [
         "compatibility"
       ],
@@ -40109,90 +40109,97 @@
       "lifecycle_reason": null,
       "replacements": [],
       "authority": "scoped-implementation-and-validation",
-      "status": "implemented-not-runtime-verified",
-      "status_class": "partial",
+      "status": "validated-with-limits",
+      "status_class": "verified",
       "abstract": "本片回答 阶段 7 缺口审查 中 7-C 的三个问题： 哪个容量先耗尽（域额度 / 全局 64 租约槽 / 设备队列）、真实收发路径是否按域记账、 跨域转移与异常退出后能否逐项对账。交付的是账本模型补强 + 宿主反例 + 真实 virtio-net 驱动/探针接线与 QEMU 见证建议： 块账本在宿主上证明：以生产常量运行时，64 个全局租约槽先于每域字节、每域请求数 与全局额度耗尽；即使忽略槽位，每域 16 MiB 字节上限也会在第 4081 笔 4 KiB 请求 先于 4096 请求上限触发。生产同步块服务只有 1 个在途请求，三类上限都不可达 （…",
       "date": "2026-12-26",
-      "sha256": "8adb15cbbc333e17bb715528c106dd9bcb8def76e0d734837fa292ffb12dff38",
+      "sha256": "81974e880beaa9d0cfde28d849a04c38ed2586a7157f3a00c9a9cdd523b21b6d",
       "topic_ids": [],
-      "lines": 218,
+      "lines": 257,
       "sections": [
         {
           "level": 1,
           "title": "7-C 容量边界、真实 virtio-net 设备路径配额与对账",
           "line": 10,
           "anchor": "7-c-容量边界真实-virtio-net-设备路径配额与对账",
-          "end_line": 218
+          "end_line": 257
         },
         {
           "level": 2,
           "title": "结论与范围",
           "line": 12,
           "anchor": "结论与范围",
-          "end_line": 35
+          "end_line": 36
         },
         {
           "level": 2,
           "title": "基线与输入",
-          "line": 36,
+          "line": 37,
           "anchor": "基线与输入",
-          "end_line": 54
+          "end_line": 55
         },
         {
           "level": 2,
           "title": "实现内容",
-          "line": 55,
+          "line": 56,
           "anchor": "实现内容",
-          "end_line": 131
+          "end_line": 132
         },
         {
           "level": 3,
           "title": "容量边界：谁先耗尽与错误区分",
-          "line": 64,
+          "line": 65,
           "anchor": "容量边界谁先耗尽与错误区分",
-          "end_line": 116
+          "end_line": 117
         },
         {
           "level": 3,
           "title": "真实 virtio-net 路径的计量与对账",
-          "line": 117,
+          "line": 118,
           "anchor": "真实-virtio-net-路径的计量与对账",
-          "end_line": 131
+          "end_line": 132
         },
         {
           "level": 2,
           "title": "命令与结果",
-          "line": 132,
+          "line": 133,
           "anchor": "命令与结果",
           "end_line": 182
         },
         {
           "level": 3,
-          "title": "待 lead 串行执行的 QEMU 验证",
-          "line": 158,
-          "anchor": "待-lead-串行执行的-qemu-验证",
+          "title": "QEMU 验证命令与见证行（已由 lead 接入断言；修复后隔离副本两轮通过）",
+          "line": 159,
+          "anchor": "qemu-验证命令与见证行已由-lead-接入断言修复后隔离副本两轮通过",
           "end_line": 182
         },
         {
           "level": 2,
-          "title": "失败、反例与限制",
+          "title": "2026-12-26 QEMU 首轮挂起原因与修复（保留失败）",
           "line": 183,
+          "anchor": "2026-12-26-qemu-首轮挂起原因与修复保留失败",
+          "end_line": 219
+        },
+        {
+          "level": 2,
+          "title": "失败、反例与限制",
+          "line": 220,
           "anchor": "失败反例与限制",
-          "end_line": 202
+          "end_line": 241
         },
         {
           "level": 2,
           "title": "阶段/profile 影响",
-          "line": 203,
+          "line": 242,
           "anchor": "阶段profile-影响",
-          "end_line": 210
+          "end_line": 249
         },
         {
           "level": 2,
           "title": "后继关系",
-          "line": 211,
+          "line": 250,
           "anchor": "后继关系",
-          "end_line": 218
+          "end_line": 257
         }
       ],
       "mentioned_ids": [],
@@ -40202,31 +40209,31 @@
           "target": "2026-12-26-stage7-gap-review.md"
         },
         {
-          "line": 51,
+          "line": 52,
           "target": "../specs/2026-12-20-7c-quota-full-dimensions.md"
         },
         {
-          "line": 52,
+          "line": 53,
           "target": "../specs/2026-12-05-dg3-io-quota-host-model.md"
         },
         {
-          "line": 53,
+          "line": 54,
           "target": "../specs/2026-12-05-dg3-io-quota-service-adapters.md"
         },
         {
-          "line": 213,
+          "line": 252,
           "target": "2026-12-20-7c-quota-completion.md"
         },
         {
-          "line": 214,
+          "line": 253,
           "target": "2026-12-22-stage7-7f-devices-iommu-persistence.md"
         },
         {
-          "line": 215,
+          "line": 254,
           "target": "2026-12-26-stage7-gap-review.md#性能容量与模型边界"
         },
         {
-          "line": 217,
+          "line": 256,
           "target": "../specs/2026-12-20-7c-quota-full-dimensions.md"
         }
       ]

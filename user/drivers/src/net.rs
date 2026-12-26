@@ -557,23 +557,44 @@ impl NetDevice {
 }
 
 impl NetDevice {
-    /// Replace a failed instance only after reset and DMA teardown. Outstanding
-    /// frames have unknown delivery status and must never be retransmitted here.
-    pub fn recover(mut self, rt: &Rt) -> Result<Self> {
+    /// Replace a failed instance in place only after reset and DMA teardown.
+    /// Outstanding frames have unknown delivery status and must never be
+    /// retransmitted here. Reopening in place avoids returning a second
+    /// ~4.5 KiB `Self` through the 4-page BETA service stack; quota limits and
+    /// cumulative counters are preserved (in-flight TX charges were refunded
+    /// by the successful teardown).
+    pub fn recover(&mut self, rt: &Rt) -> Result<()> {
         if !self.failed {
             return Err(Error::InvalidInput);
         }
-        let (mmio, dma, mac) = (self.mmio_base, self.dma_base, self.mac);
+        let mac = self.mac;
         self.release(rt)?;
-        // 拆除成功后配额状态已反映释放；把同一配置/累计量带到新实例。
-        let (quota, quota_domain) = (self.quota, self.quota_domain);
-        let mut replacement = Self::open(rt, mmio, dma)?;
-        if replacement.mac() != mac {
+        // Return to the same uninitialised state as `open`, keeping the fixed
+        // DMA/MMIO bases and the quota configuration/counters.
+        self.mapped = false;
+        self.pages = [const { None }; TOTAL_PAGES];
+        self.rx = None;
+        self.tx = None;
+        self.rx_head_slot = [0xff; MAX_TRACKED_DESCRIPTORS];
+        self.tx_head_slot = [0xff; MAX_TRACKED_DESCRIPTORS];
+        self.rx_posted = [false; MAX_RX_BUFFERS];
+        self.pending = [None; MAX_TX_BUFFERS];
+        self.tx_charge = [None; MAX_TX_BUFFERS];
+        self.features_low = 0;
+        self.features_high = VERSION_1_HIGH;
+        self.mac = [0; 6];
+        self.failed = false;
+        self.sequence = 0;
+        self.last_error = 0;
+        let config = rt.dev_ioport_create(0xcf8, 8)?;
+        let result = self.initialize(rt, config);
+        let _ = rt.dev_destroy(config);
+        let _ = rt.cap_drop(config);
+        result?;
+        if self.mac != mac {
             return Err(Error::InvalidResponse);
         }
-        replacement.quota = quota;
-        replacement.quota_domain = quota_domain;
-        Ok(replacement)
+        Ok(())
     }
 
     /// Consume the device and report whether reset and DMA reclamation succeeded.
