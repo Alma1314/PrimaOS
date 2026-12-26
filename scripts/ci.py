@@ -367,7 +367,22 @@ def musl_module(root):
     return module
 
 
+def aarch64_qemu():
+    """Resolve the QEMU system binary for the aarch64 group or fail explicitly."""
+    override = os.environ.get('PRIMA_QEMU_AARCH64')
+    if override:
+        if not Path(override).is_file():
+            raise ValueError(f'PRIMA_QEMU_AARCH64={override} is not a file')
+        return override
+    located = shutil.which('qemu-system-aarch64')
+    if not located:
+        raise ValueError('aarch64 requires qemu-system-aarch64; install qemu-system-arm or set PRIMA_QEMU_AARCH64')
+    return located
+
+
 def input_identity(group, root=ROOT):
+    if group == 'aarch64':
+        return {'aarch64': dict(qemu=aarch64_qemu(), target='aarch64-unknown-none-softfloat')}
     if group not in IMAGE_GROUPS and group != 'formal':
         return {}
     lock = json.loads((root / 'scripts/ci-inputs.lock.json').read_text())
@@ -435,6 +450,9 @@ def prepare(group, root=ROOT):
         subprocess.run(argv, cwd=cwd, env=env, check=True)
     if group == 'docs':
         return
+    if group == 'aarch64':
+        # Fail before downloading anything when the host cannot run the witness.
+        aarch64_qemu()
     toolchain = tomllib.loads((root / 'rust-toolchain.toml').read_text())['toolchain']
     run(['rustup', 'toolchain', 'install', toolchain['channel'], '--no-self-update', '--profile', 'minimal',
          '--component', ','.join(toolchain['components']), '--target', ','.join(toolchain['targets'])])

@@ -15,6 +15,7 @@ import unittest
 from unittest.mock import patch
 
 sys.dont_write_bytecode = True
+import bench_baseline
 import ci
 import package_evidence as pack
 
@@ -34,6 +35,19 @@ def step_block(text, name):
                 body.append(following)
             return '\n'.join(body)
     raise ValueError(f'missing step: {name}')
+
+
+def job_block(text, name):
+    lines = text.splitlines()
+    start = next((index for index, line in enumerate(lines) if line == f'  {name}:'), None)
+    if start is None:
+        raise ValueError(f'missing job: {name}')
+    body = [lines[start]]
+    for following in lines[start + 1:]:
+        if following.strip() and len(following) - len(following.lstrip()) <= 2:
+            break
+        body.append(following)
+    return '\n'.join(body)
 
 
 def workflow_errors(text, expected_groups):
@@ -70,12 +84,26 @@ def workflow_errors(text, expected_groups):
         evidence = step_block(text, 'Retain validation evidence')
         if 'if: always()' not in evidence or 'path: target/ci/' not in evidence:
             errors.append('evidence retention must archive target/ci on all outcomes')
+        smoke_job = job_block(text, 'smoke')
+        smoke_step = step_block(text, 'Run extra smoke group')
+        if 'if:' in smoke_step or 'continue-on-error' in smoke_step:
+            errors.append('smoke run step is conditional or masked')
+        if 'run: python3 scripts/ci.py smoke --prepare --require-clean' not in smoke_step:
+            errors.append('smoke job must run the extra smoke group with prepare/require-clean')
+        smoke_evidence = step_block(text, 'Retain smoke evidence')
+        if ('if: always()' not in smoke_evidence or 'path: target/ci/' not in smoke_evidence
+                or 'name: evidence-smoke-' not in smoke_evidence):
+            errors.append('smoke evidence retention must archive target/ci on all outcomes')
+        if 'timeout-minutes:' not in smoke_job:
+            errors.append('smoke job lacks a timeout')
     except ValueError as error:
         errors.append(str(error))
     if text.count('bench_baseline.py') != 1:
         errors.append('baseline collection command must appear exactly once')
-    if not re.search(r'baseline:\n[ \t]+description: [^\n]+\n[ \t]+type: boolean\n[ \t]+default: false\n', text):
-        errors.append('baseline input must default to false')
+    triggers = text.split('\npermissions:', 1)[0]
+    if not re.search(r'workflow_dispatch:\n(?:[ \t]+[^\n]*\n)*?[ \t]+inputs:\n[ \t]+baseline:\n'
+                     r'[ \t]+description: [^\n]+\n[ \t]+type: boolean\n[ \t]+default: false\n', triggers):
+        errors.append('baseline input must default to false under workflow_dispatch')
     if ('timeout-minutes: 90' not in text or 'max-parallel: 2' not in text
             or 'fail-fast: false' not in text):
         errors.append('job limits changed')
@@ -277,6 +305,82 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(ci.BUDGETS, dict(aarch64=900, host=900, lint=900, docs=300, bios=2400, linux=1800,
                                           gate=1200, **{'gate-audit': 1200}, domains=3600, formal=3600,
                                           smoke=600))
+        self.assertEqual(set(ci.BUDGETS), set(ci.GROUPS))
+        self.assertTrue(all(type(value) is int and value > 0 for value in ci.BUDGETS.values()))
+        self.assertEqual(pack.GROUPS, set(ci.GROUPS) - {'smoke'})
+        self.assertEqual(len(pack.GROUPS), 10)
+        self.assertEqual(ci.IMAGE_GROUPS, {'bios', 'linux', 'gate', 'gate-audit', 'domains', 'smoke'})
+
+    def test_smoke_extra_group_plan_and_artifact_gate(self):
+        steps = ci.commands('smoke', self.root)
+        self.assertEqual([step['argv'][-1] for step in steps], ['W5', 'compat'])
+        self.assertIn('test-process', steps[0]['argv'])
+        self.assertEqual([step['env'] for step in steps], [{}, {}])
+        self.assertNotIn('smoke', pack.GROUPS)
+        with patch('ci.input_identity', return_value={}):
+            missing, _ = ci.run_group('smoke', [ci.step([sys.executable, '-c', 'pass'])],
+                                      root=self.root, versions=False)
+        self.assertEqual(missing['status'], 'failed')
+        self.assertIn('artifact identity', missing['error'])
+        with patch('ci.input_identity', return_value={}):
+            produced, _ = ci.run_group('smoke', [ci.step([
+                sys.executable, '-c',
+                'from pathlib import Path; Path("target/prima-os").mkdir(parents=True, exist_ok=True); '
+                'Path("target/prima-os/smoke.img").write_bytes(b"img")'])],
+                root=self.root, versions=False)
+        self.assertEqual(produced['status'], 'passed')
+        self.assertEqual([a['path'] for a in produced['artifacts']], ['target/prima-os/smoke.img'])
+
+    def test_aarch64_plan_and_missing_qemu_fails_explicitly(self):
+        steps = ci.commands('aarch64', self.root)
+        self.assertEqual(len(steps), 3)
+        self.assertEqual(steps[0]['argv'][-1], 'aarch64-unknown-none-softfloat')
+        self.assertIn('lint', steps[1]['argv'])
+        self.assertIn('--arch', steps[1]['argv'])
+        self.assertIn('test', steps[2]['argv'])
+        self.assertIn('--arch', steps[2]['argv'])
+        with patch.dict(os.environ, {'PRIMA_QEMU_AARCH64': ''}), patch('ci.shutil.which', return_value=None):
+            with self.assertRaisesRegex(ValueError, 'qemu-system-aarch64'):
+                ci.input_identity('aarch64', self.root)
+            result, _ = ci.run_group('aarch64', [ci.step([sys.executable, '-c', 'pass'])],
+                                     root=self.root, versions=False)
+        self.assertEqual(result['status'], 'failed')
+        self.assertIn('qemu-system-aarch64', result['error'])
+        self.assertEqual(result['steps'], [])
+        missing = self.root / 'missing-qemu'
+        with patch.dict(os.environ, {'PRIMA_QEMU_AARCH64': str(missing)}):
+            with self.assertRaisesRegex(ValueError, 'is not a file'):
+                ci.input_identity('aarch64', self.root)
+        qemu = self.root / 'fake-qemu'
+        qemu.write_text('#!/bin/sh\nexit 0\n')
+        with patch.dict(os.environ, {'PRIMA_QEMU_AARCH64': str(qemu)}):
+            identity = ci.input_identity('aarch64', self.root)
+            self.assertEqual(identity, {'aarch64': {
+                'qemu': str(qemu), 'target': 'aarch64-unknown-none-softfloat'}})
+            result, _ = ci.run_group('aarch64', [ci.step([sys.executable, '-c', 'pass'])],
+                                     root=self.root, versions=False)
+        self.assertEqual(result['status'], 'passed')
+        self.assertEqual(result['inputs'], identity)
+
+    def test_aarch64_preparation_requires_qemu_and_installs_target(self):
+        (self.root / 'rust-toolchain.toml').write_text(
+            '[toolchain]\nchannel="nightly-2026-07-30"\ncomponents=["rust-src"]\n'
+            'targets=["x86_64-unknown-none"]\n')
+        with patch.dict(os.environ, {'PRIMA_QEMU_AARCH64': ''}), patch('ci.shutil.which', return_value=None):
+            with patch('subprocess.run') as command:
+                with self.assertRaisesRegex(ValueError, 'qemu-system-aarch64'):
+                    ci.prepare('aarch64', self.root)
+                command.assert_not_called()
+        qemu = self.root / 'fake-qemu'
+        qemu.write_text('#!/bin/sh\nexit 0\n')
+        with patch.dict(os.environ, {'PRIMA_QEMU_AARCH64': str(qemu)}), patch('subprocess.run') as command:
+            ci.prepare('aarch64', self.root)
+        self.assertEqual([call.args[0] for call in command.call_args_list], [
+            ['rustup', 'toolchain', 'install', 'nightly-2026-07-30', '--no-self-update', '--profile', 'minimal',
+             '--component', 'rust-src', '--target', 'x86_64-unknown-none'],
+            ['cargo', 'fetch', '--locked'],
+            ['rustup', 'target', 'add', '--toolchain', 'nightly-2026-07-30', 'aarch64-unknown-none-softfloat'],
+        ])
 
     def test_every_domains_step_failure_blocks_acceptance(self):
         plan = ci.commands('domains', self.root)
@@ -364,6 +468,15 @@ class EvidenceTests(unittest.TestCase):
             'shell fallback': text.replace(
                 "run: python3 scripts/ci.py '${{ matrix.group }}' --prepare --require-clean",
                 "run: python3 scripts/ci.py '${{ matrix.group }}' --prepare --require-clean || true"),
+            'smoke command': text.replace(
+                'run: python3 scripts/ci.py smoke --prepare --require-clean',
+                'run: python3 scripts/ci.py smoke --require-clean'),
+            'smoke conditional': text.replace(
+                '      - name: Run extra smoke group\n        run:',
+                '      - name: Run extra smoke group\n        if: false\n        run:'),
+            'smoke evidence': text.replace(
+                'name: evidence-smoke-${{ github.run_id }}-${{ github.run_attempt }}',
+                'name: evidence-smoke'),
         }
         for name, mutated in mutations.items():
             with self.subTest(name=name):
@@ -473,6 +586,184 @@ class EvidenceTests(unittest.TestCase):
         with patch('subprocess.run') as command:
             ci.prepare('docs', self.root)
         command.assert_not_called()
+
+
+class PackageGateTests(unittest.TestCase):
+    """Ten-group evidence bundle gates locked next to the CI runner tests."""
+
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory(prefix='prima-ci-package-')
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        for name in (*pack.LICENSES, *pack.MPL_FILES):
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes((pack.ROOT / name).read_bytes())
+        (self.root / '.gitignore').write_text('target/\n')
+        (self.root / 'source.txt').write_text('original')
+        for args in [('init', '-q'), ('add', '.'), ('-c', 'user.name=CI Test', '-c', 'user.email=ci@example.invalid',
+                                                       'commit', '-qm', 'fixture')]:
+            subprocess.run(['git', '-C', str(self.root), *args], check=True)
+        self.source = ci.source_identity(self.root)
+        self.evidence = self.root / 'target/evidence'
+        for group in pack.GROUPS:
+            directory = self.evidence / group
+            directory.mkdir(parents=True)
+            (directory / '00.log').write_bytes(b'passed command\n')
+            (directory / 'traces').mkdir()
+            trace = directory / 'traces/guest.log'
+            trace.write_bytes(b'raw guest receipt\n')
+            manifest = dict(
+                schema_version=1, group=group, status='passed', source=self.source,
+                steps=[dict(status='passed', exit_code=0, argv=['cargo', 'test'], log='00.log',
+                            log_identity=pack.identity((directory / '00.log').read_bytes()),
+                            traces=[dict(path='traces/guest.log', source='target/prima-os/guest.log',
+                                         **pack.identity(trace.read_bytes()))])],
+                artifacts=[dict(path='target/prima-os/final.img', size=5, sha256='a' * 64)])
+            (directory / 'result.json').write_bytes(pack.encoded(manifest))
+
+    def package(self, name):
+        return pack.package(self.root, self.evidence, self.source['revision'], self.root / f'target/{name}.tar.gz')
+
+    def test_evidence_package_requires_exactly_ten_groups_and_rejects_smoke(self):
+        manifest = self.package('complete')
+        self.assertEqual(set(manifest['groups']), pack.GROUPS)
+        self.assertEqual(pack.verify(self.root, self.root / 'target/complete.tar.gz'), manifest)
+        for group in sorted(pack.GROUPS):
+            saved = (self.evidence / group / 'result.json').read_bytes()
+            (self.evidence / group / 'result.json').unlink()
+            with self.subTest(missing=group):
+                with self.assertRaisesRegex(ValueError, 'exactly ten'):
+                    self.package(f'missing-{group}')
+            (self.evidence / group / 'result.json').write_bytes(saved)
+        smoke = self.evidence / 'smoke'
+        smoke.mkdir()
+        host = json.loads((self.evidence / 'host/result.json').read_text())
+        host['group'] = 'smoke'
+        (smoke / 'result.json').write_bytes(pack.encoded(host))
+        (smoke / '00.log').write_bytes((self.evidence / 'host/00.log').read_bytes())
+        (smoke / 'traces').mkdir()
+        (smoke / 'traces/guest.log').write_bytes((self.evidence / 'host/traces/guest.log').read_bytes())
+        with self.assertRaises(ValueError):
+            self.package('smoke')
+
+    def test_evidence_package_rejects_wrong_identity_and_image_group_gaps(self):
+        host = self.evidence / 'host/result.json'
+        original = json.loads(host.read_text())
+        for change in ('revision', 'files_sha256', 'dirty'):
+            manifest = json.loads(json.dumps(original))
+            if change == 'revision':
+                manifest['source']['revision'] = 'f' * 40
+            elif change == 'files_sha256':
+                manifest['source']['files_sha256'] = '0' * 64
+            else:
+                manifest['source']['dirty'] = True
+            host.write_bytes(pack.encoded(manifest))
+            with self.subTest(change=change):
+                with self.assertRaises(ValueError):
+                    self.package(f'wrong-{change}')
+        host.write_bytes(pack.encoded(original))
+        log = self.evidence / 'linux/00.log'
+        saved = log.read_bytes()
+        log.write_bytes(b'forged command log\n')
+        with self.assertRaisesRegex(ValueError, 'command log identity'):
+            self.package('forged-log')
+        log.write_bytes(saved)
+        domains = self.evidence / 'domains/result.json'
+        original_domains = json.loads(domains.read_text())
+        manifest = json.loads(json.dumps(original_domains))
+        manifest['artifacts'] = []
+        domains.write_bytes(pack.encoded(manifest))
+        with self.assertRaisesRegex(ValueError, 'artifact identity'):
+            self.package('no-domains-artifact')
+        domains.write_bytes(pack.encoded(original_domains))
+        aarch64 = self.evidence / 'aarch64/result.json'
+        original_aarch64 = json.loads(aarch64.read_text())
+        manifest = json.loads(json.dumps(original_aarch64))
+        manifest['artifacts'] = []
+        aarch64.write_bytes(pack.encoded(manifest))
+        packaged = self.package('no-aarch64-artifact')
+        self.assertEqual(pack.verify(self.root, self.root / 'target/no-aarch64-artifact.tar.gz'), packaged)
+        self.assertEqual(packaged['groups']['aarch64']['artifact_identities'], [])
+
+
+def native_log(base=1000, hz=1000):
+    lines = [f'S7NATIVE|samples=128;hz={hz};boundary=user-wrapper;number=7;task=2;gate=0;verified=1']
+    lines += [f'S7NTIME|{i};{base};{base + 10 + i};2' for i in range(128)]
+    return '\n'.join(lines) + '\n'
+
+
+class G6EligibilityTests(unittest.TestCase):
+    """Lock the G6 baseline qualification gate so it cannot be relaxed silently."""
+
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory(prefix='prima-g6-eligibility-')
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        (self.root / '.gitignore').write_text('target/\n')
+        (self.root / 'rust-toolchain.toml').write_text('[toolchain]\nchannel="nightly-test"\n')
+        (self.root / 'source.txt').write_text('fixture')
+        for args in [('init', '-q'), ('add', '.'), ('-c', 'user.name=G6 Test', '-c', 'user.email=ci@example.invalid',
+                                                       'commit', '-qm', 'fixture')]:
+            subprocess.run(['git', '-C', str(self.root), *args], check=True)
+        self.environment = dict(
+            runner_image='ubuntu-24.04', cpu_model='fixture-cpu',
+            tools={name: {'exit_code': 0} for name in ('rustc', 'cargo', 'qemu-system-x86_64')})
+
+    def collect(self, name, runs=5, versioned=True, drift=False, allow_source_change=False):
+        outdir = self.root / f'target/g6-{name}'
+
+        def runner(argv, env, cwd, log, timeout):
+            Path(log).write_text('PASS fixture\n')
+            directory = Path(cwd) / 'target/prima-os'
+            directory.mkdir(parents=True, exist_ok=True)
+            for round_number in (1, 2):
+                (directory / f'S6GATE-{round_number}.log').write_text(native_log())
+            if drift:
+                (Path(cwd) / 'source.txt').write_text(f'drift {name}')
+            return 0
+
+        with patch.object(ci, 'tool_identity', return_value=self.environment):
+            return bench_baseline.collect(
+                self.root, cases=['N1'], runs=runs, outdir=outdir, linux_elf=None,
+                versions=versioned, label=name, runner=runner, allow_source_change=allow_source_change)
+
+    def test_baseline_eligibility_requires_five_clean_versioned_stable_runs(self):
+        eligible = self.collect('eligible')
+        self.assertEqual(eligible['status'], 'passed')
+        self.assertTrue(eligible['qualification']['baseline_eligible'])
+        self.assertFalse(eligible['qualification']['runner_clean_claimed'])
+        short = self.collect('short', runs=4)
+        self.assertEqual(short['status'], 'passed')
+        self.assertFalse(short['qualification']['baseline_eligible'])
+        unversioned = self.collect('unversioned', versioned=False)
+        self.assertEqual(unversioned['status'], 'passed')
+        self.assertFalse(unversioned['qualification']['baseline_eligible'])
+        drifted = self.collect('drift-allowed', drift=True, allow_source_change=True)
+        self.assertEqual(drifted['status'], 'passed')
+        self.assertFalse(drifted['qualification']['source_stable'])
+        self.assertFalse(drifted['qualification']['baseline_eligible'])
+
+    def test_source_drift_fails_closed_and_dirty_checkout_is_ineligible(self):
+        default = self.collect('drift-default', drift=True)
+        self.assertEqual(default['status'], 'failed')
+        self.assertIn('source changed', default['error'])
+        self.assertFalse(default['qualification']['baseline_eligible'])
+        dirty = self.collect('dirty')
+        self.assertEqual(dirty['status'], 'passed')
+        self.assertFalse(dirty['qualification']['checkout_clean'])
+        self.assertFalse(dirty['qualification']['baseline_eligible'])
+
+        def must_not_run(*args):
+            raise AssertionError('dirty checkout must not run benchmark commands')
+
+        with patch.object(ci, 'tool_identity', return_value=self.environment):
+            refused = bench_baseline.collect(
+                self.root, cases=['N1'], runs=5, outdir=self.root / 'target/g6-refused',
+                linux_elf=None, versions=True, require_clean=True, label='refused', runner=must_not_run)
+        self.assertEqual(refused['status'], 'failed')
+        self.assertIn('clean', refused['error'])
+        self.assertFalse(refused['qualification']['baseline_eligible'])
 
 
 if __name__ == '__main__':
