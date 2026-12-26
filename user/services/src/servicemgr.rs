@@ -107,10 +107,10 @@ use prima_user::console::{CANCEL_SERVED, CANCEL_WAITING, Reads as TtyReads, SERV
 use prima_user::driver_recovery;
 use prima_user::network::Network as NetState;
 use prima_user::sessions::{Client as FileClient, MAX_CLIENTS};
+#[cfg(feature = "driver-death")]
+use prima_user::supervision::DriverSupervisor;
 #[cfg(feature = "service-group")]
 use prima_user::supervision::ManagerSupervisor;
-#[cfg(feature = "driver-death")]
-use prima_user::supervision::{DriverEvent, DriverSupervisor};
 
 /// 客户端把共享段映射到的 VA（与本进程自身根内的同一物理帧映射目标；与 `prima-user` 一致）。
 const USER_SEG_VA: u64 = 0x0000_0A00_0000_7000;
@@ -435,6 +435,267 @@ const DRIVER_SLOT: usize = 5;
 /// 7-G / 7-F：driver-death 监督槽位（沿用 BETA 表下标 1，独立于 DRIVER_SLOT）。
 #[cfg(feature = "driver-death")]
 const DRIVER_DEATH_SLOT: usize = 1;
+
+/// 7-G / R4：独立接管驱动任务（epoch 2）的状态。阶段 1 只做绑定/停止确认并上报
+/// Prepared；只有监督者给出 `Bind { epoch: 2 }` 后才下发激活许可并等待 Done。
+#[cfg(feature = "driver-death")]
+#[derive(Clone, Copy)]
+enum DriverTakeover {
+    AwaitingPrepared {
+        worker_id: TaskId,
+        worker_cookie: u64,
+        send: Capability,
+        old_cookie: u64,
+        old_head: u16,
+        old_domain_id: u16,
+        manager_cookie: u64,
+        deadline_ticks: u64,
+    },
+    AwaitingDone {
+        worker_cookie: u64,
+        old_cookie: u64,
+        old_head: u16,
+        old_domain_id: u16,
+        new_domain_id: u16,
+        retries: u32,
+        reset_confirmed: bool,
+        reuse_gate: driver_recovery::ReuseGate,
+        deadline_ticks: u64,
+    },
+}
+
+#[cfg(feature = "driver-death")]
+fn driver_takeover_expired(state: &Option<DriverTakeover>, now_ticks: u64) -> bool {
+    match state {
+        Some(DriverTakeover::AwaitingPrepared { deadline_ticks, .. })
+        | Some(DriverTakeover::AwaitingDone { deadline_ticks, .. }) => now_ticks >= *deadline_ticks,
+        None => false,
+    }
+}
+
+/// 以 BETA 代码段创建独立接管驱动任务（不同 TaskSpec.name 角色标记与新的完整
+/// Task cookie）；无空闲 id 时允许复用 Dead 槽（新 generation 使旧 token 失效），
+/// 不扩容 MAX_TASKS 预算。
+#[cfg(feature = "driver-death")]
+fn driver_death_spawn_worker(
+    runtime: &Runtime<impl SyscallTransport>,
+    self_cap: &Capability,
+    parent_ns: Capability,
+    spec: Pending,
+    group: Option<Capability>,
+) -> Option<(TaskId, u64, Capability)> {
+    let mut spec = spec;
+    spec.name = driver_recovery::TAKEOVER_WORKER_NAME;
+    let mut created = [false; SERVICES];
+    let (_token, manager, _entry, _stack, _data) = create_service(
+        runtime,
+        self_cap,
+        parent_ns,
+        &spec,
+        DRIVER_SLOT,
+        &mut created,
+        false,
+        None,
+        None,
+        None,
+        group,
+        true,
+    )?;
+    let cookie = runtime.send_target_cookie(manager).ok()?;
+    if cookie == 0 {
+        return None;
+    }
+    let send = runtime.cap_derive(manager, TASK_SEND_RIGHTS).ok()?;
+    Some((TaskId::from_raw(cookie as u32), cookie, send))
+}
+
+#[cfg(feature = "driver-death")]
+fn driver_takeover_on_worker_message(
+    runtime: &Runtime<impl SyscallTransport>,
+    supervisor: &mut DriverSupervisor,
+    state: &mut Option<DriverTakeover>,
+    source_cookie: u64,
+    payload: u64,
+) -> bool {
+    let Some(current) = *state else {
+        return false;
+    };
+    match current {
+        DriverTakeover::AwaitingPrepared {
+            worker_id,
+            worker_cookie,
+            send,
+            old_cookie,
+            old_head,
+            old_domain_id,
+            manager_cookie,
+            ..
+        } => {
+            if source_cookie != worker_cookie {
+                return false;
+            }
+            if let Some((readback, new_domain_id, retries, pending_seen)) =
+                driver_recovery::decode_prepared(payload)
+            {
+                driver_recovery::witness(runtime, b"DRVDEATH|rebind=1");
+                if readback == 0 {
+                    driver_recovery::witness(runtime, b"DRVDEATH|reset=1");
+                } else {
+                    driver_recovery::diag_flag(runtime, b"reset=0");
+                }
+                let evidence = driver_recovery::DmaInvalidationEvidence {
+                    old_instance_dead: true,
+                    binding_released: true,
+                    pending_observed: pending_seen,
+                };
+                let permitted = driver_recovery::confirm_takeover(
+                    supervisor,
+                    DRIVER_DEATH_SLOT,
+                    1,
+                    readback,
+                    evidence,
+                );
+                if let Ok(epoch) = permitted {
+                    driver_recovery::witness(runtime, b"DRVTAKEOVER|permit=1");
+                    let mut reuse_gate = driver_recovery::ReuseGate::new(1, old_cookie);
+                    let gate_ok = reuse_gate.confirm_from_evidence(readback, evidence).is_ok()
+                        && driver_recovery::bind_authorized_instance(
+                            &mut reuse_gate,
+                            epoch,
+                            worker_cookie,
+                            old_cookie,
+                            manager_cookie,
+                        )
+                        .is_ok();
+                    let now = driver_recovery::now_ms(runtime);
+                    if !gate_ok
+                        || supervisor
+                            .bind_instance(DRIVER_DEATH_SLOT, epoch, worker_cookie, now)
+                            .is_err()
+                    {
+                        driver_recovery::diag_flag(runtime, b"bind_refused");
+                        let _ = runtime.send(
+                            worker_id,
+                            send,
+                            driver_recovery::DRIVER_DEATH_ABORT_TAG,
+                            &[],
+                        );
+                        driver_recovery::isolate(supervisor, DRIVER_DEATH_SLOT, runtime);
+                        *state = None;
+                        return true;
+                    }
+                    driver_recovery::witness(runtime, b"DRVTAKEOVER|bound=1");
+                    let activate = driver_recovery::activate_payload(
+                        old_head,
+                        driver_recovery::OLD_QUEUE_GENERATION,
+                        epoch,
+                    );
+                    if runtime.send(worker_id, send, activate, &[]).is_err() {
+                        driver_recovery::diag_flag(runtime, b"activate_failed");
+                        let _ = supervisor.on_instance_death(
+                            DRIVER_DEATH_SLOT,
+                            epoch,
+                            worker_cookie,
+                            now,
+                        );
+                        driver_recovery::isolate(supervisor, DRIVER_DEATH_SLOT, runtime);
+                        *state = None;
+                        return true;
+                    }
+                    let deadline_ticks = driver_recovery::ticks_now(runtime)
+                        .saturating_add(driver_recovery::TAKEOVER_TIMEOUT_TICKS);
+                    *state = Some(DriverTakeover::AwaitingDone {
+                        worker_cookie,
+                        old_cookie,
+                        old_head,
+                        old_domain_id,
+                        new_domain_id,
+                        retries,
+                        reset_confirmed: readback == 0,
+                        reuse_gate,
+                        deadline_ticks,
+                    });
+                } else {
+                    driver_recovery::diag_flag(runtime, b"permit_refused");
+                    let _ = runtime.send(
+                        worker_id,
+                        send,
+                        driver_recovery::DRIVER_DEATH_ABORT_TAG,
+                        &[],
+                    );
+                    driver_recovery::isolate(supervisor, DRIVER_DEATH_SLOT, runtime);
+                    *state = None;
+                }
+                true
+            } else if driver_recovery::decode_prepare_failed(payload).is_some() {
+                driver_recovery::diag_flag(runtime, b"worker_failed");
+                driver_recovery::isolate(supervisor, DRIVER_DEATH_SLOT, runtime);
+                *state = None;
+                true
+            } else {
+                false
+            }
+        }
+        DriverTakeover::AwaitingDone {
+            worker_cookie,
+            old_cookie,
+            old_head,
+            old_domain_id,
+            new_domain_id,
+            retries,
+            reset_confirmed,
+            reuse_gate,
+            ..
+        } => {
+            if source_cookie != worker_cookie {
+                return false;
+            }
+            let Some((activated, read_ok, closed, verdict, did, qgen)) =
+                driver_recovery::decode_done(payload)
+            else {
+                return false;
+            };
+            if read_ok {
+                driver_recovery::witness(runtime, b"DRVDEATH|read=1");
+            }
+            let late_ok = driver_recovery::late_completion_rejected(verdict);
+            if late_ok {
+                driver_recovery::witness(runtime, b"DRVDEATH|late=1");
+            }
+            let gate_ok = reuse_gate.proof().reusable()
+                && reuse_gate.accepts_submission(2, worker_cookie)
+                    == driver_recovery::SubmitVerdict::Accept;
+            let done = activated
+                && reset_confirmed
+                && read_ok
+                && late_ok
+                && closed
+                && did == new_domain_id
+                && gate_ok;
+            let now = driver_recovery::now_ms(runtime);
+            if done {
+                let _ = supervisor.on_instance_ready(DRIVER_DEATH_SLOT, 2, worker_cookie, now);
+                driver_recovery::witness(runtime, b"DRVDEATH|done=1");
+            } else {
+                driver_recovery::diag_flag(runtime, b"not_done");
+                let _ = supervisor.on_instance_death(DRIVER_DEATH_SLOT, 2, worker_cookie, now);
+                driver_recovery::isolate(supervisor, DRIVER_DEATH_SLOT, runtime);
+            }
+            driver_recovery::diag_takeover(
+                runtime,
+                old_domain_id,
+                new_domain_id,
+                old_head,
+                qgen,
+                retries,
+                old_cookie,
+                worker_cookie,
+            );
+            *state = None;
+            true
+        }
+    }
+}
 /// SPEC-114：驱动的受控端口请求条数（区间内往返 + 区间外探测）。
 const DRIVER_PROBES: u64 = 2;
 
@@ -798,6 +1059,8 @@ pub extern "C" fn _start(
     let mut driver_death_beta: Option<(TaskId, u64)> = None;
     #[cfg(feature = "driver-death")]
     let mut driver_death_handled = false;
+    #[cfg(feature = "driver-death")]
+    let mut driver_takeover: Option<DriverTakeover> = None;
     // SPEC-110：每个基础服务已收到的应答条数（0..3）与**已答完 3 条**的服务数。
     let mut reply_count: [u64; SERVICES] = [0; SERVICES];
     let mut served = 0u64;
@@ -842,6 +1105,41 @@ pub extern "C" fn _start(
             let _ = runtime.yield_task();
             let _ = runtime.send(TaskId::from_raw(self_id as u32), self_cap, 0, &[]);
         }
+        #[cfg(feature = "driver-death")]
+        if driver_takeover_expired(&driver_takeover, driver_recovery::ticks_now(&runtime)) {
+            driver_recovery::diag_flag(&runtime, b"takeover_timeout");
+            if let Some(current) = driver_takeover {
+                match current {
+                    DriverTakeover::AwaitingPrepared {
+                        worker_id, send, ..
+                    } => {
+                        let _ = runtime.send(
+                            worker_id,
+                            send,
+                            driver_recovery::DRIVER_DEATH_ABORT_TAG,
+                            &[],
+                        );
+                    }
+                    DriverTakeover::AwaitingDone { worker_cookie, .. } => {
+                        let now = driver_recovery::now_ms(&runtime);
+                        let _ = driver_supervisor.on_instance_death(
+                            DRIVER_DEATH_SLOT,
+                            2,
+                            worker_cookie,
+                            now,
+                        );
+                    }
+                }
+            }
+            driver_recovery::isolate(&mut driver_supervisor, DRIVER_DEATH_SLOT, &runtime);
+            driver_takeover = None;
+        }
+        #[cfg(feature = "driver-death")]
+        if driver_takeover.is_some() {
+            // 有界轮询：接管在飞时自我唤醒一次，worker 无响应也会按期限隔离。
+            let _ = runtime.yield_task();
+            let _ = runtime.send(TaskId::from_raw(self_id as u32), self_cap, 0, &[]);
+        }
         let Ok(message) = runtime.receive() else {
             continue;
         };
@@ -854,52 +1152,97 @@ pub extern "C" fn _start(
             && let Some((beta_task, old_cookie)) = driver_death_beta
             && source_cookie == old_cookie
         {
-            // 设备已收到在途读、旧驱动任务即将自毁：立即阻止旧实例提交/接收，
-            // 再由 takeover 等待旧任务死亡并确认设备复位与 DMA 域失效后才绑定新代次。
-            let now = runtime.physical_ticks().unwrap_or(0).saturating_mul(10);
-            let _ = driver_supervisor.on_instance_death(DRIVER_DEATH_SLOT, 1, old_cookie, now);
+            // R3：任何等待/重绑前先让监督者把旧实例判死并阻止其继续提交/接收。
+            let now = driver_recovery::now_ms(&runtime);
             driver_death_handled = true;
-            match driver_recovery::takeover(
-                &runtime,
-                beta_task,
+            if driver_recovery::begin_takeover(
+                &mut driver_supervisor,
+                DRIVER_DEATH_SLOT,
+                1,
+                old_cookie,
+                now,
+            )
+            .is_err()
+            {
+                driver_recovery::diag_flag(&runtime, b"begin_refused");
+                driver_recovery::isolate(&mut driver_supervisor, DRIVER_DEATH_SLOT, &runtime);
+                continue;
+            }
+            if !driver_recovery::wait_old_dead(&runtime, beta_task, old_cookie) {
+                driver_recovery::diag_flag(&runtime, b"old_alive");
+                driver_recovery::isolate(&mut driver_supervisor, DRIVER_DEATH_SLOT, &runtime);
+                continue;
+            }
+            driver_recovery::witness(&runtime, b"DRVDEATH|died=1");
+            let manager_cookie = runtime
+                .task_id()
+                .ok()
+                .and_then(|task| runtime.task_cookie(task).ok())
+                .unwrap_or(0);
+            let Some(parent_ns) = isolated_ns else {
+                driver_recovery::diag_flag(&runtime, b"no_namespace");
+                driver_recovery::isolate(&mut driver_supervisor, DRIVER_DEATH_SLOT, &runtime);
+                continue;
+            };
+            let worker = pending[DRIVER_DEATH_SLOT].and_then(|spec| {
+                driver_death_spawn_worker(&runtime, &self_cap, parent_ns, spec, service_group)
+            });
+            let Some((worker_id, worker_cookie, send)) = worker else {
+                driver_recovery::diag_flag(&runtime, b"spawn_failed");
+                driver_recovery::isolate(&mut driver_supervisor, DRIVER_DEATH_SLOT, &runtime);
+                continue;
+            };
+            // R4：新实例身份（完整 cookie 含 generation + epoch 2）必须同时区别于
+            // 旧驱动任务与管理器自身；管理器自身 cookie 不再用于 epoch 2 绑定。
+            if driver_recovery::new_instance_identity(
+                2,
+                worker_cookie,
+                old_cookie,
+                manager_cookie,
+                old_domain_id,
+                0,
+            )
+            .is_err()
+            {
+                driver_recovery::diag_flag(&runtime, b"identity_invalid");
+                let _ = runtime.send(
+                    worker_id,
+                    send,
+                    driver_recovery::DRIVER_DEATH_ABORT_TAG,
+                    &[],
+                );
+                driver_recovery::isolate(&mut driver_supervisor, DRIVER_DEATH_SLOT, &runtime);
+                continue;
+            }
+            // 载荷 = 旧实例 cookie；worker 只做证据采集，未获激活许可不得开展新实例操作。
+            if runtime.send(worker_id, send, old_cookie, &[]).is_err() {
+                driver_recovery::diag_flag(&runtime, b"go_failed");
+                driver_recovery::isolate(&mut driver_supervisor, DRIVER_DEATH_SLOT, &runtime);
+                continue;
+            }
+            driver_recovery::witness(&runtime, b"DRVTAKEOVER|spawn=1");
+            let deadline_ticks = driver_recovery::ticks_now(&runtime)
+                .saturating_add(driver_recovery::TAKEOVER_TIMEOUT_TICKS);
+            driver_takeover = Some(DriverTakeover::AwaitingPrepared {
+                worker_id,
+                worker_cookie,
+                send,
                 old_cookie,
                 old_head,
                 old_domain_id,
-            ) {
-                Some(result) if result.proof.reusable() => {
-                    if result.proof.reset_confirmed {
-                        let _ = driver_supervisor.confirm_device_stopped(DRIVER_DEATH_SLOT, 1);
-                    }
-                    let event = if result.proof.dma_invalidated {
-                        driver_supervisor.confirm_dma_invalidated(DRIVER_DEATH_SLOT, 1)
-                    } else {
-                        None
-                    };
-                    if matches!(event, Some(DriverEvent::Bind { epoch: 2, .. })) {
-                        let manager_id = runtime.task_id().map_or(0, |task| task.as_raw() as u64);
-                        let now = runtime.physical_ticks().unwrap_or(0).saturating_mul(10);
-                        if let Ok(manager_cookie) =
-                            runtime.task_cookie(TaskId::from_raw(manager_id as u32))
-                            && driver_supervisor
-                                .bind_instance(DRIVER_DEATH_SLOT, 2, manager_cookie, now)
-                                .is_ok()
-                        {
-                            let _ = driver_supervisor.on_instance_ready(
-                                DRIVER_DEATH_SLOT,
-                                2,
-                                manager_cookie,
-                                now,
-                            );
-                        }
-                    }
-                }
-                _ => {
-                    // 复位/失效确认超时：进入隔离并保留待结算记录，不释放、不绑定新实例。
-                    let deadline =
-                        now.saturating_add(prima_user::supervision::DEFAULT_SETTLE_TIMEOUT_MS);
-                    let _ = driver_supervisor.poll(DRIVER_DEATH_SLOT, deadline);
-                }
-            }
+                manager_cookie,
+                deadline_ticks,
+            });
+            continue;
+        }
+        #[cfg(feature = "driver-death")]
+        if driver_takeover_on_worker_message(
+            &runtime,
+            &mut driver_supervisor,
+            &mut driver_takeover,
+            source_cookie,
+            message.payload,
+        ) {
             continue;
         }
         #[cfg(all(feature = "service-supervisor", feature = "service-group"))]

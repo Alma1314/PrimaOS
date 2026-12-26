@@ -21,6 +21,8 @@
 use prima_runtime::Error;
 use prima_runtime::device::{IoDimension, IoQuotaError};
 
+use crate::supervision::{DriverEvent, DriverSupervisor};
+
 /// 冻结的注入点名称。
 pub const INJECTION_POINT: &str = "after_submit_before_harvest";
 
@@ -234,6 +236,337 @@ impl ReuseGate {
     }
 }
 
+/// 重绑后的实例 epoch（首次 1，重绑固定 2，不复用旧值）。
+pub const REBOUND_EPOCH: u32 = 2;
+/// 旧驱动实例初始队列代次（`VirtQueue::reset` 后首次编程为 1；ARMED 载荷未携带）。
+pub const OLD_QUEUE_GENERATION: u32 = 1;
+/// 独立接管驱动任务在 `TaskSpec.name` 中的角色标记（本地常量，不进
+/// `protocol.rs`）；`driver-death` 下 BETA 二进制据此进入 worker 路径而非自毁探针。
+pub const TAKEOVER_WORKER_NAME: u64 = 0x4444_544b_0001_0002;
+
+/// 管理器 → 独立接管任务的 worker 消息 tag（仅 `driver-death` 镜像，本地定义）。
+pub const DRIVER_DEATH_PREPARED_TAG: u64 = 0xDD02_0000_0000_0000;
+pub const DRIVER_DEATH_PREPARE_FAILED_TAG: u64 = 0xDD03_0000_0000_0000;
+pub const DRIVER_DEATH_ACTIVATE_TAG: u64 = 0xDD04_0000_0000_0000;
+pub const DRIVER_DEATH_ABORT_TAG: u64 = 0xDD05_0000_0000_0000;
+pub const DRIVER_DEATH_DONE_TAG: u64 = 0xDD06_0000_0000_0000;
+
+/// 接管阶段 1 的真实 DMA 失效证据。
+///
+/// 内核 `release_task` 只在上下文表清空且 `CCMD`/`IOTLB` 两项全局失效**分别**
+/// 回报完成后才清除 BDF 绑定并释放域页表；任一失效超时都保留绑定并使后续
+/// `dev_iommu_bind` 返回 `Error::Again`（AlreadyBound）。用户态没有分开查询两项
+/// 失效结果的 syscall，故 `context_flushed`/`iotlb_flushed` 来自同一个真实观测：
+/// 旧任务已死且 `dev_iommu_bind` 成功返回（旧绑定已释放）。期间见到的 `Again`
+/// 只作为“旧绑定仍在/销毁在途”的显式诊断，不用于替代真实完成证据。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DmaInvalidationEvidence {
+    pub old_instance_dead: bool,
+    pub binding_released: bool,
+    pub pending_observed: bool,
+}
+
+impl DmaInvalidationEvidence {
+    pub const fn context_flushed(self) -> bool {
+        self.old_instance_dead && self.binding_released
+    }
+
+    pub const fn iotlb_flushed(self) -> bool {
+        self.old_instance_dead && self.binding_released
+    }
+}
+
+/// 接管被拒绝的原因（调用方必须保留隔离资源且不得输出成功）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TakeoverRefusal {
+    DeathNotSignalled,
+    OldStillSubmittable,
+    OldAlive,
+    WorkerSpawnFailed,
+    WorkerIdentityInvalid,
+    WorkerPrepareFailed,
+    WorkerTimeout,
+    StopUnconfirmed,
+    DmaUnconfirmed,
+    SupervisorNotPermitted,
+    GateRejected(GateError),
+    BindRefused,
+    ActivationFailed,
+    DoneUnconfirmed,
+}
+
+impl ReuseGate {
+    /// 用真实停止读回与真实 DMA 失效证据驱动复用门控；任一未确认则门控保持关闭。
+    pub fn confirm_from_evidence(
+        &mut self,
+        stop_readback: u8,
+        evidence: DmaInvalidationEvidence,
+    ) -> Result<StopProof, GateError> {
+        let stop_ok = self.confirm_device_stopped(stop_readback);
+        let dma_ok =
+            self.confirm_dma_invalidated(evidence.context_flushed(), evidence.iotlb_flushed());
+        if stop_ok && dma_ok && self.proof.reusable() {
+            Ok(self.proof)
+        } else {
+            Err(GateError::StopUnconfirmed)
+        }
+    }
+}
+
+fn validate_new_instance_cookie(
+    epoch: u32,
+    new_cookie: u64,
+    old_cookie: u64,
+    manager_cookie: u64,
+) -> Result<(), GateError> {
+    if new_cookie == 0 || old_cookie == 0 || manager_cookie == 0 {
+        return Err(GateError::InvalidCookie);
+    }
+    if epoch <= 1 {
+        return Err(GateError::StaleEpoch);
+    }
+    if old_cookie == manager_cookie || new_cookie == old_cookie || new_cookie == manager_cookie {
+        return Err(GateError::DuplicateInstance);
+    }
+    Ok(())
+}
+
+/// 新实例身份校验：epoch 严格大于 1，完整 cookie 与旧实例和管理器都不同
+/// （数值 task id 复用但 generation 不同是不同 cookie；同 id 同代次必须是旧实例）。
+pub fn new_instance_identity(
+    epoch: u32,
+    new_cookie: u64,
+    old_cookie: u64,
+    manager_cookie: u64,
+    domain_id: u16,
+    audit_seq: u64,
+) -> Result<DriverInstance, GateError> {
+    validate_new_instance_cookie(epoch, new_cookie, old_cookie, manager_cookie)?;
+    Ok(DriverInstance {
+        instance_epoch: epoch,
+        task: TaskIdentity::from_cookie(new_cookie),
+        bdf: DEVICE_BDF,
+        domain_id,
+        quota_domain: new_cookie,
+        audit_seq,
+    })
+}
+
+/// 在已取得真实停止/DMA 确认的复用门控上绑定被授权的新实例身份；旧实例或
+/// 管理器自身 cookie 永不能作为新实例绑定。
+pub fn bind_authorized_instance(
+    gate: &mut ReuseGate,
+    epoch: u32,
+    new_cookie: u64,
+    old_cookie: u64,
+    manager_cookie: u64,
+) -> Result<(), GateError> {
+    validate_new_instance_cookie(epoch, new_cookie, old_cookie, manager_cookie)?;
+    gate.bind_new(epoch, new_cookie)
+}
+
+/// 接管第一步：先由监督者把旧实例判死并进入 Quiesce，确认旧实例已不能再提交
+/// 或接收请求后才允许继续等待死亡/重绑。
+pub fn begin_takeover(
+    supervisor: &mut DriverSupervisor,
+    slot: usize,
+    old_epoch: u32,
+    old_cookie: u64,
+    now_ms: u64,
+) -> Result<DriverEvent, TakeoverRefusal> {
+    let event = supervisor
+        .on_instance_death(slot, old_epoch, old_cookie, now_ms)
+        .ok_or(TakeoverRefusal::DeathNotSignalled)?;
+    if supervisor.accepts_submission(slot, old_epoch, old_cookie)
+        || supervisor.accepts_request(slot, old_epoch, old_cookie)
+    {
+        return Err(TakeoverRefusal::OldStillSubmittable);
+    }
+    Ok(event)
+}
+
+/// 把真实设备停止读回与真实 DMA 失效结果分别送入监督者：只有各自证据到达
+/// 才投递对应确认；两项齐备并产生 `Bind { epoch: 2, .. }` 许可才返回 epoch。
+/// 任何超时/拒绝都不得被当作许可。
+pub fn confirm_takeover(
+    supervisor: &mut DriverSupervisor,
+    slot: usize,
+    old_epoch: u32,
+    stop_readback: u8,
+    evidence: DmaInvalidationEvidence,
+) -> Result<u32, TakeoverRefusal> {
+    let stop_ok = stop_readback == 0;
+    let flush = evidence.context_flushed() && evidence.iotlb_flushed();
+    let mut event = None;
+    if stop_ok && let Some(produced) = supervisor.confirm_device_stopped(slot, old_epoch) {
+        event = Some(produced);
+    }
+    if flush && let Some(produced) = supervisor.confirm_dma_invalidated(slot, old_epoch) {
+        event = Some(produced);
+    }
+    match event {
+        Some(DriverEvent::Bind { slot: s, epoch, .. })
+            if s as usize == slot && epoch == REBOUND_EPOCH && stop_ok =>
+        {
+            Ok(epoch)
+        }
+        Some(DriverEvent::Bind { .. }) | Some(DriverEvent::Stopped { .. }) => {
+            if !flush {
+                Err(TakeoverRefusal::DmaUnconfirmed)
+            } else if !stop_ok {
+                Err(TakeoverRefusal::StopUnconfirmed)
+            } else {
+                Err(TakeoverRefusal::SupervisorNotPermitted)
+            }
+        }
+        Some(DriverEvent::Quiesce { .. }) | Some(DriverEvent::Isolated { .. }) | None => {
+            if !flush {
+                Err(TakeoverRefusal::DmaUnconfirmed)
+            } else if !stop_ok {
+                Err(TakeoverRefusal::StopUnconfirmed)
+            } else {
+                Err(TakeoverRefusal::SupervisorNotPermitted)
+            }
+        }
+    }
+}
+
+/// 旧实例身份（真实旧 cookie、旧队列代次与旧头描述符）构造的迟到完成必须由
+/// 当前实例门控拒绝；返回实际判定给调用方检查。
+pub fn classify_late_completion(
+    gate: &mut CompletionGate,
+    old_cookie: u64,
+    old_queue_generation: u32,
+    old_head: u16,
+) -> CompletionVerdict {
+    gate.observe(RequestIdentity {
+        instance_cookie: old_cookie,
+        queue_generation: old_queue_generation,
+        head: old_head,
+    })
+}
+
+pub const fn late_completion_rejected(verdict: CompletionVerdict) -> bool {
+    matches!(verdict, CompletionVerdict::RejectStaleGeneration)
+}
+
+/// Worker 阶段 1 载荷：`tag(48..63) | readback(0..8) | did(8..24) |
+/// retries(24..40) | pending_observed(40)`。
+pub const fn prepared_payload(
+    stop_readback: u8,
+    domain_id: u16,
+    retries: u32,
+    pending_observed: bool,
+) -> u64 {
+    DRIVER_DEATH_PREPARED_TAG
+        | (stop_readback as u64)
+        | ((domain_id as u64) << 8)
+        | (((retries & 0xffff) as u64) << 24)
+        | ((pending_observed as u64) << 40)
+}
+
+pub const fn decode_prepared(payload: u64) -> Option<(u8, u16, u32, bool)> {
+    if payload & 0xffff_0000_0000_0000 != DRIVER_DEATH_PREPARED_TAG {
+        return None;
+    }
+    Some((
+        (payload & 0xff) as u8,
+        ((payload >> 8) & 0xffff) as u16,
+        ((payload >> 24) & 0xffff) as u32,
+        (payload >> 40) & 1 != 0,
+    ))
+}
+
+pub const fn prepare_failed_payload(reason: u8) -> u64 {
+    DRIVER_DEATH_PREPARE_FAILED_TAG | (reason as u64)
+}
+
+pub const fn decode_prepare_failed(payload: u64) -> Option<u8> {
+    if payload & 0xffff_0000_0000_0000 != DRIVER_DEATH_PREPARE_FAILED_TAG {
+        return None;
+    }
+    Some((payload & 0xff) as u8)
+}
+
+/// 管理器的监督许可载荷：`tag(48..63) | old_head(0..16) |
+/// old_queue_generation(16..32) | epoch(32..40)`。
+pub const fn activate_payload(old_head: u16, old_queue_generation: u32, epoch: u32) -> u64 {
+    DRIVER_DEATH_ACTIVATE_TAG
+        | (old_head as u64)
+        | (((old_queue_generation & 0xffff) as u64) << 16)
+        | (((epoch & 0xff) as u64) << 32)
+}
+
+pub const fn decode_activate(payload: u64) -> Option<(u16, u32, u32)> {
+    if payload & 0xffff_0000_0000_0000 != DRIVER_DEATH_ACTIVATE_TAG {
+        return None;
+    }
+    Some((
+        (payload & 0xffff) as u16,
+        ((payload >> 16) & 0xffff) as u32,
+        ((payload >> 32) & 0xff) as u32,
+    ))
+}
+
+const fn verdict_code(verdict: CompletionVerdict) -> u8 {
+    match verdict {
+        CompletionVerdict::Accept => 0,
+        CompletionVerdict::RejectStaleGeneration => 1,
+        CompletionVerdict::RejectStaleQueueGeneration => 2,
+        CompletionVerdict::RejectUnknownHead => 3,
+        CompletionVerdict::RejectDuplicate => 4,
+    }
+}
+
+const fn verdict_from_code(code: u8) -> Option<CompletionVerdict> {
+    match code {
+        0 => Some(CompletionVerdict::Accept),
+        1 => Some(CompletionVerdict::RejectStaleGeneration),
+        2 => Some(CompletionVerdict::RejectStaleQueueGeneration),
+        3 => Some(CompletionVerdict::RejectUnknownHead),
+        4 => Some(CompletionVerdict::RejectDuplicate),
+        _ => None,
+    }
+}
+
+/// Worker 完成载荷：`tag(48..63) | flags(0..8: bit0 activated, bit1 read_ok,
+/// bit2 closed) | verdict(8..16) | did(16..32) | qgen(32..40)`。
+#[allow(clippy::too_many_arguments)]
+pub const fn done_payload(
+    activated: bool,
+    read_ok: bool,
+    closed: bool,
+    verdict: CompletionVerdict,
+    domain_id: u16,
+    queue_generation: u32,
+) -> u64 {
+    let flags = (activated as u64) | ((read_ok as u64) << 1) | ((closed as u64) << 2);
+    DRIVER_DEATH_DONE_TAG
+        | flags
+        | ((verdict_code(verdict) as u64) << 8)
+        | ((domain_id as u64) << 16)
+        | (((queue_generation & 0xff) as u64) << 32)
+}
+
+pub const fn decode_done(payload: u64) -> Option<(bool, bool, bool, CompletionVerdict, u16, u32)> {
+    if payload & 0xffff_0000_0000_0000 != DRIVER_DEATH_DONE_TAG {
+        return None;
+    }
+    let flags = payload & 0xff;
+    let verdict = match verdict_from_code(((payload >> 8) & 0xff) as u8) {
+        Some(verdict) => verdict,
+        None => return None,
+    };
+    Some((
+        flags & 1 != 0,
+        flags & 2 != 0,
+        flags & 4 != 0,
+        verdict,
+        ((payload >> 16) & 0xffff) as u16,
+        ((payload >> 32) & 0xff) as u32,
+    ))
+}
+
 /// 迟到完成判定。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CompletionVerdict {
@@ -385,6 +718,7 @@ pub const fn classify_submit_error(error: Error, queue_full: bool) -> CapacityCl
 #[cfg(feature = "driver-death")]
 mod probe {
     use super::*;
+    use crate::supervision::{DEFAULT_SETTLE_TIMEOUT_MS, DriverSupervisor};
     use prima_drivers::block::Device;
     use prima_runtime::device::block::{BLOCK_BYTES, READ};
     use prima_runtime::{Capability, Runtime, SyscallTransport, TaskId, X86_64Transport};
@@ -393,6 +727,8 @@ mod probe {
     const SERIAL_PORTS: u16 = 8;
     const REBIND_RETRIES: u32 = 10_000;
     const DEATH_POLLS: u32 = 10_000;
+    /// 管理器等待 worker Prepared/Done 消息的有界期限（100 Hz tick）。
+    pub const TAKEOVER_TIMEOUT_TICKS: u64 = 500;
 
     struct Line {
         bytes: [u8; 192],
@@ -445,6 +781,84 @@ mod probe {
         loop {
             core::hint::spin_loop();
         }
+    }
+
+    pub fn ticks_now<T: SyscallTransport>(runtime: &Runtime<T>) -> u64 {
+        runtime.physical_ticks().unwrap_or(0)
+    }
+
+    pub fn now_ms<T: SyscallTransport>(runtime: &Runtime<T>) -> u64 {
+        ticks_now(runtime).saturating_mul(10)
+    }
+
+    /// 输出一行稳定见证（管理器单写者，避免多任务串口交错）。
+    pub fn witness<T: SyscallTransport>(runtime: &Runtime<T>, text: &[u8]) {
+        line(runtime, text);
+    }
+
+    pub fn diag_flag<T: SyscallTransport>(runtime: &Runtime<T>, name: &[u8]) {
+        let mut out = Line::new();
+        out.text(b"DRVDEATHDIAG|");
+        out.text(name);
+        out.text(b"=1");
+        out.emit(runtime);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn diag_takeover<T: SyscallTransport>(
+        runtime: &Runtime<T>,
+        old_domain_id: u16,
+        new_domain_id: u16,
+        old_head: u16,
+        queue_generation: u32,
+        retries: u32,
+        old_cookie: u64,
+        new_cookie: u64,
+    ) {
+        let mut diag = Line::new();
+        diag.text(b"DRVDEATHDIAG|old_did=");
+        diag.dec(u64::from(old_domain_id));
+        diag.text(b";new_did=");
+        diag.dec(u64::from(new_domain_id));
+        diag.text(b";old_head=");
+        diag.dec(u64::from(old_head));
+        diag.text(b";new_qgen=");
+        diag.dec(u64::from(queue_generation));
+        diag.text(b";retries=");
+        diag.dec(u64::from(retries));
+        diag.text(b";old_cookie=");
+        diag.dec(old_cookie);
+        diag.text(b";new_cookie=");
+        diag.dec(new_cookie);
+        diag.text(b";reused=1");
+        diag.emit(runtime);
+    }
+
+    /// 有界等待旧任务实例 cookie 不再存活（完整 cookie 比较）。
+    pub fn wait_old_dead<T: SyscallTransport>(
+        runtime: &Runtime<T>,
+        old_id: TaskId,
+        old_cookie: u64,
+    ) -> bool {
+        for _ in 0..DEATH_POLLS {
+            match runtime.task_cookie(old_id) {
+                Ok(cookie) if cookie == old_cookie => {
+                    let _ = runtime.yield_task();
+                }
+                _ => return true,
+            }
+        }
+        false
+    }
+
+    /// 确认超时/拒绝：进入隔离并保留待结算记录；不释放、不绑定新实例。
+    pub fn isolate<T: SyscallTransport>(
+        supervisor: &mut DriverSupervisor,
+        slot: usize,
+        runtime: &Runtime<T>,
+    ) {
+        let deadline = now_ms(runtime).saturating_add(DEFAULT_SETTLE_TIMEOUT_MS);
+        let _ = supervisor.poll(slot, deadline);
     }
 
     /// 7-G BETA 探针：在 IOMMU 域提交并通知一个读请求，通告管理器后自毁。
@@ -521,7 +935,7 @@ mod probe {
         })
     }
 
-    /// 接管结果（QEMU 见证与诊断量）。
+    /// 7-G 接管结果（诊断/主机侧核对用）。
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct TakeoverResult {
         pub old_cookie: u64,
@@ -538,144 +952,172 @@ mod probe {
         pub closed: bool,
     }
 
-    /// 驱动死亡后的接管路径（管理器调用）。
+    /// 独立接管驱动任务（epoch 2，由管理器创建并以新 Task cookie 授权）。
     ///
-    /// 有界等待旧任务死亡 → 循环 `Device::open_bound`，直到旧 BDF 绑定在上下文/
-    /// IOTLB 失效确认后释放（此前返回 `Error::Again` = AlreadyBound，不释放、不
-    /// 复用）且新实例完成复位确认 → 读回已知块模式、判定旧代次完成被拒 → 关闭。
-    /// 所有稳定见证行 `DRVDEATH|...` 由此函数输出；动态量走 `DRVDEATHDIAG|...`。
-    pub fn takeover(
+    /// 阶段 1：等待管理器 Go（载荷 = 旧实例 cookie）→ 有界重试
+    /// `Device::open_bound_quiesced`（旧失效未确认时 `Error::Again` 保留不释放），
+    /// 成功即旧绑定释放（上下文/IOTLB 失效分别完成的唯一用户态证据）并取得真实
+    /// 停止读回 → 上报 Prepared，不分配 DMA 页、不协商、不发请求。
+    /// 阶段 2：仅收到管理器监督许可 `ACTIVATE`（epoch 2）后才 `activate`、以新
+    /// 实例身份读回已知块、用真实旧身份（cookie/队列代次/头）判定迟到完成被拒、
+    /// 关闭设备并上报 Done。拒绝/Abort 时保留映射资源（隔离）而不输出成功。
+    pub fn worker(
         runtime: &Runtime<X86_64Transport>,
-        old_id: TaskId,
-        old_cookie: u64,
-        old_head: u16,
-        old_domain_id: u16,
-    ) -> Option<TakeoverResult> {
-        let mut dead = false;
-        for _ in 0..DEATH_POLLS {
-            match runtime.task_cookie(old_id) {
-                Ok(cookie) if cookie == old_cookie => {
-                    let _ = runtime.yield_task();
+        _self_cap_raw: u64,
+        send_cap_raw: u64,
+        peer_raw: u64,
+    ) -> ! {
+        let peer = TaskId::from_raw(peer_raw as u32);
+        let Ok(send) = Capability::from_raw(send_cap_raw) else {
+            idle()
+        };
+        let old_cookie = loop {
+            match runtime.receive() {
+                Ok(message) if message.sender == Some(peer) && message.payload != 0 => {
+                    break message.payload;
                 }
-                _ => {
-                    dead = true;
-                    break;
-                }
+                Ok(_) => continue,
+                Err(_) => core::hint::spin_loop(),
             }
-        }
-        if !dead {
-            line(runtime, b"DRVDEATHDIAG|old_alive=1");
-            return None;
-        }
-        line(runtime, b"DRVDEATH|died=1");
+        };
         let mut retries = 0u32;
-        let mut opened = None;
-        while retries < REBIND_RETRIES {
-            match Device::open_bound(runtime, DEVICE_BDF) {
+        let mut pending_seen = false;
+        let mut prepared = Err(1u8);
+        loop {
+            match Device::open_bound_quiesced(runtime, DEVICE_BDF) {
                 Ok(pair) => {
-                    opened = Some(pair);
+                    prepared = Ok(pair);
                     break;
                 }
                 Err(Error::Again) => {
-                    // Old binding/context invalidation not yet acknowledged, or the
-                    // old instance is still being torn down: retain, never reuse.
+                    pending_seen = true;
+                    if retries >= REBIND_RETRIES {
+                        break;
+                    }
                     retries += 1;
                     let _ = runtime.yield_task();
                 }
                 Err(_) => {
-                    line(runtime, b"DRVDEATHDIAG|open_failed=1");
-                    return None;
+                    prepared = Err(2u8);
+                    break;
                 }
             }
         }
-        let (mut device, new_domain_id) = match opened {
-            Some(pair) => pair,
-            None => {
-                line(runtime, b"DRVDEATHDIAG|rebind_timeout=1");
-                return None;
+        let (mut device, new_domain_id) = match prepared {
+            Ok(pair) => pair,
+            Err(reason) => {
+                let _ = runtime.send(peer, send, prepare_failed_payload(reason), &[]);
+                idle();
             }
         };
-        line(runtime, b"DRVDEATH|rebind=1");
-        let reset_confirmed = device.reset_confirmed();
-        if !reset_confirmed {
-            line(runtime, b"DRVDEATHDIAG|reset=0");
-            return None;
-        }
-        line(runtime, b"DRVDEATH|reset=1");
-        let new_id = runtime.task_id().ok()?;
-        let new_cookie = runtime.task_cookie(new_id).ok()?;
-        let queue_generation = device.queue_generation().unwrap_or(0);
-        let new_instance = DriverInstance {
-            instance_epoch: 2,
-            task: TaskIdentity::from_cookie(new_cookie),
-            bdf: DEVICE_BDF,
-            domain_id: new_domain_id,
-            quota_domain: new_cookie,
-            audit_seq: 0,
+        let readback = device.stop_readback();
+        let _ = runtime.send(
+            peer,
+            send,
+            prepared_payload(readback, new_domain_id, retries, pending_seen),
+            &[],
+        );
+        // No new-instance operation (feature negotiation, DMA page allocation,
+        // queue programming, device request) runs before supervisor permission.
+        let mut permission_polls = 0u32;
+        let (old_head, old_queue_generation, epoch) = loop {
+            match runtime.try_receive() {
+                Ok(Some(message)) if message.sender == Some(peer) => {
+                    if message.payload == DRIVER_DEATH_ABORT_TAG {
+                        core::mem::forget(device);
+                        idle();
+                    }
+                    if let Some(decoded) = decode_activate(message.payload) {
+                        break decoded;
+                    }
+                }
+                Ok(_) => {}
+                Err(_) => {}
+            }
+            permission_polls = permission_polls.saturating_add(1);
+            if permission_polls >= 1_000_000 {
+                // Permission never arrived: retain isolated resources, never activate.
+                core::mem::forget(device);
+                idle();
+            }
+            let _ = runtime.yield_task();
         };
-        let mut gate = CompletionGate::new(new_instance, queue_generation);
-        let late_verdict = gate.observe(RequestIdentity {
-            instance_cookie: old_cookie,
-            queue_generation: 1,
-            head: old_head,
-        });
-        let late_rejected = late_verdict == CompletionVerdict::RejectStaleGeneration;
-        let mut bytes = [0u8; BLOCK_BYTES];
-        let reused_read_ok = device
-            .execute(runtime, READ, REUSED_BLOCK, &mut bytes)
-            .is_ok()
-            && block_matches(REUSED_BLOCK, &bytes);
-        if reused_read_ok {
-            line(runtime, b"DRVDEATH|read=1");
+        if epoch != REBOUND_EPOCH {
+            core::mem::forget(device);
+            idle();
         }
-        if late_rejected {
-            line(runtime, b"DRVDEATH|late=1");
+        if device.activate(runtime).is_ok() {
+            let cookie = runtime
+                .task_id()
+                .ok()
+                .and_then(|task| runtime.task_cookie(task).ok())
+                .unwrap_or(0);
+            let mut read_ok = false;
+            let mut queue_generation = 0u32;
+            let mut verdict = CompletionVerdict::RejectUnknownHead;
+            if cookie != 0 && cookie != old_cookie {
+                let instance = DriverInstance {
+                    instance_epoch: REBOUND_EPOCH,
+                    task: TaskIdentity::from_cookie(cookie),
+                    bdf: DEVICE_BDF,
+                    domain_id: new_domain_id,
+                    quota_domain: cookie,
+                    audit_seq: 0,
+                };
+                queue_generation = device.queue_generation().unwrap_or(0);
+                let mut completion = CompletionGate::new(instance, queue_generation);
+                verdict = classify_late_completion(
+                    &mut completion,
+                    old_cookie,
+                    old_queue_generation,
+                    old_head,
+                );
+                let mut bytes = [0u8; BLOCK_BYTES];
+                read_ok = device
+                    .execute(runtime, READ, REUSED_BLOCK, &mut bytes)
+                    .is_ok()
+                    && block_matches(REUSED_BLOCK, &bytes);
+            }
+            let closed = device.close(runtime).is_ok();
+            let _ = runtime.send(
+                peer,
+                send,
+                done_payload(
+                    true,
+                    read_ok,
+                    closed,
+                    verdict,
+                    new_domain_id,
+                    queue_generation,
+                ),
+                &[],
+            );
+            idle();
         }
-        let mut reuse_gate = ReuseGate::new(1, old_cookie);
-        let _ = reuse_gate.confirm_device_stopped(0);
-        let _ = reuse_gate.confirm_dma_invalidated(true, true);
-        let _ = reuse_gate.bind_new(2, new_cookie);
-        let closed = device.close(runtime).is_ok();
-        let done = reset_confirmed && reused_read_ok && late_rejected && closed;
-        if done {
-            line(runtime, b"DRVDEATH|done=1");
-        }
-        let mut diag = Line::new();
-        diag.text(b"DRVDEATHDIAG|old_did=");
-        diag.dec(u64::from(old_domain_id));
-        diag.text(b";new_did=");
-        diag.dec(u64::from(new_domain_id));
-        diag.text(b";old_head=");
-        diag.dec(u64::from(old_head));
-        diag.text(b";new_qgen=");
-        diag.dec(u64::from(queue_generation));
-        diag.text(b";retries=");
-        diag.dec(u64::from(retries));
-        diag.text(b";old_cookie=");
-        diag.dec(old_cookie);
-        diag.text(b";new_cookie=");
-        diag.dec(new_cookie);
-        diag.text(b";reused=1");
-        diag.emit(runtime);
-        Some(TakeoverResult {
-            old_cookie,
-            new_cookie,
-            old_domain_id,
-            new_domain_id,
-            old_head,
-            new_queue_generation: queue_generation,
-            invalidation_retries: retries,
-            proof: reuse_gate.proof(),
-            reuse_gate,
-            late_verdict,
-            reused_read_ok,
-            closed,
-        })
+        // Activation failed: keep the mapped window/state isolated, report no success.
+        core::mem::forget(device);
+        let _ = runtime.send(
+            peer,
+            send,
+            done_payload(
+                false,
+                false,
+                false,
+                CompletionVerdict::RejectUnknownHead,
+                new_domain_id,
+                0,
+            ),
+            &[],
+        );
+        idle()
     }
 }
 
 #[cfg(feature = "driver-death")]
-pub use probe::{TakeoverResult, run, takeover};
+pub use probe::{
+    TAKEOVER_TIMEOUT_TICKS, TakeoverResult, diag_flag, diag_takeover, isolate, now_ms, run,
+    ticks_now, wait_old_dead, witness, worker,
+};
 
 #[cfg(test)]
 mod tests {
@@ -1043,6 +1485,129 @@ mod tests {
         assert_eq!(
             classify_submit_error(RtError::InvalidResponse, false).code(),
             8
+        );
+    }
+
+    #[test]
+    fn takeover_evidence_requires_release_and_stop_readback_for_gate_and_supervisor() {
+        use crate::supervision::{DriverEvent, DriverSupervisor};
+        let old = (1u64 << 32) | 8;
+        let manager = (1u64 << 32) | 4;
+        let worker = (3u64 << 32) | 8;
+        let pending = DmaInvalidationEvidence {
+            old_instance_dead: true,
+            binding_released: false,
+            pending_observed: true,
+        };
+        let released = DmaInvalidationEvidence {
+            old_instance_dead: true,
+            binding_released: true,
+            pending_observed: true,
+        };
+        assert!(!pending.context_flushed() || !pending.iotlb_flushed());
+        assert!(released.context_flushed() && released.iotlb_flushed());
+        let mut gate = ReuseGate::new(1, old);
+        assert_eq!(
+            gate.confirm_from_evidence(0, pending),
+            Err(GateError::StopUnconfirmed)
+        );
+        assert!(gate.proof().reset_confirmed);
+        assert!(!gate.proof().dma_invalidated);
+        assert!(!gate.proof().reusable());
+        assert_eq!(gate.bind_new(2, worker), Err(GateError::StopUnconfirmed));
+        let mut non_stop = ReuseGate::new(1, old);
+        assert_eq!(
+            non_stop.confirm_from_evidence(0xff, released),
+            Err(GateError::StopUnconfirmed)
+        );
+        assert!(!non_stop.proof().reset_confirmed);
+        assert!(non_stop.proof().dma_invalidated);
+        assert!(!non_stop.proof().reusable());
+        assert_eq!(
+            non_stop.bind_new(2, worker),
+            Err(GateError::StopUnconfirmed)
+        );
+        let mut gate = ReuseGate::new(1, old);
+        assert!(gate.confirm_from_evidence(0, released).is_ok());
+        assert_eq!(
+            bind_authorized_instance(&mut gate, 2, old, old, manager),
+            Err(GateError::DuplicateInstance)
+        );
+        assert_eq!(
+            bind_authorized_instance(&mut gate, 2, manager, old, manager),
+            Err(GateError::DuplicateInstance)
+        );
+        assert!(bind_authorized_instance(&mut gate, 2, worker, old, manager).is_ok());
+        assert_eq!(gate.accepts_submission(2, worker), SubmitVerdict::Accept);
+        let mut supervisor = DriverSupervisor::new();
+        assert!(supervisor.bind_instance(0, 1, old, 0).is_ok());
+        assert_eq!(
+            begin_takeover(&mut supervisor, 0, 1, old, 1),
+            Ok(DriverEvent::Quiesce { slot: 0, epoch: 1 })
+        );
+        assert!(!supervisor.accepts_submission(0, 1, old));
+        assert_eq!(
+            confirm_takeover(&mut supervisor, 0, 1, 0xff, released),
+            Err(TakeoverRefusal::StopUnconfirmed)
+        );
+        assert!(!supervisor.resources_reusable(0));
+        assert_eq!(
+            supervisor.phase(0),
+            Some(crate::supervision::DriverPhase::Quiescing)
+        );
+        assert_eq!(confirm_takeover(&mut supervisor, 0, 1, 0, released), Ok(2));
+        assert_eq!(supervisor.bind_instance(0, 2, worker, 2), Ok(()));
+    }
+
+    #[test]
+    fn worker_protocol_payloads_roundtrip_and_reject_foreign_tags() {
+        let prepared = prepared_payload(0, 3, 7, true);
+        assert_eq!(decode_prepared(prepared), Some((0, 3, 7, true)));
+        assert_eq!(decode_prepared(armed_payload(1, 2)), None);
+        assert_eq!(decode_prepare_failed(prepare_failed_payload(2)), Some(2));
+        assert_eq!(decode_prepare_failed(prepared), None);
+        let activate = activate_payload(5, 1, 2);
+        assert_eq!(decode_activate(activate), Some((5, 1, 2)));
+        assert_eq!(decode_activate(prepared), None);
+        for verdict in [
+            CompletionVerdict::Accept,
+            CompletionVerdict::RejectStaleGeneration,
+            CompletionVerdict::RejectStaleQueueGeneration,
+            CompletionVerdict::RejectUnknownHead,
+            CompletionVerdict::RejectDuplicate,
+        ] {
+            let payload = done_payload(true, true, false, verdict, 3, 2);
+            assert_eq!(
+                decode_done(payload),
+                Some((true, true, false, verdict, 3, 2))
+            );
+        }
+        assert_eq!(decode_done(activate), None);
+    }
+
+    #[test]
+    fn late_completion_uses_real_old_identity_and_old_resource_epoch_misses_new() {
+        let old = (1u64 << 32) | 8;
+        let worker = (3u64 << 32) | 8;
+        let manager = (1u64 << 32) | 4;
+        let identity = new_instance_identity(REBOUND_EPOCH, worker, old, manager, 3, 11).unwrap();
+        let mut completion = CompletionGate::new(identity, 2);
+        let verdict = classify_late_completion(&mut completion, old, OLD_QUEUE_GENERATION, 5);
+        assert_eq!(verdict, CompletionVerdict::RejectStaleGeneration);
+        assert!(late_completion_rejected(verdict));
+        assert!(!late_completion_rejected(
+            CompletionVerdict::RejectUnknownHead
+        ));
+        // Same instance but old queue generation is still rejected.
+        assert_eq!(
+            classify_late_completion(&mut completion, worker, 1, 5),
+            CompletionVerdict::RejectStaleQueueGeneration
+        );
+        assert_eq!(
+            new_instance_identity(REBOUND_EPOCH, worker, old, manager, 3, 0)
+                .unwrap()
+                .task,
+            TaskIdentity::from_cookie(worker)
         );
     }
 }

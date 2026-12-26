@@ -13,6 +13,21 @@ const STATUS: u64 = 32;
 const FLUSH_FEATURE: u32 = 1 << 9;
 type Rt = Runtime<X86_64Transport>;
 
+/// 7-G：写 `device_status = 0` 并在有界轮询内读回；与 `dma::stop` 同一
+/// 系统调用序列，但把最后一次真实读回值交给调用方（非 0 = 未确认停止）。
+fn stop_confirm(rt: &Rt, status: u64, readback: &mut u8) -> Result<()> {
+    rt.write_user_u8(status, 0)?;
+    for _ in 0..10_000 {
+        let value = rt.read_user_u8(status)?;
+        *readback = value;
+        if value == 0 {
+            return Ok(());
+        }
+        core::hint::spin_loop();
+    }
+    Err(Error::InvalidResponse)
+}
+
 /// Fixed DMA buffers stay owned until reset is acknowledged. No automatic retry.
 pub struct Device {
     queue: Option<VirtQueue>,
@@ -22,9 +37,12 @@ pub struct Device {
     pub capacity: u64,
     pub read_only: bool,
     base_sector: u64,
+    iommu_bound: bool,
     failed: bool,
     /// 7-G：written device_status=0 and observed readback 0 in this instance.
     reset_confirmed: bool,
+    /// 7-G：last device_status byte read back while confirming stop (0 = confirmed).
+    stop_readback: u8,
     /// 7-G：the last submit attempt found no free descriptor chain.
     queue_full: bool,
 }
@@ -41,8 +59,8 @@ impl Device {
         Self::open_inner(rt, None).map(|(device, _)| device)
     }
 
-    fn open_inner(rt: &Rt, bdf: Option<u16>) -> Result<(Self, u16)> {
-        let mut device = Self {
+    fn empty() -> Self {
+        Self {
             queue: None,
             window: None,
             mapped: false,
@@ -50,10 +68,15 @@ impl Device {
             capacity: 0,
             read_only: false,
             base_sector: 0,
+            iommu_bound: false,
             failed: false,
             reset_confirmed: false,
+            stop_readback: 0xff,
             queue_full: false,
-        };
+        }
+    }
+    fn open_inner(rt: &Rt, bdf: Option<u16>) -> Result<(Self, u16)> {
+        let mut device = Self::empty();
         let config = rt.dev_ioport_create(0xcf8, 8)?;
         let result = device.initialize(rt, config, bdf);
         let _ = rt.dev_destroy(config);
@@ -62,6 +85,19 @@ impl Device {
         Ok((device, domain))
     }
     fn initialize(&mut self, rt: &Rt, config: Capability, bdf: Option<u16>) -> Result<u16> {
+        let domain = self.prepare(rt, config, bdf)?;
+        self.activate(rt)?;
+        Ok(domain)
+    }
+    /// Phase 1 (7-G takeover): bind the BDF to this task's IOMMU domain, map
+    /// MMIO, write `device_status = 0` and observe the readback (0 = stop
+    /// confirmed). A successful bind after the old task died is the only
+    /// userspace-visible DMA-invalidation completion evidence: the kernel clears
+    /// the BDF binding only after both context and IOTLB flushes returned
+    /// completion; otherwise it returns `Error::Again` (AlreadyBound).
+    /// No feature negotiation, DMA page allocation, queue programming or device
+    /// request happens in this phase.
+    fn prepare(&mut self, rt: &Rt, config: Capability, bdf: Option<u16>) -> Result<u16> {
         let mut target = None;
         enumerate_bus(
             0,
@@ -101,6 +137,7 @@ impl Device {
         } else {
             0
         };
+        self.iommu_bound = bdf.is_some();
         let mut cfg = PortPciConfig::new(rt, config, address);
         let command = cfg.read_u32(4).ok_or(Error::InvalidResponse)?;
         cfg.write_u32(4, (command & 0xffff) | 6)
@@ -109,8 +146,18 @@ impl Device {
         self.window = Some(window);
         rt.dev_mmio_map(window, 0, MMIO, size, true)?;
         self.mapped = true;
-        crate::dma::stop(rt, MMIO + 0x14)?;
-        self.reset_confirmed = true;
+        let mut readback = 0xffu8;
+        let stopped = stop_confirm(rt, MMIO + 0x14, &mut readback);
+        self.stop_readback = readback;
+        self.reset_confirmed = stopped.is_ok() && readback == 0;
+        stopped?;
+        Ok(domain)
+    }
+    /// Phase 2 (7-G takeover): only after the supervisor issued `Bind` permission.
+    /// Negotiates features, allocates DMA pages, programs the queue and performs
+    /// the initial MBR read. The stop readback and `reset_confirmed` stay those
+    /// observed in phase 1.
+    pub fn activate(&mut self, rt: &Rt) -> Result<()> {
         rt.write_user_u8(MMIO + 0x14, 3)?;
         rt.write_user_u32(MMIO, 0)?;
         let low = rt.read_user_u32(MMIO + 4)?;
@@ -120,7 +167,7 @@ impl Device {
         }
         rt.write_user_u32(MMIO, 1)?;
         let high = rt.read_user_u32(MMIO + 4)?;
-        if high & 1 == 0 || (bdf.is_some() && high & 2 == 0) {
+        if high & 1 == 0 || (self.iommu_bound && high & 2 == 0) {
             return Err(Error::InvalidResponse);
         }
         // Accept VIRTIO_F_ACCESS_PLATFORM (word 1 bit 1) when offered behind an IOMMU.
@@ -183,7 +230,7 @@ impl Device {
             self.base_sector = base_sector;
             self.capacity = capacity;
         }
-        Ok(domain)
+        Ok(())
     }
     pub fn execute(
         &mut self,
@@ -288,6 +335,11 @@ impl Device {
     /// stop request failed to be acknowledged.
     pub fn reset_confirmed(&self) -> bool {
         self.reset_confirmed
+    }
+
+    /// 7-G：最后一次设备停止读回的真实状态字节（0 = 已确认；0xff = 未确认）。
+    pub fn stop_readback(&self) -> u8 {
+        self.stop_readback
     }
 
     /// 7-G：whether the last failed submit found the device queue full.
@@ -395,12 +447,29 @@ impl Device {
         Self::open_inner(rt, Some(bdf))
     }
 
+    /// 7-G 接管阶段 1（独立驱动任务）：只做 BDF 绑定与设备停止确认，不做任何
+    /// 新实例设备操作（不协商特性、不分配 DMA 页、不编程队列、不发请求）。
+    /// 旧任务死亡后 `dev_iommu_bind` 返回 `Error::Again` 表示旧上下文的
+    /// 上下文/IOTLB 失效尚未确认（内核保留绑定与域页表）；成功返回则证明两项
+    /// 失效均已分别回报完成且旧绑定已释放。`stop_readback()` 给出真实读回字节。
+    pub fn open_bound_quiesced(rt: &Rt, bdf: u16) -> Result<(Self, u16)> {
+        let mut device = Self::empty();
+        let config = rt.dev_ioport_create(0xcf8, 8)?;
+        let result = device.prepare(rt, config, Some(bdf));
+        let _ = rt.dev_destroy(config);
+        let _ = rt.cap_drop(config);
+        let domain = result?;
+        Ok((device, domain))
+    }
+
     /// Stop submissions permanently and wait for the device to acknowledge reset.
     pub fn stop(&mut self, rt: &Rt) -> Result<()> {
         self.failed = true;
         if self.mapped {
-            let result = crate::dma::stop(rt, MMIO + 0x14);
-            self.reset_confirmed = result.is_ok();
+            let mut readback = self.stop_readback;
+            let result = stop_confirm(rt, MMIO + 0x14, &mut readback);
+            self.stop_readback = readback;
+            self.reset_confirmed = result.is_ok() && readback == 0;
             return result;
         }
         Ok(())

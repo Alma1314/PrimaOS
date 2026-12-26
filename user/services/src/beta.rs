@@ -92,6 +92,12 @@ pub extern "C" fn _start(
     #[cfg(feature = "iommu-probe")]
     prima_user::iommu_probe::run(&runtime);
     // 7-G / 7-F：驱动任务在途 I/O 死亡探针（专用 test-driver-death 构建）。
+    // 管理器以不同 TaskSpec.name 创建独立接管任务时，本二进制进入 worker 路径
+    // （epoch 2 重绑/复位确认/读回）而不是再次执行自毁探针。
+    #[cfg(feature = "driver-death")]
+    if name_raw == prima_user::driver_recovery::TAKEOVER_WORKER_NAME {
+        prima_user::driver_recovery::worker(&runtime, self_cap_raw, send_cap_raw, peer_raw);
+    }
     #[cfg(feature = "driver-death")]
     prima_user::driver_recovery::run(&runtime, self_cap_raw, send_cap_raw, peer_raw);
     if let (Ok(self_cap), Ok(send_cap), Ok(id)) = (

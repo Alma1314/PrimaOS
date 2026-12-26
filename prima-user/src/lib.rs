@@ -661,6 +661,8 @@ pub mod supervision {
         delay_ms: u32,
         stop_confirmed: bool,
         dma_confirmed: bool,
+        /// 当前运行实例已被撤销：确认撤销后旧权限也不复活，直到死亡/重绑。
+        revoked_current: bool,
         revoke_pending: bool,
         revoke_epoch: u32,
         revoke_cookie: u64,
@@ -684,6 +686,7 @@ pub mod supervision {
                 delay_ms: 0,
                 stop_confirmed: false,
                 dma_confirmed: false,
+                revoked_current: false,
                 revoke_pending: false,
                 revoke_epoch: 0,
                 revoke_cookie: 0,
@@ -828,6 +831,7 @@ pub mod supervision {
                     && cookie != 0
                     && entry.epoch == epoch
                     && entry.cookie == cookie
+                    && !entry.revoked_current
                     && !(entry.revoke_pending && entry.revoke_epoch == epoch)
             })
         }
@@ -939,6 +943,7 @@ pub mod supervision {
             entry.phase = DriverPhase::Running;
             entry.stop_confirmed = false;
             entry.dma_confirmed = false;
+            entry.revoked_current = false;
             entry.revoke_pending = false;
             entry.isolated_reported = false;
             entry.stop_reason = None;
@@ -1194,7 +1199,15 @@ pub mod supervision {
                 return None;
             }
             let epoch = entry.epoch;
-            self.record(DriverAuditKind::IsolationTimeout, slot, epoch);
+            if !self.record(DriverAuditKind::IsolationTimeout, slot, epoch) {
+                let entry = self.slot_mut(slot)?;
+                entry.phase = DriverPhase::Stopped;
+                entry.stop_reason = Some(DriverStopReason::AuditFull);
+                return Some(DriverEvent::Stopped {
+                    slot: slot as u8,
+                    reason: DriverStopReason::AuditFull,
+                });
+            }
             let entry = self.slot_mut(slot)?;
             entry.phase = DriverPhase::Isolated;
             entry.isolated_reported = true;
@@ -1223,6 +1236,10 @@ pub mod supervision {
                 return false;
             }
             if !self.record(DriverAuditKind::Ready, slot, epoch) {
+                if let Some(entry) = self.slot_mut(slot) {
+                    entry.phase = DriverPhase::Stopped;
+                    entry.stop_reason = Some(DriverStopReason::AuditFull);
+                }
                 return false;
             }
             let entry = self.slot_mut(slot).expect("slot checked above");
@@ -1268,7 +1285,9 @@ pub mod supervision {
                             DriverRefusal::StaleCookie,
                         ));
                     }
-                    if entry.revoke_pending && entry.revoke_epoch == epoch {
+                    if entry.revoked_current
+                        || (entry.revoke_pending && entry.revoke_epoch == epoch)
+                    {
                         return Err(self.refuse(
                             slot,
                             epoch,
@@ -1332,6 +1351,7 @@ pub mod supervision {
                 && cookie != 0
                 && epoch == entry.epoch
                 && cookie == entry.cookie
+                && !entry.revoked_current
             {
                 let entry = self.slot_mut(slot).expect("slot checked above");
                 entry.progress = entry.progress.saturating_add(1);
@@ -1339,7 +1359,11 @@ pub mod supervision {
             }
             let refusal = match entry.phase {
                 DriverPhase::Running => {
-                    if epoch != entry.epoch {
+                    if entry.revoked_current
+                        || (entry.revoke_pending && entry.revoke_epoch == epoch)
+                    {
+                        DriverRefusal::RevocationPending
+                    } else if epoch != entry.epoch {
                         DriverRefusal::StaleEpoch
                     } else {
                         DriverRefusal::StaleCookie
@@ -1380,7 +1404,15 @@ pub mod supervision {
                 ));
             }
             if entry.revoke_pending {
-                return Ok(());
+                if entry.revoke_epoch == epoch && entry.revoke_cookie == cookie {
+                    return Ok(());
+                }
+                return Err(self.refuse(
+                    slot,
+                    epoch,
+                    DriverAuditKind::RequestRefused,
+                    DriverRefusal::RevocationPending,
+                ));
             }
             if !self.record(DriverAuditKind::RevocationStarted, slot, epoch) {
                 return Err(DriverRefusal::AuditFull);
@@ -1389,6 +1421,10 @@ pub mod supervision {
             entry.revoke_pending = true;
             entry.revoke_epoch = epoch;
             entry.revoke_cookie = cookie;
+            if targets_current && entry.phase == DriverPhase::Running {
+                // 撤销运行中的当前实例：确认撤销后旧权限也不得复活，直到死亡/重绑。
+                entry.revoked_current = true;
+            }
             Ok(())
         }
 
@@ -2407,6 +2443,501 @@ pub mod supervision {
             );
             assert!(supervisor.model().accepts_driver_operation(2, 0, 2, second));
             assert!(!supervisor.model().accepts_driver_operation(2, 0, 2, first));
+        }
+
+        #[test]
+        fn takeover_requires_real_evidence_and_supervisor_permission_before_new_instance() {
+            use crate::driver_recovery::{
+                DmaInvalidationEvidence, GateError, ReuseGate, SubmitVerdict, TakeoverRefusal,
+                begin_takeover, confirm_takeover,
+            };
+            let mut drivers = DriverSupervisor::new();
+            let old = cookie(8, 1);
+            assert!(drivers.bind_instance(0, 1, old, 0).is_ok());
+            assert!(drivers.on_instance_ready(0, 1, old, 0));
+            // 未收到死亡前不得进入接管决策（不产生 Quiesce/许可）。
+            assert_eq!(
+                begin_takeover(&mut drivers, 0, 1, cookie(8, 99), 1),
+                Err(TakeoverRefusal::DeathNotSignalled)
+            );
+            assert_eq!(
+                begin_takeover(&mut drivers, 0, 1, old, 2),
+                Ok(DriverEvent::Quiesce { slot: 0, epoch: 1 })
+            );
+            // 旧实例在任何重绑/新实例操作前已被监督者阻止。
+            assert!(!drivers.accepts_submission(0, 1, old));
+            assert!(!drivers.accepts_request(0, 1, old));
+            assert_eq!(drivers.route_request(0, 1, old), Err(DriverRefusal::Dead));
+            let pending_only = DmaInvalidationEvidence {
+                old_instance_dead: true,
+                binding_released: false,
+                pending_observed: true,
+            };
+            let released = DmaInvalidationEvidence {
+                old_instance_dead: true,
+                binding_released: true,
+                pending_observed: true,
+            };
+            // 仅有真实 DMA 失效证据、停止读回非 0（0xff）：不产生 Bind 许可、资源不可复用。
+            assert_eq!(
+                confirm_takeover(&mut drivers, 0, 1, 0xff, released),
+                Err(TakeoverRefusal::StopUnconfirmed)
+            );
+            assert_eq!(drivers.phase(0), Some(DriverPhase::Quiescing));
+            assert!(!drivers.resources_reusable(0));
+            // 停止读回 0 但 DMA 失效未确认（另一监督者实例）：同样不许可。
+            let mut stop_only = DriverSupervisor::new();
+            assert!(stop_only.bind_instance(0, 1, old, 0).is_ok());
+            assert!(matches!(
+                begin_takeover(&mut stop_only, 0, 1, old, 0),
+                Ok(DriverEvent::Quiesce { .. })
+            ));
+            assert_eq!(
+                confirm_takeover(&mut stop_only, 0, 1, 0, pending_only),
+                Err(TakeoverRefusal::DmaUnconfirmed)
+            );
+            assert_eq!(stop_only.phase(0), Some(DriverPhase::Quiescing));
+            assert!(!stop_only.resources_reusable(0));
+            assert_eq!(
+                stop_only.bind_instance(0, 2, cookie(8, 2), 3),
+                Err(DriverRefusal::BindNotReady),
+                "no new instance before both confirmations"
+            );
+            // 停止证据到达（DMA 之前已确认）后才得到 Bind { epoch: 2 } 许可。
+            assert_eq!(confirm_takeover(&mut drivers, 0, 1, 0, released), Ok(2));
+            assert_eq!(drivers.phase(0), Some(DriverPhase::AwaitingBind));
+            // ReuseGate 同样受真实证据门控，绑定前拒绝新实例提交。
+            let mut gate = ReuseGate::new(1, old);
+            assert_eq!(
+                gate.confirm_from_evidence(0, pending_only),
+                Err(GateError::StopUnconfirmed)
+            );
+            assert!(!gate.proof().reusable());
+            assert_eq!(
+                gate.bind_new(2, cookie(8, 2)),
+                Err(GateError::StopUnconfirmed)
+            );
+            assert_eq!(
+                gate.accepts_submission(2, cookie(8, 2)),
+                SubmitVerdict::RejectUnconfirmedStop
+            );
+            assert!(gate.confirm_from_evidence(0, released).is_ok());
+            // 拒绝/超时路径进入隔离：保留待结算且不产生新实例提交。
+            let mut isolated = DriverSupervisor::new();
+            assert!(isolated.bind_instance(0, 1, old, 0).is_ok());
+            assert!(matches!(
+                begin_takeover(&mut isolated, 0, 1, old, 0),
+                Ok(DriverEvent::Quiesce { .. })
+            ));
+            assert!(matches!(
+                isolated.poll(0, DEFAULT_SETTLE_TIMEOUT_MS),
+                Some(DriverEvent::Isolated { slot: 0, epoch: 1 })
+            ));
+            assert_eq!(isolated.pending_settlement(0), Some(1));
+            assert_eq!(
+                confirm_takeover(&mut isolated, 0, 1, 0xff, pending_only),
+                Err(TakeoverRefusal::DmaUnconfirmed)
+            );
+            assert!(!isolated.resources_reusable(0));
+            assert_eq!(
+                isolated.bind_instance(0, 2, cookie(8, 2), DEFAULT_SETTLE_TIMEOUT_MS + 1),
+                Err(DriverRefusal::BindNotReady)
+            );
+            assert!(!isolated.accepts_submission(0, 2, cookie(8, 2)));
+        }
+
+        #[test]
+        fn independent_worker_instance_is_reauthorized_and_old_resources_miss_it() {
+            use crate::driver_recovery::{
+                CompletionGate, CompletionVerdict, DmaInvalidationEvidence, DriverInstance,
+                GateError, RequestIdentity, ReuseGate, SubmitVerdict, TaskIdentity,
+                bind_authorized_instance, classify_late_completion, late_completion_rejected,
+                new_instance_identity,
+            };
+            let old = cookie(8, 1);
+            let manager = cookie(4, 1);
+            let worker = cookie(8, 2); // 同数值 task id、新 generation：完整 cookie 不同
+            assert_eq!(
+                new_instance_identity(2, old, old, manager, 1, 0),
+                Err(GateError::DuplicateInstance)
+            );
+            assert_eq!(
+                new_instance_identity(2, manager, old, manager, 1, 0),
+                Err(GateError::DuplicateInstance)
+            );
+            assert_eq!(
+                new_instance_identity(2, worker, old, 0, 1, 0),
+                Err(GateError::InvalidCookie)
+            );
+            assert_eq!(
+                new_instance_identity(1, worker, old, manager, 1, 0),
+                Err(GateError::StaleEpoch)
+            );
+            let identity = new_instance_identity(2, worker, old, manager, 3, 9).unwrap();
+            assert_eq!(identity.instance_epoch, 2);
+            assert_eq!(identity.task, TaskIdentity::from_cookie(worker));
+            assert_eq!(identity.domain_id, 3);
+            assert_eq!(identity.audit_seq, 9);
+            let released = DmaInvalidationEvidence {
+                old_instance_dead: true,
+                binding_released: true,
+                pending_observed: true,
+            };
+            let mut gate = ReuseGate::new(1, old);
+            assert!(gate.confirm_from_evidence(0, released).is_ok());
+            assert_eq!(
+                bind_authorized_instance(&mut gate, 2, manager, old, manager),
+                Err(GateError::DuplicateInstance),
+                "管理器自身身份不得绑定 epoch 2"
+            );
+            assert_eq!(
+                bind_authorized_instance(&mut gate, 2, old, old, manager),
+                Err(GateError::DuplicateInstance)
+            );
+            assert!(bind_authorized_instance(&mut gate, 2, worker, old, manager).is_ok());
+            assert_eq!(gate.accepts_submission(2, worker), SubmitVerdict::Accept);
+            assert_eq!(
+                gate.accepts_submission(1, old),
+                SubmitVerdict::RejectOldInstance
+            );
+            let mut drivers = DriverSupervisor::new();
+            assert!(drivers.bind_instance(0, 1, old, 0).is_ok());
+            assert!(matches!(
+                drivers.on_instance_death(0, 1, old, 1),
+                Some(DriverEvent::Quiesce { .. })
+            ));
+            assert_eq!(
+                confirm_both(&mut drivers, 0, 1),
+                Some(DriverEvent::Bind {
+                    slot: 0,
+                    epoch: 2,
+                    delay_ms: 10
+                })
+            );
+            assert_eq!(
+                drivers.bind_instance(0, 2, old, 2),
+                Err(DriverRefusal::DuplicateInstance)
+            );
+            assert!(drivers.bind_instance(0, 2, worker, 2).is_ok());
+            assert!(drivers.on_instance_ready(0, 2, worker, 2));
+            assert_eq!(drivers.route_request(0, 2, worker), Ok(()));
+            assert_eq!(
+                drivers.route_request(0, 2, old),
+                Err(DriverRefusal::StaleCookie)
+            );
+            assert_eq!(
+                drivers.route_request(0, 2, manager),
+                Err(DriverRefusal::StaleCookie)
+            );
+            assert_eq!(
+                drivers.route_request(0, 1, old),
+                Err(DriverRefusal::StaleEpoch)
+            );
+            assert_eq!(
+                drivers.complete_request(0, 2, old),
+                Err(DriverRefusal::StaleCookie)
+            );
+            assert!(drivers.accepts_resource(0, 2, worker, 2));
+            assert!(!drivers.accepts_resource(0, 2, worker, 1));
+            assert!(!drivers.accepts_resource(0, 2, manager, 2));
+            assert_eq!(drivers.retired(0), Some((1, old)));
+            let new_identity = DriverInstance {
+                instance_epoch: 2,
+                task: TaskIdentity::from_cookie(worker),
+                bdf: 0x20,
+                domain_id: 3,
+                quota_domain: worker,
+                audit_seq: 9,
+            };
+            let mut completion = CompletionGate::new(new_identity, 2);
+            let verdict = classify_late_completion(&mut completion, old, 1, 5);
+            assert_eq!(verdict, CompletionVerdict::RejectStaleGeneration);
+            assert!(late_completion_rejected(verdict));
+            assert_eq!(
+                completion.observe(RequestIdentity {
+                    instance_cookie: worker,
+                    queue_generation: 2,
+                    head: 5
+                }),
+                CompletionVerdict::RejectUnknownHead,
+                "old completion did not arm/consume a new request"
+            );
+        }
+
+        #[test]
+        fn revocation_in_flight_blocks_bind_and_old_permission_never_revives() {
+            let mut drivers = DriverSupervisor::new();
+            let live = cookie(8, 1);
+            assert!(drivers.bind_instance(0, 1, live, 0).is_ok());
+            assert!(drivers.on_instance_ready(0, 1, live, 0));
+            assert_eq!(drivers.route_request(0, 1, live), Ok(()));
+            assert_eq!(drivers.begin_revocation(0, 1, live), Ok(()));
+            assert!(drivers.revocation_pending(0));
+            assert!(!drivers.accepts_request(0, 1, live));
+            assert_eq!(
+                drivers.route_request(0, 1, live),
+                Err(DriverRefusal::RevocationPending)
+            );
+            assert_eq!(
+                drivers.complete_request(0, 1, live),
+                Err(DriverRefusal::RevocationPending)
+            );
+            assert_eq!(
+                DriverRefusal::RevocationPending.outcome(),
+                DriverOutcome::Failed
+            );
+            let audit_before = drivers.audit_len();
+            assert_eq!(drivers.begin_revocation(0, 1, live), Ok(()));
+            assert_eq!(
+                drivers.audit_len(),
+                audit_before,
+                "same target is idempotent"
+            );
+            assert_eq!(
+                drivers.begin_revocation(0, 2, cookie(8, 2)),
+                Err(DriverRefusal::StaleEpoch),
+                "a non-current, non-retired target is rejected"
+            );
+            // 撤销确认后旧权限不得复活；运行中的被撤销实例不能被直接替换。
+            assert_eq!(drivers.confirm_revocation(0, 1, live), Ok(()));
+            assert!(!drivers.revocation_pending(0));
+            assert!(!drivers.accepts_request(0, 1, live));
+            assert_eq!(
+                drivers.route_request(0, 1, live),
+                Err(DriverRefusal::RevocationPending)
+            );
+            assert_eq!(
+                drivers.bind_instance(0, 2, cookie(8, 2), 1),
+                Err(DriverRefusal::DuplicateInstance)
+            );
+            assert!(matches!(
+                drivers.on_instance_death(0, 1, live, 2),
+                Some(DriverEvent::Quiesce { .. })
+            ));
+            assert_eq!(
+                drivers.bind_instance(0, 2, cookie(8, 2), 3),
+                Err(DriverRefusal::BindNotReady)
+            );
+            assert_eq!(
+                confirm_both(&mut drivers, 0, 1),
+                Some(DriverEvent::Bind {
+                    slot: 0,
+                    epoch: 2,
+                    delay_ms: 10
+                })
+            );
+            assert!(drivers.bind_instance(0, 2, cookie(8, 2), 4).is_ok());
+            assert_eq!(drivers.route_request(0, 2, cookie(8, 2)), Ok(()));
+            // 旧代次迟到撤销只作用于旧代次，不触碰新实例；在飞时第二目标显式失败。
+            assert_eq!(drivers.begin_revocation(0, 1, live), Ok(()));
+            assert_eq!(
+                drivers.begin_revocation(0, 2, cookie(8, 2)),
+                Err(DriverRefusal::RevocationPending),
+                "a second in-flight revocation target is refused, not silently accepted"
+            );
+            assert_eq!(drivers.route_request(0, 2, cookie(8, 2)), Ok(()));
+            assert_eq!(drivers.complete_request(0, 2, cookie(8, 2)), Ok(()));
+            assert_eq!(drivers.confirm_revocation(0, 1, live), Ok(()));
+            assert_eq!(drivers.route_request(0, 2, cookie(8, 2)), Ok(()));
+        }
+
+        #[test]
+        fn repeated_faults_with_revocation_keep_other_domain_progress_and_stop_boundedly() {
+            let mut drivers = DriverSupervisor::new();
+            let other = cookie(11, 1);
+            assert!(drivers.bind_instance(1, 1, other, 0).is_ok());
+            assert!(drivers.on_instance_ready(1, 1, other, 0));
+            let mut progress = 0u64;
+            let mut now = 0u64;
+            let mut epoch = 1u32;
+            let mut current = cookie(8, 1);
+            for expected in 2..=6u32 {
+                assert!(drivers.bind_instance(0, epoch, current, now).is_ok());
+                assert_eq!(
+                    drivers.on_instance_death(0, epoch, current, now),
+                    Some(DriverEvent::Quiesce { slot: 0, epoch })
+                );
+                // 另一域在故障窗口内持续完成独立请求。
+                assert_eq!(drivers.route_request(1, 1, other), Ok(()));
+                assert_eq!(drivers.complete_request(1, 1, other), Ok(()));
+                progress += 1;
+                assert_eq!(drivers.progress(1), progress);
+                assert_eq!(drivers.progress(0), 0);
+                assert_eq!(
+                    confirm_both(&mut drivers, 0, epoch),
+                    Some(DriverEvent::Bind {
+                        slot: 0,
+                        epoch: expected,
+                        delay_ms: 10u32 << (expected - 2)
+                    })
+                );
+                assert_eq!(drivers.route_request(1, 1, other), Ok(()));
+                assert_eq!(drivers.complete_request(1, 1, other), Ok(()));
+                progress += 1;
+                assert_eq!(drivers.progress(1), progress);
+                epoch = expected;
+                current = cookie(8, expected);
+                now += 1;
+            }
+            assert!(drivers.bind_instance(0, epoch, current, now).is_ok());
+            assert_eq!(drivers.begin_revocation(0, epoch, current), Ok(()));
+            assert_eq!(
+                drivers.on_instance_death(0, epoch, current, now),
+                Some(DriverEvent::Quiesce { slot: 0, epoch })
+            );
+            assert_eq!(
+                confirm_both(&mut drivers, 0, epoch),
+                Some(DriverEvent::Stopped {
+                    slot: 0,
+                    reason: DriverStopReason::RestartsExhausted
+                })
+            );
+            assert_eq!(drivers.phase(0), Some(DriverPhase::Stopped));
+            assert_eq!(drivers.restarts(0), 5, "budget is never expanded");
+            assert_eq!(drivers.pending_settlement(0), None);
+            let audit_at_stop = drivers.audit_len();
+            assert_eq!(drivers.confirm_device_stopped(0, epoch), None);
+            assert_eq!(drivers.confirm_dma_invalidated(0, epoch), None);
+            assert_eq!(drivers.on_instance_death(0, epoch, current, now + 10), None);
+            assert_eq!(
+                drivers.audit_len(),
+                audit_at_stop,
+                "no duplicate settlement audit after stop"
+            );
+            let mut scheduled = 0;
+            let mut stopped = 0;
+            for index in 0..drivers.audit_len() {
+                match drivers.audit(index).expect("in range").kind {
+                    DriverAuditKind::RestartScheduled => scheduled += 1,
+                    DriverAuditKind::Stopped => stopped += 1,
+                    _ => {}
+                }
+            }
+            assert_eq!(scheduled, 5);
+            assert_eq!(stopped, 1);
+            assert_eq!(drivers.retired(0), Some((5, cookie(8, 5))));
+            assert_eq!(
+                drivers.bind_instance(0, 7, cookie(8, 7), now + 11),
+                Err(DriverRefusal::Stopped)
+            );
+            assert_eq!(drivers.route_request(1, 1, other), Ok(()));
+            assert_eq!(drivers.complete_request(1, 1, other), Ok(()));
+            assert_eq!(drivers.progress(1), progress + 1);
+        }
+
+        #[test]
+        fn audit_full_fails_closed_on_ready_and_isolation_transitions() {
+            let mut drivers = DriverSupervisor::new();
+            let live = cookie(8, 1);
+            assert!(drivers.bind_instance(0, 1, live, 0).is_ok());
+            let mut refusals = 0;
+            while drivers.audit_len() < MAX_DRIVER_AUDIT {
+                match drivers.route_request(0, 1, cookie(8, 77)) {
+                    Err(DriverRefusal::StaleCookie) => refusals += 1,
+                    Err(DriverRefusal::AuditFull) => break,
+                    other => panic!("unexpected {other:?}"),
+                }
+            }
+            assert_eq!(refusals, MAX_DRIVER_AUDIT - 1);
+            assert_eq!(drivers.audit_len(), MAX_DRIVER_AUDIT);
+            assert!(!drivers.on_instance_ready(0, 1, live, 1));
+            assert_eq!(drivers.phase(0), Some(DriverPhase::Stopped));
+            assert_eq!(drivers.stop_reason(0), Some(DriverStopReason::AuditFull));
+            // 审计仅剩 2 条时允许死亡审计，但隔离超时审计满必须 fail-closed。
+            let mut narrow = DriverSupervisor::with_policy(
+                RestartPolicy::defaults(),
+                1,
+                DEFAULT_SETTLE_TIMEOUT_MS,
+            );
+            assert!(narrow.bind_instance(0, 1, live, 0).is_ok());
+            while narrow.audit_len() < MAX_DRIVER_AUDIT - 2 {
+                let _ = narrow.route_request(0, 1, cookie(8, 77));
+            }
+            assert_eq!(narrow.audit_len(), MAX_DRIVER_AUDIT - 2);
+            assert!(matches!(
+                narrow.on_instance_death(0, 1, live, 0),
+                Some(DriverEvent::Quiesce { .. })
+            ));
+            assert_eq!(narrow.audit_len(), MAX_DRIVER_AUDIT);
+            assert_eq!(
+                narrow.poll(0, DEFAULT_SETTLE_TIMEOUT_MS),
+                Some(DriverEvent::Stopped {
+                    slot: 0,
+                    reason: DriverStopReason::AuditFull
+                })
+            );
+            assert_eq!(narrow.phase(0), Some(DriverPhase::Stopped));
+        }
+
+        #[test]
+        fn takeover_audit_attribution_and_old_request_effect_isolation() {
+            use crate::driver_recovery::{
+                DmaInvalidationEvidence, begin_takeover, confirm_takeover,
+            };
+            let mut drivers = DriverSupervisor::new();
+            let old = cookie(8, 1);
+            let worker = cookie(8, 2);
+            assert!(drivers.bind_instance(0, 1, old, 0).is_ok());
+            assert!(drivers.on_instance_ready(0, 1, old, 0));
+            assert_eq!(drivers.route_request(0, 1, old), Ok(()));
+            assert_eq!(drivers.complete_request(0, 1, old), Ok(()));
+            assert_eq!(drivers.progress(0), 1);
+            assert!(matches!(
+                begin_takeover(&mut drivers, 0, 1, old, 1),
+                Ok(DriverEvent::Quiesce { .. })
+            ));
+            let released = DmaInvalidationEvidence {
+                old_instance_dead: true,
+                binding_released: true,
+                pending_observed: true,
+            };
+            assert_eq!(confirm_takeover(&mut drivers, 0, 1, 0, released), Ok(2));
+            let audit_before_bind = drivers.audit_len();
+            assert!(drivers.bind_instance(0, 2, worker, 2).is_ok());
+            assert!(drivers.on_instance_ready(0, 2, worker, 2));
+            assert_eq!(
+                drivers.audit(audit_before_bind).expect("in range").kind,
+                DriverAuditKind::Bound
+            );
+            assert_eq!(
+                drivers.audit(audit_before_bind + 1).expect("in range").kind,
+                DriverAuditKind::Ready
+            );
+            let mut all = [DriverAuditKind::Bound; MAX_DRIVER_AUDIT];
+            for (index, slot) in all.iter_mut().enumerate().take(drivers.audit_len()) {
+                *slot = drivers.audit(index).expect("in range").kind;
+            }
+            let seen = &all[..drivers.audit_len()];
+            let death = seen
+                .iter()
+                .position(|kind| *kind == DriverAuditKind::DeathDetected)
+                .expect("death audited");
+            let stopped = seen
+                .iter()
+                .position(|kind| *kind == DriverAuditKind::DeviceStopped)
+                .expect("stop audited");
+            let dma = seen
+                .iter()
+                .position(|kind| *kind == DriverAuditKind::DmaInvalidated)
+                .expect("dma audited");
+            let reusable = seen
+                .iter()
+                .position(|kind| *kind == DriverAuditKind::ResourcesReusable)
+                .expect("reusable audited");
+            assert!(death < stopped && stopped < dma && dma < reusable);
+            // Old identity requests/completions do not count as effects on the new instance.
+            assert_eq!(
+                drivers.route_request(0, 2, old),
+                Err(DriverRefusal::StaleCookie)
+            );
+            assert_eq!(
+                drivers.complete_request(0, 2, old),
+                Err(DriverRefusal::StaleCookie)
+            );
+            assert_eq!(drivers.progress(0), 1, "old completion is not a new effect");
+            assert_eq!(drivers.route_request(0, 2, worker), Ok(()));
+            assert_eq!(drivers.complete_request(0, 2, worker), Ok(()));
+            assert_eq!(drivers.progress(0), 2);
         }
     }
 }
