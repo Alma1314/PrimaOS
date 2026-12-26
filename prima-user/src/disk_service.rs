@@ -191,9 +191,9 @@ impl Server {
             } else {
                 device.execute(rt, op, block, &mut bytes)
             };
-            // Single authenticated client, fixed PCI slot, no hotplug. Keep the
-            // original lease and sequence until one terminal reply. Never replay
-            // writes or flushes, even if their completion was lost.
+            // 既有恢复路径：在原任务内关闭并重开设备，且只对超时 READ 重发一次
+            // （单次分支、无重试循环；重发失败直接终结）。WRITE/FLUSH/SIZE 永不
+            // 重放；设备与租约保持单一，直到唯一终态回复。
             if retry_read(op, first) {
                 let geometry = (device.capacity, device.partition_start(), device.read_only);
                 self.device
@@ -376,8 +376,110 @@ mod tests {
         assert!(server.handle(&runtime, TaskId::from_raw(7), replay));
         assert_eq!(server.sequence, 4);
     }
+
+    #[test]
+    fn capacity_classes_distinguish_domain_lease_global_queue_and_timeout() {
+        use crate::driver_recovery::{CapacityClass, classify_admission, classify_submit_error};
+        use prima_runtime::device::{IoDimension, IoQuotaError};
+        let domain = classify_admission(IoQuotaError::DomainExhausted {
+            domain: 7,
+            dimension: IoDimension::DiskRequests,
+        });
+        let global = classify_admission(IoQuotaError::GlobalExhausted {
+            dimension: IoDimension::DiskRequests,
+        });
+        let stopped = classify_admission(IoQuotaError::FailStopped);
+        let lease = classify_admission(IoQuotaError::LeaseTableFull);
+        let queue = classify_submit_error(prima_runtime::Error::Again, true);
+        let timeout = classify_submit_error(prima_runtime::Error::Again, false);
+        assert_eq!(
+            domain,
+            CapacityClass::DomainQuota {
+                dimension: IoDimension::DiskRequests
+            }
+        );
+        assert_eq!(
+            global,
+            CapacityClass::GlobalQuota {
+                dimension: IoDimension::DiskRequests
+            }
+        );
+        assert_eq!(stopped, CapacityClass::FailStopped);
+        assert_eq!(lease, CapacityClass::LeaseTableFull);
+        assert_eq!(queue, CapacityClass::DeviceQueueFull);
+        assert_eq!(timeout, CapacityClass::DeviceTimeout);
+        let codes = [
+            domain.code(),
+            global.code(),
+            stopped.code(),
+            lease.code(),
+            queue.code(),
+            timeout.code(),
+        ];
+        assert_eq!(codes, [1, 2, 3, 4, 6, 7]);
+        for (i, left) in codes.iter().enumerate() {
+            for right in &codes[i + 1..] {
+                assert_ne!(left, right, "capacity classes must not be conflated");
+            }
+        }
+    }
+
+    #[cfg(feature = "disk-test")]
+    #[test]
+    fn disk_test_fixture_lowers_domain_request_limit_independent_of_lease_slots() {
+        use prima_runtime::device::IoDimension;
+        use prima_runtime::protocol::{
+            SERVICE_BLOCK_QUOTA_GLOBAL_BYTES, SERVICE_BLOCK_QUOTA_GLOBAL_REQUESTS,
+            SERVICE_BLOCK_QUOTA_PER_DOMAIN_BYTES, SERVICE_BLOCK_QUOTA_PER_DOMAIN_REQUESTS,
+        };
+        let production = IoQuotaLimits::new(
+            [
+                SERVICE_BLOCK_QUOTA_PER_DOMAIN_BYTES,
+                SERVICE_BLOCK_QUOTA_PER_DOMAIN_REQUESTS,
+                0,
+                0,
+            ],
+            [
+                SERVICE_BLOCK_QUOTA_GLOBAL_BYTES,
+                SERVICE_BLOCK_QUOTA_GLOBAL_REQUESTS,
+                0,
+                0,
+            ],
+        );
+        let server = Server::new((2 << 32) | 7).with_io_quota(production);
+        assert!(server.quota_enabled());
+        {
+            let mut guard = BLOCK_QUOTA.lock();
+            let ledger = guard.as_mut().expect("fixture ledger");
+            let limits = ledger.limits();
+            // 仅每域请求额度被夹具调为 1；字节与全局额度保持生产值。
+            assert_eq!(limits.per_domain[IoDimension::DiskRequests.index()], 1);
+            assert_eq!(
+                limits.per_domain[IoDimension::DiskBytes.index()],
+                SERVICE_BLOCK_QUOTA_PER_DOMAIN_BYTES
+            );
+            assert_eq!(limits.global, production.global);
+            assert_ne!(limits, production);
+        }
+        let client = (2u64 << 32) | 9;
+        let other = (2u64 << 32) | 10;
+        // 域额度路径独立于 64 租约槽与另一域：拒绝仅限该域，另一域可预留并完成。
+        assert!(check_block(client, other));
+        {
+            let mut guard = BLOCK_QUOTA.lock();
+            let ledger = guard.as_mut().expect("fixture ledger");
+            assert_eq!(ledger.active_leases(), 0);
+            assert_eq!(ledger.global_in_flight(IoDimension::DiskBytes), 0);
+            assert_eq!(ledger.global_in_flight(IoDimension::DiskRequests), 0);
+            assert!(!ledger.is_failed_stop());
+            assert!(ledger.is_consistent());
+        }
+        *BLOCK_QUOTA.lock() = None;
+    }
 }
 
+/// 单次超时读重发判定：仅 READ 且首次返回 `Again`（有界轮询预算耗尽）时为真；
+/// 修复路径无重试循环，写入/刷盘/容量查询永不重放。
 fn retry_read(op: u32, result: prima_runtime::Result<()>) -> bool {
     op == READ && result == Err(prima_runtime::Error::Again)
 }
@@ -392,4 +494,6 @@ fn only_timed_out_reads_can_be_reissued() {
     }
     assert!(!retry_read(READ, Ok(())));
     assert!(!retry_read(READ, Err(Error::InvalidResponse)));
+    assert!(!retry_read(READ, Err(Error::ResourceExhausted)));
+    assert!(!retry_read(READ, Err(Error::InvalidInput)));
 }

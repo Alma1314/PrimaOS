@@ -8,7 +8,7 @@ use prima_runtime::{
     Capability, Runtime, SyscallTransport, X86_64Transport,
     device::{
         IoQuotaLimits,
-        net::{MAX_FRAME, NET_HEADER_LEN, valid_frame_len},
+        net::{MAX_FRAME, MAX_TX_BUFFERS, NET_HEADER_LEN, valid_frame_len},
     },
 };
 
@@ -19,6 +19,17 @@ const NET_DMA_VA: u64 = 0x0000_0e80_0010_0000;
 const FRAME_LEN: usize = 64;
 /// 线字节 = 12 字节 virtio-net 头 + 64 字节以太网帧；应用字节记为帧长。
 const FRAME_WIRE: u64 = (NET_HEADER_LEN + FRAME_LEN) as u64;
+/// 发送端设备窗口上限：4 个 TX 槽 x 最大帧线字节 = 6104，先于生产网络额度
+/// （每域 4096 报文/1 MiB、全局 16384 报文/4 MiB）触顶。下方降额配置只证明
+/// 探针测试配置的拒绝/释放路径，不是生产容量证据。
+const TX_WINDOW_FRAMES: u64 = MAX_TX_BUFFERS as u64;
+const TX_WINDOW_WIRE_BYTES: u64 = TX_WINDOW_FRAMES * (NET_HEADER_LEN + MAX_FRAME) as u64;
+const _: () = assert!(TX_WINDOW_FRAMES == 4);
+const _: () = assert!(TX_WINDOW_WIRE_BYTES == 6104);
+/// 降额探针配置（严格小于生产限额）：先证明配额拒绝零扣费，再恢复正常探针额度。
+const PROBE_REJECT_LIMITS: IoQuotaLimits =
+    IoQuotaLimits::new([0, 0, FRAME_WIRE - 1, 8], [0, 0, 1024, 16]);
+const PROBE_ACTIVE_LIMITS: IoQuotaLimits = IoQuotaLimits::new([0, 0, 512, 8], [0, 0, 1024, 16]);
 const TX_POLL_BUDGET: u32 = 4_000_000;
 const RX_POLL_BUDGET: u32 = 4_000_000;
 
@@ -142,16 +153,13 @@ pub fn run(runtime: &Runtime<X86_64Transport>) {
         .unwrap_or(0);
     let mut quota_reject_ok = false;
     if domain != 0 {
-        device.enable_network_quota(
-            IoQuotaLimits::new([0, 0, FRAME_WIRE - 1, 8], [0, 0, 1024, 16]),
-            domain,
-        );
+        device.enable_network_quota(PROBE_REJECT_LIMITS, domain);
         let probe_frame = guest_frame(mac, 0);
         quota_reject_ok = device.send_frame(runtime, &probe_frame)
             == Err(prima_runtime::Error::ResourceExhausted)
             && device.network_quota_global_in_flight() == (0, 0)
             && device.network_quota_usage().is_none();
-        device.enable_network_quota(IoQuotaLimits::new([0, 0, 512, 8], [0, 0, 1024, 16]), domain);
+        device.enable_network_quota(PROBE_ACTIVE_LIMITS, domain);
     }
 
     // 有界背压：不通知设备连续提交 2 描述符链直至队列满；随后复位清空在途。
@@ -240,6 +248,8 @@ pub fn run(runtime: &Runtime<X86_64Transport>) {
                 {
                     break;
                 }
+                // 既有恢复路径：仅由幸存调用方（本探针任务）在超时后主动触发原位重建；
+                // 驱动/设备不自动恢复，也不扩张为跨任务死亡的透明恢复。
                 if device.recover(runtime).is_err() {
                     return;
                 }
@@ -369,4 +379,72 @@ pub fn run(runtime: &Runtime<X86_64Transport>) {
     line.send(runtime, serial);
 
     let _ = runtime.dev_destroy(serial);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use prima_runtime::device::IoDimension;
+    use prima_runtime::protocol::{
+        SERVICE_NET_QUOTA_GLOBAL_PACKETS, SERVICE_NET_QUOTA_GLOBAL_WIRE,
+        SERVICE_NET_QUOTA_PER_DOMAIN_PACKETS, SERVICE_NET_QUOTA_PER_DOMAIN_WIRE,
+    };
+
+    #[test]
+    fn probe_send_window_and_lowered_limits_are_not_production_capacity() {
+        assert_eq!(MAX_TX_BUFFERS, 4);
+        assert_eq!(TX_WINDOW_FRAMES, 4);
+        assert_eq!(TX_WINDOW_WIRE_BYTES, 4 * 1526);
+        assert_eq!(TX_WINDOW_WIRE_BYTES, 6104);
+        // 设备 4 帧/6104 字节发送窗口严格小于生产额度，生产额度在此路径不可达。
+        assert!(TX_WINDOW_WIRE_BYTES < SERVICE_NET_QUOTA_PER_DOMAIN_WIRE);
+        assert!(TX_WINDOW_FRAMES < SERVICE_NET_QUOTA_PER_DOMAIN_PACKETS);
+        assert!(TX_WINDOW_WIRE_BYTES < SERVICE_NET_QUOTA_GLOBAL_WIRE);
+        assert!(TX_WINDOW_FRAMES < SERVICE_NET_QUOTA_GLOBAL_PACKETS);
+        // 降额探针配置只触发拒绝路径：与生产配置分列，不能当作生产容量证据。
+        let production = IoQuotaLimits::new(
+            [
+                0,
+                0,
+                SERVICE_NET_QUOTA_PER_DOMAIN_WIRE,
+                SERVICE_NET_QUOTA_PER_DOMAIN_PACKETS,
+            ],
+            [
+                0,
+                0,
+                SERVICE_NET_QUOTA_GLOBAL_WIRE,
+                SERVICE_NET_QUOTA_GLOBAL_PACKETS,
+            ],
+        );
+        assert_ne!(PROBE_REJECT_LIMITS, production);
+        assert_ne!(PROBE_ACTIVE_LIMITS, production);
+        assert_eq!(
+            PROBE_REJECT_LIMITS.per_domain[IoDimension::NetWireBytes.index()],
+            FRAME_WIRE - 1
+        );
+        assert_eq!(
+            PROBE_REJECT_LIMITS.per_domain[IoDimension::NetPackets.index()],
+            8
+        );
+        assert_eq!(
+            PROBE_ACTIVE_LIMITS.per_domain[IoDimension::NetWireBytes.index()],
+            512
+        );
+        assert_eq!(
+            PROBE_ACTIVE_LIMITS.global[IoDimension::NetPackets.index()],
+            16
+        );
+        assert!(
+            PROBE_REJECT_LIMITS.per_domain[IoDimension::NetWireBytes.index()]
+                < SERVICE_NET_QUOTA_PER_DOMAIN_WIRE
+        );
+        assert!(
+            PROBE_ACTIVE_LIMITS.per_domain[IoDimension::NetWireBytes.index()]
+                < SERVICE_NET_QUOTA_PER_DOMAIN_WIRE
+        );
+        assert!(
+            PROBE_ACTIVE_LIMITS.global[IoDimension::NetWireBytes.index()]
+                < SERVICE_NET_QUOTA_GLOBAL_WIRE
+        );
+    }
 }

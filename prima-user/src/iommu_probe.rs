@@ -12,6 +12,9 @@ use prima_runtime::{
 const SERIAL_BASE: u16 = 0x3f8;
 const SERIAL_PORTS: u16 = 8;
 const BLK_BDF: u16 = 0x20; // 00:04.0 modern virtio-blk
+// 既有路径（不扩张透明恢复承诺）：仅本任务在 `open_bound` 绑定一次 BDF；
+// `stop`→`close`→`Device::open`（含 `reconcile`）沿用该任务现有 IOMMU BDF 绑定，
+// 不重新 `dev_iommu_bind`，也不提供跨任务死亡的自动恢复（由内核任务销毁回收绑定）。
 const SCRATCH_VA: u64 = 0x0000_0e90_0000_0000;
 
 struct Line {
@@ -134,7 +137,10 @@ pub fn run(runtime: &Runtime<X86_64Transport>) {
     line.text(b"IOMMU|reclaimed=");
     line.byte(if reclaimed { b'1' } else { b'0' });
     line.send(runtime, serial);
-    // The task owns the binding for 00:04.0 across device instances.
+    // The task owns the binding for 00:04.0 across device instances: the
+    // replacement is reopened in the same task only after a confirmed stop and
+    // close; old mapping invalidation still denies the unmapped scratch read.
+    // If this task died without stopping, this probe path makes no recovery claim.
     let recovered = committed && stopped && reclaimed && reconcile(runtime, &mut block);
     let mut line = Line::new();
     line.text(b"IOMMU|reconcile=");

@@ -161,11 +161,16 @@ fn space_check(fs: &mut RedoxBackend<RemoteDisk>) -> Result<(), VfsError> {
     Ok(())
 }
 
+/// disk-test 网络夹具降额上限（每域 3 线字节/1 报文、全局 9/3）：只证明该测试
+/// 配置下的域耗尽、另一 owner 进展与释放恢复，严格小于生产网络额度，不是生产
+/// 容量证据。
+const NET_CHECK_LIMITS: prima_runtime::device::IoQuotaLimits =
+    prima_runtime::device::IoQuotaLimits::new([0, 0, 3, 1], [0, 0, 9, 3]);
+
 #[inline(never)]
 pub fn network_check() -> Option<()> {
-    use prima_runtime::{Capability, device::IoQuotaLimits, protocol::*};
-    let mut net =
-        crate::network::Network::with_network_quota(IoQuotaLimits::new([0, 0, 3, 1], [0, 0, 9, 3]));
+    use prima_runtime::{Capability, protocol::*};
+    let mut net = crate::network::Network::with_network_quota(NET_CHECK_LIMITS);
     let cap = Capability::from_raw((1 << 32) | 1).ok()?;
     let request =
         |net: &mut crate::network::Network, client, process, op, handle: u64, arg: u64| {
@@ -228,4 +233,43 @@ pub fn network_check() -> Option<()> {
         return None;
     }
     Some(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use prima_runtime::device::IoDimension;
+    use prima_runtime::protocol::{
+        SERVICE_NET_QUOTA_GLOBAL_PACKETS, SERVICE_NET_QUOTA_GLOBAL_WIRE,
+        SERVICE_NET_QUOTA_PER_DOMAIN_PACKETS, SERVICE_NET_QUOTA_PER_DOMAIN_WIRE,
+    };
+
+    #[test]
+    fn disk_test_network_fixture_is_lowered_and_domain_isolated() {
+        assert!(network_check().is_some());
+        assert_eq!(
+            NET_CHECK_LIMITS.per_domain[IoDimension::NetWireBytes.index()],
+            3
+        );
+        assert_eq!(
+            NET_CHECK_LIMITS.per_domain[IoDimension::NetPackets.index()],
+            1
+        );
+        assert!(
+            NET_CHECK_LIMITS.per_domain[IoDimension::NetWireBytes.index()]
+                < SERVICE_NET_QUOTA_PER_DOMAIN_WIRE
+        );
+        assert!(
+            NET_CHECK_LIMITS.per_domain[IoDimension::NetPackets.index()]
+                < SERVICE_NET_QUOTA_PER_DOMAIN_PACKETS
+        );
+        assert!(
+            NET_CHECK_LIMITS.global[IoDimension::NetWireBytes.index()]
+                < SERVICE_NET_QUOTA_GLOBAL_WIRE
+        );
+        assert!(
+            NET_CHECK_LIMITS.global[IoDimension::NetPackets.index()]
+                < SERVICE_NET_QUOTA_GLOBAL_PACKETS
+        );
+    }
 }
