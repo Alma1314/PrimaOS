@@ -3622,6 +3622,12 @@ fn send_call(
                 if sched::owner(receiver) != Some(crate::cpu::local::current_index()) {
                     crate::smp_runtime::note_cross_cpu_wake();
                 }
+                #[cfg(feature = "smp-curve-diag")]
+                if let Some(target) = sched::owner(receiver) {
+                    if target != crate::cpu::local::current_index() {
+                        crate::smp_runtime::curve_diag::note_wake(target);
+                    }
+                }
             }
             ipc_path_record(direct);
             0

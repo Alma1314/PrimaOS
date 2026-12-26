@@ -53,6 +53,36 @@ def gate_log() -> str:
     return "\n".join(lines) + "\n"
 
 
+def smp_curve_log(cpus: int, cycles: int, *, wakes: int | None = None,
+                  diag: dict[str, int] | None = None) -> str:
+    if wakes is None:
+        wakes = 0 if cpus == 1 else 60
+    remote = cpus - 1
+    batches = 220 if cpus > 1 else 0
+    targets = min(batches * 2, batches * remote) if cpus > 1 else 0
+    runtime = (
+        f"SMP|runtime=cpus={cpus};online={(1 << cpus) - 1};r0=50;r1={20 if cpus > 1 else 0};"
+        f"r2={10 if cpus > 2 else 0};r3={10 if cpus > 2 else 0};shootdowns={batches};"
+        f"targets={targets};confirmed={batches};activations=3;retired=8;forks=16;execs=16;"
+        f"wakes={wakes};metered=9;timers=9;charged=60000000;throttles=1;parked=1;restored=1;owners=1"
+    )
+    lines = [
+        "boot|event=boot_complete|status=ok",
+        "SMPS|workers=4;rounds=4;ok=1;cycles=" + str(cycles),
+        runtime,
+    ]
+    if diag:
+        lines.append("SMPD|" + ";".join(f"{key}={value}" for key, value in diag.items()))
+    return "\n".join(lines) + "\n"
+
+
+def write_smp_curve(directory: Path, cpus: int, run: int, text: str) -> Path:
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"SMPSCURVE-{cpus}-{run}.log"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
 class StatsTests(unittest.TestCase):
     def write(self, name: str, text: str) -> str:
         scratch = tempfile.TemporaryDirectory(prefix="prima-bench-test-")
@@ -147,6 +177,88 @@ class StatsTests(unittest.TestCase):
         mixed = native_log(1) + ipc_log()
         with self.assertRaises(bench_stats.FormatError):
             bench_stats.parse_log(mixed, "mixed.log")
+
+    def test_rejects_wrong_image_or_relabelled_headers(self):
+        good = {
+            "n1": native_log(1000),
+            "i1": ipc_log(),
+            "c1": cow_log(),
+            "l1": libos_log(),
+            "g5": gate_log(),
+        }
+        for text in good.values():
+            self.parse("good.log", text)
+        mutations = [
+            native_log(1000).replace("number=7", "number=8"),
+            native_log(1000).replace("boundary=user-wrapper", "boundary=user-store"),
+            native_log(1000).replace("verified=1", "verified=0"),
+            native_log(1000).replace("hz=1000", "hz=0"),
+            native_log(1000) + native_log(1000).splitlines()[0] + "\n",
+            ipc_log().replace("client=2", "client=0"),
+            ipc_log().replace("direct=128", "direct=64"),
+            cow_log().replace("observer=checked", "observer=missing"),
+            cow_log().replace("faults=64", "faults=63"),
+            libos_log().replace("bytes=17", "bytes=16"),
+            libos_log().replace("operation=read", "operation=write"),
+            gate_log().replace("boundary=user-wrapper", "boundary=pre-iret"),
+            gate_log().replace("verified=1", "verified=1;extra=1"),
+            native_log(1000) + ipc_log(),
+        ]
+        for index, text in enumerate(mutations):
+            with self.assertRaises(bench_stats.FormatError, msg=f"accepted mutation {index}"):
+                bench_stats.parse_log(text, f"bad-{index}.log")
+
+    def test_cli_rejects_mixing_samples_from_another_image(self):
+        native = self.write("n1.log", native_log(1000))
+        other = self.write("i1.log", ipc_log())
+        self.assertEqual(bench_stats.main([native, other]), 2)
+        mislabeled = self.write("relabelled.log", native_log(1000).replace("number=7", "number=8"))
+        self.assertEqual(bench_stats.main([native, mislabeled]), 2)
+
+    def test_smp_curve_parses_witness_and_summarizes_ratio(self):
+        with tempfile.TemporaryDirectory(prefix="prima-smp-curve-") as name:
+            root = Path(name)
+            write_smp_curve(root, 1, 1, smp_curve_log(1, 1000))
+            write_smp_curve(root, 1, 2, smp_curve_log(1, 1200))
+            write_smp_curve(root, 2, 1, smp_curve_log(2, 900))
+            write_smp_curve(root, 4, 1, smp_curve_log(4, 1360, diag={
+                "lock_spins": 7, "tlb_wait_tsc": 900}))
+            output = Path(self.write("curve.json", "{}"))
+            self.assertEqual(bench_stats.main(["--smp-curve", str(root),
+                                               "--json", str(output)]), 0)
+            report = json.loads(output.read_text(encoding="utf-8"))
+            one = report["smp_curve"]["1"]
+            self.assertEqual((one["runs"], one["min"], one["max"], one["median"]),
+                             (2, 1000, 1200, 1100))
+            four = report["smp_curve"]["4"]
+            self.assertAlmostEqual(four["median_over_1vcpu"], 1360 / 1100)
+            self.assertAlmostEqual(four["median_delta_percent"], 100 * (1360 - 1100) / 1100)
+            self.assertEqual(four["cycles"], [1360])
+            entry = next(run for run in report["runs"] if run["cpus"] == 4)
+            self.assertEqual(entry["runtime"]["confirmed"], entry["runtime"]["shootdowns"])
+            self.assertEqual(entry["diag"], {"lock_spins": 7, "tlb_wait_tsc": 900})
+
+    def test_smp_curve_rejects_bad_or_mislabeled_witnesses(self):
+        with tempfile.TemporaryDirectory(prefix="prima-smp-curve-bad-") as name:
+            root = Path(name)
+            cases = [
+                ("SMPSCURVE-1-1.log", smp_curve_log(1, 1000).replace(
+                    "SMPS|workers=4;rounds=4;ok=1;cycles=1000\n", "")),
+                ("SMPSCURVE-1-2.log", smp_curve_log(1, 1000) + "SMPS|workers=4;rounds=4;ok=1;cycles=9\n"),
+                ("SMPSCURVE-2-1.log", smp_curve_log(2, 1000).replace("ok=1", "ok=0")),
+                ("SMPSCURVE-2-2.log", smp_curve_log(2, 1000).replace("cycles=1000", "cycles=0")),
+                ("SMPSCURVE-2-3.log", smp_curve_log(2, 1000).replace("confirmed=220", "confirmed=219")),
+                ("SMPSCURVE-2-4.log", smp_curve_log(2, 1000).replace("owners=1", "owners=0")),
+                ("SMPSCURVE-2-5.log", smp_curve_log(2, 1000).replace("wakes=60", "wakes=0")),
+                ("SMPSCURVE-2-6.log", smp_curve_log(2, 1000).replace("forks=16", "forks=15")),
+                ("SMPSCURVE-4-1.log", smp_curve_log(2, 1000)),
+                ("SMPSCURVE-1-3.log", smp_curve_log(1, 1000).replace("online=1", "online=3")),
+            ]
+            for filename, text in cases:
+                path = root / filename
+                path.write_text(text, encoding="utf-8")
+                with self.assertRaises(bench_stats.FormatError, msg=filename):
+                    bench_stats.parse_smp_curve_log(text, str(path))
 
     def test_cli_writes_json_and_fails_on_bad_input(self):
         good = self.write("good.log", native_log(1000))
@@ -496,6 +608,89 @@ class BenchBaselineTests(unittest.TestCase):
         self.assertEqual(manifest["runs"][0]["status"], "blocked")
         self.assertIn("do not delete", manifest["runs"][0]["command_log"]["text_tail"])
         self.assertEqual((self.root / "target/prima-os-artifacts.lock").exists(), False)
+
+    def test_pre_existing_round_logs_are_refused_as_stale(self):
+        directory = self.root / "target/prima-os"
+        directory.mkdir(parents=True, exist_ok=True)
+        for round_number in (1, 2):
+            (directory / f"S6GATE-{round_number}.log").write_text(native_log(1000))
+
+        def silent(argv, env, cwd, log, timeout):
+            Path(log).write_text("PASS without fresh QEMU logs\n")
+            return 0
+
+        manifest = bench_baseline.collect(
+            self.root, cases=["N1"], runs=1, outdir=self.out,
+            linux_elf=None, versions=False, label="fixture", runner=silent)
+        self.assertEqual(manifest["status"], "failed")
+        self.assertIn("stale evidence refused", manifest["error"])
+        self.assertEqual(manifest["summary"], {})
+
+    def test_collect_rejects_round_log_from_another_image(self):
+        def wrong_kind(argv, env, cwd, log, timeout):
+            Path(log).write_text("PASS\n")
+            directory = Path(cwd) / "target/prima-os"
+            directory.mkdir(parents=True, exist_ok=True)
+            for round_number in (1, 2):
+                (directory / f"S6GATE-{round_number}.log").write_text(cow_log())
+            return 0
+
+        manifest = bench_baseline.collect(
+            self.root, cases=["N1"], runs=1, outdir=self.out,
+            linux_elf=None, versions=False, label="fixture", runner=wrong_kind)
+        self.assertEqual(manifest["status"], "failed")
+        self.assertIn("does not match case", manifest["error"])
+
+    def test_summarize_rejects_archived_log_from_another_benchmark(self):
+        first = bench_baseline.collect(
+            self.root, cases=["N1"], runs=1, outdir=self.out,
+            linux_elf=None, versions=False, label="fixture", runner=self.gate_runner)
+        record = first["runs"][0]
+        archived = self.out / record["rounds"][0]["path"]
+        archived.write_text(cow_log())
+        forged = dict(record, rounds=[dict(record["rounds"][0], sha256=ci_digest(archived)),
+                                      dict(record["rounds"][1])])
+        with self.assertRaisesRegex(bench_stats.FormatError, "not native"):
+            bench_baseline.summarize(self.out, "N1", [forged])
+
+    def test_deleted_or_duplicated_round_is_rejected_on_resume(self):
+        options = dict(cases=["N1"], runs=1, outdir=self.out, linux_elf=None,
+                       versions=False, runner=self.gate_runner, label="fixture")
+        first = bench_baseline.collect(self.root, **options)
+        archived = self.out / first["runs"][0]["rounds"][0]["path"]
+        saved = archived.read_bytes()
+        archived.unlink()
+        failed = bench_baseline.collect(self.root, resume=True, **options)
+        self.assertEqual(failed["status"], "failed")
+        self.assertIn("cannot recompute summary", failed["error"])
+        archived.write_bytes(saved)
+        manifest_path = self.out / "manifest.json"
+        tampered = json.loads(manifest_path.read_text())
+        tampered["runs"][0]["rounds"] = tampered["runs"][0]["rounds"][:1]
+        tampered["status"] = "passed"
+        manifest_path.write_text(json.dumps(tampered))
+        with self.assertRaisesRegex(bench_baseline.InputError, "rounds 1 and 2"):
+            bench_baseline.collect(self.root, resume=True, **options)
+        tampered["runs"][0]["rounds"] = [dict(first["runs"][0]["rounds"][0], round=1),
+                                         dict(first["runs"][0]["rounds"][0], round=1)]
+        manifest_path.write_text(json.dumps(tampered))
+        with self.assertRaisesRegex(bench_baseline.InputError, "rounds 1 and 2"):
+            bench_baseline.collect(self.root, resume=True, **options)
+
+    def test_resume_rejects_relabeled_manifest(self):
+        options = dict(cases=["N1"], runs=1, outdir=self.out, linux_elf=None,
+                       versions=False, runner=self.gate_runner, label="fixture")
+        bench_baseline.collect(self.root, **options)
+        with self.assertRaisesRegex(bench_baseline.InputError, "label differs"):
+            bench_baseline.collect(self.root, resume=True, **dict(options, label="other"))
+
+    def test_five_runs_without_versions_or_clean_runner_stay_ineligible(self):
+        manifest = bench_baseline.collect(
+            self.root, cases=["N1"], runs=5, outdir=self.out,
+            linux_elf=None, versions=False, label="fixture", runner=self.gate_runner)
+        self.assertEqual(manifest["status"], "passed")
+        self.assertEqual(self.calls, 5)
+        self.assertFalse(manifest["qualification"]["baseline_eligible"])
 
     def test_require_clean_refuses_dirty_checkout_before_running(self):
         (self.root / "untracked.txt").write_text("dirty")

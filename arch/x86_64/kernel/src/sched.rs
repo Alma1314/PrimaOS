@@ -1586,6 +1586,8 @@ pub fn resume(task_id: u32) -> ! {
 pub fn resume(task_id: u32) -> ! {
     bootstrap::gate_audit::enforce_stop("resume");
     let cpu = crate::cpu::local::current_index();
+    #[cfg(feature = "smp-curve-diag")]
+    crate::smp_runtime::curve_diag::note_resume(cpu);
     #[cfg(feature = "smp-diagnostics")]
     if cpu == crate::cpu::local::BSP && resumes_on(cpu) == 0 {
         crate::progress::mark(cpu, crate::progress::SCHED);

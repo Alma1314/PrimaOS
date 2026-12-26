@@ -117,9 +117,12 @@ pub(crate) fn activate_current(cpu: usize, task: u32, root: u64) {
     }
     fence(Ordering::SeqCst);
     let mut spins = 0u32;
-    if MUTATION_ROOT.load(Ordering::SeqCst) == root {
+    let waiting = MUTATION_ROOT.load(Ordering::SeqCst) == root;
+    if waiting {
         ACTIVATION_WAITS.fetch_add(1, Ordering::Relaxed);
     }
+    #[cfg(feature = "smp-curve-diag")]
+    let curve_started = prima_x86_64_ostd::arch::timestamp_counter();
     while MUTATION_ROOT.load(Ordering::SeqCst) == root {
         service_pending();
         if spins >= POLL_LIMIT {
@@ -127,6 +130,13 @@ pub(crate) fn activate_current(cpu: usize, task: u32, root: u64) {
         }
         core::hint::spin_loop();
         spins += 1;
+    }
+    #[cfg(feature = "smp-curve-diag")]
+    if waiting {
+        crate::smp_runtime::curve_diag::note_activation_wait(
+            cpu,
+            prima_x86_64_ostd::arch::timestamp_counter().wrapping_sub(curve_started),
+        );
     }
     drain_retired_roots();
 }
@@ -188,7 +198,13 @@ fn drain_retired_slot(slot: &AtomicU64, busy: impl FnOnce(u64) -> bool, release:
     if busy(frame) {
         slot.store(frame, Ordering::Release);
     } else {
+        #[cfg(feature = "smp-curve-diag")]
+        let curve_started = prima_x86_64_ostd::arch::timestamp_counter();
         release(frame);
+        #[cfg(feature = "smp-curve-diag")]
+        crate::smp_runtime::curve_diag::note_reclaim(
+            prima_x86_64_ostd::arch::timestamp_counter().wrapping_sub(curve_started),
+        );
         // Keep the slot claimed until the allocator has finished releasing it.
         slot.store(0, Ordering::Release);
     }
@@ -417,6 +433,8 @@ fn publish_wait(mask: u32, base: u64, pages: usize, limit: u32) -> (bool, u64) {
     // DG-1：时间源已校准时叠加物理截止；未校准时退化为纯迭代 backstop。
     let mut clock = crate::time::Clock::start();
     let mut spins = 0u32;
+    #[cfg(feature = "smp-curve-diag")]
+    let curve_started = prima_x86_64_ostd::arch::timestamp_counter();
     #[cfg(feature = "smp-diagnostics")]
     let mut last_confirmed = 0;
     let complete = loop {
@@ -454,6 +472,11 @@ fn publish_wait(mask: u32, base: u64, pages: usize, limit: u32) -> (bool, u64) {
         core::hint::spin_loop();
         spins += 1;
     };
+    #[cfg(feature = "smp-curve-diag")]
+    crate::smp_runtime::curve_diag::note_tlb_wait(
+        crate::cpu::local::current_index(),
+        prima_x86_64_ostd::arch::timestamp_counter().wrapping_sub(curve_started),
+    );
     if complete {
         SHOOTDOWN_CONFIRMED.fetch_add(1, Ordering::Relaxed);
     }
@@ -462,6 +485,8 @@ fn publish_wait(mask: u32, base: u64, pages: usize, limit: u32) -> (bool, u64) {
 
 fn acquire_serial() {
     let mut spins = 0u32;
+    #[cfg(feature = "smp-curve-diag")]
+    let curve_started = prima_x86_64_ostd::arch::timestamp_counter();
     while SERIAL
         .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
         .is_err()
@@ -474,6 +499,13 @@ fn acquire_serial() {
         }
         core::hint::spin_loop();
         spins += 1;
+    }
+    #[cfg(feature = "smp-curve-diag")]
+    if spins > 0 {
+        crate::smp_runtime::curve_diag::note_tlb_serial(
+            crate::cpu::local::current_index(),
+            prima_x86_64_ostd::arch::timestamp_counter().wrapping_sub(curve_started),
+        );
     }
 }
 

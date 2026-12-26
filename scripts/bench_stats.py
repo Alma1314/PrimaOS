@@ -7,6 +7,7 @@ pass/fail until a threshold artifact is supplied.
 
 Usage:
     python3 scripts/bench_stats.py LOG [LOG ...] [--json OUT] [--limits FILE] [--ns]
+    python3 scripts/bench_stats.py --smp-curve DIR [--json OUT]
 
 Raw quantiles are always reported in the cycles recorded by the guest, together
 with each round's calibrated Hz. `--ns` adds a *derived* ns view: each round's
@@ -28,6 +29,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import statistics
 import sys
 from dataclasses import dataclass
@@ -53,6 +55,23 @@ SAMPLES = {
     "S7TIME|": "gate",
 }
 EXPECTED_SAMPLES = {"native": 128, "ipc": 64, "cow": 64, "libos": 64, "gate": 128}
+# Frozen identity fields from each method spec. A log from another image or a
+# relabelled header fails here instead of being aggregated as the wrong class.
+HEADER_PATTERNS = {
+    "native": re.compile(
+        r"S7NATIVE\|samples=128;hz=([1-9]\d*);boundary=user-wrapper;number=7;"
+        r"task=2;gate=0;verified=1"),
+    "ipc": re.compile(
+        r"S7IPC\|samples=64;hz=([1-9]\d*);boundary=user-wrapper;client=([1-9]\d*);"
+        r"service=([1-9]\d*);direct=128;queued=0;blocks=128;verified=1"),
+    "cow": re.compile(
+        r"S7COW\|samples=64;hz=([1-9]\d*);boundary=user-store;task=2;faults=64;"
+        r"observer=checked;verified=1"),
+    "libos": re.compile(
+        r"S7LIBOS\|samples=64;operation=read;fd=3;bytes=17;boundary=user-wrapper;verified=1"),
+    "gate": re.compile(
+        r"S7BENCH\|samples=128;hz=([1-9]\d*);boundary=user-wrapper;verified=1"),
+}
 
 
 def nearest_rank(sorted_values: list[int], percent: float) -> int:
@@ -147,6 +166,7 @@ def parse_log(text: str, path: str) -> RunStats:
     kind = None
     declared = None
     hz = None
+    header_seen = False
     samples: list[list[str]] = []
     prefixes = {prefix: sample_kind for prefix, sample_kind in SAMPLES.items()}
     for line in expand_writes(text, path):
@@ -154,6 +174,11 @@ def parse_log(text: str, path: str) -> RunStats:
             if line.startswith(header):
                 if kind is not None and kind != header_kind:
                     raise FormatError(f"{path}: mixed benchmark headers")
+                if header_seen:
+                    raise FormatError(f"{path}: duplicate benchmark header")
+                if HEADER_PATTERNS[header_kind].fullmatch(line) is None:
+                    raise FormatError(f"{path}: header identity does not match {header_kind}")
+                header_seen = True
                 kind = header_kind
                 count = header_value(line, "samples")
                 if count is not None:
@@ -331,15 +356,113 @@ def compare(aggregate_result: dict, limits: dict) -> dict:
     return {"passed": all(check["passed"] for check in checks), "checks": checks}
 
 
+SMP_CURVE_FILE = re.compile(r"SMPSCURVE-([124])-(\d+)\.log$")
+
+
+def key_values(line: str, prefix: str, path: str) -> dict[str, int]:
+    values = {}
+    for field in line[len(prefix):].split(";"):
+        if "=" not in field:
+            raise FormatError(f"{path}: malformed field {field!r}")
+        name, text = field.split("=", 1)
+        if not name or name in values:
+            raise FormatError(f"{path}: duplicate or empty field {name!r}")
+        try:
+            values[name] = int(text)
+        except ValueError as error:
+            raise FormatError(f"{path}: bad value for {name}") from error
+    return values
+
+
+def parse_smp_curve_log(text: str, path: str) -> dict:
+    """Parse one 7-B SMP curve archive (SMPS witness + runtime witness)."""
+    lines = text.splitlines()
+    smps = [line for line in lines if line.startswith("SMPS|")]
+    if len(smps) != 1:
+        raise FormatError(f"{path}: needs exactly one SMPS witness, got {len(smps)}")
+    witness = key_values(smps[0], "SMPS|", path)
+    if (witness.get("workers") != 4 or witness.get("rounds") != 4
+            or witness.get("ok") != 1 or witness.get("cycles", 0) <= 0):
+        raise FormatError(f"{path}: invalid SMPS witness")
+    runtimes = [line for line in lines if line.startswith("SMP|runtime=")]
+    if len(runtimes) != 1:
+        raise FormatError(f"{path}: needs exactly one runtime witness, got {len(runtimes)}")
+    runtime = key_values(runtimes[0], "SMP|runtime=", path)
+    cpus = runtime.get("cpus", 0)
+    if cpus not in (1, 2, 4):
+        raise FormatError(f"{path}: runtime cpus={cpus} not in 1/2/4")
+    match = SMP_CURVE_FILE.fullmatch(Path(path).name)
+    if match is not None and int(match.group(1)) != cpus:
+        raise FormatError(f"{path}: filename vCPU count disagrees with guest cpus")
+    if runtime.get("online") != (1 << cpus) - 1:
+        raise FormatError(f"{path}: runtime online mask does not match cpus")
+    if runtime.get("owners") != 1:
+        raise FormatError(f"{path}: runtime owners must be 1")
+    if runtime.get("shootdowns") != runtime.get("confirmed"):
+        raise FormatError(f"{path}: shootdowns not all confirmed")
+    if runtime.get("forks", 0) < 16 or runtime.get("execs", 0) < 16:
+        raise FormatError(f"{path}: stress workload requires 16 forks and execs")
+    if cpus > 1 and runtime.get("wakes", 0) <= 0:
+        raise FormatError(f"{path}: multicore run must record cross-CPU wakes")
+    diags = [line for line in lines if line.startswith("SMPD|")]
+    if len(diags) > 1:
+        raise FormatError(f"{path}: duplicate SMPD diagnostic line")
+    diag = key_values(diags[0], "SMPD|", path) if diags else None
+    return {"path": path, "cpus": cpus, "cycles": witness["cycles"],
+            "runtime": runtime, "diag": diag}
+
+
+def smp_curve_summary(entries: list[dict]) -> dict:
+    grouped: dict[str, list[dict]] = {}
+    for entry in entries:
+        grouped.setdefault(str(entry["cpus"]), []).append(entry)
+    result = {}
+    for cpus, items in sorted(grouped.items(), key=lambda pair: int(pair[0])):
+        values = [item["cycles"] for item in items]
+        result[cpus] = {
+            "runs": len(values),
+            "cycles": values,
+            "min": min(values),
+            "max": max(values),
+            "median": statistics.median(values),
+            "max_over_min": max(values) / min(values),
+        }
+    base = result.get("1", {}).get("median")
+    for item in result.values():
+        if base:
+            item["median_over_1vcpu"] = item["median"] / base
+            item["median_delta_percent"] = 100.0 * (item["median"] - base) / base
+    return result
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("logs", nargs="+", type=Path)
+    parser.add_argument("logs", nargs="*", type=Path)
     parser.add_argument("--json", type=Path, help="write JSON here instead of stdout")
     parser.add_argument("--limits", type=Path, help="compare against a versioned threshold file")
     parser.add_argument("--ns", action="store_true",
                         help="add per-round and cross-run ns views converted with each round's hz")
+    parser.add_argument("--smp-curve", type=Path, metavar="DIR",
+                        help="summarize archived SMPSCURVE-*.log files in DIR")
     args = parser.parse_args(argv)
+    if not args.logs and not args.smp_curve:
+        parser.error("provide LOG arguments or --smp-curve DIR")
+    if args.smp_curve and (args.logs or args.limits or args.ns):
+        parser.error("--smp-curve cannot be combined with logs, --limits or --ns")
     try:
+        if args.smp_curve:
+            paths = sorted(args.smp_curve.glob("SMPSCURVE-*.log"))
+            if not paths:
+                raise FormatError(f"{args.smp_curve}: no SMPSCURVE-*.log files")
+            entries = [parse_smp_curve_log(path.read_text(encoding="utf-8", errors="strict"),
+                                           str(path)) for path in paths]
+            report = {"smp_curve": smp_curve_summary(entries), "runs": entries}
+            text = json.dumps(report, indent=2, sort_keys=True) + "\n"
+            if args.json:
+                args.json.write_text(text, encoding="utf-8")
+            else:
+                sys.stdout.write(text)
+            return 0
         runs = [parse_log(path.read_text(encoding="utf-8", errors="strict"), str(path))
                 for path in args.logs]
         aggregate_result = aggregate(runs)

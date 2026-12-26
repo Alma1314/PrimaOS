@@ -345,9 +345,11 @@ def passed_records(runs: list[dict], run_count: int) -> dict[tuple[int, str], di
     for record in runs:
         if record["status"] != "passed" or not 1 <= record["run"] <= run_count:
             continue
-        if len(record.get("rounds", [])) != 2:
-            raise bench_stats.FormatError(
-                f"{record['case']}: passed record has {len(record.get('rounds', []))} rounds")
+        rounds = record.get("rounds", [])
+        if len(rounds) != 2 or sorted(entry.get("round") for entry in rounds) != [1, 2]:
+            raise InputError(
+                f"{record['case']}: passed record must archive rounds 1 and 2, "
+                f"got {[entry.get('round') for entry in rounds]}")
         latest[(record["run"], record["case"])] = record
     return latest
 
@@ -364,6 +366,10 @@ def summarize(outdir: Path, case: str, records: list[dict]) -> dict:
             paths.append(path)
     runs = [bench_stats.parse_log(path.read_text(encoding="utf-8", errors="strict"), str(path))
             for path in paths]
+    for run in runs:
+        if run.kind != KIND_BY_CASE[case]:
+            raise bench_stats.FormatError(
+                f"{case}: archived round is {run.kind}, not {KIND_BY_CASE[case]}")
     return {"rounds": len(runs), "aggregate": bench_stats.aggregate(runs),
             "aggregate_ns": bench_stats.aggregate_ns(runs)}
 
@@ -391,7 +397,11 @@ def load_manifest(outdir: Path) -> dict:
     return data
 
 
-def check_resume(previous: dict, source: dict, cases: list[str], runs: int) -> None:
+def check_resume(previous: dict, source: dict, cases: list[str], runs: int,
+                 label: str | None = None) -> None:
+    if label is not None and previous.get("label") != label:
+        raise InputError(
+            "--resume: label differs from the existing manifest; refusing to relabel evidence")
     config = previous.get("config", {})
     if list(config.get("cases", [])) != cases:
         raise InputError("--resume: case selection differs from the existing manifest")
@@ -434,7 +444,7 @@ def collect(root: Path, *, cases: list[str], runs: int, outdir: Path,
     started = time.monotonic()
     environment = ci.tool_identity(ci.environment(root)) if versions else {}
     if previous is not None:
-        check_resume(previous, source, cases, runs)
+        check_resume(previous, source, cases, runs, label)
         if (previous.get("inputs") != inputs or previous.get("commands") != plans
                 or previous.get("environment", {}) != environment):
             raise InputError("--resume: inputs, commands or environment changed")
@@ -666,8 +676,11 @@ def main(argv: list[str]) -> int:
     if args.resume and not (args.label or args.out):
         parser.error("--resume requires --label or --out matching the prior run")
     linux_elf = args.linux_elf or (ROOT / DEFAULT_LINUX_ELF)
-    label = args.label or datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    base = args.out or (ROOT / "target/g6-baseline" / label)
+    if args.resume:
+        label = args.label
+    else:
+        label = args.label or datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    base = args.out or (ROOT / "target/g6-baseline" / (label or "resume"))
     outdir = base / args.one_class if args.one_class else base
     if args.plan:
         print(json.dumps({"root": str(ROOT), "cases": cases, "outdir": str(outdir),
