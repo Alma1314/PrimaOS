@@ -353,6 +353,7 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
+| 2026-12-26 | [阶段 7 子轨 7-G（透明恢复与监督）退出就绪评估](../superpowers/reports/2026-12-18-stage7-g-exit-readiness.md) | current | partial |
 | 2026-12-26 | [7-A 双 personality 并存：真实白名单、单侧故障与额度耗尽隔离（QEMU/宿主）](../superpowers/reports/2026-12-19-7a-dual-personality-isolation-whitelist.md) | current | partial |
 | 2026-12-26 | [7-C 配额维度收口：CPU 时间、磁盘空间、块请求与网络带宽（QEMU/宿主/Lean）](../superpowers/reports/2026-12-20-7c-quota-completion.md) | current | partial |
 | 2026-12-26 | [7-D 选择性撤销收口：死会话槽回收机证、重启规则与 Incarnation 模型](../superpowers/reports/2026-12-20-7d-revocation-completion.md) | current | partial |
@@ -377,7 +378,6 @@
 | 2026-12-18 | [DG-5-4b-2：Store 持久段所有权迁移到监督者（QEMU）](../superpowers/reports/2026-12-18-dg5-supervisor-store-qemu.md) | current | verified |
 | 2026-12-18 | [DG-5-4b-2 + 4c：管理器重启后 Store 段根保留与再派生（QEMU）](../superpowers/reports/2026-12-18-dg5-supervisor-store-restart-qemu.md) | current | verified |
 | 2026-12-18 | [阶段 6 出口签署（SPEC-153）](../superpowers/reports/2026-12-18-stage6-exit-signoff.md) | current | verified |
-| 2026-12-18 | [阶段 7 子轨 7-G（透明恢复与监督）退出就绪评估](../superpowers/reports/2026-12-18-stage7-g-exit-readiness.md) | current | partial |
 | 2026-12-17 | [DG-5 WAL 波次36：请求表精确重建与确认水位恢复模型](../superpowers/reports/2026-12-17-lean-wal-wave36.md) | current | verified |
 | 2026-12-17 | [DG-5 WAL 波次37：精确记录字段解码与错误分类](../superpowers/reports/2026-12-17-lean-wal-wave37.md) | current | verified |
 | 2026-12-17 | [DG-5 WAL 波次38：RequestLog 实时请求 API 状态机](../superpowers/reports/2026-12-17-lean-wal-wave38.md) | current | verified |

@@ -47,11 +47,13 @@ extern int prima_async_probe_supervisor_crash(void);
 extern int prima_async_probe_supervisor_store(void);
 #endif
 #ifdef PRIMA_MANAGER_RECOVERY_PROBE
-extern int dynamic_manager_recovery(void);
+extern int prima_async_probe_manager_recovery(void);
 extern int prima_async_probe_manager_recovery_done(void);
 #endif
 extern int prima_async_probe_close(void);
 #endif
+
+extern int dynamic_recovery(int (*probe)(void));
 
 #define ASYNC_PATH "/tmp/async-probe"
 
@@ -72,7 +74,7 @@ int main(void) {
         failed = 1;
 #ifdef PRIMA_ASYNC_PROBE
 #ifdef PRIMA_CRASH_POINT_PROBE
-    CASE("crash_points", prima_async_probe_crash_points());
+    CASE("crash_points_dynamic_tls", dynamic_recovery(prima_async_probe_crash_points));
 #else
     CASE("open", prima_async_probe_open());
 #ifdef PRIMA_SUPERVISOR_CRASH_PROBE
@@ -93,7 +95,7 @@ int main(void) {
     CASE("recovery_restart", prima_async_probe_recovery_restart());
 #endif
 #ifdef PRIMA_MANAGER_RECOVERY_PROBE
-    CASE("manager_restart_dynamic_tls", dynamic_manager_recovery());
+    CASE("manager_restart_dynamic_tls", dynamic_recovery(prima_async_probe_manager_recovery));
 #endif
 #ifdef PRIMA_SUPERVISOR_STORE_PROBE
     CASE("supervisor_store", prima_async_probe_supervisor_store());

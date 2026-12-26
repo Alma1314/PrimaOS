@@ -8,6 +8,7 @@ use prima_runtime::device::block::*;
 
 const MMIO: u64 = SERVER_VA + 0x20_0000;
 const DMA: u64 = SERVER_VA + 0x30_0000;
+const POLLS: u32 = 2_000_000;
 const STATUS: u64 = 32;
 const FLUSH_FEATURE: u32 = 1 << 9;
 type Rt = Runtime<X86_64Transport>;
@@ -159,7 +160,7 @@ impl Device {
         // 7-F system disk: a partition table at LBA 0 selects the RedoxFS root
         // partition; raw volumes keep block 0 as filesystem block 0.
         let mut sector_zero = [0u8; BLOCK_BYTES];
-        self.transfer(rt, READ, 0, &mut sector_zero)?;
+        self.transfer(rt, READ, 0, &mut sector_zero, POLLS)?;
         if let Some((base_sector, capacity)) =
             parse_mbr_partition(&sector_zero, ROOT_PARTITION_TYPE)
             && base_sector * 512 + capacity <= self.capacity
@@ -182,7 +183,37 @@ impl Device {
         if op == SIZE {
             return Ok(());
         }
-        let result = self.transfer(rt, op, block, bytes);
+        self.submit(rt, op, block, bytes, POLLS)
+    }
+
+    pub fn partition_start(&self) -> u64 {
+        self.base_sector
+    }
+
+    /// A zero budget still submits and notifies. The caller must retire this
+    /// device before reusing its DMA buffers on timeout.
+    pub fn read_with_budget(
+        &mut self,
+        rt: &Rt,
+        block: u64,
+        bytes: &mut [u8; BLOCK_BYTES],
+        polls: u32,
+    ) -> Result<()> {
+        if self.failed || !valid_request(READ, block, self.capacity, self.read_only) {
+            return Err(Error::InvalidInput);
+        }
+        self.submit(rt, READ, block, bytes, polls)
+    }
+
+    fn submit(
+        &mut self,
+        rt: &Rt,
+        op: u32,
+        block: u64,
+        bytes: &mut [u8; BLOCK_BYTES],
+        polls: u32,
+    ) -> Result<()> {
+        let result = self.transfer(rt, op, block, bytes, polls);
         if result.is_err() {
             self.failed = true;
         }
@@ -194,6 +225,7 @@ impl Device {
         op: u32,
         block: u64,
         bytes: &mut [u8; BLOCK_BYTES],
+        polls: u32,
     ) -> Result<()> {
         let ctrl = DMA + 3 * 4096;
         let data = DMA + 4 * 4096;
@@ -225,7 +257,7 @@ impl Device {
         let queue = self.queue.as_mut().ok_or(Error::InvalidResponse)?;
         let head = queue.submit_chain_mixed(rt, if op == FLUSH { &flush } else { &parts })?;
         queue.notify(rt)?;
-        for _ in 0..2_000_000 {
+        for _ in 0..polls {
             if let Some(done) = queue.poll(rt)? {
                 let expected = if op == READ {
                     BLOCK_BYTES as u32 + 1

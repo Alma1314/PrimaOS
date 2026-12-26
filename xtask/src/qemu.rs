@@ -13,6 +13,9 @@ use std::{
 const SUCCESS_EXIT_CODE: i32 = 33;
 const PANIC_EXIT_CODE: i32 = 35;
 const TEST_TIMEOUT: Duration = Duration::from_secs(30);
+// Recovery probes boot and rebuild components under TCG. This wall-clock
+// watchdog is independent of guest request deadlines and polling budgets.
+const RECOVERY_TIMEOUT: Duration = Duration::from_secs(60);
 /// 7-B SMP 压测/曲线在 MTTCG 下比普通启动多出并发工作量，单独放宽有界等待。
 const SMP_STRESS_TIMEOUT: Duration = Duration::from_secs(180);
 const QEMU_INSTALL_COMMAND: &str =
@@ -1429,6 +1432,13 @@ pub(crate) fn run_bios_probe_capture(image: &Path) -> Result<String, String> {
     Ok(output.stdout)
 }
 
+pub(crate) fn run_recovery_capture(image: &Path) -> Result<String, String> {
+    let output = run_captured_with(qemu_args(image), RECOVERY_TIMEOUT)?;
+    validate_exit_code(output.status.code(), SUCCESS_EXIT_CODE)
+        .map_err(|error| with_output(error, &output))?;
+    Ok(output.stdout)
+}
+
 /// DG-7-1b：按 DRV-0 设备 profile 的最小子集（`virtio-rng-pci`）跑一次 PCI 枚举镜像。
 ///
 /// 其余参数与冻结的默认 BIOS 启动一致；只插入一个设备，不改默认回归。
@@ -1925,7 +1935,7 @@ fn storage_args(image: &Path, disk: &Path, read_only: bool) -> Result<Vec<OsStri
     Ok(args)
 }
 
-/// DRV-5：与 guest 探针逐字节交换两帧的受控宿主对端（`-netdev socket` 连接我方监听）。
+/// DRV-5：与 guest 探针逐字节交换三帧的受控宿主对端（`-netdev socket` 连接我方监听）。
 fn net_peer_exchange(listener: std::net::TcpListener) -> Result<(), String> {
     use std::io::{Read, Write};
     use std::net::TcpStream;
@@ -2050,6 +2060,7 @@ pub(crate) fn test_virtio_net(image: &Path) -> Result<(), String> {
             "NET|rx=2;len=64",
             "NET|bp=1;n=128",
             "NET|reset=1",
+            "NET|reopened=1",
             "NET|stale=1;reclaimed=1",
             "NET|link=1",
             "NET|done=1",
@@ -2127,9 +2138,25 @@ pub(crate) fn test_iommu(image: &Path) -> Result<(), String> {
                 ),
             ],
         );
-        let output = run_captured_with(args, TEST_TIMEOUT)?;
+        let output = run_captured_with(args, RECOVERY_TIMEOUT)?;
         validate_exit_code(output.status.code(), SUCCESS_EXIT_CODE)
             .map_err(|error| with_output(error, &output))?;
+        let data = std::fs::read(&disk).map_err(|err| format!("read recovered disk: {err}"))?;
+        let first = blk_sector_byte(8, 0);
+        let marker = if run == 1 { !first } else { first };
+        if data.len() != BLK_TEST_SECTORS as usize * 512
+            || data.iter().enumerate().any(|(i, byte)| {
+                let original = blk_sector_byte((i / 512) as u64, i % 512);
+                *byte
+                    != if (4096..8192).contains(&i) {
+                        marker
+                    } else {
+                        original
+                    }
+            })
+        {
+            return Err(format!("IOMMU run {run} unexpected disk contents"));
+        }
         let expected = [
             "IOMMU|peer_did=1;before=1",
             "IOMMU|probe=1",
@@ -2139,6 +2166,7 @@ pub(crate) fn test_iommu(image: &Path) -> Result<(), String> {
             "IOMMU|deny=1;same=1",
             "IOMMU|progress=1;reset=1",
             "IOMMU|reclaimed=1",
+            "IOMMU|reconcile=1",
             "IOMMU|done=1",
             "IOMMU|peer_after=16",
         ];
@@ -2226,6 +2254,17 @@ pub(crate) fn test_boot_disk(image: &Path) -> Result<(), String> {
             let output = run_captured_with(args, TEST_TIMEOUT)?;
             validate_exit_code(output.status.code(), SUCCESS_EXIT_CODE)
                 .map_err(|error| with_output(error, &output))?;
+            if !output
+                .stdout
+                .lines()
+                .filter(|line| line.starts_with("G7|"))
+                .eq(["G7|read_recovered=1"])
+            {
+                return Err(with_output(
+                    "expected one recovered system disk read".to_owned(),
+                    &output,
+                ));
+            }
             let expected = if boot_round == 1 {
                 "FSR3|write=1;bytes=8193;sync=1"
             } else {

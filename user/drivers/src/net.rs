@@ -463,6 +463,21 @@ impl NetDevice {
 }
 
 impl NetDevice {
+    /// Replace a failed instance only after reset and DMA teardown. Outstanding
+    /// frames have unknown delivery status and must never be retransmitted here.
+    pub fn recover(self, rt: &Rt) -> Result<Self> {
+        if !self.failed {
+            return Err(Error::InvalidInput);
+        }
+        let (mmio, dma, mac) = (self.mmio_base, self.dma_base, self.mac);
+        self.close(rt)?;
+        let replacement = Self::open(rt, mmio, dma)?;
+        if replacement.mac() != mac {
+            return Err(Error::InvalidResponse);
+        }
+        Ok(replacement)
+    }
+
     /// Consume the device and report whether reset and DMA reclamation succeeded.
     pub fn close(mut self, rt: &Rt) -> Result<()> {
         self.release(rt)

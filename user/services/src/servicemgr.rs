@@ -3438,6 +3438,9 @@ fn create_service(
             // paths also use large block values. Reserve 160 KiB within the
             // unchanged 149-page Segment and per-domain quotas.
             STORE_STACK_PAGES
+        } else if cfg!(feature = "net-probe") && spec.name == SERVICE_NAME_BETA {
+            // BETA holds the failed queue and replacement construction frames.
+            8
         } else {
             SERVICE_STACK_PAGES
         },

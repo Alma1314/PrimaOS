@@ -17,6 +17,8 @@ pub struct Server {
     sequence: u32,
     device: Option<Device>,
     failed: bool,
+    #[cfg(feature = "disk-test")]
+    injected: bool,
     /// DG-3-4：是否启用按认证客户端域的在途块请求配额。
     quota: bool,
 }
@@ -30,6 +32,8 @@ impl Server {
             sequence: 0,
             device: None,
             failed: false,
+            #[cfg(feature = "disk-test")]
+            injected: false,
             quota: false,
         }
     }
@@ -132,6 +136,8 @@ impl Server {
         } else {
             None
         };
+        #[cfg(feature = "disk-test")]
+        let mut recovered = false;
         let result = (|| {
             if rt.read_user_u32(ctl)? != seq {
                 return Err(prima_runtime::Error::InvalidInput);
@@ -161,21 +167,59 @@ impl Server {
             if op == WRITE {
                 rt.read_user_bytes(SERVER_VA, &mut bytes)?;
             }
-            device.execute(rt, op, block, &mut bytes)?;
+            #[cfg(feature = "disk-test")]
+            let inject = op == READ && device.partition_start() != 0 && !self.injected;
+            #[cfg(not(feature = "disk-test"))]
+            let inject = false;
+            let first = if inject {
+                #[cfg(feature = "disk-test")]
+                {
+                    self.injected = true;
+                }
+                device.read_with_budget(rt, block, &mut bytes, 0)
+            } else {
+                device.execute(rt, op, block, &mut bytes)
+            };
+            // Single authenticated client, fixed PCI slot, no hotplug. Keep the
+            // original lease and sequence until one terminal reply. Never replay
+            // writes or flushes, even if their completion was lost.
+            if retry_read(op, first) {
+                let geometry = (device.capacity, device.partition_start(), device.read_only);
+                self.device
+                    .take()
+                    .ok_or(prima_runtime::Error::InvalidResponse)?
+                    .close(rt)?;
+                let replacement = Device::open(rt)?;
+                if geometry
+                    != (
+                        replacement.capacity,
+                        replacement.partition_start(),
+                        replacement.read_only,
+                    )
+                {
+                    return Err(prima_runtime::Error::InvalidResponse);
+                }
+                self.device
+                    .insert(replacement)
+                    .execute(rt, READ, block, &mut bytes)?;
+                #[cfg(feature = "disk-test")]
+                if inject {
+                    recovered = true;
+                }
+            } else {
+                first?;
+            }
+            let device = self
+                .device
+                .as_ref()
+                .ok_or(prima_runtime::Error::InvalidResponse)?;
             if op == READ {
                 rt.write_user_bytes(SERVER_VA, &bytes)?;
             }
             rt.write_user_bytes(ctl + 24, &device.capacity.to_le_bytes())?;
             Ok(())
         })();
-        if result.is_err() {
-            #[cfg(feature = "disk-test")]
-            crate::disk_witness::diagnostic(41);
-            self.failed = true;
-        }
-        if let Some(lease) = lease
-            && let Some(quota) = BLOCK_QUOTA.lock().as_mut()
-        {
+        let settled = if let Some(lease) = lease {
             let actual = if matches!(operation, Ok(READ | WRITE)) && result.is_ok() {
                 BLOCK_BYTES as u64
             } else {
@@ -186,9 +230,25 @@ impl Server {
             } else {
                 BlockIoOutcome::Failed
             };
-            let _ = quota.settle_block(lease, outcome);
+            // BETA serves one synchronous client. Every terminal path must
+            // release the only live lease before publishing completion.
+            BLOCK_QUOTA.lock().as_mut().is_some_and(|quota| {
+                quota.settle_block(lease, outcome).is_ok() && quota.active_leases() == 0
+            })
+        } else {
+            !self.quota
+        };
+        let failed = result.is_err() || !settled;
+        if failed {
+            #[cfg(feature = "disk-test")]
+            crate::disk_witness::diagnostic(41);
+            self.failed = true;
         }
-        let _ = rt.write_user_u32(ctl + 20, u32::from(result.is_err()));
+        #[cfg(feature = "disk-test")]
+        if recovered && !failed && self.quota {
+            crate::disk_witness::line(b"G7|read_recovered=1\n");
+        }
+        let _ = rt.write_user_u32(ctl + 20, u32::from(failed));
         fence(Ordering::Release);
         let _ = rt.write_user_u32(ctl + 16, seq);
         if let Some(reply) = self.reply {
@@ -260,4 +320,20 @@ mod tests {
         assert_eq!(server.client, 0);
         assert_eq!(server.sequence, 0);
     }
+}
+
+fn retry_read(op: u32, result: prima_runtime::Result<()>) -> bool {
+    op == READ && result == Err(prima_runtime::Error::Again)
+}
+
+#[cfg(test)]
+#[test]
+fn only_timed_out_reads_can_be_reissued() {
+    use prima_runtime::Error;
+    assert!(retry_read(READ, Err(Error::Again)));
+    for op in [WRITE, FLUSH, SIZE] {
+        assert!(!retry_read(op, Err(Error::Again)));
+    }
+    assert!(!retry_read(READ, Ok(())));
+    assert!(!retry_read(READ, Err(Error::InvalidResponse)));
 }

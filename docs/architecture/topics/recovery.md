@@ -77,3 +77,5 @@ owner 槽耗尽、多 CPU 同时撤销与整机断电持久未纳入。7-D 仍�
 ## 动态应用恢复边界
 
 管理器恢复探针从原生动态入口触发重启，检查共享库 TLS 延续。Linux 的重新装载只覆盖绑定失败，不证明 Linux 服务崩溃透明恢复。见[范围与证据](../../superpowers/reports/2026-12-22-7e-dynamic-linking-completion.md)。
+
+原生变体 3 也覆盖 Store 五个崩溃窗口。设备重建另用专用镜像验证。见[7-G 恢复矩阵](../../superpowers/reports/2026-12-18-stage7-g-exit-readiness.md)。

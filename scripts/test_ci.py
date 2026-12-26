@@ -179,7 +179,7 @@ class EvidenceTests(unittest.TestCase):
     def test_domains_runs_dynamic_recovery_reset_and_persistent_boot(self):
         steps = ci.commands('domains', self.root)
         self.assertEqual([step['argv'][-1] for step in steps[3:-1]],
-                         ['test-dyn', 'test-manager-recovery', 'test-virtio-net', 'test-boot-disk'])
+                         ['test-dyn', 'test-crash-points', 'test-manager-recovery', 'test-virtio-net', 'test-boot-disk'])
 
     def test_domains_exercises_guest_quota_exhaustion(self):
         steps = ci.commands('domains', self.root)

@@ -3,13 +3,13 @@ id: report-stage7-g-exit-readiness
 kind: report
 authority: scoped-exit-readiness-assessment
 status: prepared-for-review
-updated: 2026-12-18
+updated: 2026-12-26
 lifecycle: current
 ---
 
 # 阶段 7 子轨 7-G（透明恢复与监督）退出就绪评估
 
-## 结论与范围
+## 12-18 基线结论与范围（12-26 增量见文末）
 
 本报告只整理 7-G 的退出材料与缺口，**不勾选 7-G、不构成阶段出口签署**。按
 [阶段 7 范围裁决](../specs/2026-10-31-stage7-scope-decisions.md) 与
@@ -60,7 +60,7 @@ lifecycle: current
   [阶段跟踪](../../authority/implementation-stages.md)。
 - 主题入口：[recovery](../../architecture/topics/recovery.md)。
 
-## 缺口与未决（阻止 7-G 签署）
+## 12-18 时点的缺口与未决（后续变化见文末）
 
 1. **7-E 动态应用**：Linux/Prima 动态链接白名单应用尚未接入恢复验收；默认
    LibOS 客户端不使用恢复会话、请求 id 与确认水位。
@@ -79,3 +79,36 @@ lifecycle: current
 
 不改变阶段 7 任何子轨勾选；7-G 维持 `[ ]`。本报告作为后续组织级复核与 7-E/F
 完成后补齐恢复矩阵的入口；不替代契约或阶段跟踪器。
+
+## 2026-12-26 动态应用与设备恢复矩阵
+
+工作树基于 `4516654`。沿用 [DG-5 协议](../specs/2026-12-04-dg5-recovery-protocol.md)、
+[7-E 受信任变体](../specs/2026-12-22-stage7-7e-dynamic-linking-contract.md)和
+[7-F 设备约束](../specs/2026-12-22-stage7-7f-device-persistence.md)。
+在 x86_64 QEMU 中执行 `cargo run -q -p xtask --features <feature> -- <命令>`，
+使用 LLVM 18 和 `PRIMA_LINUX_ELF=/usr/bin/busybox`。各行是独立镜像。
+
+| feature / 命令 | 故障与判定 |
+|---|---|
+| store-restart / test-crash-points | 退出 0，两轮各 6 例。同一个原生动态入口跨五次 Store 自毁。按顺序检查受理前、受理后、Effect 后、执行后和 Result 后的查询与副作用，两个 Unknown 均禁止重放。仅当共享库 TLS 两次调用合计 77 且适配器 FS 恢复时通过。重复、缺失、乱序或额外用例均失败。 |
+| manager-recovery / test-manager-recovery | 退出 0，两轮各 15 例，管理器 8 → 10，监督者 5。同一动态适配器执行管理器换代，保留监督者 FINISH、旧句柄失效、重连、去重和文件读回检查。 |
+| disk-test / test-boot-disk | 退出 0，两组盘各两次启动。真实 BETA 块服务通知 virtqueue 后不收割首个分区读，原请求在同一配额租约下重建驱动并重读一次。结算成功且活动租约归零后，每次仅一条 `G7\|read_recovered=1`，首次写入并同步 8193 字节，次启动重新打开并验证重命名和权限。 |
+| iommu-probe / test-iommu | 退出 0，两轮 q35 双域。写测试块并刷盘，保留期望值，销毁设备对象，沿用任务的 BDF 绑定。新实例再次拒绝非法 DMA 并逐字节读回 4096 字节。宿主检查全盘，另一域完成 16 次读。此处模拟上层未收到结果，无法由最终盘面推断写入次数。 |
+| net-probe / test-virtio-net | 退出 0，两轮。对端已收到帧 0，发送完成未收割。超时后停止并释放旧队列，重新打开同 MAC 设备。复用描述符头时拒绝旧票据，逐字节交换帧 1 和 2。 |
+
+首次块重建在旧实例回收后超时，改用同一块缓冲区。网络首测在 MAC 输出后超时，
+仅 net-probe 的 BETA 栈从 4 页改为 8 页后通过。未直接测量栈峰值。
+负载下动态五窗口、管理器与 IOMMU 曾触发 30 秒宿主看门狗，后者第二轮已输出
+`peer_after=16`。三项专用看门狗改为 60 秒；普通启动、系统盘、来宾轮询和重启预算保持原值。
+
+驱动对象均由幸存任务重建，未杀死 BETA 或跨任务移交 DMA 权限。动态应用与设备
+尚未在同一镜像中组合。默认 LibOS、Gate 稳定请求身份、恢复审计全量对账、
+非协作网络对端、物理设备与组织级独立复核仍无充分证据，7-G 保留未勾选。
+
+
+本地回归退出 0。根与 x86_64 工作区分别运行 `cargo test --workspace` 和
+`cargo test --workspace --manifest-path arch/x86_64/Cargo.toml`。
+`cargo test -p prima-user --features disk-test` 通过 48 例，含读超时可重发、
+写与刷盘不可重发的边界。另运行 `cargo xtask lint`、`python3 scripts/check_workspaces.py`
+与 `python3 scripts/test_ci.py`（21 例）。CI domains 加入动态五窗口检查。
+未重跑默认完整 BIOS 套件和 24 次启动的独立存储矩阵。

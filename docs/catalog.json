@@ -9302,18 +9302,18 @@
       "status_class": "maintained",
       "abstract": "返回主题地图 · AI 检索协议 · 当前阶段",
       "date": "2026-12-26",
-      "sha256": "b15ba1e57b7b388b2291ad94a5d332144031507ab0ad3612e7998fbc3d7320b4",
+      "sha256": "9f19a1eaccdedb8cf13ae207c7f96b4ef088436f6190178fab4a6d7fa919de3c",
       "topic_ids": [
         "libos"
       ],
-      "lines": 151,
+      "lines": 153,
       "sections": [
         {
           "level": 1,
           "title": "LibOS 布局、personality 边界与验证入口",
           "line": 10,
           "anchor": "libos-布局personality-边界与验证入口",
-          "end_line": 151
+          "end_line": 153
         },
         {
           "level": 2,
@@ -9425,7 +9425,7 @@
           "title": "动态 ELF 与管理器恢复",
           "line": 149,
           "anchor": "动态-elf-与管理器恢复",
-          "end_line": 151
+          "end_line": 153
         }
       ],
       "mentioned_ids": [
@@ -9647,6 +9647,10 @@
         {
           "line": 151,
           "target": "../../superpowers/reports/2026-12-22-7e-dynamic-linking-completion.md"
+        },
+        {
+          "line": 153,
+          "target": "../../superpowers/reports/2026-12-18-stage7-g-exit-readiness.md"
         }
       ]
     },
@@ -10481,18 +10485,18 @@
       "status_class": "maintained",
       "abstract": "返回主题地图 · 当前阶段",
       "date": "2026-12-26",
-      "sha256": "9d595add0a067e7ae4fc21b71568ac9a5ab18eecfb80ae7484c7dd166ecf0b62",
+      "sha256": "ee9476e6c8144bf497c00119d4d906c1318a1c271c1bf15a67a6a527474970d6",
       "topic_ids": [
         "recovery"
       ],
-      "lines": 79,
+      "lines": 81,
       "sections": [
         {
           "level": 1,
           "title": "用户态组件恢复、WAL 与监督",
           "line": 10,
           "anchor": "用户态组件恢复wal-与监督",
-          "end_line": 79
+          "end_line": 81
         },
         {
           "level": 2,
@@ -10541,7 +10545,7 @@
           "title": "动态应用恢复边界",
           "line": 77,
           "anchor": "动态应用恢复边界",
-          "end_line": 79
+          "end_line": 81
         }
       ],
       "mentioned_ids": [],
@@ -10797,6 +10801,10 @@
         {
           "line": 79,
           "target": "../../superpowers/reports/2026-12-22-7e-dynamic-linking-completion.md"
+        },
+        {
+          "line": 81,
+          "target": "../../superpowers/reports/2026-12-18-stage7-g-exit-readiness.md"
         }
       ]
     },
@@ -13422,7 +13430,7 @@
       "status_class": "maintained",
       "abstract": "当前快照 · 证据索引 · 已知问题与当前阻塞 · 决策日志 · 晋级规则 阶段入口 0 · 1 · 2 · 3 · 4 · 5 · 6 · 7 · 7.1 提案 · 后续规划 本表维护进度、阻塞与退出勾选。2026-10-23 的文档与 Rust 回归只覆盖当时版本。 架构见白皮书，抽象语义见原语规范。 文档中心 · 主题地图 · 证据规则",
       "date": "2026-12-26",
-      "sha256": "534c7e8eb53d21504657d113b120a171b8c28ea0d1c38a42a2f37bd68b496735",
+      "sha256": "e96dd8f5ed63842639a2058ad9a113c7c8e77600fe8dc94ac7fee8cd76eaf832",
       "topic_ids": [
         "compatibility"
       ],
@@ -38510,23 +38518,23 @@
       "status": "prepared-for-review",
       "status_class": "partial",
       "abstract": "本报告只整理 7-G 的退出材料与缺口，不勾选 7-G、不构成阶段出口签署。按 阶段 7 范围裁决 与 阶段 6–7 前置裁决，7-G 的 完整验收包含动态应用、块设备与网络驱动的恢复，依赖 7-E/7-F 尚未完成的功能；且 阶段退出需要组织级独立复核，不能由实现方在 harness 内自签。 在冻结的端到端协议范围内，本仓库已有服务/管理器/监督者的故障窗口、监督者 重启预算与受管组终止、持久段所有权与再派生、崩溃点注入、客户端重连/去重/查询、 失败注入与资源回收证据；未完成默认 Linux/Prima LibOS 客户端恢复会话接入、 驱动（v…",
-      "date": "2026-12-18",
-      "sha256": "5c0e8078a9b80c3fddd5b22afad2b17a5b13c900e11cd7e9e07f6b33de7ad097",
+      "date": "2026-12-26",
+      "sha256": "f7c947c51771569881846fd4d3c02d0de41e9826f9d8b77991772766c9844fae",
       "topic_ids": [],
-      "lines": 81,
+      "lines": 114,
       "sections": [
         {
           "level": 1,
           "title": "阶段 7 子轨 7-G（透明恢复与监督）退出就绪评估",
           "line": 10,
           "anchor": "阶段-7-子轨-7-g透明恢复与监督退出就绪评估",
-          "end_line": 81
+          "end_line": 114
         },
         {
           "level": 2,
-          "title": "结论与范围",
+          "title": "12-18 基线结论与范围（12-26 增量见文末）",
           "line": 12,
-          "anchor": "结论与范围",
+          "anchor": "12-18-基线结论与范围12-26-增量见文末",
           "end_line": 25
         },
         {
@@ -38552,9 +38560,9 @@
         },
         {
           "level": 2,
-          "title": "缺口与未决（阻止 7-G 签署）",
+          "title": "12-18 时点的缺口与未决（后续变化见文末）",
           "line": 63,
-          "anchor": "缺口与未决阻止-7-g-签署",
+          "anchor": "12-18-时点的缺口与未决后续变化见文末",
           "end_line": 77
         },
         {
@@ -38562,7 +38570,14 @@
           "title": "阶段/profile 影响",
           "line": 78,
           "anchor": "阶段profile-影响",
-          "end_line": 81
+          "end_line": 82
+        },
+        {
+          "level": 2,
+          "title": "2026-12-26 动态应用与设备恢复矩阵",
+          "line": 83,
+          "anchor": "2026-12-26-动态应用与设备恢复矩阵",
+          "end_line": 114
         }
       ],
       "mentioned_ids": [
@@ -38604,6 +38619,18 @@
         {
           "line": 61,
           "target": "../../architecture/topics/recovery.md"
+        },
+        {
+          "line": 85,
+          "target": "../specs/2026-12-04-dg5-recovery-protocol.md"
+        },
+        {
+          "line": 86,
+          "target": "../specs/2026-12-22-stage7-7e-dynamic-linking-contract.md"
+        },
+        {
+          "line": 87,
+          "target": "../specs/2026-12-22-stage7-7f-device-persistence.md"
         }
       ]
     },
@@ -40121,7 +40148,7 @@
       "status_class": "maintained",
       "abstract": "文档中心 · 主题地图 · 规格 · 计划 · 兼容台账 本页按主题导航，不复制各报告的测试计数或“待完成”快照。当前状态只查阶段跟踪；报告按其版本、失败、后继关系和未覆盖项解释，新日期不自动取代旧结论。历史 P2/P3/Windows/SMP 逐片报告应连读至后继，不将中间待办当作当前状态。",
       "date": "2026-12-26",
-      "sha256": "44f6ff167c8b6b7b7dafe5ceeb0c5c5358c2597b12db59cbb0a0839bda9ef8d2",
+      "sha256": "ccbde95b610e1de074aac443379297ac732b1bc6b42d79b882a81ca5c4fc2d8d",
       "topic_ids": [],
       "lines": 666,
       "sections": [
@@ -61107,7 +61134,7 @@
       "status_class": "partial",
       "abstract": "本文件冻结 7-E 的首个可复核有界切片：Linux 人格运行未修改的动态 ELF （ET_DYN、真实 PT_INTERP/PT_DYNAMIC/DT_NEEDED、GOT/PLT 与 TLS 重定位）， Prima 原生/POSIX 人格运行同源的动态 ELF 与共享库。两条路径分别登记解释器、 共享库与应用制品白名单，具有独立固定装载区域、独立错误码与正反例，并保留既有 静态回归与 manifest。 上位为阶段 7 范围裁决（S7-SCOPE-03/08、 7-E 行）、D11/D12/D16 裁决、 原生 Linux 扩展路线与 Linux…",
       "date": "2026-12-26",
-      "sha256": "b10e128cbfd31090b2051d32ee78d378990592d025591163e02c631307d6eced",
+      "sha256": "415dc0f780eea80a22fd75bfc65adda0a6f096afc0b58e64af9207a1805300d4",
       "topic_ids": [
         "libos",
         "compatibility"
@@ -61227,18 +61254,18 @@
       "status_class": "contract",
       "abstract": "本文件落实阶段 7 范围裁决的 7-F 出口条件，并在 DRV-0 平台冻结、DG-7-0 设备契约、 DG-7-2 IRQ/DMA 契约、DRV-3 矩阵契约 与 FS-R3 / DRV-4 持久化契约 之上补齐： q35 + intel-iommu 的第二级翻译域与 DMA 缓冲映射（DRV-1/DRV-0-b 验证）； 用户态 virtio-net 驱动队列 0/1 的收发、背压与复位（DRV-5）； 单块系统盘启动：引导分区与 RedoxFS 根分区位于同一盘，块服务识别根分区（从盘启动）； 跨重启文件持久化在既有 FS-R3 两启动矩阵之外增…",
       "date": "2026-12-26",
-      "sha256": "396410e16d04095848511ee26fab463bfaa03d051991d907ce0387b98172e8b4",
+      "sha256": "7fcfbd698ed88d9562603ce6adbeadf681e1388e895bbacc65552d76392aea9c",
       "topic_ids": [
         "devices"
       ],
-      "lines": 126,
+      "lines": 136,
       "sections": [
         {
           "level": 1,
           "title": "阶段 7-F 设备与持久化：IOMMU 域、virtio-net 与系统盘启动契约",
           "line": 10,
           "anchor": "阶段-7-f-设备与持久化iommu-域virtio-net-与系统盘启动契约",
-          "end_line": 126
+          "end_line": 136
         },
         {
           "level": 2,
@@ -61294,7 +61321,14 @@
           "title": "4. 非目标与组织级签署",
           "line": 120,
           "anchor": "4-非目标与组织级签署",
-          "end_line": 126
+          "end_line": 127
+        },
+        {
+          "level": 2,
+          "title": "7-G 单实例恢复约束（2026-12-26）",
+          "line": 128,
+          "anchor": "7-g-单实例恢复约束2026-12-26",
+          "end_line": 136
         }
       ],
       "mentioned_ids": [],

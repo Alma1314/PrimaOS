@@ -534,7 +534,7 @@ fn assemble_manifest(
     let musl_prefix = workspace.join("target").join("musl-prefix");
     let dyn_fixture_dir = if matches!(
         &program,
-        Stage5Program::Dyn | Stage5Program::AsyncManagerRecovery
+        Stage5Program::Dyn | Stage5Program::AsyncManagerRecovery | Stage5Program::AsyncCrashPoints
     ) {
         let dir = workspace.join("target").join("prima-os").join("dyn-native");
         fs::create_dir_all(&dir)
@@ -684,7 +684,11 @@ fn assemble_manifest(
         ),
         Stage5Program::AsyncCrashPoints => (
             path.with_file_name("stage5-async-crash-points.elf"),
-            vec![c_dir.join("stage5_async.c")],
+            vec![
+                c_dir.join("stage5_async.c"),
+                workspace.join("libos/linux/dyn/stage5_dyn.c"),
+                workspace.join("libos/linux/dyn/dyn_core.c"),
+            ],
             "stage5 v2 async crash points probe",
         ),
         Stage5Program::Revoke => (

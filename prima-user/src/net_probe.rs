@@ -190,10 +190,16 @@ pub fn run(runtime: &Runtime<X86_64Transport>) {
                     || device.wait_tx(runtime, ticket, TX_POLL_BUDGET)
                         != Err(prima_runtime::Error::InvalidInput)
                     || device.send_frame(runtime, &frame) != Err(prima_runtime::Error::InvalidInput)
-                    || device.reset(runtime).is_err()
                 {
                     break;
                 }
+                let Ok(replacement) = device.recover(runtime) else {
+                    return;
+                };
+                device = replacement;
+                let mut line = Line::new();
+                line.text(b"NET|reopened=1");
+                line.send(runtime, serial);
                 previous = Some(ticket);
                 continue;
             }

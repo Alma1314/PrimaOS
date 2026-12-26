@@ -6,7 +6,7 @@
 use prima_drivers::block::Device;
 use prima_runtime::{
     Capability, Runtime, SyscallTransport, X86_64Transport,
-    device::block::{BLOCK_BYTES, READ},
+    device::block::{BLOCK_BYTES, FLUSH, READ, WRITE},
 };
 
 const SERIAL_BASE: u16 = 0x3f8;
@@ -113,6 +113,14 @@ pub fn run(runtime: &Runtime<X86_64Transport>) {
     let progress = denied
         && device.execute(runtime, READ, 0, &mut block).is_ok()
         && block[..8] == [0x78, 0x56, 0x34, 0x12, 0x5a, 0x5a, 0xa5, 0xa5];
+    // Change the scratch disk on every boot. Lose the caller's reply after
+    // flush: the replacement must reconcile by reading, never resubmit WRITE.
+    let loaded = device.execute(runtime, READ, 1, &mut block).is_ok();
+    let marker = !block[0];
+    block.fill(marker);
+    let committed = loaded
+        && device.execute(runtime, WRITE, 1, &mut block).is_ok()
+        && device.execute(runtime, FLUSH, 0, &mut block).is_ok();
     let stopped =
         device.stop(runtime).is_ok() && device.execute(runtime, READ, 0, &mut block).is_err();
     let mut line = Line::new();
@@ -126,12 +134,33 @@ pub fn run(runtime: &Runtime<X86_64Transport>) {
     line.text(b"IOMMU|reclaimed=");
     line.byte(if reclaimed { b'1' } else { b'0' });
     line.send(runtime, serial);
-    let done = reclaimed && read_ok && progress && stopped && domain != 0;
+    // The task owns the binding for 00:04.0 across device instances.
+    let recovered = committed && stopped && reclaimed && reconcile(runtime, &mut block);
+    let mut line = Line::new();
+    line.text(b"IOMMU|reconcile=");
+    line.byte(if recovered { b'1' } else { b'0' });
+    line.send(runtime, serial);
+    let done = recovered && read_ok && progress && domain != 0;
     let mut line = Line::new();
     line.text(b"IOMMU|done=");
     line.byte(if done { b'1' } else { b'0' });
     line.send(runtime, serial);
     let _ = runtime.dev_destroy(serial);
+}
+
+#[inline(never)]
+fn reconcile(runtime: &Runtime<X86_64Transport>, actual: &mut [u8; BLOCK_BYTES]) -> bool {
+    let Ok(mut replacement) = Device::open(runtime) else {
+        return false;
+    };
+    let expected = actual[0];
+    actual.fill(!expected);
+    let isolated = replacement
+        .read_into_unmapped(runtime, SCRATCH_VA)
+        .is_ok_and(|result| result.completed && result.intact);
+    let matched = replacement.execute(runtime, READ, 1, actual).is_ok()
+        && actual.iter().all(|byte| *byte == expected);
+    replacement.close(runtime).is_ok() && isolated && matched
 }
 
 // The manager owns 00:05.0 throughout BETA's 00:04.0 test. Its queue

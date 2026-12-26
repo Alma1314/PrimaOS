@@ -999,33 +999,22 @@ fn test_crash_points_slice() -> Result<(), String> {
         "S9ASYNC|case=crash_after_result;status=0",
     ];
     let images = image::build_images_for_async_crash_points()?;
-    let mut baseline: Option<Vec<String>> = None;
     for run in 1..=2 {
-        let output = qemu::run_bios_probe_capture(&images.bios)
+        let output = qemu::run_recovery_capture(&images.bios)
             .map_err(|error| format!("DG-5 crash points run {run} failed: {error}"))?;
-        for expected in std::iter::once("S9ASYNC|case=crash_points;status=0")
-            .chain(WINDOWS)
-            .chain(std::iter::once("S9ASYNCDONE|fail=0"))
-        {
-            if !output.contains(expected) {
-                return Err(format!(
-                    "DG-5 crash points run {run} missing witness {expected:?};\n{output}"
-                ));
-            }
-        }
-        let cases: Vec<String> = output
+        let cases: Vec<_> = output
             .lines()
-            .filter(|line| line.trim_start().starts_with("S9ASYNC"))
-            .map(str::to_owned)
+            .map(str::trim)
+            .filter(|line| line.starts_with("S9ASYNC"))
             .collect();
-        if let Some(previous) = &baseline {
-            if previous != &cases {
-                return Err(format!(
-                    "DG-5 crash points case stream differs across runs: {previous:?} vs {cases:?}"
-                ));
-            }
-        } else {
-            baseline = Some(cases);
+        let expected = WINDOWS.into_iter().chain([
+            "S9ASYNC|case=crash_points_dynamic_tls;status=0",
+            "S9ASYNCDONE|fail=0",
+        ]);
+        if !cases.iter().copied().eq(expected) {
+            return Err(format!(
+                "DG-5 crash points run {run} unexpected stream: {cases:?};\n{output}"
+            ));
         }
         if output.contains("S6PANIC|") || output.contains("|event=panic|") {
             return Err(format!("DG-5 crash points run {run} panicked;\n{output}"));
@@ -1437,7 +1426,7 @@ fn test_manager_recovery_slice() -> Result<(), String> {
     let mut baseline: Option<Vec<String>> = None;
     let mut witness: Option<(u64, u64, u64)> = None;
     for run in 1..=2 {
-        let output = qemu::run_bios_probe_capture(&images.bios)
+        let output = qemu::run_recovery_capture(&images.bios)
             .map_err(|error| format!("DG-5 manager recovery run {run} failed: {error}"))?;
         for expected in ASYNC_CASES {
             if !output.contains(expected) {

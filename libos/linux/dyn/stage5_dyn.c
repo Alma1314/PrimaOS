@@ -98,30 +98,31 @@ static long native_run(const struct dyn_platform *platform,
     return status;
 }
 
-#ifdef PRIMA_MANAGER_RECOVERY_PROBE
+#if defined(PRIMA_MANAGER_RECOVERY_PROBE) || defined(PRIMA_CRASH_POINT_PROBE)
 #include "dyn_fixtures_recovery.h"
 
-extern int prima_async_probe_manager_recovery(void);
+static int (*recover)(void);
 static u64 adapter_fs;
 
 /* The adapter uses its own musl TCB. Preserve the live DSO TLS around IPC. */
-static int restart_manager(void) {
+static int run_recovery(void) {
     u64 app_fs;
     if (native_get_tls(0, &app_fs) || !app_fs || app_fs == adapter_fs
         || native_set_tls(0, adapter_fs)) return -1;
-    int status = prima_async_probe_manager_recovery();
+    int status = recover();
     if (native_set_tls(0, app_fs)) __builtin_trap();
     return status;
 }
 
-int dynamic_manager_recovery(void) {
+int dynamic_recovery(int (*probe)(void)) {
+    recover = probe;
     native_self_cap = prima_native(SYS_TASK_INFO, 5, 0, 0, 0, 0, 0);
     struct dyn_platform platform = {native_map, native_protect, native_get_tls, native_set_tls, 0};
     struct dyn_file files[] = {
         {"dynapp", dyn_recovery_app, DYN_RECOVERY_APP_LEN},
         {"libdyn.so", dyn_native_lib, DYN_NATIVE_LIB_LEN},
     };
-    char *argv[] = {"dynapp", (char *)restart_manager, 0};
+    char *argv[] = {"dynapp", (char *)run_recovery, 0};
     int result = 0;
     u64 restored;
     if (native_get_tls(0, &adapter_fs)) return 1;

@@ -121,6 +121,7 @@ def commands(group, root=ROOT):
                 probe('revoke-probe', 'test-revoke'),
                 probe('iommu-probe', 'test-iommu'),
                 step(xtask('test-dyn')),
+                probe('store-restart', 'test-crash-points'),
                 probe('manager-recovery', 'test-manager-recovery'),
                 probe('net-probe', 'test-virtio-net'),
                 probe('disk-test', 'test-boot-disk'),
