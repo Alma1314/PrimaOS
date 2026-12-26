@@ -110,7 +110,7 @@ class PackageTests(unittest.TestCase):
             self.build(self.root / 'target/incomplete.tar.gz')
 
     def test_failed_dirty_mixed_or_duplicate_manifests_cannot_publish(self):
-        for change in ('schema', 'status', 'dirty', 'revision', 'hash', 'empty', 'step', 'exit', 'argv', 'duplicate', 'unknown', 'trace_type', 'artifact_type'):
+        for change in ('schema', 'status', 'dirty', 'revision', 'hash', 'empty', 'step', 'exit', 'argv', 'duplicate', 'unknown', 'trace_type', 'artifact_type', 'log_identity'):
             with self.subTest(change=change):
                 manifest = copy.deepcopy(self.originals['linux'])
                 if change == 'schema': manifest['schema_version'] = 2
@@ -125,6 +125,7 @@ class PackageTests(unittest.TestCase):
                 elif change == 'duplicate': manifest['group'] = 'host'
                 elif change == 'unknown': manifest['group'] = 'unknown'
                 elif change == 'trace_type': manifest['steps'][0]['traces'] = [None]
+                elif change == 'log_identity': del manifest['steps'][0]['log_identity']
                 else: manifest['artifacts'] = [None]
                 self.write('linux', manifest)
                 with self.assertRaises(ValueError): self.build()
@@ -229,6 +230,42 @@ class PackageTests(unittest.TestCase):
         (self.root / 'escape-link').symlink_to('../outside')
         self.commit()
         with self.assertRaises(ValueError): pack.snapshot(self.root, 'HEAD')
+
+    def test_image_groups_require_bounded_unique_artifact_identities(self):
+        manifest = copy.deepcopy(self.originals['domains'])
+        manifest['artifacts'] = []
+        self.write('domains', manifest)
+        with self.assertRaisesRegex(ValueError, 'artifact identity'): self.build()
+        for bad in ('target/other.img', 'target/prima-os/../secret.img', '../x.img'):
+            with self.subTest(bad=bad):
+                manifest = copy.deepcopy(self.originals['domains'])
+                manifest['artifacts'][0]['path'] = bad
+                self.write('domains', manifest)
+                with self.assertRaises(ValueError): self.build()
+        manifest = copy.deepcopy(self.originals['domains'])
+        manifest['artifacts'].append(dict(manifest['artifacts'][0]))
+        self.write('domains', manifest)
+        with self.assertRaisesRegex(ValueError, 'duplicate artifact'): self.build()
+        manifest = copy.deepcopy(self.originals['domains'])
+        manifest['artifacts'][0]['sha256'] = 'not-hex'
+        self.write('domains', manifest)
+        with self.assertRaises(ValueError): self.build()
+        self.assertFalse(self.output.exists())
+        self.write('domains', self.originals['domains'])
+        read = lambda name: (self.evidence / 'domains' / name).read_bytes()
+        manifest = copy.deepcopy(self.originals['domains'])
+        manifest['artifacts'] = []
+        raw = pack.encoded(manifest)
+        with self.assertRaisesRegex(ValueError, 'artifact identity'):
+            pack.validate_run(raw, self.source, read)
+        self.assertEqual(pack.validate_run(raw, self.source, read, legacy=True)[0]['group'], 'domains')
+        manifest = copy.deepcopy(self.originals['host'])
+        manifest['artifacts'] = []
+        self.write('host', manifest)
+        self.assertTrue(self.build())
+
+    def test_packaged_image_groups_mirror_ci(self):
+        self.assertEqual(pack.IMAGE_GROUPS, ci.IMAGE_GROUPS & pack.GROUPS)
 
 
 if __name__ == '__main__':

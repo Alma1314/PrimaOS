@@ -18,6 +18,8 @@ import tomllib
 ROOT = Path(__file__).resolve().parent.parent
 LEGACY_GROUPS = {'host', 'lint', 'docs', 'bios', 'linux', 'gate', 'gate-audit', 'domains', 'formal'}
 GROUPS = LEGACY_GROUPS | {'aarch64'}
+# Mirrors ci.IMAGE_GROUPS restricted to packaged groups; tests bind the two.
+IMAGE_GROUPS = {'bios', 'linux', 'gate', 'gate-audit', 'domains'}
 MAX_FILE = 64 * 1024 * 1024
 MAX_TOTAL = 256 * 1024 * 1024
 MAX_MEMBERS = 10000
@@ -181,6 +183,8 @@ def validate_run(raw, source, read, *, legacy=False):
         if not name.startswith('target/prima-os/') or name in seen:
             raise ValueError('invalid or duplicate artifact identity')
         seen.add(name)
+    if not legacy and manifest['group'] in IMAGE_GROUPS and not seen:
+        raise ValueError('image group lacks artifact identity')
     return manifest, files
 
 

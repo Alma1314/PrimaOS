@@ -5,15 +5,81 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tarfile
 import tempfile
+import tomllib
 import unittest
 from unittest.mock import patch
 
 sys.dont_write_bytecode = True
 import ci
+import package_evidence as pack
+
+WORKFLOW = ci.ROOT / '.github/workflows/ci.yml'
+
+
+def step_block(text, name):
+    lines = text.splitlines()
+    for index, line in enumerate(lines):
+        if line.strip() == f'- name: {name}':
+            indent = len(line) - len(line.lstrip())
+            body = [line]
+            for following in lines[index + 1:]:
+                if (following.strip() and len(following) - len(following.lstrip()) <= indent
+                        and following.lstrip().startswith('- ')):
+                    break
+                body.append(following)
+            return '\n'.join(body)
+    raise ValueError(f'missing step: {name}')
+
+
+def workflow_errors(text, expected_groups):
+    errors = []
+    groups = re.findall(r'^\s*- group: (\w[\w-]*)\s*$', text, re.M)
+    if len(groups) != len(set(groups)) or set(groups) != set(expected_groups):
+        errors.append(f'matrix groups mismatch: {groups}')
+    if 'continue-on-error' in text:
+        errors.append('workflow masks failures with continue-on-error')
+    if re.search(r'\|\|\s*(true|:|exit 0)', text):
+        errors.append('workflow masks failures with shell fallback')
+    if re.search(r':\s*write\b', text) or 'write-all' in text:
+        errors.append('workflow requests write permission')
+    if re.findall(r'permissions:\n((?:[ \t]+\w+:.*\n)+)', text) != ['  contents: read\n']:
+        errors.append('permissions must be exactly contents: read')
+    for ref in re.findall(r'^\s*(?:- )?uses:\s*(\S+)', text, re.M):
+        if not re.fullmatch(r'[\w.-]+/[\w./-]+@[0-9a-f]{40}', ref):
+            errors.append(f'unpinned action: {ref}')
+    if 'persist-credentials: false' not in text:
+        errors.append('checkout keeps credentials')
+    try:
+        runner = step_block(text, 'Prepare locked inputs and run group')
+        if 'if:' in runner or 'continue-on-error' in runner:
+            errors.append('group run step is conditional or masked')
+        if "python3 scripts/ci.py '${{ matrix.group }}' --prepare --require-clean" not in runner:
+            errors.append('group run command lost prepare/require-clean')
+        g6 = step_block(text, 'Collect G6 candidates')
+        if "if: matrix.group == 'linux' && inputs.baseline" not in g6:
+            errors.append('G6 collection gate changed')
+        if 'python3 scripts/bench_baseline.py --runs 5 --require-clean --out target/ci/g6' not in g6:
+            errors.append('G6 collection command lost locked settings')
+        if 'timeout-minutes:' not in g6:
+            errors.append('G6 collection lacks step timeout')
+        evidence = step_block(text, 'Retain validation evidence')
+        if 'if: always()' not in evidence or 'path: target/ci/' not in evidence:
+            errors.append('evidence retention must archive target/ci on all outcomes')
+    except ValueError as error:
+        errors.append(str(error))
+    if text.count('bench_baseline.py') != 1:
+        errors.append('baseline collection command must appear exactly once')
+    if not re.search(r'baseline:\n[ \t]+description: [^\n]+\n[ \t]+type: boolean\n[ \t]+default: false\n', text):
+        errors.append('baseline input must default to false')
+    if ('timeout-minutes: 90' not in text or 'max-parallel: 2' not in text
+            or 'fail-fast: false' not in text):
+        errors.append('job limits changed')
+    return errors
 
 
 class EvidenceTests(unittest.TestCase):
@@ -178,13 +244,130 @@ class EvidenceTests(unittest.TestCase):
 
     def test_domains_runs_dynamic_recovery_reset_and_persistent_boot(self):
         steps = ci.commands('domains', self.root)
-        self.assertEqual([step['argv'][-1] for step in steps[3:-1]],
+        self.assertEqual([step['argv'][-1] for step in steps[3:8]],
                          ['test-dyn', 'test-crash-points', 'test-manager-recovery', 'test-virtio-net', 'test-boot-disk'])
 
     def test_domains_exercises_guest_quota_exhaustion(self):
         steps = ci.commands('domains', self.root)
-        self.assertEqual(steps[-1]['argv'][-4:], ['--features', 'disk-test', '--', 'test-storage'])
-        self.assertEqual(steps[-1]['env'], {})
+        self.assertEqual(steps[8]['argv'][-4:], ['--features', 'disk-test', '--', 'test-storage'])
+        self.assertEqual(steps[8]['env'], {})
+
+    def test_domains_runs_supervisor_death_budget_and_handoff_regressions(self):
+        steps = ci.commands('domains', self.root)
+        expected = [
+            ('service-supervisor', 'test-supervisor'),
+            ('service-supervisor', 'test-supervisor-death'),
+            ('service-supervisor', 'test-supervisor-crash'),
+            ('supervisor-restart', 'test-supervisor-restart'),
+            ('supervisor-store', 'test-supervisor-store'),
+            ('supervisor-store-restart', 'test-supervisor-store-restart'),
+            ('supervisor-store-restart', 'test-supervisor-release'),
+        ]
+        self.assertEqual(len(steps), 9 + len(expected))
+        for step, (feature, verb) in zip(steps[9:], expected):
+            self.assertEqual(step['argv'][4:8], ['run', '--locked', '-p', 'xtask'])
+            self.assertEqual(step['argv'][-4:], ['--features', feature, '--', verb])
+            self.assertEqual(step['argv'][:4], ['rustup', 'run', 'nightly-2026-07-30', 'cargo'])
+            self.assertIn('--locked', step['argv'])
+            self.assertEqual(step['env'], {})
+            self.assertEqual(step['cwd'], '.')
+
+    def test_group_budgets_are_frozen_and_domains_doubling_is_explicit(self):
+        self.assertEqual(ci.BUDGETS, dict(aarch64=900, host=900, lint=900, docs=300, bios=2400, linux=1800,
+                                          gate=1200, **{'gate-audit': 1200}, domains=3600, formal=3600,
+                                          smoke=600))
+
+    def test_every_domains_step_failure_blocks_acceptance(self):
+        plan = ci.commands('domains', self.root)
+        self.assertEqual(len(plan), 16)
+        with patch('ci.input_identity', return_value={}):
+            for index in range(len(plan)):
+                calls = []
+
+                def run_step(item, root, env, log, timeout, fail=index):
+                    calls.append(item['argv'][-1])
+                    log.write_bytes(b'fixture step\n')
+                    return 9 if len(calls) - 1 == fail else 0
+
+                with patch('ci.run_step', side_effect=run_step):
+                    result, path = ci.run_group('domains', plan, root=self.root, versions=False)
+                self.assertEqual(result['status'], 'failed', index)
+                self.assertEqual(len(result['steps']), index + 1)
+                self.assertEqual(result['artifacts'], [])
+                self.assertEqual(json.loads(path.read_text())['status'], 'failed')
+
+    def test_failing_step_never_publishes_new_artifact(self):
+        result, _ = self.execute([
+            'from pathlib import Path; Path("target/prima-os").mkdir(parents=True, exist_ok=True); '
+            'Path("target/prima-os/new.img").write_bytes(b"produced before failure"); raise SystemExit(9)'])
+        self.assertEqual(result['status'], 'failed')
+        self.assertEqual(result['artifacts'], [])
+        self.assertEqual([s['status'] for s in result['steps']], ['failed'])
+
+    def test_image_group_pass_requires_new_artifact_identity(self):
+        with patch('ci.input_identity', return_value={}):
+            result, _ = ci.run_group('domains', [ci.step([sys.executable, '-c', 'pass'])],
+                                     root=self.root, versions=False)
+            self.assertEqual(result['status'], 'failed')
+            self.assertIn('artifact identity', result['error'])
+            result, _ = ci.run_group('domains', [ci.step([
+                sys.executable, '-c',
+                'from pathlib import Path; Path("target/prima-os").mkdir(parents=True, exist_ok=True); '
+                'Path("target/prima-os/fresh.img").write_bytes(b"img")'])],
+                root=self.root, versions=False)
+        self.assertEqual(result['status'], 'passed')
+        self.assertEqual([a['path'] for a in result['artifacts']], ['target/prima-os/fresh.img'])
+
+    def test_input_identity_failure_blocks_before_commands(self):
+        with patch('ci.input_identity', side_effect=ValueError('input hash mismatch: busybox')):
+            result, _ = ci.run_group('linux', [ci.step([sys.executable, '-c', 'raise SystemExit(0)'])],
+                                     root=self.root, versions=False)
+        self.assertEqual(result['status'], 'failed')
+        self.assertIn('input hash mismatch', result['error'])
+        self.assertEqual(result['steps'], [])
+
+    def test_input_reverification_after_commands_blocks_pass(self):
+        with patch('ci.input_identity', side_effect=[{}, ValueError('input hash mismatch: busybox')]):
+            result, _ = ci.run_group('host', [ci.step([sys.executable, '-c', 'pass'])],
+                                     root=self.root, versions=False)
+        self.assertEqual(result['status'], 'failed')
+        self.assertIn('input hash mismatch', result['error'])
+        self.assertEqual([s['status'] for s in result['steps']], ['passed'])
+        self.assertEqual(result['artifacts'], [])
+
+    def test_ci_feature_selectors_exist_in_xtask(self):
+        features = tomllib.loads((ci.ROOT / 'xtask/Cargo.toml').read_text())['features']
+        for group in ci.GROUPS:
+            for item in ci.commands(group, ci.ROOT):
+                if '--features' in item['argv']:
+                    feature = item['argv'][item['argv'].index('--features') + 1]
+                    self.assertIn(feature, features, (group, feature))
+
+    def test_workflow_matrix_pins_permissions_and_failure_blocking(self):
+        text = WORKFLOW.read_text()
+        self.assertEqual(workflow_errors(text, pack.GROUPS), [])
+        self.assertEqual(len(pack.GROUPS), 10)
+        self.assertEqual(set(re.findall(r'^\s*- group: (\w[\w-]*)\s*$', text, re.M)), pack.GROUPS)
+
+    def test_workflow_gate_counterexamples_are_rejected(self):
+        text = WORKFLOW.read_text()
+        mutations = {
+            'continue-on-error': text.replace('timeout-minutes: 90', 'timeout-minutes: 90\n    continue-on-error: true'),
+            'g6 condition': text.replace("if: matrix.group == 'linux' && inputs.baseline", "if: matrix.group == 'linux'"),
+            'g6 runs': text.replace('--runs 5 --require-clean', '--runs 1 --require-clean'),
+            'g6 clean': text.replace('--runs 5 --require-clean', '--runs 5'),
+            'write permission': text.replace('contents: read', 'contents: write'),
+            'unpinned action': text.replace('actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683', 'actions/checkout@v4'),
+            'missing group': text.replace('          - group: formal\n', ''),
+            'baseline default': text.replace('        default: false', '        default: true'),
+            'shell fallback': text.replace(
+                "run: python3 scripts/ci.py '${{ matrix.group }}' --prepare --require-clean",
+                "run: python3 scripts/ci.py '${{ matrix.group }}' --prepare --require-clean || true"),
+        }
+        for name, mutated in mutations.items():
+            with self.subTest(name=name):
+                self.assertNotEqual(mutated, text, name)
+                self.assertNotEqual(workflow_errors(mutated, pack.GROUPS), [], name)
 
     def test_bios_runs_smp_witnesses_and_leaves_default_image_last(self):
         commands = [item['argv'] for item in ci.commands('bios', self.root)]

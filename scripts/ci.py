@@ -26,8 +26,10 @@ GROUPS = ('host', 'lint', 'docs', 'bios', 'linux', 'gate', 'gate-audit', 'domain
 ARTIFACT_LOCK = 'target/prima-os-artifacts.lock'
 ARTIFACT_BUSY = 'workspace artifacts busy'
 IMAGE_GROUPS = {'bios', 'linux', 'gate', 'gate-audit', 'domains', 'smoke'}
+# domains was 1800s; the seven supervisor recovery regressions add four feature
+# builds and 16 QEMU boots, so it doubles to 3600s and stays under the 90-minute job cap.
 BUDGETS = dict(aarch64=900, host=900, lint=900, docs=300, bios=2400, linux=1800, gate=1200,
-               **{'gate-audit': 1200}, domains=1800, formal=3600, smoke=600)
+               **{'gate-audit': 1200}, domains=3600, formal=3600, smoke=600)
 SELECTORS = ('PRIMA_GATE_CASE', 'PRIMA_GATE_AUDIT_SITE', 'PRIMA_STAGE6_DOMAINS',
              'PRIMA_LINUX_ELF', 'PRIMA_QEMU_DEBUG_LOG', 'RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS',
              'RUSTC', 'RUSTC_WRAPPER', 'RUSTC_WORKSPACE_WRAPPER', 'PRIMA_REAL_RUSTC', 'PRIMA_RUST_SYSROOT')
@@ -125,7 +127,14 @@ def commands(group, root=ROOT):
                 probe('manager-recovery', 'test-manager-recovery'),
                 probe('net-probe', 'test-virtio-net'),
                 probe('disk-test', 'test-boot-disk'),
-                probe('disk-test', 'test-storage')]
+                probe('disk-test', 'test-storage'),
+                probe('service-supervisor', 'test-supervisor'),
+                probe('service-supervisor', 'test-supervisor-death'),
+                probe('service-supervisor', 'test-supervisor-crash'),
+                probe('supervisor-restart', 'test-supervisor-restart'),
+                probe('supervisor-store', 'test-supervisor-store'),
+                probe('supervisor-store-restart', 'test-supervisor-store-restart'),
+                probe('supervisor-store-restart', 'test-supervisor-release')]
     if group == 'formal':
         lock = json.loads((root / 'lean/refinement/toolchain.lock.json').read_text())
         checks = ('Audit', 'AuditQuery', 'Container', 'Cow', 'Drop', 'KernelHandleTable',
@@ -285,6 +294,8 @@ def run_group(group, items, root=ROOT, budget=None, require_clean=False, version
                 data['environment'] = tool_identity(env)
             data['artifacts'] = [dict(path=str(p.relative_to(root)), size=state[0], sha256=digest(p))
                                  for p, state in sorted(outputs(root).items()) if before.get(p) != state]
+            if group in IMAGE_GROUPS and not data['artifacts']:
+                raise ValueError('image group passed without any artifact identity')
             data['status'] = 'passed'
     except KeyboardInterrupt:
         data.update(status='interrupted', error='validation interrupted')
