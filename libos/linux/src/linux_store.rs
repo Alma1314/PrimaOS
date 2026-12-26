@@ -593,7 +593,7 @@ fn receive_store<T: SyscallTransport>(
             }
             Ok(None) => {
                 spins = spins.wrapping_add(1);
-                if spins % 32 == 0 && !store_alive(rt, store_cookie) {
+                if spins.is_multiple_of(32) && !store_alive(rt, store_cookie) {
                     return Err(STORE_DEAD);
                 }
                 let _ = rt.yield_task();
@@ -695,7 +695,7 @@ fn accept_store<T: SyscallTransport>(
             }
             Ok(None) => {
                 spins = spins.wrapping_add(1);
-                if spins % 64 == 0
+                if spins.is_multiple_of(64)
                     && rt.task_cookie(TaskId::from_raw(manager_cookie as u32)).ok()
                         != Some(manager_cookie)
                 {
@@ -1223,14 +1223,14 @@ impl<'a, T: SyscallTransport> Remote<'a, T> {
                 self.completed[index] = seq;
                 self.rt.read_user_bytes(data, page).map_err(|_| -14)?;
                 self.finish_success(owner, slot, seq)?;
-                return Ok(());
+                Ok(())
             }
             RecoveryStep::PollAgain | RecoveryStep::ResendUnsent | RecoveryStep::ReturnExisting => {
-                return Err(-5);
+                Err(-5)
             }
             RecoveryStep::Unknown | RecoveryStep::Abandon => {
                 let _ = self.abandon_sequence(owner, seq);
-                return Err(-5);
+                Err(-5)
             }
         }
     }

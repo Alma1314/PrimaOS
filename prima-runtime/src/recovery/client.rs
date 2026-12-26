@@ -370,7 +370,6 @@ mod tests {
                 offset: flags,
                 length: path.len(),
                 data: bulk::DATA_OFFSET,
-                ..Request::default()
             },
         );
         page[bulk::DATA_OFFSET..bulk::DATA_OFFSET + path.len()].copy_from_slice(path);

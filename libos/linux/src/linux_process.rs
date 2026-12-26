@@ -297,35 +297,34 @@ impl Family {
         // allow one bounded request-recovery retry (never a new path/image).
         let attempts = 0u8;
         let mut close_skipped = false;
-        loop {
-            let mut failed = None;
-            for fd in 3..16 {
-                if process.fd_flags[fd] == 0 {
-                    continue;
-                }
-                if let Some(wire) = wires[fd]
-                    && let Err(error) = self.sessions[owner].close(store, wire)
-                {
-                    failed = Some(error);
-                    break;
-                }
+        let mut failed = None;
+        for fd in 3..16 {
+            if process.fd_flags[fd] == 0 {
+                continue;
             }
-            if let Some(error) = failed {
-                if crate::dynamic::should_retry_load(error, attempts) {
-                    // The Store may have been replaced; old-instance closes need
-                    // not be replayed against the new instance.
-                    close_skipped = true;
-                    break;
-                }
+            if let Some(wire) = wires[fd]
+                && let Err(error) = self.sessions[owner].close(store, wire)
+            {
+                failed = Some(error);
+                break;
+            }
+        }
+        if let Some(error) = failed {
+            if crate::dynamic::should_retry_load(error, attempts) {
+                // The Store may have been replaced; old-instance closes need
+                // not be replayed against the new instance.
+                close_skipped = true;
+            } else {
                 return Err(error);
             }
+        }
+        if !close_skipped {
             // P3 exec fence: the old image closed every fd, so a v2 session is
             // re-opened under a new generation; v1 keeps its single session.
             match self.sessions[owner].reopen(store) {
-                Ok(()) => break,
+                Ok(()) => {}
                 Err(error) if crate::dynamic::should_retry_load(error, attempts) => {
                     self.sessions[owner].reopen(store)?;
-                    break;
                 }
                 Err(error) => return Err(error),
             }
