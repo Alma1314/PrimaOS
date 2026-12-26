@@ -16,7 +16,7 @@
 | [子系统主题](#子系统主题) | 14 | 14 | 0 | 0 | — |
 | [规格与设计](#规格与设计) | 165 | 101 | 63 | 1 | [2026-12](#规格与设计-2026-12) · [2026-11](#规格与设计-2026-11) · [2026-10](#规格与设计-2026-10) · [2026-09](#规格与设计-2026-09) · [2026-08](#规格与设计-2026-08) |
 | [执行计划](#执行计划) | 35 | 20 | 14 | 1 | [2026-12](#执行计划-2026-12) · [2026-11](#执行计划-2026-11) · [2026-10](#执行计划-2026-10) · [2026-09](#执行计划-2026-09) · [2026-08](#执行计划-2026-08) |
-| [证据与复核](#证据与复核) | 180 | 160 | 20 | 0 | [2026-12](#证据与复核-2026-12) |
+| [证据与复核](#证据与复核) | 181 | 160 | 21 | 0 | [2026-12](#证据与复核-2026-12) |
 | [兼容性](#兼容性) | 5 | 5 | 0 | 0 | — |
 | [台账](#台账) | 1 | 1 | 0 | 0 | — |
 | [导航索引](#导航索引) | 8 | 8 | 0 | 0 | — |
@@ -369,6 +369,7 @@
 | 2026-12-26 | [7-B SMP 曲线隔离复测清单、耗时归因诊断与 G6 资格工具复核](../superpowers/reports/2026-12-26-stage7-7b-smp-curve-review.md) | historical | verified |
 | 2026-12-26 | [7-0 十组证据包与基准采集整改](../superpowers/reports/2026-12-26-stage7-ci-hardening.md) | historical | verified |
 | 2026-12-26 | [7-0 CI 回归门：监督者恢复矩阵与失败阻断补强](../superpowers/reports/2026-12-26-stage7-ci-regression-gate.md) | historical | verified |
+| 2026-12-26 | [阶段 7 干净候选 3c2cd8b 部分 CI 组验收](../superpowers/reports/2026-12-26-stage7-clean-candidate-partial.md) | historical | verified |
 | 2026-12-26 | [阶段 7 客户端稳定身份、有界恢复、服务端独立授权与动态装载重试（宿主证据）](../superpowers/reports/2026-12-26-stage7-client-identity-recovery-report.md) | current | verified |
 | 2026-12-26 | [阶段 7 九轨缺口审查与整改顺序](../superpowers/reports/2026-12-26-stage7-gap-review.md) | historical | partial |
 | 2026-12-26 | [监督者/管理器：驱动任务实例接管、重绑、撤销重叠与预算（宿主片）](../superpowers/reports/2026-12-26-supervisor-driver-instance-takeover.md) | current | verified |

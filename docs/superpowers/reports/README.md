@@ -399,6 +399,8 @@ POSIX std最新续做：[文件I/O与接收归账](../../../archive/reports/2026
 
 2026-12-26 [客户端稳定身份、有界恢复、服务端独立授权与动态装载重试（宿主与 QEMU 复核）](2026-12-26-stage7-client-identity-recovery-report.md)。
 
+2026-12-26 [阶段 7 干净候选 3c2cd8b 部分 CI 组验收](2026-12-26-stage7-clean-candidate-partial.md)。
+
 2026-11-08发布输入后继：[根Cargo图依赖源码与NOTICE材料](../../../archive/reports/2026-11-08-stage7-cargo-materials.md)，
 68包/60份原始归档、110份文本候选与3处逐归档缺口；191成员包的锁定校验和、独立复核/确定性、
 host/lint及两套打包测试通过，不构成完整镜像材料或新的QEMU/Lean证据。
