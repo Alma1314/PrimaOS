@@ -2063,6 +2063,11 @@ pub(crate) fn test_virtio_net(image: &Path) -> Result<(), String> {
             "NET|reopened=1",
             "NET|stale=1;reclaimed=1",
             "NET|link=1",
+            "NET|qreject=1;qbp=1;qreset=1;qstale=1",
+            "NET|qsettled=380,320,5",
+            "NET|qreleased=76,1",
+            "NET|qinflight=0,0",
+            "NET|qconsistent=1",
             "NET|done=1",
         ] {
             if !output.stdout.contains(expected) {
@@ -2088,6 +2093,77 @@ pub(crate) fn test_virtio_net(image: &Path) -> Result<(), String> {
             _ => {}
         }
         println!("PASS virtio-net run={run}");
+    }
+    Ok(())
+}
+
+/// 7-G / 7-F：q35 + intel-iommu 下终止在途读驱动任务，校验安全停止、DMA 失效与
+/// 新队列代次读回；两轮 `DRVDEATH|` 见证逐字节一致。
+pub(crate) fn test_driver_death(image: &Path) -> Result<(), String> {
+    let disk = ensure_blk_test_disk()?;
+    let expected = [
+        "DRVDEATH|probe=1",
+        "DRVDEATH|bind=1",
+        "DRVDEATH|armed=1",
+        "DRVDEATH|died=1",
+        "DRVDEATH|rebind=1",
+        "DRVDEATH|reset=1",
+        "DRVDEATH|read=1",
+        "DRVDEATH|late=1",
+        "DRVDEATH|done=1",
+    ];
+    let mut baseline: Option<Vec<String>> = None;
+    for run in 1..=2 {
+        let mut args = qemu_args(image);
+        let machine = args
+            .iter()
+            .position(|argument| argument == "-machine")
+            .ok_or("missing -machine")?;
+        args[machine + 1] = OsString::from("q35");
+        let index = args
+            .iter()
+            .position(|argument| argument == "-drive")
+            .ok_or("missing boot drive")?;
+        args.splice(
+            index..index,
+            [
+                OsString::from("-device"),
+                OsString::from("intel-iommu"),
+                OsString::from("-drive"),
+                OsString::from(format!(
+                    "id=data0,if=none,format=raw,cache=none,file={}",
+                    disk.display()
+                )),
+                OsString::from("-device"),
+                OsString::from(
+                    "virtio-blk-pci,id=blk0,drive=data0,addr=04.0,disable-legacy=on,queue-size=128,iommu_platform=on",
+                ),
+            ],
+        );
+        let output = run_captured_with(args, RECOVERY_TIMEOUT)?;
+        validate_exit_code(output.status.code(), SUCCESS_EXIT_CODE)
+            .map_err(|error| with_output(error, &output))?;
+        let lines: Vec<String> = output
+            .stdout
+            .lines()
+            .filter(|line| line.trim_start().starts_with("DRVDEATH|"))
+            .map(str::to_owned)
+            .collect();
+        if lines != expected {
+            return Err(format!(
+                "7-G driver death run {run} unexpected trace {lines:?}; expected {expected:?}"
+            ));
+        }
+        match &baseline {
+            Some(previous) if previous != &lines => {
+                return Err(format!(
+                    "7-G driver death run {run} DRVDEATH lines differ from run 1:\n{previous:?}\n{lines:?}"
+                ));
+            }
+            None => baseline = Some(lines),
+            _ => {}
+        }
+        println!("PASS driver-death run={run}");
     }
     Ok(())
 }

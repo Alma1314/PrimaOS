@@ -688,6 +688,17 @@ fn run() -> Result<(), String> {
             let images = build_and_report()?;
             qemu::test_iommu(&images.bios)
         }
+        "test-driver-death" => {
+            require_no_args(&rest)?;
+            if !cfg!(feature = "driver-death") {
+                return Err(
+                    "test-driver-death requires --features driver-death at cargo build time"
+                        .to_owned(),
+                );
+            }
+            let images = build_and_report()?;
+            qemu::test_driver_death(&images.bios)
+        }
         "test-boot-disk" => {
             require_no_args(&rest)?;
             if !cfg!(feature = "disk-test") {
@@ -2325,7 +2336,7 @@ fn require_no_args(args: &[String]) -> Result<(), String> {
 }
 
 fn usage() -> String {
-    "usage: cargo xtask <build|run|test|test-domains|test-smp|test-smp-ap|test-gs|test-gs3|test-ipi|test-tlb|test-entry|test-sched|test-winpe|test-vfs|test-process|test-async|test-revoke|test-dyn|test-linux-dyn|test-aarch64|test-pci|run-storage|test-storage|test-blk|test-virtio-net|test-iommu|test-boot-disk|test-rust|test-tty|test-net|test-musl|compat|linux-trace|lint|tcb>\n\
+    "usage: cargo xtask <build|run|test|test-domains|test-smp|test-smp-ap|test-gs|test-gs3|test-ipi|test-tlb|test-entry|test-sched|test-winpe|test-vfs|test-process|test-async|test-revoke|test-dyn|test-linux-dyn|test-aarch64|test-pci|run-storage|test-storage|test-blk|test-virtio-net|test-iommu|test-driver-death|test-boot-disk|test-rust|test-tty|test-net|test-musl|compat|linux-trace|lint|tcb>\n\
      \x20      cargo run -p xtask --features smp-probe -- test-smp\n\
      \x20      cargo run -p xtask --features smp-diagnostics -- test-smp-diagnostics\n\
      \x20      PRIMA_LINUX_ELF=/path/to/pinned-busybox cargo run -p xtask --features linux-proxy-lean -- test-abi-routes\n\
@@ -2349,6 +2360,7 @@ fn usage() -> String {
      \x20      cargo run -p xtask --features supervisor-store -- test-supervisor-store\n\
      \x20      cargo run -p xtask --features supervisor-store-restart -- test-supervisor-store-restart\n\
      \x20      cargo run -p xtask --features supervisor-restart -- test-supervisor-restart\n\
+     \x20      cargo run -p xtask --features driver-death -- test-driver-death\n\
      \x20      cargo run -p xtask --features pci-probe -- test-pci\n\
      \x20      PRIMA_LINUX_ELF=/path/to/pinned-busybox cargo run -p xtask --features linux-probe -- <build-linux|test-linux|test-linux-proxy|test-abi-isolation|test-abi-whitelist>\n\
      \x20      PRIMA_LINUX_ELF=/path/to/pinned-busybox cargo run -p xtask --features libos-bench -- test-libos-bench\n\

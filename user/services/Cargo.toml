@@ -67,6 +67,8 @@ blk-probe = ["prima-user/blk-probe"]
 net-probe = ["prima-user/net-probe"]
 # 7-F / DRV-1：q35 + intel-iommu 第二级翻译与非法 DMA 拒绝探针（专用 test-iommu 构建）。
 iommu-probe = ["prima-user/iommu-probe"]
+# 7-G/7-F：驱动任务在途 I/O 死亡与监督者接管测试钩子（默认关闭，专用 test-driver-death 构建）。
+driver-death = ["prima-user/driver-death"]
 # FS-R3: real-disk Store and independent BETA block service.
 disk-store = ["prima-user/disk-store"]
 disk-test = ["prima-user/disk-test", "disk-store", "prima-redoxfs/fault-probe"]
