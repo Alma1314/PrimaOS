@@ -357,6 +357,39 @@ def compare(aggregate_result: dict, limits: dict) -> dict:
 
 
 SMP_CURVE_FILE = re.compile(r"SMPSCURVE-([124])-(\d+)\.log$")
+# Fixed field set rendered by smp_runtime::curve_diag::render; a truncated or
+# foreign SMPD line must not be summarized as if it were complete.
+SMPD_FIELDS = (
+    "lock_spins", "lock_wait_tsc", "tlb_service_tsc", "tlb_wait_tsc",
+    "tlb_wait_max", "tlb_serial_tsc", "activation_wait_tsc",
+    "activation_wait_max", "activation_waits", "reclaim_tsc", "reclaimed",
+    "wake_issued", "wake_matched", "wake_latency_tsc", "wake_latency_max",
+)
+SMP_BREAKDOWN = {
+    "shared_lock_wait": ("lock_spins", "lock_wait_tsc", "tlb_service_tsc"),
+    "cross_cpu_wake": ("wake_issued", "wake_matched", "wake_latency_tsc",
+                       "wake_latency_max"),
+    "tlb_shootdown_wait": ("tlb_wait_tsc", "tlb_wait_max", "tlb_serial_tsc",
+                           "activation_wait_tsc", "activation_wait_max",
+                           "activation_waits", "activations", "retired"),
+    "frame_reclaim": ("reclaim_tsc", "reclaimed"),
+}
+# Runtime witness fields that belong to the TLB breakdown but are not in SMPD.
+SMP_RUNTIME_BREAKDOWN = ("activations", "retired")
+SMP_TSC_FIELDS = (
+    "lock_wait_tsc", "tlb_service_tsc", "tlb_wait_tsc", "tlb_serial_tsc",
+    "activation_wait_tsc", "reclaim_tsc", "wake_latency_tsc",
+)
+SMP_ATTRIBUTION_NOTE = (
+    "SMPD| covers only instrumented wait paths: lock_wait_tsc sums gaps between "
+    "spin-hook entries (excludes uncontended lock hold time and locks that do not "
+    "use the ostd spin hook); wake_latency_tsc covers SYS_SEND direct cross-CPU "
+    "wakes only (wake_matched <= wake_issued); tlb_wait/serial/activation/reclaim "
+    "cover only the sampled call sites; instrumentation overhead is not subtracted. "
+    "Counters may overlap across CPUs and wake_latency_tsc overlaps other CPUs' "
+    "waits, so they are not summed into one attributed total: any remainder of "
+    "cycles not explained by these per-counter medians is unattributed."
+)
 
 
 def key_values(line: str, prefix: str, path: str) -> dict[str, int]:
@@ -398,6 +431,8 @@ def parse_smp_curve_log(text: str, path: str) -> dict:
         raise FormatError(f"{path}: runtime online mask does not match cpus")
     if runtime.get("owners") != 1:
         raise FormatError(f"{path}: runtime owners must be 1")
+    if "activations" not in runtime or "retired" not in runtime:
+        raise FormatError(f"{path}: runtime witness needs activations and retired")
     if runtime.get("shootdowns") != runtime.get("confirmed"):
         raise FormatError(f"{path}: shootdowns not all confirmed")
     if runtime.get("forks", 0) < 16 or runtime.get("execs", 0) < 16:
@@ -408,24 +443,93 @@ def parse_smp_curve_log(text: str, path: str) -> dict:
     if len(diags) > 1:
         raise FormatError(f"{path}: duplicate SMPD diagnostic line")
     diag = key_values(diags[0], "SMPD|", path) if diags else None
+    if diag is not None and tuple(diag) != SMPD_FIELDS:
+        raise FormatError(f"{path}: SMPD fields do not match the fixed diagnostic set")
     return {"path": path, "cpus": cpus, "cycles": witness["cycles"],
             "runtime": runtime, "diag": diag}
 
 
+def smp_rounds(entries: list[dict]) -> list[dict]:
+    """Per-round detail in a stable order (path order), without merging samples."""
+    return sorted(entries, key=lambda item: item["path"])
+
+
+def smp_breakdown(items: list[dict]) -> dict | None:
+    """Per-round counter breakdown, or None when no round carries SMPD|."""
+    if not any(item.get("diag") is not None for item in items):
+        return None
+    grouped = {}
+    for group, fields in SMP_BREAKDOWN.items():
+        columns = {}
+        for name in fields:
+            values = []
+            for item in items:
+                if name in SMP_RUNTIME_BREAKDOWN:
+                    values.append(item["runtime"].get(name))
+                elif item.get("diag") is None:
+                    raise FormatError(f"{item['path']}: missing SMPD| for breakdown")
+                else:
+                    values.append(item["diag"][name])
+            columns[name] = values
+        grouped[group] = columns
+    return grouped
+
+
+def smp_tsc_over_cycles(items: list[dict]) -> dict[str, list[float]] | None:
+    if not any(item.get("diag") is not None for item in items):
+        return None
+    ratios = {}
+    for name in SMP_TSC_FIELDS:
+        ratios[name] = [
+            item["diag"][name] / item["cycles"] if item.get("diag") else None
+            for item in items
+        ]
+    return ratios
+
+
 def smp_curve_summary(entries: list[dict]) -> dict:
+    if any(entry.get("diag") is not None for entry in entries) and any(
+            entry.get("diag") is None for entry in entries):
+        raise FormatError("mixed clean and SMPD diagnostic samples; keep D separate")
     grouped: dict[str, list[dict]] = {}
     for entry in entries:
         grouped.setdefault(str(entry["cpus"]), []).append(entry)
     result = {}
     for cpus, items in sorted(grouped.items(), key=lambda pair: int(pair[0])):
+        items = smp_rounds(items)
         values = [item["cycles"] for item in items]
+        runtime_fields = sorted({key for item in items for key in item["runtime"]})
+        diag_fields = None
+        if items[0].get("diag") is not None:
+            diag_fields = {
+                name: [item["diag"][name] for item in items] for name in SMPD_FIELDS
+            }
         result[cpus] = {
             "runs": len(values),
             "cycles": values,
+            "samples": values,
             "min": min(values),
             "max": max(values),
             "median": statistics.median(values),
             "max_over_min": max(values) / min(values),
+            "rounds": [
+                {
+                    "path": item["path"],
+                    "cpus": item["cpus"],
+                    "cycles": item["cycles"],
+                    "runtime": item["runtime"],
+                    "diag": item["diag"],
+                }
+                for item in items
+            ],
+            "runtime": {
+                name: [item["runtime"].get(name) for item in items]
+                for name in runtime_fields
+            },
+            "diag": diag_fields,
+            "breakdown": smp_breakdown(items),
+            "tsc_over_cycles": smp_tsc_over_cycles(items),
+            "unattributed": SMP_ATTRIBUTION_NOTE,
         }
     base = result.get("1", {}).get("median")
     for item in result.values():
@@ -456,7 +560,8 @@ def main(argv: list[str]) -> int:
                 raise FormatError(f"{args.smp_curve}: no SMPSCURVE-*.log files")
             entries = [parse_smp_curve_log(path.read_text(encoding="utf-8", errors="strict"),
                                            str(path)) for path in paths]
-            report = {"smp_curve": smp_curve_summary(entries), "runs": entries}
+            report = {"smp_curve": smp_curve_summary(entries), "runs": entries,
+                      "attribution_note": SMP_ATTRIBUTION_NOTE}
             text = json.dumps(report, indent=2, sort_keys=True) + "\n"
             if args.json:
                 args.json.write_text(text, encoding="utf-8")

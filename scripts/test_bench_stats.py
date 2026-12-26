@@ -53,8 +53,20 @@ def gate_log() -> str:
     return "\n".join(lines) + "\n"
 
 
+def full_diag(**overrides: int) -> dict[str, int]:
+    values = {name: 0 for name in bench_stats.SMPD_FIELDS}
+    values.update(lock_spins=11, lock_wait_tsc=120, tlb_service_tsc=30,
+                  tlb_wait_tsc=80, tlb_wait_max=40, tlb_serial_tsc=15,
+                  activation_wait_tsc=10, activation_wait_max=5, activation_waits=2,
+                  reclaim_tsc=7, reclaimed=4, wake_issued=20, wake_matched=18,
+                  wake_latency_tsc=90, wake_latency_max=25)
+    values.update(overrides)
+    return values
+
+
 def smp_curve_log(cpus: int, cycles: int, *, wakes: int | None = None,
-                  diag: dict[str, int] | None = None) -> str:
+                  diag: dict[str, int] | None = None,
+                  activations: int = 3, retired: int = 8) -> str:
     if wakes is None:
         wakes = 0 if cpus == 1 else 60
     remote = cpus - 1
@@ -63,7 +75,8 @@ def smp_curve_log(cpus: int, cycles: int, *, wakes: int | None = None,
     runtime = (
         f"SMP|runtime=cpus={cpus};online={(1 << cpus) - 1};r0=50;r1={20 if cpus > 1 else 0};"
         f"r2={10 if cpus > 2 else 0};r3={10 if cpus > 2 else 0};shootdowns={batches};"
-        f"targets={targets};confirmed={batches};activations=3;retired=8;forks=16;execs=16;"
+        f"targets={targets};confirmed={batches};activations={activations};retired={retired};"
+        f"forks=16;execs=16;"
         f"wakes={wakes};metered=9;timers=9;charged=60000000;throttles=1;parked=1;restored=1;owners=1"
     )
     lines = [
@@ -71,7 +84,7 @@ def smp_curve_log(cpus: int, cycles: int, *, wakes: int | None = None,
         "SMPS|workers=4;rounds=4;ok=1;cycles=" + str(cycles),
         runtime,
     ]
-    if diag:
+    if diag is not None:
         lines.append("SMPD|" + ";".join(f"{key}={value}" for key, value in diag.items()))
     return "\n".join(lines) + "\n"
 
@@ -221,8 +234,7 @@ class StatsTests(unittest.TestCase):
             write_smp_curve(root, 1, 1, smp_curve_log(1, 1000))
             write_smp_curve(root, 1, 2, smp_curve_log(1, 1200))
             write_smp_curve(root, 2, 1, smp_curve_log(2, 900))
-            write_smp_curve(root, 4, 1, smp_curve_log(4, 1360, diag={
-                "lock_spins": 7, "tlb_wait_tsc": 900}))
+            write_smp_curve(root, 4, 1, smp_curve_log(4, 1360))
             output = Path(self.write("curve.json", "{}"))
             self.assertEqual(bench_stats.main(["--smp-curve", str(root),
                                                "--json", str(output)]), 0)
@@ -234,9 +246,52 @@ class StatsTests(unittest.TestCase):
             self.assertAlmostEqual(four["median_over_1vcpu"], 1360 / 1100)
             self.assertAlmostEqual(four["median_delta_percent"], 100 * (1360 - 1100) / 1100)
             self.assertEqual(four["cycles"], [1360])
+            self.assertEqual(four["samples"], [1360])
+            self.assertIsNone(one["diag"])
+            self.assertIsNone(one["breakdown"])
+            self.assertIsNone(one["tsc_over_cycles"])
+            self.assertEqual(len(one["rounds"]), 2)
+            self.assertIn("unattributed", four)
+            self.assertIn("attribution_note", report)
             entry = next(run for run in report["runs"] if run["cpus"] == 4)
             self.assertEqual(entry["runtime"]["confirmed"], entry["runtime"]["shootdowns"])
-            self.assertEqual(entry["diag"], {"lock_spins": 7, "tlb_wait_tsc": 900})
+
+    def test_smp_curve_summarizes_diag_breakdown_per_round(self):
+        with tempfile.TemporaryDirectory(prefix="prima-smp-curve-diag-") as name:
+            root = Path(name)
+            write_smp_curve(root, 1, 1, smp_curve_log(
+                1, 1000, diag=full_diag(), activations=5, retired=12))
+            write_smp_curve(root, 4, 1, smp_curve_log(
+                4, 1360, diag=full_diag(lock_spins=7, tlb_wait_tsc=900),
+                activations=5, retired=12))
+            write_smp_curve(root, 4, 2, smp_curve_log(
+                4, 1700, diag=full_diag(lock_spins=9, tlb_wait_tsc=1000),
+                activations=6, retired=14))
+            output = Path(self.write("diag.json", "{}"))
+            self.assertEqual(bench_stats.main(["--smp-curve", str(root),
+                                               "--json", str(output)]), 0)
+            report = json.loads(output.read_text(encoding="utf-8"))
+            four = report["smp_curve"]["4"]
+            self.assertEqual(four["cycles"], [1360, 1700])
+            self.assertEqual(four["diag"]["lock_spins"], [7, 9])
+            self.assertEqual(four["breakdown"]["shared_lock_wait"]["lock_wait_tsc"],
+                             [120, 120])
+            self.assertEqual(four["breakdown"]["cross_cpu_wake"]["wake_issued"],
+                             [20, 20])
+            self.assertEqual(four["breakdown"]["tlb_shootdown_wait"]["activations"],
+                             [5, 6])
+            self.assertEqual(four["breakdown"]["tlb_shootdown_wait"]["retired"],
+                             [12, 14])
+            self.assertEqual(four["breakdown"]["frame_reclaim"]["reclaim_tsc"], [7, 7])
+            self.assertEqual(four["runtime"]["activations"], [5, 6])
+            self.assertAlmostEqual(four["tsc_over_cycles"]["tlb_wait_tsc"][0],
+                                   900 / 1360)
+            self.assertAlmostEqual(four["tsc_over_cycles"]["tlb_wait_tsc"][1],
+                                   1000 / 1700)
+            self.assertEqual([round_entry["path"] for round_entry in four["rounds"]],
+                             [str(root / "SMPSCURVE-4-1.log"),
+                              str(root / "SMPSCURVE-4-2.log")])
+            self.assertIn("not subtracted", four["unattributed"])
 
     def test_smp_curve_rejects_bad_or_mislabeled_witnesses(self):
         with tempfile.TemporaryDirectory(prefix="prima-smp-curve-bad-") as name:
@@ -253,12 +308,25 @@ class StatsTests(unittest.TestCase):
                 ("SMPSCURVE-2-6.log", smp_curve_log(2, 1000).replace("forks=16", "forks=15")),
                 ("SMPSCURVE-4-1.log", smp_curve_log(2, 1000)),
                 ("SMPSCURVE-1-3.log", smp_curve_log(1, 1000).replace("online=1", "online=3")),
+                ("SMPSCURVE-2-7.log", smp_curve_log(2, 1000).replace(";retired=8", "")),
+                ("SMPSCURVE-2-8.log", smp_curve_log(2, 1000, diag={
+                    k: v for k, v in full_diag().items() if k != "wake_latency_max"})),
+                ("SMPSCURVE-2-9.log", smp_curve_log(2, 1000, diag=full_diag(extra=1))),
+                ("SMPSCURVE-2-10.log", smp_curve_log(2, 1000, diag=full_diag()).replace(
+                    "SMPD|", "SMPD|lock_spins=1;")),
             ]
             for filename, text in cases:
                 path = root / filename
                 path.write_text(text, encoding="utf-8")
                 with self.assertRaises(bench_stats.FormatError, msg=filename):
                     bench_stats.parse_smp_curve_log(text, str(path))
+
+    def test_smp_curve_rejects_mixed_clean_and_diagnostic_samples(self):
+        with tempfile.TemporaryDirectory(prefix="prima-smp-curve-mixed-") as name:
+            root = Path(name)
+            write_smp_curve(root, 1, 1, smp_curve_log(1, 1000))
+            write_smp_curve(root, 4, 1, smp_curve_log(4, 1360, diag=full_diag()))
+            self.assertEqual(bench_stats.main(["--smp-curve", str(root)]), 2)
 
     def test_cli_writes_json_and_fails_on_bad_input(self):
         good = self.write("good.log", native_log(1000))
