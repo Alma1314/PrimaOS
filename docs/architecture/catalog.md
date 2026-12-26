@@ -365,7 +365,7 @@
 | 2026-12-26 | [7-C 容量边界、真实 virtio-net 设备路径配额与对账](../superpowers/reports/2026-12-26-7c-capacity-boundaries-device-quota-reconciliation.md) | current | verified |
 | 2026-12-26 | [7-G / 7-F：驱动任务在途 I/O 死亡、安全停止与迟到完成拒绝（宿主片）](../superpowers/reports/2026-12-26-driver-task-death-recovery.md) | historical | verified |
 | 2026-12-26 | [G7 映照、Lean/Rattle 补强与 7-H 同候选复核准备](../superpowers/reports/2026-12-26-g7-mapping-lean-rattle-7h-recheck.md) | current | partial |
-| 2026-12-26 | [7-B SMP 曲线隔离复测清单、耗时归因诊断与 G6 资格工具复核](../superpowers/reports/2026-12-26-stage7-7b-smp-curve-review.md) | historical | partial |
+| 2026-12-26 | [7-B SMP 曲线隔离复测清单、耗时归因诊断与 G6 资格工具复核](../superpowers/reports/2026-12-26-stage7-7b-smp-curve-review.md) | historical | verified |
 | 2026-12-26 | [7-0 十组证据包与基准采集整改](../superpowers/reports/2026-12-26-stage7-ci-hardening.md) | historical | verified |
 | 2026-12-26 | [7-0 CI 回归门：监督者恢复矩阵与失败阻断补强](../superpowers/reports/2026-12-26-stage7-ci-regression-gate.md) | historical | verified |
 | 2026-12-26 | [阶段 7 九轨缺口审查与整改顺序](../superpowers/reports/2026-12-26-stage7-gap-review.md) | historical | partial |

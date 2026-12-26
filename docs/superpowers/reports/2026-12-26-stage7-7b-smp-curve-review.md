@@ -2,7 +2,7 @@
 id: report-stage7-7b-smp-curve-review-20261226
 kind: report
 authority: scoped-tooling-and-measurement-preparation
-status: prepared-for-review
+status: measured-with-limits
 lifecycle: historical
 updated: 2026-12-26
 ---
@@ -165,10 +165,33 @@ python3 scripts/bench_stats.py --smp-curve "$run/inv1" --json "$run/inv1.json"
 宿主噪声由 B/C 与 A 的差值及宿主日志判定。只有 D 的各项与 A 的总时长同量级时才可称
 主要来源，否则照实报告未归因部分。
 
+## lead 串行 A 变体复测（2026-12-26，单次调用 5 轮）
+
+在隔离 worktree（`/tmp/lead-capq`，`HEAD=0534b93`，独立 target，PATH 含 LLVM 18）
+执行一次 `cargo run -q -p xtask --features smp-stress -- bench-smp-runtime`（15 次
+QEMU，1/2/4 vCPU × 5 轮；退出 0，全部 `PASS SMP-CURVE`）。宿主非专用干净 runner：
+同时存在 Windows KVM 宿主与其它代理活动（采样前 `/proc/loadavg` 5.22 8.38 11.07），
+未做 taskset/cgroup 隔离，也未做第二次独立调用；因此不是 G6 冻结基线：
+
+| vCPU | 5 轮 cycles（原始样本，升序） | 中位数 | 相对 1 vCPU 中位数 | max/min |
+|---|---|---|---|---|
+| 1 | 5,228,863,038 / 5,507,153,736 / 5,586,925,890 / 5,673,109,113 / 6,326,633,733 | 5,586,925,890 | 1.000x | 1.210 |
+| 2 | 5,369,716,191 / 5,783,425,990 / 5,983,427,772 / 6,931,131,564 / 7,788,186,819 | 5,983,427,772 | 1.071x（+7.10%） | 1.450 |
+| 4 | 5,517,920,583 / 6,415,432,044 / 7,037,202,081 / 7,929,293,715 / 8,361,397,842 | 7,037,202,081 | 1.260x（+25.96%） | 1.515 |
+
+观察与限制：
+
+- 4 核中位数仍高于 1 核（+25.96%），但旧报告的 +36.1% 未被稳定复现；单次调用内
+  max/min 达 1.21–1.52，宿主噪声明显，不能据此归因于内核锁或冻结门槛。
+- 只采集 A 变体；B（taskset/SMT）、C（固定外部负载）、D（`smp-curve-diag` 分解）
+  均未运行，锁等待/唤醒/TLB 确认/帧回收的占比仍未取得。原始日志留在
+  `/tmp/lead-capq/target/prima-os/SMPSCURVE-*.log` 与 `/tmp/lead-smp-curve.log`
+  （不入库）；`bench_stats.py --smp-curve` 输出保留 `/tmp/lead-smp-curve.json`。
+
 ## 失败、反例与限制
 
-- **未复现项**：本轮未运行 QEMU，因此“四核 +36.1% 是否稳定复现”与各耗时因素占比均
-  未取得结果；不得把旧中位数或旧单轮样本当作本轮复测通过。
+- **未复现项**：本片工具准备阶段未运行 QEMU；lead 后续仅完成 A 变体单次调用（见上节），
+  B/C/D 变体与各耗时因素占比仍未取得；不得把旧中位数或旧单轮样本当作本轮复测通过。
 - **工具边界**：`bench_stats.py` 严格头身份按现行五份方法规格字段校验；若未来规格
   变更字段，须同步更新 `HEADER_PATTERNS` 并保留旧样本的旧模式解析。G6 仍无干净
   runner 的五次采集，`baseline_eligible` 只是自动筛查，不冻结门槛。

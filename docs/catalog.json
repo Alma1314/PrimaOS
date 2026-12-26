@@ -13430,7 +13430,7 @@
       "status_class": "maintained",
       "abstract": "当前快照 · 证据索引 · 已知问题与当前阻塞 · 决策日志 · 晋级规则 阶段入口 0 · 1 · 2 · 3 · 4 · 5 · 6 · 7 · 7.1 提案 · 后续规划 本表维护进度、阻塞与退出勾选。2026-10-23 的文档与 Rust 回归只覆盖当时版本。 架构见白皮书，抽象语义见原语规范。 文档中心 · 主题地图 · 证据规则",
       "date": "2026-12-26",
-      "sha256": "c16cb9a04e346daec8f1acdbf73c6e00a259f6ca47207816611d7b17faa95211",
+      "sha256": "27cc0af7201b6d25b177d55b57ae2476941f4641cbb673084187b529b59b6953",
       "topic_ids": [
         "compatibility"
       ],
@@ -40551,20 +40551,20 @@
       "lifecycle_reason": null,
       "replacements": [],
       "authority": "scoped-tooling-and-measurement-preparation",
-      "status": "prepared-for-review",
-      "status_class": "partial",
+      "status": "measured-with-limits",
+      "status_class": "verified",
       "abstract": "本片按阶段 7 缺口审查的 7-B 问句与 G6 冻结协议交付三件事： （1）在 owned 的 G6 聚合/资格工具中补齐反例拒绝，并用宿主测试覆盖删一轮、混入另一镜像样本、 错标 label 与旧归档拒绝；（2）为 1/2/4 vCPU 曲线增加固定输入的测量清单与 bench_stats.py 分析入口，记录 commit、feature、host、QEMU 参数、轮次、原始样本、中位数与比值； （3）在 smp_runtime.rs 增加 feature-gated 的耗时分解诊断（smp-curve-diag），并给出 需要 lead 合入的…",
       "date": "2026-12-26",
-      "sha256": "8d7f28747bd48e9205a731952569e7671a787168182cb6018d80046010bc218f",
+      "sha256": "e2df50609dc0d2436e899415b5fcb0097ca42ba320252f1447cd488ca9c24dde",
       "topic_ids": [],
-      "lines": 187,
+      "lines": 210,
       "sections": [
         {
           "level": 1,
           "title": "7-B SMP 曲线隔离复测清单、耗时归因诊断与 G6 资格工具复核",
           "line": 10,
           "anchor": "7-b-smp-曲线隔离复测清单耗时归因诊断与-g6-资格工具复核",
-          "end_line": 187
+          "end_line": 210
         },
         {
           "level": 2,
@@ -40624,17 +40624,24 @@
         },
         {
           "level": 2,
-          "title": "失败、反例与限制",
+          "title": "lead 串行 A 变体复测（2026-12-26，单次调用 5 轮）",
           "line": 168,
+          "anchor": "lead-串行-a-变体复测2026-12-26单次调用-5-轮",
+          "end_line": 190
+        },
+        {
+          "level": 2,
+          "title": "失败、反例与限制",
+          "line": 191,
           "anchor": "失败反例与限制",
-          "end_line": 180
+          "end_line": 203
         },
         {
           "level": 2,
           "title": "后继关系",
-          "line": 181,
+          "line": 204,
           "anchor": "后继关系",
-          "end_line": 187
+          "end_line": 210
         }
       ],
       "mentioned_ids": [],
@@ -40652,15 +40659,15 @@
           "target": "2026-12-20-stage7-7b-smp-runtime.md#补齐空闲回收后的验证"
         },
         {
-          "line": 183,
+          "line": 206,
           "target": "2026-12-26-stage7-gap-review.md"
         },
         {
-          "line": 184,
+          "line": 207,
           "target": "../specs/2026-12-05-stage7-g6-freeze-protocol.md"
         },
         {
-          "line": 185,
+          "line": 208,
           "target": "2026-12-20-stage7-7b-smp-runtime.md"
         }
       ]
