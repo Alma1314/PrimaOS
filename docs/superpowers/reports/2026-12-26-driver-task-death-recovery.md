@@ -2,7 +2,7 @@
 id: report-driver-task-death-recovery-20261226
 kind: report
 authority: scoped-implementation-and-validation
-status: implemented-not-runtime-verified
+status: verified-with-limits
 lifecycle: historical
 updated: 2026-12-26
 ---
@@ -15,7 +15,7 @@ updated: 2026-12-26
 [驱动任务死亡契约](../specs/2026-12-26-driver-task-death-recovery.md) 交付：
 冻结注入点 `after_submit_before_harvest` 与身份记录；`driver-death` feature 门控的
 BETA 在途读自毁探针与接管 helper（真实 QEMU q35 + intel-iommu + virtio-blk 路径
-接线已就绪，**QEMU 由 lead 串行执行，本报告未运行**）；盘侧容量边界分类与 host
+接线已就绪；lead 已串行运行两轮并通过，见文末记录）；盘侧容量边界分类与 host
 反例。默认镜像与既有冻结事件不变；未放宽任何配额、预算、白名单或守卫。
 
 本片是宿主证据与实现记录，不是组织级独立复核，**不勾选 7-F/7-G**，不改变阶段
@@ -74,7 +74,7 @@ BETA 在途读自毁探针与接管 helper（真实 QEMU q35 + intel-iommu + vir
 | 隔离副本 `cargo clippy -p prima-user --features driver-death --offline -- -D warnings` | 实跑 | 退出 0 | host/静态 |
 | `rustfmt --edition 2024 --check` 四个 owned 文件 | 实跑 | 退出 0 | 静态 |
 | `python3 scripts/docs.py self-test` | 实跑 | 退出 0（见日志 `/tmp/driver-death-docs-selftest.log`） | 文档 |
-| `cargo run -p xtask --features driver-death -- test-driver-death` | 未运行 | 由 lead 串行执行；运行后结果另记，不由本报告声称 | QEMU |
+| `cargo run -p xtask --features driver-death -- test-driver-death` | 本轨道未运行；lead 后续实跑 | 见文末 lead 验收：退出 0，两轮 PASS | QEMU |
 | 完整 workspace、`cargo xtask lint`、`docs.py build/check` | 未运行 | 由 lead 串行执行；共享工作树含其他轨道未提交改动 | host/文档 |
 
 ## 失败、反例与修复
@@ -91,8 +91,8 @@ BETA 在途读自毁探针与接管 helper（真实 QEMU q35 + intel-iommu + vir
 
 ## 未运行与限制
 
-- **QEMU `test-driver-death` 未由本轨道运行**；BETA 自毁后管理器接管的
-  servicemgr 接线由 supervisor-takeover 轨道完成，本轮仅核对接口签名与 host 编译。
+- **本轨道未自行运行 QEMU**；BETA 自毁后管理器接管的 servicemgr 接线由
+  supervisor-takeover 轨道完成；lead 串行结果见文末（两轮 PASS）。
 - 未运行完整 workspace、`cargo xtask lint`、`docs.py build/check`、真实 CI；未取
   组织级独立复核。
 - Virtio used 元素不含软件代次/票据：硬件迟到完成的可辨别性来自内核 IOMMU 上下文/
@@ -107,6 +107,20 @@ BETA 在途读自毁探针与接管 helper（真实 QEMU q35 + intel-iommu + vir
 - 探针失败路径限制：若 BETA 在 `open_bound`/`arm_read` 失败后仍未发出 ARMED 即自毁，
   管理器保持常规等待直到超时（无自动降级收尾）；失败诊断仅输出 `DRVDEATHDIAG|...`。
   后继可加“BETA 死亡但未 ARMED”的轮询检测或显式失败消息，本片未实现。
+
+## lead 串行 QEMU 验收（2026-12-26）
+
+在 `4aebe90` 派生隔离 worktree（`/tmp/lead-capq`，独立 target 与 LLVM 18 PATH）执行：
+
+```sh
+cargo run -q -p xtask --features driver-death -- test-driver-death
+```
+
+退出 0；输出 `PASS driver-death run=1`、`PASS driver-death run=2`。两轮
+`DRVDEATH|` 9 行严格按序且一致（`probe=1, bind=1, armed=1, died=1, rebind=1,
+reset=1, read=1, late=1, done=1`），无 panic/超时。构建期观察到 `beta.rs` 的
+unreachable/unused 警告（feature 分支自毁后代码不可达，不影响默认或本测试构建）。
+证据仍限单 DRHD/q35、单域、单驱动死亡；不勾选 7-F/7-G。
 
 ## 阶段/profile 影响
 

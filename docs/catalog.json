@@ -13430,7 +13430,7 @@
       "status_class": "maintained",
       "abstract": "当前快照 · 证据索引 · 已知问题与当前阻塞 · 决策日志 · 晋级规则 阶段入口 0 · 1 · 2 · 3 · 4 · 5 · 6 · 7 · 7.1 提案 · 后续规划 本表维护进度、阻塞与退出勾选。2026-10-23 的文档与 Rust 回归只覆盖当时版本。 架构见白皮书，抽象语义见原语规范。 文档中心 · 主题地图 · 证据规则",
       "date": "2026-12-26",
-      "sha256": "b890a5ba8601ba8669b2210077d104ab2f1d8519c40d145a35de6d8bdcadf8cc",
+      "sha256": "4860582c180264dcb2bf0382fb192849f6b441a66d573cac005f9e4feba28ca1",
       "topic_ids": [
         "compatibility"
       ],
@@ -40240,20 +40240,20 @@
       "lifecycle_reason": null,
       "replacements": [],
       "authority": "scoped-implementation-and-validation",
-      "status": "implemented-not-runtime-verified",
-      "status_class": "partial",
-      "abstract": "本片按缺口审查优先联合验收场景第一行和 驱动任务死亡契约 交付： 冻结注入点 after_submit_before_harvest 与身份记录；driver-death feature 门控的 BETA 在途读自毁探针与接管 helper（真实 QEMU q35 + intel-iommu + virtio-blk 路径 接线已就绪，QEMU 由 lead 串行执行，本报告未运行）；盘侧容量边界分类与 host 反例。默认镜像与既有冻结事件不变；未放宽任何配额、预算、白名单或守卫。 本片是宿主证据与实现记录，不是组织级独立复核，不勾选 7-F/7-G…",
+      "status": "verified-with-limits",
+      "status_class": "verified",
+      "abstract": "本片按缺口审查优先联合验收场景第一行和 驱动任务死亡契约 交付： 冻结注入点 after_submit_before_harvest 与身份记录；driver-death feature 门控的 BETA 在途读自毁探针与接管 helper（真实 QEMU q35 + intel-iommu + virtio-blk 路径 接线已就绪；lead 已串行运行两轮并通过，见文末记录）；盘侧容量边界分类与 host 反例。默认镜像与既有冻结事件不变；未放宽任何配额、预算、白名单或守卫。 本片是宿主证据与实现记录，不是组织级独立复核，不勾选 7-F/7-G，不…",
       "date": "2026-12-26",
-      "sha256": "a6d3bd5a0f3b67790a9117bb901f7b43857c6b30a917483dcc67ef0127e8f8c4",
+      "sha256": "8f0aef769a6c64621363b0a73d35ea77dd1a889313a397f67324386292b7449c",
       "topic_ids": [],
-      "lines": 115,
+      "lines": 129,
       "sections": [
         {
           "level": 1,
           "title": "7-G / 7-F：驱动任务在途 I/O 死亡、安全停止与迟到完成拒绝（宿主片）",
           "line": 10,
           "anchor": "7-g--7-f驱动任务在途-io-死亡安全停止与迟到完成拒绝宿主片",
-          "end_line": 115
+          "end_line": 129
         },
         {
           "level": 2,
@@ -40299,10 +40299,17 @@
         },
         {
           "level": 2,
-          "title": "阶段/profile 影响",
+          "title": "lead 串行 QEMU 验收（2026-12-26）",
           "line": 111,
+          "anchor": "lead-串行-qemu-验收2026-12-26",
+          "end_line": 124
+        },
+        {
+          "level": 2,
+          "title": "阶段/profile 影响",
+          "line": 125,
           "anchor": "阶段profile-影响",
-          "end_line": 115
+          "end_line": 129
         }
       ],
       "mentioned_ids": [],
