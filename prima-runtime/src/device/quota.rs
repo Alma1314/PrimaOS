@@ -18,8 +18,9 @@
 //!
 //! 与既有配额的分工：Task/Capability/映射页/Segment 帧/IPC 队列/Gate 仍由内核
 //! STAB-4a..4f 计数；本账本只数**已受理设备 I/O 单元**，不替换、不重复登记它们。
-//! 本模型没有生产容量常量，也没有内核完成点、DMA 或 QEMU 计量；`MAX_IO_*` 仅用于
-//! host 反例，接入 DRV-1/3（块）与 DRV/NET（网络）前不构成任何阶段完成声明。
+//! `MAX_IO_DOMAINS=16`、`MAX_IO_LEASES=64` 是固定数组容量：块服务以生产限额使用
+//! `IoQuotaLedger` 时受其约束（见 `is_consistent` 与宿主容量边界测试）；`NetworkQuota`
+//! 无租约表，供网络服务与 virtio-net 设备路径共用。本模块仍不含 DMA/完成点/QEMU 计量。
 
 /// 内核域：不受每域上限，只受全局上限。
 pub const KERNEL_DOMAIN: u64 = 0;
@@ -512,6 +513,66 @@ impl IoQuotaLedger {
         Ok(())
     }
 
+    /// 对账检查：账本内部是否自洽（判定不泄漏、不重复结算的依据）。
+    ///
+    /// 检查三组不变量：
+    /// - 全局在途用量等于全部活动租约各维度之和，也等于全部已登记域在途用量之和；
+    /// - 每个已登记域的在途用量等于归属该域的活动租约各维度之和；
+    /// - 全局 `admitted_requests` 等于完成、失败、取消、异常回收与仍活动租约数之和。
+    ///
+    /// 转移只改变租约归属域，不破坏上述用量守恒；域槽复用只发生在在途用量全零时，
+    /// 也不破坏守恒。域级终态统计在转移后不必满足终态等式（受理统计留在原域），
+    /// 本检查不要求它成立。
+    pub fn is_consistent(&self) -> bool {
+        let mut lease_global = [0u64; IoDimension::COUNT];
+        let mut lease_domain = [[0u64; IoDimension::COUNT]; MAX_IO_DOMAINS];
+        let mut active = 0u64;
+        for lease in self.leases.iter().flatten() {
+            let Some(index) = self.find_domain(lease.domain) else {
+                return false;
+            };
+            active += 1;
+            let charges = lease.request.charges();
+            for dimension in IoDimension::ALL {
+                let i = dimension.index();
+                lease_global[i] += charges[i];
+                lease_domain[index][i] += charges[i];
+            }
+        }
+        for i in 0..self.domain_count {
+            if self.domains[..i]
+                .iter()
+                .any(|other| other.id == self.domains[i].id)
+            {
+                return false;
+            }
+        }
+        for dimension in IoDimension::ALL {
+            let i = dimension.index();
+            if lease_global[i] != self.global_used[i] {
+                return false;
+            }
+            let mut total = 0u64;
+            for index in 0..self.domain_count {
+                if self.domains[index].used[i] != lease_domain[index][i] {
+                    return false;
+                }
+                total += self.domains[index].used[i];
+            }
+            if total != self.global_used[i] {
+                return false;
+            }
+        }
+        let stats = self.global_stats;
+        stats
+            .completed_requests
+            .checked_add(stats.failed_requests)
+            .and_then(|sum| sum.checked_add(stats.cancelled_requests))
+            .and_then(|sum| sum.checked_add(stats.abandoned_requests))
+            .and_then(|sum| sum.checked_add(active))
+            .is_some_and(|sum| sum == stats.admitted_requests)
+    }
+
     fn find_domain(&self, domain: u64) -> Option<usize> {
         self.domains[..self.domain_count]
             .iter()
@@ -609,8 +670,9 @@ fn validate_actual(request: &IoRequest, actual: &IoActual) -> Result<(), IoQuota
 /// 原生网络服务可同时登记的域数；与 `prima-user` 的 `MAX_OWNERS` 对齐。
 pub const MAX_SERVICE_QUOTA_DOMAINS: usize = 32;
 
-/// 单域网络服务累计量。`wire_bytes`/`packets` 是**在途**量，
-/// `settled_*` 是已完成结算量。
+/// 单域网络服务累计量。`wire_bytes`/`packets` 是**在途**量；
+/// `settled_*` 是完成结算量；`released_*` 是失败/取消/复位/异常回收释放量。
+/// `settled_payload_bytes` 只记录应用有效字节，不占配额。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct NetworkQuotaUsage {
     /// 在途网络线字节。
@@ -619,8 +681,14 @@ pub struct NetworkQuotaUsage {
     pub packets: u64,
     /// 已结算网络线字节。
     pub settled_wire_bytes: u64,
+    /// 已结算应用有效字节（只记录，不占配额）。
+    pub settled_payload_bytes: u64,
     /// 已结算报文数。
     pub settled_packets: u64,
+    /// 释放（失败/取消/复位/回收）的网络线字节。
+    pub released_wire_bytes: u64,
+    /// 释放的报文数。
+    pub released_packets: u64,
 }
 
 impl NetworkQuotaUsage {
@@ -629,7 +697,10 @@ impl NetworkQuotaUsage {
         wire_bytes: 0,
         packets: 0,
         settled_wire_bytes: 0,
+        settled_payload_bytes: 0,
         settled_packets: 0,
+        released_wire_bytes: 0,
+        released_packets: 0,
     };
 }
 
@@ -639,6 +710,7 @@ pub struct NetworkCharge {
     active: bool,
     domain: u64,
     wire_bytes: u64,
+    payload_bytes: u64,
     packets: u64,
 }
 
@@ -656,6 +728,11 @@ impl NetworkCharge {
     /// 预留的网络线字节。
     pub const fn wire_bytes(self) -> u64 {
         self.wire_bytes
+    }
+
+    /// 记录的应用有效字节（不占配额）。
+    pub const fn payload_bytes(self) -> u64 {
+        self.payload_bytes
     }
 
     /// 预留的报文数。
@@ -684,7 +761,10 @@ pub struct NetworkQuota {
     global_wire: u64,
     global_packets: u64,
     global_settled_wire: u64,
+    global_settled_payload: u64,
     global_settled_packets: u64,
+    global_released_wire: u64,
+    global_released_packets: u64,
 }
 
 impl Default for NetworkQuota {
@@ -705,7 +785,10 @@ impl NetworkQuota {
             global_wire: 0,
             global_packets: 0,
             global_settled_wire: 0,
+            global_settled_payload: 0,
             global_settled_packets: 0,
+            global_released_wire: 0,
+            global_released_packets: 0,
         }
     }
 
@@ -735,16 +818,29 @@ impl NetworkQuota {
     }
 
     /// 预留一次发送的线字节与报文；全局检查先于每域检查，失败不记账。
+    /// 应用有效字节记为 0；需要同时记录时用 [`Self::reserve_with_payload`]。
     pub fn reserve(
         &mut self,
         domain: u64,
         wire_bytes: u64,
         packets: u64,
     ) -> Result<NetworkCharge, IoQuotaError> {
+        self.reserve_with_payload(domain, wire_bytes, 0, packets)
+    }
+
+    /// 预留一次发送的线字节与报文，并附带只记录、不占配额的应用有效字节。
+    pub fn reserve_with_payload(
+        &mut self,
+        domain: u64,
+        wire_bytes: u64,
+        payload_bytes: u64,
+        packets: u64,
+    ) -> Result<NetworkCharge, IoQuotaError> {
         let charge = NetworkCharge {
             active: false,
             domain,
             wire_bytes,
+            payload_bytes,
             packets,
         };
         if !self.enabled {
@@ -813,25 +909,39 @@ impl NetworkQuota {
         })
     }
 
-    /// 发送成功入队：释放在途预留并累计已结算量。
+    /// 发送成功入队：释放在途预留并累计已结算量（含应用有效字节）。
     pub fn complete(&mut self, charge: NetworkCharge) {
         if !charge.active {
             return;
         }
-        self.release(charge);
+        self.refund(charge);
         if let Some(index) = self.find_domain(charge.domain) {
-            self.usage[index].settled_wire_bytes += charge.wire_bytes;
-            self.usage[index].settled_packets += charge.packets;
+            let usage = &mut self.usage[index];
+            usage.settled_wire_bytes += charge.wire_bytes;
+            usage.settled_payload_bytes += charge.payload_bytes;
+            usage.settled_packets += charge.packets;
         }
         self.global_settled_wire += charge.wire_bytes;
+        self.global_settled_payload += charge.payload_bytes;
         self.global_settled_packets += charge.packets;
     }
 
-    /// 发送失败/取消/放弃：释放在途预留，不记结算量。
+    /// 发送失败/取消/复位/回收：释放在途预留并累计释放量，不记结算量。
     pub fn release(&mut self, charge: NetworkCharge) {
         if !charge.active {
             return;
         }
+        self.refund(charge);
+        if let Some(index) = self.find_domain(charge.domain) {
+            self.usage[index].released_wire_bytes += charge.wire_bytes;
+            self.usage[index].released_packets += charge.packets;
+        }
+        self.global_released_wire += charge.wire_bytes;
+        self.global_released_packets += charge.packets;
+    }
+
+    /// 只退还在途余量（complete/release 共用的非累计部分）。
+    fn refund(&mut self, charge: NetworkCharge) {
         self.global_wire = self.global_wire.saturating_sub(charge.wire_bytes);
         self.global_packets = self.global_packets.saturating_sub(charge.packets);
         if let Some(index) = self.find_domain(charge.domain) {
@@ -855,6 +965,33 @@ impl NetworkQuota {
     /// 全局已结算 `(线字节, 报文数)`。
     pub const fn global_settled(&self) -> (u64, u64) {
         (self.global_settled_wire, self.global_settled_packets)
+    }
+
+    /// 全局已结算应用有效字节。
+    pub const fn global_settled_payload(&self) -> u64 {
+        self.global_settled_payload
+    }
+
+    /// 全局已释放 `(线字节, 报文数)`。
+    pub const fn global_released(&self) -> (u64, u64) {
+        (self.global_released_wire, self.global_released_packets)
+    }
+
+    /// 对账检查：全局在途等于各已登记域在途之和，且域 id 不重复。
+    pub fn is_consistent(&self) -> bool {
+        let mut wire = 0u64;
+        let mut packets = 0u64;
+        for index in 0..self.domain_count {
+            if self.domains[..index]
+                .iter()
+                .any(|other| *other == self.domains[index])
+            {
+                return false;
+            }
+            wire += self.usage[index].wire_bytes;
+            packets += self.usage[index].packets;
+        }
+        wire == self.global_wire && packets == self.global_packets
     }
 
     fn find_domain(&self, domain: u64) -> Option<usize> {
@@ -1317,5 +1454,508 @@ impl SpaceQuota {
             slot.as_ref()
                 .is_some_and(|stored| stored.id == charge.id && stored.domain == charge.domain)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::protocol::{
+        SERVICE_BLOCK_QUOTA_GLOBAL_BYTES, SERVICE_BLOCK_QUOTA_GLOBAL_REQUESTS,
+        SERVICE_BLOCK_QUOTA_PER_DOMAIN_BYTES, SERVICE_BLOCK_QUOTA_PER_DOMAIN_REQUESTS,
+        SERVICE_NET_QUOTA_GLOBAL_PACKETS, SERVICE_NET_QUOTA_GLOBAL_WIRE,
+        SERVICE_NET_QUOTA_PER_DOMAIN_PACKETS, SERVICE_NET_QUOTA_PER_DOMAIN_WIRE,
+    };
+
+    const BLOCK_REQUEST_CHARGE: u64 = 4096 + 16;
+
+    fn io_limits(per_domain: [u64; 4], global: [u64; 4]) -> IoQuotaLimits {
+        IoQuotaLimits::new(per_domain, global)
+    }
+
+    fn net_limits(
+        per_wire: u64,
+        per_packets: u64,
+        global_wire: u64,
+        global_packets: u64,
+    ) -> IoQuotaLimits {
+        IoQuotaLimits::new(
+            [0, 0, per_wire, per_packets],
+            [0, 0, global_wire, global_packets],
+        )
+    }
+
+    fn block_production_limits() -> IoQuotaLimits {
+        io_limits(
+            [
+                SERVICE_BLOCK_QUOTA_PER_DOMAIN_BYTES,
+                SERVICE_BLOCK_QUOTA_PER_DOMAIN_REQUESTS,
+                0,
+                0,
+            ],
+            [
+                SERVICE_BLOCK_QUOTA_GLOBAL_BYTES,
+                SERVICE_BLOCK_QUOTA_GLOBAL_REQUESTS,
+                0,
+                0,
+            ],
+        )
+    }
+
+    fn mixed_request() -> IoRequest {
+        IoRequest {
+            disk_bytes: 40,
+            disk_requests: 1,
+            net_wire_bytes: 60,
+            net_payload_bytes: 50,
+            net_packets: 1,
+        }
+    }
+
+    #[test]
+    fn production_block_ledger_exhausts_lease_slots_before_quota_dimensions() {
+        let mut ledger = IoQuotaLedger::new(block_production_limits());
+        let mut leases = [None; MAX_IO_LEASES];
+        for slot in &mut leases {
+            *slot = Some(
+                ledger
+                    .admit_block(1, BLOCK_REQUEST_CHARGE)
+                    .expect("within 64 lease slots"),
+            );
+        }
+        assert_eq!(ledger.active_leases(), MAX_IO_LEASES);
+        assert_eq!(
+            ledger.in_flight(1, IoDimension::DiskRequests),
+            MAX_IO_LEASES as u64
+        );
+        assert_eq!(
+            ledger.in_flight(1, IoDimension::DiskBytes),
+            MAX_IO_LEASES as u64 * BLOCK_REQUEST_CHARGE
+        );
+        assert!(ledger.in_flight(1, IoDimension::DiskBytes) < SERVICE_BLOCK_QUOTA_PER_DOMAIN_BYTES);
+        assert!(ledger.global_in_flight(IoDimension::DiskBytes) < SERVICE_BLOCK_QUOTA_GLOBAL_BYTES);
+        // 第 65 个请求先撞全局租约槽，而不是任何域/全局额度维度。
+        assert_eq!(
+            ledger.admit_block(1, BLOCK_REQUEST_CHARGE),
+            Err(IoQuotaError::LeaseTableFull)
+        );
+        assert_eq!(
+            ledger.admit_block(2, BLOCK_REQUEST_CHARGE),
+            Err(IoQuotaError::LeaseTableFull)
+        );
+        assert!(!ledger.is_failed_stop());
+        assert!(ledger.is_consistent());
+        // 槽容量错误不锁存：结算一个后立即恢复准入。
+        ledger
+            .complete(
+                leases[0].take().expect("first lease"),
+                IoActual::full(&IoRequest::disk(BLOCK_REQUEST_CHARGE)),
+            )
+            .expect("complete one");
+        let resumed = ledger
+            .admit_block(2, BLOCK_REQUEST_CHARGE)
+            .expect("slot reused");
+        assert!(ledger.is_consistent());
+        ledger.fail(resumed).expect("release resumed");
+        for lease in leases.into_iter().flatten() {
+            ledger.fail(lease).expect("release remainder");
+        }
+        assert_eq!(ledger.active_leases(), 0);
+        assert!(ledger.is_consistent());
+    }
+
+    #[test]
+    fn production_block_constants_order_bytes_before_requests_and_leases() {
+        // 生产常量算术：4 KiB 读写请求每笔计 4112 字节、1 请求。
+        let per_bytes = SERVICE_BLOCK_QUOTA_PER_DOMAIN_BYTES;
+        let per_requests = SERVICE_BLOCK_QUOTA_PER_DOMAIN_REQUESTS;
+        assert!(4080 * BLOCK_REQUEST_CHARGE <= per_bytes);
+        assert!(4081 * BLOCK_REQUEST_CHARGE > per_bytes && 4081 <= per_requests);
+        // 即使没有 64 槽限制，每域字节维度也会在第 4081 笔先于 4096 请求上限耗尽。
+        let global_bytes = SERVICE_BLOCK_QUOTA_GLOBAL_BYTES;
+        let global_requests = SERVICE_BLOCK_QUOTA_GLOBAL_REQUESTS;
+        assert!(16320 * BLOCK_REQUEST_CHARGE <= global_bytes);
+        assert!(16321 * BLOCK_REQUEST_CHARGE > global_bytes && 16321 <= global_requests);
+        // 而且 64 个租约槽在两者之前先耗尽（64 × 4112 字节远低于任一字节上限）。
+        assert!(MAX_IO_LEASES as u64 * BLOCK_REQUEST_CHARGE < per_bytes);
+        assert!(MAX_IO_LEASES as u64 * BLOCK_REQUEST_CHARGE < global_bytes);
+        assert!((MAX_IO_LEASES as u64) < global_requests);
+        assert!((MAX_IO_LEASES as u64) < per_requests);
+        // 域上限先于共享租约表检查：同域 65 个请求报 DomainExhausted，另一域报 LeaseTableFull。
+        let mut ledger =
+            IoQuotaLedger::new(io_limits([1_000_000, 64, 0, 0], [10_000_000, 1000, 0, 0]));
+        let mut leases = [None; MAX_IO_LEASES];
+        for slot in &mut leases {
+            *slot = Some(ledger.admit_block(1, 16).expect("domain 1 within 64"));
+        }
+        assert_eq!(
+            ledger.admit_block(1, 16),
+            Err(IoQuotaError::DomainExhausted {
+                domain: 1,
+                dimension: IoDimension::DiskRequests,
+            })
+        );
+        assert_eq!(ledger.admit_block(2, 16), Err(IoQuotaError::LeaseTableFull));
+        assert!(ledger.is_consistent());
+    }
+
+    #[test]
+    fn local_exhaustion_isolates_other_domain_and_extends_until_request_cap() {
+        // 每域 50 字节/2 请求；域 1 两笔 30 字节在途耗尽字节维度。
+        let mut ledger = IoQuotaLedger::new(io_limits([50, 2, 50, 2], [1000, 64, 1000, 64]));
+        let first = ledger.admit_block(1, 30).expect("first");
+        assert_eq!(
+            ledger.admit_block(1, 30),
+            Err(IoQuotaError::DomainExhausted {
+                domain: 1,
+                dimension: IoDimension::DiskBytes,
+            })
+        );
+        // 字节够但请求数不够时也整次拒绝、零扣费。
+        let second = ledger
+            .admit_block(1, 20)
+            .expect("second fits bytes and requests");
+        assert_eq!(
+            ledger.admit_block(1, 10),
+            Err(IoQuotaError::DomainExhausted {
+                domain: 1,
+                dimension: IoDimension::DiskBytes,
+            })
+        );
+        assert!(!ledger.is_failed_stop());
+        // 另一域在域 1 耗尽期间持续完成请求。
+        for _ in 0..3 {
+            let other = ledger.admit_block(2, 40).expect("domain 2 progresses");
+            ledger
+                .complete(other, IoActual::full(&IoRequest::disk(40)))
+                .expect("domain 2 completes");
+        }
+        assert!(ledger.is_consistent());
+        ledger.fail(first).expect("release first");
+        ledger.fail(second).expect("release second");
+        let recovered = ledger.admit_block(1, 50).expect("domain 1 recovers");
+        ledger
+            .complete(recovered, IoActual::full(&IoRequest::disk(50)))
+            .expect("complete recovered");
+        assert!(ledger.is_consistent());
+        // 请求数维度独立耗尽：字节有余但请求上限 2 已满。
+        let mut requests = IoQuotaLedger::new(io_limits([1000, 2, 0, 0], [1000, 64, 0, 0]));
+        let a = requests.admit_block(1, 1).expect("r1");
+        let b = requests.admit_block(1, 1).expect("r2");
+        assert_eq!(
+            requests.admit_block(1, 1),
+            Err(IoQuotaError::DomainExhausted {
+                domain: 1,
+                dimension: IoDimension::DiskRequests,
+            })
+        );
+        assert_eq!(
+            requests.in_flight(1, IoDimension::DiskBytes),
+            2,
+            "rejected request charges nothing"
+        );
+        requests.fail(a).expect("release a");
+        requests.fail(b).expect("release b");
+        assert!(requests.is_consistent());
+    }
+
+    #[test]
+    fn transfer_preserves_totals_and_failed_transfer_changes_nothing() {
+        // 接收域只有 1 个报文额度；先自占 1 个，再转移带报文的租约必须整体失败。
+        let mut ledger = IoQuotaLedger::new(io_limits([100, 8, 100, 1], [1000, 64, 1000, 16]));
+        let owned = ledger.admit(1, mixed_request()).expect("mixed lease");
+        let receiver = ledger
+            .admit(2, IoRequest::network(10, 10, 1))
+            .expect("receiver packet");
+        let global_before = [
+            ledger.global_in_flight(IoDimension::DiskBytes),
+            ledger.global_in_flight(IoDimension::DiskRequests),
+            ledger.global_in_flight(IoDimension::NetWireBytes),
+            ledger.global_in_flight(IoDimension::NetPackets),
+        ];
+        assert_eq!(
+            ledger.transfer_lease(owned, 2),
+            Err(IoQuotaError::DomainExhausted {
+                domain: 2,
+                dimension: IoDimension::NetPackets,
+            })
+        );
+        // 失败转移不改双方账目与全局守恒。
+        assert_eq!(ledger.domain_usage(1), Some([40, 1, 60, 1]));
+        assert_eq!(ledger.domain_usage(2), Some([0, 0, 10, 1]));
+        assert_eq!(
+            global_before,
+            [
+                ledger.global_in_flight(IoDimension::DiskBytes),
+                ledger.global_in_flight(IoDimension::DiskRequests),
+                ledger.global_in_flight(IoDimension::NetWireBytes),
+                ledger.global_in_flight(IoDimension::NetPackets),
+            ]
+        );
+        assert!(ledger.is_consistent());
+        ledger
+            .complete(receiver, IoActual::full(&IoRequest::network(10, 10, 1)))
+            .expect("free packet");
+        let global_before_transfer = [
+            ledger.global_in_flight(IoDimension::DiskBytes),
+            ledger.global_in_flight(IoDimension::DiskRequests),
+            ledger.global_in_flight(IoDimension::NetWireBytes),
+            ledger.global_in_flight(IoDimension::NetPackets),
+        ];
+        // 现在转移成功：原域清零、接收域增加、全局逐维不变。
+        ledger.transfer_lease(owned, 2).expect("transfer with room");
+        assert_eq!(ledger.domain_usage(1), Some([0, 0, 0, 0]));
+        assert_eq!(ledger.domain_usage(2), Some([40, 1, 60, 1]));
+        assert_eq!(
+            global_before_transfer,
+            [
+                ledger.global_in_flight(IoDimension::DiskBytes),
+                ledger.global_in_flight(IoDimension::DiskRequests),
+                ledger.global_in_flight(IoDimension::NetWireBytes),
+                ledger.global_in_flight(IoDimension::NetPackets),
+            ]
+        );
+        assert!(ledger.is_consistent());
+        // 转移后的租约在接收域异常退出时被回收；重复结算被拒绝，审计保持一致。
+        assert_eq!(ledger.reclaim_domain(2), 1);
+        assert_eq!(ledger.active_leases(), 0);
+        assert_eq!(ledger.in_flight(2, IoDimension::DiskBytes), 0);
+        assert_eq!(ledger.in_flight(2, IoDimension::NetPackets), 0);
+        assert_eq!(ledger.global_in_flight(IoDimension::DiskBytes), 0);
+        assert_eq!(ledger.global_in_flight(IoDimension::NetPackets), 0);
+        let stats = ledger.domain_stats(2).expect("domain 2 stats");
+        assert_eq!(stats.completed_requests, 1);
+        assert_eq!(stats.abandoned_requests, 1);
+        assert_eq!(
+            ledger
+                .domain_stats(1)
+                .expect("domain 1 stats")
+                .admitted_requests,
+            1
+        );
+        assert_eq!(
+            ledger.complete(owned, IoActual::full(&mixed_request())),
+            Err(IoQuotaError::UnknownLease { id: owned.id() })
+        );
+        assert!(ledger.is_consistent());
+    }
+
+    #[test]
+    fn abnormal_exit_reconciles_every_counter_and_double_settlement_is_rejected() {
+        let mut ledger = IoQuotaLedger::new(io_limits([50, 2, 50, 2], [1000, 64, 1000, 64]));
+        let done = ledger.admit_block(1, 30).expect("a");
+        ledger
+            .complete(
+                done,
+                IoActual {
+                    disk_bytes: 20,
+                    ..IoActual::default()
+                },
+            )
+            .expect("short completion");
+        let active_a = ledger.admit_block(1, 30).expect("b");
+        let failed = ledger.admit_block(1, 10).expect("d");
+        ledger.fail(failed).expect("fail d");
+        let active_b = ledger.admit_block(1, 20).expect("e fills 50 bytes");
+        assert_eq!(
+            ledger.admit_block(1, 1),
+            Err(IoQuotaError::DomainExhausted {
+                domain: 1,
+                dimension: IoDimension::DiskBytes,
+            })
+        );
+        let net = ledger.admit(1, IoRequest::network(40, 32, 2)).expect("c");
+        assert_eq!(
+            ledger.admit(1, IoRequest::network(1, 1, 1)),
+            Err(IoQuotaError::DomainExhausted {
+                domain: 1,
+                dimension: IoDimension::NetPackets
+            })
+        );
+        // 另一域在域 1 耗尽期间完整跑完自己的请求。
+        let other = ledger.admit_block(2, 40).expect("domain 2");
+        ledger
+            .complete(other, IoActual::full(&IoRequest::disk(40)))
+            .expect("domain 2 completes");
+        assert!(ledger.is_consistent());
+
+        let active_before = ledger.active_leases();
+        assert_eq!(active_before, 3);
+        assert_eq!(ledger.reclaim_domain(1), 3);
+        assert_eq!(ledger.active_leases(), 0);
+        assert_eq!(ledger.in_flight(1, IoDimension::DiskBytes), 0);
+        assert_eq!(ledger.in_flight(1, IoDimension::DiskRequests), 0);
+        assert_eq!(ledger.in_flight(1, IoDimension::NetWireBytes), 0);
+        assert_eq!(ledger.in_flight(1, IoDimension::NetPackets), 0);
+        assert_eq!(ledger.global_in_flight(IoDimension::DiskBytes), 0);
+        assert_eq!(ledger.global_in_flight(IoDimension::NetWireBytes), 0);
+        let stats = ledger.domain_stats(1).expect("domain 1 stats");
+        assert_eq!(stats.admitted_requests, 5);
+        assert_eq!(stats.completed_requests, 1);
+        assert_eq!(stats.failed_requests, 1);
+        assert_eq!(stats.cancelled_requests, 0);
+        assert_eq!(stats.abandoned_requests, 3);
+        assert_eq!(stats.settled_disk_bytes, 20);
+        assert_eq!(stats.settled_disk_requests, 1);
+        assert_eq!(stats.settled_net_wire_bytes, 0);
+        assert_eq!(stats.settled_net_payload_bytes, 0);
+        assert_eq!(stats.settled_net_packets, 0);
+        let global = ledger.global_stats();
+        assert_eq!(global.admitted_requests, 6);
+        assert_eq!(global.completed_requests, 2);
+        assert_eq!(global.failed_requests, 1);
+        assert_eq!(global.abandoned_requests, 3);
+        assert_eq!(global.settled_disk_bytes, 60);
+        assert!(ledger.is_consistent());
+        // 已回收租约逐项拒绝二次结算/退费。
+        for lease in [active_a, active_b] {
+            assert_eq!(
+                ledger.fail(lease),
+                Err(IoQuotaError::UnknownLease { id: lease.id() })
+            );
+            assert_eq!(
+                ledger.complete(lease, IoActual::full(&lease.request())),
+                Err(IoQuotaError::UnknownLease { id: lease.id() })
+            );
+        }
+        assert_eq!(
+            ledger.cancel(net),
+            Err(IoQuotaError::UnknownLease { id: net.id() })
+        );
+        // 回收不残留：两个域都能重新用满各自额度。
+        let _again = ledger.admit_block(1, 50).expect("domain 1 recovers");
+        let second = ledger
+            .admit_block(2, 50)
+            .expect("domain 2 still progresses");
+        assert_eq!(ledger.reclaim_domain(1), 1);
+        ledger.fail(second).expect("release second");
+        assert_eq!(ledger.reclaim_domain(2), 0);
+        assert_eq!(ledger.active_leases(), 0);
+        assert_eq!(ledger.global_in_flight(IoDimension::DiskBytes), 0);
+        assert!(ledger.is_consistent());
+    }
+
+    #[test]
+    fn audit_rejects_corrupted_ledger_state() {
+        let mut ledger = IoQuotaLedger::new(io_limits([100, 4, 100, 4], [1000, 16, 1000, 16]));
+        let lease = ledger.admit(1, mixed_request()).expect("admit");
+        assert!(ledger.is_consistent());
+        let saved = ledger.global_used[0];
+        ledger.global_used[0] += 1;
+        assert!(!ledger.is_consistent());
+        ledger.global_used[0] = saved;
+        let saved = ledger.domains[0].used[2];
+        ledger.domains[0].used[2] += 1;
+        assert!(!ledger.is_consistent());
+        ledger.domains[0].used[2] = saved;
+        let saved = ledger.global_stats.completed_requests;
+        ledger.global_stats.completed_requests += 1;
+        assert!(!ledger.is_consistent());
+        ledger.global_stats.completed_requests = saved;
+        assert!(ledger.is_consistent());
+        ledger
+            .complete(lease, IoActual::full(&mixed_request()))
+            .expect("complete");
+        assert!(ledger.is_consistent());
+        let saved = ledger.global_used[1];
+        ledger.global_used[1] = 1;
+        assert!(!ledger.is_consistent());
+        ledger.global_used[1] = saved;
+        assert!(ledger.is_consistent());
+    }
+
+    #[test]
+    fn network_quota_records_payload_release_and_reconciles() {
+        let mut quota = NetworkQuota::with_limits(net_limits(100, 8, 200, 3));
+        let a = quota
+            .reserve_with_payload(1, 76, 64, 1)
+            .expect("domain 1 packet");
+        assert_eq!(a.payload_bytes(), 64);
+        assert_eq!(a.domain(), 1);
+        assert_eq!(a.wire_bytes(), 76);
+        assert_eq!(a.packets(), 1);
+        let b = quota
+            .reserve_with_payload(2, 76, 64, 1)
+            .expect("domain 2 packet");
+        // 全局线字节 152 + 76 超 200：区分全局耗尽且不锁存。
+        assert_eq!(
+            quota.reserve_with_payload(3, 76, 64, 1),
+            Err(IoQuotaError::GlobalExhausted {
+                dimension: IoDimension::NetWireBytes,
+            })
+        );
+        quota.release(b);
+        assert_eq!(quota.global_in_flight(), (76, 1));
+        assert_eq!(quota.global_released(), (76, 1));
+        assert_eq!(quota.global_settled(), (0, 0));
+        let usage = quota.usage(2).expect("domain 2 usage");
+        assert_eq!(usage.released_wire_bytes, 76);
+        assert_eq!(usage.released_packets, 1);
+        assert_eq!(usage.settled_payload_bytes, 0);
+        // 释放后同一容量可被第三域取得；完成后记线字节、应用字节与报文。
+        let c = quota
+            .reserve_with_payload(3, 76, 64, 1)
+            .expect("after release");
+        assert!(quota.is_consistent());
+        quota.complete(a);
+        quota.complete(c);
+        assert_eq!(quota.global_in_flight(), (0, 0));
+        assert_eq!(quota.global_settled(), (152, 2));
+        assert_eq!(quota.global_settled_payload(), 128);
+        assert_eq!(quota.global_released(), (76, 1));
+        let usage = quota.usage(1).expect("domain 1");
+        assert_eq!(usage.wire_bytes, 0);
+        assert_eq!(usage.packets, 0);
+        assert_eq!(usage.settled_wire_bytes, 76);
+        assert_eq!(usage.settled_payload_bytes, 64);
+        assert_eq!(usage.settled_packets, 1);
+        assert!(quota.is_consistent());
+        // 报文维度独立：重新用满 3 个全局报文后，第 4 个在全局报文维度被拒。
+        let held = [
+            quota.reserve(1, 1, 1).expect("p1"),
+            quota.reserve(1, 1, 1).expect("p2"),
+        ];
+        let last = quota.reserve(2, 1, 1).expect("p3");
+        assert_eq!(
+            quota.reserve(3, 1, 1),
+            Err(IoQuotaError::GlobalExhausted {
+                dimension: IoDimension::NetPackets,
+            })
+        );
+        quota.release(last);
+        quota.release(held[0]);
+        quota.release(held[1]);
+        assert!(quota.is_consistent());
+        // 审计能发现被破坏的全局守恒。
+        quota.global_wire += 1;
+        assert!(!quota.is_consistent());
+    }
+
+    #[test]
+    fn network_production_caps_exceed_virtio_inflight_capacity() {
+        use crate::device::net::{MAX_FRAME, MAX_RX_BUFFERS, MAX_TX_BUFFERS, NET_HEADER_LEN};
+        let wire = (NET_HEADER_LEN + MAX_FRAME) as u64;
+        // 单域在途最多是全部 TX/RX 缓冲槽（设备队列先耗尽），远低于生产网络上限。
+        assert!(MAX_TX_BUFFERS as u64 * wire < SERVICE_NET_QUOTA_PER_DOMAIN_WIRE);
+        assert!((MAX_TX_BUFFERS as u64) < SERVICE_NET_QUOTA_PER_DOMAIN_PACKETS);
+        assert!(MAX_RX_BUFFERS as u64 * wire < SERVICE_NET_QUOTA_PER_DOMAIN_WIRE);
+        assert!(MAX_TX_BUFFERS as u64 * wire < SERVICE_NET_QUOTA_GLOBAL_WIRE);
+        assert!(((MAX_TX_BUFFERS + MAX_RX_BUFFERS) as u64) < SERVICE_NET_QUOTA_GLOBAL_PACKETS);
+        // 设备路径用生产限额时：4 个发送槽占不满配额，第 5 次是队列/缓冲 Again。
+        let mut quota = NetworkQuota::with_limits(net_limits(
+            SERVICE_NET_QUOTA_PER_DOMAIN_WIRE,
+            SERVICE_NET_QUOTA_PER_DOMAIN_PACKETS,
+            SERVICE_NET_QUOTA_GLOBAL_WIRE,
+            SERVICE_NET_QUOTA_GLOBAL_PACKETS,
+        ));
+        for _ in 0..MAX_TX_BUFFERS {
+            quota
+                .reserve_with_payload(1, wire, MAX_FRAME as u64, 1)
+                .expect("within device capacity");
+        }
+        assert!(quota.usage(1).expect("usage").wire_bytes < SERVICE_NET_QUOTA_PER_DOMAIN_WIRE);
+        assert!(quota.is_consistent());
+        // 生产上限下 4096 报文需要远超设备缓冲的并发槽位（此处仅核算术边界）。
+        assert!(SERVICE_NET_QUOTA_PER_DOMAIN_PACKETS > (MAX_TX_BUFFERS + MAX_RX_BUFFERS) as u64);
     }
 }

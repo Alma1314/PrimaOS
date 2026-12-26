@@ -6,7 +6,10 @@
 use prima_drivers::net::NetDevice;
 use prima_runtime::{
     Capability, Runtime, SyscallTransport, X86_64Transport,
-    device::net::{MAX_FRAME, valid_frame_len},
+    device::{
+        IoQuotaLimits,
+        net::{MAX_FRAME, NET_HEADER_LEN, valid_frame_len},
+    },
 };
 
 const SERIAL_BASE: u16 = 0x3f8;
@@ -14,6 +17,8 @@ const SERIAL_PORTS: u16 = 8;
 const NET_MMIO_VA: u64 = 0x0000_0e80_0000_0000;
 const NET_DMA_VA: u64 = 0x0000_0e80_0010_0000;
 const FRAME_LEN: usize = 64;
+/// 线字节 = 12 字节 virtio-net 头 + 64 字节以太网帧；应用字节记为帧长。
+const FRAME_WIRE: u64 = (NET_HEADER_LEN + FRAME_LEN) as u64;
 const TX_POLL_BUDGET: u32 = 4_000_000;
 const RX_POLL_BUDGET: u32 = 4_000_000;
 
@@ -129,6 +134,26 @@ pub fn run(runtime: &Runtime<X86_64Transport>) {
     line.send(runtime, serial);
     let link_up = device.link_up(runtime);
 
+    // DG-3-4：真实设备路径按域配额（域归属取本任务 cookie，非内核域 0）。
+    // 先在极小线字节额度下证明配额先于设备提交被拒（队列/槽仍空闲、零扣费）。
+    let domain = runtime
+        .task_id()
+        .and_then(|task| runtime.task_cookie(task))
+        .unwrap_or(0);
+    let mut quota_reject_ok = false;
+    if domain != 0 {
+        device.enable_network_quota(
+            IoQuotaLimits::new([0, 0, FRAME_WIRE - 1, 8], [0, 0, 1024, 16]),
+            domain,
+        );
+        let probe_frame = guest_frame(mac, 0);
+        quota_reject_ok = device.send_frame(runtime, &probe_frame)
+            == Err(prima_runtime::Error::ResourceExhausted)
+            && device.network_quota_global_in_flight() == (0, 0)
+            && device.network_quota_usage().is_none();
+        device.enable_network_quota(IoQuotaLimits::new([0, 0, 512, 8], [0, 0, 1024, 16]), domain);
+    }
+
     // 有界背压：不通知设备连续提交 2 描述符链直至队列满；随后复位清空在途。
     let mut accepted = 0u32;
     let mut backpressure_ok = false;
@@ -137,9 +162,17 @@ pub fn run(runtime: &Runtime<X86_64Transport>) {
         backpressure_ok = queue_size > 0 && count == u32::from(queue_size) / 2;
     }
     let reset_ok = device.reset(runtime).is_ok();
+    // 诊断链不通知设备、不经 send_frame 准入，因此不占配额（队列先耗尽路径）。
+    let quota_bp_ok = quota_reject_ok
+        && device.network_quota_enabled()
+        && device.network_quota_global_in_flight() == (0, 0)
+        && device.network_quota_global_settled() == (0, 0)
+        && device.network_quota_global_released() == (0, 0);
 
     let mut previous: Option<prima_drivers::net::TxTicket> = None;
     let mut stale_rejected = false;
+    let mut stale_quota_ok = false;
+    let mut quota_reset_ok = false;
     let mut transmitted = 0u32;
     let mut received = 0u32;
     let mut last_len = 0usize;
@@ -150,9 +183,23 @@ pub fn run(runtime: &Runtime<X86_64Transport>) {
                 break;
             };
             if let Some(old) = previous.take() {
+                let before_stale = (
+                    device.network_quota_global_settled(),
+                    device.network_quota_global_settled_payload(),
+                    device.network_quota_global_released(),
+                    device.network_quota_global_in_flight(),
+                );
                 stale_rejected = ticket.head == old.head
                     && device.wait_tx(runtime, old, TX_POLL_BUDGET)
                         == Err(prima_runtime::Error::InvalidInput);
+                // 陈旧票据被拒不得改变配额累计量（不重复结算/退费）。
+                stale_quota_ok = before_stale
+                    == (
+                        device.network_quota_global_settled(),
+                        device.network_quota_global_settled_payload(),
+                        device.network_quota_global_released(),
+                        device.network_quota_global_in_flight(),
+                    );
             }
             // Frame zero reaches the peer, but deliberately leave TX unreaped.
             if sequence != 0 {
@@ -197,6 +244,13 @@ pub fn run(runtime: &Runtime<X86_64Transport>) {
                     return;
                 };
                 device = replacement;
+                // 复位/重开释放未收割的 TX 预留（seq0）：在途归零、已释放一份、
+                // 仅 RX seq0 已结算；配额配置沿用原限额。
+                quota_reset_ok = device.network_quota_enabled()
+                    && device.network_quota_global_in_flight() == (0, 0)
+                    && device.network_quota_global_released() == (FRAME_WIRE, 1)
+                    && device.network_quota_global_settled() == (FRAME_WIRE, 1)
+                    && device.network_quota_global_settled_payload() == FRAME_LEN as u64;
                 let mut line = Line::new();
                 line.text(b"NET|reopened=1");
                 line.send(runtime, serial);
@@ -234,6 +288,12 @@ pub fn run(runtime: &Runtime<X86_64Transport>) {
     line.text(b"NET|link=");
     line.byte(if link_up { b'1' } else { b'0' });
     line.send(runtime, serial);
+    let usage = device.network_quota_usage();
+    let settled = device.network_quota_global_settled();
+    let settled_payload = device.network_quota_global_settled_payload();
+    let released = device.network_quota_global_released();
+    let inflight = device.network_quota_global_in_flight();
+    let consistent = device.network_quota_consistent();
     let reclaimed = device.close(runtime).is_ok();
     let mut line = Line::new();
     line.text(b"NET|stale=");
@@ -241,8 +301,63 @@ pub fn run(runtime: &Runtime<X86_64Transport>) {
     line.text(b";reclaimed=");
     line.byte(if reclaimed { b'1' } else { b'0' });
     line.send(runtime, serial);
+    let mut line = Line::new();
+    line.text(b"NET|qreject=");
+    line.byte(if quota_reject_ok { b'1' } else { b'0' });
+    line.text(b";qbp=");
+    line.byte(if quota_bp_ok { b'1' } else { b'0' });
+    line.text(b";qreset=");
+    line.byte(if quota_reset_ok { b'1' } else { b'0' });
+    line.text(b";qstale=");
+    line.byte(if stale_quota_ok { b'1' } else { b'0' });
+    line.send(runtime, serial);
+    let mut line = Line::new();
+    line.text(b"NET|qsettled=");
+    line.dec(settled.0);
+    line.byte(b',');
+    line.dec(settled_payload);
+    line.byte(b',');
+    line.dec(settled.1);
+    line.send(runtime, serial);
+    let mut line = Line::new();
+    line.text(b"NET|qreleased=");
+    line.dec(released.0);
+    line.byte(b',');
+    line.dec(released.1);
+    line.send(runtime, serial);
+    let mut line = Line::new();
+    line.text(b"NET|qinflight=");
+    line.dec(inflight.0);
+    line.byte(b',');
+    line.dec(inflight.1);
+    line.send(runtime, serial);
+    let mut line = Line::new();
+    line.text(b"NET|qconsistent=");
+    line.byte(if consistent { b'1' } else { b'0' });
+    line.send(runtime, serial);
+    // 3 帧右向 TX（seq0 被复位释放，seq1/2 结算）+ 3 帧 RX 全部结算：
+    // 线字节 5×76=380、应用字节 5×64=320、报文 5；释放 1×76/1 报文。
+    let quota_ok = quota_reject_ok
+        && quota_bp_ok
+        && quota_reset_ok
+        && stale_quota_ok
+        && consistent
+        && settled == (5 * FRAME_WIRE, 5)
+        && settled_payload == 5 * FRAME_LEN as u64
+        && released == (FRAME_WIRE, 1)
+        && inflight == (0, 0)
+        && usage.is_some_and(|usage| {
+            usage.wire_bytes == 0
+                && usage.packets == 0
+                && usage.settled_wire_bytes == 5 * FRAME_WIRE
+                && usage.settled_payload_bytes == 5 * FRAME_LEN as u64
+                && usage.settled_packets == 5
+                && usage.released_wire_bytes == FRAME_WIRE
+                && usage.released_packets == 1
+        });
     let done = stale_rejected
         && reclaimed
+        && quota_ok
         && transmitted == 2
         && received == 2
         && last_len == FRAME_LEN

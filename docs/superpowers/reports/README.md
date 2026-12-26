@@ -387,6 +387,8 @@ POSIX std最新续做：[文件I/O与接收归账](../../../archive/reports/2026
 
 2026-12-26 [7-0 监督者恢复回归门与失败阻断补强](2026-12-26-stage7-ci-regression-gate.md)。
 
+2026-12-26 [7-C 容量边界、真实 virtio-net 配额与对账](2026-12-26-7c-capacity-boundaries-device-quota-reconciliation.md)。
+
 2026-11-08发布输入后继：[根Cargo图依赖源码与NOTICE材料](../../../archive/reports/2026-11-08-stage7-cargo-materials.md)，
 68包/60份原始归档、110份文本候选与3处逐归档缺口；191成员包的锁定校验和、独立复核/确定性、
 host/lint及两套打包测试通过，不构成完整镜像材料或新的QEMU/Lean证据。

@@ -4,8 +4,8 @@
 //! never relies on interrupts for completion. Frame contents (Ethernet header and
 //! payload) stay in the caller; this module only handles virtqueue transport.
 use prima_runtime::device::{
-    DmaDirection, MAX_TRACKED_DESCRIPTORS, PciBar, PciConfig, PortPciConfig, VirtQueue,
-    enumerate_bus,
+    DmaDirection, IoQuotaLimits, MAX_TRACKED_DESCRIPTORS, NetworkCharge, NetworkQuota,
+    NetworkQuotaUsage, PciBar, PciConfig, PortPciConfig, VirtQueue, enumerate_bus,
 };
 use prima_runtime::{Capability, Error, Result, Rights, Runtime, X86_64Transport};
 
@@ -54,6 +54,11 @@ pub struct NetDevice {
     rx_head_slot: [u8; MAX_TRACKED_DESCRIPTORS],
     tx_head_slot: [u8; MAX_TRACKED_DESCRIPTORS],
     rx_posted: [bool; MAX_RX_BUFFERS],
+    /// DG-3-4：默认禁用的按域网络配额；在发送提交前预留、完成时结算。
+    quota: NetworkQuota,
+    quota_domain: u64,
+    /// 与 TX 缓冲槽对齐的在途预留；仅在完成或拆除路径各释放一次。
+    tx_charge: [Option<NetworkCharge>; MAX_TX_BUFFERS],
 
     features_low: u32,
     features_high: u32,
@@ -78,6 +83,9 @@ impl NetDevice {
             rx_head_slot: [0xff; MAX_TRACKED_DESCRIPTORS],
             tx_head_slot: [0xff; MAX_TRACKED_DESCRIPTORS],
             rx_posted: [false; MAX_RX_BUFFERS],
+            quota: NetworkQuota::disabled(),
+            quota_domain: 0,
+            tx_charge: [None; MAX_TX_BUFFERS],
             features_low: 0,
             features_high: VERSION_1_HIGH,
             mac: [0; 6],
@@ -233,6 +241,48 @@ impl NetDevice {
         self.features_low
     }
 
+    /// DG-3-4：启用按域网络配额（线字节 = 12 字节 virtio 头 + 以太网帧长，
+    /// 应用字节 = 帧长只记录不占配额，报文 = 1）。默认不启用，保持既有行为。
+    pub fn enable_network_quota(&mut self, limits: IoQuotaLimits, domain: u64) {
+        self.quota_domain = domain;
+        self.quota.enable(limits);
+    }
+
+    /// 配额是否启用。
+    pub fn network_quota_enabled(&self) -> bool {
+        self.quota.is_enabled()
+    }
+
+    /// 当前归属域的配额用量。
+    pub fn network_quota_usage(&self) -> Option<NetworkQuotaUsage> {
+        self.quota.usage(self.quota_domain)
+    }
+
+    /// 全局在途 `(线字节, 报文数)`。
+    pub fn network_quota_global_in_flight(&self) -> (u64, u64) {
+        self.quota.global_in_flight()
+    }
+
+    /// 全局已结算 `(线字节, 报文数)`。
+    pub fn network_quota_global_settled(&self) -> (u64, u64) {
+        self.quota.global_settled()
+    }
+
+    /// 全局已结算应用有效字节。
+    pub fn network_quota_global_settled_payload(&self) -> u64 {
+        self.quota.global_settled_payload()
+    }
+
+    /// 全局已释放（失败/超时/复位/关闭）`(线字节, 报文数)`。
+    pub fn network_quota_global_released(&self) -> (u64, u64) {
+        self.quota.global_released()
+    }
+
+    /// 配额账本对账检查。
+    pub fn network_quota_consistent(&self) -> bool {
+        self.quota.is_consistent()
+    }
+
     fn buffer_phys(&self, slot: usize) -> Option<u64> {
         let (page, local) = if slot < MAX_RX_BUFFERS {
             (6 + slot / 2, slot % 2)
@@ -286,11 +336,27 @@ impl NetDevice {
         let base_phys = self
             .buffer_phys(MAX_RX_BUFFERS + slot)
             .ok_or(Error::InvalidResponse)?;
+        // DG-3-4：在写入 DMA/提交通知前原子预留。设备缓冲/队列耗尽先返回 `Again`，
+        // 配额耗尽返回 `ResourceExhausted`（ENOSPC），两者不混淆且都不产生部分扣费。
+        let charge = self
+            .quota
+            .reserve_with_payload(
+                self.quota_domain,
+                (NET_HEADER_LEN + frame.len()) as u64,
+                frame.len() as u64,
+                1,
+            )
+            .map_err(|_| Error::ResourceExhausted)?;
         let mut header = [0u8; NET_HEADER_LEN];
         // No GSO/checksum offload: the header is all zeros.
         header[0] = 0;
-        rt.write_user_bytes(base_va, &header)?;
-        rt.write_user_bytes(base_va + NET_HEADER_LEN as u64, frame)?;
+        let prepared = rt
+            .write_user_bytes(base_va, &header)
+            .and_then(|()| rt.write_user_bytes(base_va + NET_HEADER_LEN as u64, frame));
+        if let Err(error) = prepared {
+            self.quota.release(charge);
+            return Err(error);
+        }
         let parts = [
             (base_phys, NET_HEADER_LEN as u32, false),
             (base_phys + NET_HEADER_LEN as u64, frame.len() as u32, false),
@@ -298,8 +364,12 @@ impl NetDevice {
         let queue = self.tx.as_mut().ok_or(Error::InvalidResponse)?;
         let head = match queue.submit_chain_mixed(rt, &parts) {
             Ok(head) => head,
-            Err(Error::Again) => return Err(Error::Again),
+            Err(Error::Again) => {
+                self.quota.release(charge);
+                return Err(Error::Again);
+            }
             Err(error) => {
+                self.quota.release(charge);
                 self.failed = true;
                 return Err(error);
             }
@@ -307,9 +377,11 @@ impl NetDevice {
 
         self.tx_head_slot[usize::from(head)] = slot as u8;
         if let Err(error) = queue.notify(rt) {
+            self.quota.release(charge);
             self.failed = true;
             return Err(error);
         }
+        self.tx_charge[slot] = Some(charge);
         self.sequence = sequence;
         let ticket = TxTicket {
             queue: queue_cap,
@@ -346,6 +418,11 @@ impl NetDevice {
                     }
                     self.tx_head_slot[usize::from(head)] = 0xff;
                     self.pending[slot] = None;
+                    // DG-3-4：设备确认完成后才结算（实际线字节/报文/应用字节）。
+                    // 超时或错误分支保持预留，由 reset/close 拆除路径统一释放，
+                    // 不静默退费；陈旧票据不存在于 pending，不重复结算。
+                    let mut charge = self.tx_charge[slot].take();
+                    settle_charge(&mut self.quota, &mut charge);
                     return Ok(());
                 }
                 Ok(None) => core::hint::spin_loop(),
@@ -367,7 +444,8 @@ impl NetDevice {
             return Err(Error::InvalidInput);
         }
         let result = self.receive_inner(rt, out);
-        if result.is_err() {
+        // 配额拒绝只丢弃该入站帧（缓冲已重新投递），不锁存设备失败状态。
+        if result.is_err() && !matches!(result, Err(Error::ResourceExhausted)) {
             self.failed = true;
         }
         result
@@ -393,6 +471,20 @@ impl NetDevice {
         self.rx_head_slot[usize::from(done.id)] = 0xff;
         self.rx_posted[slot] = false;
         self.post_rx(rt)?;
+        // DG-3-4：入站帧在完成点按同一单位计费（只有此时帧长已知；设备预投递
+        // 缓冲本身不占配额）。额度不足时丢弃该帧并返回 ResourceExhausted。
+        if self.quota.is_enabled() {
+            let charge = self
+                .quota
+                .reserve_with_payload(
+                    self.quota_domain,
+                    (NET_HEADER_LEN + frame_len) as u64,
+                    frame_len as u64,
+                    1,
+                )
+                .map_err(|_| Error::ResourceExhausted)?;
+            self.quota.complete(charge);
+        }
         Ok(Some(frame_len))
     }
 
@@ -457,6 +549,8 @@ impl NetDevice {
         self.rx_posted = [false; MAX_RX_BUFFERS];
         self.pending = [None; MAX_TX_BUFFERS];
         self.post_rx(rt)?;
+        // 复位已确认旧代次描述符作废：在途 TX 预留按释放（非结算）各退一次。
+        refund_charges(&mut self.quota, &mut self.tx_charge);
         self.failed = false;
         Ok(())
     }
@@ -465,16 +559,20 @@ impl NetDevice {
 impl NetDevice {
     /// Replace a failed instance only after reset and DMA teardown. Outstanding
     /// frames have unknown delivery status and must never be retransmitted here.
-    pub fn recover(self, rt: &Rt) -> Result<Self> {
+    pub fn recover(mut self, rt: &Rt) -> Result<Self> {
         if !self.failed {
             return Err(Error::InvalidInput);
         }
         let (mmio, dma, mac) = (self.mmio_base, self.dma_base, self.mac);
-        self.close(rt)?;
-        let replacement = Self::open(rt, mmio, dma)?;
+        self.release(rt)?;
+        // 拆除成功后配额状态已反映释放；把同一配置/累计量带到新实例。
+        let (quota, quota_domain) = (self.quota, self.quota_domain);
+        let mut replacement = Self::open(rt, mmio, dma)?;
         if replacement.mac() != mac {
             return Err(Error::InvalidResponse);
         }
+        replacement.quota = quota;
+        replacement.quota_domain = quota_domain;
         Ok(replacement)
     }
 
@@ -484,18 +582,106 @@ impl NetDevice {
     }
 
     fn release(&mut self, rt: &Rt) -> Result<()> {
-        crate::dma::release(
+        let had_window = self.window.is_some();
+        let result = crate::dma::release(
             rt,
             &mut self.window,
             self.mapped,
             self.mmio_base,
             &mut self.pages,
-        )
+        );
+        // 仅在拆除确认成功时释放未完成 TX 预留；未确认停止时保留隔离/待结算。
+        if result.is_ok() && had_window {
+            refund_charges(&mut self.quota, &mut self.tx_charge);
+        }
+        result
+    }
+}
+
+/// 拆除/复位路径释放全部未完成 TX 预留（每个槽一次）。重复调用为空操作，
+/// 因此 close 后的 Drop 或失败重试不会二次退费。
+fn refund_charges(quota: &mut NetworkQuota, charges: &mut [Option<NetworkCharge>; MAX_TX_BUFFERS]) {
+    for slot in charges.iter_mut() {
+        if let Some(charge) = slot.take() {
+            quota.release(charge);
+        }
+    }
+}
+
+/// 单个 TX 槽完成时结算一次；槽已空则空操作（陈旧票据不重复结算）。
+fn settle_charge(quota: &mut NetworkQuota, charge: &mut Option<NetworkCharge>) {
+    if let Some(charge) = charge.take() {
+        quota.complete(charge);
     }
 }
 
 impl Drop for NetDevice {
     fn drop(&mut self) {
         let _ = self.release(&Runtime::x86_64());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use prima_runtime::device::{IoDimension, IoQuotaError};
+
+    fn limits(
+        per_wire: u64,
+        per_packets: u64,
+        global_wire: u64,
+        global_packets: u64,
+    ) -> IoQuotaLimits {
+        IoQuotaLimits::new(
+            [0, 0, per_wire, per_packets],
+            [0, 0, global_wire, global_packets],
+        )
+    }
+
+    #[test]
+    fn tx_charge_is_settled_once_and_refunded_once_across_reset_and_close() {
+        let mut quota = NetworkQuota::with_limits(limits(1000, 8, 4000, 32));
+        let mut charges: [Option<NetworkCharge>; MAX_TX_BUFFERS] = [None; MAX_TX_BUFFERS];
+        // 两个槽提交预留：一个正常完成结算，一个超时未收割留待拆除释放。
+        charges[0] = Some(quota.reserve_with_payload(7, 76, 64, 1).expect("first"));
+        charges[1] = Some(quota.reserve_with_payload(7, 76, 64, 1).expect("second"));
+        assert_eq!(quota.global_in_flight(), (152, 2));
+        settle_charge(&mut quota, &mut charges[0]);
+        // 同一槽再次结算（陈旧票据/重复调用）为空操作，不重复结算。
+        settle_charge(&mut quota, &mut charges[0]);
+        assert_eq!(quota.global_settled(), (76, 1));
+        assert_eq!(quota.global_settled_payload(), 64);
+        assert_eq!(quota.global_in_flight(), (76, 1));
+        // 复位/关闭拆除路径释放剩余在途；重复调用不二次退费。
+        refund_charges(&mut quota, &mut charges);
+        refund_charges(&mut quota, &mut charges);
+        assert_eq!(quota.global_in_flight(), (0, 0));
+        assert_eq!(quota.global_released(), (76, 1));
+        assert_eq!(quota.global_settled(), (76, 1));
+        assert!(quota.is_consistent());
+        let usage = quota.usage(7).expect("usage");
+        assert_eq!(usage.settled_wire_bytes, 76);
+        assert_eq!(usage.settled_payload_bytes, 64);
+        assert_eq!(usage.released_wire_bytes, 76);
+        assert_eq!(usage.released_packets, 1);
+    }
+
+    #[test]
+    fn quota_rejection_before_reservation_leaves_state_and_slots_untouched() {
+        // 配额耗尽：预留失败导致零扣费；设备槽/队列耗尽由 send_frame 的 Again 表达。
+        let mut quota = NetworkQuota::with_limits(limits(75, 8, 4000, 32));
+        let mut charges: [Option<NetworkCharge>; MAX_TX_BUFFERS] = [None; MAX_TX_BUFFERS];
+        assert_eq!(
+            quota.reserve_with_payload(7, 76, 64, 1),
+            Err(IoQuotaError::DomainExhausted {
+                domain: 7,
+                dimension: IoDimension::NetWireBytes,
+            })
+        );
+        assert_eq!(quota.global_in_flight(), (0, 0));
+        assert_eq!(quota.usage(7), None);
+        refund_charges(&mut quota, &mut charges);
+        assert_eq!(quota.global_released(), (0, 0));
+        assert!(quota.is_consistent());
     }
 }

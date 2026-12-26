@@ -121,6 +121,11 @@ impl Network {
     pub fn network_quota_global_in_flight(&self) -> (u64, u64) {
         self.quota.global_in_flight()
     }
+
+    /// 网络配额账本对账检查（全局在途等于各域在途之和）。
+    pub fn network_quota_consistent(&self) -> bool {
+        self.quota.is_consistent()
+    }
     pub fn owner_cookies(&self) -> [u64; MAX_OWNERS] {
         self.owners
     }
@@ -349,10 +354,11 @@ impl Network {
                     return Err(SERVICE_FILE_EINVAL);
                 }
                 // DG-3-4：在产生任何副作用前按发送进程域预留线字节与报文。
+                // 内存数据报的应用有效字节等于其线字节（只记录不占配额）。
                 // 局部/全局耗尽都映射为既有 ENOSPC；默认禁用时为空操作。
                 let charge = self
                     .quota
-                    .reserve(self.owners[owner], u64::from(len), 1)
+                    .reserve_with_payload(self.owners[owner], u64::from(len), u64::from(len), 1)
                     .map_err(|_| SERVICE_FILE_ENOSPC)?;
                 if self.sockets[handle as usize].port == 0
                     && let Err(error) = self.bind(handle, 0)
@@ -1039,5 +1045,87 @@ mod tests {
         assert!(net.retained(1));
         request(&mut net, worker_b, b, SERVICE_NET_OP_FINISH, 1, 8);
         assert!(!net.retained(1));
+    }
+    #[test]
+    fn settled_payload_and_release_counters_reconcile_without_double_settlement() {
+        let mut net = Network::with_network_quota(quota_limits(100, 8, 300, 16));
+        let process_a = (10 << 32) | 1;
+        let process_b = (11 << 32) | 4;
+        let a = (4 << 32) | 2;
+        let b = (5 << 32) | 3;
+        let b_handle = open(&mut net, b, process_b);
+        assert_eq!(
+            status(request(
+                &mut net,
+                b,
+                process_b,
+                SERVICE_NET_OP_BIND,
+                b_handle,
+                1234
+            )),
+            0
+        );
+        let a_handle = open(&mut net, a, process_a);
+        // 发往存在接收者的 3 字节数据报：完成后记录线字节/应用字节/报文。
+        assert_eq!(
+            send(&mut net, a, process_a, a_handle, 1234, 0x010203, 3),
+            [0, 0, 0]
+        );
+        let usage = net.network_quota_usage(process_a).expect("usage");
+        assert_eq!(usage.wire_bytes, 0);
+        assert_eq!(usage.packets, 0);
+        assert_eq!(usage.settled_wire_bytes, 3);
+        assert_eq!(usage.settled_payload_bytes, 3);
+        assert_eq!(usage.settled_packets, 1);
+        assert_eq!(usage.released_wire_bytes, 0);
+        assert_eq!(usage.released_packets, 0);
+        // 发往无接收者端口：数据被丢弃，只记释放量，不计结算与有效字节。
+        assert_eq!(
+            send(&mut net, a, process_a, a_handle, 4321, 0x040506, 3),
+            [0, 0, 0]
+        );
+        let usage = net.network_quota_usage(process_a).expect("usage");
+        assert_eq!(usage.settled_payload_bytes, 3);
+        assert_eq!(usage.released_wire_bytes, 3);
+        assert_eq!(usage.released_packets, 1);
+        // 阶段发送未完成即退出：释放该在途预留，且不重复计入结算。
+        assert_eq!(begin(&mut net, a, process_a, a_handle, 1234, 5), 0);
+        assert_eq!(net.network_quota_global_in_flight(), (5, 1));
+        net.release_owner(process_a);
+        assert_eq!(net.network_quota_global_in_flight(), (0, 0));
+        let usage = net.network_quota_usage(process_a).expect("usage");
+        assert_eq!(usage.released_wire_bytes, 8);
+        assert_eq!(usage.released_packets, 2);
+        assert_eq!(usage.settled_payload_bytes, 3);
+        // 已入队完成后再次释放 owner：sending 已清空，不发生二次退费。
+        assert_eq!(begin(&mut net, b, process_b, b_handle, 1234, 2), 0);
+        assert_eq!(
+            status(request(
+                &mut net,
+                b,
+                process_b,
+                SERVICE_NET_OP_SENDTO_DATA,
+                b_handle,
+                0x0102
+            )),
+            0
+        );
+        assert_eq!(
+            status(request(
+                &mut net,
+                b,
+                process_b,
+                SERVICE_NET_OP_SENDTO_END,
+                b_handle,
+                0
+            )),
+            0
+        );
+        let before = net.network_quota_usage(process_b).expect("b usage");
+        net.release_owner(process_b);
+        assert_eq!(net.network_quota_usage(process_b), Some(before));
+        assert_eq!(before.settled_payload_bytes, 2);
+        assert_eq!(before.released_wire_bytes, 0);
+        assert!(net.network_quota_consistent());
     }
 }

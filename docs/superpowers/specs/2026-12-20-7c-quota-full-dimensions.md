@@ -112,3 +112,24 @@ updated: 2026-12-26
 
 仍不覆盖真实 NIC 收包、设备并行队列饱和、生产额度中途转移和组织级独立复核。
 7-C 保持 `[ ]`。
+
+## 9. 2026-12-26 容量边界与真实设备路径补充
+
+在**不放宽现有生产常量、租约槽或守卫**的前提下，[容量边界与设备配额对账报告](../reports/2026-12-26-7c-capacity-boundaries-device-quota-reconciliation.md)
+登记并宿主验证以下边界：
+
+- 生产块账本 `MAX_IO_LEASES=64` 是当前在途并发硬上限：生产常量下第 65 笔先报
+  `LeaseTableFull`（不锁存，结算即恢复），早于每域 16 MiB/4096 与全局
+  64 MiB/16384；忽略租约槽时每域字节在第 4081 笔先于 4096 请求上限。
+  请求维度 4096/16384 仅按容量模型与 `disk-test` 降额验证，不把请求上限当作可达并发。
+- `disk_service` 当前对 `DomainExhausted`/`GlobalExhausted`/`LeaseTableFull`/`FailStopped`
+  统一回 `ctl+20=1`，客户端无法区分局部限额、全局停机与账本容量；错误码细分与
+  超时/复位终态归类留 7-C/7-D 后续契约裁决。
+- 真实 virtio-net 发送/接收路径接入同一 `NetworkQuota` 准入/结算点（默认禁用）；
+  `net_probe` 以真实 Task cookie 为域覆盖背压、复位释放、陈旧完成拒绝、应用字节
+  记录与 `is_consistent` 对账。生产网络上限（在途 1 MiB/4096、全局 4 MiB/16384）
+  对当前内存服务与 4 槽 virtio-net 路径不可达；真实设备先耗尽的是 TX 缓冲槽
+  （`Again`），配额拒绝为 `ResourceExhausted`。QEMU 见证由 lead 串行验证后登记，
+  多域隔离与真实设备 RX 配额拒绝仍仅宿主模型覆盖。
+
+7-C 的退出勾选与组织级独立复核门槛保持不变。
