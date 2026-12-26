@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-23
+updated: 2026-12-26
 ---
 
 # 设备授权、用户态驱动与 I/O
@@ -68,3 +68,7 @@ RedoxFS 目录树装载内核、物理断电与组织级独立复核；7-F 勾�
 报告中的 PCI 解析是 host 模型，未接真实 PCI/MMIO/IRQ/DMA；BAR 数值不是访问权。DRV-0 固定输入不等于平台已在机器上验证；无 IOMMU profile 不证明 DMA 隔离，q35 候选须单独启动取证。具体限制以契约和对应报告为准。
 
 停止设备、确认 DMA 静默后才回收映射与缓冲；驱动重启不得接受旧 epoch 完成。设备配额读 [resources](resources.md)，故障重启读 [recovery](recovery.md)，文件服务和持久化读 [vfs](vfs.md)。受控 COM1、loopback UDP 或 RAM 文件重开均不能签署通用设备、真实网卡、持久化或 7-F。
+
+## DMA 停止、迟到完成与回收
+
+显式关闭检查复位确认及每页注销、解映射与释放。网卡在消费完成环前验证发送票据，宿主对端覆盖超时、复位、同编号复用和新帧进展。见[范围与证据](../../superpowers/reports/2026-12-22-stage7-7f-devices-iommu-persistence.md)。

@@ -10,12 +10,21 @@ extern int arch_prctl(int code, unsigned long addr);
 extern long prima_native(long number, long a0, long a1, long a2, long a3,
                          long a4, long a5);
 
+#define SYS_CAP_DROP 12
 #define SYS_MEMSEG_CREATE 13
+#define SYS_MEMSEG_UNMAP 15
+#define SYS_MEMSEG_DESTROY 16
 #define SYS_MEMSEG_MAP 14
 #define SYS_MEMSEG_PROTECT 41
 #define SYS_TASK_INFO 63
 
 static long native_self_cap;
+
+/* One main image, one DSO (at most eight PT_LOAD each), one TLS area.
+ * Only one synchronous invocation owns mappings at a time. */
+struct native_mapping { long cap, va, pages; };
+static struct native_mapping mappings[2 * 8 + 1];
+static unsigned mapped_count;
 
 static int kernel_access(int prot) {
     long access = 0;
@@ -30,13 +39,19 @@ static int native_map(void *ctx, u64 va, u64 len) {
     if (native_self_cap <= 0 || va % DYN_PAGE || len == 0 || len % DYN_PAGE)
         return -1;
     u64 pages = len / DYN_PAGE;
-    if (pages > 149) return -1;
+    if (pages > 149 || mapped_count >= sizeof(mappings) / sizeof(mappings[0]))
+        return -1;
     /* Allowed R|W|X so later code protection can legally add X. */
     long cap = prima_native(SYS_MEMSEG_CREATE, (long)pages, 14, 0, 0, 0, 0);
     if (cap <= 0) return -1;
     long mapped = prima_native(SYS_MEMSEG_MAP, cap, native_self_cap, 0,
                                (long)va, (long)pages, 6);
-    if (mapped != 0) return -1;
+    if (mapped != 0) {
+        if (!prima_native(SYS_MEMSEG_DESTROY, cap, 0, 0, 0, 0, 0))
+            (void)prima_native(SYS_CAP_DROP, cap, 0, 0, 0, 0, 0);
+        return -1;
+    }
+    mappings[mapped_count++] = (struct native_mapping){cap, (long)va, (long)pages};
     return 0;
 }
 
@@ -62,6 +77,58 @@ static int native_set_tls(void *ctx, u64 base) {
     return arch_prctl(0x1002, (unsigned long)base) == 0 ? 0 : -1;
 }
 
+/* Never unmap an active TLS image. Reclaim even on partial load, and
+ * refuse a subsequent invocation if cleanup could not be completed. */
+static long native_run(const struct dyn_platform *platform,
+                       const struct dyn_file *files, unsigned count, u64 base,
+                       int argc, char **argv, int *result) {
+    u64 before, after;
+    if (mapped_count) return DYN_ERR_MAP;
+    if (native_get_tls(0, &before)) return DYN_ERR_TLS;
+    long status = dyn_run(platform, files, count, base, argc, argv, result);
+    if (native_get_tls(0, &after) || before != after) return DYN_ERR_TLS;
+    while (mapped_count) {
+        struct native_mapping m = mappings[mapped_count - 1];
+        if (prima_native(SYS_MEMSEG_UNMAP, native_self_cap, m.va, m.pages, 0, 0, 0)
+            || prima_native(SYS_MEMSEG_DESTROY, m.cap, 0, 0, 0, 0, 0)
+            || prima_native(SYS_CAP_DROP, m.cap, 0, 0, 0, 0, 0))
+            return DYN_ERR_MAP;
+        mapped_count--;
+    }
+    return status;
+}
+
+#ifdef PRIMA_MANAGER_RECOVERY_PROBE
+#include "dyn_fixtures_recovery.h"
+
+extern int prima_async_probe_manager_recovery(void);
+static u64 adapter_fs;
+
+/* The adapter uses its own musl TCB. Preserve the live DSO TLS around IPC. */
+static int restart_manager(void) {
+    u64 app_fs;
+    if (native_get_tls(0, &app_fs) || !app_fs || app_fs == adapter_fs
+        || native_set_tls(0, adapter_fs)) return -1;
+    int status = prima_async_probe_manager_recovery();
+    if (native_set_tls(0, app_fs)) __builtin_trap();
+    return status;
+}
+
+int dynamic_manager_recovery(void) {
+    native_self_cap = prima_native(SYS_TASK_INFO, 5, 0, 0, 0, 0, 0);
+    struct dyn_platform platform = {native_map, native_protect, native_get_tls, native_set_tls, 0};
+    struct dyn_file files[] = {
+        {"dynapp", dyn_recovery_app, DYN_RECOVERY_APP_LEN},
+        {"libdyn.so", dyn_native_lib, DYN_NATIVE_LIB_LEN},
+    };
+    char *argv[] = {"dynapp", (char *)restart_manager, 0};
+    int result = 0;
+    u64 restored;
+    if (native_get_tls(0, &adapter_fs)) return 1;
+    long status = native_run(&platform, files, 2, 0x50000000ull, 1, argv, &result);
+    return status != DYN_OK || result != 77 || native_get_tls(0, &restored) || restored != adapter_fs;
+}
+#else
 static char *put_text(char *at, const char *text) {
     while (*text) *at++ = *text++;
     return at;
@@ -103,13 +170,15 @@ int main(void) {
         {"libdyn.so", dyn_native_lib, DYN_NATIVE_LIB_LEN},
     };
     int result = 0;
-    long status = dyn_run(&platform, files, 2, 0x50000000ull, 1, argv, &result);
+    u64 initial_fs = 0, restored_fs = 0;
+    int saved = platform.get_tls(platform.ctx, &initial_fs) == 0;
+    long status = native_run(&platform, files, 2, 0x50000000ull, 1, argv, &result);
     long ok = status == DYN_OK && result == 77;
 
     struct dyn_file bad = files[0];
     bad.len = 32;
     struct dyn_file pair[2] = {bad, files[1]};
-    long neg_malformed = dyn_run(&platform, pair, 2, 0x54000000ull, 1, argv, &result) == DYN_ERR_ELF;
+    long neg_malformed = native_run(&platform, pair, 2, 0x54000000ull, 1, argv, &result) == DYN_ERR_ELF;
 
     for (u64 i = 0; i < sizeof(scratch_app); i++) scratch_app[i] = dyn_native_app[i];
     for (u64 i = 0; i < sizeof(scratch_lib); i++) scratch_lib[i] = dyn_native_lib[i];
@@ -120,7 +189,7 @@ int main(void) {
     pair[0] = interp;
     pair[1] = files[1];
     long neg_interp = at >= 0
-        && dyn_run(&platform, pair, 2, 0x58000000ull, 1, argv, &result) == DYN_ERR_INTERP;
+        && native_run(&platform, pair, 2, 0x58000000ull, 1, argv, &result) == DYN_ERR_INTERP;
 
     for (u64 i = 0; i < sizeof(scratch_app); i++) scratch_app[i] = dyn_native_app[i];
     at = find_bytes(scratch_app, DYN_NATIVE_APP_LEN, "libdyn.so", 10);
@@ -133,7 +202,7 @@ int main(void) {
     pair[0] = dep;
     pair[1] = files[1];
     long neg_dep = at >= 0
-        && dyn_run(&platform, pair, 2, 0x5c000000ull, 1, argv, &result) == DYN_ERR_DEP;
+        && native_run(&platform, pair, 2, 0x5c000000ull, 1, argv, &result) == DYN_ERR_DEP;
 
     for (u64 i = 0; i < sizeof(scratch_lib); i++) scratch_lib[i] = dyn_native_lib[i];
     at = find_bytes(scratch_lib, DYN_NATIVE_LIB_LEN, "dyn_add", 8);
@@ -142,9 +211,17 @@ int main(void) {
     pair[0] = files[0];
     pair[1] = libbad;
     long neg_symbol = at >= 0
-        && dyn_run(&platform, pair, 2, 0x60000000ull, 1, argv, &result) == DYN_ERR_SYMBOL;
+        && native_run(&platform, pair, 2, 0x60000000ull, 1, argv, &result) == DYN_ERR_SYMBOL;
 
-    if (!neg_malformed || !neg_interp || !neg_dep || !neg_symbol) ok = 0;
+    /* Reclamation must have succeeded. Only retry once, with
+     * the original whitelist and a disjoint arena, never over a live map. */
+    int fresh = 0;
+    int retry = saved && neg_symbol
+        && platform.get_tls(platform.ctx, &restored_fs) == 0 && restored_fs == initial_fs
+        && native_run(&platform, files, 2, 0x64000000ull, 1, argv, &fresh) == DYN_OK
+        && fresh == 77
+        && platform.get_tls(platform.ctx, &restored_fs) == 0 && restored_fs == initial_fs;
+    if (!retry || !neg_malformed || !neg_interp || !neg_dep || !neg_symbol) ok = 0;
     if (native_self_cap <= 0) ok = 0;
 
     char out[512];
@@ -159,6 +236,8 @@ int main(void) {
     p = put_u64(p, neg_dep ? 1 : 0);
     p = put_text(p, ";neg_symbol=");
     p = put_u64(p, neg_symbol ? 1 : 0);
+    p = put_text(p, ";retry=");
+    p = put_u64(p, retry ? 1 : 0);
     p = put_text(p, ";status=");
     p = put_u64(p, status == DYN_OK ? 0 : (u64)status);
     p = put_text(p, ";ok=");
@@ -167,3 +246,4 @@ int main(void) {
     (void)write(1, out, (unsigned long)(p - out));
     return ok ? 0 : 1;
 }
+#endif

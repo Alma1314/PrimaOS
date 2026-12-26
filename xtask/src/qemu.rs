@@ -1976,7 +1976,7 @@ fn net_peer_exchange(listener: std::net::TcpListener) -> Result<(), String> {
     stream
         .set_write_timeout(Some(Duration::from_secs(10)))
         .map_err(|error| format!("net peer write timeout: {error}"))?;
-    for sequence in 1..=2u8 {
+    for sequence in 0..=2u8 {
         let mut length = [0u8; 4];
         stream
             .read_exact(&mut length)
@@ -2050,6 +2050,7 @@ pub(crate) fn test_virtio_net(image: &Path) -> Result<(), String> {
             "NET|rx=2;len=64",
             "NET|bp=1;n=128",
             "NET|reset=1",
+            "NET|stale=1;reclaimed=1",
             "NET|link=1",
             "NET|done=1",
         ] {
@@ -2137,6 +2138,7 @@ pub(crate) fn test_iommu(image: &Path) -> Result<(), String> {
             "IOMMU|read=1;st=0",
             "IOMMU|deny=1;same=1",
             "IOMMU|progress=1;reset=1",
+            "IOMMU|reclaimed=1",
             "IOMMU|done=1",
             "IOMMU|peer_after=16",
         ];

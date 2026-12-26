@@ -563,7 +563,9 @@ pub(crate) fn test_dyn() -> Result<(), String> {
         ));
     }
     let expected = String::from_utf8_lossy(&host.stdout).into_owned();
-    if !expected.starts_with("DYN|path=linux;entry=75;") || !expected.contains(";ok=1\n") {
+    if !expected.starts_with("DYN|path=linux;entry=75;")
+        || !expected.contains(";retry=1;status=0;ok=1\n")
+    {
         return Err(format!("unexpected host dynamic witness: {expected:?}"));
     }
     let mut baseline: Option<String> = None;
@@ -624,7 +626,7 @@ pub(crate) fn test_dyn() -> Result<(), String> {
             baseline = Some(observed.clone());
         }
         println!(
-            "PASS 7ELINUX round={round} whitelist=1 dynamic_elf=1 ldso=1 tls=1 negatives=4 host_match=1"
+            "PASS 7ELINUX round={round} whitelist=1 dynamic_elf=1 ldso=1 tls=1 negatives=4 retry=1 host_match=1"
         );
     }
     Ok(())

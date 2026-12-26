@@ -39,6 +39,7 @@ const char dyn_expected_interp[] = "/lib/prima-ld.so";
 #define R_X86_64_TPOFF32 23
 
 #define STT_TLS 6
+#define STB_GLOBAL 1
 #define STB_WEAK 2
 #define SHN_UNDEF 0
 
@@ -110,6 +111,8 @@ struct dyn_load {
     u64 init, init_array, init_arraysz;
     u64 sym_count;
     u64 dyn_va, dyn_sz;
+    struct { u64 start, end, offset, filesz; u32 flags; } ranges[8];
+    unsigned range_count;
 };
 
 struct dyn_state {
@@ -120,9 +123,29 @@ struct dyn_state {
     unsigned mod_count;
 };
 
-static int in_module(const struct dyn_load *m, u64 at, u64 len) {
+/* A numeric address inside an arena may be a hole or another module. */
+static int in_segment(const struct dyn_load *m, u64 at, u64 len, u32 flag) {
     u64 end;
-    return at >= m->base && add_ok(at, len, &end) && end <= m->base + DYN_LIMIT;
+    if (!add_ok(at, len, &end)) return 0;
+    for (unsigned i = 0; i < m->range_count; i++) {
+        if ((m->ranges[i].flags & flag) && at >= m->ranges[i].start
+            && end <= m->ranges[i].end) return 1;
+    }
+    return 0;
+}
+
+static int file_backed(const struct dyn_load *m, u64 va, u64 offset, u64 len) {
+    for (unsigned i = 0; i < m->range_count; i++) {
+        if (va < m->ranges[i].start) continue;
+        u64 delta = va - m->ranges[i].start;
+        if (delta <= m->ranges[i].filesz && len <= m->ranges[i].filesz - delta
+            && offset == m->ranges[i].offset + delta) return 1;
+    }
+    return 0;
+}
+
+static int in_module(const struct dyn_load *m, u64 at, u64 len) {
+    return in_segment(m, at, len, 4); /* PF_R */
 }
 
 static int symbol_count(struct dyn_load *m) {
@@ -235,40 +258,43 @@ static long load_module(struct dyn_state *s, unsigned file_index,
     u64 ph_end;
     if (!add_ok(phoff, (u64)phnum * PHDR_LEN, &ph_end) || ph_end > len)
         return DYN_ERR_ELF;
-    int has_interp = 0, mapped = 0;
-    u64 prev_end = 0;
+    int has_interp = 0, executable_entry = 0, mapped = 0;
+    u64 prev_end = 0, dyn_off = 0, tls_off = 0;
     for (u16 i = 0; i < phnum; i++) {
         const u8 *ph = b + phoff + (u64)i * PHDR_LEN;
         u32 type = rd32(ph), flags = rd32(ph + 4);
         u64 off = rd64(ph + 8), vaddr = rd64(ph + 16);
         u64 filesz = rd64(ph + 32), memsz = rd64(ph + 40), align = rd64(ph + 48);
         if (type == PT_INTERP) {
-            if (file_index != 0) return DYN_ERR_INTERP;
+            if (file_index != 0 || has_interp) return DYN_ERR_INTERP;
             if (filesz < 2 || filesz > 128 || off > len || filesz > len - off)
                 return DYN_ERR_INTERP;
             const u8 *want = (const u8 *)dyn_expected_interp;
             u64 wlen = cstr_len(dyn_expected_interp) + 1;
-            if (filesz < wlen || !bytes_equal(b + off, want, wlen))
+            if (filesz != wlen || !bytes_equal(b + off, want, wlen))
                 return DYN_ERR_INTERP;
             has_interp = 1;
         } else if (type == PT_DYNAMIC) {
-            if (filesz == 0 || filesz % DYNAMIC_LEN != 0 || filesz > 0x10000)
+            if (m->dyn_sz || filesz == 0 || filesz % DYNAMIC_LEN != 0 || filesz > 0x10000)
                 return DYN_ERR_ELF;
+            dyn_off = off;
             m->dyn_va = base + vaddr;
             m->dyn_sz = filesz;
         } else if (type == PT_TLS) {
             if (filesz > memsz || memsz > 0x10000 || align > 4096
                 || (align != 0 && (align & (align - 1)) != 0))
                 return DYN_ERR_ELF;
+            tls_off = off;
             m->tls_vaddr = vaddr; m->tls_filesz = filesz;
             m->tls_memsz = memsz; m->tls_align = align ? align : 1;
         } else if (type == PT_LOAD) {
-            if (memsz == 0 || filesz > memsz || memsz > 0x1000000ull
+            if (m->range_count == 8 || memsz == 0 || filesz > memsz || memsz > 0x1000000ull
                 || off > len || filesz > len - off)
                 return DYN_ERR_ELF;
             if ((flags & 2) && (flags & 1)) return DYN_ERR_ELF; /* W^X */
             if (vaddr >= DYN_LIMIT / 2 || memsz > DYN_LIMIT / 2 - vaddr)
                 return DYN_ERR_RANGE;
+            if ((flags & 1) && entry >= vaddr && entry - vaddr < filesz) executable_entry = 1;
             u64 start = align_down(base + vaddr, DYN_PAGE);
             u64 end = align_up(base + vaddr + memsz, DYN_PAGE);
             if (end <= start || end > arena + DYN_LIMIT / 2) return DYN_ERR_RANGE;
@@ -282,13 +308,23 @@ static long load_module(struct dyn_state *s, unsigned file_index,
             if (flags & 1) prot |= DYN_PROT_EXEC;
             if (s->p->protect(s->p->ctx, start, end - start, prot) != 0)
                 return DYN_ERR_MAP;
+            unsigned slot = m->range_count++;
+            m->ranges[slot].start = base + vaddr;
+            m->ranges[slot].end = base + vaddr + memsz;
+            m->ranges[slot].flags = flags;
+            m->ranges[slot].offset = off;
+            m->ranges[slot].filesz = filesz;
             prev_end = end;
             mapped = 1;
         }
     }
     if (!mapped || !m->dyn_va || entry >= DYN_LIMIT / 2) return DYN_ERR_ELF;
-    if (file_index == 0 && !entry) return DYN_ERR_ELF;
+    if (file_index == 0 && (!entry || !executable_entry)) return DYN_ERR_ELF;
     if (file_index == 0 && !has_interp) return DYN_ERR_INTERP;
+    if (!file_backed(m, m->dyn_va, dyn_off, m->dyn_sz)) return DYN_ERR_ELF;
+    if (m->tls_filesz && (!in_module(m, base + m->tls_vaddr, m->tls_filesz)
+        || !file_backed(m, base + m->tls_vaddr, tls_off, m->tls_filesz)))
+        return DYN_ERR_TLS;
     s->mod_count++;
     return decode_dynamic(m);
 }
@@ -309,7 +345,7 @@ static int symbol_lookup(struct dyn_state *s, const char *name,
             u8 info = e[4];
             u16 shndx = rd16(e + 6);
             if (st_name == 0 || st_name >= m->strsz || shndx == SHN_UNDEF) continue;
-            if ((info >> 4) == 3) continue; /* STB_LOCAL */
+            if ((info >> 4) != STB_GLOBAL && (info >> 4) != STB_WEAK) continue;
             if (!cstr_equal_n(name, (const u8 *)(m->strtab + st_name),
                               m->strsz - st_name))
                 continue;
@@ -331,7 +367,7 @@ static long apply_rela(struct dyn_state *s, struct dyn_load *m, u64 table, u64 s
         u64 where = m->base + rd64(e), info = rd64(e + 8), addend = rd64(e + 16);
         u32 type = (u32)info, symidx = (u32)(info >> 32);
         if (type == R_X86_64_NONE) continue;
-        if (!in_module(m, where, 8)) return DYN_ERR_RELOC;
+        if (!in_segment(m, where, type == R_X86_64_TPOFF32 ? 4 : 8, 2)) return DYN_ERR_RELOC;
         if (type == R_X86_64_RELATIVE) {
             wr64((void *)where, m->base + addend);
             continue;
@@ -342,14 +378,16 @@ static long apply_rela(struct dyn_state *s, struct dyn_load *m, u64 table, u64 s
         u8 st_info = sym[4];
         if (st_name >= m->strsz) return DYN_ERR_RELOC;
         const char *name = (const char *)(m->strtab + st_name);
+        u64 remaining = m->strsz - st_name;
+        while (remaining && name[remaining - 1] != 0) remaining--;
+        if (!remaining) return DYN_ERR_SYMBOL;
         struct dyn_symbol found;
         int resolved = symbol_lookup(s, name, &found);
         if (!resolved) {
             if ((st_info >> 4) == STB_WEAK) {
                 if (type == R_X86_64_JUMP_SLOT || type == R_X86_64_GLOB_DAT
-                    || type == R_X86_64_64 || type == R_X86_64_TPOFF64)
+                    || type == R_X86_64_64)
                     wr64((void *)where, 0);
-                else if (type == R_X86_64_TPOFF32) wr32((void *)where, 0);
                 else return DYN_ERR_RELOC;
                 continue;
             }
@@ -358,6 +396,7 @@ static long apply_rela(struct dyn_state *s, struct dyn_load *m, u64 table, u64 s
         if (type == R_X86_64_TPOFF64 || type == R_X86_64_TPOFF32) {
             if ((found.info & 0xf) != STT_TLS) return DYN_ERR_RELOC;
             struct dyn_load *tm = &s->mods[found.module];
+            if (found.value >= tm->tls_memsz) return DYN_ERR_TLS;
             i64 value = tm->tls_tp_off + (i64)found.value + (i64)addend;
             if (type == R_X86_64_TPOFF64) wr64((void *)where, (u64)value);
             else wr32((void *)where, (u32)value);
@@ -382,15 +421,17 @@ static int find_dep_file(const struct dyn_file *files, unsigned count,
     return -1;
 }
 
-/* Load recursively all DT_NEEDED dependencies, starting from module index. */
+/* The frozen pair has one direct dependency and no transitive imports. */
 static long load_dependencies(struct dyn_state *s, unsigned index) {
     struct dyn_load *m = &s->mods[index];
     const u8 *p = (const u8 *)m->dyn_va;
+    int needed = 0;
     for (u64 off = 0; off < m->dyn_sz; off += DYNAMIC_LEN) {
         u64 tag = rd64(p + off), val = rd64(p + off + 8);
-        if (tag == DT_NULL) break;
+        if (tag == DT_NULL) return needed == (index == 0) ? DYN_OK : DYN_ERR_DEP;
         if (tag != DT_NEEDED) continue;
-        if (val >= m->strsz) return DYN_ERR_DEP;
+        if (index != 0 || needed || val >= m->strsz) return DYN_ERR_DEP;
+        needed = 1;
         const u8 *name = (const u8 *)(m->strtab + val);
         u64 remaining = m->strsz - val;
         u64 len = 0;
@@ -407,11 +448,11 @@ static long load_dependencies(struct dyn_state *s, unsigned index) {
         }
         if (loaded) continue;
         if (s->mod_count >= DYN_MAX_LOAD) return DYN_ERR_DEP;
-        u64 mod_base = m->arena + 0x01000000ull * (u64)(s->mod_count + 1);
+        u64 mod_base = m->arena + 0x01000000ull * (u64)s->mod_count;
         long status = load_module(s, (unsigned)file, m->arena, mod_base);
         if (status != DYN_OK) return status;
     }
-    return DYN_OK;
+    return DYN_ERR_DEP;
 }
 
 /* Copy initial TLS images into [tp-total, tp); returns total or -1. */
@@ -450,7 +491,7 @@ static int install_tls_images(struct dyn_state *s, u64 tls_region) {
 long dyn_run(const struct dyn_platform *platform,
              const struct dyn_file *files, unsigned file_count,
              u64 main_base, int argc, char **argv, int *result) {
-    if (!platform || !files || file_count == 0 || file_count > DYN_MAX_FILES
+    if (!platform || !files || !result || file_count == 0 || file_count > DYN_MAX_FILES
         || !platform->map || !platform->protect || !platform->get_tls
         || !platform->set_tls || main_base < 0x08000000ull
         || main_base > 0x68000000ull || main_base % 0x01000000ull != 0)
@@ -494,13 +535,23 @@ long dyn_run(const struct dyn_platform *platform,
         status = apply_rela(&s, m, m->jmprel, m->pltrelsz);
         if (status != DYN_OK) return status;
     }
+    /* Validate all callbacks before switching FS or running any initializer. */
+    for (unsigned i = 0; i < s.mod_count; i++) {
+        struct dyn_load *m = &s.mods[i];
+        if (m->init && !in_segment(m, m->init, 1, 1)) return DYN_ERR_INIT;
+        for (u64 j = 0; j < m->init_arraysz / 8; j++) {
+            if (!m->init_array) return DYN_ERR_INIT;
+            u64 fn = rd64((const u8 *)m->init_array + j * 8);
+            if (fn && !in_segment(m, fn, 1, 1)) return DYN_ERR_INIT;
+        }
+    }
     if (has_tls && platform->set_tls(platform->ctx, tp) != 0) return DYN_ERR_TLS;
     for (int i = (int)s.mod_count - 1; i >= 0; i--) {
         struct dyn_load *m = &s.mods[i];
         if (m->init_array && m->init_arraysz) {
             u64 count = m->init_arraysz / 8;
             for (u64 j = 0; j < count; j++) {
-                u64 fn = ((const u64 *)m->init_array)[j];
+                u64 fn = rd64((const u8 *)m->init_array + j * 8);
                 if (fn) ((void (*)(void))fn)();
             }
         }

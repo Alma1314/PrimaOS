@@ -6,3 +6,6 @@
 pub mod block;
 #[cfg(target_arch = "x86_64")]
 pub mod net;
+
+#[cfg(target_arch = "x86_64")]
+mod dma;

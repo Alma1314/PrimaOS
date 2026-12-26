@@ -17,7 +17,7 @@ pub struct Device {
     queue: Option<VirtQueue>,
     window: Option<Capability>,
     mapped: bool,
-    pages: [Option<(Capability, u64)>; 5],
+    pages: [Option<crate::dma::Page>; 5],
     pub capacity: u64,
     pub read_only: bool,
     base_sector: u64,
@@ -33,7 +33,7 @@ impl Device {
             queue: None,
             window: None,
             mapped: false,
-            pages: [None; 5],
+            pages: [const { None }; 5],
             capacity: 0,
             read_only: false,
             base_sector: 0,
@@ -94,10 +94,7 @@ impl Device {
         self.window = Some(window);
         rt.dev_mmio_map(window, 0, MMIO, size, true)?;
         self.mapped = true;
-        rt.write_user_u8(MMIO + 0x14, 0)?;
-        if rt.read_user_u8(MMIO + 0x14)? != 0 {
-            return Err(Error::InvalidResponse);
-        }
+        crate::dma::stop(rt, MMIO + 0x14)?;
         rt.write_user_u8(MMIO + 0x14, 3)?;
         rt.write_user_u32(MMIO, 0)?;
         let low = rt.read_user_u32(MMIO + 4)?;
@@ -137,14 +134,16 @@ impl Device {
         .iter()
         .enumerate()
         {
-            let segment = rt.memseg_create(1, RW)?;
-            // Record immediately so partial setup follows the same cleanup path.
-            self.pages[i] = Some((segment, 0));
-            let buffer = rt.dev_dma_register(segment, 0, 1, *direction)?;
-            self.pages[i] = Some((segment, buffer.phys));
-            rt.memseg_map(segment, task, 0, DMA + i as u64 * 4096, 1, RW)?;
+            crate::dma::Page::allocate(
+                &mut self.pages[i],
+                rt,
+                task,
+                DMA + i as u64 * 4096,
+                RW,
+                *direction,
+            )?;
         }
-        let phys = |i: usize| self.pages[i].expect("allocated page").1;
+        let phys = |i: usize| self.pages[i].as_ref().expect("allocated page").phys;
         self.queue = Some(VirtQueue::new(
             rt,
             MMIO,
@@ -215,8 +214,8 @@ impl Device {
         if op == WRITE {
             rt.write_user_bytes(data, bytes)?;
         }
-        let cp = self.pages[3].ok_or(Error::InvalidResponse)?.1;
-        let dp = self.pages[4].ok_or(Error::InvalidResponse)?.1;
+        let cp = self.pages[3].as_ref().ok_or(Error::InvalidResponse)?.phys;
+        let dp = self.pages[4].as_ref().ok_or(Error::InvalidResponse)?.phys;
         let parts = [
             (cp, 16, false),
             (dp, BLOCK_BYTES as u32, op == READ),
@@ -271,14 +270,7 @@ impl Device {
     pub fn stop(&mut self, rt: &Rt) -> Result<()> {
         self.failed = true;
         if self.mapped {
-            rt.write_user_u8(MMIO + 0x14, 0)?;
-            for _ in 0..10_000 {
-                if rt.read_user_u8(MMIO + 0x14)? == 0 {
-                    return Ok(());
-                }
-                core::hint::spin_loop();
-            }
-            return Err(Error::InvalidResponse);
+            return crate::dma::stop(rt, MMIO + 0x14);
         }
         Ok(())
     }
@@ -296,14 +288,17 @@ impl Device {
             let _ = rt.cap_drop(segment);
             return Err(error);
         }
+        let mut registered = false;
         let result = (|| {
             let buffer = rt.dev_dma_register(segment, 0, 1, DmaDirection::FromDevice)?;
+            registered = true;
             for word in 0..(BLOCK_BYTES / 4) as u64 {
                 rt.write_user_u32(scratch_va + word * 4, 0xa5a5_a5a5)?;
             }
             // Removing the registration clears the IOMMU leaf mapping; the
             // segment remains mapped so the CPU can still inspect it.
             rt.dev_dma_unregister(segment)?;
+            registered = false;
             if rt.dev_dma_unregister(segment) != Err(Error::NotFound) {
                 return Err(Error::InvalidResponse);
             }
@@ -313,7 +308,7 @@ impl Device {
             rt.write_user_u32(ctrl + 8, 0)?;
             rt.write_user_u32(ctrl + 12, 0)?;
             rt.write_user_u8(ctrl + STATUS, 0xff)?;
-            let cp = self.pages[3].ok_or(Error::InvalidResponse)?.1;
+            let cp = self.pages[3].as_ref().ok_or(Error::InvalidResponse)?.phys;
             let parts = [
                 (cp, 16, false),
                 (buffer.phys, BLOCK_BYTES as u32, true),
@@ -351,36 +346,34 @@ impl Device {
                 intact,
             })
         })();
-        let _ = rt.memseg_unmap(task, scratch_va, 1);
-        let _ = rt.memseg_destroy(segment);
-        let _ = rt.cap_drop(segment);
+        if !matches!(&result, Ok(outcome) if outcome.completed && outcome.intact) {
+            // A late request could reach this IOVA if the scratch page were
+            // recycled. Keep it pinned unless reset has been acknowledged.
+            self.stop(rt)?;
+        }
+        if registered {
+            rt.dev_dma_unregister(segment)?;
+        }
+        rt.memseg_unmap(task, scratch_va, 1)?;
+        rt.memseg_destroy(segment)?;
+        rt.cap_drop(segment)?;
         result
+    }
+}
+
+impl Device {
+    /// Consume the device and report whether reset and DMA reclamation succeeded.
+    pub fn close(mut self, rt: &Rt) -> Result<()> {
+        self.release(rt)
+    }
+
+    fn release(&mut self, rt: &Rt) -> Result<()> {
+        crate::dma::release(rt, &mut self.window, self.mapped, MMIO, &mut self.pages)
     }
 }
 
 impl Drop for Device {
     fn drop(&mut self) {
-        let rt = Runtime::x86_64();
-        if self.stop(&rt).is_err() {
-            // Device quiescence unconfirmed: retain DMA and mappings until teardown.
-            return;
-        }
-        if let Ok(task) = rt.self_capability() {
-            for (i, page) in self.pages.iter_mut().enumerate() {
-                if let Some((cap, _)) = page.take() {
-                    let _ = rt.memseg_unmap(task, DMA + i as u64 * 4096, 1);
-                    let _ = rt.dev_dma_unregister(cap);
-                    let _ = rt.memseg_destroy(cap);
-                    let _ = rt.cap_drop(cap);
-                }
-            }
-        }
-        if let Some(window) = self.window.take() {
-            if self.mapped {
-                let _ = rt.dev_mmio_unmap(window, MMIO);
-            }
-            let _ = rt.dev_destroy(window);
-            let _ = rt.cap_drop(window);
-        }
+        let _ = self.release(&Runtime::x86_64());
     }
 }

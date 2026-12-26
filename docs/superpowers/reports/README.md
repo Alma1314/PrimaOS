@@ -39,11 +39,11 @@ updated: 2026-12-26
 
 ## 2026-12-22 7-E
 
-- [7-E 双 personality 有界动态链接：ELF 解释器、共享库绑定、TLS、白名单与正反例](2026-12-22-7e-dynamic-linking-completion.md)
+- [7-E 双 personality 有界动态链接：ELF 解释器、共享库绑定、TLS、白名单与正反例](2026-12-22-7e-dynamic-linking-completion.md)，含 12-26 绑定失败重试与动态应用跨管理器重启
 
 ## 2026-12-22 7-F 设备与持久化
 
-- [7-F：IOMMU DMA 域、virtio-net 与系统盘启动/持久化](2026-12-22-stage7-7f-devices-iommu-persistence.md)
+- [7-F：IOMMU DMA 域、virtio-net 与系统盘启动/持久化](2026-12-22-stage7-7f-devices-iommu-persistence.md)，含 12-26 迟到完成、复位与显式关闭
 
 ## 2026-12-20 Fuchsia 借鉴 A 与 B2
 

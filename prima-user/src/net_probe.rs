@@ -138,19 +138,29 @@ pub fn run(runtime: &Runtime<X86_64Transport>) {
     }
     let reset_ok = device.reset(runtime).is_ok();
 
+    let mut previous: Option<prima_drivers::net::TxTicket> = None;
+    let mut stale_rejected = false;
     let mut transmitted = 0u32;
     let mut received = 0u32;
     let mut last_len = 0usize;
     if reset_ok {
-        for sequence in 1..=2u8 {
+        for sequence in 0..=2u8 {
             let frame = guest_frame(mac, sequence);
-            let Ok(head) = device.send_frame(runtime, &frame) else {
+            let Ok(ticket) = device.send_frame(runtime, &frame) else {
                 break;
             };
-            if device.wait_tx(runtime, head, TX_POLL_BUDGET).is_err() {
-                break;
+            if let Some(old) = previous.take() {
+                stale_rejected = ticket.head == old.head
+                    && device.wait_tx(runtime, old, TX_POLL_BUDGET)
+                        == Err(prima_runtime::Error::InvalidInput);
             }
-            transmitted += 1;
+            // Frame zero reaches the peer, but deliberately leave TX unreaped.
+            if sequence != 0 {
+                if device.wait_tx(runtime, ticket, TX_POLL_BUDGET).is_err() {
+                    break;
+                }
+                transmitted += 1;
+            }
             let expected = reply_frame(mac, sequence);
             let mut actual = [0u8; MAX_FRAME];
             let mut got = None;
@@ -172,6 +182,20 @@ pub fn run(runtime: &Runtime<X86_64Transport>) {
             };
             if !valid_frame_len(len) || len != expected.len() || actual[..len] != expected[..len] {
                 break;
+            }
+            if sequence == 0 {
+                // Zero budget deterministically times out with a real reply already
+                // observed. Do not consume the late completion or submit until ACK.
+                if device.wait_tx(runtime, ticket, 0) != Err(prima_runtime::Error::Again)
+                    || device.wait_tx(runtime, ticket, TX_POLL_BUDGET)
+                        != Err(prima_runtime::Error::InvalidInput)
+                    || device.send_frame(runtime, &frame) != Err(prima_runtime::Error::InvalidInput)
+                    || device.reset(runtime).is_err()
+                {
+                    break;
+                }
+                previous = Some(ticket);
+                continue;
             }
             last_len = len;
             received += 1;
@@ -204,7 +228,16 @@ pub fn run(runtime: &Runtime<X86_64Transport>) {
     line.text(b"NET|link=");
     line.byte(if link_up { b'1' } else { b'0' });
     line.send(runtime, serial);
-    let done = transmitted == 2
+    let reclaimed = device.close(runtime).is_ok();
+    let mut line = Line::new();
+    line.text(b"NET|stale=");
+    line.byte(if stale_rejected { b'1' } else { b'0' });
+    line.text(b";reclaimed=");
+    line.byte(if reclaimed { b'1' } else { b'0' });
+    line.send(runtime, serial);
+    let done = stale_rejected
+        && reclaimed
+        && transmitted == 2
         && received == 2
         && last_len == FRAME_LEN
         && backpressure_ok

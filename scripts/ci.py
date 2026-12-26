@@ -103,6 +103,7 @@ def commands(group, root=ROOT):
     if group == 'linux':
         env = {'PRIMA_LINUX_ELF': str(root / 'target/ci-inputs/busybox/usr/bin/busybox')}
         return [probe('linux-probe', 'test-linux', env),
+                probe('linux-probe', 'test-linux-dyn', env),
                 probe('linux-proxy-lean', 'test-abi-routes', env),
                 probe('linux-proxy-lean', 'test-abi-isolation', env),
                 probe('linux-proxy-lean', 'test-abi-whitelist', env),
@@ -119,6 +120,10 @@ def commands(group, root=ROOT):
         return [step(xtask('test-domains'), {'PRIMA_STAGE6_DOMAINS': '1'}),
                 probe('revoke-probe', 'test-revoke'),
                 probe('iommu-probe', 'test-iommu'),
+                step(xtask('test-dyn')),
+                probe('manager-recovery', 'test-manager-recovery'),
+                probe('net-probe', 'test-virtio-net'),
+                probe('disk-test', 'test-boot-disk'),
                 probe('disk-test', 'test-storage')]
     if group == 'formal':
         lock = json.loads((root / 'lean/refinement/toolchain.lock.json').read_text())

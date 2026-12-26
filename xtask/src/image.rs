@@ -290,7 +290,7 @@ pub(crate) fn build_images_for_dyn() -> Result<Images, String> {
 }
 
 pub(crate) const DYN_NATIVE_EXPECTED_STDOUT: &[u8] =
-    b"DYN|path=native;entry=77;tls=1;neg_malformed=1;neg_interp=1;neg_dep=1;neg_symbol=1;status=0;ok=1\n";
+    b"DYN|path=native;entry=77;tls=1;neg_malformed=1;neg_interp=1;neg_dep=1;neg_symbol=1;retry=1;status=0;ok=1\n";
 
 /// M19：用 loopback UDP 探针替换 C 探针映像并跑同一双轮验证。
 pub(crate) fn build_images_for_net() -> Result<Images, String> {
@@ -532,7 +532,10 @@ fn assemble_manifest(
         ));
     }
     let musl_prefix = workspace.join("target").join("musl-prefix");
-    let dyn_fixture_dir = if matches!(&program, Stage5Program::Dyn) {
+    let dyn_fixture_dir = if matches!(
+        &program,
+        Stage5Program::Dyn | Stage5Program::AsyncManagerRecovery
+    ) {
         let dir = workspace.join("target").join("prima-os").join("dyn-native");
         fs::create_dir_all(&dir)
             .map_err(|error| format!("failed to create dyn fixture directory: {error}"))?;
@@ -667,7 +670,11 @@ fn assemble_manifest(
         ),
         Stage5Program::AsyncManagerRecovery => (
             path.with_file_name("stage5-async-manager-recovery.elf"),
-            vec![c_dir.join("stage5_async.c")],
+            vec![
+                c_dir.join("stage5_async.c"),
+                workspace.join("libos/linux/dyn/stage5_dyn.c"),
+                workspace.join("libos/linux/dyn/dyn_core.c"),
+            ],
             "stage5 v2 async manager recovery probe",
         ),
         Stage5Program::AsyncSupervisorHandoffFail => (

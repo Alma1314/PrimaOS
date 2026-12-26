@@ -4,7 +4,7 @@ kind: report
 authority: scoped-implementation-and-validation
 status: evidence-complete-review-pending
 lifecycle: current
-updated: 2026-12-22
+updated: 2026-12-26
 ---
 
 # 7-E 双 personality 有界动态链接：ELF 解释器、共享库绑定、TLS、白名单与正反例
@@ -135,3 +135,47 @@ check` 单独通过，本片未把这些整仓命令（`cargo test --workspace` 
 - 更新[reports/README](../reports/README.md)、[specs/README](../specs/README.md)、
   [compat/README](../compat/README.md) 与架构主题路由；不改变既有 profile v1/静态
   白名单或阶段 6/7 其它范围。
+
+## 2026-12-26 白名单第二版与动态应用恢复
+
+本节补充首版，制品以[第二版台账](../compat/2026-12-22-stage7-7e-dynamic-whitelist.md)
+为准。原生和 Linux 的基础应用与库字节不变。先前实现的地址检查仅比较预留区上界，
+可能把模块间空洞当成有效数据，且局部符号筛选与契约不符。共享核心现在按最多 8 个
+实际加载段核查读取、重定位写入和初始化入口，核对动态表、TLS 模板与文件偏移，
+限制全局或弱定义，拒绝缺失的弱 TLS。主程序仅绑定一个直接依赖，库没有传递依赖。
+旧实现将第一个依赖放到主程序后 32 MiB，本次恢复契约的 16 MiB 间距。
+Linux 预检拒绝歧义程序头、不可执行入口、可写代码和越出声明字符串表的依赖。
+
+- 两条路径保留 4 类负例。最后一次符号绑定失败后用原制品在独立基址重试，
+  核对新 TLS 得到的 75 / 77 与返回时原 FS。Linux 失败区域在退出时回收，不能无限重试。原生路径在确认 FS 已恢复后逐次回收。
+- 受信任原生变体 3 在第一次共享库调用得到 70 后进入既有管理器恢复流程，
+  恢复期间保存应用 FS 并使用适配器 TCB。重连、文件读回及管理器换代成功后，
+  同一动态入口继续调用共享库，第二次返回 7，最终核验 77、导出数据、magic 与 FS。
+  `manager_restart_dynamic_tls` 替代原静态用例，保留监督者、任务数及跨轮断言。
+- Linux 仅测试装载失败后的恢复。没有验证 Linux 服务或驱动崩溃对动态客户端透明，
+  也未覆盖任意外来 ELF、通用 exec、SMP 并行装载、动态 TLS 或上游 ld.so。
+  组织级独立复核仍待完成。
+
+测试从仓库根目录运行，工具路径优先使用 `/usr/lib/llvm-18/bin`。开发期间一次
+`test-dyn` 因镜像锁占用未启动，另一次在应用启动前 30 秒超时，均保留原门限。
+
+原生新增重试首次得到 `retry=0`，同时观察 `segment_slots=64;segment_limit=64`。
+此前所有映射和能力都持有到进程退出。现以两个模块各最多八个加载段加一个 TLS 区
+记录本次所有权，确认 FS 恢复后逆序执行 unmap、destroy、cap_drop，正常返回与部分
+失败走同一路径。管理器重启期间保持映射，入口返回后才清理。未扩容或放宽断言。
+
+第二版本机构建使用 `python3 libos/linux/dyn/build.py --out target/7ef/fixtures` 与
+下表的原生镜像命令。Linux 解释器 20944 B，SHA-256
+`c971983eb3ebe379a11d3dcde575ae653f342a40c59008f86cc1ac605d940d86`；
+原生探针 93936 B，`78191f053d43df98d8a4808de4b1a73f8df389f9ff6b3a4e90697ddaba009233`；
+恢复应用 2984 B，`3ebc03a8b84ec9c5e5210d4edaf5649a9ba2b1139910305ef2d2b18db10b113c`。
+
+| 本轮命令 | 结果 |
+|---|---|
+| `PRIMA_LINUX_ELF=/usr/bin/busybox cargo test -p prima-linux --lib --features linux-probe` | 退出 0，24 项通过 |
+| `cargo run -q -p xtask -- test-dyn` | 退出 0，原容量两轮各 6 项，`entry=77`、`retry=1` |
+| `PRIMA_LINUX_ELF=/usr/bin/busybox cargo run -q -p xtask --features linux-probe -- test-linux-dyn` | 退出 0，两轮 `entry=75`、`retry=1`、`host_match=1` |
+| `cargo run -q -p xtask --features manager-recovery -- test-manager-recovery` | 退出 0，两轮各 15 项，`manager=8->10 supervisor=5` |
+
+原生回收修改后首次管理器复测在 `replay` 后、进入动态用例前达到 30 秒超时。
+原命令单独重跑两轮成功，未更改超时或降低断言。未据此排除宿主负载下的超时风险。

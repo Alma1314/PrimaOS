@@ -31,10 +31,21 @@ const ACCESS_PLATFORM_HIGH: u32 = 1 << 1;
 const MIN_WINDOW: u64 = 0x4000;
 type Rt = Runtime<X86_64Transport>;
 
+/// Local completion identity. The queue page capability distinguishes reopen;
+/// a sequence distinguishes reuse of a descriptor within and across resets.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct TxTicket {
+    queue: Capability,
+    sequence: u64,
+    pub head: u16,
+}
+
 pub struct NetDevice {
+    sequence: u64,
+    pending: [Option<TxTicket>; MAX_TX_BUFFERS],
     window: Option<Capability>,
     mapped: bool,
-    pages: [Option<(Capability, u64)>; TOTAL_PAGES],
+    pages: [Option<crate::dma::Page>; TOTAL_PAGES],
     rx: Option<VirtQueue>,
     tx: Option<VirtQueue>,
     mmio_base: u64,
@@ -43,7 +54,7 @@ pub struct NetDevice {
     rx_head_slot: [u8; MAX_TRACKED_DESCRIPTORS],
     tx_head_slot: [u8; MAX_TRACKED_DESCRIPTORS],
     rx_posted: [bool; MAX_RX_BUFFERS],
-    tx_busy: [bool; MAX_TX_BUFFERS],
+
     features_low: u32,
     features_high: u32,
     mac: [u8; 6],
@@ -59,7 +70,7 @@ impl NetDevice {
         let mut device = Self {
             window: None,
             mapped: false,
-            pages: [None; TOTAL_PAGES],
+            pages: [const { None }; TOTAL_PAGES],
             rx: None,
             tx: None,
             mmio_base,
@@ -67,11 +78,12 @@ impl NetDevice {
             rx_head_slot: [0xff; MAX_TRACKED_DESCRIPTORS],
             tx_head_slot: [0xff; MAX_TRACKED_DESCRIPTORS],
             rx_posted: [false; MAX_RX_BUFFERS],
-            tx_busy: [false; MAX_TX_BUFFERS],
             features_low: 0,
             features_high: VERSION_1_HIGH,
             mac: [0; 6],
             failed: false,
+            sequence: 0,
+            pending: [None; MAX_TX_BUFFERS],
             last_error: 0,
         };
         let config = rt.dev_ioport_create(0xcf8, 8)?;
@@ -121,10 +133,7 @@ impl NetDevice {
         let notify = mmio_base + NOTIFY_OFFSET;
 
         // Reset -> ACKNOWLEDGE | DRIVER.
-        rt.write_user_u8(common + DEVICE_STATUS, 0)?;
-        if rt.read_user_u8(common + DEVICE_STATUS)? != 0 {
-            return Err(Error::InvalidResponse);
-        }
+        crate::dma::stop(rt, common + DEVICE_STATUS)?;
         rt.write_user_u8(common + DEVICE_STATUS, 3)?;
         rt.write_user_u32(common + DEVICE_FEATURE_SELECT, 0)?;
         let low = rt.read_user_u32(common + DEVICE_FEATURE)?;
@@ -165,13 +174,16 @@ impl NetDevice {
             DmaDirection::ToDevice,
         ];
         for (index, direction) in directions.iter().enumerate() {
-            let segment = rt.memseg_create(1, RW)?;
-            self.pages[index] = Some((segment, 0));
-            let buffer = rt.dev_dma_register(segment, 0, 1, *direction)?;
-            self.pages[index] = Some((segment, buffer.phys));
-            rt.memseg_map(segment, task, 0, dma_base + index as u64 * 4096, 1, RW)?;
+            crate::dma::Page::allocate(
+                &mut self.pages[index],
+                rt,
+                task,
+                dma_base + index as u64 * 4096,
+                RW,
+                *direction,
+            )?;
         }
-        let phys = |i: usize| self.pages[i].expect("allocated page").1;
+        let phys = |i: usize| self.pages[i].as_ref().expect("allocated page").phys;
         self.rx = Some(VirtQueue::new_indexed(
             rt,
             common,
@@ -228,7 +240,9 @@ impl NetDevice {
             let local = slot - MAX_RX_BUFFERS;
             (8 + local / 2, local % 2)
         };
-        self.pages[page].map(|(_, phys)| phys + local as u64 * BUFFER_STRIDE as u64)
+        self.pages[page]
+            .as_ref()
+            .map(|page| page.phys + local as u64 * BUFFER_STRIDE as u64)
     }
 
     fn rx_buffer_va(&self, slot: usize) -> u64 {
@@ -257,14 +271,16 @@ impl NetDevice {
         Ok(())
     }
 
-    /// Send one Ethernet frame. The caller must reap the returned descriptor head
+    /// Send one Ethernet frame. The caller must reap the returned ticket
     /// with [`Self::wait_tx`] before the transmit slot may be reused.
-    pub fn send_frame(&mut self, rt: &Rt, frame: &[u8]) -> Result<u16> {
+    pub fn send_frame(&mut self, rt: &Rt, frame: &[u8]) -> Result<TxTicket> {
         if self.failed || !valid_frame_len(frame.len()) {
             return Err(Error::InvalidInput);
         }
+        let sequence = self.sequence.checked_add(1).ok_or(Error::InvalidResponse)?;
+        let queue_cap = self.pages[3].as_ref().ok_or(Error::InvalidResponse)?.cap;
         let slot = (0..MAX_TX_BUFFERS)
-            .find(|slot| !self.tx_busy[*slot])
+            .find(|slot| self.pending[*slot].is_none())
             .ok_or(Error::Again)?;
         let base_va = self.tx_buffer_va(slot);
         let base_phys = self
@@ -288,17 +304,29 @@ impl NetDevice {
                 return Err(error);
             }
         };
-        self.tx_busy[slot] = true;
+
         self.tx_head_slot[usize::from(head)] = slot as u8;
         if let Err(error) = queue.notify(rt) {
             self.failed = true;
             return Err(error);
         }
-        Ok(head)
+        self.sequence = sequence;
+        let ticket = TxTicket {
+            queue: queue_cap,
+            sequence,
+            head,
+        };
+        self.pending[slot] = Some(ticket);
+        Ok(ticket)
     }
 
     /// Wait for one transmit completion with a bounded poll budget.
-    pub fn wait_tx(&mut self, rt: &Rt, head: u16, budget: u32) -> Result<()> {
+    pub fn wait_tx(&mut self, rt: &Rt, ticket: TxTicket, budget: u32) -> Result<()> {
+        // Reject stale waiters before touching the used ring.
+        if self.failed || !self.pending.contains(&Some(ticket)) {
+            return Err(Error::InvalidInput);
+        }
+        let head = ticket.head;
         for tick in 0..budget {
             if tick % 256 == 0 {
                 let _ = rt.yield_task();
@@ -317,7 +345,7 @@ impl NetDevice {
                         return Err(Error::InvalidResponse);
                     }
                     self.tx_head_slot[usize::from(head)] = 0xff;
-                    self.tx_busy[slot] = false;
+                    self.pending[slot] = None;
                     return Ok(());
                 }
                 Ok(None) => core::hint::spin_loop(),
@@ -338,10 +366,15 @@ impl NetDevice {
         if self.failed {
             return Err(Error::InvalidInput);
         }
-        let head = {
-            let queue = self.rx.as_mut().ok_or(Error::InvalidResponse)?;
-            queue.poll(rt)?
-        };
+        let result = self.receive_inner(rt, out);
+        if result.is_err() {
+            self.failed = true;
+        }
+        result
+    }
+
+    fn receive_inner(&mut self, rt: &Rt, out: &mut [u8]) -> Result<Option<usize>> {
+        let head = self.rx.as_mut().ok_or(Error::InvalidResponse)?.poll(rt)?;
         let Some(done) = head else {
             return Ok(None);
         };
@@ -367,6 +400,10 @@ impl NetDevice {
     /// device: proves bounded backpressure (`Error::Again`) with no submission loss.
     /// Returns the number of chains accepted before the queue became full.
     pub fn fill_tx_queue(&mut self, rt: &Rt) -> Result<u32> {
+        if self.failed || self.pending.iter().any(Option::is_some) {
+            return Err(Error::InvalidInput);
+        }
+        self.failed = true; // Diagnostic chains may only be discarded by reset.
         let phys = self
             .buffer_phys(MAX_RX_BUFFERS)
             .ok_or(Error::InvalidResponse)?;
@@ -396,11 +433,9 @@ impl NetDevice {
     /// Reset device and queues, renegotiate features, reprogram queues and re-post
     /// receive buffers. In-flight descriptors from the old generation are dropped.
     pub fn reset(&mut self, rt: &Rt) -> Result<()> {
+        self.failed = true;
         let common = self.mmio_base + MMIO_OFFSET;
-        rt.write_user_u8(common + DEVICE_STATUS, 0)?;
-        if rt.read_user_u8(common + DEVICE_STATUS)? != 0 {
-            return Err(Error::InvalidResponse);
-        }
+        crate::dma::stop(rt, common + DEVICE_STATUS)?;
         rt.write_user_u8(common + DEVICE_STATUS, 3)?;
         rt.write_user_u32(common + DRIVER_FEATURE_SELECT, 0)?;
         rt.write_user_u32(common + DRIVER_FEATURE, self.features_low)?;
@@ -420,39 +455,32 @@ impl NetDevice {
         self.rx_head_slot = [0xff; MAX_TRACKED_DESCRIPTORS];
         self.tx_head_slot = [0xff; MAX_TRACKED_DESCRIPTORS];
         self.rx_posted = [false; MAX_RX_BUFFERS];
-        self.tx_busy = [false; MAX_TX_BUFFERS];
-        self.failed = false;
+        self.pending = [None; MAX_TX_BUFFERS];
         self.post_rx(rt)?;
+        self.failed = false;
         Ok(())
+    }
+}
+
+impl NetDevice {
+    /// Consume the device and report whether reset and DMA reclamation succeeded.
+    pub fn close(mut self, rt: &Rt) -> Result<()> {
+        self.release(rt)
+    }
+
+    fn release(&mut self, rt: &Rt) -> Result<()> {
+        crate::dma::release(
+            rt,
+            &mut self.window,
+            self.mapped,
+            self.mmio_base,
+            &mut self.pages,
+        )
     }
 }
 
 impl Drop for NetDevice {
     fn drop(&mut self) {
-        let rt = Runtime::x86_64();
-        if self.mapped
-            && (rt.write_user_u8(self.mmio_base + DEVICE_STATUS, 0).is_err()
-                || rt.read_user_u8(self.mmio_base + DEVICE_STATUS) != Ok(0))
-        {
-            // Quiescence unconfirmed: retain DMA and mappings.
-            return;
-        }
-        if let Ok(task) = rt.self_capability() {
-            for (index, page) in self.pages.iter_mut().enumerate() {
-                if let Some((cap, _)) = page.take() {
-                    let _ = rt.memseg_unmap(task, self.dma_base + index as u64 * 4096, 1);
-                    let _ = rt.dev_dma_unregister(cap);
-                    let _ = rt.memseg_destroy(cap);
-                    let _ = rt.cap_drop(cap);
-                }
-            }
-        }
-        if let Some(window) = self.window.take() {
-            if self.mapped {
-                let _ = rt.dev_mmio_unmap(window, self.mmio_base);
-            }
-            let _ = rt.dev_destroy(window);
-            let _ = rt.cap_drop(window);
-        }
+        let _ = self.release(&Runtime::x86_64());
     }
 }

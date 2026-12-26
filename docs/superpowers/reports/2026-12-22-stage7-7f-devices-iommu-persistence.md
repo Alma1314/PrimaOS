@@ -4,7 +4,7 @@ kind: report
 authority: scoped-implementation-and-validation
 status: verified-with-limits
 lifecycle: current
-updated: 2026-12-22
+updated: 2026-12-26
 ---
 
 # 阶段 7-F：IOMMU DMA 域、virtio-net 与系统盘启动/持久化
@@ -111,3 +111,36 @@ RedoxFS 根分区）以及跨重启文件持久化（既有 FS-R3 矩阵 + 系�
 - 持久化仍是 `cache=none` 下 QEMU 进程间重启与 host 崩溃窗口模型，不等同物理断电、
   电源保护或任意扇区撕裂；默认 RAM 配置和完整 personality/profile 回归另行解释。
 - **7-F 的组织级独立复核未完成；阶段退出勾选仍为 `[ ]`，本报告不签署整个阶段 7。**
+
+## 2026-12-26 设备关闭与迟到完成
+
+本节承接[7-D 双域验证](2026-12-20-7d-revocation-completion.md)和上文首版证据。
+旧驱动忽略 DMA 注销错误，部分初始化失败也会尝试解除未取得的地址。共享页记录现
+分别跟踪段能力、登记和成功映射的地址。块设备与网卡先确认状态归零，再按页注销、
+解除 CPU 映射、销毁段、释放能力，最后解除 MMIO 并销毁窗口。显式关闭消耗设备，
+失败不重复析构或继续销毁。未确认资源留给任务退出和 7-D 隔离路径，不保证在线回收。
+块设备异常探测在完成未确认时也必须先停止设备，避免临时页提前复用。
+
+网卡等待先匹配队列页能力、发送序号和描述符头。复位、重新编程或重新提交 RX
+任一步失败均保持停止状态。受控对端先逐字节回送序号 0 的帧，guest 在 TX 尚未消费
+时以零预算触发超时，验证拒绝再次等待与提交。复位后序号 1 复用相同描述符头，
+旧票据被拒绝，新票据正常完成，继续交换序号 2。最后 `close` 必须成功。
+这是软件迟到完成与 QEMU 复位协议证据。Virtio used 元素不含软件票据，不能据此声称
+可辨别违反复位确认的硬件写入、真实总线在途 DMA 或跨 CPU 同时撤销。
+
+开发期间网卡本地 socket 绑定被沙箱拒绝，改在允许本地对端的环境复测。一次中间版
+第二轮在输出 `NET|done=1` 后仍达 30 秒超时，该次不算通过。存储测试覆盖 QEMU
+重启和注入提交窗口，实机断电、驱动进程崩溃后透明续传和组织级独立复核仍未覆盖。
+
+本轮工具路径优先使用 `/usr/lib/llvm-18/bin`。新增的 CI 调用归入 `domains` 和
+`linux` 组；实际执行的是本机检查，未取远程 Actions 或组织评审结果。
+
+| 本轮命令 | 结果 |
+|---|---|
+| `cargo test -p prima-drivers` | 退出 0，3 项覆盖部分初始化、失败停止与关闭后不重复析构 |
+| `cargo run -q -p xtask --features iommu-probe -- test-iommu` | 退出 0，双轮确认 `IOMMU\|reclaimed=1` 与另一域进展 |
+| `cargo run -q -p xtask --features disk-test -- test-boot-disk` | 退出 0，两轮写入与重启读回各 8193 字节，含名称与权限 |
+| `cargo run -q -p xtask --features disk-test -- test-storage` | 退出 0，24 次启动，四个提交窗口一致，坏盘及只读盘不变 |
+| `cargo test --workspace`、`cargo test --workspace --manifest-path arch/x86_64/Cargo.toml` | 均退出 0，分别 892、676 项通过，后者另有 1 项忽略 |
+| `cargo xtask lint`、`python3 scripts/check_workspaces.py`、`python3 scripts/test_ci.py` | 均退出 0，CI 编排测试 21 项 |
+| `cargo run -q -p xtask --features net-probe -- test-virtio-net` | 退出 0，最终版两轮受控对端逐字节比对，`NET\|stale=1;reclaimed=1` 与复位后两帧收发通过 |

@@ -75,7 +75,7 @@ fn u64_at(data: &[u8], at: usize) -> Option<u64> {
 }
 
 /// Validate the bounded dynamic-executable contract: x86_64 ET_DYN, a frozen
-/// PT_INTERP path, and every DT_NEEDED name inside the supplied whitelist.
+/// PT_INTERP path, and one DT_NEEDED name inside the supplied whitelist.
 /// PT_DYNAMIC string offsets are read from the first PT_LOAD mapping bounds.
 pub fn validate_main(
     image: &[u8],
@@ -111,8 +111,9 @@ pub fn validate_main(
         return Err(DynamicError::Truncated);
     }
     let mut interp: Option<&[u8]> = None;
-    let mut dynamic: Option<(u64, u64)> = None;
+    let mut dynamic: Option<(u64, u64, u64)> = None;
     let mut load_map = [(0u64, 0u64, 0u64); 8];
+    let mut executable_entry = false;
     let mut loads = 0usize;
     for index in 0..usize::from(phnum) {
         let at = phdr as usize + index * 56;
@@ -126,95 +127,90 @@ pub fn validate_main(
         }
         match kind {
             PT_LOAD => {
-                if filesz > memsz {
+                let flags = u32_at(image, at + 4).ok_or(DynamicError::Truncated)?;
+                let va = u64_at(image, at + 16).ok_or(DynamicError::Truncated)?;
+                executable_entry |= flags & 1 != 0 && entry >= va && entry - va < filesz;
+                if filesz > memsz || flags & 3 == 3 || loads == load_map.len() {
                     return Err(DynamicError::BadProgramHeaders);
                 }
-                if loads < load_map.len() {
-                    load_map[loads] = (
-                        u64_at(image, at + 16).ok_or(DynamicError::Truncated)?,
-                        offset,
-                        filesz,
-                    );
-                }
+                load_map[loads] = (va, offset, filesz);
                 loads += 1;
             }
             PT_INTERP => {
                 let bytes = image
                     .get(offset as usize..offset_end as usize)
                     .ok_or(DynamicError::Truncated)?;
-                if bytes.last() != Some(&0) || bytes.len() < 2 {
+                if interp.is_some() || bytes.last() != Some(&0) || bytes.len() < 2 {
                     return Err(DynamicError::MissingInterp);
                 }
                 interp = Some(&bytes[..bytes.len() - 1]);
             }
             PT_DYNAMIC => {
-                if filesz == 0 || filesz % 16 != 0 || filesz > 0x10000 {
+                if dynamic.is_some() || filesz == 0 || filesz % 16 != 0 || filesz > 0x10000 {
                     return Err(DynamicError::BadDynamic);
                 }
-                dynamic = Some((offset, filesz));
+                dynamic = Some((
+                    offset,
+                    filesz,
+                    u64_at(image, at + 16).ok_or(DynamicError::Truncated)?,
+                ));
             }
             _ => {}
         }
     }
-    if loads == 0 {
+    if !executable_entry {
         return Err(DynamicError::BadProgramHeaders);
     }
     let interp = interp.ok_or(DynamicError::MissingInterp)?;
     if interp != wanted_interp {
         return Err(DynamicError::WrongInterp);
     }
-    let (dyn_off, dyn_size) = dynamic.ok_or(DynamicError::BadDynamic)?;
-    let va_to_off = |va: u64| -> Option<usize> {
-        for &(vaddr, offset, filesz) in &load_map[..loads.min(load_map.len())] {
-            if va >= vaddr && va - vaddr < filesz {
-                let rel = va - vaddr;
-                let file_off = offset.checked_add(rel)?;
-                return usize::try_from(file_off).ok();
-            }
-        }
-        None
+    let (dyn_off, dyn_size, dyn_va) = dynamic.ok_or(DynamicError::BadDynamic)?;
+    let file_offset = |va: u64, len: u64| -> Option<u64> {
+        load_map[..loads]
+            .iter()
+            .find_map(|&(vaddr, offset, filesz)| {
+                let rel = va.checked_sub(vaddr)?;
+                (rel.checked_add(len)? <= filesz).then(|| offset + rel)
+            })
     };
-    let strtab_va = {
-        let mut value = None;
-        let mut at = 0u64;
-        while at + 16 <= dyn_size {
-            let base = dyn_off as usize + at as usize;
-            let tag = u64_at(image, base).ok_or(DynamicError::Truncated)?;
-            let val = u64_at(image, base + 8).ok_or(DynamicError::Truncated)?;
-            if tag == DT_NULL {
+    // Validate the same bytes the guest will read through its PT_LOAD mapping.
+    if file_offset(dyn_va, dyn_size) != Some(dyn_off) {
+        return Err(DynamicError::BadDynamic);
+    }
+    let (mut strtab, mut strsz, mut needed) = (None, None, None);
+    let mut terminated = false;
+    for at in (dyn_off..dyn_off + dyn_size).step_by(16) {
+        let tag = u64_at(image, at as usize).ok_or(DynamicError::Truncated)?;
+        let slot = match tag {
+            DT_NULL => {
+                terminated = true;
                 break;
             }
-            if tag == 5 {
-                value = Some(val);
-            }
-            at += 16;
+            5 => &mut strtab,
+            10 => &mut strsz,
+            DT_NEEDED => &mut needed,
+            _ => continue,
+        };
+        let val = u64_at(image, at as usize + 8).ok_or(DynamicError::Truncated)?;
+        if slot.replace(val).is_some() {
+            return Err(DynamicError::BadDynamic);
         }
-        value.ok_or(DynamicError::BadDynamic)?
+    }
+    let (Some(va), Some(size), Some(name)) = (strtab, strsz, needed) else {
+        return Err(DynamicError::BadDynamic);
     };
-    let strtab_off = va_to_off(strtab_va).ok_or(DynamicError::BadDynamic)?;
-    let mut at = 0u64;
-    while at + 16 <= dyn_size {
-        let base = dyn_off as usize + at as usize;
-        let tag = u64_at(image, base).ok_or(DynamicError::Truncated)?;
-        let val = u64_at(image, base + 8).ok_or(DynamicError::Truncated)?;
-        if tag == DT_NULL {
-            break;
-        }
-        if tag == DT_NEEDED {
-            let name_off = strtab_off
-                .checked_add(usize::try_from(val).map_err(|_| DynamicError::BadDynamic)?)
-                .ok_or(DynamicError::BadDynamic)?;
-            let rest = image.get(name_off..).ok_or(DynamicError::BadDynamic)?;
-            let len = rest
-                .iter()
-                .position(|byte| *byte == 0)
-                .ok_or(DynamicError::BadDynamic)?;
-            let name = &rest[..len];
-            if !allowed_deps.contains(&name) {
-                return Err(DynamicError::UnlistedDependency);
-            }
-        }
-        at += 16;
+    if !terminated || name >= size {
+        return Err(DynamicError::BadDynamic);
+    }
+    let start = file_offset(va, size).ok_or(DynamicError::BadDynamic)?;
+    let rest = &image[(start + name) as usize..(start + size) as usize];
+    let len = rest
+        .iter()
+        .position(|byte| *byte == 0)
+        .ok_or(DynamicError::BadDynamic)?;
+    if !allowed_deps.contains(&&rest[..len]) {
+        return Err(DynamicError::UnlistedDependency);
     }
     Ok(DynamicImage {
         entry,
@@ -246,12 +242,13 @@ mod tests {
         image[6] = 1;
         image[16..18].copy_from_slice(&3u16.to_le_bytes());
         image[18..20].copy_from_slice(&62u16.to_le_bytes());
-        image[24..32].copy_from_slice(&0x1000u64.to_le_bytes());
+        image[24..32].copy_from_slice(&0x380u64.to_le_bytes());
         image[32..40].copy_from_slice(&64u64.to_le_bytes());
         image[54..56].copy_from_slice(&56u16.to_le_bytes());
         image[56..58].copy_from_slice(&4u16.to_le_bytes());
         // phdr 0: PT_LOAD at 0, covers the file.
         image[64..68].copy_from_slice(&PT_LOAD.to_le_bytes());
+        image[68..72].copy_from_slice(&5u32.to_le_bytes());
         image[64 + 8..64 + 16].copy_from_slice(&0u64.to_le_bytes());
         image[64 + 16..64 + 24].copy_from_slice(&0u64.to_le_bytes());
         image[64 + 32..64 + 40].copy_from_slice(&0x400u64.to_le_bytes());
@@ -271,8 +268,13 @@ mod tests {
         let name_at = 4usize;
         image[strtab_va as usize + name_at..strtab_va as usize + name_at + needed.len()]
             .copy_from_slice(needed);
-        // Entry 0: DT_STRTAB, Entry 1: DT_NEEDED, Entry 2: DT_NULL.
-        let entries = [(5u64, strtab_va), (DT_NEEDED, name_at as u64), (DT_NULL, 0)];
+        // Entry 0: DT_STRTAB, Entry 1: DT_NEEDED, Entry 2: DT_STRSZ, Entry 3: DT_NULL.
+        let entries = [
+            (5u64, strtab_va),
+            (DT_NEEDED, name_at as u64),
+            (10, 64),
+            (DT_NULL, 0),
+        ];
         for (i, (tag, val)) in entries.into_iter().enumerate() {
             let at = dyn_off + i * 16;
             image[at..at + 8].copy_from_slice(&tag.to_le_bytes());
@@ -281,8 +283,9 @@ mod tests {
         let ph2 = 64 + 112;
         image[ph2..ph2 + 4].copy_from_slice(&PT_DYNAMIC.to_le_bytes());
         image[ph2 + 8..ph2 + 16].copy_from_slice(&(dyn_off as u64).to_le_bytes());
-        image[ph2 + 32..ph2 + 40].copy_from_slice(&48u64.to_le_bytes());
-        image[ph2 + 40..ph2 + 48].copy_from_slice(&48u64.to_le_bytes());
+        image[ph2 + 16..ph2 + 24].copy_from_slice(&(dyn_off as u64).to_le_bytes());
+        image[ph2 + 32..ph2 + 40].copy_from_slice(&64u64.to_le_bytes());
+        image[ph2 + 40..ph2 + 48].copy_from_slice(&64u64.to_le_bytes());
         image
     }
 
@@ -295,8 +298,28 @@ mod tests {
         let parsed = validate_main(&image, INTERP, &DEPS).unwrap();
         assert_eq!(
             (parsed.entry, parsed.phdr, parsed.phent, parsed.phnum),
-            (0x1000, 64, 56, 4)
+            (0x380, 64, 56, 4)
         );
+    }
+
+    #[test]
+    fn rejects_non_code_entry_writable_code_and_ambiguous_headers() {
+        for (at, value) in [
+            (68, 4u32),
+            (68, 7),
+            (24, 0x400),
+            (232, PT_INTERP),
+            (232, PT_DYNAMIC),
+            (0x250, 0),
+            (0x260, 1),
+            (0x268, 6),
+            (0x270, 1),
+            (192, 0x280),
+        ] {
+            let mut image = fixture_with(INTERP, b"libdyn.so");
+            image[at..at + 4].copy_from_slice(&value.to_le_bytes());
+            assert!(validate_main(&image, INTERP, &DEPS).is_err());
+        }
     }
 
     #[test]

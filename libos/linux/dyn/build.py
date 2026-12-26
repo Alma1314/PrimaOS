@@ -92,6 +92,8 @@ def build_fixtures(out):
                 [("app", linux_app), ("lib", linux_lib)])
     emit_header(out / "dyn_fixtures_native.h", "dyn_native",
                 [("app", native_app), ("lib", native_lib)])
+    recovery_app, _ = compile_pair(out, "x86_64-unknown-none", 3, "recovery")
+    emit_header(out / "dyn_fixtures_recovery.h", "dyn_recovery", [("app", recovery_app)])
     return linux_app, linux_lib, native_app, native_lib
 
 

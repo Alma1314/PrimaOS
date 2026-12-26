@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-21
+updated: 2026-12-26
 ---
 
 # 用户态组件恢复、WAL 与监督
@@ -73,3 +73,7 @@ updated: 2026-12-21
 `test-crash-points`（6 用例两轮，五窗口结算）与 `test-async`（13 用例两轮）。新增
 `Formal.Incarnation` 覆盖重启后旧 Task cookie、旧会话 cookie 与槽位复用不复活授权；
 owner 槽耗尽、多 CPU 同时撤销与整机断电持久未纳入。7-D 仍不勾选。
+
+## 动态应用恢复边界
+
+管理器恢复探针从原生动态入口触发重启，检查共享库 TLS 延续。Linux 的重新装载只覆盖绑定失败，不证明 Linux 服务崩溃透明恢复。见[范围与证据](../../superpowers/reports/2026-12-22-7e-dynamic-linking-completion.md)。

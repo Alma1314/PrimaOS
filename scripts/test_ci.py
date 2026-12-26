@@ -81,7 +81,9 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual([g['env'] for g in gate[-5:]],
                          [{'PRIMA_GATE_CASE': c} for c in ('G4', 'G5', 'N1', 'I1', 'C1')])
         linux = ci.commands('linux')
-        self.assertEqual(len(linux), 7)
+        self.assertEqual(len(linux), 8)
+        self.assertEqual(linux[1]['argv'][-1], 'test-linux-dyn')
+        self.assertEqual(linux[1]['env'], linux[0]['env'])
         self.assertEqual(linux[0]['argv'][-1], 'test-linux')
         self.assertIn('libos_benchmark', linux[-2]['argv'])
         self.assertIn('libos-bench', linux[-1]['argv'])
@@ -173,6 +175,11 @@ class EvidenceTests(unittest.TestCase):
             ['--features', 'revoke-probe', '--', 'test-revoke'],
             ['--features', 'iommu-probe', '--', 'test-iommu'],
         ])
+
+    def test_domains_runs_dynamic_recovery_reset_and_persistent_boot(self):
+        steps = ci.commands('domains', self.root)
+        self.assertEqual([step['argv'][-1] for step in steps[3:-1]],
+                         ['test-dyn', 'test-manager-recovery', 'test-virtio-net', 'test-boot-disk'])
 
     def test_domains_exercises_guest_quota_exhaustion(self):
         steps = ci.commands('domains', self.root)

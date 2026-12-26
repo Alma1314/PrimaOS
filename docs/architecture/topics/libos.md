@@ -145,3 +145,7 @@ Linux/Windows personality 分离，复用授权 Store；格式切换不自动扩
 ## DG-3 现有资源配额后继
 
 对照同一能力空间内的多个客户端，区分 owner 局部额度、共享额度与 fork 家族聚合。 契约、整改顺序与 7-C 验证范围见[资源主题](resources.md#契约与执行入口)。
+
+## 动态 ELF 与管理器恢复
+
+Linux 和原生动态探针在符号绑定失败后从新区域装载。原生受信任变体在共享库调用之间执行管理器恢复并验证 TLS，不扩大 Linux profile v1。见[范围与证据](../../superpowers/reports/2026-12-22-7e-dynamic-linking-completion.md)。

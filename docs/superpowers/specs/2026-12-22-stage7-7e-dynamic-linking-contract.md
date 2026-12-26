@@ -4,7 +4,7 @@ kind: specification
 authority: scoped-design-contract
 status: implemented-with-limits
 lifecycle: current
-updated: 2026-12-22
+updated: 2026-12-26
 ---
 
 # 阶段 7 子轨 7-E：双 personality 有界动态链接契约
@@ -31,12 +31,12 @@ Prima 原生/POSIX 人格运行同源的动态 ELF 与共享库。两条路径�
 两条路径复用同一 freestanding ELF64 核心（`libos/linux/dyn/dyn_core.c`），只由
 平台层提供固定匿名映射、页保护与 TLS 基址原语。冻结语义：
 
-1. **ELF 形状**：ELF64 小端、x86_64、`ET_DYN` 可执行文件（`e_entry != 0`）；
-   `PT_LOAD` 段有界（每段 ≤16 MiB、映射区域 <128 MiB）、段页不重叠、文件范围
+1. **ELF 形状**：ELF64 小端、x86_64、`ET_DYN` 可执行文件（`e_entry != 0` 且落在可执行段的文件字节范围内）；
+   最多 8 个 `PT_LOAD` 段（每段 ≤16 MiB、映射区域 <128 MiB）、段页不重叠、文件范围
    在制品内；拒绝同时要求 `PF_W|PF_X` 的段；`PT_INTERP` 字节必须精确等于
    `/lib/prima-ld.so\0`。
-2. **依赖白名单**：主可执行文件的每个 `DT_NEEDED` 必须命中调用方给定的文件表
-   （仅 `libdyn.so`）；共享库不得再声明 `PT_INTERP`；递归深度/模块数 ≤4。
+2. **依赖白名单**：主程序只允许一条 `DT_NEEDED=libdyn.so`；库不得再声明
+   `PT_INTERP` 或依赖。此处按冻结台账收窄，内部模块数组上限 4 不代表支持传递依赖。
    缺失、越白名单或名字不匹配均在任何入口代码执行前失败。
 3. **符号与重定位**：按“主程序优先、随后依赖表顺序”的全局符号作用域做线性
    `DT_STRTAB`/`DT_SYMTAB` 查找（仅全局/弱定义，本地符号不可导出）；支持
@@ -107,6 +107,7 @@ Prima 原生/POSIX 人格运行同源的动态 ELF 与共享库。两条路径�
 ```sh
 cargo test -p prima-linux --lib --features linux-probe
 cargo run -q -p xtask -- test-dyn
+cargo run -q -p xtask --features manager-recovery -- test-manager-recovery
 PRIMA_LINUX_ELF=/usr/bin/busybox cargo run -q -p xtask --features linux-probe -- test-linux-dyn
 ```
 
@@ -114,6 +115,16 @@ PRIMA_LINUX_ELF=/usr/bin/busybox cargo run -q -p xtask --features linux-probe --
 同一字节的解释器作为参考，再在 QEMU 中两轮运行 Linux 解释器并逐字节比较 stdout。
 两者都保留反例（坏 ELF、错误解释器路径/坏 interp、缺失/越白名单依赖、未定义
 符号/被改写的导出名）与 panic/退出码校验；不扩大超时或放宽断言。
+
+## 2026-12-26 补充验证
+
+- 动态表和 TLS 初值须与映射的文件区间一致。元数据读取、重定位写入、初始化函数
+  分别要求所属模块的可读、可写、可执行段。单凭地址位于预留区内不能授权访问。
+- 符号绑定失败后，两条路径用原白名单在独立基址 `0x64000000` 再装载一次。
+  必须核对新 TLS 初值产生的返回值和调用者 FS。Linux 失败映射保留至进程退出。原生路径在确认 FS 恢复后逆序解除映射、销毁段和释放能力；未清理完不准再装载。
+- 管理器恢复镜像独占变体 3，链接原生变体 2 的库。受信任探针通过 `argv[1]` 私有槽
+  传入适配器回调，回调期间切换回 musl 的 FS，恢复后切回共享库 TLS。该槽不对外部
+  ELF 开放，不属于通用 POSIX 参数约定。管理器变化、重连与文件读回沿用 7-G 的断言。
 
 ## 已知限制
 

@@ -107,6 +107,8 @@ __attribute__((noreturn)) void dyn_linux_main(long *sp) {
     };
     int result = 0;
     long ok = 1;
+    u64 initial_fs = 0, restored_fs = 0;
+    int saved = platform.get_tls(platform.ctx, &initial_fs) == 0;
     long status = dyn_run(&platform, files, 2, 0x50000000ull, 2, argv, &result);
     if (status != DYN_OK || result != 75) ok = 0;
 
@@ -146,7 +148,15 @@ __attribute__((noreturn)) void dyn_linux_main(long *sp) {
     long neg_symbol = at >= 0
         && dyn_run(&platform, pair, 2, 0x60000000ull, 2, argv, &result) == DYN_ERR_SYMBOL;
 
-    if (!neg_malformed || !neg_interp || !neg_dep || !neg_symbol) ok = 0;
+    /* A failed binding owns its arena until exit. Only retry once, with
+     * the original whitelist and a disjoint arena, never over a live map. */
+    int fresh = 0;
+    int retry = saved && neg_symbol
+        && platform.get_tls(platform.ctx, &restored_fs) == 0 && restored_fs == initial_fs
+        && dyn_run(&platform, files, 2, 0x64000000ull, 2, argv, &fresh) == DYN_OK
+        && fresh == 75
+        && platform.get_tls(platform.ctx, &restored_fs) == 0 && restored_fs == initial_fs;
+    if (!retry || !neg_malformed || !neg_interp || !neg_dep || !neg_symbol) ok = 0;
 
     char out[512];
     char *p = out;
@@ -162,6 +172,8 @@ __attribute__((noreturn)) void dyn_linux_main(long *sp) {
     p = put_u64(p, neg_dep ? 1 : 0);
     p = put_text(p, ";neg_symbol=");
     p = put_u64(p, neg_symbol ? 1 : 0);
+    p = put_text(p, ";retry=");
+    p = put_u64(p, retry ? 1 : 0);
     p = put_text(p, ";status=");
     p = put_u64(p, status == DYN_OK ? 0 : (u64)status);
     p = put_text(p, ";ok=");

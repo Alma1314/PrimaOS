@@ -121,8 +121,12 @@ pub fn run(runtime: &Runtime<X86_64Transport>) {
     line.text(b";reset=");
     line.byte(if stopped { b'1' } else { b'0' });
     line.send(runtime, serial);
-    drop(device);
-    let done = read_ok && progress && stopped && domain != 0;
+    let reclaimed = device.close(runtime).is_ok();
+    let mut line = Line::new();
+    line.text(b"IOMMU|reclaimed=");
+    line.byte(if reclaimed { b'1' } else { b'0' });
+    line.send(runtime, serial);
+    let done = reclaimed && read_ok && progress && stopped && domain != 0;
     let mut line = Line::new();
     line.text(b"IOMMU|done=");
     line.byte(if done { b'1' } else { b'0' });

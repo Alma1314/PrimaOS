@@ -16,6 +16,10 @@ extern const char dyn_tag[];
 
 int entry(int argc, char **argv) {
     int first = dyn_add(argc, 0x40);
+#if PRIMA_DYN_VARIANT == 3
+    /* Only the embedded recovery fixture receives a trusted adapter hook. */
+    if (first != 70 || ((int (*)(void))argv[1])() != 0) return -1;
+#endif
     int second = dyn_add(1, 0);
     int tag_ok = dyn_tag[0] == 'D' && dyn_tag[1] == 'Y'
                  && dyn_tag[2] == 'N' && dyn_tag[3] == 0;

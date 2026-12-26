@@ -896,7 +896,7 @@ fn test_dyn_slice() -> Result<(), String> {
         }
         println!("PASS qemu bios DYN run={run}");
     }
-    println!("PASS 7EDYN path=native cases=5 runs=2");
+    println!("PASS 7EDYN path=native cases=6 runs=2");
     Ok(())
 }
 
@@ -1448,7 +1448,7 @@ fn test_manager_recovery_slice() -> Result<(), String> {
         }
         for expected in [
             "S9ASYNC|case=recovery_restart;status=0",
-            "S9ASYNC|case=manager_restart;status=0",
+            "S9ASYNC|case=manager_restart_dynamic_tls;status=0",
         ] {
             if !output.contains(expected) {
                 return Err(format!(
