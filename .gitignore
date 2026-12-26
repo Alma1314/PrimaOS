@@ -2,9 +2,11 @@
 /target/
 *.log
 /docs/superpowers/reports/artifacts/
-.obsidian
+.obsidian/
 /lean/.lake/
-.claude
+.claude/
+.codex/
+.agents/
 /lean/refinement/.lake/
 .superpowers/
 .workbuddy/
