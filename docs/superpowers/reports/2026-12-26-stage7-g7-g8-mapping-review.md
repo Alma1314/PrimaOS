@@ -15,98 +15,112 @@ updated: 2026-12-27
 
 1. 按配额、撤销、恢复三方面逐项核对 COSIR/契约条款、Lean 定理与 21 个 `Checks`、生产
    字段/函数、显式假设、机器检查与故障反例，并审计 `CpuQuota`、`Incarnation`、
-   `SpaceQuota`、`DmaQuiesce` 四个模型的证明范围与生产路径，包括 205877d 的接管证据来源。
+   `SpaceQuota`、`DmaQuiesce` 四个模型的证明范围与生产路径。
 2. 按九轨（7-0、7-A..7-H）汇总当前证据报告、已覆盖判据、缺口、复现命令、重审触发条件，
-   并给出供后续外部/组织级独立复核使用的只读问题与检查清单，保留未落地报告的待回填项。
+   并给出供后续外部/组织级独立复核使用的只读问题与检查清单。
 
 **结论边界**：本报告是 harness 内的只读文档/代码核对，**不是组织级独立复核**，不替代
 签署前置条件；不勾选任何子轨或阶段 7；不修改实现、契约、阶段跟踪表、索引或生成目录。
-本次核对基线为 `205877d`（`docs(stage7): 补充九轨关闭清单、联合场景判读与复审取证方法`），
-所有行号以 `git show 205877d:<path>` 为准。写作期间共享工作树出现其他成员未提交改动
-（`prima-runtime/src/device/quota.rs`、`prima-user/src/{driver_recovery,lib,proxy,disk_service}.rs`、
-`user/drivers/src/block.rs`、`user/services/src/{servicemgr,service}.rs`、`scripts/*` 与未跟踪报告
-`2026-12-27-stage7-{contract-alignment,r5-and-7a-auth,r7-smp-results,r8-candidate-execution,r3-r4-r6-takeover}.md`、
-`prima-runtime/tests/dg3_capacity_reconciliation.rs`）；这些改动**不进入**本报告证据，仅在
-「待回填」中登记。本片未运行 `cargo test`、`lake build`、QEMU、`xtask` 或 `docs.py build/check`，
-所有测试/QEMU/Lean 结果均为引用并标注来源。
+本次核对基线为 `9e5e189`（`fix(stage7-g): R3/R4/R6 接管失败续做、动态应用模型与多核撤销矩阵`），
+所有行号以 `git show 9e5e189:<path>` 核对（工作树在最终核对时干净）。自 `205877d`
+以来已提交 `072211f`（登记第二轮整改报告、契约对齐与映射快照）、`93c84c9`（R5/7-A
+实现）、`7921b85`（R7 工具）、`9f0d8c7`（R8 工具）与 `9e5e189`（R3/R4/R6 实现与
+报告）。**`docs/superpowers/specs/` 与 `docs/authority/implementation-stages.md`
+在 `205877d..9e5e189` 未变**：契约对齐建议仍待 lead 落入 spec，九轨勾选保持 `[ ]`。
+本片未运行 `cargo test`、`lake build`、QEMU、`xtask` 或 `docs.py build/check`；所有
+测试/QEMU/Lean 结果均为引用并标注来源。
 
-**关键发现（205877d）**
+**关键发现（9e5e189）**
 
-- `scripts/ci.py:139-149` 的 `formal` 元组仍含全部 21 个 `Checks/*.lean`（含 `CpuQuota`、
-  `Incarnation`、`SpaceQuota`、`DmaQuiesce`）及 `check_handle_refinement.py --mutation-test`。
-  `Formal.Incarnation` 文件有 14 条定理，`Checks/Incarnation.lean` 仅 `#print axioms` 12 条；
-  `freeSlot_at_live`、`alloc_slot_generation` 两个辅助引理未直接列入审计（被已审计的
-  `free_then_alloc_no_revival` 使用）。文件计数与 `lean/README.md` 的若干计数仍不完全一致
-  （如 `QuotaPool` README 记 15、文件与 `Checks` 为 16；`Revoke` README 前文记 25、后文记 36；
-  `Memseg` README 记 29、文件/Checks 28）——以文件与 `Checks` 实际 `grep` 计数为准，属文档
-  计数偏差，不是机器检查失败。
-- 四个模型（以及其余 `Formal.*`）都是**抽象参考模型或纯状态机类比**，除
-  `Handle::next_generation` 的单槽 Aeneas 细化（`lean/refinement/Refinement/Handle.lean`）外
-  没有 Lean 到生产 Rust 的细化证明；模型通过不证明生产路径正确。
-- **R3 缺口在 `30cc32e` 时成立，在 `205877d` 已被成功路径实现取代**：`driver_recovery::worker`
-  （`prima-user/src/driver_recovery.rs:1227`）是管理器创建的独立驱动任务，先以
-  `Device::open_bound_quiesced` 只做 BDF 绑定与停止读回并上报 Prepared，只有监督许可
-  `ACTIVATE` 后才 `activate_with_guards` 并读回已知块、关闭设备；管理器以
-  `DmaInvalidationEvidence`/`confirm_takeover` 取得 `Bind{epoch:2}` 后才 `bind_instance` 与
-  `DRVTAKEOVER|bound=1`，并在 Done 校验后 `GuardSettlement::reclaim` 五段。`30cc32e` 的
-  “固定确认值、后置门、管理器自身 cookie 绑定”已不再适用。**剩余限制**：Ready 只证明
-  单次探针完成（设备已关闭、无外部客户端请求、进程随后退出），不证明服务可用或预算重置
-  时机；`DmaInvalidationEvidence.context_flushed()/iotlb_flushed()` 读取同一观测
-  `old_instance_dead && binding_released`，用户态未分别读取 CCMD/IOTLB 结果；未分别延迟
-  两项做 QEMU 故障注入；`GuardSettlement` 进度仅在管理器本地内存，管理器死亡后无存活主体
-  能重新找到剩余槽，失败结算无自动续做；真实硬件迟到写入未调度。详见
-  [`2026-12-27-stage7-contract-alignment.md`](2026-12-27-stage7-contract-alignment.md) 与
-  [`2026-12-26-driver-task-death-recovery.md`](2026-12-26-driver-task-death-recovery.md) 的
-  2026-12-27 记录。
-- `Formal.DmaQuiesce` 的 `complete(gen, req)`/`release` 状态机仍没有一一对应的生产函数；
-  最接近的 Rust 对象是纯用户态 `CompletionGate`/`ReuseGate`、新增的独立 worker 协议与
-  `prima-user::supervision::DriverSupervisor`（均只有宿主状态机测试），内核 `iommu.rs` 的
-  `release_task` 检查 CCMD/IOTLB 失效确认与绑定保留并作为重绑成功的内核前提，但不含
-  `(generation, request)` 完成校验；二者之间没有 Lean 细化。
-- `Formal.SpaceQuota` 未覆盖生产 `SpaceQuota::add_committed`（RedoxFS 启用配额时扫描既有
-  对象基线会调用，`fs/redoxfs/src/lib.rs:304`）、禁用模式、u64 溢出分支、16 域/64 预留容量与
-  `idle_domain` 复用；`Formal.CpuQuota` 未覆盖内核域 0 豁免、32 槽动态表/回收、跨周期区间
-  裁剪和并发计费；`Formal.Incarnation` 未覆盖生产全局 `next_generation` 单调计数器、固定
-  表容量/owner 槽/每进程会话上限、tombstone 与并发；`Formal.Supervisor` 不建模 Task 创建、
-  持久段所有权移交与 `DriverSupervisor`/`GuardSettlement` 结算，Store 崩溃后的零引用
-  Segment 回收无 Lean 模型；所有 `Formal.*` 均为单线程顺序转移，不建模并发交错。
-- 基线后已落地提交影响：`a06fd17`（R1）把 `recovery_skip_target(next_seq, completed)`
-  （`prima-runtime/src/recovery/client.rs:196-204`）改为按实际跨度检查并新增 3 个宿主测试；
-  `f9811c1` + `288a445`（R2）把 `Producer` 发布路径改为事务化并给 `receive_store` 增加
-  有界等待，报告 [`2026-12-26-stage7-recovery-r1-r2.md`](2026-12-26-stage7-recovery-r1-r2.md)
-  记录宿主故障注入 10 项、`recovery_continuation` 3 项，**未运行 QEMU/完整工作区**。
-  `eee2be0`（R5 账本反例）与 `2026-12-27` 工作树中的 R5 报告/新增终态恒等式测试待提交索引；
-  `b4fd77e`（R7 变体工具）与 `2026-12-27` 工作树 R7 报告补齐 `--compare` 工具但 **60 份
-  A/B/C/D 日志与 B/C/D 样本仍未运行**；`74bc26e`（R8）提交十组/smoke/aarch64 预检报告，
-  `2026-12-27` 工作树 R8 报告复核工具并给出候选 C 串行矩阵，未运行完整 CI/QEMU/Lean/G6。
-  `b823224`/`1253b1b`/`01dcd06`（R3/R4/R6 接管）实现独立 worker、监督双确认与五段结算；
-  QEMU `test-driver-death` 两轮通过（报告 79 项宿主测试）；工作树新报告
-  `2026-12-27-stage7-r3-r4-r6-takeover.md` 已含 R3 host 片（`FlushOutcome`/`SettlementLedger`/
-  `WorkerDecision`）与 R4 host 协议/状态片（`DynamicApp`/`RecoveryService`/
-  `ServiceReadyGate`：`on_instance_ready` 仅 `ProbeEnd`，需外部请求经当前服务 epoch
-  完成才 `ServiceReady`；回复丢失只返既有结果、`EffectPending` 回读一致才 Complete
-  否则 Unknown；host 91 passed、`driver_recovery` 25，未跑 QEMU/xtask，QEMU 动态
-  ELF/TLS 续行需新增共享接线）；R6 2/4 核撤销/重绑矩阵与失败自动续做仍需报告落地；
-  7-A 内层负例工作树报告已含
-  R5 与 7-A 两节（`store_proxy_add` 抽取与三组单变量宿主负例；报告自述 host 87/93 passed、
-  `prima-runtime` 109 passed，未跑 QEMU/xtask/workspace/docs，且默认 C 客户端不进入
-  Store `PROXY_ADD`、既有 `S7AUTH` 仅管理器层、QEMU 内层注入缺夹具），待提交/索引。
-- 工作树未提交的 `2026-12-27-stage7-contract-alignment.md`、`r5-and-7a-auth.md`、
-  `r7-smp-results.md`、`r8-candidate-execution.md` 与 `r3-r4-r6-takeover.md` 未入
-  `docs/superpowers/reports/README.md` 与 catalog，**按未落地处理并列于 §8 待回填**；
-  其中 `r3-r4-r6-takeover.md` 自述只含 R3 host 片（`FlushOutcome` 分离 context/iotlb、
-  `SettlementLedger`/`settle_guards` 界内续做、`WorkerDecision`；`prima-user --features
-  driver-death --lib` 86 passed、`prima-drivers --features driver-death --lib` 7 passed，
-  未运行 QEMU/xtask），R4/R6 节待追加；本报告不编造其未提交内容或未提交符号
-  （按当前 HEAD `205877d` 这些改动与报告均不在版本库）。
+- `scripts/ci.py:139-149` 的 `formal` 元组仍含全部 21 个 `Checks/*.lean`（含
+  `CpuQuota`、`Incarnation`、`SpaceQuota`、`DmaQuiesce`）及
+  `check_handle_refinement.py --mutation-test`。`Formal.Incarnation` 文件 14 条定理，
+  `Checks/Incarnation.lean` 仅 `#print axioms` 12 条；`freeSlot_at_live`、
+  `alloc_slot_generation` 未直接列入审计（被已审计的 `free_then_alloc_no_revival`
+  使用）。文件计数与 `lean/README.md` 若干数字仍不一致（`QuotaPool` README 15 vs
+  文件/Checks 16；`Revoke` 前文 25 vs 后文/文件 36；`Memseg` README 29 vs 28）——
+  属文档漂移，以文件与 `Checks` 实际计数为准，不是机器检查失败。
+- 四个模型（及其余 `Formal.*`）仍是**抽象参考模型或纯状态机类比**，除
+  `Handle::next_generation` 的单槽 Aeneas 细化（`lean/refinement/Refinement/Handle.lean`）
+  外没有 Lean 到生产 Rust 的细化证明；模型通过不证明生产路径正确。
+- **R3 已从 30cc32e 的固定确认/后置门缺口推进到双确认分离、失败终态与有界续做**：
+  `DmaInvalidationEvidence`（`prima-user/src/driver_recovery.rs:287`）具有独立
+  `context`/`iotlb: FlushOutcome`（`FlushOutcome:{Pending,Completed,Failed}` `:276`）与
+  `released()/flush_incomplete()/context_flushed()/iotlb_flushed()/both_flushed()`
+  （`:300-340`）；`confirm_takeover:455` 用 `both_flushed()` 门控并重复调用幂等；
+  `GuardSettlement:1294` 记录 `failed_step` 与各步进度，`SETTLEMENT_RETRY_LIMIT=3`
+  （`:1303`）与 `settle_guards:1599` 同路径有界续做；`SettlementLedger:1373`/
+  `SettlementRecord:1351`/`IsolationOwner:{Manager,ManagerWithWorker,DetachedWorker}`
+  （`:1307`）/`SettlementDisposition:{Pending,Reclaiming,Settled,Isolated}`（`:1329`）
+  记录旧 epoch、剩余槽位、销毁/drop 计数、责任归属与终态；`WorkerDecision:1661`/
+  `worker_activation_decision:1681` 要求仅固定**存活**管理器完整 cookie 的 epoch 2
+  许可可激活 worker。报告
+  [`2026-12-27-stage7-r3-r4-r6-takeover.md`](2026-12-27-stage7-r3-r4-r6-takeover.md)
+  R3 host 节记录 93 passed（`driver_recovery` 25、supervision 33）与 11 个失败点续做；
+  **未运行 QEMU/xtask**，真实内核仍只有“旧绑定释放”这一用户态观测（host 分别延迟
+  `context`/`iotlb` 不等于硬件分别读取），且失败路径 QEMU 诊断/强制终止 worker 释放
+  路径未验证。
+- **R4 为 host 协议/状态模型，不是 QEMU 动态 ELF/TLS 机器证据**：`DynamicApp:863`
+  记录原应用身份（cookie/TLS/init_count/pending_request/committed）、`RecoveryService:1014`/
+  `PersistentRecoveryState:947`/`RecoveredRequest:910`/`RequestOutcome:925` 复用 DG-5
+  `ClientRequestId`/请求表语义（回复丢失只返回既有结果、`EffectPending` 回读一致才
+  Complete 否则协议 `Unknown` 不重放）、`ServiceIdentityRecord:1003`、
+  `ServiceReadiness:1196`/`ServiceReadyGate:1212` 把 `on_instance_ready` 标为 `ProbeEnd`，
+  需外部非 worker 请求且 `served_epoch` 匹配才 `ServiceReady`。报告明确未跑 QEMU、未改
+  共享接线；QEMU 动态 ELF/TLS 续行与 ServiceReady 见证仍需新增 feature。
+- **R6 为 host 2/4 vCPU 策略矩阵，不是 QEMU 多核机器证据**：`lib.rs:521` `MAX_DRIVER_CPUS=4`、
+  `CpuRevocationTargets:665`；`DriverSupervisor::begin_revocation_targets:1512`/
+  `confirm_revocation_cpu:1581`/`revocation_targets:1669`/`settle_deadline_ms:1679`，
+  `confirm_revocation:1625` 在目标 CPU 未全部确认时返回 `RevocationPending`，
+  `InvalidCpuTarget` 映射 `Failed`；2/4 核各 6 轮死亡矩阵覆盖 epoch/restarts/backoff/
+  settle_deadline/stop_reason、第 6 次 `Stopped{RestartsExhausted}`、预算外 bind
+  `Stopped`、最后 CPU 确认前 Bind 拒绝、旧 cookie/旧 epoch 不复活、另一槽持续进展。
+  内核逐核 shootdown 属 7-B 未改；跨核运行无 QEMU 证据。
+- `Formal.DmaQuiesce` 与生产 `DmaInvalidationEvidence`/`confirm_takeover`/worker/
+  `SettlementLedger` 之间仍无细化；`Formal.SpaceQuota` 未覆盖 `add_committed`/禁用模式/
+  溢出/容量上限；`Formal.CpuQuota` 未覆盖域 0 豁免/32 槽动态表/区间裁剪/并发；
+  `Formal.Incarnation` 未覆盖全局 `next_generation` 单调性证明、表容量/owner 槽/并发；
+  `Formal.Supervisor` 不建模 `DriverSupervisor`/`CpuRevocationTargets`/`SettlementLedger`/
+  段所有权移交；所有 `Formal.*` 为单线程顺序转移。
+- **R5 与 7-A**：报告 [`2026-12-27-stage7-r5-and-7a-auth.md`](2026-12-27-stage7-r5-and-7a-auth.md)
+  记录生产块首个限制点 64 租约槽 `LeaseTableFull`（不误记域超限）、降额夹具独立、
+  终态恒等式 `charged - released == active`（含转移调整）与责任域追溯/重复退款检测；
+  7-A 把 Store `PROXY_ADD` 分支抽为 `prima-user::proxy::store_proxy_add`
+  （`prima-user/src/proxy.rs:299`，`user/services/src/service.rs:1656/1687` 调用），以
+  同一已注册代理跑合法对照 + 三组单变量负例（来源/策略/同 id 过期代次）比较代理槽/
+  owner/根视图/能力计数差量；宿主 87/93 passed、`prima-runtime` 109 passed、proxy 9 passed。
+  **未运行 QEMU/xtask**；默认 C 客户端不进入 Store `PROXY_ADD`，既有 `S7AUTH` 仅
+  管理器层，真实 ring3 内层负例缺夹具；生产 64 槽在同步块服务不可达仅 host 证明。
+- **R7**：报告 [`2026-12-27-stage7-r7-smp-results.md`](2026-12-27-stage7-r7-smp-results.md)
+  收紧 `SMPSCURVE-<1|2|4>-<run>` 轮号校验、`smp_curve_variants --summarize` 核对
+  manifest/见证、新增 `--compare DIR` 校验同候选/单因素/5 轮并输出 B_vs_A/C_vs_B/
+  D_vs_A 与 D 分轮分解（禁止相加为墙钟）；host unittest 40/13。**60 份 A/B/C/D 日志
+  未运行**，B/C/D 与 D 分解无数值，不冻结门槛；历史/中断样本单列且不得混入。
+- **R8**：报告 [`2026-12-27-stage7-r8-candidate-execution.md`](2026-12-27-stage7-r8-candidate-execution.md)
+  修复 aarch64 `qemu_sha256` 绑定、覆盖路径版本探测与 `aarch64-target` 制品模式，给出
+  候选 C 串行矩阵与 7-H 绑定复核清单；host `test_ci` 41、`test_package_evidence` 10、
+  `test_package_cargo_materials` 7，11 组 `--plan` 退出 0；**十组/smoke/QEMU/Lean/
+  制品/G6/远端 Actions 未运行**，2/4 vCPU 基线与数值门槛未冻结，本机 G6
+  `baseline_eligible=false`。
+- **R1/R2**：[`2026-12-26-stage7-recovery-r1-r2.md`](2026-12-26-stage7-recovery-r1-r2.md)
+  host 修复 `recovery_skip_target(next_seq, completed)` 实际跨度与 `Producer` 事务化/
+  `receive_store` 有界等待（`recovery_client` 10、`recovery_continuation` 3），未运行
+  QEMU/完整工作区；工作树/报告已提交但模型未扩展。
+- 契约对齐报告 [`2026-12-27-stage7-contract-alignment.md`](2026-12-27-stage7-contract-alignment.md)
+  已提交 documented 三处差异（Ready 仅探针完成非服务可用；`DmaInvalidationEvidence`
+  为同一用户态观测合取、无 CCMD/IOTLB 分别延迟 QEMU 注入；`GuardSettlement` 原为
+  管理器本地进度、管理器死亡接管/终态缺口——R3 已部分补上终态账本与界内续做，但仍
+  为 host 模型且无 QEMU 强制终止/管理器死亡最终释放证据）。**两份 specs 仍为旧文字，
+  需 lead 按对齐报告/本报告补丁更新**。
 
 ## 基线与输入
 
-- 代码/文档基线：`205877d492ce539426a6ed060d80762853cb756e`（`docs(stage7): 补充九轨关闭清单、联合场景判读与复审取证方法`）。
-  自 `30cc32e` 以来相关提交：`a06fd17`(R1)、`eee2be0`(R5 反例)、`74bc26e`(R8 工具)、
-  `a07`/`f9811c1`(R2)、`288a445`(R1/R2 报告)、`b823224`/`1253b1b`/`01dcd06`/`10378f1`
-  (R3/R4/R6 接管与忽略规则)、`610e30c`(SMP 采样轮数)、`b4fd77e`(R7 变体工具)、
-  `fc85fc9`/`205877d`(缺口复审细化)。工作树未提交改动见「结论与范围」，不纳入证据。
+- 代码/文档基线：`9e5e1896de2ee2211cc4c2625221ee754ddcc12e`。自 `30cc32e` 以来的
+  相关提交：`a06fd17`(R1)、`eee2be0`(R5 反例)、`74bc26e`(R8 工具)、`f9811c1`(R2)、
+  `288a445`(R1/R2 报告)、`b823224`/`1253b1b`/`01dcd06`/`10378f1`(R3/R4/R6 接管初版与
+  忽略规则)、`610e30c`(SMP 轮数透传)、`b4fd77e`(R7 变体工具)、`fc85fc9`/`205877d`
+  (缺口复审细化)、`072211f`(登记报告/契约对齐/映射快照)、`93c84c9`(R5/7-A)、
+  `7921b85`(R7)、`9f0d8c7`(R8)、`9e5e189`(R3/R4/R6)。
 - 工具链（引用）：Lean `leanprover/lean4:v4.36.0`（`lean/lean-toolchain`）；宿主 Rust
   `nightly-2026-09-17`（`rust-toolchain.toml`）；细化锁
   `lean/refinement/toolchain.lock.json`。本片未重跑构建。
@@ -121,6 +135,11 @@ updated: 2026-12-27
   `arch/aarch64/abi/src/lib.rs` `4a3545fec8511a5237320e76b1c5de3b69c73fd2ead16cb39301b2ae2bb9133e`、
   `xtask/src/aarch64.rs` `6d63cebd541a442418f45023b42bf8207fc360bdee599bd6909eeef1f573a2e0`；
   与 [G7 报告](2026-12-26-g7-mapping-lean-rattle-7h-recheck.md) 记录一致。
+- 索引状态：`docs/superpowers/reports/README.md:388-392` 与 `docs/catalog.json` /
+  `docs/architecture/catalog.md` 已登记五份 2026-12-27 新报告（`contract-alignment`、
+  `r3-r4-r6-takeover`、`r5-and-7a-auth`、`r7-smp-results`、`r8-candidate-execution`）；
+  `docs/authority/implementation-stages.md` 与 specs 未变。本报告本次更新后仍需 lead
+  重建 catalog 并执行 docs 检查（本片未运行）。
 - 上位依据：[阶段 7 范围裁决](../specs/2026-10-31-stage7-scope-decisions.md) G7/G8 与
   §7.1；[九轨退出条件](../../authority/implementation-stages.md#九轨退出条件)；
   [COSIR 原语规范](../../authority/cosir-primitives.md)；[Lean 映照契约](../../../lean/README.md)；
@@ -128,9 +147,9 @@ updated: 2026-12-27
   [驱动实例监督契约](../specs/2026-12-26-supervisor-driver-instance-supervision.md)；
   [驱动任务死亡截止契约](../specs/2026-12-26-driver-task-death-recovery.md)；
   [客户端身份恢复契约](../specs/2026-12-26-stage7-client-identity-recovery.md)；
-  [契约对齐报告](2026-12-27-stage7-contract-alignment.md)（工作树新报告，待索引）。
+  [契约对齐报告](2026-12-27-stage7-contract-alignment.md)。
 
-## 一、G7 逐项映射（行号以 `205877d` 核对）
+## 一、G7 逐项映射（行号以 `9e5e189` 核对）
 
 ### 1. COSIR 原语与外部约束位置
 
@@ -149,32 +168,32 @@ updated: 2026-12-27
 
 ### 2. 配额
 
-| 关键性质 | 契约/操作 | Lean 模型、定理与假设 | 生产实现（`205877d` 行号） | 机器检查（引用） | 故障反例/限制 |
+| 关键性质 | 契约/操作 | Lean 模型、定理与假设 | 生产实现（`9e5e189` 行号） | 机器检查（引用） | 故障反例/限制 |
 |---|---|---|---|---|---|
-| CPU 周期预算、`used > budget` 才节流本域、另一域可运行、周期补给、累计计费 | DG-3；7-C-S §2 | `Formal.CpuQuota`（`lean/Formal/CpuQuota.lean`，17 定理）：`empty_wellformed`、`chargeA_within_not_throttled`、`chargeA_over_throttled`、`chargeA_leaves_B`、`chargeA_preserves_B_throttle/budget`、`chargeA_accounting`、`throttle_monotone`、`refill_*`（4 条）、`pick_prefers_unthrottled_A`、`throttled_A_other_domain_runs`、`both_throttled_no_candidate`、`throttled_A_refill_recovers`、`non_throttled_within_budget`。假设：两个固定用户域 A/B、离散 `Nat` 计数、无内核域豁免/动态域表/时钟换算/并发 | `kernel/src/quota.rs`：`CPU_PERIOD_NS:2`、`CPU_BUDGET_NS:4`、`MAX_CPU_DOMAINS:6`、`CpuQuota:26`、`used:79`、`throttled:88`（域 0 豁免 :89-91，表满返回 :97）、`charge_interval:103`、`charge:113`、`epoch:156`；`arch/x86_64/kernel/src/quota.rs`：`now_ns:28`、`tick:33`、`throttled:41`、`task_domain:47`、`task_throttled:52`、`probe_cpu_quota:66`；`preempt_tick` `arch/x86_64/kernel/src/preempt.rs:206`（计费/选择过滤见 `:231-234`）；`pick_next_where` `arch/x86_64/kernel/src/sched.rs:1033,1044` | `Checks/CpuQuota.lean` 17 条公理审计（`scripts/ci.py:139-149` formal 元组）；宿主 `kernel/src/quota.rs` 3 项、`arch/x86_64/kernel/src/quota.rs` 6 项；QEMU `test-smp-runtime`/`test-smp-stress` 五轮计费/定时器掩码 1/3/15 与停放/恢复 14/14…23/23（[7-C 收口报告](2026-12-20-7c-quota-completion.md#2026-12-26-每核计费与来宾设备耗尽复测)） | 宿主反例：并发区间相加不推进墙钟、迟到/跨界不重算、32 槽饱和不驱逐活跃预算；QEMU 跨预算 14–24 次、停放/恢复合计 93 次；R7 变体工具/报告已补齐 `--compare`/轮号校验但 B/C/D 60 份样本未运行（报告待索引）；限制：TSC 间隔含缺页/异常/宿主暂停，非硬实时上界，时钟漂移未测，模型未逐步细化生产 `CpuQuota` |
-| 磁盘已分配空间：预留先全局后每域、内核域跳过每域但占全局、失败不改账、commit ≤ 预留并退余额、abort 释放、free 截断、域退出只回收未提交预留 | 7-C-S §1,§3；DG-3 | `Formal.SpaceQuota`（`lean/Formal/SpaceQuota.lean`，44 定理）：良构 `empty/reserve/commit/abort/free/reclaim_wellformed`；准入拒绝 `reserve_global_rejected`、`reserve_domain_rejected`、`reserve_kernel_skips_domain_limit`、`commit_unknown/over_reserved_rejected`、`abort_unknown_rejected`；账目 `reserve_committed_unchanged`、`reserve_adds_reserved`、`reserve_total_grows`、`commit_success`、`commit_then_commit_rejected`、`abort_success`、`abort_releases_reservation`、`abort_then_commit_rejected`、`free_bounded`、`reclaim_reserved_self/other`、`reclaim_totalReserved`、`reclaim_then_commit_rejected`，加列表引理（`findRes_*`、`sumOver/sumFor_eraseRes_of_find`、`eraseRes_*`、`removeDomain_*`）。假设：抽象三域 A/B/K、`Nat` 无溢出、`IdsUnique` 与 `id < nextId` 良构、无禁用模式/槽耗尽 | `prima-runtime/src/device/quota.rs`：`KERNEL_DOMAIN:26`、`MAX_SPACE_DOMAINS:1059`（16）、`MAX_SPACE_RESERVATIONS:1061`（64）、`SpaceQuotaLimits:1065`、`SpaceQuota:1171`、`reserve:1235`、`commit:1312`、`abort:1335`、`add_committed:1353`、`free:1399`、`reclaim_domain:1419`、`idle_domain:1446`；RedoxFS `fs/redoxfs/src/lib.rs`：`enable_space_quota:288`、`add_committed` 基线 `:304`、`space_quota:311`、`reserve_space:324`、`settle_space:333`、`drop_space:345` | `Checks/SpaceQuota.lean` 44 条审计（CI formal）；宿主 `prima-runtime/tests/dg3_space_quota.rs` 8 项、`fs/redoxfs/tests/space_quota.rs` 4 项（G7 报告引用，本片未重跑）；QEMU `test-storage` `Q7C\|space=1` 2 次（仅模式 0 首次启动，[7-C 收口报告](2026-12-20-7c-quota-completion.md)） | 单域 11>10 拒绝且他域可写、全局 13>12 拒绝且释放不锁存、commit 超额拒绝不改账、重复 commit/abort 拒绝、域退出保留已提交；限制：保守块上界可提前拒绝；重命名/删除的父目录元数据缩小不逐一退费；无额度转移；QEMU 只覆盖模式 0 首次启动单次超额，未注入 16 域/64 预留耗尽；`add_committed`/禁用模式未建模；R5 工作树新增终态恒等式/责任域测试（报告待索引，未改模型） |
-| 块 I/O 在途字节+请求数：提交前准入、完成/失败/取消退费、租约归零、错误分类 | 7-C-S §4；DG-3-4；驱动死亡契约「盘侧容量边界」 | 仅通用计数 `Formal.Quota`（13 定理）/`Formal.QuotaPool`（16 定理）；**无块租约状态机模型**（租约 id、`admit_block`/`settle_block`、`FailStopped` 未建模） | `IoQuotaLedger:287`、`admit:365`、`reclaim_domain:453`、`admit_block:1025`、`settle_block:1034`、`KERNEL_DOMAIN:26`；`prima-user/src/disk_service.rs`：`with_io_quota:42`、`admit_block:131`、错误分类 `:139`/`:258-264`、`settle_block:247` | 宿主 `disk_service` 配额反例与 `driver_recovery` 15 项（64 槽先耗尽、域额度 vs 槽、全局 fail-stop、设备队列 vs 超时）；QEMU `Q7C\|block=1` 20 次；生产常量 64 租约槽 < 每域 4096 请求（[容量报告](2026-12-26-7c-capacity-boundaries-device-quota-reconciliation.md)）；R5 报告称新增 4 项 `dg3_capacity_reconciliation`（工作树未提交） | 同域拒绝/他域准入、失败/取消释放、请求维独立耗尽、在途归零、不锁存租约表满；限制：生产 4096 请求与全局 16384 在 64 槽下不可达；`disk_service` 对四类配额错误统一 `ctl+20=1`（R5 报告复查仍如此）；按 Task cookie 而非 Process 能力空间计费；超时终态归类待裁决；`DiskBytes` 4081 笔先于 4096 请求；未建模租约状态机；R5 生产首个限制点仅宿主证明（QEMU 未跑） |
-| 网络带宽：发送方向在途线字节+报文、SENDTO_BEGIN 快照/退出清理、真实 virtio-net 计量 | 7-C-S §5 | 通用 `Quota`/`QuotaPool` 计数；**无 `NetworkQuota` 模型**（`NetworkCharge`/`payload_bytes`/`is_consistent` 未建模） | `prima-runtime/src/device/quota.rs`：`NetworkQuota:755`、`NetworkCharge:709`、`reserve:822`、`reserve_with_payload:832`、`release:930`；`prima-user/src/network.rs`、`user/drivers/src/net.rs`、`prima-user/src/net_probe.rs` | QEMU `test-virtio-net` 两轮：既有 `NET\|` 行 + `NET\|qreject=1;qbp=1;qreset=1;qstale=1`、`qsettled=380,320,5`、`qreleased=76,1`、`qinflight=0,0`、`qconsistent=1`（[容量报告](2026-12-26-7c-capacity-boundaries-device-quota-reconciliation.md)）；QEMU `Q7C\|net=1` 2 次（内存 UDP）；宿主 `prima-drivers`/`prima-user` 测试；R5 工作树新增 `overdrawn`/admits 终态断言（待提交） | 同域 3 字节/1 报文争用、他域可预留、取消后重试、退出无在途；真实 NIC 发送背压；限制：接收方向未计费；TX 最多 4 帧/6104 字节远低于生产 1 MiB/4096；`NetworkCharge: Copy` 复制后重复结算不被账本拒绝而由新增 `overdrawn`/`is_consistent` 检测（R5 报告）；无生产转移 API |
+| CPU 周期预算、`used > budget` 才节流本域、另一域可运行、周期补给、累计计费 | DG-3；7-C-S §2 | `Formal.CpuQuota`（`lean/Formal/CpuQuota.lean`，17 定理）：`empty_wellformed`、`chargeA_within_not_throttled`、`chargeA_over_throttled`、`chargeA_leaves_B`、`chargeA_preserves_B_throttle/budget`、`chargeA_accounting`、`throttle_monotone`、`refill_*`（4 条）、`pick_prefers_unthrottled_A`、`throttled_A_other_domain_runs`、`both_throttled_no_candidate`、`throttled_A_refill_recovers`、`non_throttled_within_budget`。假设：两个固定用户域 A/B、离散 `Nat` 计数、无内核域豁免/动态域表/时钟换算/并发 | `kernel/src/quota.rs`：`CPU_PERIOD_NS:2`、`CPU_BUDGET_NS:4`、`MAX_CPU_DOMAINS:6`、`CpuQuota:26`、`used:79`、`throttled:88`（域 0 豁免 :89-91，表满返回 :97）、`charge_interval:103`、`charge:113`、`epoch:156`；`arch/x86_64/kernel/src/quota.rs`：`now_ns:28`、`tick:33`、`throttled:41`、`task_domain:47`、`task_throttled:52`、`probe_cpu_quota:66`；`preempt_tick` `arch/x86_64/kernel/src/preempt.rs:206`（计费/选择过滤见 `:231-234`）；`pick_next_where` `arch/x86_64/kernel/src/sched.rs:1033,1044` | `Checks/CpuQuota.lean` 17 条公理审计（`scripts/ci.py:139-149` formal 元组）；宿主 `kernel/src/quota.rs` 3 项、`arch/x86_64/kernel/src/quota.rs` 6 项；QEMU `test-smp-runtime`/`test-smp-stress` 五轮计费/定时器掩码 1/3/15 与停放/恢复 14/14…23/23（[7-C 收口报告](2026-12-20-7c-quota-completion.md#2026-12-26-每核计费与来宾设备耗尽复测)）；R7 host 工具 40/13 项 | 宿主反例：并发区间相加不推进墙钟、迟到/跨界不重算、32 槽饱和不驱逐活跃预算；QEMU 跨预算 14–24 次、停放/恢复合计 93 次；限制：TSC 间隔含缺页/异常/宿主暂停，非硬实时上界，时钟漂移未测；R7 的 B/C/D 60 份样本与 D 分解未运行，不冻结门槛；模型未逐步细化生产 `CpuQuota` |
+| 磁盘已分配空间：预留先全局后每域、内核域跳过每域但占全局、失败不改账、commit ≤ 预留并退余额、abort 释放、free 截断、域退出只回收未提交预留 | 7-C-S §1,§3；DG-3 | `Formal.SpaceQuota`（`lean/Formal/SpaceQuota.lean`，44 定理）：良构 `empty/reserve/commit/abort/free/reclaim_wellformed`；准入拒绝 `reserve_global_rejected`、`reserve_domain_rejected`、`reserve_kernel_skips_domain_limit`、`commit_unknown/over_reserved_rejected`、`abort_unknown_rejected`；账目 `reserve_committed_unchanged`、`reserve_adds_reserved`、`reserve_total_grows`、`commit_success`、`commit_then_commit_rejected`、`abort_success`、`abort_releases_reservation`、`abort_then_commit_rejected`、`free_bounded`、`reclaim_reserved_self/other`、`reclaim_totalReserved`、`reclaim_then_commit_rejected`，加列表引理（`findRes_*`、`sumOver/sumFor_eraseRes_of_find`、`eraseRes_*`、`removeDomain_*`）。假设：抽象三域 A/B/K、`Nat` 无溢出、`IdsUnique` 与 `id < nextId` 良构、无禁用模式/槽耗尽 | `prima-runtime/src/device/quota.rs`：`KERNEL_DOMAIN:26`、`MAX_SPACE_DOMAINS:1251`（16）、`MAX_SPACE_RESERVATIONS:1253`（64）、`SpaceQuotaLimits:1257`、`SpaceQuota:1363`、`reserve:1427`、`commit:1504`、`abort:1527`、`add_committed:1545`、`free:1591`、`reclaim_domain:1611`、`idle_domain:1638`；RedoxFS `fs/redoxfs/src/lib.rs`：`enable_space_quota:288`、`add_committed` 基线 `:304`、`space_quota:311`、`reserve_space:324`、`settle_space:333`、`drop_space:345` | `Checks/SpaceQuota.lean` 44 条审计（CI formal）；宿主 `prima-runtime/tests/dg3_space_quota.rs` 8 项、`fs/redoxfs/tests/space_quota.rs` 4 项（G7 报告引用，本片未重跑）；QEMU `test-storage` `Q7C\|space=1` 2 次（仅模式 0 首次启动，[7-C 收口报告](2026-12-20-7c-quota-completion.md)） | 单域 11>10 拒绝且他域可写、全局 13>12 拒绝且释放不锁存、commit 超额拒绝不改账、重复 commit/abort 拒绝、域退出保留已提交；限制：保守块上界可提前拒绝；重命名/删除的父目录元数据缩小不逐一退费；无额度转移；QEMU 只覆盖模式 0 首次启动单次超额，未注入 16 域/64 预留耗尽；`add_committed`/禁用模式未建模；R5 工作树的终态恒等式/责任域测试属 I/O 账本，不扩展 `SpaceQuota` 模型 |
+| 块 I/O 在途字节+请求数：提交前准入、完成/失败/取消退费、租约归零、错误分类 | 7-C-S §4；DG-3-4；驱动死亡契约「盘侧容量边界」 | 仅通用计数 `Formal.Quota`（13 定理）/`Formal.QuotaPool`（16 定理）；**无块租约状态机模型**（租约 id、`admit_block`/`settle_block`、`FailStopped` 未建模） | `prima-runtime/src/device/quota.rs`：`IoQuotaLedger:321`、`admit:399`、`reclaim_domain:505`、`admit_block:1217`、`settle_block:1226`、`KERNEL_DOMAIN:26`；`prima-user/src/disk_service.rs`：`with_io_quota:42`、`admit_block:131`、错误分类 `:139`/`:258-264`、`settle_block:247` | 宿主 `disk_service` 配额反例与 `driver_recovery` 25 项（报告 93 passed 含 driver-death）；QEMU `Q7C\|block=1` 20 次；生产常量 64 租约槽 < 每域 4096 请求（[容量报告](2026-12-26-7c-capacity-boundaries-device-quota-reconciliation.md)）；R5 报告 host `device::quota` 12、`dg3_capacity_reconciliation` 4、`disk_service` 5 项 | 同域拒绝/他域准入、失败/取消释放、请求维独立耗尽、在途归零、不锁存租约表满；限制：生产 4096 请求与全局 16384 在 64 槽下不可达；`disk_service` 对四类配额错误统一 `ctl+20=1`（报告复查仍如此）；按 Task cookie 而非 Process 能力空间计费；超时终态归类待裁决；`DiskBytes` 4081 笔先于 4096 请求；未建模租约状态机；R5 生产首个限制点仅 host 证明（QEMU 未跑） |
+| 网络带宽：发送方向在途线字节+报文、SENDTO_BEGIN 快照/退出清理、真实 virtio-net 计量 | 7-C-S §5 | 通用 `Quota`/`QuotaPool` 计数；**无 `NetworkQuota` 模型**（`NetworkCharge`/`payload_bytes`/`is_consistent` 未建模） | `prima-runtime/src/device/quota.rs`：`NetworkQuota:889`、`NetworkCharge:843`、`reserve:964`、`reserve_with_payload:974`、`release:1076`；`prima-user/src/network.rs`、`user/drivers/src/net.rs`、`prima-user/src/net_probe.rs` | QEMU `test-virtio-net` 两轮：既有 `NET\|` 行 + `NET\|qreject=1;qbp=1;qreset=1;qstale=1`、`qsettled=380,320,5`、`qreleased=76,1`、`qinflight=0,0`、`qconsistent=1`（[容量报告](2026-12-26-7c-capacity-boundaries-device-quota-reconciliation.md)）；QEMU `Q7C\|net=1` 2 次（内存 UDP）；宿主 `prima-drivers`/`prima-user` 测试；R5 报告新增 `overdrawn`/终态断言 | 同域 3 字节/1 报文争用、他域可预留、取消后重试、退出无在途；真实 NIC 发送背压；限制：接收方向未计费；TX 最多 4 帧/6104 字节远低于生产 1 MiB/4096；`NetworkCharge: Copy` 复制后重复结算由 `overdrawn`/`is_consistent` 检测而非拒绝；无生产转移 API |
 | Task/能力/页/会话/审计等既有配额与全局上限 | DG-3/STAB-4 | `Formal.Quota`（13）/`Formal.QuotaPool`（16）计数守恒与局部隔离；假设抽象统一计数、无生产并发/所有权转移 | DG-3 账本实现与既有探针（7-C/7-D 报告） | 既有 host/QEMU 探针；本片未重跑 | 局部耗尽隔离他域、全局耗尽不伪装域隔离；多域合计可占满全局（公平/保留缺口）；每启动 1280 项能力历史不可回收（DG-5 报告限制） |
 
 ### 3. 撤销
 
-| 关键性质 | COSIR 条款与操作 | Lean 模型、定理与假设 | 生产实现（`205877d` 行号） | 机器检查（引用） | 故障反例/限制 |
+| 关键性质 | COSIR 条款与操作 | Lean 模型、定理与假设 | 生产实现（`9e5e189` 行号） | 机器检查（引用） | 故障反例/限制 |
 |---|---|---|---|---|---|
-| 能力子树撤销/丢弃：根与后代失效、HeldBy 位置删除、子树外不变、原子与幂等、结构能力不可 drop、不传播到子项 | §4.5 `cap_drop`、§4.7 撤销边界（探索）、§6.2 失败原子、§4.2 派生树 | `Formal.Revoke`（36 定理，可执行 `descB` 燃料 `c+1`）：`revoked_caps_desc`、`revoked_loc_outside`、`revoke_fail`、`revoke_idempotent`、`revoke_preserves_wf`、`revoke_sequence_preserves_wf`；`Formal.Drop`（10）：`drop_clears`、`drop_keeps_caps`、`drop_does_not_propagate`、`drop_structural_fails`、`drop_wrong_holder_fails`；`Location` 8、`Move` 15、`Container` 18、`Subscription` 40、`Audit` 21、`AuditQuery` 23。假设：Bootstrap host 参考模型、父 CapId 严格递减、保留 InMessage/InNamespace 位置、无并发/审计载荷/容器生命周期等价性 | `arch/x86_64/kernel/src/bootstrap.rs`：`drop_capability:5591`、`drop_capability_inner:5596`、`retire_capability:5638`、`revoke_capability:8144`、`task_destroy:8935`、`ns_destroy:6928`；`prima-user/src/scheduler` 无关 | 宿主 `bootstrap.rs` 反例（`revoked_message_token_is_delivered_without_resurrecting_authority` 等，见 7-D 报告）、x86_64 workspace 通过（7-D 复测引用）；`Checks/Revoke.lean`、`Checks/Drop.lean` 等在 CI formal 元组；QEMU `test-revoke` 两轮十次死会话回收（7-D） | 重复 drop 幂等、根存活、错误所有者拒绝、消息旧 token 不复活；`ns_destroy` 活动 Capability 只删位置不收槽（**已知偏差 `ISSUE-REVOKE-CONTAINER-001`**，`lean/README.md` 纠偏与有界对齐）；§4.7 无用户 `cap_revoke`；不证明并发撤销 |
-| 槽 generation、容器句柄、Task cookie 代次、会话 client 完整 cookie、死亡清出前拒绝新 cookie | §4.5/§11.8 位置保留、STAB-3 退休身份 | `Formal.Incarnation`（`lean/Formal/Incarnation.lean`，14 定理；`Checks/Incarnation.lean` 审计 12）：`alloc_check`、`freed_handle_rejected`、`free_other_slot_preserved`、`free_idempotent`、`free_then_alloc_no_revival`、`container_release_keeps_token`、`spawn_valid`、`reused_task_id_rejects_old_cookie`、`valid_unique_generation`、`register_rejects_new_cookie_while_old_present`、`register_after_death_retires_old_cookie`、`select_client_requires_cookie`；**未直接列入 Checks 的 2 条**：`freeSlot_at_live`、`alloc_slot_generation`。假设：单槽函数表、`spawn` 传入任意新 generation、无表容量/owner 槽/审计/Gate/TLB/DMA/并发 | `arch/x86_64/kernel/src/bootstrap.rs`：`CapabilitySlotTable:1756`、`alloc:1803`、`free:1825`（generation 耗尽置 0 在 `:1833`）、`check:1841`、`task_cookie:12297`、`create_with_entry:1190-1228`（全局 `next_generation` 见 `:1109,:1144,:1198,:1202`）、`check_fork_inner:13038`（`next_generation > u32::MAX` 拒绝在 `:13046`）；`kernel/src/handle.rs:83` `next_generation`；`prima-user/src/sessions.rs`：`MAX_CLIENTS` 值 18（`:5`）、`MAX_OWNERS` 值 32（`:6`）、`MAX_SESSIONS_PER_PROCESS:8`、`client:46`、`register:68`；`user/services/src/service.rs:1471-1505` 死亡会话回收扫描；`prima-user/src/driver_recovery.rs:347` `new_instance_identity`、`:368` `bind_authorized_instance`；`prima-user/src/lib.rs:869` `DriverSupervisor::bind_instance` 拒绝旧/退休 cookie、`:2067`/`:2621` 宿主测试 | `Checks/Incarnation.lean` 12 条公理审计（CI formal）；宿主 `sessions.rs:300 same_task_id_new_generation_requires_dead_client_retirement`、`bootstrap.rs:15914 reused_task_id_gets_a_new_incarnation_cookie`、`handle.rs:129 next_generation_stops_at_exhaustion`；QEMU `test-revoke` 两轮十次死会话回收；7-D 敏感实验移除退休循环失败 `S9REVOKE\|case=session_slots;status=60`；Rattle `check_handle_refinement.py --mutation-test`（见 §7）；driver-death host `reused_incarnation_cookie_or_stale_epoch_binding_is_refused`、`independent_worker_instance_is_reauthorized_and_old_resources_miss_it` | QEMU 敏感反例证明确实需要退休扫描；`Formal.Incarnation` 受限：生产用全局递增计数器保证同 id 新 generation，模型假设任意不同 gen；生产 `register` 还检查 id 范围/非零 generation/每进程上限/owner 槽（`sessions.rs:77,91,64`）；`freeSlot` 单槽模型不证明整表最小槽策略与保留区间；owner 31 槽耗尽仅 host；无多 CPU 同时撤销矩阵；R6 2/4 核矩阵待任务 #3 |
-| TLB/CPU 映射撤销：清叶→目标集→确认→才回收帧/根；未确认有界失败不跳过 | §7.2/§7.3 `memseg_map/unmap`、§8.2 `task_destroy` | `Formal.Tlb`（31 定理）：每 Task 缓存、命中/未命中、显式失效、新鲜性保持；`Formal.Memseg`（28）：双视图、W6 帧 owner、失败原子性。假设：抽象无 4 级页表/SMP shootdown/真实 PTE | `arch/x86_64/kernel/src/tlb.rs`（`shootdown_range:349`、`service_pending:291`）；诊断 `arch/x86_64/kernel/src/diagnostics/shootdown.rs:110,115`（`retire_safe`/`replace_order`）；`arch/x86_64/probe/src/shootdown_probe.rs:12,17`；bootstrap 映射/回收 | `Checks/Tlb.lean`（31）、`Checks/Memseg.lean`（28）在 CI formal；x86_64 workspace 通过（7-D 复测引用）；QEMU `test-shootdown` 2/4 vCPU 各两轮（7-D 复测引用）；`test-smp-stress` 2/4 vCPU TLB 已确认=发起计数（[7-B 报告](2026-12-20-stage7-7b-smp-runtime.md#补齐空闲回收后的验证)） | `retire_safe==1`、`replace_order==rounds` 见证；延迟确认触发保护；限制：2/4 vCPU 仅消费者确认计数，不构成任意并发撤销/提交压力；模型不覆盖 shootdown 与 4 级页表 |
-| DMA/设备：旧 IOVA 拒绝、重复注销 NotFound、复位确认前不释放缓冲、无 IOMMU 时移交不可分配属主标记；独立 worker 接管证据层与旧段结算 | COSIR 不建模；7-D 完成点表「设备/DMA」、7-F 约束、驱动死亡截止契约、监督契约 | `Formal.DmaQuiesce`（17 定理，见 §5.4）：完成匹配/旧代次拒绝/未知请求拒绝、停止阶段、超时保留、`release` 仅 `stopped` 且无 pending、复用 `gen+1` 后旧 gen 完成拒绝。假设：单绑定槽、抽象三阶段、Bool 成员判定、`release` 合并释放与同槽复用；不建模 IOTLB/CCMD 寄存器、页哨兵、DMA 映射表、队列容量、并发、超时数值 | `arch/x86_64/kernel/src/iommu.rs`：`MAX_DOMAINS:17`、`MAX_BINDINGS:18`、`Domain:55`、`Binding:62`、`invalidate:379`、`invalidate_context:394`、`invalidate_iotlb:398`、`bind:438/536`（`AlreadyBound:449-455`）、`release_task:494/607`、`map_dma:541`、`unmap_dma:584`；`bootstrap.rs:9264-9269 release_device_state→iommu::release_task`、`:14437 dev_iommu_bind`、`:3971 task_destroy_errno`；`syscall.rs:1173`（`AlreadyBound/InvalidationPending→Again`）；`prima-user/src/driver_recovery.rs`：`ReuseGate:134`、`DmaInvalidationEvidence:274`（`context_flushed:281`/`iotlb_flushed:285`）、`confirm_from_evidence:311`、`new_instance_identity:347`、`bind_authorized_instance:368`、`begin_takeover:381`、`confirm_takeover:402`、`CompletionGate:660`、`GuardSettlement:807`（`reclaim:851`）、`worker:1227`；`user/drivers/src/block.rs`：`stop_confirm:18`、`prepare:122`、`activate_with_guards:201`、`adopt_old_guard_caps:345`、`open_bound_quiesced:577`、`stop:593`、`close_after_takeover:701`；`user/services/src/servicemgr.rs:437-900` 接管接线；`prima-user/src/lib.rs:717 DriverSupervisor` | `Checks/DmaQuiesce.lean` 17 条审计（CI formal）；宿主 `driver_recovery.rs` 15 项、`lib.rs` DriverSupervisor 状态机测试（`:1992` 起，含 `:2520` 证据/许可、`:2621` 独立 worker 身份、`:2739` 撤销复活、`:2816` 重复故障）；QEMU `test-iommu` 两轮双盘、`test-storage` 24 条、`test-boot-disk`、`test-driver-death` 两轮 **9 条 `DRVDEATH\|` + 4 条 `DRVTAKEOVER\|`**（[驱动死亡报告](2026-12-26-driver-task-death-recovery.md) 2026-12-27 记录；宿主 79 项） | 旧 IOVA 返回匹配完成且整页哨兵不变、重复注销 NotFound、复位后再次提交失败；CCMD 卡住保留绑定/BDF 且另一上下文未动；`DmaQuiesce` 锚：未确认 `release=none`、旧 gen 完成后被拒；限制：模型无细化到 Rust/硬件；`DmaInvalidationEvidence` 两失效为同一观测合取，未分别延迟 CCMD/IOTLB 故障注入；Ready 仅探针完成；`GuardSettlement` 仅管理器本地且无自动续做/管理器死亡移交；真实迟到 DMA 写入未调度；见 §5.4 |
-| 重启重新授权：新实例显式注册、旧 cookie/fd/OPEN 失效；WAL/请求去重/Unknown/Gate 授权丢失 | §4.6 位置移动、§6.2 原子、§13 审计；DG-2/DG-5 | `Formal.Incarnation`（cookie/session 部分）；`Formal.Subscription`（40：失去最后 `ExcSubscribe` 原子终止）；`Formal.Audit/AuditQuery`（44） | `arch/x86_64/kernel/src/gate.rs`（`gate_attach:827`、`gate_wait:1188`、`gate_reply:1415`、`gate_abort:1488`，授权丢失清请求/等待见 7-D 报告）；`bootstrap.rs` 任务销毁、`release_device_state`；`node` Store 恢复；`lib.rs:1418/1466` 撤销在飞阻止重绑与确认 | 宿主 gate 授权丢失测试（7-D 报告）；driver-death 宿主 `revocation_in_flight_blocks_bind_and_old_permission_never_revives`；QEMU `test-restart` 14 用例、`test-crash-points` 6 用例、`test-async` 13 用例（7-D/7-G 报告引用）；`Checks/Subscription.lean` 等 | 旧 fd/OPEN 返回 `ESTALE`/失败；新 cookie 不含旧授权；限制：审计载荷完整性与并发未建模；会话 owner 槽耗尽未在 QEMU 验证；R6 多核并发撤销未做 |
+| 能力子树撤销/丢弃：根与后代失效、HeldBy 位置删除、子树外不变、原子与幂等、结构能力不可 drop、不传播到子项 | §4.5 `cap_drop`、§4.7 撤销边界（探索）、§6.2 失败原子、§4.2 派生树 | `Formal.Revoke`（36 定理，可执行 `descB` 燃料 `c+1`）：`revoked_caps_desc`、`revoked_loc_outside`、`revoke_fail`、`revoke_idempotent`、`revoke_preserves_wf`、`revoke_sequence_preserves_wf`；`Formal.Drop`（10）：`drop_clears`、`drop_keeps_caps`、`drop_does_not_propagate`、`drop_structural_fails`、`drop_wrong_holder_fails`；`Location` 8、`Move` 15、`Container` 18、`Subscription` 40、`Audit` 21、`AuditQuery` 23。假设：Bootstrap host 参考模型、父 CapId 严格递减、保留 InMessage/InNamespace 位置、无并发/审计载荷/容器生命周期等价性 | `arch/x86_64/kernel/src/bootstrap.rs`：`drop_capability:5591`、`drop_capability_inner:5596`、`retire_capability:5638`、`revoke_capability:8144`、`task_destroy:8935`、`ns_destroy:6928` | 宿主 `bootstrap.rs` 反例（`revoked_message_token_is_delivered_without_resurrecting_authority` 等，见 7-D 报告）、x86_64 workspace 通过（7-D 复测引用）；`Checks/Revoke.lean`、`Checks/Drop.lean` 等在 CI formal 元组；QEMU `test-revoke` 两轮十次死会话回收（7-D） | 重复 drop 幂等、根存活、错误所有者拒绝、消息旧 token 不复活；`ns_destroy` 活动 Capability 只删位置不收槽（**已知偏差 `ISSUE-REVOKE-CONTAINER-001`**，`lean/README.md` 纠偏与有界对齐）；§4.7 无用户 `cap_revoke`；不证明并发撤销 |
+| 槽 generation、容器句柄、Task cookie 代次、会话 client 完整 cookie、死亡清出前拒绝新 cookie | §4.5/§11.8 位置保留、STAB-3 退休身份 | `Formal.Incarnation`（`lean/Formal/Incarnation.lean`，14 定理；`Checks/Incarnation.lean` 审计 12）：`alloc_check`、`freed_handle_rejected`、`free_other_slot_preserved`、`free_idempotent`、`free_then_alloc_no_revival`、`container_release_keeps_token`、`spawn_valid`、`reused_task_id_rejects_old_cookie`、`valid_unique_generation`、`register_rejects_new_cookie_while_old_present`、`register_after_death_retires_old_cookie`、`select_client_requires_cookie`；**未直接列入 Checks 的 2 条**：`freeSlot_at_live`、`alloc_slot_generation`。假设：单槽函数表、`spawn` 传入任意新 generation、无表容量/owner 槽/审计/Gate/TLB/DMA/并发 | `arch/x86_64/kernel/src/bootstrap.rs`：`CapabilitySlotTable:1756`、`alloc:1803`、`free:1825`（generation 耗尽置 0 在 `:1833`）、`check:1841`、`task_cookie:12297`、`create_with_entry:1190-1228`（全局 `next_generation` 见 `:1109,:1144,:1198,:1202`）、`check_fork_inner:13038`（`next_generation > u32::MAX` 拒绝在 `:13046`）；`kernel/src/handle.rs:83` `next_generation`；`prima-user/src/sessions.rs`：`MAX_CLIENTS` 值 18（`:5`）、`MAX_OWNERS` 值 32（`:6`）、`MAX_SESSIONS_PER_PROCESS:8`（`:8`）、`client:46`、`register:68`；`user/services/src/service.rs:1473-1509` 死亡会话回收扫描；`prima-user/src/driver_recovery.rs:400` `new_instance_identity`、`:421` `bind_authorized_instance`；`prima-user/src/lib.rs:951` `DriverSupervisor::bind_instance`、`:1512` `begin_revocation_targets`、`:1581` `confirm_revocation_cpu`、`:1625` `confirm_revocation`（目标 CPU 未全确认返回 `RevocationPending`） | `Checks/Incarnation.lean` 12 条公理审计（CI formal）；宿主 `sessions.rs:300 same_task_id_new_generation_requires_dead_client_retirement`、`bootstrap.rs:15914 reused_task_id_gets_a_new_incarnation_cookie`、`handle.rs:129 next_generation_stops_at_exhaustion`；QEMU `test-revoke` 两轮十次死会话回收；7-D 敏感实验失败 `S9REVOKE\|case=session_slots;status=60`；Rattle `check_handle_refinement.py --mutation-test`；R3/R4/R6 host 93 passed（supervision 33、driver_recovery 25）含 2/4 核策略矩阵与旧 cookie/旧 epoch 拒绝 | QEMU 敏感反例证明确实需要退休扫描；`Formal.Incarnation` 受限：生产用全局递增计数器保证同 id 新 generation，模型假设任意不同 gen；生产 `register` 还检查 id 范围/非零 generation/每进程上限/owner 槽（`sessions.rs:64,77,91`）；`freeSlot` 单槽模型不证明整表最小槽策略与保留区间；owner 31 槽耗尽仅 host；R6 为 host 2/4 vCPU 策略矩阵，**不是 QEMU 多核机器证据**；内核逐核 shootdown 未改（7-B）；无多 CPU 同时撤销的机器矩阵 |
+| TLB/CPU 映射撤销：清叶→目标集→确认→才回收帧/根；未确认有界失败不跳过 | §7.2/§7.3 `memseg_map/unmap`、§8.2 `task_destroy` | `Formal.Tlb`（31 定理）：每 Task 缓存、命中/未命中、显式失效、新鲜性保持；`Formal.Memseg`（28）：双视图、W6 帧 owner、失败原子性。假设：抽象无 4 级页表/SMP shootdown/真实 PTE | `arch/x86_64/kernel/src/tlb.rs`（`shootdown_range:349`、`service_pending:291`）；诊断 `arch/x86_64/kernel/src/diagnostics/shootdown.rs:110,115`（`retire_safe`/`replace_order`）；`arch/x86_64/probe/src/shootdown_probe.rs:12,17`；bootstrap 映射/回收；监督模型 `lib.rs` `CpuRevocationTargets:665`、`MAX_DRIVER_CPUS:521` | `Checks/Tlb.lean`（31）、`Checks/Memseg.lean`（28）在 CI formal；x86_64 workspace 通过（7-D 复测引用）；QEMU `test-shootdown` 2/4 vCPU 各两轮（7-D 复测引用）；`test-smp-stress` 2/4 vCPU TLB 已确认=发起计数（[7-B 报告](2026-12-20-stage7-7b-smp-runtime.md#补齐空闲回收后的验证)）；R6 host 矩阵 | `retire_safe==1`、`replace_order==rounds` 见证；延迟确认触发保护；限制：2/4 vCPU 仅消费者确认计数，不构成任意并发撤销/提交压力；模型不覆盖 shootdown 与 4 级页表；R6 host 的 `CpuRevocationTargets` 只验证策略门控，真实目标 CPU/内核逐核确认未跑 QEMU |
+| DMA/设备：旧 IOVA 拒绝、重复注销 NotFound、复位确认前不释放缓冲、无 IOMMU 时移交不可分配属主标记；独立 worker 接管证据层与旧段结算/隔离终态 | COSIR 不建模；7-D 完成点表「设备/DMA」、7-F 约束、驱动死亡截止契约、监督契约 | `Formal.DmaQuiesce`（17 定理，见 §5.4）：完成匹配/旧代次拒绝/未知请求拒绝、停止阶段、超时保留、`release` 仅 `stopped` 且无 pending、复用 `gen+1` 后旧 gen 完成拒绝。假设：单绑定槽、抽象三阶段、Bool 成员判定、`release` 合并释放与同槽复用；不建模 IOTLB/CCMD 寄存器、页哨兵、DMA 映射表、队列容量、并发、超时数值 | `arch/x86_64/kernel/src/iommu.rs`：`MAX_DOMAINS:17`、`MAX_BINDINGS:18`、`Domain:55`、`Binding:62`、`invalidate:379`、`invalidate_context:394`、`invalidate_iotlb:398`、`bind:438/536`（`AlreadyBound:449-455`）、`release_task:494/607`、`map_dma:541`、`unmap_dma:584`；`bootstrap.rs:9264-9269 release_device_state→iommu::release_task`、`:14437 dev_iommu_bind`、`:3971 task_destroy_errno`；`syscall.rs:1173`（`AlreadyBound/InvalidationPending→Again`）；`prima-user/src/driver_recovery.rs`：`ReuseGate:135`、`FlushOutcome:276`、`DmaInvalidationEvidence:287`、`released:300`、`flush_incomplete:311`、`both_flushed:338`、`confirm_from_evidence:364`、`new_instance_identity:400`、`bind_authorized_instance:421`、`begin_takeover:434`、`confirm_takeover:455`、`CompletionGate:721`、`SegmentSlotState:1282`、`GuardSettlement:1294`、`SETTLEMENT_RETRY_LIMIT:1303`、`IsolationOwner:1307`、`SettlementDisposition:1329`、`SettlementRecord:1351`、`SettlementLedger:1373`、`isolate_settlement:1458`、`reclaim:1558`、`settle_guards:1599`、`WorkerDecision:1661`、`worker_activation_decision:1681`、`worker:2043`；`user/drivers/src/block.rs`：`stop_confirm:18`、`prepare:122`、`activate_with_guards:201`、`adopt_old_guard_caps:345`、`open_bound_quiesced:577`、`close_after_takeover:701`、`close_takeover_guards:724`；`user/services/src/servicemgr.rs`：`DRIVER_DEATH_SLOT:437`、`driver_isolate_guards:497`、`driver_death_spawn_worker:534`、`driver_takeover_on_worker_message:567`、`confirm_takeover:692`、`settle_guards:927`、`DRVTAKEOVER\|reclaimed`:936、`on_instance_ready:956`、`SettlementLedger:1354`、`guards.install:1494`、`begin_takeover:1511`、`wait_old_dead:1541`、`new_instance_identity:1585`、`guards.complete:1622`、`guards.reserve:1641`；`prima-user/src/lib.rs:799 DriverSupervisor`（R3/R6 见下） | `Checks/DmaQuiesce.lean` 17 条审计（CI formal）；宿主 `driver_recovery.rs` 25 项、`lib.rs` supervision 33 项、报告 `prima-user --features driver-death --lib` 93 passed；QEMU `test-iommu` 两轮双盘、`test-storage` 24 条、`test-boot-disk`、`test-driver-death` 两轮 13 条见证（9 `DRVDEATH\|` + 4 `DRVTAKEOVER\|`，[驱动死亡报告](2026-12-26-driver-task-death-recovery.md)）；报告记录 `prima-drivers --features driver-death --lib` 7 passed | 旧 IOVA 返回匹配完成且整页哨兵不变、重复注销 NotFound、复位后再次提交失败；CCMD 卡住保留绑定/BDF 且另一上下文未动；`DmaQuiesce` 锚：未确认 `release=none`、旧 gen 完成后被拒；限制：模型无细化到 Rust/硬件；`DmaInvalidationEvidence` 两项失效在真实用户态仍是同一观测合取（host `flush_incomplete` 分别延迟不代表硬件分别读取），无 QEMU 分别延迟 CCMD/IOTLB 注入；`SettlementLedger` 终态/3 次续做/`DetachedWorker` 归属仅 host，无 QEMU 强制终止 worker/管理器死亡最终释放证据；Ready 仅探针完成；真实迟到 DMA 写入未调度；见 §5.4 |
+| 重启重新授权：新实例显式注册、旧 cookie/fd/OPEN 失效；WAL/请求去重/Unknown/Gate 授权丢失 | §4.6 位置移动、§6.2 原子、§13 审计；DG-2/DG-5 | `Formal.Incarnation`（cookie/session 部分）；`Formal.Subscription`（40：失去最后 `ExcSubscribe` 原子终止）；`Formal.Audit/AuditQuery`（44） | `arch/x86_64/kernel/src/gate.rs`（`gate_attach:827`、`gate_wait:1188`、`gate_reply:1415`、`gate_abort:1488`，授权丢失清请求/等待见 7-D 报告）；`bootstrap.rs` 任务销毁、`release_device_state`；`node` Store 恢复；`lib.rs:1501/1512/1625` 撤销在飞/目标 CPU 门控与确认；`ServiceReadyGate:1212` host 模型 | 宿主 gate 授权丢失测试（7-D 报告）；driver-death 宿主 `revocation_in_flight_blocks_bind_and_old_permission_never_revives`、R6 撤销/重绑矩阵；QEMU `test-restart` 14 用例、`test-crash-points` 6 用例、`test-async` 13 用例（7-D/7-G 报告引用）；`Checks/Subscription.lean` 等 | 旧 fd/OPEN 返回 `ESTALE`/失败；新 cookie 不含旧授权；限制：审计载荷完整性与并发未建模；会话 owner 槽耗尽未在 QEMU 验证；R6 host 无真实多核并发执行 |
 
 ### 4. 恢复
 
-| 关键性质 | 契约与操作 | Lean 模型、定理与假设 | 生产实现（`205877d` 行号） | 机器检查（引用） | 故障反例/限制 |
+| 关键性质 | 契约与操作 | Lean 模型、定理与假设 | 生产实现（`9e5e189` 行号） | 机器检查（引用） | 故障反例/限制 |
 |---|---|---|---|---|---|
-| WAL 追加/前缀/压实双 bank/ACK 水位/重开/字节级扫描与记录编码；请求去重、`Unknown` 不重放、对账 | DG-5 协议；WAL 段访问契约 | `Formal.RecoveryWAL`（1162 定理，波次 1–45）；`Formal.RecoveryDedup`（27：pending/done、重复 begin/complete 拒绝、已完成重放空操作）；`Formal.RecoveryUnknown`（11：仅 unknown→done、查询映射）。假设：手工字节映照/固定容量数值、无断电扇区/fsync/Rust 自动细化 | `prima-runtime/src/recovery/batch.rs:38` `BatchPhase`；`requests.rs:132` `RequestLog`、`admit:470`、`effect:514`、`complete:550`、`unknown:582`、`query:620`、`acknowledge:312`、`compact_into:384`；`switch.rs:33` `SwitchControl`、`compact_and_publish:165`、`attach_active:213`；`reconcile.rs:35`；`client.rs:57` `decide`、`:79` `decide_class`、`:113` `classify_request_page`、`:188` `MAX_RECOVERY_SKIP`、`:196` `recovery_skip_target(next_seq, completed)`、`:236` `QueryTracker`、`:343` `resolve`；`libos/linux/src/linux_store.rs:650 receive_store`、`:1275 resolve_pending`、`:1385`/`:1706` 快进检查、`:1676 exchange_v2`；`prima-runtime/src/async_batch.rs:194 Producer`、`:216 next_publish`、`:236 commit_publish`、`:250 rollback_publish`、`:273 adopt_completion` | `Checks/RecoveryWAL/Dedup/Unknown.lean` 在 CI formal；宿主 `shared_crash_window` 20 项（G7 报告引用）；`recovery_continuation` 3 项；R1/R2 宿主故障注入 `recovery_client` 10 项（[R1/R2 报告](2026-12-26-stage7-recovery-r1-r2.md)，未跑 QEMU）；QEMU `test-crash-points` 6 用例两轮、`test-restart` 14、`test-async` 13、`test-manager-recovery` 15、`test-boot-disk`（7-G 报告引用） | `Unknown` 禁止重放；重复 begin/complete 拒绝；日志重放为空操作；五窗口受理前/Effect 后/Result 后查询与副作用；限制：不覆盖整机断电持久、默认 LibOS 客户端恢复会话、Gate 稳定请求身份、多组件并发崩溃/恢复中再崩溃；**未在 Lean 建模**客户端快进上限/`recovery_skip_target`（R1 已按实际跨度修复）、`Producer` 事务化/尾指针/通知失败（R2 已改，host 故障注入）、`receive_store` 有界等待（R2 已改）；R1/R2 仍待 QEMU/干净候选复验 |
-| 监督者重启预算/截止期限/指数退避/epoch 耗尽有界停止、成功后重置连续失败 | DG-5-1 监督者协议；DG-5-4 预算 | `Formal.Supervisor`（36 定理）：`onFailure_restart`、`onFailure_giveUp_state`、`onFailure_exhaustive`、`onFailure_epoch_ge/le_max`、`onFailure_restarts_le`、`onFailure_restart_delay_bounds`、`onSuccess_clears_streak`、`runFailures_budget` 等。假设：纯策略状态机；`delayOf` 用 `Nat` 加 `min(max)` 表达 u32 饱和（`max_delay ≤ u32::MAX` 时与 host 一致）；不创建 Task、不持段、不与内核交互、不建模机器字回绕 | `prima-runtime/src/recovery/supervisor.rs`：`RestartPolicy:17`、`RestartDecision:64`、`Supervisor:83`、`on_success:112`、`advance_epoch_to:120`、`on_failure:129`；`prima-user/src/lib.rs:108 ManagerSupervisor`、`:392 SupervisorLoop`、`:434 tick`、`:717 DriverSupervisor`（独立纯状态机，无 Lean 模型） | `Checks/Supervisor.lean` 36 条审计（CI formal）；宿主/QEMU 监督者崩溃、重启预算、段移交失败释放（7-G 报告引用）；`Supervisor::advance_epoch_to` host 测试；driver-death 宿主预算/审计/撤销测试 `lib.rs:2191`、`:2423`、`:2900`、`:2944` 等 | 退避 10/20/25 后 `GiveUp(RestartsExhausted)`、epoch 停 4；首失败起 100 ms 截止；`u32::MAX` 直接 `GiveUp(EpochExhausted)`；六次失败串最多 3 次重启；限制：真实监督 Task 启动、段所有权交接与失败注入靠 QEMU，无 Lean 模型；`DriverSupervisor` 超时/撤销/预算/审计仅 host 状态机，非 SMP 机器证据 |
-| Store 崩溃/恢复配额对账：零引用用户 Segment 回收、审计满/帧释放失败不回收、预算耗尽有界停止 | DG-5 恢复协议；DG-0 资源生命周期；DG-5 回收报告 | **无专门 Lean 模型/定理**（配额模型不含 Segment 引用计数回收；`Formal.Memseg` 抽象帧 owner 不覆盖孤儿回收策略）；仅实现+host 反例 | `bootstrap.rs:10864 orphan_segment_slot`、`:10884/:10888 reclaim_orphaned_segments(_with)`；触发点 `drop_capability_inner`/`revoke_capability`/`drop_task_capabilities`/任务销毁收尾（`:5632`、`:8171`、`:9416`）；`release_device_state` 的 DMA quarantine（`:9266-9268`、`:4345-4354`） | 宿主 `bootstrap.rs:19659 orphan_segment_reclamation_destroys_unreferenced_user_segment`、`:19717 orphan_segment_slot_requires_no_capability_mapping_or_exec_mark`；QEMU `test-crash-points`/`test-restart`/`test-manager-recovery`/`test-async` 回归（DG-5 回收报告） | 修复前第 3 次 Store 重建失败 `EAGAIN`（全局 64 对象配额泄漏）；修复后审计满/释放失败保留对象且不追加无记录事件；限制：每启动 1280 项通用能力历史不可回收；30 次快速崩溃循环第 6 次重建未完成自报（根因未单独定位）；无断电持久、无默认客户端恢复；管理器本地 `GuardSettlement` 失败/死亡后的旧段归属不在此内核孤儿回收覆盖之内（隔离 worker 仍持 DMA 登记/cap） |
-| 驱动任务死亡/停止确认/迟到完成拒绝/资源复用 | 7-D 完成点表；7-G 驱动恢复矩阵；7-F 设备约束；驱动死亡截止契约；驱动实例监督契约 | `Formal.DmaQuiesce`（见 §5.4）；`Formal.Incarnation`（cookie）；`Formal.Supervisor`（预算）；**DriverSupervisor/GuardSettlement/worker 协议无 Lean 模型** | `prima-user/src/driver_recovery.rs`：`ReuseGate:134`、`DmaInvalidationEvidence:274`、`confirm_from_evidence:311`、`new_instance_identity:347`、`bind_authorized_instance:368`、`begin_takeover:381`、`confirm_takeover:402`、`classify_late_completion:447`、`CompletionGate:660`、`GuardSettlement:807`、`worker:1227`、`takeover_expired:898`；`prima-user/src/lib.rs:717 DriverSupervisor`（`on_instance_death:980`、`on_manager_death:1059`、`confirm_device_stopped:1108`、`confirm_dma_invalidated:1132`、`advance_after_confirmations:1155`、`fail_takeover:1196`、`poll:1223`、`on_instance_ready:1255`、`route_request:1287`、`complete_request:1375`、`begin_revocation:1418`、`confirm_revocation:1466`）；`user/services/src/servicemgr.rs:437-900`、`:1323-1357` 超时、`:1389-1561` 接管启动；`user/drivers/src/block.rs:122 prepare`、`:201 activate_with_guards`、`:345 adopt_old_guard_caps`、`:577 open_bound_quiesced`、`:701 close_after_takeover` | 宿主 `driver_recovery.rs` 15 项、`lib.rs` DriverSupervisor host 测试（`:1992`、`:2067`、`:2105`、`:2142`、`:2191`、`:2272`、`:2306`、`:2368`、`:2423`、`:2452`、`:2520`、`:2621`、`:2739`、`:2816`、`:2900`、`:2944`）；报告 79 项 `prima-user --features driver-death`；QEMU `test-driver-death` 两轮 9 条 `DRVDEATH\|` + 4 条 `DRVTAKEOVER\|`（[报告](2026-12-26-driver-task-death-recovery.md)）；`Checks/DmaQuiesce.lean` | 旧 IOVA 拒绝、复位后再次提交失败、复用描述符头拒绝旧票据；**205877d 已补**：独立 worker 身份、真实停止读回/DMA 证据驱动 `confirm_takeover`、Done 校验后五段 reclaim、`DRVTAKEOVER\|reclaimed=5`；**仍缺**：Ready 仅探针完成/无外部请求（契约对齐报告）、CCMD/IOTLB 分别延迟的 QEMU 注入、`GuardSettlement` 失败自动续做与管理器死亡接手、真实迟到完成/物理在途写排空、R4 动态应用同镜像续行、R6 2/4 核矩阵 |
+| WAL 追加/前缀/压实双 bank/ACK 水位/重开/字节级扫描与记录编码；请求去重、`Unknown` 不重放、对账 | DG-5 协议；WAL 段访问契约 | `Formal.RecoveryWAL`（1162 定理，波次 1–45）；`Formal.RecoveryDedup`（27：pending/done、重复 begin/complete 拒绝、已完成重放空操作）；`Formal.RecoveryUnknown`（11：仅 unknown→done、查询映射）。假设：手工字节映照/固定容量数值、无断电扇区/fsync/Rust 自动细化 | `prima-runtime/src/recovery/batch.rs:38` `BatchPhase`；`requests.rs:132` `RequestLog`、`admit:470`、`effect:514`、`complete:550`、`unknown:582`、`query:620`、`acknowledge:312`、`compact_into:384`；`switch.rs:33` `SwitchControl`、`compact_and_publish:165`、`attach_active:213`；`reconcile.rs:35`；`client.rs:57` `decide`、`:79` `decide_class`、`:113` `classify_request_page`、`:188` `MAX_RECOVERY_SKIP`、`:196` `recovery_skip_target(next_seq, completed)`、`:236` `QueryTracker`、`:343` `resolve`；`libos/linux/src/linux_store.rs:650 receive_store`、`:1275 resolve_pending`、`:1385/:1706` 快进检查、`:1676 exchange_v2`；`prima-runtime/src/async_batch.rs:194 Producer`、`:216 next_publish`、`:236 commit_publish`、`:250 rollback_publish`、`:273 adopt_completion`；host R4 模型 `driver_recovery.rs:863-1270`（`DynamicApp:863`、`RecoveredRequest:910`、`RequestOutcome:925`、`PersistentRecoveryState:947`、`ServiceIdentityRecord:1003`、`RecoveryService:1014`、`ServiceReadiness:1196`、`ServiceReadyGate:1212`） | `Checks/RecoveryWAL/Dedup/Unknown.lean` 在 CI formal；宿主 `shared_crash_window` 20 项（G7 报告引用）；`recovery_continuation` 3 项；R1/R2 宿主 `recovery_client` 10 项（[R1/R2 报告](2026-12-26-stage7-recovery-r1-r2.md)）；R4 host 模型 4 项新增（总 93 passed、`driver_recovery` 25）；QEMU `test-crash-points` 6 用例两轮、`test-restart` 14、`test-async` 13、`test-manager-recovery` 15、`test-boot-disk`（7-G 报告引用） | `Unknown` 禁止重放；重复 begin/complete 拒绝；日志重放为空操作；五窗口受理前/Effect 后/Result 后查询与副作用；限制：不覆盖整机断电持久、默认 LibOS 客户端恢复会话、Gate 稳定请求身份、多组件并发崩溃/恢复中再崩溃；**未在 Lean 建模**客户端快进/`recovery_skip_target`（R1 已改按实际跨度）、`Producer` 事务化/尾指针/通知失败（R2 已改）、`receive_store` 有界等待（R2 已改）、R4 host 协议模型；R1/R2/R4 均未运行 QEMU，R4 明确非真实动态 ELF/TLS 执行 |
+| 监督者重启预算/截止期限/指数退避/epoch 耗尽有界停止、成功后重置连续失败 | DG-5-1 监督者协议；DG-5-4 预算 | `Formal.Supervisor`（36 定理）：`onFailure_restart`、`onFailure_giveUp_state`、`onFailure_exhaustive`、`onFailure_epoch_ge/le_max`、`onFailure_restarts_le`、`onFailure_restart_delay_bounds`、`onSuccess_clears_streak`、`runFailures_budget` 等。假设：纯策略状态机；`delayOf` 用 `Nat` 加 `min(max)` 表达 u32 饱和（`max_delay ≤ u32::MAX` 时与 host 一致）；不创建 Task、不持段、不与内核交互、不建模机器字回绕 | `prima-runtime/src/recovery/supervisor.rs`：`RestartPolicy:17`、`RestartDecision:64`、`GiveUpReason:72`、`Supervisor:83`、`on_success:112`、`advance_epoch_to:120`、`on_failure:129`；`prima-user/src/lib.rs:108 ManagerSupervisor`、`:392 SupervisorLoop`、`:434 tick`、`:799 DriverSupervisor`（`MAX_DRIVER_SLOTS:518`、`MAX_DRIVER_CPUS:521`、`MAX_DRIVER_AUDIT:525`、`CpuRevocationTargets:665`、`pending_settlement:888`、`resources_reusable:897`、`bind_instance:951`、`on_instance_death:1063`、`on_manager_death:1142`、`confirm_device_stopped:1191`、`confirm_dma_invalidated:1215`、`fail_takeover:1279`、`poll:1306`、`on_instance_ready:1338`、`route_request:1370`、`complete_request:1458`、`begin_revocation:1501`、`begin_revocation_targets:1512`、`confirm_revocation_cpu:1581`、`confirm_revocation:1625`、`revocation_targets:1669`、`settle_deadline_ms:1679`） | `Checks/Supervisor.lean` 36 条审计（CI formal）；宿主/QEMU 监督者崩溃、重启预算、段移交失败释放（7-G 报告引用）；`Supervisor::advance_epoch_to` host 测试；R3/R6 host 93 passed 含预算耗尽/撤销目标/审计矩阵 | 退避 10/20/25 后 `GiveUp(RestartsExhausted)`、epoch 停 4；首失败起 100 ms 截止；`u32::MAX` 直接 `GiveUp(EpochExhausted)`；六次失败串最多 3 次重启；限制：真实监督 Task 启动、段所有权交接与失败注入靠 QEMU，无 Lean 模型；`DriverSupervisor` 超时/撤销/预算/审计/`CpuRevocationTargets`/`SettlementLedger` 仅 host 状态机，非 SMP 机器证据 |
+| Store 崩溃/恢复配额对账：零引用用户 Segment 回收、审计满/帧释放失败不回收、预算耗尽有界停止 | DG-5 恢复协议；DG-0 资源生命周期；DG-5 回收报告 | **无专门 Lean 模型/定理**（配额模型不含 Segment 引用计数回收；`Formal.Memseg` 抽象帧 owner 不覆盖孤儿回收策略）；仅实现+host 反例 | `bootstrap.rs:10864 orphan_segment_slot`、`:10884/:10888 reclaim_orphaned_segments(_with)`；触发点 `drop_capability_inner`/`revoke_capability`/`drop_task_capabilities`/任务销毁收尾（`:5632`、`:8171`、`:9416`）；`release_device_state` 的 DMA quarantine（`:9266-9268`、`:4345-4354`） | 宿主 `bootstrap.rs:19659 orphan_segment_reclamation_destroys_unreferenced_user_segment`、`:19717 orphan_segment_slot_requires_no_capability_mapping_or_exec_mark`；QEMU `test-crash-points`/`test-restart`/`test-manager-recovery`/`test-async` 回归（DG-5 回收报告） | 修复前第 3 次 Store 重建失败 `EAGAIN`（全局 64 对象配额泄漏）；修复后审计满/释放失败保留对象且不追加无记录事件；限制：每启动 1280 项能力历史不可回收；30 次快速崩溃循环第 6 次重建未完成自报（根因未单独定位）；无断电持久、无默认客户端恢复；管理器本地 `SettlementLedger` 失败/管理器死亡后的旧段归属不在此内核孤儿回收覆盖内（隔离 worker 仍持 DMA 登记/cap） |
+| 驱动任务死亡/停止确认/迟到完成拒绝/资源复用 | 7-D 完成点表；7-G 驱动恢复矩阵；7-F 设备约束；驱动死亡截止契约；驱动实例监督契约 | `Formal.DmaQuiesce`（见 §5.4）；`Formal.Incarnation`（cookie）；`Formal.Supervisor`（预算）；**DriverSupervisor/GuardSettlement/SettlementLedger/worker/R4 模型无 Lean 模型** | `prima-user/src/driver_recovery.rs`：`ReuseGate:135`、`DmaInvalidationEvidence:287`、`confirm_from_evidence:364`、`new_instance_identity:400`、`bind_authorized_instance:421`、`begin_takeover:434`、`confirm_takeover:455`、`classify_late_completion:508`、`CompletionGate:721`、`GuardSettlement:1294`、`SettlementLedger:1373`、`settle_guards:1599`、`WorkerDecision:1661`、`worker:2043`、`takeover_expired:1714`；`prima-user/src/lib.rs:799 DriverSupervisor`（R3/R6 方法见上）；`user/services/src/servicemgr.rs:437-978`、`:497/516/534/567/692/927/956/978`、`:1354/1494/1511/1541/1585/1622/1641/3083`；`user/drivers/src/block.rs:122/201/345/577/701/724` | 宿主 `driver_recovery.rs` 25 项、supervision 33 项、报告 93 passed；QEMU `test-driver-death` 两轮 13 条见证（[报告](2026-12-26-driver-task-death-recovery.md)）；`Checks/DmaQuiesce.lean`；R3/R4/R6 报告（host-only） | 旧 IOVA 拒绝、复位后再次提交失败、复用描述符头拒绝旧票据；**9e5e189 已补**：`FlushOutcome` 分离 context/iotlb 门控、`settle_guards` 3 次界内续做、`SettlementLedger` 归属/终态（Manager/ManagerWithWorker/DetachedWorker）、`WorkerDecision` 固定存活管理器许可、R4 host 模型（`ServiceReadyGate` 区分 ProbeEnd/ServiceReady）、R6 host 2/4 核矩阵；**仍缺**：Ready 仍仅探针完成/无外部服务请求（R4 模型未接 QEMU）、CCMD/IOTLB 分别延迟的 QEMU 注入、QEMU 强制终止 worker/管理器死亡最终释放、真实迟到完成/物理在途写排空、R4 真实动态 ELF/TLS 同镜像续行、R6 QEMU 2/4 核矩阵 |
 
 ## 五、四个关键模型的证明范围与生产路径对照
 
@@ -191,7 +210,7 @@ updated: 2026-12-27
   （`preempt.rs:206`）取 `task_domain`/`tick`（`:231-232`），选择时过滤
   `!task_throttled`（`:234`）对应 `pick`/`throttled_A_other_domain_runs`。`probe_cpu_quota`
   （`arch/x86_64/kernel/src/quota.rs:66`）只验证独立账本，不证明运行期计费；运行期由
-  7-C 2026-12-26 的 `metered`/`timers`/停放恢复计数覆盖，R7 变体工具/报告待 lead 采样。
+  7-C 2026-12-26 的 `metered`/`timers`/停放恢复计数覆盖。
 - **未覆盖的生产路径**：
   1. 内核域 0 豁免（`quota.rs:89-91`）未建模（模型只有用户域 A/B）。
   2. 32 槽动态域表、复用过期槽、以及**表满且全部活跃时任何未登记域返回节流**
@@ -200,8 +219,8 @@ updated: 2026-12-27
      `charged_ns`；模型只有显式 `refill` 与整段 `chargeA n`。
   4. u64 饱和加减、`epoch` 除零回退、TSC→ns 换算、`task_domain` 能力空间映射。
   5. 并发：`charge_interval` 注释（`:100-102`）要求调用方串行化跨 CPU 墙钟；模型单线程；
-     SMP 多核计费掩码仅 QEMU 计数覆盖；`scripts/smp_curve_variants.py` 的 `--compare` 只校验
-     样本与描述性统计，不是 Lean/形式化证明。
+     SMP 多核计费掩码仅 QEMU 计数覆盖；R7 `--compare` 只校验样本与描述性统计，不是
+     Lean/形式化证明。
 - **需要补模型 / 只能靠测试或 QEMU**：动态域表/豁免/区间裁剪可扩展 `Formal.CpuQuota`
   或新增调度器抽象；时钟漂移、缺页与中断开销、真实并发交错只能靠 host 测试与 QEMU
   （或未来细化证明）证明。
@@ -224,10 +243,10 @@ updated: 2026-12-27
   `task_cookie` 的 live 过滤对应 `spawn`/`valid`；`Sessions::register`（`sessions.rs:68`）
   的旧 cookie 占用拒绝（`:77-82`）与 `client()` 完整 cookie 比较（`:46-55`）对应
   `register_rejects_new_cookie_while_old_present`、`select_client_requires_cookie`；
-  死亡扫描 `service.rs:1471-1505` 对应 `clearClient`+`register_after_death_retires_old_cookie`；
-  `DriverSupervisor::bind_instance`（`lib.rs:869-958`）拒绝旧/退休完整 cookie 与 0 cookie，
-  `new_instance_identity`（`driver_recovery.rs:347-364`）要求新 worker cookie 同时不同于
-  旧实例与管理器，对应 `:2067`/`:2621` 宿主测试。
+  死亡扫描 `service.rs:1473-1509` 对应 `clearClient`+`register_after_death_retires_old_cookie`；
+  `DriverSupervisor::bind_instance`（`lib.rs:951-1030`）拒绝旧/退休完整 cookie 与 0 cookie，
+  `new_instance_identity`（`driver_recovery.rs:400-417`）要求新 worker cookie 同时不同于
+  旧实例与管理器，对应 R3/R4/R6 host 测试（93 passed）。
 - **未覆盖的生产路径**：
   1. 生产 generation 是 Task 表**全局单调计数器** `next_generation`（`:1109,:1144,:1198,:1202`；
      `check_fork_inner:13038` 检查 `> u32::MAX` 后拒绝创建，`:13046`），模型 `spawn`
@@ -239,8 +258,8 @@ updated: 2026-12-27
      owner 分配（`:68-91`），`client()` 还要求 owner 存活且 `owner.cookie == client.process`
      （`:46-55`）。
   4. 单槽模型不证明整表最小槽/保留区间选择策略（`alloc:1803-1821`）。
-  5. Gate 授权、审计、TLB/DMA 耦合与并发撤销；`DriverSupervisor` 的撤销在飞/资源 epoch
-     只由 host 状态机覆盖（`lib.rs:2306`、`:2739`、`:2816`）。
+  5. Gate 授权、审计、TLB/DMA 耦合与并发撤销；`DriverSupervisor` 撤销目标/资源 epoch
+     仅由 host 状态机覆盖（R6 `CpuRevocationTargets`，2/4 CPU 参数矩阵，非 QEMU）。
 - **需要补模型 / 只能靠测试或 QEMU**：计数器与表容量/owner 槽/并发可补抽象状态机；
   整表 Rust 细化可扩展 Aeneas 范围；QEMU 只覆盖死会话回收敏感反例与 owner 耗尽 host。
 
@@ -250,33 +269,31 @@ updated: 2026-12-27
   `Checks/SpaceQuota.lean` 44 条 `#print axioms` 全覆盖，在 CI formal 元组
   （`scripts/ci.py:139-149`）。`WellFormed` 约束每非 K 域 `committed+reserved ≤ perDomain`、
   全局 `totalCommitted+totalReserved ≤ globalLimit`、预留 id 唯一且 `< nextId`。
-- **生产对应与已覆盖**：`SpaceQuota`（`quota.rs:1171`）`reserve:1235` 先全局
-  （`:1248-1257`）后每域（`:1266-1286`），内核域 `KERNEL_DOMAIN=0`（`:26`）跳过每域上限；
-  失败路径在修改账目前返回；`commit:1312` 仅当 `actual <= reserved`（`:1319`）且回退
-  预留余额；`abort:1335` 释放并计 `abandoned_reservations`；`free:1399` 按
-  `min(domain committed, global committed)` 截断；`reclaim_domain:1419` 只清该域预留、
-  保留已提交；`idle_domain:1446` 复用空域。对应定理集合见 §2。
+- **生产对应与已覆盖**：`SpaceQuota`（`quota.rs:1363`）`reserve:1427` 先全局
+  后每域，内核域 `KERNEL_DOMAIN=0`（`:26`）跳过每域上限；失败路径在修改账目前返回；
+  `commit:1504` 仅当 `actual <= reserved` 且回退预留余额；`abort:1527` 释放并计
+  `abandoned_reservations`；`free:1591` 按 `min(domain committed, global committed)`
+  截断；`reclaim_domain:1611` 只清该域预留、保留已提交；`idle_domain:1638` 复用空域。
+  对应定理集合见 §2。
 - **未覆盖的生产路径**：
   1. `enabled` 禁用模式与 `SpaceCharge{active:false}`：禁用时 `reserve` 返回 inactive
-     `Ok`，`commit`/`abort` 对 inactive 直接 `Ok(())`（`:1242-1244,:1313-1315,:1336-1338`），
-     模型无此状态。
-  2. **`add_committed`（`:1353-1395`）**：无对应模型操作/定理；RedoxFS
+     `Ok`，`commit`/`abort` 对 inactive 直接 `Ok(())`，模型无此状态。
+  2. **`add_committed`（`:1545-1587`）**：无对应模型操作/定理；RedoxFS
      `enable_space_quota` 扫描基线后调用 `add_committed(KERNEL_DOMAIN, baseline)`
      （`fs/redoxfs/src/lib.rs:304`），是生产实际路径。
-  3. u64 `checked_add` 溢出到 `GlobalExhausted`/`DomainExhausted`（`:1248-1284`），模型
-     用 `Nat` 无溢出；`next_id += 1` 回绕未处理/未建模。
+  3. u64 `checked_add` 溢出到 `GlobalExhausted`/`DomainExhausted`，模型用 `Nat` 无溢出；
+     `next_id += 1` 回绕未处理/未建模。
   4. 域槽 16、预留槽 64、`DomainTableFull`/`ReservationTableFull`、`idle_domain`
-     复用空域（`:1258-1289,:1446-1450`）；域表复用会重置旧域统计。
+     复用空域；域表复用会重置旧域统计。
   5. 并发：`SpaceQuota` 以 `&mut` 串行使用（RedoxFS 单线程服务/锁），模型不证明同步；
-     无转移 API（与 7-C 契约一致；R5 账本终态恒等式/转移计数只对 I/O 账本，不在此模型）。
+     无转移 API（与 7-C 契约一致；R5 的 I/O 账本终态恒等式/转移计数不在此模型）。
   6. RedoxFS 计费口径：`block_bound` 保守上界、`Node::blocks()` 元数据、最后 close
      回收时机、重命名/删除不逐一退费、对象创建域快照（7-C-S §3）。
 - **需要补模型 / 只能靠测试或 QEMU**：禁用模式、`add_committed`、溢出与容量上限可在模型
   扩充；RedoxFS 事务/块统计和 QEMU `test-storage` 只能靠实现测试与 QEMU；当前 QEMU
-  仅模式 0 首次启动 `Q7C|space=1`，未覆盖 16 域/64 预留耗尽与多轮崩溃恢复。R5 工作树补丁
-  只扩大 I/O/网络账本的终态恒等式与责任域测试，不改 `SpaceQuota` 模型。
+  仅模式 0 首次启动 `Q7C|space=1`，未覆盖 16 域/64 预留耗尽与多轮崩溃恢复。
 
-### 5.4 `Formal.DmaQuiesce` 与 205877d 生产路径
+### 5.4 `Formal.DmaQuiesce` 与 `9e5e189` 生产路径
 
 - **模型与检查**：`lean/Formal/DmaQuiesce.lean`：
   `Binding{gen : Nat, phase : active|stopping|stopped, pending : List Nat}`；
@@ -286,7 +303,7 @@ updated: 2026-12-27
   `Checks/DmaQuiesce.lean` 17 条审计，在 CI formal 元组（`scripts/ci.py:139-149`）。
   `lean/README.md` 明确边界：不建模 IOMMU/IOTLB 硬件、页哨兵、DMA 映射表、设备队列容量、
   并发交错、超时数值与重试计数；`release` 合并释放与同槽复用。
-- **内核 IOMMU 路径（`205877d`）**：
+- **内核 IOMMU 路径（`9e5e189`，内核未改）**：
   `arch/x86_64/kernel/src/iommu.rs` 的 `release_task`（`:494-532`）查找域（否则
   `Ok(false)`）；必要时等待 GSTS_TES 并置 `enabled=true`（`:498-510`）；清该 task 绑定的
   上下文表项（`:512-517`）；随后 `if self.enabled { invalidate_context(self)?;
@@ -299,51 +316,67 @@ updated: 2026-12-27
   `release_device_state` 调用它；失败时映射为 `TaskError::CapacityExceeded` 并提前返回，
   不执行 `dma.remove_task/quarantine_task` 与 `mmio.remove_task`（`:9266-9270`），
   `task_destroy_errno` 把 `CapacityExceeded` 映射为 `EINVAL`（`syscall.rs:3961-3975`）。
-  这里**没有** `(generation, request)` 完成校验或 pending 请求列表；它对应模型
+  这里没有 `(generation, request)` 完成校验或 pending 请求列表；它对应模型
   “停止/失效确认后才释放绑定”的外层约束，而非 `complete`/`release` 函数。
-- **用户态证据/门控与独立 worker（`205877d`）**：
-  1. `DmaInvalidationEvidence { old_instance_dead, binding_released, pending_observed }`
-     （`driver_recovery.rs:274-288`）；`context_flushed()` 与 `iotlb_flushed()` 均返回
-     `old_instance_dead && binding_released`。管理器在已通过来源 cookie 校验的 worker
-     Prepared 到达后构造 `old_instance_dead: true`、`binding_released: true` 字面量，
-     `pending_observed` 取协议位的 `pending_seen`（`servicemgr.rs:663-667`）；`pending_seen`
-     是 worker `open_bound_quiesced` 重试期间见过 `Error::Again` 的诊断，不是成功前提。
-     `confirm_from_evidence:311`、`confirm_takeover:402` 只在 `stop_readback==0` 且
-     两谓词均真时产生 `Bind{epoch:2}`；`begin_takeover:381` 在等待死亡/重绑之前先
-     `on_instance_death` 阻止旧实例；`new_instance_identity:347`/`bind_authorized_instance:368`
-     拒绝旧或管理器自身 cookie。
-  2. 独立 worker（`driver_recovery.rs:1227`）：从委托 send cap 固定管理器完整 cookie
-     并核对消息代次；先接收旧页隔离列表与启动消息，再循环 `Device::open_bound_quiesced`
-     （`block.rs:577`→`prepare:122-187`：`dev_iommu_bind:164` 成功即旧绑定已释放/两失效
-     完成，随后 `adopt_old_guard_caps:345` 以双向权限登记旧页诱饵、映射 MMIO、写
-     `device_status=0` 并 `stop_confirm:18-29` 读回）后上报 Prepared；阶段 1 不协商特性、
-     不分配新 DMA 页、不编程队列、不发请求。仅收到管理器许可 `ACTIVATE`（epoch 2）后
-     `activate_with_guards:201` 激活设备、用真实旧身份判定迟到完成、读回块 1/0/1/0、
-     `close_after_takeover:701` 关闭并注销 5 个 guard 副本，再上报 Done。管理器在
-     `servicemgr.rs:437-900` 维护 `AwaitingPrepared`/`AwaitingDone`，在 Done 校验通过后
-     调用 `guards.reclaim`（`driver_recovery.rs:807/851`：注销 caps[0] 的管理器预留登记，
-     逐段 `memseg_destroy` + `cap_drop`，保存 `destroyed[]` 进度）并 `on_instance_ready`，
-     随后经 QEMU 调试端口退出。`GuardSettlement` 进度仅管理器本地；失败仅 host 测试
-     显式重入；管理器死亡后无存活主体重新找到剩余槽（见契约对齐报告）。
-  3. `ReuseGate`（`:134`）与 `CompletionGate`（`:660`）仍是纯函数/状态机，只由 `takeover`
-     辅助路径/测试驱动；块提交/收割生产路径不直接查询 `DriverSupervisor` 状态机，而是
-     由服务层代理/块服务按完整 cookie 与请求代次校验（`classify_request:721`、
-     `disk_service.rs` 等）。`DriverSupervisor` 详见 `lib.rs:717-1500`，无 Lean 模型。
+- **用户态证据/门控（`9e5e189`）**：
+  1. `FlushOutcome`（`driver_recovery.rs:276`）区分 `Pending/Completed/Failed`；
+     `DmaInvalidationEvidence`（`:287`）含 `old_instance_dead`、`binding_released`、
+     `pending_observed`、`context`、`iotlb`；`released()`（`:300`）填两项 `Completed`，
+     `flush_incomplete()`（`:311`）保留 `binding_released=false`；
+     `context_flushed()`/`iotlb_flushed()`/`both_flushed()`（`:325-340`）要求两项分别
+     `Completed` 且绑定已释放。`confirm_from_evidence:364`、`confirm_takeover:455` 用
+     `both_flushed()` 与 `stop_readback==0` 门控；重复完整确认在 `AwaitingBind` 幂等
+     返回同一 epoch、不重复审计。`begin_takeover:434` 先 `on_instance_death` 阻止旧
+     实例；`new_instance_identity:400`/`bind_authorized_instance:421` 拒绝旧/管理器
+     自身 cookie；`WorkerDecision:1661`/`worker_activation_decision:1681` 只接受固定
+     存活管理器完整 cookie 的 epoch 2 许可（槽复用/旧会话 `ManagerLost`/错误 epoch
+     `RefuseEpoch`）。
+  2. **证据边界**：真实内核仍只提供“旧任务死 + 同 BDF `dev_iommu_bind` 成功（旧绑定
+     释放）”这一用户态观测；`released()` 把两项填 `Completed` 的依据是内核
+     `release_task` 仅在两项失效均回报后清绑定。管理器只在核验来源 worker 的 Prepared
+     和 guard/pins 后构造它；`pending_observed` 只是重试见到 `Again` 的诊断。
+     host 测试分开延迟/失败 `context` 或 `iotlb` 证明门控逻辑与不提前 permit/bind/
+     reclaim，**不等于 QEMU 硬件分别读取两项失效结果**；未新增内核寄存器只读 syscall。
+  3. **独立 worker 流程**：`worker:2043` 先固定管理器完整 cookie 与消息代次、接收旧页
+     隔离列表与启动消息，循环 `Device::open_bound_quiesced`（`block.rs:577`→
+     `prepare:122-187`，`dev_iommu_bind:164` 成功才映射 MMIO/停设备并读回，
+     `adopt_old_guard_caps:345` 登记旧页诱饵）后发 Prepared；阶段 1 无特性协商/新 DMA
+     页/队列/请求。管理器在 `servicemgr.rs:567-980` 处理 Prepared/Done，仅在
+     `confirm_takeover:692` 许可且 `bind_instance` 后才发 ACTIVATE；worker 收到后
+     `activate_with_guards:201` 激活、判定旧身份迟到完成、读回块 1/0/1/0、
+     `close_after_takeover:701`/`close_takeover_guards:724` 关闭/注销 guard 副本，发
+     Done。管理器 Done 校验后 `settle_guards:1599`（最多
+     `SETTLEMENT_RETRY_LIMIT=3`）调用 `GuardSettlement::reclaim:1558`（注销 caps[0]、
+     逐段 destroy+drop，记录 `SegmentSlotState:1282` 与 `failed_step`），输出
+     `DRVTAKEOVER|reclaimed=5` 并 `on_instance_ready:956`，随后经 QEMU 调试端口退出
+     （`:978`）。
+  4. **结算隔离与终态**：`SettlementLedger:1373`/`SettlementRecord:1351` 持久记录旧
+     epoch、剩余槽位、已 destroy/drop 计数、最后失败步骤、`IsolationOwner`
+     （`Manager`/`ManagerWithWorker`/`DetachedWorker`，`:1307`）与
+     `SettlementDisposition`（`Pending/Reclaiming/Settled/Isolated`，`:1329`）；
+     `isolate_settlement:1458`/`driver_isolate_guards:497` 在早期失败、Done 未通过、
+     续做耗尽或管理器失联时登记隔离终态，不把保留旧段记作已释放。**仍限 host**：
+     QEMU 失败路径/终态诊断未运行；管理器死亡时 `DetachedWorker` 终态只记录，不证明
+     内核最终释放被阻塞 worker；`SettlementLedger` 为管理器本地内存记录，无持久化/查询
+     syscall；`Ready` 仍只表示探针完成（R4 `ServiceReadyGate` host 模型明确区分
+     ProbeEnd/ServiceReady，但未接 QEMU/QEMU 动态应用执行）。
 - **与模型的对应判断**：`Formal.DmaQuiesce` 的 `complete(gen, req)`/`release` 与
-  `DmaInvalidationEvidence`/`confirm_takeover`/worker 阶段机之间没有细化；内核
-  `release_task` 的 CCMD/IOTLB 双确认是模型“停止/失效后释放”假设在实现中的核心前提，
-  但模型没有覆盖寄存器轮询、绑定表保留、DMA 登记/quarantine 与任务销毁失败语义。
-- **205877d 证据与未覆盖**：报告记录 `test-driver-death` 两轮通过（13 条见证有序：
-  9 条 `DRVDEATH|` + 4 条 `DRVTAKEOVER|`），宿主 79 项（`driver_recovery` 15 项 +
-  supervision 状态机等）。仍未覆盖：分别延迟 CCMD 或 IOTLB 的 QEMU 故障注入（代码路径
-  保证任一项失败都会让 `release_task` Err→`bind` `Again`→不生成许可/绑定/回收，但没有
-  QEMU 夹具）；真实硬件迟到写入排空；Ready 不是服务可用；`GuardSettlement` 自动续做与
-  管理器死亡接手；多绑定/多域并发与 2/4 核撤销重绑矩阵（R6）。
+  `DmaInvalidationEvidence`/`confirm_takeover`/worker 阶段机/`SettlementLedger` 之间
+  没有细化；内核 `release_task` 的 CCMD/IOTLB 双确认是模型“停止/失效后释放”假设在
+  实现中的核心前提，但模型未覆盖寄存器轮询、绑定表保留、DMA 登记/quarantine 与任务
+  销毁失败语义。
+- **证据与未覆盖**：报告记录 `test-driver-death` 两轮通过（13 条见证有序：9 条
+  `DRVDEATH|` + 4 条 `DRVTAKEOVER|`）与 host 93 passed（`driver_recovery` 25、
+  supervision 33、`prima-drivers --features driver-death` 7）。仍未覆盖：QEMU 分别
+  延迟 CCMD/IOTLB 注入；失败路径 QEMU 串口/终态与强制终止 worker 释放；真实硬件迟到
+  写入排空；Ready 外部服务请求/QEMU 动态 ELF/TLS 续行；R6 QEMU 2/4 核撤销重绑矩阵；
+  多绑定/多域并发。
 - **需要补模型 / 只能靠测试或 QEMU**：把 `StopProof`/`DmaInvalidationEvidence`/
-  `DriverSupervisor`/worker 阶段机显式建模（包含双确认作为前置条件、超时/失败输入、
-  预算/撤销、隔离资源状态）；将模型与 `confirm_takeover`/块提交路径建立细化或至少可执行
-  状态机对拍；扩展 `DmaQuiesce` 的多绑定/多域/pending 队列与超时语义；物理在途写排空、
-  真实 late completion、SMP 并发与硬件 IOMMU 只能靠 QEMU/故障注入与未来硬件实验。
+  `DriverSupervisor`/worker 阶段机/`SettlementLedger`/R4 `ServiceReadyGate` 显式建模
+  （双确认前置、超时/失败输入、预算/撤销、隔离ownership/终态）；与 `confirm_takeover`/
+  块提交路径建立细化或可执行状态机对拍；扩展 `DmaQuiesce` 多绑定/多域/pending 队列与
+  超时语义；物理在途写排空、真实 late completion、SMP 并发与硬件 IOMMU 只能靠 QEMU/
+  故障注入与未来硬件实验。
 
 ## 六、显式假设汇总（按模型）
 
@@ -351,17 +384,17 @@ updated: 2026-12-27
 |---|---|
 | `CpuQuota` | 两个固定用户域 A/B、离散 `Nat`、无内核域豁免/动态域表/多核 tick/时钟换算 |
 | `SpaceQuota` | 三抽象域 A/B/K、`Nat` 无溢出、`IdsUnique` 与 `id<nextId`、无禁用模式/槽耗尽/并发/RedoxFS 块统计；未含 R5 I/O 账本终态恒等式 |
-| `DmaQuiesce` | 单绑定槽、三阶段抽象、Bool 成员判定、`release` 合并释放与同槽 `gen+1` 复用；无 IOTLB/CCMD/页哨兵/队列/并发/超时数值；不建模 `DmaInvalidationEvidence`、`GuardSettlement` 与 driver worker |
-| `Incarnation` | 单槽函数表、`spawn` 任意新 gen、无容量/owner 槽/审计/Gate/TLB/DMA/并发；不建模 `DriverSupervisor` 资源 epoch |
+| `DmaQuiesce` | 单绑定槽、三阶段抽象、Bool 成员判定、`release` 合并释放与同槽 `gen+1` 复用；无 IOTLB/CCMD/页哨兵/队列/并发/超时数值；不建模 `DmaInvalidationEvidence`/`FlushOutcome`、`GuardSettlement`/`SettlementLedger`、worker 协议与 R6 CPU 目标门控 |
+| `Incarnation` | 单槽函数表、`spawn` 任意新 gen、无容量/owner 槽/审计/Gate/TLB/DMA/并发；不建模 `DriverSupervisor` 资源 epoch/`CpuRevocationTargets` |
 | `Revoke`/`Drop`/`Move`/`Container`/`Subscription` | Bootstrap host 参考模型；父 CapId 严格递减、保位置；无并发/审计载荷/容器生命周期等价性；`ISSUE-REVOKE-CONTAINER-001` |
 | `Tlb`/`Memseg`/`Cow` | 无 4 级页表/真实 PTE/SMP shootdown/多页原子/授权/异常帧 |
 | `Quota`/`QuotaPool` | 统一抽象计数、无生产字段细化/并发/所有权转移 API；R5 新增恒等式在 Rust 账本而非 Lean |
-| `RecoveryWAL`/`RecoveryDedup`/`RecoveryUnknown` | 手工字节映照与固定容量数值、无断电扇区/fsync/自动细化；不含客户端快进/`recovery_skip_target`、`Producer` 事务发布/`receive_store` 有界等待 |
-| `Supervisor` | 纯策略状态机、`Nat` 饱和表示、不创建 Task/不持段/不与内核交互；`DriverSupervisor`/`GuardSettlement`/管理器死亡后的结算接手不在内 |
+| `RecoveryWAL`/`RecoveryDedup`/`RecoveryUnknown` | 手工字节映照与固定容量数值、无断电扇区/fsync/自动细化；不含客户端快进/`recovery_skip_target`、`Producer` 事务发布/`receive_store` 有界等待与 R4 host 协议模型 |
+| `Supervisor` | 纯策略状态机、`Nat` 饱和表示、不创建 Task/不持段/不与内核交互；`DriverSupervisor`/`CpuRevocationTargets`/`SettlementLedger`/管理器死亡后的结算接手不在内 |
 | `Audit`/`AuditQuery` | 事件载荷完整性与并发未覆盖 |
 | `KernelHandle`/`KernelHandleTable` 与句柄细化 | 单槽/有限表策略；`Handle::next_generation` 细化以抽象释放成功为前提，不覆盖全表选择与机器码 |
 
-## 七、机器检查与证据链（`205877d` 核对）
+## 七、机器检查与证据链（`9e5e189` 核对）
 
 - **Lean Checks**：`scripts/ci.py:139-149` formal 元组列出 21 个 `Checks/*.lean`
   （`Audit` 21、`AuditQuery` 23、`Container` 18、`Cow` 25、`CpuQuota` 17、
@@ -377,40 +410,48 @@ updated: 2026-12-27
   `lean/refinement/toolchain.lock.json` 驱动 Aeneas/Charon，正例审计
   `Refinement/Handle.lean` 5 条定理，`--mutation-test` 把
   `self.generation.checked_add(1)` 改为 `Some(1)` 并期望证明步骤拒绝；G7 报告记录
-  正例/变异/过期输入（隔离副本退出 1）结果均符合预期。输入/生成哈希本次已核对与
+  正例/变异/过期输入（隔离副本退出 1）结果均符合预期。输入/生成哈希与
   `source-manifest.json` 一致（见「基线与输入」）。变异测试属于 CI formal 步骤
   （`scripts/ci.py:148-149`）。
-- **干净候选**：[候选部分报告](2026-12-26-stage7-clean-candidate-partial.md) 记录
-  `3c2cd8b` 上 `docs/host/lint/formal/domains/linux` 六组通过，`formal` 23 步含
-  lake build + 21 Checks + 句柄变异；`domains` 17 步含 `test-driver-death` 等。
-  [缺口审查](2026-12-26-stage7-gap-review.md)记录了后续工作区验证（含 `--features driver-death`
-  79 项、`test-driver-death` 两轮、iommu-probe 等），但发生在提交前工作区、各批输入不完全
-  相同，不能汇总为同一干净候选的 CI 结论；`bios`、`gate`、`gate-audit`、`aarch64`、
-  `smoke` 未在该干净候选执行；未构包/未执行 `package_evidence.py --verify`，G6 未采集。
-  R8 新报告（工作树未提交）给出候选 C 串行矩阵与工具宿主测试，不作已运行证据。
+- **干净候选/证据报告（`9e5e189`）**：
+  - [候选部分报告](2026-12-26-stage7-clean-candidate-partial.md) 记录 `3c2cd8b` 六组
+    通过（docs/host/lint/formal/domains/linux），formal 23 步含 lake build + 21 Checks
+    + 句柄变异；`bios`、`gate`、`gate-audit`、`aarch64`、`smoke` 未在干净候选执行，
+    未构包/未 `--verify`，G6 未采集。
+  - [缺口审查](2026-12-26-stage7-gap-review.md)记录 205877d 前后的工作区/专项验证
+    （driver-death 两轮、iommu-probe、host 79 项等）但各批输入非同一干净候选，不能
+    汇总为 CI 结论。
+  - [R3/R4/R6 报告](2026-12-27-stage7-r3-r4-r6-takeover.md)（host-only）：93 passed
+    `prima-user --features driver-death --lib`（supervision 33、driver_recovery 25）、
+    93 default、`prima-drivers --features driver-death --lib` 7、default 6；clippy/
+    rustfmt/check 退出 0；**未运行 QEMU/xtask/workspace/docs.py/Lean**。
+  - [R5+7-A 报告](2026-12-27-stage7-r5-and-7a-auth.md)：host quota 12、dg3
+    11+4+11+6（报告原文，注：`dg3_capacity_reconciliation.rs` 文件实际 `#[test]` 为 4，报告
+    自称“新增 4 项”，总数口径不一致待 lead 核对）、
+    `disk_service` 5、`prima-user --lib` 87（disk-test 93）、`prima-runtime --lib` 109、
+    `proxy` 9；**未运行 QEMU/xtask/workspace/docs.py**。
+  - [R7 报告](2026-12-27-stage7-r7-smp-results.md)：`test_bench_stats` 40、
+    `test_smp_curve_variants` 13、`--plan` 退出 0；**60 份 A/B/C/D 日志/B/C/D 样本未运行**。
+  - [R8 报告](2026-12-27-stage7-r8-candidate-execution.md)：`test_ci` 41、
+    `test_package_evidence` 10、`test_package_cargo_materials` 7、11 组 `--plan` 退出 0；
+    **十组/smoke/QEMU/Lean/制品/G6/远端未运行**。
+  - [契约对齐报告](2026-12-27-stage7-contract-alignment.md)：仅只读代码/契约核对，无新
+    机器证据；三处差异与 spec 补丁建议见该文。
 - **宿主/QEMU 计数（引用，不重跑）**：`kernel/src/quota.rs` 3 项、
   `arch/x86_64/kernel/src/quota.rs` 6 项（更正旧 G7 报告“kernel/src/quota.rs 6 项”）、
   `prima-runtime/tests/dg3_space_quota.rs` 8 项、`fs/redoxfs/tests/space_quota.rs` 4 项、
-  `driver_recovery.rs` 15 项、`prima-user --features driver-death` 报告 79 项（含
-  `DriverSupervisor` 状态机测试 `lib.rs:1992`…`2944`）、x86_64 workspace 通过（7-D 复测
-  引用）、`sessions.rs:300` 死会话测试、`bootstrap.rs:15914` cookie 复用测试、
-  `handle.rs:129` 代次耗尽测试、R1/R2 报告 `recovery_client` 10 项、
-  `recovery_continuation` 3 项。本片未重跑。
-- **205877d 后变化（工作树未提交，不并入上述行号/结论）**：takeover-recovery 在
-  `driver_recovery.rs`/`lib.rs`/`servicemgr.rs`/`block.rs` 继续实现 FlushOutcome/
-  SettlementLedger 等失败与结算续做；capacity-auth 修改 `device/quota.rs`、
-  `disk_service.rs`、`proxy.rs`、`service.rs` 并新增
-  `prima-runtime/tests/dg3_capacity_reconciliation.rs`；evidence-ci 修改 `scripts/ci.py`/
-  `test_ci.py`；smp-measure 修改 `scripts/{bench_stats,smp_curve_variants,test_*}.py`。
-  对应报告 R5+7-A、R7、R8、契约对齐尚未提交索引；待提交后重查本报告行号与缺口状态。
+  R3/R4/R6 报告的 93/33/25/7/6 项、R5 报告的 87/93/109/9/12/5 项、R7 40/13 项、R8
+  41/10/7 项、R1/R2 `recovery_client` 10 项、`recovery_continuation` 3 项；QEMU
+  `test-driver-death` 两轮 13 条见证（报告引用，本片未运行）；x86_64 workspace 通过
+  （7-D 复测引用）。
+- **`9e5e189` 后状态**：工作树干净；docs/README 与 catalog 已登记五份 2026-12-27 新报告；
+  specs 与阶段跟踪未变（契约补丁待 lead）。本片未重跑任何构建/测试/QEMU/Lean/docs 检查。
 
 ## 八、G8 九轨证据索引与独立评审清单
 
-**说明**：下表汇总 `205877d` 已提交或已引用的报告。写作时共享工作树中的
-`2026-12-27-stage7-{contract-alignment,r5-and-7a-auth,r7-smp-results,r8-candidate-execution}.md`
-尚未提交/入索引，按「待回填」列于各轨；任务 #1–#3（R3/R4/R6）与 #5（7-A）仍在进行，
-本报告不编造其结果。所有“已覆盖”均保留原报告范围限制；**本报告不勾选任何条目，组织级
-独立复核仍是所有轨签署的前置条件**。
+**说明**：下表汇总 `9e5e189` 已提交报告与证据；R3/R4/R6、R5+7-A、R7、R8 的“已覆盖”
+均为其报告声明的 host/静态范围，不包含未运行的 QEMU/完整 CI/G6。所有“已覆盖”均保留
+原报告范围限制；**本报告不勾选任何条目，组织级独立复核仍是所有轨签署的前置条件**。
 
 ### 1. 逐轨索引
 
@@ -419,18 +460,20 @@ updated: 2026-12-27
 - 证据：[干净候选部分验收](2026-12-26-stage7-clean-candidate-partial.md)、
   [CI 回归门](2026-12-26-stage7-ci-regression-gate.md)、
   [CI 加固](2026-12-26-stage7-ci-hardening.md)、
-  [R8 十组/smoke/aarch64 预检](2026-12-26-stage7-clean-candidate-gapfix.md)（`74bc26e`，
-  工具/文档准备）、[G6 门槛冻结协议](../specs/2026-12-05-stage7-g6-freeze-protocol.md)。
-  待回填：`2026-12-27-stage7-r8-candidate-execution.md`（工作树，工具复核+候选 C 矩阵+
-  7-H 绑定清单，宿主测试 41/10/7、11 组 `--plan`，未运行完整 CI/QEMU/Lean/G6）。
+  [R8 十组/smoke/aarch64 预检](2026-12-26-stage7-clean-candidate-gapfix.md)（`74bc26e`）、
+  [R8 工具复核/候选 C 矩阵/7-H 绑定清单](2026-12-27-stage7-r8-candidate-execution.md)
+  （`9f0d8c7` 实现，报告状态 host-tests-pass-limits）、
+  [G6 门槛冻结协议](../specs/2026-12-05-stage7-g6-freeze-protocol.md)。
 - 已覆盖判据：`3c2cd8b` 六组通过（docs、host、lint、formal、domains 17 步、linux
   8 步），formal 含 21 Checks 与句柄变异；`scripts/ci.py` 十组与 `smoke` 定义、证据包
-  v2 校验、G6 资格工具修复；缺口审查记录工作区验证（非干净候选）含 driver-death 79 项、
-  `test-driver-death` 两轮等。
+  v2 校验、G6 资格工具修复；R8 修复 aarch64 `qemu_sha256`、覆盖路径版本探测、制品
+  模式并新增工作流锁；host `test_ci` 41、`test_package_evidence` 10、
+  `test_package_cargo_materials` 7、11 组 `--plan` 退出 0；缺口审查记录工作区专项
+  （非干净候选）含 driver-death 两轮/iommu-probe 等。
 - 缺口：`bios`、`gate`、`gate-audit`、`aarch64`、`smoke` 未在干净候选执行；十组证据包
   未构建/未 `--verify`；G6 五次干净 runner 基线、2/4 vCPU 基线与数值门槛未冻结（2/4
-  vCPU 方法待 7-B 修订）；发布制品/镜像字节绑定未完成；远端 Actions 未运行；R8 工作树
-  工具更新与候选矩阵尚未提交/实跑；G6 本机 `baseline_eligible=false`。
+  vCPU 方法待 7-B 修订）；发布制品/镜像字节绑定未完成；远端 Actions 未运行；R8 的
+  候选 C 串行矩阵与 7-H 清单未实跑；本机 G6 `baseline_eligible=false`。
 - 复现命令（干净 checkout，PATH 前置 elan/llvm，`LEAN_NUM_THREADS=2`，
   锁定 `PRIMA_LINUX_ELF`）：`python3 -B scripts/ci.py <group> --require-clean`；
   `python3 scripts/package_evidence.py --verify`；`python3 -B scripts/bench_baseline.py
@@ -444,49 +487,50 @@ updated: 2026-12-27
 - 证据：[7-A 隔离与白名单](2026-12-19-7a-dual-personality-isolation-whitelist.md)、
   [7-A profile 契约](../specs/2026-12-19-stage7-7a-dual-personality-profile.md)、
   [客户端 identity 服务端授权报告](2026-12-26-stage7-client-identity-recovery-report.md)、
-  [客户端 identity 契约](../specs/2026-12-26-stage7-client-identity-recovery.md)。
-  待回填：`2026-12-27-stage7-r5-and-7a-auth.md`（工作树未提交，已含 R5 与 7-A 两节；
-  7-A 节把 `SERVICE_SESSION_PROXY_ADD_TAG` 分支抽为宿主可测 `prima-user::proxy::store_proxy_add`
-  （工作树 `prima-user/src/proxy.rs:299` 现存在，`user/services/src/service.rs:1687` 调用；
-  这些符号不在 HEAD `205877d`），报告自述同已注册代理合法对照+三组单变量负例、host 87
-  项（disk-test 93）、`prima-runtime` 109 项、`dg3_capacity_reconciliation` 4 项；未跑
-  QEMU/xtask/workspace/docs，默认 C 客户端不进入 Store `PROXY_ADD`，既有 `S7AUTH` 仅管理器层）。
+  [R5 容量与 7-A Store 内层授权负例](2026-12-27-stage7-r5-and-7a-auth.md)（含 R5/7-A
+  两节，`93c84c9`）、[客户端 identity 契约](../specs/2026-12-26-stage7-client-identity-recovery.md)。
 - 已覆盖判据：Linux 与原生独立 ABI/语义状态/根/能力视图与显式共享服务；双白名单；
   管理器拒绝伪造 Linux 视图 `S7AUTH|...errno=13`；配额耗尽（8 OFD、第 9 次 EMFILE）
-  后另一侧进展 `S7ISOQ`；故障场景 `S7FOK`/`S7ISO`；Store 独立授权宿主测试
-  `store_independently_rejects_wrong_policy_and_foreign_subjects`。
+  后另一侧进展 `S7ISOQ`；故障场景 `S7FOK`/`S7ISO`；Store 内层把
+  `SERVICE_SESSION_PROXY_ADD_TAG` 分支抽为宿主可测 `store_proxy_add`（`proxy.rs:299`，
+  `service.rs:1656/1687`），同一已注册代理合法对照 + 三组单变量负例（非管理器来源、
+  合法来源策略不符、同 id 过期代次）比较代理槽/owner/根视图/能力计数差量，
+  `prepare_calls` 不增；proxy 9 passed；既有 Store 独立授权 host 测试。
 - 缺口：**绕过管理器直接向 Store 注入不匹配身份/策略**的 QEMU 反例（目前只有 host
-  测试）；Store 内层三组单变量负例（非管理器来源、合法来源但策略不符、同 id 过期代次）
-  的工作树报告已有 host 证据（`store_proxy_add` 状态差量、`prepare_calls` 不增），但报告
-  与代码未提交 HEAD、未在真实 ring3 Store 运行；`Filtered` 分支保留 subject 提取前处理；
-  默认 C 客户端不进入 Store `PROXY_ADD` 协议，既有 `S7AUTH` 仅管理器层拒绝；多核另一域
-  持续进展与任意窗口外进展未证；组织级独立复核未做。
-- 复现命令：`cargo run -q -p xtask --features linux-proxy-lean -- test-linux-proxy`、
+  测试）；Store 内层负例未在真实 ring3 Store 运行，`store_proxy_add` `Filtered` 分支
+  仍保留 subject 提取前能力检查，缺能力消息由入口丢弃全部能力；默认 C 客户端不进入
+  Store `PROXY_ADD` 协议，既有 `S7AUTH` 仅管理器层拒绝；多核另一域持续进展与任意
+  窗口外进展未证；QEMU 代理专项未在共享工作树重跑；组织级独立复核未做。
+- 复现命令：`cargo test -p prima-user --lib proxy --offline`、`cargo test -p prima-user
+  --lib`/`--features disk-test --lib`、`cargo test -p prima-runtime --lib`；
+  `cargo run -q -p xtask --features linux-proxy-lean -- test-linux-proxy`、
   `test-abi-routes`、`test-abi-isolation`、`test-abi-whitelist`（需
   `PRIMA_LINUX_ELF`）；`cargo run ... --features linux-probe -- test-linux`；
-  `cargo test -p prima-user --lib`、`cargo test -p prima-linux --lib --features linux-probe`。
+  `cargo test -p prima-linux --lib --features linux-probe`。
 - 重审触发：旧会话/fd/代理身份复活；跨域未授权访问或错误 errno 不稳定；一侧耗尽/
   故障后另一侧停滞；白名单、策略视图、代理授权、Store 注册或 manager cookie 绑定
-  变化。
+  变化；Store 内层入口或 `store_proxy_add` 状态差量变化。
 
 #### 7-B x86_64 SMP
 
 - 证据：[7-B 运行镜像](2026-12-20-stage7-7b-smp-runtime.md)、
   [7-B 曲线复核](2026-12-26-stage7-7b-smp-curve-review.md)、
-  [7-B 变体工具报告](2026-12-26-stage7-7b-smp-variants.md)（`b4fd77e`，仅工具/清单）、
-  [7-B 契约](../specs/2026-12-20-stage7-7b-smp-runtime.md)、
+  [7-B 变体工具报告](2026-12-26-stage7-7b-smp-variants.md)（`b4fd77e`）、
+  [R7 SMP 对照工具与运行矩阵](2026-12-27-stage7-r7-smp-results.md)（`7921b85`、
+  status prepared-for-review）、[7-B 契约](../specs/2026-12-20-stage7-7b-smp-runtime.md)、
   [G6 协议](../specs/2026-12-05-stage7-g6-freeze-protocol.md)。
-  待回填：`2026-12-27-stage7-r7-smp-results.md`（工作树；`bench_stats` 轮号收紧、
-  `smp_curve_variants --compare`、60 份交付模板与 lead 串行矩阵；**60 份新日志/B/C/D
-  未运行**）。
 - 已覆盖判据：2/4 vCPU 非探针运行镜像；并行 fork/exec 16/16、跨核唤醒计数、
   TLB 已确认批次等于发起批次（221/229/234/233）、压力模型与诊断反例；A 变体 5 轮
   中位数 5,586,925,890 / 5,983,427,772 / 7,037,202,081 周期，4 核较单核 +25.96%，
-  样本 max/min ≈1.52；`610e30c` 修正采样轮数参数；工作树工具新增 host 反例（40/13 项）。
-- 缺口：B（亲和/SMT）、C（宿主负载）、D（`smp-curve-diag` 分解）**未运行**，60 份
-  A/B/C/D 日志未取得；A 与首轮 36.1% 曲线条件不同不能归因；锁等待/唤醒/TLB/回收分解
-  未填；G6 门槛未冻结、2/4 vCPU 方法待修订；R6 的 2/4 核撤销/重绑/重复死亡矩阵另属
-  7-D/7-G（任务 #3 待做）。
+  样本 max/min ≈1.52；`610e30c` 修正采样轮数参数；R7 收紧 `SMPSCURVE` 轮号（拒绝
+  run 0/前导零/缺轮）、`summarize` 核对 manifest/见证、`--compare DIR` 校验同候选/
+  单因素/5 轮并输出 B_vs_A/C_vs_B/D_vs_A 与 D 分轮分解；host unittest 40/13 项通过。
+- 缺口：**60 份 A/B/C/D 日志未运行**，B（亲和/SMT）、C（宿主负载）、D
+  （`smp-curve-diag` 分解）样本与 D 分解未取得，不冻结门槛；A 与首轮 36.1% 曲线条件
+  不同不能归因；锁等待/唤醒/TLB/回收分解未填；G6 门槛未冻结、2/4 vCPU 方法待修订；
+  历史旧版日志/中断归档（`rev7-1253`）单列且不得混入；C 的负载 CPU 在本机为 SMT
+  兄弟，宿主非干净 runner；R6 的 2/4 核撤销/重绑/重复死亡矩阵为 host 策略模型
+  （见 7-D/7-G），非 QEMU 2/4 核机器证据。
 - 复现命令：`cargo run -q -p xtask --features smp-stress -- test-smp-stress`、
   `test-smp-runtime`、`--features smp-diagnostics -- test-smp-diagnostics`、
   `bench-smp-runtime --runs 5`（A/B/C/D 按 R7 报告清单串行）、
@@ -503,29 +547,31 @@ updated: 2026-12-27
 - 证据：[7-C 收口](2026-12-20-7c-quota-completion.md)、
   [7-C 容量边界与设备配额](2026-12-26-7c-capacity-boundaries-device-quota-reconciliation.md)、
   [7-C 全维度契约](../specs/2026-12-20-7c-quota-full-dimensions.md)、
-  [G7 映照/Lean 报告](2026-12-26-g7-mapping-lean-rattle-7h-recheck.md)（Lean 部分）。
-  `eee2be0`（R5）提交账本反例测试；待回填：`2026-12-27-stage7-r5-and-7a-auth.md`
-  R5 节（工作树未提交，报告宿主 12/11+4+11+6/5 项，新增终态恒等式与重复结算检测；
-  QEMU 未重跑）。
+  [G7 映照/Lean 报告](2026-12-26-g7-mapping-lean-rattle-7h-recheck.md)（Lean 部分）、
+  [R5 容量真实边界与 7-A Store 负例](2026-12-27-stage7-r5-and-7a-auth.md)（R5 节，
+  `93c84c9`；status validated-with-limits）。
 - 已覆盖判据：CPU 运行期每核计费（`metered`/`timers` 掩码 1/3/15、停放/恢复 14/14…23/23、
   跨预算 14–24 次）；磁盘空间 `Q7C|space=1`（模式 0 首次启动，超额扩展拒绝、他域
   写入、删除退费）；块账本 `Q7C|block=1` 20 次；网络 `Q7C|net=1` 2 次与真实
   virtio-net `NET|q*` 5 行；容量边界宿主：64 租约槽先于 4096 请求/16 MiB（每域
   第 4081 笔字节先触发）、域额度 vs 槽 vs 全局 fail-stop vs 设备队列 `Again`/
-  `ResourceExhausted` 分类、跨域预留与单次结算；工作树 R5 报告新增生产首个限制点
-  64 槽、降额夹具独立、超时隔离追溯、网络窗口/终态恒等式 host 反例（待提交）。
+  `ResourceExhausted` 分类、跨域预留与单次结算；R5 host：生产首个限制点 64
+  `LeaseTableFull`（不误记域超限）、降额夹具独立、超时隔离可追溯、终态恒等式
+  `charged - released == active`（含转移调整）、`overdrawn`/重复退款检测、
+  `leased` 租金责任域；`device::quota` 12、`dg3_capacity_reconciliation` 4、
+  `disk_service` 5 项通过。
 - 缺口：生产块常量 4096/16384 在 64 租约槽下不可达（报告已登记，契约/常量未对齐）；
-  `disk_service` 四类配额错误仍统一 `ctl+20=1`；设备超时/复位终态归类待裁决；磁盘
-  空间 QEMU 只覆盖模式 0 首次启动，未注入 16 域/64 预留耗尽；网络接收方向、物理
-  NIC 头/重传/背压未计费，生产网络额度对现有路径不可达；`NetworkCharge: Copy`
-  重复结算由工作树 `overdrawn`/`is_consistent` 检测而非拒绝；生产无额度转移 API；
-  块按 Task cookie 不绑定 Process 能力空间；R5 生产限制点仅宿主证明、QEMU 未重跑；
-  组织级独立复核未做。
+  `disk_service` 四类配额错误仍统一 `ctl+20=1`（分类只经 `driver-death` `ctl+28`）；
+  设备超时/复位终态归类待裁决；磁盘空间 QEMU 只覆盖模式 0 首次启动，未注入 16 域/
+  64 预留耗尽；网络接收方向、物理 NIC 头/重传/背压未计费，生产网络额度对现有路径
+  不可达；`NetworkCharge: Copy` 重复结算由 `overdrawn`/`is_consistent` 检测而非拒绝；
+  生产无额度转移 API；块按 Task cookie 不绑定 Process 能力空间；R5 生产限制点仅
+  host 证明、QEMU 未重跑；组织级独立复核未做。
 - 复现命令：`cargo test -p prima-runtime --lib device::quota`、
   `cargo test -p prima-runtime --test dg3_io_quota --test dg3_block_quota_adapter
-  --test dg3_network_quota_adapter`、`cargo test -p prima-runtime`（含
-  `dg3_space_quota` 等）、`cargo test -p prima-user --lib`、
-  `cargo test -p prima-user --features disk-test --lib`、
+  --test dg3_network_quota_adapter --test dg3_capacity_reconciliation`、
+  `cargo test -p prima-runtime`（含 `dg3_space_quota` 等）、
+  `cargo test -p prima-user --lib`、`cargo test -p prima-user --features disk-test --lib`、
   `cargo test -p prima-drivers`、`cargo test -p prima-redoxfs --test space_quota`；
   `cargo run -q -p xtask --features disk-test -- test-storage`、
   `--features net-probe -- test-virtio-net`、`--features disk-test -- test-boot-disk`；
@@ -539,51 +585,60 @@ updated: 2026-12-27
 - 证据：[7-D 撤销收口](2026-12-20-7d-revocation-completion.md)、
   [7-D 契约](../specs/2026-12-20-7d-selective-revocation-completion.md)、
   [G7 映照报告](2026-12-26-g7-mapping-lean-rattle-7h-recheck.md)、
-  [驱动任务死亡报告](2026-12-26-driver-task-death-recovery.md)（2026-12-27 独立 worker/
-  双确认/五段回收）、[监督者接管报告](2026-12-26-supervisor-driver-instance-takeover.md)、
-  [契约对齐报告](2026-12-27-stage7-contract-alignment.md)（工作树待索引）。
-  待回填：R6 2/4 核撤销/重绑/重复死亡矩阵（任务 #3）。
+  [驱动任务死亡报告](2026-12-26-driver-task-death-recovery.md)、
+  [监督者接管报告](2026-12-26-supervisor-driver-instance-takeover.md)、
+  [R3/R4/R6 接管失败/动态应用/多核矩阵](2026-12-27-stage7-r3-r4-r6-takeover.md)
+  （`9e5e189`；host-only）、[契约对齐报告](2026-12-27-stage7-contract-alignment.md)。
 - 已覆盖判据：能力子树撤销跨历史中间代次；死会话槽回收 `test-revoke` 两轮十次与
   敏感失败记录；重启旧句柄/会话失配；`ns_destroy` 令牌退休；DMA 旧 IOVA 拒绝/整页
   哨兵/重复注销 NotFound/复位后提交失败；CCMD 卡住保留资源；双域双盘持续读；
-  owner 31 槽耗尽仅 host；监督状态机 `DriverSupervisor` 撤销在飞阻止重绑/旧权限不复活/
-  无关域进展（宿主 `lib.rs:2306`、`:2739`、`:2816`）。
-- 缺口：2/4 核并发撤销、失效超时与重绑的联合负例（R6 未做）；物理在途 DMA 写
-  排空；owner 槽耗尽未在 QEMU；`ISSUE-REVOKE-CONTAINER-001` 偏差仅登记；无用户
-  撤销 ABI/无 Lean Rust 细化；接管 worker 的 DMA 证据为同一观测合取（无分别延迟
-  CCMD/IOTLB 的 QEMU 注入）；`GuardSettlement` 失败结算续做与管理器死亡接手未证；
+  owner 31 槽耗尽仅 host；监督状态机撤销在飞阻止重绑/旧权限不复活/无关域进展；
+  R6 host 2/4 vCPU 矩阵验证 `CpuRevocationTargets` 逐 CPU 确认门控、最后确认前
+  `RevocationPending`/Bind 拒绝、`InvalidCpuTarget`、乱序/重复确认、旧 cookie/旧 epoch
+  不复活、第 6 次死亡 `Stopped{RestartsExhausted}`、预算外 bind `Stopped`、另一槽持续进展。
+- 缺口：R6 仅 host 策略矩阵，**非 QEMU 2/4 vCPU 机器证据**；内核逐核 shootdown 未改；
+  2/4 核并发撤销、失效超时与重绑的联合负例（QEMU）未做；物理在途 DMA 写排空；
+  owner 槽耗尽未在 QEMU；`ISSUE-REVOKE-CONTAINER-001` 偏差仅登记；无用户撤销 ABI/
+  无 Lean Rust 细化；接管证据真实用户态仍为单一绑定释放观测，无 CCMD/IOTLB 分别
+  延迟 QEMU 注入；`SettlementLedger` 隔离终态仅 host、无管理器死亡最终释放证据；
   组织级独立复核未做。
 - 复现命令：`cargo test --workspace --manifest-path arch/x86_64/Cargo.toml`；
   `cargo run -q -p xtask --features revoke-probe -- test-revoke`；
   `--features iommu-probe -- test-iommu`；`--features disk-test -- test-storage`；
-  `--features driver-death -- test-driver-death`；`python3 scripts/test_ci.py`；
+  `--features driver-death -- test-driver-death`；
+  `cargo test -p prima-user --features driver-death --lib supervision`；
+  `python3 scripts/test_ci.py`；
   Lean `Checks/{Revoke,Drop,Incarnation,Tlb,Memseg,DmaQuiesce}.lean`。
 - 重审触发：旧权限复活、提前回收、旧句柄/会话/映射/DMA 在重启或撤销后命中新对象；
-  无关域停滞；撤销/Namespace/IOMMU 完成点或超时逻辑变化；并发撤销与重绑重叠。
+  无关域停滞；撤销/Namespace/IOMMU 完成点或超时逻辑变化；并发撤销与重绑重叠；
+  CPU 目标确认/隔离终态/结算账本改动。
 
 #### 7-E 双人格动态链接
 
 - 证据：[7-E 完成报告](2026-12-22-7e-dynamic-linking-completion.md)、
   [7-E 契约](../specs/2026-12-22-stage7-7e-dynamic-linking-contract.md)、
   [7-E 白名单台账](../compat/2026-12-22-stage7-7e-dynamic-whitelist.md)、
-  [客户端 identity 报告](2026-12-26-stage7-client-identity-recovery-report.md)。
+  [客户端 identity 报告](2026-12-26-stage7-client-identity-recovery-report.md)、
+  [R3/R4/R6 报告 R4 host 节](2026-12-27-stage7-r3-r4-r6-takeover.md)（`9e5e189`）。
 - 已覆盖判据：Linux 未修改动态 ELF 与原生/POSIX 动态应用各正反例、ELF64 ABI 与
   极小共享库、白名单 v2 字节与哈希、绑定失败重装载/TLS 恢复（75/77）、原生变体 3
-  跨管理器重启续调用；Linux 装载失败有界重试一次且白名单错误不重试。
-- 缺口：Linux 动态应用跨服务/驱动崩溃续执行（仅覆盖装载失败）；**同一动态应用跨
-  驱动任务死亡**（R4）仅工作树 host 协议/状态模型（`DynamicApp` 身份连续性/
-  `RecoveryService` 请求表复用以 `ClientRequestId`/`RequestState`、回复丢失恰一次、
-  `EffectPending` 回读或 Unknown、`ServiceReadyGate` 区分 ProbeEnd/ServiceReady；
-  报告 `2026-12-27-stage7-r3-r4-r6-takeover.md` R4 host 节，未提交、未在 QEMU 运行
-  真实动态 ELF/TLS，且需新增共享接线）；通用 exec、上游 musl/glibc `ld.so`、SMP 并行
-  装载、完整动态 TLS、任意外来 ELF；组织级独立复核未做。
+  跨管理器重启续调用；Linux 装载失败有界重试一次且白名单错误不重试；R4 host 协议/
+  状态模型：`DynamicApp` 保持原应用 cookie/TLS/init_count/pending_request/committed、
+  `RecoveryService` 请求表复用 DG-5 身份、回复丢失恰一次、`EffectPending` 回读一致才
+  Complete 否则协议 `Unknown` 不重放、`ServiceReadyGate` 区分 `ProbeEnd`/`ServiceReady`
+  （外部非 worker 请求且 `served_epoch` 匹配）；host 93 passed（`driver_recovery` 25）。
+- 缺口：**R4 不是 QEMU 动态 ELF/TLS 机器证据**，未在同一镜像执行真实动态应用跨
+  驱动死亡续行；QEMU 续行需新增共享 feature 接线（报告列为计划，未改/未跑）；Linux
+  动态应用跨服务/驱动崩溃续执行（仅覆盖装载失败）；通用 exec、上游 musl/glibc `ld.so`、
+  SMP 并行装载、完整动态 TLS、任意外来 ELF；组织级独立复核未做。
 - 复现命令：`python3 libos/linux/dyn/build.py --out target/7ef/fixtures`；
   `cargo run -q -p xtask -- test-dyn`；
   `PRIMA_LINUX_ELF=<pinned> cargo run -q -p xtask --features linux-probe -- test-linux-dyn`；
   `cargo test -p prima-linux --lib --features linux-probe`；
-  `cargo run -q -p xtask --features manager-recovery -- test-manager-recovery`。
+  `cargo run -q -p xtask --features manager-recovery -- test-manager-recovery`；
+  `cargo test -p prima-user --features driver-death --lib driver_recovery`。
 - 重审触发：白名单版本/字节/哈希变化；装载器、段权限、重定位、固定地址、TLS 或
-  重试逻辑变化；恢复会话/驱动死亡组合；新程序/库纳入白名单。
+  重试逻辑变化；恢复会话/驱动死亡组合；新程序/库纳入白名单；R4 共享接线落地。
 
 #### 7-F IOMMU、用户态驱动与持久化
 
@@ -591,29 +646,32 @@ updated: 2026-12-27
   [7-F 契约](../specs/2026-12-22-stage7-7f-device-persistence.md)、
   [驱动任务死亡报告](2026-12-26-driver-task-death-recovery.md)（含 2026-12-27 独立
   worker/接管/五段回收）、[监督者接管报告](2026-12-26-supervisor-driver-instance-takeover.md)、
+  [R3/R4/R6 报告 R3 host 节](2026-12-27-stage7-r3-r4-r6-takeover.md)（`9e5e189`）、
   [7-G 退出就绪评估](2026-12-18-stage7-g-exit-readiness.md)。
 - 已覆盖判据：块/网络用户态驱动；旧 IOVA 拒绝、整页哨兵、复位读回 0、重复注销
   NotFound；从盘启动与跨重启文件 8193 字节持久；24 次存储启动与四个提交窗口；
   设备关闭先停止再逐页注销/解绑；网络迟到票据拒绝；驱动死亡 `test-driver-death`
   两轮 13 行见证（`DRVDEATH`: probe/bind/armed/died/rebind/reset/read/late/done；
-  `DRVTAKEOVER`: spawn/permit/bound/reclaimed=5）与 79 项宿主 `--features driver-death`；
-  独立 worker 身份区别于旧实例与管理器，五个旧页作为双向隔离页且新页非零互异不重叠，
-  Done 前已关闭设备，reclaim 先于 done（报告 2026-12-27 记录）。
-- 缺口：Ready 仅探针完成、无外部客户端请求；CCMD/IOTLB 分别延迟的 QEMU 注入缺失；
-  真实迟到完成与物理在途写排空未证（报告自述旧日志 VT-d 权限错误未归因）；独立
-  worker 的失败路径自动续做与管理器死亡后隔离资源终态/接手未证（`GuardSettlement`
-  仅管理器本地）；R4 动态应用/请求续行；`test-driver-death` 的失败诊断/隔离资源归属
-  与未释放场景限制；无 MSI-X/完整网络栈、非从 RedoxFS 装载内核、无物理断电；组织级
-  独立复核未做。
+  `DRVTAKEOVER`: spawn/permit/bound/reclaimed=5）、报告 93 passed（`driver_recovery` 25、
+  supervision 33、drivers 7）；R3 host 覆盖 `FlushOutcome` 分离门控、非零停止读回/
+  单项失效延迟失败不 permit/bind/reclaim、重复确认幂等、11 点 `settle_guards` 界内续做
+  不重放成功步、持久失败/早期失败登记 `IsolationOwner`/`SettlementDisposition` 终态
+  （`DetachedWorker`）、`WorkerDecision` 仅固定存活管理器许可激活。
+- 缺口：Ready 仍仅探针完成、无外部服务请求（R4 host 模型未接 QEMU）；真实内核仍
+  只有旧绑定释放单一用户态观测，无分别延迟 CCMD/IOTLB 的 QEMU 故障注入；真实迟到
+  完成/物理在途写排空未证（旧日志 VT-d 权限错误未归因）；R3 失败路径 QEMU 串口/终态
+  与强制终止 worker/管理器死亡最终释放未证；`SettlementLedger` 仅管理器本地内存、
+  无持久化/查询 syscall；R4 动态应用/请求续行；无 MSI-X/完整网络栈、非从 RedoxFS
+  装载内核、无物理断电；组织级独立复核未做。
 - 复现命令：`cargo run -q -p xtask --features disk-test -- test-boot-disk`、
   `test-storage`；`--features iommu-probe -- test-iommu`；`--features net-probe --
   test-virtio-net`；`--features driver-death -- test-driver-death`；
-  `cargo test -p prima-drivers`；
+  `cargo test -p prima-drivers`；`cargo test -p prima-drivers --lib --features driver-death`；
   `cargo test --workspace --manifest-path arch/x86_64/Cargo.toml`；
-  `cargo test -p prima-user --features driver-death`。
+  `cargo test -p prima-user --features driver-death --lib`。
 - 重审触发：设备关闭/复位/停止顺序、DMA 登记/注销、IOMMU 失效确认或超时逻辑、
-  驱动所有权/重建、接管证据/许可/结算、迟到完成判定、存储格式/持久化保证变化；
-  出现旧页复用、未确认释放、迟到完成命中新请求或旧票据被接受。
+  驱动所有权/重建、接管证据（`FlushOutcome`）许可/结算、迟到完成判定、存储格式/
+  持久化保证变化；出现旧页复用、未确认释放、迟到完成命中新请求或旧票据被接受。
 
 #### 7-G 透明恢复与监督
 
@@ -622,6 +680,8 @@ updated: 2026-12-27
   [驱动任务死亡报告](2026-12-26-driver-task-death-recovery.md)、
   [客户端 identity 报告](2026-12-26-stage7-client-identity-recovery-report.md)、
   [R1/R2 恢复报告](2026-12-26-stage7-recovery-r1-r2.md)（host only）、
+  [R3/R4/R6 报告](2026-12-27-stage7-r3-r4-r6-takeover.md)（host-only）、
+  [契约对齐报告](2026-12-27-stage7-contract-alignment.md)、
   DG-5 系列报告（`2026-12-18-dg5-*`）、
   [DG-5 协议](../specs/2026-12-04-dg5-recovery-protocol.md)、
   [监督者状态机](../specs/2026-12-05-dg5-supervisor-state-machine.md)、
@@ -629,33 +689,25 @@ updated: 2026-12-27
   [驱动实例监督契约](../specs/2026-12-26-supervisor-driver-instance-supervision.md)、
   [驱动死亡截止契约](../specs/2026-12-26-driver-task-death-recovery.md)、
   [客户端身份契约](../specs/2026-12-26-stage7-client-identity-recovery.md)、
-  [G7 报告](2026-12-26-g7-mapping-lean-rattle-7h-recheck.md)、
-  [契约对齐报告](2026-12-27-stage7-contract-alignment.md)（工作树待索引）。
-  待回填：`2026-12-27-stage7-r3-r4-r6-takeover.md`（工作树；已含 R3 host 节：
-  `FlushOutcome` 分别 context/iotlb、`SettlementLedger`/`settle_guards` 3 次界内续做、
-  `WorkerDecision` 固定存活管理器完整 cookie；以及 R4 host 协议/状态节：
-  `DynamicApp`/`RecoveryService`/`PersistentRecoveryState`/`RecoveredRequest`/
-  `RequestOutcome`/`ServiceIdentityRecord`/`ServiceReadiness`/`ServiceReadyGate`；
-  `on_instance_ready` 仅 `ProbeEnd`、`ServiceReady` 需外部非 worker 请求且
-  `served_epoch` 匹配；host 91 passed/`driver_recovery` 25，未跑 QEMU/xtask，QEMU
-  动态 ELF/TLS 续行与 ServiceReady 见证需新增共享接线，不在 HEAD `205877d`）；
-  R6 多核撤销重绑预算矩阵（#3）待追加；工作树 takeover-recovery 改动与报告均未提交。
+  [G7 报告](2026-12-26-g7-mapping-lean-rattle-7h-recheck.md)。
 - 已覆盖判据：Store 五窗口（受理前/后、Effect 后、执行后、Result 后）查询/重试与
   两个 Unknown 不重放；管理器重启 15 例（manager 8→10、supervisor 5）；监督者死亡/
   崩溃/重启/释放/Store 重启/预算与段移交失败；驱动死亡独立 worker、身份区分、停止/
-  DMA 证据驱动监督许可、五段 reclaim、`DRVTAKEOVER|spawn/permit/bound/reclaimed` 与
-  九条 `DRVDEATH` 两轮通过；Rust Linux 代理稳定应用 cookie、水位续发、`ASYNC_CONFIRM`、
-  对账不伪造成功；R1 实际跨度检查与 10000 批宿主状态机、高序号/超限反例；R2 Producer
-  事务化、尾指针/通知/回复丢失、有界接收的 host 故障注入 10 项；服务端独立授权/代理
-  校验；`DriverSupervisor` 双确认/隔离/撤销重叠/预算/审计/独立 worker 身份/审计满
-  host 测试（`lib.rs:1992`…`2944`）。
-- 缺口：R1/R2 未跑 QEMU 或真实 Store 场景（报告自述，R2 写页/尾指针失败注入有宿主
-  物理限制）；R3 成功路径已测但未验证失败自动续做、管理器死亡后剩余槽归属、分别延迟
-  CCMD/IOTLB 的 QEMU 注入与真实迟到 DMA；R4 独立 worker 已建但动态应用同镜像续行与
-  外部请求结局未证；默认 C 客户端仍普通 `ASYNC_OPEN`；多组件同时崩溃/恢复中再崩溃
-  未覆盖；恢复期间审计对账与 1280 项能力历史限制；整机断电后应用续执行不在范围
-  （文件持久性另归 7-F）；Ready 只证明探针完成、预算清零时机未与外部请求绑定；
-  组织级独立复核未做。
+  DMA 证据驱动监督许可、五段 reclaim、`DRVTAKEOVER|reclaimed=5` 先于 `DRVDEATH|done=1`
+  两轮通过；R1 实际跨度检查/10000 批宿主与 R2 Producer 事务化/有界接收 host 故障
+  注入 10 项（未跑 QEMU）；R3 host `FlushOutcome`/双确认分离/3 次界内续做/隔离终态
+  与归属/`WorkerDecision`；R4 host `DynamicApp`/`RecoveryService`/回复丢失恰一次/
+  `EffectPending` Unknown/`ServiceReadyGate` ProbeEnd→ServiceReady；R6 host 2/4 核
+  撤销/重绑/重复死亡预算矩阵（第 6 次 `Stopped{RestartsExhausted}`、最后 CPU 确认前
+  Bind 拒绝、旧身份不复活、另一槽持续进展）；`DriverSupervisor` 双确认/隔离/撤销/
+  预算/审计 host 93 passed（supervision 33）。
+- 缺口：R1/R2 未跑 QEMU/真实 Store（R2 写页/尾指针失败注入有宿主物理限制）；R3
+  成功路径已测但失败 QEMU 诊断、管理器死亡后最终释放、分别延迟 CCMD/IOTLB 的 QEMU
+  注入与真实迟到 DMA 未证；R4/R6 仅 host 模型，非 QEMU 动态 ELF/TLS 或多核执行，
+  QEMU 续行/多核矩阵需共享接线；R6 内核逐核 shootdown 属 7-B 未改/未测；默认 C
+  客户端仍普通 `ASYNC_OPEN`；多组件同时崩溃/恢复中再崩溃未覆盖；恢复期间审计对账
+  与 1280 项能力历史限制；Ready 仍仅探针完成，预算清零时机未与外部请求绑定；整机
+  断电后应用续执行不在范围（文件持久性另归 7-F）；组织级独立复核未做。
 - 复现命令：`cargo run -q -p xtask --features store-restart -- test-crash-points`、
   `test-restart`；`--features manager-recovery -- test-manager-recovery`；
   `--features supervisor-store-restart -- test-supervisor-store-restart`；
@@ -666,30 +718,29 @@ updated: 2026-12-27
   `cargo test -p prima-runtime --lib recovery::`、
   `cargo test -p prima-runtime --test recovery_continuation`、
   `cargo test -p prima-linux --test recovery_client --offline`、
-  `cargo test -p prima-user --lib supervision` / `--features driver-death`；
+  `cargo test -p prima-user --features driver-death --lib supervision`；
   Lean `Checks/{RecoveryWAL,RecoveryDedup,RecoveryUnknown,Supervisor}.lean`。
 - 重审触发：**重复副作用**（写/刷盘/外部网络重放）、`Unknown` 当成功、回复丢失后
   无对界、旧权限复活、接管先于停止/失效确认、失败时输出成功、预算外继续重启、
   无关域停滞；请求身份/序号/水位、恢复协议、监督者/管理器身份、默认客户端路径、
-  段所有权、Ready 定义或驱动恢复流程变化。
+  段所有权、Ready 定义、结算终态或驱动恢复流程变化。
 
 #### 7-H AArch64 单核机制
 
 - 证据：[7-H 报告](2026-12-22-stage7-7h-aarch64-mechanisms.md)、
   [7-H 契约](../specs/2026-12-22-stage7-7h-aarch64-mechanisms.md)、
   [G7 报告](2026-12-26-g7-mapping-lean-rattle-7h-recheck.md)（宿主参考一致性准备）、
-  [干净候选部分](2026-12-26-stage7-clean-candidate-partial.md)（aarch64 未跑）。
-  待回填：`2026-12-27-stage7-r8-candidate-execution.md` 的「7-H 候选绑定复核清单」
-  （工作树；命令/QEMU 参数与 SHA-256/镜像摘要记录方式/COSIR 参考版本/两轮 61 条逐行
-  同序与唯一 `A64DONE|fail=0`/旧 `target/ci/aarch64` 脏树不得充当候选证据；未执行
-  aarch64 QEMU）。
+  [干净候选部分](2026-12-26-stage7-clean-candidate-partial.md)（aarch64 未跑）、
+  [R8 工具复核与 7-H 绑定清单](2026-12-27-stage7-r8-candidate-execution.md)（`9f0d8c7`，
+  绑定清单/命令与 QEMU 参数/镜像摘要记录方式/COSIR 参考版本/两轮 61 条判定；未执行 aarch64 QEMU）。
 - 已覆盖判据：历史 QEMU 单核（`virt,gic-version=2`、`cortex-a53`、1 vCPU、256M）
   两次命令四轮各 61 条 `A64|` 观察与独立宿主参考 `reference_trace()` 逐行同序一致、
   每轮唯一 `A64DONE|fail=0`；宿主 `cargo test -p prima-cosir --test a64_compat` 2 项；
-  冻结输入哈希已核对（见基线）。
-- 缺口：当前候选 `205877d` 未重跑（本机旧记录为脏树 `6c2186d6`，无 QEMU 版本不可
-  充当候选证据）；只四类机制/单核/冻结配置，无完整应用、SMP、设备、持久化、恢复、
-  动态链接或新 Lean 定理；组织级独立复核未做。
+  冻结输入哈希已核对（见基线）；R8 报告补齐 aarch64 `qemu_sha256`/制品身份/绑定清单。
+- 缺口：当前候选 `9e5e189` 未跑 aarch64（本机无已执行 QEMU；旧 `target/ci/aarch64`
+  通过记录来自脏树 `6c2186d6`，无 QEMU 版本/输入不能充当候选证据）；只四类机制/单核/
+  冻结配置，无完整应用、SMP、设备、持久化、恢复、动态链接或新 Lean 定理；组织级独立
+  复核未做。
 - 复现命令：`PRIMA_QEMU_AARCH64=<qemu-system-aarch64-8.2.2> cargo run -q -p xtask
   --offline -- test-aarch64`（连续两次，每次内建两轮）或
   `PRIMA_QEMU_AARCH64=... python3 -B scripts/ci.py aarch64 --require-clean`；
@@ -708,10 +759,10 @@ updated: 2026-12-27
 通用检查（每轨先做）：
 
 1. 确认被审提交为干净 checkout（记录 `git rev-parse HEAD`、`git status --short` 为空
-   或明确登记 overlay 与哈希）；不得用脏工作树或分项拼凑声称整套通过。注意本报告基线
-   `205877d` 之后的工作树未提交改动不能计入任何签署候选。
+   或明确登记 overlay 与哈希）；不得用脏工作树或分项拼凑声称整套通过。`9e5e189`
+   之后的新改动不能计入已签候选。
 2. 报告范围与实际观察一致：未运行项标注“未运行”；历史失败保留；不把 host 测试当
-   QEMU/组织签署，不把 Lean 抽象模型当生产细化。
+   QEMU/组织签署，不把 Lean 抽象模型当生产细化；不把 R3/R4/R6 host 模型当 QEMU 机器证据。
 3. 检查冻结输入哈希、工具链版本、QEMU 版本/参数、白名单字节与制品身份；确认没有
    静默改写冻结事件、断言、限额、预算、白名单或 profile。
 4. 检查每轨重审触发是否写入报告；出现任一禁用结果（旧权限复活、提前回收、重复
@@ -720,47 +771,53 @@ updated: 2026-12-27
 逐轨问题（最少）：
 
 - **7-0**：`3c2cd8b` 与 `result.json` 的 `revision`/`dirty`/`files_sha256` 是否一致；
-  缺少的 `bios`/`gate`/`gate-audit`/`aarch64`/`smoke` 是否补齐；R8 工作树报告中的
-  aarch64 `qemu_sha256`/产物模式/工作流锁是否提交并实跑；证据包 v2 是否可以
-  `package_evidence.py --verify` 通过；G6 是否有五次干净 runner 基线、2/4 vCPU 方法
-  与数值门槛是否正式冻结；发布制品/镜像字节绑定是否独立验证；`ci.py` formal 元组
-  与工作流矩阵是否仍包含 21 Checks 与 `smoke` 作业。
+  缺少的 `bios`/`gate`/`gate-audit`/`aarch64`/`smoke` 是否补齐；R8 报告的候选 C 串行
+  矩阵是否真正执行并保留失败；aarch64 `qemu_sha256`/制品模式/工作流锁是否实跑；
+  证据包 v2 是否可以 `package_evidence.py --verify` 通过；G6 是否有五次干净 runner
+  基线、2/4 vCPU 方法与数值门槛是否正式冻结；发布制品/镜像字节绑定是否独立验证；
+  `ci.py` formal 元组与工作流矩阵是否仍包含 21 Checks 与 `smoke` 作业。
 - **7-A**：白名单与 dual-personality profile 是否冻结；管理器与 Store 是否各自独立
-  校验代理身份/策略/主体 TaskSend；是否存在绕过管理器的直接注入 QEMU 反例；`S7AUTH`
-  只证明管理器拒绝而非 Store 独立拒绝，当前证据是否被准确表述；任务 #5 的 Store 内层
-  三组单变量负例报告是否落地并命中目标检查；配额/故障场景是否只覆盖有限窗口；共享
-  服务是否显式且无不安全共享状态。
-- **7-B**：2/4 vCPU 原始样本是否可由归档独立重算；A/B/C/D 是否严格单因素、分开
-  统计；60 份新日志与 `--compare` 是否来自同一干净候选；`SMPD|` 分解与未归因说明是否
-  准确；TLB 确认计数是否等于发起且每批至少一个目标；是否存在丢唤醒/重复归属/离线核
-  队列泄漏反例；G6 数值门槛是否冻结后才宣称通过；旧日志/中断归档是否未混入。
+  校验代理身份/策略/主体 TaskSend；R5+7-A 报告的 `store_proxy_add` 三组单变量负例
+  是否确实经 `service.rs` 入口（非绕过）且只命中内层；`S7AUTH` 只证明管理器拒绝而非
+  Store 独立拒绝，当前表述是否准确；是否存在绕过管理器的直接注入 QEMU 反例（仍缺）；
+  `Filtered` 分支/默认 C 客户端不进 Store `PROXY_ADD` 的限制是否如实登记；共享服务
+  是否显式且无不安全共享状态。
+- **7-B**：2/4 vCPU 原始样本是否可由归档独立重算；A/B/C/D 是否严格单因素、同干净
+  候选、分开统计；R7 的 60 份日志是否已运行并填入真实数值；`--compare` 的轮号/
+  manifest/见证/5 轮校验是否未被放宽；`SMPD|` 分解与未归因说明是否准确；TLB 确认
+  计数是否等于发起且每批至少一个目标；是否存在丢唤醒/重复归属/离线核队列泄漏反例；
+  G6 数值门槛是否冻结后才宣称通过；历史/中断样本是否未混入。
 - **7-C**：必须逐项核对容量上限与错误分类的**代码事实**：64 租约槽 vs 4096/16384
   常量、4081 字节先于 4096 请求、`disk_service` 的 `ctl+20=1` 是否仍混同、超时终态
-  归类是否裁决；Q7C/NET 见证是否真实运行且断言未放宽；R5 工作树报告的终态恒等式/
-  责任域/重复退款反例是否提交并在干净候选重跑；磁盘空间 QEMU 是否只覆盖模式 0 首次
-  启动；网络接收/物理 NIC/生产转移是否仍未建模；模型假设与未覆盖项是否如实列出。
+  归类是否裁决；Q7C/NET 见证是否真实运行且断言未放宽；R5 终态恒等式/转移调整/
+  责任域/重复退款反例是否为生产账本；报告命令表 `11+4+11+6` 与“新增 4 项”口径差
+  异是否核实；磁盘空间 QEMU 是否只覆盖模式 0 首次启动；网络接收/物理 NIC/生产转移
+  是否仍未建模；模型假设与未覆盖项是否如实列出。
 - **7-D**：每类资源（能力、Namespace、会话、CPU 映射、DMA/设备、未决请求）是否
   有独立完成点与反例；死会话回收的敏感失败是否保留；重启是否可能复活旧句柄/会话；
-  IOMMU 失效超时是否保留 BDF/域而不释放；接管 `DmaInvalidationEvidence` 是否被误写为
-  两项硬件失效分别读取（实际为同一合取）；分别延迟 CCMD/IOTLB 的 QEMU 注入是否存在；
-  并发撤销/重绑与 2/4 核压力是否仍缺证；`ISSUE-REVOKE-CONTAINER-001` 偏差是否被如实
-  登记且未宣称等价。
+  IOMMU 失效超时是否保留 BDF/域而不释放；R6 host 2/4 核矩阵是否只被表述为策略
+  模型（不得冒充 QEMU 多核/IOTLB 逐核确认）；接管 `DmaInvalidationEvidence` 的
+  `context`/`iotlb` 是否被误读为真实硬件分别读取；分别延迟 CCMD/IOTLB QEMU 注入是否
+  存在；并发撤销/重绑与 2/4 核机器证据是否仍缺；`ISSUE-REVOKE-CONTAINER-001` 偏差
+  是否被如实登记且未宣称等价。
 - **7-E**：两条动态路径是否用冻结程序/库/字节；白名单 v2 是否限制段/重定位/TLS/
   依赖；负例与重装载/TLS 恢复是否覆盖；原生变体跨管理器重启是否为同一动态入口；
-  Linux 动态应用跨服务/驱动崩溃与任意 ELF/上游 `ld.so` 是否明确未覆盖；R4 同镜像
-  动态应用续行是否落地（否则不得以 worker 自读替代）。
+  R4 报告是否被准确限定为 host 协议/状态模型（不是 QEMU 动态 ELF/TLS 机器证据）；
+  QEMU 续行共享接线是否仍未实施；Linux 动态应用跨服务/驱动崩溃与任意 ELF/上游
+  `ld.so` 是否明确未覆盖。
 - **7-F**：设备关闭是否先停止并确认状态归零再注销；DMA 登记/IOMMU 失效确认是否
-  由内核实际结果控制；`DmaInvalidationEvidence` 的 `old_instance_dead`/
-  `binding_released` 字面量是否确由已核验流程支撑（旧任务死亡等待 + worker Prepared
-  且 sender cookie/pins 匹配）；`GuardSettlement` 的失败续做/管理器死亡接手与隔离
-  终态是否落地，否则不得宣称“失败后最终结算”；真实迟到完成、物理在途 DMA、独立
-  驱动任务与断电持久性是否仍缺证。
+  由内核实际结果控制；R3 的 `FlushOutcome`/`confirm_takeover` 门控、非零停止读回、
+  `settle_guards` 3 次续做与隔离终态是否在宿主外（QEMU）验证；`SettlementLedger`
+  是否仍仅管理器本地内存，管理器死亡 `DetachedWorker` 后最终释放是否未证；真实
+  迟到完成、物理在途 DMA、独立驱动任务与断电持久性是否仍缺证。
 - **7-G**：DG-5 请求身份/序号/水位与去重规则是否在客户端与服务端一致；五窗口与
   `Unknown` 是否绝不伪造成功；默认 C 客户端与 Rust 代理范围是否准确；R1 修复后
-  是否有 QEMU/端到端高序号回归；R2 发布/通知/回复丢失与有界接收是否有 host 之外的
-  证据；R3 确认来源与顺序是否修复及失败注入/结算续做是否落地；R4 独立驱动任务与
-  动态应用同镜像续跑是否完成；Ready 是否仍被当作服务可用/预算重置证据；`DriverSupervisor`/
-  `SupervisorLoop` 是否只是 host 状态机测试；恢复期间配额/审计是否可对账。
+  是否有 QEMU/端到端高序号回归；R2 发布/通知/回复丢失与有界接收是否有 host 之外
+  证据；R3 确认来源/顺序/失败续做/终态是否已接 QEMU 并保留失败；R4 host 模型
+  （`DynamicApp`/`RecoveryService`/`ServiceReadyGate`）是否未冒充 QEMU 动态续行；
+  R6 host 2/4 核矩阵是否未冒充 QEMU；Ready 是否仍被当作服务可用/预算重置证据；
+  `DriverSupervisor`/`SupervisorLoop` 是否只是 host 状态机测试；恢复期间配额/审计
+  是否可对账。
 - **7-H**：冻结输入哈希与 `case_name`/`reference_trace()` 集合是否逐一相等；
   `test-aarch64`/`ci.py aarch64` 是否在当前干净候选串行执行两次共四轮；是否每轮
   仅一条 `A64DONE|fail=0`、`A64|` 行与参考逐行同序相等；半主机退出码 1 是否未被误用；
@@ -788,48 +845,48 @@ updated: 2026-12-27
 
 | 命令/输入（本片实跑，只读） | 退出/结果 | 证据范围 |
 |---|---|---|
-| `git status --short`、`git rev-parse HEAD`、`git log --oneline`（写作期间多次） | 基线 `HEAD=205877d`；写作期间共享树出现其他成员未提交改动与四份未跟踪报告（见结论/基线） | 版本与工作树状态（非机器验收） |
-| `git show 205877d:<path>` + `grep -nE`/`sed`（quota、bootstrap、iommu、sessions、handle、recovery、driver_recovery、lib、servicemgr、block、redoxfs、service、preempt、sched、tlb、rights、syscall、xtask/qemu、ci.py、Lean README/Checks） | 符号行号与本报告 §1–§7 一致；并核对 `driver_recovery.rs` 15 个 `#[test]`、`kernel/src/quota.rs` 3 个、`arch/x86_64/kernel/src/quota.rs` 6 个 | 映射行号基线 |
+| `git rev-parse HEAD`、`git status --short`、`git log --oneline` | 基线 `HEAD=9e5e189`；核对时工作树干净；确认五份新报告已入 README/catalog | 版本与文档登记状态（非机器验收） |
+| `git show 9e5e189:<path>` + `grep -nE`/`sed`（quota、bootstrap、iommu、sessions、handle、recovery、driver_recovery、lib、servicemgr、block、redoxfs、service、proxy、preempt、sched、tlb、rights、syscall、xtask/qemu、ci.py、Lean README/Checks、五份 2026-12-27 报告） | 符号行号与本报告 §1–§7 一致；核对报告路径/frontmatter/状态与未运行声明 | 映射行号基线 |
 | `grep -cE '^(theorem\|lemma) '` 与 `grep -c '^#print axioms'` 对 21 个 `Formal/*.lean`/`Checks/*.lean` | 见 §7；`Incarnation` 14 对 12；其余相等；与 `lean/README.md` 部分计数不一致已登记 | Lean 文件计数；不证明定理内容或公理安全 |
 | `sha256sum` 句柄细化输入/生成文件与 7-H 冻结输入 | 与 `source-manifest.json` 及 G7 报告记录一致 | 输入身份；不替代重跑 |
-| 读取工作树新报告（R5+7-A、R7、R8、契约对齐） | 已记录其声明范围与“未运行”项；均未提交索引，未并入已提交证据 | 待回填登记 |
+| 读取五份 2026-12-27 新报告（契约对齐、R3/R4/R6、R5+7-A、R7、R8）与 R1/R2 报告 | 已核对范围/结果/限制/未运行项；与提交符号一致（行号以 9e5e189） | 报告引用；本片不重跑 |
 | `cargo test`、`lake build`、QEMU、`xtask`、`docs.py build/check` | **未运行**（本片按分工只读） | 无新机器证据；所有通过/失败均引用既有报告 |
 
 **失败、反例与限制**：
 
 - 本片未重跑任何测试/构建/QEMU；§7 与 §8 中所有“通过”均来自既有报告，不能合并为
   当前候选或阶段签署。
-- 基线 `205877d` 之后共享工作树有他人未提交改动与未跟踪报告；本报告行号固定在
-  `205877d`，这些改动仅在「关键发现」「七」与各轨索引中登记为待回填，未逐行复核。
+- 报告引用保留其原始失败记录：驱动死亡早期制品锁冲突退出 1、旧双域 IOMMU 镜像
+  reclaimed 后超时、R3 报告记 11 点失败注入与接管失败路径、R4/R6 矩阵初版失败与修复、
+  R5 命令表口径差异、R7 历史/中断归档不混入、R8 本机缺 qemu-system-aarch64/工具路径、
+  R1/R2 写页/尾指针注入宿主限制。后续 PASS 不抹去失败记录。
 - Lean 模型检查仅为公理审计（`#print axioms`）与源码计数/已有构建报告；不证明定理
   的语义正确性超出模型定义，也不替代独立复核对该模型的审查。
 - `Formal.Incarnation` 两条引理未直接列入 Checks；`Formal.DmaQuiesce` 与生产
-  `DmaInvalidationEvidence`/`confirm_takeover`/worker/`GuardSettlement` 之间无细化，
-  `Formal.SpaceQuota` 的 `add_committed`/禁用模式、`Formal.CpuQuota` 的动态域表/
-  豁免/区间、`Formal.Supervisor` 的段移交与 `RecoveryWAL` 之外的客户端快进/发布/接收
-  故障均属未覆盖缺口或仅由 host 测试补强，需由对应子轨整改或显式登记范围。
-- R3 报告记录 QEMU 两轮通过，但早期失败（制品锁冲突退出 1、旧双域 IOMMU 镜像
-  reclaimed 后超时）已保留在报告中；其后两轮通过不抹去失败记录，也不代表干净候选
-  全套通过。
-- 组织级独立复核未做；九轨勾选保持 `[ ]`，阶段 7 不据此签署。
+  `DmaInvalidationEvidence`/`FlushOutcome`/`confirm_takeover`/worker/`SettlementLedger`/
+  R4/R6 host 模型之间无细化，`Formal.SpaceQuota` 的 `add_committed`/禁用模式、
+  `Formal.CpuQuota` 的动态域表/豁免/区间、`Formal.Supervisor` 的段移交与
+  `RecoveryWAL` 之外的客户端快进/发布/接收故障均属未覆盖缺口或仅由 host 测试补强。
+- 组织级独立复核未做；九轨勾选保持 `[ ]`，阶段 7 不据此签署；两份 7-G 契约文档仍为
+  旧文字（独立 worker/FlushOutcome/SettlementLedger/Ready 等建议补丁见
+  [契约对齐报告](2026-12-27-stage7-contract-alignment.md) 与本报告）。
 
 ## 阶段/profile 影响
 
 不修改阶段 7 九轨退出条件、勾选、白名单、profile、预算或任何代码/契约/索引文件；
 不改变 `docs/authority/implementation-stages.md`、`docs/superpowers/reports/README.md`、
 `docs/catalog.json`、`docs/architecture/catalog.md` 或 `docs/lifecycle.json`。本报告仅
-作为 R9 的只读映射与独立复核索引输入，待 lead 汇总并决定是否纳入索引。工作树中的
-新报告需由 lead 登记 README 并重建 catalog，否则 docs check 会报未入索引。
+作为 R9 的只读映射与独立复核索引输入，待 lead 汇总并决定是否纳入索引；本次内容更新
+需 lead 重建 catalog 并执行 docs 检查。
 
 ## 后继关系
 
 补强 [阶段 7 九轨缺口审查](2026-12-26-stage7-gap-review.md) R9 与「模型」段、
 [G7 映照报告](2026-12-26-g7-mapping-lean-rattle-7h-recheck.md)与
-[契约对齐报告](2026-12-27-stage7-contract-alignment.md)（工作树新报告），并纳入
-`205877d` 已提交的 R1/R2、R3/R4/R6 成功路径接管改动与 R7/R8 工具准备。沿用
-[九轨退出条件](../../authority/implementation-stages.md#九轨退出条件)、
+[契约对齐报告](2026-12-27-stage7-contract-alignment.md)，并纳入 `9e5e189` 已提交的
+R1/R2（host）、R3/R4/R6（host）、R5+7-A（host）、R7/R8 工具证据与 7-H 绑定清单。
+沿用 [九轨退出条件](../../authority/implementation-stages.md#九轨退出条件)、
 [范围裁决 G7/G8](../specs/2026-10-31-stage7-scope-decisions.md) 与各轨契约/报告；
-不取代任何前序证据。重审触发：任务 #1–#3（R3/R4/R6）与 #5（7-A）报告落地并提交、
-R5/R7/R8/契约对齐报告提交并索引、任一子轨提交新候选/报告、
-`scripts/ci.py` 或冻结输入/白名单/阈值变化、QEMU/制品身份更新，以及旧权限复活、
-提前回收、重复副作用或无关域停滞出现时。
+不取代任何前序证据。重审触发：任一子轨提交新候选/报告或补齐 QEMU 证据（R3/R4/R6、
+R5/R7/R8）、契约修订落地、`scripts/ci.py` 或冻结输入/白名单/阈值变化、QEMU/制品
+身份更新，以及旧权限复活、提前回收、重复副作用或无关域停滞出现时。
