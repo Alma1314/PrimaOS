@@ -315,6 +315,19 @@ fn check_block(client: u64, other: u64) -> bool {
     {
         return false;
     }
+    // 重复结算/重复完成同一租约不得二次退款：必须报 UnknownLease 且账目不变。
+    if !matches!(
+        q.settle_block(full, BlockIoOutcome::Failed),
+        Err(IoQuotaError::UnknownLease { .. })
+    ) || !matches!(
+        q.complete(
+            b,
+            prima_runtime::device::IoActual::full(&prima_runtime::device::IoRequest::disk(16))
+        ),
+        Err(IoQuotaError::UnknownLease { .. })
+    ) {
+        return false;
+    }
     let Ok(retry) = q.admit_block(client, 16) else {
         return false;
     };
@@ -322,10 +335,24 @@ fn check_block(client: u64, other: u64) -> bool {
     {
         return false;
     }
-    q.settle_block(retry, BlockIoOutcome::Cancelled).is_ok()
+    if !matches!(q.settle_block(retry, BlockIoOutcome::Cancelled), Ok(()))
+        || !matches!(
+            q.settle_block(retry, BlockIoOutcome::Cancelled),
+            Err(IoQuotaError::UnknownLease { .. })
+        )
+    {
+        return false;
+    }
+    // 终态恒等式：全部成功预留已释放且无在途，审计历史独立保留。
+    let stats = q.global_stats();
+    stats.charged_disk_bytes == stats.released_disk_bytes
+        && stats.charged_disk_requests == stats.released_disk_requests
+        && stats.settled_disk_bytes == 0
+        && stats.settled_disk_requests == 0
         && q.active_leases() == 0
         && q.global_in_flight(IoDimension::DiskBytes) == 0
         && q.global_in_flight(IoDimension::DiskRequests) == 0
+        && q.is_consistent()
 }
 
 #[cfg(test)]

@@ -1654,12 +1654,6 @@ pub fn run<const KIND: u64>(
             continue;
         }
         if tag == SERVICE_SESSION_PROXY_ADD_TAG >> 48 && kind == SERVICE_BEHAVIOR_STORE {
-            if !from_manager || !vfs_ready {
-                for cap in message.capabilities.into_iter().flatten() {
-                    let _ = runtime.cap_drop(cap);
-                }
-                continue;
-            }
             let (Some(reply), Some(subject)) = (message.capabilities[0], message.capabilities[1])
             else {
                 for cap in message.capabilities.into_iter().flatten() {
@@ -1687,43 +1681,50 @@ pub fn run<const KIND: u64>(
             // Store-side independent check: even a message that bypasses the
             // manager must present a live proxy session, the same manager-fixed
             // policy, and a TaskSend bound to the named application Task.
-            let bound = proxy::authorize_proxy_add(
-                sessions.client(proxy_cookie).is_some(),
-                proxy_policy,
-                policy,
-                proxy_cookie,
-                app_cookie,
-                app_id as u32,
-                target,
-            );
-            let mut index = None;
             // A forked child already owns the slot published by its parent's
             // reservation. Re-registration must not release that live owner.
             let reused = sessions.owner(process).is_some();
-            let status = if !bound {
-                SERVICE_FILE_EACCES
-            } else if let Some(owner) = sessions.reserve_external(process, parent) {
-                if prepare_policy(&runtime, policy).is_err() {
-                    if !reused {
-                        sessions.release_external(owner);
-                        let _ = files.set_owner_space(owner, 0);
-                    }
-                    SERVICE_FILE_ENOSPC
-                } else if let Some(slot) =
-                    proxies.register(proxy_cookie, app_cookie, process, owner, policy)
-                {
+            let outcome = proxy::store_proxy_add(
+                &proxy::StoreProxyAddInput {
+                    from_manager,
+                    vfs_ready,
+                    capabilities_present: true,
+                    proxy_cookie,
+                    proxy_policy,
+                    app_cookie,
+                    app_id: app_id as u32,
+                    process,
+                    parent,
+                    policy,
+                    target_cookie: target,
+                },
+                &mut proxies,
+                &mut sessions,
+                |policy| prepare_policy(&runtime, policy).is_ok(),
+            );
+            if outcome == proxy::StoreProxyAddOutcome::Filtered {
+                // Source/readiness filter: drop the reply capability too and
+                // never enter the authorization branch.
+                let _ = runtime.cap_drop(reply);
+                continue;
+            }
+            let (index, status) = match outcome {
+                proxy::StoreProxyAddOutcome::Accepted { index, owner } => {
                     let _ = files.set_owner_space(owner, app_space);
-                    index = Some(slot);
-                    0
-                } else {
-                    if !reused {
-                        sessions.release_external(owner);
+                    (Some(index), 0)
+                }
+                other => {
+                    if let proxy::StoreProxyAddOutcome::PolicyUnavailable {
+                        released_owner: Some(owner),
+                    }
+                    | proxy::StoreProxyAddOutcome::Unavailable {
+                        released_owner: Some(owner),
+                    } = other
+                    {
                         let _ = files.set_owner_space(owner, 0);
                     }
-                    SERVICE_FILE_EAGAIN
+                    (None, other.status())
                 }
-            } else {
-                SERVICE_FILE_EAGAIN
             };
             let ack = SERVICE_SESSION_ACK_TAG
                 | ((index.unwrap_or(0) as u64) << SERVICE_SESSION_ACK_INDEX_SHIFT)

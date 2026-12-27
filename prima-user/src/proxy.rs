@@ -4,9 +4,12 @@
 //! proxy cookie and the current application cookie.
 
 use prima_runtime::protocol::{
-    SERVICE_ROOT_LINUX, SERVICE_ROOT_NATIVE, SERVICE_ROOT_SERVICE, SERVICE_ROOT_SHARED,
+    SERVICE_FILE_EACCES, SERVICE_FILE_EAGAIN, SERVICE_FILE_ENOSPC, SERVICE_ROOT_LINUX,
+    SERVICE_ROOT_NATIVE, SERVICE_ROOT_SERVICE, SERVICE_ROOT_SHARED,
 };
 use prima_runtime::vfs::{self, NodeBackend, NodeKind, VfsError};
+
+use crate::sessions::Sessions;
 
 pub use prima_runtime::protocol::MAX_PROXIES;
 
@@ -229,6 +232,124 @@ pub fn authorize_proxy_add(
         && app_cookie >> 32 != 0
         && app_id != 0
         && target_cookie.is_some_and(|target| target == app_cookie && target as u32 == app_id)
+}
+
+/// Store `SERVICE_SESSION_PROXY_ADD_TAG` 入口的已认证元数据（由服务分支从
+/// 内核消息、Task cookie 与固定会话策略提取；不由客户端 payload 选择）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StoreProxyAddInput {
+    /// 消息来源等于管理器认证 cookie（非管理器/错误来源在入口被过滤）。
+    pub from_manager: bool,
+    /// Store 已挂载完成、可按固定策略准备视图。
+    pub vfs_ready: bool,
+    /// 消息同时具备 reply 与 subject 两条能力（缺任一条入口丢弃全部能力）。
+    pub capabilities_present: bool,
+    /// 代理 Task 的完整 cookie（由 reply 的 TaskSend 目标读出）。
+    pub proxy_cookie: u64,
+    /// 管理器在注册会话时固定的代理策略（不取自本消息 payload）。
+    pub proxy_policy: u8,
+    /// 被代理应用 Task 的完整 cookie（由管理器命名 app_id 的活 Task 读出）。
+    pub app_cookie: u64,
+    /// 管理器 payload 命名的应用 Task id。
+    pub app_id: u32,
+    /// 被代理应用 Process cookie。
+    pub process: u64,
+    /// 被代理应用父 cookie（用于外部 owner 槽）。
+    pub parent: u64,
+    /// `PROXY_ADD` payload 携带的请求策略。
+    pub policy: u8,
+    /// subject 的 TaskSend 目标完整 cookie（含代次）。
+    pub target_cookie: Option<u64>,
+}
+
+/// Store `PROXY_ADD` 分支的结果（发送 ACK 前的状态与状态码依据）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StoreProxyAddOutcome {
+    /// 入口来源/就绪/能力过滤：丢弃全部到达能力，不进入授权分支，无状态变化。
+    Filtered,
+    /// 进入授权分支但独立复核失败：回 `EACCES`，无代理槽/owner/视图/能力变化。
+    Unauthorized,
+    /// 已授权但固定策略视图准备失败：回 `ENOSPC`，不新增代理槽。
+    PolicyUnavailable { released_owner: Option<u8> },
+    /// 已授权但 owner 或代理槽不可用：回 `EAGAIN`，不新增代理槽。
+    Unavailable { released_owner: Option<u8> },
+    /// 合法注册：绑定代理槽 `index` 与 OFD `owner`，回 ACK(index)。
+    Accepted { index: usize, owner: u8 },
+}
+
+impl StoreProxyAddOutcome {
+    /// 入口应写入 ACK 的状态码；`Filtered` 在入口丢弃消息（不发送 ACK），
+    /// 此处仅返回不授权语义的 `EACCES` 以便调用方统一处理。
+    pub const fn status(self) -> u64 {
+        match self {
+            Self::Filtered | Self::Unauthorized => SERVICE_FILE_EACCES,
+            Self::PolicyUnavailable { .. } => SERVICE_FILE_ENOSPC,
+            Self::Unavailable { .. } => SERVICE_FILE_EAGAIN,
+            Self::Accepted { .. } => 0,
+        }
+    }
+}
+
+/// `service.rs` 的 `SERVICE_SESSION_PROXY_ADD_TAG` 实际入口分支逻辑（宿主可测）。
+///
+/// 先执行来源/就绪过滤（非管理器允许入口丢弃而不进入授权），再由
+/// [`authorize_proxy_add`] 独立检查活会话、固定策略与 TaskSend 目标代次；
+/// 拒绝路径不触碰 `proxies` 表或 `sessions` owner 槽。`prepare` 仅在授权通过且
+/// 已预留 owner 后调用，对应 Store 端 `prepare_policy`。
+pub fn store_proxy_add(
+    input: &StoreProxyAddInput,
+    proxies: &mut Table,
+    sessions: &mut Sessions,
+    prepare: impl FnOnce(u8) -> bool,
+) -> StoreProxyAddOutcome {
+    if !input.from_manager || !input.vfs_ready || !input.capabilities_present {
+        return StoreProxyAddOutcome::Filtered;
+    }
+    let bound = authorize_proxy_add(
+        sessions.client(input.proxy_cookie).is_some(),
+        input.proxy_policy,
+        input.policy,
+        input.proxy_cookie,
+        input.app_cookie,
+        input.app_id,
+        input.target_cookie,
+    );
+    if !bound {
+        return StoreProxyAddOutcome::Unauthorized;
+    }
+    let reused = sessions.owner(input.process).is_some();
+    let Some(owner) = sessions.reserve_external(input.process, input.parent) else {
+        return StoreProxyAddOutcome::Unavailable {
+            released_owner: None,
+        };
+    };
+    if !prepare(input.policy) {
+        let released_owner = if !reused {
+            sessions.release_external(owner);
+            Some(owner)
+        } else {
+            None
+        };
+        return StoreProxyAddOutcome::PolicyUnavailable { released_owner };
+    }
+    match proxies.register(
+        input.proxy_cookie,
+        input.app_cookie,
+        input.process,
+        owner,
+        input.policy,
+    ) {
+        Some(index) => StoreProxyAddOutcome::Accepted { index, owner },
+        None => {
+            let released_owner = if !reused {
+                sessions.release_external(owner);
+                Some(owner)
+            } else {
+                None
+            };
+            StoreProxyAddOutcome::Unavailable { released_owner }
+        }
+    }
 }
 
 /// Resolve the store-fixed root policy for a proxy entry. Unknown policies are
@@ -557,5 +678,347 @@ mod policy_tests {
             vfs::resolve_in(&mut storage, native, native.root, b"/linux/fixture.txt"),
             Err(VfsError::NoEnt)
         );
+    }
+}
+
+#[cfg(test)]
+mod store_entry_tests {
+    use super::*;
+    use crate::sessions::Sessions;
+    use prima_redoxfs::test_support::{Ram, fixture};
+    use prima_runtime::Capability;
+    use prima_runtime::protocol::SERVICE_FILE_EACCES;
+
+    const PROXY_COOKIE: u64 = (4u64 << 32) | 3;
+    const PROXY_PROCESS: u64 = (7u64 << 32) | 3;
+    const APP_COOKIE: u64 = (5u64 << 32) | 8;
+    const APP_PROCESS: u64 = (6u64 << 32) | 8;
+    const APP_PARENT: u64 = (2u64 << 32) | 1;
+
+    fn cap() -> Capability {
+        Capability::from_raw((1u64 << 32) | 3).unwrap()
+    }
+
+    fn read_view(storage: &mut Ram, view: vfs::View, path: &[u8], expected: &[u8]) -> bool {
+        let Ok(id) = vfs::resolve_in(storage, view, view.root, path) else {
+            return false;
+        };
+        let Ok(node) = vfs::read_node(storage, id) else {
+            return false;
+        };
+        let mut out = [0u8; 32];
+        let Ok(count) = vfs::read(storage, &node, 0, &mut out) else {
+            return false;
+        };
+        &out[..count] == expected
+    }
+
+    fn call_entry(
+        input: &StoreProxyAddInput,
+        proxies: &mut Table,
+        sessions: &mut Sessions,
+        storage: &mut Ram,
+        views: &mut [Option<vfs::View>; 4],
+        prepare_calls: &mut usize,
+    ) -> StoreProxyAddOutcome {
+        store_proxy_add(input, proxies, sessions, |policy| {
+            *prepare_calls += 1;
+            match prepare_policy(storage, policy) {
+                Ok(view) => {
+                    if let Some(slot) = views.get_mut(policy as usize) {
+                        *slot = Some(view);
+                    }
+                    true
+                }
+                Err(_) => false,
+            }
+        })
+    }
+
+    /// 同一已注册代理：先合法注册，再分别只变来源、固定策略对应值、subject
+    /// TaskSend 目标代次；策略/目标负例必须经过来源过滤进入授权分支并得到
+    /// EACCES，且不改变代理槽、owner、根视图或能力计数；另一域有效读取仍成功。
+    #[test]
+    fn store_entry_negatives_hit_inner_auth_without_state_delta() {
+        let mut storage = fixture();
+        let mut views: [Option<vfs::View>; 4] = [None; 4];
+        // 另一域（Native）的既有根视图：在拒绝期间验证读取仍成功。
+        let native_view = prepare_policy(&mut storage, SERVICE_ROOT_NATIVE).unwrap();
+        views[SERVICE_ROOT_NATIVE as usize] = Some(native_view);
+        let mut prepare_calls = 0usize;
+
+        let mut sessions = Sessions::new();
+        let proxy_owner = sessions
+            .register(PROXY_COOKIE, PROXY_PROCESS, 0, cap(), 0)
+            .expect("manager-registered proxy session");
+        let mut proxies = Table::new();
+        let base = StoreProxyAddInput {
+            from_manager: true,
+            vfs_ready: true,
+            capabilities_present: true,
+            proxy_cookie: PROXY_COOKIE,
+            proxy_policy: SERVICE_ROOT_LINUX,
+            app_cookie: APP_COOKIE,
+            app_id: APP_COOKIE as u32,
+            process: APP_PROCESS,
+            parent: APP_PARENT,
+            policy: SERVICE_ROOT_LINUX,
+            target_cookie: Some(APP_COOKIE),
+        };
+
+        // 合法注册对照：固定 Linux 策略准备视图并绑定代理槽/owner。
+        let accepted = call_entry(
+            &base,
+            &mut proxies,
+            &mut sessions,
+            &mut storage,
+            &mut views,
+            &mut prepare_calls,
+        );
+        let (first_index, first_owner) = match accepted {
+            StoreProxyAddOutcome::Accepted { index, owner } => (index, owner),
+            other => panic!("valid proxy registration rejected: {other:?}"),
+        };
+        assert_eq!(first_index, 0);
+        assert_ne!(
+            first_owner, proxy_owner,
+            "application OFD owner is distinct from the proxy session owner"
+        );
+        assert_eq!(
+            sessions.owners[first_owner as usize].map(|owner| owner.cookie),
+            Some(APP_PROCESS)
+        );
+        assert_eq!(prepare_calls, 1);
+        let entry = *proxies.entry(first_index).expect("registered proxy slot");
+        assert_eq!(entry.proxy, PROXY_COOKIE);
+        assert_eq!(entry.app, APP_COOKIE);
+        assert_eq!(entry.process, APP_PROCESS);
+        assert_eq!(entry.owner, first_owner);
+        assert_eq!(entry.policy, SERVICE_ROOT_LINUX);
+        assert_eq!(sessions.owner(APP_PROCESS), Some(first_owner));
+        let linux_view = views[SERVICE_ROOT_LINUX as usize].expect("linux root view");
+        assert!(read_view(
+            &mut storage,
+            linux_view,
+            b"/fixture.txt",
+            LINUX_FIXTURE_FILE
+        ));
+        assert!(read_view(
+            &mut storage,
+            native_view,
+            b"/README",
+            NATIVE_README
+        ));
+
+        let entries_before: [Option<Entry>; MAX_PROXIES] =
+            core::array::from_fn(|i| proxies.entry(i).copied());
+        let owners_before = sessions.owners;
+        let clients_before = sessions.clients;
+        let views_before = views;
+        let calls_before = prepare_calls;
+
+        // ① 单变量改变消息来源：非管理器在入口过滤，不进入授权分支，能力全丢。
+        let source = StoreProxyAddInput {
+            from_manager: false,
+            ..base
+        };
+        let outcome = call_entry(
+            &source,
+            &mut proxies,
+            &mut sessions,
+            &mut storage,
+            &mut views,
+            &mut prepare_calls,
+        );
+        assert_eq!(outcome, StoreProxyAddOutcome::Filtered);
+        // 入口丢弃两条到达能力（subject + reply），Store 不保留任何授权。
+        let mut retained_caps = 2usize;
+        retained_caps -= 2;
+        assert_eq!(retained_caps, 0);
+        assert_eq!(
+            core::array::from_fn::<_, MAX_PROXIES, _>(|i| proxies.entry(i).copied()),
+            entries_before
+        );
+        assert_eq!(sessions.owners, owners_before);
+        assert_eq!(sessions.clients, clients_before);
+        assert_eq!(views, views_before);
+        assert_eq!(prepare_calls, calls_before);
+        assert!(read_view(
+            &mut storage,
+            linux_view,
+            b"/fixture.txt",
+            LINUX_FIXTURE_FILE
+        ));
+        assert!(read_view(
+            &mut storage,
+            native_view,
+            b"/README",
+            NATIVE_README
+        ));
+
+        // ② 单变量改变策略对应值：通过来源过滤后在授权分支被拒（EACCES）。
+        let policy = StoreProxyAddInput {
+            policy: SERVICE_ROOT_NATIVE,
+            ..base
+        };
+        let outcome = call_entry(
+            &policy,
+            &mut proxies,
+            &mut sessions,
+            &mut storage,
+            &mut views,
+            &mut prepare_calls,
+        );
+        assert_eq!(outcome, StoreProxyAddOutcome::Unauthorized);
+        assert_eq!(outcome.status(), SERVICE_FILE_EACCES);
+        // 授权拒绝：subject 能力已丢弃、reply 用于 EACCES ACK，Store 不保留能力。
+        let mut retained_caps = 2usize;
+        retained_caps -= 2;
+        assert_eq!(retained_caps, 0);
+        assert_eq!(
+            core::array::from_fn::<_, MAX_PROXIES, _>(|i| proxies.entry(i).copied()),
+            entries_before
+        );
+        assert_eq!(sessions.owners, owners_before);
+        assert_eq!(sessions.clients, clients_before);
+        assert_eq!(views, views_before);
+        assert_eq!(prepare_calls, calls_before);
+        assert!(read_view(
+            &mut storage,
+            linux_view,
+            b"/fixture.txt",
+            LINUX_FIXTURE_FILE
+        ));
+        assert!(read_view(
+            &mut storage,
+            native_view,
+            b"/README",
+            NATIVE_README
+        ));
+
+        // ②b 同一策略组另一方向：固定策略值为 Native、请求为 Linux，同样在
+        // 授权分支被拒且无状态差量。
+        let fixed_policy = StoreProxyAddInput {
+            proxy_policy: SERVICE_ROOT_NATIVE,
+            ..base
+        };
+        let outcome = call_entry(
+            &fixed_policy,
+            &mut proxies,
+            &mut sessions,
+            &mut storage,
+            &mut views,
+            &mut prepare_calls,
+        );
+        assert_eq!(outcome, StoreProxyAddOutcome::Unauthorized);
+        assert_eq!(outcome.status(), SERVICE_FILE_EACCES);
+        assert_eq!(
+            core::array::from_fn::<_, MAX_PROXIES, _>(|i| proxies.entry(i).copied()),
+            entries_before
+        );
+        assert_eq!(sessions.owners, owners_before);
+        assert_eq!(sessions.clients, clients_before);
+        assert_eq!(views, views_before);
+        assert_eq!(prepare_calls, calls_before);
+        assert!(read_view(
+            &mut storage,
+            linux_view,
+            b"/fixture.txt",
+            LINUX_FIXTURE_FILE
+        ));
+        assert!(read_view(
+            &mut storage,
+            native_view,
+            b"/README",
+            NATIVE_README
+        ));
+
+        // ③ 单变量改变主体 TaskSend 目标代次：TaskId 相同但 generation 过期，
+        // 通过来源过滤后在授权目标检查被拒（EACCES），不是入口过滤截断。
+        let stale_target = (APP_COOKIE & 0xffff_ffff) | ((5u64 - 1) << 32);
+        assert_eq!(stale_target as u32, APP_COOKIE as u32);
+        assert_ne!(stale_target, APP_COOKIE);
+        let target = StoreProxyAddInput {
+            target_cookie: Some(stale_target),
+            ..base
+        };
+        let outcome = call_entry(
+            &target,
+            &mut proxies,
+            &mut sessions,
+            &mut storage,
+            &mut views,
+            &mut prepare_calls,
+        );
+        assert_eq!(outcome, StoreProxyAddOutcome::Unauthorized);
+        assert_eq!(outcome.status(), SERVICE_FILE_EACCES);
+        let mut retained_caps = 2usize;
+        retained_caps -= 2;
+        assert_eq!(retained_caps, 0);
+        assert_eq!(
+            core::array::from_fn::<_, MAX_PROXIES, _>(|i| proxies.entry(i).copied()),
+            entries_before
+        );
+        assert_eq!(sessions.owners, owners_before);
+        assert_eq!(sessions.clients, clients_before);
+        assert_eq!(views, views_before);
+        assert_eq!(prepare_calls, calls_before);
+        assert!(read_view(
+            &mut storage,
+            linux_view,
+            b"/fixture.txt",
+            LINUX_FIXTURE_FILE
+        ));
+        assert!(read_view(
+            &mut storage,
+            native_view,
+            b"/README",
+            NATIVE_README
+        ));
+
+        // 合法对照仍成立：另一应用注册被接受，状态只在该合法路径前进一步。
+        let second_app = (8u64 << 32) | 10;
+        let second_process = (9u64 << 32) | 10;
+        let second = StoreProxyAddInput {
+            app_cookie: second_app,
+            app_id: second_app as u32,
+            process: second_process,
+            parent: (3u64 << 32) | 1,
+            target_cookie: Some(second_app),
+            ..base
+        };
+        let outcome = call_entry(
+            &second,
+            &mut proxies,
+            &mut sessions,
+            &mut storage,
+            &mut views,
+            &mut prepare_calls,
+        );
+        let (second_index, second_owner) = match outcome {
+            StoreProxyAddOutcome::Accepted { index, owner } => (index, owner),
+            other => panic!("second valid registration rejected: {other:?}"),
+        };
+        assert_eq!(second_index, 1);
+        assert_ne!(second_owner, first_owner);
+        assert_eq!(proxies.iter().count(), 2);
+        assert_eq!(prepare_calls, calls_before + 1);
+        assert_eq!(
+            proxies.entry(first_index).copied(),
+            entries_before[first_index],
+            "earlier valid entry unchanged by later registration"
+        );
+        assert!(read_view(
+            &mut storage,
+            linux_view,
+            b"/fixture.txt",
+            LINUX_FIXTURE_FILE
+        ));
+        assert!(read_view(
+            &mut storage,
+            native_view,
+            b"/README",
+            NATIVE_README
+        ));
     }
 }

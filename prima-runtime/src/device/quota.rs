@@ -200,6 +200,12 @@ impl IoLease {
 }
 
 /// 单域或全局的累计统计。
+///
+/// `charged_*` 是成功预留的累计占用量，`released_*` 是所有结算路径
+/// （完成/失败/取消/异常回收）从在途释放的完整预留量；`settled_*` 只是正常
+/// 完成时的实际结算量（审计历史，与配额余量分开）。终态恒等式：
+/// 初始占用 0 + `charged` - `released` = 期末在途活动（+ 未结算隔离项，仍留在
+/// 活动租约中）；域间转移另以域内转入/转出量调整，不改变全局。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct IoStats {
     /// 受理请求数。
@@ -222,6 +228,22 @@ pub struct IoStats {
     pub settled_net_payload_bytes: u64,
     /// 已结算网络报文数。
     pub settled_net_packets: u64,
+    /// 成功预留的磁盘字节累计。
+    pub charged_disk_bytes: u64,
+    /// 成功预留的磁盘请求数累计。
+    pub charged_disk_requests: u64,
+    /// 成功预留的网络线字节累计。
+    pub charged_net_wire_bytes: u64,
+    /// 成功预留的网络报文数累计。
+    pub charged_net_packets: u64,
+    /// 已从在途释放的磁盘字节（任一终态）。
+    pub released_disk_bytes: u64,
+    /// 已从在途释放的磁盘请求数。
+    pub released_disk_requests: u64,
+    /// 已从在途释放的网络线字节。
+    pub released_net_wire_bytes: u64,
+    /// 已从在途释放的网络报文数。
+    pub released_net_packets: u64,
 }
 
 /// 配额操作错误。局部耗尽与全局 fail-stop 是不同变体。
@@ -261,6 +283,8 @@ struct DomainUsage {
     id: u64,
     used: IoCharges,
     stats: IoStats,
+    transferred_in: IoCharges,
+    transferred_out: IoCharges,
 }
 
 impl DomainUsage {
@@ -278,7 +302,17 @@ impl DomainUsage {
             settled_net_wire_bytes: 0,
             settled_net_payload_bytes: 0,
             settled_net_packets: 0,
+            charged_disk_bytes: 0,
+            charged_disk_requests: 0,
+            charged_net_wire_bytes: 0,
+            charged_net_packets: 0,
+            released_disk_bytes: 0,
+            released_disk_requests: 0,
+            released_net_wire_bytes: 0,
+            released_net_packets: 0,
         },
+        transferred_in: [0; IoDimension::COUNT],
+        transferred_out: [0; IoDimension::COUNT],
     };
 }
 
@@ -409,7 +443,13 @@ impl IoQuotaLedger {
             request,
         };
         self.leases[slot] = Some(lease);
-        self.update_stats(domain, |stats| stats.admitted_requests += 1);
+        self.update_stats(domain, |stats| {
+            stats.admitted_requests += 1;
+            stats.charged_disk_bytes += request.disk_bytes;
+            stats.charged_disk_requests += request.disk_requests;
+            stats.charged_net_wire_bytes += request.net_wire_bytes;
+            stats.charged_net_packets += request.net_packets;
+        });
         Ok(lease)
     }
 
@@ -429,6 +469,7 @@ impl IoQuotaLedger {
             stats.settled_net_wire_bytes += actual.net_wire_bytes;
             stats.settled_net_payload_bytes += actual.net_payload_bytes;
             stats.settled_net_packets += actual.net_packets;
+            record_release(stats, stored.request.charges());
         });
         Ok(())
     }
@@ -436,15 +477,26 @@ impl IoQuotaLedger {
     /// 明确失败：退还全部预留，只记失败计数。
     pub fn fail(&mut self, lease: IoLease) -> Result<(), IoQuotaError> {
         let stored = self.take_lease(&lease)?;
-        self.update_stats(stored.domain, |stats| stats.failed_requests += 1);
+        self.update_stats(stored.domain, |stats| {
+            stats.failed_requests += 1;
+            record_release(stats, stored.request.charges());
+        });
         Ok(())
     }
 
     /// 取消确认：退还全部预留，只记取消计数。
     pub fn cancel(&mut self, lease: IoLease) -> Result<(), IoQuotaError> {
         let stored = self.take_lease(&lease)?;
-        self.update_stats(stored.domain, |stats| stats.cancelled_requests += 1);
+        self.update_stats(stored.domain, |stats| {
+            stats.cancelled_requests += 1;
+            record_release(stats, stored.request.charges());
+        });
         Ok(())
+    }
+
+    /// 当前活动（未结算/隔离）租约，可按 `domain` 追溯责任域。
+    pub fn leases(&self) -> impl Iterator<Item = IoLease> + '_ {
+        self.leases.iter().flatten().copied()
     }
 
     /// 域异常退出：回收该域全部在途租约并退还配额，返回回收数。
@@ -452,6 +504,7 @@ impl IoQuotaLedger {
     /// 这些请求不计入“完成”或“失败”，只记 `abandoned_requests`；其它域不受影响。
     pub fn reclaim_domain(&mut self, domain: u64) -> usize {
         let mut reclaimed = 0usize;
+        let mut released = [0u64; IoDimension::COUNT];
         for index in 0..MAX_IO_LEASES {
             let Some(lease) = self.leases[index] else {
                 continue;
@@ -459,13 +512,21 @@ impl IoQuotaLedger {
             if lease.domain != domain {
                 continue;
             }
-            self.release_charges(domain, lease.request.charges());
+            let charges = lease.request.charges();
+            self.release_charges(domain, charges);
+            for dimension in IoDimension::ALL {
+                let i = dimension.index();
+                released[i] += charges[i];
+            }
             self.leases[index] = None;
             reclaimed += 1;
         }
         if reclaimed > 0 {
             let count = reclaimed as u64;
-            self.update_stats(domain, |stats| stats.abandoned_requests += count);
+            self.update_stats(domain, |stats| {
+                stats.abandoned_requests += count;
+                record_release(stats, released);
+            });
         }
         reclaimed
     }
@@ -505,7 +566,9 @@ impl IoQuotaLedger {
         for dimension in IoDimension::ALL {
             let dim_index = dimension.index();
             self.domains[from_index].used[dim_index] -= charges[dim_index];
+            self.domains[from_index].transferred_out[dim_index] += charges[dim_index];
             self.domains[to_index].used[dim_index] += charges[dim_index];
+            self.domains[to_index].transferred_in[dim_index] += charges[dim_index];
         }
         if let Some(slot) = self.leases[index].as_mut() {
             slot.domain = to;
@@ -557,6 +620,20 @@ impl IoQuotaLedger {
                 if self.domains[index].used[i] != lease_domain[index][i] {
                     return false;
                 }
+                let stats = self.domains[index].stats;
+                let charged = charged(stats)[i];
+                let released = released(stats)[i];
+                let inbound = self.domains[index].transferred_in[i];
+                let outbound = self.domains[index].transferred_out[i];
+                if !identity_holds(
+                    charged,
+                    inbound,
+                    released,
+                    outbound,
+                    self.domains[index].used[i],
+                ) {
+                    return false;
+                }
                 total += self.domains[index].used[i];
             }
             if total != self.global_used[i] {
@@ -564,6 +641,18 @@ impl IoQuotaLedger {
             }
         }
         let stats = self.global_stats;
+        for dimension in IoDimension::ALL {
+            let i = dimension.index();
+            if !identity_holds(
+                charged(stats)[i],
+                0,
+                released(stats)[i],
+                0,
+                self.global_used[i],
+            ) {
+                return false;
+            }
+        }
         stats
             .completed_requests
             .checked_add(stats.failed_requests)
@@ -655,6 +744,43 @@ fn fits(used: u64, add: u64, limit: u64) -> bool {
     }
 }
 
+fn record_release(stats: &mut IoStats, charges: IoCharges) {
+    stats.released_disk_bytes += charges[IoDimension::DiskBytes.index()];
+    stats.released_disk_requests += charges[IoDimension::DiskRequests.index()];
+    stats.released_net_wire_bytes += charges[IoDimension::NetWireBytes.index()];
+    stats.released_net_packets += charges[IoDimension::NetPackets.index()];
+}
+
+fn charged(stats: IoStats) -> IoCharges {
+    [
+        stats.charged_disk_bytes,
+        stats.charged_disk_requests,
+        stats.charged_net_wire_bytes,
+        stats.charged_net_packets,
+    ]
+}
+
+fn released(stats: IoStats) -> IoCharges {
+    [
+        stats.released_disk_bytes,
+        stats.released_disk_requests,
+        stats.released_net_wire_bytes,
+        stats.released_net_packets,
+    ]
+}
+
+/// 终态恒等式：初始 0 + 成功预留 + 转入 = 已释放 + 转出 + 期末活动。
+fn identity_holds(charged: u64, inbound: u64, released: u64, outbound: u64, active: u64) -> bool {
+    charged
+        .checked_add(inbound)
+        .zip(
+            released
+                .checked_add(outbound)
+                .and_then(|sum| sum.checked_add(active)),
+        )
+        .is_some_and(|(left, right)| left == right)
+}
+
 fn validate_actual(request: &IoRequest, actual: &IoActual) -> Result<(), IoQuotaError> {
     if actual.disk_bytes > request.disk_bytes
         || actual.net_wire_bytes > request.net_wire_bytes
@@ -673,12 +799,18 @@ pub const MAX_SERVICE_QUOTA_DOMAINS: usize = 32;
 /// 单域网络服务累计量。`wire_bytes`/`packets` 是**在途**量；
 /// `settled_*` 是完成结算量；`released_*` 是失败/取消/复位/异常回收释放量。
 /// `settled_payload_bytes` 只记录应用有效字节，不占配额。
+/// 终态恒等式：`admitted_wire_bytes == wire_bytes + settled_wire_bytes +
+/// released_wire_bytes`，报文同理；域槽复用时审计统计随新域重置。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct NetworkQuotaUsage {
     /// 在途网络线字节。
     pub wire_bytes: u64,
     /// 在途报文数。
     pub packets: u64,
+    /// 成功预留的线字节累计。
+    pub admitted_wire_bytes: u64,
+    /// 成功预留的报文数累计。
+    pub admitted_packets: u64,
     /// 已结算网络线字节。
     pub settled_wire_bytes: u64,
     /// 已结算应用有效字节（只记录，不占配额）。
@@ -696,6 +828,8 @@ impl NetworkQuotaUsage {
     pub const EMPTY: Self = Self {
         wire_bytes: 0,
         packets: 0,
+        admitted_wire_bytes: 0,
+        admitted_packets: 0,
         settled_wire_bytes: 0,
         settled_payload_bytes: 0,
         settled_packets: 0,
@@ -760,11 +894,16 @@ pub struct NetworkQuota {
     domain_count: usize,
     global_wire: u64,
     global_packets: u64,
+    global_admitted_wire: u64,
+    global_admitted_packets: u64,
     global_settled_wire: u64,
     global_settled_payload: u64,
     global_settled_packets: u64,
     global_released_wire: u64,
     global_released_packets: u64,
+    /// 已检测到超过在途量的重复退款/结算（回执被复制后二次提交）。置位后
+    /// `is_consistent` 保持失败，供审计发现；调用方仍应以单次所有权防止发生。
+    overdrawn: bool,
 }
 
 impl Default for NetworkQuota {
@@ -784,11 +923,14 @@ impl NetworkQuota {
             domain_count: 0,
             global_wire: 0,
             global_packets: 0,
+            global_admitted_wire: 0,
+            global_admitted_packets: 0,
             global_settled_wire: 0,
             global_settled_payload: 0,
             global_settled_packets: 0,
             global_released_wire: 0,
             global_released_packets: 0,
+            overdrawn: false,
         }
     }
 
@@ -901,8 +1043,12 @@ impl NetworkQuota {
         }
         self.usage[index].wire_bytes += wire_bytes;
         self.usage[index].packets += packets;
+        self.usage[index].admitted_wire_bytes += wire_bytes;
+        self.usage[index].admitted_packets += packets;
         self.global_wire += wire_bytes;
         self.global_packets += packets;
+        self.global_admitted_wire += wire_bytes;
+        self.global_admitted_packets += packets;
         Ok(NetworkCharge {
             active: true,
             ..charge
@@ -940,15 +1086,23 @@ impl NetworkQuota {
         self.global_released_packets += charge.packets;
     }
 
-    /// 只退还在途余量（complete/release 共用的非累计部分）。
+    /// 只退还在途余量（complete/release 共用的非累计部分）。若退费超过当前
+    /// 在途量（复制同一回执后二次结算），置 `overdrawn` 供对账发现。
     fn refund(&mut self, charge: NetworkCharge) {
+        if self.global_wire < charge.wire_bytes || self.global_packets < charge.packets {
+            self.overdrawn = true;
+        }
         self.global_wire = self.global_wire.saturating_sub(charge.wire_bytes);
         self.global_packets = self.global_packets.saturating_sub(charge.packets);
         if let Some(index) = self.find_domain(charge.domain) {
-            self.usage[index].wire_bytes = self.usage[index]
-                .wire_bytes
-                .saturating_sub(charge.wire_bytes);
-            self.usage[index].packets = self.usage[index].packets.saturating_sub(charge.packets);
+            let usage = &mut self.usage[index];
+            if usage.wire_bytes < charge.wire_bytes || usage.packets < charge.packets {
+                self.overdrawn = true;
+            }
+            usage.wire_bytes = usage.wire_bytes.saturating_sub(charge.wire_bytes);
+            usage.packets = usage.packets.saturating_sub(charge.packets);
+        } else {
+            self.overdrawn = true;
         }
     }
 
@@ -967,6 +1121,11 @@ impl NetworkQuota {
         (self.global_settled_wire, self.global_settled_packets)
     }
 
+    /// 全局成功预留的 `(线字节, 报文数)` 累计。
+    pub const fn global_admitted(&self) -> (u64, u64) {
+        (self.global_admitted_wire, self.global_admitted_packets)
+    }
+
     /// 全局已结算应用有效字节。
     pub const fn global_settled_payload(&self) -> u64 {
         self.global_settled_payload
@@ -977,8 +1136,12 @@ impl NetworkQuota {
         (self.global_released_wire, self.global_released_packets)
     }
 
-    /// 对账检查：全局在途等于各已登记域在途之和，且域 id 不重复。
+    /// 对账检查：未出现超退，全局在途等于各已登记域在途之和，域 id 不重复，
+    /// 且每个域与全局满足终态恒等式（成功预留 = 在途 + 已结算 + 已释放）。
     pub fn is_consistent(&self) -> bool {
+        if self.overdrawn {
+            return false;
+        }
         let mut wire = 0u64;
         let mut packets = 0u64;
         for index in 0..self.domain_count {
@@ -988,10 +1151,39 @@ impl NetworkQuota {
             {
                 return false;
             }
-            wire += self.usage[index].wire_bytes;
-            packets += self.usage[index].packets;
+            let usage = self.usage[index];
+            if !identity_holds(
+                usage.admitted_wire_bytes,
+                0,
+                usage.settled_wire_bytes,
+                usage.released_wire_bytes,
+                usage.wire_bytes,
+            ) || !identity_holds(
+                usage.admitted_packets,
+                0,
+                usage.settled_packets,
+                usage.released_packets,
+                usage.packets,
+            ) {
+                return false;
+            }
+            wire += usage.wire_bytes;
+            packets += usage.packets;
         }
-        wire == self.global_wire && packets == self.global_packets
+        let global_ok = identity_holds(
+            self.global_admitted_wire,
+            0,
+            self.global_settled_wire,
+            self.global_released_wire,
+            self.global_wire,
+        ) && identity_holds(
+            self.global_admitted_packets,
+            0,
+            self.global_settled_packets,
+            self.global_released_packets,
+            self.global_packets,
+        );
+        global_ok && wire == self.global_wire && packets == self.global_packets
     }
 
     fn find_domain(&self, domain: u64) -> Option<usize> {
