@@ -1184,4 +1184,89 @@ mod tests {
         };
         assert_eq!(error, RequestError::Corrupt);
     }
+
+    #[test]
+    fn crash_windows_have_distinct_outcomes_and_duplicate_completion_appends_nothing() {
+        // 提交前退出：未受理请求重开后 NotFound，可安全以同一 id 首次执行。
+        let mut before = vec![0u8; 4096];
+        {
+            let _log = RequestLog::create(&mut before, header(), 1).unwrap();
+        }
+        let mut log = RequestLog::open(&mut before, 2).unwrap();
+        assert_eq!(log.query(id(1)).unwrap(), QueryResult::NotFound);
+        assert_eq!(log.admit(id(1), 7, 0, 0x11).unwrap(), AdmitOutcome::New);
+        assert_eq!(log.state(id(1)), Some(RequestState::Admitted));
+
+        // 受理后副作用前退出：InProgress，重开后可执行一次。
+        let mut admitted = vec![0u8; 4096];
+        {
+            let mut log = RequestLog::create(&mut admitted, header(), 1).unwrap();
+            log.admit(id(2), 7, 0, 0x22).unwrap();
+        }
+        let mut log = RequestLog::open(&mut admitted, 2).unwrap();
+        assert_eq!(log.query(id(2)).unwrap(), QueryResult::InProgress);
+        log.effect(id(2), b"write").unwrap();
+
+        // 副作用已提交、结果未落盘退出：Unknown，不得伪造成功。
+        let mut effect = vec![0u8; 4096];
+        {
+            let mut log = RequestLog::create(&mut effect, header(), 1).unwrap();
+            log.admit(id(3), 7, 0, 0x33).unwrap();
+            log.effect(id(3), b"write").unwrap();
+        }
+        let mut log = RequestLog::open(&mut effect, 2).unwrap();
+        assert_eq!(
+            log.query(id(3)).unwrap(),
+            QueryResult::Unknown { status: None }
+        );
+        log.unknown(id(3), 5).unwrap();
+        assert_eq!(
+            log.query(id(3)).unwrap(),
+            QueryResult::Unknown { status: Some(5) }
+        );
+
+        // 结果已记录、回复丢失：只返回既有结果一次；重复完成被拒绝且不追加记录。
+        let mut result = vec![0u8; 4096];
+        let used;
+        let completed_epoch;
+        {
+            let mut log = RequestLog::create(&mut result, header(), 1).unwrap();
+            log.admit(id(4), 7, 0, 0x44).unwrap();
+            log.effect(id(4), b"write").unwrap();
+            log.complete(id(4), 0, b"done").unwrap();
+            used = log.used();
+            completed_epoch = log.completed_epoch(id(4));
+        }
+        let mut log = RequestLog::open(&mut result, 2).unwrap();
+        assert_eq!(
+            log.query(id(4)).unwrap(),
+            QueryResult::Complete {
+                status: 0,
+                payload: b"done"
+            }
+        );
+        assert_eq!(
+            log.admit(id(4), 7, 0, 0x44).unwrap(),
+            AdmitOutcome::Existing(RequestState::Complete { status: 0 })
+        );
+        let used_after_reopen = log.used();
+        assert_eq!(
+            log.complete(id(4), 0, b"done").unwrap_err(),
+            RequestError::Conflict
+        );
+        assert_eq!(
+            log.used(),
+            used_after_reopen,
+            "duplicate completion must not append a second Result record"
+        );
+        assert_eq!(completed_epoch, Some(1));
+        assert_eq!(
+            log.completed_epoch(id(4)),
+            Some(1),
+            "old result keeps its epoch"
+        );
+        assert!(used > 0 && used_after_reopen > used);
+        // 旧结果在新实例仍只返回既有结果；不产生第二次执行。
+        assert_eq!(log.instance_epoch(), 2);
+    }
 }

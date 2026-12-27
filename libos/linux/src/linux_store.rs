@@ -905,6 +905,20 @@ impl<'a, T: SyscallTransport> Remote<'a, T> {
         REMOTE_ASYNC_VA + u64::from(index) * bulk::ASYNC_PAGES as u64 * PAGE_BYTES as u64
     }
 
+    /// Re-read the Store-owned control `head` of the current session. A
+    /// `COMPLETE` message alone is not proof: a replayed or duplicate old reply
+    /// must not complete a request whose page the Store has not advanced.
+    fn slot_head(&self, index: u8) -> Option<u64> {
+        let mut bytes = [0u8; 8];
+        self.rt
+            .read_user_bytes(
+                Self::async_va(index) + bulk::ASYNC_HEAD_OFFSET as u64,
+                &mut bytes,
+            )
+            .ok()?;
+        Some(u64::from_le_bytes(bytes))
+    }
+
     /// Map the store-owned page. Its root capability never leaves the store.
     fn open_slot(&mut self, index: u8) -> Result<(), i64> {
         if self.v2 {
@@ -1126,7 +1140,8 @@ impl<'a, T: SyscallTransport> Remote<'a, T> {
                                 as u8;
                             let head = message.payload as u32 as u64;
                             drop_caps(self.rt, &message);
-                            if completed_slot == index && head >= tail {
+                            let control_head = self.slot_head(index).unwrap_or(0);
+                            if completed_slot == index && head >= tail && control_head >= tail {
                                 break StoreWait::Complete;
                             }
                         }
@@ -1462,7 +1477,8 @@ impl<'a, T: SyscallTransport> Remote<'a, T> {
                             as u8;
                         let head = message.payload as u32 as u64;
                         drop_caps(self.rt, &message);
-                        if completed_slot == slot && head >= seq {
+                        let control_head = self.slot_head(slot).unwrap_or(0);
+                        if completed_slot == slot && head >= seq && control_head >= seq {
                             break StoreWait::Complete;
                         }
                     }
@@ -1785,7 +1801,8 @@ impl<'a, T: SyscallTransport> Remote<'a, T> {
                                 as u8;
                             let head = message.payload as u32 as u64;
                             drop_caps(self.rt, &message);
-                            if completed_slot == slot && head >= seq {
+                            let control_head = self.slot_head(slot).unwrap_or(0);
+                            if completed_slot == slot && head >= seq && control_head >= seq {
                                 break StoreWait::Complete;
                             }
                         }

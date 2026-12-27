@@ -670,8 +670,10 @@ struct prima_session {
     uint64_t cookie, store_cookie, store_cap, self_cap;
     uint64_t bulk_cap, bulk_next;
     /* P3 v2 direct session: mapped control page, generation fence and the
-     * producer's published count. Zeroed on accept/exec/close. */
+     * producer's published count. Zeroed on accept/exec/close. `async_next_seq`
+     * is the stable DG-5 ClientRequestId sequence and survives reconnects. */
     uint64_t async_cap, async_generation, async_tail, async_desync;
+    uint64_t async_next_seq;
 };
 static struct prima_session prima_sessions[PRIMA_SESSION_SLOTS];
 struct prima_fork_record { long pid; uint32_t key; };

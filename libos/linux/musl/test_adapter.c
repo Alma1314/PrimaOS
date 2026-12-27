@@ -30,6 +30,39 @@ int main(void) {
     session.cookie = UINT64_C(17) | (UINT64_C(1) << 32);
     assert(prima_async_address(&session) ==
            PRIMA_ASYNC_VA + UINT64_C(17) * PRIMA_ASYNC_PAGES * 4096);
+    /* DG-5 default-client identity rules (pure, no IPC): watermark decode,
+     * non-rewinding sequence continuation, bounded skip and side-effect class. */
+    assert(prima_async_ack_watermark((UINT64_C(7) << 16) | (UINT64_C(3) << 8) | 0) == 7);
+    assert(prima_async_ack_watermark(UINT64_C(0x5f31) << 48) == 0);
+    assert(prima_async_continue_sequence(0, 0) == 1);
+    assert(prima_async_continue_sequence(5, 3) == 5);
+    assert(prima_async_continue_sequence(2, 9) == 9);
+    assert(prima_async_skip_allowed(1, 0));
+    assert(prima_async_skip_allowed(1025, 0));
+    assert(!prima_async_skip_allowed(1026, 0));
+    assert(prima_async_skip_allowed(1026, 1025));
+    assert(!prima_async_skip_allowed(0, 0));
+    unsigned char request[96] = {0};
+    request[0] = 'P'; request[1] = 'B'; request[2] = 'I'; request[3] = 'O'; request[4] = 1;
+    prima_bulk_put(request + 16, 1, 4);
+    request[32] = PRIMA_FILE_OP_READ;
+    assert(prima_async_page_readonly(request));
+    request[32] = PRIMA_FILE_OP_READ_AT;
+    assert(prima_async_page_readonly(request));
+    prima_bulk_put(request + 16, 2, 4);
+    request[32 + 32] = PRIMA_FILE_OP_READ_AT;
+    assert(prima_async_page_readonly(request));
+    request[32 + 32] = PRIMA_FILE_OP_WRITE;
+    assert(!prima_async_page_readonly(request));
+    request[32 + 32] = PRIMA_FILE_OP_READ;
+    request[32] = PRIMA_FILE_OP_WRITE_AT;
+    assert(!prima_async_page_readonly(request));
+    request[32] = PRIMA_FILE_OP_READ;
+    prima_bulk_put(request + 16, 0, 4);
+    assert(!prima_async_page_readonly(request));
+    request[4] = 2;
+    prima_bulk_put(request + 16, 1, 4);
+    assert(!prima_async_page_readonly(request));
     assert(prima_fd_at(-1, positioned, 1, 0, 0) == -PRIMA_ERRNO_EBADF);
     assert(prima_fd_resize(-1, 0) == -PRIMA_ERRNO_EBADF);
     prima_fds[3] = (struct prima_fd_entry){PRIMA_FD_FILE, 3, 0, 0};

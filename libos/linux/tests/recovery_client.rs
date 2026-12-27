@@ -121,6 +121,13 @@ struct Faults {
     drop_next_query_reply: bool,
     /// Accept the next doorbell tail and stall without draining or replying.
     stall_next_doorbell: bool,
+    /// Before executing the next doorbell, deliver a stale/OLD COMPLETE with
+    /// this head for the same slot while the Store head does NOT advance and
+    /// the batch is not executed yet. A client that trusts the message alone
+    /// would falsely complete the request.
+    stale_complete_before_execute: Option<u64>,
+    /// Deliver the same COMPLETE twice for the next executed doorbell.
+    duplicate_complete: bool,
     /// Sequences whose executed batch is recorded as Unknown (failure page).
     unknown_seqs: HashSet<u64>,
 }
@@ -322,6 +329,13 @@ impl MockState {
                 return;
             }
             self.sessions[slot].as_mut().unwrap().published = tail;
+            if let Some(stale_head) = self.faults.stale_complete_before_execute.take() {
+                let complete = (bulk::ASYNC_COMPLETE + bulk::ASYNC_PROXY_OFFSET)
+                    | ((slot as u64) << bulk::PROXY_SLOT_SHIFT)
+                    | (stale_head & 0xffff_ffff);
+                self.enqueue(STORE_COOKIE, complete, &[]);
+                return;
+            }
             if self.faults.stall_next_doorbell {
                 self.faults.stall_next_doorbell = false;
                 return;
@@ -350,6 +364,10 @@ impl MockState {
                 | ((slot as u64) << bulk::PROXY_SLOT_SHIFT)
                 | u64::from(ordinal as u32);
             self.enqueue(STORE_COOKIE, complete, &[]);
+            if self.faults.duplicate_complete {
+                self.faults.duplicate_complete = false;
+                self.enqueue(STORE_COOKIE, complete, &[]);
+            }
             return;
         }
         if tag == bulk::ASYNC_QUERY + bulk::ASYNC_PROXY_OFFSET {
@@ -801,4 +819,44 @@ fn oversized_skip_is_refused_on_real_remote_without_executing_or_rewinding() {
     let state = state.borrow();
     assert!(state.exec_counts.is_empty());
     assert!(state.executed_order.is_empty());
+}
+
+#[test]
+fn replayed_old_completion_cannot_complete_an_unexecuted_request() {
+    let _guard = serial();
+    let state = Rc::new(RefCell::new(MockState::new()));
+    connect!(state, _rt, remote);
+    // A stale COMPLETE with head == the requested sequence arrives before the
+    // Store executed the batch and while the control head is still 0.
+    state.borrow_mut().faults.stale_complete_before_execute = Some(1);
+    let mut page = request_page(1, Request::WRITE);
+    remote.exchange(1, &mut page, 1).unwrap();
+    assert_eq!(completion_status(&page), 0);
+    let state = state.borrow();
+    assert_eq!(
+        state.exec_counts.get(&1),
+        Some(&1),
+        "the stale reply must be ignored until the real execution occurs"
+    );
+    assert_eq!(state.executed_order, vec![1]);
+}
+
+#[test]
+fn duplicate_completion_reply_does_not_repeat_or_perturb_the_next_request() {
+    let _guard = serial();
+    let state = Rc::new(RefCell::new(MockState::new()));
+    connect!(state, _rt, remote);
+    state.borrow_mut().faults.duplicate_complete = true;
+    let mut page = request_page(1, Request::WRITE);
+    remote.exchange(1, &mut page, 1).unwrap();
+    assert_eq!(completion_status(&page), 0);
+    // The duplicate stays queued; the next request must consume it without
+    // completing on it and still execute exactly once.
+    let mut page = request_page(2, Request::WRITE);
+    remote.exchange(1, &mut page, 2).unwrap();
+    assert_eq!(completion_status(&page), 0);
+    let state = state.borrow();
+    assert_eq!(state.exec_counts.get(&1), Some(&1));
+    assert_eq!(state.exec_counts.get(&2), Some(&1));
+    assert_eq!(state.executed_order, vec![1, 2]);
 }
