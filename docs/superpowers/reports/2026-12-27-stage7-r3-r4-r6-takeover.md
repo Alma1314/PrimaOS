@@ -1,0 +1,250 @@
+---
+id: report-stage7-r3-r4-r6-takeover-20261227
+kind: report
+authority: scoped-implementation-and-validation
+status: host-tests-pass-limits
+lifecycle: historical
+updated: 2026-12-27
+---
+
+# 阶段 7 缺口整改：R3 接管失败路径与结算续做、R4 动态应用续行、R6 多核联合矩阵
+
+## 结论与范围
+
+本报告针对[九轨缺口审查](2026-12-26-stage7-gap-review.md) 的 R3、R4、R6 三项整改，
+基线 `205877d`。当前已完成 **R3（host 片）** 与 **R4（host 协议/状态片）**；R6 见后续
+小节（未完成前不外推）。所有新证据均为宿主（host）测试或代码核对，**未运行 QEMU、
+`cargo xtask`、完整 workspace、`docs.py build/check`、Lean 或组织级独立复核**；
+**不勾选 7-D/7-F/7-G**，不放宽任何配额、预算、白名单或守卫。
+
+R3 只改变 `driver-death` 特性构建的路径与共享纯逻辑类型；默认镜像不编译
+`driver_recovery`/`supervision` 的 driver-death 分支，既有冻结事件与镜像 kind
+不变（未新增镜像 kind；未改 `protocol.rs`、Cargo manifest、xtask）。
+
+## R3：接管失败路径、双确认与结算续做
+
+### 改动文件与摘要
+
+| 文件 | 摘要 |
+|---|---|
+| `prima-user/src/driver_recovery.rs` | (1) `DmaInvalidationEvidence` 新增 `FlushOutcome::{Pending,Completed,Failed}` 与独立的 `context`/`iotlb` 字段及 `released()`/`flush_incomplete()`/`both_flushed()`：两项失效必须分别回报完成且旧绑定已释放；`confirm_takeover` 用 `both_flushed()` 门控，并新增重复调用幂等分支（已 `AwaitingBind` 且可复用时返回同一 epoch，无新事件/审计）。(2) `GuardSettlement` 记录 `failed_step`（0=注销，1/3/5/7/9=段 0..4 销毁，2/4/6/8/10=段 0..4 drop），新增 `unregistered()/remaining()/destroyed_count()/dropped_count()/slot_state()/failed_step()`；`reclaim` 不再重复已成功步骤，失败时保留剩余槽位。(3) 新增 `SegmentSlotState`、`IsolationOwner::{Manager,ManagerWithWorker,DetachedWorker}`、`SettlementDisposition::{Pending,Reclaiming,Settled,Isolated}`、`SettlementRecord`、`SettlementLedger`（`outstanding_epoch()` 覆盖隔离态）、`isolate_settlement`、`SETTLEMENT_RETRY_LIMIT = 3` 与同路径有界续做 `settle_guards`：暂时失败在界内续做完成记 `Settled`；耗尽记终态 `Isolated`（归属、剩余占用、已成功步骤、失败点），已 `Settled`/已 `Isolated` 的重复调用不发起系统调用；外部显式续做释放全部槽位后只登记 `Settled`。(4) 新增 `WorkerDecision` 与 `worker_activation_decision`：只有委托发送能力固定的**存活**管理器（完整 cookie 含 generation）发出的 epoch 2 许可才激活；同 id 新代次槽复用被忽略，旧会话/固定管理器死亡返回 `ManagerLost`，错误代次 `RefuseEpoch`；worker 激活等待循环接入该门控并输出 `DRVTAKEOVERDIAG|manager_lost=`/`epoch_refused=` 终态诊断后保留设备隔离（`mem::forget` + idle）。 |
+| `user/services/src/servicemgr.rs` | `driver-death` 分支：(1) 由 `DmaInvalidationEvidence::released(pending_seen)` 构造证据。(2) `confirm_takeover` 成功后才输出 `DRVDEATH|rebind=1`、`DRVDEATH|reset=1`、`DRVTAKEOVER|permit=1` 成功见证；失败输出 `reset=0`/`permit_refused` 且不输出这些成功见证（成功路径见证顺序与 xtask 期望列表保持一致）。(3) 新增 `SettlementLedger` 与 `driver_isolate_guards`：Done 验证通过后用 `settle_guards`（最多 3 次自动续做）结算管理器 1 次注销 + 5 次销毁 + 5 次 drop；重试耗尽或 Done 未通过时登记 `Isolated` 终态与归属（`Manager` 或 `ManagerWithWorker(worker_cookie)`）并输出 `DRVTAKEOVERDIAG|settle_state/owner/remaining/destroyed/dropped/step`，不再以清状态代替记录；早期失败分支（begin/clock/old_alive/no_namespace/spawn/identity/old_dma/guard_cap/domain_reserve/go/pin/guard_not_ready/pin_mismatch/bind_refused/permit_refused/activation_failed/prepare_failed/timeout）同样登记隔离终态，不产生成功见证。 |
+| `user/drivers/src/block.rs` | 抽取 `close_takeover_guards(rt, guards)`（`driver-death`）：逐段注销后 drop，成功步骤只执行一次，失败返回错误并保留未完成槽位；`close_after_takeover` 改用它。 |
+| `prima-user/src/lib.rs` | 仅 supervision/driver_recovery 相关：更新既有测试的证据构造；新增 `manager_death_before_worker_activation_blocks_epoch_two_and_keeps_pending_settlement`。 |
+| `docs/superpowers/reports/2026-12-27-stage7-r3-r4-r6-takeover.md` | 本报告（新建）。 |
+
+### 注入覆盖与通过判据（host 测试）
+
+命令：`cargo test -p prima-user --features driver-death --lib --offline`（退出 0，
+86 passed / 0 failed）、`cargo test -p prima-drivers --lib --features driver-death --offline`
+（退出 0，7 passed）、`cargo test -p prima-drivers --lib --offline`（退出 0，6 passed）。
+新增/相关测试名与条件、期望：
+
+- `driver_recovery::tests::non_zero_stop_readback_and_single_flush_delay_or_failure_block_permit`：
+  停止读回非零（0xff）时 `confirm_takeover` 返回 `StopUnconfirmed`、监督者保持
+  `Quiescing`、`pending_settlement == Some(1)`、不可复用、`ReuseGate` 拒绝绑定；迟到
+  停止确认后只结算一次。上下文/IOTLB 失效分别只延迟一项或失败（`flush_incomplete`
+  的 5 种组合）时返回 `DmaUnconfirmed`、无 Bind 事件、绑定拒绝、门控不通过；即使
+  `binding_released` 为真但单项未 `Completed`（4 种组合）仍不通过；两项齐备后许可 epoch 2。
+- `driver_recovery::tests::late_confirmation_after_isolation_and_duplicate_calls_are_idempotent`：
+  隔离超时后重复 `poll` 只报告一次；停止先到而 DMA 缺一项仍保持隔离、不许可；重复不完整
+  确认不增加审计；迟到完整确认在隔离态只结算一次；重复完整确认返回同一 epoch、审计数
+  不变、直接重复 `confirm_device_stopped`/`confirm_dma_invalidated` 返回 `None`。
+- `driver_recovery::tests::manager_reclaim_transient_failure_resumes_within_bound_and_duplicate_call_is_noop`：
+  对管理器 11 个位置（1 次注销 + 5 次销毁 + 5 次 drop）逐点各失败一次，`settle_guards`
+  在同路径界内续做成功（`Settled`，`remaining=0`，`destroyed=5`，`dropped=5`，`attempts=2`），
+  传输层恰好 12 次调用（1 次失败 + 11 次成功），已成功步骤不重放；已结算后重复调用不再
+  发起系统调用（传输层对完成后额外调用 panic）。
+- `driver_recovery::tests::manager_reclaim_persistent_failure_isolates_with_ownership_and_follow_up_settles`：
+  对 11 个位置逐点持续失败超过上限时，结果 `Isolated`、`owner=Manager`、`attempts==3`、
+  `last_failed_step==Some(k)`、`outstanding_epoch()==Some(1)`；逐点核对 `unregistered/
+  destroyed/dropped/remaining` 与每槽 `slot_state`（`Held`/`DestroyedPendingDrop`/
+  `Released`），不记作已释放（如段 0 销毁成功而 drop 失败时段占用与句柄分别计数）；
+  重复调用不增加调用；外部显式续做释放全部槽位后重复入口只登记 `Settled`。
+- `driver_recovery::tests::worker_activation_requires_pinned_live_manager_and_rejects_reused_slot`：
+  精确固定且存活的管理器 epoch 2 许可可激活；同数值 id 新 generation 的复用槽、缺失
+  发送者、非本协议载荷被忽略；固定管理器已死亡（旧会话迟到消息）返回 `ManagerLost`
+  不激活；错误 epoch 返回 `RefuseEpoch`；`Abort` 始终有效。
+- `driver_recovery::tests::manager_loss_before_activation_records_detached_worker_ownership`：
+  激活前管理器失联时登记 `Isolated`、`epoch=1`、`owner=DetachedWorker(worker_cookie)`、
+  5 段全部 `Held`、`outstanding_epoch()==Some(1)`；自动结算入口不把它记作已释放也不越界重试。
+- `supervision::tests::manager_death_before_worker_activation_blocks_epoch_two_and_keeps_pending_settlement`：
+  worker 已绑定 epoch 2 但未收到激活许可时管理器死亡：旧 worker 立即被阻止
+  （`route_request == Dead`、`accepts_driver_operation` 为假）、`pending_settlement == Some(2)`、
+  资源不可复用；组销毁与双确认后发布 epoch 3；旧 worker 完整 cookie 绑定返回
+  `DuplicateInstance`；旧管理器 epoch/旧 worker 身份不能操作新实例。
+- `block::tests::takeover_guards::worker_unregister_or_drop_failure_reports_error_and_retains_remaining_guards`：
+  worker 5 段注销与 drop 共 10 个位置逐点失败分别返回错误并保留失败及之后槽位（之前
+  已成功的段释放）；成功路径 10 次调用恰好一次释放全部。
+
+静态与格式命令（均退出 0）：
+`cargo clippy -p prima-user --features driver-death --all-targets --offline -- -D warnings`、
+`cargo clippy -p prima-drivers --features driver-death --all-targets --offline -- -D warnings`、
+`cargo clippy -p prima-services --features driver-death --bin prima-servicemgr --bin prima-supervisor --offline -- -D warnings`、
+`cargo check -p prima-services --features driver-death --offline`（仅 `prima-beta` 既有
+不可达/未使用变量警告）、`rustfmt --edition 2024 --check prima-user/src/driver_recovery.rs prima-user/src/lib.rs user/services/src/servicemgr.rs user/drivers/src/block.rs`。
+
+### 失败反例与修复
+
+1. 新测试初版把 `SettlementRecord.attempts` 期望为 2，实现只记录失败次数（1）；
+   已改为在成功分支也登记本次尝试号，语义为“已做尝试次数”，重跑通过。
+2. `DmaInvalidationEvidence` 增加字段后，`prima-user/src/lib.rs` 监督测试的 4 处结构体
+   字面量编译失败（E0063）；已改为 `released()`/`flush_incomplete()` 构造。
+3. `block.rs` 新测试中 `Capability::from_raw` 返回 `Result`（E0308）；改为 `.ok()` 后通过。
+4. clippy `manual_is_multiple_of` 报 `block.rs` 测试中的 `index % 2 == 0`；改为
+   `index.is_multiple_of(2)` 后通过。
+
+### 契约差异与修订建议（不静默改规范）
+
+1. 原[驱动任务死亡契约](../specs/2026-12-26-driver-task-death-recovery.md)仍记载管理器
+   自身接管、以 poll 推进超时；实现已改为独立 worker、显式失败转换与（本次）双确认
+   分离/终态登记。建议修订契约记载：`DmaInvalidationEvidence` 的上下文与 IOTLB 两项
+   分别建模、`SettlementLedger` 的隔离终态与归属、同路径有界续做上限、worker 激活门控
+   （固定存活管理器实例 + epoch 2）。
+2. 真实内核仍只提供“旧绑定释放”这一用户态观测；host 测试通过分别延迟/失败 `context`
+   与 `iotlb` 证明门控逻辑，但**不能**证明 QEMU 硬件上两项失效各自独立回报的时序。
+   需在契约中注明该证据边界；如要机器级分别读取寄存器，需内核/协议新增只读观测入口
+   （本片未改共享文件，留作后继）。
+3. `Ready` 语义仍待 R4 裁定；本片未改变 `on_instance_ready` 的调用点。
+
+### 未覆盖与限制
+
+- 未运行 QEMU/xtask：`DRVDEATH|`/`DRVTAKEOVER|` 失败路径的串口诊断与新终态行只在
+  宿主模型和 `cargo check`/`clippy` 层面核对；成功路径见证顺序与 xtask 期望列表一致
+  （`died, spawn, rebind, reset, permit, bound, read, late, reclaimed=5, done`），失败路径
+  不再输出 `rebind/reset/permit/reclaimed/done` 成功见证，但 QEMU 实跑由 lead 串行执行。
+- 管理器任务被销毁后，被阻塞的 worker 与旧段在真实内核中的最终释放依赖任务销毁/
+  监督者收尾；host 只登记归属 `DetachedWorker` 与终态，未在 QEMU 验证强制终止 worker
+  的释放路径。
+- 共享工作树含其他轨道未提交改动（`prima-runtime/src/device/quota.rs`、
+  `prima-user/src/disk_service.rs`、`proxy.rs`、`scripts/*`、`user/services/src/service.rs`）；
+  本片 host 验收在共享树执行，未用隔离副本重跑。合入后应在干净候选复跑。
+- 未做组织级独立复核；不更新阶段跟踪勾选。
+
+### 下一步（R4/R6）
+
+见下文（随 R4、R6 完成后更新）。
+
+## R4：动态应用同一镜像续行与请求结局（host 协议/状态片）
+
+### 范围与关键限制（先读）
+
+R4 的交付是 `driver_recovery.rs` 内新增的**宿主可验证协议/状态模型**与测试：
+`DynamicApp`、`RecoveryService`/`PersistentRecoveryState`/`RecoveredRequest`、
+`RequestOutcome`、`ServiceIdentityRecord`、`ServiceReadiness`/`ServiceReadyGate`。
+它把“存活动态应用—在途读触发驱动死亡—R3 接管—替代服务 epoch 2—原身份查询—新请求”
+串成一条可重复的 host 轨迹，并按 DG-5 请求表状态区分 Complete/InProgress/Unknown。
+**它不是 QEMU 中真实动态 ELF/TLS 装载器的执行轨迹**：本环境未运行 QEMU/xtask，默认
+镜像与既有冻结事件未改，也未新增镜像 kind。QEMU 侧的同镜像动态应用续行需要下述
+共享接线（见“共享文件精确补丁建议与 QEMU 计划”），在 lead 落下前 7-E/7-G 的联合
+机器证据仍为缺夹具，不能以本 host 模型替代。
+
+### 模型语义
+
+- **原应用身份连续性**：`DynamicApp { cookie, tls_value, init_count, pending_request,
+  committed_block, committed_value }`。应用启动 `DYN_TLS_INITIAL=5`、`init_count=1`，
+  经共享库调用累加 TLS；驱动死亡前后应用实例不重启，恢复后核对 cookie/TLS/初始化
+  计数/未决请求 ID/已提交状态均保持预期（`init_count` 仍为 1，无二次初始化）。
+- **替代服务与身份序号**：`ServiceIdentityRecord { epoch, instance_cookie, mapping_seq,
+  lease_seq, audit_seq, other_domain_completions }`；`RecoveryService::restart` 只保留
+  持久请求表、块内容与独立副作用计数，服务 epoch/实例 cookie 换代；旧 epoch 记录
+  保留但不被新请求使用。
+- **请求结局**：请求表沿用 `prima_runtime::recovery::{ClientRequestId, RequestState}`；
+  `Admitted → InProgress`，`EffectPending → Unknown{None}`（未落盘结果），显式
+  `Unknown{Some(status)}`，`Complete{status}` 只按既有结果返回。`executions` 与
+  `side_effects` 独立计数：查询/重试/裁定不增加执行次数，`side_effects` 仅在写副作用
+  真正落到块存储时加一。
+- **不确定写裁定**：`adjudicate_effect_pending` 仅在目标块回读与效果内容一致时按
+  可查询事实判已生效并补记 Complete；回读缺失或与效果不一致时登记协议 `Unknown`，
+  不重放副作用。
+- **Ready 语义**：`ServiceReadyGate::new()` 恒从 `ProbeEnd` 开始；`on_instance_ready`/
+  `done=1` 不改变它（只证明探针结束）。只有探针结束后由**外部客户端**（请求 cookie
+  非零且不等于替代实例 cookie，排除 worker 自读）、由替代服务 epoch 2 完成的新请求
+  才转入 `ServiceReady` 并记录唯一一条 `ReadinessEvidence`（请求 ID、served_epoch、
+  副作用数、映射/租约/审计序号）；旧 epoch、零 cookie、worker 自读均不计入，后续
+  请求不替换首条证据。
+
+### 测试（host）
+
+命令：`cargo test -p prima-user --features driver-death --lib --offline`（退出 0；
+当前运行 91 passed / 0 failed，含下列 4 项新增；总数含其他轨道并存测试）。
+
+- `driver_recovery::tests::dynamic_app_survives_driver_death_and_continues_with_replacement_service`：
+  原应用 cookie、TLS 累积（5→69）、初始化计数=1、未决读 R1=(app_cookie,2) 与已提交写
+  W0=(app_cookie,1)=0xC0FFEE 跨驱动死亡保持；驱动槽 0 死亡进入 R3 接管（`begin_takeover`
+  → 双确认 → `bind_authorized_instance`/`bind_instance` epoch 2），期间另一域（槽 1）
+  完成计数 +2；替代服务 epoch 2、实例 cookie 不同、mapping_seq/lease_seq 1→2、审计
+  序号增加、另一域完成数记录；原应用按原身份查询 R1 为 `InProgress`、同 id 重试一次
+  得到块 1 内容且 `executions=1`/`served_epoch=2`；W0 只返回既有结果不重执行；原应用
+  提交不同内容新请求 R2=(app_cookie,3) 写块 5=0xBEEF_0001，由 epoch 2 处理，
+  `executions=1`、`side_effects=2`（W0+R2；读无副作用）、块内容与身份序号逐项断言；
+  最后确认 Ready 门：`on_instance_ready` 后仍 `ProbeEnd`，worker 自读/旧 epoch 请求
+  不计入，外部客户端 R2 完成后才 `ServiceReady` 并带完整证据字段。
+- `driver_recovery::tests::lost_reply_query_returns_existing_result_once_without_second_side_effect`：
+  写 W1 生效且结果落盘后回复丢失；原身份重试 `admit` 返回 `Existing(Complete)`，
+  `resubmit`/`query` 重复返回同一结果，`executions=1`、`side_effects=1`；同身份不同
+  内容为 `Conflict` 且不产生第二次写；服务重启到 epoch 3 后仍只返回既有结果。
+- `driver_recovery::tests::effect_before_result_persisted_is_adjudicated_from_facts_or_unknown_never_replayed`：
+  写已生效（`side_effects=1`）但结果落盘前中断即重启：查询/重试先返回 `Unknown` 不
+  重放；回读与效果一致时裁定 `Complete` 且副作用/执行计数仍为 1；回读缺失（None）
+  或回读不一致（Some(0) vs 0xEE33）时登记 `Unknown{Some(status)}`，后续查询/重试
+  保持 Unknown，副作用计数仍为 1。
+- `driver_recovery::tests::ready_after_takeover_is_probe_end_until_external_client_request_completes`：
+  worker 自读、旧服务 epoch、零 cookie 的请求都不能把 `ProbeEnd` 变成 `ServiceReady`；
+  外部应用请求由 epoch 2 完成才转入并固定首条证据（含映射/租约/审计序号），后续请求
+  不替换证据。
+
+### 失败反例与修复
+
+- `dynamic` 模型中没有发现逻辑失败；实现了反例断言以防止：`resubmit` 对 EffectPending/
+  Unknown 写重放（测试 C 断言不重放）、不同内容同身份覆盖（Conflict + 失败应用）、
+  worker 自读充当外部请求（Ready 门拒绝）、重启后副作用重复计数（side_effects 保持 1）。
+- 测试编写时移除了一个多余的 `request_op` 包装函数（与 `request_id` 重复），避免
+  无意义 API。
+
+### Ready 语义裁定与契约修订建议
+
+- **当前实现（含本次 R3 改动）仍是探针语义**：`Done` 后设备已关闭、worker 空闲、
+  BETA 槽不注册/不转发，管理器调用 `on_instance_ready` 后立即写调试端口退出；不存在
+  Ready 后外部客户端请求的 QEMU 证据。`on_instance_ready` 目前仍会 `budget.on_success`
+  清零连续失败，但该调用点早于服务可用性。
+- **建议修订**（与[contract alignment 报告](2026-12-27-stage7-contract-alignment.md)一致，
+  由 lead 落入规格）：将 `on_instance_ready` 明确为“探针完成”事件；新增“服务可用”
+  事件/调用点，要求满足 `ServiceReadyGate` 的条件（Ready 后外部客户端请求经当前服务
+  epoch 完整身份完成，含请求 ID、副作用与资源序号证据）后才允许清零连续失败计数或
+  对外宣告服务可用；在此之前报告和见证不得把 `DRVDEATH|done=1`/退出 16 写为服务恢复。
+
+### 共享文件精确补丁建议与 QEMU 计划（交 lead 串行）
+
+1. **文档索引**：`docs/superpowers/reports/README.md` 阶段 7 列表加本报告链接（见 R3
+   消息的同一行），并执行 `python3 scripts/docs.py build` / `check`。
+2. **QEMU 同镜像动态应用续行（如需机器证据，建议新增 feature，不改默认镜像）**：
+   - `prima-user/Cargo.toml` 新增 `driver-death-r4 = ["driver-death"]`；
+     `user/services/Cargo.toml` 新增 `driver-death-r4 = ["prima-user/driver-death-r4"]`；
+     `xtask/Cargo.toml` 新增 `driver-death-r4 = ["prima-services/driver-death-r4"]`。
+   - `user/services/src/beta.rs`（owned 可后续补）在 `driver-death-r4` 下注册替代服务
+     端点并在 worker 激活后保留设备/服务循环（不关闭设备、不退出），用管理器转发；
+     `user/services/src/servicemgr.rs` 在 `driver-death-r4` 下把 BETA 槽路由到新 epoch 2
+     实例，并在 `ServiceReadyGate` 收到外部应用请求后才输出服务可用见证。
+   - 动态应用侧：在 `driver-death-r4` 镜像中加入存活动态应用任务（复用 7-E 原生动态
+     装载夹具或 `libos/linux/dyn` 变体，需 `xtask/src/image.rs` 增补程序清单）；应用
+     在驱动死亡前记录 cookie/TLS/初始化计数/未决请求 ID/已提交状态，在恢复后按原身份
+     查询并由替代服务处理内容不同的新请求，输出带服务 epoch/请求 ID/副作用/映射/租约/
+     审计/另一域完成数的见证。
+   - `xtask/src/qemu.rs` 新增两轮校验命令（如 `test-driver-death-r4`）检查上述见证与
+     旧身份/旧 epoch 拒绝、Unknown 不重放、Ready 门；不得修改既有 `test-driver-death`
+     的 13 条见证顺序或默认镜像事件。
+   - 上述共享接线未在本片修改或运行；在落地前 R4 的机器证据为空，只有本报告的 host
+     模型与测试。
+
+### 未覆盖与限制（R4）
+
+- 未在 QEMU 执行真实动态 ELF/TLS 装载器跨驱动死亡的续行；host 模型用 `DynamicApp`
+  字段模拟同一镜像存活应用身份，不构成 7-E 机器证据。
+- 未修改 `prima-runtime/src/recovery`、`libos/linux/src/linux_store.rs` 或默认 C 客户端；
+  回复丢失/Unknown 的 host 协议语义模型复用 `ClientRequestId`/`RequestState` 名称，
+  但不声称默认 C 客户端已接入完整 DG-5 查询/对账链路（沿用 R2 报告限制）。
+- 映射/租约/审计序号与另一域完成数在 host 模型中作为记录的计数/序号，未在 QEMU
+  真实设备上逐项采集；QEMU 采集需上述接线。
+
+<!-- R6 小节在完成后追加 -->

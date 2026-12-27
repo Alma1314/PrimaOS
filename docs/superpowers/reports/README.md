@@ -385,6 +385,11 @@ POSIX std最新续做：[文件I/O与接收归账](../../../archive/reports/2026
 - [R7 7-B SMP 曲线 B/C/D 变体工具、隔离归档与耗时分解清单](2026-12-26-stage7-7b-smp-variants.md)
 - [R8 十组证据包、smoke、aarch64 预检与干净候选串行矩阵](2026-12-26-stage7-clean-candidate-gapfix.md)
 - [阶段 7 G7 形式化映射复核与 G8 逐轨独立评审证据索引（R9）](2026-12-26-stage7-g7-g8-mapping-review.md)
+- [阶段 7 R3/R4/R6 接管失败路径、动态应用续行与多核联合矩阵](2026-12-27-stage7-r3-r4-r6-takeover.md)
+- [阶段 7 R5 容量真实边界与 7-A Store 内层授权负例](2026-12-27-stage7-r5-and-7a-auth.md)
+- [R7 A/B/C/D 1/2/4 核五轮对照工具与 lead 运行矩阵](2026-12-27-stage7-r7-smp-results.md)
+- [R8 十组证据包、smoke、制品与 G6 候选执行矩阵](2026-12-27-stage7-r8-candidate-execution.md)
+- [三处验收含义差异裁定与契约对齐](2026-12-27-stage7-contract-alignment.md)
 
 [阶段 7 九轨缺口审查与整改顺序](2026-12-26-stage7-gap-review.md)复核至 610e30c，逐轨列出实测范围、判退反例、G1–G8 对应关系和 R1–R9 剩余验收项。
 
