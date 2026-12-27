@@ -292,7 +292,7 @@ impl MockState {
         if tag == bulk::ASYNC_DOORBELL + bulk::ASYNC_PROXY_OFFSET {
             let generation =
                 (payload >> bulk::ASYNC_GENERATION_SHIFT) & bulk::ASYNC_GENERATION_MASK;
-            let tail = (payload & 0xffff_ffff) as u64;
+            let tail = payload & 0xffff_ffff;
             let Some(session) = self.sessions[slot] else {
                 self.enqueue(
                     STORE_COOKIE,
@@ -359,7 +359,7 @@ impl MockState {
             }
             let generation =
                 (payload >> bulk::ASYNC_GENERATION_SHIFT) & bulk::ASYNC_GENERATION_MASK;
-            let seq = (payload & 0xffff_ffff) as u64;
+            let seq = payload & 0xffff_ffff;
             let Some(session) = self.sessions[slot] else {
                 self.enqueue(
                     STORE_COOKIE,
@@ -631,7 +631,7 @@ fn notification_failure_does_not_desync_the_next_request() {
     state.borrow_mut().faults.fail_doorbell_sends = 1;
     let mut page = request_page(1, Request::WRITE);
     assert!(remote.exchange(1, &mut page, 1).is_err());
-    assert!(state.borrow().exec_counts.get(&1).is_none());
+    assert!(!state.borrow().exec_counts.contains_key(&1));
     // The same syscall/sequence retries cleanly and executes exactly once.
     let mut page = request_page(1, Request::WRITE);
     remote.exchange(1, &mut page, 1).unwrap();

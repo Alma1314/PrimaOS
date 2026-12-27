@@ -28,6 +28,14 @@ fn stop_confirm(rt: &Rt, status: u64, readback: &mut u8) -> Result<()> {
     Err(Error::InvalidResponse)
 }
 
+/// 7-G：隔离诱饵页槽位数上限（旧实例 DMA 页最多 5 个 + 占位帧；加上 5 个新环页须 ≤ 16 个 DMA 登记上限）。
+pub const GUARD_CAPS: usize = if cfg!(feature = "driver-death") {
+    10
+} else {
+    0
+};
+const _: () = assert!(GUARD_CAPS + 5 <= 16);
+
 /// Fixed DMA buffers stay owned until reset is acknowledged. No automatic retry.
 pub struct Device {
     queue: Option<VirtQueue>,
@@ -45,6 +53,16 @@ pub struct Device {
     stop_readback: u8,
     /// 7-G：the last submit attempt found no free descriptor chain.
     queue_full: bool,
+    /// 7-G：隔离诱饵页（旧实例在途 DMA 物理页，以 Both 权限登记但绝不进入新队列）。
+    /// 持有其 Segment cap 使帧在新实例期间保持隔离；不随 Device release 释放。
+    guard_caps: [Option<Capability>; GUARD_CAPS],
+    guard_phys: [u64; GUARD_CAPS],
+    guard_count: u8,
+}
+
+/// 7-G：新 DMA 页物理地址若仍是旧实例在途 DMA 的地址，必须改作隔离诱饵页。
+pub fn dma_phys_forbidden(phys: u64, forbidden: &[u64]) -> bool {
+    phys != 0 && forbidden.contains(&phys)
 }
 
 /// 7-G driver-death hook: identity of a submitted but unharvested read.
@@ -73,6 +91,9 @@ impl Device {
             reset_confirmed: false,
             stop_readback: 0xff,
             queue_full: false,
+            guard_caps: [None; GUARD_CAPS],
+            guard_phys: [0; GUARD_CAPS],
+            guard_count: 0,
         }
     }
     fn open_inner(rt: &Rt, bdf: Option<u16>) -> Result<(Self, u16)> {
@@ -85,7 +106,7 @@ impl Device {
         Ok((device, domain))
     }
     fn initialize(&mut self, rt: &Rt, config: Capability, bdf: Option<u16>) -> Result<u16> {
-        let domain = self.prepare(rt, config, bdf)?;
+        let domain = self.prepare(rt, config, bdf, &[], &[None; 5])?;
         self.activate(rt)?;
         Ok(domain)
     }
@@ -96,8 +117,16 @@ impl Device {
     /// the BDF binding only after both context and IOTLB flushes returned
     /// completion; otherwise it returns `Error::Again` (AlreadyBound).
     /// No feature negotiation, DMA page allocation, queue programming or device
-    /// request happens in this phase.
-    fn prepare(&mut self, rt: &Rt, config: Capability, bdf: Option<u16>) -> Result<u16> {
+    /// request happens in this phase; forbidden old DMA frames are quarantined
+    /// as Both decoys immediately after the new domain is bound.
+    fn prepare(
+        &mut self,
+        rt: &Rt,
+        config: Capability,
+        bdf: Option<u16>,
+        _forbidden: &[u64],
+        old_caps: &[Option<Capability>; 5],
+    ) -> Result<u16> {
         let mut target = None;
         enumerate_bus(
             0,
@@ -138,6 +167,9 @@ impl Device {
             0
         };
         self.iommu_bound = bdf.is_some();
+        if self.iommu_bound {
+            self.adopt_old_guard_caps(rt, old_caps)?;
+        }
         let mut cfg = PortPciConfig::new(rt, config, address);
         let command = cfg.read_u32(4).ok_or(Error::InvalidResponse)?;
         cfg.write_u32(4, (command & 0xffff) | 6)
@@ -158,6 +190,21 @@ impl Device {
     /// the initial MBR read. The stop readback and `reset_confirmed` stay those
     /// observed in phase 1.
     pub fn activate(&mut self, rt: &Rt) -> Result<()> {
+        self.activate_with_guards(rt, &[], |_| {})
+    }
+
+    /// Phase 2 with old-instance DMA quarantine: any new DMA page whose physical
+    /// address is in `forbidden` (old in-flight DMA pages) is returned and the
+    /// frame is pinned as a Both-access decoy mapping outside the new queue, so
+    /// a late old DMA can only reach isolated unused memory (never new rings or
+    /// request buffers). `stage` reports progress for diagnostics.
+    pub fn activate_with_guards<F: FnMut(u8)>(
+        &mut self,
+        rt: &Rt,
+        forbidden: &[u64],
+        mut stage: F,
+    ) -> Result<()> {
+        stage(0);
         rt.write_user_u8(MMIO + 0x14, 3)?;
         rt.write_user_u32(MMIO, 0)?;
         let low = rt.read_user_u32(MMIO + 4)?;
@@ -186,7 +233,9 @@ impl Device {
         if self.capacity == 0 || !self.capacity.is_multiple_of(4096) {
             return Err(Error::InvalidResponse);
         }
+        stage(1);
         let task = rt.self_capability()?;
+        stage(2);
         for (i, direction) in [
             DmaDirection::ToDevice,
             DmaDirection::ToDevice,
@@ -197,15 +246,39 @@ impl Device {
         .iter()
         .enumerate()
         {
-            crate::dma::Page::allocate(
-                &mut self.pages[i],
-                rt,
-                task,
-                DMA + i as u64 * 4096,
-                RW,
-                *direction,
-            )?;
+            let mut attempts = 0u32;
+            loop {
+                crate::dma::Page::allocate(
+                    &mut self.pages[i],
+                    rt,
+                    task,
+                    DMA + i as u64 * 4096,
+                    RW,
+                    *direction,
+                )?;
+                let phys = self.pages[i].as_ref().expect("allocated page").phys;
+                if !dma_phys_forbidden(phys, forbidden) {
+                    break;
+                }
+                // 仍被旧实例在途 DMA 引用的帧：释放该角色页并以 Both 诱饵页重新
+                // 取得同一回收帧（不进入新队列/请求缓冲），再重试角色页。
+                let page = self.pages[i].take().expect("allocated page");
+                crate::dma::Page::release(page, rt, task)?;
+                let Some(slot) = self.guard_caps.iter().position(|slot| slot.is_none()) else {
+                    return Err(Error::Again);
+                };
+                let guard = rt.memseg_create(1, RW)?;
+                let buffer = rt.dev_dma_register(guard, 0, 1, DmaDirection::Both)?;
+                self.guard_caps[slot] = Some(guard);
+                self.guard_phys[slot] = buffer.phys;
+                self.guard_count = self.guard_count.max(slot as u8 + 1);
+                attempts += 1;
+                if attempts > 8 {
+                    return Err(Error::Again);
+                }
+            }
         }
+        stage(3);
         let phys = |i: usize| self.pages[i].as_ref().expect("allocated page").phys;
         self.queue = Some(VirtQueue::new(
             rt,
@@ -219,6 +292,7 @@ impl Device {
             phys(2),
         )?);
         rt.write_user_u8(MMIO + 0x14, 0x0f)?;
+        stage(4);
         // 7-F system disk: a partition table at LBA 0 selects the RedoxFS root
         // partition; raw volumes keep block 0 as filesystem block 0.
         let mut sector_zero = [0u8; BLOCK_BYTES];
@@ -229,6 +303,54 @@ impl Device {
         {
             self.base_sector = base_sector;
             self.capacity = capacity;
+        }
+        stage(5);
+        Ok(())
+    }
+
+    /// 7-G：当前 DMA 环/缓冲页的物理地址（未分配为 0），供接管隔离诱饵使用。
+    pub fn dma_phys(&self) -> [u64; 5] {
+        let mut out = [0u64; 5];
+        for (index, page) in self.pages.iter().enumerate() {
+            if let Some(page) = page {
+                out[index] = page.phys;
+            }
+        }
+        out
+    }
+
+    /// 7-G：已登记的隔离诱饵页实际物理地址（用于核对等于旧实例页）。
+    pub fn guard_phys(&self) -> [u64; GUARD_CAPS] {
+        self.guard_phys
+    }
+
+    pub fn guard_count(&self) -> u8 {
+        self.guard_count
+    }
+
+    /// 7-G：当前 5 个 DMA 环/缓冲页的 Segment 根 cap（旧探针派生移交用）。
+    pub fn dma_caps(&self) -> [Option<Capability>; 5] {
+        let mut out = [None; 5];
+        for (index, page) in self.pages.iter().enumerate() {
+            if let Some(page) = page {
+                out[index] = Some(page.cap);
+            }
+        }
+        out
+    }
+
+    /// 7-G：接管 worker 在 `dev_iommu_bind` 成功后、任何 MMIO/status 写与新页
+    /// 分配之前，对旧实例移交的 5 个 Segment cap 逐个以 Both 权限登记为隔离诱饵；
+    /// 保留 cap 使旧帧确定性地保持存活、不进入回收池，也不可能被新环页复用。
+    fn adopt_old_guard_caps(&mut self, rt: &Rt, old_caps: &[Option<Capability>; 5]) -> Result<()> {
+        for cap in old_caps.iter().flatten() {
+            let Some(slot) = self.guard_caps.iter().position(|slot| slot.is_none()) else {
+                return Err(Error::Again);
+            };
+            let buffer = rt.dev_dma_register(*cap, 0, 1, DmaDirection::Both)?;
+            self.guard_caps[slot] = Some(*cap);
+            self.guard_phys[slot] = buffer.phys;
+            self.guard_count = self.guard_count.max(slot as u8 + 1);
         }
         Ok(())
     }
@@ -452,10 +574,15 @@ impl Device {
     /// 旧任务死亡后 `dev_iommu_bind` 返回 `Error::Again` 表示旧上下文的
     /// 上下文/IOTLB 失效尚未确认（内核保留绑定与域页表）；成功返回则证明两项
     /// 失效均已分别回报完成且旧绑定已释放。`stop_readback()` 给出真实读回字节。
-    pub fn open_bound_quiesced(rt: &Rt, bdf: u16) -> Result<(Self, u16)> {
+    pub fn open_bound_quiesced(
+        rt: &Rt,
+        bdf: u16,
+        forbidden: &[u64],
+        old_caps: &[Option<Capability>; 5],
+    ) -> Result<(Self, u16)> {
         let mut device = Self::empty();
         let config = rt.dev_ioport_create(0xcf8, 8)?;
-        let result = device.prepare(rt, config, Some(bdf));
+        let result = device.prepare(rt, config, Some(bdf), forbidden, old_caps);
         let _ = rt.dev_destroy(config);
         let _ = rt.cap_drop(config);
         let domain = result?;
@@ -575,5 +702,19 @@ impl Device {
 impl Drop for Device {
     fn drop(&mut self) {
         let _ = self.release(&Runtime::x86_64());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::dma_phys_forbidden;
+
+    #[test]
+    fn old_instance_dma_phys_pages_are_never_reused_as_new_dma_pages() {
+        let old = [0x24d000, 0x24e000, 0x24f000, 0x250000, 0x251000];
+        assert!(dma_phys_forbidden(0x251000, &old));
+        assert!(!dma_phys_forbidden(0x252000, &old));
+        assert!(!dma_phys_forbidden(0, &old));
+        assert!(!dma_phys_forbidden(0x251000, &[]));
     }
 }

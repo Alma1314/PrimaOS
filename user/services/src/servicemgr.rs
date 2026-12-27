@@ -449,6 +449,11 @@ enum DriverTakeover {
         old_head: u16,
         old_domain_id: u16,
         manager_cookie: u64,
+        expected_dma: [u64; 5],
+        pins: [u64; 5],
+        pins_seen: u8,
+        guard_reported: bool,
+        guard_mask_ok: bool,
         deadline_ticks: u64,
     },
     AwaitingDone {
@@ -460,8 +465,30 @@ enum DriverTakeover {
         retries: u32,
         reset_confirmed: bool,
         reuse_gate: driver_recovery::ReuseGate,
+        expected_dma: [u64; 5],
+        new_phys: [u64; 5],
         deadline_ticks: u64,
     },
+}
+
+#[cfg(feature = "driver-death")]
+fn driver_error_code(error: Error) -> u64 {
+    match error {
+        Error::Again => 1,
+        Error::Denied => 2,
+        Error::NotFound => 3,
+        Error::InvalidInput => 4,
+        Error::InvalidResponse => 5,
+        Error::ResourceExhausted => 6,
+        Error::Transport(_) => 7,
+        Error::Fault => 8,
+        Error::MalformedCapability => 9,
+        Error::AlreadyExists => 10,
+        Error::NotDirectory => 11,
+        Error::Unsupported => 12,
+        Error::Interrupted => 13,
+        Error::UnknownErrno(code) => 100u64.saturating_add_signed(code),
+    }
 }
 
 #[cfg(feature = "driver-death")]
@@ -529,14 +556,97 @@ fn driver_takeover_on_worker_message(
             old_head,
             old_domain_id,
             manager_cookie,
-            ..
+            expected_dma,
+            pins,
+            pins_seen,
+            guard_reported,
+            guard_mask_ok,
+            deadline_ticks,
         } => {
             if source_cookie != worker_cookie {
                 return false;
             }
+            if let Some((mask, count)) = driver_recovery::decode_guard_report(payload) {
+                let ok = mask & 0x1f == 0x1f;
+                driver_recovery::diag_value(
+                    runtime,
+                    b"guards_ready",
+                    (u64::from(count) << 8) | u64::from(mask),
+                );
+                *state = Some(DriverTakeover::AwaitingPrepared {
+                    worker_id,
+                    worker_cookie,
+                    send,
+                    old_cookie,
+                    old_head,
+                    old_domain_id,
+                    manager_cookie,
+                    expected_dma,
+                    pins,
+                    pins_seen,
+                    guard_reported: true,
+                    guard_mask_ok: ok,
+                    deadline_ticks,
+                });
+                return true;
+            }
+            if let Some((index, phys)) = driver_recovery::decode_guard_phys(payload) {
+                driver_recovery::diag_value(runtime, b"gphys", (u64::from(index) << 48) | phys);
+                return true;
+            }
+            if let Some((index, phys)) = driver_recovery::decode_pins(payload)
+                && usize::from(index) < 5
+            {
+                let mut updated = pins;
+                updated[usize::from(index)] = phys;
+                let seen = pins_seen | (1 << index);
+                if seen == 0x1f {
+                    driver_recovery::diag_pages(runtime, b"pins", &updated);
+                    if updated != expected_dma {
+                        driver_recovery::diag_flag(runtime, b"pin_mismatch");
+                        let _ = runtime.send(
+                            worker_id,
+                            send,
+                            driver_recovery::DRIVER_DEATH_ABORT_TAG,
+                            &[],
+                        );
+                        driver_recovery::isolate(supervisor, DRIVER_DEATH_SLOT, runtime);
+                        *state = None;
+                        return true;
+                    }
+                }
+                *state = Some(DriverTakeover::AwaitingPrepared {
+                    worker_id,
+                    worker_cookie,
+                    send,
+                    old_cookie,
+                    old_head,
+                    old_domain_id,
+                    manager_cookie,
+                    expected_dma,
+                    pins: updated,
+                    pins_seen: seen,
+                    guard_reported,
+                    guard_mask_ok,
+                    deadline_ticks,
+                });
+                return true;
+            }
             if let Some((readback, new_domain_id, retries, pending_seen)) =
                 driver_recovery::decode_prepared(payload)
             {
+                if !guard_reported || !guard_mask_ok || pins_seen != 0x1f || pins != expected_dma {
+                    driver_recovery::diag_flag(runtime, b"guard_not_ready");
+                    let _ = runtime.send(
+                        worker_id,
+                        send,
+                        driver_recovery::DRIVER_DEATH_ABORT_TAG,
+                        &[],
+                    );
+                    driver_recovery::isolate(supervisor, DRIVER_DEATH_SLOT, runtime);
+                    *state = None;
+                    return true;
+                }
                 driver_recovery::witness(runtime, b"DRVDEATH|rebind=1");
                 if readback == 0 {
                     driver_recovery::witness(runtime, b"DRVDEATH|reset=1");
@@ -590,8 +700,30 @@ fn driver_takeover_on_worker_message(
                         driver_recovery::OLD_QUEUE_GENERATION,
                         epoch,
                     );
-                    if runtime.send(worker_id, send, activate, &[]).is_err() {
+                    let mut activate_error = Some(Error::Again);
+                    for _ in 0..4096 {
+                        match runtime.send(worker_id, send, activate, &[]) {
+                            Ok(()) => {
+                                activate_error = None;
+                                break;
+                            }
+                            Err(Error::Again) => {
+                                activate_error = Some(Error::Again);
+                                let _ = runtime.yield_task();
+                            }
+                            Err(error) => {
+                                activate_error = Some(error);
+                                break;
+                            }
+                        }
+                    }
+                    if let Some(error) = activate_error {
                         driver_recovery::diag_flag(runtime, b"activate_failed");
+                        driver_recovery::diag_value(
+                            runtime,
+                            b"activate_err",
+                            driver_error_code(error),
+                        );
                         let _ = supervisor.on_instance_death(
                             DRIVER_DEATH_SLOT,
                             epoch,
@@ -613,8 +745,11 @@ fn driver_takeover_on_worker_message(
                         retries,
                         reset_confirmed: readback == 0,
                         reuse_gate,
+                        expected_dma,
+                        new_phys: [0u64; 5],
                         deadline_ticks,
                     });
+                    driver_recovery::diag_value(runtime, b"activate", 1);
                 } else {
                     driver_recovery::diag_flag(runtime, b"permit_refused");
                     let _ = runtime.send(
@@ -627,8 +762,11 @@ fn driver_takeover_on_worker_message(
                     *state = None;
                 }
                 true
-            } else if driver_recovery::decode_prepare_failed(payload).is_some() {
+            } else if let Some(reason) = driver_recovery::decode_prepare_failed(payload) {
                 driver_recovery::diag_flag(runtime, b"worker_failed");
+                if reason == 3 {
+                    driver_recovery::diag_flag(runtime, b"guard_cap_missing");
+                }
                 driver_recovery::isolate(supervisor, DRIVER_DEATH_SLOT, runtime);
                 *state = None;
                 true
@@ -645,10 +783,53 @@ fn driver_takeover_on_worker_message(
             retries,
             reset_confirmed,
             reuse_gate,
-            ..
+            expected_dma,
+            new_phys,
+            deadline_ticks,
         } => {
             if source_cookie != worker_cookie {
                 return false;
+            }
+            if let Some(stage) = driver_recovery::decode_stage(payload) {
+                driver_recovery::diag_value(runtime, b"stage", u64::from(stage));
+                return true;
+            }
+            if let Some((mask, count)) = driver_recovery::decode_guard_report(payload) {
+                driver_recovery::diag_value(
+                    runtime,
+                    b"guards",
+                    (u64::from(count) << 8) | u64::from(mask),
+                );
+                return true;
+            }
+            if let Some((index, phys)) = driver_recovery::decode_guard_phys(payload) {
+                driver_recovery::diag_value(runtime, b"gphys2", (u64::from(index) << 48) | phys);
+                return true;
+            }
+            if let Some((index, phys)) = driver_recovery::decode_dma_phys(payload)
+                && usize::from(index) < 5
+            {
+                let mut updated = new_phys;
+                updated[usize::from(index)] = phys;
+                let first_complete =
+                    new_phys.contains(&0) && updated.iter().all(|value| *value != 0);
+                *state = Some(DriverTakeover::AwaitingDone {
+                    worker_cookie,
+                    old_cookie,
+                    old_head,
+                    old_domain_id,
+                    new_domain_id,
+                    retries,
+                    reset_confirmed,
+                    reuse_gate,
+                    expected_dma,
+                    new_phys: updated,
+                    deadline_ticks,
+                });
+                if first_complete {
+                    driver_recovery::diag_pages(runtime, b"new_dma", &updated);
+                }
+                return true;
             }
             let Some((activated, read_ok, closed, verdict, did, qgen)) =
                 driver_recovery::decode_done(payload)
@@ -671,10 +852,15 @@ fn driver_takeover_on_worker_message(
                 && late_ok
                 && closed
                 && did == new_domain_id
-                && gate_ok;
+                && gate_ok
+                && qgen != 0
+                && new_phys.iter().enumerate().all(|(i, p)| {
+                    *p != 0 && !expected_dma.contains(p) && !new_phys[..i].contains(p)
+                });
             let now = driver_recovery::now_ms(runtime);
-            if done {
-                let _ = supervisor.on_instance_ready(DRIVER_DEATH_SLOT, 2, worker_cookie, now);
+            let passed =
+                done && supervisor.on_instance_ready(DRIVER_DEATH_SLOT, 2, worker_cookie, now);
+            if passed {
                 driver_recovery::witness(runtime, b"DRVDEATH|done=1");
             } else {
                 driver_recovery::diag_flag(runtime, b"not_done");
@@ -692,6 +878,11 @@ fn driver_takeover_on_worker_message(
                 worker_cookie,
             );
             *state = None;
+            // The probe killed BETA before normal service registration. Finish
+            // only after the supervisor decision and all trace records.
+            if let Ok(exit) = runtime.dev_ioport_create(0xf4, 1) {
+                let _ = runtime.dev_ioport_out(exit, 0xf4, if passed { 16 } else { 17 });
+            }
             true
         }
     }
@@ -1061,6 +1252,14 @@ pub extern "C" fn _start(
     let mut driver_death_handled = false;
     #[cfg(feature = "driver-death")]
     let mut driver_takeover: Option<DriverTakeover> = None;
+    #[cfg(feature = "driver-death")]
+    let mut old_dma_phys: [u64; 5] = [0; 5];
+    #[cfg(feature = "driver-death")]
+    let mut old_guard_caps: [Option<Capability>; 5] = [None; 5];
+    #[cfg(feature = "driver-death")]
+    let mut driver_domain_guard: Option<Capability> = None;
+    #[cfg(feature = "driver-death")]
+    let mut driver_takeover_polls: u32 = 0;
     // SPEC-110：每个基础服务已收到的应答条数（0..3）与**已答完 3 条**的服务数。
     let mut reply_count: [u64; SERVICES] = [0; SERVICES];
     let mut served = 0u64;
@@ -1133,19 +1332,51 @@ pub extern "C" fn _start(
             }
             driver_recovery::isolate(&mut driver_supervisor, DRIVER_DEATH_SLOT, &runtime);
             driver_takeover = None;
+            driver_takeover_polls = 0;
         }
         #[cfg(feature = "driver-death")]
-        if driver_takeover.is_some() {
-            // 有界轮询：接管在飞时自我唤醒一次，worker 无响应也会按期限隔离。
-            let _ = runtime.yield_task();
-            let _ = runtime.send(TaskId::from_raw(self_id as u32), self_cap, 0, &[]);
-        }
+        let message = if driver_takeover.is_some() {
+            // 接管在飞：非阻塞收包 + 让出，避免向自身邮箱灌自唤醒消息占满发送域配额。
+            match runtime.try_receive() {
+                Ok(Some(message)) => message,
+                _ => {
+                    if driver_takeover_polls > 0 && driver_takeover_polls.is_multiple_of(100_000) {
+                        driver_recovery::diag_value(
+                            &runtime,
+                            b"polling",
+                            u64::from(driver_takeover_polls),
+                        );
+                    }
+                    driver_takeover_polls = driver_takeover_polls.saturating_add(1);
+                    let _ = runtime.yield_task();
+                    continue;
+                }
+            }
+        } else {
+            let Ok(message) = runtime.receive() else {
+                continue;
+            };
+            message
+        };
+        #[cfg(not(feature = "driver-death"))]
         let Ok(message) = runtime.receive() else {
             continue;
         };
         let source_cookie = message.sender.map_or(0, |task| {
             u64::from(task.as_raw()) | (u64::from(message.sender_generation) << 32)
         });
+        #[cfg(feature = "driver-death")]
+        if let Some((index, phys)) = driver_recovery::decode_dma_phys(message.payload)
+            && let Some((_, old_cookie)) = driver_death_beta
+            && source_cookie == old_cookie
+            && usize::from(index) < 5
+        {
+            old_dma_phys[usize::from(index)] = phys;
+            if let Some(cap) = message.capabilities[0] {
+                old_guard_caps[usize::from(index)] = Some(cap);
+            }
+            continue;
+        }
         #[cfg(feature = "driver-death")]
         if !driver_death_handled
             && let Some((old_head, old_domain_id)) = driver_recovery::decode_armed(message.payload)
@@ -1214,9 +1445,72 @@ pub extern "C" fn _start(
                 driver_recovery::isolate(&mut driver_supervisor, DRIVER_DEATH_SLOT, &runtime);
                 continue;
             }
+            if !old_dma_phys.iter().all(|phys| *phys != 0) {
+                driver_recovery::diag_flag(&runtime, b"old_dma_missing");
+                driver_recovery::isolate(&mut driver_supervisor, DRIVER_DEATH_SLOT, &runtime);
+                continue;
+            }
+            if old_guard_caps.iter().any(Option::is_none) {
+                driver_recovery::diag_flag(&runtime, b"guard_cap_missing");
+                let _ = runtime.send(
+                    worker_id,
+                    send,
+                    driver_recovery::DRIVER_DEATH_ABORT_TAG,
+                    &[],
+                );
+                driver_recovery::isolate(&mut driver_supervisor, DRIVER_DEATH_SLOT, &runtime);
+                continue;
+            }
+            // 保留旧 BETA 的 DID 槽位（旧域已释放）：管理器先占一个自己的 IOMMU 域，
+            // 使新 worker 绑定时拿到不同的 DID，避免 QEMU IOTLB 按 DID 残留的旧叶项。
+            if driver_domain_guard.is_none() {
+                let reserved = old_guard_caps[0].filter(|cap| {
+                    runtime
+                        .dev_dma_register(*cap, 0, 1, prima_runtime::device::DmaDirection::Both)
+                        .is_ok()
+                });
+                driver_domain_guard = reserved;
+            }
+            if driver_domain_guard.is_none() {
+                driver_recovery::diag_flag(&runtime, b"domain_reserve_failed");
+                driver_recovery::isolate(&mut driver_supervisor, DRIVER_DEATH_SLOT, &runtime);
+                continue;
+            }
+            driver_recovery::diag_pages(&runtime, b"old_dma", &old_dma_phys);
             // 载荷 = 旧实例 cookie；worker 只做证据采集，未获激活许可不得开展新实例操作。
-            if runtime.send(worker_id, send, old_cookie, &[]).is_err() {
+            if send_startup(&runtime, worker_id, send, old_cookie, &[]).is_err() {
                 driver_recovery::diag_flag(&runtime, b"go_failed");
+                driver_recovery::isolate(&mut driver_supervisor, DRIVER_DEATH_SLOT, &runtime);
+                continue;
+            }
+            let mut pin_failed = false;
+            for (index, phys) in old_dma_phys.iter().enumerate() {
+                let Some(guard_cap) = old_guard_caps[index] else {
+                    pin_failed = true;
+                    break;
+                };
+                if send_startup(
+                    &runtime,
+                    worker_id,
+                    send,
+                    driver_recovery::dma_phys_payload(index as u8, *phys),
+                    &[guard_cap],
+                )
+                .is_err()
+                {
+                    pin_failed = true;
+                    break;
+                }
+                old_guard_caps[index] = None;
+            }
+            if pin_failed {
+                driver_recovery::diag_flag(&runtime, b"pin_failed");
+                let _ = runtime.send(
+                    worker_id,
+                    send,
+                    driver_recovery::DRIVER_DEATH_ABORT_TAG,
+                    &[],
+                );
                 driver_recovery::isolate(&mut driver_supervisor, DRIVER_DEATH_SLOT, &runtime);
                 continue;
             }
@@ -1231,8 +1525,14 @@ pub extern "C" fn _start(
                 old_head,
                 old_domain_id,
                 manager_cookie,
+                expected_dma: old_dma_phys,
+                pins: [0; 5],
+                pins_seen: 0,
+                guard_reported: false,
+                guard_mask_ok: false,
                 deadline_ticks,
             });
+            driver_takeover_polls = 0;
             continue;
         }
         #[cfg(feature = "driver-death")]
@@ -3895,8 +4195,10 @@ fn create_service(
             // paths also use large block values. Reserve 160 KiB within the
             // unchanged 149-page Segment and per-domain quotas.
             STORE_STACK_PAGES
-        } else if cfg!(feature = "net-probe") && spec.name == SERVICE_NAME_BETA {
-            // BETA holds the failed queue and replacement construction frames.
+        } else if cfg!(any(feature = "net-probe", feature = "iommu-probe"))
+            && spec.name == SERVICE_NAME_BETA
+        {
+            // BETA rebuilds queues while retaining the probe buffers for comparison.
             8
         } else {
             SERVICE_STACK_PAGES

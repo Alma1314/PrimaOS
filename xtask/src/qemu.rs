@@ -2098,7 +2098,8 @@ pub(crate) fn test_virtio_net(image: &Path) -> Result<(), String> {
 }
 
 /// 7-G / 7-F：q35 + intel-iommu 下终止在途读驱动任务，校验安全停止、DMA 失效与
-/// 新队列代次读回；两轮 `DRVDEATH|` 见证逐字节一致。
+/// 新队列代次读回；两轮 `DRVDEATH|` 见证逐字节一致，并校验独立接管 worker 的
+/// `DRVTAKEOVER|spawn,permit,bound` 与身份区分/无失败诊断。
 pub(crate) fn test_driver_death(image: &Path) -> Result<(), String> {
     let disk = ensure_blk_test_disk()?;
     let expected = [
@@ -2111,6 +2112,26 @@ pub(crate) fn test_driver_death(image: &Path) -> Result<(), String> {
         "DRVDEATH|read=1",
         "DRVDEATH|late=1",
         "DRVDEATH|done=1",
+    ];
+    let expected_takeover = [
+        "DRVTAKEOVER|spawn=1",
+        "DRVTAKEOVER|permit=1",
+        "DRVTAKEOVER|bound=1",
+    ];
+    let failure_diags = [
+        "old_alive=1",
+        "begin_refused=1",
+        "spawn_failed=1",
+        "identity_invalid=1",
+        "go_failed=1",
+        "permit_refused=1",
+        "worker_failed=1",
+        "bind_refused=1",
+        "activate_failed=1",
+        "not_done=1",
+        "takeover_timeout=1",
+        "destroy_failed=1",
+        "reset=0",
     ];
     let mut baseline: Option<Vec<String>> = None;
     for run in 1..=2 {
@@ -2162,6 +2183,45 @@ pub(crate) fn test_driver_death(image: &Path) -> Result<(), String> {
             }
             None => baseline = Some(lines),
             _ => {}
+        }
+        for line in output.stdout.lines() {
+            let line = line.trim();
+            if let Some(token) = failure_diags.iter().find(|token| line.contains(*token)) {
+                return Err(format!(
+                    "7-G driver death run {run} diagnostic failure {token}: {line}"
+                ));
+            }
+        }
+        let takeover: Vec<String> = output
+            .stdout
+            .lines()
+            .filter(|line| line.trim_start().starts_with("DRVTAKEOVER|"))
+            .map(|line| line.trim().to_owned())
+            .collect();
+        if takeover != expected_takeover {
+            return Err(format!(
+                "7-G driver death run {run} unexpected takeover trace {takeover:?}; expected {expected_takeover:?}"
+            ));
+        }
+        let diag = output
+            .stdout
+            .lines()
+            .map(str::trim)
+            .find(|line| line.starts_with("DRVDEATHDIAG|old_did="))
+            .ok_or_else(|| format!("7-G driver death run {run} missing takeover diagnostic"))?;
+        let field = |key: &str| -> Option<u64> {
+            diag.split(';')
+                .find_map(|part| part.strip_prefix(key))
+                .and_then(|value| value.parse::<u64>().ok())
+        };
+        let old_cookie = field("old_cookie=")
+            .ok_or_else(|| format!("7-G driver death run {run} missing old_cookie"))?;
+        let new_cookie = field("new_cookie=")
+            .ok_or_else(|| format!("7-G driver death run {run} missing new_cookie"))?;
+        if old_cookie == 0 || new_cookie == 0 || old_cookie == new_cookie {
+            return Err(format!(
+                "7-G driver death run {run} takeover cookies not distinct: old={old_cookie} new={new_cookie}"
+            ));
         }
         println!("PASS driver-death run={run}");
     }

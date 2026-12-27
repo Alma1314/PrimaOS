@@ -11,6 +11,9 @@ path = "src/driver.rs"
 test = false
 bench = false
 
+[features]
+driver-death = []
+
 [dependencies]
 prima-runtime = { path = "../../prima-runtime" }
 

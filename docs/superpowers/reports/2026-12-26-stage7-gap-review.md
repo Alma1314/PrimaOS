@@ -4,7 +4,7 @@ kind: report
 authority: scoped-exit-readiness-assessment
 status: prepared-for-review
 lifecycle: historical
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 # 阶段 7 九轨缺口审查与整改顺序
@@ -28,6 +28,12 @@ updated: 2026-12-26
 | [7-F 设备与持久化](2026-12-26-driver-task-death-recovery.md) | 较高 → 中 | BETA 提交读后自毁，管理器接管并读回 | 独立替代驱动、真实迟到完成及失败隔离 |
 | [7-G 透明恢复](2026-12-26-supervisor-driver-instance-takeover.md) | 高 → 高 | Rust Linux 代理接入稳定请求身份与水位，新增监督状态机 | 正常长序列、回复丢失、接管门控与原应用恢复。默认 C 客户端仍走普通会话 |
 | [7-H AArch64](2026-12-22-stage7-7h-aarch64-mechanisms.md) | 较低 → 较低 | 历史单核四类机制、61 条规范观察双轮一致 | 当前候选重跑与独立复核 |
+
+## 2026-12-27 整改进展
+
+以下发现保留 a821112 时点的行为。后续 [R1/R2 恢复修复](2026-12-26-stage7-recovery-r1-r2.md)已覆盖 Rust 代理长序列与故障注入。
+[R3/R4 独立驱动接管](2026-12-26-driver-task-death-recovery.md)已验证单次在途读死亡、独立身份与监督许可后的队列激活。
+真实迟到写入、动态应用续行、隔离资源最终结算和 R6 多核交错仍待补齐。
 
 ## 复审发现与复现条件
 

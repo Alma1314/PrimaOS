@@ -250,6 +250,17 @@ pub const DRIVER_DEATH_PREPARE_FAILED_TAG: u64 = 0xDD03_0000_0000_0000;
 pub const DRIVER_DEATH_ACTIVATE_TAG: u64 = 0xDD04_0000_0000_0000;
 pub const DRIVER_DEATH_ABORT_TAG: u64 = 0xDD05_0000_0000_0000;
 pub const DRIVER_DEATH_DONE_TAG: u64 = 0xDD06_0000_0000_0000;
+/// DMA 页物理地址消息 tag 范围 `0xDD07..=0xDD0B`（索引 0..4）：旧探针→管理器、
+/// 管理器→worker（隔离诱饵列表）、worker→管理器（新页诊断）。
+const DMA_PHYS_TAG_BASE: u64 = 0xDD07;
+/// Worker 激活阶段诊断消息 tag。
+pub const DRIVER_DEATH_STAGE_TAG: u64 = 0xDD0C_0000_0000_0000;
+/// Worker 回显 pins 的 tag 范围 `0xDD0D..=0xDD11`（索引 0..4）。
+const PINS_TAG_BASE: u64 = 0xDD0D;
+/// Worker 诱饵/隔离统计：`tag | mask(0..8) | count<<8`。
+pub const DRIVER_DEATH_GUARD_TAG: u64 = 0xDD12_0000_0000_0000;
+/// Worker 上报每个诱饵段实际 phys 的 tag 范围 `0xDD13..=0xDD1E`（索引 0..11）。
+const GUARD_PHYS_TAG_BASE: u64 = 0xDD13;
 
 /// 接管阶段 1 的真实 DMA 失效证据。
 ///
@@ -548,6 +559,73 @@ pub const fn done_payload(
         | (((queue_generation & 0xff) as u64) << 32)
 }
 
+/// DMA 页物理地址载荷：`tag(48..63 = 0xDD07+index) | phys(0..48)`。
+pub const fn dma_phys_payload(index: u8, phys: u64) -> u64 {
+    ((DMA_PHYS_TAG_BASE + index as u64) << 48) | (phys & 0x0000_ffff_ffff_ffff)
+}
+
+pub const fn decode_dma_phys(payload: u64) -> Option<(u8, u64)> {
+    let tag = payload >> 48;
+    if tag < DMA_PHYS_TAG_BASE || tag > DMA_PHYS_TAG_BASE + 4 {
+        return None;
+    }
+    Some((
+        (tag - DMA_PHYS_TAG_BASE) as u8,
+        payload & 0x0000_ffff_ffff_ffff,
+    ))
+}
+
+/// Worker 回显收到的旧 phys：`tag(48..63 = 0xDD0D+index) | phys(0..48)`。
+pub const fn pins_payload(index: u8, phys: u64) -> u64 {
+    ((PINS_TAG_BASE + index as u64) << 48) | (phys & 0x0000_ffff_ffff_ffff)
+}
+
+pub const fn decode_pins(payload: u64) -> Option<(u8, u64)> {
+    let tag = payload >> 48;
+    if tag < PINS_TAG_BASE || tag > PINS_TAG_BASE + 4 {
+        return None;
+    }
+    Some(((tag - PINS_TAG_BASE) as u8, payload & 0x0000_ffff_ffff_ffff))
+}
+
+pub const fn guard_report_payload(mask: u8, count: u8) -> u64 {
+    DRIVER_DEATH_GUARD_TAG | (mask as u64) | ((count as u64) << 8)
+}
+
+pub const fn decode_guard_report(payload: u64) -> Option<(u8, u8)> {
+    if payload & 0xffff_0000_0000_0000 != DRIVER_DEATH_GUARD_TAG {
+        return None;
+    }
+    Some(((payload & 0xff) as u8, ((payload >> 8) & 0xff) as u8))
+}
+
+pub const fn guard_phys_payload(index: u8, phys: u64) -> u64 {
+    ((GUARD_PHYS_TAG_BASE + index as u64) << 48) | (phys & 0x0000_ffff_ffff_ffff)
+}
+
+pub const fn decode_guard_phys(payload: u64) -> Option<(u8, u64)> {
+    let tag = payload >> 48;
+    if tag < GUARD_PHYS_TAG_BASE || tag > GUARD_PHYS_TAG_BASE + 9 {
+        return None;
+    }
+    Some((
+        (tag - GUARD_PHYS_TAG_BASE) as u8,
+        payload & 0x0000_ffff_ffff_ffff,
+    ))
+}
+
+/// Worker 激活阶段诊断载荷：`tag(48..63) | stage(0..8)`。
+pub const fn stage_payload(stage: u8) -> u64 {
+    DRIVER_DEATH_STAGE_TAG | (stage as u64)
+}
+
+pub const fn decode_stage(payload: u64) -> Option<u8> {
+    if payload & 0xffff_0000_0000_0000 != DRIVER_DEATH_STAGE_TAG {
+        return None;
+    }
+    Some((payload & 0xff) as u8)
+}
+
 pub const fn decode_done(payload: u64) -> Option<(bool, bool, bool, CompletionVerdict, u16, u32)> {
     if payload & 0xffff_0000_0000_0000 != DRIVER_DEATH_DONE_TAG {
         return None;
@@ -721,7 +799,7 @@ mod probe {
     use crate::supervision::{DEFAULT_SETTLE_TIMEOUT_MS, DriverSupervisor};
     use prima_drivers::block::Device;
     use prima_runtime::device::block::{BLOCK_BYTES, READ};
-    use prima_runtime::{Capability, Runtime, SyscallTransport, TaskId, X86_64Transport};
+    use prima_runtime::{Capability, Rights, Runtime, SyscallTransport, TaskId, X86_64Transport};
 
     const SERIAL_BASE: u16 = 0x3f8;
     const SERIAL_PORTS: u16 = 8;
@@ -777,9 +855,10 @@ mod probe {
         out.emit(runtime);
     }
 
-    fn idle() -> ! {
+    fn idle(runtime: &Runtime<X86_64Transport>) -> ! {
+        // Park after the terminal reply so the manager can drain its inbox.
         loop {
-            core::hint::spin_loop();
+            let _ = runtime.receive();
         }
     }
 
@@ -802,6 +881,69 @@ mod probe {
         out.text(name);
         out.text(b"=1");
         out.emit(runtime);
+    }
+
+    /// 新诊断行（非既有 9 条 DRVDEATH 稳定行）：`DRVTAKEOVERDIAG|label=p0;p1;...`。
+    pub fn diag_pages<T: SyscallTransport>(runtime: &Runtime<T>, label: &[u8], pages: &[u64; 5]) {
+        let mut out = Line::new();
+        out.text(b"DRVTAKEOVERDIAG|");
+        out.text(label);
+        out.text(b"=");
+        for (index, page) in pages.iter().enumerate() {
+            if index != 0 {
+                out.text(b";");
+            }
+            out.dec(*page);
+        }
+        out.emit(runtime);
+    }
+
+    pub fn diag_value<T: SyscallTransport>(runtime: &Runtime<T>, label: &[u8], value: u64) {
+        let mut out = Line::new();
+        out.text(b"DRVTAKEOVERDIAG|");
+        out.text(label);
+        out.text(b"=");
+        out.dec(value);
+        out.emit(runtime);
+    }
+
+    /// 有界重试 `EAGAIN`（接收方尚未阻塞于 recv 或队列瞬满），保留消息顺序。
+    fn send_retry<T: SyscallTransport>(
+        runtime: &Runtime<T>,
+        task: TaskId,
+        send: Capability,
+        payload: u64,
+    ) -> bool {
+        for _ in 0..32 {
+            match runtime.send(task, send, payload, &[]) {
+                Ok(()) => return true,
+                Err(Error::Again) => {
+                    let _ = runtime.yield_task();
+                }
+                Err(_) => return false,
+            }
+        }
+        false
+    }
+
+    /// 携带一个 Capability 的有界重试发送（`EAGAIN` 时 cap 仍在发送方）。
+    fn send_retry_cap<T: SyscallTransport>(
+        runtime: &Runtime<T>,
+        task: TaskId,
+        send: Capability,
+        payload: u64,
+        cap: Capability,
+    ) -> bool {
+        for _ in 0..64 {
+            match runtime.send(task, send, payload, &[cap]) {
+                Ok(()) => return true,
+                Err(Error::Again) => {
+                    let _ = runtime.yield_task();
+                }
+                Err(_) => return false,
+            }
+        }
+        false
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -881,6 +1023,29 @@ mod probe {
             destroy_self(runtime, self_cap_raw)
         };
         let cookie = runtime.task_cookie(id).unwrap_or(0);
+        // 在自毁前把当前 DMA 页物理地址与派生 Segment cap 副本通告管理器，使接管
+        // worker 能确定性地把旧帧以 Both 权限登记为隔离诱饵（旧帧不释放、不被新环复用）。
+        if let Ok(send) = Capability::from_raw(send_cap_raw) {
+            let old_phys = device.dma_phys();
+            let old_caps = device.dma_caps();
+            let guard_rights = Rights::from_bits((1 << 0) | (1 << 1) | (1 << 2));
+            for (index, phys) in old_phys.iter().enumerate() {
+                if *phys == 0 {
+                    continue;
+                }
+                if let Some(parent) = old_caps[index]
+                    && let Ok(derived) = runtime.cap_derive(parent, guard_rights)
+                {
+                    let _ = send_retry_cap(
+                        runtime,
+                        TaskId::from_raw(peer_raw as u32),
+                        send,
+                        dma_phys_payload(index as u8, *phys),
+                        derived,
+                    );
+                }
+            }
+        }
         let Ok(pending) = device.arm_read(runtime, IN_FLIGHT_BLOCK) else {
             line(runtime, b"DRVDEATHDIAG|arm=0");
             destroy_self(runtime, self_cap_raw)
@@ -900,11 +1065,11 @@ mod probe {
         diag.emit(runtime);
         line(runtime, b"DRVDEATH|armed=1");
         if let Ok(send) = Capability::from_raw(send_cap_raw) {
-            let _ = runtime.send(
+            let _ = send_retry(
+                runtime,
                 TaskId::from_raw(peer_raw as u32),
                 send,
                 armed_payload(pending.head, domain_id),
-                &[],
             );
         }
         // Deliberately no Device::close/Drop cleanup: the dead task cannot run it.
@@ -916,7 +1081,7 @@ mod probe {
             let _ = runtime.task_destroy(self_cap);
         }
         line(runtime, b"DRVDEATHDIAG|destroy_failed=1");
-        idle()
+        idle(runtime)
     }
 
     /// 已知测试盘模式（与 `xtask` 的 `blk_sector_byte` 一致）。
@@ -969,7 +1134,7 @@ mod probe {
     ) -> ! {
         let peer = TaskId::from_raw(peer_raw as u32);
         let Ok(send) = Capability::from_raw(send_cap_raw) else {
-            idle()
+            idle(runtime)
         };
         let old_cookie = loop {
             match runtime.receive() {
@@ -980,11 +1145,44 @@ mod probe {
                 Err(_) => core::hint::spin_loop(),
             }
         };
+        let mut forbidden = [0u64; 5];
+        let mut old_caps: [Option<Capability>; 5] = [None; 5];
+        let mut forbidden_mask = 0u8;
+        let mut pin_polls = 0u32;
+        while forbidden_mask != 0x1f {
+            match runtime.try_receive() {
+                Ok(Some(message)) if message.sender == Some(peer) => {
+                    if let Some((index, phys)) = decode_dma_phys(message.payload)
+                        && usize::from(index) < 5
+                    {
+                        forbidden[usize::from(index)] = phys;
+                        old_caps[usize::from(index)] = message.capabilities[0];
+                        forbidden_mask |= 1 << index;
+                    }
+                }
+                Ok(_) => {}
+                Err(_) => {}
+            }
+            pin_polls = pin_polls.saturating_add(1);
+            if pin_polls >= 1_000_000 {
+                idle(runtime);
+            }
+            let _ = runtime.yield_task();
+        }
+        if old_caps.iter().any(Option::is_none) {
+            let _ = send_retry(runtime, peer, send, prepare_failed_payload(3));
+            idle(runtime);
+        }
+        for (index, phys) in forbidden.iter().enumerate() {
+            if *phys != 0 {
+                let _ = send_retry(runtime, peer, send, pins_payload(index as u8, *phys));
+            }
+        }
         let mut retries = 0u32;
         let mut pending_seen = false;
         let mut prepared = Err(1u8);
         loop {
-            match Device::open_bound_quiesced(runtime, DEVICE_BDF) {
+            match Device::open_bound_quiesced(runtime, DEVICE_BDF, &forbidden, &old_caps) {
                 Ok(pair) => {
                     prepared = Ok(pair);
                     break;
@@ -1006,47 +1204,94 @@ mod probe {
         let (mut device, new_domain_id) = match prepared {
             Ok(pair) => pair,
             Err(reason) => {
-                let _ = runtime.send(peer, send, prepare_failed_payload(reason), &[]);
-                idle();
+                let _ = send_retry(runtime, peer, send, prepare_failed_payload(reason));
+                idle(runtime);
             }
         };
         let readback = device.stop_readback();
-        let _ = runtime.send(
+        {
+            let guard_phys = device.guard_phys();
+            let guard_count = device.guard_count();
+            let mut guard_mask = 0u8;
+            for (index, phys) in forbidden.iter().enumerate() {
+                if *phys != 0 && guard_phys.contains(phys) && index < 8 {
+                    guard_mask |= 1 << index;
+                }
+            }
+            let _ = send_retry(
+                runtime,
+                peer,
+                send,
+                guard_report_payload(guard_mask, guard_count),
+            );
+            for index in 0..guard_count {
+                let phys = guard_phys[usize::from(index)];
+                if phys != 0 {
+                    let _ = send_retry(runtime, peer, send, guard_phys_payload(index, phys));
+                }
+            }
+        }
+        let _ = send_retry(
+            runtime,
             peer,
             send,
             prepared_payload(readback, new_domain_id, retries, pending_seen),
-            &[],
         );
         // No new-instance operation (feature negotiation, DMA page allocation,
         // queue programming, device request) runs before supervisor permission.
-        let mut permission_polls = 0u32;
+        // Wait without a timeout: if the manager disappears, this task stays
+        // blocked (isolated, never activating) instead of idling on a poll count.
         let (old_head, old_queue_generation, epoch) = loop {
-            match runtime.try_receive() {
-                Ok(Some(message)) if message.sender == Some(peer) => {
+            match runtime.receive() {
+                Ok(message) if message.sender == Some(peer) => {
                     if message.payload == DRIVER_DEATH_ABORT_TAG {
                         core::mem::forget(device);
-                        idle();
+                        idle(runtime);
                     }
                     if let Some(decoded) = decode_activate(message.payload) {
                         break decoded;
                     }
                 }
-                Ok(_) => {}
-                Err(_) => {}
+                Ok(_) => continue,
+                Err(_) => core::hint::spin_loop(),
             }
-            permission_polls = permission_polls.saturating_add(1);
-            if permission_polls >= 1_000_000 {
-                // Permission never arrived: retain isolated resources, never activate.
-                core::mem::forget(device);
-                idle();
-            }
-            let _ = runtime.yield_task();
         };
         if epoch != REBOUND_EPOCH {
             core::mem::forget(device);
-            idle();
+            idle(runtime);
         }
-        if device.activate(runtime).is_ok() {
+        if device
+            .activate_with_guards(runtime, &forbidden, |stage| {
+                let _ = send_retry(runtime, peer, send, stage_payload(stage));
+            })
+            .is_ok()
+        {
+            let guard_phys = device.guard_phys();
+            let guard_count = device.guard_count();
+            let mut guard_mask = 0u8;
+            for (index, phys) in forbidden.iter().enumerate() {
+                if *phys != 0 && guard_phys.contains(phys) && index < 8 {
+                    guard_mask |= 1 << index;
+                }
+            }
+            let _ = send_retry(
+                runtime,
+                peer,
+                send,
+                guard_report_payload(guard_mask, guard_count),
+            );
+            for index in 0..guard_count {
+                let phys = guard_phys[usize::from(index)];
+                if phys != 0 {
+                    let _ = send_retry(runtime, peer, send, guard_phys_payload(index, phys));
+                }
+            }
+            let new_phys = device.dma_phys();
+            for (index, phys) in new_phys.iter().enumerate() {
+                if *phys != 0 {
+                    let _ = send_retry(runtime, peer, send, dma_phys_payload(index as u8, *phys));
+                }
+            }
             let cookie = runtime
                 .task_id()
                 .ok()
@@ -1079,7 +1324,8 @@ mod probe {
                     && block_matches(REUSED_BLOCK, &bytes);
             }
             let closed = device.close(runtime).is_ok();
-            let _ = runtime.send(
+            let _ = send_retry(
+                runtime,
                 peer,
                 send,
                 done_payload(
@@ -1090,13 +1336,13 @@ mod probe {
                     new_domain_id,
                     queue_generation,
                 ),
-                &[],
             );
-            idle();
+            idle(runtime);
         }
         // Activation failed: keep the mapped window/state isolated, report no success.
         core::mem::forget(device);
-        let _ = runtime.send(
+        let _ = send_retry(
+            runtime,
             peer,
             send,
             done_payload(
@@ -1107,16 +1353,15 @@ mod probe {
                 new_domain_id,
                 0,
             ),
-            &[],
         );
-        idle()
+        idle(runtime)
     }
 }
 
 #[cfg(feature = "driver-death")]
 pub use probe::{
-    TAKEOVER_TIMEOUT_TICKS, TakeoverResult, diag_flag, diag_takeover, isolate, now_ms, run,
-    ticks_now, wait_old_dead, witness, worker,
+    TAKEOVER_TIMEOUT_TICKS, TakeoverResult, diag_flag, diag_pages, diag_takeover, diag_value,
+    isolate, now_ms, run, ticks_now, wait_old_dead, witness, worker,
 };
 
 #[cfg(test)]
@@ -1583,6 +1828,35 @@ mod tests {
             );
         }
         assert_eq!(decode_done(activate), None);
+        for index in 0..5u8 {
+            let phys = 0x24d000 + u64::from(index) * 0x1000;
+            let payload = dma_phys_payload(index, phys);
+            assert_eq!(decode_dma_phys(payload), Some((index, phys)));
+            assert_eq!(decode_dma_phys(payload ^ (1 << 63)), None);
+        }
+        assert_eq!(decode_dma_phys(dma_phys_payload(5, 0x1000)), None);
+        assert_eq!(decode_dma_phys(prepared), None);
+        assert_eq!(decode_stage(stage_payload(3)), Some(3));
+        assert_eq!(decode_stage(prepared), None);
+        for index in 0..5u8 {
+            let phys = 0x24e000 + u64::from(index) * 0x4000;
+            assert_eq!(decode_pins(pins_payload(index, phys)), Some((index, phys)));
+            assert_eq!(decode_dma_phys(pins_payload(index, phys)), None);
+        }
+        assert_eq!(
+            decode_guard_report(guard_report_payload(0x1f, 5)),
+            Some((0x1f, 5))
+        );
+        assert_eq!(decode_guard_report(pins_payload(0, 0x24e000)), None);
+        for index in 0..10u8 {
+            let phys = 0x250000 + u64::from(index) * 0x1000;
+            assert_eq!(
+                decode_guard_phys(guard_phys_payload(index, phys)),
+                Some((index, phys))
+            );
+        }
+        assert_eq!(decode_guard_phys(guard_phys_payload(10, 0x250000)), None);
+        assert_eq!(decode_guard_phys(guard_report_payload(0x1f, 5)), None);
     }
 
     #[test]

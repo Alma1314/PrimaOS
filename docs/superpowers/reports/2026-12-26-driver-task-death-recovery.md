@@ -4,12 +4,14 @@ kind: report
 authority: scoped-implementation-and-validation
 status: verified-with-limits
 lifecycle: historical
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
-# 7-G / 7-F：驱动任务在途 I/O 死亡、安全停止与迟到完成拒绝（宿主片）
+# 7-G / 7-F：驱动任务在途 I/O 死亡、安全停止与迟到完成拒绝（宿主与 QEMU）
 
 ## 结论与范围
+
+12-27 的独立任务接管见文末。下述旧版管理器直接读盘结论仅适用于原基线。
 
 本片按[缺口审查](2026-12-26-stage7-gap-review.md)优先联合验收场景第一行和
 [驱动任务死亡契约](../specs/2026-12-26-driver-task-death-recovery.md) 交付：
@@ -127,3 +129,41 @@ unreachable/unused 警告（feature 分支自毁后代码不可达，不影响�
 不更新 `docs/authority/implementation-stages.md` 勾选（7-F/7-G 保持 `[ ]`），不改变
 profile、白名单或 CI 门禁。若出现未确认停止即释放、旧实例继续提交、迟到完成命中
 新请求或无关域停滞，立即重审本契约与对应子轨并保留前次失败。
+
+## 2026-12-27 独立驱动任务接管复测
+
+基于 `10378f1` 及工作区未提交的接管改动。旧 BETA 在提交后、收割前自毁。
+管理器创建独立 worker，验证其 cookie 同时区别于旧实例与管理器。worker 先完成
+BDF 绑定和设备状态读回。管理器核对五个旧页地址与隔离页报告，监督者许可并绑定
+新代次后才发送 ACTIVATE。新任务创建队列、读回已知块并关闭设备。管理器要求五个
+新 DMA 页非零、互异且与旧页不重叠，队列代次非零，监督者接受 Ready 才输出成功。
+
+### 失败和修复
+
+- 初次复测在隔离页诊断后达到 60 秒。仅增加 worker 栈未解决，已恢复原栈配置。
+  终态忙等改为阻塞接收后管理器能收齐消息，但出现 done 后仍超时。旧 BETA 未完成
+  常规注册，专用探针改在监督者终态判定和诊断输出后通过 QEMU 调试端口退出。
+  继续检查退出码、九条 DRVDEATH 和三条 DRVTAKEOVER 有序记录及新旧 cookie。
+  不据此认定默认启动流程或客户端重连通过。
+- 原双域 IOMMU 镜像在 reclaimed 后超时。将隔离页数组限制在 driver-death
+  构建仍未解决。仅将 iommu-probe 的 BETA 栈从 4 页调整至 8 页，保留原超时和读回判据。
+- 根 lint 首轮发现 Linux 恢复测试冗余转换与查表，次轮发现常量断言。已改为直接掩码、
+  contains_key 和编译期 DMA 容量检查。恢复客户端宿主测试 10 项通过。
+
+### 证据限制
+
+失效依据为旧任务消失和内核接受同 BDF 重绑，未分别读取硬件确认寄存器。
+本配置保留旧页能力并登记双向 DMA 隔离页，故新队列不使用旧页，但不能由此证明旧 IOVA
+不可达或所有隔离资源最终释放。迟到完成使用旧身份构造，未调度真实硬件迟到写入。
+QEMU 旧日志有 VT-d 权限错误，未归因。worker 在测试读回后关闭设备，未恢复长期服务。
+跨核撤销重叠、动态应用原请求续行和反复接管后的容量仍需联合取证。7-D/F/G 不勾选。
+
+### 本轮命令与结果
+
+本地 x86_64，PATH 前置 /usr/lib/llvm-18/bin，PRIMA_LINUX_ELF=/usr/bin/busybox。
+下列命令最终均退出 0。
+
+- `cargo run -q -p xtask --features driver-death -- test-driver-death` 两轮通过，独立 worker 接管。BETA 特性构建仍有不可达语句与未使用变量警告。
+- `cargo run -q -p xtask --features iommu-probe -- test-iommu` 双域两轮通过。未测量栈峰值，无法仅由复测确认此前超时根因。
+- `cargo test -p prima-user --features driver-death` 74 项，`cargo test -p prima-drivers --lib` 6 项，`cargo test -p prima-linux --test recovery_client` 10 项。
+- `cargo test --workspace`、`cargo test --workspace --manifest-path arch/x86_64/Cargo.toml`、`cargo xtask lint`、`python3 scripts/check_workspaces.py`。本轮未重跑完整 BIOS 套件，启动证据限上述专项。

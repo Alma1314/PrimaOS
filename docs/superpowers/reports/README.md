@@ -381,6 +381,11 @@ POSIX std最新续做：[文件I/O与接收归账](../../../archive/reports/2026
 
 ## 阶段 7（进行中）
 
+- [阶段 7 R1/R2 恢复缺口整改与宿主故障注入证据](2026-12-26-stage7-recovery-r1-r2.md)
+- [R7 7-B SMP 曲线 B/C/D 变体工具、隔离归档与耗时分解清单](2026-12-26-stage7-7b-smp-variants.md)
+- [R8 十组证据包、smoke、aarch64 预检与干净候选串行矩阵](2026-12-26-stage7-clean-candidate-gapfix.md)
+- [阶段 7 G7 形式化映射复核与 G8 逐轨独立评审证据索引（R9）](2026-12-26-stage7-g7-g8-mapping-review.md)
+
 [阶段 7 九轨缺口审查与整改顺序](2026-12-26-stage7-gap-review.md)保留 6f9cc6c 首轮记录，补充 a821112 复审发现与 R1–R9 验收判据。
 
 2026-12-26 [7-0 十组证据包与基准采集整改](2026-12-26-stage7-ci-hardening.md)。
@@ -389,7 +394,7 @@ POSIX std最新续做：[文件I/O与接收归账](../../../archive/reports/2026
 
 2026-12-26 [7-C 容量边界、真实 virtio-net 配额与对账](2026-12-26-7c-capacity-boundaries-device-quota-reconciliation.md)。
 
-2026-12-26 [7-G/7-F 驱动任务在途 I/O 死亡、安全停止与迟到完成拒绝（宿主片）](2026-12-26-driver-task-death-recovery.md)。
+2026-12-26 [7-G/7-F 驱动任务在途 I/O 死亡、安全停止与迟到完成拒绝（含独立任务接管复测）](2026-12-26-driver-task-death-recovery.md)。
 
 2026-12-26 [DG-5/7-G 监督者与管理器驱动实例监督、重绑与预算（宿主片）](2026-12-26-supervisor-driver-instance-takeover.md)。
 
