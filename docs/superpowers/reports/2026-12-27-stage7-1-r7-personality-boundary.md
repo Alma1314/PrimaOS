@@ -1,0 +1,239 @@
+---
+id: report-stage7-1-r7-personality-boundary-20261227
+kind: report
+authority: scoped-boundary-audit-and-static-evidence
+status: prepared-for-review
+lifecycle: historical
+updated: 2026-12-27
+---
+
+# 7.1-R R7 人格边界审计：POSIX/Linux 语义侵入内核与源码守卫（静态/宿主）
+
+## 结论与范围
+
+本报告对共享内核（`kernel/`、`hal/`）、x86_64 与 AArch64 平台内核、Gate 与 COSIR 做
+R7 要求的静态边界审计：系统调用号、errno、路径和 `clone` 特例。结论分三层：
+
+1. **已确认的宿主结果**：S6-X3 源码守卫已按 R7 加强（扩展 Linux 调用名集合、加入
+   AArch64 中性层目录、新增跨层注入负例）；另加一个可复跑的边界审计脚本，对 156 个
+   中性层源文件分类检查，未分类命中为 0。注入越层依赖的负例被两个检查器拒绝。
+2. **审计裁决**：Gate 递送路径与 COSIR 不解释 Linux 调用号，也不选择 Linux errno；
+   共享/平台内核没有 POSIX 文件系统路径策略，没有 Linux 调用号表。内核保留的
+   `Errno` 负值编码、ELF 初始栈/`auxv` 键号、信号槽位与 wait 状态编码、有界线程/进程
+   机制属于已登记原生 ABI 机制；库层（LibOS/C 适配器）负责 Linux 号、flags、结构布局
+   与 errno 翻译。COSIR `a64_compat` 与 AArch64 内核中的 POSIX 命名 errno 常量是
+   7-H 冻结观察契约的负值编码，不是人格分派。
+3. **未关闭项**：平台内核 `arch/x86_64/kernel/src/syscall.rs` 的 `clone_call`
+   （2620–2698 行）仍解析 Linux `CLONE_*` 位图并按 Linux 参数顺序处理，是 S6-X3 登记的
+   窄口径偏差。本报告给出迁回 LibOS 的契约与补丁建议（内核只保留原生线程分叉属性，
+   Linux flags 解码留在 `libos/linux/c/prima_syscall.c`），但内核归 resources/perf/reclaim、
+   `libos/linux` 归 recovery，本成员未改这些文件，**该项保持待 lead 裁决/合入**。在
+   其合入前，R7「人格策略迁回 LibOS，无未裁决的人格专用分支」不能记为关闭。
+
+**性质边界**：本文是 harness 内的源码审计与宿主测试记录，**不是组织级独立复核**；
+不勾选阶段 7、7.1 或任何九轨/七项退出条件，不修改契约正文、阶段跟踪表、报告索引、
+生成目录、白名单或预算。未运行 QEMU、`cargo xtask lint`、完整 workspace、Lean 或
+`docs.py build/check`；对应命令见「交 lead 的建议命令」。
+
+## 基线与输入
+
+- 代码基线：审计文件在 `0fa3510..HEAD`（`HEAD=05bea35`）之间无提交变化
+  （`git log --oneline 0fa3510..HEAD -- arch/x86_64/kernel/src/syscall.rs prima-abi/src/lib.rs libos/linux`
+  为空）；行号以 `HEAD=05bea35` 为准。写作期间共享工作树持续出现其他成员未提交改动
+  （`arch/x86_64/kernel/src/{arena,frames,iommu,mem,sched,smp_runtime,quota}.rs`、
+  `kernel/src/quota.rs`、`prima-user/src/{driver_recovery,lib}.rs`、
+  `user/services/src/servicemgr.rs`、`libos/linux/src/linux_store.rs` 与
+  `libos/linux/c/{prima_bulk.h,prima_syscall.c}`、Lean、`scripts/` 与各自报告），
+  **不纳入**本报告证据；写作末段复跑守卫与审计仍为 0 未分类命中。
+- 隔离验证副本：`git archive HEAD` 到 `/tmp/r7-boundary-base`，叠加本轨道三个文件后运行；
+  overlay SHA-256：
+  - `xtask/src/lint.rs` = `9510aa15707a3734414a70e4cae57f01b879c7c0705d1d23b8185445f5ca676a`
+  - `scripts/stage7_r7_boundary_audit.py` = `7b6c50642c9d7b21a9b5d6811758fec60a06263d8c5180cd7728db32298a2c0e`
+  - `scripts/test_stage7_r7_boundary_audit.py` = `0012b5cc22924d538cc10c82133c8ec90fa7f537e6fa5b050937e84fed11ddd7`
+- 工具链：`cargo 1.100.0-nightly (495c385e2 2026-09-16)`、`rustc 1.100.0-nightly (923c95cdf 2026-09-16)`，
+  `PATH` 前置 `$HOME/.elan/bin:/usr/lib/llvm-18/bin`。宿主测试未使用 `PRIMA_LINUX_ELF`；
+  未构建或启动任何镜像。
+- 参照契约与输入：[7.1 联合回归计划](../plans/2026-12-21-stage7-1-consolidation.md)、
+  [阶段跟踪](../../authority/implementation-stages.md)、
+  [阶段 7 范围裁决](../specs/2026-10-31-stage7-scope-decisions.md)、
+  [阶段 6 出口签署（S6-X3 限定范围）](2026-12-18-stage6-exit-signoff.md)、
+  [7-A 双人格白名单](2026-12-19-7a-dual-personality-isolation-whitelist.md)、
+  [7-E 动态链接完成](2026-12-22-7e-dynamic-linking-completion.md)、
+  [阶段 7 缺口审查](2026-12-26-stage7-gap-review.md)、
+  [三处验收含义裁定](2026-12-27-stage7-contract-alignment.md)、
+  [Haiku 借鉴边界](../specs/2026-12-27-haiku-architecture-adoption.md)、
+  [7-H 冻结机制契约](../specs/2026-12-22-stage7-7h-aarch64-mechanisms.md)、
+  [核心保障计划（06 安全）](../plans/2026-12-25-core-assurance.md)、
+  [D12 静态白名单](../compat/stage6-static-whitelist.md)、
+  [阶段 5 兼容台账](../compat/compat-state.md)。
+
+## 审查清单（位置、分支、通用机制、契约边界、裁决）
+
+| # | 位置（HEAD 行号） | 人格专用分支或机制证据 | 通用机制替代/对应 | 契约边界 | 裁决 |
+|---|---|---|---|---|---|
+| 1 | `arch/x86_64/kernel/src/syscall.rs:2618-2698` `clone_call`；分发 `:5317-5318` | 直接定义 11 个 Linux `CLONE_*` 位（0x100…0x100_0000），要求 `CLONE_VM\|CLONE_THREAD`，参数顺序按 Linux `flags, stack, parent_tid, child_tid, tls` | 原生线程分叉机制：保留“复制调用者现场、共享 root/信号归属、可选 TLS/父/子 tid 写出与 clear_tid”能力，第一参数改为原生属性位（如 `THREAD_FORK_*`）；Linux 位解码与变体拒绝留在 `libos/linux/c/prima_syscall.c:3345-3388` `prima_linux_flags_to_prima`/`prima_clone` | 原生线程创建 ABI（非 Linux）；见下文「迁移建议」 | **待迁移（S6-X3 已登记偏差）**；迁移前不宣称该分支已裁决关闭 |
+| 2 | `arch/x86_64/kernel/src/syscall.rs:316-337` `Errno`，`:339-342` `encode_errno`，`:353-368` `errno_name` | 数值取 Linux x86_64 errno（ENOENT=2、EAGAIN=11、EACCES=13、EFAULT=14、EEXIST=17、ENOTDIR=20、EINVAL=22、ENOSPC=28、ENOSYS=38、EINTR=4、ECHILD=10、ENOEXEC=8）；内核内部无按人格选 errno 的分支 | 统一负 errno 二补码错误编码（内核与原生运行时 `prima-runtime/src/error.rs`、`prima-abi` 共享）；用户态 Linux 号/errno 翻译在 C 适配器与 `libos/linux` | 共享原生 ABI 错误编码（profile v0 / 7-H §3 冻结）；错误名与 Linux 同名只为兼容数值，不是“内核选择 Linux errno” | **保留机制**；建议在原生 ABI 契约中明写“负值即共享错误 ABI，Linux errno 归属 LibOS” |
+| 3 | `arch/x86_64/kernel/src/exec.rs:25-35,325-485`；`prima-abi/src/lib.rs:405-470` `auxv` | 初始栈 `argc/argv/envp/auxv` 布局、16 字节对齐、`AT_PHDR…AT_EXECFN` 键号与 Linux x86_64 `asm/auxvec.h` 一致；`AT_RANDOM=25` 为公开常量 | 通用 ELF64 exec 初始栈 ABI：内核只按常量写入键值，不解释键含义；两条装载路径（内核 exec 与 servicemgr C 装载）共用 `prima_abi::auxv`，避免各自字面量漂移 | `prima-abi/src/lib.rs:413-414` 明记“ELF 装载 ABI 事实，不是内核的 Linux 语义（S6-X3）”；D13 规定 `AT_RANDOM` 非熵/非安全承诺 | **保留机制（契约已注明）**；不新增内核 Linux 语义 |
+| 4 | `arch/x86_64/kernel/src/signal.rs:6-14`；`syscall.rs:2179-2208` `signal_call`、`:2211-2219` `sigaction_call`、`:2291-2440` `upcall_control`、`:1517-1541` `wait4_call`；`sched.rs:700-708` `wait_status_bytes` | 信号槽 1..31，`sig==9` 无条件终止；`upcall_control` 动作位为本项目自定义值（`NO_DEFER=1/RESET_ACTION=2/RESTART=4/IGNORE_DEFAULT=8/WITH_INFO=16/IPC_RESTART_IN_USER=32`，非 Linux `SA_*` 值）；`wait4` 选项位 0=WNOHANG；wait 状态按 POSIX 形式编码（`exit<<8` / `sig&0x7f`） | 有界原生 process/thread/signal/wait 机制：进程/线程归属、信号槽路由、等待与状态写回；Linux `rt_sigaction`/`clone` 结构布局与号段由 C 适配器翻译（`prima_syscall.c`）；Gate 路径另行拦截，不进入本机制 | 阶段 5 原生 ABI 子集（`compat-state.md` §5–§9、W4/W6/W8/W9）；POSIX 形状的槽号/状态编码为冻结原生子集，不是 Linux 系统调用分派 | **保留机制**；不作为新增人格分支 |
+| 5 | `arch/x86_64/kernel/src/syscall.rs:5157-5164` `serve`；`gate.rs:1-8,210-380`；`gate_audit.rs` | 被 Gate 绑定的客户端在一切原生号之前被拦截；内核只搬运不透明 `number`/6 参数与不透明结果，不比较调用号、不选 Linux errno；`gate_errno` 只把 Gate 内部错误映射到原生 `Errno` | 通用 Gate 递送与审计机制；Linux 号/参数解释与 `-ENOSYS` 产生在用户态 `libos/linux/src/entry.rs`、`linux.rs` | S6-X3 限定范围（Gate 递送路径无新增 Linux 对象/系统调用语义）；S6-X4 以原号/参数/cookie/结果审计 | **无人格分支（干净）** |
+| 6 | `kernel/src/gate.rs:1-76`（共享 Gate 状态与错误）；`kernel/src/{handle,rights,quota,sched,tlb,namespace}.rs`；`hal/src/*` | 无 Linux 号、errno 名、绝对路径或 `CLONE_*`；共享 Gate `Error` 为 `Denied/Capacity/Busy/Stale/AuditFull`；`namespace` 的 `.`/`..` 保留分量是 COSIR §3.1 通用 `Path` 语法 | 通用能力/队列/路径数据类型；`encode_errno` 仅出现在平台分发层，共享层不选 errno | 共享内核机制不识别 OS personality | **干净（无分支）** |
+| 7 | `cosir/src/a64_compat.rs:1-42`（`ENOENT=-2`、`EAGAIN=-11`、`EACCES=-13`、`EFAULT=-14`、`EINVAL=-22`、`ENOSPC=-28`） | 宿主机 7-H COMPAT-TEST 参考模型用 POSIX 命名常量表达负 errno 观察值；模块自述“不是 POSIX/Linux 兼容模型”；无调用号分派、路径或 clone | 模型只对齐 7-H 冻结观察编码（负 errno 二补码）与共享原生错误数值；符号名来自 7-H 契约文本 | 7-H 契约 `2026-12-22-stage7-7h-aarch64-mechanisms.md` §3 冻结 `ENOENT=-2…ENOSPC=-28` 观察；改名或重编码须重审 7-H 契约 | **接受（7-H 冻结观察编码）**；标注为契约边界，不是 Linux 人格策略；不在 7.1 范围改名 |
+| 8 | `arch/aarch64/abi/src/lib.rs:28-34`；`arch/aarch64/kernel/src/kernel.rs` | 与 #7 相同的 POSIX 命名 errno 常量；调用号为与 `prima-abi` 相同的原生调用号段及本地 `SYS_A64_REPORT=1001`；无 Linux 号、路径、clone | 7-H 本地机制 ABI；负 errno 与共享原生错误编码一致 | 7-H 冻结契约；S6-X3 守卫已扩展扫描 AArch64 中性层 | **接受（7-H 冻结编码）**；无人格分支 |
+| 9 | `prima-abi/src/lib.rs:180-383,526-628` 调用号账本；`program_contract.rs:1-7` | 原生调用号 1..102（D17 冻结测试）+ `SYS_A64_REPORT` 不在 prima-abi；无 Linux 号/errno 表；`POSIX_STATIC=1` 仅为用户程序 ELF note 自声明 | 原生 syscall 账本与用户程序声明；`program_contract` 自述“不授予权限、不创建内核 persona”，由宿主工具与用户侧装载器校验 | D17 账本冻结；`SYS_CLONE=48` 名称/号保留，但其语义归属见 #1 | **干净**；#1 迁移不应改号，只换属性位编码 |
+| 10 | `arch/x86_64/runtime/src/lib.rs:1-56`；`arch/x86_64/ostd/src/entry.rs` | 用户态 syscall 递送仅 `syscall` 指令与 CPL 检查；`int 0x80`/`syscall` 入口与硬件向量为体系结构机制，无调用号表 | 通用入口/现场帧机制 | S6-X3 扫描包含 `runtime` 与 `ostd` | **干净（无分支）** |
+| 11 | `prima-runtime/src/protocol.rs:637-663` | `SERVICE_FILE_*` 状态常量数值取 Linux x86_64 errno（注释称 profile v0 冻结）；位于共享用户态服务协议 crate，不在内核/Gate/COSIR | 共享服务协议状态码；人格到 errno 的映射在用户态客户端/服务边界完成；内核不解释这些值 | profile v0 冻结的线协议数值；改值需协议契约修订 | **相邻观察（非内核）**：不作 R7 内核入侵项；若未来发协议 v2，可改中性命名并保留数值 |
+| 12 | `prima-runtime/src/vfs.rs:164-189,956,1094,1162` | 共享 VFS 返回中性 `VfsError`，注释引用 Linux 行为（尾随 `/`、同路径 rename）；`TooManyOpen` 由 personality 选 errno/status；无内核 errno 分派 | 用户态共享 VFS 逻辑；映射由人格层选择 | 用户态共享服务层，不在 R7 内核四层范围 | **相邻观察（非内核）**；不作为内核人格分支 |
+| 13 | `kernel/src/namespace.rs:22-100,358-368`；`arch/x86_64/kernel/src/bootstrap.rs:15551,15557,16275,17125,17169,17206,17312`；`arch/x86_64/kernel/src/user.rs:380` | 仅出现通用 Namespace `Path` 测试夹具（`/a`、`a/../b`、`mnt/sub`、`lib/x` 等），无 `/proc`、`/dev`、`/tmp`、`/shared` 等 POSIX 文件系统路径策略 | 通用路径语法与测试夹具 | COSIR §3.1 `Path`；测试代码 | **干净（无路径策略）** |
+| 14 | `arch/x86_64/kernel/src/exec.rs:918-919` | 忽略测试 `plan_accepts_operator_supplied_static_linux_elf` 仅用 `PRIMA_ELF_SAMPLE` 验证通用 ELF 装载器 | 通用 ELF64 计划/装载 | 测试代码；不增加运行时分支 | **干净** |
+| 15 | `xtask/src/lint.rs` 与 `scripts/stage7_r7_boundary_audit.py`（见下） | 守卫自身是回归护栏，不是人格实现 | 见「检查器改动与负例」 | S6-X3 窄口径源码守卫；R7 加强但不外推为形式化证明 | **已加强** |
+
+**路径审查方法**：边界扫描脚本提取非注释的字符串字面量，匹配绝对或含 `/` 的路径形状；
+中性层基线仅剩 Namespace/协议测试夹具与 `#[path]`/`include_bytes!` 构建路径（脚本已排除
+后者），无生产代码 POSIX 路径。
+
+## 人格策略迁回 LibOS：迁移建议（待 lead 与 owner 合入）
+
+只涉及 #1 一个真实人格专用分支。其余 #2–#4 是通用原生机制，只需在契约中保留边界说明，
+不迁移。已通过 SendMessage 将下述精确内容发给 lead 与相关 owner（内核归
+resources/perf/reclaim，`libos/linux` 归 recovery），本成员不直接改这些文件。
+
+### 通用契约建议（原生线程分叉机制）
+
+> 系统调用 48 保持 `SYS_CLONE` 名称与号（D17 账本不变），语义为**原生线程分叉**：把调用者
+> 保存的用户现场复制为调用者进程的新线程，共享调用者的 root 与信号归属；`rsp` 置为参数
+> 1（新栈顶），子线程返回 `rax=0`。参数 0 为原生属性位图，仅定义：`THREAD_FORK_SET_TLS`
+> （用参数 4 作 FS 基址，须 <2^47）、`THREAD_FORK_WRITE_PARENT_TID`（向参数 2 写子任务 id）、
+> `THREAD_FORK_WRITE_CHILD_TID`（向参数 3 写子任务 id）、`THREAD_FORK_CLEAR_CHILD_TID`
+> （把参数 3 登记为线程退出的 clear_tid 字）。未知位返回 `EINVAL`。内核不得出现 Linux
+> `CLONE_*` 名或位值，不选择 Linux 专属 errno。Linux `clone` flags 的解释、允许组合与
+> 拒绝码属于 LibOS/C 适配器策略；被 Gate 绑定的 Linux 客户端经用户态 Gate Task 线程路径
+> 处理，不调用该系统调用。
+
+### 内核补丁草图（`arch/x86_64/kernel/src/syscall.rs`，owner 执行）
+
+```rust
+// 替换 clone_call：删除 11 个 CLONE_* 常量与 VM|THREAD 必选检查；
+const THREAD_FORK_SET_TLS: u64 = 1 << 0;
+const THREAD_FORK_WRITE_PARENT_TID: u64 = 1 << 1;
+const THREAD_FORK_WRITE_CHILD_TID: u64 = 1 << 2;
+const THREAD_FORK_CLEAR_CHILD_TID: u64 = 1 << 3;
+const THREAD_FORK_ALLOWED: u64 = THREAD_FORK_SET_TLS
+    | THREAD_FORK_WRITE_PARENT_TID
+    | THREAD_FORK_WRITE_CHILD_TID
+    | THREAD_FORK_CLEAR_CHILD_TID;
+if attrs & !THREAD_FORK_ALLOWED != 0 { return encode_errno(Errno::Invalid); }
+// 其余创建、TLS、prepare_wait_status、set_clear_child_tid、写 tid 的逻辑按 attrs 位保持；
+// 删除与 Linux 参数顺序的注释，改述为原生属性；错误/行为对唯一调用者（C 适配器）不变。
+```
+
+### LibOS/C 适配器补丁草图（`libos/linux`，recovery owner）
+
+- `prima-abi/src/lib.rs`：新增原生常量（与内核同值 `1/2/4/8`）并更新 `SYS_CLONE` 文档注释
+  （现 `:261-262` 写“Linux `clone` 语义”）。
+- `libos/linux/c/prima_abi.h`：新增 `PRIMA_THREAD_FORK_*`；`libos/linux/c/prima_syscall.c`
+  `prima_clone` 在既有 `prima_linux_flags_to_prima` 校验后，把 Linux flags 映射为原生属性位
+  （`SETTLS→SET_TLS`、`PARENT_SETTID→WRITE_PARENT_TID`、`CHILD_SETTID→WRITE_CHILD_TID`、
+  `CHILD_CLEARTID→CLEAR_CHILD_TID`；其余已接受位如 FS/FILES/SIGHAND/SYSVSEM/DETACHED 是
+  适配层内的策略性接受，不再传入内核），再把映射结果作为 `PRIMA_SYS_CLONE` 参数 0。
+- 唯一 `SYS_CLONE` 调用者是 `libos/linux/c/prima_syscall.c:3379`；`libos/linux/src/linux_thread.rs:1`
+  自述 Gate 路径不使用原生 clone 适配器，因此该迁移不触碰 Gate Linux 人格路径。
+- 合入后即可删除 S6-X3 守卫的 `LEGACY_CLONE_FLAGS` 与 `clone_call` 例外，令 `CLONE_*`
+  在中性层一律拒绝（本报告脚本的 `clone-adapter-scope` 分类相应归零）。
+
+**迁移验证建议（交 lead 串行）**：`cargo test --workspace`、x86_64 工作区 host 测试；
+`cargo run -q -p xtask -- test-rust R1` / `R2`（原生自举）；`cargo run -q -p xtask -- test`
+（含 W4 pthread 与全部 C/POSIX 冻结用例）；`PRIMA_LINUX_ELF=target/ci-inputs/busybox/usr/bin/busybox
+cargo run -q -p xtask --features linux-probe -- test-linux` 与 `test-linux-proxy`；`cargo xtask lint`。
+保留任一失败轮次；不得用未跑命令声称迁移完成。
+
+## 检查器改动与负例（已落盘于本轨道 owned 文件）
+
+- `xtask/src/lint.rs`（`personality_hits` / `check_personality_boundary`）：
+  - 新增 `PERSONALITY_DIRS`（18 个目录），在原 S6-X3 目录外加入
+    `arch/aarch64/{abi,kernel,ostd,entry,probe}/src`，使第二架构平台内核同样受源码守卫。
+  - `LINUX_CALLS` 由 14 个扩展到 104 个 Linux 调用名（`SYS_EXECVE`、`SYS_GETDENTS64`、
+    `SYS_STATX`、`SYS_EPOLL_WAIT` 等）；保留与原生账本同名的 `SYS_CLONE`/`SYS_WAIT4`
+    为合法原生名（新增测试断言）。未放宽任何既有规则或例外。
+  - 新增宿主测试 `personality_boundary_scan_rejects_injected_cross_layer_sources`：在临时
+    目录构造与真实扫描相同的目录树，分别注入 `__NR_read`、`linux_errno`、`CLONE_VM`
+    （适配器外）、`SYS_OPENAT`（COSIR）、`FUTEX_WAIT`（runtime）与 AArch64 中性层依赖，
+    断言 `check_personality_boundary` 返回 `S6-X3 personality policy` 错误；移除注入后
+    通过；`arch/x86_64/kernel/src/syscall.rs::clone_call` 内的登记例外仍只在函数作用域有效。
+  - 既有测试同步断言 `SYS_EXECVE`/`SYS_GETDENTS64`/`SYS_OPENAT`/`SYS_EPOLL_WAIT` 被拒。
+- `scripts/stage7_r7_boundary_audit.py`（新）：按 R7 四类（Linux 调用号/clone、errno 符号、
+  路径字面量、`linux*{syscall,errno,dispatch}`）扫描同一 18 个中性目录；显式列出
+  契约边界分类（7-H 冻结 errno 文件、登记 clone 适配器作用域、Namespace/协议测试夹具），
+  未分类命中退出 1。`--self-test` 对 13 个合成正反例（含跨层注入）判定。
+- `scripts/test_stage7_r7_boundary_audit.py`（新）：5 项 `unittest`，含真实仓库零未分类命中、
+  各类越层注入被拒、登记边界仍分类、中性构造（原生 `SYS_CLONE`/`SYS_WAIT4`、Gate 不透明
+  号、`#[path]` 属性）不误报。
+
+## 命令与结果
+
+| 命令/输入 | 本次实跑或引用 | 退出结果与观察 | 证据范围 |
+|---|---|---|---|
+| `git log -2 --oneline`、`git status --short`、`git log --oneline 0fa3510..HEAD -- <audited>` | 本次 | 基线 `05bea35`；审计文件自 `0fa3510` 无改动；工作树含他人未提交改动（列出，不纳入） | 版本/工作树 |
+| `cargo test -p xtask --no-default-features --lib`（共享工作树） | 本次 | 退出 0，18 passed（新增注入负例在内） | host（当前工作树） |
+| 同上，在 `/tmp/r7-boundary-base`（`git archive HEAD` + 三文件 overlay，sha256 见上） | 本次 | 退出 0，18 passed | host（隔离基线） |
+| `python3 scripts/test_stage7_r7_boundary_audit.py`（工作树与隔离副本） | 本次 | 各退出 0，5 tests OK，含 `SELFTEST PASS cases=13` | host（静态扫描） |
+| `python3 scripts/stage7_r7_boundary_audit.py`（工作树与隔离副本） | 本次 | 退出 0：`R7 BOUNDARY files=156 findings=0 classified={'path-literal': 54, 'clone-adapter-scope': 34, 'errno-symbol': 118}` | host（静态扫描） |
+| `rustfmt --edition 2024 --check xtask/src/lint.rs` | 本次 | 退出 0 | 格式（仅 owned 文件） |
+| `cargo clippy -p xtask --no-default-features --lib -- -D warnings` | 本次 | 退出 0 | host 静态检查（仅 owned 模块） |
+| `python3 scripts/docs.py self-test` | 本次 | 退出 0：PASS | 文档自测（未运行 build/check） |
+| QEMU、`cargo xtask lint`、完整 workspace、Lean、`docs.py build/check`、`test-linux` | **未运行** | 由 lead 串行执行；见下 | 无新机器证据 |
+
+日志保存在 `/tmp/r7-*.log`（不入库）。
+
+### 交 lead 的建议命令（串行，保留失败轮次）
+
+| R7 检查项 | 建议命令 | 判据/说明 |
+|---|---|---|
+| S6-X3 源码守卫（加强版） | `cargo xtask lint` | 输出 `PASS S6-X3 personality boundary (legacy native clone flags scoped)`；同时覆盖 AArch64 中性层 |
+| 越层依赖负例（宿主） | `cargo test -p xtask --no-default-features --lib lint::tests::personality_boundary_scan_rejects_injected_cross_layer_sources` 与 `python3 scripts/test_stage7_r7_boundary_audit.py` | 注入的 5+10 类越层依赖被拒且临时树清理后通过 |
+| 全量边界审计 | `python3 scripts/stage7_r7_boundary_audit.py` | `findings=0`；分类计数与基线一致或减少（克隆迁移后 `clone-adapter-scope` 应为 0） |
+| 无 POSIX 原生自举 | `cargo run -q -p xtask -- test-rust R1`；`cargo run -q -p xtask -- test-rust R2` | 原生 persona（`NATIVE`/adapter 0），无 musl/POSIX 适配；`RUST\|core=1;alloc=1;std=0;native=1;pal=0\|ok=1` 与 `std=1;native=1;pal=1` |
+| 冻结 POSIX 用例 | `cargo run -q -p xtask -- test`（可选单项 `test-echo`/`test-vfs`/`test-process`） | 36 程序/72 轮、21 组 Linux 参考；保留 E1–E6/C1/L1–L3 各自退出码与输出字节 |
+| D12 八成员差分 | `PRIMA_LINUX_ELF=target/ci-inputs/busybox/usr/bin/busybox cargo run -q -p xtask --features linux-probe -- test-linux` | `S6REF cases=11 pinned_guest=1 same_elf=1` 与两轮 `S6LINUX round=… stdout=1 stderr=1 exit=1 audit=1` |
+| 未支持调用 ENOSYS/一次性终结 | 同上（`xtask/src/stage6.rs::parse_prima_cases`） | 每例 `S6NOSYS` 原号/`-38` 与 `S6AUDIT` 一一对应，`S6COUNTS` 满足 `trapped=Σ其余终态`、`delivered=requests`、`aborted=unsupported`、`orphaned=0`；缺失/重复/篡改审计行判失败 |
+| 7-A 双白名单与代理回归 | `cargo run -q -p xtask --features linux-proxy-lean -- test-abi-isolation`、`test-abi-whitelist`、`test-linux-proxy` | 既有两个白名单与七反例；确认 Gate Linux 路径不受 clone 迁移影响 |
+| 宿主全集 | `cargo test --workspace`、`cargo test --workspace --manifest-path arch/x86_64/Cargo.toml`、`python3 scripts/check_workspaces.py` | 由 lead 串行 |
+
+## 失败、反例与限制
+
+- **本地测试首次失败（已修，保留过程）**：新增注入测试首跑在“适配器外 `CLONE_VM`”用例
+  失败，原因是断言错误信息包含 `injected.rs`，而该用例文件名为 `other.rs`；改为断言
+  实际注入文件名后通过。产品行为与检查器判定未变。
+- **克隆分支未迁回**：`clone_call` 仍是登记的 Linux 形状适配（S6-X3 限定范围）；本报告
+  只给出契约与补丁建议与验证命令，未合入内核/libos 文件。此为 R7 关闭前必须由 lead
+  裁决的项；不得在报告中把它记为已解决。
+- **守卫范围限制**：S6-X3 守卫与边界脚本是 token/字面量级静态检查，不是形式化证明：
+  不识别纯数字分派表（如 `match nr { 0 => …, 1 => … }`）、宏展开生成的名字、extern/
+  FFI 绑定的外部符号或运行时动态构造；`--self-test` 仅证明已列类的正反例。AArch64 覆盖
+  `abi/kernel/ostd/entry/probe` 五个 role 的 `src`；其他文件或测试夹具不在扫描范围。
+- **7-H errno 命名**：COSIR `a64_compat` 与 AArch64 内核中的 POSIX 命名常量由 7-H 冻结
+  契约规定；若要求中性命名须重审 7-H 契约（不在 7.1 范围）。共享 `prima-runtime` 的
+  `SERVICE_FILE_*` 冻结数值属用户态协议，未改动。
+- **未运行项**：没有 QEMU、`cargo xtask lint`、完整 workspace、Lean、远端 CI 或
+  `docs.py build/check` 证据；上述命令的判断来自静态源码核对与既有报告引用，不替代
+  真实运行。
+- **Haiku 借鉴边界（按 lead 口径）**：[Haiku 架构借鉴评估](../specs/2026-12-27-haiku-architecture-adoption.md)
+  中 `libroot` 混用 POSIX/BeOS 与 `runtime_loader` 私有 `_kern_*` 仅作为人格与信任边界
+  反例；装载器阶段顺序仅对照 7-E 已有有界 ABI。本报告不扩大动态链接、符号版本、`dlopen`
+  或白名单，不改变 D12/S6-X3，不新增 7.1 退出门槛。
+- **流程限制**：本报告为 harness 内静态/宿主证据，不是组织级独立复核；共享工作树包含
+  他人未提交改动，隔离副本仅验证本轨道 overlay，不能代表合并后整套通过。
+
+## 阶段/profile 影响
+
+- 不修改阶段 7、7.1 或九轨/七项退出条件与勾选，不更新
+  `docs/authority/implementation-stages.md`、报告索引或生成目录（由 lead 登记）。
+- D12 白名单/profile v0/v1、S6-X3 限定范围、D13 `AT_RANDOM`、D17 调用号账本保持不变；
+  本地源码守卫仅加强（新增 AArch64 目录与 Linux 调用名），未放宽或豁免既有规则。
+- 新增可复跑脚本与宿主测试；是否接入 `scripts/ci.py` 由 lead/handoff 决定。
+
+## 后继关系
+
+承接[7.1 计划](../plans/2026-12-21-stage7-1-consolidation.md) R7 与[九轨缺口审查](2026-12-26-stage7-gap-review.md)
+第 6 行（静态 Linux ELF 审查）及 [S6-X3 限定范围](2026-12-18-stage6-exit-signoff.md)。
+重审触发：`clone_call`/适配器迁移合入、AArch64 或共享内核出现新调用号/errno/path 标记、
+S6-X3 守卫或 D12/profile 契约改变、新人格或新动态装载路径引入、组织级独立复核发现边界反例。

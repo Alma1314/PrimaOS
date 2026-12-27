@@ -55,6 +55,7 @@ updated: 2026-12-24
 - `Formal.Supervisor`（`Formal/Supervisor.lean`）：DG-5 监督者重启预算的可执行模型——截止期限、重启次数上限、epoch 耗尽与指数退避（2026-12-09 增量，见文末）。
 - `Formal.SpaceQuota`（`Formal/SpaceQuota.lean`）：7-C 磁盘已分配空间配额的 reserve/commit/abort/free/reclaim 参考模型与列表演绎（2026-12-26 增量，见文末）。
 - `Formal.DmaQuiesce`（`Formal/DmaQuiesce.lean`）：7-D/7-G DMA 停止确认、在途完成按 `(generation, request)` 校验、确认后同槽 `gen+1` 复用的最小模型（2026-12-26 增量，见文末）。
+- `Formal.AuthoritySlot`（`Formal/AuthoritySlot.lean`）：R5 授权/派生/丢弃/撤销的槽位+代次实现模型——`(slot, generation)` 句柄、单调 `capId`、失败分类与失败原子性、槽位复用与 revoke 容器旧 token 拒绝；31 条定理，公理仅 `propext`/`Quot.sound`（2026-12-27 增量，见文末）。
 - `Formal.RecoveryWAL`（`Formal/RecoveryWAL.lean`）：DG-5 的持久日志前缀、append-only 顺序、受理/结果/确认/回复崩溃点、重放去重、`Unknown`、epoch 与副作用对象（2026-12-05 增量，见文末）；波次2 增 `KIND_ACK` 持久水位、压实视图与 `PWSW` 切换；波次3 修正双 bank 控制块读取选择、恢复时水位一致性、续发水位与确认原子性；波次4–6 重构多 cookie 表键、恢复期 fail-closed/结算迁移与请求表槽物理布局；波次7 桥接确认槽表与函数式水位表并闭合 `u64`/`u32` 数值边界；波次8 建模字节级扫描分类（全零空闲区、尾部撕裂丢弃、中部 fail-closed）与 `WalWriter::open` 重开（尾部清零、下一序号、前缀保留）；波次9 更正 32 B 段头尺寸并加入 `parseHeader`/`openSegmentModel`（2026-12-09 增量，见文末）；波次10–45 补齐位级 CRC32C、记录编码器、`WalWriter::append`、后缀无关解析、双记录扫描、任意 N 条递增记录的扫描归纳、N 条记录后的任意尾部/逐记录拒绝、append→多记录扫描的状态级集成、连续 N 次追加的最终扫描、payload 级有效性消解、段头前缀下的规范状态、重开段桥接、连续追加拒绝路径、format 生命周期、超容量缓冲/format→追加→重开、段头实例代次更新、具体拒绝分支/重开序号计算、容量参数化追加/后缀保留、带后缀重开/容量感知 format 生命周期、容量感知拒绝路径/format 拒绝生命周期、容量内撕裂尾部重开、跨带后缀/撕裂尾的实例代次更新与容量感知拒绝后的重开/扫描与撕裂尾恢复稳定性/短尾剩余容量与撕裂尾上的重开-发布代次生命周期与校验和尾零区发布生命周期与请求表/确认水位精确恢复模型与记录字段精确解码/错误分类与实时请求 API 状态机及 open/create/attach 生命周期（2026-12-10/11/15/17 增量，见文末）。
 - `Formal.lean`（入口）：`import` 上述模块，使 `lake build` 覆盖全部 `Formal.*`；含 `smokeState` 冒烟 `#eval`。
 
@@ -2438,3 +2439,57 @@ elan run leanprover/lean4:v4.36.0 lake env lean Checks/DmaQuiesce.lean
 RecoveryDedup/RecoveryWAL 线程上限失败为环境问题，本次通过）。`Checks/CpuQuota.lean`
 与 `Checks/Incarnation.lean` 仍未列入 `scripts/ci.py` 的 `formal` 元组（见 G7 报告）；
 本切片新增两份 Checks 同样需由 lead 列入。本模型不勾选 7-C/7-D/7-G/7-H 或阶段 7。
+
+
+## 2026-12-27 R5：COSIR 授权语义与内核槽位实现对齐模型
+
+R5 要求对照 COSIR 条款、共享/平台实现与 Lean 命题。新增 `lean/Formal/AuthoritySlot.lean`
+（namespace `Formal.AuthoritySlot`，31 条定理）建模内核 COSIR §4/§6.2 授权的具体表示：
+`Handle = (slot, generation)` 物理槽可复用而 generation 释放递增、`u32::MAX` 后置 0 永久退役；
+`Entry` 含 holder/targetAlive/rights/单调 `capId`/`parentCap`，对应 `CapabilitySlotTable`、
+`CapabilityRecord` 与 `CapabilityHistoryRecord` 的授权投影。`authorize`/`derive`/`drop`/`revoke`
+的返回分类 `Err = noSuch | stale | notHolder | targetDead | missingRight | rightsEscalation |
+structural | capacity`。
+
+- 授权：`authorize_ok`/`authorize_free`/`authorize_stale`/`authorize_dead_target`/
+  `authorize_wrong_holder`/`authorize_missing_right`（单一失败类与成功结果）。
+- 分配与失败原子性：`derive_ok_handle`/`derive_ok_marks_slot`/`derive_ok_preserves_other`、
+  `derive_failure_preserves`、`derive_capacity_is_atomic`、`derive_occupied_slot_rejected`、
+  `derive_retired_slot_rejected`、`derive_child_cap_id_ordered`。
+- 丢弃与槽位复用：`drop_failure_preserves`、`drop_ok_clears_slot`、`drop_structural_rejected`、
+  `derive_makes_old_generation_stale`、`drop_then_reuse_generation`（旧句柄 stale、新句柄
+  generation+1 且可授权）、`retireEntry_*`（耗尽退休）。
+- 撤销域与容器旧 token：`retireWhere_outside`/`retireWhere_live_false`/`retireWhere_retires`、
+  `revoke_success`、`revoke_retires_root_authority`、`revoke_container_token_rejected`、
+  `revoke_preserves_outside`、`revoked_exhausted_slot_capacity`。
+
+公理审计 `Checks/AuthoritySlot.lean` 覆盖全部 31 条，依赖仅 `propext`/`Quot.sound`
+（无 `Classical.choice`/`sorryAx`/native）。同时 `Checks/Incarnation.lean` 补齐
+`freeSlot_at_live`、`alloc_slot_generation`，现覆盖 `Formal.Incarnation` 全部 14 条。
+
+**映照边界与已裁决偏差**（行号按 `fbcec8c` 的 `git grep`）：
+
+| 项 | 内核（`arch/x86_64/kernel/src/bootstrap.rs`） | 模型/裁决 |
+|---|---|---|
+| 授权检查顺序 | `authorize:5558` 槽→目标存活→holder→权限；`derive_capability:6220` 槽→holder→目标存活→Derive→子集→类型 | 模型分别镜像两者；COSIR §6.2 允许多个适用错误任选，属可接受优先级差异 |
+| 槽位复用身份 | `CapabilitySlotTable:1756/1803/1825` 槽复用、generation 递增、0 退休；`cap_id` 单调 (`allocate_capability_slot:5043`) | COSIR §3 opaque ID 交由 §18 细化表示；旧句柄复用后 stale、单调 `cap_id` 保 §4.2 父子序；整表最低槽策略与 192/256 容量未建模 |
+| 溢出边界 | `next_cap_id == u32::MAX` 时 `checked_add(1)` 失败返回 `CapacityExceeded`，最大已发 ID 为 `u32::MAX-1` | cosir host `fresh_cap` 可发 `u32::MAX` 后再 `IdExhausted`；两者此后都拒绝且状态不变，差 1 个边界 ID，属细化层溢出策略，未解释安全含义 |
+| 错误名 | `NoSuchCapability`/`StaleHandle`/`NotHolder`/`MissingRight`/`TargetDead`/`RightsEscalation`/`StructuralCap`/`CapacityExceeded`/`AuditFull` | cosir `InvalidCap`/`NotHeld`/`MissingRight`/`TargetDead`/`RightsExceeded`/`StructuralCap`/`IdExhausted`；`Stale` 仅细化层（无 ID 复用）；`AuditFull` 属 §2.2 排除的日志容量 |
+| 持有者空间 | `space_of:12083` 将 Task 映射到 Process 能力空间；`cap_view.rs` 每进程本地句柄与 fork 视图 | COSIR `HeldBy(TaskId)`、Lean 单 holder；Process 共享空间与 fork 本地别名未建模（未证明项） |
+| 容量与审计 | `MAX_CAPABILITY_HISTORY=1280`、`AuditFull` 预检、`revoke_audit_full_preserves_*` host 反例、`MAX_CAPABILITIES_PER_SPACE` | §2.2 排除容量；失败原子性由内核预检+host 测试覆盖，模型将容量折叠为 `capacity`，不证明预检完备 |
+| 容器/撤销 | `revoke_capability:8144`/`drop_task_capabilities:8228`/`ns_destroy:6928` 删除位置并退休槽位；消息/Namespace 保留旧句柄但不可授权 | 模型 `revoke_container_token_rejected`：保留句柄为 stale/noSuch；`Formal.Revoke` 保留 `InMessage/InNamespace` 位置并置 `active=false`。两者授权均拒绝，但容器状态不等价，`ISSUE-REVOKE-CONTAINER-001` 仍登记 |
+| 未建模 | 审计事件与 gate 丢失预检、`drop_capability_inner:5596`、`positions`/fork 视图、并发/SMP | 属未证明项，不由此模型升级为 Rust 细化 |
+
+复现（`lean/`，`LEAN_NUM_THREADS=2`）：
+
+```sh
+elan run leanprover/lean4:v4.36.0 lake build
+elan run leanprover/lean4:v4.36.0 lake env lean Checks/AuthoritySlot.lean
+elan run leanprover/lean4:v4.36.0 lake env lean Checks/Incarnation.lean
+```
+
+`scripts/check_handle_refinement.py --mutation-test` 扩展为三种变异：generation 复位 1、
+耗尽时复位 1、构造器接受 generation=0；三者均由 `Refinement/Handle.lean` 证明步骤拒绝
+（退出 0）。R5 报告记录了完整命令、退出码、过期输入拒绝与未覆盖项；本模型不勾选
+7-D/7-H 或阶段 7，不构成组织级独立复核。附：本机 2026-12-27 计数为 `QuotaPool` 16/16、
+`Memseg` 28/28、`Revoke` 36/36（历史正文中的 15/29/25 计数仅保留为当时记录）。

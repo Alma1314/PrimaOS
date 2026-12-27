@@ -41,7 +41,7 @@ owned 文件 `rustfmt` 与 diff 检查。**未运行** QEMU、`cargo xtask ...`�
 复核，不放宽任何预算、守卫或白名单，**不通过仅调大常量关闭 R1**。
 
 另按 team-lead 补充口径纳入：[core-assurance 专项 04](../plans/2026-12-25-core-assurance.md)
-的 MEM/OOM/压力表未覆盖项在本报告 §6 登记；[Genode 借鉴提案](../specs/2026-12-25-genode-architecture-adoption.md)
+的 MEM/OOM/压力表未覆盖项在本报告 §内存预算 与 §反例、缺口与暂停条件 登记；[Genode 借鉴提案](../specs/2026-12-25-genode-architecture-adoption.md)
 只作为归属/重复计费与资源交易的反例与对照，**不新增 7.1 门槛或范围**；
 W7 判据按"先成功创建 6 个 149 页压力段，再触发大映像部分分配失败并回滚"执行。
 
@@ -335,7 +335,7 @@ audit_can_append(1)、域帧余量、open_segment、逐帧分配+清零、铸根
 | `WAIT_ARENA` | 112 × ≈192 B | ≈ 21.5 KiB | 推导 |
 | exec 保留页缓冲 | 128 × `sizeof(Option<RetainedPage>)` | ≈ 8 KiB | 推导 |
 | `AuditTrace` scratch | 1281 × 8 B + 计数 | ≈ 10.3 KiB | 公式 |
-| 内核栈 + syscall 栈（静态） | 16×32 KiB + 4×(32+4) KiB | ≈ 648 KiB | 公式 |
+| 内核栈 + syscall 栈（静态） | 16×32 KiB + 4×(32+4) KiB | 656 KiB（smp-stress 912 KiB） | 公式 |
 | `BootstrapState` | 实测 | 13,176 | 实测 |
 
 静态元数据总计约 **1.9 MiB**（数量级，含推导项）；其余栈峰值：syscall 栈 32 KiB 守卫、
@@ -512,3 +512,8 @@ P2/P3/P5 的接入与语义裁决仍需评审与 lead 串行合入。新报告�
 - 待办与交接：P3 的 Segment 对象表/位图迁移与 P2 接入需要 `bootstrap.rs` 精确补丁由
   lead 串行合入；W7 与完整套件复跑由 lead 执行；P6 与 R2–R7 及 B–D 在同一改造后候选
   上联合复核。
+- 后继子片已合入：`434dcad`（P4 CPU 配额域退役，owned）与 `2749bd7`（lead 合入 P4
+  域 id 复用隔离与 P3 双 exec 掩码清零，新增 3 项 bootstrap 宿主反例，内核 lib 637
+  passed / 0 failed / 1 ignored），见
+  [P4/P3 后继报告](2026-12-27-stage7-1-r1-p4-domain-billing-and-p3-mask-patch.md)；
+  尚未合入的仅剩 P3 分页增长接入与 P5 语义裁决，R1 仍开放，未勾选任何阶段项。

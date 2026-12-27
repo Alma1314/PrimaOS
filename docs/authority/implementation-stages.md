@@ -2104,7 +2104,9 @@ SDK、程序白名单与 WIN-D1–D7 仍未冻结；ring3 仅以专用 feature �
 
 ## 阶段 7.1 — 联合回归与交付基线
 
-**状态：提案，未启动。** [逐阶段补强计划](../superpowers/plans/2026-12-21-stage7-1-consolidation.md)安排在阶段 7 正式退出与阶段 8 安装接入之间。[九轨剩余缺口与 G6–G8 复验](../superpowers/plans/2026-12-21-stage7-1-consolidation.md#阶段-7-剩余缺口与联合复验)已编入 7.1-A 至 D 及 7.1-R。阶段 7 必交付仍在原轨关闭，签署范围与九轨勾选保持不变。
+**状态：进行中（未签署；阶段 7 九轨仍 0/9）。** [逐阶段补强计划](../superpowers/plans/2026-12-21-stage7-1-consolidation.md)安排在阶段 7 正式退出与阶段 8 安装接入之间。[九轨剩余缺口与 G6–G8 复验](../superpowers/plans/2026-12-21-stage7-1-consolidation.md#阶段-7-剩余缺口与联合复验)已编入 7.1-A 至 D 及 7.1-R。阶段 7 必交付仍在原轨关闭，签署范围与九轨勾选保持不变。
+
+2026-12-27 7.1 已开展宿主与静态切片：7.1-A [固定输入清单](../superpowers/reports/2026-12-27-stage7-1-baseline-input-manifest.md)与[失败诊断](../superpowers/reports/2026-12-27-stage7-1-failure-diagnostics.md)、R1 [P0/P1/P2](../superpowers/reports/2026-12-27-stage7-1-r1-p0-capacity-inventory.md)/[P4 与 P3 掩码](../superpowers/reports/2026-12-27-stage7-1-r1-p4-domain-billing-and-p3-mask-patch.md)、R2 [多核竞争](../superpowers/reports/2026-12-27-stage7-1-r2-smp-contention-review.md)、R3 [跨层撤销宿主夹具](../superpowers/reports/2026-12-27-stage7-1-r3-cross-layer-revocation-and-reclaim.md)、R4 [Ready/ServiceReady 与默认客户端](../superpowers/reports/2026-12-27-stage7-1-r4-service-recovery.md)、R5 [COSIR 映射与证明](../superpowers/reports/2026-12-27-stage7-r5-cosir-semantics.md)、R6 [IPC 性能分解](../superpowers/reports/2026-12-27-stage7-1-r6-ipc-perf-decomposition.md)、R7 [边界审计](../superpowers/reports/2026-12-27-stage7-1-r7-personality-boundary.md)与[B/C 联合判据](../superpowers/reports/2026-12-27-stage7-1-bc-state-auth-and-compat-joint.md)及[7.1-D 交接材料准备](../superpowers/reports/2026-12-27-stage7-1-handoff-package.md)。仍开放：R1 P5 语义裁决与 P3 扩张、R2 H1/H2 共享热点与 QEMU 曲线、R3 硬件级分别延迟 CCMD/IOTLB 夹具、R4 QEMU/Linux 动态跨故障、R5 组织级复核、R6 扩展用例测法、R7 `clone_call` 迁移、7.1-C 同镜像五步联合缺口与 7.1-D 最终候选复建；均未勾选任何阶段或九轨。
 
 |候选工作|对应阶段|交接时需核对|
 |---|---|---|

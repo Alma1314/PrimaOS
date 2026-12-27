@@ -23,6 +23,13 @@ updated: 2026-12-27
 
 按任务进入：[资源生命周期、配额与撤销](../../architecture/topics/resources.md) · [组件恢复与监督](../../architecture/topics/recovery.md) · [设备与驱动](../../architecture/topics/devices.md) · [全部主题](../../architecture/topics/README.md)。新增文档同步本页、主题路由并运行文档校验；规则见[维护手册](../../architecture/documentation-maintenance.md)，总入口见[文档中心](../../README.md)。
 
+## 2026-12-27 阶段 7.1 迁移与测量契约
+
+| 日期 | 文档 |
+|---|---|
+| 2026-12-27 | [7.1-R R6 微内核 IPC 性能分解契约](2026-12-27-stage7-1-r6-ipc-perf-decomposition.md) |
+| 2026-12-27 | [7.1-R R7 原生线程分叉契约（SYS_CLONE = 48）](2026-12-27-stage7-1-r7-native-thread-fork.md) |
+
 ## 2026-12-27 架构借鉴提案
 
 [Haiku](2026-12-27-haiku-architecture-adoption.md)

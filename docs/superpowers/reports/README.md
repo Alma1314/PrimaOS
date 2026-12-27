@@ -394,6 +394,14 @@ POSIX std最新续做：[文件I/O与接收归账](../../../archive/reports/2026
 - [7.1-A 整套与单项失败诊断：五段进度分类、复现矩阵与 `test-echo` 选择器](2026-12-27-stage7-1-failure-diagnostics.md)
 - [7.1-D 交接材料与复建清单：版本 0.1「开发者预览」准备](2026-12-27-stage7-1-handoff-package.md)
 - [7.1-R R1 P0 容量审计、设计评审与 P1/P2 宿主切片](2026-12-27-stage7-1-r1-p0-capacity-inventory.md)
+- [7.1-R R1 P4 域 id 复用计费与 P3 双 exec 掩码补丁](2026-12-27-stage7-1-r1-p4-domain-billing-and-p3-mask-patch.md)
+- [7.1-R R2 多核竞争审查、调度临界区缩短与 SMP 归因](2026-12-27-stage7-1-r2-smp-contention-review.md)
+- [7.1-R R3 跨层撤销与回收：逐类定义、宿主故障注入与 QEMU 缺口](2026-12-27-stage7-1-r3-cross-layer-revocation-and-reclaim.md)
+- [7.1-R R4 用户态服务透明恢复：Ready/ServiceReady、默认 C 客户端与宿主负例](2026-12-27-stage7-1-r4-service-recovery.md)
+- [阶段 7.1-R5 COSIR 条款、内核实现与 Lean 命题映射及偏差裁决](2026-12-27-stage7-r5-cosir-semantics.md)
+- [7.1-R R6 微内核 IPC 性能分解、独立重算与固定输入](2026-12-27-stage7-1-r6-ipc-perf-decomposition.md)
+- [7.1-R R7 人格边界审计、S6-X3 守卫加强与迁移建议](2026-12-27-stage7-1-r7-personality-boundary.md)
+- [7.1-B/C 状态授权复核、冻结输入重放与联合场景判据](2026-12-27-stage7-1-bc-state-auth-and-compat-joint.md)
 
 [阶段 7 九轨缺口审查与整改顺序](2026-12-26-stage7-gap-review.md)复核至 `6d503f8`。2026-12-27 项目所有者签署已通过的技术分项，包括两工作区宿主测试、lint、工作区检查、7-H 单核 61 条观察双轮，以及 2/4 核各两轮驱动接管期间的私有段撤销、旧 DMA 段回收、原生动态应用续行与请求裁定。历史超时保留，首次 TLB 超时根因未定。G8 组织级独立复核尚缺，整轨退出 0/9。
 

@@ -14,9 +14,9 @@
 | [参考资料](#参考资料) | 9 | 9 | 0 | 0 | — |
 | [架构与开发指南](#架构与开发指南) | 5 | 5 | 0 | 0 | — |
 | [子系统主题](#子系统主题) | 14 | 14 | 0 | 0 | — |
-| [规格与设计](#规格与设计) | 166 | 102 | 63 | 1 | [2026-12](#规格与设计-2026-12) · [2026-11](#规格与设计-2026-11) · [2026-10](#规格与设计-2026-10) · [2026-09](#规格与设计-2026-09) · [2026-08](#规格与设计-2026-08) |
+| [规格与设计](#规格与设计) | 168 | 104 | 63 | 1 | [2026-12](#规格与设计-2026-12) · [2026-11](#规格与设计-2026-11) · [2026-10](#规格与设计-2026-10) · [2026-09](#规格与设计-2026-09) · [2026-08](#规格与设计-2026-08) |
 | [执行计划](#执行计划) | 35 | 20 | 14 | 1 | [2026-12](#执行计划-2026-12) · [2026-11](#执行计划-2026-11) · [2026-10](#执行计划-2026-10) · [2026-09](#执行计划-2026-09) · [2026-08](#执行计划-2026-08) |
-| [证据与复核](#证据与复核) | 194 | 162 | 32 | 0 | [2026-12](#证据与复核-2026-12) |
+| [证据与复核](#证据与复核) | 202 | 163 | 39 | 0 | [2026-12](#证据与复核-2026-12) |
 | [兼容性](#兼容性) | 5 | 5 | 0 | 0 | — |
 | [台账](#台账) | 1 | 1 | 0 | 0 | — |
 | [导航索引](#导航索引) | 8 | 8 | 0 | 0 | — |
@@ -85,6 +85,8 @@
 | 2026-12-27 | [7-G / 7-F：驱动任务在途 I/O 死亡、安全停止与迟到完成拒绝契约](../superpowers/specs/2026-12-26-driver-task-death-recovery.md) | current | contract |
 | 2026-12-27 | [DG-5 / 7-G：监督者与管理器对驱动任务实例的独立监督、重绑与预算](../superpowers/specs/2026-12-26-supervisor-driver-instance-supervision.md) | current | contract |
 | 2026-12-27 | [Haiku 架构借鉴评估：启动与包管理、服务监督、动态链接](../superpowers/specs/2026-12-27-haiku-architecture-adoption.md) | current | proposed |
+| 2026-12-27 | [7.1-R R6 微内核 IPC 性能分解契约（固定输入、分解输出与扩展测法提案）](../superpowers/specs/2026-12-27-stage7-1-r6-ipc-perf-decomposition.md) | current | proposed |
+| 2026-12-27 | [7.1-R R7 原生线程分叉契约（SYS_CLONE = 48 人格策略迁回 LibOS）](../superpowers/specs/2026-12-27-stage7-1-r7-native-thread-fork.md) | current | contract |
 | 2026-12-26 | [7-0 CI分组、锁定输入与验收身份契约](../superpowers/specs/2026-11-06-stage7-ci-evidence.md) | current | proposed |
 | 2026-12-26 | [7-0 源码与验收证据包首片](../superpowers/specs/2026-11-08-stage7-evidence-package.md) | current | proposed |
 | 2026-12-26 | [7-0 G6 门槛冻结协议（数值待定）](../superpowers/specs/2026-12-05-stage7-g6-freeze-protocol.md) | current | proposed |
@@ -364,12 +366,20 @@
 | 2026-12-27 | [阶段 7 九轨缺口审查与整改顺序](../superpowers/reports/2026-12-26-stage7-gap-review.md) | historical | partial |
 | 2026-12-27 | [阶段 7 R1/R2 恢复缺口整改与宿主故障注入证据](../superpowers/reports/2026-12-26-stage7-recovery-r1-r2.md) | historical | verified |
 | 2026-12-27 | [7.1-A 固定输入与运行清单：基线 `0fa3510` 工作树记录](../superpowers/reports/2026-12-27-stage7-1-baseline-input-manifest.md) | historical | verified |
+| 2026-12-27 | [7.1-B 状态授权复核与 7.1-C 兼容冻结输入重放及联合场景判据](../superpowers/reports/2026-12-27-stage7-1-bc-state-auth-and-compat-joint.md) | historical | verified |
 | 2026-12-27 | [7.1-A 整套与单项失败诊断：进度分类工具、历史失败样本与复现矩阵](../superpowers/reports/2026-12-27-stage7-1-failure-diagnostics.md) | historical | verified |
 | 2026-12-27 | [7.1-D 交接材料与复建清单：版本 0.1「开发者预览」准备](../superpowers/reports/2026-12-27-stage7-1-handoff-package.md) | historical | partial |
 | 2026-12-27 | [7.1-R R1 P0：内核固定容量与资源生命周期审计、设计评审与已采纳切片](../superpowers/reports/2026-12-27-stage7-1-r1-p0-capacity-inventory.md) | current | partial |
+| 2026-12-27 | [7.1-R R1 后继子片：P4 域计费规则与 id 复用隔离、P3 共享掩码清零、P5 状态](../superpowers/reports/2026-12-27-stage7-1-r1-p4-domain-billing-and-p3-mask-patch.md) | current | verified |
+| 2026-12-27 | [7.1-R R2 多核全局状态与竞争：热点审查、临界区收短、逐任务/无进展诊断与 1/2/4 vCPU 测量清单](../superpowers/reports/2026-12-27-stage7-1-r2-smp-contention-review.md) | historical | partial |
+| 2026-12-27 | [7.1-R R3：跨层撤销与回收（逐类定义、宿主故障注入与 QEMU 缺口）](../superpowers/reports/2026-12-27-stage7-1-r3-cross-layer-revocation-and-reclaim.md) | historical | verified |
+| 2026-12-27 | [7.1-R R4 用户态服务透明恢复：Ready/ServiceReady、请求去重、默认 C 客户端与宿主负例](../superpowers/reports/2026-12-27-stage7-1-r4-service-recovery.md) | historical | partial |
+| 2026-12-27 | [7.1-R R6 微内核 IPC 性能：路径分解、I1 独立重算脚本、已有样本核对与扩展测法缺口](../superpowers/reports/2026-12-27-stage7-1-r6-ipc-perf-decomposition.md) | historical | partial |
+| 2026-12-27 | [7.1-R R7 人格边界审计：POSIX/Linux 语义侵入内核与源码守卫（静态/宿主）](../superpowers/reports/2026-12-27-stage7-1-r7-personality-boundary.md) | historical | partial |
 | 2026-12-27 | [阶段 7 三处验收含义差异裁定与契约对齐建议（R9 / 7-G）](../superpowers/reports/2026-12-27-stage7-contract-alignment.md) | historical | partial |
 | 2026-12-27 | [阶段 7 缺口整改：R3 接管失败路径与结算续做、R4 动态应用续行、R6 多核联合矩阵](../superpowers/reports/2026-12-27-stage7-r3-r4-r6-takeover.md) | historical | verified |
 | 2026-12-27 | [阶段 7 R5 容量真实边界与 7-A Store 内层授权负例](../superpowers/reports/2026-12-27-stage7-r5-and-7a-auth.md) | current | verified |
+| 2026-12-27 | [阶段 7.1-R5：COSIR 条款、内核实现与 Lean 命题的一一映射与偏差裁决](../superpowers/reports/2026-12-27-stage7-r5-cosir-semantics.md) | historical | partial |
 | 2026-12-27 | [R7 7-B SMP 对照：A/B/C/D 工具复核、判据、已有样本核对与 lead 串行清单](../superpowers/reports/2026-12-27-stage7-r7-smp-results.md) | historical | partial |
 | 2026-12-27 | [阶段 7 R8 工具复核、候选 C 串行执行矩阵与 7-H 绑定清单](../superpowers/reports/2026-12-27-stage7-r8-candidate-execution.md) | historical | verified |
 | 2026-12-26 | [阶段 7 子轨 7-G（透明恢复与监督）退出就绪评估](../superpowers/reports/2026-12-18-stage7-g-exit-readiness.md) | current | partial |
