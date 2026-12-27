@@ -9674,21 +9674,19 @@ fn needs_local_tlb_flush(target_root: u64, current_root: Option<u64>) -> bool {
     current_root == Some(target_root)
 }
 
-/// H1：延后跨核 TLB 等待（确认、释放表帧、范围 shootdown），避免在持有
-/// `BOOTSTRAP_STATE` 锁（关中断）期间等待其它 CPU 确认。
+/// H1：在一个 `BOOTSTRAP_STATE` 临界区内合并跨核 TLB 确认/范围 shootdown。
 ///
-/// 全局包装函数经 [`with_state_deferred`] 在取锁前登记一个按 CPU 的延后域：
-/// 方法内部的 `unmap_leaf_confirmed` / `tlb_shootdown_or_defer` 检测到当前 CPU
-/// 处于延后域时，只做叶清除并把确认区间、释放的表帧与 mutation guard 记入
-/// 本 CPU 的 `PENDING`；包装函数释放 `BOOTSTRAP_STATE` 后调用 `finish` 在锁外
-/// 完成确认、释放表帧与 guard 释放。直接调用 `BootstrapState` 方法（宿主测试、
-/// 单核探针）不进入延后域，保持原有即时确认路径。
+/// 全局包装函数经 [`with_state_deferred`] 登记一个按 CPU 的合并域：方法内部的
+/// `unmap_leaf_confirmed` / `tlb_shootdown_or_defer` 检测到当前 CPU 处于合并域时，
+/// 只做叶清除并把确认区间、待释放表帧与 mutation guard 记入本 CPU 的 `PENDING`；
+/// 包装函数在**仍持有 `BOOTSTRAP_STATE` 锁时**调用 `finish` 完成确认、释放表帧与
+/// guard 释放（保持旧互斥前提：目标 CPU 若不在用户态，就在自旋该锁并由 spin hook
+/// 服务 pending）。直接调用 `BootstrapState` 方法（宿主测试、单核探针）不进入
+/// 合并域，保持原有逐叶即时确认路径。
 ///
-/// 锁顺序：`BOOTSTRAP_STATE` → `PENDING[cpu]` → (`sched` 延迟帧队列/页帧表)；
-/// `finish` 只取 `PENDING[cpu]` 与 `tlb` 自己的 `SERIAL`/原子量，不再取
-/// `BOOTSTRAP_STATE`。`begin` 在取锁前持有本次 mutation guard（等待 SERIAL 时
-/// 不持 bootstrap 锁，并持续服务他人的 pending）；未预取的根在方法内懒取，
-/// 多根回退时在锁内确认前一根（有界退化，确认后才释放表帧的语义不变）。
+/// 锁顺序：`BOOTSTRAP_STATE` → `PENDING[cpu]` → (`tlb SERIAL` / `sched` 延迟帧队列
+/// / 页帧表)；guard 在首次清叶时懒取（同样在 `BOOTSTRAP_STATE` 内），确认完成前
+/// 表帧不归还、段帧不回收；多根回退时在锁内确认前一根（有界退化）。
 mod deferred_tlb {
     use crate::cpu::local::MAX_CPUS;
     use crate::vspace::VspaceError;
@@ -9855,23 +9853,22 @@ mod deferred_tlb {
         }
     }
 
-    /// 进入延后域；`pre_root != 0` 时在取 `BOOTSTRAP_STATE` 锁之前预先取得该根
-    /// 的 mutation guard（`SERIAL` 等待不发生在锁内）。
-    pub(super) fn begin(cpu: usize, pre_root: u64) {
+    /// 进入延后域。mutation guard 不预取：确认仍在 `BOOTSTRAP_STATE` 锁内完成，
+    /// 保持既有 bootstrap → SERIAL/TLB 锁顺序；guard 在首次清叶时懒取。
+    pub(super) fn begin(cpu: usize) {
         if cpu >= MAX_CPUS {
             return;
         }
-        let pre = (pre_root != 0).then(|| new_mutation(pre_root, cpu));
         ACTIVE[cpu].store(true, Ordering::Release);
         PENDING[cpu].with_mut(|p| {
             p.range_count = 0;
-            p.mutation = pre;
+            p.mutation = None;
         });
     }
 
-    /// 记录一个范围 shootdown；返回 true 表示已接管（锁外确认），false 表示
-    /// 调用方应立即走原路径（未激活或范围表满）。若当前持有同根 mutation guard
-    /// 则并入其确认区间，避免在同一 guard 下重入 `SERIAL` 死锁。
+    /// 记录一个范围 shootdown；返回 true 表示已接管（由 `finish` 合并确认），
+    /// false 表示调用方应立即走原路径（未激活或范围表满）。若当前持有同根
+    /// mutation guard 则并入其确认区间，避免在同一 guard 下重入 `SERIAL` 死锁。
     pub(super) fn record_range(root: u64, base: u64, pages: usize) -> bool {
         let cpu = crate::cpu::local::current_index();
         if !is_active(cpu) {
@@ -9918,9 +9915,26 @@ mod deferred_tlb {
                 Some(_) => flush_mutation(p),
                 None => {}
             }
+            // 若同一个包装函数先登记了普通范围 shootdown 再开始清叶，先按原顺序
+            // 完成这些范围（此时未持有 mutation guard/SERIAL），避免 finish 中
+            // 持有 guard 再调用 shootdown_range 重入 SERIAL 自锁。
+            if p.mutation.is_none() && p.range_count > 0 {
+                for index in 0..p.range_count {
+                    let range = p.ranges[index];
+                    p.ranges[index] = Range {
+                        root: 0,
+                        base: 0,
+                        pages: 0,
+                    };
+                    if range.root != 0 && range.pages != 0 {
+                        crate::tlb::shootdown_range(range.root, range.base, range.pages);
+                    }
+                }
+                p.range_count = 0;
+            }
             if p.mutation.is_none() {
-                // 包装函数未预取该根（直接/懒取路径）：在此取 guard，可能
-                // 短暂等待 SERIAL（仍服务他人 pending，无死锁）。
+                // 首次清叶时取 guard（与原 unmap_leaf_confirmed 相同：在
+                // BOOTSTRAP_STATE 锁内取得 SERIAL 并发布 MUTATION_ROOT）。
                 p.mutation = Some(new_mutation(root, cpu));
             }
             let m = p.mutation.as_mut().expect("mutation scope");
@@ -9941,7 +9955,7 @@ mod deferred_tlb {
         })
     }
 
-    /// 释放 `BOOTSTRAP_STATE` 后调用：执行锁外确认与表帧释放。
+    /// 在仍持有 `BOOTSTRAP_STATE` 锁时调用：完成合并区间的确认与表帧释放。
     pub(super) fn finish(cpu: usize) {
         if cpu >= MAX_CPUS {
             return;
@@ -9971,7 +9985,7 @@ mod deferred_tlb {
             let _guard = TEST_LOCK.lock().unwrap();
             let cpu = crate::cpu::local::current_index();
             assert!(!record_range(0x1000, 0x2000, 1));
-            begin(cpu, 0);
+            begin(cpu);
             assert!(is_active(cpu));
             assert!(record_range(0x1000, 0x2000, 1));
             assert!(record_range(0x1000, 0x3000, 2));
@@ -9993,9 +10007,10 @@ mod deferred_tlb {
         fn mutation_scope_coalesces_contiguous_confirms_and_records_freed() {
             let _guard = TEST_LOCK.lock().unwrap();
             let cpu = crate::cpu::local::current_index();
-            begin(cpu, 0x4000);
+            begin(cpu);
             PENDING[cpu].with_mut(|p| {
-                let m = p.mutation.as_mut().expect("prearmed guard");
+                p.mutation = Some(new_mutation(0x4000, cpu));
+                let m = p.mutation.as_mut().expect("lazy mutation scope");
                 assert_eq!(m.root, 0x4000);
                 assert_eq!(m.mask, 0);
                 record_freed(m, 0x5000, false);
@@ -10024,9 +10039,10 @@ mod deferred_tlb {
         fn confirm_range_overflow_flushes_earlier_ranges_and_keeps_the_last() {
             let _guard = TEST_LOCK.lock().unwrap();
             let cpu = crate::cpu::local::current_index();
-            begin(cpu, 0x8000);
+            begin(cpu);
             PENDING[cpu].with_mut(|p| {
-                let m = p.mutation.as_mut().expect("prearmed guard");
+                p.mutation = Some(new_mutation(0x8000, cpu));
+                let m = p.mutation.as_mut().expect("lazy mutation scope");
                 for index in 0..MAX_RANGES {
                     push_confirm(m, 0x10000 + (index as u64) * 0x2000, 1);
                 }
@@ -10048,9 +10064,10 @@ mod deferred_tlb {
         fn record_range_for_other_root_flushes_the_active_mutation_scope() {
             let _guard = TEST_LOCK.lock().unwrap();
             let cpu = crate::cpu::local::current_index();
-            begin(cpu, 0x4000);
+            begin(cpu);
             PENDING[cpu].with_mut(|p| {
-                let m = p.mutation.as_mut().expect("prearmed guard");
+                p.mutation = Some(new_mutation(0x4000, cpu));
+                let m = p.mutation.as_mut().expect("lazy mutation scope");
                 push_confirm(m, 0x7000, 1);
             });
             // A range shootdown for a different root cannot reuse the guard.
@@ -11868,7 +11885,7 @@ pub fn record_resume_witness(
 
 /// SPEC-073：把 §8.2 内核回收路径包装成布尔（见证用）。
 fn kernel_reclaim_task(task_id: u32) -> Result<(), TaskError> {
-    with_state_deferred(0, |state| state.kernel_reclaim_task(task_id, None, 0))
+    with_state_deferred(|state| state.kernel_reclaim_task(task_id, None, 0))
         .unwrap_or(Err(TaskError::NoSuchTask))
 }
 
@@ -11904,20 +11921,27 @@ pub fn fault_witness_record() -> Option<FaultWitness> {
 /// 切片 K：全局 Bootstrap 授权表的存储（单核 boot 早期安装一次）。
 static BOOTSTRAP_STATE: StaticCell<Option<BootstrapState>> = StaticCell::new(None);
 
-/// H1：在持 `BOOTSTRAP_STATE` 锁执行状态操作时，把方法内产生的跨核 TLB 等待
-/// （确认、释放表帧、范围 shootdown）延后到锁释放之后由本 CPU 冲刷。
+/// H1：在持 `BOOTSTRAP_STATE` 锁时，把方法内产生的多个 TLB 确认/范围 shootdown
+/// 合并为合并区间并在**释放锁前**由本 CPU 冲刷。
 ///
-/// `pre_root != 0` 且该操作可能清叶回收表帧时，先取得该根的 mutation guard
-/// （`SERIAL` 等待不发生在 bootstrap 锁内）。锁顺序固定为
-/// `tlb SERIAL/mutation`（取锁前）→ `BOOTSTRAP_STATE` → `PENDING[cpu]`，
-/// `finish` 不再取 `BOOTSTRAP_STATE`。失败/超时语义不变：确认超时仍在锁外
-/// fail-stop；确认完成前表帧不归还、段帧不回收。
-fn with_state_deferred<R>(pre_root: u64, f: impl FnOnce(&mut BootstrapState) -> R) -> Option<R> {
+/// 回归修正（2026-12-27）：曾把 `finish` 移到 `BOOTSTRAP_STATE` 释放之后，但 2 vCPU
+/// `driver-death-r4` 随即在 `tlb.rs` `issue()` 超时。根因：目标 CPU 若正处于关中断的
+/// bootstrap 临界区（如 task_create/memseg_map 等长路径），它不会轮询 TLB 请求，只有
+/// 在旧协议下“发起方持 bootstrap 锁、目标要么用户态收 IPI、要么自旋该锁由 spin hook
+/// 服务 pending”才保证及时确认；锁外等待打破了这个互斥前提。现在保持旧互斥顺序
+/// （bootstrap → SERIAL/TLB），但仍保留安全收益：unmap/teardown 多页合并为连续区间
+/// 确认（ticket 数与 IPI 数减少）、`dev_mmio_unmap` 去除重复整段 shootdown、guard 在
+/// 清叶时懒取且贯穿一个包装调用内的全部叶（确认完成前表帧不归还、段帧不回收）。
+fn with_state_deferred<R>(f: impl FnOnce(&mut BootstrapState) -> R) -> Option<R> {
     let cpu = crate::cpu::local::current_index();
-    deferred_tlb::begin(cpu, pre_root);
-    let result = BOOTSTRAP_STATE.with_mut(|slot| slot.as_mut().map(f));
-    deferred_tlb::finish(cpu);
-    result
+    deferred_tlb::begin(cpu);
+    BOOTSTRAP_STATE.with_mut(|slot| {
+        let result = slot.as_mut().map(f);
+        // finish 在锁内完成确认与表帧释放；其 PENDING[cpu] 内层锁的顺序为
+        // BOOTSTRAP_STATE → PENDING[cpu] → tlb/帧表，不存在反向获取。
+        deferred_tlb::finish(cpu);
+        result
+    })
 }
 
 /// 延迟确认完成后（若操作成功）再做依赖“远端已失效”的孤儿段回收。
@@ -11978,7 +12002,7 @@ pub fn vspace_access_enable(
     root: u64,
     offset: u64,
 ) -> Result<(), MemsegError> {
-    with_state_deferred(0, |state| {
+    with_state_deferred(|state| {
         state.vspace_access_enable(caller, cap, base, pages, enabled, root, offset)
     })
     .unwrap_or(Err(MemsegError::InvalidTask))
@@ -12058,10 +12082,8 @@ pub fn task_destroy(
     root_phys: Option<u64>,
     phys_offset: u64,
 ) -> Result<(), TaskError> {
-    with_state_deferred(root_phys.unwrap_or(0), |state| {
-        state.task_destroy(caller, task_id, root_phys, phys_offset)
-    })
-    .unwrap_or(Err(TaskError::NoSuchTask))
+    with_state_deferred(|state| state.task_destroy(caller, task_id, root_phys, phys_offset))
+        .unwrap_or(Err(TaskError::NoSuchTask))
 }
 
 pub fn thread_exit_unmap(
@@ -12072,7 +12094,7 @@ pub fn thread_exit_unmap(
     root: u64,
     offset: u64,
 ) -> Result<(), TaskError> {
-    let result = with_state_deferred(root, |state| {
+    let result = with_state_deferred(|state| {
         state.thread_exit_unmap(caller, cap, base, pages, root, offset)
     })
     .unwrap_or(Err(TaskError::NoSuchTask));
@@ -12106,10 +12128,8 @@ pub fn terminate_process(
     offset: u64,
     active_root: bool,
 ) -> Result<ProcessTermination, TaskError> {
-    with_state_deferred(root.unwrap_or(0), |state| {
-        state.terminate_process(leader, status, root, offset, active_root)
-    })
-    .unwrap_or(Err(TaskError::NoSuchTask))
+    with_state_deferred(|state| state.terminate_process(leader, status, root, offset, active_root))
+        .unwrap_or(Err(TaskError::NoSuchTask))
 }
 
 /// S2-D4：见证用——活动（非 `Dead`）Task 数。
@@ -12391,10 +12411,8 @@ pub fn group_destroy(
     root_of: impl Fn(u32) -> Option<u64>,
     phys_offset: u64,
 ) -> Result<GroupDestroyed, GroupOpError> {
-    with_state_deferred(0, |state| {
-        state.group_destroy(caller, group_cap, root_of, phys_offset)
-    })
-    .unwrap_or(Err(GroupOpError::Auth(AuthError::NotInstalled)))
+    with_state_deferred(|state| state.group_destroy(caller, group_cap, root_of, phys_offset))
+        .unwrap_or(Err(GroupOpError::Auth(AuthError::NotInstalled)))
 }
 
 /// SPEC-081：全局 `ns_bind`（§11.3）。
@@ -14499,7 +14517,7 @@ pub(crate) fn commit_exec(
     stack_pages: usize,
     retained: &[Option<crate::exec::RetainedPage>],
 ) -> Result<(), TaskError> {
-    with_state_deferred(old_root, |state| {
+    with_state_deferred(|state| {
         state.commit_exec(
             caller,
             old_root,
@@ -14515,7 +14533,7 @@ pub(crate) fn commit_exec(
 }
 
 pub fn exec_teardown(caller: u32, root: u64, phys_offset: u64) -> Result<(), TaskError> {
-    with_state_deferred(root, |state| state.exec_teardown(caller, root, phys_offset))
+    with_state_deferred(|state| state.exec_teardown(caller, root, phys_offset))
         .ok_or(TaskError::NoSuchTask)?
 }
 
@@ -14987,7 +15005,7 @@ pub fn dev_mmio_map(
     root_phys: u64,
     phys_offset: u64,
 ) -> Result<(), DeviceError> {
-    with_state_deferred(0, |state| {
+    with_state_deferred(|state| {
         state.dev_mmio_map(
             caller,
             cap,
@@ -15010,7 +15028,7 @@ pub fn dev_mmio_unmap(
     root_phys: u64,
     phys_offset: u64,
 ) -> Result<(), DeviceError> {
-    with_state_deferred(root_phys, |state| {
+    with_state_deferred(|state| {
         state.dev_mmio_unmap(caller, cap, target_base, root_phys, phys_offset)
     })
     .unwrap_or(Err(DeviceError::InvalidCaller))
@@ -15092,7 +15110,7 @@ pub fn memseg_map(
     root_phys: u64,
     phys_offset: u64,
 ) -> Result<(), MemsegError> {
-    with_state_deferred(0, |state| {
+    with_state_deferred(|state| {
         state.memseg_map(
             caller,
             seg_cap,
@@ -15117,7 +15135,7 @@ pub fn memseg_unmap(
     root_phys: u64,
     phys_offset: u64,
 ) -> Result<(), MemsegError> {
-    let result = with_state_deferred(root_phys, |state| {
+    let result = with_state_deferred(|state| {
         state.memseg_unmap(
             caller,
             task_cap,
@@ -15145,7 +15163,7 @@ pub fn memseg_protect(
     root_phys: u64,
     phys_offset: u64,
 ) -> Result<(), MemsegError> {
-    with_state_deferred(0, |state| {
+    with_state_deferred(|state| {
         state.memseg_protect(
             caller,
             task_cap,
