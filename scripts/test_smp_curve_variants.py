@@ -52,7 +52,7 @@ class VariantTests(unittest.TestCase):
         return records, lambda: None
 
     def make_runner(self, variant, *, runs=5, skip=(), drop_diag=False,
-                    extra_diag=False, calls=None):
+                    extra_diag=False, calls=None, cycle_shift=0):
         def runner(argv, env, cwd, log, timeout):
             if calls is not None:
                 calls.append(list(argv))
@@ -63,9 +63,10 @@ class VariantTests(unittest.TestCase):
                     if (smp, run) in skip:
                         continue
                     diag = full_diag() if (variant == "D" or extra_diag) else None
-                    text = smp_curve_log(smp, 1000 * smp + 10 * run, diag=diag)
+                    cycles = 1000 * smp + 10 * run + cycle_shift
+                    text = smp_curve_log(smp, cycles, diag=diag)
                     if drop_diag and smp == 4 and run == 2:
-                        text = smp_curve_log(smp, 1000 * smp + 10 * run)
+                        text = smp_curve_log(smp, cycles)
                     (directory / f"SMPSCURVE-{smp}-{run}.log").write_text(
                         text, encoding="utf-8")
             return 0
@@ -290,6 +291,114 @@ class VariantTests(unittest.TestCase):
         manifest_path.write_text(json.dumps(data), encoding="utf-8")
         with self.assertRaisesRegex(smp_curve_variants.InputError, "must not contain"):
             smp_curve_variants.summarize(self.out)
+
+    def test_compare_reports_single_factor_deltas_and_never_sums_d(self):
+        out_root = self.root / "target/archive"
+        shifts = {"A": 0, "B": 5, "C": 2, "D": 9}
+        for variant in smp_curve_variants.VARIANTS:
+            manifest = self.collect(
+                variant, out=out_root / variant,
+                runner=self.make_runner(variant, cycle_shift=shifts[variant]))
+            self.assertEqual(manifest["status"], "passed")
+        report = smp_curve_variants.compare(
+            {variant: out_root / variant for variant in smp_curve_variants.VARIANTS},
+            expected_runs=5)
+        self.assertEqual(report["kind"], "smp-curve-comparison")
+        self.assertEqual(report["runs_per_config"], 5)
+        four = report["variants"]["A"]["4"]
+        self.assertEqual(list(four["by_run"]), ["1", "2", "3", "4", "5"])
+        self.assertEqual(four["samples_sorted"], [4010, 4020, 4030, 4040, 4050])
+        self.assertEqual(four["median"], 4030)
+        self.assertEqual(four["anomaly_rounds"], [])
+        b_a = report["comparisons"]["B_vs_A"]["4"]
+        self.assertEqual(b_a["delta_cycles"], 5)
+        self.assertAlmostEqual(b_a["ratio"], 4035 / 4030)
+        self.assertTrue(b_a["ranges_overlap"])
+        c_b = report["comparisons"]["C_vs_B"]["4"]
+        self.assertEqual(c_b["delta_cycles"], -3)
+        d_a = report["comparisons"]["D_vs_A"]["4"]
+        self.assertEqual(d_a["delta_cycles"], 9)
+        self.assertIn("never sum them as", report["overlap_rule"])
+        self.assertIn("not removed", report["overlap_rule"])
+        self.assertIn("SMT", " ".join(report["caveats"]))
+        breakdown = report["d_breakdown"]["4"]
+        self.assertEqual(breakdown["breakdown"]["shared_lock_wait"]["lock_wait_tsc"],
+                         [120] * 5)
+        self.assertIn("not subtracted", breakdown["unattributed"])
+        # The comparison never fabricates an attributed total from overlapping counters.
+        self.assertNotIn("total", breakdown)
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            self.assertEqual(smp_curve_variants.main(
+                ["--compare", str(out_root), "--runs", "5"]), 0)
+        self.assertEqual(json.loads(buffer.getvalue())["kind"], "smp-curve-comparison")
+
+    def test_compare_rejects_mixed_candidate_and_config_mismatch(self):
+        out_root = self.root / "target/archive"
+        for variant in smp_curve_variants.VARIANTS:
+            self.assertEqual(self.collect(variant, out=out_root / variant)
+                             .get("status"), "passed")
+        archives = {variant: out_root / variant for variant in smp_curve_variants.VARIANTS}
+
+        def rewrite(variant, mutate):
+            path = out_root / variant / "manifest.json"
+            data = json.loads(path.read_text(encoding="utf-8"))
+            mutate(data)
+            path.write_text(json.dumps(data), encoding="utf-8")
+
+        rewrite("B", lambda data: data["source"].update(revision="0" * 40))
+        with self.assertRaisesRegex(smp_curve_variants.InputError, "revision differs"):
+            smp_curve_variants.compare(archives)
+        rewrite("B", lambda data: data["source"].update(
+            revision=json.loads((out_root / "A/manifest.json").read_text())["source"]["revision"]))
+        self.assertEqual(smp_curve_variants.compare(archives)["kind"],
+                         "smp-curve-comparison")
+        rewrite("C", lambda data: data["images"]["prima-os-bios.img"].update(sha256="0" * 64))
+        with self.assertRaisesRegex(smp_curve_variants.InputError, "image hashes differ"):
+            smp_curve_variants.compare(archives)
+        rewrite("C", lambda data: data["images"].update(
+            json.loads((out_root / "A/manifest.json").read_text())["images"]))
+        # D image differs by design (instrumented) but must still be recorded.
+        rewrite("D", lambda data: data["images"]["prima-os-bios.img"].update(sha256="1" * 64))
+        smp_curve_variants.compare(archives)
+        rewrite("D", lambda data: data["images"]["prima-os-bios.img"].update(sha256=None))
+        with self.assertRaisesRegex(smp_curve_variants.InputError, "D: image hashes"):
+            smp_curve_variants.compare(archives)
+        rewrite("D", lambda data: data["images"]["prima-os-bios.img"].update(sha256="1" * 64))
+        with self.assertRaisesRegex(smp_curve_variants.InputError, "runs 5 != expected 3"):
+            smp_curve_variants.compare(archives, expected_runs=3)
+        rewrite("C", lambda data: (
+            data["config"]["affinity"].update(cpus=[1, 3, 5, 7]),
+            data["config"]["load"].update(cpus=[0, 2, 4, 6])))
+        with self.assertRaisesRegex(smp_curve_variants.InputError, "B and C affinity"):
+            smp_curve_variants.compare(archives)
+        rewrite("C", lambda data: (
+            data["config"]["affinity"].update(cpus=[0, 2, 4, 6]),
+            data["config"]["load"].update(cpus=[1, 3, 5, 7])))
+        rewrite("A", lambda data: data["source"].update(dirty=True))
+        with self.assertRaisesRegex(smp_curve_variants.InputError, "not clean"):
+            smp_curve_variants.compare(archives)
+        rewrite("A", lambda data: data["source"].update(dirty=False))
+        rewrite("B", lambda data: data["config"].update(load={"cpus": [1, 3, 5, 7],
+                                                              "processes_per_cpu": 1}))
+        with self.assertRaisesRegex(smp_curve_variants.InputError, "B must not carry"):
+            smp_curve_variants.compare(archives)
+        rewrite("B", lambda data: data["config"].update(load=None))
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            self.assertEqual(smp_curve_variants.main(["--compare", str(out_root)]), 0)
+        self.assertEqual(json.loads(buffer.getvalue())["kind"], "smp-curve-comparison")
+        (out_root / "D" / "manifest.json").unlink()
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(smp_curve_variants.main(["--compare", str(out_root)]), 2)
+
+    def test_outlier_runs_are_descriptive_only(self):
+        self.assertEqual(
+            smp_curve_variants.outlier_runs([(1, 10), (2, 11), (3, 10), (4, 12), (5, 100)]),
+            [5])
+        self.assertEqual(
+            smp_curve_variants.outlier_runs([(1, 100), (2, 110), (3, 105), (4, 120), (5, 115)]),
+            [])
 
     def test_refuses_nonempty_archive_and_dirty_checkout(self):
         self.out.mkdir(parents=True)

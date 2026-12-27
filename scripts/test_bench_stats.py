@@ -328,6 +328,26 @@ class StatsTests(unittest.TestCase):
             write_smp_curve(root, 4, 1, smp_curve_log(4, 1360, diag=full_diag()))
             self.assertEqual(bench_stats.main(["--smp-curve", str(root)]), 2)
 
+    def test_smp_curve_rejects_bad_round_numbering(self):
+        with tempfile.TemporaryDirectory(prefix="prima-smp-curve-rounds-") as name:
+            root = Path(name)
+            write_smp_curve(root, 1, 1, smp_curve_log(1, 1000))
+            write_smp_curve(root, 1, 3, smp_curve_log(1, 1200))
+            self.assertEqual(bench_stats.main(["--smp-curve", str(root)]), 2)
+        with tempfile.TemporaryDirectory(prefix="prima-smp-curve-zero-") as name:
+            root = Path(name)
+            # run=0 is the single-core stress sample, not a curve round.
+            path = root / "SMPSCURVE-1-0.log"
+            path.write_text(smp_curve_log(1, 1000), encoding="utf-8")
+            with self.assertRaises(bench_stats.FormatError):
+                bench_stats.parse_smp_curve_log(path.read_text(), str(path))
+            self.assertEqual(bench_stats.main(["--smp-curve", str(root)]), 2)
+        with tempfile.TemporaryDirectory(prefix="prima-smp-curve-pad-") as name:
+            root = Path(name)
+            for filename in ("SMPSCURVE-1-1.log", "SMPSCURVE-1-01.log"):
+                (root / filename).write_text(smp_curve_log(1, 1000), encoding="utf-8")
+            self.assertEqual(bench_stats.main(["--smp-curve", str(root)]), 2)
+
     def test_cli_writes_json_and_fails_on_bad_input(self):
         good = self.write("good.log", native_log(1000))
         output = Path(self.write("out.json", "{}"))

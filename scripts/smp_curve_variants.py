@@ -19,6 +19,12 @@ their hashes and reject clean/diagnostic mixing or missing/duplicate rounds.
 Usage:
     python3 scripts/smp_curve_variants.py --variant B --label LABEL [--plan]
     python3 scripts/smp_curve_variants.py --summarize DIR [--variant B]
+    python3 scripts/smp_curve_variants.py --compare DIR [--runs 5]
+
+`--compare DIR` verifies DIR/{A,B,C,D} (same clean candidate, same images and
+inputs, single-factor configs, five rounds per vCPU) and prints same-vCPU
+B-vs-A, C-vs-B and D-vs-A comparisons. It never sums D counters: they are
+per-CPU cumulative waits that may overlap and are reported per round.
 
 Exit 0: passed; 1: command/evidence failure; 2: invalid invocation or archive;
 130: interrupted (manifest finalized).
@@ -31,6 +37,7 @@ import json
 import os
 import shutil
 import signal
+import statistics
 import subprocess
 import sys
 import time
@@ -598,6 +605,12 @@ def summarize(outdir: Path, expect_variant: str | None = None) -> dict:
         run = int(name.split("-")[2].split(".")[0])
         if entry["cpus"] != smp or entry["cycles"] != record.get("cycles"):
             raise InputError(f"{outdir}: archived log disagrees with manifest record: {name}")
+        if record.get("cpus") != smp or record.get("run") != run:
+            raise InputError(
+                f"{outdir}: manifest round cpus/run disagree with filename: {name}")
+        if record.get("runtime") != entry["runtime"] or record.get("diag") != entry["diag"]:
+            raise InputError(
+                f"{outdir}: manifest round witness differs from archived log: {name}")
         entries.append(dict(entry, path=name, run=run))
     missing = sorted(set(expected) - seen)
     if missing:
@@ -616,6 +629,236 @@ def summarize(outdir: Path, expect_variant: str | None = None) -> dict:
         "config": manifest["config"], "qemu": manifest.get("qemu"),
         "images": manifest.get("images"), "rounds": len(entries),
         "smp_curve": curve, "attribution_note": bench_stats.SMP_ATTRIBUTION_NOTE,
+        "source": manifest.get("source"), "inputs": manifest.get("inputs"),
+        "qualification": manifest.get("qualification"),
+        "host_before": manifest.get("host_before"),
+        "host_after": manifest.get("host_after"),
+        "load_processes": manifest.get("load_processes"),
+        "started": manifest.get("started"), "finished": manifest.get("finished"),
+        "seconds": manifest.get("seconds"),
+    }
+
+
+COMPARE_PAIRS = (("B", "A"), ("C", "B"), ("D", "A"))
+ANOMALY_RULE = (
+    "descriptive only: rounds outside Tukey 1.5*IQR fences within one "
+    "variant/vCPU (not a pass threshold, not frozen)")
+OVERLAP_RULE = (
+    "D SMPD| counters are per-CPU cumulative waits that may overlap across CPUs "
+    "(wake_latency_tsc also overlaps other CPUs' waits); never sum them as "
+    "wall-clock time or subtract them from cycles. The D-vs-A difference "
+    "includes instrumentation overhead plus host noise and the overhead is not "
+    "removed; any cycles not explained by these counters remain unattributed."
+)
+COMPARE_CAVEATS = (
+    "A, B and C share the same smp-stress source and image hashes. D is built "
+    "with --features smp-curve-diag so its image hashes differ from A by design; "
+    "D is bound to the same revision/files_sha256/inputs, not the same image.",
+    "B vs A changes host affinity/placement: taskset confines the whole build+QEMU "
+    "command tree to one logical CPU per physical core, so it is not an isolated "
+    "measurement of SMT alone.",
+    "C vs B adds fixed external busy loops on the remaining logical CPUs. On a "
+    "host with only 4 physical cores those are the SMT siblings of the QEMU cores, "
+    "so external load and sibling contention are mixed; record lscpu topology.",
+    "D vs A measures instrumentation on the same placement as A. Instrumentation "
+    "overhead is not subtracted and D counters are never summed into wall time.",
+    "Medians are over 5 independent serial rounds; per-round samples, min/max "
+    "ranges and overlap are reported without assuming normality or significance.",
+    "No performance threshold is frozen by this comparison; a difference is not "
+    "proof of kernel lock contention.",
+)
+
+
+def outlier_runs(samples: list[tuple[int, int]]) -> list[int]:
+    """Descriptive Tukey-fence outliers for one variant/vCPU (never a gate)."""
+    values = sorted(value for _, value in samples)
+    if len(values) < 4:
+        return []
+    q1, _, q3 = statistics.quantiles(values, n=4, method="inclusive")
+    iqr = q3 - q1
+    low, high = q1 - 1.5 * iqr, q3 + 1.5 * iqr
+    return [run for run, value in samples if value < low or value > high]
+
+
+def ordered_samples(summary: dict, cpus: int) -> list[tuple[int, int]]:
+    curve = summary["smp_curve"].get(str(cpus))
+    if curve is None:
+        raise InputError(f"{summary['variant']}: missing {cpus} vCPU config")
+    samples = []
+    for item in curve["rounds"]:
+        match = bench_stats.SMP_CURVE_FILE.fullmatch(Path(item["path"]).name)
+        if match is None or int(match.group(1)) != cpus:
+            raise InputError(
+                f"{summary['variant']}: bad round archive name {item['path']!r}")
+        samples.append((int(match.group(2)), item["cycles"]))
+    samples.sort()
+    runs = [run for run, _ in samples]
+    if runs != list(range(1, len(samples) + 1)):
+        raise InputError(
+            f"{summary['variant']}/{cpus}: rounds must be 1..{len(samples)}, got {runs}")
+    return samples
+
+
+def describe_samples(samples: list[tuple[int, int]]) -> dict:
+    values = [value for _, value in samples]
+    ordered = sorted(values)
+    median = statistics.median(ordered)
+    return {
+        "runs": len(values),
+        "by_run": {str(run): value for run, value in samples},
+        "samples_sorted": ordered,
+        "min": ordered[0],
+        "median": median,
+        "max": ordered[-1],
+        "max_over_min": ordered[-1] / ordered[0],
+        "spread_percent": 100.0 * (ordered[-1] - ordered[0]) / median,
+        "anomaly_rounds": outlier_runs(samples),
+    }
+
+
+def topology(summary: dict) -> list[tuple]:
+    host = summary.get("host_before") or {}
+    return sorted(
+        (cpu["cpu"], cpu["socket"], cpu["core"], cpu["online"])
+        for cpu in host.get("logical_cpus", []))
+
+
+def compare(archives: dict[str, Path], expected_runs: int = 5) -> dict:
+    """Verify A/B/C/D archives are one clean candidate and compare per vCPU."""
+    if set(archives) != set(VARIANTS):
+        raise InputError(f"compare needs exactly variants {VARIANTS}")
+    summaries = {
+        variant: summarize(Path(archives[variant]), variant) for variant in VARIANTS
+    }
+    for variant in VARIANTS:
+        summary = summaries[variant]
+        config = summary["config"]
+        if config.get("runs") != expected_runs:
+            raise InputError(
+                f"{variant}: runs {config.get('runs')} != expected {expected_runs}")
+        if config.get("vcpus") != list(VCONFIGS):
+            raise InputError(f"{variant}: vcpus {config.get('vcpus')} != {list(VCONFIGS)}")
+        if config.get("single_factor") != SINGLE_FACTOR[variant]:
+            raise InputError(f"{variant}: single-factor description differs from tool")
+        source = summary.get("source") or {}
+        if source.get("dirty") is not False:
+            raise InputError(f"{variant}: source checkout was not clean")
+        if not summary.get("images"):
+            raise InputError(f"{variant}: manifest images missing")
+        host = {"logical_cpus": (summary.get("host_before") or {}).get("logical_cpus", [])}
+        affinity = (config.get("affinity") or {}).get("cpus")
+        if variant in ("A", "D"):
+            if affinity is not None or config.get("load") is not None:
+                raise InputError(f"{variant}: must not set affinity or external load")
+        else:
+            if not affinity:
+                raise InputError(f"{variant}: needs affinity")
+            validate_affinity(affinity, host)
+            if variant == "B" and config.get("load") is not None:
+                raise InputError("B must not carry external load")
+            if variant == "C":
+                load = config.get("load") or {}
+                cpus = load.get("cpus") or []
+                if not cpus:
+                    raise InputError("C needs external load CPUs")
+                if set(cpus) & set(affinity):
+                    raise InputError("C load CPUs overlap QEMU affinity")
+                if not set(cpus) <= set(online_cpus(host)):
+                    raise InputError("C load CPUs not online on the recorded host")
+    if (summaries["B"]["config"]["affinity"]["cpus"]
+            != summaries["C"]["config"]["affinity"]["cpus"]):
+        raise InputError(
+            "B and C affinity differs; C must add load to the same affinity as B")
+    base = summaries["A"]
+    if any(asset.get("sha256") is None
+           for asset in (base.get("images") or {}).values()):
+        raise InputError("A: image hashes incomplete")
+    for variant in VARIANTS[1:]:
+        summary = summaries[variant]
+        source = summary.get("source") or {}
+        if source.get("revision") != base["source"].get("revision"):
+            raise InputError(f"{variant}: revision differs from A")
+        if source.get("files_sha256") != base["source"].get("files_sha256"):
+            raise InputError(f"{variant}: source files differ from A")
+        if variant == "D":
+            # D is instrumented, so its image hashes differ from A by design.
+            if any(asset.get("sha256") is None
+                   for asset in (summary.get("images") or {}).values()):
+                raise InputError("D: image hashes incomplete")
+        elif summary.get("images") != base.get("images"):
+            raise InputError(f"{variant}: image hashes differ from A")
+        if summary.get("inputs") != base.get("inputs"):
+            raise InputError(f"{variant}: toolchain/lock inputs differ from A")
+        if summary.get("qemu") != base.get("qemu"):
+            raise InputError(f"{variant}: QEMU configuration differs from A")
+        if topology(summary) != topology(base):
+            raise InputError(f"{variant}: recorded host topology differs from A")
+
+    stats = {}
+    for variant in VARIANTS:
+        stats[variant] = {}
+        for cpus in VCONFIGS:
+            stats[variant][str(cpus)] = describe_samples(
+                ordered_samples(summaries[variant], cpus))
+
+    comparisons = {}
+    for variant, reference in COMPARE_PAIRS:
+        key = f"{variant}_vs_{reference}"
+        comparisons[key] = {}
+        for cpus in VCONFIGS:
+            current = stats[variant][str(cpus)]
+            prior = stats[reference][str(cpus)]
+            comparisons[key][str(cpus)] = {
+                "base": reference, "variant": variant,
+                "base_median": prior["median"], "median": current["median"],
+                "delta_cycles": current["median"] - prior["median"],
+                "ratio": current["median"] / prior["median"],
+                "percent": 100.0 * (current["median"] - prior["median"]) / prior["median"],
+                "base_range": [prior["min"], prior["max"]],
+                "range": [current["min"], current["max"]],
+                "ranges_overlap": not (
+                    prior["max"] < current["min"] or current["max"] < prior["min"]),
+            }
+
+    d_breakdown = {}
+    for cpus in VCONFIGS:
+        entry = summaries["D"]["smp_curve"][str(cpus)]
+        d_breakdown[str(cpus)] = {
+            "diag": entry["diag"],
+            "breakdown": entry["breakdown"],
+            "tsc_over_cycles": entry["tsc_over_cycles"],
+            "runtime": {name: entry["runtime"].get(name)
+                        for name in bench_stats.SMP_RUNTIME_BREAKDOWN},
+            "unattributed": entry["unattributed"],
+        }
+
+    return {
+        "schema": 1, "kind": "smp-curve-comparison",
+        "candidate": {
+            "revision": base["source"].get("revision"),
+            "files_sha256": base["source"].get("files_sha256"),
+            "images": base.get("images"),
+            "inputs": base.get("inputs"),
+        },
+        "labels": {variant: summaries[variant].get("label") for variant in VARIANTS},
+        "runs_per_config": expected_runs,
+        "vcpus": list(VCONFIGS),
+        "host": {
+            "topology": topology(base),
+            "loadavg_before": {
+                variant: (summaries[variant].get("host_before") or {}).get("loadavg")
+                for variant in VARIANTS},
+            "loadavg_after": {
+                variant: (summaries[variant].get("host_after") or {}).get("loadavg")
+                for variant in VARIANTS},
+        },
+        "variants": stats,
+        "comparisons": comparisons,
+        "d_breakdown": d_breakdown,
+        "anomaly_rule": ANOMALY_RULE,
+        "overlap_rule": OVERLAP_RULE,
+        "attribution_note": bench_stats.SMP_ATTRIBUTION_NOTE,
+        "caveats": list(COMPARE_CAVEATS),
     }
 
 
@@ -639,7 +882,20 @@ def main(argv: list[str]) -> int:
                         help="print the plan JSON without running or writing anything")
     parser.add_argument("--summarize", type=Path, metavar="DIR",
                         help="verify an archive and print its recomputed summary")
+    parser.add_argument("--compare", type=Path, metavar="DIR",
+                        help="verify DIR/{A,B,C,D} archives and print same-vCPU comparisons")
     args = parser.parse_args(argv)
+    if args.compare is not None:
+        if args.variant or args.label or args.out or args.plan or args.summarize is not None:
+            parser.error("--compare cannot be combined with run or --summarize options")
+        try:
+            report = compare({variant: args.compare / variant for variant in VARIANTS},
+                             expected_runs=args.runs)
+        except (InputError, OSError) as error:
+            print(f"smp_curve_variants: {error}", file=sys.stderr)
+            return 2
+        print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))
+        return 0
     if args.summarize is not None:
         if args.label or args.out or args.plan:
             parser.error("--summarize cannot be combined with run options")

@@ -356,7 +356,7 @@ def compare(aggregate_result: dict, limits: dict) -> dict:
     return {"passed": all(check["passed"] for check in checks), "checks": checks}
 
 
-SMP_CURVE_FILE = re.compile(r"SMPSCURVE-([124])-(\d+)\.log$")
+SMP_CURVE_FILE = re.compile(r"SMPSCURVE-([124])-([1-9]\d*)\.log$")
 # Fixed field set rendered by smp_runtime::curve_diag::render; a truncated or
 # foreign SMPD line must not be summarized as if it were complete.
 SMPD_FIELDS = (
@@ -425,7 +425,10 @@ def parse_smp_curve_log(text: str, path: str) -> dict:
     if cpus not in (1, 2, 4):
         raise FormatError(f"{path}: runtime cpus={cpus} not in 1/2/4")
     match = SMP_CURVE_FILE.fullmatch(Path(path).name)
-    if match is not None and int(match.group(1)) != cpus:
+    if match is None:
+        raise FormatError(
+            f"{path}: expected SMPSCURVE-<1|2|4>-<run>=1..>.log archive name")
+    if int(match.group(1)) != cpus:
         raise FormatError(f"{path}: filename vCPU count disagrees with guest cpus")
     if runtime.get("online") != (1 << cpus) - 1:
         raise FormatError(f"{path}: runtime online mask does not match cpus")
@@ -449,9 +452,25 @@ def parse_smp_curve_log(text: str, path: str) -> dict:
             "runtime": runtime, "diag": diag}
 
 
+def round_number(item: dict) -> int:
+    match = SMP_CURVE_FILE.fullmatch(Path(item["path"]).name)
+    if match is None:
+        raise FormatError(f"{item['path']}: bad SMP curve archive name")
+    return int(match.group(2))
+
+
 def smp_rounds(entries: list[dict]) -> list[dict]:
-    """Per-round detail in a stable order (path order), without merging samples."""
-    return sorted(entries, key=lambda item: item["path"])
+    """Per-round detail in numeric round order without merging samples.
+
+    Rounds must be exactly 1..N for a vCPU config: a missing, duplicated or
+    renumbered round would otherwise silently change the sample set.
+    """
+    ordered = sorted(entries, key=round_number)
+    runs = [round_number(item) for item in ordered]
+    if runs != list(range(1, len(ordered) + 1)):
+        raise FormatError(
+            f"SMP curve rounds must be numbered 1..{len(ordered)}, got {runs}")
+    return ordered
 
 
 def smp_breakdown(items: list[dict]) -> dict | None:
