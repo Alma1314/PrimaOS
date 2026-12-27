@@ -396,6 +396,7 @@ POSIX std最新续做：[文件I/O与接收归账](../../../archive/reports/2026
 - [7.1-R R1 P0 容量审计、设计评审与 P1/P2 宿主切片](2026-12-27-stage7-1-r1-p0-capacity-inventory.md)
 - [7.1-R R1 P4 域 id 复用计费与 P3 双 exec 掩码补丁](2026-12-27-stage7-1-r1-p4-domain-billing-and-p3-mask-patch.md)
 - [7.1-R R2 多核竞争审查、调度临界区缩短与 SMP 归因](2026-12-27-stage7-1-r2-smp-contention-review.md)
+- [7.1-R R2 H1/H2 针对性整改：锁外 TLB 确认与配额快速路径](2026-12-27-stage7-1-r2-h1-h2-remediation.md)
 - [7.1-R R3 跨层撤销与回收：逐类定义、宿主故障注入与 QEMU 缺口](2026-12-27-stage7-1-r3-cross-layer-revocation-and-reclaim.md)
 - [7.1-R R4 用户态服务透明恢复：Ready/ServiceReady、默认 C 客户端与宿主负例](2026-12-27-stage7-1-r4-service-recovery.md)
 - [阶段 7.1-R5 COSIR 条款、内核实现与 Lean 命题映射及偏差裁决](2026-12-27-stage7-r5-cosir-semantics.md)

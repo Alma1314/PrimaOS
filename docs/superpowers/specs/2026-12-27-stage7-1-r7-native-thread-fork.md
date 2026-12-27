@@ -19,11 +19,13 @@ R7 审计清单、证据与限制见
 [人格边界审计报告](../reports/2026-12-27-stage7-1-r7-personality-boundary.md)；
 S6-X3 的限定范围见[阶段 6 出口签署](../reports/2026-12-18-stage6-exit-signoff.md)。
 
-**状态与效力**：本文件是 7.1-R 迁移契约，**尚未实施**；由 lead 审阅后落盘与放行。
-在迁移合入（`syscall.rs`、`prima-abi/src/lib.rs`、`libos/linux/c/prima_abi.h`、
-`libos/linux/c/prima_syscall.c` 同批串行）并通过验证前，不得宣称 R7 关闭或本契约
-已生效；本文件不修改 D17 调用号账本、D12 白名单、S6-X3 原有限定范围、profile 或
-任何阶段退出条件。
+**状态与效力**：本文件是 7.1-R 迁移契约。迁移实现与宿主检查已按 lead 授权落盘
+（`syscall.rs`、`prima-abi/src/lib.rs`、`libos/linux/c/prima_abi.h`、
+`libos/linux/c/prima_syscall.c`、`libos/linux/musl/patches/clone.s`；宿主证据见
+[人格边界审计报告](../reports/2026-12-27-stage7-1-r7-personality-boundary.md)），
+但 QEMU 与完整候选验证尚未执行；在 lead 复核并验证前，不得宣称 R7 关闭或本契约
+已签署生效。本文件不修改 D17 调用号账本、D12 白名单、S6-X3 原有限定范围、profile
+或任何阶段退出条件。
 
 **非目标**：不新增调用号、不改变 `SYS_THREAD_CREATE`/`SYS_THREAD_EXIT` 语义、不扩大
 Linux 线程/信号/进程兼容范围、不改变被 Gate 绑定的 Linux 客户端路径（该路径使用
@@ -33,11 +35,12 @@ Linux `clone` 变体支持。
 ## 状态与决定
 
 - 决策来源：team-lead 2026-12-27 对 R7 子片（提交 `517059b`）的裁决——同意方向与机制
-  （保留原生线程分叉能力、`SYS_CLONE=48` 不改号、Linux `CLONE_*` 解码留在
-  `libos/linux/c/prima_syscall.c`），要求先落本契约文本，待 recovery 的 R4 子片提交后
-  再串行实施；契约正文由 lead 审阅落盘。
-- 未决项：实施与验证尚未执行；合入后收紧 `xtask/src/lint.rs` 的 S6-X3 守卫，删除
-  `clone_call` 的 `LEGACY_CLONE_FLAGS` 例外，使中性层 `CLONE_*` 一律被拒。
+  （保留原生线程分叉能力、`SYS_CLONE=48` 不改号、Linux `CLONE_*` 解码留在用户态），
+  要求先落本契约文本，待 recovery 的 R4 子片提交后串行实施；实施中确认 musl
+  `patches/clone.s::__clone` 是第二个直接 trap 48 的用户态调用点，lead 授权一并修改并
+  更正调用点表述；契约正文由 lead 审阅落盘。
+- 未决项：QEMU 与完整候选验证尚未执行；验证后收紧 `xtask/src/lint.rs` 的 S6-X3 守卫，
+  删除 `clone_call` 的 `LEGACY_CLONE_FLAGS` 例外，使中性层 `CLONE_*` 一律被拒。
 - 范围外：`SERVICE_FILE_*` 用户态协议状态码与 COSIR `a64_compat` 的 7-H 冻结 errno
   命名不属本契约。
 
@@ -72,11 +75,16 @@ Linux `clone` 变体支持。
 
 ### 人格边界
 
-- Linux `clone` 的调用号、flags 解释、允许组合与拒绝码属于 LibOS/C 适配器策略：
-  `libos/linux/c/prima_syscall.c::prima_clone` 校验 Linux flags 后，将
-  `SETTLS/PARENT_SETTID/CHILD_SETTID/CHILD_CLEARTID` 映射为原生 `THREAD_FORK_*`
-  属性位再调用 `PRIMA_SYS_CLONE`；仅被适配层策略性接受的 Linux
-  `FS/FILES/SIGHAND/SYSVSEM/DETACHED` 位不再传入内核。
+- Linux `clone` 的调用号、flags 解释、允许组合与拒绝码属于 LibOS 用户态策略，存在
+  两个用户态翻译点：
+  - `libos/linux/c/prima_syscall.c::prima_clone`（经 C 适配层转发的 Linux 56 号）：
+    校验 Linux flags 后，将 `SETTLS/PARENT_SETTID/CHILD_SETTID/CHILD_CLEARTID`
+    映射为原生 `THREAD_FORK_*` 属性位再调用 `PRIMA_SYS_CLONE`。
+  - `libos/linux/musl/patches/clone.s::__clone`（musl `pthread_create`/`clone()` 直接
+    trap 原生 48 的路径）：在 syscall 前校验 Linux flags（允许掩码 `0x17d0f00`，
+    要求 `VM|THREAD=0x10100`，非法返回 `-EINVAL(-22)`）并将同样的四个位映射为
+    `THREAD_FORK_*` 属性位；仍只 trap 48。
+  仅被适配层策略性接受的 Linux `FS/FILES/SIGHAND/SYSVSEM/DETACHED` 位不再传入内核。
 - 内核不得出现 Linux `CLONE_*` 名或位值（`0x100…0x100_0000`），不得按人格选择
   errno；Gate 绑定的 Linux 客户端经用户态 Gate Task 线程路径处理，不进入本系统调用。
 - 迁移合入后，`prima-abi/src/lib.rs` 的 `SYS_CLONE` 文档注释改为原生线程分叉与
@@ -97,15 +105,22 @@ Linux `clone` 变体支持。
   `prima_linux_thread_fork_attrs(flags)` 映射；`prima_clone` 用映射后的属性位调用
   `PRIMA_SYS_CLONE`，保留父/子 tid 写出的适配层逻辑。注意全零属性位是合法组合，
   不得作为失败条件。
-- 唯一 `SYS_CLONE` 调用者是 `libos/linux/c/prima_syscall.c::prima_clone`（迁移前
-  `:3379`）；Gate Linux 路径不经此调用。
-- 合入后收紧 `xtask/src/lint.rs` 与 `scripts/stage7_r7_boundary_audit.py`：删除
+- `libos/linux/musl/patches/clone.s`：`__clone` 在 trap 48 前校验 Linux flags
+  （允许掩码 `0x17d0f00`、要求 `VM|THREAD=0x10100`，否则返回 `-22`）并按
+  `SETTLS/PARENT_SETTID/CHILD_SETTID/CHILD_CLEARTID → 1/2/4/8` 计算 `attrs`；
+  patch 文件名与锁文件不变，`audit_disassembly` 仍只允许 `clone.lo:[48]`，musl
+  缓存按 patch 内容变化重建（生成物仍在 ignored `target/`）。
+- `SYS_CLONE` 的用户态调用点有两处：`libos/linux/c/prima_syscall.c::prima_clone`
+  与 `libos/linux/musl/patches/clone.s::__clone`；Gate Linux 路径
+  （`libos/linux/src/linux_thread.rs`）不经此调用。
+- 迁移验证后收紧 `xtask/src/lint.rs` 与 `scripts/stage7_r7_boundary_audit.py`：删除
   `LEGACY_CLONE_FLAGS`/`clone_call` 例外与 `clone-adapter-scope` 分类，使中性层
   `CLONE_*` 一律拒绝。
 
 ## 验证与反例
 
-以下均为计划中的验证，**尚未执行、不得标 PASS**；由 lead 串行执行并保留失败轮次：
+下表中的宿主检查已执行并记录于 R7 审计报告（隔离基线 + overlay）；QEMU 项仍为
+计划、**未执行、不得标 PASS**，由 lead 串行执行并保留失败轮次：
 
 | 范围 | 命令/输入 | 通过判据 |
 |---|---|---|

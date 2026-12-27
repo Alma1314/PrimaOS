@@ -58,7 +58,8 @@ pub use prima_abi::syscall::{
     SYS_TIME_ENABLE, SYS_TIME_NOW, SYS_TIME_TICKS, SYS_TIMER_CANCEL, SYS_TIMER_DESTROY,
     SYS_TIMER_SET, SYS_TRAP, SYS_UPCALL_CONTROL, SYS_VSPACE_ACCESS_ENABLE, SYS_WAIT_CREATE,
     SYS_WAIT_DESTROY, SYS_WAIT_OBJECTS, SYS_WAIT_OBSERVE, SYS_WAIT_SIGNAL, SYS_WAIT_WORD,
-    SYS_WAIT4, SYS_YIELD,
+    SYS_WAIT4, SYS_YIELD, THREAD_FORK_CLEAR_CHILD_TID, THREAD_FORK_SET_TLS,
+    THREAD_FORK_WRITE_CHILD_TID, THREAD_FORK_WRITE_PARENT_TID,
 };
 
 /// SPEC-082：`timer_cancel` 的状态返回编码。
@@ -2615,48 +2616,30 @@ fn process_terminate_call(raw_cap: u64, status: u64) -> u64 {
     finish_process(target, bootstrap::ProcessExit::Exited(status as u8))
 }
 
-/// M16b：Linux `clone` 子集；复制调用者帧（rax=0、rsp=stack），
-/// 参数顺序与 Linux 一致：`flags, stack, parent_tid, child_tid, tls`。
-fn clone_call(flags: u64, stack_top: u64, parent_tid: u64, child_tid: u64, tls: u64) -> u64 {
-    const CLONE_VM: u64 = 0x100;
-    const CLONE_FS: u64 = 0x200;
-    const CLONE_FILES: u64 = 0x400;
-    const CLONE_SIGHAND: u64 = 0x800;
-    const CLONE_THREAD: u64 = 0x1_0000;
-    const CLONE_SYSVSEM: u64 = 0x4_0000;
-    const CLONE_SETTLS: u64 = 0x8_0000;
-    const CLONE_PARENT_SETTID: u64 = 0x10_0000;
-    const CLONE_CHILD_CLEARTID: u64 = 0x20_0000;
-    const CLONE_CHILD_SETTID: u64 = 0x100_0000;
-    // musl 设置已废弃的 CLONE_DETACHED（Linux 忽略）。
-    const CLONE_DETACHED: u64 = 0x40_0000;
-    const ALLOWED: u64 = CLONE_VM
-        | CLONE_FS
-        | CLONE_FILES
-        | CLONE_SIGHAND
-        | CLONE_THREAD
-        | CLONE_SYSVSEM
-        | CLONE_SETTLS
-        | CLONE_PARENT_SETTID
-        | CLONE_CHILD_CLEARTID
-        | CLONE_CHILD_SETTID
-        | CLONE_DETACHED;
-    if flags & !ALLOWED != 0 || flags & (CLONE_VM | CLONE_THREAD) != (CLONE_VM | CLONE_THREAD) {
+/// 原生线程分叉：复制调用者用户现场（`rax=0`、`rsp=stack_top`），共享调用者
+/// Process/root 与信号归属。`attrs` 为 `prima-abi` 的 `THREAD_FORK_*` 原生属性位；
+/// Linux `clone` flags 的解释与映射属于 LibOS/C 适配器，不在内核中处理。
+fn clone_call(attrs: u64, stack_top: u64, parent_tid: u64, child_tid: u64, tls: u64) -> u64 {
+    const ALLOWED: u64 = THREAD_FORK_SET_TLS
+        | THREAD_FORK_WRITE_PARENT_TID
+        | THREAD_FORK_WRITE_CHILD_TID
+        | THREAD_FORK_CLEAR_CHILD_TID;
+    if attrs & !ALLOWED != 0 {
         return encode_errno(Errno::Invalid);
     }
     let caller = sched::current();
     let Some(root) = sched::root(caller) else {
         return encode_errno(Errno::Fault);
     };
-    if flags & CLONE_SETTLS != 0 && validate_fs_base(tls).is_err() {
+    if attrs & THREAD_FORK_SET_TLS != 0 && validate_fs_base(tls).is_err() {
         return encode_errno(Errno::Invalid);
     }
-    if flags & CLONE_PARENT_SETTID != 0
+    if attrs & THREAD_FORK_WRITE_PARENT_TID != 0
         && let Err(error) = sched::prepare_wait_status(caller, parent_tid)
     {
         return encode_errno(error);
     }
-    if flags & (CLONE_CHILD_SETTID | CLONE_CHILD_CLEARTID) != 0
+    if attrs & (THREAD_FORK_WRITE_CHILD_TID | THREAD_FORK_CLEAR_CHILD_TID) != 0
         && let Err(error) = sched::prepare_wait_status(caller, child_tid)
     {
         return encode_errno(error);
@@ -2668,7 +2651,7 @@ fn clone_call(flags: u64, stack_top: u64, parent_tid: u64, child_tid: u64, tls: 
             return encode_errno(Errno::NoSpace);
         }
     };
-    let fs_base = if flags & CLONE_SETTLS != 0 {
+    let fs_base = if attrs & THREAD_FORK_SET_TLS != 0 {
         tls
     } else {
         sched::fs_base(caller).unwrap_or(0)
@@ -2679,14 +2662,14 @@ fn clone_call(flags: u64, stack_top: u64, parent_tid: u64, child_tid: u64, tls: 
         return encode_errno(Errno::Invalid);
     }
     crate::signal::bind_thread(caller, thread);
-    if flags & CLONE_CHILD_CLEARTID != 0 && child_tid != 0 {
+    if attrs & THREAD_FORK_CLEAR_CHILD_TID != 0 && child_tid != 0 {
         bootstrap::set_clear_child_tid(thread, child_tid);
     }
-    if flags & CLONE_CHILD_SETTID != 0 && child_tid != 0 {
+    if attrs & THREAD_FORK_WRITE_CHILD_TID != 0 && child_tid != 0 {
         sched::write_user_word(caller, child_tid, thread.to_le_bytes())
             .expect("clone output preflight");
     }
-    if flags & CLONE_PARENT_SETTID != 0 && parent_tid != 0 {
+    if attrs & THREAD_FORK_WRITE_PARENT_TID != 0 && parent_tid != 0 {
         sched::write_user_word(caller, parent_tid, thread.to_le_bytes())
             .expect("clone output preflight");
     }

@@ -3349,17 +3349,31 @@ struct prima_thread_record {
 };
 
 static struct prima_thread_record prima_threads[PRIMA_THREAD_SLOTS];
-static unsigned long prima_linux_flags_to_prima(unsigned long flags) {
-    /* 只保留内核 clone 支持的位；其余（含 CLONE_VFORK/PID 等）拒绝。 */
+static int prima_linux_clone_flags_allowed(unsigned long flags) {
+    /* 只保留适配层支持的线程 clone 位；其余（含 CLONE_VFORK/PID 等）拒绝。 */
     const unsigned long allowed = PRIMA_CLONE_VM | PRIMA_CLONE_FS | PRIMA_CLONE_FILES |
                                   PRIMA_CLONE_SIGHAND | PRIMA_CLONE_THREAD |
                                   PRIMA_CLONE_SYSVSEM | PRIMA_CLONE_SETTLS |
                                   PRIMA_CLONE_PARENT_SETTID |
                                   PRIMA_CLONE_CHILD_CLEARTID |
                                   PRIMA_CLONE_CHILD_SETTID | PRIMA_CLONE_DETACHED;
-    if (flags & ~allowed)
-        return 0;
-    return flags;
+    return !(flags & ~allowed) &&
+           (flags & (PRIMA_CLONE_VM | PRIMA_CLONE_THREAD)) ==
+               (PRIMA_CLONE_VM | PRIMA_CLONE_THREAD);
+}
+
+/* Linux clone flags 只在此映射为原生线程分叉属性位。 */
+static unsigned long prima_linux_thread_fork_attrs(unsigned long flags) {
+    unsigned long attrs = 0;
+    if (flags & PRIMA_CLONE_SETTLS)
+        attrs |= PRIMA_THREAD_FORK_SET_TLS;
+    if (flags & PRIMA_CLONE_PARENT_SETTID)
+        attrs |= PRIMA_THREAD_FORK_WRITE_PARENT_TID;
+    if (flags & PRIMA_CLONE_CHILD_SETTID)
+        attrs |= PRIMA_THREAD_FORK_WRITE_CHILD_TID;
+    if (flags & PRIMA_CLONE_CHILD_CLEARTID)
+        attrs |= PRIMA_THREAD_FORK_CLEAR_CHILD_TID;
+    return attrs;
 }
 
 static void prima_thread_record(long tid, int *ctid) {
@@ -3374,12 +3388,10 @@ static void prima_thread_record(long tid, int *ctid) {
 
 static long prima_clone(unsigned long flags, void *stack, int *ptid, int *ctid,
                         unsigned long tls) {
-    unsigned long prima_flags = prima_linux_flags_to_prima(flags);
-    if (!prima_flags || !stack || (prima_flags & (PRIMA_CLONE_VM | PRIMA_CLONE_THREAD)) !=
-                                      (PRIMA_CLONE_VM | PRIMA_CLONE_THREAD))
+    if (!prima_linux_clone_flags_allowed(flags) || !stack)
         return -PRIMA_ERRNO_EINVAL;
-    long tid = prima_native(PRIMA_SYS_CLONE, (long)prima_flags, (long)stack,
-                            (long)ptid, (long)ctid, (long)tls, 0);
+    long tid = prima_native(PRIMA_SYS_CLONE, (long)prima_linux_thread_fork_attrs(flags),
+                            (long)stack, (long)ptid, (long)ctid, (long)tls, 0);
     if (tid <= 0)
         return tid; /* 0 = 子线程；负值 = errno */
     if ((flags & PRIMA_CLONE_PARENT_SETTID) && ptid)

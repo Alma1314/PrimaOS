@@ -154,6 +154,13 @@ pub mod syscall {
     /// Explicit optional mode of SYS_YIELD; legacy register residues stay ignored.
     pub const YIELD_TO_MODE: u64 = 0x5052_494D_4159_4C44;
 
+    /// 原生线程分叉属性位（`SYS_CLONE` 参数 0）。Linux `CLONE_*` 不属于该 ABI；
+    /// 其 flags 解释与到这些属性位的映射只留在 LibOS/C 适配器。
+    pub const THREAD_FORK_SET_TLS: u64 = 1 << 0;
+    pub const THREAD_FORK_WRITE_PARENT_TID: u64 = 1 << 1;
+    pub const THREAD_FORK_WRITE_CHILD_TID: u64 = 1 << 2;
+    pub const THREAD_FORK_CLEAR_CHILD_TID: u64 = 1 << 3;
+
     /// 声明一个调用号常量，同时生成 [`NUMBERS`] 台账。
     ///
     /// 接受 `NAME = NUMBER,` 序列（可带 `///` 文档），声明顺序必须按号升序；
@@ -258,7 +265,9 @@ pub mod syscall {
         ///
         /// 共享调用者 Process 的地址空间与能力空间；`tls=0` 时继承调用者 FS base。
         SYS_THREAD_CREATE = 47,
-        /// M16b：Linux `clone` 语义的共享线程创建（copy 调用者帧、rax=0、rsp=stack）。
+        /// 原生线程分叉：复制调用者用户现场（`rax=0`、`rsp=stack_top`），共享调用者
+        /// Process/root 与信号归属。`attrs` 为 `THREAD_FORK_SET_TLS` 等原生属性位；
+        /// Linux `clone` flags 由 LibOS 翻译，不属于该 ABI。
         SYS_CLONE = 48,
         /// M16b：退出当前线程（不拆共享地址空间，不报告进程状态）。
         SYS_THREAD_EXIT = 49,
@@ -669,6 +678,20 @@ mod tests {
         assert_eq!(syscall::name(1), Some("SYS_ECHO"));
         assert_eq!(syscall::name(72), Some("SYS_TASK_WAIT_DEADLINE"));
         assert!(syscall::name(103).is_none());
+    }
+
+    /// 原生线程分叉属性位是冻结 ABI；`SYS_CLONE` 号本身仍为 48。
+    #[test]
+    fn thread_fork_attrs_are_native_and_disjoint() {
+        use syscall::{
+            SYS_CLONE, THREAD_FORK_CLEAR_CHILD_TID, THREAD_FORK_SET_TLS,
+            THREAD_FORK_WRITE_CHILD_TID, THREAD_FORK_WRITE_PARENT_TID,
+        };
+        assert_eq!(SYS_CLONE, 48);
+        assert_eq!(THREAD_FORK_SET_TLS, 1);
+        assert_eq!(THREAD_FORK_WRITE_PARENT_TID, 2);
+        assert_eq!(THREAD_FORK_WRITE_CHILD_TID, 4);
+        assert_eq!(THREAD_FORK_CLEAR_CHILD_TID, 8);
     }
 }
 
