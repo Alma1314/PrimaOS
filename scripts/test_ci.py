@@ -551,8 +551,8 @@ class EvidenceTests(unittest.TestCase):
         lock.parent.mkdir(parents=True)
         lock.write_text(json.dumps({'lean': 'lean-test', 'rust': 'rust-test'}))
         commands = [' '.join(item['argv']) for item in ci.commands('formal', self.root)]
-        expected = ('Audit', 'AuditQuery', 'AuthoritySlot', 'Container', 'Cow', 'CpuQuota',
-                    'DmaQuiesce', 'Drop',
+        expected = ('Audit', 'AuditArchive', 'AuditQuery', 'AuthoritySlot', 'Container',
+                    'Cow', 'CpuQuota', 'DmaQuiesce', 'Drop',
                     'Incarnation', 'KernelHandleTable', 'Memseg', 'Move', 'Quota', 'QuotaPool',
                     'RecoveryDedup', 'RecoveryUnknown', 'RecoveryWAL', 'Revoke', 'SpaceQuota',
                     'Subscription', 'Supervisor', 'Tlb')

@@ -16,7 +16,7 @@
 | [子系统主题](#子系统主题) | 14 | 14 | 0 | 0 | — |
 | [规格与设计](#规格与设计) | 171 | 107 | 63 | 1 | [2026-12](#规格与设计-2026-12) · [2026-11](#规格与设计-2026-11) · [2026-10](#规格与设计-2026-10) · [2026-09](#规格与设计-2026-09) · [2026-08](#规格与设计-2026-08) |
 | [执行计划](#执行计划) | 35 | 20 | 14 | 1 | [2026-12](#执行计划-2026-12) · [2026-11](#执行计划-2026-11) · [2026-10](#执行计划-2026-10) · [2026-09](#执行计划-2026-09) · [2026-08](#执行计划-2026-08) |
-| [证据与复核](#证据与复核) | 210 | 167 | 43 | 0 | [2026-12](#证据与复核-2026-12) |
+| [证据与复核](#证据与复核) | 212 | 167 | 45 | 0 | [2026-12](#证据与复核-2026-12) |
 | [兼容性](#兼容性) | 5 | 5 | 0 | 0 | — |
 | [台账](#台账) | 1 | 1 | 0 | 0 | — |
 | [导航索引](#导航索引) | 8 | 8 | 0 | 0 | — |
@@ -33,9 +33,9 @@
 |---|---|---|---|
 | 2026-12-27 | [接口、号段与版本边界](interfaces.md) | current | maintained |
 | 2026-12-27 | [Prima OS 实现阶段](../authority/implementation-stages.md) | current | maintained |
+| 2026-12-27 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | maintained |
 | 2026-12-25 | [Prima OS：架构与研究白皮书](../authority/prima-os.md) | current | maintained |
 | 2026-12-24 | [许可证：GPLv3 与本仓库的许可分布](licensing.md) | current | maintained |
-| 2026-12-24 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | maintained |
 | 2026-12-21 | [证据范围与结论规则](evidence.md) | current | maintained |
 | 2026-12-06 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | partial |
 | 2026-11-26 | [术语与检索别名](glossary.md) | current | maintained |
@@ -376,10 +376,12 @@
 | 2026-12-27 | [7.1-D 最终候选与交接登记：候选 `b55ad02`](../superpowers/reports/2026-12-27-stage7-1-d-clean-candidate-registration.md) | historical | partial |
 | 2026-12-27 | [7.1-A 整套与单项失败诊断：进度分类工具、历史失败样本与复现矩阵](../superpowers/reports/2026-12-27-stage7-1-failure-diagnostics.md) | historical | verified |
 | 2026-12-27 | [7.1-D 交接材料与复建清单：版本 0.1「开发者预览」准备](../superpowers/reports/2026-12-27-stage7-1-handoff-package.md) | historical | partial |
+| 2026-12-27 | [7.1-R R1 主树复验与 R8 剩余八组](../superpowers/reports/2026-12-27-stage7-1-r1-master-validation.md) | historical | partial |
 | 2026-12-27 | [7.1-R R1 P0：内核固定容量与资源生命周期审计、设计评审与已采纳切片](../superpowers/reports/2026-12-27-stage7-1-r1-p0-capacity-inventory.md) | current | partial |
 | 2026-12-27 | [7.1-R R1 P3 实施：SlotMask 双位图与 PagedPool 接入 Segment 对象表（宿主证据）](../superpowers/reports/2026-12-27-stage7-1-r1-p3-paged-segment-table.md) | current | verified |
 | 2026-12-27 | [7.1-R R1 后继子片：P4 域计费规则与 id 复用隔离、P3 共享掩码清零、P5 状态](../superpowers/reports/2026-12-27-stage7-1-r1-p4-domain-billing-and-p3-mask-patch.md) | current | verified |
 | 2026-12-27 | [7.1-R R1 P5 实施：能力派生历史与可信密封归档（宿主证据）](../superpowers/reports/2026-12-27-stage7-1-r1-p5-history-archive.md) | current | verified |
+| 2026-12-27 | [R1 P5 历史归档草案审阅与 Lean 参考模型（隔离交付）](../superpowers/reports/2026-12-27-stage7-1-r1-p5-lean-review.md) | historical | partial |
 | 2026-12-27 | [7.1-R R1 P6 单一镜像联合场景夹具、宿主模型与共享补丁（隔离副本）](../superpowers/reports/2026-12-27-stage7-1-r1-p6-joint-fixture.md) | historical | verified |
 | 2026-12-27 | [7.1-R R2 H1/H2 针对性整改：锁外 TLB 确认与配额快速路径（宿主验证，QEMU 待 lead）](../superpowers/reports/2026-12-27-stage7-1-r2-h1-h2-remediation.md) | historical | partial |
 | 2026-12-27 | [7.1-R R2 多核全局状态与竞争：热点审查、临界区收短、逐任务/无进展诊断与 1/2/4 vCPU 测量清单](../superpowers/reports/2026-12-27-stage7-1-r2-smp-contention-review.md) | historical | partial |

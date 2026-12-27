@@ -4,7 +4,7 @@ kind: reference
 authority: model-mapping
 status: maintained
 lifecycle: current
-updated: 2026-12-24
+updated: 2026-12-27
 ---
 
 # 形式化模型与内核映照（Lean）
@@ -54,6 +54,7 @@ updated: 2026-12-24
 - `Formal.RecoveryUnknown`（`Formal/RecoveryUnknown.lean`）：DG-5 的 `Unknown` 状态、只允许 unknown → done 的结算，以及查询映射（2026-12-05 增量，见文末）。
 - `Formal.Supervisor`（`Formal/Supervisor.lean`）：DG-5 监督者重启预算的可执行模型——截止期限、重启次数上限、epoch 耗尽与指数退避（2026-12-09 增量，见文末）。
 - `Formal.SpaceQuota`（`Formal/SpaceQuota.lean`）：7-C 磁盘已分配空间配额的 reserve/commit/abort/free/reclaim 参考模型与列表演绎（2026-12-26 增量，见文末）。
+- `Formal.AuditArchive`（`Formal/AuditArchive.lean`）：R1 P5 能力历史密封归档参考模型——活动历史/归档分离、全 Handle 查表、滚动摘要校验、失败原子性、活链祖先保留与审计不变；25 条定理，公理仅 `propext`/`Quot.sound`（2026-12-27 增量，见文末）。
 - `Formal.DmaQuiesce`（`Formal/DmaQuiesce.lean`）：7-D/7-G DMA 停止确认、在途完成按 `(generation, request)` 校验、确认后同槽 `gen+1` 复用的最小模型（2026-12-26 增量，见文末）。
 - `Formal.AuthoritySlot`（`Formal/AuthoritySlot.lean`）：R5 授权/派生/丢弃/撤销的槽位+代次实现模型——`(slot, generation)` 句柄、单调 `capId`、失败分类与失败原子性、槽位复用与 revoke 容器旧 token 拒绝；31 条定理，公理仅 `propext`/`Quot.sound`（2026-12-27 增量，见文末）。
 - `Formal.RecoveryWAL`（`Formal/RecoveryWAL.lean`）：DG-5 的持久日志前缀、append-only 顺序、受理/结果/确认/回复崩溃点、重放去重、`Unknown`、epoch 与副作用对象（2026-12-05 增量，见文末）；波次2 增 `KIND_ACK` 持久水位、压实视图与 `PWSW` 切换；波次3 修正双 bank 控制块读取选择、恢复时水位一致性、续发水位与确认原子性；波次4–6 重构多 cookie 表键、恢复期 fail-closed/结算迁移与请求表槽物理布局；波次7 桥接确认槽表与函数式水位表并闭合 `u64`/`u32` 数值边界；波次8 建模字节级扫描分类（全零空闲区、尾部撕裂丢弃、中部 fail-closed）与 `WalWriter::open` 重开（尾部清零、下一序号、前缀保留）；波次9 更正 32 B 段头尺寸并加入 `parseHeader`/`openSegmentModel`（2026-12-09 增量，见文末）；波次10–45 补齐位级 CRC32C、记录编码器、`WalWriter::append`、后缀无关解析、双记录扫描、任意 N 条递增记录的扫描归纳、N 条记录后的任意尾部/逐记录拒绝、append→多记录扫描的状态级集成、连续 N 次追加的最终扫描、payload 级有效性消解、段头前缀下的规范状态、重开段桥接、连续追加拒绝路径、format 生命周期、超容量缓冲/format→追加→重开、段头实例代次更新、具体拒绝分支/重开序号计算、容量参数化追加/后缀保留、带后缀重开/容量感知 format 生命周期、容量感知拒绝路径/format 拒绝生命周期、容量内撕裂尾部重开、跨带后缀/撕裂尾的实例代次更新与容量感知拒绝后的重开/扫描与撕裂尾恢复稳定性/短尾剩余容量与撕裂尾上的重开-发布代次生命周期与校验和尾零区发布生命周期与请求表/确认水位精确恢复模型与记录字段精确解码/错误分类与实时请求 API 状态机及 open/create/attach 生命周期（2026-12-10/11/15/17 增量，见文末）。
@@ -2493,3 +2494,54 @@ elan run leanprover/lean4:v4.36.0 lake env lean Checks/Incarnation.lean
 （退出 0）。R5 报告记录了完整命令、退出码、过期输入拒绝与未覆盖项；本模型不勾选
 7-D/7-H 或阶段 7，不构成组织级独立复核。附：本机 2026-12-27 计数为 `QuotaPool` 16/16、
 `Memseg` 28/28、`Revoke` 36/36（历史正文中的 15/29/25 计数仅保留为当时记录）。
+
+## 2026-12-27 R1 P5：能力派生历史密封归档参考模型
+
+`lean/Formal/AuditArchive.lean`（namespace
+`Formal.AuditArchive`，25 条定理）与 `Checks/AuditArchive.lean`。模型把实现投影为：
+`Record{handle (完整 slot+generation), capId, parent, payload}`；`State{active, sealed,
+claimed, digest, liveHandles, liveChains, auditLog, auditReserved, authTable}`；
+`verify` 检查容量（`claimed > max`）、`sealed.length = claimed`、逐条链摘要与最终摘要；
+`eligible` 要求完整 Handle 不在 `liveHandles` 且不在任一 `liveChains`；`compact` 成功后
+只把 `active.filter eligible` 滚动封入 `sealed`，活动表保留剩余相对顺序，失败返回原
+状态且不改审计/预留；`archivedQuery`/`findRecord`/`findArchived` 按完整 Handle 查找。
+
+- 校验完整性：`verify_intact`、`verify_claimed_too_large`、`verify_length_mismatch`、
+  `verify_entries_digest_mismatch`、`verify_final_digest_mismatch`。
+- 失败原子与容量：`compact_verify_error_preserves`、`compact_failure_preserves`、
+  `compact_archive_full_preserves`、`compact_no_eligible_noop`。
+- 内容保留：`compact_keeps_ineligible`、`mem_sealable_of_eligible`、
+  `compact_seals_only_eligible`、`sealList_records`、`compact_keeps_old_archive`、
+  `compact_keeps_all_active`、`sealList_consistent`。
+- 审计/授权不变：`compact_audit_unchanged`、`compact_preserves_live_and_auth`。
+- 活链与全句柄：`live_chain_parent_retained`、`findRecord_sound`、
+  `findArchived_sound`、`archivedQuery_error_explicit`、`archivedQuery_ok_sound`。
+- 显式查询接口：`checkedQuery_active_hit`（活动历史命中短路，对应
+  `history_record_checked` 先查活动历史）、`checkedQuery_archive_error`（活动未命中且归档
+  校验失败时显式 `Err`）。
+
+公理审计 `Checks/AuditArchive.lean` 覆盖全部 25 条：依赖仅 `propext`/`Quot.sound`
+（3 条无公理），无 `Classical.choice`/`sorryAx`/native。
+
+**实现映照与审阅边界**
+
+| `arch/x86_64/kernel/src/bootstrap.rs` | 模型与边界 |
+|---|---|
+| `MAX_SEALED_HISTORY`、`MAX_CAPABILITY_HISTORY`、`HISTORY_COMPACT_WATERMARK`、触发 `let _ = self.compact_retired_history()` | 模型以 `maxArchive` 参数与候选判定抽象；960 水位与静默忽略失败由契约/宿主证据覆盖，未作为 Lean 前提 |
+| `SealedHistoryRecord`、`sealed_history_digest`、`verify_sealed_history` | 模型用抽象 `Hash` 与 `entriesDigestOk/chainDigest`；FNV-1a 字节布局、碰撞/主动篡改与一致改写不证明（契约已限定为本地自检） |
+| `compact_retired_history`、`handle_used_by_live_chain`、`parent_handle_of_unchecked` | `verify_*`/`compact_*`/`live_chain_parent_retained` 覆盖原子性、容量与活链祖先保留；超 `MAX_TRACE_CHAIN` 保守返回受保护由实现注释/契约登记，模型以外部 `liveChains` 投影 |
+| `history_record_checked`、`sealed_history_record_unchecked`、`capability_history_record`、`sealed_history_len`、`capability_history_len` | 修订后显式 `Result<Option<Record>, HistoryArchiveError>` 对应模型 `archivedQuery_error_explicit/archivedQuery_ok_sound`；活动命中短路对应 `checkedQuery_active_hit`/`checkedQuery_archive_error`。`GateDelivered` 根回退与旧 Option 包装的歧义语义未建模（契约已注明） |
+| `archived_audit_summary`、`chain_audit_counts`、`audit_trace_into` | 显式 `Result<Option<AuditSummary>, HistoryArchiveError>` 对应模型；`audit_trace_into` 仍保留独立内联计数但新增宿主对拍（`p5_live_and_archived_audit_summary_match...`）约束，去重为可选清理；模型只覆盖摘要的链/计数规则抽象，不细化事件载荷 |
+| 跨轮密封顺序 | 模型仅证每轮活跃相对顺序保留（`sealList_records`）；契约已明确跨轮为封存轮次顺序而非全局 `created_at`/追加顺序，`created_at` 保留 |
+| 审计预留/预检与拒绝顺序 | `compact_audit_unchanged`、`compact_failure_preserves`、`compact_archive_full_preserves`；修订后宿主机覆盖 reserve 存在时压缩、历史满 + 审计域满顺序（先 `AuditFull` 再 `CapacityExceeded`）与状态不变；预检完备性未形式化 |
+| 性能/成本 | 压缩入口先校验一次，内部使用不重复校验查找；`archived_audit_summary` 经 `immutable_record` 对归档句柄仍会二次校验（契约“入口校验一次”对此路径略强，登记为次要性能残差）；显式查询 O(S) |
+| 未证明字段 | FNV 抗碰撞与具体编码/一致改写、持久化/掉电、Store/VFS 依赖、并发（单状态锁外）、Rust 细化/源抽取、归档权限/保密/外部锚、`GateDelivered` 与 fork 预留/Drop 交互、`MAX_TRACE_CHAIN` 超长链可达性、摘要统计代码去重、`archived_audit_summary` 权限契约与组织级独立复核 |
+
+复现（`lean/`，`LEAN_NUM_THREADS=2`）：
+
+```sh
+elan run leanprover/lean4:v4.36.0 lake build
+elan run leanprover/lean4:v4.36.0 lake env lean Checks/AuditArchive.lean
+```
+
+`scripts/ci.py formal` 在 Audit 与 AuditQuery 之间检查 AuditArchive。
