@@ -9785,8 +9785,7 @@ mod deferred_tlb {
     }
 
     fn release_freed(m: &mut Mutation) {
-        for index in 0..m.freed_count {
-            let entry = m.freed[index];
+        for entry in &m.freed[..m.freed_count] {
             if entry.cpu_deferred {
                 let _ = crate::sched::defer_table_frame(entry.frame);
             } else {
@@ -9878,12 +9877,12 @@ mod deferred_tlb {
             return true;
         }
         PENDING[cpu].with_mut(|p| {
-            if let Some(m) = p.mutation.as_ref() {
-                if m.root == root {
-                    let m = p.mutation.as_mut().expect("checked mutation scope");
-                    push_confirm(m, base, pages);
-                    return true;
-                }
+            if let Some(m) = p.mutation.as_ref()
+                && m.root == root
+            {
+                let m = p.mutation.as_mut().expect("checked mutation scope");
+                push_confirm(m, base, pages);
+                return true;
             }
             if p.mutation.is_some() {
                 flush_mutation(p);
@@ -9962,8 +9961,7 @@ mod deferred_tlb {
         }
         ACTIVE[cpu].store(false, Ordering::Release);
         PENDING[cpu].with_mut(|p| {
-            for index in 0..p.range_count {
-                let range = p.ranges[index];
+            for range in &p.ranges[..p.range_count] {
                 if range.root != 0 && range.pages != 0 {
                     crate::tlb::shootdown_range(range.root, range.base, range.pages);
                 }
@@ -11946,7 +11944,7 @@ fn with_state_deferred<R>(f: impl FnOnce(&mut BootstrapState) -> R) -> Option<R>
 
 /// 延迟确认完成后（若操作成功）再做依赖“远端已失效”的孤儿段回收。
 fn reclaim_segments_after_confirm() {
-    let _ = BOOTSTRAP_STATE.with_mut(|slot| {
+    BOOTSTRAP_STATE.with_mut(|slot| {
         if let Some(state) = slot.as_mut() {
             state.reclaim_orphaned_segments();
         }
