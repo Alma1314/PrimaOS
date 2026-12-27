@@ -43,6 +43,8 @@ pub fn kernel_virtual_pages(len: u64, mut read: impl FnMut(u64, &mut [u8])) -> O
     }
     usize::try_from(end.div_ceil(FRAME_SIZE)).ok()
 }
+/// 可用物理区间的稀疏描述符上限（按 Usable 区间登记，地址空洞不占存储/不计容量）。
+/// 超出该数的内存图在启动期以 `AllocatorError::TooManyRanges` 显式拒绝，不静默截断。
 const MAX_FREE_RANGES: usize = 128;
 // FrameRegistry 最多同时持有 `MAX_FRAME_OWNERS` 个 Segment 帧和 `MAX_TABLE_FRAMES` 个页表帧；
 // 全部归还也必须有位置。
@@ -777,6 +779,39 @@ mod tests {
     fn first_usable_frame_returns_aligned_start() {
         let regions = [bootloader(0x0, 0x1000), usable(0x0800, 0x5200)];
         assert_eq!(first_usable_frame_phys(&regions), Some(0x1000)); // align_up(0x800, 4096)
+    }
+
+    /// P1：稀疏高地址与跨区间——描述符按可用区间登记，不为地址空洞付费。
+    #[test]
+    fn sparse_usable_ranges_spanning_high_addresses_only_pay_for_present_frames() {
+        let high = 0x0000_0002_0000_0000u64; // 8 GiB，远离低端区间
+        let regions = [usable(0x10_0000, 0x10_3000), usable(high, high + 0x2000)];
+        let mut allocator =
+            FreeFrameAllocator::from_regions(&regions, 0x1000_0000, 0x1000_1000).unwrap();
+        assert_eq!(allocator.range_count, 2);
+        assert_eq!(allocator.remaining(), 5); // 3 + 2；中间空洞零成本
+        let frames: Vec<u64> = (0..5).map(|_| allocator.allocate().unwrap()).collect();
+        assert_eq!(
+            frames,
+            vec![0x10_0000, 0x10_1000, 0x10_2000, high, high + 0x1000]
+        );
+        assert_eq!(allocator.allocate(), Err(AllocatorError::NoFrame));
+        // 归还后再次分配不越区间、不重复。
+        for frame in &frames {
+            allocator.release(*frame).unwrap();
+        }
+        let again: Vec<u64> = (0..5).map(|_| allocator.allocate().unwrap()).collect();
+        assert_eq!(again.len(), 5);
+        assert_eq!(
+            again
+                .iter()
+                .copied()
+                .collect::<std::collections::BTreeSet<_>>(),
+            frames.into_iter().collect()
+        );
+        allocator
+            .check_invariants(0x1000_0000, 0x1000_1000)
+            .unwrap();
     }
 
     #[test]

@@ -94,6 +94,18 @@ pub const MAX_FRAME_OWNERS: usize = 2304;
 // materialized image ownership bounded at 9 MiB; user data quotas are separate.
 pub const MAX_IMAGE_FRAMES: usize = 2304;
 
+/// 紧急帧保留量（7.1-R P1，主数据帧分配不得触碰）。
+///
+/// 普通数据帧（Segment 帧，`allocate_for_segment`）在剩余空闲帧降到该保留量时即返回
+/// `NoFrame`；特权页表帧分配（`allocate_table_frame*`）仍可从保留量取用，使撤销、回收
+/// 与失败回滚所需的页表操作不被用户数据耗尽饿死。保留量只是 `alloc.remaining()` 上的
+/// 策略阈值，不是独立分区，故 W6 守恒式不变；上限 16 也是回收栈容量上界的一部分
+/// （页表帧仍计入 `MAX_TABLE_FRAMES`）。
+///
+/// 小宇宙（可用帧少于 `8 * EMERGENCY_FRAMES`，如既有的 7 帧宿主夹具）不启用保留，
+/// 保持既有“恰好用满”反例语义。
+pub const EMERGENCY_FRAMES: usize = 16;
+
 /// 归属表 arena 的区段数：内核 1 段，host 单测并行构造多个注册表。
 #[cfg(not(test))]
 const OWNER_REGIONS: usize = 1;
@@ -177,6 +189,17 @@ pub struct FrameRegistry {
     owner_count: usize,
     segments: [Option<(u32, Pool)>; MAX_SEGMENTS],
     segment_count: usize,
+    /// 主数据帧分配不得低于的空闲帧阈值（见 [`EMERGENCY_FRAMES`]）。
+    reserve: usize,
+}
+
+/// 保留阈值：可用帧至少为保留量的 8 倍时才启用，否则为 0（小宇宙保持既有行为）。
+fn emergency_reserve_for(free_frames: usize) -> usize {
+    if free_frames / 8 >= EMERGENCY_FRAMES {
+        EMERGENCY_FRAMES
+    } else {
+        0
+    }
 }
 
 impl FrameRegistry {
@@ -220,6 +243,7 @@ impl FrameRegistry {
             owner_count: 0,
             segments: [None; MAX_SEGMENTS],
             segment_count: 0,
+            reserve: 0,
         }
     }
 
@@ -258,6 +282,7 @@ impl FrameRegistry {
         self.root_used = [false; MAX_TABLE_ROOTS];
         self.owner_count = 0;
         self.segment_count = 0;
+        self.reserve = emergency_reserve_for(inventory.free_frames);
         Ok(())
     }
 
@@ -310,6 +335,9 @@ impl FrameRegistry {
     }
 
     /// 为一个活动 Segment 取一帧并归入其名下（同时登记逐帧 owner）。
+    ///
+    /// 主数据帧不得使用紧急保留：剩余空闲帧低于 `reserve` 时返回 `NoFrame`；
+    /// 元数据（逐帧归属条目）满时返回 `CapacityExceeded` 且不取帧。
     pub fn allocate_for_segment(&mut self, id: u32) -> Result<u64, FrameError> {
         if !self.segments[..self.segment_count]
             .iter()
@@ -321,11 +349,19 @@ impl FrameRegistry {
         if self.owner_count == MAX_FRAME_OWNERS {
             return Err(FrameError::CapacityExceeded);
         }
+        if self.alloc.remaining() <= self.reserve {
+            return Err(FrameError::NoFrame);
+        }
         let frame = self.alloc.allocate().map_err(|_| FrameError::NoFrame)?;
         self.set_owner(self.owner_count, Some((frame, id)));
         self.owner_count += 1;
         self.segment_frames += 1;
         Ok(frame)
+    }
+
+    /// 仍保留给特权路径的空闲帧数：`min(reserve, 当前空闲帧)`。
+    pub fn reserved_frames(&self) -> usize {
+        self.reserve.min(self.alloc.remaining())
     }
 
     /// 根帧对应的根槽位（未登记或已释放返回 `None`）。
@@ -358,6 +394,8 @@ impl FrameRegistry {
 
     /// 取一帧作为**保留页表帧**（W6：未映射进活动 Segment 的页表帧）。
     /// 不带根归属，只受全局上限；用于启动自建根、内核见证与探针。
+    ///
+    /// 特权路径：可在紧急保留内取帧，使页表/失效/回滚不被普通数据帧耗尽阻断。
     pub fn allocate_table_frame(&mut self) -> Result<u64, FrameError> {
         if self.table_count == MAX_TABLE_FRAMES {
             return Err(FrameError::CapacityExceeded);
@@ -683,6 +721,11 @@ pub fn release_table_frame(frame: u64) -> Result<(), FrameError> {
 /// 当前空闲帧数（`memseg_create` 的容量前置校验）。
 pub fn free_frames() -> Result<usize, FrameError> {
     with_registry(|registry| Ok(registry.free_frames()))
+}
+
+/// 仍保留给特权路径（页表帧）的紧急帧数。
+pub fn reserved_frames() -> Result<usize, FrameError> {
+    with_registry(|registry| Ok(registry.reserved_frames()))
 }
 
 /// 逐帧归属查询。
@@ -1350,5 +1393,165 @@ mod tests {
             "FrameRegistry 按值大小 {} B 超出 32 KiB 预算",
             core::mem::size_of::<FrameRegistry>()
         );
+    }
+
+    #[test]
+    fn reserve_rule_preserves_tiny_universes_and_scales_for_real_ones() {
+        // 既有 7 帧宿主夹具与 127 帧以下宇宙不启用保留（恰好用满语义不变）。
+        assert_eq!(super::emergency_reserve_for(0), 0);
+        assert_eq!(super::emergency_reserve_for(7), 0);
+        assert_eq!(super::emergency_reserve_for(127), 0);
+        // 可用帧 >= 8 * EMERGENCY_FRAMES 时保留上限。
+        assert_eq!(super::emergency_reserve_for(128), EMERGENCY_FRAMES);
+        assert_eq!(
+            super::emergency_reserve_for(MAX_TABLE_FRAMES),
+            EMERGENCY_FRAMES
+        );
+        assert_eq!(
+            super::emergency_reserve_for(MAX_FRAME_OWNERS + MAX_TABLE_FRAMES),
+            EMERGENCY_FRAMES
+        );
+    }
+
+    #[test]
+    fn segment_allocation_stops_before_the_emergency_reserve_and_tables_may_use_it() {
+        let usable = 10 * EMERGENCY_FRAMES; // 160：保留 16，普通可分配 144
+        let mut registry = registry_with_frames(usable);
+        assert_eq!(registry.reserved_frames(), EMERGENCY_FRAMES);
+        registry.open_segment(2, Pool::Cpu).unwrap();
+        let normal = usable - EMERGENCY_FRAMES;
+        let mut frames = Vec::new();
+        for _ in 0..normal {
+            frames.push(registry.allocate_for_segment(2).unwrap());
+        }
+        let before = registry.witness();
+        assert_eq!(registry.reserved_frames(), EMERGENCY_FRAMES);
+        // 主数据帧分配到保留边界即拒绝，且不改变任何计数。
+        assert_eq!(registry.allocate_for_segment(2), Err(FrameError::NoFrame));
+        assert_eq!(registry.witness(), before);
+        // 特权页表帧可从保留量取用；用尽保留后同样返回 NoFrame。
+        let mut tables = Vec::new();
+        for _ in 0..EMERGENCY_FRAMES {
+            tables.push(registry.allocate_table_frame().unwrap());
+        }
+        assert_eq!(registry.reserved_frames(), 0);
+        assert_eq!(registry.allocate_table_frame(), Err(FrameError::NoFrame));
+        assert!(registry.check_conservation().is_ok());
+        assert!(registry.check_disjoint().is_ok());
+        // 归还全部页表帧后剩余恰等于保留阈值：普通数据帧仍被拒绝。
+        for frame in tables {
+            registry.release_table_frame(frame).unwrap();
+        }
+        assert_eq!(registry.reserved_frames(), EMERGENCY_FRAMES);
+        assert_eq!(registry.allocate_for_segment(2), Err(FrameError::NoFrame));
+        // 再归还一帧数据后余额超过保留阈值：普通分配恢复该额度（回收再取）。
+        let released = frames.pop().unwrap();
+        registry.release_frame(2, released).unwrap();
+        assert_eq!(registry.reserved_frames(), EMERGENCY_FRAMES);
+        assert_eq!(registry.allocate_for_segment(2), Ok(released));
+        frames.push(released);
+        // 全量归还不分配：数据帧回到初始余额。
+        for frame in frames {
+            registry.release_frame(2, frame).unwrap();
+        }
+        assert_eq!(registry.free_frames(), usable);
+        assert_eq!(registry.reserved_frames(), EMERGENCY_FRAMES);
+        assert_eq!(registry.witness().free, usable as u64);
+        assert!(registry.check_conservation().is_ok());
+    }
+
+    #[test]
+    fn reserve_never_bypasses_per_space_table_quota() {
+        let mut registry = registry_with_frames(MAX_TABLE_FRAMES);
+        let root_a = registry.allocate_root_frame(1).unwrap();
+        for _ in 1..MAX_TABLE_FRAMES_PER_SPACE {
+            registry.allocate_table_frame_for(root_a).unwrap();
+        }
+        // 域 1 恰满 128：保留仍在，但域配额优先拒绝。
+        assert!(registry.reserved_frames() > 0);
+        assert_eq!(
+            registry.allocate_table_frame_for(root_a),
+            Err(FrameError::CapacityExceeded)
+        );
+        // 另一域仍可从正常帧/保留帧取得自己的配额。
+        let root_b = registry.allocate_root_frame(2).unwrap();
+        registry.allocate_table_frame_for(root_b).unwrap();
+        assert!(registry.check_conservation().is_ok());
+        assert!(registry.check_disjoint().is_ok());
+    }
+
+    #[test]
+    fn small_capacity_incremental_failure_keeps_balance_across_recycle_rounds() {
+        // 160 帧可用（保留 16）：逐次推进到 NoFrame；释放一帧再试，连续三轮。
+        let usable = 160;
+        let mut registry = registry_with_frames(usable);
+        registry.open_segment(2, Pool::Cpu).unwrap();
+        for round in 0..3 {
+            let mut held = Vec::new();
+            // 逐次推进到边界：每轮都从当前余额走到 NoFrame。
+            while let Ok(frame) = registry.allocate_for_segment(2) {
+                held.push(frame);
+                assert!(registry.check_conservation().is_ok());
+            }
+            let exhausted = registry.witness();
+            assert!(registry.check_conservation().is_ok());
+            assert!(registry.check_disjoint().is_ok());
+            assert_eq!(
+                registry.allocate_for_segment(2),
+                Err(FrameError::NoFrame),
+                "round {round} repeat failure must not change state"
+            );
+            assert_eq!(registry.witness(), exhausted);
+            // 释放一帧：下一次取帧得到同一帧，余额恢复到失败前。
+            let released = held.pop().unwrap();
+            registry.release_frame(2, released).unwrap();
+            assert_eq!(registry.allocate_for_segment(2), Ok(released));
+            held.push(released);
+            assert_eq!(held.len() + EMERGENCY_FRAMES, usable);
+            // 再重复一次释放/重取（回收后再增长），然后全部归还。
+            let released = held.pop().unwrap();
+            registry.release_frame(2, released).unwrap();
+            assert_eq!(registry.allocate_for_segment(2), Ok(released));
+            held.push(released);
+            for frame in held {
+                registry.release_frame(2, frame).unwrap();
+            }
+            assert_eq!(registry.free_frames(), usable);
+            assert_eq!(registry.reserved_frames(), EMERGENCY_FRAMES);
+        }
+        assert!(registry.check_conservation().is_ok());
+        assert!(registry.check_disjoint().is_ok());
+    }
+
+    #[test]
+    fn metadata_capacity_and_physical_exhaustion_are_distinct_rejections() {
+        // 元数据容量：宇宙恰好 MAX_FRAME_OWNERS + 保留 + 余量，取帧先撞 owner 表。
+        let mut registry = registry_with_frames(MAX_FRAME_OWNERS + 4 * EMERGENCY_FRAMES);
+        registry.open_segment(1, Pool::Cpu).unwrap();
+        registry.open_segment(2, Pool::Cpu).unwrap();
+        let mut owned = Vec::new();
+        for _ in 0..MAX_FRAME_OWNERS {
+            owned.push(registry.allocate_for_segment(1).unwrap());
+        }
+        let before = registry.witness();
+        // 元数据耗尽：拒绝为 CapacityExceeded，即使物理空闲帧充足。
+        assert_eq!(
+            registry.allocate_for_segment(1),
+            Err(FrameError::CapacityExceeded)
+        );
+        assert_eq!(registry.witness(), before);
+        assert!(registry.reserved_frames() > 0);
+        // 释放一半后恢复；另开新段（同段标签回收无影响）继续取到物理边界。
+        for frame in owned.drain(..MAX_FRAME_OWNERS / 2) {
+            registry.release_frame(1, frame).unwrap();
+        }
+        // 另一段仍可分配（owner 表有空位）。
+        let extra = registry.allocate_for_segment(2).unwrap();
+        registry.release_frame(2, extra).unwrap();
+        for frame in owned {
+            registry.release_frame(1, frame).unwrap();
+        }
+        assert!(registry.check_conservation().is_ok());
+        assert!(registry.check_disjoint().is_ok());
     }
 }
