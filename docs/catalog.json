@@ -45056,16 +45056,16 @@
       "status_class": "partial",
       "abstract": "本片按阶段 7.1 计划 R6 与 核心保障计划 02（微内核 IPC 性能）交付： （1）对现行 I1 授权 IPC 往返路径的切换 / 复制 / 排队 / 争用代码级分解； （2）新脚本 scripts/ipc_perf_analyze.py 与单测，独立重算 I1 v0.2 归档日志的 吞吐、P50/P99、复制字节与直投/阻塞/切换计数，并逐行校验无丢失、无越权； （3）扩展测法契约固定 空消息、小消息+共享缓冲、多客户端饱和、背压解除与 2/4 vCPU 布局的输入与判据； （4）用本机一份既有 I1 归档（脏树、非基线资格）演示重算并记录真…",
       "date": "2026-12-27",
-      "sha256": "d0251bccaa1de58ec10a4ad318a190c7ee285a34209fe964966391734c5aa15f",
+      "sha256": "33bb2b42840fc0461a4c24effb76b2c8a55a5d7f0405fa5015c777e242035029",
       "topic_ids": [],
-      "lines": 232,
+      "lines": 244,
       "sections": [
         {
           "level": 1,
           "title": "7.1-R R6 微内核 IPC 性能：路径分解、I1 独立重算脚本、已有样本核对与扩展测法缺口",
           "line": 10,
           "anchor": "71-r-r6-微内核-ipc-性能路径分解i1-独立重算脚本已有样本核对与扩展测法缺口",
-          "end_line": 232
+          "end_line": 244
         },
         {
           "level": 2,
@@ -45167,17 +45167,24 @@
         },
         {
           "level": 2,
-          "title": "阶段/profile 影响",
+          "title": "2026-12-27 后续：send_call 锁合并与 I1/SMP 复验",
           "line": 220,
+          "anchor": "2026-12-27-后续send_call-锁合并与-i1smp-复验",
+          "end_line": 231
+        },
+        {
+          "level": 2,
+          "title": "阶段/profile 影响",
+          "line": 232,
           "anchor": "阶段profile-影响",
-          "end_line": 224
+          "end_line": 236
         },
         {
           "level": 2,
           "title": "后继关系",
-          "line": 225,
+          "line": 237,
           "anchor": "后继关系",
-          "end_line": 232
+          "end_line": 244
         }
       ],
       "mentioned_ids": [],
@@ -45211,19 +45218,19 @@
           "target": "2026-12-27-stage7-1-r2-smp-contention-review.md"
         },
         {
-          "line": 227,
+          "line": 239,
           "target": "../plans/2026-12-21-stage7-1-consolidation.md"
         },
         {
-          "line": 228,
+          "line": 240,
           "target": "../plans/2026-12-25-core-assurance.md"
         },
         {
-          "line": 229,
+          "line": 241,
           "target": "../specs/2026-12-05-stage7-g6-freeze-protocol.md"
         },
         {
-          "line": 230,
+          "line": 242,
           "target": "../specs/2026-12-27-stage7-1-r6-ipc-perf-decomposition.md"
         }
       ]

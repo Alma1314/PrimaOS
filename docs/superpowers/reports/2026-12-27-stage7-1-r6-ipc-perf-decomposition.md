@@ -214,8 +214,20 @@ python3 -B scripts/bench_stats.py target/g6-baseline/"$label"/I1/run-*/round-*.l
   扩展用例与 SMP 布局未覆盖；脚本不导入 `bench_stats.py`，二者对拍只覆盖 I1 v0.2。
 - **单客户端均值不足**：即使未来 I1 均值通过，也不能替代多客户端饱和、背压解除与
   默认/多核布局证据；门槛冻结与组织级独立复核仍是关闭前置条件。
-- **优化未实施**：`send_call` 多次获取 bootstrap 锁等共享文件的优化方向只登记，未改
-  `syscall.rs`/`bootstrap.rs`；收益与风险均未测。
+- **优化后续**：`send_call` 多次获取 bootstrap 锁的共享文件优化已按 lead 批准实施
+  （见下文 2026-12-27 后续节），收益未测，R6 仍保持开放。
+
+## 2026-12-27 后续：send_call 锁合并与 I1/SMP 复验
+
+R6 `send_call` 预检合并 `send_call` 段于 `822b675` 合入（bootstrap
+`send_preflight_authorized` 单次取锁完成 authorize/task_of_cap/is_blocked_recv，
+`syscall.rs::send_call` 其余路径不变）；宿主默认 642 项、`smp-curve-diag` 660 项、
+完整 `cargo xtask lint` 通过。最终候选 `b55ad02` 上 QEMU 复验：`test-gate` 选择
+`PRIMA_GATE_CASE=I1` 两轮 64 样本 PASS（`S7IPC round=1/2`，日志
+`/tmp/s71-final-gate-i1.log`）；`test-smp-stress` 1 核曲线 + 2/4 核各两轮 PASS
+（`/tmp/s71-final-smp-stress.log`）；默认 BIOS 全套 36/72 与 2/4 核驱动恢复/撤销
+矩阵通过。扩展用例（空消息/共享缓冲/多客户端饱和/背压解除/2-4 vCPU 布局）与数值
+门槛仍未测/未冻结，R6 不关闭。
 
 ## 阶段/profile 影响
 
