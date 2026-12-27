@@ -82,7 +82,7 @@ pub(crate) fn note_cross_cpu_wake() {
 #[cfg(feature = "smp-curve-diag")]
 pub(crate) mod curve_diag {
     use super::MAX_CPUS;
-    use core::sync::atomic::{AtomicU64, Ordering};
+    use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
     use prima_x86_64_ostd::arch::timestamp_counter;
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -122,6 +122,38 @@ pub(crate) mod curve_diag {
     static WAKE_LATENCY_TSC: AtomicU64 = AtomicU64::new(0);
     static WAKE_LATENCY_MAX: AtomicU64 = AtomicU64::new(0);
     static WAKE_PENDING_TSC: [AtomicU64; MAX_CPUS] = [const { AtomicU64::new(0) }; MAX_CPUS];
+
+    /// 逐任务归因（`SMPT|`）：resume 次数、相邻两次同核 resume 间隔归给前一任务的
+    /// TSC（含其在内核/用户态的全部时间与可能夹带的空闲）、按被恢复任务归因的跨核
+    /// 唤醒延迟与其最大值。索引即 Task id；0 保留。
+    const TASKS: usize = crate::sched::MAX_TASKS;
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub(crate) struct TaskDiag {
+        pub(crate) resumes: u64,
+        pub(crate) active_tsc: u64,
+        pub(crate) wake_tsc: u64,
+        pub(crate) wake_max: u64,
+    }
+    /// 全局间隔（`SMPG|`）：单核相邻 resume 的最大间隔及所在 CPU（无进展时间代理）、
+    /// 首个到最后一个 resume 的窗口与总 resume 次数。打包成单个原子量保证 gap/cpu 一致。
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub(crate) struct GapDiag {
+        pub(crate) resume_gap_max: u64,
+        pub(crate) resume_gap_cpu: u32,
+        pub(crate) window_tsc: u64,
+        pub(crate) resumes_total: u64,
+    }
+    static TASK_RESUMES: [AtomicU64; TASKS] = [const { AtomicU64::new(0) }; TASKS];
+    static TASK_ACTIVE_TSC: [AtomicU64; TASKS] = [const { AtomicU64::new(0) }; TASKS];
+    static TASK_WAKE_TSC: [AtomicU64; TASKS] = [const { AtomicU64::new(0) }; TASKS];
+    static TASK_WAKE_MAX: [AtomicU64; TASKS] = [const { AtomicU64::new(0) }; TASKS];
+    static LAST_RESUME_TSC: [AtomicU64; MAX_CPUS] = [const { AtomicU64::new(0) }; MAX_CPUS];
+    static LAST_TASK: [AtomicU32; MAX_CPUS] = [const { AtomicU32::new(0) }; MAX_CPUS];
+    /// `(gap_tsc << 2) | cpu`：CAS 取最大，避免 gap 与 cpu 取自不同次更新。
+    static GAP_PACKED_MAX: AtomicU64 = AtomicU64::new(0);
+    static WINDOW_FIRST: AtomicU64 = AtomicU64::new(0);
+    static WINDOW_LAST: AtomicU64 = AtomicU64::new(0);
+    static RESUMES_TOTAL: AtomicU64 = AtomicU64::new(0);
 
     fn note_max(slot: &AtomicU64, value: u64) {
         let mut current = slot.load(Ordering::Relaxed);
@@ -194,16 +226,51 @@ pub(crate) mod curve_diag {
         }
     }
 
-    /// 目标 CPU 进入 `resume`；若此前有跨核唤醒记录则计入延迟。多次未恢复唤醒覆盖为
-    /// 最近一次，`wake_matched <= wake_issued`，只作下界参考。
-    pub(crate) fn note_resume(cpu: usize) {
-        if cpu < MAX_CPUS {
-            let issued = WAKE_PENDING_TSC[cpu].swap(0, Ordering::Relaxed);
-            if issued != 0 {
-                let latency = timestamp_counter().wrapping_sub(issued);
-                WAKE_MATCHED.fetch_add(1, Ordering::Relaxed);
-                WAKE_LATENCY_TSC.fetch_add(latency, Ordering::Relaxed);
-                note_max(&WAKE_LATENCY_MAX, latency);
+    /// 目标 CPU 进入 `resume`：记录跨核唤醒延迟（只作下界，`wake_matched <= wake_issued`）、
+    /// 相邻同核 resume 间隔（归给前一任务并更新全局最大无进展间隔代理）与逐任务计数。
+    pub(crate) fn note_resume(cpu: usize, task: u32) {
+        if cpu >= MAX_CPUS || task == 0 {
+            return;
+        }
+        let now = timestamp_counter();
+        let _ = WINDOW_FIRST.compare_exchange(0, now, Ordering::Relaxed, Ordering::Relaxed);
+        WINDOW_LAST.store(now, Ordering::Relaxed);
+        RESUMES_TOTAL.fetch_add(1, Ordering::Relaxed);
+        let prev = LAST_RESUME_TSC[cpu].swap(now, Ordering::Relaxed);
+        let prev_task = LAST_TASK[cpu].swap(task, Ordering::Relaxed);
+        if prev != 0 && now > prev {
+            let gap = now - prev;
+            let packed = (gap << 2) | cpu as u64;
+            let mut current = GAP_PACKED_MAX.load(Ordering::Relaxed);
+            while packed > current {
+                match GAP_PACKED_MAX.compare_exchange_weak(
+                    current,
+                    packed,
+                    Ordering::Relaxed,
+                    Ordering::Relaxed,
+                ) {
+                    Ok(_) => break,
+                    Err(observed) => current = observed,
+                }
+            }
+            let slot = prev_task as usize;
+            if slot != 0 && slot < TASKS {
+                TASK_ACTIVE_TSC[slot].fetch_add(gap, Ordering::Relaxed);
+            }
+        }
+        let slot = task as usize;
+        if slot != 0 && slot < TASKS {
+            TASK_RESUMES[slot].fetch_add(1, Ordering::Relaxed);
+        }
+        let issued = WAKE_PENDING_TSC[cpu].swap(0, Ordering::Relaxed);
+        if issued != 0 {
+            let latency = now.wrapping_sub(issued);
+            WAKE_MATCHED.fetch_add(1, Ordering::Relaxed);
+            WAKE_LATENCY_TSC.fetch_add(latency, Ordering::Relaxed);
+            note_max(&WAKE_LATENCY_MAX, latency);
+            if slot != 0 && slot < TASKS {
+                TASK_WAKE_TSC[slot].fetch_add(latency, Ordering::Relaxed);
+                note_max(&TASK_WAKE_MAX[slot], latency);
             }
         }
     }
@@ -240,6 +307,27 @@ pub(crate) mod curve_diag {
             wake_matched: WAKE_MATCHED.load(Ordering::Relaxed),
             wake_latency_tsc: WAKE_LATENCY_TSC.load(Ordering::Relaxed),
             wake_latency_max: WAKE_LATENCY_MAX.load(Ordering::Relaxed),
+        }
+    }
+
+    pub(crate) fn tasks_snapshot() -> [TaskDiag; TASKS] {
+        core::array::from_fn(|index| TaskDiag {
+            resumes: TASK_RESUMES[index].load(Ordering::Relaxed),
+            active_tsc: TASK_ACTIVE_TSC[index].load(Ordering::Relaxed),
+            wake_tsc: TASK_WAKE_TSC[index].load(Ordering::Relaxed),
+            wake_max: TASK_WAKE_MAX[index].load(Ordering::Relaxed),
+        })
+    }
+
+    pub(crate) fn gap_snapshot() -> GapDiag {
+        let packed = GAP_PACKED_MAX.load(Ordering::Relaxed);
+        let first = WINDOW_FIRST.load(Ordering::Relaxed);
+        let last = WINDOW_LAST.load(Ordering::Relaxed);
+        GapDiag {
+            resume_gap_max: packed >> 2,
+            resume_gap_cpu: (packed & 3) as u32,
+            window_tsc: last.saturating_sub(first),
+            resumes_total: RESUMES_TOTAL.load(Ordering::Relaxed),
         }
     }
 
@@ -297,6 +385,48 @@ pub(crate) mod curve_diag {
         len
     }
 
+    /// 渲染一条 `SMPT|task=..;resumes=..;active_tsc=..;wake_tsc=..;wake_max=..`。
+    /// 未恢复过的任务返回 0（不输出）。成功返回写入字节数。
+    pub(crate) fn render_task(task: u64, diag: &TaskDiag, out: &mut [u8]) -> usize {
+        if diag.resumes == 0 {
+            return 0;
+        }
+        let mut len = 0usize;
+        push(out, &mut len, b"SMPT|task=");
+        push_decimal(out, &mut len, task);
+        push(out, &mut len, b";resumes=");
+        push_decimal(out, &mut len, diag.resumes);
+        push(out, &mut len, b";active_tsc=");
+        push_decimal(out, &mut len, diag.active_tsc);
+        push(out, &mut len, b";wake_tsc=");
+        push_decimal(out, &mut len, diag.wake_tsc);
+        push(out, &mut len, b";wake_max=");
+        push_decimal(out, &mut len, diag.wake_max);
+        push(out, &mut len, b"\r\n");
+        len
+    }
+
+    /// 渲染唯一一行 `SMPG|resume_gap_max=..;resume_gap_cpu=..;window_tsc=..;resumes_total=..`。
+    pub(crate) fn render_gap(gap: &GapDiag, out: &mut [u8]) -> usize {
+        let fields: [(&[u8], u64); 4] = [
+            (b"resume_gap_max=", gap.resume_gap_max),
+            (b"resume_gap_cpu=", u64::from(gap.resume_gap_cpu)),
+            (b"window_tsc=", gap.window_tsc),
+            (b"resumes_total=", gap.resumes_total),
+        ];
+        let mut len = 0usize;
+        push(out, &mut len, b"SMPG|");
+        for (index, (label, value)) in fields.iter().enumerate() {
+            if index > 0 {
+                push(out, &mut len, b";");
+            }
+            push(out, &mut len, label);
+            push_decimal(out, &mut len, *value);
+        }
+        push(out, &mut len, b"\r\n");
+        len
+    }
+
     #[cfg(all(not(test), target_os = "none"))]
     fn write_serial(bytes: &[u8]) {
         const COM1: u16 = 0x3f8;
@@ -309,15 +439,26 @@ pub(crate) mod curve_diag {
         }
     }
 
+    #[cfg(not(all(not(test), target_os = "none")))]
+    fn write_serial(_bytes: &[u8]) {}
+
     /// 运行期见证收尾输出；仅在裸机镜像写入串口，宿主测试不触端口。
+    /// 依次输出 `SMPD|`（固定 15 字段）、逐任务 `SMPT|` 行与唯一 `SMPG|` 行。
     pub(crate) fn emit() {
-        let diag = snapshot();
         let mut buffer = [0u8; 512];
-        let len = render(&diag, &mut buffer);
-        #[cfg(all(not(test), target_os = "none"))]
+        let len = render(&snapshot(), &mut buffer);
         write_serial(&buffer[..len]);
-        #[cfg(not(all(not(test), target_os = "none")))]
-        let _ = len;
+        let tasks = tasks_snapshot();
+        let mut line = [0u8; 160];
+        for (index, entry) in tasks.iter().enumerate().skip(1) {
+            let len = render_task(index as u64, entry, &mut line);
+            if len != 0 {
+                write_serial(&line[..len]);
+            }
+        }
+        let mut gap_line = [0u8; 128];
+        let len = render_gap(&gap_snapshot(), &mut gap_line);
+        write_serial(&gap_line[..len]);
     }
 }
 
@@ -471,6 +612,59 @@ mod tests {
         assert!(text.contains(";wake_matched=2;wake_latency_tsc=0;wake_latency_max=0\r\n"));
         assert!(text.ends_with("\r\n"));
         assert_eq!(len, text.len());
+    }
+
+    #[cfg(feature = "smp-curve-diag")]
+    #[test]
+    fn curve_task_and_gap_lines_render_fixed_fields_and_skip_idle_tasks() {
+        let mut buffer = [0u8; 160];
+        let idle = curve_diag::TaskDiag::default();
+        assert_eq!(curve_diag::render_task(4, &idle, &mut buffer), 0);
+        let task = curve_diag::TaskDiag {
+            resumes: 12,
+            active_tsc: 700,
+            wake_tsc: 90,
+            wake_max: 55,
+        };
+        let len = curve_diag::render_task(4, &task, &mut buffer);
+        assert_eq!(
+            &buffer[..len],
+            b"SMPT|task=4;resumes=12;active_tsc=700;wake_tsc=90;wake_max=55\r\n"
+        );
+        let gap = curve_diag::GapDiag {
+            resume_gap_max: 1234,
+            resume_gap_cpu: 3,
+            window_tsc: 9000,
+            resumes_total: 77,
+        };
+        let len = curve_diag::render_gap(&gap, &mut buffer);
+        assert_eq!(
+            &buffer[..len],
+            b"SMPG|resume_gap_max=1234;resume_gap_cpu=3;window_tsc=9000;resumes_total=77\r\n"
+        );
+    }
+
+    #[cfg(feature = "smp-curve-diag")]
+    #[test]
+    fn note_resume_attributes_same_cpu_gaps_to_previous_task_and_wake_latency() {
+        // Host timestamps may not advance between two calls; the contract is that
+        // attribution never exceeds the measured gap and counters advance once.
+        let before = curve_diag::gap_snapshot();
+        let tasks_before = curve_diag::tasks_snapshot();
+        curve_diag::note_resume(0, 3);
+        curve_diag::note_resume(0, 4);
+        let tasks = curve_diag::tasks_snapshot();
+        assert_eq!(tasks[3].resumes, tasks_before[3].resumes + 1);
+        assert_eq!(tasks[4].resumes, tasks_before[4].resumes + 1);
+        assert!(tasks[3].active_tsc >= tasks_before[3].active_tsc);
+        assert!(tasks[4].active_tsc >= tasks_before[4].active_tsc);
+        // Task 0 and out-of-range ids are ignored, never panic.
+        curve_diag::note_resume(0, 0);
+        curve_diag::note_resume(99, 3);
+        let after = curve_diag::gap_snapshot();
+        assert_eq!(after.resumes_total, before.resumes_total + 2);
+        assert!(after.resume_gap_max >= before.resume_gap_max);
+        assert!(after.window_tsc >= before.window_tsc);
     }
 
     #[test]

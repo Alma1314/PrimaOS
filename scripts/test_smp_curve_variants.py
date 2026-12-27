@@ -52,7 +52,7 @@ class VariantTests(unittest.TestCase):
         return records, lambda: None
 
     def make_runner(self, variant, *, runs=5, skip=(), drop_diag=False,
-                    extra_diag=False, calls=None, cycle_shift=0):
+                    drop_tasks=False, extra_diag=False, calls=None, cycle_shift=0):
         def runner(argv, env, cwd, log, timeout):
             if calls is not None:
                 calls.append(list(argv))
@@ -64,7 +64,8 @@ class VariantTests(unittest.TestCase):
                         continue
                     diag = full_diag() if (variant == "D" or extra_diag) else None
                     cycles = 1000 * smp + 10 * run + cycle_shift
-                    text = smp_curve_log(smp, cycles, diag=diag)
+                    text = smp_curve_log(smp, cycles, diag=diag,
+                                         tasks=[] if (drop_tasks and diag) else None)
                     if drop_diag and smp == 4 and run == 2:
                         text = smp_curve_log(smp, cycles)
                     (directory / f"SMPSCURVE-{smp}-{run}.log").write_text(
@@ -190,6 +191,11 @@ class VariantTests(unittest.TestCase):
                              runner=self.make_runner("B", extra_diag=True))
         self.assertEqual(mixed["status"], "failed")
         self.assertIn("must not contain an SMPD", mixed["error"])
+        dropped_tasks = self.collect(
+            "D", out=self.root / "archive/D-drop-tasks",
+            runner=self.make_runner("D", drop_tasks=True))
+        self.assertEqual(dropped_tasks["status"], "failed")
+        self.assertIn("SMPT", dropped_tasks["error"])
 
     def test_collect_c_starts_pinned_load_disjoint_from_affinity(self):
         manifest = self.collect("C", out=self.root / "archive/C", load_procs=2)

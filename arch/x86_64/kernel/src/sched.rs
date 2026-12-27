@@ -22,7 +22,7 @@ pub const MAX_TASKS: usize = bootstrap::MAX_TASKS;
 mod queues {
     use super::MAX_TASKS;
     use crate::cpu::local::MAX_CPUS;
-    use core::sync::atomic::{AtomicU32, Ordering};
+    use core::sync::atomic::{AtomicU8, AtomicU32, Ordering};
     use prima_x86_64_ostd::sync::StaticCell;
 
     /// 未指定所有者。
@@ -58,6 +58,20 @@ mod queues {
     static PLACED: AtomicU32 = AtomicU32::new(0);
     static VIOLATIONS: AtomicU32 = AtomicU32::new(0);
     static STALE: AtomicU32 = AtomicU32::new(0);
+    /// 无锁长度提示：`len[cpu]` 在 STATE 锁内同步更新。空闲 CPU 在本核队列为空时
+    /// 不必每轮自旋都去抢全局队列锁；读到非零（或陈旧非零）只是多一次加锁复查。
+    static LEN_HINT: [AtomicU8; MAX_CPUS] = [const { AtomicU8::new(0) }; MAX_CPUS];
+
+    #[inline(always)]
+    fn set_len(state: &mut State, cpu: usize, len: u8) {
+        state.len[cpu] = len;
+        LEN_HINT[cpu].store(len, Ordering::Release);
+    }
+
+    /// 本 CPU 队列是否可能非空（快速路径；为真时调用方仍需加锁复核）。
+    pub fn nonempty_hint(cpu: usize) -> bool {
+        cpu < MAX_CPUS && LEN_HINT[cpu].load(Ordering::Acquire) != 0
+    }
 
     fn valid(task: u32, cpu: usize) -> bool {
         (task as usize) < MAX_TASKS && task != 0 && cpu < MAX_CPUS
@@ -84,7 +98,7 @@ mod queues {
             state.owner[slot] = cpu as u8;
             if will_enqueue {
                 state.items[cpu][len] = task;
-                state.len[cpu] = (len + 1) as u8;
+                set_len(state, cpu, (len + 1) as u8);
                 state.queued[slot] = true;
                 ENQ[cpu].fetch_add(1, Ordering::Relaxed);
             }
@@ -115,7 +129,7 @@ mod queues {
             return false;
         }
         state.items[cpu][len] = task;
-        state.len[cpu] = (len + 1) as u8;
+        set_len(state, cpu, (len + 1) as u8);
         state.queued[slot] = true;
         ENQ[cpu].fetch_add(1, Ordering::Relaxed);
         true
@@ -210,30 +224,32 @@ mod queues {
         for index in at..len - 1 {
             state.items[cpu][index] = state.items[cpu][index + 1];
         }
-        state.len[cpu] = (len - 1) as u8;
+        set_len(state, cpu, (len - 1) as u8);
         state.queued[task as usize] = false;
         DEQ[cpu].fetch_add(1, Ordering::Relaxed);
         true
     }
 
+    fn take_locked(state: &mut State, task: u32, cpu: usize) -> bool {
+        let slot = task as usize;
+        if !valid(task, cpu) || state.owner[slot] as usize != cpu {
+            VIOLATIONS.fetch_add(1, Ordering::Relaxed);
+            return false;
+        }
+        if state.running[slot] {
+            VIOLATIONS.fetch_add(1, Ordering::Relaxed);
+            return false;
+        }
+        if !remove_locked(state, cpu, task) {
+            return false;
+        }
+        state.running[slot] = true;
+        true
+    }
+
     /// 从 `cpu` 的队列取出 `task` 并置运行时守卫；任何所有者/重复运行违例都返回 false。
     pub fn take(task: u32, cpu: usize) -> bool {
-        STATE.with_mut(|state| {
-            let slot = task as usize;
-            if !valid(task, cpu) || state.owner[slot] as usize != cpu {
-                VIOLATIONS.fetch_add(1, Ordering::Relaxed);
-                return false;
-            }
-            if state.running[slot] {
-                VIOLATIONS.fetch_add(1, Ordering::Relaxed);
-                return false;
-            }
-            if !remove_locked(state, cpu, task) {
-                return false;
-            }
-            state.running[slot] = true;
-            true
-        })
+        STATE.with_mut(|state| take_locked(state, task, cpu))
     }
 
     pub fn release(task: u32) {
@@ -242,6 +258,29 @@ mod queues {
                 state.running[task as usize] = false;
             }
         });
+    }
+
+    /// 切换路径合并：一次持锁内完成“释放 `release_task` 的运行位 + 取出 `next`”。
+    /// 与先 `release` 再 `take` 等价，但把每次切换的全局队列锁从两次减为一次。
+    pub fn release_and_take(release_task: u32, next: u32, cpu: usize) -> bool {
+        STATE.with_mut(|state| {
+            if (release_task as usize) < MAX_TASKS {
+                state.running[release_task as usize] = false;
+            }
+            take_locked(state, next, cpu)
+        })
+    }
+
+    /// 协作让出合并：一次持锁内完成 `wake(current)`、清运行位并取出 `next`。
+    /// 与 `wake` → `release` → `take` 顺序等价（含 `wake` 失败时仍释放/取出的行为）。
+    pub fn wake_and_swap(current: u32, next: u32, cpu: usize) -> bool {
+        STATE.with_mut(|state| {
+            let _ = wake_locked(state, current);
+            if (current as usize) < MAX_TASKS {
+                state.running[current as usize] = false;
+            }
+            take_locked(state, next, cpu)
+        })
     }
 
     pub fn owner(task: u32) -> Option<usize> {
@@ -272,7 +311,7 @@ mod queues {
             let len = state.len[cpu] as usize;
             if len < MAX_TASKS {
                 state.items[cpu][len] = queued;
-                state.len[cpu] = (len + 1) as u8;
+                set_len(state, cpu, (len + 1) as u8);
                 state.queued[queued as usize] = true;
                 ENQ[cpu].fetch_add(1, Ordering::Relaxed);
             }
@@ -380,6 +419,46 @@ mod queues {
         state.items[1][1] = 1;
         state.len[1] = 2;
         assert!(!consistent(&state, 3));
+    }
+
+    #[test]
+    fn release_and_take_swaps_the_running_bit_with_one_lock_and_tracks_the_hint() {
+        // Cleanup first so a previous failing test cannot leave task 1/2 owned.
+        forget(1);
+        forget(2);
+        assert!(!nonempty_hint(3));
+        reset_spin(0, 1, 2);
+        assert!(nonempty_hint(0));
+        assert!(release_and_take(1, 2, 0));
+        STATE.with(|state| {
+            assert_eq!(state.len[0], 0);
+            assert!(!state.running[1]);
+            assert!(state.running[2]);
+            assert!(!state.queued[1] && !state.queued[2]);
+            assert!(consistent(state, 1));
+        });
+        assert!(!nonempty_hint(0));
+        forget(1);
+        forget(2);
+    }
+
+    #[test]
+    fn wake_and_swap_requeues_current_then_takes_next_under_one_lock() {
+        forget(1);
+        forget(2);
+        reset_spin(0, 1, 2);
+        assert!(wake_and_swap(1, 2, 0));
+        STATE.with(|state| {
+            assert_eq!(state.len[0], 1);
+            assert_eq!(state.items[0][0], 1);
+            assert!(state.queued[1] && !state.queued[2]);
+            assert!(!state.running[1] && state.running[2]);
+            assert!(consistent(state, 1));
+        });
+        assert!(nonempty_hint(0));
+        forget(1);
+        forget(2);
+        assert!(!nonempty_hint(0));
     }
 
     pub fn stats() -> (u32, u32, u32, u32, u32) {
@@ -1221,10 +1300,8 @@ pub fn switch_to(next: u32) -> ! {
     flush_pending_children(cur);
     assert_ne!(cur, next, "switch_to must target a different task");
     bootstrap::yield_task_global(cur).expect("current task must be Running to yield");
-    queues::wake(cur);
-    queues::release(cur);
     save_fpu(cur);
-    if !queues::take(next, cpu) {
+    if !queues::wake_and_swap(cur, next, cpu) {
         idle_for(cpu)
     }
     bootstrap::schedule_task_global(next).expect("next task must be Ready to schedule");
@@ -1251,9 +1328,8 @@ pub fn block_to(next: u32) -> ! {
     let cur = current();
     let cpu = crate::cpu::local::current_index();
     assert_ne!(cur, next, "block_to must target a different task");
-    queues::release(cur);
     save_fpu(cur);
-    if !queues::take(next, cpu) {
+    if !queues::release_and_take(cur, next, cpu) {
         idle_for(cpu)
     }
     bootstrap::schedule_task_global(next).expect("next task must be Ready to schedule");
@@ -1357,16 +1433,26 @@ pub fn idle_for(cpu: usize) -> ! {
         }
         #[cfg(feature = "sched-percpu-probe")]
         (crate::diagnostics::hooks().sched_note_stage)(cpu, 20);
+        // 空闲自旋不得每轮都去抢全局队列锁：先用无锁长度提示挡掉空队列（陈旧非零
+        // 只多一次加锁复查；入队方在锁内 Release 更新提示，不会丢唤醒）。
         #[cfg(feature = "smp-runtime")]
-        let candidate = queues::peek(cpu).and_then(|first| {
-            if crate::quota::smp::eligible(first.task) {
-                Some(first)
-            } else {
-                queues::peek_matching(cpu, first.task, &mut crate::quota::smp::eligible)
-            }
-        });
+        let candidate = if queues::nonempty_hint(cpu) {
+            queues::peek(cpu).and_then(|first| {
+                if crate::quota::smp::eligible(first.task) {
+                    Some(first)
+                } else {
+                    queues::peek_matching(cpu, first.task, &mut crate::quota::smp::eligible)
+                }
+            })
+        } else {
+            None
+        };
         #[cfg(not(feature = "smp-runtime"))]
-        let candidate = queues::peek(cpu);
+        let candidate = if queues::nonempty_hint(cpu) {
+            queues::peek(cpu)
+        } else {
+            None
+        };
         if let Some(candidate) = candidate {
             let next = candidate.task;
             #[cfg(feature = "sched-percpu-probe")]
@@ -1455,8 +1541,7 @@ pub fn exit_to(next: u32) -> ! {
     let cur = current();
     let cpu = crate::cpu::local::current_index();
     assert_ne!(cur, next, "exit_to must target a different task");
-    queues::release(cur);
-    if !queues::take(next, cpu) {
+    if !queues::release_and_take(cur, next, cpu) {
         idle_for(cpu)
     }
     bootstrap::schedule_task_global(next).expect("next task must be Ready to schedule");
@@ -1481,9 +1566,8 @@ pub fn fault_to(next: u32) -> ! {
     let cur = current();
     let cpu = crate::cpu::local::current_index();
     assert_ne!(cur, next, "fault_to must target a different task");
-    queues::release(cur);
     save_fpu(cur);
-    if !queues::take(next, cpu) {
+    if !queues::release_and_take(cur, next, cpu) {
         idle_for(cpu)
     }
     bootstrap::schedule_task_global(next).expect("fault successor must be Ready");
@@ -1587,7 +1671,7 @@ pub fn resume(task_id: u32) -> ! {
     bootstrap::gate_audit::enforce_stop("resume");
     let cpu = crate::cpu::local::current_index();
     #[cfg(feature = "smp-curve-diag")]
-    crate::smp_runtime::curve_diag::note_resume(cpu);
+    crate::smp_runtime::curve_diag::note_resume(cpu, task_id);
     #[cfg(feature = "smp-diagnostics")]
     if cpu == crate::cpu::local::BSP && resumes_on(cpu) == 0 {
         crate::progress::mark(cpu, crate::progress::SCHED);

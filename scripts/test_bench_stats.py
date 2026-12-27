@@ -64,8 +64,22 @@ def full_diag(**overrides: int) -> dict[str, int]:
     return values
 
 
+def full_tasks() -> list[dict[str, int]]:
+    return [
+        {"task": 1, "resumes": 8, "active_tsc": 300, "wake_tsc": 40, "wake_max": 12},
+        {"task": 2, "resumes": 6, "active_tsc": 220, "wake_tsc": 35, "wake_max": 11},
+    ]
+
+
+def full_gap() -> dict[str, int]:
+    return {"resume_gap_max": 150, "resume_gap_cpu": 1,
+            "window_tsc": 900, "resumes_total": 14}
+
+
 def smp_curve_log(cpus: int, cycles: int, *, wakes: int | None = None,
                   diag: dict[str, int] | None = None,
+                  tasks: list[dict[str, int]] | None = None,
+                  gap: dict[str, int] | None = None,
                   activations: int = 3, retired: int = 8) -> str:
     if wakes is None:
         wakes = 0 if cpus == 1 else 60
@@ -86,6 +100,13 @@ def smp_curve_log(cpus: int, cycles: int, *, wakes: int | None = None,
     ]
     if diag is not None:
         lines.append("SMPD|" + ";".join(f"{key}={value}" for key, value in diag.items()))
+        for entry in (full_tasks() if tasks is None else tasks):
+            lines.append("SMPT|" + ";".join(
+                f"{key}={entry[key]}" for key in bench_stats.SMPT_FIELDS))
+        gap_entry = full_gap() if gap is None else gap
+        if gap_entry:
+            lines.append("SMPG|" + ";".join(
+                f"{key}={gap_entry[key]}" for key in bench_stats.SMPG_FIELDS))
     return "\n".join(lines) + "\n"
 
 
@@ -250,6 +271,12 @@ class StatsTests(unittest.TestCase):
             self.assertIsNone(one["diag"])
             self.assertIsNone(one["breakdown"])
             self.assertIsNone(one["tsc_over_cycles"])
+            self.assertIsNone(one["tasks"])
+            self.assertIsNone(one["gap"])
+            self.assertAlmostEqual(four["speedup_over_1vcpu"], 1100 / 1360)
+            self.assertAlmostEqual(
+                four["throughput"]["cycles_per_work_unit_median"], 1360 / 16)
+            self.assertEqual(four["throughput"]["work_units"], [16])
             self.assertEqual(len(one["rounds"]), 2)
             self.assertIn("unattributed", four)
             self.assertIn("attribution_note", report)
@@ -291,6 +318,12 @@ class StatsTests(unittest.TestCase):
             self.assertEqual([round_entry["path"] for round_entry in four["rounds"]],
                              [str(root / "SMPSCURVE-4-1.log"),
                               str(root / "SMPSCURVE-4-2.log")])
+            self.assertEqual(four["tasks"]["1"]["resumes"], [8, 8])
+            self.assertEqual(four["tasks"]["2"]["active_tsc"], [220, 220])
+            self.assertEqual(four["gap"]["resume_gap_max"], [150, 150])
+            self.assertEqual(four["gap"]["resume_gap_cpu"], [1, 1])
+            self.assertEqual(four["rounds"][0]["task_diag"][0]["task"], 1)
+            self.assertEqual(four["rounds"][0]["gap_diag"]["resumes_total"], 14)
             self.assertIn("not subtracted", four["unattributed"])
 
     def test_smp_curve_rejects_bad_or_mislabeled_witnesses(self):
@@ -314,6 +347,26 @@ class StatsTests(unittest.TestCase):
                 ("SMPSCURVE-2-9.log", smp_curve_log(2, 1000, diag=full_diag(extra=1))),
                 ("SMPSCURVE-2-10.log", smp_curve_log(2, 1000, diag=full_diag()).replace(
                     "SMPD|", "SMPD|lock_spins=1;")),
+                ("SMPSCURVE-2-11.log", smp_curve_log(2, 1000, diag=full_diag(), tasks=[])),
+                ("SMPSCURVE-2-12.log", smp_curve_log(2, 1000, diag=full_diag(), gap={})),
+                ("SMPSCURVE-2-13.log", smp_curve_log(2, 1000)
+                 + "SMPT|task=1;resumes=1;active_tsc=0;wake_tsc=0;wake_max=0\n"),
+                ("SMPSCURVE-2-14.log", smp_curve_log(2, 1000)
+                 + "SMPG|resume_gap_max=1;resume_gap_cpu=0;window_tsc=1;resumes_total=1\n"),
+                ("SMPSCURVE-2-15.log", smp_curve_log(
+                    2, 1000, diag=full_diag(), tasks=list(reversed(full_tasks())))),
+                ("SMPSCURVE-2-16.log", smp_curve_log(
+                    2, 1000, diag=full_diag(),
+                    gap=dict(full_gap(), resume_gap_cpu=4))),
+                ("SMPSCURVE-2-17.log", smp_curve_log(
+                    2, 1000, diag=full_diag(),
+                    gap=dict(full_gap(), resumes_total=1))),
+                ("SMPSCURVE-2-18.log", smp_curve_log(
+                    2, 1000, diag=full_diag(),
+                    tasks=[dict(full_tasks()[0], resumes=0), full_tasks()[1]])),
+                ("SMPSCURVE-2-19.log", smp_curve_log(
+                    2, 1000, diag=full_diag()).replace(
+                        "SMPT|task=1;resumes=8;", "SMPT|task=1;resumes=8;extra=1;")),
             ]
             for filename, text in cases:
                 path = root / filename

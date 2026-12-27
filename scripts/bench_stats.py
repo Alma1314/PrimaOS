@@ -365,6 +365,10 @@ SMPD_FIELDS = (
     "activation_wait_max", "activation_waits", "reclaim_tsc", "reclaimed",
     "wake_issued", "wake_matched", "wake_latency_tsc", "wake_latency_max",
 )
+# Per-task and gap diagnostics emitted alongside SMPD| by the smp-curve-diag
+# image: one SMPT| line per resumed task (ascending task id) and one SMPG| line.
+SMPT_FIELDS = ("task", "resumes", "active_tsc", "wake_tsc", "wake_max")
+SMPG_FIELDS = ("resume_gap_max", "resume_gap_cpu", "window_tsc", "resumes_total")
 SMP_BREAKDOWN = {
     "shared_lock_wait": ("lock_spins", "lock_wait_tsc", "tlb_service_tsc"),
     "cross_cpu_wake": ("wake_issued", "wake_matched", "wake_latency_tsc",
@@ -388,7 +392,15 @@ SMP_ATTRIBUTION_NOTE = (
     "cover only the sampled call sites; instrumentation overhead is not subtracted. "
     "Counters may overlap across CPUs and wake_latency_tsc overlaps other CPUs' "
     "waits, so they are not summed into one attributed total: any remainder of "
-    "cycles not explained by these per-counter medians is unattributed."
+    "cycles not explained by these per-counter medians is unattributed. "
+    "SMPT|/SMPG| cover the whole run from the first to the last resume (not the "
+    "SMPS measurement window alone): per-task active_tsc attributes the gap "
+    "between consecutive same-CPU resumes to the previously resumed task and so "
+    "includes switch/idle time and the task's own kernel time; wake_tsc adds the "
+    "wake-to-resume latency to the task that resumed; resume_gap_max is the "
+    "longest same-CPU inter-resume gap (a no-resume-progress proxy, not a "
+    "per-task deadline); instrumentation overhead is not subtracted; these "
+    "values are descriptive only and never a frozen threshold."
 )
 
 
@@ -448,8 +460,40 @@ def parse_smp_curve_log(text: str, path: str) -> dict:
     diag = key_values(diags[0], "SMPD|", path) if diags else None
     if diag is not None and tuple(diag) != SMPD_FIELDS:
         raise FormatError(f"{path}: SMPD fields do not match the fixed diagnostic set")
+    task_lines = [line for line in lines if line.startswith("SMPT|")]
+    gap_lines = [line for line in lines if line.startswith("SMPG|")]
+    task_diag = None
+    gap_diag = None
+    if diag is None:
+        if task_lines or gap_lines:
+            raise FormatError(f"{path}: SMPT/SMPG diagnostics require an SMPD line")
+    else:
+        if not task_lines or len(gap_lines) != 1:
+            raise FormatError(
+                f"{path}: diagnostic log needs SMPT task lines and exactly one SMPG line")
+        parsed_tasks = []
+        previous_task = 0
+        for line in task_lines:
+            entry = key_values(line, "SMPT|", path)
+            if tuple(entry) != SMPT_FIELDS:
+                raise FormatError(f"{path}: SMPT fields do not match the fixed task set")
+            if (entry["task"] <= previous_task or entry["task"] > 64
+                    or entry["resumes"] <= 0):
+                raise FormatError(
+                    f"{path}: SMPT task ids must increase from 1 with resumes > 0")
+            previous_task = entry["task"]
+            parsed_tasks.append(entry)
+        gap_diag = key_values(gap_lines[0], "SMPG|", path)
+        if tuple(gap_diag) != SMPG_FIELDS:
+            raise FormatError(f"{path}: SMPG fields do not match the fixed gap set")
+        if (gap_diag["resume_gap_cpu"] >= 4
+                or gap_diag["resumes_total"]
+                < sum(entry["resumes"] for entry in parsed_tasks)):
+            raise FormatError(f"{path}: invalid SMPG gap counters")
+        task_diag = parsed_tasks
     return {"path": path, "cpus": cpus, "cycles": witness["cycles"],
-            "runtime": runtime, "diag": diag}
+            "runtime": runtime, "diag": diag, "task_diag": task_diag,
+            "gap_diag": gap_diag}
 
 
 def round_number(item: dict) -> int:
@@ -519,9 +563,42 @@ def smp_curve_summary(entries: list[dict]) -> dict:
         values = [item["cycles"] for item in items]
         runtime_fields = sorted({key for item in items for key in item["runtime"]})
         diag_fields = None
+        tasks = None
+        gap = None
         if items[0].get("diag") is not None:
             diag_fields = {
                 name: [item["diag"][name] for item in items] for name in SMPD_FIELDS
+            }
+            gap = {
+                name: [item["gap_diag"][name] for item in items]
+                for name in SMPG_FIELDS
+            }
+            task_ids = sorted({
+                entry["task"] for item in items for entry in item["task_diag"]
+            })
+            tasks = {}
+            for task in task_ids:
+                per_round = []
+                for item in items:
+                    matched = [e for e in item["task_diag"] if e["task"] == task]
+                    per_round.append(matched[0] if matched else None)
+                tasks[str(task)] = {
+                    name: [None if entry is None else entry[name] for entry in per_round]
+                    for name in SMPT_FIELDS[1:]
+                }
+        forks = [item["runtime"].get("forks") or 0 for item in items]
+        throughput = None
+        if all(count > 0 for count in forks):
+            cycles_per_unit = [cycles / count for cycles, count in zip(values, forks)]
+            throughput = {
+                "work_unit": "fork",
+                "work_units": forks,
+                "cycles_per_work_unit": cycles_per_unit,
+                "cycles_per_work_unit_median": statistics.median(cycles_per_unit),
+                "work_units_per_mcycle": [
+                    1_000_000.0 * count / cycles
+                    for cycles, count in zip(values, forks)
+                ],
             }
         result[cpus] = {
             "runs": len(values),
@@ -531,6 +608,7 @@ def smp_curve_summary(entries: list[dict]) -> dict:
             "max": max(values),
             "median": statistics.median(values),
             "max_over_min": max(values) / min(values),
+            "throughput": throughput,
             "rounds": [
                 {
                     "path": item["path"],
@@ -538,6 +616,8 @@ def smp_curve_summary(entries: list[dict]) -> dict:
                     "cycles": item["cycles"],
                     "runtime": item["runtime"],
                     "diag": item["diag"],
+                    "task_diag": item.get("task_diag"),
+                    "gap_diag": item.get("gap_diag"),
                 }
                 for item in items
             ],
@@ -546,6 +626,8 @@ def smp_curve_summary(entries: list[dict]) -> dict:
                 for name in runtime_fields
             },
             "diag": diag_fields,
+            "tasks": tasks,
+            "gap": gap,
             "breakdown": smp_breakdown(items),
             "tsc_over_cycles": smp_tsc_over_cycles(items),
             "unattributed": SMP_ATTRIBUTION_NOTE,
@@ -555,6 +637,9 @@ def smp_curve_summary(entries: list[dict]) -> dict:
         if base:
             item["median_over_1vcpu"] = item["median"] / base
             item["median_delta_percent"] = 100.0 * (item["median"] - base) / base
+            item["speedup_over_1vcpu"] = (
+                base / item["median"] if item["median"] else None
+            )
     return result
 
 

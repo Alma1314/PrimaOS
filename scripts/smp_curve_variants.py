@@ -250,7 +250,13 @@ def expected_names(runs: int) -> list[str]:
 def validate_variant_log(entry: dict, variant: str, path: str) -> None:
     if variant == "D" and entry.get("diag") is None:
         raise bench_stats.FormatError(f"{path}: variant D requires an SMPD| line")
-    if variant != "D" and entry.get("diag") is not None:
+    if variant == "D" and (entry.get("task_diag") is None
+                           or entry.get("gap_diag") is None):
+        raise bench_stats.FormatError(
+            f"{path}: variant D requires SMPT| task lines and an SMPG| line")
+    if variant != "D" and (entry.get("diag") is not None
+                           or entry.get("task_diag") is not None
+                           or entry.get("gap_diag") is not None):
         raise bench_stats.FormatError(
             f"{path}: variant {variant} must not contain an SMPD| line")
 
@@ -487,7 +493,8 @@ def collect(root: Path, *, variant: str, label: str, outdir: Path, runs: int = 5
                     "size": archived.stat().st_size,
                     "sha256": bench_baseline.digest(archived),
                     "cycles": entry["cycles"], "runtime": entry["runtime"],
-                    "diag": entry["diag"],
+                    "diag": entry["diag"], "task_diag": entry["task_diag"],
+                    "gap_diag": entry["gap_diag"],
                 })
             if status == "passed":
                 images = image_identity(root)
@@ -608,7 +615,10 @@ def summarize(outdir: Path, expect_variant: str | None = None) -> dict:
         if record.get("cpus") != smp or record.get("run") != run:
             raise InputError(
                 f"{outdir}: manifest round cpus/run disagree with filename: {name}")
-        if record.get("runtime") != entry["runtime"] or record.get("diag") != entry["diag"]:
+        if (record.get("runtime") != entry["runtime"]
+                or record.get("diag") != entry["diag"]
+                or record.get("task_diag") != entry["task_diag"]
+                or record.get("gap_diag") != entry["gap_diag"]):
             raise InputError(
                 f"{outdir}: manifest round witness differs from archived log: {name}")
         entries.append(dict(entry, path=name, run=run))
@@ -662,6 +672,11 @@ COMPARE_CAVEATS = (
     "so external load and sibling contention are mixed; record lscpu topology.",
     "D vs A measures instrumentation on the same placement as A. Instrumentation "
     "overhead is not subtracted and D counters are never summed into wall time.",
+    "D also carries per-task SMPT| lines and one SMPG| gap line covering the "
+    "whole run (first to last resume), not the SMPS window; active_tsc attributes "
+    "same-CPU inter-resume gaps to the previous task and includes switch/idle "
+    "time, resume_gap_max is a no-resume-progress proxy, and none of these are "
+    "frozen thresholds.",
     "Medians are over 5 independent serial rounds; per-round samples, min/max "
     "ranges and overlap are reported without assuming normality or significance.",
     "No performance threshold is frozen by this comparison; a difference is not "
@@ -798,8 +813,13 @@ def compare(archives: dict[str, Path], expected_runs: int = 5) -> dict:
     for variant in VARIANTS:
         stats[variant] = {}
         for cpus in VCONFIGS:
+            curve = summaries[variant]["smp_curve"][str(cpus)]
             stats[variant][str(cpus)] = describe_samples(
                 ordered_samples(summaries[variant], cpus))
+            stats[variant][str(cpus)].update({
+                "throughput": curve.get("throughput"),
+                "speedup_over_1vcpu": curve.get("speedup_over_1vcpu"),
+            })
 
     comparisons = {}
     for variant, reference in COMPARE_PAIRS:
@@ -827,6 +847,9 @@ def compare(archives: dict[str, Path], expected_runs: int = 5) -> dict:
             "diag": entry["diag"],
             "breakdown": entry["breakdown"],
             "tsc_over_cycles": entry["tsc_over_cycles"],
+            "tasks": entry.get("tasks"),
+            "gap": entry.get("gap"),
+            "throughput": entry.get("throughput"),
             "runtime": {name: entry["runtime"].get(name)
                         for name in bench_stats.SMP_RUNTIME_BREAKDOWN},
             "unattributed": entry["unattributed"],
