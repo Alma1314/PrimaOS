@@ -24,6 +24,73 @@ pub use prima_kernel_core::quota::*;
 static LIVE: StaticCell<CpuQuota> = StaticCell::new(CpuQuota::new(CPU_PERIOD_NS, CPU_BUDGET_NS));
 static NOW_NS: AtomicU64 = AtomicU64::new(0);
 
+/// H2 快速路径（`quota::smp::eligible`）：记录最近一次“可能节流”的配额 epoch
+/// （`now_ns / CPU_PERIOD_NS`）。节流只在同一 epoch 内成立（槽位跨周期归零，
+/// 满表保守分支也要求槽位处于当前 epoch），所以当前 epoch 严格晚于记录 epoch
+/// 时可证明没有域被节流，`eligible` 不必取 `BOOTSTRAP_STATE`/`LIVE` 锁。
+const NO_THROTTLE_EPOCH: u64 = u64::MAX;
+static MARKED_EPOCH: AtomicU64 = AtomicU64::new(NO_THROTTLE_EPOCH);
+
+/// 跟踪同一 epoch 内被计费的域集合：任一域被节流，或不同域数达到账本容量
+/// `MAX_CPU_DOMAINS`（此后满表保守分支可能把新域判为节流）时，本轮必须打标。
+#[derive(Clone, Copy)]
+struct EpochTracker {
+    epoch: u64,
+    domains: [u32; MAX_CPU_DOMAINS],
+    count: usize,
+}
+
+impl EpochTracker {
+    const fn new() -> Self {
+        Self {
+            epoch: NO_THROTTLE_EPOCH,
+            domains: [0; MAX_CPU_DOMAINS],
+            count: 0,
+        }
+    }
+
+    /// 在 `LIVE` 锁内调用；返回是否需要在 `MARKED_EPOCH` 记下该 epoch。
+    fn observe(&mut self, domain: u32, epoch: u64, throttled: bool) -> bool {
+        if throttled {
+            return true;
+        }
+        if epoch != self.epoch {
+            self.epoch = epoch;
+            self.count = 0;
+        }
+        if domain != 0 && !self.domains[..self.count].contains(&domain) {
+            if self.count >= MAX_CPU_DOMAINS {
+                return true;
+            }
+            self.domains[self.count] = domain;
+            self.count += 1;
+            // The ledger may now be full for this epoch; a new domain would
+            // hit its conservative fail-closed throttle without a charge.
+            if self.count >= MAX_CPU_DOMAINS {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+static EPOCH_TRACKER: StaticCell<EpochTracker> = StaticCell::new(EpochTracker::new());
+
+#[inline]
+fn allows_fast_epoch(now_ns: u64, marked: u64) -> bool {
+    marked == NO_THROTTLE_EPOCH || now_ns / CPU_PERIOD_NS > marked
+}
+
+/// 在 `LIVE` 锁内记录一次计费结果；必要时标记该 epoch（Release 发布）。
+#[inline]
+fn note_charge(domain: u32, now_ns: u64, throttled: bool) {
+    let epoch = now_ns / CPU_PERIOD_NS;
+    let mark = EPOCH_TRACKER.with_mut(|tracker| tracker.observe(domain, epoch, throttled));
+    if mark {
+        MARKED_EPOCH.store(epoch, Ordering::Release);
+    }
+}
+
 /// 当前单调累计时钟（ns），只由计时钩子推进，用于周期补给判定。
 pub fn now_ns() -> u64 {
     NOW_NS.load(Ordering::Relaxed)
@@ -34,7 +101,11 @@ pub fn tick(domain: u32, delta_ns: u64) -> bool {
     let now = NOW_NS
         .fetch_add(delta_ns, Ordering::Relaxed)
         .saturating_add(delta_ns);
-    LIVE.with_mut(|quota| quota.charge(domain, delta_ns, now))
+    LIVE.with_mut(|quota| {
+        let throttled = quota.charge(domain, delta_ns, now);
+        note_charge(domain, now, throttled);
+        throttled
+    })
 }
 
 /// 当前周期该域是否已被节流。
@@ -207,6 +278,34 @@ mod tests {
         assert!(!retire_domain(30));
         assert!(!throttled(30));
     }
+
+    #[test]
+    fn throttle_epoch_gate_marks_only_throttled_or_full_epochs() {
+        let period = CPU_PERIOD_NS;
+        assert!(allows_fast_epoch(0, NO_THROTTLE_EPOCH));
+        let mut tracker = EpochTracker::new();
+        let epoch = 5;
+        assert!(!tracker.observe(7, epoch, false));
+        assert!(!tracker.observe(7, epoch, false));
+        assert!(!tracker.observe(8, epoch, false));
+        // Same-domain repeats and kernel domain 0 never fill the capacity.
+        for _ in 0..64 {
+            assert!(!tracker.observe(0, epoch, false));
+            assert!(!tracker.observe(8, epoch, false));
+        }
+        // A throttled charge marks its epoch; only a later epoch is fast again.
+        assert!(tracker.observe(9, epoch, true));
+        assert!(!allows_fast_epoch(epoch * period + period - 1, epoch));
+        assert!(allows_fast_epoch((epoch + 1) * period, epoch));
+        // Saturated ledger capacity in one epoch marks conservatively.
+        let mut full = EpochTracker::new();
+        for domain in 1..MAX_CPU_DOMAINS as u32 {
+            assert!(!full.observe(domain, 2, false));
+        }
+        assert!(full.observe(MAX_CPU_DOMAINS as u32, 2, false));
+        // A new epoch resets the per-epoch domain count.
+        assert!(!full.observe(1, 3, false));
+    }
 }
 
 #[cfg(feature = "smp-runtime")]
@@ -298,7 +397,8 @@ pub mod smp {
         LIVE.with_mut(|ledger| {
             let now = stop.max(NOW_NS.load(Ordering::Relaxed));
             NOW_NS.store(now, Ordering::Relaxed);
-            ledger.charge_interval(domain, start, stop, now);
+            let throttled = ledger.charge_interval(domain, start, stop, now);
+            note_charge(domain, now, throttled);
         });
         if domain != 0 {
             METERED.fetch_or(1 << cpu, Ordering::Relaxed);
@@ -309,13 +409,13 @@ pub mod smp {
         if HZ.load(Ordering::Acquire) == 0 {
             return true;
         }
+        let now = elapsed(timestamp_counter()).max(NOW_NS.load(Ordering::Relaxed));
+        // H2：当前 epoch 可证明无节流时直接放行，不再经 bootstrap 锁查域。
+        if allows_fast_epoch(now, MARKED_EPOCH.load(Ordering::Acquire)) {
+            return true;
+        }
         let domain = crate::bootstrap::task_domain(task);
-        LIVE.with(|ledger| {
-            !ledger.throttled(
-                domain,
-                elapsed(timestamp_counter()).max(NOW_NS.load(Ordering::Relaxed)),
-            )
-        })
+        LIVE.with(|ledger| !ledger.throttled(domain, now))
     }
 
     pub fn stats() -> (u32, u32, u64, u64) {

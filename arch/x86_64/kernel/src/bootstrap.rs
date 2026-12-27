@@ -7306,7 +7306,7 @@ impl BootstrapState {
                 prima_x86_64_ostd::arch::invlpg(va);
             }
         }
-        crate::tlb::shootdown_range(root_phys, target_base, pages);
+        tlb_shootdown_or_defer(root_phys, target_base, pages);
         let inserted = self.mmio.insert(MmioMapping {
             task,
             device_id: id,
@@ -7338,15 +7338,13 @@ impl BootstrapState {
         let flush_local = needs_local_tlb_flush(root_phys, crate::sched::current_root());
         for index in 0..record.pages as usize {
             let va = target_base + index as u64 * 4096;
-            unmap_leaf_confirmed(root_phys, va, map, |frame| {
-                let _ = crate::frames::release_table_frame(frame);
-            })
-            .map_err(|_| DeviceError::PortOutOfRange)?;
+            // 每页清叶并确认；原先额外对整区间再发一次 shootdown 与逐页确认重复，已去除。
+            unmap_leaf_confirmed(root_phys, va, map, FreedRelease::Immediate)
+                .map_err(|_| DeviceError::PortOutOfRange)?;
             if flush_local {
                 prima_x86_64_ostd::arch::invlpg(va);
             }
         }
-        crate::tlb::shootdown_range(root_phys, target_base, record.pages as usize);
         let _ = self.mmio.remove(task, target_base);
         Ok(())
     }
@@ -9003,9 +9001,7 @@ impl BootstrapState {
             // becomes a bottleneck with larger address spaces.
             while let Some(entry_va) = self.vspace.first_mapping(caller) {
                 // STAB-1c：兄弟线程可能仍在其它 CPU 上运行同一 root；确认后才延迟归还。
-                match unmap_leaf_confirmed(root, entry_va, map, |frame| {
-                    let _ = crate::sched::defer_table_frame(frame);
-                }) {
+                match unmap_leaf_confirmed(root, entry_va, map, FreedRelease::CpuDeferred) {
                     Ok(()) => {}
                     // M17b：子根中可能没有该模型条目（共享/大页/已拆除），视为已拆除。
                     Err(crate::vspace::VspaceError::BadRoot) => {}
@@ -9288,10 +9284,8 @@ impl BootstrapState {
         // SPEC-107：同 [`Self::task_destroy_self`]——滚动拆除，无栈上 VA 快照。
         while let Some(entry_va) = self.vspace.first_mapping(task_id) {
             // STAB-1c：进程组内其它 CPU 可能仍持有该 root 的翻译。
-            unmap_leaf_confirmed(root, entry_va, map, |frame| {
-                let _ = crate::frames::release_table_frame(frame);
-            })
-            .map_err(|_| TaskError::NoSuchTask)?;
+            unmap_leaf_confirmed(root, entry_va, map, FreedRelease::Immediate)
+                .map_err(|_| TaskError::NoSuchTask)?;
             let _ = self.vspace.remove(task_id, entry_va);
         }
         // STAB-1f：根帧延迟到所有 CPU 离开该根后再回收。
@@ -9680,18 +9674,424 @@ fn needs_local_tlb_flush(target_root: u64, current_root: Option<u64>) -> bool {
     current_root == Some(target_root)
 }
 
+/// H1：延后跨核 TLB 等待（确认、释放表帧、范围 shootdown），避免在持有
+/// `BOOTSTRAP_STATE` 锁（关中断）期间等待其它 CPU 确认。
+///
+/// 全局包装函数经 [`with_state_deferred`] 在取锁前登记一个按 CPU 的延后域：
+/// 方法内部的 `unmap_leaf_confirmed` / `tlb_shootdown_or_defer` 检测到当前 CPU
+/// 处于延后域时，只做叶清除并把确认区间、释放的表帧与 mutation guard 记入
+/// 本 CPU 的 `PENDING`；包装函数释放 `BOOTSTRAP_STATE` 后调用 `finish` 在锁外
+/// 完成确认、释放表帧与 guard 释放。直接调用 `BootstrapState` 方法（宿主测试、
+/// 单核探针）不进入延后域，保持原有即时确认路径。
+///
+/// 锁顺序：`BOOTSTRAP_STATE` → `PENDING[cpu]` → (`sched` 延迟帧队列/页帧表)；
+/// `finish` 只取 `PENDING[cpu]` 与 `tlb` 自己的 `SERIAL`/原子量，不再取
+/// `BOOTSTRAP_STATE`。`begin` 在取锁前持有本次 mutation guard（等待 SERIAL 时
+/// 不持 bootstrap 锁，并持续服务他人的 pending）；未预取的根在方法内懒取，
+/// 多根回退时在锁内确认前一根（有界退化，确认后才释放表帧的语义不变）。
+mod deferred_tlb {
+    use crate::cpu::local::MAX_CPUS;
+    use crate::vspace::VspaceError;
+    use core::sync::atomic::{AtomicBool, Ordering};
+    use prima_x86_64_ostd::sync::StaticCell;
+
+    pub(super) const MAX_RANGES: usize = 32;
+    pub(super) const MAX_FREED: usize = crate::frames::MAX_TABLE_FRAMES + 4;
+    /// 与 `tlb::publish_wait` 的 `MAX_RANGE_PAGES` 一致：确认区间按此分块。
+    const CONFIRM_CHUNK_PAGES: usize = 256;
+
+    #[derive(Clone, Copy, Default)]
+    struct Range {
+        root: u64,
+        base: u64,
+        pages: usize,
+    }
+
+    #[derive(Clone, Copy)]
+    struct Freed {
+        frame: u64,
+        cpu_deferred: bool,
+    }
+
+    struct Mutation {
+        guard: crate::tlb::MutationGuard,
+        root: u64,
+        mask: u32,
+        ranges: [Range; MAX_RANGES],
+        range_count: usize,
+        freed: [Freed; MAX_FREED],
+        freed_count: usize,
+    }
+
+    struct Pending {
+        ranges: [Range; MAX_RANGES],
+        range_count: usize,
+        mutation: Option<Mutation>,
+    }
+
+    impl Pending {
+        const fn new() -> Self {
+            Self {
+                ranges: [Range {
+                    root: 0,
+                    base: 0,
+                    pages: 0,
+                }; MAX_RANGES],
+                range_count: 0,
+                mutation: None,
+            }
+        }
+    }
+
+    static ACTIVE: [AtomicBool; MAX_CPUS] = [const { AtomicBool::new(false) }; MAX_CPUS];
+    static PENDING: [StaticCell<Pending>; MAX_CPUS] =
+        [const { StaticCell::new(Pending::new()) }; MAX_CPUS];
+
+    pub(super) fn is_active(cpu: usize) -> bool {
+        cpu < MAX_CPUS && ACTIVE[cpu].load(Ordering::Acquire)
+    }
+
+    fn new_mutation(root: u64, cpu: usize) -> Mutation {
+        let guard = crate::tlb::begin_mutation(root);
+        let mask = crate::tlb::targets_range(root, 1, cpu);
+        Mutation {
+            guard,
+            root,
+            mask,
+            ranges: [Range {
+                root: 0,
+                base: 0,
+                pages: 0,
+            }; MAX_RANGES],
+            range_count: 0,
+            freed: [Freed {
+                frame: 0,
+                cpu_deferred: false,
+            }; MAX_FREED],
+            freed_count: 0,
+        }
+    }
+
+    fn confirm_ranges(m: &mut Mutation) {
+        for index in 0..m.range_count {
+            let range = m.ranges[index];
+            let mut offset = 0usize;
+            while offset < range.pages {
+                let chunk = (range.pages - offset).min(CONFIRM_CHUNK_PAGES);
+                let addr = range.base + (offset as u64) * crate::mem::FRAME_SIZE;
+                m.guard.confirm_mask(m.mask, addr, chunk);
+                offset += chunk;
+            }
+        }
+        m.range_count = 0;
+    }
+
+    fn release_freed(m: &mut Mutation) {
+        for index in 0..m.freed_count {
+            let entry = m.freed[index];
+            if entry.cpu_deferred {
+                let _ = crate::sched::defer_table_frame(entry.frame);
+            } else {
+                let _ = crate::frames::release_table_frame(entry.frame);
+            }
+        }
+        m.freed_count = 0;
+    }
+
+    fn record_freed(m: &mut Mutation, frame: u64, cpu_deferred: bool) {
+        if m.freed_count < MAX_FREED {
+            m.freed[m.freed_count] = Freed {
+                frame,
+                cpu_deferred,
+            };
+            m.freed_count += 1;
+        } else {
+            // Buffer overflow is unreachable for a root within MAX_TABLE_FRAMES;
+            // keep the frame safe (never released before its range confirms).
+            let _ = crate::sched::defer_table_frame(frame);
+        }
+    }
+
+    /// 记录一个已清叶的确认区间；相邻区间合并。满额时用已持有的 guard 立即
+    /// 确认先前区间（有界退化到锁内等待，不丢失确认与释放顺序）。
+    fn push_confirm(m: &mut Mutation, base: u64, pages: usize) {
+        if pages == 0 {
+            return;
+        }
+        if let Some(last) = m.ranges[..m.range_count].last_mut() {
+            let end = last
+                .base
+                .saturating_add((last.pages as u64) * crate::mem::FRAME_SIZE);
+            if last.root == m.root && end == base {
+                last.pages = last.pages.saturating_add(pages);
+                return;
+            }
+        }
+        if m.range_count < MAX_RANGES {
+            m.ranges[m.range_count] = Range {
+                root: m.root,
+                base,
+                pages,
+            };
+            m.range_count += 1;
+            return;
+        }
+        confirm_ranges(m);
+        m.ranges[0] = Range {
+            root: m.root,
+            base,
+            pages,
+        };
+        m.range_count = 1;
+    }
+
+    /// 立即完成当前 mutation（确认 → 释放表帧 → guard 释放）。仅用于多根
+    /// 回退或方法内满额；调用时 `BOOTSTRAP_STATE` 锁仍被持有（有界降级）。
+    fn flush_mutation(p: &mut Pending) {
+        if let Some(mut m) = p.mutation.take() {
+            confirm_ranges(&mut m);
+            release_freed(&mut m);
+            drop(m.guard);
+        }
+    }
+
+    /// 进入延后域；`pre_root != 0` 时在取 `BOOTSTRAP_STATE` 锁之前预先取得该根
+    /// 的 mutation guard（`SERIAL` 等待不发生在锁内）。
+    pub(super) fn begin(cpu: usize, pre_root: u64) {
+        if cpu >= MAX_CPUS {
+            return;
+        }
+        let pre = (pre_root != 0).then(|| new_mutation(pre_root, cpu));
+        ACTIVE[cpu].store(true, Ordering::Release);
+        PENDING[cpu].with_mut(|p| {
+            p.range_count = 0;
+            p.mutation = pre;
+        });
+    }
+
+    /// 记录一个范围 shootdown；返回 true 表示已接管（锁外确认），false 表示
+    /// 调用方应立即走原路径（未激活或范围表满）。若当前持有同根 mutation guard
+    /// 则并入其确认区间，避免在同一 guard 下重入 `SERIAL` 死锁。
+    pub(super) fn record_range(root: u64, base: u64, pages: usize) -> bool {
+        let cpu = crate::cpu::local::current_index();
+        if !is_active(cpu) {
+            return false;
+        }
+        if root == 0 || pages == 0 {
+            return true;
+        }
+        PENDING[cpu].with_mut(|p| {
+            if let Some(m) = p.mutation.as_ref() {
+                if m.root == root {
+                    let m = p.mutation.as_mut().expect("checked mutation scope");
+                    push_confirm(m, base, pages);
+                    return true;
+                }
+            }
+            if p.mutation.is_some() {
+                flush_mutation(p);
+            }
+            if p.range_count < MAX_RANGES {
+                p.ranges[p.range_count] = Range { root, base, pages };
+                p.range_count += 1;
+                true
+            } else {
+                false
+            }
+        })
+    }
+
+    /// 延后版 `unmap_leaf_confirmed`：清叶并记录确认区间与待释放表帧。
+    pub(super) fn unmap_leaf(
+        root: u64,
+        va: u64,
+        map: impl Fn(u64) -> u64 + Copy,
+        cpu_deferred: bool,
+    ) -> Result<(), VspaceError> {
+        let cpu = crate::cpu::local::current_index();
+        if cpu >= MAX_CPUS {
+            return Err(VspaceError::BadRoot);
+        }
+        PENDING[cpu].with_mut(|p| {
+            match p.mutation.as_ref() {
+                Some(m) if m.root == root => {}
+                Some(_) => flush_mutation(p),
+                None => {}
+            }
+            if p.mutation.is_none() {
+                // 包装函数未预取该根（直接/懒取路径）：在此取 guard，可能
+                // 短暂等待 SERIAL（仍服务他人 pending，无死锁）。
+                p.mutation = Some(new_mutation(root, cpu));
+            }
+            let m = p.mutation.as_mut().expect("mutation scope");
+            let mut freed = [0u64; 3];
+            let mut count = 0usize;
+            crate::vspace::unmap_4k(root, va, map, |frame| {
+                if count < freed.len() {
+                    freed[count] = frame;
+                    count += 1;
+                }
+                Ok(())
+            })?;
+            for frame in &freed[..count] {
+                record_freed(m, *frame, cpu_deferred);
+            }
+            push_confirm(m, va, 1);
+            Ok(())
+        })
+    }
+
+    /// 释放 `BOOTSTRAP_STATE` 后调用：执行锁外确认与表帧释放。
+    pub(super) fn finish(cpu: usize) {
+        if cpu >= MAX_CPUS {
+            return;
+        }
+        ACTIVE[cpu].store(false, Ordering::Release);
+        PENDING[cpu].with_mut(|p| {
+            for index in 0..p.range_count {
+                let range = p.ranges[index];
+                if range.root != 0 && range.pages != 0 {
+                    crate::tlb::shootdown_range(range.root, range.base, range.pages);
+                }
+            }
+            p.range_count = 0;
+            flush_mutation(p);
+        });
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        // These tests share the per-CPU pending slot of the host BSP.
+        static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+        #[test]
+        fn record_range_requires_active_scope_and_clears_on_finish() {
+            let _guard = TEST_LOCK.lock().unwrap();
+            let cpu = crate::cpu::local::current_index();
+            assert!(!record_range(0x1000, 0x2000, 1));
+            begin(cpu, 0);
+            assert!(is_active(cpu));
+            assert!(record_range(0x1000, 0x2000, 1));
+            assert!(record_range(0x1000, 0x3000, 2));
+            assert!(record_range(0, 0x4000, 1), "null root is consumed");
+            PENDING[cpu].with(|p| {
+                assert_eq!(p.range_count, 2);
+                assert!(p.mutation.is_none());
+            });
+            finish(cpu);
+            assert!(!is_active(cpu));
+            PENDING[cpu].with(|p| {
+                assert_eq!(p.range_count, 0);
+                assert!(p.mutation.is_none());
+            });
+            assert!(!record_range(0x1000, 0x2000, 1));
+        }
+
+        #[test]
+        fn mutation_scope_coalesces_contiguous_confirms_and_records_freed() {
+            let _guard = TEST_LOCK.lock().unwrap();
+            let cpu = crate::cpu::local::current_index();
+            begin(cpu, 0x4000);
+            PENDING[cpu].with_mut(|p| {
+                let m = p.mutation.as_mut().expect("prearmed guard");
+                assert_eq!(m.root, 0x4000);
+                assert_eq!(m.mask, 0);
+                record_freed(m, 0x5000, false);
+                record_freed(m, 0x6000, true);
+                push_confirm(m, 0x7000, 1);
+                push_confirm(m, 0x8000, 1);
+                push_confirm(m, 0x9000, 3);
+                push_confirm(m, 0xB000, 2);
+                assert_eq!(m.range_count, 2);
+                assert_eq!(m.ranges[0].base, 0x7000);
+                assert_eq!(m.ranges[0].pages, 5);
+                assert_eq!(m.ranges[1].base, 0xB000);
+                assert_eq!(m.ranges[1].pages, 2);
+                assert_eq!(m.freed_count, 2);
+                assert!(!m.freed[0].cpu_deferred);
+                assert!(m.freed[1].cpu_deferred);
+                // Do not hand synthetic frames to the real allocator on finish.
+                m.freed_count = 0;
+            });
+            finish(cpu);
+            assert!(!is_active(cpu));
+            PENDING[cpu].with(|p| assert!(p.mutation.is_none()));
+        }
+
+        #[test]
+        fn confirm_range_overflow_flushes_earlier_ranges_and_keeps_the_last() {
+            let _guard = TEST_LOCK.lock().unwrap();
+            let cpu = crate::cpu::local::current_index();
+            begin(cpu, 0x8000);
+            PENDING[cpu].with_mut(|p| {
+                let m = p.mutation.as_mut().expect("prearmed guard");
+                for index in 0..MAX_RANGES {
+                    push_confirm(m, 0x10000 + (index as u64) * 0x2000, 1);
+                }
+                assert_eq!(m.range_count, MAX_RANGES);
+                // One more non-contiguous range overflows: earlier ranges are
+                // confirmed with the already-held guard (mask 0 here) and the
+                // new range becomes the sole pending entry.
+                let overflow = 0x10000 + (MAX_RANGES as u64) * 0x2000;
+                push_confirm(m, overflow, 1);
+                assert_eq!(m.range_count, 1);
+                assert_eq!(m.ranges[0].base, overflow);
+                assert_eq!(m.ranges[0].pages, 1);
+            });
+            finish(cpu);
+            PENDING[cpu].with(|p| assert!(p.mutation.is_none()));
+        }
+
+        #[test]
+        fn record_range_for_other_root_flushes_the_active_mutation_scope() {
+            let _guard = TEST_LOCK.lock().unwrap();
+            let cpu = crate::cpu::local::current_index();
+            begin(cpu, 0x4000);
+            PENDING[cpu].with_mut(|p| {
+                let m = p.mutation.as_mut().expect("prearmed guard");
+                push_confirm(m, 0x7000, 1);
+            });
+            // A range shootdown for a different root cannot reuse the guard.
+            assert!(record_range(0x9000, 0x2000, 1));
+            PENDING[cpu].with(|p| {
+                assert!(p.mutation.is_none());
+                assert_eq!(p.range_count, 1);
+                assert_eq!(p.ranges[0].root, 0x9000);
+            });
+            finish(cpu);
+            assert!(!is_active(cpu));
+            PENDING[cpu].with(|p| assert_eq!(p.range_count, 0));
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FreedRelease {
+    Immediate,
+    CpuDeferred,
+}
+
 /// STAB-1c：清除 `va` 的叶，取得远程目标集，确认后才把变空的表帧交给
 /// `release`（立即归还或延迟队列）。与 `memseg_unmap` 共享同一协议。
+///
+/// H1：在全局包装函数的延后域内（`with_state_deferred`）只清叶并登记，
+/// 确认与表帧释放由包装函数在 `BOOTSTRAP_STATE` 锁外完成。
 fn unmap_leaf_confirmed(
     root: u64,
     va: u64,
     map: impl Fn(u64) -> u64 + Copy,
-    mut release: impl FnMut(u64),
+    release: FreedRelease,
 ) -> Result<(), crate::vspace::VspaceError> {
+    let cpu = crate::cpu::local::current_index();
+    if deferred_tlb::is_active(cpu) {
+        return deferred_tlb::unmap_leaf(root, va, map, release == FreedRelease::CpuDeferred);
+    }
     // STAB-1e：guard 覆盖“计算目标集 → 清叶 → 确认”；期间激活该根的 CPU
     // 在 `activate_current` 等待，不会带着旧翻译继续运行。
     let guard = crate::tlb::begin_mutation(root);
-    let targets = crate::tlb::targets_range(root, 1, crate::cpu::local::current_index());
+    let targets = crate::tlb::targets_range(root, 1, cpu);
     let mut freed = [0u64; 3];
     let mut count = 0;
     crate::vspace::unmap_4k(root, va, map, |frame| {
@@ -9703,10 +10103,25 @@ fn unmap_leaf_confirmed(
     })?;
     guard.confirm_mask(targets, va, 1);
     for frame in &freed[..count] {
-        release(*frame);
+        match release {
+            FreedRelease::Immediate => {
+                let _ = crate::frames::release_table_frame(*frame);
+            }
+            FreedRelease::CpuDeferred => {
+                let _ = crate::sched::defer_table_frame(*frame);
+            }
+        }
     }
     drop(guard);
     Ok(())
+}
+
+/// 范围 shootdown：延后域内登记到本 CPU 的 pending，锁外再确认；否则立即确认。
+fn tlb_shootdown_or_defer(root: u64, base: u64, pages: usize) {
+    if deferred_tlb::record_range(root, base, pages) {
+        return;
+    }
+    crate::tlb::shootdown_range(root, base, pages);
 }
 
 impl BootstrapState {
@@ -10508,7 +10923,7 @@ impl BootstrapState {
             })?;
         }
         // STAB-1b：共享 root 的其它 CPU 必须看到新叶；单核目标集为空。
-        crate::tlb::shootdown_range(root_phys, target_base, page_count);
+        tlb_shootdown_or_defer(root_phys, target_base, page_count);
         Ok(())
     }
 
@@ -10528,16 +10943,17 @@ impl BootstrapState {
         for index in 0..page_count {
             let va = target_base + (index as u64) * crate::mem::FRAME_SIZE;
             // STAB-1b/1c：确认后才归还表帧；归还失败不改变卸载结果。
-            unmap_leaf_confirmed(root_phys, va, map, |frame| {
-                let _ = crate::frames::release_table_frame(frame);
-            })
-            .map_err(|_| MemsegError::NotMapped)?;
+            unmap_leaf_confirmed(root_phys, va, map, FreedRelease::Immediate)
+                .map_err(|_| MemsegError::NotMapped)?;
             if flush_local {
                 prima_x86_64_ostd::arch::invlpg(va);
             }
             let _ = self.vspace.remove(task_id, va);
         }
-        self.reclaim_orphaned_segments();
+        // 延后确认时，段帧回收必须等跨核确认完成后由包装函数执行。
+        if !deferred_tlb::is_active(crate::cpu::local::current_index()) {
+            self.reclaim_orphaned_segments();
+        }
         Ok(())
     }
 
@@ -10754,7 +11170,7 @@ impl BootstrapState {
             va += crate::mem::FRAME_SIZE;
         }
         // STAB-1b：保护变化必须在共享该叶的其它 CPU 上生效后才返回。
-        crate::tlb::shootdown_range(root_phys, target_base, page_count);
+        tlb_shootdown_or_defer(root_phys, target_base, page_count);
         self.audit_append(AuditEvent::VspaceProtChanged {
             task_id,
             base: target_base,
@@ -10807,7 +11223,7 @@ impl BootstrapState {
             }
         }
         // STAB-1b：可访问性变化同样要覆盖共享 root 的其它 CPU。
-        crate::tlb::shootdown_range(root, base, pages);
+        tlb_shootdown_or_defer(root, base, pages);
         self.audit_append(AuditEvent::VspaceAccessEnabled {
             task_id: task,
             base,
@@ -11452,10 +11868,8 @@ pub fn record_resume_witness(
 
 /// SPEC-073：把 §8.2 内核回收路径包装成布尔（见证用）。
 fn kernel_reclaim_task(task_id: u32) -> Result<(), TaskError> {
-    BOOTSTRAP_STATE.with_mut(|slot| match slot.as_mut() {
-        Some(state) => state.kernel_reclaim_task(task_id, None, 0),
-        None => Err(TaskError::NoSuchTask),
-    })
+    with_state_deferred(0, |state| state.kernel_reclaim_task(task_id, None, 0))
+        .unwrap_or(Err(TaskError::NoSuchTask))
 }
 
 static RESUME_WITNESS: StaticCell<Option<ResumeWitness>> = StaticCell::new(None);
@@ -11489,6 +11903,31 @@ pub fn fault_witness_record() -> Option<FaultWitness> {
 
 /// 切片 K：全局 Bootstrap 授权表的存储（单核 boot 早期安装一次）。
 static BOOTSTRAP_STATE: StaticCell<Option<BootstrapState>> = StaticCell::new(None);
+
+/// H1：在持 `BOOTSTRAP_STATE` 锁执行状态操作时，把方法内产生的跨核 TLB 等待
+/// （确认、释放表帧、范围 shootdown）延后到锁释放之后由本 CPU 冲刷。
+///
+/// `pre_root != 0` 且该操作可能清叶回收表帧时，先取得该根的 mutation guard
+/// （`SERIAL` 等待不发生在 bootstrap 锁内）。锁顺序固定为
+/// `tlb SERIAL/mutation`（取锁前）→ `BOOTSTRAP_STATE` → `PENDING[cpu]`，
+/// `finish` 不再取 `BOOTSTRAP_STATE`。失败/超时语义不变：确认超时仍在锁外
+/// fail-stop；确认完成前表帧不归还、段帧不回收。
+fn with_state_deferred<R>(pre_root: u64, f: impl FnOnce(&mut BootstrapState) -> R) -> Option<R> {
+    let cpu = crate::cpu::local::current_index();
+    deferred_tlb::begin(cpu, pre_root);
+    let result = BOOTSTRAP_STATE.with_mut(|slot| slot.as_mut().map(f));
+    deferred_tlb::finish(cpu);
+    result
+}
+
+/// 延迟确认完成后（若操作成功）再做依赖“远端已失效”的孤儿段回收。
+fn reclaim_segments_after_confirm() {
+    let _ = BOOTSTRAP_STATE.with_mut(|slot| {
+        if let Some(state) = slot.as_mut() {
+            state.reclaim_orphaned_segments();
+        }
+    });
+}
 
 /// 安装 Bootstrap 授权表，供 syscall 授权查询使用（在进入 CPL3 前调用一次）。
 pub fn install(state: BootstrapState) {
@@ -11539,11 +11978,10 @@ pub fn vspace_access_enable(
     root: u64,
     offset: u64,
 ) -> Result<(), MemsegError> {
-    BOOTSTRAP_STATE.with_mut(|slot| {
-        slot.as_mut()
-            .ok_or(MemsegError::InvalidTask)?
-            .vspace_access_enable(caller, cap, base, pages, enabled, root, offset)
+    with_state_deferred(0, |state| {
+        state.vspace_access_enable(caller, cap, base, pages, enabled, root, offset)
     })
+    .unwrap_or(Err(MemsegError::InvalidTask))
 }
 
 pub(crate) fn check_exec_adopt(caller: u32, cap: Handle) -> Result<(), MemsegError> {
@@ -11620,10 +12058,10 @@ pub fn task_destroy(
     root_phys: Option<u64>,
     phys_offset: u64,
 ) -> Result<(), TaskError> {
-    BOOTSTRAP_STATE.with_mut(|slot| match slot.as_mut() {
-        Some(state) => state.task_destroy(caller, task_id, root_phys, phys_offset),
-        None => Err(TaskError::NoSuchTask),
+    with_state_deferred(root_phys.unwrap_or(0), |state| {
+        state.task_destroy(caller, task_id, root_phys, phys_offset)
     })
+    .unwrap_or(Err(TaskError::NoSuchTask))
 }
 
 pub fn thread_exit_unmap(
@@ -11634,11 +12072,14 @@ pub fn thread_exit_unmap(
     root: u64,
     offset: u64,
 ) -> Result<(), TaskError> {
-    BOOTSTRAP_STATE.with_mut(|slot| {
-        slot.as_mut()
-            .ok_or(TaskError::NoSuchTask)?
-            .thread_exit_unmap(caller, cap, base, pages, root, offset)
+    let result = with_state_deferred(root, |state| {
+        state.thread_exit_unmap(caller, cap, base, pages, root, offset)
     })
+    .unwrap_or(Err(TaskError::NoSuchTask));
+    if result.is_ok() {
+        reclaim_segments_after_confirm();
+    }
+    result
 }
 
 /// STAB-1i：进程组退出前的成员位图（leader 位 + 线程成员）。
@@ -11665,11 +12106,10 @@ pub fn terminate_process(
     offset: u64,
     active_root: bool,
 ) -> Result<ProcessTermination, TaskError> {
-    BOOTSTRAP_STATE.with_mut(|slot| {
-        slot.as_mut()
-            .ok_or(TaskError::NoSuchTask)?
-            .terminate_process(leader, status, root, offset, active_root)
+    with_state_deferred(root.unwrap_or(0), |state| {
+        state.terminate_process(leader, status, root, offset, active_root)
     })
+    .unwrap_or(Err(TaskError::NoSuchTask))
 }
 
 /// S2-D4：见证用——活动（非 `Dead`）Task 数。
@@ -11951,10 +12391,10 @@ pub fn group_destroy(
     root_of: impl Fn(u32) -> Option<u64>,
     phys_offset: u64,
 ) -> Result<GroupDestroyed, GroupOpError> {
-    BOOTSTRAP_STATE.with_mut(|slot| match slot.as_mut() {
-        Some(state) => state.group_destroy(caller, group_cap, root_of, phys_offset),
-        None => Err(GroupOpError::Auth(AuthError::NotInstalled)),
+    with_state_deferred(0, |state| {
+        state.group_destroy(caller, group_cap, root_of, phys_offset)
     })
+    .unwrap_or(Err(GroupOpError::Auth(AuthError::NotInstalled)))
 }
 
 /// SPEC-081：全局 `ns_bind`（§11.3）。
@@ -12762,9 +13202,7 @@ impl BootstrapState {
         while let Some(entry_va) = self.vspace.first_mapping(caller) {
             // STAB-1c：旧 root 的帧只在本 CPU 换根后归还，但兄弟 CPU 的翻译
             // 必须先确认失效。
-            match unmap_leaf_confirmed(root, entry_va, map, |frame| {
-                let _ = crate::sched::defer_table_frame(frame);
-            }) {
+            match unmap_leaf_confirmed(root, entry_va, map, FreedRelease::CpuDeferred) {
                 Ok(()) | Err(crate::vspace::VspaceError::BadRoot) => {}
                 Err(_) => return Err(TaskError::NoSuchTask),
             }
@@ -14061,8 +14499,8 @@ pub(crate) fn commit_exec(
     stack_pages: usize,
     retained: &[Option<crate::exec::RetainedPage>],
 ) -> Result<(), TaskError> {
-    BOOTSTRAP_STATE.with_mut(|slot| {
-        slot.as_mut().ok_or(TaskError::NoSuchTask)?.commit_exec(
+    with_state_deferred(old_root, |state| {
+        state.commit_exec(
             caller,
             old_root,
             offset,
@@ -14073,13 +14511,12 @@ pub(crate) fn commit_exec(
             retained,
         )
     })
+    .ok_or(TaskError::NoSuchTask)?
 }
 
 pub fn exec_teardown(caller: u32, root: u64, phys_offset: u64) -> Result<(), TaskError> {
-    BOOTSTRAP_STATE.with_mut(|slot| match slot.as_mut() {
-        Some(state) => state.exec_teardown(caller, root, phys_offset),
-        None => Err(TaskError::NoSuchTask),
-    })
+    with_state_deferred(root, |state| state.exec_teardown(caller, root, phys_offset))
+        .ok_or(TaskError::NoSuchTask)?
 }
 
 pub fn task_segment_id(task_id: u32) -> Option<u32> {
@@ -14550,8 +14987,8 @@ pub fn dev_mmio_map(
     root_phys: u64,
     phys_offset: u64,
 ) -> Result<(), DeviceError> {
-    BOOTSTRAP_STATE.with_mut(|slot| match slot.as_mut() {
-        Some(state) => state.dev_mmio_map(
+    with_state_deferred(0, |state| {
+        state.dev_mmio_map(
             caller,
             cap,
             offset,
@@ -14560,9 +14997,9 @@ pub fn dev_mmio_map(
             write,
             root_phys,
             phys_offset,
-        ),
-        None => Err(DeviceError::InvalidCaller),
+        )
     })
+    .unwrap_or(Err(DeviceError::InvalidCaller))
 }
 
 /// DG-7-1c：全局 MMIO 解除映射。
@@ -14573,10 +15010,10 @@ pub fn dev_mmio_unmap(
     root_phys: u64,
     phys_offset: u64,
 ) -> Result<(), DeviceError> {
-    BOOTSTRAP_STATE.with_mut(|slot| match slot.as_mut() {
-        Some(state) => state.dev_mmio_unmap(caller, cap, target_base, root_phys, phys_offset),
-        None => Err(DeviceError::InvalidCaller),
+    with_state_deferred(root_phys, |state| {
+        state.dev_mmio_unmap(caller, cap, target_base, root_phys, phys_offset)
     })
+    .unwrap_or(Err(DeviceError::InvalidCaller))
 }
 
 /// SPEC-113：全局受控端口写（§15.5）。`width` 为 1 或 4 字节。
@@ -14655,8 +15092,8 @@ pub fn memseg_map(
     root_phys: u64,
     phys_offset: u64,
 ) -> Result<(), MemsegError> {
-    BOOTSTRAP_STATE.with_mut(|slot| match slot.as_mut() {
-        Some(state) => state.memseg_map(
+    with_state_deferred(0, |state| {
+        state.memseg_map(
             caller,
             seg_cap,
             task_cap,
@@ -14666,9 +15103,9 @@ pub fn memseg_map(
             access,
             root_phys,
             phys_offset,
-        ),
-        None => Err(MemsegError::NotInstalled),
+        )
     })
+    .unwrap_or(Err(MemsegError::NotInstalled))
 }
 
 /// S2-D3：全局 `memseg_unmap`（§7.3）。
@@ -14680,17 +15117,21 @@ pub fn memseg_unmap(
     root_phys: u64,
     phys_offset: u64,
 ) -> Result<(), MemsegError> {
-    BOOTSTRAP_STATE.with_mut(|slot| match slot.as_mut() {
-        Some(state) => state.memseg_unmap(
+    let result = with_state_deferred(root_phys, |state| {
+        state.memseg_unmap(
             caller,
             task_cap,
             target_base,
             page_count,
             root_phys,
             phys_offset,
-        ),
-        None => Err(MemsegError::NotInstalled),
+        )
     })
+    .unwrap_or(Err(MemsegError::NotInstalled));
+    if result.is_ok() {
+        reclaim_segments_after_confirm();
+    }
+    result
 }
 
 /// COSIR §7.4 / M10：全局 `memseg_protect`。
@@ -14704,8 +15145,8 @@ pub fn memseg_protect(
     root_phys: u64,
     phys_offset: u64,
 ) -> Result<(), MemsegError> {
-    BOOTSTRAP_STATE.with_mut(|slot| match slot.as_mut() {
-        Some(state) => state.memseg_protect(
+    with_state_deferred(0, |state| {
+        state.memseg_protect(
             caller,
             task_cap,
             target_base,
@@ -14713,9 +15154,9 @@ pub fn memseg_protect(
             new_access,
             root_phys,
             phys_offset,
-        ),
-        None => Err(MemsegError::NotInstalled),
+        )
     })
+    .unwrap_or(Err(MemsegError::NotInstalled))
 }
 
 /// S2-D3：全局 `memseg_destroy`（§7.5）。
