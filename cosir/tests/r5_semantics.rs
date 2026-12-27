@@ -242,7 +242,7 @@ fn ns_destroy_retires_contained_token_without_touching_children() {
     assert!(!s.locations.contains_key(&token));
     assert!(s.capabilities.contains_key(&token));
     assert!(s.held(1, grandchild));
-    assert!(s.namespaces.get(&1).is_none());
+    assert!(!s.namespaces.contains_key(&1));
     // The grandchild still authorizes (derive with reduced rights).
     let leaf = cap_derive(&mut s, 1, grandchild, CAP_SEG_MAP_R).expect("child of retired token");
     assert_eq!(s.capabilities[&leaf].parent, Some(grandchild));
