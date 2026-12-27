@@ -14,3 +14,6 @@ prima-mapped-access = { path = "../mapped-access" }
 
 [target.'cfg(target_arch = "x86_64")'.dependencies]
 prima-x86_64-runtime = { path = "../arch/x86_64/runtime" }
+
+[features]
+r1-p6-probe = []

@@ -409,6 +409,9 @@ POSIX std最新续做：[文件I/O与接收归账](../../../archive/reports/2026
 - [7.1 复验：`test-boot-disk` BETA 块服务栈溢出回归诊断与修复](2026-12-27-stage7-1-boot-disk-beta-stack-overflow.md)
 - [7.1-D 最终候选与交接登记：候选 `b55ad02`](2026-12-27-stage7-1-d-clean-candidate-registration.md)
 - [7.1-B/C 状态授权复核、冻结输入重放与联合场景判据](2026-12-27-stage7-1-bc-state-auth-and-compat-joint.md)
+- [7.1-R R1 P3 分页段表：128 槽 PagedPool 接入与空页回收](2026-12-27-stage7-1-r1-p3-paged-segment-table.md)
+- [7.1-R R1 P5 可信密封归档：滚动链摘要、压缩水位与显式错误返回](2026-12-27-stage7-1-r1-p5-history-archive.md)
+- [7.1-R R1 P6 联合场景夹具：同镜像多核预算停止与迟到完成见证](2026-12-27-stage7-1-r1-p6-joint-fixture.md)
 
 [阶段 7 九轨缺口审查与整改顺序](2026-12-26-stage7-gap-review.md)复核至 `6d503f8`。2026-12-27 项目所有者签署已通过的技术分项，包括两工作区宿主测试、lint、工作区检查、7-H 单核 61 条观察双轮，以及 2/4 核各两轮驱动接管期间的私有段撤销、旧 DMA 段回收、原生动态应用续行与请求裁定。历史超时保留，首次 TLB 超时根因未定。G8 组织级独立复核尚缺，整轨退出 0/9。
 

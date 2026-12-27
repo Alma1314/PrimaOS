@@ -849,7 +849,7 @@ pub(crate) fn validate_stage5_echo(
         .collect();
     if capacity.len() != 1
         || !capacity[0].contains("caps_limit=192")
-        || !capacity[0].contains("segment_limit=64")
+        || !capacity[0].contains("segment_limit=128")
         || !capacity[0].contains("messages_limit=32")
         || !capacity[0].contains("audit_limit=16384")
     {
@@ -918,7 +918,7 @@ pub(crate) fn validate_stage5_capacity(output: &str) -> Result<(), String> {
         .collect();
     if capacity.len() != 1
         || capacity[0].trim_end_matches('\r')
-            != "CAPACITY|caps_live=135;caps_peak=149;caps_limit=192;segment_slots=42;segment_limit=64;messages_queued=1;messages_peak=14;messages_limit=32;audit_used=1235;audit_limit=16384"
+            != "CAPACITY|caps_live=135;caps_peak=149;caps_limit=192;segment_slots=42;segment_limit=128;messages_queued=1;messages_peak=14;messages_limit=32;audit_used=1235;audit_limit=16384"
     {
         return Err(format!("stage5 capacity high-water mismatch: {capacity:?}"));
     }
@@ -4715,7 +4715,7 @@ mod tests {
     fn stage5_capacity_requires_ring3_and_kernel_evidence() {
         let (mut output, _) = service_trace_fixture();
         output.push_str("TASKCAP|id=17;dead=1;root_cleared=1;tasks=12;caps=135\r\n");
-        output.push_str("CAPACITY|caps_live=135;caps_peak=149;caps_limit=192;segment_slots=42;segment_limit=64;messages_queued=1;messages_peak=14;messages_limit=32;audit_used=1235;audit_limit=16384\r\n");
+        output.push_str("CAPACITY|caps_live=135;caps_peak=149;caps_limit=192;segment_slots=42;segment_limit=128;messages_queued=1;messages_peak=14;messages_limit=32;audit_used=1235;audit_limit=16384\r\n");
         assert_eq!(super::validate_stage5_capacity(&output), Ok(()));
         let wrong_status = output.replace("2500000000000000", "0200000000000000");
         assert_ne!(wrong_status, output);
@@ -8017,6 +8017,118 @@ fn runtime_witness(output: &str, smp: u8, stress: bool) -> Result<String, String
 
 /// 7-B 压测镜像：除运行期见证外还要求驱动打印唯一 `SMPS|` 成功行，并与内核
 /// 观测到的 fork/exec/跨核唤醒计数一致（4 worker × 4 轮）。
+/// 7.1-R R1 P6：唯一 canonical R1P6 见证行（字段顺序与 scripts 校验器一致）。
+#[cfg(feature = "r1-p6-probe")]
+pub(crate) fn validate_r1_p6(output: &str, smp: u8) -> Result<String, String> {
+    if output.contains("|event=panic|") || output.contains("R1P6FAIL|") {
+        return Err("R1 P6 failed/panic".into());
+    }
+    let lines: Vec<_> = output
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with("R1P6|"))
+        .collect();
+    if lines.len() != 1 {
+        return Err(format!(
+            "R1 P6 requires exactly one R1P6 line (got {})",
+            lines.len()
+        ));
+    }
+    let expected = [
+        "smp",
+        "domains",
+        "reserve_ok",
+        "w7_rollback",
+        "w7_repeat",
+        "alloc_fail_rollback",
+        "quota_exhaust",
+        "release_retry",
+        "tlb_delay",
+        "other_during_delay",
+        "premature_reuse",
+        "dma_unquiesced",
+        "dma_retry",
+        "store_restart",
+        "manager_restart",
+        "budget_fail_closed",
+        "audit_linear",
+        "balance_ok",
+        "residue",
+        "worker_progress",
+        "pool_pages_reclaimed",
+        "slot_reuse_masks_clear",
+        "staged_subset_private",
+        "archive_full_fallback",
+        "snapshot_stable",
+        "ok",
+    ];
+    let fields: Vec<(String, String)> = lines[0]
+        .strip_prefix("R1P6|")
+        .ok_or("missing witness prefix")?
+        .split(';')
+        .map(|item| {
+            item.split_once('=')
+                .map(|(k, v)| (k.to_owned(), v.to_owned()))
+                .ok_or_else(|| format!("malformed R1 P6 field {item:?}"))
+        })
+        .collect::<Result<_, String>>()?;
+    let keys: Vec<&str> = fields.iter().map(|(k, _)| k.as_str()).collect();
+    if keys != expected {
+        return Err(format!("R1 P6 field order/set mismatch: {keys:?}"));
+    }
+    let get = |name: &str| {
+        fields
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
+    };
+    if get("smp") != Some(&smp.to_string()[..]) {
+        return Err(format!("R1 P6 smp mismatch: {:?} != {smp}", get("smp")));
+    }
+    let positive = [
+        "reserve_ok",
+        "w7_rollback",
+        "alloc_fail_rollback",
+        "quota_exhaust",
+        "release_retry",
+        "tlb_delay",
+        "other_during_delay",
+        "dma_unquiesced",
+        "dma_retry",
+        "store_restart",
+        "manager_restart",
+        "budget_fail_closed",
+        "audit_linear",
+        "balance_ok",
+        "worker_progress",
+        "pool_pages_reclaimed",
+        "slot_reuse_masks_clear",
+        "staged_subset_private",
+        "archive_full_fallback",
+        "snapshot_stable",
+        "ok",
+    ];
+    for name in positive {
+        let value = get(name).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+        if value == 0 {
+            return Err(format!("R1 P6 field {name} not positive"));
+        }
+    }
+    if get("w7_repeat") != Some("4")
+        || get("premature_reuse") != Some("0")
+        || get("residue") != Some("0")
+    {
+        return Err("R1 P6 fixed field mismatch".into());
+    }
+    let domains = get("domains")
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(0);
+    if !(1..=4).contains(&domains) {
+        return Err("R1 P6 domains invalid".into());
+    }
+    Ok("joint=1 reserve=1 w7=1 quota=1 tlb=1 dma=1 restart=1 budget=1".to_owned())
+}
+
 pub(crate) fn validate_smp_stress(output: &str, smp: u8) -> Result<String, String> {
     if !matches!(smp, 2 | 4) {
         return Err("smp-stress requires 2/4 vCPUs".to_owned());

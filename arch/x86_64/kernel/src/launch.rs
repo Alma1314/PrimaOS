@@ -63,7 +63,7 @@ impl BootstrapState {
         let task = self.held_task(caller, cap)?;
         self.check_exec(task, pages).map_err(|_| Error::Capacity)?;
         self.preflight_gate_audit(
-            8 + 3 * self.private_exec_segments.count_ones() as usize,
+            8 + 3 * self.private_exec_segments.count(),
             self.task_cookie(task).unwrap(),
             gate_audit::Operation::Control,
         )

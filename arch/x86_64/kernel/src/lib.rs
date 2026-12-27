@@ -37,6 +37,8 @@ pub mod preempt;
 #[cfg(feature = "smp-diagnostics")]
 pub mod progress;
 pub mod quota;
+#[cfg(feature = "r1-p6-probe")]
+pub mod r1_p6;
 pub use prima_kernel_core::rights;
 pub mod sched;
 #[cfg(feature = "shootdown-probe")]

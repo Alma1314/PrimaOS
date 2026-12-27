@@ -671,6 +671,17 @@ pub fn open_segment(id: u32, pool: Pool) -> Result<(), FrameError> {
 
 /// 为一个活动 Segment 分配帧（唯一的数据帧取帧入口）。
 pub fn allocate_for_segment(id: u32) -> Result<u64, FrameError> {
+    #[cfg(feature = "r1-p6-probe")]
+    {
+        let nth = TEST_ALLOC_FAIL_NTH.load(core::sync::atomic::Ordering::SeqCst);
+        if nth != 0 {
+            let count = TEST_ALLOC_COUNT.fetch_add(1, core::sync::atomic::Ordering::SeqCst) + 1;
+            if count == nth {
+                TEST_ALLOC_FAIL_NTH.store(0, core::sync::atomic::Ordering::SeqCst);
+                return Err(FrameError::NoFrame);
+            }
+        }
+    }
     with_registry(|registry| registry.allocate_for_segment(id))
 }
 
@@ -726,6 +737,42 @@ pub fn free_frames() -> Result<usize, FrameError> {
 /// 仍保留给特权路径（页表帧）的紧急帧数。
 pub fn reserved_frames() -> Result<usize, FrameError> {
     with_registry(|registry| Ok(registry.reserved_frames()))
+}
+
+/// P6（7.1-R，仅 `r1-p6-probe` 专用镜像编译）：数据帧分配注入计数与自动复位。
+#[cfg(feature = "r1-p6-probe")]
+static TEST_ALLOC_FAIL_NTH: core::sync::atomic::AtomicUsize =
+    core::sync::atomic::AtomicUsize::new(0);
+#[cfg(feature = "r1-p6-probe")]
+static TEST_ALLOC_COUNT: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
+/// 第 `nth` 次 `allocate_for_segment` 调用失败（`NoFrame`）后自动复位；0 表示关闭。
+#[cfg(feature = "r1-p6-probe")]
+pub fn set_test_alloc_fail(nth: usize) {
+    TEST_ALLOC_COUNT.store(0, core::sync::atomic::Ordering::SeqCst);
+    TEST_ALLOC_FAIL_NTH.store(nth, core::sync::atomic::Ordering::SeqCst);
+}
+
+#[cfg(feature = "r1-p6-probe")]
+pub fn clear_test_alloc_fail() {
+    TEST_ALLOC_FAIL_NTH.store(0, core::sync::atomic::Ordering::SeqCst);
+    TEST_ALLOC_COUNT.store(0, core::sync::atomic::Ordering::SeqCst);
+}
+
+/// P6 只读快照：当前保留阈值、owner 条目数、页表帧条目数。
+#[cfg(feature = "r1-p6-probe")]
+pub fn reserve_limit() -> Result<usize, FrameError> {
+    with_registry(|registry| Ok(registry.reserve))
+}
+
+#[cfg(feature = "r1-p6-probe")]
+pub fn owner_entries() -> Result<usize, FrameError> {
+    with_registry(|registry| Ok(registry.owner_count))
+}
+
+#[cfg(feature = "r1-p6-probe")]
+pub fn table_frame_entries() -> Result<usize, FrameError> {
+    with_registry(|registry| Ok(registry.table_count))
 }
 
 /// 逐帧归属查询。

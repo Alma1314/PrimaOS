@@ -60,6 +60,7 @@ driver-death-revoke = ["driver-death-dyn", "smp-runtime", "prima-services/driver
 disk-store = ["prima-services/disk-store", "prima-initgen/rootfs"]
 disk-test = ["disk-store", "prima-services/disk-test"]
 libos-bench = ["linux-probe", "prima-linux/libos-bench", "kernel/timestamp-probe"]
+r1-p6-probe = ["smp-runtime", "manager-recovery", "kernel/r1-p6-probe", "prima-services/r1-p6-probe"]
 
 [dependencies]
 prima-cosir = { path = "../cosir" }

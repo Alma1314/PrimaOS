@@ -162,6 +162,9 @@ enum Stage5Program<'a> {
     Cat(&'a [&'a str]),
     /// M9：sbase `ls`（目录枚举 + statx + cwd）。
     Ls(&'a [&'a str]),
+    /// 7.1-R R1 P6：单镜像联合场景探针（仅 `r1-p6-probe` 专用镜像）。
+    #[cfg_attr(not(feature = "r1-p6-probe"), allow(dead_code))]
+    R1P6,
 }
 
 pub(crate) fn build_images() -> Result<Images, String> {
@@ -353,6 +356,12 @@ pub(crate) fn build_images_for_cat(args: &[&str]) -> Result<Images, String> {
 /// M9：用 sbase `ls` 替换 C 探针映像并打包本次用例的 argv。
 pub(crate) fn build_images_for_ls(args: &[&str]) -> Result<Images, String> {
     build_images_with_program(Stage5Program::Ls(args))
+}
+
+/// 7.1-R R1 P6：单镜像联合场景探针。
+#[cfg_attr(not(feature = "r1-p6-probe"), allow(dead_code))]
+pub(crate) fn build_images_for_r1_p6() -> Result<Images, String> {
+    build_images_with_program(Stage5Program::R1P6)
 }
 
 fn build_images_with_program(program: Stage5Program<'_>) -> Result<Images, String> {
@@ -808,6 +817,11 @@ fn assemble_manifest(
                 "sbase ls",
             )
         }
+        Stage5Program::R1P6 => (
+            path.with_file_name("r1-p6-probe.elf"),
+            vec![workspace.join("user/probes/src/r1_p6_probe.c")],
+            "R1 P6 joint probe",
+        ),
         Stage5Program::Probe => (
             path.with_file_name("stage5-probe.elf"),
             vec![stage5_probe_source()],
@@ -876,8 +890,15 @@ fn assemble_manifest(
             | Stage5Program::AsyncSupervisorHandoffFail
             | Stage5Program::AsyncCrashPoints
             | Stage5Program::Revoke
+            | Stage5Program::R1P6
     ) {
         clang.arg("-DPRIMA_ASYNC_PROBE");
+        if matches!(program, Stage5Program::R1P6) {
+            clang.arg("-DPRIMA_STORE_RESTART_PROBE");
+            clang.arg("-DPRIMA_MANAGER_RECOVERY_PROBE");
+            clang.arg("-DPRIMA_SUPERVISOR_BUDGET_PROBE");
+            clang.arg("-DPRIMA_R1_P6_PROBE");
+        }
         if matches!(program, Stage5Program::Revoke) {
             clang.arg("-DPRIMA_REVOKE_PROBE");
         }
@@ -1046,6 +1067,7 @@ fn assemble_manifest(
         Stage5Program::Share => Some((&["stage5-share"], &[])),
         Stage5Program::Cat(args) => Some((args, &[])),
         Stage5Program::Ls(args) => Some((args, &[])),
+        Stage5Program::R1P6 => Some((&["r1-p6"], &[])),
         Stage5Program::Probe => None,
     };
     if let Some((args, env)) = program_args {

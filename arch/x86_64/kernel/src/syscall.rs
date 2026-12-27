@@ -5406,6 +5406,19 @@ fn serve(num: u64, args: &[u64; MAX_ARGS], flags: u64) -> u64 {
     } else if num == SYS_DEV_DESTROY {
         dev_destroy_call(args[0])
     } else {
+        #[cfg(feature = "r1-p6-probe")]
+        if num == crate::r1_p6::SYS_R1_P6 {
+            if args[0] == 10 {
+                let mut buffer = [0u8; 256];
+                let length = args[2].min(256) as usize;
+                if copy_user_bytes(args[1], &mut buffer[..length]).is_err() {
+                    return encode_errno(Errno::Fault);
+                }
+                crate::r1_p6::emit_serial(&buffer[..length]);
+                return 0;
+            }
+            return crate::r1_p6::dispatch(args[0], args[1], args[2], args[3], args[4], args[5]);
+        }
         dispatch_plain(num, args)
     }
 }

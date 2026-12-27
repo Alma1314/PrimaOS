@@ -541,6 +541,10 @@ impl State {
             write_u64(addr, 0);
             write_u64(addr + 8, 0);
         }
+        #[cfg(feature = "r1-p6-probe")]
+        if self.enabled && crate::r1_p6::take_dma_failure() {
+            return Err(IommuError::InvalidationPending);
+        }
         if self.enabled {
             flush_context(self)?;
             flush_iotlb(self)?;

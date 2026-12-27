@@ -688,6 +688,18 @@ mod restart {
                         StopReason::UnexpectedState => 5,
                     };
                     let epoch = supervisor.model().epoch();
+                    #[cfg(feature = "r1-p6-probe")]
+                    if matches!(reason, StopReason::RestartsExhausted) {
+                        let _ = runtime.r1_p6_ctl(8, code, 0, 0, 0);
+                        let mut spins = 0u32;
+                        while spins < 5_000_000 {
+                            if runtime.r1_p6_ctl(1, 16, 0, 0, 0).ok() == Some(1) {
+                                break;
+                            }
+                            let _ = runtime.yield_task();
+                            spins += 1;
+                        }
+                    }
                     #[cfg(feature = "store-restart")]
                     let released = supervisor.host_mut().release_store_roots();
                     #[cfg(not(feature = "store-restart"))]

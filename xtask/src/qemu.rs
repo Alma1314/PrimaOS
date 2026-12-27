@@ -298,6 +298,23 @@ pub(crate) fn run_bios_smp_stress(image: &Path, smp: u8, round: u32) -> Result<(
     Ok(())
 }
 
+/// 7.1-R R1 P6：单镜像联合场景探针（2/4 vCPU，各两轮）。
+#[cfg(feature = "r1-p6-probe")]
+pub(crate) fn run_bios_r1_p6(image: &Path, smp: u8, round: u32) -> Result<(), String> {
+    let output = run_captured_with(qemu_args_sched(image, smp), SMP_STRESS_TIMEOUT)?;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    std::fs::write(
+        root.join(format!("target/prima-os/R1P6-{smp}-{round}.log")),
+        &output.stdout,
+    )
+    .map_err(|error| format!("could not preserve R1 P6 witness: {error}"))?;
+    validate_exit_code(output.status.code(), SUCCESS_EXIT_CODE)
+        .map_err(|error| with_output(error, &output))?;
+    protocol::validate_r1_p6(&output.stdout, smp).map_err(|error| with_output(error, &output))?;
+    println!("PASS R1-P6 smp={smp} round={round}");
+    Ok(())
+}
+
 /// 7-B：1/2/4 vCPU 同一非探针压测镜像的 guest TSC 曲线样本（每配置 5 轮）。
 pub(crate) fn run_bios_smp_curve(image: &Path, smp: u8, run: u32) -> Result<(), String> {
     let output = run_captured_with(qemu_args_sched(image, smp), SMP_STRESS_TIMEOUT)?;

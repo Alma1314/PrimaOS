@@ -44,6 +44,12 @@ impl<T: SyscallTransport> Runtime<T> {
     }
 
     /// 返回当前内核单调时间值。单位由平台实现定义；当前 QEMU 原型使用 PIT tick。
+    /// Feature-only R1 P6 diagnostic control (0x1F00); default builds omit.
+    #[cfg(feature = "r1-p6-probe")]
+    pub fn r1_p6_ctl(&self, command: u64, a0: u64, a1: u64, a2: u64, a3: u64) -> Result<u64> {
+        self.call(0x1F00, [command, a0, a1, a2, a3, 0])
+    }
+
     pub fn time_now(&self) -> Result<u64> {
         self.call(syscall::TIME_NOW, [0; 6])
     }

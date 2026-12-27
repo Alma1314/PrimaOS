@@ -1929,6 +1929,107 @@ static CAPABILITY_HISTORY_ARENA: crate::arena::Arena<
     CAPABILITY_HISTORY_REGIONS,
 > = crate::arena::Arena::new();
 
+/// P5（7.1-R）：可信密封归档容量（活动历史 1280 的 2 倍）。归档为内核自有静态存储，
+/// 满时压缩拒绝且不删除活动记录；不依赖 Store/VFS。
+pub const MAX_SEALED_HISTORY: usize = MAX_CAPABILITY_HISTORY * 2;
+#[cfg(not(test))]
+const SEALED_HISTORY_REGIONS: usize = 1;
+#[cfg(test)]
+const SEALED_HISTORY_REGIONS: usize = 512;
+
+/// P5：一条密封历史记录 + 滚动链摘要（FNV-1a 完整性自检，非密码学安全）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SealedHistoryRecord {
+    pub record: CapabilityHistoryRecord,
+    pub chain_digest: u64,
+}
+
+static SEALED_HISTORY_ARENA: crate::arena::Arena<
+    SealedHistoryRecord,
+    MAX_SEALED_HISTORY,
+    SEALED_HISTORY_REGIONS,
+> = crate::arena::Arena::new();
+
+/// P5：归档完整性/可用性错误。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HistoryArchiveError {
+    /// 归档容量不足：不压缩、不删除活动记录。
+    ArchiveFull,
+    /// 归档校验失败（字段或滚动摘要被改写）。
+    Tampered,
+    /// 归档条数/槽缺失（截断）。
+    Truncated,
+}
+
+/// P5：一次压缩的结果。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HistoryCompaction {
+    pub sealed: usize,
+    pub remaining: usize,
+}
+
+const SEALED_HISTORY_SEED: u64 = 0xcbf2_9ce4_8422_2325;
+const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+/// 任务/域退出时仅当活动历史达到该水位才尝试自动密封（保留既有小规模路径逐字节行为）。
+const HISTORY_COMPACT_WATERMARK: usize = MAX_CAPABILITY_HISTORY - MAX_CAPABILITY_HISTORY / 4;
+
+fn fnv1a_bytes(mut hash: u64, bytes: &[u8]) -> u64 {
+    for byte in bytes {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(FNV_PRIME);
+    }
+    hash
+}
+
+fn fnv1a_u32(hash: u64, value: u32) -> u64 {
+    fnv1a_bytes(hash, &value.to_le_bytes())
+}
+
+fn fnv1a_u64(hash: u64, value: u64) -> u64 {
+    fnv1a_bytes(hash, &value.to_le_bytes())
+}
+
+fn hash_handle(hash: u64, handle: Handle) -> u64 {
+    fnv1a_u64(
+        fnv1a_u32(hash, handle.index()),
+        u64::from(handle.generation()),
+    )
+}
+
+/// 对一条历史记录的全部字段（含完整 Handle 与 target 的 kind/id/设备种类）计算链摘要。
+fn sealed_history_digest(previous: u64, record: &CapabilityHistoryRecord) -> u64 {
+    let hash = hash_handle(previous, record.handle);
+    let hash = fnv1a_u32(hash, record.cap_id);
+    let hash = match record.parent {
+        Some(parent) => hash_handle(fnv1a_bytes(hash, &[1]), parent),
+        None => fnv1a_bytes(hash, &[0]),
+    };
+    let hash = fnv1a_u32(hash, record.holder);
+    let hash = fnv1a_u64(hash, record.rights.bits());
+    let target_tag = match record.target {
+        ObjectRef::Segment(_) => 1u32,
+        ObjectRef::Task(_) => 2,
+        ObjectRef::Namespace(_) => 3,
+        ObjectRef::ExcSource(_) => 4,
+        ObjectRef::Timer(_) => 5,
+        ObjectRef::Device(_, kind) => {
+            6 + match kind {
+                crate::rights::DeviceKind::MmioRegion => 0u32,
+                crate::rights::DeviceKind::IoPortRange => 1,
+                crate::rights::DeviceKind::DmaBuffer => 2,
+                crate::rights::DeviceKind::InterruptLine => 3,
+            }
+        }
+        ObjectRef::WaitObject(_) => 10,
+        ObjectRef::Gate(_) => 11,
+        ObjectRef::GateRequest(_) => 12,
+        ObjectRef::Group(_) => 13,
+    };
+    let hash = fnv1a_u32(fnv1a_u32(hash, target_tag), record.target.id());
+    let hash = fnv1a_u32(hash, record.target_generation);
+    fnv1a_u32(hash, record.created_at)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeriveError {
     MalformedHandle,
@@ -4632,22 +4733,30 @@ pub struct BootstrapRecord {
 /// 故可自由扩容——从 32 提到 **48**，为 S4-D3 的三个基础服务端点（各代码段 + 栈段）腾槽。
 // S6-M2: base objects + four source chunks + six pressure objects + old/new
 // image staging exceed 48. Keep a bounded 64-slot table and the existing mask.
-pub const MAX_SEGMENT_OBJECTS: usize = 64;
-const _: () = assert!(MAX_SEGMENT_OBJECTS <= u64::BITS as usize);
-/// SPEC-106：Segment arena 的区段数（内核只构造一个 state ⇒ 1 段；host 单测并行构造多个 state，
+/// P3（7.1-R）：Segment 对象表接入分页对象池：16 槽/页 × 8 页 = 128 逻辑槽（较原 64
+/// 增长；按需启用页、空页在最后对象释放后归还、身份与存储位置分离）。帧向量政策不变。
+pub const SEGMENT_SLOTS_PER_PAGE: usize = 16;
+pub const SEGMENT_PAGES: usize = 8;
+pub const MAX_SEGMENT_OBJECTS: usize = SEGMENT_SLOTS_PER_PAGE * SEGMENT_PAGES;
+const SEGMENT_MASK_WORDS: usize = MAX_SEGMENT_OBJECTS.div_ceil(64);
+const _: () = assert!(MAX_SEGMENT_OBJECTS <= SEGMENT_MASK_WORDS * u64::BITS as usize);
+/// P3：两种 exec 掩码迁移为位图数组（跨字更新；`SlotMask<WORDS>`）。
+pub type SegmentSlotMask = crate::arena::SlotMask<SEGMENT_MASK_WORDS>;
+/// SPEC-106：Segment 存储的区段数（内核只构造一个 state ⇒ 1 段；host 单测并行构造多个 state，
 /// 每实例领一段，故与 [`VSPACE_REGIONS`] 同款留足）。
 #[cfg(not(test))]
 const SEGMENT_REGIONS: usize = 1;
 #[cfg(test)]
 const SEGMENT_REGIONS: usize = 512;
-/// SPEC-106：Segment 对象表的静态 arena（内容在此，`BootstrapState` 只留 8 B 句柄）。
-static SEGMENT_ARENA: crate::arena::Arena<SegmentObject, MAX_SEGMENT_OBJECTS, SEGMENT_REGIONS> =
-    crate::arena::Arena::new();
+/// P3：Segment 对象表的分页对象池存储（内容在静态区段，`BootstrapState` 只留小句柄）。
+static SEGMENT_POOL: crate::arena::PagedPoolStore<
+    SegmentObject,
+    SEGMENT_SLOTS_PER_PAGE,
+    SEGMENT_PAGES,
+    SEGMENT_REGIONS,
+> = crate::arena::PagedPoolStore::new();
 static EXTERNAL_FRAME_ARENA: crate::arena::Arena<u64, MAX_EXTERNAL_FRAMES, SEGMENT_REGIONS> =
     crate::arena::Arena::new();
-/// Segments staged by an in-flight exec (indexed like `private_exec_segments`).
-/// Always mutated while the global state lock is held.
-static EXEC_STAGED: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 /// SPEC-081：Namespace 对象上限（init + `ns_create` 创建的）。
 ///
 /// 原为 2（只物化 init）。切片 AJ 把它提到 8 以便 `ns_mount` 有环检测的真实对象可挂；
@@ -4740,6 +4849,10 @@ pub struct BootstrapState {
     /// ISSUE-AUDIT-007 / §4.2：追加式 `CapRecord` 历史（内容在静态 arena）。
     pub cap_history: crate::arena::ArenaSlice,
     pub cap_history_count: usize,
+    /// P5：可信密封归档（内核自有静态区段；只保存已完全退休的记录）。
+    pub sealed_history: crate::arena::ArenaSlice,
+    pub sealed_history_count: usize,
+    sealed_history_digest: u64,
     /// §4.2：单调 `CapId` 分配游标（初始 3 条根占 1..3）。
     pub next_cap_id: u32,
     pub tasks: TaskTable,
@@ -4750,14 +4863,18 @@ pub struct BootstrapState {
     pub exc_sources: ExcSourceTable,
     /// 切片 L：平台初始化期间 pending 递送的留证。
     pub exc_boot: Option<ExcBootRecord>,
-    /// §5.1：Segment 对象表（image + 平台 bring-up + 用户创建）。**内容在静态 arena**
-    /// [`SEGMENT_ARENA`]，本字段只是一个区段句柄（SPEC-106：`BootstrapState` 贴 13 KiB 守卫，
-    /// 内联的 `[Option<SegmentObject>; N]` 是最大一块，且 S4-D3 的服务端点需要更多段槽）。
-    pub segments: crate::arena::ArenaSlice,
+    /// §5.1：Segment 对象表（image + 平台 bring-up + 用户创建）。**内容在静态分页对象池**
+    /// [`SEGMENT_POOL`]，本字段只是一个小句柄（身份/存储分离，按需分页、空页归还）。
+    segments: crate::arena::PagedPool<SegmentObject, SEGMENT_SLOTS_PER_PAGE, SEGMENT_PAGES>,
     external_frames: crate::arena::ArenaSlice,
     pub segment_count: usize,
+    /// P3：单调递增的 Segment id 水位（槽对象存储释放后仍保持身份不复用）。
+    segment_id_watermark: u32,
     /// Kernel-private exec Segments are reclaimed after their final mapping.
-    private_exec_segments: u64,
+    /// P3：两种 exec 掩码均为位图数组（跨字更新）。
+    private_exec_segments: SegmentSlotMask,
+    /// 暂存 exec 段标记（原全局 u64 原子；现随实例、仅在状态锁内改写）。
+    exec_staged: SegmentSlotMask,
     /// 切片 P：§14 步骤 3 物化的 init Namespace。
     pub namespaces: [Option<NamespaceObject>; MAX_NAMESPACE_OBJECTS],
     pub namespace_count: usize,
@@ -5074,8 +5191,9 @@ impl BootstrapState {
     }
 
     /// ISSUE-AUDIT-007：历史表中的累计 `CapRecord` 数（含已 drop/撤销的条目）。
+    /// P5：累计口径 = 活动历史 + 已密封归档 + GateDelivered 根。
     pub fn capability_history_len(&self) -> usize {
-        let mut count = self.cap_history_count;
+        let mut count = self.cap_history_count + self.sealed_history_count;
         self.audit.for_each(|event| {
             if matches!(event, AuditEvent::GateDelivered { .. }) {
                 count += 1;
@@ -5084,13 +5202,28 @@ impl BootstrapState {
         count
     }
 
-    /// 按句柄查不可变历史记录。句柄含 generation，故跨槽位复用仍唯一。
+    /// 按完整句柄查不可变历史记录（便捷包装）：活动 → 密封归档（校验通过）→
+    /// GateDelivered；归档不可用/损坏时返回 `None`。需要区分“不存在”与
+    /// “归档篡改/截断”时使用 [`Self::history_record_checked`]。
     pub fn capability_history_record(&self, handle: Handle) -> Option<CapabilityHistoryRecord> {
-        let record = (0..self.cap_history_count)
+        self.history_record_checked(handle).ok().flatten()
+    }
+
+    /// P5 显式查询：`Ok(Some(record))` 命中，`Ok(None)` 不存在（含错误 generation），
+    /// `Err(Tampered/Truncated)` 归档完整性失败（不静默当作不存在）。
+    pub fn history_record_checked(
+        &self,
+        handle: Handle,
+    ) -> Result<Option<CapabilityHistoryRecord>, HistoryArchiveError> {
+        let active = (0..self.cap_history_count)
             .filter_map(|index| CAPABILITY_HISTORY_ARENA.get(self.cap_history, index))
             .find(|record| record.handle == handle);
-        if record.is_some() {
-            return record;
+        if active.is_some() {
+            return Ok(active);
+        }
+        self.verify_sealed_history()?;
+        if let Some(sealed) = self.sealed_history_record_unchecked(handle) {
+            return Ok(Some(sealed));
         }
         let mut found = None;
         self.audit.for_each(|event| {
@@ -5100,7 +5233,295 @@ impl BootstrapState {
                 found = Some(root);
             }
         });
+        Ok(found)
+    }
+
+    /// P5：校验密封归档的条数与 FNV-1a 滚动链摘要，返回已密封条数。
+    pub fn verify_sealed_history(&self) -> Result<usize, HistoryArchiveError> {
+        if self.sealed_history_count > MAX_SEALED_HISTORY {
+            return Err(HistoryArchiveError::Truncated);
+        }
+        let mut digest = SEALED_HISTORY_SEED;
+        for index in 0..self.sealed_history_count {
+            let Some(entry) = SEALED_HISTORY_ARENA.get(self.sealed_history, index) else {
+                return Err(HistoryArchiveError::Truncated);
+            };
+            let expected = sealed_history_digest(digest, &entry.record);
+            if expected != entry.chain_digest || entry.record.handle.is_zero() {
+                return Err(HistoryArchiveError::Tampered);
+            }
+            digest = expected;
+        }
+        if digest != self.sealed_history_digest {
+            return Err(HistoryArchiveError::Tampered);
+        }
+        Ok(self.sealed_history_count)
+    }
+
+    /// P5：已密封历史条数（不含活动历史；**不校验归档完整性**，仅计数）。
+    pub fn sealed_history_len(&self) -> usize {
+        self.sealed_history_count
+    }
+
+    /// 不重复校验的内部扫描：调用方须已通过 [`Self::verify_sealed_history`] 或刚完成校验。
+    fn sealed_history_record_unchecked(&self, handle: Handle) -> Option<CapabilityHistoryRecord> {
+        (0..self.sealed_history_count)
+            .filter_map(|index| SEALED_HISTORY_ARENA.get(self.sealed_history, index))
+            .find(|entry| entry.record.handle == handle)
+            .map(|entry| entry.record)
+    }
+
+    /// 不依赖活动性的父句柄解析（活动表 → 活动历史 → 已校验归档 → 审计派生事件）。
+    /// 不重复校验归档；调用方须保证归档已校验或只处理活动/历史记录（压缩入口先校验一次）。
+    fn parent_handle_of_unchecked(&self, handle: Handle) -> Option<Handle> {
+        if self
+            .capabilities
+            .iter()
+            .any(|capability| capability.handle == handle)
+        {
+            return None;
+        }
+        if let Some(record) = self
+            .records
+            .find(handle)
+            .filter(|record| record.handle == handle)
+        {
+            return record.parent;
+        }
+        if let Some(record) = (0..self.cap_history_count)
+            .filter_map(|index| CAPABILITY_HISTORY_ARENA.get(self.cap_history, index))
+            .find(|record| record.handle == handle)
+        {
+            return record.parent;
+        }
+        if let Some(record) = self.sealed_history_record_unchecked(handle) {
+            return record.parent;
+        }
+        let mut found = None;
+        self.audit.for_each(|event| {
+            if let AuditEvent::CapabilityDerived { cap, parent, .. } = *event
+                && cap == handle
+            {
+                found = Some(parent);
+            }
+        });
         found
+    }
+
+    /// 该 Handle 是否出现在任一存活 Capability 的祖先链上（含其自身）。
+    ///
+    /// 可达性前提：合法状态的父链由单调 `CapId` 派生构成，深度 ≤ `MAX_TRACE_CHAIN`
+    /// （历史容量 1280 + 根 = 1281；`audit_trace_into` 对超长链返回 `InvalidCap`）。
+    /// 若损坏/循环状态达到上界，保守地视为仍被活链保护（返回 `true` 不密封），
+    /// 避免误删可能需要重建的记录。
+    fn handle_used_by_live_chain(&self, target: Handle) -> bool {
+        for slot in 0..MAX_CAPABILITY_SLOTS {
+            let Some(record) = self.records.get_index(slot) else {
+                continue;
+            };
+            let mut current = record.handle;
+            let mut steps = 0usize;
+            while !current.is_zero() {
+                if current == target {
+                    return true;
+                }
+                let Some(parent) = self.parent_handle_of_unchecked(current) else {
+                    break;
+                };
+                current = parent;
+                steps += 1;
+                if steps >= MAX_TRACE_CHAIN {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// P5：把已完全退休的历史记录密封进内核静态归档并压缩活动历史。
+    ///
+    /// 条件：句柄槽非 Live（旧 generation）且不在任何存活能力祖先链中；归档校验失败
+    /// 或容量不足时返回错误且不修改任何状态（不删除活动记录）。入口先校验归档一次，
+    /// 判定与搬运使用不重复校验的内部查找（成本 O(S + H·(L·C + H))，S≤2560 为已密封
+    /// 条数、H≤1280 为活动历史、L≤192 为活动记录槽、C 为活链长度；含损坏/篡改）。
+    /// 成功压缩不追加审计事件；任务销毁处的机会式调用忽略其错误。
+    pub fn compact_retired_history(&mut self) -> Result<HistoryCompaction, HistoryArchiveError> {
+        let sealed_before = self.verify_sealed_history()?;
+        let mut sealable = [0u64; MAX_CAPABILITY_HISTORY.div_ceil(64)];
+        let mut seal_count = 0usize;
+        for index in 0..self.cap_history_count {
+            let Some(record) = CAPABILITY_HISTORY_ARENA.get(self.cap_history, index) else {
+                continue;
+            };
+            if self.slots.check(record.handle) != SlotState::Live
+                && !self.handle_used_by_live_chain(record.handle)
+            {
+                sealable[index / 64] |= 1u64 << (index % 64);
+                seal_count += 1;
+            }
+        }
+        if seal_count == 0 {
+            return Ok(HistoryCompaction {
+                sealed: 0,
+                remaining: self.cap_history_count,
+            });
+        }
+        if sealed_before + seal_count > MAX_SEALED_HISTORY {
+            return Err(HistoryArchiveError::ArchiveFull);
+        }
+        let mut digest = self.sealed_history_digest;
+        let mut archive_index = sealed_before;
+        for index in 0..self.cap_history_count {
+            if sealable[index / 64] & (1u64 << (index % 64)) == 0 {
+                continue;
+            }
+            let Some(record) = CAPABILITY_HISTORY_ARENA.get(self.cap_history, index) else {
+                continue;
+            };
+            let chain_digest = sealed_history_digest(digest, &record);
+            SEALED_HISTORY_ARENA.set(
+                self.sealed_history,
+                archive_index,
+                Some(SealedHistoryRecord {
+                    record,
+                    chain_digest,
+                }),
+            );
+            digest = chain_digest;
+            archive_index += 1;
+        }
+        let mut write = 0usize;
+        for index in 0..self.cap_history_count {
+            if sealable[index / 64] & (1u64 << (index % 64)) != 0 {
+                continue;
+            }
+            let record = CAPABILITY_HISTORY_ARENA.get(self.cap_history, index);
+            CAPABILITY_HISTORY_ARENA.set(self.cap_history, write, record);
+            write += 1;
+        }
+        for index in write..self.cap_history_count {
+            CAPABILITY_HISTORY_ARENA.set(self.cap_history, index, None);
+        }
+        self.cap_history_count = write;
+        self.sealed_history_count = archive_index;
+        self.sealed_history_digest = digest;
+        Ok(HistoryCompaction {
+            sealed: seal_count,
+            remaining: write,
+        })
+    }
+
+    /// P5：活动/归档条目的审计统计规则（与 `audit_trace_into` 共用）。
+    /// 返回 `[minted, derived, moves, created, destroyed]`。
+    fn chain_audit_counts(
+        &self,
+        chain: &[Handle],
+        cap: Handle,
+        target: ObjectRef,
+        target_generation: Option<u32>,
+    ) -> [u32; 5] {
+        let kind = target.kind();
+        let mut counts = [0u32; 5];
+        self.audit.for_each(|event| match *event {
+            AuditEvent::CapabilityMinted { cap: event_cap, .. } if chain.contains(&event_cap) => {
+                counts[0] += 1;
+            }
+            AuditEvent::CapabilityDerived { cap: event_cap, .. }
+            | AuditEvent::CapabilityForkInherited { cap: event_cap, .. }
+                if chain.contains(&event_cap) =>
+            {
+                counts[1] += 1;
+            }
+            AuditEvent::CapabilityMoved { cap: event_cap, .. }
+            | AuditEvent::CapabilityDropped { cap: event_cap }
+                if event_cap == cap =>
+            {
+                counts[2] += 1;
+            }
+            AuditEvent::ObjectCreated {
+                object_id,
+                kind: event_kind,
+            } if object_id == target.id() && event_kind == kind => counts[3] += 1,
+            AuditEvent::ObjectDestroyed {
+                object_id,
+                kind: event_kind,
+            } if object_id == target.id() && event_kind == kind => counts[4] += 1,
+            AuditEvent::TaskCreated {
+                task_id,
+                generation,
+            } if target == ObjectRef::Task(task_id) && target_generation == Some(generation) => {
+                counts[3] += 1;
+            }
+            AuditEvent::TaskDestroyed {
+                task_id,
+                generation,
+            } if target == ObjectRef::Task(task_id) && target_generation == Some(generation) => {
+                counts[4] += 1;
+            }
+            AuditEvent::ExcSourceCreated { source_id, .. }
+                if target == ObjectRef::ExcSource(source_id) =>
+            {
+                counts[3] += 1;
+            }
+            AuditEvent::TimerSet { timer_id, .. } if target == ObjectRef::Timer(timer_id) => {
+                counts[3] += 1;
+            }
+            _ => {}
+        });
+        counts
+    }
+
+    /// P5：对已归档（或退休）句柄由密封/活动历史与审计日志重建授权链摘要（只读）。
+    ///
+    /// 显式结果：`Ok(Some)` 摘要；`Ok(None)` 句柄未知或链长超界；`Err` 表示归档校验
+    /// 失败（篡改/截断），不与“不存在”混淆。入口校验归档一次，链遍历使用不重复校验的
+    /// 内部查找。
+    pub fn archived_audit_summary(
+        &self,
+        handle: Handle,
+    ) -> Result<Option<AuditSummary>, HistoryArchiveError> {
+        self.verify_sealed_history()?;
+        let Some(record) = self.immutable_record(handle) else {
+            return Ok(None);
+        };
+        let mut chain = [Handle::ZERO; MAX_TRACE_CHAIN];
+        let mut len = 0usize;
+        let mut current = handle;
+        loop {
+            if len == MAX_TRACE_CHAIN {
+                return Ok(None);
+            }
+            chain[len] = current;
+            len += 1;
+            let parent = if current == handle {
+                record.parent
+            } else {
+                self.parent_handle_of_unchecked(current)
+            };
+            match parent {
+                Some(parent) => current = parent,
+                None => break,
+            }
+        }
+        chain[..len].reverse();
+        let counts = self.chain_audit_counts(
+            &chain[..len],
+            handle,
+            record.target,
+            Some(record.target_generation),
+        );
+        let target_live = self.target_live(record.target)
+            && (!matches!(record.target, ObjectRef::Task(_))
+                || self.target_generation(record.target) == record.target_generation);
+        Ok(Some(AuditSummary {
+            chain_len: len,
+            minted: counts[0],
+            derived: counts[1],
+            moves: counts[2],
+            created: counts[3],
+            destroyed: counts[4],
+            target_live,
+        }))
     }
 
     /// 句柄 → 单调 `CapId`（初始根或活动 `CapRecord`）。
@@ -7085,6 +7506,10 @@ impl BootstrapState {
     /// 服务管理器和 ring3 探针都从同一 boot 映像段执行，故可铸窗口并把窗口 Capability
     /// 分派给驱动；fork/exec/线程创建的执行体不继承该权限。
     fn device_authority(&self, caller: u32) -> bool {
+        #[cfg(feature = "r1-p6-probe")]
+        if crate::r1_p6::dma_task_allowed(caller) {
+            return true;
+        }
         self.tasks
             .find(caller)
             .is_some_and(|task| task.device_authority)
@@ -9168,7 +9593,7 @@ impl BootstrapState {
             + 1
             + self.completion_wait_count(task_id)
             + self.timers_of_recipient_audit_cost(task_id)
-            + 2 * self.private_exec_segments.count_ones() as usize
+            + 2 * self.private_exec_segments.count()
             + self.gate_cleanup_audit_events(task_id)
     }
 
@@ -9420,6 +9845,9 @@ impl BootstrapState {
                 .generation,
         });
         self.reclaim_orphaned_segments();
+        if self.cap_history_count >= HISTORY_COMPACT_WATERMARK {
+            let _ = self.compact_retired_history();
+        }
         Ok(())
     }
 
@@ -10153,19 +10581,51 @@ impl BootstrapState {
     /// S2-D4：Segment 的第 `index` 帧（`task_create` 装代码页时用）。
     fn segment_frame(&self, id: u32, index: usize) -> Option<u64> {
         let slot = self.segment_index(id)?;
-        SEGMENT_ARENA
-            .project(self.segments, slot, |s| s.frames.frame_at(index))
+        SEGMENT_POOL
+            .project_index(&self.segments, slot as u32, |s| s.frames.frame_at(index))
             .flatten()
     }
 
-    /// SPEC-106：Segment 表的第 `index` 槽副本（内容在 [`SEGMENT_ARENA`]）。
+    /// P3：Segment 表的第 `index` 槽副本（内容在 [`SEGMENT_POOL`]）。
     fn segment_at(&self, index: usize) -> Option<SegmentObject> {
-        SEGMENT_ARENA.get(self.segments, index)
+        if index >= MAX_SEGMENT_OBJECTS {
+            return None;
+        }
+        SEGMENT_POOL.get_index(&self.segments, index as u32)
     }
 
-    /// SPEC-106：写 Segment 表的第 `index` 槽。
-    fn set_segment_at(&self, index: usize, value: Option<SegmentObject>) {
-        SEGMENT_ARENA.set(self.segments, index, value);
+    /// P3：写 Segment 表的第 `index` 槽：存活槽替换值（保持身份/存储位置）；空闲/未用
+    /// 槽按分页对象池激活（代次递增、按需启用页）；`None` 释放对象存储并归还空页
+    /// （身份表保留代次，旧句柄不命中）。返回是否成功。
+    fn set_segment_at(&mut self, index: usize, value: Option<SegmentObject>) -> bool {
+        if index >= MAX_SEGMENT_OBJECTS {
+            return false;
+        }
+        let index = index as u32;
+        match value {
+            Some(segment) => {
+                self.segment_id_watermark = self.segment_id_watermark.max(segment.id);
+                if SEGMENT_POOL.update_index(&self.segments, index, segment) {
+                    return true;
+                }
+                SEGMENT_POOL
+                    .activate_at(&self.segments, index, segment)
+                    .is_ok()
+            }
+            None => SEGMENT_POOL.release_index(&self.segments, index).is_ok(),
+        }
+    }
+
+    /// P3：该槽是否可写入新对象（存活槽替换或可激活空闲槽）。
+    fn segment_slot_writable(&self, index: usize) -> bool {
+        if index >= MAX_SEGMENT_OBJECTS {
+            return false;
+        }
+        let index = index as u32;
+        SEGMENT_POOL.can_activate(&self.segments, index)
+            || SEGMENT_POOL
+                .get_index(&self.segments, index)
+                .is_some_and(|s| !s.active)
     }
 
     fn segment(&self, id: u32) -> Option<SegmentObject> {
@@ -10173,36 +10633,43 @@ impl BootstrapState {
     }
 
     fn segment_property<R>(&self, id: u32, project: impl FnOnce(&SegmentObject) -> R) -> Option<R> {
-        SEGMENT_ARENA.project(self.segments, self.segment_index(id)?, project)
+        SEGMENT_POOL.project_index(&self.segments, self.segment_index(id)? as u32, project)
     }
 
     fn segment_index(&self, id: u32) -> Option<usize> {
         (0..MAX_SEGMENT_OBJECTS).find(|&index| {
-            SEGMENT_ARENA.project(self.segments, index, |s| s.id == id && s.active) == Some(true)
+            SEGMENT_POOL.project_index(&self.segments, index as u32, |s| s.id == id && s.active)
+                == Some(true)
         })
     }
 
     fn segment_slot_free(&self, id: u32) -> bool {
-        !(0..MAX_SEGMENT_OBJECTS)
-            .any(|index| SEGMENT_ARENA.project(self.segments, index, |s| s.id == id) == Some(true))
+        !(0..MAX_SEGMENT_OBJECTS).any(|index| {
+            SEGMENT_POOL.project_index(&self.segments, index as u32, |s| s.id == id) == Some(true)
+        })
     }
 
     fn reusable_segment_index(&self) -> Option<usize> {
-        (0..self.segment_count)
-            .find(|&i| SEGMENT_ARENA.project(self.segments, i, |s| !s.active) == Some(true))
-            .or_else(|| (self.segment_count < MAX_SEGMENT_OBJECTS).then_some(self.segment_count))
+        (0..self.segment_count.min(MAX_SEGMENT_OBJECTS))
+            .find(|&i| {
+                SEGMENT_POOL.slot_free(&self.segments, i as u32)
+                    || SEGMENT_POOL.project_index(&self.segments, i as u32, |s| !s.active)
+                        == Some(true)
+            })
+            .or_else(|| {
+                (self.segment_count < MAX_SEGMENT_OBJECTS
+                    && (SEGMENT_POOL.slot_free(&self.segments, self.segment_count as u32)
+                        || SEGMENT_POOL.can_activate(&self.segments, self.segment_count as u32)))
+                .then_some(self.segment_count)
+            })
     }
 
-    /// Reuse storage slots, never object identities. The greatest allocated ID
-    /// remains in the table until replaced by a larger one; exhaustion fails.
-    fn alloc_segment_slot(&self) -> Option<u32> {
+    /// Reuse storage slots, never object identities. IDs advance from a
+    /// monotonic watermark so releasing slot storage never revives an old ID.
+    fn alloc_segment_slot(&mut self) -> Option<u32> {
         self.reusable_segment_index()?;
-        (0..self.segment_count)
-            .filter_map(|i| SEGMENT_ARENA.project(self.segments, i, |s| s.id))
-            .max()
-            .unwrap_or(USER_SEGMENT_ID_FIRST - 1)
-            .max(USER_SEGMENT_ID_FIRST - 1)
-            .checked_add(1)
+        let base = self.segment_id_watermark.max(USER_SEGMENT_ID_FIRST - 1);
+        base.checked_add(1)
     }
 
     /// 取帧 → 逐帧清零 → 建 `SegmentObject` → 铸根 Capability。
@@ -10248,6 +10715,10 @@ impl BootstrapState {
         let index = self
             .reusable_segment_index()
             .ok_or(MemsegError::CapacityExceeded)?;
+        // P3：槽/页激活余量在取帧与审计之前预检；失败保持原子。
+        if !self.segment_slot_writable(index) {
+            return Err(MemsegError::CapacityExceeded);
+        }
         if !self.audit_can_append(1) {
             return Err(MemsegError::AuditFull);
         }
@@ -10323,7 +10794,7 @@ impl BootstrapState {
                 return Err(MemsegError::CapacityExceeded);
             }
         };
-        self.set_segment_at(
+        let stored = self.set_segment_at(
             index,
             Some(SegmentObject {
                 id,
@@ -10336,6 +10807,7 @@ impl BootstrapState {
                 active: true,
             }),
         );
+        assert!(stored, "segment slot precheck guaranteed activation");
         self.segment_count = self.segment_count.max(index + 1);
         self.clear_segment_slot_marks(index);
         self.audit_append(AuditEvent::ObjectCreated {
@@ -11311,7 +11783,7 @@ impl BootstrapState {
             };
             segment.active
                 && segment.id >= USER_SEGMENT_ID_FIRST
-                && self.private_exec_segments & (1 << index) == 0
+                && !self.private_exec_segments.contains(index)
                 && !self.vspace.references_segment(segment.id)
                 && !self.dma.any_for_segment(segment.id)
                 && !self.segment_has_capability(segment.id)
@@ -11340,14 +11812,8 @@ impl BootstrapState {
                 break;
             }
             segment.frames.clear_external();
-            self.set_segment_at(
-                index,
-                Some(SegmentObject {
-                    active: false,
-                    generation: segment.generation.wrapping_add(1).max(1),
-                    ..segment
-                }),
-            );
+            let released = self.set_segment_at(index, None);
+            debug_assert!(released, "orphaned segment slot released");
             self.clear_segment_slot_marks(index);
             self.audit_append_kernel(AuditEvent::ObjectDestroyed {
                 object_id: segment.id,
@@ -11393,14 +11859,8 @@ impl BootstrapState {
         let segment = self.segment_at(index).ok_or(MemsegError::TargetDead)?;
         crate::frames::release_segment_frames(seg_id).map_err(|_| MemsegError::NoMemory)?;
         segment.frames.clear_external();
-        self.set_segment_at(
-            index,
-            Some(SegmentObject {
-                active: false,
-                generation: segment.generation.wrapping_add(1).max(1),
-                ..segment
-            }),
-        );
+        let released = self.set_segment_at(index, None);
+        debug_assert!(released, "destroyed segment slot released");
         self.clear_segment_slot_marks(index);
         self.audit_append(AuditEvent::ObjectDestroyed {
             object_id: seg_id,
@@ -11528,23 +11988,26 @@ pub fn create_state(
 
     // §14 步骤 2：以 image_frames 建只允许 {R,X} 的 image Segment（pool=CPU）。
     // SPEC-068：帧集合是真实逐帧向量（物化在帧注册表），此处记其长度。
-    let segments = SEGMENT_ARENA.claim();
-    SEGMENT_ARENA.set(
-        segments,
-        0,
-        Some(SegmentObject {
-            id: IMAGE_SEGMENT_ID,
-            generation: INITIAL_CAP_GENERATION,
-            // §14 步骤 2：image Segment 由 KernelActor 在 bootstrap 中创建。
-            creator: KERNEL_ACTOR,
-            owner_space: KERNEL_ACTOR,
-            pool: crate::frames::Pool::Cpu,
-            frames: SegmentFrames::Image {
-                count: inventory.image_frames,
-            },
-            allowed_access: Rights::from_rights(&[Right::SegMapR, Right::SegMapX]),
-            active: true,
-        }),
+    let segments = SEGMENT_POOL.claim();
+    assert_eq!(
+        SEGMENT_POOL.activate_at(
+            &segments,
+            0,
+            SegmentObject {
+                id: IMAGE_SEGMENT_ID,
+                generation: INITIAL_CAP_GENERATION,
+                // §14 步骤 2：image Segment 由 KernelActor 在 bootstrap 中创建。
+                creator: KERNEL_ACTOR,
+                owner_space: KERNEL_ACTOR,
+                pool: crate::frames::Pool::Cpu,
+                frames: SegmentFrames::Image {
+                    count: inventory.image_frames,
+                },
+                allowed_access: Rights::from_rights(&[Right::SegMapR, Right::SegMapX]),
+                active: true,
+            }
+        ),
+        Ok(1)
     );
     // §14 步骤 3：建空 init Namespace。
     let mut namespaces = [None; MAX_NAMESPACE_OBJECTS];
@@ -11568,8 +12031,13 @@ pub fn create_state(
         positions,
         records: CapabilityRecordTable::claim(),
         cap_history: CAPABILITY_HISTORY_ARENA.claim(),
+        sealed_history: SEALED_HISTORY_ARENA.claim(),
+        sealed_history_count: 0,
+        sealed_history_digest: SEALED_HISTORY_SEED,
         prepared_forks: PREPARED_FORKS.claim(),
-        private_exec_segments: 0,
+        private_exec_segments: SegmentSlotMask::new(),
+        exec_staged: SegmentSlotMask::new(),
+        segment_id_watermark: 0,
         cap_history_count: 0,
         next_cap_id: 4,
         tasks: TaskTable::with_init(),
@@ -11709,6 +12177,40 @@ pub fn audit_summary(caller: u32, cap: Handle) -> Result<AuditSummary, AuditErro
                 destroyed: trace.destroyed,
                 target_live: trace.target_live,
             })
+        })
+    })
+}
+
+#[cfg(feature = "r1-p6-probe")]
+pub fn r1_p6_snapshot(selector: u64) -> u64 {
+    BOOTSTRAP_STATE.with(|slot| {
+        slot.as_ref().map_or(u64::MAX, |state| {
+            let witness = crate::frames::witness().unwrap_or(crate::frames::FrameWitness {
+                universe: 0,
+                free: 0,
+                segment_frames: 0,
+                table_frames: 0,
+                image_frames: 0,
+                conserved: false,
+                disjoint: false,
+            });
+            match selector {
+                0 => witness.free,
+                1 => crate::frames::reserved_frames().unwrap_or(0) as u64,
+                2 => crate::frames::owner_entries().unwrap_or(0) as u64,
+                3 => witness.segment_frames,
+                4 => witness.table_frames,
+                5 => witness.image_frames,
+                6 => state.audit.count as u64,
+                7 => state.audit_reserved_len() as u64,
+                8 => state.cap_history_count as u64,
+                9 => state.segment_pool_stats().0 as u64,
+                10 => state.segment_pool_stats().1 as u64,
+                11 => state.segment_pool_stats().2 as u64,
+                13 => state.sealed_history_len() as u64,
+                14 => u64::from(state.verify_sealed_history().is_ok()),
+                _ => 0,
+            }
         })
     })
 }
@@ -12693,10 +13195,32 @@ impl BootstrapState {
     }
 
     /// P3（7.1-R）：槽位被释放/复用后两种 exec 掩码必须同时清零，
-    /// 避免 EXEC_STAGED 残留把新段误判为不可回收的暂存段。
+    /// 避免暂存位残留把新段误判为不可回收的暂存段。两种掩码均为位图数组。
     fn clear_segment_slot_marks(&mut self, index: usize) {
-        self.private_exec_segments &= !(1 << index);
-        EXEC_STAGED.fetch_and(!(1 << index), core::sync::atomic::Ordering::SeqCst);
+        self.private_exec_segments.clear(index);
+        self.exec_staged.clear(index);
+        debug_assert!(self.exec_slot_masks_consistent());
+    }
+
+    /// P3 包含关系断言：暂存段集合必须是私有 exec 段集合的子集。
+    fn exec_slot_masks_consistent(&self) -> bool {
+        self.exec_staged.is_subset_of(&self.private_exec_segments)
+    }
+
+    /// P3 观测：当前启用页数与存活/退役槽数（宿主测试与 P6 快照）。
+    #[cfg(any(test, feature = "r1-p6-probe"))]
+    pub(crate) fn segment_pool_stats(&self) -> (usize, usize, usize) {
+        (
+            SEGMENT_POOL.live_count(&self.segments),
+            SEGMENT_POOL.pages_in_use(&self.segments),
+            SEGMENT_POOL.retired_slots(&self.segments),
+        )
+    }
+
+    /// P6 只读快照：审计预留计数。
+    #[cfg(feature = "r1-p6-probe")]
+    pub fn audit_reserved_len(&self) -> usize {
+        self.audit.reserved
     }
 
     fn segment_frame_headroom(&self, space: u32, pages: usize) -> bool {
@@ -13277,7 +13801,7 @@ impl BootstrapState {
         if pages == 0 || pages > MAX_EXEC_IMAGE_FRAMES {
             return Err(MemsegError::CapacityExceeded);
         }
-        if !self.audit_can_append(4 + 2 * self.private_exec_segments.count_ones() as usize) {
+        if !self.audit_can_append(4 + 2 * self.private_exec_segments.count()) {
             return Err(MemsegError::AuditFull);
         }
         let id = self
@@ -13302,16 +13826,15 @@ impl BootstrapState {
         let index = (0..self.segment_count)
             .find(|&i| self.segment_at(i).is_some_and(|s| s.id == id))
             .expect("new exec segment");
-        self.private_exec_segments |= 1 << index;
-        EXEC_STAGED.fetch_or(1 << index, core::sync::atomic::Ordering::SeqCst);
+        self.private_exec_segments.set(index);
+        self.exec_staged.set(index);
+        debug_assert!(self.exec_slot_masks_consistent());
         Ok((id, frames))
     }
 
     pub fn reclaim_exec_segments(&mut self) -> Result<(), MemsegError> {
         for index in 0..self.segment_count {
-            if self.private_exec_segments & (1 << index) == 0
-                || EXEC_STAGED.load(core::sync::atomic::Ordering::SeqCst) & (1 << index) != 0
-            {
+            if !self.private_exec_segments.contains(index) || self.exec_staged.contains(index) {
                 continue;
             }
             let segment = self.segment_at(index).ok_or(MemsegError::TargetDead)?;
@@ -13354,8 +13877,7 @@ impl BootstrapState {
         self.memseg_destroy(KERNEL_ACTOR, cap)?;
         self.drop_capability(KERNEL_ACTOR, cap)
             .map_err(|_| MemsegError::AuditFull)?;
-        self.private_exec_segments &= !(1 << index);
-        EXEC_STAGED.fetch_and(!(1 << index), core::sync::atomic::Ordering::SeqCst);
+        self.clear_segment_slot_marks(index);
         Ok(())
     }
 
@@ -13368,7 +13890,7 @@ impl BootstrapState {
         if self.segment_property(id, |s| s.creator) != Some(caller) {
             return Err(MemsegError::InvalidTask);
         }
-        if !self.audit_can_append(4 + 2 * self.private_exec_segments.count_ones() as usize) {
+        if !self.audit_can_append(4 + 2 * self.private_exec_segments.count()) {
             return Err(MemsegError::AuditFull);
         }
         Ok(())
@@ -13385,8 +13907,9 @@ impl BootstrapState {
         let position = self.positions.find_mut(cap).expect("held token");
         let from = position.location;
         position.location = CapabilityLocation::HeldByKernel;
-        self.private_exec_segments |= 1 << index;
-        EXEC_STAGED.fetch_and(!(1 << index), core::sync::atomic::Ordering::SeqCst);
+        self.private_exec_segments.set(index);
+        self.exec_staged.clear(index);
+        debug_assert!(self.exec_slot_masks_consistent());
         self.audit_append(AuditEvent::CapabilityMoved {
             cap,
             from,
@@ -13497,7 +14020,7 @@ impl BootstrapState {
         if let Some(index) =
             (0..self.segment_count).find(|&i| self.segment_at(i).is_some_and(|s| s.id == segment))
         {
-            EXEC_STAGED.fetch_and(!(1 << index), core::sync::atomic::Ordering::SeqCst);
+            self.exec_staged.clear(index);
         }
         self.reclaim_exec_segments()
             .map_err(|_| TaskError::NoSuchTask)?;
@@ -15771,7 +16294,7 @@ mod tests {
     }
 
     /// 测试用权限解析（非法串直接 panic，暴露出测试自身的错误）。
-    fn rights(text: &str) -> Rights {
+    pub(super) fn rights(text: &str) -> Rights {
         Rights::parse(text).expect("test rights text parses")
     }
 
@@ -15786,7 +16309,7 @@ mod tests {
         }
     }
 
-    fn fresh_state() -> super::BootstrapState {
+    pub(super) fn fresh_state() -> super::BootstrapState {
         create_state(0x4000_0000, 0x3000, 0x4000_0100, &inventory()).unwrap()
     }
 
@@ -20400,9 +20923,13 @@ mod tests {
             true
         });
         assert_eq!(released, std::vec![id]);
-        let cleared = state.segment_at(1).unwrap();
-        assert!(!cleared.active);
-        assert_eq!(cleared.generation, generation.wrapping_add(1).max(1));
+        // P3：释放槽对象存储，空页可回收；身份表保留上次代次，槽标记 Free。
+        assert!(state.segment_at(1).is_none());
+        assert!(super::SEGMENT_POOL.slot_free(&state.segments, 1));
+        assert_eq!(
+            super::SEGMENT_POOL.slot_generation(&state.segments, 1),
+            Some(generation)
+        );
         assert_eq!(state.audit.count, audit_before + 1);
         assert_eq!(state.orphan_segment_slot(), None);
 
@@ -20458,9 +20985,9 @@ mod tests {
         assert_eq!(state.orphan_segment_slot(), None);
         state.retire_capability(cap);
         assert_eq!(state.orphan_segment_slot(), Some(1));
-        state.private_exec_segments |= 1 << 1;
+        state.private_exec_segments.set(1);
         assert_eq!(state.orphan_segment_slot(), None);
-        state.private_exec_segments &= !(1 << 1);
+        state.private_exec_segments.clear(1);
         assert_eq!(state.orphan_segment_slot(), Some(1));
         // 平台段 id 与本状态中的 image 段永不进入用户孤儿回收。
         state.set_segment_at(0, None);
@@ -21631,15 +22158,28 @@ mod tests {
     #[test]
     fn clear_segment_slot_marks_clears_both_exec_masks() {
         let mut state = fresh_state();
-        let bit = 1u64 << 63;
-        state.private_exec_segments |= bit;
-        super::EXEC_STAGED.fetch_or(bit, core::sync::atomic::Ordering::SeqCst);
-        state.clear_segment_slot_marks(63);
-        assert_eq!(state.private_exec_segments & bit, 0);
-        assert_eq!(
-            super::EXEC_STAGED.load(core::sync::atomic::Ordering::SeqCst) & bit,
-            0
-        );
+        let bit = 63usize;
+        state.private_exec_segments.set(bit);
+        state.exec_staged.set(bit);
+        assert!(state.exec_slot_masks_consistent());
+        state.clear_segment_slot_marks(bit);
+        assert!(!state.private_exec_segments.contains(bit));
+        assert!(!state.exec_staged.contains(bit));
+        assert!(state.exec_slot_masks_consistent());
+        // 跨字（64/65）位同样被统一清零且包含关系不变。
+        state.private_exec_segments.set(64);
+        state.private_exec_segments.set(65);
+        state.exec_staged.set(64);
+        state.exec_staged.set(65);
+        assert!(state.exec_slot_masks_consistent());
+        state.clear_segment_slot_marks(64);
+        state.clear_segment_slot_marks(65);
+        assert!(!state.private_exec_segments.contains(64));
+        assert!(!state.exec_staged.contains(65));
+        assert!(state.exec_slot_masks_consistent());
+        // 包含关系反例：staged 有而 private 无时断言失败。
+        state.exec_staged.set(70);
+        assert!(!state.exec_slot_masks_consistent());
     }
 
     #[test]
@@ -21661,10 +22201,12 @@ mod tests {
 
     // Only the stress fixture has 26 tasks and 256 capabilities. Pin its
     // measured footprint separately, without changing the runtime stack.
+    // 7.1-R R1 P3/P5 与阶段 7.1 时间子集增加段槽表与密封历史字段，
+    // 实测由 17_080 B 增至 17_136 B；上限同步为 17_280 B。
     #[cfg(feature = "smp-stress")]
     #[test]
     fn stress_bootstrap_state_does_not_grow() {
-        assert!(core::mem::size_of::<super::BootstrapState>() <= 17_080);
+        assert!(core::mem::size_of::<super::BootstrapState>() <= 17_280);
     }
 
     #[cfg(not(feature = "smp-stress"))]
@@ -22733,11 +23275,8 @@ mod handle_table_tests;
 
 #[cfg(test)]
 mod quota_mapping_tests {
-    use super::{
-        AUDIT_DOMAIN_LIMIT, AUDIT_KERNEL_RESERVE, MAX_AUDIT_EVENTS, MAX_CAPABILITIES_PER_SPACE,
-        MAX_MAPPED_PAGES_PER_SPACE, MAX_MESSAGES, MAX_QUEUED_MESSAGES_PER_SPACE,
-        MAX_SEGMENT_FRAMES_PER_SPACE, MAX_TASKS_PER_SPACE,
-    };
+    use super::tests::{fresh_state, rights};
+    use super::*;
     use crate::frames::{MAX_TABLE_FRAMES, MAX_TABLE_FRAMES_PER_SPACE, MAX_TABLE_ROOTS};
 
     /// Pins the production limits to the values recorded in the formal mapping.
@@ -22758,5 +23297,544 @@ mod quota_mapping_tests {
         // DG-3-4 / 7-C：CPU 时间配额周期/预算与 `Formal.CpuQuota` 的冻结常量。
         assert_eq!(crate::quota::CPU_PERIOD_NS, 100_000_000);
         assert_eq!(crate::quota::CPU_BUDGET_NS, 50_000_000);
+    }
+
+    /// P5：父项丢弃、子仍活时不密封；全退休后密封并可由归档重建原授权链。
+    #[test]
+    fn p5_seals_only_retired_chains_and_reconstructs_released_parent_chain() {
+        let mut state = fresh_state();
+        let a = state
+            .derive_capability(INIT_TASK_ID, IMAGE_CAP_HANDLE, rights("Derive,SegMapR"))
+            .unwrap();
+        let b = state
+            .derive_capability(INIT_TASK_ID, a, rights("Derive,SegMapR"))
+            .unwrap();
+        let c = state
+            .derive_capability(INIT_TASK_ID, b, rights("Derive,SegMapR"))
+            .unwrap();
+        let history_before = state.capability_history_len();
+        // 只丢弃父项 a / a,b，子 c 仍活：活链祖先必须保留，不能密封。
+        state.drop_capability(INIT_TASK_ID, a).unwrap();
+        let report = state.compact_retired_history().unwrap();
+        assert_eq!(report.sealed, 0);
+        assert_eq!(state.sealed_history_len(), 0);
+        // 存活 c 的父链仍可重建。
+        let trace = state.audit_trace(INIT_TASK_ID, c).unwrap();
+        assert_eq!(trace.chain_len, 4);
+        state.drop_capability(INIT_TASK_ID, b).unwrap();
+        assert_eq!(state.compact_retired_history().unwrap().sealed, 0);
+        state.drop_capability(INIT_TASK_ID, c).unwrap();
+        // 全退休：三条全部密封；活动历史清空，累计长度不变，审计未被改写。
+        let audit_before = state.audit_len();
+        let report = state.compact_retired_history().unwrap();
+        assert_eq!(report.sealed, 3);
+        assert_eq!(report.remaining, 0);
+        assert_eq!(state.sealed_history_len(), 3);
+        assert_eq!(state.verify_sealed_history(), Ok(3));
+        assert_eq!(state.capability_history_len(), history_before);
+        assert_eq!(state.audit_len(), audit_before);
+        // 由归档重建原授权链：a → b → c 及父指针。
+        let ra = state.capability_history_record(a).unwrap();
+        let rb = state.capability_history_record(b).unwrap();
+        let rc = state.capability_history_record(c).unwrap();
+        assert_eq!(ra.parent, Some(IMAGE_CAP_HANDLE));
+        assert_eq!(rb.parent, Some(a));
+        assert_eq!(rc.parent, Some(b));
+        let summary = state.archived_audit_summary(c).unwrap().unwrap();
+        assert_eq!(summary.chain_len, 4);
+        assert_eq!(summary.derived, 3);
+        // 显式查询：命中为 Ok(Some)，不存在为 Ok(None)，不与归档损坏混淆。
+        assert!(matches!(
+            state.history_record_checked(c),
+            Ok(Some(record)) if record.handle == c
+        ));
+        let unknown = Handle::new(1, 99).unwrap();
+        assert_eq!(state.history_record_checked(unknown), Ok(None));
+        assert_eq!(state.archived_audit_summary(unknown), Ok(None));
+        // 已退休句柄的 audit_trace 仍以 InvalidCap 拒绝（不因归档开放）。
+        assert_eq!(
+            state.audit_trace(INIT_TASK_ID, c),
+            Err(AuditError::InvalidCap)
+        );
+        // 释放的活动历史名额可重新准入。
+        let fresh = state
+            .derive_capability(INIT_TASK_ID, IMAGE_CAP_HANDLE, rights("SegMapR"))
+            .unwrap();
+        assert_eq!(state.cap_history_count, 1);
+        state.drop_capability(INIT_TASK_ID, fresh).unwrap();
+    }
+
+    /// P5：槽位复用/旧句柄只命中自己的完整 Handle 记录，不复活不串位。
+    #[test]
+    fn p5_slot_reuse_and_old_handles_do_not_resurrect_or_alias_sealed_records() {
+        let mut state = fresh_state();
+        let first = state
+            .derive_capability(INIT_TASK_ID, IMAGE_CAP_HANDLE, rights("SegMapR"))
+            .unwrap();
+        state.drop_capability(INIT_TASK_ID, first).unwrap();
+        let second = state
+            .derive_capability(INIT_TASK_ID, IMAGE_CAP_HANDLE, rights("SegMapR"))
+            .unwrap();
+        state.drop_capability(INIT_TASK_ID, second).unwrap();
+        if first.index() == second.index() {
+            assert_ne!(first.generation(), second.generation());
+        }
+        let report = state.compact_retired_history().unwrap();
+        assert_eq!(report.sealed, 2);
+        let r1 = state.capability_history_record(first).unwrap();
+        let r2 = state.capability_history_record(second).unwrap();
+        assert_eq!(r1.handle, first);
+        assert_eq!(r2.handle, second);
+        assert_ne!(r1, r2);
+        // 旧句柄查询始终命中自身；未注册的更高 generation 不命中。
+        let stale = Handle::new(first.index(), first.generation() + 100).unwrap();
+        assert!(state.capability_history_record(stale).is_none());
+    }
+
+    /// P5：模拟反复 Store 重建，多轮累计超过 1280 仍可准入且可查。
+    #[test]
+    fn p5_repeated_store_rebuild_cycles_exceed_active_history_capacity() {
+        let mut state = fresh_state();
+        let mut samples = [Handle::ZERO; 4];
+        for (cycle, sample) in samples.iter_mut().enumerate() {
+            for _ in 0..400 {
+                let cap = state
+                    .derive_capability(INIT_TASK_ID, IMAGE_CAP_HANDLE, rights("SegMapR"))
+                    .expect("cycle stays within activity budget after sealing");
+                if sample.is_zero() {
+                    *sample = cap;
+                }
+                state.drop_capability(INIT_TASK_ID, cap).unwrap();
+            }
+            let report = state.compact_retired_history().unwrap();
+            assert_eq!(report.sealed, 400, "cycle {cycle}");
+            assert_eq!(state.cap_history_count, 0);
+        }
+        assert_eq!(state.sealed_history_len(), 1600);
+        assert_eq!(state.verify_sealed_history(), Ok(1600));
+        assert!(state.capability_history_len() >= 1600);
+        for sample in samples {
+            assert!(state.capability_history_record(sample).is_some());
+        }
+        // 若不做压缩，累计 1600 条早已超过 1280；此处证明压缩后仍能继续准入。
+        let again = state
+            .derive_capability(INIT_TASK_ID, IMAGE_CAP_HANDLE, rights("SegMapR"))
+            .unwrap();
+        state.drop_capability(INIT_TASK_ID, again).unwrap();
+    }
+
+    /// P5：归档满时不压缩、不删除活动记录，1280 拒绝顺序与状态逐字段不变。
+    #[test]
+    fn p5_archive_full_fallback_preserves_active_history_and_rejection_order() {
+        let mut state = fresh_state();
+        for _ in 0..(MAX_SEALED_HISTORY / 640) {
+            for _ in 0..640 {
+                let cap = state
+                    .derive_capability(INIT_TASK_ID, IMAGE_CAP_HANDLE, rights("SegMapR"))
+                    .unwrap();
+                state.drop_capability(INIT_TASK_ID, cap).unwrap();
+            }
+            let report = state.compact_retired_history().unwrap();
+            assert_eq!(report.sealed, 640);
+        }
+        assert_eq!(state.sealed_history_len(), MAX_SEALED_HISTORY);
+        assert_eq!(state.verify_sealed_history(), Ok(MAX_SEALED_HISTORY));
+        // 额外一条退休记录无法密封：Err(ArchiveFull) 且不删除活动记录。
+        let extra = state
+            .derive_capability(INIT_TASK_ID, IMAGE_CAP_HANDLE, rights("SegMapR"))
+            .unwrap();
+        state.drop_capability(INIT_TASK_ID, extra).unwrap();
+        let active_before = state.cap_history_count;
+        assert_eq!(
+            state.compact_retired_history(),
+            Err(HistoryArchiveError::ArchiveFull)
+        );
+        assert_eq!(state.cap_history_count, active_before);
+        assert_eq!(state.sealed_history_len(), MAX_SEALED_HISTORY);
+        assert!(state.capability_history_record(extra).is_some());
+        // 归档满 + 不可密封活链：活链祖先继续占活动历史且压缩维持 ArchiveFull；
+        // 活链仍可查询（上界 = 归档 2560 + 活动 1280，活链祖先不可密封会压缩可用余量）。
+        let mut parent = IMAGE_CAP_HANDLE;
+        for _ in 0..16 {
+            let child = state
+                .derive_capability(INIT_TASK_ID, parent, rights("Derive,SegMapR"))
+                .unwrap();
+            if parent != IMAGE_CAP_HANDLE {
+                state.drop_capability(INIT_TASK_ID, parent).unwrap();
+            }
+            parent = child;
+        }
+        let active_with_chain = state.cap_history_count;
+        assert_eq!(
+            state.compact_retired_history(),
+            Err(HistoryArchiveError::ArchiveFull)
+        );
+        assert_eq!(state.cap_history_count, active_with_chain);
+        let chain_trace = state.audit_trace(INIT_TASK_ID, parent).unwrap();
+        assert_eq!(chain_trace.chain_len, 17);
+        state.drop_capability(INIT_TASK_ID, parent).unwrap();
+        // 填满活动历史到 1280 后，原预检以 CapacityExceeded 拒绝且状态不变。
+        while state.cap_history_count < MAX_CAPABILITY_HISTORY {
+            let cap = state
+                .derive_capability(INIT_TASK_ID, IMAGE_CAP_HANDLE, rights("SegMapR"))
+                .unwrap();
+            state.drop_capability(INIT_TASK_ID, cap).unwrap();
+        }
+        let before = state;
+        assert_eq!(
+            state.derive_capability(INIT_TASK_ID, IMAGE_CAP_HANDLE, rights("SegMapR")),
+            Err(DeriveError::CapacityExceeded)
+        );
+        assert_eq!(state, before);
+    }
+
+    /// P5：归档记录篡改与截断被检测，归档查询拒绝服务且压缩不改活动历史。
+    #[test]
+    fn p5_archive_tamper_and_truncation_are_detected_and_refused() {
+        let mut state = fresh_state();
+        let cap = state
+            .derive_capability(INIT_TASK_ID, IMAGE_CAP_HANDLE, rights("SegMapR"))
+            .unwrap();
+        state.drop_capability(INIT_TASK_ID, cap).unwrap();
+        assert_eq!(state.compact_retired_history().unwrap().sealed, 1);
+        let original = super::SEALED_HISTORY_ARENA
+            .get(state.sealed_history, 0)
+            .unwrap();
+        // 篡改记录字段：校验失败，归档查询拒绝服务。
+        let mut tampered = original;
+        tampered.record.cap_id = tampered.record.cap_id.wrapping_add(1);
+        super::SEALED_HISTORY_ARENA.set(state.sealed_history, 0, Some(tampered));
+        assert_eq!(
+            state.verify_sealed_history(),
+            Err(HistoryArchiveError::Tampered)
+        );
+        // 显式查询必须区分篡改与不存在：Err(Tampered)，不是 Ok(None)。
+        assert_eq!(
+            state.history_record_checked(cap),
+            Err(HistoryArchiveError::Tampered)
+        );
+        assert_eq!(
+            state.archived_audit_summary(cap),
+            Err(HistoryArchiveError::Tampered)
+        );
+        assert!(state.capability_history_record(cap).is_none());
+        let active_before = state.cap_history_count;
+        assert_eq!(
+            state.compact_retired_history(),
+            Err(HistoryArchiveError::Tampered)
+        );
+        assert_eq!(state.cap_history_count, active_before);
+        // 截断：槽缺失。
+        super::SEALED_HISTORY_ARENA.set(state.sealed_history, 0, None);
+        assert_eq!(
+            state.verify_sealed_history(),
+            Err(HistoryArchiveError::Truncated)
+        );
+        assert_eq!(
+            state.history_record_checked(cap),
+            Err(HistoryArchiveError::Truncated)
+        );
+        assert!(state.capability_history_record(cap).is_none());
+        // 仅篡改链摘要。
+        let mut bad_digest = original;
+        bad_digest.chain_digest ^= 1;
+        super::SEALED_HISTORY_ARENA.set(state.sealed_history, 0, Some(bad_digest));
+        assert_eq!(
+            state.verify_sealed_history(),
+            Err(HistoryArchiveError::Tampered)
+        );
+        // 恢复原记录后校验与查询恢复（显式 Ok(Some)）。
+        super::SEALED_HISTORY_ARENA.set(state.sealed_history, 0, Some(original));
+        assert_eq!(state.verify_sealed_history(), Ok(1));
+        assert_eq!(
+            state.history_record_checked(cap),
+            Ok(Some(state.capability_history_record(cap).unwrap()))
+        );
+        assert_eq!(state.capability_history_record(cap).unwrap().handle, cap);
+        // 归档损坏时新的压缩仍拒绝且不删除活动历史。
+        let next = state
+            .derive_capability(INIT_TASK_ID, IMAGE_CAP_HANDLE, rights("SegMapR"))
+            .unwrap();
+        super::SEALED_HISTORY_ARENA.set(state.sealed_history, 0, Some(tampered));
+        let before = state;
+        assert_eq!(
+            state.compact_retired_history(),
+            Err(HistoryArchiveError::Tampered)
+        );
+        assert_eq!(state, before);
+        state.drop_capability(INIT_TASK_ID, next).unwrap();
+    }
+
+    /// P5：归档/压缩不改变审计事件与预留语义；拒绝后审计预留仍归位。
+    #[test]
+    fn p5_archive_keeps_audit_reservation_and_rejection_semantics() {
+        let mut state = fresh_state();
+        let audit_before = state.audit_len();
+        let reserved_before = state.audit.reserved;
+        let cap = state
+            .derive_capability(INIT_TASK_ID, IMAGE_CAP_HANDLE, rights("SegMapR"))
+            .unwrap();
+        state.drop_capability(INIT_TASK_ID, cap).unwrap();
+        // reserve 存在时压缩不改预留，且 release 仍成功。
+        assert!(state.audit.reserve(3));
+        assert_eq!(state.audit.reserved, reserved_before + 3);
+        assert_eq!(state.compact_retired_history().unwrap().sealed, 1);
+        // 压缩不追加也不删除任何审计事件，不改变预留计数。
+        assert_eq!(state.audit.len(), audit_before + 2);
+        assert_eq!(state.audit.reserved, reserved_before + 3);
+        state.audit.release_reservation(3);
+        assert_eq!(state.audit.reserved, reserved_before);
+        // 压缩后再次 reserve/release 仍按原语义工作。
+        assert!(state.audit.reserve(2));
+        assert_eq!(state.audit.reserved, reserved_before + 2);
+        state.audit.release_reservation(2);
+        assert_eq!(state.audit.reserved, reserved_before);
+    }
+
+    /// P5：活动历史满 + 审计域满同时成立时的拒绝顺序与状态不变。
+    #[test]
+    fn p5_history_full_and_audit_domain_full_rejection_order_is_stable() {
+        let mut state = fresh_state();
+        let domain = state.audit_domain();
+        let index = state.audit.domain_index(domain);
+        super::AUDIT_DOMAIN_ARENA.with_mut(|arena| {
+            arena[index] = super::AUDIT_DOMAIN_LIMIT as u16;
+        });
+        state.cap_history_count = MAX_CAPABILITY_HISTORY;
+        // 原顺序：derive 先做 audit_can_append（审计域满 → AuditFull），
+        // 再 can_record_capability（历史满 → CapacityExceeded）。
+        let before = state;
+        assert_eq!(
+            state.derive_capability(INIT_TASK_ID, IMAGE_CAP_HANDLE, rights("SegMapR")),
+            Err(DeriveError::AuditFull)
+        );
+        assert_eq!(state, before);
+        // 审计有余量但历史满：CapacityExceeded，状态仍逐字段不变。
+        super::AUDIT_DOMAIN_ARENA.with_mut(|arena| {
+            arena[index] = 0;
+        });
+        let before = state;
+        assert_eq!(
+            state.derive_capability(INIT_TASK_ID, IMAGE_CAP_HANDLE, rights("SegMapR")),
+            Err(DeriveError::CapacityExceeded)
+        );
+        assert_eq!(state, before);
+        // 历史满时压缩（无可密封）不改变状态与拒绝顺序。
+        assert_eq!(
+            state.compact_retired_history(),
+            Ok(HistoryCompaction {
+                sealed: 0,
+                remaining: MAX_CAPABILITY_HISTORY
+            })
+        );
+        assert_eq!(state, before);
+    }
+
+    /// P5：活动链 audit_trace 与归档摘要实现互相对拍；活链祖先受保护。
+    #[test]
+    fn p5_live_and_archived_audit_summary_match_and_live_chain_is_protected() {
+        let mut state = fresh_state();
+        let a = state
+            .derive_capability(INIT_TASK_ID, IMAGE_CAP_HANDLE, rights("Derive,SegMapR"))
+            .unwrap();
+        let b = state
+            .derive_capability(INIT_TASK_ID, a, rights("Derive,SegMapR"))
+            .unwrap();
+        let c = state
+            .derive_capability(INIT_TASK_ID, b, rights("Derive,SegMapR"))
+            .unwrap();
+        let live = state.audit_trace(INIT_TASK_ID, c).unwrap();
+        let live_summary = state.archived_audit_summary(c).unwrap().unwrap();
+        assert_eq!(live_summary.chain_len, live.chain_len);
+        assert_eq!(
+            (
+                live_summary.minted,
+                live_summary.derived,
+                live_summary.moves,
+                live_summary.created,
+                live_summary.destroyed,
+            ),
+            (
+                live.minted,
+                live.derived,
+                live.moves,
+                live.created,
+                live.destroyed
+            )
+        );
+        assert_eq!(live_summary.target_live, live.target_live);
+        // 活链祖先全部受保护：压缩 0 条。
+        assert_eq!(state.compact_retired_history().unwrap().sealed, 0);
+        state.drop_capability(INIT_TASK_ID, a).unwrap();
+        state.drop_capability(INIT_TASK_ID, b).unwrap();
+        state.drop_capability(INIT_TASK_ID, c).unwrap();
+        assert_eq!(state.compact_retired_history().unwrap().sealed, 3);
+        let archived = state.archived_audit_summary(c).unwrap().unwrap();
+        assert_eq!(archived.chain_len, live.chain_len);
+        assert_eq!(archived.derived, live.derived);
+        assert_eq!(archived.moves, live.moves + 1);
+        // 长活链（48 层）同样保护全部祖先并可审计，归档摘要一致。
+        let mut parent = IMAGE_CAP_HANDLE;
+        let depth = 48u32;
+        for _ in 0..depth {
+            let child = state
+                .derive_capability(INIT_TASK_ID, parent, rights("Derive,SegMapR"))
+                .unwrap();
+            if parent != IMAGE_CAP_HANDLE {
+                state.drop_capability(INIT_TASK_ID, parent).unwrap();
+            }
+            parent = child;
+        }
+        assert_eq!(state.compact_retired_history().unwrap().sealed, 0);
+        let trace = state.audit_trace(INIT_TASK_ID, parent).unwrap();
+        assert_eq!(trace.chain_len, depth as usize + 1);
+        assert_eq!(trace.derived, depth);
+        let long_summary = state.archived_audit_summary(parent).unwrap().unwrap();
+        assert_eq!(long_summary.chain_len, trace.chain_len);
+        assert_eq!(long_summary.derived, trace.derived);
+    }
+
+    // ---- P3（7.1-R）：Segment 分页对象池 + SlotMask 掩码 + 128 槽 ----
+
+    fn p3_segment(id: u32) -> SegmentObject {
+        SegmentObject {
+            id,
+            generation: INITIAL_CAP_GENERATION,
+            creator: INIT_TASK_ID,
+            owner_space: INIT_TASK_ID,
+            pool: crate::frames::Pool::Cpu,
+            frames: SegmentFrames::Vector {
+                frames: [0; MAX_SEGMENT_FRAMES],
+                count: 0,
+            },
+            allowed_access: rights("SegMapR"),
+            active: true,
+        }
+    }
+
+    #[test]
+    fn p3_segment_pool_grows_by_page_and_reclaims_empty_page() {
+        let mut state = fresh_state();
+        // 初始 image 段占 1 槽（page 0 live=1, pages_in_use=1）。
+        assert_eq!(state.segment_pool_stats(), (1, 1, 0));
+        for slot in 1..=15 {
+            assert!(
+                state.set_segment_at(slot, Some(p3_segment(USER_SEGMENT_ID_FIRST + slot as u32)))
+            );
+        }
+        // 槽 1..15 填满 page 0 余下 15 格，仍在 1 页。
+        assert_eq!(state.segment_pool_stats().1, 1);
+        assert!(state.set_segment_at(16, Some(p3_segment(USER_SEGMENT_ID_FIRST + 16))));
+        // 跨页增长：槽 16 启用 page 1。
+        assert_eq!(state.segment_pool_stats(), (17, 2, 0));
+        state.segment_count = 17;
+        for slot in 1..=16 {
+            assert!(state.set_segment_at(slot, None));
+        }
+        // page 1 的最后一个对象释放后归还（page 0 仍被 image 段占用）。
+        assert_eq!(state.segment_pool_stats(), (1, 1, 0));
+        assert!(state.segment_at(16).is_none());
+        // 回收再增长：先填回 page 0 空格；填满后才重新启用 page 1。
+        assert!(state.set_segment_at(16, Some(p3_segment(USER_SEGMENT_ID_FIRST + 17))));
+        assert_eq!(state.segment_pool_stats(), (2, 1, 0));
+        assert_eq!(
+            super::SEGMENT_POOL.slot_generation(&state.segments, 16),
+            Some(2)
+        );
+        for slot in 1..=15 {
+            assert!(state.set_segment_at(
+                slot,
+                Some(p3_segment(USER_SEGMENT_ID_FIRST + 20 + slot as u32))
+            ));
+        }
+        assert_eq!(state.segment_pool_stats(), (17, 2, 0));
+        state.segment_count = 18;
+        assert!(state.set_segment_at(17, Some(p3_segment(USER_SEGMENT_ID_FIRST + 40))));
+        assert_eq!(state.segment_pool_stats(), (18, 2, 0));
+    }
+
+    #[test]
+    fn p3_released_segment_slot_never_revives_identity_and_ids_stay_monotonic() {
+        let mut state = fresh_state();
+        let id = USER_SEGMENT_ID_FIRST;
+        assert!(state.set_segment_at(1, Some(p3_segment(id))));
+        state.segment_count = 2;
+        // 水位记住最大 id：接下来分配 id+1。
+        assert_eq!(state.alloc_segment_slot(), Some(id + 1));
+        // 释放槽 1：对象存储消失，身份表 Free；旧 id 不命中、水位不回退。
+        assert!(state.set_segment_at(1, None));
+        assert!(state.segment_at(1).is_none());
+        assert!(state.segment_index(id).is_none());
+        assert_eq!(state.alloc_segment_slot(), Some(id + 1));
+        // 复用槽 1 装新 id：代次递增，旧 id 仍不命中。
+        assert_eq!(state.reusable_segment_index(), Some(1));
+        assert!(state.set_segment_at(1, Some(p3_segment(id + 1))));
+        assert_eq!(
+            super::SEGMENT_POOL.slot_generation(&state.segments, 1),
+            Some(2)
+        );
+        assert!(state.segment_index(id).is_none());
+        assert_eq!(state.segment_index(id + 1), Some(1));
+        assert_eq!(state.alloc_segment_slot(), Some(id + 2));
+    }
+
+    #[test]
+    fn p3_slot_reuse_clears_cross_word_exec_masks_and_keeps_subset_invariant() {
+        let mut state = fresh_state();
+        for slot in [63usize, 64, 65] {
+            state.segment_count = state.segment_count.max(slot + 1);
+            assert!(
+                state.set_segment_at(slot, Some(p3_segment(USER_SEGMENT_ID_FIRST + slot as u32)))
+            );
+            state.private_exec_segments.set(slot);
+            state.exec_staged.set(slot);
+            assert!(state.exec_slot_masks_consistent());
+            // 槽复用/释放路径统一清两种掩码（跨字位）。
+            state.clear_segment_slot_marks(slot);
+            assert!(!state.private_exec_segments.contains(slot));
+            assert!(!state.exec_staged.contains(slot));
+            assert!(state.exec_slot_masks_consistent());
+        }
+        // 包含关系反例：staged 不能单独存在。
+        state.exec_staged.set(64);
+        assert!(!state.exec_slot_masks_consistent());
+    }
+
+    #[test]
+    fn p3_segment_table_scales_to_128_slots_and_reports_pool_exhaustion() {
+        let mut state = fresh_state();
+        assert_eq!(MAX_SEGMENT_OBJECTS, 128);
+        // 0 号 image 段已占；其余 127 槽填满（每段 0 帧，仅对象槽）。
+        for slot in 1..MAX_SEGMENT_OBJECTS {
+            assert!(
+                state.set_segment_at(slot, Some(p3_segment(USER_SEGMENT_ID_FIRST + slot as u32)))
+            );
+        }
+        state.segment_count = MAX_SEGMENT_OBJECTS;
+        assert_eq!(state.segment_pool_stats().0, MAX_SEGMENT_OBJECTS);
+        // 全部 8 页在用；无额外槽 → 容量拒绝且不可激活。
+        assert_eq!(state.segment_pool_stats().1, super::SEGMENT_PAGES);
+        assert_eq!(state.reusable_segment_index(), None);
+        assert_eq!(state.alloc_segment_slot(), None);
+        assert!(!state.segment_slot_writable(64));
+        assert!(!state.set_segment_at(MAX_SEGMENT_OBJECTS, None));
+        // 释放一个槽后可按原槽复用（代次递增），再填回。
+        assert!(state.set_segment_at(64, None));
+        assert_eq!(state.reusable_segment_index(), Some(64));
+        assert_eq!(
+            state.alloc_segment_slot(),
+            Some(USER_SEGMENT_ID_FIRST + MAX_SEGMENT_OBJECTS as u32)
+        );
+        assert!(state.set_segment_at(64, Some(p3_segment(USER_SEGMENT_ID_FIRST + 300))));
+        assert_eq!(
+            super::SEGMENT_POOL.slot_generation(&state.segments, 64),
+            Some(2)
+        );
+        // 释放一页全部 16 槽后页归还；重新增长复用该页。
+        let page_start = 64 / super::SEGMENT_SLOTS_PER_PAGE * super::SEGMENT_SLOTS_PER_PAGE;
+        for slot in page_start..page_start + super::SEGMENT_SLOTS_PER_PAGE {
+            assert!(state.set_segment_at(slot, None));
+        }
+        assert_eq!(state.segment_pool_stats().1, super::SEGMENT_PAGES - 1);
     }
 }

@@ -318,6 +318,17 @@ fn run() -> Result<(), String> {
             require_no_args(&rest)?;
             qemu::diagnostics::test(&build_and_report()?.bios)
         }
+        #[cfg(feature = "r1-p6-probe")]
+        "test-r1-p6" => {
+            require_no_args(&rest)?;
+            let images = image::build_images_for_r1_p6()?;
+            image::report_build_success();
+            for round in 1..=2 {
+                qemu::run_bios_r1_p6(&images.bios, 2, round)?;
+                qemu::run_bios_r1_p6(&images.bios, 4, round)?;
+            }
+            Ok(())
+        }
         "test-smp-stress" => {
             require_no_args(&rest)?;
             if !cfg!(feature = "smp-stress") {

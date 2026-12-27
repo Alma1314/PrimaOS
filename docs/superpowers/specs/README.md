@@ -35,6 +35,7 @@ updated: 2026-12-27
 |---|---|
 | 2026-12-27 | [7.1-R R6 微内核 IPC 性能分解契约](2026-12-27-stage7-1-r6-ipc-perf-decomposition.md) |
 | 2026-12-27 | [7.1-R R7 原生线程分叉契约（SYS_CLONE = 48）](2026-12-27-stage7-1-r7-native-thread-fork.md) |
+| 2026-12-27 | [7.1-R R1 P5 可信密封归档契约（活动派生与历史分离）](2026-12-27-stage7-1-r1-p5-history-archive.md) |
 
 ## 2026-12-27 架构借鉴提案
 

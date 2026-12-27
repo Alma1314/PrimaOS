@@ -1263,6 +1263,12 @@ int prima_async_probe_supervisor_restart(void) {
 int prima_async_probe_supervisor_budget(void) {
     return prima_async_probe_supervisor_exit(2);
 }
+int prima_async_probe_supervisor_budget_signal(void) {
+    long sent = prima_raw(PRIMA_SYS_SEND, (long)prima_ctx.manager_id,
+                          (long)prima_ctx.send_cap,
+                          (long)(PRIMA_SUPERVISOR_TEST_EXIT_TAG | 2), 0, 0, 0);
+    return sent == 0 ? 0 : 2;
+}
 #endif
 #ifdef PRIMA_SUPERVISOR_HANDOFF_FAIL_PROBE
 /* Mode low byte 1 requests a normal restart; high byte 1 tells the supervisor

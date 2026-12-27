@@ -730,7 +730,7 @@ impl BootstrapState {
             .map_err(|_| Error::Capacity)?;
         let (_, aliases) = self.gate_request_caps(request.id);
         self.preflight_gate_audit(
-            32 + aliases + 3 * self.private_exec_segments.count_ones() as usize,
+            32 + aliases + 3 * self.private_exec_segments.count(),
             self.task_cookie(service).unwrap(),
             gate_audit::Operation::Control,
         )
