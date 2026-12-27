@@ -2,9 +2,11 @@ import Formal.Incarnation
 
 -- Audit every general incarnation/reclamation theorem.
 #print axioms Formal.Incarnation.alloc_check
+#print axioms Formal.Incarnation.alloc_slot_generation
 #print axioms Formal.Incarnation.freed_handle_rejected
 #print axioms Formal.Incarnation.free_other_slot_preserved
 #print axioms Formal.Incarnation.free_idempotent
+#print axioms Formal.Incarnation.freeSlot_at_live
 #print axioms Formal.Incarnation.free_then_alloc_no_revival
 #print axioms Formal.Incarnation.container_release_keeps_token
 #print axioms Formal.Incarnation.spawn_valid

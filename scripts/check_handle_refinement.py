@@ -39,40 +39,56 @@ def extract(source, destination, llbc):
          "-split-files", "-abort-on-error", "-warnings-as-errors", llbc])
 
 
+MUTATIONS = (
+    ("generation reset to 1",
+     "self.generation.checked_add(1)", "Some(1)", 1),
+    ("generation reset to 1 at exhaustion",
+     "self.generation.checked_add(1)",
+     "Some(if self.generation == u32::MAX { 1 } else { self.generation + 1 })", 1),
+    ("constructor accepts zero generation",
+     "    pub const fn new(index: u32, generation: u32) -> Result<Self, HandleError> {\n"
+     "        if index == 0 || generation == 0 {",
+     "    pub const fn new(index: u32, generation: u32) -> Result<Self, HandleError> {\n"
+     "        if index == 0 {", 1),
+)
+
+
 def mutation_check():
-    """Prove the pipeline rejects a real Rust bug, with production files untouched."""
-    with tempfile.TemporaryDirectory(prefix="prima-handle-mutation-", dir=ROOT / "target") as tmp:
-        scratch = Path(tmp)
-        rust = (ROOT / "kernel/src/handle.rs").read_text()
-        needle = "self.generation.checked_add(1)"
-        if rust.count(needle) != 1:
-            raise SystemExit("mutation fixture needs review after source changes")
-        (scratch / "mutated_handle.rs").write_text(rust.replace(needle, "Some(1)"))
-        wrapper = (PROJECT / "source.rs").read_text().replace(
-            '../../kernel/src/handle.rs', 'mutated_handle.rs')
-        (scratch / "source.rs").write_text(wrapper)
-        extract((scratch / "source.rs").relative_to(ROOT), scratch, scratch / "mutant.llbc")
-        (scratch / "Refinement/Handle.lean").write_bytes((PROJECT / "Refinement/Handle.lean").read_bytes())
-        (scratch / "Refinement.lean").write_bytes((PROJECT / "Refinement.lean").read_bytes())
-        (scratch / "lean-toolchain").write_bytes((PROJECT / "lean-toolchain").read_bytes())
-        (scratch / "lakefile.lean").write_text(
-            'import Lake\nopen Lake DSL\n'
-            f'require formal from "{ROOT / "lean"}"\n'
-            f'require aeneas from "{TOOLS / "backends/lean"}"\n'
-            'package mutation where\n'
-            '  leanOptions := #[⟨`autoImplicit, false⟩, ⟨`warningAsError, true⟩]\n'
-            '@[default_target] lean_lib Refinement\n')
-        (scratch / ".lake").mkdir()
-        (scratch / ".lake/packages").symlink_to(TOOLS / "backends/lean/.lake/packages")
-        subprocess.run(["elan", "run", LOCK["lean"], "lake", "update"], cwd=scratch,
-                       env=dict(os.environ, MATHLIB_NO_CACHE_ON_UPDATE="1"), check=True)
-        result = subprocess.run(["elan", "run", LOCK["lean"], "lake", "build"],
-                                cwd=scratch, capture_output=True, text=True)
-        log = result.stdout + result.stderr
-        (ROOT / "target/handle-refinement-mutation.log").write_text(log)
-        if result.returncode == 0 or "error: Refinement/Handle.lean:" not in log:
-            raise SystemExit("mutation was not rejected by a refinement proof; inspect mutation log")
-        print("PASS source mutation (generation reset to 1) rejected by Lean proof")
+    """Prove the pipeline rejects real Rust bugs, with production files untouched."""
+    logs = []
+    for name, needle, replacement, expected in MUTATIONS:
+        with tempfile.TemporaryDirectory(prefix="prima-handle-mutation-", dir=ROOT / "target") as tmp:
+            scratch = Path(tmp)
+            rust = (ROOT / "kernel/src/handle.rs").read_text()
+            if rust.count(needle) != expected:
+                raise SystemExit("mutation fixture needs review after source changes")
+            (scratch / "mutated_handle.rs").write_text(rust.replace(needle, replacement))
+            wrapper = (PROJECT / "source.rs").read_text().replace(
+                '../../kernel/src/handle.rs', 'mutated_handle.rs')
+            (scratch / "source.rs").write_text(wrapper)
+            extract((scratch / "source.rs").relative_to(ROOT), scratch, scratch / "mutant.llbc")
+            (scratch / "Refinement/Handle.lean").write_bytes((PROJECT / "Refinement/Handle.lean").read_bytes())
+            (scratch / "Refinement.lean").write_bytes((PROJECT / "Refinement.lean").read_bytes())
+            (scratch / "lean-toolchain").write_bytes((PROJECT / "lean-toolchain").read_bytes())
+            (scratch / "lakefile.lean").write_text(
+                'import Lake\nopen Lake DSL\n'
+                f'require formal from "{ROOT / "lean"}"\n'
+                f'require aeneas from "{TOOLS / "backends/lean"}"\n'
+                'package mutation where\n'
+                '  leanOptions := #[⟨`autoImplicit, false⟩, ⟨`warningAsError, true⟩]\n'
+                '@[default_target] lean_lib Refinement\n')
+            (scratch / ".lake").mkdir()
+            (scratch / ".lake/packages").symlink_to(TOOLS / "backends/lean/.lake/packages")
+            subprocess.run(["elan", "run", LOCK["lean"], "lake", "update"], cwd=scratch,
+                           env=dict(os.environ, MATHLIB_NO_CACHE_ON_UPDATE="1"), check=True)
+            result = subprocess.run(["elan", "run", LOCK["lean"], "lake", "build"],
+                                    cwd=scratch, capture_output=True, text=True)
+            log = result.stdout + result.stderr
+            logs.append(f"=== mutation: {name} ===\n{log}")
+            (ROOT / "target/handle-refinement-mutation.log").write_text("\n".join(logs))
+            if result.returncode == 0 or "error: Refinement/Handle.lean:" not in log:
+                raise SystemExit("mutation was not rejected by a refinement proof; inspect mutation log")
+            print(f"PASS source mutation ({name}) rejected by Lean proof")
 
 
 def main():

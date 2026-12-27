@@ -138,7 +138,8 @@ def commands(group, root=ROOT):
                 probe('driver-death', 'test-driver-death')]
     if group == 'formal':
         lock = json.loads((root / 'lean/refinement/toolchain.lock.json').read_text())
-        checks = ('Audit', 'AuditQuery', 'Container', 'Cow', 'CpuQuota', 'DmaQuiesce', 'Drop',
+        checks = ('Audit', 'AuditQuery', 'AuthoritySlot', 'Container', 'Cow', 'CpuQuota',
+                  'DmaQuiesce', 'Drop',
                   'Incarnation', 'KernelHandleTable', 'Memseg', 'Move', 'Quota', 'QuotaPool',
                   'RecoveryDedup', 'RecoveryUnknown', 'RecoveryWAL', 'Revoke', 'SpaceQuota',
                   'Subscription', 'Supervisor', 'Tlb')
