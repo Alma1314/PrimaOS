@@ -2,6 +2,7 @@
 """Exercise evidence failure/identity rules with real child processes, no QEMU."""
 import fcntl
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,7 @@ import tarfile
 import tempfile
 import tomllib
 import unittest
+from contextlib import redirect_stdout
 from unittest.mock import patch
 
 sys.dont_write_bytecode = True
@@ -96,6 +98,8 @@ def workflow_errors(text, expected_groups):
             errors.append('smoke evidence retention must archive target/ci on all outcomes')
         if 'timeout-minutes:' not in smoke_job:
             errors.append('smoke job lacks a timeout')
+        if not re.search(r'^\s*- group: aarch64\n\s+packages: [^\n]*qemu-system-arm\b', text, re.M):
+            errors.append('aarch64 matrix row must install qemu-system-arm')
     except ValueError as error:
         errors.append(str(error))
     if text.count('bench_baseline.py') != 1:
@@ -356,11 +360,43 @@ class EvidenceTests(unittest.TestCase):
         with patch.dict(os.environ, {'PRIMA_QEMU_AARCH64': str(qemu)}):
             identity = ci.input_identity('aarch64', self.root)
             self.assertEqual(identity, {'aarch64': {
-                'qemu': str(qemu), 'target': 'aarch64-unknown-none-softfloat'}})
+                'qemu': str(qemu), 'qemu_sha256': ci.digest(qemu),
+                'target': 'aarch64-unknown-none-softfloat'}})
             result, _ = ci.run_group('aarch64', [ci.step([sys.executable, '-c', 'pass'])],
                                      root=self.root, versions=False)
         self.assertEqual(result['status'], 'passed')
         self.assertEqual(result['inputs'], identity)
+
+    def test_aarch64_override_binds_qemu_version_hash_and_image_identities(self):
+        qemu = self.root / 'fake-qemu'
+        qemu.write_text('#!/bin/sh\necho "QEMU emulator version 8.2.2"\n')
+        qemu.chmod(0o755)
+        calls = []
+
+        def fake_run(argv, **options):
+            calls.append(argv)
+            return subprocess.CompletedProcess(argv, 0, 'QEMU emulator version 8.2.2\n', '')
+
+        with patch.dict(os.environ, {'PRIMA_QEMU_AARCH64': str(qemu)}):
+            with patch('ci.subprocess.run', side_effect=fake_run):
+                tools = ci.tool_identity(ci.environment(self.root))['tools']
+            self.assertIn([str(qemu), '--version'], calls)
+            self.assertEqual(tools['qemu-system-aarch64'],
+                             {'exit_code': 0, 'version': 'QEMU emulator version 8.2.2'})
+            result, _ = ci.run_group('aarch64', [ci.step([
+                sys.executable, '-c',
+                'from pathlib import Path; d = Path("target/prima-os/aarch64-target/'
+                'aarch64-unknown-none-softfloat/release"); d.mkdir(parents=True, exist_ok=True); '
+                '(d / "prima-aarch64-kernel").write_bytes(b"kernel"); '
+                '(d / "prima-aarch64-probe").write_bytes(b"probe")'])],
+                root=self.root, versions=False)
+        self.assertEqual(result['status'], 'passed')
+        self.assertEqual(result['inputs']['aarch64']['qemu_sha256'], ci.digest(qemu))
+        self.assertEqual(result['artifacts'], [
+            dict(path='target/prima-os/aarch64-target/aarch64-unknown-none-softfloat/release/'
+                      'prima-aarch64-kernel', size=6, sha256=hashlib.sha256(b'kernel').hexdigest()),
+            dict(path='target/prima-os/aarch64-target/aarch64-unknown-none-softfloat/release/'
+                      'prima-aarch64-probe', size=5, sha256=hashlib.sha256(b'probe').hexdigest())])
 
     def test_aarch64_preparation_requires_qemu_and_installs_target(self):
         (self.root / 'rust-toolchain.toml').write_text(
@@ -477,6 +513,8 @@ class EvidenceTests(unittest.TestCase):
             'smoke evidence': text.replace(
                 'name: evidence-smoke-${{ github.run_id }}-${{ github.run_attempt }}',
                 'name: evidence-smoke'),
+            'aarch64 qemu package': text.replace(
+                'packages: qemu-system-arm', 'packages: qemu-system-x86'),
         }
         for name, mutated in mutations.items():
             with self.subTest(name=name):
@@ -733,6 +771,11 @@ class G6EligibilityTests(unittest.TestCase):
         self.assertEqual(eligible['status'], 'passed')
         self.assertTrue(eligible['qualification']['baseline_eligible'])
         self.assertFalse(eligible['qualification']['runner_clean_claimed'])
+        self.assertEqual(eligible['config']['rounds_per_command'], 2)
+        self.assertEqual(eligible['config']['vcp_us'], 1)
+        self.assertEqual(eligible['config']['cases'], ['N1'])
+        self.assertEqual([record['run'] for record in eligible['runs']], [1, 2, 3, 4, 5])
+        self.assertEqual([round_['round'] for round_ in eligible['runs'][0]['rounds']], [1, 2])
         short = self.collect('short', runs=4)
         self.assertEqual(short['status'], 'passed')
         self.assertFalse(short['qualification']['baseline_eligible'])
@@ -743,6 +786,44 @@ class G6EligibilityTests(unittest.TestCase):
         self.assertEqual(drifted['status'], 'passed')
         self.assertFalse(drifted['qualification']['source_stable'])
         self.assertFalse(drifted['qualification']['baseline_eligible'])
+
+    def test_five_classes_order_and_default_five_runs_are_locked(self):
+        self.assertEqual(bench_baseline.CASES, ('N1', 'I1', 'G5', 'C1', 'L1'))
+        stdout = io.StringIO()
+        with redirect_stdout(stdout):
+            self.assertEqual(bench_baseline.main(['--plan']), 0)
+        plan = json.loads(stdout.getvalue())
+        self.assertEqual(plan['cases'], ['N1', 'I1', 'G5', 'C1', 'L1'])
+        self.assertEqual(plan['runs'], 5)
+        self.assertEqual([item['env'].get('PRIMA_GATE_CASE') for item in plan['commands']],
+                         ['N1', 'I1', 'G5', 'C1', None])
+        self.assertIn('PRIMA_LINUX_ELF', plan['commands'][-1]['env'])
+        self.assertEqual([item['expected_logs'] for item in plan['commands'][:4]],
+                         [['target/prima-os/S6GATE-1.log', 'target/prima-os/S6GATE-2.log']] * 4)
+
+    def test_single_round_run_fails_closed_and_is_not_baseline_eligible(self):
+        outdir = self.root / 'target/g6-one-round'
+
+        def runner(argv, env, cwd, log, timeout):
+            Path(log).write_text('PASS fixture\n')
+            directory = Path(cwd) / 'target/prima-os'
+            directory.mkdir(parents=True, exist_ok=True)
+            (directory / 'S6GATE-1.log').write_text(native_log())
+            return 0
+
+        with patch.object(ci, 'tool_identity', return_value=self.environment):
+            manifest = bench_baseline.collect(
+                self.root, cases=['N1'], runs=5, outdir=outdir, linux_elf=None,
+                versions=True, label='one-round', runner=runner)
+        self.assertEqual(manifest['status'], 'failed')
+        self.assertFalse(manifest['qualification']['baseline_eligible'])
+        self.assertEqual(len(manifest['runs']), 1)
+        record = manifest['runs'][0]
+        self.assertEqual((record['status'], record['exit_code']), ('failed', 0))
+        self.assertIn('S6GATE-2.log', record['error'])
+        self.assertEqual([item['source'] for item in record['diagnostic_logs']],
+                         ['target/prima-os/S6GATE-1.log'])
+        self.assertEqual(manifest['summary'], {})
 
     def test_source_drift_fails_closed_and_dirty_checkout_is_ineligible(self):
         default = self.collect('drift-default', drift=True)

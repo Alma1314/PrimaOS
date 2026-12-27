@@ -173,12 +173,22 @@ def source_identity(root):
 
 def tool_identity(env):
     tools = {}
+    try:
+        aarch64 = aarch64_qemu()
+    except ValueError:
+        aarch64 = None
     for name, args in [('rustup', ['--version']), ('rustc', ['-Vv']), ('cargo', ['-V']), ('clang', ['--version']),
                        ('llvm-ar', ['--version']), ('cc', ['--version']),
                        ('qemu-system-x86_64', ['--version']), ('qemu-system-aarch64', ['--version']), ('elan', ['--version']),
                        ('git', ['--version']), ('make', ['--version']), ('objdump', ['--version'])]:
         try:
-            argv = (['rustup', 'run', env['RUSTUP_TOOLCHAIN'], name] if name in ('rustc', 'cargo') else [name]) + args
+            if name in ('rustc', 'cargo'):
+                argv = ['rustup', 'run', env['RUSTUP_TOOLCHAIN'], name] + args
+            elif name == 'qemu-system-aarch64' and aarch64:
+                # Record the version of the override binary, not a PATH miss.
+                argv = [aarch64] + args
+            else:
+                argv = [name] + args
             result = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=15)
             tools[name] = dict(exit_code=result.returncode, version=(result.stdout + result.stderr).strip())
         except (OSError, subprocess.TimeoutExpired) as error:
@@ -190,7 +200,9 @@ def tool_identity(env):
                 runner_image=os.environ.get('ImageVersion'), cpu_count=os.cpu_count())
 
 
-def outputs(root, patterns=('*.img', '*.elf', '*/*.img', '*/*.elf')):
+def outputs(root, patterns=('*.img', '*.elf', '*/*.img', '*/*.elf',
+                            'aarch64-target/*/release/prima-aarch64-kernel',
+                            'aarch64-target/*/release/prima-aarch64-probe')):
     return {path: (path.stat().st_size, path.stat().st_mtime_ns)
             for pattern in patterns for path in (root / 'target/prima-os').glob(pattern)
             if path.is_file()}
@@ -382,7 +394,9 @@ def aarch64_qemu():
 
 def input_identity(group, root=ROOT):
     if group == 'aarch64':
-        return {'aarch64': dict(qemu=aarch64_qemu(), target='aarch64-unknown-none-softfloat')}
+        qemu = aarch64_qemu()
+        return {'aarch64': dict(qemu=qemu, qemu_sha256=digest(qemu),
+                                target='aarch64-unknown-none-softfloat')}
     if group not in IMAGE_GROUPS and group != 'formal':
         return {}
     lock = json.loads((root / 'scripts/ci-inputs.lock.json').read_text())
