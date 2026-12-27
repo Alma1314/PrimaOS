@@ -31,7 +31,7 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
-| 2026-12-26 | [Prima OS 实现阶段](../authority/implementation-stages.md) | current | maintained |
+| 2026-12-27 | [Prima OS 实现阶段](../authority/implementation-stages.md) | current | maintained |
 | 2026-12-25 | [Prima OS：架构与研究白皮书](../authority/prima-os.md) | current | maintained |
 | 2026-12-24 | [许可证：GPLv3 与本仓库的许可分布](licensing.md) | current | maintained |
 | 2026-12-24 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | maintained |
@@ -569,8 +569,8 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
+| 2026-12-27 | [Reports 索引](../superpowers/reports/README.md) | current | maintained |
 | 2026-12-27 | [Specs 索引](../superpowers/specs/README.md) | current | maintained |
-| 2026-12-26 | [Reports 索引](../superpowers/reports/README.md) | current | maintained |
 | 2026-12-25 | [Plans 索引](../superpowers/plans/README.md) | current | maintained |
 | 2026-12-24 | [PrimaOS](../../llms.md) | current | maintained |
 | 2026-12-23 | [Prima OS](../../README.md) | current | maintained |

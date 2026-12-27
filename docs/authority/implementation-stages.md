@@ -4,7 +4,7 @@ kind: reference
 authority: current-status
 status: maintained
 lifecycle: current
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 # Prima OS 实现阶段
@@ -46,7 +46,7 @@ updated: 2026-12-26
 
 2026-12-27 [独立驱动接管复测](../superpowers/reports/2026-12-26-driver-task-death-recovery.md)覆盖 R3/R4 的单次接管、隔离页与读回。R6 跨核撤销重叠仍需联合验证。
 
-[九轨缺口审查与整改顺序](../superpowers/reports/2026-12-26-stage7-gap-review.md)保留 6f9cc6c 首轮记录，a821112 复审优先检查正常请求序号、恢复期限与驱动接管顺序。各轨勾选不变。
+[九轨缺口审查与整改顺序](../superpowers/reports/2026-12-26-stage7-gap-review.md)复核至 610e30c。单次接管已验证五个旧段回收，尚缺失败续做、同一动态应用跨驱动死亡的续行、多核联合撤销和同候选证据。九轨勾选不变。
 
 2026-12-26 [7-E 动态应用恢复](../superpowers/reports/2026-12-22-7e-dynamic-linking-completion.md)与
 [7-F 设备回收](../superpowers/reports/2026-12-22-stage7-7f-devices-iommu-persistence.md)补充了有界 ABI 与驱动关闭条件。

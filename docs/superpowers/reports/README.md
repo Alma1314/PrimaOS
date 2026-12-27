@@ -4,7 +4,7 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 # Reports 索引
@@ -386,7 +386,7 @@ POSIX std最新续做：[文件I/O与接收归账](../../../archive/reports/2026
 - [R8 十组证据包、smoke、aarch64 预检与干净候选串行矩阵](2026-12-26-stage7-clean-candidate-gapfix.md)
 - [阶段 7 G7 形式化映射复核与 G8 逐轨独立评审证据索引（R9）](2026-12-26-stage7-g7-g8-mapping-review.md)
 
-[阶段 7 九轨缺口审查与整改顺序](2026-12-26-stage7-gap-review.md)保留 6f9cc6c 首轮记录，补充 a821112 复审发现与 R1–R9 验收判据。
+[阶段 7 九轨缺口审查与整改顺序](2026-12-26-stage7-gap-review.md)复核至 610e30c，逐轨列出实测范围、判退反例、G1–G8 对应关系和 R1–R9 剩余验收项。
 
 2026-12-26 [7-0 十组证据包与基准采集整改](2026-12-26-stage7-ci-hardening.md)。
 

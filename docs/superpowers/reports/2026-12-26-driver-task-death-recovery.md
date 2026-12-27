@@ -167,3 +167,11 @@ QEMU 旧日志有 VT-d 权限错误，未归因。worker 在测试读回后关�
 - `cargo run -q -p xtask --features iommu-probe -- test-iommu` 双域两轮通过。未测量栈峰值，无法仅由复测确认此前超时根因。
 - `cargo test -p prima-user --features driver-death` 74 项，`cargo test -p prima-drivers --lib` 6 项，`cargo test -p prima-linux --test recovery_client` 10 项。
 - `cargo test --workspace`、`cargo test --workspace --manifest-path arch/x86_64/Cargo.toml`、`cargo xtask lint`、`python3 scripts/check_workspaces.py`。本轮未重跑完整 BIOS 套件，启动证据限上述专项。
+
+## 01dcd06 接管、读回与五段结算复核
+
+本次补充前述独立 worker 正常路径。原任务把五个旧段的派生能力交给管理器，管理器保留销毁权，只向 worker 转交 Derive 和读写映射权限。worker 从委托发送能力取得管理器完整 cookie，接收启动、隔离页和激活指令均核对代次。确认与绑定完成后依次校验块 1、0、1、0，关闭设备并注销五个隔离登记。管理器注销第一段的额外登记，再按段销毁和 drop。内核在 CPU 映射或 DMA 登记仍存在时拒绝销毁。
+
+- `cargo run -q -p xtask --features driver-death -- test-driver-death` 最终两轮退出 0。首次遇制品锁冲突退出 1，串行复测。原九条事件与 `spawn`、`permit`、`bound`、`reclaimed=5` 按统一顺序检查，回收必须先于 done。BETA 专用构建仍有不可达代码和未使用变量警告。
+- `cargo test -p prima-user --features driver-death` 退出 0，79 项通过。回收测试逐次中断一次注销、五次销毁及五次 drop，验证显式重入时不重复已成功的步骤。另测任务查询、管理器槽复用、冻结时钟及绑定拒绝后的终态。
+- 限制为单次在途读、一次换代和成功清理。实际 worker 已关闭设备才发送 Done。管理器调用 Ready 后退出探针，不能推断后续服务能力。未验证失败路径自动续做、真实迟到 DMA 写入或应用持续执行。契约接线差异与签署判据见[九轨复审](2026-12-26-stage7-gap-review.md#本轮接管改动的复审边界)。
