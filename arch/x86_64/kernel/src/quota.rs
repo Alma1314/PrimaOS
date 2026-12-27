@@ -76,6 +76,7 @@ impl EpochTracker {
 
 static EPOCH_TRACKER: StaticCell<EpochTracker> = StaticCell::new(EpochTracker::new());
 
+#[cfg_attr(not(any(test, feature = "smp-runtime")), allow(dead_code))]
 #[inline]
 fn allows_fast_epoch(now_ns: u64, marked: u64) -> bool {
     marked == NO_THROTTLE_EPOCH || now_ns / CPU_PERIOD_NS > marked
