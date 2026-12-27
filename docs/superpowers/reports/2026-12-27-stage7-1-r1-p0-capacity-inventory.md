@@ -244,8 +244,11 @@ W7 判据按"先成功创建 6 个 149 页压力段，再触发大映像部分�
 - **所有者/失败**：审计为全局累计历史，不按域回收；任一域耗尽只拒该域事件，内核保留
   不可被用户域占用。累计历史不释放：反复服务重建会线性消耗能力历史与审计（R1 风险，
   属 P5 语义裁决范围）。
-- **复现方法**：`... --lib bootstrap::tests` 中 audit/history 用例（如
-  `audit_history_and_cap_id_monotonic` 相关、审计域预算、`audit_can_append` 拒绝用例）。
+- **复现方法**：`... --lib bootstrap::tests::audit_domain_budget_and_kernel_reserve_isolate_domains`、
+  `... capability_history_retains_a_thousand_retired_identities_and_fails_at_capacity`、
+  `... audit_trace_follows_history_beyond_concurrent_slot_count`、
+  `... transition_is_rejected_when_the_audit_log_is_full`、
+  `... direct_ipc_reserves_the_wake_audit_before_moving_capabilities`。
 
 ### 1.5 静态 arena 与专用表
 
@@ -447,6 +450,28 @@ P6 清单执行。
 6. **单域耗尽后其他域继续进展**：段帧/映射页/页表帧/能力/审计均为每域上限 + 全局上限；
    单域触顶只拒绝该域，其它域在全局余量内继续（已有 host 反例覆盖页表帧、段帧与审计
    域预算）。
+
+## P5 历史与审计方案对照（待独立裁决，不改语义）
+
+当前语义（`bootstrap.rs`）：能力历史 1280 条只追加、溯源链上限 1281、审计 16384 条
+（内核保留 1024、用户域 14336/域与全局 `MAX-1024`）；所有拒绝在修改状态前预检（现有
+host 反例：`ns_unbind_audit_full_preserves_the_namespace_entry`、
+`revoke_audit_full_preserves_the_subtree_positions_and_events`、
+`process_termination_audit_failure_preserves_entire_group`、
+`direct_ipc_reserves_the_wake_audit_before_moving_capabilities`）。[7-G 评估](2026-12-18-stage7-g-exit-readiness.md)
+指出反复重建 Store 会线性耗尽历史；未获语义裁决前**禁止覆盖或删除历史**，本片未改
+任何历史容量或语义。选项对照：
+
+| 方案 | 长期运行行为 | 查询/可重建性 | 成本与风险 | 反例需覆盖 |
+|---|---|---|---|---|
+| 全量分页保留 | 只延后耗尽；页随累计记录线性增长 | 原样查询，父链完整 | 需帧/页归属与域扣费；无上限增长不可持续 | 长链、Store 重建、页耗尽 |
+| 可信归档 | 活动段之外转存密封记录，内核保留摘要/索引 | 归档可用时完整；归档不可用时查询降级 | 完整性、可用性、查询延迟；存储服务故障时避免循环依赖（Store 自身重建需要历史） | 归档不可用、截断/篡改、并发查询 |
+| 活动派生关系与历史分离 | 活动派生关系由存活记录表达；后代全部退休后可压缩/封存历史段 | 需裁决"能重建原授权链"的边界（审计摘要/父链查询是否仍覆盖已封存段） | 语义变化最大，必须先改契约并重审受影响检查项 | 丢弃父项、槽位复用、长链、审计满、拒绝无无记录副作用 |
+
+**建议**：在独立语义裁决前不实施；先补可观测性（每轮净增长、预计耗尽点、稳态占用、
+`audit_trace_into` 的线性扫描成本基线）并按同一负载（冷启动、W7、大量短命对象、重复
+服务重建）由 lead 串行测量，再选择方案 3 + 密封归档或方案 2；任何方案都必须保留
+"拒绝不产生无记录副作用"与审计预留/批量预检语义。
 
 ## P6 联合复核准备
 
