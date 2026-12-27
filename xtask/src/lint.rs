@@ -25,6 +25,30 @@ const SAFE_DIRS: [&str; 6] = [
     "arch/x86_64/abi/src",
 ];
 const KERNEL_TARGET: &str = "x86_64-unknown-none";
+/// Neutral layers covered by the S6-X3 personality-policy guard.
+///
+/// R7 adds the second-architecture ABI/kernel/ostd/entry/probe sources so the
+/// same source guard also covers the AArch64 mechanisms added in stage 7-H.
+const PERSONALITY_DIRS: [&str; 18] = [
+    "kernel/src",
+    "hal/src",
+    MECHANISM_DIR,
+    "arch/x86_64/entry/src",
+    "arch/x86_64/probe/src",
+    "arch/x86_64/abi/src",
+    "cosir/src",
+    TRUSTED_DIR,
+    "mapped-access/src",
+    "arch/x86_64/ostd/fault/src",
+    "arch/x86_64/runtime/src",
+    "prima-runtime/src",
+    "prima-abi/src",
+    "arch/aarch64/abi/src",
+    "arch/aarch64/kernel/src",
+    "arch/aarch64/ostd/src",
+    "arch/aarch64/entry/src",
+    "arch/aarch64/probe/src",
+];
 
 /// `cargo xtask lint`：全部收口门禁。
 pub fn lint_command(args: &[String]) -> Result<(), String> {
@@ -117,6 +141,9 @@ fn personality_hits(source: &str, native_clone_adapter: bool) -> Vec<(usize, Str
         "CLONE_CHILD_SETTID",
         "CLONE_DETACHED",
     ];
+    // R7: Linux syscall names used by the frozen profiles/whitelists. Native
+    // names that collide with Linux spellings (SYS_CLONE, SYS_WAIT4) belong to
+    // the frozen prima-abi ledger and are intentionally not listed here.
     const LINUX_CALLS: &[&str] = &[
         "SYS_READ",
         "SYS_WRITE",
@@ -132,6 +159,96 @@ fn personality_hits(source: &str, native_clone_adapter: bool) -> Vec<(usize, Str
         "SYS_RT_SIGPROCMASK",
         "SYS_RT_SIGRETURN",
         "SYS_EXIT_GROUP",
+        "SYS_EXIT",
+        "SYS_EXECVE",
+        "SYS_KILL",
+        "SYS_TGKILL",
+        "SYS_IOCTL",
+        "SYS_GETDENTS64",
+        "SYS_NEWFSTATAT",
+        "SYS_STATX",
+        "SYS_LSEEK",
+        "SYS_READV",
+        "SYS_WRITEV",
+        "SYS_PREAD64",
+        "SYS_PWRITE64",
+        "SYS_DUP",
+        "SYS_DUP2",
+        "SYS_DUP3",
+        "SYS_GETPID",
+        "SYS_GETPPID",
+        "SYS_GETTID",
+        "SYS_GETCWD",
+        "SYS_CHDIR",
+        "SYS_FCHDIR",
+        "SYS_MKDIR",
+        "SYS_MKDIRAT",
+        "SYS_UNLINK",
+        "SYS_UNLINKAT",
+        "SYS_RMDIR",
+        "SYS_RENAME",
+        "SYS_RENAMEAT",
+        "SYS_SYMLINK",
+        "SYS_SYMLINKAT",
+        "SYS_READLINK",
+        "SYS_READLINKAT",
+        "SYS_CHMOD",
+        "SYS_FCHMOD",
+        "SYS_FCHMODAT",
+        "SYS_UMASK",
+        "SYS_NANOSLEEP",
+        "SYS_CLOCK_GETTIME",
+        "SYS_GETTIMEOFDAY",
+        "SYS_SET_TID_ADDRESS",
+        "SYS_MREMAP",
+        "SYS_MPROTECT",
+        "SYS_FCNTL",
+        "SYS_SOCKET",
+        "SYS_SENDTO",
+        "SYS_RECVFROM",
+        "SYS_BIND",
+        "SYS_GETSOCKNAME",
+        "SYS_SETSOCKOPT",
+        "SYS_GETSOCKOPT",
+        "SYS_CONNECT",
+        "SYS_LISTEN",
+        "SYS_ACCEPT",
+        "SYS_SHUTDOWN",
+        "SYS_PRLIMIT64",
+        "SYS_GETRLIMIT",
+        "SYS_SETRLIMIT",
+        "SYS_GETUID",
+        "SYS_GETEUID",
+        "SYS_GETGID",
+        "SYS_GETEGID",
+        "SYS_FSYNC",
+        "SYS_FDATASYNC",
+        "SYS_TRUNCATE",
+        "SYS_FTRUNCATE",
+        "SYS_STAT",
+        "SYS_LSTAT",
+        "SYS_FSTAT",
+        "SYS_ACCESS",
+        "SYS_FACCESSAT",
+        "SYS_PIPE",
+        "SYS_PIPE2",
+        "SYS_POLL",
+        "SYS_PPOLL",
+        "SYS_SELECT",
+        "SYS_EPOLL_CREATE",
+        "SYS_EPOLL_CTL",
+        "SYS_EPOLL_WAIT",
+        "SYS_SETHOSTNAME",
+        "SYS_UNAME",
+        "SYS_SYSINFO",
+        "SYS_LINK",
+        "SYS_LINKAT",
+        "SYS_MOUNT",
+        "SYS_UMOUNT2",
+        "SYS_PRCTL",
+        "SYS_VFORK",
+        "SYS_SET_ROBUST_LIST",
+        "SYS_RSEQ",
     ];
     let mut hits = Vec::new();
     let mut in_native_clone = false;
@@ -167,15 +284,7 @@ fn personality_hits(source: &str, native_clone_adapter: bool) -> Vec<(usize, Str
 }
 
 fn check_personality_boundary(root: &Path) -> Result<(), String> {
-    for directory in SAFE_DIRS.into_iter().chain([
-        "cosir/src",
-        TRUSTED_DIR,
-        "mapped-access/src",
-        "arch/x86_64/ostd/fault/src",
-        "arch/x86_64/runtime/src",
-        "prima-runtime/src",
-        "prima-abi/src",
-    ]) {
+    for directory in PERSONALITY_DIRS {
         let mut files = Vec::new();
         collect_rust_files(&root.join(directory), &mut files)?;
         files.sort();
@@ -609,6 +718,10 @@ mod tests {
             "const FUTEX_WAIT: u64 = 0;",
             "const CLONE_NEWPID: u64 = 0x20000000;",
             "const CLONE_VM: u64 = 0x100;",
+            "match nr { SYS_EXECVE => 0, _ => 0 }",
+            "let fd = SYS_GETDENTS64;",
+            "let _ = SYS_OPENAT;",
+            "fn poll() { let _ = SYS_EPOLL_WAIT; }",
         ] {
             assert!(
                 !personality_hits(source, false).is_empty(),
@@ -616,7 +729,7 @@ mod tests {
             );
         }
         assert!(personality_hits(
-            "// Linux __NR_read\nlet text = \"LINUX_ERRNO\";\nfn gate_reply(value: u64) {}\nconst SYS_CLONE: u64 = 48;\nconst RANDOM: u64 = 25;",
+            "// Linux __NR_read\nlet text = \"LINUX_ERRNO\";\nfn gate_reply(value: u64) {}\nconst SYS_CLONE: u64 = 48;\nconst SYS_WAIT4: u64 = 53;\nconst RANDOM: u64 = 25;",
             false,
         ).is_empty());
         let legacy = "fn clone_call(flags: u64) {\n    const CLONE_VM: u64 = 0x100;\n}\n";
@@ -630,6 +743,89 @@ mod tests {
     #[test]
     fn repository_keeps_personality_policy_out_of_neutral_layers() {
         check_personality_boundary(&workspace_root().unwrap()).unwrap();
+    }
+
+    fn temp_boundary_root() -> PathBuf {
+        let root = std::env::temp_dir().join(format!(
+            "prima-s6x3-injected-boundary-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        for directory in PERSONALITY_DIRS {
+            fs::create_dir_all(root.join(directory)).unwrap();
+        }
+        root
+    }
+
+    /// Negative witnesses: injecting a cross-layer dependency into any scanned
+    /// neutral layer must be rejected by the same directory scan `xtask lint`
+    /// runs. The registered legacy clone adapter is only tolerated inside
+    /// `arch/x86_64/kernel/src/syscall.rs::clone_call`.
+    #[test]
+    fn personality_boundary_scan_rejects_injected_cross_layer_sources() {
+        let root = temp_boundary_root();
+        fs::write(
+            root.join("kernel/src/clean.rs"),
+            "pub const NEUTRAL: u64 = 1;\n",
+        )
+        .unwrap();
+        check_personality_boundary(&root).expect("clean neutral tree must pass");
+
+        let cases: [(&str, &str, &str); 5] = [
+            (
+                "kernel/src/injected.rs",
+                "pub const __NR_read: u64 = 0;\n",
+                "kernel syscall-name dependency",
+            ),
+            (
+                "arch/aarch64/kernel/src/injected.rs",
+                "pub fn linux_errno() -> u64 { 0 }\n",
+                "aarch64 neutral-layer dependency",
+            ),
+            (
+                "arch/x86_64/kernel/src/other.rs",
+                "const CLONE_VM: u64 = 0x100;\n",
+                "clone flags outside the registered adapter",
+            ),
+            (
+                "cosir/src/injected.rs",
+                "match nr { SYS_OPENAT => 0, _ => 0 };\n",
+                "COSIR Linux syscall dispatch",
+            ),
+            (
+                "prima-runtime/src/injected.rs",
+                "const FUTEX_WAIT: u64 = 0;\n",
+                "runtime futex policy constant",
+            ),
+        ];
+        for (path, source, label) in cases {
+            let file = root.join(path);
+            fs::write(&file, source).unwrap();
+            let error =
+                check_personality_boundary(&root).expect_err(&format!("{label} must be rejected"));
+            let name = Path::new(path)
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap();
+            assert!(
+                error.contains("S6-X3 personality policy") && error.contains(name),
+                "{label}: unexpected error {error}"
+            );
+            fs::remove_file(&file).unwrap();
+            check_personality_boundary(&root).expect("tree passes after removing injection");
+        }
+
+        let adapter = root.join("arch/x86_64/kernel/src/syscall.rs");
+        fs::write(
+            &adapter,
+            "fn clone_call(flags: u64) {\n    const CLONE_VM: u64 = 0x100;\n}\n",
+        )
+        .unwrap();
+        check_personality_boundary(&root).expect("legacy adapter stays scoped to clone_call");
+        fs::write(&adapter, "const CLONE_FS: u64 = 0x200;\n").unwrap();
+        assert!(check_personality_boundary(&root).is_err());
+
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
