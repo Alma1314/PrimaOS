@@ -2,14 +2,26 @@
 id: report-stage7-r3-r4-r6-takeover-20261227
 kind: report
 authority: scoped-implementation-and-validation
-status: host-tests-pass-limits
+status: verified-with-limits
 lifecycle: historical
 updated: 2026-12-27
 ---
 
 # 阶段 7 缺口整改：R3 接管失败路径与结算续做、R4 动态应用续行、R6 多核联合矩阵
 
-## 结论与范围
+## R4 同镜像接管复验（0f979db 后工作树）
+
+**单核 QEMU 的 R4 专项双轮通过。** 下文保留首轮 host 范围与后续 60 秒超时。此次只更新同镜像探针结论，R3 设备失败注入和 R6 多核联合验证仍待完成。
+
+- 先在原栈预算复现停在 `app_up=1`，设备打开后的诊断未到达。调试构建的 `run_r4` 单个栈帧已预留 `0x2528` 字节，设备激活另有块缓冲。仅将 R4 旧驱动与接管 worker 的用户栈从 4 页调至 8 页后，已观察到绑定、读回、五段回收和请求裁定，随后因 `other_during_takeover=0` 判退。未测得精确峰值。此时仍观察到 VT-d 读权限告警，保留该问题，不据超时推断其因果，未放宽 DMA 权限。
+- 单核 `pick_next_where` 从低编号选择就绪任务，管理器反复 yield 与 worker 交替时，高编号客户端可能一直得不到执行机会。R4 管理器在接管收包为空时等待一个物理 tick，再回到原期限检查。未改通用调度、接管预算或 QEMU 超时。
+- 只计身份匹配且 ACK 发送成功的 ping。以转发在途读为窗口起点，探针结束为终点。xtask 验证窗口增量为正且不超过总量减起点，宿主反例覆盖零增量、虚高与回退。该计数仅证明管理器已发送应答，未证明独立资源域配额或所有调度下的长期公平性。
+- PATH 前置 LLVM 18，执行 `cargo run -q -p xtask --features driver-death-r4 -- test-driver-death-r4` 退出 0。两轮窗口内 ACK 分别为 2、1，均通过 12 条基础见证和 15 条 R4 见证，服务代次 2、Ready 请求 4、副作用合计 4。应用是 BETA 独立任务，TLS 身份为模拟字段，丢回复与 Unknown 由协议注入，不能签署真实动态 ELF 续行或物理迟到 DMA。
+- `cargo test --workspace`、`cargo test --workspace --manifest-path arch/x86_64/Cargo.toml` 分别通过 985、676 项。`python3 scripts/check_workspaces.py` 和 `cargo clippy -p prima-services --features driver-death-r4 --bin prima-beta --bin prima-servicemgr -- -D warnings` 均退出 0。
+- `cargo run -q -p xtask --features driver-death -- test-driver-death` 退出 0，原接管路径两轮通过。随后默认 lint 暴露 `block.rs` 未启用特性时的未使用导入，改用特性函数内限定路径。`cargo test -p prima-drivers --features driver-death --lib` 退出 0，7 项通过。上述 QEMU 与工作区测试早于此处纯导入调整。
+- 修正导入后 `cargo xtask lint` 退出 0。未运行完整 BIOS 矩阵或远端 CI。
+
+## 首轮结论与范围
 
 本报告针对[九轨缺口审查](2026-12-26-stage7-gap-review.md) 的 R3、R4、R6 三项整改，
 基线 `205877d`。已完成 **R3（host 片）**、**R4（host 协议/状态片）** 与 **R6（host 2/4

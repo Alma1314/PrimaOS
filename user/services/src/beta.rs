@@ -107,9 +107,13 @@ pub extern "C" fn _start(
         prima_user::driver_recovery::worker(&runtime, self_cap_raw, send_cap_raw, peer_raw);
     }
     #[cfg(all(feature = "driver-death", feature = "driver-death-r4"))]
-    prima_user::driver_recovery::run_r4(&runtime, self_cap_raw, send_cap_raw, peer_raw);
+    if name_raw == prima_runtime::protocol::SERVICE_NAME_BETA {
+        prima_user::driver_recovery::run_r4(&runtime, self_cap_raw, send_cap_raw, peer_raw);
+    }
     #[cfg(all(feature = "driver-death", not(feature = "driver-death-r4")))]
-    prima_user::driver_recovery::run(&runtime, self_cap_raw, send_cap_raw, peer_raw);
+    if name_raw == prima_runtime::protocol::SERVICE_NAME_BETA {
+        prima_user::driver_recovery::run(&runtime, self_cap_raw, send_cap_raw, peer_raw);
+    }
     if let (Ok(self_cap), Ok(send_cap), Ok(id)) = (
         Capability::from_raw(self_cap_raw),
         Capability::from_raw(send_cap_raw),

@@ -46,9 +46,9 @@ updated: 2026-12-27
 
 2026-12-27 [独立驱动接管复测](../superpowers/reports/2026-12-26-driver-task-death-recovery.md)覆盖 R3/R4 的单次接管、隔离页与读回。R6 跨核撤销重叠仍需联合验证。
 
-2026-12-27 第二轮整改：[R3/R4/R6 接管失败与动态应用 host 模型](../superpowers/reports/2026-12-27-stage7-r3-r4-r6-takeover.md)、[R5 容量与 7-A Store 授权](../superpowers/reports/2026-12-27-stage7-r5-and-7a-auth.md)、[R7 SMP 对照工具](../superpowers/reports/2026-12-27-stage7-r7-smp-results.md)、[R8 候选执行矩阵](../superpowers/reports/2026-12-27-stage7-r8-candidate-execution.md)与[契约对齐](../superpowers/reports/2026-12-27-stage7-contract-alignment.md)已登记；R3/R5/7-A 有宿主反例，R6 仅宿主模型，R4 同镜像探针已运行但超时，真实动态应用续行、A/B/C/D 60 轮、十组 CI 与 G6 未完成，九轨勾选不变。
+2026-12-27 第二轮整改：[R3/R4/R6 接管失败与动态应用 host 模型](../superpowers/reports/2026-12-27-stage7-r3-r4-r6-takeover.md)、[R5 容量与 7-A Store 授权](../superpowers/reports/2026-12-27-stage7-r5-and-7a-auth.md)、[R7 SMP 对照工具](../superpowers/reports/2026-12-27-stage7-r7-smp-results.md)、[R8 候选执行矩阵](../superpowers/reports/2026-12-27-stage7-r8-candidate-execution.md)与[契约对齐](../superpowers/reports/2026-12-27-stage7-contract-alignment.md)已登记；R3/R5/7-A 有宿主反例，R6 仅宿主模型，R4 同镜像探针首次超时后已双轮通过，真实动态应用续行、A/B/C/D 60 轮、十组 CI 与 G6 未完成，九轨勾选不变。
 
-[九轨缺口审查与整改顺序](../superpowers/reports/2026-12-26-stage7-gap-review.md)复核至 `143498f`。已签署两工作区宿主测试、逐轨有界反例及 7-H 单核 61 条观察双轮。lint 格式检查失败，R4 再次在 app_up 后超时。分项签署不替代组织级独立复核，整轨退出 0/9。
+[九轨缺口审查与整改顺序](../superpowers/reports/2026-12-26-stage7-gap-review.md)复核至 `143498f`。已签署两工作区宿主测试、逐轨有界反例及 7-H 单核 61 条观察双轮。原候选 lint 失败、R4 超时。后续工作树已通过 lint 和 R4 同镜像探针双轮，真实动态 ELF 续行仍待验证。分项签署不替代组织级独立复核，整轨退出 0/9。
 
 2026-12-26 [7-E 动态应用恢复](../superpowers/reports/2026-12-22-7e-dynamic-linking-completion.md)与
 [7-F 设备回收](../superpowers/reports/2026-12-22-stage7-7f-devices-iommu-persistence.md)补充了有界 ABI 与驱动关闭条件。

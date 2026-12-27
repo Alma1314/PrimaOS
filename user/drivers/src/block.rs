@@ -2,7 +2,7 @@
 use prima_runtime::device::{
     DmaDirection, PciBar, PciConfig, PortPciConfig, VirtQueue, enumerate_bus,
 };
-use prima_runtime::{Capability, Error, Result, Runtime, SyscallTransport, X86_64Transport};
+use prima_runtime::{Capability, Error, Result, Runtime, X86_64Transport};
 
 use prima_runtime::device::block::*;
 
@@ -731,7 +731,7 @@ impl Drop for Device {
 /// 只执行一次；失败时返回错误并保留尚未完成的槽位（不输出成功、不提前释放），
 /// 由管理器登记隔离归属。
 #[cfg(feature = "driver-death")]
-pub(crate) fn close_takeover_guards<T: SyscallTransport>(
+pub(crate) fn close_takeover_guards<T: prima_runtime::SyscallTransport>(
     rt: &Runtime<T>,
     guards: &mut [Option<Capability>],
 ) -> Result<()> {

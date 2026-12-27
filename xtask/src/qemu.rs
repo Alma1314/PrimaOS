@@ -2321,7 +2321,10 @@ pub(crate) fn test_driver_death_r4(image: &Path) -> Result<(), String> {
         let base = pick(&["DRVDEATH|", "DRVTAKEOVER|"]);
         let r4 = pick(&["DRVDEATHR4|"]);
         if base != base_expected {
-            return Err(with_output(format!("run {run} base trace {base:?}"), &output));
+            return Err(with_output(
+                format!("run {run} base trace {base:?}"),
+                &output,
+            ));
         }
         if r4 != r4_expected {
             return Err(with_output(format!("run {run} r4 trace {r4:?}"), &output));
@@ -2375,7 +2378,11 @@ pub(crate) fn test_driver_death_r4(image: &Path) -> Result<(), String> {
             || get("mapping_seq")? != 2
             || get("lease_seq")? < 1
             || get("audit_seq")? < 1
-            || get("other_during_takeover")? < 1
+            || !r4_progress_valid(
+                get("other_at_arm")?,
+                get("other_during_takeover")?,
+                get("other_completions")?,
+            )
             || get("ready_state")? != 1
             || get("ready_seq")? != 4
             || get("ready_epoch")? != 2
@@ -2383,9 +2390,19 @@ pub(crate) fn test_driver_death_r4(image: &Path) -> Result<(), String> {
         {
             return Err(format!("run {run} R4 diag mismatch: {diag:?}"));
         }
-        println!("PASS driver-death-r4 run={run}");
+        println!(
+            "PASS driver-death-r4 run={run} other_during_takeover={}",
+            get("other_during_takeover")?
+        );
     }
     Ok(())
+}
+
+fn r4_progress_valid(before: u64, during: u64, total: u64) -> bool {
+    during > 0
+        && total
+            .checked_sub(before)
+            .is_some_and(|delta| delta >= during)
 }
 
 /// 7-F / DRV-1：q35 + intel-iommu 下的域绑定与非法 DMA 拒绝（两轮逐字节见证）。
@@ -2593,6 +2610,14 @@ pub(crate) fn run_bios_storage(image: &Path, disk: &Path) -> Result<(), String> 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn r4_progress_requires_new_acknowledgements_inside_the_window() {
+        assert!(super::r4_progress_valid(3, 1, 5));
+        assert!(!super::r4_progress_valid(3, 0, 5));
+        assert!(!super::r4_progress_valid(3, 2, 4));
+        assert!(!super::r4_progress_valid(u64::MAX, 1, 0));
+    }
+
     #[test]
     fn storage_quota_rejects_missing_repeated_or_failed_checks() {
         let ok = "Q7C|block=1\nQ7C|space=1\nQ7C|net=1\n";

@@ -275,6 +275,8 @@ const FRAME_SIZE: u64 = 0x1000;
 /// `run` 帧增至约 7.9 KiB，2 页（8 KiB）在 `run` 序言处即压到只读代码页（log/ns
 /// 启动页故障）。扩为 4 页（16 KiB），不放宽任何校验。
 const SERVICE_STACK_PAGES: u64 = 4;
+/// R4 的旧实例和接管任务在处理块请求时还要保留调用方的块缓冲区。
+const BLOCK_PROBE_STACK_PAGES: u64 = 8;
 /// RedoxFS open and record/compression paths need 160 KiB (observed in QEMU).
 /// Both boot modes retain the public 149-page Segment and domain quotas.
 const STORE_STACK_PAGES: u64 = 40;
@@ -556,7 +558,7 @@ fn driver_death_spawn_worker(
         &mut created,
         false,
         None,
-        None,
+        cfg!(feature = "driver-death-r4").then_some((BLOCK_PROBE_STACK_PAGES, ENDPOINT_STACK_VA)),
         None,
         group,
         true,
@@ -1047,12 +1049,8 @@ struct DriverR4State {
 #[cfg(all(feature = "driver-death", feature = "driver-death-r4"))]
 impl DriverR4State {
     fn new(
-        app_cookie: u64,
-        app_task: TaskId,
-        app_send: Capability,
-        other_cookie: u64,
-        other_task: TaskId,
-        other_send: Capability,
+        (app_task, app_cookie, app_send): (TaskId, u64, Capability),
+        (other_task, other_cookie, other_send): (TaskId, u64, Capability),
         old_task: TaskId,
         old_cookie: u64,
         old_send: Option<Capability>,
@@ -1386,17 +1384,23 @@ fn driver_death_r4_on_message(
     if source_cookie == r4.other_cookie
         && payload == driver_recovery::DRIVER_DEATH_R4_OTHER_PING_TAG
     {
-        r4.other_completions = r4.other_completions.saturating_add(1);
-        if r4.armed && !r4.probe_done {
-            r4.other_during_takeover = r4.other_during_takeover.saturating_add(1);
-        }
-        let _ = send_startup(
+        if send_startup(
             runtime,
             r4.other_task,
             r4.other_send,
             driver_recovery::DRIVER_DEATH_R4_OTHER_ACK_TAG,
             &[],
-        );
+        )
+        .is_err()
+        {
+            r4.failed = true;
+            driver_recovery::diag_flag(runtime, b"r4_other_ack_failed");
+            return true;
+        }
+        r4.other_completions = r4.other_completions.saturating_add(1);
+        if r4.armed && !r4.probe_done {
+            r4.other_during_takeover = r4.other_completions.saturating_sub(r4.other_at_arm);
+        }
         return true;
     }
     false
@@ -1437,6 +1441,7 @@ fn driver_r4_finish(
     driver_recovery::diag_r4_value(runtime, b"mapping_seq", 2);
     driver_recovery::diag_r4_value(runtime, b"lease_seq", r4.requests_forwarded);
     driver_recovery::diag_r4_value(runtime, b"audit_seq", supervisor.audit_len() as u64);
+    driver_recovery::diag_r4_value(runtime, b"other_at_arm", r4.other_at_arm);
     driver_recovery::diag_r4_value(runtime, b"other_completions", r4.other_completions);
     driver_recovery::diag_r4_value(runtime, b"other_during_takeover", r4.other_during_takeover);
     driver_recovery::diag_r4_value(runtime, b"ready_state", if ready { 1 } else { 0 });
@@ -1459,8 +1464,7 @@ fn driver_takeover_on_r4_worker_message(
     guards: &mut driver_recovery::GuardSettlement,
     settlement: &mut driver_recovery::SettlementLedger,
     r4: &mut DriverR4State,
-    source_cookie: u64,
-    payload: u64,
+    (source_cookie, payload): (u64, u64),
 ) -> bool {
     let Some(current) = *state else {
         return false;
@@ -2130,6 +2134,16 @@ pub extern "C" fn _start(
                             u64::from(driver_takeover_polls),
                         );
                     }
+                    // 单核 first_ready 会在管理器和低编号 worker 之间反复切换。
+                    // 空邮箱时短暂阻塞管理器，给其他就绪客户端执行机会。
+                    #[cfg(feature = "driver-death-r4")]
+                    if let Ok(now) = runtime.physical_ticks()
+                        && runtime
+                            .wait_physical_deadline(now.saturating_add(1))
+                            .is_ok()
+                    {
+                        continue;
+                    }
                     let _ = runtime.yield_task();
                     continue;
                 }
@@ -2403,8 +2417,7 @@ pub extern "C" fn _start(
                 &mut guards,
                 &mut settlement,
                 r4_state,
-                source_cookie,
-                message.payload,
+                (source_cookie, message.payload),
             )
         {
             continue;
@@ -3815,23 +3828,11 @@ pub extern "C" fn _start(
                     driver_recovery::OTHER_DOMAIN_NAME,
                     service_group,
                 );
-                if let (
-                    Some((app_task, app_cookie, app_send)),
-                    Some((other_task, other_cookie, other_send)),
-                ) = (app, other)
-                {
+                if let (Some(app), Some(other)) = (app, other) {
                     let old_send = domain_managers[DRIVER_DEATH_SLOT]
                         .and_then(|cap| runtime.cap_derive(cap, TASK_SEND_RIGHTS).ok());
                     driver_r4 = Some(DriverR4State::new(
-                        app_cookie,
-                        app_task,
-                        app_send,
-                        other_cookie,
-                        other_task,
-                        other_send,
-                        old_task,
-                        old_cookie,
-                        old_send,
+                        app, other, old_task, old_cookie, old_send,
                     ));
                     driver_recovery::diag_value(&runtime, b"r4_roles", 1);
                 } else {
@@ -5115,11 +5116,14 @@ fn create_service(
             // paths also use large block values. Reserve 160 KiB within the
             // unchanged 149-page Segment and per-domain quotas.
             STORE_STACK_PAGES
-        } else if cfg!(any(feature = "net-probe", feature = "iommu-probe"))
-            && spec.name == SERVICE_NAME_BETA
+        } else if cfg!(any(
+            feature = "net-probe",
+            feature = "iommu-probe",
+            feature = "driver-death-r4"
+        )) && spec.name == SERVICE_NAME_BETA
         {
             // BETA rebuilds queues while retaining the probe buffers for comparison.
-            8
+            BLOCK_PROBE_STACK_PAGES
         } else {
             SERVICE_STACK_PAGES
         },
