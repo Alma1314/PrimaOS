@@ -167,7 +167,7 @@ def build_plan(root: Path, *, variant: str, runs: int, affinity_arg: str | None,
                host: dict | None = None) -> dict:
     if variant not in VARIANTS:
         raise InputError(f"unknown variant: {variant}")
-    if runs < 1:
+    if not 1 <= runs <= 0xffffffff:
         raise InputError("--runs must be at least 1")
     if timeout <= 0:
         raise InputError("--timeout must be positive")
@@ -202,7 +202,7 @@ def build_plan(root: Path, *, variant: str, runs: int, affinity_arg: str | None,
         raise InputError(f"variant {variant} takes no external load")
     argv = ["rustup", "run", bench_baseline.toolchain(root), "cargo", "run", "--locked",
             "-q", "-p", "xtask", "--features", FEATURES[variant], "--",
-            "bench-smp-runtime"]
+            "bench-smp-runtime", "--runs", str(runs)]
     prefix = ["taskset", "-c", ",".join(str(cpu) for cpu in affinity)] if affinity else []
     if prefix and not shutil.which("taskset"):
         raise InputError("taskset is required for variant B/C")

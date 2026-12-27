@@ -336,7 +336,7 @@ fn run() -> Result<(), String> {
             Ok(())
         }
         "bench-smp-runtime" => {
-            require_no_args(&rest)?;
+            let runs = smp_curve_runs(&rest)?;
             if !cfg!(feature = "smp-stress") {
                 return Err(
                     "bench-smp-runtime requires --features smp-stress at cargo build time"
@@ -344,7 +344,7 @@ fn run() -> Result<(), String> {
                 );
             }
             let images = build_and_report()?;
-            for run in 1..=5u32 {
+            for run in 1..=runs {
                 for smp in [1u8, 2, 4] {
                     qemu::run_bios_smp_curve(&images.bios, smp, run)?;
                 }
@@ -2325,6 +2325,27 @@ fn parse_baseline(args: &[String]) -> Result<Option<String>, String> {
         }
     }
     Ok(path)
+}
+
+fn smp_curve_runs(args: &[String]) -> Result<u32, String> {
+    match args {
+        [] => Ok(5),
+        [flag, count] if flag == "--runs" => count
+            .parse::<u32>()
+            .ok()
+            .filter(|n| *n > 0)
+            .ok_or_else(|| "bench-smp-runtime requires a positive --runs count".to_owned()),
+        _ => Err("usage: bench-smp-runtime [--runs COUNT]".to_owned()),
+    }
+}
+
+#[test]
+fn smp_curve_runs_defaults_to_five_and_rejects_invalid_counts() {
+    assert_eq!(smp_curve_runs(&[]), Ok(5));
+    assert_eq!(smp_curve_runs(&["--runs".into(), "3".into()]), Ok(3));
+    for count in ["0", "-1", "4294967296", ""] {
+        assert!(smp_curve_runs(&["--runs".into(), count.into()]).is_err());
+    }
 }
 
 fn require_no_args(args: &[String]) -> Result<(), String> {

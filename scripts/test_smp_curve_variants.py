@@ -79,6 +79,12 @@ class VariantTests(unittest.TestCase):
             host=HOST, load_factory=self.fake_load,
             runner=runner or self.make_runner(variant, runs=runs), **kwargs)
 
+    def test_nondefault_round_count_reaches_the_image_runner(self):
+        plan = smp_curve_variants.build_plan(
+            self.root, variant="B", runs=3, affinity_arg=None, load_cpus_arg=None,
+            load_procs=1, timeout=3600, host=HOST)
+        self.assertEqual(plan["argv"][-3:], ["bench-smp-runtime", "--runs", "3"])
+
     def test_plan_changes_exactly_one_factor_per_variant(self):
         plans = {}
         for variant in smp_curve_variants.VARIANTS:
