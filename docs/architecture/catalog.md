@@ -574,9 +574,9 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
+| 2026-12-27 | [Plans 索引](../superpowers/plans/README.md) | current | maintained |
 | 2026-12-27 | [Reports 索引](../superpowers/reports/README.md) | current | maintained |
 | 2026-12-27 | [Specs 索引](../superpowers/specs/README.md) | current | maintained |
-| 2026-12-25 | [Plans 索引](../superpowers/plans/README.md) | current | maintained |
 | 2026-12-24 | [PrimaOS](../../llms.md) | current | maintained |
 | 2026-12-23 | [Prima OS](../../README.md) | current | maintained |
 | 2026-12-23 | [PrimaOS 文档中心](../README.md) | current | maintained |

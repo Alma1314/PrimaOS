@@ -48,7 +48,7 @@ updated: 2026-12-27
 
 2026-12-27 第二轮整改：[R3/R4/R6 接管失败与动态应用 host 模型](../superpowers/reports/2026-12-27-stage7-r3-r4-r6-takeover.md)、[R5 容量与 7-A Store 授权](../superpowers/reports/2026-12-27-stage7-r5-and-7a-auth.md)、[R7 SMP 对照工具](../superpowers/reports/2026-12-27-stage7-r7-smp-results.md)、[R8 候选执行矩阵](../superpowers/reports/2026-12-27-stage7-r8-candidate-execution.md)与[契约对齐](../superpowers/reports/2026-12-27-stage7-contract-alignment.md)已登记；R3/R5/7-A 有宿主反例，R4 原生动态应用接管已在单核和多核通过，R6 重复死亡与预算耗尽、A/B/C/D 60 轮、十组 CI 与 G6 未完成，九轨勾选不变。
 
-[九轨缺口审查与整改顺序](../superpowers/reports/2026-12-26-stage7-gap-review.md)复核至 `143498f`。已签署两工作区宿主测试、逐轨有界反例及 7-H 单核 61 条观察双轮。原候选 lint 失败、R4 超时。后续工作树已通过 lint、R4 同镜像探针和原生动态 ELF 跨驱动死亡续行（1/2/4 核各两轮）。分项签署不替代组织级独立复核，整轨退出 0/9。
+[九轨缺口审查与整改顺序](../superpowers/reports/2026-12-26-stage7-gap-review.md)复核至 `6d503f8`。2026-12-27 项目所有者签署已通过的技术分项，包括两工作区宿主测试、lint、工作区检查、7-H 单核 61 条观察双轮，以及 2/4 核各两轮驱动接管期间的私有段撤销、旧 DMA 段回收、原生动态应用续行与请求裁定。历史超时保留，首次 TLB 超时根因未定。G8 组织级独立复核尚缺，整轨退出 0/9。
 
 2026-12-26 [7-E 动态应用恢复](../superpowers/reports/2026-12-22-7e-dynamic-linking-completion.md)与
 [7-F 设备回收](../superpowers/reports/2026-12-22-stage7-7f-devices-iommu-persistence.md)补充了有界 ABI 与驱动关闭条件。
@@ -2104,7 +2104,7 @@ SDK、程序白名单与 WIN-D1–D7 仍未冻结；ring3 仅以专用 feature �
 
 ## 阶段 7.1 — 联合回归与交付基线
 
-**状态：提案，未启动。** [逐阶段补强计划](../superpowers/plans/2026-12-21-stage7-1-consolidation.md)安排在阶段 7 正式退出与阶段 8 安装接入之间。原阶段签署范围与当前九轨勾选保持不变。
+**状态：提案，未启动。** [逐阶段补强计划](../superpowers/plans/2026-12-21-stage7-1-consolidation.md)安排在阶段 7 正式退出与阶段 8 安装接入之间。[九轨剩余缺口与 G6–G8 复验](../superpowers/plans/2026-12-21-stage7-1-consolidation.md#阶段-7-剩余缺口与联合复验)已编入 7.1-A 至 D 及 7.1-R。阶段 7 必交付仍在原轨关闭，签署范围与九轨勾选保持不变。
 
 |候选工作|对应阶段|交接时需核对|
 |---|---|---|

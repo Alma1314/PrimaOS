@@ -4,7 +4,7 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-12-25
+updated: 2026-12-27
 ---
 
 # Plans 索引
@@ -18,7 +18,7 @@ updated: 2026-12-25
 | 阶段导航 | [阶段 6–7](#阶段-67路线与切片) · [阶段 5](#阶段-5) · [阶段 1](#阶段-1) · [阶段 0–1 细化 / 审计](#阶段-01-细化--审计) |
 | 专题与复核 | [跨阶段](#跨阶段) · [兼容性验证](#兼容性验证) |
 
-复核阶段 1–7 的交接质量，先读[阶段 7.1 联合回归计划](2026-12-21-stage7-1-consolidation.md)。后续分期见[阶段 7 后综合路线图](2026-12-21-post-stage7-roadmap.md)。按工作包回到原计划核对技术依赖和失败记录。
+复核阶段 1–7 的交接质量，先读[阶段 7.1 联合回归计划](2026-12-21-stage7-1-consolidation.md)。阶段 7 交接见[九轨剩余缺口与联合复验](2026-12-21-stage7-1-consolidation.md#阶段-7-剩余缺口与联合复验)。后续分期见[阶段 7 后综合路线图](2026-12-21-post-stage7-roadmap.md)。按工作包回到原计划核对技术依赖和失败记录。
 
 18 个方向的专项计划见 [内核与可靠性](2026-12-25-core-assurance.md) · [系统服务](2026-12-25-system-services.md) · [应用与发行](2026-12-25-delivery-platform.md)。
 
