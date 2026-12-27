@@ -1289,6 +1289,9 @@ pub const DRIVER_DEATH_R4_STOPPED_TAG: u64 = 0xDD2A_0000_0000_0000;
 pub const DRIVER_DEATH_R4_EVENT_TAG: u64 = 0xDD2B_0000_0000_0000;
 pub const DRIVER_DEATH_R4_OTHER_PING_TAG: u64 = 0xDD2C_0000_0000_0000;
 pub const DRIVER_DEATH_R4_OTHER_ACK_TAG: u64 = 0xDD2D_0000_0000_0000;
+pub const R4_REVOKE_START: u64 = 0xDD2F_0000_0000_0000;
+pub const R4_REVOKE_DONE: u64 = R4_REVOKE_START | 1;
+pub const R4_REVOKE_FAILED: u64 = R4_REVOKE_START | 2;
 pub const DRIVER_DEATH_R4_OLD_EVENT_TAG: u64 = 0xDD2E_0000_0000_0000;
 
 /// R4 请求操作码。
@@ -1313,6 +1316,7 @@ pub const R4_EVENT_APP_UNKNOWN_OK: u8 = 8;
 pub const R4_EVENT_APP_NO_REPLAY_OK: u8 = 9;
 pub const R4_EVENT_APP_ADJUDICATED_OK: u8 = 10;
 pub const R4_EVENT_APP_DONE: u8 = 11;
+pub const R4_EVENT_ELF_DONE: u8 = 12;
 pub const R4_EVENT_FAIL: u8 = 0x7f;
 
 /// 请求/结果载荷中的 20 位内容值掩码。
@@ -2409,12 +2413,7 @@ mod probe {
     /// R4 存活动态应用（同一任务实例，不重启）：维护 cookie/TLS/初始化计数/未决
     /// 请求/已提交状态；在途读触发驱动死亡，恢复后核对身份与原请求，提交内容不同的
     /// 新请求，并走回复丢失/Unknown/事实裁定路径。串口见证由管理器统一输出。
-    pub fn dynamic_app(
-        runtime: &Runtime<X86_64Transport>,
-        _self_cap_raw: u64,
-        send_cap_raw: u64,
-        peer_raw: u64,
-    ) -> ! {
+    pub fn dynamic_requests(runtime: &Runtime<X86_64Transport>, send_cap_raw: u64, peer_raw: u64) {
         let peer = TaskId::from_raw(peer_raw as u32);
         let Ok(send) = Capability::from_raw(send_cap_raw) else {
             idle(runtime)
@@ -2467,7 +2466,8 @@ mod probe {
             r4_app_fail(runtime, peer, send)
         }
         // 恢复后由原应用核对原 cookie/TLS/初始化计数/未决请求 ID/已提交状态。
-        if app.cookie != original.cookie
+        if runtime.task_cookie(id) != Ok(original.cookie)
+            || app.cookie != original.cookie
             || app.cookie == 0
             || app.tls_value != original.tls_value
             || app.tls_value != DYN_TLS_INITIAL.wrapping_add(0x40)
@@ -2592,6 +2592,29 @@ mod probe {
             send,
             r4_event_payload(DRIVER_DEATH_R4_EVENT_TAG, R4_EVENT_APP_ADJUDICATED_OK),
         );
+    }
+
+    pub fn finish_dynamic_app(
+        runtime: &Runtime<X86_64Transport>,
+        send_cap_raw: u64,
+        peer_raw: u64,
+        elf: Option<i32>,
+    ) -> ! {
+        let peer = TaskId::from_raw(peer_raw as u32);
+        let Ok(send) = Capability::from_raw(send_cap_raw) else {
+            idle(runtime)
+        };
+        if let Some(status) = elf
+            && (status != 0
+                || !send_retry(
+                    runtime,
+                    peer,
+                    send,
+                    r4_event_payload(DRIVER_DEATH_R4_EVENT_TAG, R4_EVENT_ELF_DONE),
+                ))
+        {
+            r4_app_fail(runtime, peer, send)
+        }
         let _ = send_retry(
             runtime,
             peer,
@@ -2602,6 +2625,41 @@ mod probe {
         loop {
             let _ = runtime.receive();
         }
+    }
+
+    // A dedicated test task owns this VA. Reuse it only after unmap has
+    // completed. Check the old handle on a vacant VA so overlap cannot mask
+    // stale authority. On failure the test exits instead of reusing resources.
+    #[cfg(feature = "driver-death-revoke")]
+    fn revoke_during_takeover(rt: &Runtime<X86_64Transport>) -> prima_runtime::Result<()> {
+        const VA: u64 = 0x0000_0D00_0000_0000;
+        let rw = Rights::from_bits(6);
+        let task = rt.self_capability()?;
+        let mut segment = rt.memseg_create(1, rw)?;
+        for generation in 1u64..=4 {
+            rt.memseg_map(segment, task, 0, VA, 1, rw)?;
+            rt.write_user_bytes(VA, &generation.to_le_bytes())?;
+            if rt.read_user_u64(VA)? != generation
+                || rt.memseg_destroy(segment) != Err(Error::Denied)
+            {
+                return Err(Error::InvalidResponse);
+            }
+            rt.memseg_unmap(task, VA, 1)?;
+            rt.memseg_destroy(segment)?;
+            let next = rt.memseg_create(1, rw)?;
+            if rt.memseg_map(segment, task, 0, VA, 1, rw) != Err(Error::Denied) {
+                return Err(Error::InvalidResponse);
+            }
+            rt.cap_drop(segment)?;
+            segment = next;
+        }
+        rt.memseg_map(segment, task, 0, VA, 1, rw)?;
+        if rt.read_user_u64(VA)? != 0 {
+            return Err(Error::InvalidResponse);
+        }
+        rt.memseg_unmap(task, VA, 1)?;
+        rt.memseg_destroy(segment)?;
+        rt.cap_drop(segment)
     }
 
     /// R4 另一域任务：与驱动/替换服务无关的独立客户端，持续向管理器完成 ping
@@ -2630,6 +2688,17 @@ mod probe {
                     Ok(message)
                         if manager_matches(manager, message.sender, message.sender_generation) =>
                     {
+                        #[cfg(feature = "driver-death-revoke")]
+                        if message.payload == R4_REVOKE_START {
+                            let reply = if revoke_during_takeover(runtime).is_ok() {
+                                R4_REVOKE_DONE
+                            } else {
+                                R4_REVOKE_FAILED
+                            };
+                            if !send_retry(runtime, peer, send, reply) {
+                                idle(runtime);
+                            }
+                        }
                         if message.payload == DRIVER_DEATH_R4_OTHER_ACK_TAG {
                             acked = true;
                         }
@@ -3259,8 +3328,8 @@ mod probe {
 #[cfg(feature = "driver-death")]
 pub use probe::{
     TAKEOVER_TIMEOUT_TICKS, TakeoverResult, diag_flag, diag_pages, diag_r4_value, diag_takeover,
-    diag_value, dynamic_app, now_ms, other_domain, run, run_r4, ticks_now, wait_old_dead, witness,
-    worker,
+    diag_value, dynamic_requests, finish_dynamic_app, now_ms, other_domain, run, run_r4, ticks_now,
+    wait_old_dead, witness, worker,
 };
 
 #[cfg(test)]
@@ -4809,6 +4878,7 @@ mod tests {
             R4_OLD_EVENT_ARMED,
             R4_EVENT_APP_UP,
             R4_EVENT_APP_DONE,
+            R4_EVENT_ELF_DONE,
             R4_EVENT_FAIL,
         ] {
             let payload = r4_event_payload(DRIVER_DEATH_R4_EVENT_TAG, event);

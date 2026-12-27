@@ -239,7 +239,9 @@ impl Device {
         for (i, direction) in [
             DmaDirection::ToDevice,
             DmaDirection::ToDevice,
-            DmaDirection::FromDevice,
+            // QEMU reads used.idx when enabling a split queue. Only this
+            // dedicated used-ring page needs both device reads and writes.
+            DmaDirection::Both,
             DmaDirection::Both,
             DmaDirection::Both,
         ]

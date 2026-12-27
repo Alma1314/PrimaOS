@@ -228,6 +228,9 @@ pub(crate) fn quiesce(members: u32, limit: u32) -> bool {
         {
             break false;
         }
+        // A member leaving its address space may be waiting for our TLB
+        // acknowledgement. Service it even when this barrier runs with IRQs off.
+        crate::tlb::service_pending();
         core::hint::spin_loop();
         spins += 1;
     };

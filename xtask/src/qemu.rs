@@ -2162,6 +2162,7 @@ pub(crate) fn test_driver_death(image: &Path) -> Result<(), String> {
             ],
         );
         let output = run_captured_with(args, RECOVERY_TIMEOUT)?;
+        validate_takeover_dma(&output.stderr).map_err(|error| with_output(error, &output))?;
         validate_exit_code(output.status.code(), SUCCESS_EXIT_CODE)
             .map_err(|error| with_output(error, &output))?;
         let lines: Vec<String> = output
@@ -2222,7 +2223,7 @@ pub(crate) fn test_driver_death(image: &Path) -> Result<(), String> {
 
 /// 7-G R4：q35 + intel-iommu 下同一镜像内存活动态应用跨驱动死亡续行；
 /// 两轮校验基础接管见证与 `DRVDEATHR4|` 顺序及诊断。
-pub(crate) fn test_driver_death_r4(image: &Path) -> Result<(), String> {
+pub(crate) fn test_driver_death_r4(image: &Path, cpus: u8) -> Result<(), String> {
     let disk = ensure_blk_test_disk()?;
     let base_expected = [
         "DRVDEATH|probe=1",
@@ -2242,6 +2243,8 @@ pub(crate) fn test_driver_death_r4(image: &Path) -> Result<(), String> {
         "DRVDEATHR4|app_up=1",
         "DRVDEATHR4|app_committed=1",
         "DRVDEATHR4|app_submitted=1",
+        #[cfg(feature = "driver-death-revoke")]
+        "DRVDEATHR4|revoked=4",
         "DRVDEATHR4|probe_done=1",
         "DRVDEATHR4|app_checked=1",
         "DRVDEATHR4|old_request=1",
@@ -2253,6 +2256,8 @@ pub(crate) fn test_driver_death_r4(image: &Path) -> Result<(), String> {
         "DRVDEATHR4|uncertain_unknown=1",
         "DRVDEATHR4|unknown_no_replay=1",
         "DRVDEATHR4|adjudicated=1",
+        #[cfg(feature = "driver-death-dyn")]
+        "DRVDEATHR4|elf_tls_restored=1",
         "DRVDEATHR4|done=1",
     ];
     let failure_diags = [
@@ -2280,7 +2285,11 @@ pub(crate) fn test_driver_death_r4(image: &Path) -> Result<(), String> {
     let mut base_baseline: Option<Vec<String>> = None;
     let mut r4_baseline: Option<Vec<String>> = None;
     for run in 1..=2 {
-        let mut args = qemu_args(image);
+        let mut args = if cpus == 1 {
+            qemu_args(image)
+        } else {
+            qemu_args_sched(image, cpus)
+        };
         let machine = args
             .iter()
             .position(|argument| argument == "-machine")
@@ -2307,8 +2316,13 @@ pub(crate) fn test_driver_death_r4(image: &Path) -> Result<(), String> {
             ],
         );
         let output = run_captured_with(args, RECOVERY_TIMEOUT)?;
+        validate_takeover_dma(&output.stderr).map_err(|error| with_output(error, &output))?;
         validate_exit_code(output.status.code(), SUCCESS_EXIT_CODE)
             .map_err(|error| with_output(error, &output))?;
+        if cpus > 1 {
+            protocol::validate_smp_ap(&output.stdout, cpus)
+                .map_err(|error| with_output(error, &output))?;
+        }
         let pick = |prefixes: &[&str]| -> Vec<String> {
             output
                 .stdout
@@ -2318,6 +2332,12 @@ pub(crate) fn test_driver_death_r4(image: &Path) -> Result<(), String> {
                 .map(str::to_owned)
                 .collect()
         };
+        if cfg!(feature = "driver-death-revoke") && !revocation_in_window(&output.stdout) {
+            return Err(with_output(
+                format!("run {run} missing or mistimed revocation"),
+                &output,
+            ));
+        }
         let base = pick(&["DRVDEATH|", "DRVTAKEOVER|"]);
         let r4 = pick(&["DRVDEATHR4|"]);
         if base != base_expected {
@@ -2391,11 +2411,36 @@ pub(crate) fn test_driver_death_r4(image: &Path) -> Result<(), String> {
             return Err(format!("run {run} R4 diag mismatch: {diag:?}"));
         }
         println!(
-            "PASS driver-death-r4 run={run} other_during_takeover={}",
+            "PASS driver-death-r4 run={run} cpus={cpus} elf={} other_during_takeover={}",
+            cfg!(feature = "driver-death-dyn"),
             get("other_during_takeover")?
         );
     }
     Ok(())
+}
+
+// The standalone IOMMU negative probe intentionally triggers translation faults.
+fn validate_takeover_dma(stderr: &str) -> Result<(), String> {
+    if let Some(line) = stderr
+        .lines()
+        .find(|line| line.contains("vtd_iova_to_slpte") || line.contains("vtd_iommu_translate"))
+    {
+        return Err(format!("unexpected VT-d fault during takeover: {line}"));
+    }
+    Ok(())
+}
+
+fn revocation_in_window(stdout: &str) -> bool {
+    let events = [
+        "DRVDEATH|died=1",
+        "DRVDEATHR4|revoked=4",
+        "DRVDEATHR4|probe_done=1",
+    ];
+    stdout
+        .lines()
+        .map(str::trim)
+        .filter(|line| events.contains(line))
+        .eq(events)
 }
 
 fn r4_progress_valid(before: u64, during: u64, total: u64) -> bool {
@@ -2610,6 +2655,35 @@ pub(crate) fn run_bios_storage(image: &Path, disk: &Path) -> Result<(), String> 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn revocation_must_complete_once_between_death_and_probe_end() {
+        let death = "DRVDEATH|died=1";
+        let revoke = "DRVDEATHR4|revoked=4";
+        let end = "DRVDEATHR4|probe_done=1";
+        assert!(super::revocation_in_window(
+            &[death, "other", revoke, end].join("\n")
+        ));
+        for events in [
+            vec![death, end],
+            vec![revoke, death, end],
+            vec![death, end, revoke],
+            vec![death, revoke, revoke, end],
+        ] {
+            assert!(!super::revocation_in_window(&events.join("\n")));
+        }
+    }
+
+    #[test]
+    fn takeover_rejects_vtd_faults_even_with_successful_guest_exit() {
+        assert!(super::validate_takeover_dma("").is_ok());
+        for fault in [
+            "vtd_iova_to_slpte: detected slpte permission error",
+            "vtd_iommu_translate: detected translation failure",
+        ] {
+            assert!(super::validate_takeover_dma(&format!("warning\nqemu: {fault}")).is_err());
+        }
+    }
+
     #[test]
     fn r4_progress_requires_new_acknowledgements_inside_the_window() {
         assert!(super::r4_progress_valid(3, 1, 5));

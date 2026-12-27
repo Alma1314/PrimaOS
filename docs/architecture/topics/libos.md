@@ -95,7 +95,7 @@ exec 路径装载未修改 `ET_DYN` 制品，原生/POSIX C 探针经 memseg 原
 `test-dyn` 两轮 QEMU 通过，`test-linux-dyn` 以宿主执行同一解释器字节作参考并
 两轮逐字节比对；非固定匿名映射仍保持 profile v1 的 W^X 拒绝。限制是自定义有界
 ELF64 ABI 与极小共享库，不含上游 musl/glibc `ld.so`、文件映射、懒绑定/IFUNC、
-动态 TLS、并发装载或恢复/配额组合；7-E 组织级独立复核未做、勾选保持 `[ ]`。
+动态 TLS、并发装载或通用恢复/配额组合。后续[驱动接管专项](../../superpowers/reports/2026-12-27-stage7-r3-r4-r6-takeover.md)复用原生恢复 ELF 与共享库，在 1/2/4 核验证回调期间驱动死亡后的续行与初始执行 TLS。7-E 组织级独立复核未做，勾选保持 `[ ]`。
 
 ## crate 与资产归属
 

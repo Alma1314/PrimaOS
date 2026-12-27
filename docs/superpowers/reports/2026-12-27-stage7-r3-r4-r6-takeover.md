@@ -9,6 +9,46 @@ updated: 2026-12-27
 
 # 阶段 7 缺口整改：R3 接管失败路径与结算续做、R4 动态应用续行、R6 多核联合矩阵
 
+## 1347262 后复验：块设备 DMA 权限、原生动态 ELF 与多核接管
+
+2026-12-27 在 `1347262` 后的本地工作树分批执行。先复核设备和旧接管镜像，再加入动态应用与 SMP 联合路径。各组均使用 PATH 前置 LLVM 18 的环境，命令退出 0。保留下文历史超时与宿主模型边界。
+
+### VT-d 告警定位
+
+旧失败轮的 `old_dma` 第三项为 2535424，即 `0x26b000`，与 `vtd_iova_to_slpte` 报错 IOVA 一致。该项是 Virtio 块队列独占的 used ring 页。页表项 `0x26b002` 只有设备写权限，失败访问为读。按实际访问将这页改为双向 DMA，描述符和 available ring 仍仅允许设备读。未修改内核权限翻译、域绑定、网络队列或非法 DMA 测试。两种驱动接管命令遇到 VT-d 页表或地址翻译错误均判退，即使 guest 退出码正确。独立 IOMMU 负例仍允许预期故障。
+
+### 动态应用如何跨过故障窗口
+
+`driver-death-dyn` 仅给专用 BETA 二进制链接 7-E 的 `dyn_core.c`、`stage5_dyn.c` 和单线程 C 桥接代码。沿用原生恢复变体与 `libdyn.so`。装载器在真实入口第一次调用共享库得到 70 后进入回调，在回调内执行 R4 请求序列。恢复后重新查询内核任务 cookie。完成未决请求、丢回复查重与不确定写裁定之后，回到原 ELF 调用栈，第二次共享库调用必须得到 7，入口总结果必须为 77。沿用原生适配器在 IPC 前切换 FS、返回时恢复 DSO TLS 的约定。要求回调恰好一次、FS 恢复及映射清理成功，才发送 `elf_tls_restored=1`。xtask 将此事件限定在 `adjudicated` 之后、`done` 之前。普通 R4 仍为协议对照组。
+
+构建目录内 `readelf -d` 确认 `DT_NEEDED=libdyn.so`，`readelf -l` 确认共享库含 TLS 段。此次 `sha256sum` 所得 `recovery-dynapp.elf` 为 `3ebc03a8b84ec9c5e5210d4edaf5649a9ba2b1139910305ef2d2b18db10b113c`，`native-libdyn.so` 为 `f3fea015b9e2fbdba7110e0b3e3c664fc6929b5bc8928bc1786692446900c10f`。这些是本地夹具摘要，未作跨机器复现。
+
+### 复现矩阵
+
+按 `cargo run -q -p xtask --features <特性> -- <命令>` 执行。多核接管用 q35、Intel IOMMU、MTTCG，检查 AP 在线数和原有接管序列。表内 ACK 为管理器在接管窗口成功发送的独立客户端应答，逐轮按正增量验收，不设固定吞吐量。
+
+| 特性 | 命令 | 实测 |
+|---|---|---|
+| `driver-death` | `test-driver-death` | 旧路径两轮通过，无 VT-d 翻译错误 |
+| `iommu-probe` | `test-iommu` | 独立非法 DMA 与隔离专项两轮通过 |
+| `driver-death-r4` | `test-driver-death-r4` | 单核 ACK 1、2 |
+| `driver-death-r4,smp-runtime` | `test-driver-death-r4` | 2 核 ACK 3、6，4 核 10、17 |
+| `driver-death-dyn` | `test-driver-death-r4` | 单核 ACK 1、1 |
+| `driver-death-dyn,smp-runtime` | `test-driver-death-r4` | 2 核 ACK 4、3，4 核 15、13 |
+| `smp-stress` | `test-smp-stress` | 单核预检及 2/4 核各两轮通过，每轮 16 次 fork、16 次 exec。此组独立执行 |
+
+`cargo test --workspace` 987 项，`cargo test --workspace --manifest-path arch/x86_64/Cargo.toml` 677 项，`cargo test -p prima-user --features driver-death-r4 --lib` 94 项通过。`python3 scripts/check_workspaces.py`、`cargo xtask lint`、`cargo clippy -p prima-services --features driver-death-dyn --target x86_64-unknown-none --bin prima-beta --bin prima-servicemgr -- -D warnings` 通过。首次构建缺少生成头文件引用的 `dyn_core.h` 搜索路径，补齐后重建。特性 Clippy 首次报告嵌套条件，合并后通过。
+
+### 设备接管期间的内存撤销与 TLB 确认
+
+`cargo run -q -p xtask --features driver-death-revoke -- test-driver-death-r4` 同时启用真实原生 ELF 和 SMP。管理器确认旧驱动死亡后给独立客户端发送请求。该任务只接受已固定管理器代次的消息，在自己的地址空间执行四轮操作。每轮验证写入和读回、仍有映射时销毁被拒、解除映射后销毁成功、分配新段后旧能力在空闲 VA 上仍被拒。最后验证新段可映射且清零，释放剩余资源。管理器按完整客户端身份认领回执，xtask 校验 `died → revoked=4 → probe_done` 顺序与唯一性，防止旧计数或窗口外回执冒充成功。
+
+首次联合运行退出 1。2 核两轮通过，4 核首次在 `app_submitted` 后、`died` 之前触发 `tlb.rs:372` 的卸载确认超时，此时尚未下发四轮撤销请求。代码复核发现两个需要防护的窗口。现在 TLB 失效完成后以原子最大值发布 SEEN 和 ACK，避免迟到的轮询路径覆盖较新确认。组退出等待期间也服务本核待处理失效，避免另一核等待本核 ACK。保留原物理期限、自旋上限和超时停机，未在缺确认时回收。宿主回归验证 1、2、1 顺序不会回退且不能提前确认 3。首次 panic 缺少逐核现场，不能据后继通过确定唯一原因。
+
+整改后同一联合命令退出 0，2 核两轮 ACK 4、6，4 核两轮 17、16。另执行 `cargo run -q -p xtask --features shootdown-probe -- test-shootdown` 退出 0，2/4 核各两轮均通过迟到确认、重复投递、缺确认超时和退休根安全检查。联合测试四轮均通过旧授权拒绝、同址重新映射、五个旧 DMA 段回收、原生 ELF 恢复与副作用计数检查。`cargo test -p prima-user --features driver-death-revoke --lib` 94 项通过，`cargo clippy -p prima-services --features driver-death-revoke --target x86_64-unknown-none --bin prima-beta --bin prima-servicemgr -- -D warnings` 退出 0。
+
+**边界。** 每轮一次驱动死亡和重新绑定。AP 在线不能证明具体任务跨核重叠。本次撤销对象为独立任务的私有内存段，未在同一压力镜像注入跨任务能力树撤销、重复死亡、重启预算耗尽、CCMD/IOTLB 独立超时或物理迟到写。应用是冻结的原生恢复夹具，未覆盖任意 Linux 动态程序。未运行完整 BIOS、远端 CI 或 G6。R6 与整轨签署仍开放。
+
 ## R4 同镜像接管复验（0f979db 后工作树）
 
 **单核 QEMU 的 R4 专项双轮通过。** 下文保留首轮 host 范围与后续 60 秒超时。此次只更新同镜像探针结论，R3 设备失败注入和 R6 多核联合验证仍待完成。

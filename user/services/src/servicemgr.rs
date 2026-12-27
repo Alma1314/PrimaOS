@@ -1124,7 +1124,8 @@ fn driver_death_spawn_role(
         &mut created,
         false,
         None,
-        None,
+        (cfg!(feature = "driver-death-dyn") && role == driver_recovery::DYNAMIC_APP_NAME)
+            .then_some((8, ENDPOINT_STACK_VA)),
         None,
         group,
         true,
@@ -1258,6 +1259,10 @@ fn driver_r4_on_app_event(
             r4.adjudicated_ok = true;
             driver_recovery::witness(runtime, b"DRVDEATHR4|adjudicated=1");
         }
+        #[cfg(feature = "driver-death-dyn")]
+        driver_recovery::R4_EVENT_ELF_DONE if r4.adjudicated_ok && !r4.app_done => {
+            driver_recovery::witness(runtime, b"DRVDEATHR4|elf_tls_restored=1");
+        }
         driver_recovery::R4_EVENT_APP_DONE => {
             r4.app_done = true;
             if !r4.stopping
@@ -1276,6 +1281,7 @@ fn driver_r4_on_app_event(
         driver_recovery::R4_EVENT_FAIL => {
             r4.failed = true;
             driver_recovery::diag_flag(runtime, b"r4_app_failed");
+            driver_r4_exit(runtime, false);
         }
         _ => {}
     }
@@ -1380,6 +1386,21 @@ fn driver_death_r4_on_message(
             }
             return true;
         }
+    }
+    #[cfg(feature = "driver-death-revoke")]
+    if source_cookie == r4.other_cookie
+        && matches!(
+            payload,
+            driver_recovery::R4_REVOKE_DONE | driver_recovery::R4_REVOKE_FAILED
+        )
+    {
+        if payload == driver_recovery::R4_REVOKE_DONE && r4.armed && !r4.probe_done {
+            driver_recovery::witness(runtime, b"DRVDEATHR4|revoked=4");
+        } else {
+            driver_recovery::diag_flag(runtime, b"revoke_failed_or_late");
+            driver_r4_exit(runtime, false);
+        }
+        return true;
     }
     if source_cookie == r4.other_cookie
         && payload == driver_recovery::DRIVER_DEATH_R4_OTHER_PING_TAG
@@ -2228,6 +2249,20 @@ pub extern "C" fn _start(
                 continue;
             }
             driver_recovery::witness(&runtime, b"DRVDEATH|died=1");
+            #[cfg(feature = "driver-death-revoke")]
+            if let Some(r4) = driver_r4.as_mut()
+                && send_startup(
+                    &runtime,
+                    r4.other_task,
+                    r4.other_send,
+                    driver_recovery::R4_REVOKE_START,
+                    &[],
+                )
+                .is_err()
+            {
+                driver_recovery::diag_flag(&runtime, b"revoke_send_failed");
+                driver_r4_exit(&runtime, false);
+            }
             let manager_cookie = runtime
                 .task_id()
                 .ok()

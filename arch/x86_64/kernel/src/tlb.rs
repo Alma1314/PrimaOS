@@ -324,10 +324,17 @@ pub fn service_pending() {
     }
     #[cfg(feature = "smp-diagnostics")]
     crate::progress::inject(3);
-    SEEN[cpu].store(request, Ordering::Release);
-    ACK[cpu].store(request, Ordering::Release);
+    record_invalidation(&SEEN[cpu], &ACK[cpu], request);
     #[cfg(feature = "smp-diagnostics")]
     crate::progress::acknowledge(cpu, request);
+}
+
+// An IPI can finish the same ticket while a polling path is paused. If a
+// later batch also finishes before the poller returns, neither watermark may
+// regress. Only publish after all local invalidations for this ticket.
+fn record_invalidation(seen: &AtomicU64, ack: &AtomicU64, ticket: u64) {
+    seen.fetch_max(ticket, Ordering::Release);
+    ack.fetch_max(ticket, Ordering::Release);
 }
 
 /// IPI handler：先 EOI，再按 ticket 服务；重复投递只重读 ticket。
@@ -745,6 +752,18 @@ mod tests {
         let second = next_ticket();
         assert!(first >= 1);
         assert_eq!(second, first + 1);
+    }
+
+    #[test]
+    fn delayed_poller_cannot_overwrite_newer_ipi_confirmation() {
+        let seen = AtomicU64::new(0);
+        let ack = AtomicU64::new(0);
+        record_invalidation(&seen, &ack, 1);
+        record_invalidation(&seen, &ack, 2);
+        record_invalidation(&seen, &ack, 1);
+        assert_eq!(seen.load(Ordering::Acquire), 2);
+        assert_eq!(ack.load(Ordering::Acquire), 2);
+        assert!(!ticket_complete(3, &[ack.load(Ordering::Acquire)]));
     }
 
     #[test]

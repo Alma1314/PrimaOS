@@ -708,7 +708,12 @@ fn run() -> Result<(), String> {
                 );
             }
             let images = build_and_report()?;
-            qemu::test_driver_death_r4(&images.bios)
+            if cfg!(feature = "smp-runtime") {
+                qemu::test_driver_death_r4(&images.bios, 2)?;
+                qemu::test_driver_death_r4(&images.bios, 4)
+            } else {
+                qemu::test_driver_death_r4(&images.bios, 1)
+            }
         }
         "test-boot-disk" => {
             require_no_args(&rest)?;
@@ -2394,6 +2399,9 @@ fn usage() -> String {
      \x20      cargo run -p xtask --features supervisor-restart -- test-supervisor-restart\n\
      \x20      cargo run -p xtask --features driver-death -- test-driver-death\n\
      \x20      cargo run -p xtask --features driver-death-r4 -- test-driver-death-r4\n\
+     \x20      cargo run -p xtask --features driver-death-dyn -- test-driver-death-r4\n\
+     \x20      cargo run -p xtask --features driver-death-dyn,smp-runtime -- test-driver-death-r4\n\
+     \x20      cargo run -p xtask --features driver-death-revoke -- test-driver-death-r4\n\
      \x20      cargo run -p xtask --features pci-probe -- test-pci\n\
      \x20      PRIMA_LINUX_ELF=/path/to/pinned-busybox cargo run -p xtask --features linux-probe -- <build-linux|test-linux|test-linux-proxy|test-abi-isolation|test-abi-whitelist>\n\
      \x20      PRIMA_LINUX_ELF=/path/to/pinned-busybox cargo run -p xtask --features libos-bench -- test-libos-bench\n\

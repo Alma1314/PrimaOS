@@ -96,7 +96,14 @@ pub extern "C" fn _start(
     // （epoch 2 重绑/复位确认/读回）而不是再次执行自毁探针。
     #[cfg(all(feature = "driver-death", feature = "driver-death-r4"))]
     if name_raw == prima_user::driver_recovery::DYNAMIC_APP_NAME {
-        prima_user::driver_recovery::dynamic_app(&runtime, self_cap_raw, send_cap_raw, peer_raw);
+        #[cfg(all(feature = "driver-death-dyn", target_os = "none"))]
+        let elf = Some(elf_probe::run(send_cap_raw, peer_raw));
+        #[cfg(not(all(feature = "driver-death-dyn", target_os = "none")))]
+        let elf = {
+            prima_user::driver_recovery::dynamic_requests(&runtime, send_cap_raw, peer_raw);
+            None
+        };
+        prima_user::driver_recovery::finish_dynamic_app(&runtime, send_cap_raw, peer_raw, elf);
     }
     #[cfg(all(feature = "driver-death", feature = "driver-death-r4"))]
     if name_raw == prima_user::driver_recovery::OTHER_DOMAIN_NAME {
@@ -213,5 +220,35 @@ pub extern "C" fn _start(
 fn panic(_info: &PanicInfo<'_>) -> ! {
     loop {
         core::hint::spin_loop();
+    }
+}
+
+#[cfg(all(feature = "driver-death-dyn", target_os = "none"))]
+#[allow(unsafe_code)]
+mod elf_probe {
+    use prima_runtime::{Runtime, SyscallTransport};
+
+    unsafe extern "C" {
+        fn r4_dynamic(send: u64, peer: u64) -> i32;
+    }
+
+    pub(super) fn run(send: u64, peer: u64) -> i32 {
+        // SAFETY: only called at startup in the dedicated single-threaded task.
+        // The statically linked fixture owns its mappings, restores FS before
+        // calling Rust and takes only integer handles, never Rust references.
+        unsafe { r4_dynamic(send, peer) }
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn r4_requests(send: u64, peer: u64) {
+        prima_user::driver_recovery::dynamic_requests(&Runtime::x86_64(), send, peer);
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn prima_native(number: u64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> u64 {
+        Runtime::x86_64()
+            .into_transport()
+            .invoke(number, [a, b, c, d, e, f])
+            .unwrap_or(u64::MAX)
     }
 }
