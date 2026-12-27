@@ -43,6 +43,17 @@ pub fn throttled(domain: u32) -> bool {
     LIVE.with(|quota| quota.throttled(domain, now))
 }
 
+/// P4：能力空间 id 被新 incarnation 复用前退役旧域槽（清除旧账与节流状态）。
+///
+/// 内核域 0 或未知域返回 `false`；由 bootstrap 的 id 复用点（`ensure_thread_slot`/
+/// `reclaimable_dead_task`）在返回复用 id 前调用（共享文件补丁见 R1 P4 报告）。
+pub fn retire_domain(domain: u32) -> bool {
+    if domain == 0 {
+        return false;
+    }
+    LIVE.with_mut(|quota| quota.retire_domain(domain))
+}
+
 /// 任务所属域；未就绪/无状态时归内核域 0（不节流）。
 pub fn task_domain(task: u32) -> u32 {
     crate::bootstrap::gate::with_state(|state| Ok(state.task_domain(task))).unwrap_or(0)
@@ -186,6 +197,15 @@ mod tests {
         assert_eq!(probe_cpu_quota(1, 2), Ok(1));
         assert_eq!(probe_cpu_quota(0, 2), Err("cpu-quota-domains"));
         assert_eq!(probe_cpu_quota(1, 1), Err("cpu-quota-domains"));
+    }
+
+    #[test]
+    fn live_retire_domain_is_kernel_safe_and_does_not_touch_other_domains() {
+        // 不推进 LIVE 时钟：只验证内核域安全与未知域幂等，不改变 probe 的周期假设。
+        assert!(!retire_domain(0));
+        assert!(!retire_domain(30));
+        assert!(!retire_domain(30));
+        assert!(!throttled(30));
     }
 }
 

@@ -153,6 +153,29 @@ impl CpuQuota {
         now_throttled
     }
 
+    /// 退役一个域槽（P4 / 7.1-R：能力空间 id 被新 incarnation 复用前清除旧账）。
+    ///
+    /// 只移除 `domain` 的槽位：旧代次的 `used`/节流状态不再计入新同 id 域；
+    /// 内核域 0 永不退役且返回 `false`；未知域无副作用返回 `false`。
+    /// 槽位腾出后，下一周期/新域可重新准入（`count < MAX_CPU_DOMAINS`）。
+    pub fn retire_domain(&mut self, domain: u32) -> bool {
+        if domain == 0 {
+            return false;
+        }
+        let Some(index) = self.slots[..self.count]
+            .iter()
+            .position(|slot| slot.domain == domain)
+        else {
+            return false;
+        };
+        for shift in index..self.count - 1 {
+            self.slots[shift] = self.slots[shift + 1];
+        }
+        self.count -= 1;
+        self.slots[self.count] = CpuSlot::EMPTY;
+        true
+    }
+
     fn epoch(&self, now_ns: u64) -> u64 {
         now_ns.checked_div(self.period_ns).unwrap_or(0)
     }
@@ -192,5 +215,45 @@ mod tests {
         assert_eq!(q.used(1, 51), 50);
         assert!(!q.charge(77, 1, 101));
         assert_eq!(q.used(77, 101), 1);
+    }
+
+    #[test]
+    fn reused_domain_id_starts_clean_after_retire() {
+        let mut q = CpuQuota::new(100, 50);
+        // 旧 incarnation 超预算被节流；另一域保持独立。
+        assert!(q.charge(5, 51, 50));
+        assert!(q.throttled(5, 50));
+        assert!(!q.charge(6, 20, 50));
+        assert!(q.retire_domain(5));
+        assert!(!q.retire_domain(5), "second retire is a no-op");
+        assert_eq!(q.used(5, 50), 0);
+        assert!(!q.throttled(5, 50), "reused id must not inherit throttle");
+        // 新同 id 域在同周期内可重新用满预算；不复用旧用量。
+        assert!(!q.charge(5, 25, 50));
+        assert!(!q.throttled(5, 50));
+        assert_eq!(q.used(5, 50), 25);
+        assert_eq!(q.used(6, 50), 20, "other domains untouched");
+        assert!(q.charge(5, 26, 50));
+        assert!(q.throttled(5, 50));
+        assert_eq!(q.used(5, 50), 51);
+        // 退役未知域与内核域为无副作用拒绝；其他域不受影响。
+        assert!(!q.retire_domain(0));
+        assert!(!q.retire_domain(99));
+        assert_eq!(q.used(6, 50), 20);
+    }
+
+    #[test]
+    fn retire_frees_a_saturated_slot_for_a_new_domain() {
+        let mut q = CpuQuota::new(100, 50);
+        for id in 1..=MAX_CPU_DOMAINS as u32 {
+            assert!(!q.charge(id, 50, 50));
+        }
+        // 满表同周期内新域会 fail-closed 为超限；退役一个槽后可正常准入。
+        assert!(q.charge(77, 1, 51));
+        assert!(q.throttled(77, 51));
+        assert!(q.retire_domain(MAX_CPU_DOMAINS as u32));
+        assert!(!q.charge(77, 1, 51));
+        assert!(!q.throttled(77, 51));
+        assert_eq!(q.used(77, 51), 1);
     }
 }
