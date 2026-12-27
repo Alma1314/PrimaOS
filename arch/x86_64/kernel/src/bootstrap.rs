@@ -15318,6 +15318,29 @@ pub fn send_message_with_capabilities(
     })
 }
 
+/// R6：`SYS_SEND` 前段的单锁合并预检：授权、目标核对与阻塞快照。
+///
+/// 与 `send_call` 原先依次调用 `authorize` → `task_of_cap` → `is_blocked_recv_global`
+/// 的顺序和结果相同（未安装状态同样映射为 NotAuthorized → EACCES）；只取一次
+/// `BOOTSTRAP_STATE` 锁（全局锁 3 → 1）。
+pub fn send_preflight_authorized(
+    sender: u32,
+    receiver: u32,
+    send_cap: Handle,
+) -> Result<bool, IpcError> {
+    BOOTSTRAP_STATE.with(|slot| {
+        let Some(state) = slot.as_ref() else {
+            return Err(IpcError::NotAuthorized);
+        };
+        if state.authorize(sender, send_cap, Right::TaskSend).is_err()
+            || state.task_of_cap(send_cap) != Some(receiver)
+        {
+            return Err(IpcError::NotAuthorized);
+        }
+        Ok(state.tasks.is_blocked_recv(receiver))
+    })
+}
+
 /// 切片 S：全局接收（空队列时会把接收者置为 `BlockedRecv`）。
 pub fn receive_message(receiver: u32) -> Result<IpcMessage, IpcError> {
     BOOTSTRAP_STATE.with_mut(|slot| match slot.as_mut() {

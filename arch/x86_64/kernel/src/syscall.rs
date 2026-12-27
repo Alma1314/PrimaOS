@@ -3538,12 +3538,12 @@ fn send_call(
         return encode_errno(Errno::Invalid);
     }
     // 授权先行：未授权者不应从错误码差异推断接收者当前状态。
-    if bootstrap::authorize(sender, send_cap, Right::TaskSend).is_err()
-        || bootstrap::task_of_cap(send_cap) != Some(receiver)
-    {
-        return encode_errno(Errno::Access);
-    }
-    let was_blocked = bootstrap::is_blocked_recv_global(receiver);
+    // R6：预检合并为一次 BOOTSTRAP_STATE 临界区（authorize → task_of_cap →
+    // is_blocked；NotAuthorized 经 ipc_errno 仍为 EACCES）。
+    let was_blocked = match bootstrap::send_preflight_authorized(sender, receiver, send_cap) {
+        Ok(blocked) => blocked,
+        Err(error) => return encode_errno(ipc_errno(error)),
+    };
     #[cfg(feature = "smp-diagnostics")]
     let was_blocked = was_blocked && !crate::progress::stale(payload);
     let direct_out = if was_blocked && (cap_count > 0 || sched::recv_extended(receiver)) {
