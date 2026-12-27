@@ -92,6 +92,7 @@ pub const SERVICE_SUPERVISOR_STORE_PROBE_TAG: u64 = 0x5F4F_0000_0000_0000;
 /// 阶段 5：无 libc C 探针在服务映像目录中的 opaque kind。
 pub const SERVICE_IMAGE_KIND_C_PROBE: u64 = 0x101;
 /// 阶段 5 片 C：用户态 tty 字节流服务在服务映像目录中的 opaque kind。
+pub const SERVICE_IMAGE_KIND_CALENDAR: u64 = 0x10b;
 pub const SERVICE_IMAGE_KIND_TTY: u64 = 0x102;
 /// M5：`echo` 的一次性 argv 参数块。格式 `[count][len, bytes]...`，由 xtask 按冻结用例生成。
 pub const SERVICE_IMAGE_KIND_ECHO_ARGS: u64 = 0x104;

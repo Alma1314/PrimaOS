@@ -9,6 +9,8 @@ updated: 2026-12-27
 
 # LibOS 布局、personality 边界与验证入口
 
+[独立日历服务](../../superpowers/reports/2026-12-27-calendar-service.md)覆盖可选 REALTIME、BOOTTIME 与受控网络授时。
+
 Linux 时间适配改用 39/103/104，有限 futex 超时使用 105，UTC 镜像通过用户态管理器读日历。见 [v3 时间增量](../../superpowers/specs/2026-12-27-stage5-profile-v3-time.md)与[回归报告](../../superpowers/reports/2026-12-27-physical-time-v2.md)。
 
 返回[主题地图](README.md) · [AI 检索协议](../ai-retrieval.md) · [当前阶段](../../authority/implementation-stages.md)

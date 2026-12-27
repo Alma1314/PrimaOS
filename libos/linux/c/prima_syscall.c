@@ -3027,14 +3027,21 @@ static long prima_mono_ns(void) {
 #ifdef PRIMA_RTC_UTC
 /* A single managed client owns this reply queue. Never claim a wall clock
  * from a stale manager, a fork child or an unconfigured RTC. */
-static long prima_realtime(long *out) {
+static long prima_calendar(long *out, int boot) {
     if (prima_fork_child) return -PRIMA_ERRNO_EAGAIN;
     long manager = prima_raw(PRIMA_SYS_TASK_INFO, 4, prima_ctx.send_cap, 0, 0, 0, 0);
     if (manager <= 0) return -PRIMA_ERRNO_EAGAIN;
+    if (prima_time_ready() != 0) return -PRIMA_ERRNO_EAGAIN;
+    long start = prima_mono_ns();
+    if (start < 0) return start;
     long sent = prima_raw(PRIMA_SYS_SEND, prima_ctx.manager_id, prima_ctx.send_cap,
-                          PRIMA_CALENDAR_QUERY, 0, 0, 0);
+                          boot ? PRIMA_BOOTTIME_QUERY : PRIMA_CALENDAR_QUERY, 0, 0, 0);
     if (sent < 0) return sent;
-    for (unsigned i = 0; i < 64; ++i) {
+    /* Allow device startup and a two-second exchange. Bound retries even
+     * when the clock stalls. */
+    for (unsigned i = 0; i < 4096; ++i) {
+        long now = prima_mono_ns();
+        if (now < start || now - start > 3000000000L) break;
         (void)prima_raw(PRIMA_SYS_YIELD, 0, 0, 0, 0, 0, 0);
         uint64_t meta[5] = {0};
         long raw = prima_raw(PRIMA_SYS_RECV_NONBLOCK, (long)meta, 0, 0, 0, 0, 0);
@@ -3045,6 +3052,13 @@ static long prima_realtime(long *out) {
         if (meta[3] != (uint64_t)manager || meta[2]) continue;
         uint64_t value = (uint64_t)raw;
         if (value == PRIMA_CALENDAR_UNSYNCED) return -PRIMA_ERRNO_EAGAIN;
+        if (boot) {
+            if ((value >> 61) != 1) return -PRIMA_ERRNO_EIO;
+            value &= (UINT64_C(1) << 61) - 1;
+            out[0] = (long)(value / 1000000000);
+            out[1] = (long)(value % 1000000000);
+            return 0;
+        }
         if ((value >> 62) != 1 || (value & 0x3fffffff) >= 1000000000)
             return -PRIMA_ERRNO_EIO;
         out[0] = (long)((value >> 30) & UINT32_MAX);
@@ -3057,8 +3071,8 @@ static long prima_realtime(long *out) {
 
 static long prima_clock_gettime(long clock_id, void *ts) {
 #ifdef PRIMA_RTC_UTC
-    if (clock_id == PRIMA_CLOCK_REALTIME)
-        return ts ? prima_realtime(ts) : -PRIMA_ERRNO_EFAULT;
+    if (clock_id == PRIMA_CLOCK_REALTIME || clock_id == 7)
+        return ts ? prima_calendar(ts, clock_id == 7) : -PRIMA_ERRNO_EFAULT;
 #endif
     if (clock_id != PRIMA_CLOCK_MONOTONIC)
         return -PRIMA_ERRNO_EINVAL;

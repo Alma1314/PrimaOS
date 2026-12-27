@@ -17,6 +17,7 @@ name = "prima-dispatch"
 path = "src/dispatch.rs"
 
 [features]
+network-time = ["rtc-utc", "prima-services/network-time"]
 rtc-utc = ["prima-services/rtc-utc"]
 default = ["x86-images"]
 x86-images = ["dep:prima-abi", "dep:prima-initgen", "dep:prima-runtime", "dep:bootloader", "dep:llvm-tools", "dep:prima-linux", "dep:kernel", "dep:prima-apps", "dep:prima-drivers", "dep:prima-services", "dep:prima-probes"]

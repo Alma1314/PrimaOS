@@ -37,6 +37,9 @@ fn dispatch(args: &[String]) -> Result<(), String> {
     let mut forwarded = vec![
         "run", "--locked", "-p", "xtask", "--bin", "xtask", "--", command,
     ];
+    if command == "test-time-net" {
+        forwarded.splice(6..6, ["--features", "network-time"]);
+    }
     if command == "test-time" {
         forwarded.splice(6..6, ["--features", "rtc-utc"]);
     }

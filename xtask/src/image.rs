@@ -503,6 +503,16 @@ fn assemble_manifest(
                 .map_err(|error| format!("failed to read {}: {error}", packaged.display()))?,
         ));
     }
+    #[cfg(feature = "rtc-utc")]
+    {
+        let source = PathBuf::from(env!("CARGO_BIN_FILE_PRIMA_SERVICES_prima-calendar"));
+        let packaged = path.with_file_name("boot-calendar.elf");
+        strip_debug(&source, &packaged)?;
+        manifest.push((
+            prima_runtime::protocol::SERVICE_IMAGE_KIND_CALENDAR,
+            fs::read(&packaged).map_err(|e| e.to_string())?,
+        ));
+    }
     #[cfg(feature = "service-supervisor")]
     {
         let source = PathBuf::from(env!("CARGO_BIN_FILE_PRIMA_SERVICES_prima-supervisor"));

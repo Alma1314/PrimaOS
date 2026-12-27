@@ -6,6 +6,7 @@ publish = false
 license = "GPL-3.0-or-later"
 
 [features]
+network-time = ["dep:prima-drivers"]
 # DG-5-4b-3d：受管服务组的管理器接入（默认关闭，保持既有启动事件冻结）。
 service-group = []
 # DG-5-4b-1：外部监督者启动与死亡检测的 feature 映像接线（默认关闭）。

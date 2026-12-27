@@ -307,7 +307,7 @@ fn run() -> Result<(), String> {
                 );
             }
             let images = build_and_report()?;
-            for round in 1..=2 {
+            for round in 1..=xtask::regression_rounds()? {
                 qemu::run_bios_smp_runtime(&images.bios, 2, round)?;
                 qemu::run_bios_smp_runtime(&images.bios, 4, round)?;
             }
@@ -356,10 +356,11 @@ fn run() -> Result<(), String> {
             let images = build_and_report()?;
             qemu::run_bios_interactive(&images.bios)
         }
-        "test" => {
-            require_no_args(&rest)?;
-            test_boot_slice()
-        }
+        "test" => match rest.as_slice() {
+            [] => test_boot_slice(None),
+            [flag, name] if flag == "--case" => test_boot_slice(Some(name)),
+            _ => Err("expected test [--case NAME]".into()),
+        },
         "test-rust" => {
             let case = match rest.as_slice() {
                 [] => None,
@@ -371,12 +372,12 @@ fn run() -> Result<(), String> {
         "test-tty" => {
             require_no_args(&rest)?;
             image::check_stage5_linux_ttyin()?;
-            test_tty_twice(image::build_images_for_ttyin()?)
+            test_tty_rounds(image::build_images_for_ttyin()?)
         }
         "test-net" => {
             require_no_args(&rest)?;
             image::check_stage5_linux_net()?;
-            test_program_twice(
+            test_program_rounds(
                 image::build_images_for_net()?,
                 "N1",
                 image::NET_EXPECTED_STDOUT,
@@ -393,7 +394,7 @@ fn run() -> Result<(), String> {
                 .find(|case| case.name == name)
                 .ok_or_else(usage)?;
             image::build_images_for_echo(case.args)
-                .and_then(|images| test_program_twice(images, case.name, case.stdout))
+                .and_then(|images| test_program_rounds(images, case.name, case.stdout))
         }
         "test-wait" => {
             let [name] = rest.as_slice() else {
@@ -405,7 +406,7 @@ fn run() -> Result<(), String> {
                 "W3" => (image::build_images_for_futex, image::FUTEX_EXPECTED_STDOUT),
                 _ => return Err(usage()),
             };
-            test_program_twice(builder()?, name, stdout)
+            test_program_rounds(builder()?, name, stdout)
         }
         "test-process" => {
             let case = match rest.as_slice() {
@@ -755,10 +756,13 @@ fn run() -> Result<(), String> {
                 Err("test-boot-disk requires --features disk-test".to_owned())
             }
         }
-        "test-time" => {
+        "test-time" | "test-time-net" => {
+            if command == "test-time-net" && !cfg!(feature = "network-time") {
+                return Err("test-time-net requires network-time".into());
+            }
             require_no_args(&rest)?;
             image::check_stage5_linux_time()?;
-            test_program_twice(
+            test_program_rounds(
                 image::build_images_for_time()?,
                 "T1",
                 image::TIME_EXPECTED_STDOUT,
@@ -806,7 +810,7 @@ fn build_and_report() -> Result<image::Images, String> {
 fn test_vfs_slice(program: Option<&str>) -> Result<(), String> {
     if program.is_none() || program == Some("V1") {
         image::check_stage5_linux_vfs()?;
-        test_program_twice(
+        test_program_rounds(
             image::build_images_for_vfs()?,
             "V1",
             image::VFS_EXPECTED_STDOUT,
@@ -814,7 +818,7 @@ fn test_vfs_slice(program: Option<&str>) -> Result<(), String> {
     }
     if program.is_none() || program == Some("V2") {
         image::check_stage5_linux_vfs2()?;
-        test_program_twice(
+        test_program_rounds(
             image::build_images_for_vfs2()?,
             "V2",
             image::VFS2_EXPECTED_STDOUT,
@@ -822,7 +826,7 @@ fn test_vfs_slice(program: Option<&str>) -> Result<(), String> {
     }
     if program.is_none() || program == Some("V3") {
         image::check_stage5_linux_vfs3()?;
-        test_program_twice(
+        test_program_rounds(
             image::build_images_for_vfs3()?,
             "V3",
             image::VFS3_EXPECTED_STDOUT,
@@ -830,7 +834,7 @@ fn test_vfs_slice(program: Option<&str>) -> Result<(), String> {
     }
     if program.is_none() || program == Some("V4") {
         image::check_stage5_linux_file_ext()?;
-        test_program_twice(
+        test_program_rounds(
             image::build_images_for_file_ext()?,
             "V4",
             image::FILE_EXT_EXPECTED_STDOUT,
@@ -843,14 +847,14 @@ fn test_vfs_slice(program: Option<&str>) -> Result<(), String> {
 fn test_process_slice(case: Option<&str>) -> Result<(), String> {
     if case.is_none() || case == Some("W4") {
         image::check_stage5_linux_pthread()?;
-        test_program_twice(
+        test_program_rounds(
             image::build_images_for_pthread()?,
             "W4",
             image::PTHREAD_EXPECTED_STDOUT,
         )?;
     }
     if case.is_none() || case == Some("W5") {
-        test_program_twice(
+        test_program_rounds(
             image::build_images_for_share()?,
             "W5",
             image::SHARE_EXPECTED_STDOUT,
@@ -858,7 +862,7 @@ fn test_process_slice(case: Option<&str>) -> Result<(), String> {
     }
     if case.is_none() || case == Some("W6") {
         image::check_stage5_linux_proc()?;
-        test_program_twice(
+        test_program_rounds(
             image::build_images_for_proc()?,
             "W6",
             image::PROC_EXPECTED_STDOUT,
@@ -866,7 +870,7 @@ fn test_process_slice(case: Option<&str>) -> Result<(), String> {
     }
     if case.is_none() || case == Some("W7") {
         image::check_stage5_linux_exec()?;
-        test_program_twice(
+        test_program_rounds(
             image::build_images_for_exec()?,
             "W7",
             image::EXEC_EXPECTED_STDOUT,
@@ -874,7 +878,7 @@ fn test_process_slice(case: Option<&str>) -> Result<(), String> {
     }
     if case.is_none() || case == Some("W7b") {
         image::check_stage5_linux_execve()?;
-        test_program_twice(
+        test_program_rounds(
             image::build_images_for_execve()?,
             "W7b",
             image::EXECVE_EXPECTED_STDOUT,
@@ -882,7 +886,7 @@ fn test_process_slice(case: Option<&str>) -> Result<(), String> {
     }
     if case.is_none() || case == Some("W8") {
         image::check_stage5_linux_sig()?;
-        test_program_twice(
+        test_program_rounds(
             image::build_images_for_sig()?,
             "W8",
             image::SIG_EXPECTED_STDOUT,
@@ -890,7 +894,7 @@ fn test_process_slice(case: Option<&str>) -> Result<(), String> {
     }
     if case.is_none() || case == Some("W9") {
         image::check_stage5_linux_sigact()?;
-        test_program_twice(
+        test_program_rounds(
             image::build_images_for_sigact()?,
             "W9",
             image::SIGACT_EXPECTED_STDOUT,
@@ -1973,10 +1977,10 @@ fn supervisor_taskcap(output: &str) -> Result<String, String> {
         .to_owned())
 }
 
-fn test_program_twice(images: image::Images, name: &str, stdout: &[u8]) -> Result<(), String> {
+fn test_program_rounds(images: image::Images, name: &str, stdout: &[u8]) -> Result<(), String> {
     let mut ipc_baseline = None;
     let mut failures = Vec::new();
-    for run in 1..=2 {
+    for run in 1..=xtask::regression_rounds()? {
         match qemu::run_bios_test_program(&images.bios, name, stdout, ipc_baseline) {
             Ok(ipc) => {
                 ipc_baseline = Some(ipc);
@@ -2010,13 +2014,13 @@ fn check_musl_host() -> Result<(), String> {
 fn test_musl_slice(host_only: bool) -> Result<(), String> {
     check_musl_host()?;
     if !host_only {
-        test_program_twice(
+        test_program_rounds(
             image::build_images_for_fd()?,
             "F1",
             image::FD_EXPECTED_STDOUT,
         )?;
         image::check_stage5_linux_pthread()?;
-        test_program_twice(
+        test_program_rounds(
             image::build_images_for_pthread()?,
             "W4",
             image::PTHREAD_EXPECTED_STDOUT,
@@ -2028,7 +2032,7 @@ fn test_musl_slice(host_only: bool) -> Result<(), String> {
 fn test_rust_slice(case: Option<&str>) -> Result<(), String> {
     if case.is_none() || case == Some("R3") {
         image::check_rust_posix_linux()?;
-        test_program_twice(
+        test_program_rounds(
             image::build_images_for_rust_posix()?,
             "R3",
             image::RUST_POSIX_STDOUT,
@@ -2039,7 +2043,7 @@ fn test_rust_slice(case: Option<&str>) -> Result<(), String> {
         (true, "R2", image::RUST_STD_STDOUT),
     ] {
         if case.is_none() || case == Some(name) {
-            test_program_twice(image::build_images_for_rust(standard)?, name, stdout)?;
+            test_program_rounds(image::build_images_for_rust(standard)?, name, stdout)?;
         }
     }
     Ok(())
@@ -2056,52 +2060,64 @@ fn record_result(failures: &mut Vec<String>, name: &str, result: Result<(), Stri
     }
 }
 
-/// Each image still runs exactly twice. Failed independent groups remain failures
-/// while later groups execute; there are no retries or relaxed validators.
-fn test_boot_slice() -> Result<(), String> {
+/// An explicit case reruns just the BIOS witness, leaving the full failure log intact.
+fn test_boot_slice(case_name: Option<&str>) -> Result<(), String> {
+    let mut matched = false;
+    let mut select = |name: &str| {
+        let selected = case_name.is_none_or(|requested| requested == name);
+        matched |= selected;
+        selected
+    };
     let mut failures = Vec::new();
-    record_result(&mut failures, "musl host", check_musl_host());
-    let references: &[(&str, ReferenceCheck)] = &[
-        ("default", image::check_stage5_linux_probe),
-        ("echo", image::check_stage5_linux_echo),
-        ("cat/ls", image::check_stage5_linux_cat_ls),
-        ("A2", image::check_stage5_linux_start),
-        ("T1", image::check_stage5_linux_time),
-        ("F1", image::check_stage5_linux_fd),
-        ("V1", image::check_stage5_linux_vfs),
-        ("V2", image::check_stage5_linux_vfs2),
-        ("V3", image::check_stage5_linux_vfs3),
-        ("V4", image::check_stage5_linux_file_ext),
-        ("N1", image::check_stage5_linux_net),
-        ("W6", image::check_stage5_linux_proc),
-        ("W7", image::check_stage5_linux_exec),
-        ("W7b", image::check_stage5_linux_execve),
-        ("W8", image::check_stage5_linux_sig),
-        ("W9", image::check_stage5_linux_sigact),
-        ("W4", image::check_stage5_linux_pthread),
-        ("I1", image::check_stage5_linux_ttyin),
-        ("M1", image::check_stage5_linux_meta),
-        ("D1", image::check_stage5_linux_mut),
-        ("A1", image::check_stage5_linux_mem),
-    ];
-    for (name, check) in references {
-        record_result(&mut failures, &format!("Linux {name}"), check());
-    }
-    match build_and_report() {
-        Ok(images) => {
-            for run in 1..=2 {
-                let result = qemu::run_bios_test(&images.bios);
-                if result.is_ok() {
-                    println!("PASS qemu bios run={run}");
-                }
-                record_result(&mut failures, &format!("default run={run}"), result);
-            }
+    if case_name.is_none() {
+        record_result(&mut failures, "musl host", check_musl_host());
+        let references: &[(&str, ReferenceCheck)] = &[
+            ("default", image::check_stage5_linux_probe),
+            ("echo", image::check_stage5_linux_echo),
+            ("cat/ls", image::check_stage5_linux_cat_ls),
+            ("A2", image::check_stage5_linux_start),
+            ("T1", image::check_stage5_linux_time),
+            ("F1", image::check_stage5_linux_fd),
+            ("V1", image::check_stage5_linux_vfs),
+            ("V2", image::check_stage5_linux_vfs2),
+            ("V3", image::check_stage5_linux_vfs3),
+            ("V4", image::check_stage5_linux_file_ext),
+            ("N1", image::check_stage5_linux_net),
+            ("W6", image::check_stage5_linux_proc),
+            ("W7", image::check_stage5_linux_exec),
+            ("W7b", image::check_stage5_linux_execve),
+            ("W8", image::check_stage5_linux_sig),
+            ("W9", image::check_stage5_linux_sigact),
+            ("W4", image::check_stage5_linux_pthread),
+            ("I1", image::check_stage5_linux_ttyin),
+            ("M1", image::check_stage5_linux_meta),
+            ("D1", image::check_stage5_linux_mut),
+            ("A1", image::check_stage5_linux_mem),
+        ];
+        for (name, check) in references {
+            record_result(&mut failures, &format!("Linux {name}"), check());
         }
-        Err(error) => record_result(&mut failures, "default build", Err(error)),
+    }
+    if select("default") {
+        match build_and_report() {
+            Ok(images) => {
+                for run in 1..=xtask::regression_rounds()? {
+                    let result = qemu::run_bios_test(&images.bios);
+                    if result.is_ok() {
+                        println!("PASS qemu bios run={run}");
+                    }
+                    record_result(&mut failures, &format!("default run={run}"), result);
+                }
+            }
+            Err(error) => record_result(&mut failures, "default build", Err(error)),
+        }
     }
     for case in &image::ECHO_CASES {
+        if !select(case.name) {
+            continue;
+        }
         let result = image::build_images_for_echo(case.args)
-            .and_then(|images| test_program_twice(images, case.name, case.stdout));
+            .and_then(|images| test_program_rounds(images, case.name, case.stdout));
         record_result(&mut failures, case.name, result);
     }
     let programs: &[(&str, ImageBuilder, &[u8])] = &[
@@ -2213,37 +2229,61 @@ fn test_boot_slice() -> Result<(), String> {
         ),
     ];
     for (name, build, stdout) in programs {
+        if !select(name) {
+            continue;
+        }
         let result = build().and_then(|images| {
             if *name == "I1" {
-                test_tty_twice(images)
+                test_tty_rounds(images)
             } else {
-                test_program_twice(images, name, stdout)
+                test_program_rounds(images, name, stdout)
             }
         });
         record_result(&mut failures, name, result);
     }
     for case in &image::CAT_CASES {
+        if !select(case.name) {
+            continue;
+        }
         let result = image::build_images_for_cat(case.args)
-            .and_then(|images| test_program_twice(images, case.name, case.stdout));
+            .and_then(|images| test_program_rounds(images, case.name, case.stdout));
         record_result(&mut failures, case.name, result);
     }
     for case in &image::LS_CASES {
+        if !select(case.name) {
+            continue;
+        }
         let result = image::build_images_for_ls(case.args)
-            .and_then(|images| test_program_twice(images, case.name, case.stdout));
+            .and_then(|images| test_program_rounds(images, case.name, case.stdout));
         record_result(&mut failures, case.name, result);
     }
     for (standard, name, stdout) in [
         (false, "R1", image::RUST_CORE_STDOUT),
         (true, "R2", image::RUST_STD_STDOUT),
     ] {
+        if !select(name) {
+            continue;
+        }
         let result = image::build_images_for_rust(standard)
-            .and_then(|images| test_program_twice(images, name, stdout));
+            .and_then(|images| test_program_rounds(images, name, stdout));
         record_result(&mut failures, name, result);
     }
-    let result = image::check_rust_posix_linux()
-        .and_then(|()| image::build_images_for_rust_posix())
-        .and_then(|images| test_program_twice(images, "R3", image::RUST_POSIX_STDOUT));
-    record_result(&mut failures, "R3", result);
+    if select("R3") {
+        let result = image::check_rust_posix_linux()
+            .and_then(|()| image::build_images_for_rust_posix())
+            .and_then(|images| test_program_rounds(images, "R3", image::RUST_POSIX_STDOUT));
+        record_result(&mut failures, "R3", result);
+    }
+    if let Some(name) = case_name {
+        if !matched {
+            return Err(format!("unknown BIOS case {name}"));
+        }
+        return if failures.is_empty() {
+            Ok(())
+        } else {
+            Err(failures.join("\n"))
+        };
+    }
     let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap()
@@ -2266,19 +2306,22 @@ fn test_boot_slice() -> Result<(), String> {
         + image::CAT_CASES.len()
         + image::LS_CASES.len()
         + 3;
-    println!("PASS full BIOS suite: {count} programs, {} runs", count * 2);
+    println!(
+        "PASS full BIOS suite: {count} programs, {} runs",
+        count * xtask::regression_rounds()? as usize
+    );
     println!("PASS stage1 boot slice");
     Ok(())
 }
 
-fn test_tty_twice(images: image::Images) -> Result<(), String> {
+fn test_tty_rounds(images: image::Images) -> Result<(), String> {
     let mut baseline = None;
     let mut failures = Vec::new();
-    for run in 1..=2 {
+    for run in 1..=xtask::regression_rounds()? {
         let result = qemu::run_bios_test_input(
             &images.bios,
             "I1",
-            run,
+            run as usize,
             image::TTYIN_EXPECTED_STDOUT,
             baseline,
             &[
@@ -2407,7 +2450,7 @@ fn require_no_args(args: &[String]) -> Result<(), String> {
 }
 
 fn usage() -> String {
-    "usage: cargo xtask <build|run|test|test-domains|test-smp|test-smp-ap|test-gs|test-gs3|test-ipi|test-tlb|test-entry|test-sched|test-winpe|test-vfs|test-wait|test-process|test-async|test-revoke|test-dyn|test-linux-dyn|test-aarch64|test-pci|run-storage|test-storage|test-blk|test-virtio-net|test-iommu|test-driver-death|test-driver-death-r4|test-boot-disk|test-rust|test-tty|test-net|test-echo|test-time|test-musl|compat|linux-trace|lint|tcb>\n\
+    "usage: cargo xtask <build|run|test [--case NAME]|test-domains|test-smp|test-smp-ap|test-gs|test-gs3|test-ipi|test-tlb|test-entry|test-sched|test-winpe|test-vfs|test-wait|test-process|test-async|test-revoke|test-dyn|test-linux-dyn|test-aarch64|test-pci|run-storage|test-storage|test-blk|test-virtio-net|test-iommu|test-driver-death|test-driver-death-r4|test-boot-disk|test-rust|test-tty|test-net|test-echo|test-time|test-time-net|test-musl|compat|linux-trace|lint|tcb>\n\
      \x20      cargo run -p xtask --features smp-probe -- test-smp\n\
      \x20      cargo run -p xtask --features smp-diagnostics -- test-smp-diagnostics\n\
      \x20      PRIMA_LINUX_ELF=/path/to/pinned-busybox cargo run -p xtask --features linux-proxy-lean -- test-abi-routes\n\

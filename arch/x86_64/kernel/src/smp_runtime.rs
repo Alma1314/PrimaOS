@@ -14,36 +14,74 @@ static GO: AtomicBool = AtomicBool::new(false);
 /// 已上线的 AP 数（不含 BSP）。
 static APS: AtomicU32 = AtomicU32::new(0);
 
-// QEMU shared-counter profile. Each AP must demonstrate a sample inside
-// a BSP bracket before participating. Unknown offsets are never guessed.
+// One BSP writer. Publish immutable calibration fields through CLOCK_MASK.
+use prima_hal::time::CounterProjection;
 static REQUEST: AtomicU32 = AtomicU32::new(0);
-static REPLY: [AtomicU64; MAX_CPUS] = [const { AtomicU64::new(0) }; MAX_CPUS];
+static ACK: AtomicU32 = AtomicU32::new(0);
+static REPLY: AtomicU64 = AtomicU64::new(0);
+static PROJECTIONS: [[AtomicU64; 4]; MAX_CPUS] =
+    [const { [const { AtomicU64::new(0) }; 4] }; MAX_CPUS];
 static CLOCK_MASK: AtomicU32 = AtomicU32::new(1);
-
 pub fn clock_mask() -> u32 {
     CLOCK_MASK.load(Ordering::Acquire)
 }
-
+pub fn bsp_cycles(raw: u64) -> Option<u64> {
+    if !GO.load(Ordering::Acquire) {
+        return Some(raw);
+    }
+    let cpu = crate::cpu::local::current_index();
+    if cpu == 0 {
+        return Some(raw);
+    }
+    if clock_mask() & (1 << cpu) == 0 {
+        return None;
+    }
+    let [local, reference, numerator, denominator] = PROJECTIONS[cpu]
+        .each_ref()
+        .map(|v| v.load(Ordering::Relaxed));
+    CounterProjection {
+        local,
+        reference,
+        numerator,
+        denominator,
+    }
+    .project(raw)
+}
 fn check_counters() {
     use prima_x86_64_ostd::arch::timestamp_counter;
-    for (cpu, reply) in REPLY
+    let sample = |id: u32| {
+        let before = timestamp_counter();
+        REQUEST.store(id, Ordering::Release);
+        for _ in 0..50_000_000 {
+            if ACK.load(Ordering::Acquire) == id {
+                return Some([before, REPLY.load(Ordering::Relaxed), timestamp_counter()]);
+            }
+            core::hint::spin_loop();
+        }
+        None
+    };
+    for (cpu, fields) in PROJECTIONS
         .iter()
         .enumerate()
         .skip(1)
         .take(APS.load(Ordering::Acquire) as usize)
     {
-        let before = timestamp_counter();
-        REQUEST.store(cpu as u32, Ordering::Release);
-        for _ in 0..50_000_000 {
-            let remote = reply.load(Ordering::Acquire);
-            if remote != 0 {
-                let after = timestamp_counter();
-                if (before..=after).contains(&remote) {
-                    CLOCK_MASK.fetch_or(1 << cpu, Ordering::Release);
-                }
-                break;
-            }
+        let Some(a) = sample(cpu as u32) else { break };
+        for _ in 0..100_000 {
             core::hint::spin_loop();
+        }
+        let Some(b) = sample(cpu as u32 | 1 << 16) else {
+            break;
+        };
+        if let Some(p) = CounterProjection::calibrate(a, b) {
+            for (field, value) in
+                fields
+                    .iter()
+                    .zip([p.local, p.reference, p.numerator, p.denominator])
+            {
+                field.store(value, Ordering::Relaxed);
+            }
+            CLOCK_MASK.fetch_or(1 << cpu, Ordering::Release);
         }
     }
 }
@@ -72,12 +110,13 @@ pub fn ap_enter(cpu: usize) -> ! {
     #[cfg(feature = "smp-diagnostics")]
     crate::progress::mark(cpu, crate::progress::AP_WAIT);
     while !GO.load(Ordering::Acquire) {
-        if REQUEST.load(Ordering::Acquire) == cpu as u32 && REPLY[cpu].load(Ordering::Relaxed) == 0
-        {
-            REPLY[cpu].store(
+        let id = REQUEST.load(Ordering::Acquire);
+        if id & 0xffff == cpu as u32 && ACK.load(Ordering::Acquire) != id {
+            REPLY.store(
                 prima_x86_64_ostd::arch::timestamp_counter(),
-                Ordering::Release,
+                Ordering::Relaxed,
             );
+            ACK.store(id, Ordering::Release);
         }
         core::hint::spin_loop();
     }

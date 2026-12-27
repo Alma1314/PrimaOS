@@ -1200,6 +1200,13 @@ pub(crate) fn run_bios_test_program(
     expected_stdout: &[u8],
     expected_ipc: Option<(u64, u64, u64)>,
 ) -> Result<(u64, u64, u64), String> {
+    #[cfg(feature = "network-time")]
+    let output = if name == "T1" {
+        run_sntp(image)?
+    } else {
+        run_captured(image)?
+    };
+    #[cfg(not(feature = "network-time"))]
     let output = run_captured(image)?;
     // 证据落盘：每个托管程序的原始串口流写到 `target/prima-os/<name>.log`，报告引用
     // 计数/输出时不必依赖终端滚动；失败时 `with_output` 仍带完整输出。
@@ -1212,9 +1219,10 @@ pub(crate) fn run_bios_test_program(
     let _ = std::fs::write(log, &output.stdout);
     validate_exit_code(output.status.code(), SUCCESS_EXIT_CODE)
         .map_err(|error| with_output(error, &output))?;
-    let ipc = protocol::validate_output_echo(
+    let ipc = protocol::validate_output_impl(
         &output.stdout,
         if name == "N1" { None } else { expected_ipc },
+        cfg!(feature = "rtc-utc") && name == "T1",
     )
     .map_err(|error| with_output(error, &output))?;
     if name == "N1" {
@@ -1240,6 +1248,7 @@ fn run_captured_input(
     image: &Path,
     script: &[(&'static str, &'static [u8])],
 ) -> Result<CapturedOutput, String> {
+    let timeout = bios_timeout()?;
     let qemu = locate_qemu()?;
     let mut child = Command::new(&qemu)
         .args(qemu_args(image))
@@ -1308,9 +1317,7 @@ fn run_captured_input(
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
-            Ok(None) if started.elapsed() < TEST_TIMEOUT => {
-                thread::sleep(Duration::from_millis(10))
-            }
+            Ok(None) if started.elapsed() < timeout => thread::sleep(Duration::from_millis(10)),
             Ok(None) => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -1318,7 +1325,7 @@ fn run_captured_input(
                 let stderr = stderr_reader.join().unwrap_or_default();
                 return Err(format!(
                     "QEMU timed out after {}s with input script\nstdout:\n{}\nstderr:\n{}",
-                    TEST_TIMEOUT.as_secs(),
+                    timeout.as_secs(),
                     String::from_utf8_lossy(&stdout),
                     String::from_utf8_lossy(&stderr)
                 ));
@@ -1387,8 +1394,20 @@ pub(crate) fn run_bios_test_input(
 }
 
 /// 用固定 BIOS 参数捕获一次运行（切片 A/B 的既有路径）。
+fn bios_timeout() -> Result<Duration, String> {
+    match std::env::var("PRIMA_BIOS_TIMEOUT_SECS") {
+        Err(std::env::VarError::NotPresent) => Ok(TEST_TIMEOUT),
+        Ok(value) => value
+            .parse::<u64>()
+            .ok()
+            .filter(|n| (1..=300).contains(n))
+            .map(Duration::from_secs)
+            .ok_or_else(|| "expected PRIMA_BIOS_TIMEOUT_SECS in 1..=300".into()),
+        Err(e) => Err(e.to_string()),
+    }
+}
 fn run_captured(image: &Path) -> Result<CapturedOutput, String> {
-    run_captured_with(qemu_args(image), TEST_TIMEOUT)
+    run_captured_with(qemu_args(image), bios_timeout()?)
 }
 
 /// 切片 P：跑一次 BIOS 镜像并返回已通过退出码与事件序列校验的串口输出，
@@ -1942,7 +1961,6 @@ fn storage_args(image: &Path, disk: &Path, read_only: bool) -> Result<Vec<OsStri
 fn net_peer_exchange(listener: std::net::TcpListener) -> Result<(), String> {
     use std::io::{Read, Write};
     use std::net::TcpStream;
-    use std::time::{Duration, Instant};
     const MAC: [u8; 6] = [0x52, 0x54, 0x00, 0x12, 0x34, 0x56];
     const PEER_MAC: [u8; 6] = [0x02, 0x00, 0x00, 0x00, 0x00, 0x01];
     const FRAME_LEN: usize = 64;
@@ -1964,31 +1982,7 @@ fn net_peer_exchange(listener: std::net::TcpListener) -> Result<(), String> {
         frame[26] = sequence;
         frame
     }
-    listener
-        .set_nonblocking(true)
-        .map_err(|error| format!("net peer listener: {error}"))?;
-    let deadline = Instant::now() + Duration::from_secs(20);
-    let mut stream = loop {
-        match listener.accept() {
-            Ok((stream, _)) => break stream,
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                if Instant::now() >= deadline {
-                    return Err("net peer: QEMU did not connect within 20s".to_owned());
-                }
-                thread::sleep(Duration::from_millis(5));
-            }
-            Err(error) => return Err(format!("net peer accept: {error}")),
-        }
-    };
-    stream
-        .set_nonblocking(false)
-        .map_err(|error| format!("net peer blocking mode: {error}"))?;
-    stream
-        .set_read_timeout(Some(Duration::from_secs(25)))
-        .map_err(|error| format!("net peer read timeout: {error}"))?;
-    stream
-        .set_write_timeout(Some(Duration::from_secs(10)))
-        .map_err(|error| format!("net peer write timeout: {error}"))?;
+    let mut stream = accept_peer(listener)?;
     for sequence in 0..=2u8 {
         let mut length = [0u8; 4];
         stream
@@ -2654,6 +2648,98 @@ pub(crate) fn run_bios_storage(image: &Path, disk: &Path) -> Result<(), String> 
         .status()
         .map_err(|e| format!("storage QEMU: {e}"))?;
     validate_exit_code(status.code(), SUCCESS_EXIT_CODE)
+}
+
+fn accept_peer(listener: std::net::TcpListener) -> Result<std::net::TcpStream, String> {
+    use std::time::{Duration, Instant};
+    listener
+        .set_nonblocking(true)
+        .map_err(|error| format!("net peer listener: {error}"))?;
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let stream = loop {
+        match listener.accept() {
+            Ok((stream, _)) => break stream,
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                if Instant::now() >= deadline {
+                    return Err("net peer: QEMU did not connect within 20s".to_owned());
+                }
+                thread::sleep(Duration::from_millis(5));
+            }
+            Err(error) => return Err(format!("net peer accept: {error}")),
+        }
+    };
+    stream
+        .set_nonblocking(false)
+        .map_err(|error| format!("net peer blocking mode: {error}"))?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(25)))
+        .map_err(|error| format!("net peer read timeout: {error}"))?;
+    stream
+        .set_write_timeout(Some(Duration::from_secs(10)))
+        .map_err(|error| format!("net peer write timeout: {error}"))?;
+    Ok(stream)
+}
+#[cfg(feature = "network-time")]
+fn sntp_exchange(listener: std::net::TcpListener) -> Result<(), String> {
+    use prima_runtime::{sntp, time::UnixTime};
+    use std::io::{Read, Write};
+    let mut stream = accept_peer(listener)?;
+    stream
+        .set_read_timeout(Some(RECOVERY_TIMEOUT))
+        .map_err(|e| e.to_string())?;
+    let mut bytes = [0; 94];
+    stream.read_exact(&mut bytes).map_err(|e| e.to_string())?;
+    if bytes[..4] != 90u32.to_be_bytes() {
+        return Err("bad SNTP length".into());
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| e.to_string())?;
+    let reply = sntp::response(
+        bytes[4..].try_into().unwrap(),
+        UnixTime {
+            sec: now.as_secs() as i64,
+            nsec: now.subsec_nanos(),
+        },
+    )
+    .ok_or("bad SNTP request")?;
+    bytes[4..].copy_from_slice(&reply);
+    stream.write_all(&bytes).map_err(|e| e.to_string())?;
+    let mut end = [0];
+    let _ = stream.read(&mut end);
+    Ok(())
+}
+#[cfg(feature = "network-time")]
+fn run_sntp(image: &Path) -> Result<CapturedOutput, String> {
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0))
+        .map_err(|error| format!("net peer bind: {error}"))?;
+    let port = listener
+        .local_addr()
+        .map_err(|error| format!("net peer addr: {error}"))?
+        .port();
+    let peer = thread::spawn(move || sntp_exchange(listener));
+    let mut args = qemu_args(image);
+    let index = args
+        .iter()
+        .position(|argument| argument == "-drive")
+        .ok_or("missing boot drive")?;
+    args.splice(
+            index..index,
+            [
+                OsString::from("-netdev"),
+                OsString::from(format!("socket,id=net0,connect=127.0.0.1:{port}")),
+                OsString::from("-device"),
+                OsString::from(
+                    "virtio-net-pci,id=net0,netdev=net0,addr=05.0,disable-legacy=on,mac=52:54:00:12:34:56",
+                ),
+            ],
+        );
+
+    let output = run_captured_with(args, RECOVERY_TIMEOUT);
+    let result = peer.join().map_err(|_| "SNTP peer panicked")?;
+    let output = output?;
+    result?;
+    Ok(output)
 }
 
 #[cfg(test)]

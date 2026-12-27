@@ -40,6 +40,8 @@ updated: 2026-12-27
 
 ## 证据索引
 
+[日历服务和跨核计时](../superpowers/reports/2026-12-27-calendar-service.md)补充可选配置证据，阶段状态不变。
+
 [物理时间 v2](../superpowers/reports/2026-12-27-physical-time-v2.md)记录 103–105、RTC 可选配置及多架构验证范围。未变更阶段判定。
 
 [多架构工作区、公共内核与用户态拆包记录](../superpowers/reports/2026-12-23-multiarch-refactor.md)列出平台构建、验证范围及保留的实现差异。阶段判定不变。

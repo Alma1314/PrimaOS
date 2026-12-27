@@ -9,6 +9,7 @@ use prima_runtime::{
 pub enum Source {
     RtcUtc,
     Administrator,
+    Network,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,6 +34,8 @@ pub struct Calendar {
     writer: u64,
     anchor: Option<Anchor>,
     last_adjustment: Option<i128>,
+    suspended_ns: u64,
+    pending: Option<(MonoNs, u64)>,
 }
 
 impl Calendar {
@@ -42,6 +45,8 @@ impl Calendar {
             writer,
             anchor: None,
             last_adjustment: None,
+            suspended_ns: 0,
+            pending: None,
         }
     }
 
@@ -73,11 +78,58 @@ impl Calendar {
         } else {
             None
         };
+        self.pending = None;
         self.anchor = Some(next);
         self.last_adjustment = adjustment;
         Ok(())
     }
 
+    /// Platform callback. The external counter must keep running across suspend.
+    pub fn prepare_suspend(&mut self, sender: u64, now: MonoNs, external_ns: u64) -> Result<()> {
+        if sender == 0 || sender != self.writer {
+            return Err(Error::Denied);
+        }
+        self.read(now)?;
+        if self.pending.is_some() {
+            return Err(Error::Again);
+        }
+        self.pending = Some((now, external_ns));
+        Ok(())
+    }
+    pub fn resume(&mut self, sender: u64, now: MonoNs, external_ns: u64) -> Result<()> {
+        if sender == 0 || sender != self.writer {
+            return Err(Error::Denied);
+        }
+        let (start, external) = self.pending.ok_or(Error::Again)?;
+        let active = now.0.checked_sub(start.0).ok_or(Error::InvalidInput)?;
+        let gap = external_ns
+            .checked_sub(external)
+            .and_then(|n| n.checked_sub(active))
+            .ok_or(Error::InvalidInput)?;
+        let total = self
+            .suspended_ns
+            .checked_add(gap)
+            .ok_or(Error::InvalidInput)?;
+        now.0.checked_add(total).ok_or(Error::InvalidInput)?;
+        let s = self.read(now)?;
+        self.update(
+            sender,
+            Anchor {
+                mono: now,
+                unix: s.time.advance(SpanNs(gap))?,
+                version: s.anchor.version.checked_add(1).ok_or(Error::InvalidInput)?,
+                ..s.anchor
+            },
+        )?;
+        self.suspended_ns = total;
+        Ok(())
+    }
+    pub fn boot_time_ns(&self, now: MonoNs) -> Result<SpanNs> {
+        now.0
+            .checked_add(self.suspended_ns)
+            .map(SpanNs)
+            .ok_or(Error::InvalidInput)
+    }
     pub fn read(&self, now: MonoNs) -> Result<Snapshot> {
         let anchor = self.anchor.ok_or(Error::Again)?;
         let elapsed = now.0.checked_sub(anchor.mono.0).ok_or(Error::Again)?;
@@ -216,8 +268,84 @@ fn decode_rtc(
     })
 }
 
+#[cfg(all(feature = "network-time", target_arch = "x86_64"))]
+impl Calendar {
+    pub fn sync_network(&mut self, rt: &Runtime<prima_runtime::X86_64Transport>) -> Result<()> {
+        use prima_runtime::sntp;
+        let old = self.anchor.ok_or(Error::Again)?;
+        if old.source == Source::Network {
+            return Ok(());
+        }
+        let mut dev =
+            prima_drivers::net::NetDevice::open(rt, 0x0000_0e80_0000_0000, 0x0000_0e80_0010_0000)?;
+        let sample = (|| {
+            if dev.mac() != sntp::MAC {
+                return Err(Error::Denied);
+            }
+            let start = rt.mono_now_ns()?;
+            let sent = self.read(start)?.time;
+            let tx = dev.send_frame(rt, &sntp::request(sent))?;
+            dev.wait_tx(rt, tx, 4_000_000)?;
+            let mut frame = [0; 1514];
+            for poll in 0..4_000_000 {
+                if poll % 256 == 0 {
+                    if rt.mono_now_ns()?.0.saturating_sub(start.0) > 2_000_000_000 {
+                        return Err(Error::Again);
+                    }
+                    rt.yield_task()?;
+                }
+                if let Some(n) = dev.receive_frame(rt, &mut frame)? {
+                    let elapsed = rt
+                        .mono_now_ns()?
+                        .0
+                        .checked_sub(start.0)
+                        .ok_or(Error::Again)?;
+                    let unix =
+                        sntp::validate(&frame[..n], sent, elapsed).ok_or(Error::InvalidInput)?;
+                    return Ok(Anchor {
+                        mono: MonoNs(start.0 + elapsed / 2),
+                        unix,
+                        source: Source::Network,
+                        version: old.version.checked_add(1).ok_or(Error::InvalidInput)?,
+                        sampling_error: SpanNs(elapsed.div_ceil(2) + 1),
+                        ..old
+                    });
+                }
+            }
+            Err(Error::Again)
+        })();
+        dev.close(rt)?;
+        self.update(rt.task_cookie(rt.task_id()?)?, sample?)
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn suspend_only_adds_missing_elapsed_time_once() {
+        let mut clock = Calendar::new(1, 2);
+        clock
+            .update(
+                2,
+                Anchor {
+                    instance: 1,
+                    version: 1,
+                    mono: MonoNs(0),
+                    unix: UnixTime { sec: 1, nsec: 0 },
+                    source: Source::Administrator,
+                    sampling_error: SpanNs(0),
+                },
+            )
+            .unwrap();
+        clock.prepare_suspend(2, MonoNs(10), 100).unwrap();
+        assert_eq!(clock.resume(3, MonoNs(20), 200), Err(Error::Denied));
+        assert_eq!(clock.resume(2, MonoNs(20), 105), Err(Error::InvalidInput));
+        clock.resume(2, MonoNs(20), 200).unwrap();
+        assert_eq!(clock.boot_time_ns(MonoNs(20)), Ok(SpanNs(110)));
+        assert_eq!(clock.read(MonoNs(20)).unwrap().time.nsec, 110);
+        assert_eq!(clock.resume(2, MonoNs(20), 200), Err(Error::Again));
+    }
+
     use super::*;
     #[test]
     fn rtc_modes_dates_and_rollover() {

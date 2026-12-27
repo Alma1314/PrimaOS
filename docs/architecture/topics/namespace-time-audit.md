@@ -18,6 +18,7 @@ updated: 2026-12-27
 检索别名：ns_bind, ns_mount, ns_resolve, timer, audit, mount, 命名, 审计。
 
 物理期限与 Unix 时间见[物理时间提案](../../superpowers/specs/2026-12-27-physical-time-v2.md)和[实施范围](../../superpowers/reports/2026-12-27-physical-time-v2.md)。
+[独立日历服务与跨核计时](../../superpowers/reports/2026-12-27-calendar-service.md)补充网络授时、休眠接口和校准边界。
 
 ## 权威章节与阅读顺序
 

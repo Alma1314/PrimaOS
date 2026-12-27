@@ -123,7 +123,11 @@ int main(void) {
     struct timespec wall;
     wall_ok = clock_gettime(CLOCK_REALTIME, &wall) == 0 &&
               wall.tv_sec >= 946684800 && wall.tv_nsec >= 0 &&
-              wall.tv_nsec < 1000000000L;
+              wall.tv_nsec < 1000000000L &&
+              clock_gettime(CLOCK_MONOTONIC, &t0) == 0 &&
+              clock_gettime(7, &t1) == 0 &&
+              (t1.tv_sec > t0.tv_sec ||
+               (t1.tv_sec == t0.tv_sec && t1.tv_nsec >= t0.tv_nsec));
 #endif
     int all_ok = wall_ok && fine_ok && clock_ok && nsec_ok && mono_ok && badclk_ok && badptr_ok &&
                  badnsec_ok && zero_ok && rel_ok && abs_ok && past_ok;

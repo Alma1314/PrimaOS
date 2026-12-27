@@ -36,6 +36,16 @@ impl<T: SyscallTransport> Runtime<T> {
             _ => Err(Error::InvalidResponse),
         }
     }
+    /// Measured wake lateness and whether it exceeded the caller's budget.
+    pub fn wait_with_budget(&self, deadline: MonoNs, budget: SpanNs) -> Result<(SpanNs, bool)> {
+        self.wait_until_ns(deadline)?;
+        let late = self
+            .mono_now_ns()?
+            .0
+            .checked_sub(deadline.0)
+            .ok_or(Error::InvalidResponse)?;
+        Ok((SpanNs(late), late > budget.0))
+    }
     pub fn sleep_for_ns(&self, span: SpanNs) -> Result<()> {
         self.wait_until_ns(self.mono_now_ns()?.checked_add(span)?)
     }
@@ -64,6 +74,7 @@ impl UnixTime {
 
 /// Compact calendar view for the managed C client. Bit 62 marks a reply,
 /// seconds occupy 32 bits and the lower 30 bits carry normalized ns.
+pub const BOOTTIME_QUERY: u64 = 0x434c_0000_0000_0002;
 pub const CALENDAR_QUERY: u64 = 0x434c_0000_0000_0001;
 pub const CALENDAR_UNSYNCED: u64 = 0x434c_0000_ffff_ffff;
 pub fn calendar_reply(time: UnixTime) -> Result<u64> {

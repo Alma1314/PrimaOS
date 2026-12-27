@@ -291,7 +291,7 @@ pub(crate) fn validate_output(output: &str) -> Result<(), String> {
     // R4 default C client recovery session adds one ASYNC_CONFIRM/ACK pair per
     // file batch (+16 direct/blocks over the 8 batches in stage5 file_api_probe);
     // queued unchanged.
-    validate_output_impl(output, Some((51, 135, 144))).map(|_| ())
+    validate_output_impl(output, Some((51, 135, 144)), false).map(|_| ())
 }
 
 /// M5：echo 用例的 IPC 高水位依赖该程序实际的字节数，不是固定探针基线。
@@ -300,7 +300,7 @@ pub(crate) fn validate_output_echo(
     output: &str,
     expected_ipc: Option<(u64, u64, u64)>,
 ) -> Result<(u64, u64, u64), String> {
-    validate_output_impl(output, expected_ipc)
+    validate_output_impl(output, expected_ipc, false)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -421,9 +421,10 @@ pub(crate) fn validate_timed_ipc(
     Ok(())
 }
 
-fn validate_output_impl(
+pub(crate) fn validate_output_impl(
     output: &str,
     expected_ipc: Option<(u64, u64, u64)>,
+    calendar: bool,
 ) -> Result<(u64, u64, u64), String> {
     let mut events = Vec::new();
     let mut ipc_counts = (0, 0, 0);
@@ -622,7 +623,7 @@ fn validate_output_impl(
         .iter()
         .find(|event| event.kind == EventKind::TaskReady)
     {
-        validate_task_data(task.data.as_deref())?;
+        validate_task_data(task.data.as_deref(), calendar)?;
     }
 
     if let Some(audit) = events
@@ -833,7 +834,11 @@ pub(crate) fn validate_stage5_echo(
         .collect();
     if lines.len() != 1
         || lines[0].trim_end_matches('\r')
-            != "TASKCAP|id=17;dead=1;root_cleared=1;tasks=12;caps=135"
+            != if cfg!(feature = "rtc-utc") && case == "T1" {
+                "TASKCAP|id=17;dead=1;root_cleared=1;tasks=13;caps=143"
+            } else {
+                "TASKCAP|id=17;dead=1;root_cleared=1;tasks=12;caps=135"
+            }
     {
         return Err(format!("{case} kernel task state mismatch: {lines:?}"));
     }
@@ -3260,7 +3265,7 @@ fn validate_ipc_data(
 /// `recv` 必须等于内核选定的子任务 id（子任务经 `SYS_TASK_ID` 自报后回发）；`destroy` 成功而
 /// `again`/`map_dead`/`deny` 均被拒；`root_cleared`/`tasks`/`caps` 由内核在事件发射时读取，
 /// 证明目标已从任务表与调度登记移除、manager cap 已不再可授权。
-fn validate_task_data(data: Option<&str>) -> Result<(), String> {
+fn validate_task_data(data: Option<&str>, calendar: bool) -> Result<(), String> {
     let data = data.ok_or_else(|| "task_ready event is missing its data field".to_owned())?;
     let mut stack_seg = None;
     let mut create = None;
@@ -3427,9 +3432,11 @@ fn validate_task_data(data: Option<&str>) -> Result<(), String> {
     // SPEC-103：再加 ring3 **服务管理器**任务（id 11）。
     // SPEC-114：再加 **ring3 用户态驱动**（`ioprt`）。
     // 阶段 5 片 C：再加 **tty 服务**任务（`kind 0x102`）。
-    if tasks != 12 {
+    let expected_tasks = if calendar { 13 } else { 12 };
+    let expected_caps = TASK_READY_LIVE_CAPS + if calendar { 8 } else { 0 };
+    if tasks != expected_tasks {
         return Err(format!(
-            "task_ready tasks is {tasks}, expected 12 (init + task 2 + the reserved Faulted witness task + the surviving Rust client + the ring3 servicemgr + the six service-table endpoints: alpha/beta/log/ns/store/ioprt + the tty service) — the created child must be gone from the task table"
+            "task_ready tasks is {tasks}, expected {expected_tasks} — the created child must be gone from the task table"
         ));
     }
     if root_cleared != 1 {
@@ -3463,9 +3470,9 @@ fn validate_task_data(data: Option<&str>) -> Result<(), String> {
             "task_ready task4_map_dead (0x{task4_map_dead:x}) must be ENOENT — task 4 destroyed itself, so mapping into its address space must be denied"
         ));
     }
-    if tasks_after != 12 {
+    if tasks_after != expected_tasks {
         return Err(format!(
-            "task_ready tasks_after is {tasks_after}, expected 12 (init + task 2 + the reserved Faulted witness task + the surviving Rust client + the ring3 servicemgr + the six service-table endpoints: alpha/beta/log/ns/store/ioprt + the tty service) — the self-destroyed task must be gone from the task table"
+            "task_ready tasks_after is {tasks_after}, expected {expected_tasks} — the self-destroyed task must be gone from the task table"
         ));
     }
     if root4_cleared != 1 {
@@ -3473,14 +3480,14 @@ fn validate_task_data(data: Option<&str>) -> Result<(), String> {
             "task_ready root4_cleared is {root4_cleared}, expected 1 — the self-destroyed task's scheduler root registration must be cleared"
         ));
     }
-    if caps_after != TASK_READY_LIVE_CAPS {
+    if caps_after != expected_caps {
         return Err(format!(
-            "task_ready caps_after is {caps_after}, expected {TASK_READY_LIVE_CAPS}"
+            "task_ready caps_after is {caps_after}, expected {expected_caps}"
         ));
     }
-    if caps != TASK_READY_LIVE_CAPS {
+    if caps != expected_caps {
         return Err(format!(
-            "task_ready caps is {caps}, expected {TASK_READY_LIVE_CAPS} — the destroyed child's self/root-ns tokens must be dropped while the caller's manager cap stays live"
+            "task_ready caps is {caps}, expected {expected_caps} — the destroyed child's self/root-ns tokens must be dropped while the caller's manager cap stays live"
         ));
     }
     Ok(())

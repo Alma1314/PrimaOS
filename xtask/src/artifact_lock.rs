@@ -123,6 +123,7 @@ mod tests {
             "test-vfs",
             "test-process",
             "test-time",
+            "test-time-net",
             "test-wait",
             "test-musl",
             "test-rust",

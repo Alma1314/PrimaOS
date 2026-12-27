@@ -80,6 +80,67 @@ mod tests {
     }
 }
 
+/// Affine conversion from an AP counter to BSP cycles. Calibrate only at boot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CounterProjection {
+    pub local: u64,
+    pub reference: u64,
+    pub numerator: u64,
+    pub denominator: u64,
+}
+impl CounterProjection {
+    pub fn calibrate(a: [u64; 3], b: [u64; 3]) -> Option<Self> {
+        let midpoint = |[lo, _, hi]: [u64; 3]| Some(lo + hi.checked_sub(lo)? / 2);
+        let x = midpoint(a)?;
+        let y = midpoint(b)?;
+        let numerator = y.checked_sub(x)?;
+        let denominator = b[1].checked_sub(a[1])?;
+        if numerator == 0 || denominator == 0 {
+            return None;
+        }
+        if [a, b].iter().all(|t| (t[0]..=t[2]).contains(&t[1])) {
+            return Some(Self {
+                local: 0,
+                reference: 0,
+                numerator: 1,
+                denominator: 1,
+            });
+        }
+        // Reject noisy brackets and rates outside a factor of two.
+        if [a, b].iter().any(|t| t[2] - t[0] > numerator / 1000)
+            || numerator.abs_diff(denominator) > numerator.min(denominator)
+        {
+            return None;
+        }
+        Some(Self {
+            local: b[1],
+            reference: y,
+            numerator,
+            denominator,
+        })
+    }
+    pub fn project(self, cycles: u64) -> Option<u64> {
+        let scaled = (u128::from(cycles.checked_sub(self.local)?) * u128::from(self.numerator))
+            .checked_div(u128::from(self.denominator))?;
+        self.reference.checked_add(u64::try_from(scaled).ok()?)
+    }
+}
+#[test]
+fn offset_and_frequency_projection_rejects_bad_samples() {
+    let p = CounterProjection::calibrate([99, 1000, 101], [10099, 6000, 10101]).unwrap();
+    assert_eq!(p.project(6500), Some(11100));
+    assert_eq!(p.project(5999), None);
+    assert_eq!(p.project(u64::MAX), None);
+    assert_eq!(
+        CounterProjection::calibrate([99, 100, 101], [199, 200, 201])
+            .unwrap()
+            .project(999),
+        Some(999)
+    );
+    assert_eq!(CounterProjection::calibrate([0, 1, 0], [2, 1, 2]), None);
+    assert_eq!(CounterProjection::calibrate([1, 1, 0], [2, 3, 4]), None);
+}
+
 #[cfg(test)]
 mod deadline_tests {
     use super::*;

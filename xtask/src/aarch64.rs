@@ -300,7 +300,8 @@ pub fn test() -> Result<(), String> {
     // Physical time is a platform witness only, outside abstract COSIR time.
     expected.insert(3, "A64|mono_ns|status=0".to_owned());
     let mut previous: Option<Vec<String>> = None;
-    for round in 1..=2 {
+    let rounds = crate::regression_rounds()?;
+    for round in 1..=rounds {
         let lines = run_qemu_once(&qemu, &root, &kernel, round)?;
         let (observed, done) = split_observations(&lines);
         if done.len() != 1 || done[0] != DONE_OK {
@@ -319,7 +320,7 @@ pub fn test() -> Result<(), String> {
         previous = Some(observed);
         println!("PASS aarch64 qemu round={round} cases={}", expected.len());
     }
-    println!("PASS 7H AARCH64 cases={} runs=2", expected.len());
+    println!("PASS 7H AARCH64 cases={} runs={rounds}", expected.len());
     Ok(())
 }
 

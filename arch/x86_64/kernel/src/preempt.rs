@@ -152,6 +152,10 @@ pub fn physical_sample(periodic: bool) -> (u64, Option<u64>) {
             return (0, None);
         };
         let cycles = prima_x86_64_ostd::arch::timestamp_counter();
+        #[cfg(feature = "smp-runtime")]
+        let Some(cycles) = crate::smp_runtime::bsp_cycles(cycles) else {
+            return (counter.last_tick, None);
+        };
         let delta = cycles.saturating_sub(counter.base);
         counter.last_tick = counter.last_tick.max(delta / counter.cycles_per_tick);
         let ns = counter

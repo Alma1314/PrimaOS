@@ -1718,6 +1718,8 @@ struct Pending {
 /// The mode is inferred from the manifest, so historical images are unaffected.
 #[derive(Clone, Copy)]
 struct Scenario {
+    #[cfg(feature = "rtc-utc")]
+    calendar: Option<Pending>,
     linux: Option<Pending>,
     /// 第二个 Linux 场景（共享授权与 fork 限额），与 `linux` 分属不同启动镜像。
     linux_matrix: Option<Pending>,
@@ -1742,6 +1744,8 @@ struct Scenario {
 
 impl Scenario {
     const EMPTY: Self = Self {
+        #[cfg(feature = "rtc-utc")]
+        calendar: None,
         linux: None,
         linux_matrix: None,
         native: None,
@@ -1851,13 +1855,9 @@ pub extern "C" fn _start(
     };
     let init_id = TaskId::from_raw(peer_raw as u32);
     #[cfg(feature = "rtc-utc")]
-    let mut calendar = {
-        let cookie = runtime
-            .task_id()
-            .and_then(|id| runtime.task_cookie(id))
-            .unwrap_or(0);
-        prima_user::calendar::Calendar::new(cookie, cookie)
-    };
+    let mut calendar: Option<(u64, Capability)> = None;
+    #[cfg(feature = "rtc-utc")]
+    let mut calendar_client: Option<(u64, Capability)> = None;
     let self_id = runtime.task_id().map_or(0, |task| task.as_raw() as u64);
 
     #[cfg(feature = "iommu-probe")]
@@ -2697,18 +2697,61 @@ pub extern "C" fn _start(
                 c_send.filter(|cap| runtime.send_target_cookie(*cap).ok() == Some(source_cookie))
             });
         #[cfg(feature = "rtc-utc")]
-        if message.payload == prima_runtime::time::CALENDAR_QUERY {
+        if calendar.is_some_and(|(cookie, _)| cookie == source_cookie) {
             for cap in message.capabilities.into_iter().flatten() {
                 let _ = runtime.cap_drop(cap);
             }
-            // Only reply on a route authenticated for this sender incarnation.
-            if let Some(reply) = client_send {
-                let word = calendar
-                    .initialize_rtc(&runtime)
-                    .and_then(|()| calendar.read(runtime.mono_now_ns()?))
-                    .and_then(|snapshot| prima_runtime::time::calendar_reply(snapshot.time))
-                    .unwrap_or(prima_runtime::time::CALENDAR_UNSYNCED);
-                let _ = runtime.send(TaskId::from_raw(source_cookie as u32), reply, word, &[]);
+            if let Some((client, reply)) = calendar_client.take()
+                && runtime.send_target_cookie(reply).ok() == Some(client)
+            {
+                let _ = runtime.send(TaskId::from_raw(client as u32), reply, message.payload, &[]);
+            }
+            continue;
+        }
+        #[cfg(feature = "rtc-utc")]
+        if matches!(
+            message.payload,
+            prima_runtime::time::CALENDAR_QUERY | prima_runtime::time::BOOTTIME_QUERY
+        ) {
+            for cap in message.capabilities.into_iter().flatten() {
+                let _ = runtime.cap_drop(cap);
+            }
+            let Some(reply) = client_send else { continue };
+            if calendar.is_none() {
+                calendar = (|| {
+                    let spec = scenario.calendar.as_ref()?;
+                    let (_, handle, _, _, _) = create_service(
+                        &runtime,
+                        &self_cap,
+                        isolated_ns.or(ns)?,
+                        spec,
+                        LOG_SLOT,
+                        &mut [false; SERVICES],
+                        false,
+                        None,
+                        Some((16, ENDPOINT_STACK_VA)),
+                        None,
+                        service_group,
+                        true,
+                    )?;
+                    let send = runtime.cap_derive(handle, TASK_SEND_RIGHTS).ok()?;
+                    Some((runtime.send_target_cookie(send).ok()?, send))
+                })();
+            }
+            if calendar_client.is_none()
+                && let Some((cookie, send)) = calendar
+                && runtime
+                    .send(TaskId::from_raw(cookie as u32), send, message.payload, &[])
+                    .is_ok()
+            {
+                calendar_client = Some((source_cookie, reply));
+            } else {
+                let _ = runtime.send(
+                    TaskId::from_raw(source_cookie as u32),
+                    reply,
+                    prima_runtime::time::CALENDAR_UNSYNCED,
+                    &[],
+                );
             }
             continue;
         }
@@ -4962,6 +5005,16 @@ fn read_image_directory(
                     pages,
                     name: pack_service_name(b"cprog"),
                 });
+            } else if kind == prima_runtime::protocol::SERVICE_IMAGE_KIND_CALENDAR && pages != 0 {
+                #[cfg(feature = "rtc-utc")]
+                {
+                    scenario.calendar = Some(Pending {
+                        code: image,
+                        offset_pages,
+                        pages,
+                        name: pack_service_name(b"clock"),
+                    });
+                }
             } else if kind == SERVICE_IMAGE_KIND_TTY && pages != 0 {
                 *tty_pending = Some(Pending {
                     code: image,
