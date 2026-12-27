@@ -390,6 +390,7 @@ POSIX std最新续做：[文件I/O与接收归账](../../../archive/reports/2026
 - [R7 A/B/C/D 1/2/4 核五轮对照工具与 lead 运行矩阵](2026-12-27-stage7-r7-smp-results.md)
 - [R8 十组证据包、smoke、制品与 G6 候选执行矩阵](2026-12-27-stage7-r8-candidate-execution.md)
 - [三处验收含义差异裁定与契约对齐](2026-12-27-stage7-contract-alignment.md)
+- [7.1-A 固定输入与运行清单：基线 `0fa3510` 工作树记录](2026-12-27-stage7-1-baseline-input-manifest.md)
 
 [阶段 7 九轨缺口审查与整改顺序](2026-12-26-stage7-gap-review.md)复核至 `6d503f8`。2026-12-27 项目所有者签署已通过的技术分项，包括两工作区宿主测试、lint、工作区检查、7-H 单核 61 条观察双轮，以及 2/4 核各两轮驱动接管期间的私有段撤销、旧 DMA 段回收、原生动态应用续行与请求裁定。历史超时保留，首次 TLB 超时根因未定。G8 组织级独立复核尚缺，整轨退出 0/9。
 

@@ -13439,18 +13439,18 @@
       "status_class": "maintained",
       "abstract": "当前快照 · 证据索引 · 已知问题与当前阻塞 · 决策日志 · 晋级规则 阶段入口 0 · 1 · 2 · 3 · 4 · 5 · 6 · 7 · 7.1 提案 · 后续规划 本表维护进度、阻塞与退出勾选。2026-10-23 的文档与 Rust 回归只覆盖当时版本。 架构见白皮书，抽象语义见原语规范。 文档中心 · 主题地图 · 证据规则",
       "date": "2026-12-27",
-      "sha256": "40b3709cc7285864ee61180f16c96720a8d60391029dae144130d452e182a65e",
+      "sha256": "c3b54073b8272ca6974227b94ffd3f16c5fcff334cae457322a3368b8b0ebeea",
       "topic_ids": [
         "compatibility"
       ],
-      "lines": 2137,
+      "lines": 2151,
       "sections": [
         {
           "level": 1,
           "title": "Prima OS 实现阶段",
           "line": 10,
           "anchor": "prima-os-实现阶段",
-          "end_line": 2137
+          "end_line": 2151
         },
         {
           "level": 2,
@@ -13772,21 +13772,28 @@
           "title": "阶段 7.1 — 联合回归与交付基线",
           "line": 2105,
           "anchor": "阶段-71--联合回归与交付基线",
-          "end_line": 2116
+          "end_line": 2130
         },
         {
-          "level": 2,
-          "title": "阶段 7.1 之后的候选工作",
+          "level": 3,
+          "title": "合并后的完成目标",
           "line": 2117,
-          "anchor": "阶段-71-之后的候选工作",
+          "anchor": "合并后的完成目标",
           "end_line": 2130
         },
         {
           "level": 2,
-          "title": "阶段晋级规则",
+          "title": "阶段 7.1 之后的候选工作",
           "line": 2131,
+          "anchor": "阶段-71-之后的候选工作",
+          "end_line": 2144
+        },
+        {
+          "level": 2,
+          "title": "阶段晋级规则",
+          "line": 2145,
           "anchor": "阶段晋级规则",
-          "end_line": 2137
+          "end_line": 2151
         }
       ],
       "mentioned_ids": [
@@ -16413,10 +16420,50 @@
         },
         {
           "line": 2119,
+          "target": "prima-os.md"
+        },
+        {
+          "line": 2119,
+          "target": "../superpowers/plans/2026-12-21-stage7-1-consolidation.md"
+        },
+        {
+          "line": 2119,
           "target": "../superpowers/plans/2026-12-21-post-stage7-roadmap.md"
         },
         {
+          "line": 2119,
+          "target": "../superpowers/plans/2026-12-25-roadmap-execution.md"
+        },
+        {
+          "line": 2119,
+          "target": "../superpowers/plans/2026-12-25-kernel-resource-management.md"
+        },
+        {
+          "line": 2119,
+          "target": "../superpowers/plans/2026-12-25-delivery-platform.md"
+        },
+        {
+          "line": 2121,
+          "target": "../superpowers/reports/2026-12-26-stage7-gap-review.md"
+        },
+        {
+          "line": 2126,
+          "target": "../superpowers/plans/2026-12-25-kernel-resource-management.md"
+        },
+        {
           "line": 2127,
+          "target": "../superpowers/plans/2026-12-25-roadmap-execution.md#联合场景与失败判据"
+        },
+        {
+          "line": 2129,
+          "target": "../superpowers/reports/2026-12-27-stage7-contract-alignment.md"
+        },
+        {
+          "line": 2133,
+          "target": "../superpowers/plans/2026-12-21-post-stage7-roadmap.md"
+        },
+        {
+          "line": 2141,
           "target": "../superpowers/plans/2026-12-21-post-stage7-roadmap.md"
         }
       ]
@@ -43129,6 +43176,111 @@
       ]
     },
     {
+      "path": "docs/superpowers/reports/2026-12-27-stage7-1-baseline-input-manifest.md",
+      "id": "report-stage7-1-baseline-input-manifest-20261227",
+      "title": "7.1-A 固定输入与运行清单：基线 `0fa3510` 工作树记录",
+      "kind": "report",
+      "lifecycle": "historical",
+      "lifecycle_reason": null,
+      "replacements": [],
+      "authority": "scoped-baseline-input-manifest",
+      "status": "host-tests-pass-baseline-recorded",
+      "status_class": "verified",
+      "abstract": "本片交付 7.1-A 固定输入运行清单：可执行脚本 scripts/stage7_1_manifest.py、宿主单测 scripts/test_stage7_1_manifest.py 与基线 0fa3510 工作树的清单记录。清单记录提交与工作树 差异（含待提交 docs）、工具链、feature、镜像与输入哈希、CPU 数、QEMU 参数、磁盘初态、 参考端与超时；默认 BIOS、专用探针、Linux 参考、AArch64 分行，宿主/静态工具单列一行。 本片只跑宿主 Python 单测与清单收集/复核，未运行 QEMU、完整 CI、Lean 或…",
+      "date": "2026-12-27",
+      "sha256": "5bc19024701e1d21272353b17acdb9633a74838f409030ddc67caf994f7f40e0",
+      "topic_ids": [],
+      "lines": 176,
+      "sections": [
+        {
+          "level": 1,
+          "title": "7.1-A 固定输入与运行清单：基线 `0fa3510` 工作树记录",
+          "line": 10,
+          "anchor": "71-a-固定输入与运行清单基线-0fa3510-工作树记录",
+          "end_line": 176
+        },
+        {
+          "level": 2,
+          "title": "结论与范围",
+          "line": 12,
+          "anchor": "结论与范围",
+          "end_line": 20
+        },
+        {
+          "level": 2,
+          "title": "基线与输入",
+          "line": 21,
+          "anchor": "基线与输入",
+          "end_line": 56
+        },
+        {
+          "level": 2,
+          "title": "实现或审查内容",
+          "line": 57,
+          "anchor": "实现或审查内容",
+          "end_line": 85
+        },
+        {
+          "level": 2,
+          "title": "命令与结果",
+          "line": 86,
+          "anchor": "命令与结果",
+          "end_line": 127
+        },
+        {
+          "level": 2,
+          "title": "失败、反例与限制",
+          "line": 128,
+          "anchor": "失败反例与限制",
+          "end_line": 147
+        },
+        {
+          "level": 2,
+          "title": "7.1 交付层目标与本清单的对应",
+          "line": 148,
+          "anchor": "71-交付层目标与本清单的对应",
+          "end_line": 164
+        },
+        {
+          "level": 2,
+          "title": "阶段/profile 影响",
+          "line": 165,
+          "anchor": "阶段profile-影响",
+          "end_line": 171
+        },
+        {
+          "level": 2,
+          "title": "后继关系",
+          "line": 172,
+          "anchor": "后继关系",
+          "end_line": 176
+        }
+      ],
+      "mentioned_ids": [],
+      "links": [
+        {
+          "line": 150,
+          "target": "../plans/2026-12-25-delivery-platform.md"
+        },
+        {
+          "line": 151,
+          "target": "../plans/2026-12-21-post-stage7-roadmap.md"
+        },
+        {
+          "line": 152,
+          "target": "../plans/2026-12-25-roadmap-execution.md"
+        },
+        {
+          "line": 175,
+          "target": "../plans/2026-12-21-stage7-1-consolidation.md"
+        },
+        {
+          "line": 176,
+          "target": "../../authority/implementation-stages.md"
+        }
+      ]
+    },
+    {
       "path": "docs/superpowers/reports/2026-12-27-stage7-contract-alignment.md",
       "id": "report-stage7-contract-alignment-20261227",
       "title": "阶段 7 三处验收含义差异裁定与契约对齐建议（R9 / 7-G）",
@@ -44156,16 +44308,16 @@
       "status_class": "maintained",
       "abstract": "文档中心 · 主题地图 · 规格 · 计划 · 兼容台账 本页按主题导航，不复制各报告的测试计数或“待完成”快照。当前状态只查阶段跟踪；报告按其版本、失败、后继关系和未覆盖项解释，新日期不自动取代旧结论。历史 P2/P3/Windows/SMP 逐片报告应连读至后继，不将中间待办当作当前状态。",
       "date": "2026-12-27",
-      "sha256": "046425a9975688e790554ca50af83b37b29e39f4033d35cbc15b7c30a60ef984",
+      "sha256": "27b99f2faa5f0cd10a74c04bbefe617ed2d99eb43367bd71ba7c3077dd108ad5",
       "topic_ids": [],
-      "lines": 694,
+      "lines": 695,
       "sections": [
         {
           "level": 1,
           "title": "Reports 索引",
           "line": 10,
           "anchor": "reports-索引",
-          "end_line": 694
+          "end_line": 695
         },
         {
           "level": 2,
@@ -44305,84 +44457,84 @@
           "title": "阶段 7（进行中）",
           "line": 382,
           "anchor": "阶段-7进行中",
-          "end_line": 456
+          "end_line": 457
         },
         {
           "level": 2,
           "title": "阶段 6（有界技术退出复核通过）",
-          "line": 457,
+          "line": 458,
           "anchor": "阶段-6有界技术退出复核通过",
-          "end_line": 528
+          "end_line": 529
         },
         {
           "level": 2,
           "title": "阶段 4",
-          "line": 529,
+          "line": 530,
           "anchor": "阶段-4",
-          "end_line": 585
+          "end_line": 586
         },
         {
           "level": 2,
           "title": "阶段 3",
-          "line": 586,
+          "line": 587,
           "anchor": "阶段-3",
-          "end_line": 596
+          "end_line": 597
         },
         {
           "level": 2,
           "title": "阶段 2 / Framekernel",
-          "line": 597,
+          "line": 598,
           "anchor": "阶段-2--framekernel",
-          "end_line": 624
+          "end_line": 625
         },
         {
           "level": 2,
           "title": "阶段 1",
-          "line": 625,
+          "line": 626,
           "anchor": "阶段-1",
-          "end_line": 634
+          "end_line": 635
         },
         {
           "level": 2,
           "title": "阶段 0 / 模型",
-          "line": 635,
+          "line": 636,
           "anchor": "阶段-0--模型",
-          "end_line": 661
+          "end_line": 662
         },
         {
           "level": 2,
           "title": "跨阶段 / 双人格",
-          "line": 662,
+          "line": 663,
           "anchor": "跨阶段--双人格",
-          "end_line": 667
+          "end_line": 668
         },
         {
           "level": 2,
           "title": "跨阶段 / 架构评估",
-          "line": 668,
+          "line": 669,
           "anchor": "跨阶段--架构评估",
-          "end_line": 673
+          "end_line": 674
         },
         {
           "level": 2,
           "title": "跨阶段 / 兼容性",
-          "line": 674,
+          "line": 675,
           "anchor": "跨阶段--兼容性",
-          "end_line": 679
+          "end_line": 680
         },
         {
           "level": 2,
           "title": "跨阶段 / 文档治理",
-          "line": 680,
+          "line": 681,
           "anchor": "跨阶段--文档治理",
-          "end_line": 685
+          "end_line": 686
         },
         {
           "level": 2,
           "title": "跨阶段 / 其他",
-          "line": 686,
+          "line": 687,
           "anchor": "跨阶段--其他",
-          "end_line": 694
+          "end_line": 695
         }
       ],
       "mentioned_ids": [
@@ -45872,691 +46024,695 @@
           "target": "2026-12-27-stage7-contract-alignment.md"
         },
         {
-          "line": 394,
+          "line": 393,
+          "target": "2026-12-27-stage7-1-baseline-input-manifest.md"
+        },
+        {
+          "line": 395,
           "target": "2026-12-26-stage7-gap-review.md"
         },
         {
-          "line": 396,
+          "line": 397,
           "target": "2026-12-26-stage7-ci-hardening.md"
         },
         {
-          "line": 398,
+          "line": 399,
           "target": "2026-12-26-stage7-ci-regression-gate.md"
         },
         {
-          "line": 400,
+          "line": 401,
           "target": "2026-12-26-7c-capacity-boundaries-device-quota-reconciliation.md"
         },
         {
-          "line": 402,
+          "line": 403,
           "target": "2026-12-26-driver-task-death-recovery.md"
         },
         {
-          "line": 404,
+          "line": 405,
           "target": "2026-12-26-supervisor-driver-instance-takeover.md"
         },
         {
-          "line": 406,
+          "line": 407,
           "target": "2026-12-26-stage7-7b-smp-curve-review.md"
         },
         {
-          "line": 408,
+          "line": 409,
           "target": "2026-12-26-g7-mapping-lean-rattle-7h-recheck.md"
         },
         {
-          "line": 410,
+          "line": 411,
           "target": "2026-12-26-stage7-client-identity-recovery-report.md"
         },
         {
-          "line": 412,
+          "line": 413,
           "target": "2026-12-26-stage7-clean-candidate-partial.md"
         },
         {
-          "line": 414,
+          "line": 415,
           "target": "../../../archive/reports/2026-11-08-stage7-cargo-materials.md"
         },
         {
-          "line": 418,
+          "line": 419,
           "target": "../../../archive/reports/2026-11-08-stage7-evidence-package.md"
         },
         {
-          "line": 422,
+          "line": 423,
           "target": "../../../archive/reports/2026-11-08-stage7-libos-benchmark.md"
         },
         {
-          "line": 426,
+          "line": 427,
           "target": "../../../archive/reports/2026-11-07-stage7-cow-benchmark.md"
         },
         {
-          "line": 429,
+          "line": 430,
           "target": "../../../archive/reports/2026-11-07-stage7-ipc-audit-order.md"
         },
         {
-          "line": 433,
+          "line": 434,
           "target": "../../../archive/reports/2026-11-07-stage7-ipc-benchmark.md"
         },
         {
-          "line": 436,
+          "line": 437,
           "target": "../../../archive/reports/2026-11-07-stage7-native-syscall-benchmark.md"
         },
         {
-          "line": 440,
+          "line": 441,
           "target": "../../../archive/reports/2026-11-07-stage7-gate-user-benchmark.md"
         },
         {
-          "line": 444,
+          "line": 445,
           "target": "../../../archive/reports/2026-11-07-stage7-ci-green-gate-baseline.md"
         },
         {
-          "line": 448,
+          "line": 449,
           "target": "../../../archive/reports/2026-11-07-stage7-ci-remediation.md"
         },
         {
-          "line": 452,
+          "line": 453,
           "target": "../../../archive/reports/2026-11-06-stage7-start.md"
         },
         {
-          "line": 454,
+          "line": 455,
           "target": "../../../archive/reports/2026-11-06-stage7-ci-evidence.md"
         },
         {
-          "line": 459,
+          "line": 460,
           "target": "../../../archive/reports/2026-11-06-gate-request-audit-history.md"
         },
         {
-          "line": 463,
-          "target": "../../../archive/reports/2026-11-06-stage6-implementation-review.md"
-        },
-        {
-          "line": 468,
+          "line": 464,
           "target": "../../../archive/reports/2026-11-06-stage6-implementation-review.md"
         },
         {
           "line": 469,
+          "target": "../../../archive/reports/2026-11-06-stage6-implementation-review.md"
+        },
+        {
+          "line": 470,
           "target": "../../../archive/reports/2026-11-06-stage6-review-remediation.md"
         },
         {
-          "line": 472,
+          "line": 473,
           "target": "../../../archive/reports/2026-11-02-stage6-process-and-differential.md"
         },
         {
-          "line": 475,
+          "line": 476,
           "target": "../../../archive/reports/2026-11-01-stage6-context-signals-threads.md"
         },
         {
-          "line": 479,
+          "line": 480,
           "target": "../../../archive/reports/2026-11-01-stage6-managed-linux-loader.md"
         },
         {
-          "line": 483,
+          "line": 484,
           "target": "../../../archive/reports/2026-11-01-stage6-measurement-and-boot-span.md"
         },
         {
-          "line": 487,
+          "line": 488,
           "target": "../../../archive/reports/2026-11-01-stage6-gate-copy-lifecycle.md"
         },
         {
-          "line": 488,
+          "line": 489,
           "target": "../../../archive/reports/2026-11-01-stage6-w7-timing-diagnosis.md"
         },
         {
-          "line": 490,
+          "line": 491,
           "target": "../../../archive/reports/2026-11-01-stage6-loader-geometry.md"
         },
         {
-          "line": 492,
+          "line": 493,
           "target": "../../../archive/reports/2026-10-31-stage6-gate-control-rejections.md"
         },
         {
-          "line": 494,
+          "line": 495,
           "target": "../../../archive/reports/2026-10-31-stage6-gate-admission.md"
         },
         {
-          "line": 496,
+          "line": 497,
           "target": "../../../archive/reports/2026-10-31-stage6-gate-dispatch.md"
         },
         {
-          "line": 498,
+          "line": 499,
           "target": "../../../archive/reports/2026-10-31-stage6-gate-authority-loss.md"
         },
         {
-          "line": 500,
+          "line": 501,
           "target": "../../../archive/reports/2026-10-31-stage6-gate-lifecycle.md"
         },
         {
-          "line": 502,
+          "line": 503,
           "target": "../../../archive/reports/2026-10-31-stage6-main-merge.md"
         },
         {
-          "line": 504,
+          "line": 505,
           "target": "../../../archive/reports/2026-10-31-stage6-exec-frame-capacity.md"
         },
         {
-          "line": 506,
+          "line": 507,
           "target": "../../../archive/reports/2026-10-31-stage6-streamed-elf-input.md"
         },
         {
-          "line": 513,
+          "line": 514,
           "target": "../../../archive/reports/2026-11-01-stage6-gate-copy-lifecycle.md"
         },
         {
-          "line": 514,
+          "line": 515,
           "target": "../../../archive/reports/2026-11-01-stage6-w7-timing-diagnosis.md"
         },
         {
-          "line": 515,
+          "line": 516,
           "target": "../../../archive/reports/2026-10-31-stage6-gate-control-rejections.md"
         },
         {
-          "line": 516,
+          "line": 517,
           "target": "../../../archive/reports/2026-10-31-stage6-gate-admission.md"
         },
         {
-          "line": 517,
+          "line": 518,
           "target": "../../../archive/reports/2026-10-31-stage6-gate-dispatch.md"
         },
         {
-          "line": 518,
+          "line": 519,
           "target": "../../../archive/reports/2026-10-31-stage6-gate-lifecycle.md"
         },
         {
-          "line": 519,
+          "line": 520,
           "target": "../../../archive/reports/2026-10-30-stage6-freeze-ledgers.md"
         },
         {
-          "line": 520,
+          "line": 521,
           "target": "../../../archive/reports/2026-10-30-stage6-audit-stop-qemu.md"
         },
         {
-          "line": 521,
+          "line": 522,
           "target": "../../../archive/reports/2026-10-30-stage6-audit-fail-stop.md"
         },
         {
-          "line": 522,
+          "line": 523,
           "target": "../../../archive/reports/2026-10-30-stage6-private-completion-waits.md"
         },
         {
-          "line": 523,
+          "line": 524,
           "target": "../../../archive/reports/2026-10-30-stage6-user-copy-transactions.md"
         },
         {
-          "line": 524,
+          "line": 525,
           "target": "../../../archive/reports/2026-10-29-stage6-m1-blocker-closure.md"
         },
         {
-          "line": 525,
+          "line": 526,
           "target": "../../../archive/reports/2026-10-29-stage6-m1-decision-review.md"
         },
         {
-          "line": 526,
+          "line": 527,
           "target": "../../../archive/reports/2026-10-29-stage6-start.md"
         },
         {
-          "line": 527,
+          "line": 528,
           "target": "../../../archive/reports/2026-10-28-stage6-loader-slice.md"
         },
         {
-          "line": 533,
+          "line": 534,
           "target": "../../../archive/reports/2026-10-24-native-runtime-service-report.md"
         },
         {
-          "line": 534,
+          "line": 535,
           "target": "../../../archive/reports/2026-10-17-stage4-manifest-index-report.md"
         },
         {
-          "line": 535,
+          "line": 536,
           "target": "../../../archive/reports/2026-10-17-stage4-init-dynamic-handles-report.md"
         },
         {
-          "line": 536,
+          "line": 537,
           "target": "../../../archive/reports/2026-10-17-stage4-exit-review-spec149.md"
         },
         {
-          "line": 537,
+          "line": 538,
           "target": "../../../archive/reports/2026-10-17-exo3m-kernel-service-witness-retirement-report.md"
         },
         {
-          "line": 538,
+          "line": 539,
           "target": "../../../archive/reports/2026-10-17-exo3l-shared-trace-only-report.md"
         },
         {
-          "line": 539,
+          "line": 540,
           "target": "../../../archive/reports/2026-10-17-exo3k-shared-trace-bytes-report.md"
         },
         {
-          "line": 540,
+          "line": 541,
           "target": "../../../archive/reports/2026-10-17-exo3j-raw-trace-validation-report.md"
         },
         {
-          "line": 541,
+          "line": 542,
           "target": "../../../archive/reports/2026-10-16-stage4-native-shared-segment-app-report.md"
         },
         {
-          "line": 542,
+          "line": 543,
           "target": "../../../archive/reports/2026-10-16-stage4-closure-report.md"
         },
         {
-          "line": 543,
+          "line": 544,
           "target": "../../../archive/reports/2026-10-16-exo3i-raw-trace-debug-channel-report.md"
         },
         {
-          "line": 544,
+          "line": 545,
           "target": "../../../archive/reports/2026-10-16-exo3h-servicemgr-trace-report.md"
         },
         {
-          "line": 545,
+          "line": 546,
           "target": "../../../archive/reports/2026-10-16-exo3g-service-selected-trace-report.md"
         },
         {
-          "line": 546,
+          "line": 547,
           "target": "../../../archive/reports/2026-10-16-exo3f-service-negotiated-trace-report.md"
         },
         {
-          "line": 547,
+          "line": 548,
           "target": "../../../archive/reports/2026-10-16-exo3e-service-reply-trace-report.md"
         },
         {
-          "line": 548,
+          "line": 549,
           "target": "../../../archive/reports/2026-10-16-exo3d-generic-trace-runtime-hello-report.md"
         },
         {
-          "line": 549,
+          "line": 550,
           "target": "../../../archive/reports/2026-10-16-exo3c-protocol-tag-decoupling-report.md"
         },
         {
-          "line": 550,
+          "line": 551,
           "target": "../../../archive/reports/2026-10-16-exo2d-manifest-boot-abi-report.md"
         },
         {
-          "line": 551,
+          "line": 552,
           "target": "../../../archive/reports/2026-10-16-exo2c-init-loader-report.md"
         },
         {
-          "line": 552,
+          "line": 553,
           "target": "../../../archive/reports/2026-10-15-stage4-user-driver-ioport-report.md"
         },
         {
-          "line": 553,
+          "line": 554,
           "target": "../../../archive/reports/2026-10-15-stage4-service-storage-segment-report.md"
         },
         {
-          "line": 554,
+          "line": 555,
           "target": "../../../archive/reports/2026-10-15-stage4-device-ioport-capability-report.md"
         },
         {
-          "line": 555,
+          "line": 556,
           "target": "../../../archive/reports/2026-10-15-exo5-mechanism-baseline-review.md"
         },
         {
-          "line": 556,
+          "line": 557,
           "target": "../../../archive/reports/2026-10-15-exo3b-witness-expectations-report.md"
         },
         {
-          "line": 557,
+          "line": 558,
           "target": "../../../archive/reports/2026-10-15-exo3a-kernel-name-decoupling-report.md"
         },
         {
-          "line": 558,
+          "line": 559,
           "target": "../../../archive/reports/2026-10-15-exo2b-exo4a-report.md"
         },
         {
-          "line": 559,
+          "line": 560,
           "target": "../../../archive/reports/2026-10-15-exo2a-name-free-service-directory-report.md"
         },
         {
-          "line": 560,
+          "line": 561,
           "target": "../../../archive/reports/2026-10-15-exo1-boot-image-report.md"
         },
         {
-          "line": 561,
+          "line": 562,
           "target": "../../../archive/reports/2026-10-14-stage4-three-base-services-report.md"
         },
         {
-          "line": 562,
+          "line": 563,
           "target": "../../../archive/reports/2026-10-14-stage4-stateful-service-protocol-report.md"
         },
         {
-          "line": 563,
+          "line": 564,
           "target": "../../../archive/reports/2026-10-14-stage4-stack-segment-creation-sink-report.md"
         },
         {
-          "line": 564,
+          "line": 565,
           "target": "../../../archive/reports/2026-10-14-stage4-servicemgr-migration-body-report.md"
         },
         {
-          "line": 565,
+          "line": 566,
           "target": "../../../archive/reports/2026-10-14-stage4-servicemgr-endpoint-creation-report.md"
         },
         {
-          "line": 566,
+          "line": 567,
           "target": "../../../archive/reports/2026-10-14-stage4-service-image-segment-report.md"
         },
         {
-          "line": 567,
+          "line": 568,
           "target": "../../../archive/reports/2026-10-14-stage4-ring3-servicemgr-task-report.md"
         },
         {
-          "line": 568,
+          "line": 569,
           "target": "../../../archive/reports/2026-10-14-stage4-peer-id-entry-report.md"
         },
         {
-          "line": 569,
+          "line": 570,
           "target": "../../../archive/reports/2026-10-14-stage4-namespace-service-proxy-report.md"
         },
         {
-          "line": 570,
+          "line": 571,
           "target": "../../../archive/reports/2026-10-14-stage4-destroy-stack-snapshot-report.md"
         },
         {
-          "line": 571,
+          "line": 572,
           "target": "../../../archive/reports/2026-10-13-stage4-string-service-names-report.md"
         },
         {
-          "line": 572,
+          "line": 573,
           "target": "../../../archive/reports/2026-10-12-stage4-runtime-service-registry-report.md"
         },
         {
-          "line": 573,
+          "line": 574,
           "target": "../../../archive/reports/2026-10-12-stage4-cap-slot-separation-report.md"
         },
         {
-          "line": 574,
+          "line": 575,
           "target": "../../../archive/reports/2026-10-12-stage4-alpha-independent-stack-report.md"
         },
         {
-          "line": 575,
+          "line": 576,
           "target": "../../../archive/reports/2026-10-11-stage4-vspace-arena-report.md"
         },
         {
-          "line": 576,
+          "line": 577,
           "target": "../../../archive/reports/2026-10-11-stage4-service-manager-report.md"
         },
         {
-          "line": 577,
+          "line": 578,
           "target": "../../../archive/reports/2026-10-11-stage4-multi-endpoint-service-report.md"
         },
         {
-          "line": 578,
+          "line": 579,
           "target": "../../../archive/reports/2026-10-11-stage4-malformed-handle-bounds-report.md"
         },
         {
-          "line": 579,
+          "line": 580,
           "target": "../../../archive/reports/2026-10-11-stage4-independent-service-images-report.md"
         },
         {
-          "line": 580,
+          "line": 581,
           "target": "../../../archive/reports/2026-10-10-stage4-service-negotiation-report.md"
         },
         {
-          "line": 581,
+          "line": 582,
           "target": "../../../archive/reports/2026-10-10-stage4-ring3-runtime-hello-report.md"
         },
         {
-          "line": 582,
+          "line": 583,
           "target": "../../../archive/reports/2026-10-10-stage4-mm-vspace-fixes-report.md"
         },
         {
-          "line": 583,
+          "line": 584,
           "target": "../../../archive/reports/2026-10-10-stage4-init-client-handshake-report.md"
         },
         {
-          "line": 584,
+          "line": 585,
           "target": "../../../archive/reports/2026-09-25-stage4-runtime-api-prototype-report.md"
         },
         {
-          "line": 590,
+          "line": 591,
           "target": "../../../archive/reports/2026-10-18-stage3-review-remediation.md"
         },
         {
-          "line": 591,
+          "line": 592,
           "target": "../../../archive/reports/2026-10-17-stage3-exit-review-spec148.md"
         },
         {
-          "line": 592,
+          "line": 593,
           "target": "../../../archive/reports/2026-10-10-stage3-audit-trace-restore-report.md"
         },
         {
-          "line": 593,
+          "line": 594,
           "target": "../../../archive/reports/2026-09-25-stage3-timer-report.md"
         },
         {
-          "line": 594,
+          "line": 595,
           "target": "../../../archive/reports/2026-09-25-stage3-namespace-report.md"
         },
         {
-          "line": 595,
+          "line": 596,
           "target": "../../../archive/reports/2026-09-25-stage3-audit-trace-report.md"
         },
         {
-          "line": 601,
+          "line": 602,
           "target": "../../../archive/reports/2026-10-24-kernel-handle-model-report.md"
         },
         {
-          "line": 602,
+          "line": 603,
           "target": "../../../archive/reports/2026-10-18-stage2-ipc-review-remediation.md"
         },
         {
-          "line": 603,
+          "line": 604,
           "target": "../../../archive/reports/2026-10-17-stage2-exit-review-spec147.md"
         },
         {
-          "line": 604,
+          "line": 605,
           "target": "../../../archive/reports/2026-09-25-framekernel-skeleton-report.md"
         },
         {
-          "line": 605,
+          "line": 606,
           "target": "../../../archive/reports/2026-09-25-framekernel-mm-pod-report.md"
         },
         {
-          "line": 606,
+          "line": 607,
           "target": "../../../archive/reports/2026-09-25-framekernel-global-state-report.md"
         },
         {
-          "line": 607,
+          "line": 608,
           "target": "../../../archive/reports/2026-09-25-framekernel-entry-inversion-report.md"
         },
         {
-          "line": 608,
+          "line": 609,
           "target": "../../../archive/reports/2026-09-25-framekernel-closure-report.md"
         },
         {
-          "line": 609,
+          "line": 610,
           "target": "../../../archive/reports/2026-09-24-stage2-self-built-cr3-report.md"
         },
         {
-          "line": 610,
+          "line": 611,
           "target": "../../../archive/reports/2026-09-24-stage2-scheduler-state-audit-report.md"
         },
         {
-          "line": 611,
+          "line": 612,
           "target": "../../../archive/reports/2026-09-24-stage2-reclaim-predicate-tightening-report.md"
         },
         {
-          "line": 612,
+          "line": 613,
           "target": "../../../archive/reports/2026-09-24-stage2-kernel-reclaim-report.md"
         },
         {
-          "line": 613,
+          "line": 614,
           "target": "../../../archive/reports/2026-09-24-stage2-faulted-state-machine-report.md"
         },
         {
-          "line": 614,
+          "line": 615,
           "target": "../../../archive/reports/2026-09-24-stage2-exc-resume-report.md"
         },
         {
-          "line": 615,
+          "line": 616,
           "target": "../../../archive/reports/2026-09-24-stage2-audit-storage-refactor-report.md"
         },
         {
-          "line": 616,
+          "line": 617,
           "target": "../../../archive/reports/2026-09-23-stage2-image-frame-vector-report.md"
         },
         {
-          "line": 617,
+          "line": 618,
           "target": "../../../archive/reports/2026-09-17-stage2-task-self-destroy-report.md"
         },
         {
-          "line": 618,
+          "line": 619,
           "target": "../../../archive/reports/2026-09-17-stage2-task-lifecycle-report.md"
         },
         {
-          "line": 619,
+          "line": 620,
           "target": "../../../archive/reports/2026-09-17-stage2-platform-cap-handover-report.md"
         },
         {
-          "line": 620,
+          "line": 621,
           "target": "../../../archive/reports/2026-09-16-stage2-opening-report.md"
         },
         {
-          "line": 621,
+          "line": 622,
           "target": "../../../archive/reports/2026-09-16-stage2-ipc-user-surface-report.md"
         },
         {
-          "line": 622,
+          "line": 623,
           "target": "../../../archive/reports/2026-09-16-stage2-bringup-segment-migration-report.md"
         },
         {
-          "line": 623,
+          "line": 624,
           "target": "../../../archive/reports/2026-08-16-framekernel-gap-analysis.md"
         },
         {
-          "line": 629,
+          "line": 630,
           "target": "../../../archive/reports/2026-10-18-stage1-open-issues-spec151.md"
         },
         {
-          "line": 630,
+          "line": 631,
           "target": "../../../archive/reports/2026-10-18-stage1-4-implementation-review.md"
         },
         {
-          "line": 631,
+          "line": 632,
           "target": "../../../archive/reports/2026-10-17-stage1-review-remediation-spec150.md"
         },
         {
-          "line": 632,
+          "line": 633,
           "target": "../../../archive/reports/2026-10-17-stage1-exit-review-spec146.md"
         },
         {
-          "line": 633,
+          "line": 634,
           "target": "../../../archive/reports/2026-09-16-stage1-closure-report.md"
         },
         {
-          "line": 639,
+          "line": 640,
           "target": "../../../archive/reports/2026-10-17-stage0-thirdparty-organizational-review-verdict.md"
         },
         {
-          "line": 640,
+          "line": 641,
           "target": "../../../archive/reports/2026-10-17-stage0-third-party-review-remediation.md"
         },
         {
-          "line": 641,
+          "line": 642,
           "target": "../../../archive/reports/2026-10-17-stage0-review-remediation-spec143.md"
         },
         {
-          "line": 642,
+          "line": 643,
           "target": "../../../archive/reports/2026-10-17-stage0-review-remediation-spec141.md"
         },
         {
-          "line": 643,
+          "line": 644,
           "target": "../../../archive/reports/2026-10-17-stage0-review-remediation-spec140.md"
         },
         {
-          "line": 644,
+          "line": 645,
           "target": "../../../archive/reports/2026-10-17-stage0-re-review-spec144.md"
         },
         {
-          "line": 645,
+          "line": 646,
           "target": "../../../archive/reports/2026-10-17-stage0-organizational-review-remediation.md"
         },
         {
-          "line": 646,
+          "line": 647,
           "target": "../../../archive/reports/2026-10-17-stage0-frozen-re-review-spec145.md"
         },
         {
-          "line": 647,
+          "line": 648,
           "target": "../../../archive/reports/2026-10-17-stage0-4-gap-audit.md"
         },
         {
-          "line": 648,
+          "line": 649,
           "target": "../../../archive/reports/2026-10-17-s0x2-coverage-increment-doc007.md"
         },
         {
-          "line": 649,
+          "line": 650,
           "target": "../../../archive/reports/2026-10-14-cosir-dual-personality-gap-analysis.md"
         },
         {
-          "line": 650,
+          "line": 651,
           "target": "../../../archive/reports/2026-10-14-cosir-dual-personality-adoption-review.md"
         },
         {
-          "line": 651,
+          "line": 652,
           "target": "../../../archive/reports/2026-10-13-stage0-bootstrap-taskcreated-report.md"
         },
         {
-          "line": 652,
+          "line": 653,
           "target": "../../../archive/reports/2026-10-13-lean-cdt-invariant-report.md"
         },
         {
-          "line": 653,
+          "line": 654,
           "target": "../../../archive/reports/2026-10-13-lean-cdt-forest-report.md"
         },
         {
-          "line": 654,
+          "line": 655,
           "target": "../../../archive/reports/2026-10-13-cosir-cdt-parent-report.md"
         },
         {
-          "line": 655,
+          "line": 656,
           "target": "../../../archive/reports/2026-10-12-stage0-code-review.md"
         },
         {
-          "line": 656,
+          "line": 657,
           "target": "../../../archive/reports/2026-09-13-spec058-lifecycle-unification.md"
         },
         {
-          "line": 657,
+          "line": 658,
           "target": "../../../archive/reports/2026-09-13-s0x2-operation-coverage.md"
         },
         {
-          "line": 658,
+          "line": 659,
           "target": "../../../archive/reports/2026-09-13-s0x1-independent-lifecycle-review.md"
         },
         {
-          "line": 659,
+          "line": 660,
           "target": "../../../archive/reports/2026-09-13-s0x1-fix-reverification.md"
         },
         {
-          "line": 660,
+          "line": 661,
           "target": "../../../archive/reports/2026-08-17-capability-derivation-model-gap.md"
         },
         {
-          "line": 666,
+          "line": 667,
           "target": "../../../archive/reports/2026-10-14-dual-personality-holder-model-h0-review.md"
         },
         {
-          "line": 672,
+          "line": 673,
           "target": "../../../archive/reports/2026-10-17-kernel-primitives-comparative-review.md"
         },
         {
-          "line": 678,
+          "line": 679,
           "target": "../../../archive/reports/2026-09-15-linux-trace-compat-report.md"
         },
         {
-          "line": 684,
+          "line": 685,
           "target": "../../../archive/reports/2026-08-13-task-6-historical-artifact-consistency.md"
         },
         {
-          "line": 690,
+          "line": 691,
           "target": "../../../archive/reports/2026-10-13-task-create-capability-audit-report.md"
         },
         {
-          "line": 691,
+          "line": 692,
           "target": "../../../archive/reports/2026-10-13-ipc-capability-move-audit-report.md"
         },
         {
-          "line": 692,
+          "line": 693,
           "target": "../../../archive/reports/2026-10-13-exc-source-destroy-report.md"
         },
         {
-          "line": 694,
+          "line": 695,
           "target": "../../../archive/reports/2026-10-27-posix-std-backend-report.md"
         }
       ]
