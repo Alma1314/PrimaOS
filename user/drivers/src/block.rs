@@ -65,6 +65,15 @@ pub fn dma_phys_forbidden(phys: u64, forbidden: &[u64]) -> bool {
     phys != 0 && forbidden.contains(&phys)
 }
 
+/// 从 512 字节 MBR 头解析 RedoxFS 根分区，并要求分区末端不超过设备容量。
+fn root_partition_from_mbr_header(header: &[u8], capacity: u64) -> Option<(u64, u64)> {
+    parse_mbr_partition(header, ROOT_PARTITION_TYPE).filter(|(base, part)| {
+        base.checked_mul(512)
+            .and_then(|start| start.checked_add(*part))
+            .is_some_and(|end| end <= capacity)
+    })
+}
+
 /// 7-G driver-death hook: identity of a submitted but unharvested read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PendingRead {
@@ -297,11 +306,15 @@ impl Device {
         stage(4);
         // 7-F system disk: a partition table at LBA 0 selects the RedoxFS root
         // partition; raw volumes keep block 0 as filesystem block 0.
-        let mut sector_zero = [0u8; BLOCK_BYTES];
-        self.transfer(rt, READ, 0, &mut sector_zero, POLLS)?;
+        // The device writes block 0 into the mapped DMA data page; read only the
+        // 512-byte MBR header into a small local instead of keeping a 4 KiB
+        // sector buffer alive in this frame. BETA's block-service stack is 4
+        // pages and the nested open/activate frames were already close to it.
+        self.transfer(rt, READ, 0, None, POLLS)?;
+        let mut header = [0u8; 512];
+        rt.read_user_bytes(DMA + 4 * 4096, &mut header)?;
         if let Some((base_sector, capacity)) =
-            parse_mbr_partition(&sector_zero, ROOT_PARTITION_TYPE)
-            && base_sector * 512 + capacity <= self.capacity
+            root_partition_from_mbr_header(&header, self.capacity)
         {
             self.base_sector = base_sector;
             self.capacity = capacity;
@@ -448,7 +461,7 @@ impl Device {
         bytes: &mut [u8; BLOCK_BYTES],
         polls: u32,
     ) -> Result<()> {
-        let result = self.transfer(rt, op, block, bytes, polls);
+        let result = self.transfer(rt, op, block, Some(bytes), polls);
         if result.is_err() {
             self.failed = true;
         }
@@ -481,7 +494,7 @@ impl Device {
         rt: &Rt,
         op: u32,
         block: u64,
-        bytes: &mut [u8; BLOCK_BYTES],
+        bytes: Option<&mut [u8; BLOCK_BYTES]>,
         polls: u32,
     ) -> Result<()> {
         self.queue_full = false;
@@ -502,6 +515,7 @@ impl Device {
         rt.write_user_bytes(ctrl + 8, &sector.to_le_bytes())?;
         rt.write_user_u8(ctrl + STATUS, 0xff)?;
         if op == WRITE {
+            let bytes = bytes.as_deref().ok_or(Error::InvalidInput)?;
             rt.write_user_bytes(data, bytes)?;
         }
         let cp = self.pages[3].as_ref().ok_or(Error::InvalidResponse)?.phys;
@@ -540,7 +554,9 @@ impl Device {
                 if done.id != head || done.len != expected || rt.read_user_u8(ctrl + STATUS)? != 0 {
                     return Err(Error::InvalidResponse);
                 }
-                if op == READ {
+                if op == READ
+                    && let Some(bytes) = bytes
+                {
                     rt.read_user_bytes(data, bytes)?;
                 }
                 return Ok(());
@@ -760,6 +776,39 @@ mod tests {
         assert!(!dma_phys_forbidden(0x252000, &old));
         assert!(!dma_phys_forbidden(0, &old));
         assert!(!dma_phys_forbidden(0x251000, &[]));
+    }
+
+    #[test]
+    fn root_partition_header_requires_512_byte_mbr_and_fits_device_capacity() {
+        use super::root_partition_from_mbr_header;
+        use prima_runtime::device::block::ROOT_PARTITION_TYPE;
+        let full = 32 * 1024 * 1024u64;
+        let part = 16 * 1024 * 1024u64;
+        let mut header = [0u8; 512];
+        header[510] = 0x55;
+        header[511] = 0xaa;
+        let entry = &mut header[446..462];
+        entry[4] = ROOT_PARTITION_TYPE;
+        entry[8..12].copy_from_slice(&2048u32.to_le_bytes());
+        entry[12..16].copy_from_slice(&((part / 512) as u32).to_le_bytes());
+        let base = 2048 * 512;
+        assert_eq!(
+            root_partition_from_mbr_header(&header, full),
+            Some((2048, part))
+        );
+        // Truncated header, wrong partition type and partition past capacity.
+        assert_eq!(root_partition_from_mbr_header(&header[..511], full), None);
+        let mut wrong = header;
+        wrong[446 + 4] = 0x83;
+        assert_eq!(root_partition_from_mbr_header(&wrong, full), None);
+        assert_eq!(
+            root_partition_from_mbr_header(&header, base + part - 1),
+            None
+        );
+        assert_eq!(
+            root_partition_from_mbr_header(&header, base + part),
+            Some((2048, part))
+        );
     }
 
     #[cfg(feature = "driver-death")]
