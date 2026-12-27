@@ -16,7 +16,7 @@
 | [子系统主题](#子系统主题) | 14 | 14 | 0 | 0 | — |
 | [规格与设计](#规格与设计) | 168 | 104 | 63 | 1 | [2026-12](#规格与设计-2026-12) · [2026-11](#规格与设计-2026-11) · [2026-10](#规格与设计-2026-10) · [2026-09](#规格与设计-2026-09) · [2026-08](#规格与设计-2026-08) |
 | [执行计划](#执行计划) | 35 | 20 | 14 | 1 | [2026-12](#执行计划-2026-12) · [2026-11](#执行计划-2026-11) · [2026-10](#执行计划-2026-10) · [2026-09](#执行计划-2026-09) · [2026-08](#执行计划-2026-08) |
-| [证据与复核](#证据与复核) | 204 | 163 | 41 | 0 | [2026-12](#证据与复核-2026-12) |
+| [证据与复核](#证据与复核) | 205 | 163 | 42 | 0 | [2026-12](#证据与复核-2026-12) |
 | [兼容性](#兼容性) | 5 | 5 | 0 | 0 | — |
 | [台账](#台账) | 1 | 1 | 0 | 0 | — |
 | [导航索引](#导航索引) | 8 | 8 | 0 | 0 | — |
@@ -368,6 +368,7 @@
 | 2026-12-27 | [7.1-A 固定输入与运行清单：基线 `0fa3510` 工作树记录](../superpowers/reports/2026-12-27-stage7-1-baseline-input-manifest.md) | historical | verified |
 | 2026-12-27 | [7.1-B 状态授权复核与 7.1-C 兼容冻结输入重放及联合场景判据](../superpowers/reports/2026-12-27-stage7-1-bc-state-auth-and-compat-joint.md) | historical | verified |
 | 2026-12-27 | [7.1 复验：`test-boot-disk` BETA 块服务栈溢出回归诊断与修复](../superpowers/reports/2026-12-27-stage7-1-boot-disk-beta-stack-overflow.md) | historical | verified |
+| 2026-12-27 | [7.1-D 最终候选与交接登记：候选 `b55ad02`](../superpowers/reports/2026-12-27-stage7-1-d-clean-candidate-registration.md) | historical | partial |
 | 2026-12-27 | [7.1-A 整套与单项失败诊断：进度分类工具、历史失败样本与复现矩阵](../superpowers/reports/2026-12-27-stage7-1-failure-diagnostics.md) | historical | verified |
 | 2026-12-27 | [7.1-D 交接材料与复建清单：版本 0.1「开发者预览」准备](../superpowers/reports/2026-12-27-stage7-1-handoff-package.md) | historical | partial |
 | 2026-12-27 | [7.1-R R1 P0：内核固定容量与资源生命周期审计、设计评审与已采纳切片](../superpowers/reports/2026-12-27-stage7-1-r1-p0-capacity-inventory.md) | current | partial |

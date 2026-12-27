@@ -251,6 +251,7 @@ def check(repo, revision, candidate_manifest=None, baseline_manifest=None, ci_ro
           evidence_package=None, cargo_package=None, g6_manifest=None, selections=None,
           skip_source=False, allow_ci_runner_baseline=False):
     problems = []
+    repo = Path(repo).resolve()
     report = dict(schema=SCHEMA, kind=KIND, candidate=revision)
     if candidate_manifest:
         try:

@@ -206,6 +206,15 @@ class HandoffTests(unittest.TestCase):
         self.assertEqual(code, 0, out.getvalue())
         self.assertIn('PASS handoff-check', out.getvalue())
 
+    def test_relative_repo_path_is_resolved(self):
+        import os
+        previous = os.getcwd()
+        self.addCleanup(os.chdir, previous)
+        os.chdir(self.root)
+        report = handoff.check(Path('.'), self.revision, ci_root=self.ci_root)
+        self.assertTrue(report['ok'], report['problems'])
+        self.assertTrue(report['scope_note'].startswith('handoff preparation check only'))
+
 
 if __name__ == '__main__':
     unittest.main()
