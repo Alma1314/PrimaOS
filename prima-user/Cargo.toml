@@ -26,6 +26,8 @@ net-probe = ["dep:prima-drivers"]
 iommu-probe = ["dep:prima-drivers"]
 # 7-G/7-F：驱动任务在途 I/O 死亡与监督者接管测试钩子（默认关闭，专用 test-driver-death 构建）。
 driver-death = ["dep:prima-drivers", "prima-drivers/driver-death"]
+# 7-G R4：同镜像动态应用续行测试钩子（依赖 driver-death，专用 test-driver-death-r4 构建）。
+driver-death-r4 = ["driver-death"]
 # FS-R3: real-disk Store and independent BETA block service.
 disk-store = ["dep:prima-drivers"]
 disk-test = ["disk-store", "prima-redoxfs/fault-probe"]

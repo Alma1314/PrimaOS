@@ -706,6 +706,16 @@ impl Device {
         close_takeover_guards(rt, &mut self.guard_caps)
     }
 
+    /// R4：替代服务保持新设备/队列存活时，仅注销并 drop 五个旧实例隔离诱饵
+    /// 登记（管理器据此可回收旧段），不释放新实例的队列与 DMA 页。
+    #[cfg(feature = "driver-death")]
+    pub fn release_takeover_guards(&mut self, rt: &Rt) -> Result<()> {
+        if self.guard_count != 5 {
+            return Err(Error::InvalidResponse);
+        }
+        close_takeover_guards(rt, &mut self.guard_caps)
+    }
+
     fn release(&mut self, rt: &Rt) -> Result<()> {
         crate::dma::release(rt, &mut self.window, self.mapped, MMIO, &mut self.pages)
     }

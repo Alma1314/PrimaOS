@@ -372,3 +372,194 @@ R4 的交付是 `driver_recovery.rs` 内新增的**宿主可验证协议/状态�
 证据范围说明：共享工作树为 `205877d` 加其他成员未提交改动；上述 host 结果在该共享树
 取得，未用 `git archive` 隔离副本复跑。合入后须在干净候选重跑 host 与 QEMU 矩阵。
 
+
+## R4 补充：同镜像动态应用续行的 `driver-death-r4` QEMU 路径（实现与共享接线）
+
+### 实现范围（本次新增，仍只改 owned 文件）
+
+新增本地特性门控 `driver-death-r4`（不启用时默认镜像与既有 `driver-death`
+`test-driver-death` 13 条见证路径不变、无新镜像 kind）：
+
+| 文件 | 内容 |
+|---|---|
+| `prima-user/src/driver_recovery.rs` | 新本地角色 `DYNAMIC_APP_NAME`/`OTHER_DOMAIN_NAME`；R4 本地消息 tag `0xDD20..0xDD2E` 与载荷编解码（请求/执行、结果/回复含 20 位值与 4 位独立副作用计数、service open、cookie 分片、事件、ping/ack）；`r4_write_pattern`/`r4_block_value`；probe 侧 `run_r4`（旧 BETA 实例等待管理器指令：执行已提交写/读、ArmRead 后发事件+ARMED 自毁）、`dynamic_app`（同一存活任务维护 cookie/TLS 累加 5→69/初始化计数=1/未决请求 seq2/已提交值 0xC0FFE；恢复后核对身份与原请求，重试原读、读回已提交块、提交不同内容新请求 seq4=0xBEEF1/写块 5，回复丢失 seq5、Unknown 不重放/事实裁定 seq6，保持存活不退出）、`other_domain`（另一域持续 ping 完成）、`serve_r4_worker`（worker 激活读回后仅释放旧隔离诱饵登记，保持新设备/队列存活作为 epoch 2 替代服务，按管理器 EXEC 驱动真实设备读写并用 `RecoveryService` 请求表去重/裁定，STOP 时关闭设备）；测试 `r4_payloads_roundtrip_and_keep_legacy_tags_distinct`。 |
+| `user/services/src/beta.rs` | `driver-death-r4` 下按 `name_raw` 分派 `DYNAMIC_APP_NAME`→`dynamic_app`、`OTHER_DOMAIN_NAME`→`other_domain`、`TAKEOVER_WORKER_NAME`→`worker`，普通 BETA 角色→`run_r4`；非 r4 构建原样调用 `run`。 |
+| `user/drivers/src/block.rs` | `Device::release_takeover_guards`（仅释放 5 个旧隔离诱饵的注销/drop，不释放新实例设备/页/队列）。 |
+| `user/services/src/servicemgr.rs` | `DriverTakeover::Serving`；`DriverR4State` 与角色创建（服务建好后用 BETA 代码段创建动态应用与另一域任务，derive 管理器→任务发送权与旧 BETA 发送权）；主循环 R4 消息处理：旧探针事件→基础 `DRVDEATH|probe/bind/armed` 见证，应用请求转发（旧 BETA 或替代服务 worker），另一域 ping 计数，应用事件→`DRVDEATHR4|` 见证；AwaitingDone 接收 R4 service open（校验 activated/read_ok/late_ok/released/did/qgen/新页互异非旧页 + 监督许可），`settle_guards` 回收旧段，`on_instance_ready` 记 `probe_done=1`（仅探针结束），发送 app cookie 分片 + RESUME；Serving 转发结果、模拟 seq5 回复丢失、STOP/STOPPED，`ServiceReadyGate` 仅在外部客户端 seq4 新请求完成后置 `service_ready=1`；结束输出 `DRVDEATHR4DIAG|` 汇总并按成败写调试端口 16/17。 |
+
+稳定见证（单写者管理器；两轮应一致，按前缀分别校验顺序）：
+- `DRVDEATH|`/`DRVTAKEOVER|`：`probe=1, bind=1, armed=1, died=1, spawn=1, rebind=1,
+  reset=1, permit=1, bound=1, read=1, late=1, reclaimed=5`（无 `done=1`，由 R4 done 取代）。
+- `DRVDEATHR4|`：`app_up=1, app_committed=1, app_submitted=1, probe_done=1, app_checked=1,
+  old_request=1, committed_ok=1, new_request=1, service_ready=1, reply_lost=1,
+  existing_result=1, uncertain_unknown=1, unknown_no_replay=1, adjudicated=1, done=1`。
+- 诊断 `DRVDEATHR4DIAG|key=value`：角色/实例 cookie、service_epoch=2、side_effects=4
+  （旧服务 1 + 替代服务独立计数 3）、mapping_seq=2、lease_seq、audit_seq、
+  other_completions/other_during_takeover、ready_state=1、ready_seq=4、ready_epoch=2、
+  service_effects=2、ready_audit_seq；`DRVTAKEOVERDIAG|r4_roles=1`。
+
+### 隔离副本验证（共享 Cargo 尚未加 feature；未改共享文件）
+
+隔离副本 `/tmp/r4-iso` = `git archive HEAD` + 四个 owned 文件 + 临时
+`prima-user`/`user/services` Cargo feature 行（见下）。结果：
+- `cargo test -p prima-user --features driver-death-r4 --lib --offline` → 退出 0，94 passed / 0 failed（含新 payload 测试）。
+- `cargo clippy -p prima-user --features driver-death-r4 --all-targets --offline -- -D warnings` → 0。
+- `cargo clippy -p prima-services --features driver-death-r4 --bin prima-servicemgr --bin prima-supervisor --bin prima-beta --offline -- -D warnings` → 0。
+- `cargo check -p prima-services --features driver-death-r4 --offline` → 0。
+- 同隔离副本无 r4：`cargo clippy -p prima-user --features driver-death --all-targets --offline -- -D warnings` → 0；`cargo clippy -p prima-services --features driver-death --bin prima-servicemgr --offline -- -D warnings` → 0。
+
+共享工作树（尚未含 Cargo feature 行）：`cargo test -p prima-user --features driver-death --lib --offline` → 0，94 passed；`cargo test -p prima-drivers --lib --features driver-death --offline` → 0，7 passed。**未运行 QEMU/xtask/docs.py**；按当前工作树在未加 feature 前运行 `clippy -D warnings` 会报 `unexpected_cfgs: driver-death-r4`（加入下列 Cargo feature 后消失，已在隔离副本验证）。
+
+### 共享文件精确补丁（交 lead）
+
+1) `prima-user/Cargo.toml`（`[features]` 内 `driver-death` 行后）：
+```
+driver-death-r4 = ["driver-death"]
+```
+2) `user/services/Cargo.toml`（`[features]` 内 `driver-death` 行后）：
+```
+driver-death-r4 = ["prima-user/driver-death-r4"]
+```
+3) `xtask/Cargo.toml`（`[features]` 内 `driver-death` 行后）：
+```
+driver-death-r4 = ["prima-services/driver-death-r4"]
+```
+4) `xtask/src/main.rs` 在 `"test-driver-death"` 分支后新增：
+```rust
+        "test-driver-death-r4" => {
+            require_no_args(&rest)?;
+            if !cfg!(feature = "driver-death-r4") {
+                return Err(
+                    "test-driver-death-r4 requires --features driver-death-r4 at cargo build time"
+                        .to_owned(),
+                );
+            }
+            let images = build_and_report()?;
+            qemu::test_driver_death_r4(&images.bios)
+        }
+```
+5) `xtask/src/qemu.rs` 新增函数 `test_driver_death_r4`（与 `test_driver_death` 相同的
+q35+intel-iommu+blk0 参数拼接，两轮）：
+```rust
+pub(crate) fn test_driver_death_r4(image: &Path) -> Result<(), String> {
+    let disk = ensure_blk_test_disk()?;
+    let base_expected = [
+        "DRVDEATH|probe=1", "DRVDEATH|bind=1", "DRVDEATH|armed=1", "DRVDEATH|died=1",
+        "DRVTAKEOVER|spawn=1", "DRVDEATH|rebind=1", "DRVDEATH|reset=1",
+        "DRVTAKEOVER|permit=1", "DRVTAKEOVER|bound=1", "DRVDEATH|read=1",
+        "DRVDEATH|late=1", "DRVTAKEOVER|reclaimed=5",
+    ];
+    let r4_expected = [
+        "DRVDEATHR4|app_up=1", "DRVDEATHR4|app_committed=1", "DRVDEATHR4|app_submitted=1",
+        "DRVDEATHR4|probe_done=1", "DRVDEATHR4|app_checked=1", "DRVDEATHR4|old_request=1",
+        "DRVDEATHR4|committed_ok=1", "DRVDEATHR4|new_request=1",
+        "DRVDEATHR4|service_ready=1", "DRVDEATHR4|reply_lost=1",
+        "DRVDEATHR4|existing_result=1", "DRVDEATHR4|uncertain_unknown=1",
+        "DRVDEATHR4|unknown_no_replay=1", "DRVDEATHR4|adjudicated=1",
+        "DRVDEATHR4|done=1",
+    ];
+    let failure_diags = [
+        "clock_unavailable=1", "old_alive=1", "begin_refused=1", "spawn_failed=1",
+        "identity_invalid=1", "go_failed=1", "permit_refused=1", "worker_failed=1",
+        "bind_refused=1", "activate_failed=1", "not_done=1", "takeover_timeout=1",
+        "destroy_failed=1", "reset=0", "r4_roles_failed=1", "r4_old_failed=1",
+        "r4_app_failed=1", "r4_service_invalid=1", "r4_not_done=1", "r4_service_timeout=1",
+    ];
+    let mut base_baseline: Option<Vec<String>> = None;
+    let mut r4_baseline: Option<Vec<String>> = None;
+    for run in 1..=2 {
+        let mut args = qemu_args(image);
+        // 与 test_driver_death 相同的 -machine q35 / blk0 addr=04.0,iommu_platform=on 拼接
+        let machine = args.iter().position(|a| a == "-machine").ok_or("missing -machine")?;
+        args[machine + 1] = OsString::from("q35");
+        let index = args.iter().position(|a| a == "-drive").ok_or("missing boot drive")?;
+        args.splice(index..index, [
+            OsString::from("-device"), OsString::from("intel-iommu"),
+            OsString::from("-drive"),
+            OsString::from(format!("id=data0,if=none,format=raw,cache=none,file={}", disk.display())),
+            OsString::from("-device"),
+            OsString::from("virtio-blk-pci,id=blk0,drive=data0,addr=04.0,disable-legacy=on,queue-size=128,iommu_platform=on"),
+        ]);
+        let output = run_captured_with(args, RECOVERY_TIMEOUT)?;
+        validate_exit_code(output.status.code(), SUCCESS_EXIT_CODE)
+            .map_err(|error| with_output(error, &output))?;
+        let pick = |prefixes: &[&str]| -> Vec<String> {
+            output.stdout.lines().map(str::trim)
+                .filter(|line| prefixes.iter().any(|p| line.starts_with(p)))
+                .map(str::to_owned).collect()
+        };
+        let base = pick(&["DRVDEATH|", "DRVTAKEOVER|"]);
+        let r4 = pick(&["DRVDEATHR4|"]);
+        if base != base_expected { return Err(format!("run {run} base trace {base:?}")); }
+        if r4 != r4_expected { return Err(format!("run {run} r4 trace {r4:?}")); }
+        match &base_baseline {
+            Some(prev) if prev != &base => return Err(format!("run {run} base differs")),
+            None => base_baseline = Some(base), _ => {}
+        }
+        match &r4_baseline {
+            Some(prev) if prev != &r4 => return Err(format!("run {run} r4 differs")),
+            None => r4_baseline = Some(r4), _ => {}
+        }
+        for line in output.stdout.lines() {
+            let line = line.trim();
+            if let Some(token) = failure_diags.iter().find(|token| line.contains(*token)) {
+                return Err(format!("run {run} diagnostic failure {token}: {line}"));
+            }
+        }
+        let mut diag = std::collections::HashMap::new();
+        for line in output.stdout.lines().map(str::trim) {
+            if let Some(rest) = line.strip_prefix("DRVDEATHR4DIAG|")
+                && let Some((key, value)) = rest.split_once('=')
+                && let Ok(number) = value.parse::<u64>()
+            { diag.insert(key.to_owned(), number); }
+        }
+        let get = |key: &str| diag.get(key).copied()
+            .ok_or_else(|| format!("run {run} missing R4 diag {key}"));
+        let (app, worker, old) = (get("app_cookie")?, get("worker_cookie")?, get("old_cookie")?);
+        if app == 0 || worker == 0 || old == 0 || app == worker || app == old || worker == old {
+            return Err(format!("run {run} R4 identities not distinct: {app}/{worker}/{old}"));
+        }
+        if get("service_epoch")? != 2 || get("side_effects")? != 4
+            || get("mapping_seq")? != 2 || get("lease_seq")? < 1
+            || get("audit_seq")? < 1 || get("other_during_takeover")? < 1
+            || get("ready_state")? != 1 || get("ready_seq")? != 4
+            || get("ready_epoch")? != 2 || get("service_effects")? != 2
+        {
+            return Err(format!("run {run} R4 diag mismatch: {diag:?}"));
+        }
+        println!("PASS driver-death-r4 run={run}");
+    }
+    Ok(())
+}
+```
+无需改 `xtask/src/image.rs`（应用/另一域/替代服务复用 BETA 代码段角色，无新镜像 kind）。
+
+可复跑命令（lead 串行，先清 artifact 缓存避免旧服务副本）：
+```
+cargo build -p prima-user --target x86_64-unknown-none --bins
+cargo build -p prima-services --target x86_64-unknown-none --bins
+rm -rf target/x86_64-unknown-none/debug/deps/artifact/prima-user-*
+rm -rf target/x86_64-unknown-none/debug/deps/artifact/prima-services-*
+cargo run -q -p xtask --features driver-death-r4 -- test-driver-death-r4
+cargo run -q -p xtask --features driver-death -- test-driver-death
+```
+期望：前者两轮 `PASS driver-death-r4 run=1/2`（退出 0），后者既有 13 条见证顺序和退出码不变。未运行前不得把 R4 QEMU 机器证据记为通过。
+
+**lead 首次 QEMU 实跑（2026-12-27）**：共享 Cargo 特性链合入后首次运行时发现
+`user/services` 的 `driver-death-r4` 需同时启用本包 `driver-death`，否则 `beta.rs`
+的 `cfg(all(...))` 编译不到 R4 分派，镜像实际回到默认启动。修正特性链并显式重建
+`prima-services` 后，`test-driver-death-r4` 输出到达
+`DRVTAKEOVERDIAG|r4_roles=1`、`DRVDEATH|probe=1`、`DRVDEATHR4|app_up=1` 后 60 s 超时
+（退出 1），缺 `DRVDEATH|bind=1` 及后续见证；stderr 有 `vtd_iova_to_slpte` 对
+`dev=00:04:00 iova=0x267000` 的翻译错误。该路径**尚未通过 QEMU**，需继续定位；同时
+`--features driver-death-r4` 实际编译到服务 R4 代码后 `clippy -D warnings` 报
+`prima-beta` 的既有 unreachable/unused 与 `prima-servicemgr` 两处 too_many_arguments，
+待修，不能把隔离副本中未编译到 R4 分支的 clippy 结果当作通过。
+
+### 本次 R4 QEMU 路径的限制
+
+- 仅隔离副本编译/clippy/host 测试通过；**真实 QEMU 行为未验证**，首次实跑可能暴露调度/任务 ID 容量/时序问题（尤其另一域 `other_during_takeover > 0`、任务创建预算与 worker 激活后仍保持设备打开的路径）；未改内核/协议/默认镜像。
+- “动态应用”是同一镜像中由管理器创建的存活独立任务（BETA ELF 角色），维护模拟的动态装载身份字段（cookie/TLS 累加/初始化计数=1/未决请求/已提交值），**不是** 7-E 真实动态 ELF/共享库/TLS 装载器执行轨迹；真实动态链接的 QEMU 续行仍需把该角色替换为 7-E 装载夹具。
+- 回复丢失/Unknown 为本地协议注入（管理器丢弃 seq5 首结果并通知重试；worker 对 seq6 先只记 EffectPending 返回 Unknown，再按真实设备块回读裁定），不是任务在 effect 与 result 之间真实崩溃后由新 epoch 重放；副作用计数由旧服务 1 + 替代服务独立计数 3 核对，未覆盖整机断电/真实总线迟到写。
+- `Ready` 证据：`probe_done=1` 仍在 `on_instance_ready`（探针结束）处输出；`service_ready=1` 仅在 `ServiceReadyGate` 收到探针结束后外部客户端 seq4 新请求完成证据后输出。预算清零仍在 `on_instance_ready`（已有契约修订建议，本片未改）。
+- 任务 ID/内存预算未放宽；若 `r4_roles_failed` 或任务容量不足，需要 lead 实跑后按诊断决定是否延后创建其他角色或复用 ALPHA，而不是增大 `MAX_TASKS`。

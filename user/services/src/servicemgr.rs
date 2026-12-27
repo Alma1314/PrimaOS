@@ -457,7 +457,9 @@ enum DriverTakeover {
         deadline_ticks: u64,
     },
     AwaitingDone {
+        worker_id: TaskId,
         worker_cookie: u64,
+        send: Capability,
         old_cookie: u64,
         old_head: u16,
         old_domain_id: u16,
@@ -469,6 +471,9 @@ enum DriverTakeover {
         new_phys: [u64; 5],
         deadline_ticks: u64,
     },
+    /// R4：替代服务 epoch 2 已就绪并保持新设备存活，等待外部应用请求/关闭。
+    #[allow(dead_code)]
+    Serving { deadline_ticks: u64 },
 }
 
 #[cfg(feature = "driver-death")]
@@ -520,7 +525,8 @@ fn driver_takeover_expired(
 ) -> bool {
     match state {
         Some(DriverTakeover::AwaitingPrepared { deadline_ticks, .. })
-        | Some(DriverTakeover::AwaitingDone { deadline_ticks, .. }) => {
+        | Some(DriverTakeover::AwaitingDone { deadline_ticks, .. })
+        | Some(DriverTakeover::Serving { deadline_ticks }) => {
             driver_recovery::takeover_expired(now_ticks, *deadline_ticks, polls)
         }
         None => false,
@@ -783,7 +789,9 @@ fn driver_takeover_on_worker_message(
                     let deadline_ticks = driver_recovery::ticks_now(runtime)
                         .saturating_add(driver_recovery::TAKEOVER_TIMEOUT_TICKS);
                     *state = Some(DriverTakeover::AwaitingDone {
+                        worker_id,
                         worker_cookie,
+                        send,
                         old_cookie,
                         old_head,
                         old_domain_id,
@@ -836,7 +844,9 @@ fn driver_takeover_on_worker_message(
             }
         }
         DriverTakeover::AwaitingDone {
+            worker_id: _worker_id,
             worker_cookie,
+            send: _send,
             old_cookie,
             old_head,
             old_domain_id,
@@ -875,7 +885,9 @@ fn driver_takeover_on_worker_message(
                 let first_complete =
                     new_phys.contains(&0) && updated.iter().all(|value| *value != 0);
                 *state = Some(DriverTakeover::AwaitingDone {
+                    worker_id: _worker_id,
                     worker_cookie,
+                    send: _send,
                     old_cookie,
                     old_head,
                     old_domain_id,
@@ -979,6 +991,649 @@ fn driver_takeover_on_worker_message(
             }
             true
         }
+        DriverTakeover::Serving { .. } => false,
+    }
+}
+
+/// R4：同镜像动态应用续行的管理器协调状态（`driver-death-r4` 构建）。
+#[cfg(all(feature = "driver-death", feature = "driver-death-r4"))]
+#[derive(Clone, Copy)]
+struct DriverR4State {
+    app_cookie: u64,
+    app_task: TaskId,
+    app_send: Capability,
+    other_cookie: u64,
+    other_task: TaskId,
+    other_send: Capability,
+    old_task: TaskId,
+    old_cookie: u64,
+    old_send: Option<Capability>,
+    old_ready: bool,
+    old_events_seen: u8,
+    pending_app: Option<(u16, u8, u8, u32)>,
+    armed: bool,
+    other_completions: u64,
+    other_during_takeover: u64,
+    other_at_arm: u64,
+    probe_done: bool,
+    ready_gate: driver_recovery::ServiceReadyGate,
+    service_identity: Option<driver_recovery::ServiceIdentityRecord>,
+    worker_id: Option<TaskId>,
+    worker_cookie: u64,
+    worker_send: Option<Capability>,
+    reply_dropped: bool,
+    reply_loss_seq: u16,
+    old_write_effects: u64,
+    worker_effects: u64,
+    write_effects_forwarded: u64,
+    seen_write_seqs: u64,
+    requests_forwarded: u64,
+    app_up: bool,
+    app_committed: bool,
+    app_checked: bool,
+    old_request_ok: bool,
+    committed_ok: bool,
+    new_request_ok: bool,
+    existing_result_ok: bool,
+    unknown_ok: bool,
+    no_replay_ok: bool,
+    adjudicated_ok: bool,
+    app_done: bool,
+    stopping: bool,
+    stopped: bool,
+    failed: bool,
+}
+
+#[cfg(all(feature = "driver-death", feature = "driver-death-r4"))]
+impl DriverR4State {
+    fn new(
+        app_cookie: u64,
+        app_task: TaskId,
+        app_send: Capability,
+        other_cookie: u64,
+        other_task: TaskId,
+        other_send: Capability,
+        old_task: TaskId,
+        old_cookie: u64,
+        old_send: Option<Capability>,
+    ) -> Self {
+        Self {
+            app_cookie,
+            app_task,
+            app_send,
+            other_cookie,
+            other_task,
+            other_send,
+            old_task,
+            old_cookie,
+            old_send,
+            old_ready: false,
+            old_events_seen: 0,
+            pending_app: None,
+            armed: false,
+            other_completions: 0,
+            other_during_takeover: 0,
+            other_at_arm: 0,
+            probe_done: false,
+            ready_gate: driver_recovery::ServiceReadyGate::new(),
+            service_identity: None,
+            worker_id: None,
+            worker_cookie: 0,
+            worker_send: None,
+            reply_dropped: false,
+            reply_loss_seq: 5,
+            old_write_effects: 0,
+            worker_effects: 0,
+            write_effects_forwarded: 0,
+            seen_write_seqs: 0,
+            requests_forwarded: 0,
+            app_up: false,
+            app_committed: false,
+            app_checked: false,
+            old_request_ok: false,
+            committed_ok: false,
+            new_request_ok: false,
+            existing_result_ok: false,
+            unknown_ok: false,
+            no_replay_ok: false,
+            adjudicated_ok: false,
+            app_done: false,
+            stopping: false,
+            stopped: false,
+            failed: false,
+        }
+    }
+}
+
+#[cfg(all(feature = "driver-death", feature = "driver-death-r4"))]
+fn driver_death_spawn_role(
+    runtime: &Runtime<impl SyscallTransport>,
+    self_cap: &Capability,
+    parent_ns: Capability,
+    spec: Pending,
+    role: u64,
+    group: Option<Capability>,
+) -> Option<(TaskId, u64, Capability)> {
+    let mut spec = spec;
+    spec.name = role;
+    let mut created = [false; SERVICES];
+    let (_token, manager, _entry, _stack, _data) = create_service(
+        runtime,
+        self_cap,
+        parent_ns,
+        &spec,
+        DRIVER_SLOT,
+        &mut created,
+        false,
+        None,
+        None,
+        None,
+        group,
+        true,
+    )?;
+    let cookie = runtime.send_target_cookie(manager).ok()?;
+    if cookie == 0 {
+        return None;
+    }
+    let send = runtime.cap_derive(manager, TASK_SEND_RIGHTS).ok()?;
+    Some((TaskId::from_raw(cookie as u32), cookie, send))
+}
+
+#[cfg(all(feature = "driver-death", feature = "driver-death-r4"))]
+fn driver_r4_exit(runtime: &Runtime<impl SyscallTransport>, ok: bool) {
+    if let Ok(exit) = runtime.dev_ioport_create(0xf4, 1) {
+        let _ = runtime.dev_ioport_out(exit, 0xf4, if ok { 16 } else { 17 });
+    }
+}
+
+#[cfg(all(feature = "driver-death", feature = "driver-death-r4"))]
+fn driver_r4_forward_to_old(
+    runtime: &Runtime<impl SyscallTransport>,
+    r4: &mut DriverR4State,
+    request: (u16, u8, u8, u32),
+) {
+    let (seq, op, block, value) = request;
+    let Some(old_send) = r4.old_send else {
+        r4.pending_app = Some(request);
+        return;
+    };
+    let exec_op = if op == driver_recovery::R4_OP_READ && !r4.armed {
+        driver_recovery::R4_OP_ARM_READ
+    } else {
+        op
+    };
+    if (op == driver_recovery::R4_OP_WRITE || op == driver_recovery::R4_OP_WRITE_UNKNOWN)
+        && seq < 64
+        && (r4.seen_write_seqs & (1u64 << seq)) == 0
+    {
+        r4.seen_write_seqs |= 1u64 << seq;
+        r4.old_write_effects = r4.old_write_effects.saturating_add(1);
+        r4.write_effects_forwarded = r4.write_effects_forwarded.saturating_add(1);
+    }
+    if exec_op == driver_recovery::R4_OP_ARM_READ {
+        r4.armed = true;
+        r4.other_at_arm = r4.other_completions;
+        driver_recovery::witness(runtime, b"DRVDEATHR4|app_submitted=1");
+    }
+    if send_startup(
+        runtime,
+        r4.old_task,
+        old_send,
+        driver_recovery::r4_exec_payload(seq, exec_op, block, value),
+        &[],
+    )
+    .is_err()
+    {
+        r4.failed = true;
+    }
+}
+
+#[cfg(all(feature = "driver-death", feature = "driver-death-r4"))]
+fn driver_r4_maybe_service_ready(runtime: &Runtime<impl SyscallTransport>, r4: &mut DriverR4State) {
+    if r4.ready_gate.state() != driver_recovery::ServiceReadiness::ProbeEnd {
+        return;
+    }
+    let Some(identity) = r4.service_identity else {
+        return;
+    };
+    let effects = r4.old_write_effects.saturating_add(r4.worker_effects) as u32;
+    let request = prima_runtime::recovery::ClientRequestId {
+        client_cookie: r4.app_cookie,
+        client_seq: 4,
+    };
+    if r4
+        .ready_gate
+        .on_completed_request(request, 2, 2, effects, &identity)
+    {
+        driver_recovery::witness(runtime, b"DRVDEATHR4|service_ready=1");
+        driver_recovery::diag_r4_value(runtime, b"ready_seq", 4);
+        driver_recovery::diag_r4_value(runtime, b"ready_epoch", 2);
+        driver_recovery::diag_r4_value(runtime, b"service_effects", u64::from(effects));
+    }
+}
+
+#[cfg(all(feature = "driver-death", feature = "driver-death-r4"))]
+fn driver_r4_on_app_event(
+    runtime: &Runtime<impl SyscallTransport>,
+    r4: &mut DriverR4State,
+    event: u8,
+) {
+    match event {
+        driver_recovery::R4_EVENT_APP_UP => {
+            r4.app_up = true;
+            driver_recovery::witness(runtime, b"DRVDEATHR4|app_up=1");
+        }
+        driver_recovery::R4_EVENT_APP_COMMITTED => {
+            r4.app_committed = true;
+            driver_recovery::witness(runtime, b"DRVDEATHR4|app_committed=1");
+        }
+        driver_recovery::R4_EVENT_APP_CHECKED => {
+            r4.app_checked = true;
+            driver_recovery::witness(runtime, b"DRVDEATHR4|app_checked=1");
+        }
+        driver_recovery::R4_EVENT_APP_OLD_OK => {
+            r4.old_request_ok = true;
+            driver_recovery::witness(runtime, b"DRVDEATHR4|old_request=1");
+        }
+        driver_recovery::R4_EVENT_APP_COMMITTED_OK => {
+            r4.committed_ok = true;
+            driver_recovery::witness(runtime, b"DRVDEATHR4|committed_ok=1");
+        }
+        driver_recovery::R4_EVENT_APP_NEW_OK => {
+            r4.new_request_ok = true;
+            driver_recovery::witness(runtime, b"DRVDEATHR4|new_request=1");
+            driver_r4_maybe_service_ready(runtime, r4);
+        }
+        driver_recovery::R4_EVENT_APP_EXISTING_OK => {
+            r4.existing_result_ok = true;
+            driver_recovery::witness(runtime, b"DRVDEATHR4|existing_result=1");
+        }
+        driver_recovery::R4_EVENT_APP_UNKNOWN_OK => {
+            r4.unknown_ok = true;
+            driver_recovery::witness(runtime, b"DRVDEATHR4|uncertain_unknown=1");
+        }
+        driver_recovery::R4_EVENT_APP_NO_REPLAY_OK => {
+            r4.no_replay_ok = true;
+            driver_recovery::witness(runtime, b"DRVDEATHR4|unknown_no_replay=1");
+        }
+        driver_recovery::R4_EVENT_APP_ADJUDICATED_OK => {
+            r4.adjudicated_ok = true;
+            driver_recovery::witness(runtime, b"DRVDEATHR4|adjudicated=1");
+        }
+        driver_recovery::R4_EVENT_APP_DONE => {
+            r4.app_done = true;
+            if !r4.stopping
+                && let (Some(worker_id), Some(worker_send)) = (r4.worker_id, r4.worker_send)
+            {
+                r4.stopping = true;
+                let _ = send_startup(
+                    runtime,
+                    worker_id,
+                    worker_send,
+                    driver_recovery::DRIVER_DEATH_R4_STOP_TAG,
+                    &[],
+                );
+            }
+        }
+        driver_recovery::R4_EVENT_FAIL => {
+            r4.failed = true;
+            driver_recovery::diag_flag(runtime, b"r4_app_failed");
+        }
+        _ => {}
+    }
+}
+
+#[cfg(all(feature = "driver-death", feature = "driver-death-r4"))]
+fn driver_death_r4_on_message(
+    runtime: &Runtime<impl SyscallTransport>,
+    r4: &mut DriverR4State,
+    source_cookie: u64,
+    payload: u64,
+) -> bool {
+    if source_cookie == r4.old_cookie {
+        if let Some(event) = driver_recovery::decode_r4_event_tag(
+            payload,
+            driver_recovery::DRIVER_DEATH_R4_OLD_EVENT_TAG,
+        ) {
+            match event {
+                driver_recovery::R4_OLD_EVENT_PROBE if r4.old_events_seen & 1 == 0 => {
+                    r4.old_events_seen |= 1;
+                    driver_recovery::witness(runtime, b"DRVDEATH|probe=1");
+                }
+                driver_recovery::R4_OLD_EVENT_BIND if r4.old_events_seen & 2 == 0 => {
+                    r4.old_events_seen |= 2;
+                    driver_recovery::witness(runtime, b"DRVDEATH|bind=1");
+                }
+                driver_recovery::R4_OLD_EVENT_ARMED if r4.old_events_seen & 4 == 0 => {
+                    r4.old_events_seen |= 4;
+                    driver_recovery::witness(runtime, b"DRVDEATH|armed=1");
+                }
+                driver_recovery::R4_EVENT_FAIL => {
+                    r4.failed = true;
+                    driver_recovery::diag_flag(runtime, b"r4_old_failed");
+                }
+                _ => {}
+            }
+            return true;
+        }
+        if payload == driver_recovery::DRIVER_DEATH_R4_WAITING_TAG {
+            r4.old_ready = true;
+            if let Some(request) = r4.pending_app.take() {
+                driver_r4_forward_to_old(runtime, r4, request);
+            }
+            return true;
+        }
+        if let Some((seq, status, value, effects)) = driver_recovery::decode_r4_result_like(
+            payload,
+            driver_recovery::DRIVER_DEATH_R4_RESULT_TAG,
+        ) {
+            r4.worker_effects = r4.worker_effects.max(u64::from(effects));
+            let _ = send_startup(
+                runtime,
+                r4.app_task,
+                r4.app_send,
+                driver_recovery::r4_reply_payload(seq, status, value, effects),
+                &[],
+            );
+            return true;
+        }
+    }
+    if source_cookie == r4.app_cookie {
+        if let Some(event) = driver_recovery::decode_r4_event_tag(
+            payload,
+            driver_recovery::DRIVER_DEATH_R4_EVENT_TAG,
+        ) {
+            driver_r4_on_app_event(runtime, r4, event);
+            return true;
+        }
+        if let Some((seq, op, block, value)) = driver_recovery::decode_r4_request_like(
+            payload,
+            driver_recovery::DRIVER_DEATH_R4_REQUEST_TAG,
+        ) {
+            if r4.probe_done {
+                if let (Some(worker_id), Some(worker_send)) = (r4.worker_id, r4.worker_send) {
+                    if (op == driver_recovery::R4_OP_WRITE
+                        || op == driver_recovery::R4_OP_WRITE_UNKNOWN)
+                        && seq < 64
+                        && (r4.seen_write_seqs & (1u64 << seq)) == 0
+                    {
+                        r4.seen_write_seqs |= 1u64 << seq;
+                        r4.write_effects_forwarded = r4.write_effects_forwarded.saturating_add(1);
+                    }
+                    r4.requests_forwarded = r4.requests_forwarded.saturating_add(1);
+                    if send_startup(
+                        runtime,
+                        worker_id,
+                        worker_send,
+                        driver_recovery::r4_exec_payload(seq, op, block, value),
+                        &[],
+                    )
+                    .is_err()
+                    {
+                        r4.failed = true;
+                    }
+                } else {
+                    r4.failed = true;
+                }
+            } else if r4.old_ready {
+                driver_r4_forward_to_old(runtime, r4, (seq, op, block, value));
+            } else {
+                r4.pending_app = Some((seq, op, block, value));
+            }
+            return true;
+        }
+    }
+    if source_cookie == r4.other_cookie
+        && payload == driver_recovery::DRIVER_DEATH_R4_OTHER_PING_TAG
+    {
+        r4.other_completions = r4.other_completions.saturating_add(1);
+        if r4.armed && !r4.probe_done {
+            r4.other_during_takeover = r4.other_during_takeover.saturating_add(1);
+        }
+        let _ = send_startup(
+            runtime,
+            r4.other_task,
+            r4.other_send,
+            driver_recovery::DRIVER_DEATH_R4_OTHER_ACK_TAG,
+            &[],
+        );
+        return true;
+    }
+    false
+}
+
+#[cfg(all(feature = "driver-death", feature = "driver-death-r4"))]
+fn driver_r4_finish(
+    runtime: &Runtime<impl SyscallTransport>,
+    r4: &DriverR4State,
+    supervisor: &DriverSupervisor,
+) {
+    let identity = r4.service_identity;
+    let ready = r4.ready_gate.state() == driver_recovery::ServiceReadiness::ServiceReady;
+    let side_effects = r4.old_write_effects.saturating_add(r4.worker_effects);
+    let ok = r4.app_up
+        && r4.app_committed
+        && r4.app_checked
+        && r4.old_request_ok
+        && r4.committed_ok
+        && r4.new_request_ok
+        && r4.existing_result_ok
+        && r4.unknown_ok
+        && r4.no_replay_ok
+        && r4.adjudicated_ok
+        && r4.probe_done
+        && ready
+        && r4.old_write_effects == 1
+        && r4.worker_effects == 3
+        && r4.write_effects_forwarded == 4
+        && r4.other_during_takeover > 0
+        && r4.stopped
+        && !r4.failed;
+    driver_recovery::diag_r4_value(runtime, b"app_cookie", r4.app_cookie);
+    driver_recovery::diag_r4_value(runtime, b"worker_cookie", r4.worker_cookie);
+    driver_recovery::diag_r4_value(runtime, b"old_cookie", r4.old_cookie);
+    driver_recovery::diag_r4_value(runtime, b"service_epoch", 2);
+    driver_recovery::diag_r4_value(runtime, b"side_effects", side_effects);
+    driver_recovery::diag_r4_value(runtime, b"mapping_seq", 2);
+    driver_recovery::diag_r4_value(runtime, b"lease_seq", r4.requests_forwarded);
+    driver_recovery::diag_r4_value(runtime, b"audit_seq", supervisor.audit_len() as u64);
+    driver_recovery::diag_r4_value(runtime, b"other_completions", r4.other_completions);
+    driver_recovery::diag_r4_value(runtime, b"other_during_takeover", r4.other_during_takeover);
+    driver_recovery::diag_r4_value(runtime, b"ready_state", if ready { 1 } else { 0 });
+    if let Some(identity) = identity {
+        driver_recovery::diag_r4_value(runtime, b"ready_audit_seq", identity.audit_seq);
+    }
+    if ok {
+        driver_recovery::witness(runtime, b"DRVDEATHR4|done=1");
+    } else {
+        driver_recovery::diag_flag(runtime, b"r4_not_done");
+    }
+    driver_r4_exit(runtime, ok);
+}
+
+#[cfg(all(feature = "driver-death", feature = "driver-death-r4"))]
+fn driver_takeover_on_r4_worker_message(
+    runtime: &Runtime<impl SyscallTransport>,
+    supervisor: &mut DriverSupervisor,
+    state: &mut Option<DriverTakeover>,
+    guards: &mut driver_recovery::GuardSettlement,
+    settlement: &mut driver_recovery::SettlementLedger,
+    r4: &mut DriverR4State,
+    source_cookie: u64,
+    payload: u64,
+) -> bool {
+    let Some(current) = *state else {
+        return false;
+    };
+    match current {
+        DriverTakeover::AwaitingDone {
+            worker_id,
+            worker_cookie,
+            send,
+            old_cookie,
+            old_head,
+            old_domain_id,
+            new_domain_id,
+            retries,
+            reset_confirmed,
+            reuse_gate,
+            expected_dma,
+            new_phys,
+            deadline_ticks,
+        } => {
+            if source_cookie != worker_cookie {
+                return false;
+            }
+            let Some((activated, read_ok, late_ok, released, did, qgen)) =
+                driver_recovery::decode_r4_service_open(payload)
+            else {
+                return false;
+            };
+            let gate_ok = reuse_gate.proof().reusable()
+                && reuse_gate.accepts_submission(2, worker_cookie)
+                    == driver_recovery::SubmitVerdict::Accept;
+            let verified = activated
+                && reset_confirmed
+                && read_ok
+                && late_ok
+                && released
+                && did == new_domain_id
+                && gate_ok
+                && qgen != 0
+                && new_phys.iter().enumerate().all(|(i, p)| {
+                    *p != 0 && !expected_dma.contains(p) && !new_phys[..i].contains(p)
+                });
+            let now = driver_recovery::now_ms(runtime);
+            if verified {
+                if read_ok {
+                    driver_recovery::witness(runtime, b"DRVDEATH|read=1");
+                }
+                if late_ok {
+                    driver_recovery::witness(runtime, b"DRVDEATH|late=1");
+                }
+            }
+            let settled = verified
+                && driver_recovery::settle_guards(
+                    guards,
+                    settlement,
+                    runtime,
+                    DRIVER_DEATH_SLOT as u8,
+                    1,
+                    driver_recovery::IsolationOwner::Manager,
+                );
+            if settled {
+                driver_recovery::witness(runtime, b"DRVTAKEOVER|reclaimed=5");
+            } else {
+                driver_recovery::diag_flag(runtime, b"r4_service_invalid");
+                driver_isolate_guards(
+                    runtime,
+                    settlement,
+                    guards,
+                    driver_recovery::IsolationOwner::ManagerWithWorker(worker_cookie),
+                );
+            }
+            let passed =
+                settled && supervisor.on_instance_ready(DRIVER_DEATH_SLOT, 2, worker_cookie, now);
+            if !passed {
+                driver_recovery::diag_flag(runtime, b"not_done");
+                let _ = supervisor.on_instance_death(DRIVER_DEATH_SLOT, 2, worker_cookie, now);
+                let _ = supervisor.fail_takeover(DRIVER_DEATH_SLOT);
+                *state = None;
+                r4.failed = true;
+                driver_r4_exit(runtime, false);
+                return true;
+            }
+            driver_recovery::diag_takeover(
+                runtime,
+                old_domain_id,
+                new_domain_id,
+                old_head,
+                qgen,
+                retries,
+                old_cookie,
+                worker_cookie,
+            );
+            driver_recovery::witness(runtime, b"DRVDEATHR4|probe_done=1");
+            let deadline = driver_recovery::ticks_now(runtime)
+                .saturating_add(driver_recovery::R4_SERVICE_TIMEOUT_TICKS);
+            *state = Some(DriverTakeover::Serving {
+                deadline_ticks: deadline,
+            });
+            r4.probe_done = true;
+            r4.worker_id = Some(worker_id);
+            r4.worker_cookie = worker_cookie;
+            r4.worker_send = Some(send);
+            r4.service_identity = Some(driver_recovery::ServiceIdentityRecord {
+                epoch: 2,
+                instance_cookie: worker_cookie,
+                mapping_seq: 2,
+                lease_seq: r4.requests_forwarded,
+                audit_seq: supervisor.audit_len() as u64,
+                other_domain_completions: r4.other_completions,
+            });
+            let app_cookie = r4.app_cookie;
+            let _ = send_startup(
+                runtime,
+                worker_id,
+                send,
+                driver_recovery::r4_cookie_part_payload(0, app_cookie as u32),
+                &[],
+            );
+            let _ = send_startup(
+                runtime,
+                worker_id,
+                send,
+                driver_recovery::r4_cookie_part_payload(1, (app_cookie >> 32) as u32),
+                &[],
+            );
+            let _ = send_startup(
+                runtime,
+                r4.app_task,
+                r4.app_send,
+                driver_recovery::DRIVER_DEATH_R4_RESUME_TAG,
+                &[],
+            );
+            let _ = (retries, deadline_ticks, old_cookie, old_head, old_domain_id);
+            true
+        }
+        DriverTakeover::Serving { .. } => {
+            if source_cookie != r4.worker_cookie {
+                return false;
+            }
+            if payload & 0xffff_0000_0000_0000 == driver_recovery::DRIVER_DEATH_R4_STOPPED_TAG {
+                r4.stopped = true;
+                driver_r4_finish(runtime, r4, supervisor);
+                return true;
+            }
+            let Some((seq, status, value, effects)) = driver_recovery::decode_r4_result_like(
+                payload,
+                driver_recovery::DRIVER_DEATH_R4_RESULT_TAG,
+            ) else {
+                return false;
+            };
+            r4.worker_effects = r4.worker_effects.max(u64::from(effects));
+            if seq == r4.reply_loss_seq && !r4.reply_dropped {
+                r4.reply_dropped = true;
+                driver_recovery::witness(runtime, b"DRVDEATHR4|reply_lost=1");
+                let _ = send_startup(
+                    runtime,
+                    r4.app_task,
+                    r4.app_send,
+                    driver_recovery::DRIVER_DEATH_R4_REPLY_LOST_TAG | u64::from(seq),
+                    &[],
+                );
+                return true;
+            }
+            let _ = send_startup(
+                runtime,
+                r4.app_task,
+                r4.app_send,
+                driver_recovery::r4_reply_payload(seq, status, value, effects),
+                &[],
+            );
+            true
+        }
+        _ => false,
     }
 }
 /// SPEC-114：驱动的受控端口请求条数（区间内往返 + 区间外探测）。
@@ -1354,6 +2009,8 @@ pub extern "C" fn _start(
     let mut settlement = driver_recovery::SettlementLedger::new();
     #[cfg(feature = "driver-death")]
     let mut driver_takeover_polls: u32 = 0;
+    #[cfg(all(feature = "driver-death", feature = "driver-death-r4"))]
+    let mut driver_r4: Option<DriverR4State> = None;
     // SPEC-110：每个基础服务已收到的应答条数（0..3）与**已答完 3 条**的服务数。
     let mut reply_count: [u64; SERVICES] = [0; SERVICES];
     let mut served = 0u64;
@@ -1446,6 +2103,13 @@ pub extern "C" fn _start(
                             worker_cookie,
                             now,
                         );
+                    }
+                    DriverTakeover::Serving { .. } => {
+                        driver_recovery::diag_flag(&runtime, b"r4_service_timeout");
+                        #[cfg(all(feature = "driver-death", feature = "driver-death-r4"))]
+                        if let Ok(exit) = runtime.dev_ioport_create(0xf4, 1) {
+                            let _ = runtime.dev_ioport_out(exit, 0xf4, 17);
+                        }
                     }
                 }
             }
@@ -1722,6 +2386,27 @@ pub extern "C" fn _start(
                 deadline_ticks,
             });
             driver_takeover_polls = 0;
+            continue;
+        }
+        #[cfg(all(feature = "driver-death", feature = "driver-death-r4"))]
+        if let Some(r4_state) = driver_r4.as_mut()
+            && driver_death_r4_on_message(&runtime, r4_state, source_cookie, message.payload)
+        {
+            continue;
+        }
+        #[cfg(all(feature = "driver-death", feature = "driver-death-r4"))]
+        if let Some(r4_state) = driver_r4.as_mut()
+            && driver_takeover_on_r4_worker_message(
+                &runtime,
+                &mut driver_supervisor,
+                &mut driver_takeover,
+                &mut guards,
+                &mut settlement,
+                r4_state,
+                source_cookie,
+                message.payload,
+            )
+        {
             continue;
         }
         #[cfg(feature = "driver-death")]
@@ -3108,6 +3793,50 @@ pub extern "C" fn _start(
                     }
                 }
                 slot += 1;
+            }
+            #[cfg(all(feature = "driver-death", feature = "driver-death-r4"))]
+            if driver_r4.is_none()
+                && let Some((old_task, old_cookie)) = driver_death_beta
+                && let Some(spec) = pending[DRIVER_DEATH_SLOT]
+            {
+                let app = driver_death_spawn_role(
+                    &runtime,
+                    &self_cap,
+                    parent_ns,
+                    spec,
+                    driver_recovery::DYNAMIC_APP_NAME,
+                    service_group,
+                );
+                let other = driver_death_spawn_role(
+                    &runtime,
+                    &self_cap,
+                    parent_ns,
+                    spec,
+                    driver_recovery::OTHER_DOMAIN_NAME,
+                    service_group,
+                );
+                if let (
+                    Some((app_task, app_cookie, app_send)),
+                    Some((other_task, other_cookie, other_send)),
+                ) = (app, other)
+                {
+                    let old_send = domain_managers[DRIVER_DEATH_SLOT]
+                        .and_then(|cap| runtime.cap_derive(cap, TASK_SEND_RIGHTS).ok());
+                    driver_r4 = Some(DriverR4State::new(
+                        app_cookie,
+                        app_task,
+                        app_send,
+                        other_cookie,
+                        other_task,
+                        other_send,
+                        old_task,
+                        old_cookie,
+                        old_send,
+                    ));
+                    driver_recovery::diag_value(&runtime, b"r4_roles", 1);
+                } else {
+                    driver_recovery::diag_flag(&runtime, b"r4_roles_failed");
+                }
             }
             // 阶段 5 片 C：tty 服务在建端点阶段创建，早于 C 探针；它随后自报就绪。
             // 只尝试一次：失败后重试只会重复铸造/回滚 cap，缺失的证据由 QEMU 验收暴露。

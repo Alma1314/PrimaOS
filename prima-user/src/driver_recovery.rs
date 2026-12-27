@@ -1269,6 +1269,197 @@ impl ServiceReadyGate {
     }
 }
 
+/// R4 QEMU 路径角色标记（本地常量，不进 `protocol.rs`）：独立存活应用与另一域
+/// 任务均复用 BETA 代码段但使用不同 `TaskSpec.name` 角色标记。
+pub const DYNAMIC_APP_NAME: u64 = 0x4444_544b_0001_0003;
+pub const OTHER_DOMAIN_NAME: u64 = 0x4444_544b_0001_0004;
+
+/// R4 本地消息 tag（高 16 位，`driver-death-r4` 构建；不改 `protocol.rs`）。
+pub const DRIVER_DEATH_R4_REQUEST_TAG: u64 = 0xDD20_0000_0000_0000;
+pub const DRIVER_DEATH_R4_REPLY_TAG: u64 = 0xDD21_0000_0000_0000;
+pub const DRIVER_DEATH_R4_WAITING_TAG: u64 = 0xDD22_0000_0000_0000;
+pub const DRIVER_DEATH_R4_EXEC_TAG: u64 = 0xDD23_0000_0000_0000;
+pub const DRIVER_DEATH_R4_RESULT_TAG: u64 = 0xDD24_0000_0000_0000;
+pub const DRIVER_DEATH_R4_SERVICE_OPEN_TAG: u64 = 0xDD25_0000_0000_0000;
+pub const DRIVER_DEATH_R4_COOKIE_TAG: u64 = 0xDD26_0000_0000_0000;
+pub const DRIVER_DEATH_R4_RESUME_TAG: u64 = 0xDD27_0000_0000_0000;
+pub const DRIVER_DEATH_R4_REPLY_LOST_TAG: u64 = 0xDD28_0000_0000_0000;
+pub const DRIVER_DEATH_R4_STOP_TAG: u64 = 0xDD29_0000_0000_0000;
+pub const DRIVER_DEATH_R4_STOPPED_TAG: u64 = 0xDD2A_0000_0000_0000;
+pub const DRIVER_DEATH_R4_EVENT_TAG: u64 = 0xDD2B_0000_0000_0000;
+pub const DRIVER_DEATH_R4_OTHER_PING_TAG: u64 = 0xDD2C_0000_0000_0000;
+pub const DRIVER_DEATH_R4_OTHER_ACK_TAG: u64 = 0xDD2D_0000_0000_0000;
+pub const DRIVER_DEATH_R4_OLD_EVENT_TAG: u64 = 0xDD2E_0000_0000_0000;
+
+/// R4 请求操作码。
+pub const R4_OP_READ: u8 = 0;
+pub const R4_OP_WRITE: u8 = 1;
+pub const R4_OP_ARM_READ: u8 = 2;
+pub const R4_OP_WRITE_UNKNOWN: u8 = 3;
+pub const R4_OP_ADJUDICATE: u8 = 4;
+
+/// R4 应用/旧探针事件码。
+pub const R4_OLD_EVENT_PROBE: u8 = 1;
+pub const R4_OLD_EVENT_BIND: u8 = 2;
+pub const R4_OLD_EVENT_ARMED: u8 = 3;
+pub const R4_EVENT_APP_UP: u8 = 1;
+pub const R4_EVENT_APP_COMMITTED: u8 = 2;
+pub const R4_EVENT_APP_CHECKED: u8 = 3;
+pub const R4_EVENT_APP_OLD_OK: u8 = 4;
+pub const R4_EVENT_APP_COMMITTED_OK: u8 = 5;
+pub const R4_EVENT_APP_NEW_OK: u8 = 6;
+pub const R4_EVENT_APP_EXISTING_OK: u8 = 7;
+pub const R4_EVENT_APP_UNKNOWN_OK: u8 = 8;
+pub const R4_EVENT_APP_NO_REPLAY_OK: u8 = 9;
+pub const R4_EVENT_APP_ADJUDICATED_OK: u8 = 10;
+pub const R4_EVENT_APP_DONE: u8 = 11;
+pub const R4_EVENT_FAIL: u8 = 0x7f;
+
+/// 请求/结果载荷中的 20 位内容值掩码。
+pub const R4_VALUE_MASK: u32 = 0x000f_ffff;
+/// R4 服务阶段（Serving）的有界期限（100 Hz tick，约 20 s）。
+pub const R4_SERVICE_TIMEOUT_TICKS: u64 = 2_000;
+
+/// 请求/执行载荷：`tag(48..63) | seq(0..16) | op(16..20) | block(20..24) | value(24..44)`。
+pub const fn r4_request_like_payload(tag: u64, seq: u16, op: u8, block: u8, value: u32) -> u64 {
+    tag | (seq as u64)
+        | (((op & 0xf) as u64) << 16)
+        | (((block & 0xf) as u64) << 20)
+        | (((value & R4_VALUE_MASK) as u64) << 24)
+}
+
+pub const fn r4_request_payload(seq: u16, op: u8, block: u8, value: u32) -> u64 {
+    r4_request_like_payload(DRIVER_DEATH_R4_REQUEST_TAG, seq, op, block, value)
+}
+
+pub const fn r4_exec_payload(seq: u16, op: u8, block: u8, value: u32) -> u64 {
+    r4_request_like_payload(DRIVER_DEATH_R4_EXEC_TAG, seq, op, block, value)
+}
+
+pub const fn decode_r4_request_like(payload: u64, tag: u64) -> Option<(u16, u8, u8, u32)> {
+    if payload & 0xffff_0000_0000_0000 != tag {
+        return None;
+    }
+    Some((
+        (payload & 0xffff) as u16,
+        ((payload >> 16) & 0xf) as u8,
+        ((payload >> 20) & 0xf) as u8,
+        ((payload >> 24) & R4_VALUE_MASK as u64) as u32,
+    ))
+}
+
+/// 结果/回复载荷：`tag(48..63) | seq(0..16) | status(16..24) | value(24..44) |
+/// effects(44..48)`；`effects` 是服务侧独立累计的实际写副作用次数（低 4 位）。
+pub const fn r4_result_like_payload(
+    tag: u64,
+    seq: u16,
+    status: u8,
+    value: u32,
+    effects: u8,
+) -> u64 {
+    tag | (seq as u64)
+        | ((status as u64) << 16)
+        | (((value & R4_VALUE_MASK) as u64) << 24)
+        | (((effects & 0xf) as u64) << 44)
+}
+
+pub const fn r4_result_payload(seq: u16, status: u8, value: u32, effects: u8) -> u64 {
+    r4_result_like_payload(DRIVER_DEATH_R4_RESULT_TAG, seq, status, value, effects)
+}
+
+pub const fn r4_reply_payload(seq: u16, status: u8, value: u32, effects: u8) -> u64 {
+    r4_result_like_payload(DRIVER_DEATH_R4_REPLY_TAG, seq, status, value, effects)
+}
+
+pub const fn decode_r4_result_like(payload: u64, tag: u64) -> Option<(u16, u8, u32, u8)> {
+    if payload & 0xffff_0000_0000_0000 != tag {
+        return None;
+    }
+    Some((
+        (payload & 0xffff) as u16,
+        ((payload >> 16) & 0xff) as u8,
+        ((payload >> 24) & R4_VALUE_MASK as u64) as u32,
+        ((payload >> 44) & 0xf) as u8,
+    ))
+}
+
+/// Service open 载荷：`tag(48..63) | flags(0..8: bit0 activated, bit1 read_ok,
+/// bit2 late_ok, bit3 released_guards) | did(8..24) | qgen(24..32)`。
+pub const fn r4_service_open_payload(
+    activated: bool,
+    read_ok: bool,
+    late_ok: bool,
+    released: bool,
+    domain_id: u16,
+    queue_generation: u32,
+) -> u64 {
+    let flags = (activated as u64)
+        | ((read_ok as u64) << 1)
+        | ((late_ok as u64) << 2)
+        | ((released as u64) << 3);
+    DRIVER_DEATH_R4_SERVICE_OPEN_TAG
+        | flags
+        | ((domain_id as u64) << 8)
+        | (((queue_generation & 0xff) as u64) << 24)
+}
+
+pub const fn decode_r4_service_open(payload: u64) -> Option<(bool, bool, bool, bool, u16, u32)> {
+    if payload & 0xffff_0000_0000_0000 != DRIVER_DEATH_R4_SERVICE_OPEN_TAG {
+        return None;
+    }
+    let flags = payload & 0xff;
+    Some((
+        flags & 1 != 0,
+        flags & 2 != 0,
+        flags & 4 != 0,
+        flags & 8 != 0,
+        ((payload >> 8) & 0xffff) as u16,
+        ((payload >> 24) & 0xff) as u32,
+    ))
+}
+
+/// 应用 cookie 分片载荷：`tag(48..63) | part(32) | chunk32(0..32)`。
+pub const fn r4_cookie_part_payload(part: u8, chunk: u32) -> u64 {
+    DRIVER_DEATH_R4_COOKIE_TAG | ((part as u64 & 1) << 32) | (chunk as u64)
+}
+
+pub const fn decode_r4_cookie_part(payload: u64) -> Option<(u8, u32)> {
+    if payload & 0xffff_0000_0000_0000 != DRIVER_DEATH_R4_COOKIE_TAG {
+        return None;
+    }
+    Some((((payload >> 32) & 1) as u8, (payload & 0xffff_ffff) as u32))
+}
+
+pub const fn r4_event_payload(tag: u64, event: u8) -> u64 {
+    tag | (event as u64)
+}
+
+pub const fn decode_r4_event_tag(payload: u64, tag: u64) -> Option<u8> {
+    if payload & 0xffff_0000_0000_0000 != tag {
+        return None;
+    }
+    Some((payload & 0xff) as u8)
+}
+
+/// R4 写模式：8 字节小端值重复填满块缓冲；读回取前 8 字节并掩到 20 位。
+pub fn r4_write_pattern<const N: usize>(value: u32) -> [u8; N] {
+    let bytes = ((value & R4_VALUE_MASK) as u64).to_le_bytes();
+    let mut out = [0u8; N];
+    for (index, byte) in out.iter_mut().enumerate() {
+        *byte = bytes[index % 8];
+    }
+    out
+}
+
+pub fn r4_block_value(bytes: &[u8]) -> u32 {
+    if bytes.len() < 8 {
+        return 0;
+    }
+    let mut word = [0u8; 8];
+    word.copy_from_slice(&bytes[..8]);
+    (u64::from_le_bytes(word) as u32) & R4_VALUE_MASK
+}
+
 #[derive(Default, PartialEq)]
 enum Reservation {
     #[default]
@@ -1717,9 +1908,10 @@ pub fn takeover_expired(now: Option<u64>, deadline: u64, polls: u32) -> bool {
 
 #[cfg(feature = "driver-death")]
 mod probe {
+    #![allow(dead_code, unused_imports)]
     use super::*;
     use prima_drivers::block::Device;
-    use prima_runtime::device::block::{BLOCK_BYTES, READ};
+    use prima_runtime::device::block::{BLOCK_BYTES, READ, WRITE};
     use prima_runtime::{Capability, Rights, Runtime, SyscallTransport, TaskId, X86_64Transport};
 
     const SERIAL_BASE: u16 = 0x3f8;
@@ -1996,6 +2188,730 @@ mod probe {
         }
         line(runtime, b"DRVDEATHDIAG|destroy_failed=1");
         idle(runtime)
+    }
+
+    /// R4 诊断行（管理器单一写者）。
+    pub fn diag_r4_value<T: SyscallTransport>(runtime: &Runtime<T>, label: &[u8], value: u64) {
+        let mut out = Line::new();
+        out.text(b"DRVDEATHR4DIAG|");
+        out.text(label);
+        out.text(b"=");
+        out.dec(value);
+        out.emit(runtime);
+    }
+
+    fn r4_send_old_event(
+        runtime: &Runtime<X86_64Transport>,
+        peer: TaskId,
+        send: Capability,
+        event: u8,
+    ) -> bool {
+        send_retry(
+            runtime,
+            peer,
+            send,
+            r4_event_payload(DRIVER_DEATH_R4_OLD_EVENT_TAG, event),
+        )
+    }
+
+    /// R4 旧驱动实例（epoch 1）的最小块服务探针：绑定 IOMMU 后等待管理器指令。
+    /// 管理器先转发存活应用的已提交写（返回结果），再转发在途读（`ArmRead`）：
+    /// 本任务提交并通知读后不发完成，发 ARMED 后自毁（内核释放其设备状态）。
+    pub fn run_r4(
+        runtime: &Runtime<X86_64Transport>,
+        self_cap_raw: u64,
+        send_cap_raw: u64,
+        peer_raw: u64,
+    ) -> ! {
+        let peer = TaskId::from_raw(peer_raw as u32);
+        let Ok(send) = Capability::from_raw(send_cap_raw) else {
+            destroy_self(runtime, self_cap_raw)
+        };
+        let Ok(manager) = runtime.send_target_cookie(send) else {
+            destroy_self(runtime, self_cap_raw)
+        };
+        if manager == 0 || manager as u32 != peer.as_raw() {
+            destroy_self(runtime, self_cap_raw)
+        }
+        let _ = r4_send_old_event(runtime, peer, send, R4_OLD_EVENT_PROBE);
+        let Ok((mut device, domain_id)) = Device::open_bound(runtime, DEVICE_BDF) else {
+            let _ = r4_send_old_event(runtime, peer, send, R4_EVENT_FAIL);
+            destroy_self(runtime, self_cap_raw)
+        };
+        let _ = r4_send_old_event(runtime, peer, send, R4_OLD_EVENT_BIND);
+        let Ok(id) = runtime.task_id() else {
+            destroy_self(runtime, self_cap_raw)
+        };
+        let _ = runtime.task_cookie(id).unwrap_or(0);
+        let old_phys = device.dma_phys();
+        let old_caps = device.dma_caps();
+        let guard_rights = Rights::from_bits((1 << 0) | (1 << 1) | (1 << 2) | (1 << 4));
+        for (index, phys) in old_phys.iter().enumerate() {
+            if *phys == 0 {
+                continue;
+            }
+            if let Some(parent) = old_caps[index]
+                && let Ok(derived) = runtime.cap_derive(parent, guard_rights)
+            {
+                let _ = send_retry_cap(
+                    runtime,
+                    peer,
+                    send,
+                    dma_phys_payload(index as u8, *phys),
+                    derived,
+                );
+            }
+        }
+        let _ = send_retry(runtime, peer, send, DRIVER_DEATH_R4_WAITING_TAG);
+        loop {
+            match runtime.receive() {
+                Ok(message)
+                    if manager_matches(manager, message.sender, message.sender_generation) =>
+                {
+                    let Some((seq, op, block, value)) =
+                        decode_r4_request_like(message.payload, DRIVER_DEATH_R4_EXEC_TAG)
+                    else {
+                        continue;
+                    };
+                    match op {
+                        R4_OP_WRITE => {
+                            let mut bytes = r4_write_pattern::<BLOCK_BYTES>(value);
+                            let ok = device
+                                .execute(runtime, WRITE, u64::from(block), &mut bytes)
+                                .is_ok();
+                            let _ = send_retry(
+                                runtime,
+                                peer,
+                                send,
+                                r4_result_payload(
+                                    seq,
+                                    if ok { 0 } else { 1 },
+                                    if ok { value } else { 0 },
+                                    0,
+                                ),
+                            );
+                        }
+                        R4_OP_READ => {
+                            let mut bytes = [0u8; BLOCK_BYTES];
+                            let ok = device
+                                .execute(runtime, READ, u64::from(block), &mut bytes)
+                                .is_ok();
+                            let value = if ok { r4_block_value(&bytes) } else { 0 };
+                            let _ = send_retry(
+                                runtime,
+                                peer,
+                                send,
+                                r4_result_payload(seq, if ok { 0 } else { 1 }, value, 0),
+                            );
+                        }
+                        R4_OP_ARM_READ => {
+                            let Ok(pending) = device.arm_read(runtime, u64::from(block)) else {
+                                let _ = r4_send_old_event(runtime, peer, send, R4_EVENT_FAIL);
+                                destroy_self(runtime, self_cap_raw)
+                            };
+                            let _ = r4_send_old_event(runtime, peer, send, R4_OLD_EVENT_ARMED);
+                            let _ = send_retry(
+                                runtime,
+                                peer,
+                                send,
+                                armed_payload(pending.head, domain_id),
+                            );
+                            destroy_self(runtime, self_cap_raw)
+                        }
+                        _ => {
+                            let _ =
+                                send_retry(runtime, peer, send, r4_result_payload(seq, 1, 0, 0));
+                        }
+                    }
+                }
+                Ok(_) => {}
+                Err(_) => core::hint::spin_loop(),
+            }
+        }
+    }
+
+    fn r4_app_fail(runtime: &Runtime<X86_64Transport>, peer: TaskId, send: Capability) -> ! {
+        let _ = send_retry(
+            runtime,
+            peer,
+            send,
+            r4_event_payload(DRIVER_DEATH_R4_EVENT_TAG, R4_EVENT_FAIL),
+        );
+        idle(runtime)
+    }
+
+    enum R4WaitReply {
+        Reply(u8, u32),
+        Lost,
+    }
+
+    fn r4_app_request(
+        runtime: &Runtime<X86_64Transport>,
+        peer: TaskId,
+        send: Capability,
+        seq: u16,
+        op: u8,
+        block: u8,
+        value: u32,
+    ) -> bool {
+        send_retry(
+            runtime,
+            peer,
+            send,
+            r4_request_payload(seq, op, block, value),
+        )
+    }
+
+    fn r4_app_wait_reply_or_lost(
+        runtime: &Runtime<X86_64Transport>,
+        manager: u64,
+        seq: u16,
+    ) -> R4WaitReply {
+        loop {
+            match runtime.receive() {
+                Ok(message)
+                    if manager_matches(manager, message.sender, message.sender_generation) =>
+                {
+                    if message.payload & 0xffff_0000_0000_0000 == DRIVER_DEATH_R4_REPLY_LOST_TAG
+                        && (message.payload & 0xffff) as u16 == seq
+                    {
+                        return R4WaitReply::Lost;
+                    }
+                    if let Some((rseq, status, value, _effects)) =
+                        decode_r4_result_like(message.payload, DRIVER_DEATH_R4_REPLY_TAG)
+                        && rseq == seq
+                    {
+                        return R4WaitReply::Reply(status, value);
+                    }
+                }
+                Ok(_) => {}
+                Err(_) => core::hint::spin_loop(),
+            }
+        }
+    }
+
+    fn r4_app_wait_resume(runtime: &Runtime<X86_64Transport>, manager: u64) -> bool {
+        loop {
+            match runtime.receive() {
+                Ok(message)
+                    if manager_matches(manager, message.sender, message.sender_generation) =>
+                {
+                    if message.payload == DRIVER_DEATH_R4_RESUME_TAG {
+                        return true;
+                    }
+                }
+                Ok(_) => {}
+                Err(_) => core::hint::spin_loop(),
+            }
+        }
+    }
+
+    /// R4 存活动态应用（同一任务实例，不重启）：维护 cookie/TLS/初始化计数/未决
+    /// 请求/已提交状态；在途读触发驱动死亡，恢复后核对身份与原请求，提交内容不同的
+    /// 新请求，并走回复丢失/Unknown/事实裁定路径。串口见证由管理器统一输出。
+    pub fn dynamic_app(
+        runtime: &Runtime<X86_64Transport>,
+        _self_cap_raw: u64,
+        send_cap_raw: u64,
+        peer_raw: u64,
+    ) -> ! {
+        let peer = TaskId::from_raw(peer_raw as u32);
+        let Ok(send) = Capability::from_raw(send_cap_raw) else {
+            idle(runtime)
+        };
+        let Ok(manager) = runtime.send_target_cookie(send) else {
+            idle(runtime)
+        };
+        if manager == 0 || manager as u32 != peer.as_raw() {
+            idle(runtime)
+        }
+        let Ok(id) = runtime.task_id() else {
+            r4_app_fail(runtime, peer, send)
+        };
+        let cookie = runtime.task_cookie(id).unwrap_or(0);
+        if cookie == 0 {
+            r4_app_fail(runtime, peer, send)
+        }
+        let mut app = DynamicApp::start(cookie);
+        let _ = app.lib_call(0x40);
+        let _ = send_retry(
+            runtime,
+            peer,
+            send,
+            r4_event_payload(DRIVER_DEATH_R4_EVENT_TAG, R4_EVENT_APP_UP),
+        );
+        // seq1：旧服务（epoch 1）接受的已提交写 W0。
+        if !r4_app_request(runtime, peer, send, 1, R4_OP_WRITE, 2, 0xC0FFE) {
+            r4_app_fail(runtime, peer, send)
+        }
+        match r4_app_wait_reply_or_lost(runtime, manager, 1) {
+            R4WaitReply::Reply(0, 0xC0FFE) => {}
+            _ => r4_app_fail(runtime, peer, send),
+        }
+        app.committed_block = 2;
+        app.committed_value = 0xC0FFE;
+        let _ = send_retry(
+            runtime,
+            peer,
+            send,
+            r4_event_payload(DRIVER_DEATH_R4_EVENT_TAG, R4_EVENT_APP_COMMITTED),
+        );
+        let original = app;
+        // seq2：在途读（设备已收到、驱动未收割时驱动任务死亡）。
+        let pending_id = app.request_id(2);
+        if !r4_app_request(runtime, peer, send, 2, R4_OP_READ, 1, 0) {
+            r4_app_fail(runtime, peer, send)
+        }
+        app.pending_request = Some(pending_id);
+        if !r4_app_wait_resume(runtime, manager) {
+            r4_app_fail(runtime, peer, send)
+        }
+        // 恢复后由原应用核对原 cookie/TLS/初始化计数/未决请求 ID/已提交状态。
+        if app.cookie != original.cookie
+            || app.cookie == 0
+            || app.tls_value != original.tls_value
+            || app.tls_value != DYN_TLS_INITIAL.wrapping_add(0x40)
+            || app.init_count != 1
+            || app.init_count != original.init_count
+            || app.pending_request != Some(pending_id)
+            || app.committed_block != 2
+            || app.committed_value != original.committed_value
+        {
+            r4_app_fail(runtime, peer, send)
+        }
+        let _ = send_retry(
+            runtime,
+            peer,
+            send,
+            r4_event_payload(DRIVER_DEATH_R4_EVENT_TAG, R4_EVENT_APP_CHECKED),
+        );
+        // 原未决读按原身份重试（读无副作用），由替代服务 epoch 2 完成。
+        if !r4_app_request(runtime, peer, send, 2, R4_OP_READ, 1, 0) {
+            r4_app_fail(runtime, peer, send)
+        }
+        match r4_app_wait_reply_or_lost(runtime, manager, 2) {
+            R4WaitReply::Reply(0, _) => {}
+            _ => r4_app_fail(runtime, peer, send),
+        }
+        app.pending_request = None;
+        let _ = app.pending_request;
+        let _ = send_retry(
+            runtime,
+            peer,
+            send,
+            r4_event_payload(DRIVER_DEATH_R4_EVENT_TAG, R4_EVENT_APP_OLD_OK),
+        );
+        // seq3：经替代服务读回已提交块，核对已提交状态跨恢复保持。
+        if !r4_app_request(runtime, peer, send, 3, R4_OP_READ, 2, 0) {
+            r4_app_fail(runtime, peer, send)
+        }
+        match r4_app_wait_reply_or_lost(runtime, manager, 3) {
+            R4WaitReply::Reply(0, 0xC0FFE) => {}
+            _ => r4_app_fail(runtime, peer, send),
+        }
+        let _ = send_retry(
+            runtime,
+            peer,
+            send,
+            r4_event_payload(DRIVER_DEATH_R4_EVENT_TAG, R4_EVENT_APP_COMMITTED_OK),
+        );
+        // seq4：内容不同的新请求（写块 5），由替代服务 epoch 2 处理。
+        if !r4_app_request(runtime, peer, send, 4, R4_OP_WRITE, 5, 0xBEEF1) {
+            r4_app_fail(runtime, peer, send)
+        }
+        match r4_app_wait_reply_or_lost(runtime, manager, 4) {
+            R4WaitReply::Reply(0, 0xBEEF1) => {}
+            _ => r4_app_fail(runtime, peer, send),
+        }
+        let _ = send_retry(
+            runtime,
+            peer,
+            send,
+            r4_event_payload(DRIVER_DEATH_R4_EVENT_TAG, R4_EVENT_APP_NEW_OK),
+        );
+        // seq5：回复丢失对照。管理器丢弃首个结果并通知 Lost；应用按原身份重试，
+        // 替代服务只返回既有结果，不二次执行副作用。
+        if !r4_app_request(runtime, peer, send, 5, R4_OP_WRITE, 6, 0xABCDE) {
+            r4_app_fail(runtime, peer, send)
+        }
+        match r4_app_wait_reply_or_lost(runtime, manager, 5) {
+            R4WaitReply::Lost => {}
+            _ => r4_app_fail(runtime, peer, send),
+        }
+        if !r4_app_request(runtime, peer, send, 5, R4_OP_WRITE, 6, 0xABCDE) {
+            r4_app_fail(runtime, peer, send)
+        }
+        match r4_app_wait_reply_or_lost(runtime, manager, 5) {
+            R4WaitReply::Reply(0, 0xABCDE) => {}
+            _ => r4_app_fail(runtime, peer, send),
+        }
+        let _ = send_retry(
+            runtime,
+            peer,
+            send,
+            r4_event_payload(DRIVER_DEATH_R4_EVENT_TAG, R4_EVENT_APP_EXISTING_OK),
+        );
+        // seq6：已生效但结果未落盘的不确定写：协议返回 Unknown，不盲重放；
+        // 再按可查询事实（目标块回读）裁定。
+        if !r4_app_request(runtime, peer, send, 6, R4_OP_WRITE_UNKNOWN, 7, 0x12345) {
+            r4_app_fail(runtime, peer, send)
+        }
+        match r4_app_wait_reply_or_lost(runtime, manager, 6) {
+            R4WaitReply::Reply(1, _) => {}
+            _ => r4_app_fail(runtime, peer, send),
+        }
+        let _ = send_retry(
+            runtime,
+            peer,
+            send,
+            r4_event_payload(DRIVER_DEATH_R4_EVENT_TAG, R4_EVENT_APP_UNKNOWN_OK),
+        );
+        if !r4_app_request(runtime, peer, send, 6, R4_OP_WRITE_UNKNOWN, 7, 0x12345) {
+            r4_app_fail(runtime, peer, send)
+        }
+        match r4_app_wait_reply_or_lost(runtime, manager, 6) {
+            R4WaitReply::Reply(1, _) => {}
+            _ => r4_app_fail(runtime, peer, send),
+        }
+        let _ = send_retry(
+            runtime,
+            peer,
+            send,
+            r4_event_payload(DRIVER_DEATH_R4_EVENT_TAG, R4_EVENT_APP_NO_REPLAY_OK),
+        );
+        if !r4_app_request(runtime, peer, send, 6, R4_OP_ADJUDICATE, 7, 0x12345) {
+            r4_app_fail(runtime, peer, send)
+        }
+        match r4_app_wait_reply_or_lost(runtime, manager, 6) {
+            R4WaitReply::Reply(0, 0x12345) => {}
+            _ => r4_app_fail(runtime, peer, send),
+        }
+        let _ = send_retry(
+            runtime,
+            peer,
+            send,
+            r4_event_payload(DRIVER_DEATH_R4_EVENT_TAG, R4_EVENT_APP_ADJUDICATED_OK),
+        );
+        let _ = send_retry(
+            runtime,
+            peer,
+            send,
+            r4_event_payload(DRIVER_DEATH_R4_EVENT_TAG, R4_EVENT_APP_DONE),
+        );
+        // 原应用任务保持存活（不重启、不退出）。
+        loop {
+            let _ = runtime.receive();
+        }
+    }
+
+    /// R4 另一域任务：与驱动/替换服务无关的独立客户端，持续向管理器完成 ping
+    /// 请求，用于证明故障窗口期间另一域仍在进展。
+    pub fn other_domain(
+        runtime: &Runtime<X86_64Transport>,
+        _self_cap_raw: u64,
+        send_cap_raw: u64,
+        peer_raw: u64,
+    ) -> ! {
+        let peer = TaskId::from_raw(peer_raw as u32);
+        let Ok(send) = Capability::from_raw(send_cap_raw) else {
+            idle(runtime)
+        };
+        let Ok(manager) = runtime.send_target_cookie(send) else {
+            idle(runtime)
+        };
+        if manager == 0 || manager as u32 != peer.as_raw() {
+            idle(runtime)
+        }
+        loop {
+            let _ = send_retry(runtime, peer, send, DRIVER_DEATH_R4_OTHER_PING_TAG);
+            let mut acked = false;
+            while !acked {
+                match runtime.receive() {
+                    Ok(message)
+                        if manager_matches(manager, message.sender, message.sender_generation) =>
+                    {
+                        if message.payload == DRIVER_DEATH_R4_OTHER_ACK_TAG {
+                            acked = true;
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(_) => core::hint::spin_loop(),
+                }
+            }
+            let _ = runtime.yield_task();
+        }
+    }
+
+    fn r4_outcome_reply(outcome: RequestOutcome) -> (u8, u32) {
+        match outcome {
+            RequestOutcome::Complete { status: 0, value } => (0, (value as u32) & R4_VALUE_MASK),
+            _ => (1, 0),
+        }
+    }
+
+    fn r4_service_read(
+        runtime: &Runtime<X86_64Transport>,
+        device: &mut Device,
+        service: &mut RecoveryService,
+        app_cookie: u64,
+        seq: u16,
+        block: u8,
+    ) -> (u8, u32) {
+        let id = ClientRequestId {
+            client_cookie: app_cookie,
+            client_seq: seq as u64,
+        };
+        if let Some(entry) = service.state.request(id) {
+            if entry.op != RequestOp::Read || entry.state != RequestState::Admitted {
+                return r4_outcome_reply(service.query(id));
+            }
+        } else if service.admit(id, RequestOp::Read, u64::from(block), 0) != RecoveredAdmit::New {
+            return r4_outcome_reply(service.query(id));
+        }
+        let mut bytes = [0u8; BLOCK_BYTES];
+        if device
+            .execute(runtime, READ, u64::from(block), &mut bytes)
+            .is_err()
+        {
+            return (1, 0);
+        }
+        let value = r4_block_value(&bytes);
+        if u64::from(block) < RECOVERED_BLOCKS {
+            service.state.blocks[usize::from(block)] = u64::from(value);
+        }
+        r4_outcome_reply(service.execute_read(id))
+    }
+
+    fn r4_service_write(
+        runtime: &Runtime<X86_64Transport>,
+        device: &mut Device,
+        service: &mut RecoveryService,
+        app_cookie: u64,
+        seq: u16,
+        block: u8,
+        value: u32,
+    ) -> (u8, u32) {
+        let id = ClientRequestId {
+            client_cookie: app_cookie,
+            client_seq: seq as u64,
+        };
+        if service.state.request(id).is_some() {
+            return r4_outcome_reply(service.query(id));
+        }
+        if service.admit(id, RequestOp::Write, u64::from(block), u64::from(value))
+            != RecoveredAdmit::New
+        {
+            return r4_outcome_reply(service.query(id));
+        }
+        let mut bytes = r4_write_pattern::<BLOCK_BYTES>(value);
+        if device
+            .execute(runtime, WRITE, u64::from(block), &mut bytes)
+            .is_err()
+        {
+            return (1, 0);
+        }
+        if !service.apply_write_effect(id, u64::from(block), u64::from(value)) {
+            return (1, 0);
+        }
+        let _ = service.persist_result(id, 0);
+        (0, value)
+    }
+
+    fn r4_service_write_unknown(
+        runtime: &Runtime<X86_64Transport>,
+        device: &mut Device,
+        service: &mut RecoveryService,
+        app_cookie: u64,
+        seq: u16,
+        block: u8,
+        value: u32,
+    ) -> (u8, u32) {
+        let id = ClientRequestId {
+            client_cookie: app_cookie,
+            client_seq: seq as u64,
+        };
+        if service.state.request(id).is_some() {
+            return r4_outcome_reply(service.query(id));
+        }
+        if service.admit(id, RequestOp::Write, u64::from(block), u64::from(value))
+            != RecoveredAdmit::New
+        {
+            return (1, 0);
+        }
+        let mut bytes = r4_write_pattern::<BLOCK_BYTES>(value);
+        if device
+            .execute(runtime, WRITE, u64::from(block), &mut bytes)
+            .is_err()
+        {
+            return (1, 0);
+        }
+        if !service.apply_write_effect(id, u64::from(block), u64::from(value)) {
+            return (1, 0);
+        }
+        r4_outcome_reply(service.query(id))
+    }
+
+    fn r4_service_adjudicate(
+        runtime: &Runtime<X86_64Transport>,
+        device: &mut Device,
+        service: &mut RecoveryService,
+        app_cookie: u64,
+        seq: u16,
+        block: u8,
+    ) -> (u8, u32) {
+        let id = ClientRequestId {
+            client_cookie: app_cookie,
+            client_seq: seq as u64,
+        };
+        let mut bytes = [0u8; BLOCK_BYTES];
+        if device
+            .execute(runtime, READ, u64::from(block), &mut bytes)
+            .is_err()
+        {
+            return (1, 0);
+        }
+        let readback = u64::from(r4_block_value(&bytes));
+        if u64::from(block) < RECOVERED_BLOCKS {
+            service.state.blocks[usize::from(block)] = readback;
+        }
+        r4_outcome_reply(service.adjudicate_effect_pending(id, Some(readback), 1))
+    }
+
+    /// R4 替代服务 worker 在激活并通过探针读回后：释放旧隔离诱饵登记（旧段可由
+    /// 管理器结算），保持新设备/队列存活并服务外部应用请求；最后按管理器 STOP
+    /// 关闭设备并报告。
+    #[allow(clippy::too_many_arguments)]
+    fn serve_r4_worker(
+        runtime: &Runtime<X86_64Transport>,
+        mut device: Device,
+        peer: TaskId,
+        send: Capability,
+        manager: u64,
+        old_cookie: u64,
+        read_ok: bool,
+        verdict: CompletionVerdict,
+        new_domain_id: u16,
+        queue_generation: u32,
+    ) -> ! {
+        let released = device.release_takeover_guards(runtime).is_ok();
+        let late_ok = late_completion_rejected(verdict);
+        let _ = send_retry(
+            runtime,
+            peer,
+            send,
+            r4_service_open_payload(
+                true,
+                read_ok,
+                late_ok,
+                released,
+                new_domain_id,
+                queue_generation,
+            ),
+        );
+        if !released || !read_ok || !late_ok || queue_generation == 0 {
+            idle(runtime);
+        }
+        let cookie = runtime
+            .task_id()
+            .ok()
+            .and_then(|task| runtime.task_cookie(task).ok())
+            .unwrap_or(0);
+        if cookie == 0 || cookie == old_cookie {
+            idle(runtime);
+        }
+        let identity = ServiceIdentityRecord {
+            epoch: REBOUND_EPOCH,
+            instance_cookie: cookie,
+            mapping_seq: 2,
+            lease_seq: 0,
+            audit_seq: 0,
+            other_domain_completions: 0,
+        };
+        let mut service = RecoveryService::new(identity, PersistentRecoveryState::initial());
+        let mut app_cookie = 0u64;
+        let mut cookie_parts = 0u8;
+        loop {
+            match runtime.receive() {
+                Ok(message)
+                    if manager_matches(manager, message.sender, message.sender_generation) =>
+                {
+                    if message.payload == DRIVER_DEATH_R4_STOP_TAG {
+                        let closed = device.close(runtime).is_ok();
+                        let _ = send_retry(
+                            runtime,
+                            peer,
+                            send,
+                            DRIVER_DEATH_R4_STOPPED_TAG | (closed as u64),
+                        );
+                        idle(runtime);
+                    }
+                    if let Some((part, chunk)) = decode_r4_cookie_part(message.payload) {
+                        if part == 0 {
+                            app_cookie = (app_cookie & !0xffff_ffff) | u64::from(chunk);
+                            cookie_parts |= 1;
+                        } else {
+                            app_cookie = (app_cookie & 0xffff_ffff) | (u64::from(chunk) << 32);
+                            cookie_parts |= 2;
+                        }
+                        continue;
+                    }
+                    let Some((seq, op, block, value)) =
+                        decode_r4_request_like(message.payload, DRIVER_DEATH_R4_EXEC_TAG)
+                    else {
+                        continue;
+                    };
+                    if cookie_parts != 0x3 || app_cookie == 0 {
+                        continue;
+                    }
+                    let (status, result_value) = match op {
+                        R4_OP_READ => r4_service_read(
+                            runtime,
+                            &mut device,
+                            &mut service,
+                            app_cookie,
+                            seq,
+                            block,
+                        ),
+                        R4_OP_WRITE => r4_service_write(
+                            runtime,
+                            &mut device,
+                            &mut service,
+                            app_cookie,
+                            seq,
+                            block,
+                            value,
+                        ),
+                        R4_OP_WRITE_UNKNOWN => r4_service_write_unknown(
+                            runtime,
+                            &mut device,
+                            &mut service,
+                            app_cookie,
+                            seq,
+                            block,
+                            value,
+                        ),
+                        R4_OP_ADJUDICATE => r4_service_adjudicate(
+                            runtime,
+                            &mut device,
+                            &mut service,
+                            app_cookie,
+                            seq,
+                            block,
+                        ),
+                        _ => (1, 0),
+                    };
+                    let effects = service.state.side_effects.min(0xf) as u8;
+                    let _ = send_retry(
+                        runtime,
+                        peer,
+                        send,
+                        r4_result_payload(seq, status, result_value, effects),
+                    );
+                }
+                Ok(_) => {}
+                Err(_) => core::hint::spin_loop(),
+            }
+        }
     }
 
     /// 已知测试盘模式（与 `xtask` 的 `blk_sector_byte` 一致）。
@@ -2289,21 +3205,37 @@ mod probe {
                             && block_matches(block, &bytes)
                     });
             }
-            let closed = device.close_after_takeover(runtime).is_ok();
-            let _ = send_retry(
+            #[cfg(not(feature = "driver-death-r4"))]
+            {
+                let closed = device.close_after_takeover(runtime).is_ok();
+                let _ = send_retry(
+                    runtime,
+                    peer,
+                    send,
+                    done_payload(
+                        true,
+                        read_ok,
+                        closed,
+                        verdict,
+                        new_domain_id,
+                        queue_generation,
+                    ),
+                );
+                idle(runtime);
+            }
+            #[cfg(feature = "driver-death-r4")]
+            serve_r4_worker(
                 runtime,
+                device,
                 peer,
                 send,
-                done_payload(
-                    true,
-                    read_ok,
-                    closed,
-                    verdict,
-                    new_domain_id,
-                    queue_generation,
-                ),
+                manager,
+                old_cookie,
+                read_ok,
+                verdict,
+                new_domain_id,
+                queue_generation,
             );
-            idle(runtime);
         }
         // Activation failed: keep the mapped window/state isolated, report no success.
         core::mem::forget(device);
@@ -2326,8 +3258,9 @@ mod probe {
 
 #[cfg(feature = "driver-death")]
 pub use probe::{
-    TAKEOVER_TIMEOUT_TICKS, TakeoverResult, diag_flag, diag_pages, diag_takeover, diag_value,
-    now_ms, run, ticks_now, wait_old_dead, witness, worker,
+    TAKEOVER_TIMEOUT_TICKS, TakeoverResult, diag_flag, diag_pages, diag_r4_value, diag_takeover,
+    diag_value, dynamic_app, now_ms, other_domain, run, run_r4, ticks_now, wait_old_dead, witness,
+    worker,
 };
 
 #[cfg(test)]
@@ -3814,5 +4747,123 @@ mod tests {
         };
         assert!(!gate.on_completed_request(next, 2, 2, 2, &identity));
         assert_eq!(gate.evidence().unwrap().request, app_request);
+    }
+
+    #[test]
+    fn r4_payloads_roundtrip_and_keep_legacy_tags_distinct() {
+        for op in [
+            R4_OP_READ,
+            R4_OP_WRITE,
+            R4_OP_ARM_READ,
+            R4_OP_WRITE_UNKNOWN,
+            R4_OP_ADJUDICATE,
+        ] {
+            let request = r4_request_payload(7, op, 5, 0xBEEF1);
+            assert_eq!(
+                decode_r4_request_like(request, DRIVER_DEATH_R4_REQUEST_TAG),
+                Some((7, op, 5, 0xBEEF1))
+            );
+            assert_eq!(
+                decode_r4_request_like(request, DRIVER_DEATH_R4_EXEC_TAG),
+                None
+            );
+            let exec = r4_exec_payload(9, op, 2, 0x12345);
+            assert_eq!(
+                decode_r4_request_like(exec, DRIVER_DEATH_R4_EXEC_TAG),
+                Some((9, op, 2, 0x12345))
+            );
+        }
+        let result = r4_result_payload(11, 1, 0xABCDE, 3);
+        assert_eq!(
+            decode_r4_result_like(result, DRIVER_DEATH_R4_RESULT_TAG),
+            Some((11, 1, 0xABCDE, 3))
+        );
+        assert_eq!(
+            decode_r4_result_like(result, DRIVER_DEATH_R4_REPLY_TAG),
+            None
+        );
+        let reply = r4_reply_payload(12, 0, 0xC0FFE, 2);
+        assert_eq!(
+            decode_r4_result_like(reply, DRIVER_DEATH_R4_REPLY_TAG),
+            Some((12, 0, 0xC0FFE, 2))
+        );
+        let open = r4_service_open_payload(true, true, true, true, 3, 9);
+        assert_eq!(
+            decode_r4_service_open(open),
+            Some((true, true, true, true, 3, 9))
+        );
+        assert_eq!(decode_r4_service_open(result), None);
+        let cookie = 0x1234_5678_9abc_def0u64;
+        assert_eq!(
+            decode_r4_cookie_part(r4_cookie_part_payload(0, cookie as u32)),
+            Some((0, cookie as u32))
+        );
+        assert_eq!(
+            decode_r4_cookie_part(r4_cookie_part_payload(1, (cookie >> 32) as u32)),
+            Some((1, (cookie >> 32) as u32))
+        );
+        assert_eq!(decode_r4_cookie_part(r4_request_payload(0, 0, 0, 0)), None);
+        for event in [
+            R4_OLD_EVENT_PROBE,
+            R4_OLD_EVENT_BIND,
+            R4_OLD_EVENT_ARMED,
+            R4_EVENT_APP_UP,
+            R4_EVENT_APP_DONE,
+            R4_EVENT_FAIL,
+        ] {
+            let payload = r4_event_payload(DRIVER_DEATH_R4_EVENT_TAG, event);
+            assert_eq!(
+                decode_r4_event_tag(payload, DRIVER_DEATH_R4_EVENT_TAG),
+                Some(event)
+            );
+            assert_eq!(
+                decode_r4_event_tag(payload, DRIVER_DEATH_R4_OLD_EVENT_TAG),
+                None
+            );
+        }
+        // 角色标记与旧 worker 角色以及彼此不同。
+        assert_ne!(DYNAMIC_APP_NAME, TAKEOVER_WORKER_NAME);
+        assert_ne!(OTHER_DOMAIN_NAME, TAKEOVER_WORKER_NAME);
+        assert_ne!(DYNAMIC_APP_NAME, OTHER_DOMAIN_NAME);
+        // R4 tag 与既有 driver-death 本地 tag 不重叠。
+        for legacy in [
+            DRIVER_DEATH_ARMED_TAG,
+            DRIVER_DEATH_PREPARED_TAG,
+            DRIVER_DEATH_PREPARE_FAILED_TAG,
+            DRIVER_DEATH_ACTIVATE_TAG,
+            DRIVER_DEATH_ABORT_TAG,
+            DRIVER_DEATH_DONE_TAG,
+            DRIVER_DEATH_STAGE_TAG,
+            DRIVER_DEATH_GUARD_TAG,
+        ] {
+            for r4tag in [
+                DRIVER_DEATH_R4_REQUEST_TAG,
+                DRIVER_DEATH_R4_REPLY_TAG,
+                DRIVER_DEATH_R4_WAITING_TAG,
+                DRIVER_DEATH_R4_EXEC_TAG,
+                DRIVER_DEATH_R4_RESULT_TAG,
+                DRIVER_DEATH_R4_SERVICE_OPEN_TAG,
+                DRIVER_DEATH_R4_COOKIE_TAG,
+                DRIVER_DEATH_R4_RESUME_TAG,
+                DRIVER_DEATH_R4_REPLY_LOST_TAG,
+                DRIVER_DEATH_R4_STOP_TAG,
+                DRIVER_DEATH_R4_STOPPED_TAG,
+                DRIVER_DEATH_R4_EVENT_TAG,
+                DRIVER_DEATH_R4_OTHER_PING_TAG,
+                DRIVER_DEATH_R4_OTHER_ACK_TAG,
+                DRIVER_DEATH_R4_OLD_EVENT_TAG,
+            ] {
+                assert_ne!(legacy & 0xffff_0000_0000_0000, r4tag);
+            }
+        }
+        // 20 位值往返与掩码。
+        let bytes = r4_write_pattern::<64>(0xABCDE);
+        assert_eq!(r4_block_value(&bytes), 0xABCDE);
+        assert_eq!(r4_block_value(&r4_write_pattern::<8>(0x12345)), 0x12345);
+        assert_eq!(r4_block_value(&[0u8; 4]), 0);
+        assert_eq!(
+            r4_block_value(&r4_write_pattern::<8>(u32::MAX)),
+            R4_VALUE_MASK
+        );
     }
 }

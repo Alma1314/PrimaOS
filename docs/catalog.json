@@ -43201,16 +43201,16 @@
       "status_class": "verified",
       "abstract": "本报告针对九轨缺口审查 的 R3、R4、R6 三项整改， 基线 205877d。已完成 R3（host 片）、R4（host 协议/状态片） 与 R6（host 2/4 vCPU 撤销/重绑/重复死亡矩阵）。所有新证据均为宿主（host）测试或代码核对，未运行 QEMU、cargo xtask、完整 workspace、docs.py build/check、Lean 或组织级独立复核； 不勾选 7-D/7-F/7-G，不放宽任何配额、预算、白名单或守卫。 R3 只改变 driver-death 特性构建的路径与共享纯逻辑类型；默认镜像不编译 driv…",
       "date": "2026-12-27",
-      "sha256": "6879a22b8bdb83b6cdf328cea17360a1596ee7e22f3be419a92b4a9c9ef803ed",
+      "sha256": "866486c588ffe48b941163469fad2d79be8cc4615d13688c6b0ea07540c007e3",
       "topic_ids": [],
-      "lines": 374,
+      "lines": 565,
       "sections": [
         {
           "level": 1,
           "title": "阶段 7 缺口整改：R3 接管失败路径与结算续做、R4 动态应用续行、R6 多核联合矩阵",
           "line": 10,
           "anchor": "阶段-7-缺口整改r3-接管失败路径与结算续做r4-动态应用续行r6-多核联合矩阵",
-          "end_line": 374
+          "end_line": 565
         },
         {
           "level": 2,
@@ -43329,7 +43329,7 @@
           "title": "R6：2/4 vCPU 撤销、重绑、重复死亡联合矩阵与预算耗尽（host）",
           "line": 256,
           "anchor": "r624-vcpu-撤销重绑重复死亡联合矩阵与预算耗尽host",
-          "end_line": 374
+          "end_line": 375
         },
         {
           "level": 3,
@@ -43371,7 +43371,42 @@
           "title": "综合验证汇总（本轮实跑，host）",
           "line": 354,
           "anchor": "综合验证汇总本轮实跑host",
-          "end_line": 374
+          "end_line": 375
+        },
+        {
+          "level": 2,
+          "title": "R4 补充：同镜像动态应用续行的 `driver-death-r4` QEMU 路径（实现与共享接线）",
+          "line": 376,
+          "anchor": "r4-补充同镜像动态应用续行的-driver-death-r4-qemu-路径实现与共享接线",
+          "end_line": 565
+        },
+        {
+          "level": 3,
+          "title": "实现范围（本次新增，仍只改 owned 文件）",
+          "line": 378,
+          "anchor": "实现范围本次新增仍只改-owned-文件",
+          "end_line": 400
+        },
+        {
+          "level": 3,
+          "title": "隔离副本验证（共享 Cargo 尚未加 feature；未改共享文件）",
+          "line": 401,
+          "anchor": "隔离副本验证共享-cargo-尚未加-feature未改共享文件",
+          "end_line": 412
+        },
+        {
+          "level": 3,
+          "title": "共享文件精确补丁（交 lead）",
+          "line": 413,
+          "anchor": "共享文件精确补丁交-lead",
+          "end_line": 558
+        },
+        {
+          "level": 3,
+          "title": "本次 R4 QEMU 路径的限制",
+          "line": 559,
+          "anchor": "本次-r4-qemu-路径的限制",
+          "end_line": 565
         }
       ],
       "mentioned_ids": [],

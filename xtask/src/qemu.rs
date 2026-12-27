@@ -2220,6 +2220,174 @@ pub(crate) fn test_driver_death(image: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// 7-G R4：q35 + intel-iommu 下同一镜像内存活动态应用跨驱动死亡续行；
+/// 两轮校验基础接管见证与 `DRVDEATHR4|` 顺序及诊断。
+pub(crate) fn test_driver_death_r4(image: &Path) -> Result<(), String> {
+    let disk = ensure_blk_test_disk()?;
+    let base_expected = [
+        "DRVDEATH|probe=1",
+        "DRVDEATH|bind=1",
+        "DRVDEATH|armed=1",
+        "DRVDEATH|died=1",
+        "DRVTAKEOVER|spawn=1",
+        "DRVDEATH|rebind=1",
+        "DRVDEATH|reset=1",
+        "DRVTAKEOVER|permit=1",
+        "DRVTAKEOVER|bound=1",
+        "DRVDEATH|read=1",
+        "DRVDEATH|late=1",
+        "DRVTAKEOVER|reclaimed=5",
+    ];
+    let r4_expected = [
+        "DRVDEATHR4|app_up=1",
+        "DRVDEATHR4|app_committed=1",
+        "DRVDEATHR4|app_submitted=1",
+        "DRVDEATHR4|probe_done=1",
+        "DRVDEATHR4|app_checked=1",
+        "DRVDEATHR4|old_request=1",
+        "DRVDEATHR4|committed_ok=1",
+        "DRVDEATHR4|new_request=1",
+        "DRVDEATHR4|service_ready=1",
+        "DRVDEATHR4|reply_lost=1",
+        "DRVDEATHR4|existing_result=1",
+        "DRVDEATHR4|uncertain_unknown=1",
+        "DRVDEATHR4|unknown_no_replay=1",
+        "DRVDEATHR4|adjudicated=1",
+        "DRVDEATHR4|done=1",
+    ];
+    let failure_diags = [
+        "clock_unavailable=1",
+        "old_alive=1",
+        "begin_refused=1",
+        "spawn_failed=1",
+        "identity_invalid=1",
+        "go_failed=1",
+        "permit_refused=1",
+        "worker_failed=1",
+        "bind_refused=1",
+        "activate_failed=1",
+        "not_done=1",
+        "takeover_timeout=1",
+        "destroy_failed=1",
+        "reset=0",
+        "r4_roles_failed=1",
+        "r4_old_failed=1",
+        "r4_app_failed=1",
+        "r4_service_invalid=1",
+        "r4_not_done=1",
+        "r4_service_timeout=1",
+    ];
+    let mut base_baseline: Option<Vec<String>> = None;
+    let mut r4_baseline: Option<Vec<String>> = None;
+    for run in 1..=2 {
+        let mut args = qemu_args(image);
+        let machine = args
+            .iter()
+            .position(|argument| argument == "-machine")
+            .ok_or("missing -machine")?;
+        args[machine + 1] = OsString::from("q35");
+        let index = args
+            .iter()
+            .position(|argument| argument == "-drive")
+            .ok_or("missing boot drive")?;
+        args.splice(
+            index..index,
+            [
+                OsString::from("-device"),
+                OsString::from("intel-iommu"),
+                OsString::from("-drive"),
+                OsString::from(format!(
+                    "id=data0,if=none,format=raw,cache=none,file={}",
+                    disk.display()
+                )),
+                OsString::from("-device"),
+                OsString::from(
+                    "virtio-blk-pci,id=blk0,drive=data0,addr=04.0,disable-legacy=on,queue-size=128,iommu_platform=on",
+                ),
+            ],
+        );
+        let output = run_captured_with(args, RECOVERY_TIMEOUT)?;
+        validate_exit_code(output.status.code(), SUCCESS_EXIT_CODE)
+            .map_err(|error| with_output(error, &output))?;
+        let pick = |prefixes: &[&str]| -> Vec<String> {
+            output
+                .stdout
+                .lines()
+                .map(str::trim)
+                .filter(|line| prefixes.iter().any(|prefix| line.starts_with(prefix)))
+                .map(str::to_owned)
+                .collect()
+        };
+        let base = pick(&["DRVDEATH|", "DRVTAKEOVER|"]);
+        let r4 = pick(&["DRVDEATHR4|"]);
+        if base != base_expected {
+            return Err(with_output(format!("run {run} base trace {base:?}"), &output));
+        }
+        if r4 != r4_expected {
+            return Err(with_output(format!("run {run} r4 trace {r4:?}"), &output));
+        }
+        match &base_baseline {
+            Some(previous) if previous != &base => {
+                return Err(format!("run {run} base differs"));
+            }
+            None => base_baseline = Some(base),
+            _ => {}
+        }
+        match &r4_baseline {
+            Some(previous) if previous != &r4 => {
+                return Err(format!("run {run} r4 differs"));
+            }
+            None => r4_baseline = Some(r4),
+            _ => {}
+        }
+        for line in output.stdout.lines() {
+            let line = line.trim();
+            if let Some(token) = failure_diags.iter().find(|token| line.contains(*token)) {
+                return Err(format!("run {run} diagnostic failure {token}: {line}"));
+            }
+        }
+        let mut diag = std::collections::HashMap::new();
+        for line in output.stdout.lines().map(str::trim) {
+            if let Some(rest) = line.strip_prefix("DRVDEATHR4DIAG|")
+                && let Some((key, value)) = rest.split_once('=')
+                && let Ok(number) = value.parse::<u64>()
+            {
+                diag.insert(key.to_owned(), number);
+            }
+        }
+        let get = |key: &str| {
+            diag.get(key)
+                .copied()
+                .ok_or_else(|| format!("run {run} missing R4 diag {key}"))
+        };
+        let (app, worker, old) = (
+            get("app_cookie")?,
+            get("worker_cookie")?,
+            get("old_cookie")?,
+        );
+        if app == 0 || worker == 0 || old == 0 || app == worker || app == old || worker == old {
+            return Err(format!(
+                "run {run} R4 identities not distinct: {app}/{worker}/{old}"
+            ));
+        }
+        if get("service_epoch")? != 2
+            || get("side_effects")? != 4
+            || get("mapping_seq")? != 2
+            || get("lease_seq")? < 1
+            || get("audit_seq")? < 1
+            || get("other_during_takeover")? < 1
+            || get("ready_state")? != 1
+            || get("ready_seq")? != 4
+            || get("ready_epoch")? != 2
+            || get("service_effects")? != 2
+        {
+            return Err(format!("run {run} R4 diag mismatch: {diag:?}"));
+        }
+        println!("PASS driver-death-r4 run={run}");
+    }
+    Ok(())
+}
+
 /// 7-F / DRV-1：q35 + intel-iommu 下的域绑定与非法 DMA 拒绝（两轮逐字节见证）。
 pub(crate) fn test_iommu(image: &Path) -> Result<(), String> {
     let disk = ensure_blk_test_disk()?;

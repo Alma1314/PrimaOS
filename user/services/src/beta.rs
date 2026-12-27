@@ -94,11 +94,21 @@ pub extern "C" fn _start(
     // 7-G / 7-F：驱动任务在途 I/O 死亡探针（专用 test-driver-death 构建）。
     // 管理器以不同 TaskSpec.name 创建独立接管任务时，本二进制进入 worker 路径
     // （epoch 2 重绑/复位确认/读回）而不是再次执行自毁探针。
+    #[cfg(all(feature = "driver-death", feature = "driver-death-r4"))]
+    if name_raw == prima_user::driver_recovery::DYNAMIC_APP_NAME {
+        prima_user::driver_recovery::dynamic_app(&runtime, self_cap_raw, send_cap_raw, peer_raw);
+    }
+    #[cfg(all(feature = "driver-death", feature = "driver-death-r4"))]
+    if name_raw == prima_user::driver_recovery::OTHER_DOMAIN_NAME {
+        prima_user::driver_recovery::other_domain(&runtime, self_cap_raw, send_cap_raw, peer_raw);
+    }
     #[cfg(feature = "driver-death")]
     if name_raw == prima_user::driver_recovery::TAKEOVER_WORKER_NAME {
         prima_user::driver_recovery::worker(&runtime, self_cap_raw, send_cap_raw, peer_raw);
     }
-    #[cfg(feature = "driver-death")]
+    #[cfg(all(feature = "driver-death", feature = "driver-death-r4"))]
+    prima_user::driver_recovery::run_r4(&runtime, self_cap_raw, send_cap_raw, peer_raw);
+    #[cfg(all(feature = "driver-death", not(feature = "driver-death-r4")))]
     prima_user::driver_recovery::run(&runtime, self_cap_raw, send_cap_raw, peer_raw);
     if let (Ok(self_cap), Ok(send_cap), Ok(id)) = (
         Capability::from_raw(self_cap_raw),
