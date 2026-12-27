@@ -376,6 +376,19 @@ fn check_global_flush(status: u64, shift: u32) -> Result<(), IommuError> {
     }
 }
 
+fn invalidate_with(
+    mut read: impl FnMut() -> u64,
+    mut write: impl FnMut(u64),
+    busy: u64,
+    command: u64,
+    actual_shift: u32,
+) -> Result<(), IommuError> {
+    wait_clear(&mut read, busy)?;
+    write(busy | command);
+    wait_clear(&mut read, busy)?;
+    check_global_flush(read(), actual_shift)
+}
+
 fn invalidate(
     state: &State,
     reg: u64,
@@ -384,11 +397,8 @@ fn invalidate(
     actual_shift: u32,
 ) -> Result<(), IommuError> {
     let addr = state.base_va + reg;
-    let read = || read_u64(addr);
-    wait_clear(read, busy)?;
-    write_u64(addr, busy | command);
-    wait_clear(read, busy)?;
-    check_global_flush(read(), actual_shift)
+    let mut write = |value| write_u64(addr, value);
+    invalidate_with(|| read_u64(addr), &mut write, busy, command, actual_shift)
 }
 
 fn invalidate_context(state: &State) -> Result<(), IommuError> {
@@ -492,6 +502,22 @@ impl State {
     }
 
     fn release_task(&mut self, task: u32) -> Result<bool, IommuError> {
+        self.release_task_with(task, invalidate_context, invalidate_iotlb)
+    }
+
+    /// Host-test injection seam: the two global invalidations are supplied
+    /// separately so CCMD and IOTLB can each succeed, stall or fail on its own.
+    /// Production callers use [`Self::release_task`] (hardware registers).
+    fn release_task_with<C, I>(
+        &mut self,
+        task: u32,
+        mut flush_context: C,
+        mut flush_iotlb: I,
+    ) -> Result<bool, IommuError>
+    where
+        C: FnMut(&State) -> Result<(), IommuError>,
+        I: FnMut(&State) -> Result<(), IommuError>,
+    {
         let Some(index) = self.domain_index_for_task(task) else {
             return Ok(false);
         };
@@ -516,8 +542,8 @@ impl State {
             write_u64(addr + 8, 0);
         }
         if self.enabled {
-            invalidate_context(self)?;
-            invalidate_iotlb(self)?;
+            flush_context(self)?;
+            flush_iotlb(self)?;
         }
         for slot in &mut self.bindings {
             if slot.is_some_and(|b| b.task == task) {
@@ -614,6 +640,156 @@ pub fn release_task(task: u32) -> Result<bool, IommuError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::cell::Cell;
+
+    #[repr(align(4096))]
+    struct Table([u64; 512]);
+
+    /// Two tasks bound to two BDFs on bus 0 with independent domains/context
+    /// entries and populated second-level tables. Host page addresses stand in
+    /// for physical frame addresses (same convention as `test_support::Page`).
+    struct Fixture {
+        state: State,
+        // Boxed so the raw addresses recorded in context/domain fields stay
+        // valid when the fixture moves.
+        context: Box<[u64; 512]>,
+        registers: Box<[u64; 512]>,
+        tables: Box<[Table; 6]>,
+    }
+
+    impl Fixture {
+        fn new() -> Self {
+            let mut fixture = Self {
+                state: State::empty(),
+                context: Box::new([0; 512]),
+                registers: Box::new([0; 512]),
+                tables: Box::new([const { Table([0; 512]) }; 6]),
+            };
+            fixture.state.base_va = fixture.registers.as_mut_ptr() as u64;
+            fixture.state.enabled = true;
+            fixture.state.present = true;
+            fixture.state.context[0] = fixture.context.as_mut_ptr() as u64;
+            for task in 1..=2u32 {
+                let index = task as usize - 1;
+                let base = index * 3;
+                let l3 = fixture.tables[base].0.as_mut_ptr() as u64;
+                let l2 = fixture.tables[base + 1].0.as_mut_ptr() as u64;
+                let l1 = fixture.tables[base + 2].0.as_mut_ptr() as u64;
+                fixture.tables[base].0[0] = slpte_table(l2);
+                fixture.tables[base + 1].0[0] = slpte_table(l1);
+                fixture.tables[base + 2].0[task as usize] =
+                    slpte_leaf(u64::from(task) * 0x1000, DmaDirection::Both);
+                fixture.state.domains[index] = Some(Domain {
+                    task,
+                    did: task as u16,
+                    slpt_phys: l3,
+                });
+                fixture.state.bindings[index] = Some(Binding {
+                    bdf: (index as u16) << 3,
+                    task,
+                });
+                fixture.context[index * 2] = context_lo(l3);
+                fixture.context[index * 2 + 1] = context_hi(task as u16);
+            }
+            fixture
+        }
+    }
+
+    #[test]
+    fn bind_invalidation_timeout_reserves_binding_and_keeps_domain() {
+        let mut context = [0u64; 512];
+        let mut registers = [0u64; 512];
+        let mut table = Table([0; 512]);
+        let mut state = State::empty();
+        state.present = true;
+        state.enabled = true;
+        state.base_va = registers.as_mut_ptr() as u64;
+        state.context[0] = context.as_mut_ptr() as u64;
+        state.domains[0] = Some(Domain {
+            task: 1,
+            did: 1,
+            slpt_phys: table.0.as_mut_ptr() as u64,
+        });
+        registers[REG_CCMD as usize / 8] = CCMD_ICC;
+        assert_eq!(state.bind(1, 0x20), Err(IommuError::MappingFailed));
+        assert_eq!(registers[REG_CCMD as usize / 8], CCMD_ICC);
+        // The invalidated context entry is cleared but the BDF remains
+        // reserved: the same BDF cannot be bound again and the domain stays.
+        assert_eq!(&context[64..66], &[0, 0]);
+        assert!(state.bindings[0].is_some_and(|b| b.task == 1 && b.bdf == 0x20));
+        assert!(state.domain_index_for_task(1).is_some());
+        assert_eq!(state.bind(2, 0x20), Err(IommuError::AlreadyBound));
+        // Teardown also retains ownership until invalidation is confirmed.
+        assert_eq!(state.release_task(1), Err(IommuError::MappingFailed));
+        assert!(state.bindings[0].is_some());
+        assert!(state.domains[0].is_some());
+    }
+
+    #[test]
+    fn delayed_context_or_iotlb_keeps_binding_and_domain_and_reclaims_once() {
+        let mut fixture = Fixture::new();
+        let peer_context = [fixture.context[2], fixture.context[3]];
+        let peer_leaf = fixture.tables[5].0[2];
+        // Attempt 1: CCMD fails/stalls; IOTLB is never attempted.
+        let iotlb_called = Cell::new(false);
+        let result = fixture.state.release_task_with(
+            1,
+            |_| Err(IommuError::MappingFailed),
+            |_| {
+                iotlb_called.set(true);
+                Ok(())
+            },
+        );
+        assert_eq!(result, Err(IommuError::MappingFailed));
+        assert!(!iotlb_called.get(), "IOTLB flush must wait for CCMD");
+        // Context entry is cleared, but ownership stays reserved: binding and
+        // domain survive, the same BDF cannot be rebound, peer domain is intact.
+        assert_eq!(&fixture.context[..2], &[0, 0]);
+        assert_eq!(&fixture.context[2..4], &peer_context);
+        assert!(fixture.state.domain_index_for_task(1).is_some());
+        assert!(fixture.state.bindings[0].is_some_and(|b| b.task == 1 && b.bdf == 0));
+        assert_eq!(fixture.state.bind(3, 0), Err(IommuError::AlreadyBound));
+        assert_eq!(fixture.tables[5].0[2], peer_leaf);
+        // Attempt 2: CCMD acknowledges, IOTLB is separately delayed/fails.
+        let result =
+            fixture
+                .state
+                .release_task_with(1, |_| Ok(()), |_| Err(IommuError::MappingFailed));
+        assert_eq!(result, Err(IommuError::MappingFailed));
+        assert!(fixture.state.domain_index_for_task(1).is_some());
+        assert!(fixture.state.bindings[0].is_some());
+        assert_eq!(fixture.state.bind(3, 0), Err(IommuError::AlreadyBound));
+        assert_eq!(&fixture.context[2..4], &peer_context);
+        // Attempt 3: both acknowledgements present -> release exactly once.
+        let result = fixture.state.release_task_with(1, |_| Ok(()), |_| Ok(()));
+        assert_eq!(result, Ok(true));
+        assert!(fixture.state.domains[0].is_none());
+        assert!(fixture.state.domain_index_for_task(1).is_none());
+        assert!(fixture.state.bindings[0].is_none());
+        assert_eq!(&fixture.context[..2], &[0, 0]);
+        // Unrelated domain keeps context entry and leaf mapping.
+        assert_eq!(fixture.state.domain_index_for_task(2), Some(1));
+        assert_eq!(&fixture.context[2..4], &peer_context);
+        assert_eq!(fixture.tables[5].0[2], peer_leaf);
+        // Duplicate release is a no-op and must not run either flush again.
+        let result = fixture.state.release_task_with(
+            1,
+            |_| -> Result<(), IommuError> { panic!("CCMD flush repeated") },
+            |_| -> Result<(), IommuError> { panic!("IOTLB flush repeated") },
+        );
+        assert_eq!(result, Ok(false));
+        // State no longer references the old domain/binding/context entry; the
+        // helper tables above are host pages not owned by the frame registry,
+        // so their bytes are not inspected after release. A real replacement
+        // domain is allocated zeroed (`allocate_table`), so the old IOVA has no
+        // leaf entry. Host injection covers this state machine only, not
+        // hardware CCMD/IOTLB register timing.
+        let [i3, i2, i1] = iova_indices(0x1000);
+        let fresh = Table([0; 512]);
+        assert_eq!(fresh.0[i3], 0);
+        assert_eq!(fresh.0[i2], 0);
+        assert_eq!(fresh.0[i1], 0);
+    }
 
     #[test]
     fn revoking_same_iova_in_one_domain_keeps_peer_mapping_and_progress() {

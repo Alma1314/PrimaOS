@@ -4378,6 +4378,244 @@ mod tests {
     }
 
     #[test]
+    fn r3_delayed_remote_core_confirmation_blocks_rebind_and_late_events_are_old_only() {
+        use crate::supervision::{DriverRefusal, DriverSupervisor};
+        let old = (1u64 << 32) | 8;
+        let new = (3u64 << 32) | 8;
+        let peer = (2u64 << 32) | 9;
+        let manager = (1u64 << 32) | 4;
+        let mut supervisor = DriverSupervisor::new();
+        assert!(supervisor.bind_instance(0, 1, old, 0).is_ok());
+        assert!(supervisor.bind_instance(1, 1, peer, 0).is_ok());
+        assert!(supervisor.route_request(0, 1, old).is_ok());
+        assert!(supervisor.complete_request(0, 1, old).is_ok());
+        assert!(supervisor.route_request(1, 1, peer).is_ok());
+        assert!(supervisor.complete_request(1, 1, peer).is_ok());
+        assert_eq!(supervisor.progress(1), 1);
+        // Concurrent revocation of the running instance with two remote targets.
+        assert!(supervisor.begin_revocation_targets(0, 1, old, 2).is_ok());
+        assert!(!supervisor.accepts_request(0, 1, old));
+        assert!(!supervisor.accepts_resource(0, 1, old, 1));
+        assert_eq!(
+            supervisor.route_request(0, 1, old),
+            Err(DriverRefusal::RevocationPending)
+        );
+        assert_eq!(
+            supervisor.complete_request(0, 1, old),
+            Err(DriverRefusal::RevocationPending)
+        );
+        // Death arrives while the revocation is in flight: old stays blocked and
+        // the revocation marker is preserved across death.
+        assert_eq!(
+            supervisor.on_instance_death(0, 1, old, 10),
+            Some(DriverEvent::Quiesce { slot: 0, epoch: 1 })
+        );
+        assert_eq!(supervisor.pending_settlement(0), Some(1));
+        let targets = supervisor.revocation_targets(0).expect("targets kept");
+        assert_eq!(targets.target_mask(), 0b11);
+        assert_eq!(targets.pending_mask(), 0b11);
+        assert!(!targets.reuse_allowed());
+        // Both stop and DMA confirmations are accepted, but binding stays
+        // refused until every target CPU acknowledges revocation.
+        let released = DmaInvalidationEvidence::released(false);
+        assert_eq!(confirm_takeover(&mut supervisor, 0, 1, 0, released), Ok(2));
+        assert_eq!(supervisor.phase(0), Some(DriverPhase::AwaitingBind));
+        assert!(supervisor.revocation_pending(0));
+        assert_eq!(
+            supervisor.confirm_revocation(0, 1, old),
+            Err(DriverRefusal::RevocationPending)
+        );
+        assert_eq!(
+            supervisor.bind_instance(0, 2, new, 20),
+            Err(DriverRefusal::RevocationPending)
+        );
+        assert!(!supervisor.accepts_request(0, 2, new));
+        // Old late completion never reaches the new epoch.
+        assert_eq!(
+            supervisor.complete_request(0, 1, old),
+            Err(DriverRefusal::Dead)
+        );
+        // One remote CPU acknowledges; duplicate ack is idempotent and a
+        // non-target CPU is rejected without touching the set.
+        assert_eq!(supervisor.confirm_revocation_cpu(0, 1, old, 0), Ok(true));
+        assert_eq!(supervisor.confirm_revocation_cpu(0, 1, old, 0), Ok(false));
+        assert_eq!(
+            supervisor.confirm_revocation_cpu(0, 1, old, 2),
+            Err(DriverRefusal::InvalidCpuTarget)
+        );
+        let targets = supervisor.revocation_targets(0).expect("targets kept");
+        assert_eq!(targets.confirmed_mask(), 0b01);
+        assert_eq!(targets.pending_mask(), 0b10);
+        assert_eq!(targets.acks(0), 1);
+        assert_eq!(targets.acks(1), 0);
+        assert!(!targets.reuse_allowed());
+        assert_eq!(
+            supervisor.confirm_revocation(0, 1, old),
+            Err(DriverRefusal::RevocationPending)
+        );
+        assert_eq!(
+            supervisor.bind_instance(0, 2, new, 21),
+            Err(DriverRefusal::RevocationPending)
+        );
+        // Unrelated domain keeps progressing throughout the revocation window.
+        assert!(supervisor.route_request(1, 1, peer).is_ok());
+        assert!(supervisor.complete_request(1, 1, peer).is_ok());
+        assert_eq!(supervisor.progress(1), 2);
+        // Delayed far-core confirmation arrives: only now is reuse allowed.
+        assert_eq!(supervisor.confirm_revocation_cpu(0, 1, old, 1), Ok(true));
+        assert!(supervisor.revocation_targets(0).unwrap().all_confirmed());
+        assert_eq!(supervisor.confirm_revocation(0, 1, old), Ok(()));
+        assert_eq!(
+            supervisor.confirm_revocation(0, 1, old),
+            Err(DriverRefusal::StaleEpoch)
+        );
+        assert!(supervisor.bind_instance(0, 2, new, 30).is_ok());
+        // Old completion after the new bind is rejected on epoch before any
+        // late old revocation appears.
+        assert_eq!(
+            supervisor.complete_request(0, 1, old),
+            Err(DriverRefusal::StaleEpoch)
+        );
+        // Late remote ack and late revocation for the retired old identity only
+        // concern the old epoch; new instance keeps serving and old references fail.
+        assert_eq!(
+            supervisor.confirm_revocation_cpu(0, 1, old, 1),
+            Err(DriverRefusal::StaleEpoch)
+        );
+        assert!(supervisor.begin_revocation(0, 1, old).is_ok());
+        assert!(supervisor.accepts_request(0, 2, new));
+        assert!(supervisor.accepts_resource(0, 2, new, 2));
+        assert!(!supervisor.accepts_resource(0, 2, new, 1));
+        assert!(!supervisor.accepts_request(0, 2, old));
+        assert!(supervisor.route_request(0, 2, new).is_ok());
+        assert!(supervisor.complete_request(0, 2, new).is_ok());
+        assert_eq!(supervisor.progress(0), 2);
+        assert_eq!(
+            supervisor.route_request(0, 1, old),
+            Err(DriverRefusal::StaleEpoch)
+        );
+        assert_eq!(
+            supervisor.complete_request(0, 1, old),
+            Err(DriverRefusal::RevocationPending)
+        );
+        // Protocol-level completion gate also rejects the real old identity.
+        let identity = new_instance_identity(REBOUND_EPOCH, new, old, manager, 3, 9).unwrap();
+        let mut completion = CompletionGate::new(identity, 2);
+        assert_eq!(
+            classify_late_completion(&mut completion, old, OLD_QUEUE_GENERATION, 5),
+            CompletionVerdict::RejectStaleGeneration
+        );
+        // Late old revocation confirmation clears only the old marker; new
+        // instance still serves.
+        assert_eq!(supervisor.confirm_revocation(0, 1, old), Ok(()));
+        assert!(supervisor.accepts_request(0, 2, new));
+        assert!(supervisor.route_request(1, 1, peer).is_ok());
+        assert!(supervisor.complete_request(1, 1, peer).is_ok());
+        assert_eq!(supervisor.progress(1), 3);
+    }
+
+    #[test]
+    fn r3_silent_device_with_delayed_dma_isolates_then_settles_once_on_late_confirm() {
+        let old = (1u64 << 32) | 8;
+        let new = (3u64 << 32) | 8;
+        let mut supervisor = quiesced_supervisor(old);
+        assert_eq!(supervisor.settle_deadline_ms(0), Some(1_001));
+        let silent = DmaInvalidationEvidence::flush_incomplete(
+            FlushOutcome::Pending,
+            FlushOutcome::Pending,
+            true,
+        );
+        // Device never acknowledges stop and DMA invalidations are still pending.
+        assert_eq!(
+            confirm_takeover(&mut supervisor, 0, 1, 0xff, silent),
+            Err(TakeoverRefusal::DmaUnconfirmed)
+        );
+        assert_eq!(supervisor.phase(0), Some(DriverPhase::Quiescing));
+        assert!(!supervisor.resources_reusable(0));
+        assert_eq!(supervisor.poll(0, 1_000), None);
+        assert_eq!(
+            supervisor.poll(0, 1_001),
+            Some(DriverEvent::Isolated { slot: 0, epoch: 1 })
+        );
+        assert_eq!(supervisor.poll(0, 5_000), None);
+        assert_eq!(supervisor.phase(0), Some(DriverPhase::Isolated));
+        assert_eq!(supervisor.pending_settlement(0), Some(1));
+        assert!(!supervisor.resources_reusable(0));
+        assert_eq!(
+            supervisor.bind_instance(0, 2, new, 1_002),
+            Err(crate::supervision::DriverRefusal::BindNotReady)
+        );
+        assert_eq!(
+            supervisor.complete_request(0, 1, old),
+            Err(crate::supervision::DriverRefusal::Isolated)
+        );
+        // Stop readback non-zero with only one invalidation completed: still no
+        // permit, and the isolation record stays.
+        let context_only = DmaInvalidationEvidence::flush_incomplete(
+            FlushOutcome::Completed,
+            FlushOutcome::Pending,
+            true,
+        );
+        assert_eq!(
+            confirm_takeover(&mut supervisor, 0, 1, 0xff, context_only),
+            Err(TakeoverRefusal::DmaUnconfirmed)
+        );
+        assert_eq!(supervisor.phase(0), Some(DriverPhase::Isolated));
+        assert!(!supervisor.resources_reusable(0));
+        // Stop confirmed, but only one of the two invalidations completed.
+        assert_eq!(
+            confirm_takeover(&mut supervisor, 0, 1, 0, context_only),
+            Err(TakeoverRefusal::DmaUnconfirmed)
+        );
+        assert_eq!(supervisor.phase(0), Some(DriverPhase::Isolated));
+        assert_eq!(supervisor.pending_settlement(0), Some(1));
+        assert!(!supervisor.resources_reusable(0));
+        let audit_after_stop_confirm = supervisor.audit_len();
+        assert_eq!(
+            confirm_takeover(&mut supervisor, 0, 1, 0, context_only),
+            Err(TakeoverRefusal::DmaUnconfirmed)
+        );
+        assert_eq!(supervisor.audit_len(), audit_after_stop_confirm);
+        // Both invalidations confirmed and stop readback zero: late settlement
+        // succeeds exactly once.
+        let released = DmaInvalidationEvidence::released(true);
+        assert_eq!(confirm_takeover(&mut supervisor, 0, 1, 0, released), Ok(2));
+        assert_eq!(supervisor.phase(0), Some(DriverPhase::AwaitingBind));
+        assert_eq!(supervisor.pending_settlement(0), None);
+        assert!(supervisor.resources_reusable(0));
+        let settled_audit = supervisor.audit_len();
+        assert_eq!(confirm_takeover(&mut supervisor, 0, 1, 0, released), Ok(2));
+        assert_eq!(confirm_takeover(&mut supervisor, 0, 1, 0, released), Ok(2));
+        assert_eq!(supervisor.audit_len(), settled_audit);
+        assert!(supervisor.bind_instance(0, 2, new, 2_000).is_ok());
+        assert_eq!(
+            supervisor.complete_request(0, 1, old),
+            Err(crate::supervision::DriverRefusal::StaleEpoch)
+        );
+        assert!(supervisor.accepts_resource(0, 2, new, 2));
+        assert!(!supervisor.accepts_resource(0, 2, new, 1));
+
+        // Confirmations may arrive in either order, but each is latched only
+        // for its own epoch: DMA first still blocks without stop, and the later
+        // stop confirmation completes the pair exactly once.
+        let mut out_of_order = quiesced_supervisor(old);
+        assert_eq!(
+            confirm_takeover(&mut out_of_order, 0, 1, 0xff, released),
+            Err(TakeoverRefusal::StopUnconfirmed)
+        );
+        assert_eq!(out_of_order.phase(0), Some(DriverPhase::Quiescing));
+        assert!(!out_of_order.resources_reusable(0));
+        assert_eq!(
+            out_of_order.bind_instance(0, 2, new, 1_004),
+            Err(crate::supervision::DriverRefusal::BindNotReady)
+        );
+        assert_eq!(confirm_takeover(&mut out_of_order, 0, 1, 0, silent), Ok(2));
+        assert_eq!(out_of_order.phase(0), Some(DriverPhase::AwaitingBind));
+        assert!(out_of_order.resources_reusable(0));
+        assert!(out_of_order.bind_instance(0, 2, new, 1_005).is_ok());
+    }
+
+    #[test]
     fn dynamic_app_survives_driver_death_and_continues_with_replacement_service() {
         let app_cookie = (11u64 << 32) | 0x33;
         let old_cookie = (8u64 << 32) | 1;
