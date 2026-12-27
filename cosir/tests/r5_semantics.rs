@@ -166,7 +166,10 @@ fn cosir_ids_are_not_reused_while_kernel_slots_bump_generation() {
     let first = cap_derive(&mut s, 1, 2, CAP_SEG_MAP_R | CAP_DERIVE).expect("first");
     cap_drop(&mut s, 1, first).expect("drop");
     let second = cap_derive(&mut s, 1, 2, CAP_SEG_MAP_R | CAP_DERIVE).expect("second");
-    assert_ne!(second, first, "COSIR W1: CapId is monotone and never reused");
+    assert_ne!(
+        second, first,
+        "COSIR W1: CapId is monotone and never reused"
+    );
     assert!(second > first);
     // The old token has no position and cannot authorize or re-derive; its
     // append-only record remains (COSIR §4.3 stale-token rule).
@@ -175,7 +178,9 @@ fn cosir_ids_are_not_reused_while_kernel_slots_bump_generation() {
     unchanged(&mut s, Err(AuthorityError::NotHeld), |s| {
         cap_derive(s, 1, first, 0)
     });
-    unchanged(&mut s, Err(AuthorityError::NotHeld), |s| cap_drop(s, 1, first));
+    unchanged(&mut s, Err(AuthorityError::NotHeld), |s| {
+        cap_drop(s, 1, first)
+    });
     // Deriving from the new token allocates yet another fresh id.
     let child = cap_derive(&mut s, 1, second, CAP_SEG_MAP_R).expect("child");
     assert!(child > second);
@@ -215,8 +220,7 @@ fn ns_destroy_retires_contained_token_without_touching_children() {
     // Derive a child with Derive, then derive a grandchild from it, then bind
     // the child into the init namespace and destroy that namespace.
     let token = cap_derive(&mut s, 1, 2, CAP_DERIVE | CAP_SEG_MAP_R).expect("token");
-    let grandchild =
-        cap_derive(&mut s, 1, token, CAP_DERIVE | CAP_SEG_MAP_R).expect("grandchild");
+    let grandchild = cap_derive(&mut s, 1, token, CAP_DERIVE | CAP_SEG_MAP_R).expect("grandchild");
     ns_bind(&mut s, 1, 3, "data/token", token).expect("bind");
     assert_eq!(
         s.locations[&token],
