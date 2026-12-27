@@ -46,6 +46,8 @@ updated: 2026-12-27
 
 2026-12-27 [独立驱动接管复测](../superpowers/reports/2026-12-26-driver-task-death-recovery.md)覆盖 R3/R4 的单次接管、隔离页与读回。R6 跨核撤销重叠仍需联合验证。
 
+2026-12-27 第二轮整改：[R3/R4/R6 接管失败与动态应用 host 模型](../superpowers/reports/2026-12-27-stage7-r3-r4-r6-takeover.md)、[R5 容量与 7-A Store 授权](../superpowers/reports/2026-12-27-stage7-r5-and-7a-auth.md)、[R7 SMP 对照工具](../superpowers/reports/2026-12-27-stage7-r7-smp-results.md)、[R8 候选执行矩阵](../superpowers/reports/2026-12-27-stage7-r8-candidate-execution.md)与[契约对齐](../superpowers/reports/2026-12-27-stage7-contract-alignment.md)已登记；R3/R5/7-A 有宿主反例，R4/R6 仅宿主模型，A/B/C/D 60 轮、十组 CI、G6 与动态应用同镜像 QEMU 续行未运行，九轨勾选不变。
+
 [九轨缺口审查与整改顺序](../superpowers/reports/2026-12-26-stage7-gap-review.md)复核至 610e30c。单次接管已验证五个旧段回收，尚缺失败续做、同一动态应用跨驱动死亡的续行、多核联合撤销和同候选证据。九轨勾选不变。
 
 2026-12-26 [7-E 动态应用恢复](../superpowers/reports/2026-12-22-7e-dynamic-linking-completion.md)与

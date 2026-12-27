@@ -4,7 +4,7 @@ kind: specification
 authority: scoped-design-contract
 status: accepted-scoped
 lifecycle: current
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 # DG-5 / 7-G：监督者与管理器对驱动任务实例的独立监督、重绑与预算
@@ -55,8 +55,12 @@ task id 复用不得命中新实例；重复故障在既有重启预算内达到
   进入 `Isolated` 并只报告一次；资源保留、`pending_settlement` 保留退场 epoch，
   不释放、不绑定；客户端对请求得到 `Unknown`（`DriverRefusal::outcome`）。
 - **预算**：复用 `RestartPolicy::defaults()`（5 次、10 ms 起翻倍、上限 1000 ms、
-  总期限 10 s），每槽独立且**不扩容**；成功点收紧为 `on_instance_ready`（绑定
-  本身不清零）；`RestartDecision::GiveUp` 原因映射为
+  总期限 10 s），每槽独立且**不扩容**；成功点当前实现为 `on_instance_ready`
+  （绑定本身不清零）。在 `driver-death` 探针路径中 `on_instance_ready` 只表示
+  单次探针接管/读回/关闭/结算完成，**不表示服务可用**；服务可用需 Ready 后外部
+  客户端经当前服务 epoch 完成请求的证据，并应另设服务就绪事件或延后清零；
+  在此之前不得把 `DRVDEATH|done=1` 写作服务恢复或预算重置依据。
+  `RestartDecision::GiveUp` 原因映射为
   `DriverStopReason::{RestartsExhausted, DeadlineExceeded, EpochExhausted}`；
   放弃后重复死亡/确认/绑定均被拒绝。
 - **撤销与重绑重叠**：`begin_revocation(slot, epoch, cookie)` 接受当前退场实例或
@@ -64,6 +68,12 @@ task id 复用不得命中新实例；重复故障在既有重启预算内达到
   在飞标记**跨死亡保留**，期间 `bind_instance` 返回 `RevocationPending`（显式
   失败），旧 epoch/cookie 请求与迟到完成始终被拒；`confirm_revocation` 精确匹配
   后清除，才允许绑定。迟到撤销只作用于旧代次，不触碰已绑定新实例。
+  跨核目标由 `begin_revocation_targets(slot, epoch, cookie, cpus)` 登记
+  `CpuRevocationTargets`（`MAX_DRIVER_CPUS = 4`，target/confirmed mask 与逐 CPU
+  ack 计数）；`confirm_revocation_cpu` 拒绝非目标、越界或重复确认；目标 CPU 未
+  全部确认前 `confirm_revocation` 返回 `RevocationPending`、`reuse_allowed` 与
+  绑定均不放行，最后确认后清除目标集合。旧 epoch 的迟到 CPU 确认返回
+  `StaleEpoch` 且不触碰新实例。
 - **旧句柄/会话/资源归属**：`accepts_resource(slot, epoch, cookie, resource_epoch)`
   要求完整实例身份且 `resource_epoch == epoch`；跨代资源 token 不命中新绑定。
   会话/句柄在服务层必须携带实例 epoch+cookie 与资源 epoch。
@@ -91,18 +101,25 @@ task id 复用不得命中新实例；重复故障在既有重启预算内达到
   service-supervisor, driver-death)` 下编译；`DriverSupervisor` 不依赖驱动 crate。
 - `user/services/src/servicemgr.rs`（仅 `feature = "driver-death"`）：
   - 创建 BETA（槽 1）后以 `send_target_cookie` 取得完整 cookie，
-    `bind_instance(1, 1, cookie, now)` + `on_instance_ready`。
+    `bind_instance(1, 1, cookie, now)` + `on_instance_ready`（当前探针语义）。
   - 收到 `DRIVER_DEATH_ARMED_TAG`（高 16 位 `0xDD01`，校验 sender cookie 等于旧
-    cookie）后立即 `on_instance_death(1, 1, cookie, now)`；调用
-    `prima_user::driver_recovery::takeover(...)` 等待旧任务死亡并确认复位与 DMA
-    域失效；仅当 `proof.reusable()` 时按 `reset_confirmed`/`dma_invalidated` 调
-    两项确认，得到 `Bind { epoch: 2 }` 后以管理器自身 cookie 绑定 epoch 2 并
-    `on_instance_ready`。
-  - takeover 失败/超时：调用 `poll(deadline)` 进入隔离，保留待结算记录，不确认
-    、不释放、不绑定。
+    cookie）后立即 `on_instance_death(1, 1, cookie, now)` 并 `begin_takeover`；
+    以专用名字创建独立 worker 等待旧任务死亡与阶段 1 Prepared，构造
+    `DmaInvalidationEvidence` 后经 `confirm_takeover` 双确认得到
+    `Bind { epoch: 2 }` 才下发许可；绑定 epoch 2 使用 worker 的新完整 cookie，
+    不得使用管理器自身 cookie。Done 后校验读回、执行 `settle_guards`，成功才
+    输出 `done=1` 并调用 `on_instance_ready`。
+  - 任一步失败或超时：调用 `fail_takeover`/`poll(deadline)` 进入 `Isolated`
+    或 `Stopped`，由 `SettlementLedger` 登记归属、占用与剩余槽，保留待结算记录，
+    不确认、不释放、不绑定；AwaitingDone 超时对 worker 调用
+    `on_instance_death(2, worker_cookie)` 后 `fail_takeover`。
   - BETA 槽注册仅接受已绑定代次 cookie；`driver-death` 下不再向 BETA 槽转发旧
     实例请求，并在处理 ARMED 后放行 `alpha_forwarded` 等待（BETA 探针在握手前
     自毁，不发送注册/done）。
+  - 隔离资源与结算进度当前仅在管理器本地内存；管理器死亡不会自动移交给新
+    管理器，也不触发自动续做，新管理器不得假定旧资源已释放（详见
+    [驱动任务死亡恢复契约](2026-12-26-driver-task-death-recovery.md)“隔离资源与
+    结算责任”）。
 - `user/services/src/supervisor.rs`：不新增消息或状态；`SupervisorLoop` 驱动
   `ManagerSupervisor::on_manager_death` 时自动阻止旧驱动操作，组销毁后仍需显式
   双确认才允许重绑（host 测试覆盖）。
@@ -110,17 +127,17 @@ task id 复用不得命中新实例；重复故障在既有重启预算内达到
 
 ## 验证与反例
 
-- host：`prima-user` supervision 23 项（含 8 项驱动监督：死亡阻止、双确认门控、
-  同 cookie/旧 epoch 拒绝、超时隔离与迟到确认、预算耗尽有界停止与审计、就绪清零、
-  撤销/重绑重叠与无关域进展、管理器死亡阻塞与重绑）；`DriverSupervisor` 数值
-  id 复用（同 id 新代次）不命中新实例、旧资源 epoch 不命中、审计满 fail-closed。
+- host：`prima-user` `--features driver-death` 93 项（supervision 33，
+  `driver_recovery` 25，含 2/4 核撤销目标、重绑与重复死亡预算矩阵、失败续做与
+  隔离终态、worker 激活门控）；`DriverSupervisor` 数值 id 复用（同 id 新代次）
+  不命中新实例、旧资源 epoch 不命中、审计满 fail-closed。
 - host：`prima-runtime` `Supervisor::advance_epoch_to` 保持预算且单调、耗尽
   fail-closed。
-- QEMU（lead 串行，未在本片运行）：`cargo run -q -p xtask --features driver-death
-  -- test-driver-death` 两轮稳定 `DRVDEATH|` 行
-  `probe,bind,armed,died,rebind,reset,read,late,done` 且退出成功。DID 槽位可在
-  确认后复用，新实例判据为 `(epoch=2, manager_cookie)` + `proof.reusable()`，不断言
-  DID 数值不同。真实 SMP 跨核并发重叠、物理在途写排空与多驱动并发未取证。
+- QEMU（lead 串行）：`cargo run -q -p xtask --features driver-death --
+  test-driver-death` 两轮稳定校验 9 条 `DRVDEATH|` 与 4 条 `DRVTAKEOVER|` 严格
+  顺序。新实例判据为 `(epoch=2, worker 新完整 cookie)` + 双确认；DID 槽位可在
+  确认后复用，不断言 DID 数值不同。真实 2/4 vCPU QEMU 并发矩阵、动态应用同镜像
+  QEMU 续行、物理在途写排空与多驱动并发未由本主机状态机单独证明。
 
 ## 兼容偏差与后继
 
@@ -130,6 +147,7 @@ task id 复用不得命中新实例；重复故障在既有重启预算内达到
    （DG-2）与内核对象完成点承担。
 3. 超时隔离不自动销毁资源，也不在无确认时停止预算之外的重试；资源释放依赖
    后续确认或显式降级，符合“保留隔离资源与待结算记录”。
-4. driver-death 接管后新实例是管理器自身（`takeover` 直接驱动设备路径）；BETA
-   名字不再转发到设备路径，恢复后的客户端请求路由不在本片范围。
+4. `driver-death` 接管后新实例是管理器创建的独立 worker 任务（新完整 cookie），
+   不是管理器自身；BETA 名字不再转发到设备路径，恢复后的客户端请求路由与同镜像
+   动态应用续行需单独机器证据。
 5. 不勾选 7-D/7-G；组织级独立复核未做。

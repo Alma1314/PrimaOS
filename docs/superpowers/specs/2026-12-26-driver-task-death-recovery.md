@@ -4,7 +4,7 @@ kind: specification
 authority: scoped-design-contract
 status: accepted-scoped
 lifecycle: current
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 # 7-G / 7-F：驱动任务在途 I/O 死亡、安全停止与迟到完成拒绝契约
@@ -60,10 +60,29 @@ IOMMU 硬件。监督者纯策略见 `prima-user::supervision::DriverSupervisor`
   资源并让销毁返回错误，新 `dev_iommu_bind` 返回 `EAGAIN`（`AlreadyBound`）。
   因此「旧绑定可以重新绑定」是映射失效已确认的必要证据；超时期间必须保留隔离
   资源，不得释放、不得绑定新实例。
+- **用户态 DMA 失效证据**：`DmaInvalidationEvidence { old_instance_dead,
+  binding_released, pending_observed }` 的 `context_flushed()` 与 `iotlb_flushed()`
+  均读取同一合取 `old_instance_dead && binding_released`：这是对“旧任务已消失且
+  新任务同 BDF `dev_iommu_bind` 成功”的合取观测，依赖内核 `release_task` 仅在
+  CCMD 与 IOTLB 失效分别回报完成后才清除绑定。用户态无法分别读取两项硬件结果；
+  `pending_observed` 只记录重试期间是否出现过 `Error::Again`，不得作为成功前提或
+  单独失败判据。分别延迟 CCMD 或 IOTLB 的故障注入须留待可用夹具后验收；在此之前
+  不得把单次 `binding_released` 观测写作两项硬件失效分别被读取的证据。
+- **失效失败**：内核 `release_device_state` 返回错误时旧任务保持存活、DMA 登记与
+  MMIO 不移除；管理器不得生成终止/许可，且必须保持旧资源隔离。阶段 1 的
+  `dev_iommu_bind`/停止读回发生在监督许可之前，但不进行特性协商、DMA 页分配、
+  队列编程或设备请求；监督 `bind_instance`、ACTIVATE 与设备激活只在双确认与
+  许可后发生。
 - **设备停止确认**：复位必须写 `device_status = 0` 并在有界轮询内读回 0
   （`dma::stop`，10,000 次）；`Device::reset_confirmed()` 只在既有初始化复位读回
-  0 或显式 `stop` 成功确认后为真。未确认前 `Drop`/关闭不释放 DMA 页，由任务退出
-  路径保留。
+  0 或显式 `stop` 成功确认后为真；`stop_confirm`/`stop_readback` 保留实际读回字节
+  供阶段 1 与 Done 校验。未确认前 `Drop`/关闭不释放 DMA 页，由任务退出路径保留。
+- **Ready 定义**：本契约中的 `DRVDEATH|done=1` / `on_instance_ready` 仅表示单次
+  探针的接管、读回、关闭与旧段结算全部成功；设备此时已关闭、端点未注册、进程随后
+  退出，**不表示服务可用**。外部客户端在 Ready 后经新实例完成请求的证据、以及据此
+  重置连续失败计数的条件，属 7-G 服务可用性验收，不在本探针见证范围内。当前
+  `on_instance_ready` 仍调用 `budget.on_success`，该点位早于服务可用性，报告不得
+  把 `done=1` 写作服务恢复。
 - **复用门控** `ReuseGate`：旧实例提交永远被拒（`RejectOldInstance`）；新实例只有
   在 `reset_confirmed && dma_invalidated` 均成立、epoch 严格递增、完整 cookie 不
   等于旧实例时才可绑定并接受提交（`bind_new`）；失败变体为
@@ -76,12 +95,27 @@ IOMMU 硬件。监督者纯策略见 `prima-user::supervision::DriverSupervisor`
   校验；同 task id 旧代次 → `RejectStaleGeneration`，跳号/重放 →
   `RejectStaleSequence`，不推进序号、不触碰新请求。
 - **新实例身份**：DID 槽位可在失效确认后复用，故**不得**以「DID 不同」作为新
-  实例判据；身份判据是 `(epoch, 完整 cookie)` 与内核已完成释放的证据。QEMU 场景
-  中接管方为管理器自身（boot 服务映像任务，具有 `device_authority`），避免额外
-  Task id 预算与镜像接线；管理器以 epoch 2 + 自身 cookie 绑定。
+  实例判据；身份判据是 `(epoch, 完整 cookie)` 与内核已完成释放的证据。接管由
+  管理器以专用名字创建的独立 worker 任务执行（新完整 cookie，区别于旧实例与
+  管理器）；管理器自身 cookie 不得作为新实例绑定。`worker_activation_decision`
+  仅在固定存活管理器完整 cookie + epoch 2 时允许激活；任务槽复用、旧会话或错误
+  epoch 被拒并保留设备隔离。worker 只持 `Derive | SegMapR | SegMapW` 用于双向
+  DMA 隔离登记，旧段 `SegDestroy` 归管理器。
 - **重启预算**：沿用 `DriverSupervisor` 的 5 次/10 ms 起/1 s 上限/10 s 期限与
   epoch 耗尽 fail-closed；本片不新增或放宽预算。确认超时进入 `Isolated` 保留资源
-  与待结算记录，由调用方有界审计。
+  与待结算记录，由调用方有界审计。`confirm_takeover` 要求双项目分别完成并幂等；
+  `fail_takeover` 在 `Quiescing` 进入 `Isolated`、在 `AwaitingBind` 进入
+  `Stopped`。
+- **隔离资源与结算责任**：五个旧 DMA Segment 的派生能力由旧驱动移交给管理器，
+  仅管理器持 `SegDestroy`；管理器以 `GuardSettlement` 记录 `(1 次注销, 5 次段
+  销毁, 5 次能力 drop)` 进度，仅在 Done 校验通过后结算，部分失败保留进度且重复
+  步骤不重放。`settle_guards` 在 `SETTLEMENT_RETRY_LIMIT = 3` 内有界自动续做，
+  耗尽或 Done 未通过时由 `SettlementLedger`/`isolate_settlement` 登记 `Isolated`
+  终态、归属（管理器或管理器+worker cookie）、占用与剩余槽，输出诊断，不输出
+  成功见证。隔离期间资源属于“占用/待结算”，不得计为已释放。当前进度仅在管理器
+  本地内存；管理器死亡不会把记录或旧 cap 移交给新管理器，也不触发自动续做，
+  新管理器不得假定旧资源已释放；持久化/移交/可查询终态落地前不得宣称可结算或
+  可查询。失败路径不得输出成功，须在有限时间内以明确失败结束。
 
 ## 盘侧容量边界（不得混淆、不得放宽）
 
@@ -114,29 +148,39 @@ IOMMU 硬件。监督者纯策略见 `prima-user::supervision::DriverSupervisor`
   probe）：`Device::open_bound(0x20)` → `Device::arm_read(block=1)`（提交+notify，
   不轮询，状态 `0xff`）→ 输出稳定行 → 管理器 ARMED 消息 → `task_destroy(self_cap)`
   自毁（内核必走 `release_device_state`，旧驱动没有机会执行清理）。
-- **接管 helper** `driver_recovery::takeover(runtime, old_id, old_cookie, old_head,
-  old_domain_id) -> Option<TakeoverResult>`：有界等待旧 cookie 不再存活；循环
-  `Device::open_bound` 遇 `Error::Again`（旧失效未确认/销毁在途）即保留重试；成功
-  即旧绑定已释放且复位已读回 0；读取块 0 全页已知模式；构造 `CompletionGate`
-  判定旧代次完成被拒；关闭设备。`TakeoverResult` 给出 `proof`/`reuse_gate`/
-  `late_verdict`/`reused_read_ok`/`closed` 与动态诊断量。
-- **稳定见证（`DRVDEATH|`，两轮逐字节一致，严格按序）**：
+- **独立接管 worker 协议**：管理器等待旧任务死亡期间先调用 `begin_takeover`，
+  再以专用名字 `TAKEOVER_WORKER_NAME` 创建独立 worker；worker 以新完整 cookie
+  完成阶段 1 的 `open_bound_quiesced`、复位读回与隔离诱饵登记后发送 `Prepared`；
+  管理器核对旧任务死亡、五点隔离页与发送者身份，把真实内核释放结果送入
+  `DmaInvalidationEvidence`（`context`/`iotlb` 分别 `Pending|Completed|Failed`），
+  经 `confirm_takeover` 双确认与监督许可后才发送 `ACTIVATE`；worker 按
+  `worker_activation_decision` 只接受固定存活管理器完整 cookie + epoch 2 的激活，
+  在 `activate_with_guards` 中建新队列、读回已知块，再 `close_takeover_guards`
+  注销并 drop 五段隔离登记，最后发送 `Done`。管理器在 Done 后核对读回并执行
+  `settle_guards`，成功才输出 `done=1` 并调用 `on_instance_ready`。失败转换、
+  隔离终态与归属见上文“隔离资源与结算责任”。
+- **稳定见证（两轮逐字节一致，严格按序）**：`DRVDEATH|` 九条
   `probe=1`、`bind=1`、`armed=1`、`died=1`、`rebind=1`、`reset=1`、`read=1`、
-  `late=1`、`done=1`。did/cookie/epoch/head/qgen/重试次数/审计序列只进
-  `DRVDEATHDIAG|`。xtask 命令 `test-driver-death`（q35 + intel-iommu + blk0
-  `addr=04.0,iommu_platform=on`，两轮，校验退出码与上述 9 行）。
-- **代码落点**：`prima-user/src/driver_recovery.rs`（新）、`prima-user/src/disk_service.rs`、
+  `late=1`、`done=1`，插入四条 `DRVTAKEOVER|`：`spawn=1`（died 后）、
+  `permit=1`（reset 后）、`bound=1`（permit 后）、`reclaimed=5`（late 后、done 前）。
+  did/cookie/epoch/head/qgen/重试次数/审计序列只进 `DRVDEATHDIAG|`；隔离与结算
+  诊断进 `DRVTAKEOVERDIAG|`。xtask 命令 `test-driver-death`（q35 + intel-iommu +
+  blk0 `addr=04.0,iommu_platform=on`，两轮，校验退出码与 13 行严格顺序）。
+- **代码落点**：`prima-user/src/driver_recovery.rs`、
   `user/drivers/src/block.rs`（`arm_read`/`reset_confirmed`/`queue_full`/
-  `queue_generation`/`PendingRead`）、`user/services/src/beta.rs`；
-  `prima-user/src/lib.rs` 模块声明、Cargo feature 与 `xtask` 命令由 lead/
-  supervisor-takeover 在各自 owned 文件合入。内核与协议文件不改。
+  `queue_generation`/`PendingRead`/`close_takeover_guards`）、
+  `user/services/src/beta.rs`、`user/services/src/servicemgr.rs`、
+  `prima-user/src/lib.rs` 模块与监督状态机、Cargo feature 与 `xtask` 命令。
+  内核与协议文件不改；默认镜像与既有冻结事件不变。
 
 ## 验证与反例
 
-- host（本片实跑，隔离副本）：`driver_recovery` 8 项（身份/注入、旧代次回复、
-  复用门、迟到完成、生产 64 槽先耗尽、夹具域额度、全局 fail-stop、设备队列 vs
-  超时）与 `disk_service` 旧代次/重放拒绝 1 项；`prima-drivers` 3 项。
-- QEMU `test-driver-death`：由 lead 串行执行；本片不把计划中的 QEMU 运行标 PASS。
+- host（当前证据见 [R3/R4/R6 整改报告](../reports/2026-12-27-stage7-r3-r4-r6-takeover.md)）：
+  `prima-user --features driver-death` 93 项通过（含 R3 失败路径/结算续做、
+  R4 动态应用 host 模型、R6 2/4 核撤销与预算矩阵），`prima-drivers` 带/不带
+  feature 分别 7/6 项通过；这些是宿主状态机与隔离副本证据，不替代 QEMU。
+- QEMU `test-driver-death`：由 lead 串行在干净候选执行并登记两轮结果；本契约
+  不把计划中的主机测试或未运行的 QEMU 运行标 PASS。
 - 必须拒绝的反例（host 已覆盖判定）：未确认停止/DMA 时绑定新实例；旧实例继续
   提交；旧 cookie/旧代次/未知头/重复完成命中新请求；旧队列代次完成；未确认
   失效前释放或重绑。QEMU 的硬件迟到完成辨别依赖 IOMMU 失效确认与新页模式校验，

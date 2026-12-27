@@ -82,6 +82,8 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
+| 2026-12-27 | [7-G / 7-F：驱动任务在途 I/O 死亡、安全停止与迟到完成拒绝契约](../superpowers/specs/2026-12-26-driver-task-death-recovery.md) | current | contract |
+| 2026-12-27 | [DG-5 / 7-G：监督者与管理器对驱动任务实例的独立监督、重绑与预算](../superpowers/specs/2026-12-26-supervisor-driver-instance-supervision.md) | current | contract |
 | 2026-12-27 | [Haiku 架构借鉴评估：启动与包管理、服务监督、动态链接](../superpowers/specs/2026-12-27-haiku-architecture-adoption.md) | current | proposed |
 | 2026-12-26 | [7-0 CI分组、锁定输入与验收身份契约](../superpowers/specs/2026-11-06-stage7-ci-evidence.md) | current | proposed |
 | 2026-12-26 | [7-0 源码与验收证据包首片](../superpowers/specs/2026-11-08-stage7-evidence-package.md) | current | proposed |
@@ -91,9 +93,7 @@
 | 2026-12-26 | [7-B 非探针 SMP 运行配置与运行期并发契约](../superpowers/specs/2026-12-20-stage7-7b-smp-runtime.md) | current | contract |
 | 2026-12-26 | [阶段 7 子轨 7-E：双 personality 有界动态链接契约](../superpowers/specs/2026-12-22-stage7-7e-dynamic-linking-contract.md) | current | partial |
 | 2026-12-26 | [阶段 7-F 设备与持久化：IOMMU 域、virtio-net 与系统盘启动契约](../superpowers/specs/2026-12-22-stage7-7f-device-persistence.md) | current | contract |
-| 2026-12-26 | [7-G / 7-F：驱动任务在途 I/O 死亡、安全停止与迟到完成拒绝契约](../superpowers/specs/2026-12-26-driver-task-death-recovery.md) | current | contract |
 | 2026-12-26 | [阶段 7 补充契约：默认客户端稳定请求身份、有界恢复与服务端独立授权](../superpowers/specs/2026-12-26-stage7-client-identity-recovery.md) | current | partial |
-| 2026-12-26 | [DG-5 / 7-G：监督者与管理器对驱动任务实例的独立监督、重绑与预算](../superpowers/specs/2026-12-26-supervisor-driver-instance-supervision.md) | current | contract |
 | 2026-12-25 | [Rattle 设计借鉴提案：契约分层、信任边界账本与面向 Agent 的证明纪律](../superpowers/specs/2026-12-23-rattle-design-adoption.md) | current | proposed |
 | 2026-12-25 | [Genode 借鉴提案：服务委托与资源回收](../superpowers/specs/2026-12-25-genode-architecture-adoption.md) | current | proposed |
 | 2026-12-25 | [MINIX 3 借鉴提案：用户态驱动监督与故障恢复](../superpowers/specs/2026-12-25-minix3-architecture-adoption.md) | current | proposed |
