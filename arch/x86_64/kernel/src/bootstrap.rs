@@ -8706,7 +8706,8 @@ impl BootstrapState {
         {
             return Err(TaskCreateError::CapacityExceeded);
         }
-        let free_id = self.tasks.next_free_id();
+        let free_id = (INIT_TASK_ID + 1..MAX_TASKS as u32)
+            .find(|id| self.tasks.find(*id).is_none() && !self.domain_id_busy(*id));
         // DG-5-4b-1：监督者镜像在首任管理器之前多建一个 Task；让显式 reclaim 变体
         // 提前复用 Dead 槽，使固定 18 槽表仍能容纳既有服务（默认语义不变）。
         let prefer_dead =
@@ -8719,6 +8720,7 @@ impl BootstrapState {
         } else {
             free_id.ok_or(TaskCreateError::CapacityExceeded)?
         };
+        crate::quota::retire_domain(new_id);
         if self.slots.normal_free_count() < 3
             || self.cap_history_count + 3 > MAX_CAPABILITY_HISTORY
             || self.next_cap_id.checked_add(3).is_none()
@@ -9895,7 +9897,7 @@ impl BootstrapState {
             }),
         );
         self.segment_count = self.segment_count.max(index + 1);
-        self.private_exec_segments &= !(1 << index);
+        self.clear_segment_slot_marks(index);
         self.audit_append(AuditEvent::ObjectCreated {
             object_id: id,
             kind: ObjectKind::Segment,
@@ -10905,7 +10907,7 @@ impl BootstrapState {
                     ..segment
                 }),
             );
-            self.private_exec_segments &= !(1 << index);
+            self.clear_segment_slot_marks(index);
             self.audit_append_kernel(AuditEvent::ObjectDestroyed {
                 object_id: segment.id,
                 kind: ObjectKind::Segment,
@@ -10958,7 +10960,7 @@ impl BootstrapState {
                 ..segment
             }),
         );
-        self.private_exec_segments &= !(1 << index);
+        self.clear_segment_slot_marks(index);
         self.audit_append(AuditEvent::ObjectDestroyed {
             object_id: seg_id,
             kind: ObjectKind::Segment,
@@ -12206,6 +12208,30 @@ impl BootstrapState {
             .sum()
     }
 
+    /// P4（7.1-R）：域 id 复用状态。旧 incarnation 仍有计费残留，或仍有现存
+    /// Process 以该 id 为 cap_space 时，不得把该编号复用为新任务/fork/线程 id。
+    fn domain_id_busy(&self, space: u32) -> bool {
+        space != KERNEL_ACTOR
+            && (self
+                .processes
+                .entries
+                .iter()
+                .flatten()
+                .any(|p| p.cap_space == space)
+                || self.space_segment_frames(space) > 0
+                || self.space_mapped_pages(space) > 0
+                || self.space_queued_messages(space) > 0
+                || self.space_capability_count(space) > 0
+                || crate::frames::table_frames_for_space(space).unwrap_or(0) > 0)
+    }
+
+    /// P3（7.1-R）：槽位被释放/复用后两种 exec 掩码必须同时清零，
+    /// 避免 EXEC_STAGED 残留把新段误判为不可回收的暂存段。
+    fn clear_segment_slot_marks(&mut self, index: usize) {
+        self.private_exec_segments &= !(1 << index);
+        EXEC_STAGED.fetch_and(!(1 << index), core::sync::atomic::Ordering::SeqCst);
+    }
+
     fn segment_frame_headroom(&self, space: u32, pages: usize) -> bool {
         space == KERNEL_ACTOR
             || self.space_segment_frames(space).saturating_add(pages)
@@ -12414,10 +12440,12 @@ impl BootstrapState {
     /// `thread_create` 与 `task_create` 都可在正常 id 用尽时回收 Dead 槽；
     /// 仅有存活/等待者槽位时仍保持“表满 → ENOSPC”的负例语义。
     fn ensure_thread_slot(&mut self) -> Option<u32> {
-        if let Some(id) = self.tasks.next_free_id() {
-            return Some(id);
+        for id in (INIT_TASK_ID + 1)..MAX_TASKS as u32 {
+            if self.tasks.find(id).is_none() && !self.domain_id_busy(id) {
+                return Some(id);
+            }
         }
-        // 优先复用没有 cap 引用的 Dead 记录；其它旧 token 依 incarnation 保持 stale。
+        // 优先复用没有 cap 引用且域无残留的 Dead 记录；其它旧 token 依 incarnation 保持 stale。
         let mut fallback = None;
         for index in 0..self.tasks.count {
             let Some(task) = self.tasks.entries[index] else {
@@ -12430,17 +12458,20 @@ impl BootstrapState {
                     .iter()
                     .flatten()
                     .any(|p| p.leader == task.id && p.thread_count == 0)
+                || self.domain_id_busy(task.id)
             {
                 continue;
             }
             if !self.cap_targets_task(task.id) {
                 self.tasks.remove(task.id);
+                crate::quota::retire_domain(task.id);
                 return Some(task.id);
             }
             fallback.get_or_insert(task.id);
         }
         let dead = fallback?;
         self.tasks.remove(dead);
+        crate::quota::retire_domain(dead);
         Some(dead)
     }
 
@@ -12461,6 +12492,7 @@ impl BootstrapState {
                 .iter()
                 .flatten()
                 .any(|p| p.leader == task.id && p.thread_count == 0)
+                || self.domain_id_busy(task.id)
             {
                 continue;
             }
@@ -20838,6 +20870,92 @@ mod tests {
             Err(super::TaskCreateError::NoMemory)
         );
         assert_eq!(state, before);
+    }
+
+    #[test]
+    fn domain_id_busy_skips_reuse_of_ids_with_resource_residue() {
+        let mut state = fresh_state();
+        state.tasks.create(2).unwrap();
+        state.tasks.find_mut(2).unwrap().status = TaskStatus::Dead;
+        for id in 3..super::MAX_TASKS as u32 {
+            state.tasks.create(id).unwrap();
+        }
+        // 无域残留时满表可复用 Dead 槽。
+        assert!(!state.domain_id_busy(2));
+        assert_eq!(state.ensure_thread_slot(), Some(2));
+        assert!(state.tasks.find(2).is_none());
+        // 活跃段仍归属旧域 id 时，Dead 槽不得复用为新任务/fork/线程 id。
+        state.tasks.create(2).unwrap();
+        state.tasks.find_mut(2).unwrap().status = TaskStatus::Dead;
+        state.set_segment_at(
+            1,
+            Some(SegmentObject {
+                id: USER_SEGMENT_ID_FIRST,
+                generation: INITIAL_CAP_GENERATION,
+                creator: INIT_TASK_ID,
+                owner_space: 2,
+                pool: crate::frames::Pool::Cpu,
+                frames: SegmentFrames::Vector {
+                    frames: [0x1000; MAX_SEGMENT_FRAMES],
+                    count: 1,
+                },
+                allowed_access: rights("SegMapR"),
+                active: true,
+            }),
+        );
+        state.segment_count = 2;
+        assert!(state.domain_id_busy(2));
+        assert_eq!(state.ensure_thread_slot(), None);
+        assert!(
+            state.tasks.find(2).is_some(),
+            "busy dead slot stays retired"
+        );
+    }
+
+    #[test]
+    fn task_create_reclaim_skips_busy_dead_domain_id() {
+        let (mut state, code_cap, _) = task_state();
+        for id in 3..super::MAX_TASKS as u32 {
+            state.tasks.create(id).unwrap();
+        }
+        state.tasks.find_mut(17).unwrap().status = super::TaskStatus::Dead;
+        state.set_segment_at(
+            1,
+            Some(SegmentObject {
+                id: USER_SEGMENT_ID_FIRST,
+                generation: INITIAL_CAP_GENERATION,
+                creator: INIT_TASK_ID,
+                owner_space: 17,
+                pool: crate::frames::Pool::Cpu,
+                frames: SegmentFrames::Vector {
+                    frames: [0x1000; MAX_SEGMENT_FRAMES],
+                    count: 1,
+                },
+                allowed_access: rights("SegMapR"),
+                active: true,
+            }),
+        );
+        state.segment_count = 2;
+        assert!(state.domain_id_busy(17));
+        assert_eq!(state.reclaimable_dead_task(), None);
+        assert_eq!(
+            state.task_create_reclaim(INIT_TASK_ID, &create_request(code_cap), 0x2000, 0),
+            Err(super::TaskCreateError::CapacityExceeded)
+        );
+    }
+
+    #[test]
+    fn clear_segment_slot_marks_clears_both_exec_masks() {
+        let mut state = fresh_state();
+        let bit = 1u64 << 63;
+        state.private_exec_segments |= bit;
+        super::EXEC_STAGED.fetch_or(bit, core::sync::atomic::Ordering::SeqCst);
+        state.clear_segment_slot_marks(63);
+        assert_eq!(state.private_exec_segments & bit, 0);
+        assert_eq!(
+            super::EXEC_STAGED.load(core::sync::atomic::Ordering::SeqCst) & bit,
+            0
+        );
     }
 
     #[test]
