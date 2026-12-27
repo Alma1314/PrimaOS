@@ -86,7 +86,7 @@
 | 2026-12-27 | [DG-5 / 7-G：监督者与管理器对驱动任务实例的独立监督、重绑与预算](../superpowers/specs/2026-12-26-supervisor-driver-instance-supervision.md) | current | contract |
 | 2026-12-27 | [Haiku 架构借鉴评估：启动与包管理、服务监督、动态链接](../superpowers/specs/2026-12-27-haiku-architecture-adoption.md) | current | proposed |
 | 2026-12-27 | [7.1-R R6 微内核 IPC 性能分解契约（固定输入、分解输出与扩展测法提案）](../superpowers/specs/2026-12-27-stage7-1-r6-ipc-perf-decomposition.md) | current | proposed |
-| 2026-12-27 | [7.1-R R7 原生线程分叉契约（SYS_CLONE = 48 人格策略迁回 LibOS）](../superpowers/specs/2026-12-27-stage7-1-r7-native-thread-fork.md) | current | contract |
+| 2026-12-27 | [7.1-R R7 原生线程分叉契约（SYS_CLONE = 48 人格策略迁回 LibOS）](../superpowers/specs/2026-12-27-stage7-1-r7-native-thread-fork.md) | current | verified |
 | 2026-12-26 | [7-0 CI分组、锁定输入与验收身份契约](../superpowers/specs/2026-11-06-stage7-ci-evidence.md) | current | proposed |
 | 2026-12-26 | [7-0 源码与验收证据包首片](../superpowers/specs/2026-11-08-stage7-evidence-package.md) | current | proposed |
 | 2026-12-26 | [7-0 G6 门槛冻结协议（数值待定）](../superpowers/specs/2026-12-05-stage7-g6-freeze-protocol.md) | current | proposed |
