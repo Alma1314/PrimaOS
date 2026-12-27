@@ -14,7 +14,6 @@ const GICD: u64 = 0x0800_0000;
 const GICC: u64 = 0x0801_0000;
 const TIMER_IRQ: u32 = 30;
 
-static TICK_INTERVAL: AtomicU64 = AtomicU64::new(0);
 static TIMER_HZ: AtomicU64 = AtomicU64::new(0);
 
 /// 异常入口保存的 EL0/EL1 现场（与汇编偏移严格一致，272 字节）。
@@ -363,7 +362,7 @@ pub fn serial_write_str(text: &str) {
 
 // ---- GICv2 + 通用定时器 ----
 
-/// 初始化 GICv2（distributor + CPU interface）与 2 ms 周期物理定时器。
+/// 初始化 GICv2（distributor + CPU interface）与 20 ms 周期物理定时器。
 pub fn timer_init() {
     write_u32(GICD, 0);
     write_u32(GICD + 0x100, 1 << TIMER_IRQ); // ISENABLER0: PPI timer 30
@@ -378,8 +377,6 @@ pub fn timer_init() {
     }
     let hz = if freq == 0 { 62_500_000 } else { freq };
     TIMER_HZ.store(hz, Ordering::Relaxed);
-    let interval = (hz / 50).max(1000);
-    TICK_INTERVAL.store(interval, Ordering::Relaxed);
     timer_disable();
 }
 
@@ -387,26 +384,24 @@ pub fn timer_hz() -> u64 {
     TIMER_HZ.load(Ordering::Relaxed)
 }
 
-pub fn timer_rearm() {
-    let interval = TICK_INTERVAL.load(Ordering::Relaxed);
-    // SAFETY: EL1 物理定时器寄存器；ENABLE=1、IMASK=0。
+/// Physical counter paired with CNTP_CVAL_EL0.
+pub fn counter() -> u64 {
+    let value;
+    // SAFETY: EL1 can read the physical counter. ISB orders prior operations.
     unsafe {
-        asm!(
-            "msr cntp_tval_el0, {interval}",
-            "mov x9, #1",
-            "msr cntp_ctl_el0, x9",
-            interval = in(reg) interval,
-            options(nostack),
-        );
+        asm!("isb", "mrs {}, cntpct_el0", out(reg) value, options(nostack,preserves_flags));
+    }
+    value
+}
+
+pub fn arm_absolute(cycles: u64) {
+    // SAFETY: EL1 owns the physical timer PPI. A past compare asserts immediately.
+    unsafe {
+        asm!("msr cntp_cval_el0, {}", "msr cntp_ctl_el0, {}", "isb",
+        in(reg) cycles, in(reg) 1u64, options(nostack,preserves_flags));
     }
 }
 
-/// 仅在调度抢占探针阶段启动定时器（普通序列期间不产生周期中断）。
-pub fn timer_start() {
-    timer_rearm();
-}
-
-/// 关闭物理定时器比较中断。
 pub fn timer_disable() {
     // SAFETY: EL1 物理定时器控制寄存器；写入 0 关闭 ENABLE/IMASK=0。
     unsafe {

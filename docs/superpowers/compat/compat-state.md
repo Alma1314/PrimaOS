@@ -1,5 +1,7 @@
 # 阶段 5 兼容状态台账与历史基线
 
+P5-TIME-01 后继见 [v3 时间增量](../specs/2026-12-27-stage5-profile-v3-time.md)和[验证报告](../reports/2026-12-27-physical-time-v2.md)，不覆盖下列冻结记录。
+
 > 阅读范围：§1–4 保留 M0–M11 时期的 profile/链接盘点与实现基线，其中“未实现”不是当前总状态。§5–6 为 M20 后继汇总，§7 记录 2026-10-24 musl 补强；当前阶段与签署以[阶段跟踪](../../authority/implementation-stages.md)和[SPEC-152](../../../archive/reports/2026-10-27-stage5-exit-signoff.md)为准；[profile v2](../specs/2026-10-25-stage5-profile-v2.md) 已于 2026-10-27 冻结（SPEC-152）。本台账是证据索引，不另行发布 profile。
 
 **日期**：2026-10-18（2026-10-23 更新 M14–M18 与 M20 矩阵）。**性质**：M0 依赖盘点的状态记录，不是新的 ABI 承诺；M3/M3b 补充了

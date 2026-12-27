@@ -2838,7 +2838,7 @@ mod tests {
                             count: 1,
                             mode: 0,
                             deadline: None,
-                            physical: false,
+                            clock: crate::bootstrap::WaitClock::Abstract,
                             alertable: true,
                         });
                     }

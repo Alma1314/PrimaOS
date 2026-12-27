@@ -9,6 +9,7 @@ pub mod disk_witness;
 pub mod staging;
 pub mod startup;
 
+pub mod calendar;
 pub mod console;
 pub mod file_ops;
 pub mod network;

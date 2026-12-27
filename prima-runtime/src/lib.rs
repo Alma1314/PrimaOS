@@ -27,6 +27,7 @@ pub mod namespace;
 pub mod protocol;
 pub mod recovery;
 pub mod task;
+pub mod time;
 pub mod transport;
 pub mod vfs;
 

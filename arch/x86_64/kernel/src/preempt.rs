@@ -49,17 +49,14 @@ static TIME_COUNTER: StaticCell<Option<TimeCounter>> = StaticCell::new(None);
 struct TimeCounter {
     base: u64,
     cycles_per_tick: u64,
+    hz: u64,
     last_tick: u64,
+    progress: prima_hal::time::CounterProgress,
 }
 
 /// Calibration used only to interpret single-CPU timestamp samples.
 pub fn timestamp_hz() -> Option<u64> {
-    TIME_COUNTER.with(|slot| {
-        slot.as_ref()?
-            .cycles_per_tick
-            .checked_mul(1_193_182)?
-            .checked_div(u64::from(PIT_DIVISOR))
-    })
+    TIME_COUNTER.with(|slot| slot.as_ref().map(|counter| counter.hz))
 }
 /// 各任务被时钟抢占的次数（索引即 Task id）。
 static PREEMPTS: [AtomicU64; 3] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
@@ -87,6 +84,10 @@ fn eoi() {
 /// use this monotonic source even while user code has interrupts disabled. IRQ0
 /// only wakes sleepers; it never advances the abstract COSIR timer clock.
 pub fn start_time_counter() -> bool {
+    // Re-enabling must not replace the runtime LAPIC/quota handler.
+    if TIME_COUNTER.with(Option::is_some) {
+        return true;
+    }
     let ready = TIME_COUNTER.with_mut(|slot| {
         if slot.is_some() {
             return true;
@@ -116,10 +117,15 @@ pub fn start_time_counter() -> bool {
         if cycles_per_tick == 0 {
             return false;
         }
+        let Some(product) = cycles_per_tick.checked_mul(1_193_182) else {
+            return false;
+        };
         *slot = Some(TimeCounter {
+            hz: product / u64::from(PIT_DIVISOR),
             base: end,
             cycles_per_tick,
             last_tick: 0,
+            progress: Default::default(),
         });
         true
     });
@@ -138,17 +144,82 @@ fn read_pit_count() -> u16 {
     (high << 8) | low
 }
 
-/// Calibrated monotonic 10 ms ticks, clamped if the timestamp counter regresses.
-/// Frequency scaling/migration is outside this single-CPU QEMU contract.
-pub fn time_ticks() -> u64 {
-    TIME_COUNTER.with_mut(|slot| match slot {
-        Some(counter) => {
-            let cycles = prima_x86_64_ostd::arch::timestamp_counter().saturating_sub(counter.base);
-            counter.last_tick = counter.last_tick.max(cycles / counter.cycles_per_tick);
-            counter.last_tick
-        }
-        None => 0,
+/// Sample both domains together. Legacy division stays exact even if the
+/// nanosecond watchdog rejects the clock.
+pub fn physical_sample(periodic: bool) -> (u64, Option<u64>) {
+    TIME_COUNTER.with_mut(|slot| {
+        let Some(counter) = slot else {
+            return (0, None);
+        };
+        let cycles = prima_x86_64_ostd::arch::timestamp_counter();
+        let delta = cycles.saturating_sub(counter.base);
+        counter.last_tick = counter.last_tick.max(delta / counter.cycles_per_tick);
+        let ns = counter
+            .progress
+            .observe(cycles, periodic)
+            .and_then(|c| prima_hal::time::ns_from_cycles(counter.base, c, counter.hz))
+            .filter(|n| *n <= i64::MAX as u64);
+        (counter.last_tick, ns)
     })
+}
+
+pub fn time_ticks() -> u64 {
+    physical_sample(false).0
+}
+
+pub fn mono_now_ns() -> Option<u64> {
+    #[cfg(feature = "smp-runtime")]
+    if crate::smp_runtime::clock_mask() & crate::tlb::online_mask() != crate::tlb::online_mask() {
+        return None;
+    }
+    #[cfg(all(feature = "smp-ap", not(feature = "smp-runtime")))]
+    if crate::tlb::online_mask() & !1 != 0 {
+        return None;
+    }
+    physical_sample(false).1
+}
+
+pub fn reachable_ns(deadline: u64) -> bool {
+    TIME_COUNTER.with(|slot| {
+        slot.as_ref().is_some_and(|counter| {
+            prima_hal::time::deadline_cycles(counter.base, deadline, counter.hz).is_some()
+        })
+    })
+}
+
+#[cfg(not(feature = "percpu-sched"))]
+static IDLE_ONESHOT: AtomicBool = AtomicBool::new(false);
+
+#[cfg(not(feature = "percpu-sched"))]
+fn program_pit(mode: u8, count: u16) {
+    use prima_x86_64_ostd::arch::outb;
+    outb(PIT_CMD, mode);
+    outb(PIT_CH0, count as u8);
+    outb(PIT_CH0, (count >> 8) as u8);
+}
+
+/// Only the idle CPU borrows IRQ0. Never postpone the current maintenance
+/// interrupt or let a sub-tick request advance the scheduler tick.
+#[cfg(not(feature = "percpu-sched"))]
+pub fn prepare_idle() -> bool {
+    let Some(end) = crate::bootstrap::earliest_ns_wait() else {
+        return true;
+    };
+    let sample = physical_sample(false);
+    let Some(now) = sample.1.filter(|now| *now < end) else {
+        crate::syscall::inject_wait_wakes(&crate::bootstrap::expire_physical_waits(sample));
+        return false;
+    };
+    if !PREEMPT_ENABLE.load(Ordering::Relaxed) && !IDLE_ONESHOT.load(Ordering::Relaxed) {
+        let count = (u128::from(end - now) * 1_193_182)
+            .div_ceil(1_000_000_000)
+            .max(2);
+        if count < u128::from(read_pit_count()) {
+            IDLE_ONESHOT.store(true, Ordering::Relaxed);
+            program_pit(0x30, count as u16);
+        }
+    }
+    true
 }
 
 /// 两个倒计数采样之间经过的 PIT 时钟数（含一次重装的回绕）。
@@ -208,7 +279,13 @@ extern "C" fn preempt_tick(frame: SaveBlock, entry_rsp: u64) {
     // The kernel idle loop also receives IRQ0. Always acknowledge it before
     // inspecting CS, and never decode the absent ring0 RSP/SS slots.
     eoi();
-    crate::syscall::inject_wait_wakes(&crate::bootstrap::expire_physical_waits(time_ticks()));
+    #[cfg(not(feature = "percpu-sched"))]
+    if IDLE_ONESHOT.swap(false, Ordering::Relaxed) {
+        program_pit(0x34, PIT_DIVISOR);
+    }
+    crate::syscall::inject_wait_wakes(&crate::bootstrap::expire_physical_waits(physical_sample(
+        true,
+    )));
     let cs = frame.cs();
     if cs & 3 != 3 {
         return;

@@ -23,6 +23,12 @@ updated: 2026-12-27
 
 按任务进入：[资源生命周期、配额与撤销](../../architecture/topics/resources.md) · [组件恢复与监督](../../architecture/topics/recovery.md) · [设备与驱动](../../architecture/topics/devices.md) · [全部主题](../../architecture/topics/README.md)。新增文档同步本页、主题路由并运行文档校验；规则见[维护手册](../../architecture/documentation-maintenance.md)，总入口见[文档中心](../../README.md)。
 
+## 2026-12-27 物理时间
+
+[POSIX profile v3 时间增量](2026-12-27-stage5-profile-v3-time.md)（待评审）
+
+[物理时间、期限与 Unix 时间映射提案](2026-12-27-physical-time-v2.md)（待评审）
+
 ## 2026-12-27 阶段 7.1 迁移与测量契约
 
 | 日期 | 文档 |

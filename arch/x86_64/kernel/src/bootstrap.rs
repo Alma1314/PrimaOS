@@ -885,6 +885,13 @@ pub struct WaitEntry {
     pub observed: u64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WaitClock {
+    Abstract,
+    Tick100,
+    MonoNs,
+}
+
 /// COSIR §5.2：`BlockedWait` 时保存的等待请求（最多两个对象，覆盖 Any/All 最小集合）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WaitRequest {
@@ -892,8 +899,8 @@ pub struct WaitRequest {
     pub count: usize,
     pub mode: u64,
     pub deadline: Option<Instant>,
-    /// Physical monotonic ticks for native waits; abstract time remains separate.
-    pub physical: bool,
+    /// Never compare deadlines from different domains.
+    pub clock: WaitClock,
     /// Private kernel completions defer upcalls until their controlled terminal step.
     pub alertable: bool,
 }
@@ -904,6 +911,7 @@ pub enum WaitResultCode {
     Satisfied,
     TimedOut,
     TargetDead,
+    ClockUnavailable,
 }
 
 impl WaitResultCode {
@@ -912,6 +920,7 @@ impl WaitResultCode {
             Self::Satisfied => 0,
             Self::TimedOut => 1,
             Self::TargetDead => 2,
+            Self::ClockUnavailable => crate::syscall::encode_errno(crate::syscall::Errno::Again),
         }
     }
 }
@@ -4770,6 +4779,7 @@ pub struct BootstrapState {
     dma: DmaRegistrations,
     /// M15 / COSIR §5.6：活动等待对象表。
     pub wait_objects: WaitObjectTable,
+    ns_wait_generation: u64,
     /// M15b：Process/线程组表。
     pub processes: ProcessTable,
     prepared_forks: crate::arena::ArenaSlice,
@@ -11583,6 +11593,7 @@ pub fn create_state(
         now: 0,
         timers: TimerTable::empty(),
         wait_objects: WaitObjectTable::empty(),
+        ns_wait_generation: 0,
         processes: ProcessTable::empty(),
         fork_views: crate::cap_view::ForkViews::claim(),
         timer_stats: TimerStats::default(),
@@ -14257,32 +14268,67 @@ impl BootstrapState {
 
     /// 到期的等待者全部唤醒为 `WaitTimedOut`。
     pub fn expire_waits(&mut self, now: Instant) -> WaitWake {
-        self.expire_waits_on(now, false)
+        self.expire_waits_on(Some(now), None)
     }
 
-    fn expire_waits_on(&mut self, now: Instant, physical: bool) -> WaitWake {
+    fn expire_waits_on(
+        &mut self,
+        abstract_now: Option<Instant>,
+        physical: Option<(u64, Option<u64>)>,
+    ) -> WaitWake {
         let mut wakes = WaitWake::empty();
-        let expired: [Option<u32>; MAX_TASKS] = {
+        let expired = {
             let mut list = [None; MAX_TASKS];
             let mut count = 0;
             for task in self.tasks.entries[..self.tasks.count].iter().flatten() {
-                if task.status == TaskStatus::BlockedWait
-                    && task
-                        .wait_request
-                        .filter(|request| request.physical == physical)
-                        .and_then(|request| request.deadline)
-                        .is_some_and(|deadline| deadline <= now)
-                    && count < MAX_TASKS
-                {
-                    list[count] = Some(task.id);
-                    count += 1;
+                if task.status != TaskStatus::BlockedWait {
+                    continue;
                 }
+                let Some(request) = task.wait_request else {
+                    continue;
+                };
+                let Some(deadline) = request.deadline else {
+                    continue;
+                };
+                // The owner commits the saved return frame before it can
+                // receive a local timer interrupt. Remote CPUs must not race it.
+                #[cfg(all(feature = "smp-runtime", not(test)))]
+                if request.clock == WaitClock::MonoNs
+                    && crate::sched::owner(task.id) != Some(crate::cpu::local::current_index())
+                {
+                    continue;
+                }
+                #[cfg(all(feature = "smp-runtime", not(test)))]
+                if request.clock == WaitClock::Tick100 && crate::cpu::local::current_index() != 0 {
+                    continue;
+                }
+                let result = match request.clock {
+                    WaitClock::Abstract if abstract_now.is_some_and(|n| n >= deadline) => {
+                        WaitResultCode::TimedOut
+                    }
+                    WaitClock::Tick100 if physical.is_some_and(|(n, _)| n >= deadline) => {
+                        WaitResultCode::TimedOut
+                    }
+                    WaitClock::MonoNs => match physical {
+                        Some((_, None)) => WaitResultCode::ClockUnavailable,
+                        Some((_, Some(n))) if n >= deadline => WaitResultCode::TimedOut,
+                        _ => continue,
+                    },
+                    _ => continue,
+                };
+                list[count] = Some((task.id, task.generation, request.mode, result));
+                count += 1;
             }
             list
         };
-        for task_id in expired.iter().flatten().copied() {
-            if self.wake_waiter(task_id, WaitResultCode::TimedOut) {
-                wakes.push(task_id, WaitResultCode::TimedOut);
+        for (task_id, generation, wait_id, result) in expired.iter().flatten().copied() {
+            if !self.tasks.find(task_id).is_some_and(|t| {
+                t.generation == generation && t.wait_request.is_some_and(|w| w.mode == wait_id)
+            }) {
+                continue;
+            }
+            if self.wake_waiter(task_id, result) {
+                wakes.push(task_id, result);
             }
         }
         wakes
@@ -14293,6 +14339,7 @@ impl BootstrapState {
         caller: u32,
         deadline: u64,
         now: u64,
+        clock: WaitClock,
     ) -> Result<WaitOutcome, WaitError> {
         if self.tasks.status_of(caller) != Some(TaskStatus::Running) {
             return Err(WaitError::InvalidCaller);
@@ -14307,15 +14354,27 @@ impl BootstrapState {
             .tasks
             .find_mut(caller)
             .ok_or(WaitError::InvalidCaller)?;
+        if clock == WaitClock::MonoNs {
+            self.ns_wait_generation = self
+                .ns_wait_generation
+                .checked_add(1)
+                .ok_or(WaitError::InvalidGeneration)?;
+        }
         task.wait_request = Some(WaitRequest {
             entries: [WaitEntry {
                 object: 0,
                 observed: 0,
             }; 2],
             count: 0,
-            mode: 0,
+            // Object-free waits have no Any/All mode. Use that word to
+            // distinguish stale completions without growing every Task.
+            mode: if clock == WaitClock::MonoNs {
+                self.ns_wait_generation
+            } else {
+                0
+            },
             deadline: Some(deadline),
-            physical: true,
+            clock,
             alertable: true,
         });
         task.status = TaskStatus::BlockedWait;
@@ -14334,6 +14393,32 @@ impl BootstrapState {
         observed1: u64,
         mode: u64,
         timeout: u64,
+    ) -> Result<WaitOutcome, WaitError> {
+        self.wait_objects_at(
+            caller,
+            cap0,
+            observed0,
+            cap1,
+            observed1,
+            mode,
+            timeout,
+            WaitClock::Abstract,
+            self.now,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn wait_objects_at(
+        &mut self,
+        caller: u32,
+        cap0: Handle,
+        observed0: u64,
+        cap1: Handle,
+        observed1: u64,
+        mode: u64,
+        timeout: u64,
+        clock: WaitClock,
+        now: u64,
     ) -> Result<WaitOutcome, WaitError> {
         if !self.tasks.is_live(caller) || !self.upcall_interruptible(caller) {
             return Err(WaitError::InvalidCaller);
@@ -14379,7 +14464,7 @@ impl BootstrapState {
         if satisfied {
             return Ok(WaitOutcome::Satisfied);
         }
-        if timeout != u64::MAX && timeout <= self.now {
+        if timeout != u64::MAX && timeout <= now {
             return Ok(WaitOutcome::TimedOut);
         }
         // 阻塞路径：检查每个目标对象的等待者容量与审计预算。
@@ -14416,7 +14501,7 @@ impl BootstrapState {
             entries,
             count,
             mode,
-            physical: false,
+            clock,
             alertable: true,
             deadline: if timeout == u64::MAX {
                 None
@@ -14798,9 +14883,16 @@ pub fn wait_objects(
     observed1: u64,
     mode: u64,
     timeout: u64,
+    clock: WaitClock,
+    now: u64,
 ) -> Result<WaitOutcome, WaitError> {
     BOOTSTRAP_STATE.with_mut(|slot| match slot.as_mut() {
-        Some(state) => state.wait_objects(caller, cap0, observed0, cap1, observed1, mode, timeout),
+        Some(state) if clock == WaitClock::Abstract => {
+            state.wait_objects(caller, cap0, observed0, cap1, observed1, mode, timeout)
+        }
+        Some(state) => state.wait_objects_at(
+            caller, cap0, observed0, cap1, observed1, mode, timeout, clock, now,
+        ),
         None => Err(WaitError::InvalidCaller),
     })
 }
@@ -14820,9 +14912,24 @@ pub fn expire_waits_global() -> WaitWake {
     })
 }
 
-pub fn expire_physical_waits(now: u64) -> WaitWake {
+#[cfg(not(feature = "percpu-sched"))]
+pub fn earliest_ns_wait() -> Option<u64> {
+    BOOTSTRAP_STATE.with(|slot| {
+        let state = slot.as_ref()?;
+        state.tasks.entries[..state.tasks.count]
+            .iter()
+            .flatten()
+            .filter(|t| t.status == TaskStatus::BlockedWait)
+            .filter_map(|t| t.wait_request)
+            .filter(|r| r.clock == WaitClock::MonoNs)
+            .filter_map(|r| r.deadline)
+            .min()
+    })
+}
+
+pub fn expire_physical_waits(now: (u64, Option<u64>)) -> WaitWake {
     BOOTSTRAP_STATE.with_mut(|slot| match slot.as_mut() {
-        Some(state) => state.expire_waits_on(now, true),
+        Some(state) => state.expire_waits_on(None, Some(now)),
         None => WaitWake::empty(),
     })
 }
@@ -14831,26 +14938,12 @@ pub fn wait_physical_deadline(
     caller: u32,
     deadline: u64,
     now: u64,
+    clock: WaitClock,
 ) -> Result<WaitOutcome, WaitError> {
     BOOTSTRAP_STATE.with_mut(|slot| match slot.as_mut() {
-        Some(state) => state.wait_physical_deadline(caller, deadline, now),
+        Some(state) => state.wait_physical_deadline(caller, deadline, now, clock),
         None => Err(WaitError::InvalidCaller),
     })
-}
-
-/// Change only the clock of a wait just registered by the current syscall.
-pub fn set_wait_physical_deadline(caller: u32, deadline: u64) {
-    BOOTSTRAP_STATE.with_mut(|slot| {
-        if let Some(request) = slot
-            .as_mut()
-            .and_then(|s| s.tasks.find_mut(caller))
-            .and_then(|t| t.wait_request.as_mut())
-            .filter(|request| request.alertable)
-        {
-            request.physical = true;
-            request.deadline = Some(deadline);
-        }
-    });
 }
 
 /// 消费当前 Task 的 pending 等待结果（结果已在唤醒时注入 rax）。
@@ -15573,6 +15666,7 @@ pub fn exc_subscribed(caller: u32, cap: Handle, kind: ExcKind) -> Result<u32, Ex
 
 #[cfg(test)]
 mod tests {
+    use super::WaitClock;
     use super::{
         AuditError, AuditEvent, AuthError, AuthorityError, BootstrapError, BootstrapState,
         CapabilityLocation, CapabilityPositionError, DEVICE_IOPORT_RIGHTS, DEVICE_MMIO_RIGHTS,
@@ -16512,27 +16606,137 @@ mod tests {
     }
 
     #[test]
+    fn ns_wait_cancel_reuse_and_generation_exhaustion() {
+        let mut state = fresh_state();
+        let id = INIT_TASK_ID;
+        state.schedule_task(id).unwrap();
+        assert_eq!(
+            state.wait_physical_deadline(id, 1, 1, WaitClock::MonoNs),
+            Ok(WaitOutcome::TimedOut)
+        );
+        state
+            .wait_physical_deadline(id, 2, 1, WaitClock::MonoNs)
+            .unwrap();
+        assert!(state.interrupt_for_upcall(id).unwrap());
+        state.schedule_task(id).unwrap();
+        state
+            .wait_physical_deadline(id, 3, 1, WaitClock::MonoNs)
+            .unwrap();
+        assert_eq!(state.expire_waits_on(None, Some((0, Some(2)))).count, 0);
+        assert_eq!(state.expire_waits_on(None, Some((0, Some(3)))).count, 1);
+        assert!(!state.interrupt_for_upcall(id).unwrap());
+        state.schedule_task(id).unwrap();
+        state.ns_wait_generation = u64::MAX;
+        assert_eq!(
+            state.wait_physical_deadline(id, 4, 3, WaitClock::MonoNs),
+            Err(super::WaitError::InvalidGeneration)
+        );
+        assert!(state.tasks.find(id).unwrap().wait_request.is_none());
+    }
+
+    #[test]
+    fn word_timeout_keeps_sub_tick_start_and_can_still_be_signaled() {
+        let mut state = fresh_state();
+        let id = INIT_TASK_ID;
+        state.schedule_task(id).unwrap();
+        let cap = state.wait_object_create(id).unwrap();
+        let end = 19_500_000;
+        assert_eq!(
+            state.wait_objects_at(
+                id,
+                cap,
+                0,
+                Handle::ZERO,
+                0,
+                0,
+                end,
+                WaitClock::MonoNs,
+                9_500_000
+            ),
+            Ok(WaitOutcome::Blocked)
+        );
+        assert_eq!(
+            state
+                .expire_waits_on(None, Some((1, Some(10_000_000))))
+                .count,
+            0
+        );
+        assert_eq!(
+            state.expire_waits_on(None, Some((1, Some(end - 1)))).count,
+            0
+        );
+        assert_eq!(state.expire_waits_on(None, Some((1, Some(end)))).count, 1);
+        state.schedule_task(id).unwrap();
+        assert_eq!(
+            state.wait_objects_at(
+                id,
+                cap,
+                0,
+                Handle::ZERO,
+                0,
+                0,
+                end + 1,
+                WaitClock::MonoNs,
+                end
+            ),
+            Ok(WaitOutcome::Blocked)
+        );
+        assert_eq!(state.wait_object_signal(id, cap).unwrap().wakes.count, 1);
+        assert_eq!(
+            state.expire_waits_on(None, Some((2, Some(end + 1)))).count,
+            0
+        );
+    }
+
+    #[test]
+    fn ns_wait_ignores_ticks_and_fails_once_on_clock_loss() {
+        let mut state = fresh_state();
+        state.schedule_task(INIT_TASK_ID).unwrap();
+        assert_eq!(
+            state.wait_physical_deadline(INIT_TASK_ID, 10_500_000, 9_500_000, WaitClock::MonoNs),
+            Ok(WaitOutcome::Blocked)
+        );
+        assert_eq!(state.expire_waits(u64::MAX).count, 0);
+        assert_eq!(
+            state
+                .expire_waits_on(None, Some((u64::MAX, Some(10_000_000))))
+                .count,
+            0
+        );
+        assert_eq!(
+            state.expire_waits_on(None, Some((0, None))).tasks[0],
+            Some((INIT_TASK_ID, WaitResultCode::ClockUnavailable))
+        );
+        assert_eq!(
+            state
+                .expire_waits_on(None, Some((0, Some(11_000_000))))
+                .count,
+            0
+        );
+    }
+
+    #[test]
     fn physical_deadlines_ignore_abstract_time_and_cancel_on_upcall() {
         let mut state = fresh_state();
         state.schedule_task(INIT_TASK_ID).unwrap();
         assert_eq!(
-            state.wait_physical_deadline(INIT_TASK_ID, 12, 10),
+            state.wait_physical_deadline(INIT_TASK_ID, 12, 10, WaitClock::Tick100),
             Ok(WaitOutcome::Blocked)
         );
         assert_eq!(state.expire_waits(1000).count, 0);
-        assert_eq!(state.expire_waits_on(11, true).count, 0);
+        assert_eq!(state.expire_waits_on(None, Some((11, None))).count, 0);
         assert!(state.interrupt_for_upcall(INIT_TASK_ID).unwrap());
-        assert_eq!(state.expire_waits_on(12, true).count, 0);
+        assert_eq!(state.expire_waits_on(None, Some((12, None))).count, 0);
         state.schedule_task(INIT_TASK_ID).unwrap();
         assert_eq!(
-            state.wait_physical_deadline(INIT_TASK_ID, 12, 12),
+            state.wait_physical_deadline(INIT_TASK_ID, 12, 12, WaitClock::Tick100),
             Ok(WaitOutcome::TimedOut)
         );
         assert_eq!(
-            state.wait_physical_deadline(INIT_TASK_ID, 15, 12),
+            state.wait_physical_deadline(INIT_TASK_ID, 15, 12, WaitClock::Tick100),
             Ok(WaitOutcome::Blocked)
         );
-        let wake = state.expire_waits_on(15, true);
+        let wake = state.expire_waits_on(None, Some((15, None)));
         assert_eq!(
             wake.tasks[0],
             Some((INIT_TASK_ID, WaitResultCode::TimedOut))

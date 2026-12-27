@@ -4,7 +4,7 @@ kind: reference
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-07
+updated: 2026-12-27
 ---
 
 # 接口、号段与版本边界
@@ -50,7 +50,10 @@ Linux 风格 `syscall(57)` 在 C 边界表示 fork，Prima 原生 57 表示 siga
 | 69 | 显式保留范围、入口寄存器、Segment接管及提交后入口的exec交接 |
 | 70 | 创建独占IRQ线路Device和可委托的订阅源 |
 | 71 | 受授权mask/unmask IRQ线路 |
-| 72 | 当前Task等待物理单调期限，不自动重启 |
+| 72 | 当前 Task 等待原始物理 tick 期限，不自动重启 |
+| 103 | SYS_MONO_NOW_NS，39 启用后的单调纳秒，时钟不可用返回 EAGAIN |
+| 104 | SYS_WAIT_UNTIL_NS，单调绝对纳秒，成功返回 1，超范围 EINVAL，中断 EINTR |
+| 105 | SYS_WAIT_WORD_NS，沿用 67 的字比较和 generation 参数，args[4] 是有限的单调绝对纳秒期限 |
 
 39/40的后继实现改用单CPU PIT校准时间戳及IRQ0期限唤醒，独立于抽象Timer。
 

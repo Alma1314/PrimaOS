@@ -37,6 +37,9 @@ fn dispatch(args: &[String]) -> Result<(), String> {
     let mut forwarded = vec![
         "run", "--locked", "-p", "xtask", "--bin", "xtask", "--", command,
     ];
+    if command == "test-time" {
+        forwarded.splice(6..6, ["--features", "rtc-utc"]);
+    }
     let mut both = false;
     match rest {
         [] if command == "test-aarch64" => return arm(command),

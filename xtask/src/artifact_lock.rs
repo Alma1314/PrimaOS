@@ -122,6 +122,8 @@ mod tests {
             "test-smp-diagnostics",
             "test-vfs",
             "test-process",
+            "test-time",
+            "test-wait",
             "test-musl",
             "test-rust",
             "test-tty",

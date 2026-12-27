@@ -2,12 +2,11 @@
  *
  * 同一份源码在 Linux 宿主（glibc）与 Prima（静态 musl + 适配层）上编译运行：
  * - Prima 的 `clock_gettime`/`nanosleep`/`clock_nanosleep` 经 `__syscallN` 进入适配层，
- *   由 PIT tick（~100 Hz）提供单调时间；
+ *   由 PIT 校准的 TSC 提供单调纳秒；
  * - 输出只含通过/失败位，不含实际耗时，故两端 stdout 可逐字节比较；
  * - 任一检查失败 → 退出码 1，并把对应位写成 0。
  *
- * 冻结边界（profile P5-TIME-01 partial）：只查询 CLOCK_MONOTONIC；相对/绝对睡眠以
- * 10 ms tick 粒度向上取整；无信号，`rem` 不写回。
+ * 冻结边界（profile P5-TIME-01 partial）：只查询 CLOCK_MONOTONIC；按纳秒表达期限，允许唤醒迟到。
  */
 #define _POSIX_C_SOURCE 200809L
 
@@ -110,7 +109,23 @@ int main(void) {
     int past_ok =
         clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &past, 0) == 0;
 
-    int all_ok = clock_ok && nsec_ok && mono_ok && badclk_ok && badptr_ok &&
+    int fine_ok = 0;
+    for (int i = 0; i < 64; ++i) {
+        if (clock_gettime(CLOCK_MONOTONIC, &t1) != 0) break;
+        if (t1.tv_nsec % 10000000L != 0) { fine_ok = 1; break; }
+    }
+    req.tv_nsec = 1000001L;
+    fine_ok = fine_ok && nanosleep(&req, 0) == 0 &&
+        clock_gettime(CLOCK_MONOTONIC, &t0) == 0 &&
+        ts_ns(&t0) - ts_ns(&t1) >= 1000001LL;
+    int wall_ok = 1;
+#ifdef PRIMA_RTC_UTC
+    struct timespec wall;
+    wall_ok = clock_gettime(CLOCK_REALTIME, &wall) == 0 &&
+              wall.tv_sec >= 946684800 && wall.tv_nsec >= 0 &&
+              wall.tv_nsec < 1000000000L;
+#endif
+    int all_ok = wall_ok && fine_ok && clock_ok && nsec_ok && mono_ok && badclk_ok && badptr_ok &&
                  badnsec_ok && zero_ok && rel_ok && abs_ok && past_ok;
     failures = !all_ok;
     int first = 1;
@@ -126,6 +141,7 @@ int main(void) {
     field("rel", rel_ok, &first);
     field("abs", abs_ok, &first);
     field("past", past_ok, &first);
+    field("fine", fine_ok, &first);
     emit("\n");
     return failures ? 1 : 0;
 }

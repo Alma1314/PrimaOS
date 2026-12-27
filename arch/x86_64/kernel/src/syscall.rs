@@ -48,18 +48,19 @@ pub use prima_abi::syscall::{
     SYS_GATE_EXEC_IMAGE, SYS_GATE_FORK, SYS_GATE_READ_FRAME, SYS_GATE_REPLY, SYS_GATE_REPLY_FRAME,
     SYS_GATE_SPAWN_THREAD, SYS_GATE_WAIT, SYS_GROUP_CREATE, SYS_GROUP_DESTROY, SYS_GROUP_JOIN,
     SYS_MEMSEG_CREATE, SYS_MEMSEG_DESTROY, SYS_MEMSEG_MAP, SYS_MEMSEG_PROTECT, SYS_MEMSEG_UNMAP,
-    SYS_NS_BIND, SYS_NS_CREATE, SYS_NS_DESTROY, SYS_NS_MOUNT, SYS_NS_RESOLVE, SYS_NS_UNBIND,
-    SYS_NS_UNMOUNT, SYS_PROCESS_EXIT, SYS_PROCESS_ID, SYS_PROCESS_TERMINATE, SYS_RECV,
-    SYS_RECV_META, SYS_RECV_NONBLOCK, SYS_SEND, SYS_SIGACTION, SYS_SIGNAL, SYS_SIGRETURN, SYS_SUM4,
-    SYS_TASK_CONTEXT_AUTHORITY, SYS_TASK_CREATE, SYS_TASK_CREATE_HELD, SYS_TASK_CREATE_RECLAIM,
-    SYS_TASK_DESTROY, SYS_TASK_ID, SYS_TASK_INFO, SYS_TASK_LOAD_IMAGE, SYS_TASK_SET_FS_BASE,
-    SYS_TASK_SET_GS_BASE, SYS_TASK_SET_TLS, SYS_TASK_START, SYS_TASK_WAIT_DEADLINE,
-    SYS_THREAD_CLEAR_TID, SYS_THREAD_CREATE, SYS_THREAD_EXIT, SYS_THREAD_EXIT_UNMAP,
-    SYS_TIME_ENABLE, SYS_TIME_NOW, SYS_TIME_TICKS, SYS_TIMER_CANCEL, SYS_TIMER_DESTROY,
-    SYS_TIMER_SET, SYS_TRAP, SYS_UPCALL_CONTROL, SYS_VSPACE_ACCESS_ENABLE, SYS_WAIT_CREATE,
-    SYS_WAIT_DESTROY, SYS_WAIT_OBJECTS, SYS_WAIT_OBSERVE, SYS_WAIT_SIGNAL, SYS_WAIT_WORD,
-    SYS_WAIT4, SYS_YIELD, THREAD_FORK_CLEAR_CHILD_TID, THREAD_FORK_SET_TLS,
-    THREAD_FORK_WRITE_CHILD_TID, THREAD_FORK_WRITE_PARENT_TID,
+    SYS_MONO_NOW_NS, SYS_NS_BIND, SYS_NS_CREATE, SYS_NS_DESTROY, SYS_NS_MOUNT, SYS_NS_RESOLVE,
+    SYS_NS_UNBIND, SYS_NS_UNMOUNT, SYS_PROCESS_EXIT, SYS_PROCESS_ID, SYS_PROCESS_TERMINATE,
+    SYS_RECV, SYS_RECV_META, SYS_RECV_NONBLOCK, SYS_SEND, SYS_SIGACTION, SYS_SIGNAL, SYS_SIGRETURN,
+    SYS_SUM4, SYS_TASK_CONTEXT_AUTHORITY, SYS_TASK_CREATE, SYS_TASK_CREATE_HELD,
+    SYS_TASK_CREATE_RECLAIM, SYS_TASK_DESTROY, SYS_TASK_ID, SYS_TASK_INFO, SYS_TASK_LOAD_IMAGE,
+    SYS_TASK_SET_FS_BASE, SYS_TASK_SET_GS_BASE, SYS_TASK_SET_TLS, SYS_TASK_START,
+    SYS_TASK_WAIT_DEADLINE, SYS_THREAD_CLEAR_TID, SYS_THREAD_CREATE, SYS_THREAD_EXIT,
+    SYS_THREAD_EXIT_UNMAP, SYS_TIME_ENABLE, SYS_TIME_NOW, SYS_TIME_TICKS, SYS_TIMER_CANCEL,
+    SYS_TIMER_DESTROY, SYS_TIMER_SET, SYS_TRAP, SYS_UPCALL_CONTROL, SYS_VSPACE_ACCESS_ENABLE,
+    SYS_WAIT_CREATE, SYS_WAIT_DESTROY, SYS_WAIT_OBJECTS, SYS_WAIT_OBSERVE, SYS_WAIT_SIGNAL,
+    SYS_WAIT_UNTIL_NS, SYS_WAIT_WORD, SYS_WAIT_WORD_NS, SYS_WAIT4, SYS_YIELD,
+    THREAD_FORK_CLEAR_CHILD_TID, THREAD_FORK_SET_TLS, THREAD_FORK_WRITE_CHILD_TID,
+    THREAD_FORK_WRITE_PARENT_TID,
 };
 
 /// SPEC-082：`timer_cancel` 的状态返回编码。
@@ -2262,7 +2263,7 @@ pub fn prepare_signal_resume(task: u32, mut frame: SretFrame) -> Option<SretFram
     if interrupted
         && action.flags & crate::signal::RESTART != 0
         && let Some(number) = blocked
-        && number != SYS_TASK_WAIT_DEADLINE
+        && !matches!(number, SYS_TASK_WAIT_DEADLINE | SYS_WAIT_UNTIL_NS)
         && !(matches!(number, 18 | 60) && action.flags & crate::signal::IPC_RESTART_IN_USER != 0)
         && frame.rip >= 2
     {
@@ -2805,7 +2806,7 @@ fn wait_objects_call(
     observed1: u64,
     mode: u64,
     timeout: u64,
-    physical: bool,
+    clock: bootstrap::WaitClock,
 ) -> u64 {
     let Ok(first) = decode_caller_handle(cap0) else {
         return encode_errno(Errno::Invalid);
@@ -2818,15 +2819,23 @@ fn wait_objects_call(
             Err(_) => return encode_errno(Errno::Invalid),
         }
     };
-    if physical && timeout != u64::MAX && !crate::preempt::start_time_counter() {
-        return encode_errno(Errno::Invalid);
-    }
-    let model_timeout = if !physical {
-        timeout
-    } else if timeout <= crate::preempt::time_ticks() {
-        0
-    } else {
-        u64::MAX
+    let now = match clock {
+        bootstrap::WaitClock::MonoNs => {
+            let Some(now) = crate::preempt::mono_now_ns() else {
+                return encode_errno(Errno::Again);
+            };
+            if !crate::preempt::reachable_ns(timeout) {
+                return encode_errno(Errno::Invalid);
+            }
+            now
+        }
+        bootstrap::WaitClock::Tick100 if timeout != u64::MAX => {
+            if !crate::preempt::start_time_counter() {
+                return encode_errno(Errno::Invalid);
+            }
+            crate::preempt::time_ticks()
+        }
+        _ => 0,
     };
     match bootstrap::wait_objects(
         sched::current(),
@@ -2835,15 +2844,14 @@ fn wait_objects_call(
         second,
         observed1,
         mode,
-        model_timeout,
+        timeout,
+        clock,
+        now,
     ) {
         Ok(bootstrap::WaitOutcome::Satisfied) => 0,
         Ok(bootstrap::WaitOutcome::TimedOut) => 1,
         Ok(bootstrap::WaitOutcome::Blocked) => {
             let cur = sched::current();
-            if physical && timeout != u64::MAX {
-                bootstrap::set_wait_physical_deadline(cur, timeout);
-            }
             let mut frame = current_context();
             frame.rax = 0;
             sched::set_frame(cur, frame);
@@ -2854,22 +2862,43 @@ fn wait_objects_call(
     }
 }
 
-fn task_wait_deadline_call(deadline: u64) -> u64 {
-    if !crate::preempt::start_time_counter() {
-        return encode_errno(Errno::Invalid);
-    }
+fn task_wait_deadline_call(deadline: u64, number: u64) -> u64 {
+    let (now, clock) = if number == SYS_WAIT_UNTIL_NS {
+        let Some(now) = crate::preempt::mono_now_ns() else {
+            return encode_errno(Errno::Again);
+        };
+        if !crate::preempt::reachable_ns(deadline) {
+            return encode_errno(Errno::Invalid);
+        }
+        if deadline <= now {
+            return 1;
+        }
+        (now, bootstrap::WaitClock::MonoNs)
+    } else {
+        if !crate::preempt::start_time_counter() {
+            return encode_errno(Errno::Invalid);
+        }
+        (crate::preempt::time_ticks(), bootstrap::WaitClock::Tick100)
+    };
     let task = sched::current();
     if crate::signal::pending(task) != 0 {
         return encode_errno(Errno::Interrupted);
     }
-    match bootstrap::wait_physical_deadline(task, deadline, crate::preempt::time_ticks()) {
+    match bootstrap::wait_physical_deadline(task, deadline, now, clock) {
         Ok(bootstrap::WaitOutcome::TimedOut) => 1,
         Ok(bootstrap::WaitOutcome::Satisfied) => 0,
         Ok(bootstrap::WaitOutcome::Blocked) => {
             let mut frame = current_context();
             frame.rax = 0;
             sched::set_frame(task, frame);
-            mark_blocked_call(task, SYS_TASK_WAIT_DEADLINE);
+            mark_blocked_call(task, number);
+            // An expiry during registration must not wait for another IRQ.
+            #[cfg(not(feature = "percpu-sched"))]
+            if number == SYS_WAIT_UNTIL_NS {
+                inject_wait_wakes(&bootstrap::expire_physical_waits(
+                    crate::preempt::physical_sample(false),
+                ));
+            }
             sched::block_current()
         }
         Err(error) => encode_errno(wait_errno(error)),
@@ -4434,7 +4463,7 @@ pub extern "C" fn handle(frame: AbiFrame) -> u64 {
     // M15a-2：syscall 入口推进超时等待，并消费已注入的等待结果。
     inject_wait_wakes(&bootstrap::expire_waits_global());
     inject_wait_wakes(&bootstrap::expire_physical_waits(
-        crate::preempt::time_ticks(),
+        crate::preempt::physical_sample(false),
     ));
     let _ = bootstrap::take_wait_result(current);
 
@@ -5311,17 +5340,39 @@ fn serve(num: u64, args: &[u64; MAX_ARGS], flags: u64) -> u64 {
         wait_create_call()
     } else if num == SYS_WAIT_OBSERVE {
         wait_observe_call(args[0])
-    } else if num == SYS_WAIT_WORD {
+    } else if matches!(num, SYS_WAIT_WORD | SYS_WAIT_WORD_NS) {
         let mut bytes = [0; 4];
         match copy_user_bytes(args[2], &mut bytes) {
             Err(error) => encode_errno(error),
             Ok(()) if u32::from_le_bytes(bytes) != args[3] as u32 => encode_errno(Errno::Again),
-            Ok(()) => wait_objects_call(args[0], args[1], 0, 0, 0, args[4], true),
+            Ok(()) => wait_objects_call(
+                args[0],
+                args[1],
+                0,
+                0,
+                0,
+                args[4],
+                if num == SYS_WAIT_WORD_NS {
+                    bootstrap::WaitClock::MonoNs
+                } else {
+                    bootstrap::WaitClock::Tick100
+                },
+            ),
         }
     } else if num == SYS_WAIT_OBJECTS {
-        wait_objects_call(args[0], args[1], args[2], args[3], args[4], args[5], false)
-    } else if num == SYS_TASK_WAIT_DEADLINE {
-        task_wait_deadline_call(args[0])
+        wait_objects_call(
+            args[0],
+            args[1],
+            args[2],
+            args[3],
+            args[4],
+            args[5],
+            bootstrap::WaitClock::Abstract,
+        )
+    } else if num == SYS_MONO_NOW_NS {
+        crate::preempt::mono_now_ns().unwrap_or_else(|| encode_errno(Errno::Again))
+    } else if matches!(num, SYS_TASK_WAIT_DEADLINE | SYS_WAIT_UNTIL_NS) {
+        task_wait_deadline_call(args[0], num)
     } else if num == SYS_WAIT_SIGNAL {
         wait_signal_call(args[0])
     } else if num == SYS_WAIT_DESTROY {

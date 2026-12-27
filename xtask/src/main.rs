@@ -395,6 +395,18 @@ fn run() -> Result<(), String> {
             image::build_images_for_echo(case.args)
                 .and_then(|images| test_program_twice(images, case.name, case.stdout))
         }
+        "test-wait" => {
+            let [name] = rest.as_slice() else {
+                return Err(usage());
+            };
+            let (builder, stdout): (ImageBuilder, &[u8]) = match name.as_str() {
+                "W1" => (image::build_images_for_wait, image::WAIT_EXPECTED_STDOUT),
+                "W2" => (image::build_images_for_wait2, image::WAIT2_EXPECTED_STDOUT),
+                "W3" => (image::build_images_for_futex, image::FUTEX_EXPECTED_STDOUT),
+                _ => return Err(usage()),
+            };
+            test_program_twice(builder()?, name, stdout)
+        }
         "test-process" => {
             let case = match rest.as_slice() {
                 [] => None,
@@ -742,6 +754,15 @@ fn run() -> Result<(), String> {
             {
                 Err("test-boot-disk requires --features disk-test".to_owned())
             }
+        }
+        "test-time" => {
+            require_no_args(&rest)?;
+            image::check_stage5_linux_time()?;
+            test_program_twice(
+                image::build_images_for_time()?,
+                "T1",
+                image::TIME_EXPECTED_STDOUT,
+            )
         }
         "test-musl" => match rest.as_slice() {
             [] => test_musl_slice(false),
@@ -2386,7 +2407,7 @@ fn require_no_args(args: &[String]) -> Result<(), String> {
 }
 
 fn usage() -> String {
-    "usage: cargo xtask <build|run|test|test-domains|test-smp|test-smp-ap|test-gs|test-gs3|test-ipi|test-tlb|test-entry|test-sched|test-winpe|test-vfs|test-process|test-async|test-revoke|test-dyn|test-linux-dyn|test-aarch64|test-pci|run-storage|test-storage|test-blk|test-virtio-net|test-iommu|test-driver-death|test-driver-death-r4|test-boot-disk|test-rust|test-tty|test-net|test-echo|test-musl|compat|linux-trace|lint|tcb>\n\
+    "usage: cargo xtask <build|run|test|test-domains|test-smp|test-smp-ap|test-gs|test-gs3|test-ipi|test-tlb|test-entry|test-sched|test-winpe|test-vfs|test-wait|test-process|test-async|test-revoke|test-dyn|test-linux-dyn|test-aarch64|test-pci|run-storage|test-storage|test-blk|test-virtio-net|test-iommu|test-driver-death|test-driver-death-r4|test-boot-disk|test-rust|test-tty|test-net|test-echo|test-time|test-musl|compat|linux-trace|lint|tcb>\n\
      \x20      cargo run -p xtask --features smp-probe -- test-smp\n\
      \x20      cargo run -p xtask --features smp-diagnostics -- test-smp-diagnostics\n\
      \x20      PRIMA_LINUX_ELF=/path/to/pinned-busybox cargo run -p xtask --features linux-proxy-lean -- test-abi-routes\n\
@@ -2420,6 +2441,7 @@ fn usage() -> String {
      \x20      PRIMA_LINUX_ELF=/path/to/pinned-busybox cargo run -p xtask --features libos-bench -- test-libos-bench\n\
      \x20      cargo run -p xtask --features gate-probe -- test-gate\n\
      \x20      PRIMA_GATE_AUDIT_SITE=<site> cargo run -p xtask --features gate-audit-probe -- test-gate-audit\n\
+     \x20      cargo xtask test-wait W1|W2|W3\n\
      \x20      cargo xtask test-process [W4|W5|W6|W7|W7b|W8|W9]\n\
      \x20      cargo xtask test-echo [E1..E6]\n\
      \x20      cargo xtask test-rust [R1|R2|R3]\n\

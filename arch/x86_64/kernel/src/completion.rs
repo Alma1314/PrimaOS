@@ -46,7 +46,7 @@ fn completion_request(object: u32, generation: u64) -> WaitRequest {
         count: 1,
         mode: 0,
         deadline: None,
-        physical: false,
+        clock: crate::bootstrap::WaitClock::Abstract,
         alertable: false,
     }
 }
@@ -371,7 +371,12 @@ pub(super) mod tests {
             assert!(!state.wake_waiter(2, result));
         }
         assert_eq!(state.expire_waits(u64::MAX).count, 0);
-        assert_eq!(state.expire_waits_on(u64::MAX, true).count, 0);
+        assert_eq!(
+            state
+                .expire_waits_on(None, Some((u64::MAX, Some(u64::MAX))))
+                .count,
+            0
+        );
         assert_eq!(state.release_completion_wait(wait), Err(Error::Busy));
         assert_eq!(state.block_completion_wait(wait), Err(Error::Busy));
         let public = state.wait_object_create(2).unwrap();

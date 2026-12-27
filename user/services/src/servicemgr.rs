@@ -1850,6 +1850,14 @@ pub extern "C" fn _start(
         idle();
     };
     let init_id = TaskId::from_raw(peer_raw as u32);
+    #[cfg(feature = "rtc-utc")]
+    let mut calendar = {
+        let cookie = runtime
+            .task_id()
+            .and_then(|id| runtime.task_cookie(id))
+            .unwrap_or(0);
+        prima_user::calendar::Calendar::new(cookie, cookie)
+    };
     let self_id = runtime.task_id().map_or(0, |task| task.as_raw() as u64);
 
     #[cfg(feature = "iommu-probe")]
@@ -2688,6 +2696,22 @@ pub extern "C" fn _start(
             .or_else(|| {
                 c_send.filter(|cap| runtime.send_target_cookie(*cap).ok() == Some(source_cookie))
             });
+        #[cfg(feature = "rtc-utc")]
+        if message.payload == prima_runtime::time::CALENDAR_QUERY {
+            for cap in message.capabilities.into_iter().flatten() {
+                let _ = runtime.cap_drop(cap);
+            }
+            // Only reply on a route authenticated for this sender incarnation.
+            if let Some(reply) = client_send {
+                let word = calendar
+                    .initialize_rtc(&runtime)
+                    .and_then(|()| calendar.read(runtime.mono_now_ns()?))
+                    .and_then(|snapshot| prima_runtime::time::calendar_reply(snapshot.time))
+                    .unwrap_or(prima_runtime::time::CALENDAR_UNSYNCED);
+                let _ = runtime.send(TaskId::from_raw(source_cookie as u32), reply, word, &[]);
+            }
+            continue;
+        }
         if source_cookie == 0
             && tty_irq.is_some_and(|(_, source)| message.payload == (u64::from(source) | (7 << 16)))
         {

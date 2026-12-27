@@ -71,6 +71,7 @@ enum TState {
     Ready,
     Running,
     BlockedRecv,
+    Sleeping(u64),
     Dead,
 }
 
@@ -122,6 +123,8 @@ struct State {
     tick: u64,
     fault_count: u32,
     timer_users: u32,
+    epoch: Option<u64>,
+    quantum: Option<u64>,
 }
 
 const fn new_state() -> State {
@@ -136,6 +139,8 @@ const fn new_state() -> State {
         tick: 0,
         fault_count: 0,
         timer_users: 0,
+        epoch: None,
+        quantum: None,
     }
 }
 
@@ -278,7 +283,8 @@ impl State {
         if task.role == ROLE_SPIN && self.timer_users > 0 {
             self.timer_users -= 1;
             if self.timer_users == 0 {
-                boot::timer_disable();
+                self.quantum = None;
+                self.rearm();
             }
         }
         self.free_task_storage(task);
@@ -448,7 +454,7 @@ impl State {
         let (child, _self_cap) = self.instantiate(role)?;
         if role == ROLE_SPIN {
             self.timer_users += 1;
-            boot::timer_start();
+            self.rearm();
         }
         match self.mint_cap(self.current, Obj::Task(child), TASK_RIGHTS, 0) {
             Ok(handle) => Ok(handle),
@@ -772,9 +778,82 @@ impl State {
         }
     }
 
-    fn schedule_after_death(&mut self, frame: &mut TrapFrame, dead: u32) -> bool {
+    fn next_deadline(&self) -> Option<u64> {
+        self.tasks
+            .iter()
+            .filter_map(|task| match task.state {
+                TState::Sleeping(end) => Some(end),
+                _ => None,
+            })
+            .min()
+    }
+
+    fn rearm(&mut self) {
+        if self.timer_users != 0 && self.quantum.is_none() {
+            self.quantum = Some(boot::counter().saturating_add((boot::timer_hz() / 50).max(1000)));
+        }
+        match self.next_deadline().into_iter().chain(self.quantum).min() {
+            Some(end) => boot::arm_absolute(end),
+            None => boot::timer_disable(),
+        }
+    }
+
+    fn expire(&mut self) {
+        let now = boot::counter();
+        for task in &mut self.tasks {
+            if matches!(task.state,TState::Sleeping(end) if end<=now) {
+                task.state = TState::Ready;
+                task.frame.x[0] = 1;
+            }
+        }
+        if self.quantum.is_some_and(|end| end <= now) {
+            self.tick += 1;
+            self.quantum = None;
+        }
+        self.rearm();
+    }
+
+    fn next_or_idle(&mut self, after: u32) -> Option<u32> {
+        loop {
+            if let Some(next) = self.pick_next_after(after) {
+                return Some(next);
+            }
+            self.next_deadline()?;
+            // EL1 masks IRQ. The timer wakes WFI without reentering STATE.
+            self.rearm();
+            boot::wfi();
+            let id = boot::gic_ack();
+            self.expire();
+            if id < 1020 {
+                boot::gic_eoi(id);
+            }
+        }
+    }
+
+    fn sleep_until(&mut self, frame: &mut TrapFrame, ns: u64) {
+        let Some(epoch) = self.epoch else {
+            frame.x[0] = encode_errno(EAGAIN);
+            return;
+        };
+        let Some(end) = prima_hal::time::deadline_cycles(epoch, ns, boot::timer_hz()) else {
+            frame.x[0] = encode_errno(EINVAL);
+            return;
+        };
+        if boot::counter() >= end {
+            frame.x[0] = 1;
+            return;
+        }
+        let current = self.current;
+        let task = &mut self.tasks[current as usize];
+        task.frame = *frame;
+        task.state = TState::Sleeping(end);
+        self.expire();
+        self.schedule_after_block_or_exit(frame, current);
+    }
+
+    fn schedule_after_block_or_exit(&mut self, frame: &mut TrapFrame, dead: u32) -> bool {
         self.current = 0;
-        let next = self.pick_next_after(dead);
+        let next = self.next_or_idle(dead);
         match next {
             Some(next) => {
                 self.current = next;
@@ -823,7 +902,7 @@ impl State {
         frame.x[0] = 0;
         self.tasks[current as usize].frame = *frame;
         self.tasks[current as usize].state = TState::BlockedRecv;
-        let Some(next) = self.pick_next_after(current) else {
+        let Some(next) = self.next_or_idle(current) else {
             panic!("all tasks blocked in recv");
         };
         self.tasks[next as usize].state = TState::Running;
@@ -901,7 +980,7 @@ impl State {
                         report::emit(CASE_FAULT_ISOLATED, 0);
                         let dead = self.current;
                         self.terminate_task(dead);
-                        let _ = self.schedule_after_death(frame, dead);
+                        let _ = self.schedule_after_block_or_exit(frame, dead);
                     }
                     _ => panic!("unexpected EL0 synchronous exception"),
                 }
@@ -909,8 +988,7 @@ impl State {
             3 => {
                 let intid = boot::gic_ack();
                 if intid == boot::TIMER_INTID {
-                    self.tick += 1;
-                    boot::timer_rearm();
+                    self.expire();
                 }
                 boot::gic_eoi(intid);
                 if intid == boot::TIMER_INTID {
@@ -924,6 +1002,21 @@ impl State {
     fn dispatch(&mut self, frame: &mut TrapFrame, number: u64, args: [u64; 6]) {
         let result: u64 = match number {
             0 => encode_errno(EINVAL),
+            SYS_TIME_ENABLE => {
+                self.epoch.get_or_insert_with(boot::counter);
+                0
+            }
+            SYS_MONO_NOW_NS => self
+                .epoch
+                .and_then(|base| {
+                    prima_hal::time::ns_from_cycles(base, boot::counter(), boot::timer_hz())
+                })
+                .filter(|ns| *ns <= i64::MAX as u64)
+                .unwrap_or(encode_errno(EAGAIN)),
+            SYS_WAIT_UNTIL_NS => {
+                self.sleep_until(frame, args[0]);
+                return;
+            }
             SYS_ECHO => args[0] ^ ECHO_MASK,
             SYS_TASK_ID => u64::from(self.current),
             SYS_YIELD => {
@@ -994,7 +1087,7 @@ impl State {
             SYS_PROCESS_EXIT => {
                 let dead = self.current;
                 self.terminate_task(dead);
-                let _ = self.schedule_after_death(frame, dead);
+                let _ = self.schedule_after_block_or_exit(frame, dead);
                 return;
             }
             SYS_A64_REPORT => {

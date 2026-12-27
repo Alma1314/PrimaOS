@@ -1395,7 +1395,9 @@ fn idle_until_ready() -> ! {
             set_current(next);
             resume(next);
         }
-        prima_x86_64_ostd::arch::wait_for_interrupt();
+        if crate::preempt::prepare_idle() {
+            prima_x86_64_ostd::arch::wait_for_interrupt();
+        }
     }
 }
 

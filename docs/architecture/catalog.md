@@ -14,9 +14,9 @@
 | [参考资料](#参考资料) | 9 | 9 | 0 | 0 | — |
 | [架构与开发指南](#架构与开发指南) | 5 | 5 | 0 | 0 | — |
 | [子系统主题](#子系统主题) | 14 | 14 | 0 | 0 | — |
-| [规格与设计](#规格与设计) | 168 | 104 | 63 | 1 | [2026-12](#规格与设计-2026-12) · [2026-11](#规格与设计-2026-11) · [2026-10](#规格与设计-2026-10) · [2026-09](#规格与设计-2026-09) · [2026-08](#规格与设计-2026-08) |
+| [规格与设计](#规格与设计) | 170 | 106 | 63 | 1 | [2026-12](#规格与设计-2026-12) · [2026-11](#规格与设计-2026-11) · [2026-10](#规格与设计-2026-10) · [2026-09](#规格与设计-2026-09) · [2026-08](#规格与设计-2026-08) |
 | [执行计划](#执行计划) | 35 | 20 | 14 | 1 | [2026-12](#执行计划-2026-12) · [2026-11](#执行计划-2026-11) · [2026-10](#执行计划-2026-10) · [2026-09](#执行计划-2026-09) · [2026-08](#执行计划-2026-08) |
-| [证据与复核](#证据与复核) | 205 | 163 | 42 | 0 | [2026-12](#证据与复核-2026-12) |
+| [证据与复核](#证据与复核) | 206 | 164 | 42 | 0 | [2026-12](#证据与复核-2026-12) |
 | [兼容性](#兼容性) | 5 | 5 | 0 | 0 | — |
 | [台账](#台账) | 1 | 1 | 0 | 0 | — |
 | [导航索引](#导航索引) | 8 | 8 | 0 | 0 | — |
@@ -31,12 +31,12 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
+| 2026-12-27 | [接口、号段与版本边界](interfaces.md) | current | maintained |
 | 2026-12-27 | [Prima OS 实现阶段](../authority/implementation-stages.md) | current | maintained |
 | 2026-12-25 | [Prima OS：架构与研究白皮书](../authority/prima-os.md) | current | maintained |
 | 2026-12-24 | [许可证：GPLv3 与本仓库的许可分布](licensing.md) | current | maintained |
 | 2026-12-24 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | maintained |
 | 2026-12-21 | [证据范围与结论规则](evidence.md) | current | maintained |
-| 2026-12-07 | [接口、号段与版本边界](interfaces.md) | current | maintained |
 | 2026-12-06 | [阶段 5 当前工作 API 与符号调用边界](../superpowers/compat/stage5-working-api.md) | current | partial |
 | 2026-11-26 | [术语与检索别名](glossary.md) | current | maintained |
 | 2026-10-25 | [Asterinas 来源与修改](asterinas-provenance.md) | current | maintained |
@@ -59,17 +59,17 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
+| 2026-12-27 | [LibOS 布局、personality 边界与验证入口](topics/libos.md) | current | maintained |
+| 2026-12-27 | [Namespace、Timer 与 Audit](topics/namespace-time-audit.md) | current | maintained |
 | 2026-12-26 | [启动、硬件与可信边界](topics/boot.md) | current | maintained |
 | 2026-12-26 | [Capability、句柄、Task 与 IPC](topics/capability-ipc.md) | current | maintained |
 | 2026-12-26 | [设备授权、用户态驱动与 I/O](topics/devices.md) | current | maintained |
-| 2026-12-26 | [LibOS 布局、personality 边界与验证入口](topics/libos.md) | current | maintained |
 | 2026-12-26 | [用户态组件恢复、WAL 与监督](topics/recovery.md) | current | maintained |
 | 2026-12-26 | [资源生命周期、配额与撤销完成点](topics/resources.md) | current | maintained |
 | 2026-12-25 | [用户态 VFS、文件描述符与路径](topics/vfs.md) | current | maintained |
 | 2026-12-23 | [抽象语义与形式化](topics/semantics.md) | current | maintained |
 | 2026-12-21 | [POSIX/Linux 兼容与 Windows LibOS 候选](topics/compatibility.md) | current | maintained |
 | 2026-12-21 | [页帧、映射、TLB 与 COW](topics/memory.md) | current | maintained |
-| 2026-12-21 | [Namespace、Timer 与 Audit](topics/namespace-time-audit.md) | current | maintained |
 | 2026-12-21 | [进程、线程、fork、exec 与信号](topics/process.md) | current | maintained |
 | 2026-12-21 | [等待、唤醒、futex、时间与 TTY](topics/synchronization.md) | current | maintained |
 | 2026-12-20 | [原生运行时、ring3 服务与用户态 I/O](topics/runtime.md) | current | maintained |
@@ -85,6 +85,8 @@
 | 2026-12-27 | [7-G / 7-F：驱动任务在途 I/O 死亡、安全停止与迟到完成拒绝契约](../superpowers/specs/2026-12-26-driver-task-death-recovery.md) | current | contract |
 | 2026-12-27 | [DG-5 / 7-G：监督者与管理器对驱动任务实例的独立监督、重绑与预算](../superpowers/specs/2026-12-26-supervisor-driver-instance-supervision.md) | current | contract |
 | 2026-12-27 | [Haiku 架构借鉴评估：启动与包管理、服务监督、动态链接](../superpowers/specs/2026-12-27-haiku-architecture-adoption.md) | current | proposed |
+| 2026-12-27 | [PrimaOS 物理时间、期限与 Unix 时间映射提案](../superpowers/specs/2026-12-27-physical-time-v2.md) | current | proposed |
+| 2026-12-27 | [POSIX profile v3 时间增量（待评审）](../superpowers/specs/2026-12-27-stage5-profile-v3-time.md) | current | proposed |
 | 2026-12-27 | [7.1-R R6 微内核 IPC 性能分解契约（固定输入、分解输出与扩展测法提案）](../superpowers/specs/2026-12-27-stage7-1-r6-ipc-perf-decomposition.md) | current | proposed |
 | 2026-12-27 | [7.1-R R7 原生线程分叉契约（SYS_CLONE = 48 人格策略迁回 LibOS）](../superpowers/specs/2026-12-27-stage7-1-r7-native-thread-fork.md) | current | verified |
 | 2026-12-26 | [7-0 CI分组、锁定输入与验收身份契约](../superpowers/specs/2026-11-06-stage7-ci-evidence.md) | current | proposed |
@@ -365,6 +367,7 @@
 | 2026-12-27 | [阶段 7 G7 形式化映射复核与 G8 逐轨独立评审证据索引（R9）](../superpowers/reports/2026-12-26-stage7-g7-g8-mapping-review.md) | historical | partial |
 | 2026-12-27 | [阶段 7 九轨缺口审查与整改顺序](../superpowers/reports/2026-12-26-stage7-gap-review.md) | historical | partial |
 | 2026-12-27 | [阶段 7 R1/R2 恢复缺口整改与宿主故障注入证据](../superpowers/reports/2026-12-26-stage7-recovery-r1-r2.md) | historical | verified |
+| 2026-12-27 | [物理时间 v2 实施与回归](../superpowers/reports/2026-12-27-physical-time-v2.md) | current | partial |
 | 2026-12-27 | [7.1-A 固定输入与运行清单：基线 `0fa3510` 工作树记录](../superpowers/reports/2026-12-27-stage7-1-baseline-input-manifest.md) | historical | verified |
 | 2026-12-27 | [7.1-B 状态授权复核与 7.1-C 兼容冻结输入重放及联合场景判据](../superpowers/reports/2026-12-27-stage7-1-bc-state-auth-and-compat-joint.md) | historical | verified |
 | 2026-12-27 | [7.1 复验：`test-boot-disk` BETA 块服务栈溢出回归诊断与修复](../superpowers/reports/2026-12-27-stage7-1-boot-disk-beta-stack-overflow.md) | historical | verified |

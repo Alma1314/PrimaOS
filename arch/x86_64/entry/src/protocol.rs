@@ -181,6 +181,10 @@ pub(crate) fn smp_runtime_ready(witness: &prima_x86_64_kernel::smp_runtime::Runt
     for (label, value) in [
         (b";metered=".as_slice(), u64::from(metered)),
         (b";timers=", u64::from(timers)),
+        (
+            b";clockmask=",
+            u64::from(prima_x86_64_kernel::smp_runtime::clock_mask()),
+        ),
         (b";parked=", parked),
         (b";restored=", restored),
         (b";throttles=", throttles),

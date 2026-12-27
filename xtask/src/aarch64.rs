@@ -296,7 +296,9 @@ pub fn test() -> Result<(), String> {
     let root = workspace_root()?;
     let qemu = locate_qemu()?;
     let kernel = build()?;
-    let expected = prima_cosir::a64_compat::reference_trace();
+    let mut expected = prima_cosir::a64_compat::reference_trace();
+    // Physical time is a platform witness only, outside abstract COSIR time.
+    expected.insert(3, "A64|mono_ns|status=0".to_owned());
     let mut previous: Option<Vec<String>> = None;
     for round in 1..=2 {
         let lines = run_qemu_once(&qemu, &root, &kernel, round)?;

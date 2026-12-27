@@ -9,6 +9,8 @@ updated: 2026-12-27
 
 # Reports 索引
 
+[物理时间 v2 实施与回归](2026-12-27-physical-time-v2.md)
+
 [文档中心](../../README.md) · [主题地图](../../architecture/topics/README.md) · [规格](../specs/README.md) · [计划](../plans/README.md) · [兼容台账](../compat/README.md)
 
 | 查阅范围 | 页内跳转 |

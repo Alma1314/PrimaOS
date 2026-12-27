@@ -2995,10 +2995,10 @@ static long prima_fd_iov(int fd, const struct iovec *iov, long count, int writin
 /* ---------- M6：POSIX 时间（PIT tick，10 ms 粒度） ----------
  *
  * `SYS_TIME_ENABLE` 以 PIT 校准单 CPU 时间戳并启用 IRQ0；`SYS_TIME_TICKS`
- * 返回 10 ms 单调 tick，与抽象 `SYS_TIME_NOW`（Timer 时钟）分离。
+ * 保留给旧程序；103/104 读纳秒和等待绝对期限，与抽象 `SYS_TIME_NOW`（Timer 时钟）分离。
  *
  * 已知边界（P5-TIME-01 partial）：
- * - 仅 `CLOCK_MONOTONIC` 可查询；`CLOCK_REALTIME` 无墙上时钟，返回 `EINVAL`。
+ * - UTC 镜像通过管理器查询 REALTIME；没有 UTC 配置时保持 EINVAL。
  * - `nanosleep` 使用原生物理 deadline 阻塞；中断返回 EINTR 并写回相对 rem。
  * - 未知时钟 id/flag 返回 `EINVAL`；非 NULL 坏指针由用户态缺页终止，适配层只保证
  *   NULL → `EFAULT`。
@@ -3006,8 +3006,7 @@ static long prima_fd_iov(int fd, const struct iovec *iov, long count, int writin
 #define PRIMA_CLOCK_REALTIME 0
 #define PRIMA_CLOCK_MONOTONIC 1
 #define PRIMA_TIMER_ABSTIME 1
-#define PRIMA_TICK_NS UINT64_C(10000000)
-#define PRIMA_TICKS_PER_SEC UINT64_C(100)
+#define PRIMA_NS_PER_SEC UINT64_C(1000000000)
 
 static int prima_time_enabled;
 
@@ -3021,11 +3020,46 @@ static long prima_time_ready(void) {
     return 0;
 }
 
-static long prima_ticks(void) {
-    return prima_raw(PRIMA_SYS_TIME_TICKS, 0, 0, 0, 0, 0, 0);
+static long prima_mono_ns(void) {
+    return prima_raw(PRIMA_SYS_MONO_NOW_NS, 0, 0, 0, 0, 0, 0);
 }
 
+#ifdef PRIMA_RTC_UTC
+/* A single managed client owns this reply queue. Never claim a wall clock
+ * from a stale manager, a fork child or an unconfigured RTC. */
+static long prima_realtime(long *out) {
+    if (prima_fork_child) return -PRIMA_ERRNO_EAGAIN;
+    long manager = prima_raw(PRIMA_SYS_TASK_INFO, 4, prima_ctx.send_cap, 0, 0, 0, 0);
+    if (manager <= 0) return -PRIMA_ERRNO_EAGAIN;
+    long sent = prima_raw(PRIMA_SYS_SEND, prima_ctx.manager_id, prima_ctx.send_cap,
+                          PRIMA_CALENDAR_QUERY, 0, 0, 0);
+    if (sent < 0) return sent;
+    for (unsigned i = 0; i < 64; ++i) {
+        (void)prima_raw(PRIMA_SYS_YIELD, 0, 0, 0, 0, 0, 0);
+        uint64_t meta[5] = {0};
+        long raw = prima_raw(PRIMA_SYS_RECV_NONBLOCK, (long)meta, 0, 0, 0, 0, 0);
+        if (raw == -PRIMA_ERRNO_EAGAIN) continue;
+        if (raw < 0) return raw;
+        for (unsigned n = 0; n < meta[2] && n < 2; ++n)
+            (void)prima_raw(PRIMA_SYS_CAP_DROP, meta[n], 0, 0, 0, 0, 0);
+        if (meta[3] != (uint64_t)manager || meta[2]) continue;
+        uint64_t value = (uint64_t)raw;
+        if (value == PRIMA_CALENDAR_UNSYNCED) return -PRIMA_ERRNO_EAGAIN;
+        if ((value >> 62) != 1 || (value & 0x3fffffff) >= 1000000000)
+            return -PRIMA_ERRNO_EIO;
+        out[0] = (long)((value >> 30) & UINT32_MAX);
+        out[1] = (long)(value & 0x3fffffff);
+        return 0;
+    }
+    return -PRIMA_ERRNO_EAGAIN;
+}
+#endif
+
 static long prima_clock_gettime(long clock_id, void *ts) {
+#ifdef PRIMA_RTC_UTC
+    if (clock_id == PRIMA_CLOCK_REALTIME)
+        return ts ? prima_realtime(ts) : -PRIMA_ERRNO_EFAULT;
+#endif
     if (clock_id != PRIMA_CLOCK_MONOTONIC)
         return -PRIMA_ERRNO_EINVAL;
     if (!ts)
@@ -3033,12 +3067,12 @@ static long prima_clock_gettime(long clock_id, void *ts) {
     long ready = prima_time_ready();
     if (ready < 0)
         return ready;
-    long ticks = prima_ticks();
-    if (ticks < 0)
-        return ticks;
+    long ns = prima_mono_ns();
+    if (ns < 0)
+        return ns;
     unsigned long *out = ts;
-    out[0] = (unsigned long)ticks / PRIMA_TICKS_PER_SEC;
-    out[1] = ((unsigned long)ticks % PRIMA_TICKS_PER_SEC) * PRIMA_TICK_NS;
+    out[0] = (unsigned long)ns / PRIMA_NS_PER_SEC;
+    out[1] = (unsigned long)ns % PRIMA_NS_PER_SEC;
     return 0;
 }
 
@@ -3062,23 +3096,23 @@ static long prima_sleep_ns(long clock_id, long flags, const void *req,
         return -PRIMA_ERRNO_EINVAL;
     unsigned long long ns =
         (unsigned long long)sec * 1000000000ULL + (unsigned long long)nsec;
-    unsigned long long ticks = (ns + PRIMA_TICK_NS - 1) / PRIMA_TICK_NS;
     long ready = prima_time_ready();
     if (ready < 0)
         return ready;
-    long now = prima_ticks();
+    long now = prima_mono_ns();
     if (now < 0)
         return now;
     unsigned long long deadline =
-        (flags & PRIMA_TIMER_ABSTIME) ? ticks : (unsigned long long)now + ticks;
-    if (!ticks && !(flags & PRIMA_TIMER_ABSTIME)) return 0;
-    long result = prima_raw(PRIMA_SYS_TASK_WAIT_DEADLINE, (long)deadline, 0, 0, 0, 0, 0);
+        (flags & PRIMA_TIMER_ABSTIME) ? ns : (unsigned long long)now + ns;
+    if (deadline > INT64_MAX) return -PRIMA_ERRNO_EINVAL;
+    if (!ns && !(flags & PRIMA_TIMER_ABSTIME)) return 0;
+    long result = prima_raw(PRIMA_SYS_WAIT_UNTIL_NS, (long)deadline, 0, 0, 0, 0, 0);
     if (result == 1) return 0;
     if (result == -4 && rem && !(flags & PRIMA_TIMER_ABSTIME)) {
-        long current = prima_ticks();
+        long current = prima_mono_ns();
         uint64_t left = current >= 0 && (uint64_t)current < deadline ? deadline - (uint64_t)current : 0;
-        ((long *)rem)[0] = (long)(left / PRIMA_TICKS_PER_SEC);
-        ((long *)rem)[1] = (long)((left % PRIMA_TICKS_PER_SEC) * PRIMA_TICK_NS);
+        ((long *)rem)[0] = (long)(left / PRIMA_NS_PER_SEC);
+        ((long *)rem)[1] = (long)(left % PRIMA_NS_PER_SEC);
     }
     return result;
 }
@@ -3831,17 +3865,17 @@ static long prima_futex_wait(int *uaddr, int value, const void *timeout) {
             return -PRIMA_ERRNO_EINVAL;
         long ready = prima_time_ready();
         if (ready < 0) return ready;
-        if ((uint64_t)parts[0] > (UINT64_MAX - (uint64_t)parts[1] - 9999999) / 1000000000)
-            return -PRIMA_ERRNO_EINVAL;
-        uint64_t nanoseconds = (uint64_t)parts[0] * 1000000000 + (uint64_t)parts[1];
-        uint64_t ticks = (nanoseconds + 9999999) / 10000000;
-        long current = prima_ticks();
+        long current = prima_mono_ns();
         if (current < 0) return current;
-        if (ticks >= UINT64_MAX - (uint64_t)current) return -PRIMA_ERRNO_EINVAL;
-        deadline = (uint64_t)current + ticks;
+        if (parts[0] > (INT64_MAX - parts[1]) / 1000000000L)
+            return -PRIMA_ERRNO_EINVAL;
+        long span = parts[0] * 1000000000L + parts[1];
+        if (span > INT64_MAX - current) return -PRIMA_ERRNO_EINVAL;
+        deadline = (uint64_t)(current + span);
     }
     entry->addr = (uint64_t)uaddr;
-    long result = prima_native(PRIMA_SYS_WAIT_WORD, entry->cap, generation,
+    long result = prima_native(timeout ? PRIMA_SYS_WAIT_WORD_NS : PRIMA_SYS_WAIT_WORD,
+                               entry->cap, generation,
                                (long)uaddr, value, (long)deadline, 0);
     entry->addr = 0;
     if (result < 0) return result;

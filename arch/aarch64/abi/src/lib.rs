@@ -5,6 +5,9 @@
 //! 可复核对应，但不把本地探针专用的诊断调用当成冻结的跨平台 ABI。
 
 // ---- syscall 调用号（与 prima-abi 相同号段；本地扩展见下） ----
+pub const SYS_TIME_ENABLE: u64 = 39;
+pub const SYS_MONO_NOW_NS: u64 = 103;
+pub const SYS_WAIT_UNTIL_NS: u64 = 104;
 pub const SYS_ECHO: u64 = 1;
 pub const SYS_TASK_ID: u64 = 7;
 pub const SYS_YIELD: u64 = 8;
@@ -90,6 +93,7 @@ pub const SECRET_VALUE: u64 = 0x1234_ABCD;
 
 // ---- 观察用例编号与冻结名称 ----
 pub const CASE_BOOT: u32 = 1;
+pub const CASE_MONO_NS: u32 = 62;
 pub const CASE_ECHO: u32 = 2;
 pub const CASE_TASK_ID_INIT: u32 = 3;
 pub const CASE_CAP_DERIVE_OK: u32 = 4;
@@ -154,6 +158,7 @@ pub const CASE_FRAMES_BALANCED: u32 = 61;
 pub const fn case_name(case: u32) -> Option<&'static str> {
     match case {
         CASE_BOOT => Some("boot"),
+        CASE_MONO_NS => Some("mono_ns"),
         CASE_ECHO => Some("echo"),
         CASE_TASK_ID_INIT => Some("task_id_init"),
         CASE_CAP_DERIVE_OK => Some("cap_derive_ok"),

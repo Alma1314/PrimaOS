@@ -7904,6 +7904,7 @@ fn runtime_witness(output: &str, smp: u8, stress: bool) -> Result<String, String
     let mut restored = None;
     let mut metered = None;
     let mut timers = None;
+    let mut clockmask = None;
     let mut charged = None;
     let mut parked = None;
     let mut throttles = None;
@@ -7932,6 +7933,7 @@ fn runtime_witness(output: &str, smp: u8, stress: bool) -> Result<String, String
             "restored" => restored = Some(parse_decimal(value, key)?),
             "metered" => metered = Some(parse_decimal(value, key)?),
             "timers" => timers = Some(parse_decimal(value, key)?),
+            "clockmask" => clockmask = Some(parse_decimal(value, key)?),
             "charged" => charged = Some(parse_decimal(value, key)?),
             "parked" => parked = Some(parse_decimal(value, key)?),
             "throttles" => throttles = Some(parse_decimal(value, key)?),
@@ -7973,6 +7975,7 @@ fn runtime_witness(output: &str, smp: u8, stress: bool) -> Result<String, String
     let throttles = throttles.ok_or("missing CPU throttles")?;
     if metered != Some(expected_online)
         || timers != Some(expected_online)
+        || clockmask != Some(expected_online)
         || charged == 0
         || restored > parked
         || (stress && (restored == 0 || throttles == 0))
@@ -8077,7 +8080,7 @@ pub(crate) fn smp_curve_cycles(output: &str, smp: u8) -> Result<u64, String> {
 mod smp_runtime_tests {
     use super::*;
 
-    const VALID: &str = "SMP|begin\nSMP|rsdp=2;xsdt=1;cpus=2;bsp_apic=0;bsp_index=0;lapic=0xfee00000;lapic_id=0;x2apic=0;online=1\nSMP|aps=1;online=2;percpu=1;tss=distinct\nSMP|PASS\nSMP|runtime=cpus=2;online=3;r0=5;r1=2;r2=0;r3=0;shootdowns=3;targets=3;confirmed=3;activations=0;retired=1;forks=0;execs=0;wakes=0;metered=3;timers=3;charged=60000000;throttles=1;parked=1;restored=1;owners=1\n";
+    const VALID: &str = "SMP|begin\nSMP|rsdp=2;xsdt=1;cpus=2;bsp_apic=0;bsp_index=0;lapic=0xfee00000;lapic_id=0;x2apic=0;online=1\nSMP|aps=1;online=2;percpu=1;tss=distinct\nSMP|PASS\nSMP|runtime=cpus=2;online=3;r0=5;r1=2;r2=0;r3=0;shootdowns=3;targets=3;confirmed=3;activations=0;retired=1;forks=0;execs=0;wakes=0;metered=3;timers=3;clockmask=3;charged=60000000;throttles=1;parked=1;restored=1;owners=1\n";
 
     #[test]
     fn smp_runtime_accepts_full_boot_witness() {
@@ -8105,7 +8108,7 @@ mod smp_runtime_tests {
 
     #[test]
     fn smp_stress_requires_witness_and_kernel_counters() {
-        let stress = "boot|event=boot_complete|status=ok\nSMP|begin\nSMP|rsdp=2;xsdt=1;cpus=2;bsp_apic=0;bsp_index=0;lapic=0xfee00000;lapic_id=0;x2apic=0;online=1\nSMP|aps=1;online=2;percpu=1;tss=distinct\nSMP|PASS\nSMP|runtime=cpus=2;online=3;r0=5;r1=2;r2=0;r3=0;shootdowns=3;targets=3;confirmed=3;activations=0;retired=1;forks=16;execs=16;wakes=2;metered=3;timers=3;charged=60000000;throttles=1;parked=1;restored=1;owners=1\nSMPS|workers=4;rounds=4;ok=1;cycles=12345\n".to_owned();
+        let stress = "boot|event=boot_complete|status=ok\nSMP|begin\nSMP|rsdp=2;xsdt=1;cpus=2;bsp_apic=0;bsp_index=0;lapic=0xfee00000;lapic_id=0;x2apic=0;online=1\nSMP|aps=1;online=2;percpu=1;tss=distinct\nSMP|PASS\nSMP|runtime=cpus=2;online=3;r0=5;r1=2;r2=0;r3=0;shootdowns=3;targets=3;confirmed=3;activations=0;retired=1;forks=16;execs=16;wakes=2;metered=3;timers=3;clockmask=3;charged=60000000;throttles=1;parked=1;restored=1;owners=1\nSMPS|workers=4;rounds=4;ok=1;cycles=12345\n".to_owned();
         assert!(validate_smp_stress(&stress, 2).is_ok());
         assert_eq!(smp_curve_cycles(&stress, 2), Ok(12345));
         let single = stress
@@ -8113,6 +8116,7 @@ mod smp_runtime_tests {
             .replace("aps=1;online=2;percpu=1", "aps=0;online=1;percpu=0")
             .replace("online=3", "online=1")
             .replace("metered=3;timers=3", "metered=1;timers=1")
+            .replace("clockmask=3", "clockmask=1")
             .replace("r1=2", "r1=0")
             .replace(
                 "shootdowns=3;targets=3;confirmed=3",
@@ -8127,6 +8131,7 @@ mod smp_runtime_tests {
             stress.replace("ok=1", "ok=0"),
             stress.replace("metered=3", "metered=1"),
             stress.replace("timers=3", "timers=1"),
+            stress.replace("clockmask=3", "clockmask=1"),
             stress.replace("charged=60000000", "charged=0"),
             stress.replace("restored=1", "restored=0"),
             stress.replace("parked=1", "parked=0"),

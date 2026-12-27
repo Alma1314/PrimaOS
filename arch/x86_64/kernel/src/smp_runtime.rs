@@ -4,7 +4,6 @@
 //! 它只在正常启动路径中协调 AP 等待 BSP 完成内核根/引导状态之后进入每 CPU 调度空闲
 //! 循环，并汇总每 CPU 恢复计数供 `test-smp-runtime` 校验。
 
-#[cfg(feature = "smp-stress")]
 use core::sync::atomic::AtomicU64;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
@@ -14,6 +13,40 @@ use crate::cpu::local::MAX_CPUS;
 static GO: AtomicBool = AtomicBool::new(false);
 /// 已上线的 AP 数（不含 BSP）。
 static APS: AtomicU32 = AtomicU32::new(0);
+
+// QEMU shared-counter profile. Each AP must demonstrate a sample inside
+// a BSP bracket before participating. Unknown offsets are never guessed.
+static REQUEST: AtomicU32 = AtomicU32::new(0);
+static REPLY: [AtomicU64; MAX_CPUS] = [const { AtomicU64::new(0) }; MAX_CPUS];
+static CLOCK_MASK: AtomicU32 = AtomicU32::new(1);
+
+pub fn clock_mask() -> u32 {
+    CLOCK_MASK.load(Ordering::Acquire)
+}
+
+fn check_counters() {
+    use prima_x86_64_ostd::arch::timestamp_counter;
+    for (cpu, reply) in REPLY
+        .iter()
+        .enumerate()
+        .skip(1)
+        .take(APS.load(Ordering::Acquire) as usize)
+    {
+        let before = timestamp_counter();
+        REQUEST.store(cpu as u32, Ordering::Release);
+        for _ in 0..50_000_000 {
+            let remote = reply.load(Ordering::Acquire);
+            if remote != 0 {
+                let after = timestamp_counter();
+                if (before..=after).contains(&remote) {
+                    CLOCK_MASK.fetch_or(1 << cpu, Ordering::Release);
+                }
+                break;
+            }
+            core::hint::spin_loop();
+        }
+    }
+}
 
 /// 记录已上线的 AP 数（`start_aps` 成功后由 BSP 调用）。
 pub fn note_aps(aps: u32) {
@@ -25,6 +58,7 @@ pub fn release_aps() {
     #[cfg(feature = "smp-diagnostics")]
     crate::progress::inject(1);
     prima_x86_64_ostd::entry::enable_gs_swap();
+    check_counters();
     crate::quota::smp::init();
     #[cfg(feature = "smp-curve-diag")]
     curve_diag::install_hook();
@@ -38,6 +72,13 @@ pub fn ap_enter(cpu: usize) -> ! {
     #[cfg(feature = "smp-diagnostics")]
     crate::progress::mark(cpu, crate::progress::AP_WAIT);
     while !GO.load(Ordering::Acquire) {
+        if REQUEST.load(Ordering::Acquire) == cpu as u32 && REPLY[cpu].load(Ordering::Relaxed) == 0
+        {
+            REPLY[cpu].store(
+                prima_x86_64_ostd::arch::timestamp_counter(),
+                Ordering::Release,
+            );
+        }
         core::hint::spin_loop();
     }
     #[cfg(feature = "smp-diagnostics")]

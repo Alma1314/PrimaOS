@@ -441,11 +441,9 @@ pub mod smp {
         if user {
             end();
         }
-        if cpu == 0 {
-            crate::syscall::inject_wait_wakes(&crate::bootstrap::expire_physical_waits(
-                crate::preempt::time_ticks(),
-            ));
-        }
+        crate::syscall::inject_wait_wakes(&crate::bootstrap::expire_physical_waits(
+            crate::preempt::physical_sample(cpu == 0),
+        ));
         if !user {
             return;
         }

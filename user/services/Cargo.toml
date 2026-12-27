@@ -48,6 +48,7 @@ test = false
 bench = false
 
 [features]
+rtc-utc = []
 windows-pe-probe = ["dep:prima-windows", "prima-windows/winpe-probe"]
 # DG-5-4b-3d：受管服务组的管理器接入（默认关闭，保持既有启动事件冻结）。
 service-group = ["prima-user/service-group"]

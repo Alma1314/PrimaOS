@@ -1649,6 +1649,9 @@ fn qemu_args(image: &Path) -> Vec<OsString> {
         "-boot".into(),
         "order=c,strict=on".into(),
     ];
+    if cfg!(feature = "rtc-utc") {
+        args.extend(["-rtc".into(), "base=utc,clock=vm".into()]);
+    }
     if let Some(path) = env::var_os("PRIMA_QEMU_DEBUG_LOG") {
         args.extend(["-d".into(), "int,cpu_reset".into(), "-D".into(), path]);
     }

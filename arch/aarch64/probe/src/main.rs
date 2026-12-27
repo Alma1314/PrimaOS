@@ -88,6 +88,20 @@ fn role_init(self_cap: u64) -> ! {
     report(CASE_TASK_ID_INIT, sys0(SYS_TASK_ID) as i64);
     report(CASE_ECHO, syscall(SYS_ECHO, ECHO_ARG, 0, 0, 0, 0, 0) as i64);
 
+    let unavailable = sys0(SYS_MONO_NOW_NS) as i64 == EAGAIN;
+    let enabled = sys0(SYS_TIME_ENABLE) == 0;
+    let start = sys0(SYS_MONO_NOW_NS);
+    let end = start.saturating_add(1_000_001);
+    let ok = unavailable
+        && enabled
+        && start <= i64::MAX as u64
+        && syscall(SYS_WAIT_UNTIL_NS, end, 0, 0, 0, 0, 0) == 1
+        && sys0(SYS_TIME_ENABLE) == 0
+        && (end..=i64::MAX as u64).contains(&sys0(SYS_MONO_NOW_NS))
+        && syscall(SYS_WAIT_UNTIL_NS, 0, 0, 0, 0, 0, 0) == 1
+        && syscall(SYS_WAIT_UNTIL_NS, u64::MAX, 0, 0, 0, 0, 0) as i64 == EINVAL;
+    report(CASE_MONO_NS, if ok { 0 } else { -1 });
+
     // 非法调用号：保留 0 → EINVAL；未登记 999 → ENOSYS。
     report(CASE_SYS_ZERO, syscall(0, 0, 0, 0, 0, 0, 0) as i64);
     report(CASE_SYS_UNKNOWN, syscall(999, 0, 0, 0, 0, 0, 0) as i64);

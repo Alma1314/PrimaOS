@@ -846,6 +846,9 @@ fn assemble_manifest(
         // XMM 往返断言不被编译器自身的 XMM 使用干扰。
         flags.push("-mgeneral-regs-only");
     }
+    if cfg!(feature = "rtc-utc") {
+        flags.push("-DPRIMA_RTC_UTC");
+    }
     clang.args(&flags);
     if matches!(program, Stage5Program::FileExt) {
         clang.arg("-DPRIMA_BULK_PROBE");
@@ -1531,7 +1534,7 @@ pub(crate) fn check_stage5_linux_echo() -> Result<(), String> {
 
 /// M6 冻结的 Linux 参考输出：同一份 `stage5_time.c` 在宿主上必须全项通过。
 pub(crate) const TIME_EXPECTED_STDOUT: &[u8] =
-    b"TIME|ok=1;clock=1;nsec=1;mono=1;badclk=1;badptr=1;badnsec=1;zero=1;rel=1;abs=1;past=1\n";
+    b"TIME|ok=1;clock=1;nsec=1;mono=1;badclk=1;badptr=1;badnsec=1;zero=1;rel=1;abs=1;past=1;fine=1\n";
 
 /// M6：用宿主 glibc 重建 `stage5_time.c`，取得 clock_gettime/nanosleep 的成功、错误与
 /// 单调性基线。Prima 侧必须逐字节一致并以退出码 0 结束。

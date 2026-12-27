@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-21
+updated: 2026-12-27
 ---
 
 # Namespace、Timer 与 Audit
@@ -16,6 +16,8 @@ updated: 2026-12-21
 挂载图如何终止和拒绝环？Timer 立即触发/取消/恰一次通知怎么测试？审计查询是否修改状态？
 
 检索别名：ns_bind, ns_mount, ns_resolve, timer, audit, mount, 命名, 审计。
+
+物理期限与 Unix 时间见[物理时间提案](../../superpowers/specs/2026-12-27-physical-time-v2.md)和[实施范围](../../superpowers/reports/2026-12-27-physical-time-v2.md)。
 
 ## 权威章节与阅读顺序
 
