@@ -288,7 +288,10 @@ pub(crate) fn validate_output(output: &str) -> Result<(), String> {
     // Managed exit now parks once in RECV before the manager destroys it.
     // Authenticated direct C↔Store sessions replace Manager forwarding hops.
     // Bulk data removes 8 messages; buffer OPEN/CLOSE adds 4: net -4 direct/blocks.
-    validate_output_impl(output, Some((51, 119, 128))).map(|_| ())
+    // R4 default C client recovery session adds one ASYNC_CONFIRM/ACK pair per
+    // file batch (+16 direct/blocks over the 8 batches in stage5 file_api_probe);
+    // queued unchanged.
+    validate_output_impl(output, Some((51, 135, 144))).map(|_| ())
 }
 
 /// M5：echo 用例的 IPC 高水位依赖该程序实际的字节数，不是固定探针基线。
@@ -3244,7 +3247,7 @@ fn validate_ipc_data(
         && (queued != expected_queued || direct != expected_direct || blocks != expected_blocks)
     {
         return Err(format!(
-            "ipc_ready queued/direct/blocks are {queued}/{direct}/{blocks}, expected {expected_queued}/{expected_direct}/{expected_blocks}; baseline includes the C tty stream, authenticated direct VFS transactions, and manager-owned exit cleanup"
+            "ipc_ready queued/direct/blocks are {queued}/{direct}/{blocks}, expected {expected_queued}/{expected_direct}/{expected_blocks}; baseline includes the C tty stream, authenticated direct VFS transactions, manager-owned exit cleanup, and default C client recovery confirm round-trips"
         ));
     }
     Ok((queued, direct, blocks))
@@ -4832,7 +4835,7 @@ mod tests {
         "PRIMA|v=1|seq=20|event=handle_ready|status=ok|data=index_bits=32;generation_bits=32;image=0x100000001;namespace=0x100000002;task=0x100000003;page_fault=0x100000004;syscall_trap=0x100000005;malformed_rejected=1\n",
         "PRIMA|v=1|seq=21|event=cap_lifecycle_ready|status=ok|data=derive=0x100000006;escalate=0xfffffffffffffff3;drop=0x0;drop_again=0xfffffffffffffffe;reuse=0x200000006;stale=0xfffffffffffffffe;grant=0x200000006;drop_new=0x0;structural=0xfffffffffffffff3\n",
         "PRIMA|v=1|seq=22|event=memseg_ready|status=ok|data=create=0x300000006;map=0x0;zero=0x0;write=0xdec0de0012345678;unmap=0x0;destroy=0x0;stale=0xfffffffffffffff3;create2=0x100000007;map2=0x0;zero2=0x0;unmap2=0x0;destroy2=0x0\n",
-        "PRIMA|v=1|seq=23|event=ipc_ready|status=ok|data=create=0x100000008;map1=0x0;send1=0x0;send2=0x0;recv1=0x51a5000000000001;cap0=0x100000008;magic=0x51a5000000000001;map2=0x0;cross=0xfffffffffffffff3;send_denied=0xfffffffffffffff3;recv2=0xd1ec700000000002;cap_count=1;direct_cap0=0x100000004;direct_cap_count=1;queued=51;direct=119;blocks=128\n",
+        "PRIMA|v=1|seq=23|event=ipc_ready|status=ok|data=create=0x100000008;map1=0x0;send1=0x0;send2=0x0;recv1=0x51a5000000000001;cap0=0x100000008;magic=0x51a5000000000001;map2=0x0;cross=0xfffffffffffffff3;send_denied=0xfffffffffffffff3;recv2=0xd1ec700000000002;cap_count=1;direct_cap0=0x100000004;direct_cap_count=1;queued=51;direct=135;blocks=144\n",
         "PRIMA|v=1|seq=24|event=task_ready|status=ok|data=stack_seg=0x100000009;create=0x10000000a;bad_entry=0xffffffffffffffea;no_x=0xfffffffffffffff3;stack_map=0x0;recv=0x3;deny=0xfffffffffffffff3;destroy=0x0;again=0xfffffffffffffff3;map_dead=0xfffffffffffffffe;map_own=0x0;map_value=0xc0ffee0000000000;map_other=0xfffffffffffffff3;task4_cap=0x20000000b;task4_stack=0x0;task4_recv=0x4;task4_map_dead=0xfffffffffffffffe;child=3;tasks=12;caps=135;root_cleared=1;grandchild=4;tasks_after=12;caps_after=135;root4_cleared=1\n",
         "PRIMA|v=1|seq=30|event=namespace_ready|status=ok|data=namespaces=4;entries=3;binds=4;unbinds=2;mounts=2;unmounts=1;resolves=4;cycles_rejected=1;overlaps_rejected=1;invalid_path_rejected=1;acyclic_ok=2;create_ok=1;resolve_ok=1;overlap_rejected=1;cycle_rejected=1;evidence_ok=1\n",
         "PRIMA|v=1|seq=31|event=preempt_ready|status=ok|data=ticks=4;pre1=2;pre2=2;root1=0x53000;root2=0x5c000;cr31=0x53000;cr32=0x5c000;rsp1=0x10000108a78;rsp2=0x10000110a78;kstack1_top=0x10000108aa0;kstack2_top=0x10000110aa0;data1=0x64000;data2=0x67000;mark1=0x1;mark2=0x2\n",
@@ -5022,9 +5025,9 @@ mod tests {
 
     #[test]
     fn rejects_ipc_ready_without_the_direct_wake_path() {
-        let output = VALID.replace(";direct=119;", ";direct=0;");
+        let output = VALID.replace(";direct=135;", ";direct=0;");
         let error = validate_output(&output).unwrap_err();
-        assert!(error.contains("expected 51/119/128"), "{error}");
+        assert!(error.contains("expected 51/135/144"), "{error}");
     }
 
     #[test]

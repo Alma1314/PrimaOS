@@ -224,3 +224,75 @@ rm -rf target/x86_64-unknown-none/debug/deps/artifact/prima-services-*
 预算清零），登记第 3 项（管理器死亡结算责任）仍未解决；与
 [R3 跨层撤销与回收](2026-12-27-stage7-1-r3-cross-layer-revocation-and-reclaim.md)共享
 `driver_recovery.rs` 类型但不修改该文件。QEMU 机器证据与阶段签署由 lead 在干净候选串行补齐。
+
+## 0705262 默认套件首跑失败：W7b 未用函数与 ipc_ready 计数（2026-12-27 后续）
+
+lead 在干净候选 `0705262259fcb8f041719b0dcc3a02371d37a923`（含 R7 clone 迁移）运行默认
+`cargo xtask test`，失败 3 项：W7b C 编译与 default run=1/2 的 `ipc_ready` 计数。原始失败日志保留
+`/tmp/s71-test-default.log` 与 `target/prima-os/full-suite-errors.log`，不掩盖、不改写历史失败。
+
+### 1) W7b：`prima_async_page_readonly` 未使用
+
+失败行：`libos/linux/c/prima_bulk.h:152:12: error: unused function 'prima_async_page_readonly'
+[-Werror,-Wunused-function]`（exec crt prima compile）。根因：子片 2 在
+`prima_async_transfer_batch` 中以 `int readonly = !writing;` 计算只读类别，未调用新增的纯函数
+`prima_async_page_readonly`；`test_adapter.c` 调用了它所以宿主适配层测试不暴露，而真实适配层 TU 在
+`-Wunused-function` 下失败。修复：在构造请求页后改为 `readonly = prima_async_page_readonly(page);`
+（对生成的单操作 READ/READ_AT/WRITE/WRITE_AT 页与原 `!writing` 等价，行为与 IPC 计数不变），使该
+函数在所有编译配置被引用。未改 `prima_async_probe.h`（其第 303/377 行在额外 `-Wall -Wextra` 下的
+既有未使用变量不属于 R4，也未出现在本次失败中）。
+
+复验（隔离副本 `/tmp/r4-default-fix-iso` = `git archive 0705262` + 该头文件修复，头文件
+SHA-256 `a0127d631f61afe378811a0759d9325f955e425e4c6c094a1eafeae67a7691a0`；均退出 0）：
+`cc -O2 -Wall -Wextra -Werror libos/linux/musl/test_adapter.c -o /tmp/... && run` → `ISO_ADAPTER_OK`；
+`clang -target x86_64-unknown-none -O2 -std=c11 -Wall -Wextra -Werror -ffreestanding
+-fno-stack-protector -DPRIMA_WITH_LIBC [-DPRIMA_ASYNC_PROBE（附 -Wno-unused-variable 以跳过上述既有警告）]
+-fPIC -nostdlib -nostdinc -mgeneral-regs-only -isystem <musl-prefix>/include -I libos/linux/c
+-c libos/linux/c/prima_syscall.c` → 无/有探针宏均 0。修复后未运行 `cargo xtask test`（QEMU 由 lead 重跑）。
+
+### 2) default run=1/2：`ipc_ready` 51/135/144（期望 51/119/128）
+
+**根因与计数分解（已逐项核对，无重复/无泄漏/无越权，属于 R4 默认 C 客户端恢复会话的预期消息）**：
+默认探针 `libos/linux/c/stage5_probe.c` 的 `file_api_probe()` 在 int3 快照 `ipc_ready` 之前通过
+默认 C 客户端（非探针构建，`prima_bulk_transfer` 走 `ASYNC_OPEN_RECOVERY`）执行了 **8 个文件异步批**：
+1. `write(fd, "abcdef", 6)`（成功）
+2. `read(fd, buffer, 4)`（成功）
+3. `read(fd, buffer, 8)`（短读 2）
+4. `read(fd, buffer, 1)`（EOF 返回 0）
+5. `write(fd, "g", 1)`（成功）
+6. `read(fd, buffer, 8)`（读 7）
+7. `write(read_only, "x", 1)`（fd 只读；服务在完整结果页内返回拒绝状态，批仍完成）
+8. `read(read_only, buffer, 3)`（成功）
+每批成功/有结果页返回后，新客户端各发送一次 `ASYNC_CONFIRM | gen<<40 | slot<<32 | seq+1`
+并阻塞等待 Store 的 `ACK`（seq 1..8，水位 2..9 单调；确认失败被忽略但不伪造结果）。内核 IPC 计数
+中，每一轮确认新增：CONFIRM 在 Store 空闲阻塞时投递 → direct +1；客户端阻塞等待 ACK → blocks +1；
+Store 的 ACK 直投阻塞客户端 → direct +1；Store 处理完回到接收等待 → blocks +1。8 轮共
+**+16 direct、+16 blocks**；CONFIRM 均命中阻塞的 Store，`queued` 保持 51。无 QUERY（无丢回复/超时；
+8 批均直接等到 COMPLETE，含第 7 批的拒绝结果页），无同 id 重试、无重复 CONFIRM（每批只经
+`waited == 0` 成功分支发送一次），所有 ACK 由 `prima_async_control_ack` 同步消费（无残留 queued，
+`CAPACITY` 的 `messages_queued=1`/`messages_peak=14` 与旧基线一致），CONFIRM 使用同一认证会话的
+Store 发送能力且由 Store 校验活动恢复会话/slot/generation/身份，无越权路径；会话 OPEN/CLOSE 消息数
+与旧普通会话一一对应（仅 OPEN 换成 OPEN_RECOVERY，未增减）。该新增是默认客户端接入稳定请求身份
+与确认水位的冻结协议行为，无需修改实现来隐藏计数；由 lead 更新共享冻结期望与契约基线。
+
+**给 lead 的精确共享文件改动（本成员未改共享/契约文件）**：
+1. `xtask/src/protocol.rs`：
+   - 第 291 行 `validate_output_impl(output, Some((51, 119, 128)))` → `Some((51, 135, 144))`；
+     可在第 288–290 行注释追加一行：
+     `// R4 default C client recovery session adds one ASYNC_CONFIRM/ACK pair per file batch (+16 direct/blocks over the 8 batches in stage5 file_api_probe); queued unchanged.`
+   - 第 4835 行 `VALID` 固定串中 `queued=51;direct=119;blocks=128` → `queued=51;direct=135;blocks=144`。
+   - 第 5025 行 `VALID.replace(";direct=119;", ";direct=0;")` → `VALID.replace(";direct=135;", ";direct=0;")`。
+   - 第 5027 行 `assert!(error.contains("expected 51/119/128"), "{error}");` → 期望 `"expected 51/135/144"`。
+   - 可选：第 3247 行校验文案可补充 “and default C client recovery confirm round-trips”；不要求改。
+2. `docs/superpowers/specs/2026-11-10-libos-data-path.md`：
+   - 第 60 行基线 `queued/direct/blocks=51/119/128` → `queued/direct/blocks=51/135/144`。
+   - 在第 64 行后新增登记段（不改写旧基线/旧报告；容量句子保持原样）：
+     `R4 默认 C 客户端恢复会话接入后，默认探针的 8 个文件批（stage5_probe.c 的 file_api_probe：write 6/1、
+     write 只读 fd 拒绝、read 4/8/1/8/3）各发送一次 ASYNC_CONFIRM 并等待 ACK；每轮新增 2 条直投与 2 次
+     阻塞接收（CONFIRM 直投阻塞的 Store、ACK 直投阻塞的客户端；客户端等 ACK 与 Store 回空闲各计一次），
+     合计 +16 direct/+16 blocks；queued 仍 51（CONFIRM 均在 Store 阻塞时到达），无 QUERY/重试、无重复、
+     无残留、无越权。旧基线 51/119/128 保留于 [2026-11-10 数据路径报告](../../../archive/reports/2026-11-10-libos-data-path.md)
+     （归档）；新断言仍须严格逐值验证，不得改为范围断言。`
+3. 本报告登记：在 `docs/superpowers/reports/README.md` 中 R4 报告条目摘要追加
+   `；0705262 默认套件首跑 W7b 未用函数已修、ipc_ready 51/135/144 按 8 批 CONFIRM/ACK 分解登记（lead 跑 QEMU 复验）`。
+   由 lead 执行 `docs.py build/check`。

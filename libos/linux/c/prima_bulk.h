@@ -399,7 +399,7 @@ static long prima_async_transfer_batch(struct prima_session *session, int handle
                                        int writing, int positional,
                                        long *result) {
     uint64_t seq = session->async_next_seq ? session->async_next_seq : 1;
-    int readonly = !writing;
+    int readonly = 0;
     unsigned retries = 0;
     volatile unsigned char *page = 0;
     for (;;) {
@@ -435,6 +435,7 @@ static long prima_async_transfer_batch(struct prima_session *session, int handle
         if (writing)
             for (unsigned long i = 0; i < count; i++)
                 page[PRIMA_BULK_DATA + i] = bytes[done + i];
+        readonly = prima_async_page_readonly(page);
         __asm__ volatile("" ::: "memory");
         prima_bulk_put(control + PRIMA_ASYNC_TAIL_OFFSET, seq, 8);
         __asm__ volatile("" ::: "memory");
