@@ -737,7 +737,9 @@ mod store_entry_tests {
 
     /// 同一已注册代理：先合法注册，再分别只变来源、固定策略对应值、subject
     /// TaskSend 目标代次；策略/目标负例必须经过来源过滤进入授权分支并得到
-    /// EACCES，且不改变代理槽、owner、根视图或能力计数；另一域有效读取仍成功。
+    /// EACCES，且不改变代理槽、owner 或根视图；另一域有效读取仍成功。
+    /// 到达能力的实际 drop 发生在 service.rs 入口分支（Filtered 丢 reply+subject，
+    /// Unauthorized 丢 subject 并用 reply 回 EACCES），不在本纯逻辑函数内计数。
     #[test]
     fn store_entry_negatives_hit_inner_auth_without_state_delta() {
         let mut storage = fixture();
@@ -831,10 +833,7 @@ mod store_entry_tests {
             &mut prepare_calls,
         );
         assert_eq!(outcome, StoreProxyAddOutcome::Filtered);
-        // 入口丢弃两条到达能力（subject + reply），Store 不保留任何授权。
-        let mut retained_caps = 2usize;
-        retained_caps -= 2;
-        assert_eq!(retained_caps, 0);
+        // 入口丢弃两条到达能力（subject + reply）由 service.rs 分支执行。
         assert_eq!(
             core::array::from_fn::<_, MAX_PROXIES, _>(|i| proxies.entry(i).copied()),
             entries_before
@@ -871,10 +870,7 @@ mod store_entry_tests {
         );
         assert_eq!(outcome, StoreProxyAddOutcome::Unauthorized);
         assert_eq!(outcome.status(), SERVICE_FILE_EACCES);
-        // 授权拒绝：subject 能力已丢弃、reply 用于 EACCES ACK，Store 不保留能力。
-        let mut retained_caps = 2usize;
-        retained_caps -= 2;
-        assert_eq!(retained_caps, 0);
+        // 授权拒绝：subject 能力丢弃、reply 用于 EACCES ACK，由 service.rs 执行。
         assert_eq!(
             core::array::from_fn::<_, MAX_PROXIES, _>(|i| proxies.entry(i).copied()),
             entries_before
@@ -952,9 +948,6 @@ mod store_entry_tests {
         );
         assert_eq!(outcome, StoreProxyAddOutcome::Unauthorized);
         assert_eq!(outcome.status(), SERVICE_FILE_EACCES);
-        let mut retained_caps = 2usize;
-        retained_caps -= 2;
-        assert_eq!(retained_caps, 0);
         assert_eq!(
             core::array::from_fn::<_, MAX_PROXIES, _>(|i| proxies.entry(i).copied()),
             entries_before
