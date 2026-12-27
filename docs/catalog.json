@@ -45146,125 +45146,125 @@
       "lifecycle_reason": null,
       "replacements": [],
       "authority": "scoped-boundary-audit-and-static-evidence",
-      "status": "prepared-for-review",
+      "status": "evidence-complete-review-pending",
       "status_class": "partial",
       "abstract": "本报告对共享内核（kernel/、hal/）、x86_64 与 AArch64 平台内核、Gate 与 COSIR 做 R7 要求的静态边界审计：系统调用号、errno、路径和 clone 特例。结论分三层： 已确认的宿主结果：S6-X3 源码守卫已按 R7 加强（扩展 Linux 调用名集合、加入 AArch64 中性层目录、新增跨层注入负例）；另加一个可复跑的边界审计脚本，对 156 个 中性层源文件分类检查，未分类命中为 0。注入越层依赖的负例被两个检查器拒绝。 审计裁决：Gate 递送路径与 COSIR 不解释 Linux 调用号，也不选择 L…",
       "date": "2026-12-27",
-      "sha256": "f32a20b4f6a5db19f2672c3ee5b0c9cb530f01a8345b98ff0eecaaf5ef3cecdd",
+      "sha256": "cca8b6d3669aee44792eff5d3093b34031588d9b19d2fc25ca66828dfd712eae",
       "topic_ids": [],
-      "lines": 330,
+      "lines": 360,
       "sections": [
         {
           "level": 1,
           "title": "7.1-R R7 人格边界审计：POSIX/Linux 语义侵入内核与源码守卫（静态/宿主）",
           "line": 10,
           "anchor": "71-r-r7-人格边界审计posixlinux-语义侵入内核与源码守卫静态宿主",
-          "end_line": 330
+          "end_line": 360
         },
         {
           "level": 2,
           "title": "结论与范围",
           "line": 12,
           "anchor": "结论与范围",
-          "end_line": 40
+          "end_line": 42
         },
         {
           "level": 2,
           "title": "基线与输入",
-          "line": 41,
+          "line": 43,
           "anchor": "基线与输入",
-          "end_line": 72
+          "end_line": 74
         },
         {
           "level": 2,
           "title": "审查清单（位置、分支、通用机制、契约边界、裁决）",
-          "line": 73,
+          "line": 75,
           "anchor": "审查清单位置分支通用机制契约边界裁决",
-          "end_line": 96
+          "end_line": 98
         },
         {
           "level": 2,
-          "title": "人格策略迁回 LibOS：已实施迁移（待 QEMU 验证）",
-          "line": 97,
-          "anchor": "人格策略迁回-libos已实施迁移待-qemu-验证",
-          "end_line": 229
+          "title": "人格策略迁回 LibOS：已实施迁移（宿主与 lead QEMU 已复验）",
+          "line": 99,
+          "anchor": "人格策略迁回-libos已实施迁移宿主与-lead-qemu-已复验",
+          "end_line": 250
         },
         {
           "level": 3,
           "title": "通用契约建议（原生线程分叉机制）",
-          "line": 107,
+          "line": 109,
           "anchor": "通用契约建议原生线程分叉机制",
-          "end_line": 118
+          "end_line": 120
         },
         {
           "level": 3,
           "title": "内核补丁草图（`arch/x86_64/kernel/src/syscall.rs`，已按授权实施）",
-          "line": 119,
+          "line": 121,
           "anchor": "内核补丁草图archx86_64kernelsrcsyscallrs已按授权实施",
-          "end_line": 135
+          "end_line": 137
         },
         {
           "level": 3,
           "title": "LibOS/用户态适配层改动（`libos/linux`，已按授权实施）",
-          "line": 136,
+          "line": 138,
           "anchor": "libos用户态适配层改动liboslinux已按授权实施",
-          "end_line": 159
+          "end_line": 162
         },
         {
           "level": 3,
           "title": "迁移实现与宿主证据（隔离基线 `3e79bdd` + 5 文件 overlay）",
-          "line": 160,
+          "line": 163,
           "anchor": "迁移实现与宿主证据隔离基线-3e79bdd--5-文件-overlay",
-          "end_line": 189
+          "end_line": 203
         },
         {
           "level": 3,
-          "title": "交 lead 的 QEMU 命令与断言（未执行）",
-          "line": 190,
-          "anchor": "交-lead-的-qemu-命令与断言未执行",
-          "end_line": 229
+          "title": "lead 串行 QEMU 结果（候选 `bd3b0f6`）与复现命令",
+          "line": 204,
+          "anchor": "lead-串行-qemu-结果候选-bd3b0f6与复现命令",
+          "end_line": 250
         },
         {
           "level": 2,
           "title": "检查器改动与负例（已落盘于本轨道 owned 文件）",
-          "line": 230,
+          "line": 251,
           "anchor": "检查器改动与负例已落盘于本轨道-owned-文件",
-          "end_line": 251
+          "end_line": 276
         },
         {
           "level": 2,
           "title": "命令与结果",
-          "line": 252,
+          "line": 277,
           "anchor": "命令与结果",
-          "end_line": 281
+          "end_line": 307
         },
         {
           "level": 3,
           "title": "交 lead 的建议命令（串行，保留失败轮次）",
-          "line": 268,
+          "line": 294,
           "anchor": "交-lead-的建议命令串行保留失败轮次",
-          "end_line": 281
+          "end_line": 307
         },
         {
           "level": 2,
           "title": "失败、反例与限制",
-          "line": 282,
+          "line": 308,
           "anchor": "失败反例与限制",
-          "end_line": 314
+          "end_line": 343
         },
         {
           "level": 2,
           "title": "阶段/profile 影响",
-          "line": 315,
+          "line": 344,
           "anchor": "阶段profile-影响",
-          "end_line": 322
+          "end_line": 352
         },
         {
           "level": 2,
           "title": "后继关系",
-          "line": 323,
+          "line": 353,
           "anchor": "后继关系",
-          "end_line": 330
+          "end_line": 360
         }
       ],
       "mentioned_ids": [
@@ -45277,83 +45277,83 @@
           "target": "../specs/2026-12-27-stage7-1-r7-native-thread-fork.md"
         },
         {
-          "line": 59,
-          "target": "../plans/2026-12-21-stage7-1-consolidation.md"
-        },
-        {
-          "line": 60,
-          "target": "../../authority/implementation-stages.md"
-        },
-        {
           "line": 61,
-          "target": "../specs/2026-10-31-stage7-scope-decisions.md"
+          "target": "../plans/2026-12-21-stage7-1-consolidation.md"
         },
         {
           "line": 62,
-          "target": "2026-12-18-stage6-exit-signoff.md"
+          "target": "../../authority/implementation-stages.md"
         },
         {
           "line": 63,
-          "target": "2026-12-19-7a-dual-personality-isolation-whitelist.md"
+          "target": "../specs/2026-10-31-stage7-scope-decisions.md"
         },
         {
           "line": 64,
-          "target": "2026-12-22-7e-dynamic-linking-completion.md"
-        },
-        {
-          "line": 65,
-          "target": "2026-12-26-stage7-gap-review.md"
-        },
-        {
-          "line": 66,
-          "target": "2026-12-27-stage7-contract-alignment.md"
-        },
-        {
-          "line": 67,
-          "target": "../specs/2026-12-27-haiku-architecture-adoption.md"
-        },
-        {
-          "line": 68,
-          "target": "../specs/2026-12-22-stage7-7h-aarch64-mechanisms.md"
-        },
-        {
-          "line": 69,
-          "target": "../plans/2026-12-25-core-assurance.md"
-        },
-        {
-          "line": 70,
-          "target": "../compat/stage6-static-whitelist.md"
-        },
-        {
-          "line": 71,
-          "target": "../compat/compat-state.md"
-        },
-        {
-          "line": 77,
-          "target": "../specs/2026-12-27-stage7-1-r7-native-thread-fork.md"
-        },
-        {
-          "line": 104,
-          "target": "../specs/2026-12-27-stage7-1-r7-native-thread-fork.md"
-        },
-        {
-          "line": 308,
-          "target": "../specs/2026-12-27-haiku-architecture-adoption.md"
-        },
-        {
-          "line": 325,
-          "target": "../plans/2026-12-21-stage7-1-consolidation.md"
-        },
-        {
-          "line": 325,
-          "target": "2026-12-26-stage7-gap-review.md"
-        },
-        {
-          "line": 326,
           "target": "2026-12-18-stage6-exit-signoff.md"
         },
         {
-          "line": 327,
+          "line": 65,
+          "target": "2026-12-19-7a-dual-personality-isolation-whitelist.md"
+        },
+        {
+          "line": 66,
+          "target": "2026-12-22-7e-dynamic-linking-completion.md"
+        },
+        {
+          "line": 67,
+          "target": "2026-12-26-stage7-gap-review.md"
+        },
+        {
+          "line": 68,
+          "target": "2026-12-27-stage7-contract-alignment.md"
+        },
+        {
+          "line": 69,
+          "target": "../specs/2026-12-27-haiku-architecture-adoption.md"
+        },
+        {
+          "line": 70,
+          "target": "../specs/2026-12-22-stage7-7h-aarch64-mechanisms.md"
+        },
+        {
+          "line": 71,
+          "target": "../plans/2026-12-25-core-assurance.md"
+        },
+        {
+          "line": 72,
+          "target": "../compat/stage6-static-whitelist.md"
+        },
+        {
+          "line": 73,
+          "target": "../compat/compat-state.md"
+        },
+        {
+          "line": 79,
+          "target": "../specs/2026-12-27-stage7-1-r7-native-thread-fork.md"
+        },
+        {
+          "line": 106,
+          "target": "../specs/2026-12-27-stage7-1-r7-native-thread-fork.md"
+        },
+        {
+          "line": 337,
+          "target": "../specs/2026-12-27-haiku-architecture-adoption.md"
+        },
+        {
+          "line": 355,
+          "target": "../plans/2026-12-21-stage7-1-consolidation.md"
+        },
+        {
+          "line": 355,
+          "target": "2026-12-26-stage7-gap-review.md"
+        },
+        {
+          "line": 356,
+          "target": "2026-12-18-stage6-exit-signoff.md"
+        },
+        {
+          "line": 357,
           "target": "../specs/2026-12-27-stage7-1-r7-native-thread-fork.md"
         }
       ]
@@ -69523,83 +69523,83 @@
       "lifecycle_reason": null,
       "replacements": [],
       "authority": "scoped-migration-contract",
-      "status": "implementation-contract-not-exit-signoff",
-      "status_class": "contract",
-      "abstract": "本规格是阶段 7.1 计划 R7 「POSIX/Linux 语义侵入内核」的迁移契约：把平台内核 arch/x86_64/kernel/src/syscall.rs 中 clone_call 对 Linux CLONE_* 位图和 Linux 参数顺序的解释迁回 LibOS/C 适配器，内核只保留通用的原生线程分叉机制。 R7 审计清单、证据与限制见 人格边界审计报告； S6-X3 的限定范围见阶段 6 出口签署。 状态与效力：本文件是 7.1-R 迁移契约。迁移实现与宿主检查已按 lead 授权落盘 （syscall.rs、prima-abi/src…",
+      "status": "validated-with-limits",
+      "status_class": "verified",
+      "abstract": "本规格是阶段 7.1 计划 R7 「POSIX/Linux 语义侵入内核」的迁移契约：把平台内核 arch/x86_64/kernel/src/syscall.rs 中 clone_call 对 Linux CLONE_* 位图和 Linux 参数顺序的解释迁回 LibOS/C 适配器，内核只保留通用的原生线程分叉机制。 R7 审计清单、证据与限制见 人格边界审计报告； S6-X3 的限定范围见阶段 6 出口签署。 状态与效力：本文件是 7.1-R 迁移契约，迁移已实施（提交 4bca03a；修改 syscall.rs、prima-abi/src/li…",
       "date": "2026-12-27",
-      "sha256": "2f8aae1aa8efffc1dc8297ae27604f527a9fada489064e7a9ee7e7ada9b9f0b3",
+      "sha256": "25572ed6a01a9050438525de781ef4d6ec9d9fea6cc2283617809c112630dee2",
       "topic_ids": [],
-      "lines": 154,
+      "lines": 159,
       "sections": [
         {
           "level": 1,
           "title": "7.1-R R7 原生线程分叉契约（SYS_CLONE = 48 人格策略迁回 LibOS）",
           "line": 10,
           "anchor": "71-r-r7-原生线程分叉契约sys_clone--48-人格策略迁回-libos",
-          "end_line": 154
+          "end_line": 159
         },
         {
           "level": 2,
           "title": "问题与范围",
           "line": 12,
           "anchor": "问题与范围",
-          "end_line": 34
+          "end_line": 36
         },
         {
           "level": 2,
           "title": "状态与决定",
-          "line": 35,
+          "line": 37,
           "anchor": "状态与决定",
-          "end_line": 46
+          "end_line": 49
         },
         {
           "level": 2,
           "title": "成功与失败契约",
-          "line": 47,
+          "line": 50,
           "anchor": "成功与失败契约",
-          "end_line": 92
+          "end_line": 95
         },
         {
           "level": 3,
           "title": "调用与编号",
-          "line": 49,
+          "line": 52,
           "anchor": "调用与编号",
-          "end_line": 55
+          "end_line": 58
         },
         {
           "level": 3,
           "title": "行为",
-          "line": 56,
+          "line": 59,
           "anchor": "行为",
-          "end_line": 75
+          "end_line": 78
         },
         {
           "level": 3,
           "title": "人格边界",
-          "line": 76,
+          "line": 79,
           "anchor": "人格边界",
-          "end_line": 92
+          "end_line": 95
         },
         {
           "level": 2,
           "title": "实现与跨层影响",
-          "line": 93,
+          "line": 96,
           "anchor": "实现与跨层影响",
-          "end_line": 119
+          "end_line": 123
         },
         {
           "level": 2,
           "title": "验证与反例",
-          "line": 120,
+          "line": 124,
           "anchor": "验证与反例",
-          "end_line": 138
+          "end_line": 142
         },
         {
           "level": 2,
           "title": "兼容偏差与后继",
-          "line": 139,
+          "line": 143,
           "anchor": "兼容偏差与后继",
-          "end_line": 154
+          "end_line": 159
         }
       ],
       "mentioned_ids": [
@@ -69619,31 +69619,31 @@
           "target": "../reports/2026-12-18-stage6-exit-signoff.md"
         },
         {
-          "line": 25,
+          "line": 27,
           "target": "../reports/2026-12-27-stage7-1-r7-personality-boundary.md"
         },
         {
-          "line": 142,
+          "line": 146,
           "target": "../reports/2026-12-18-stage6-exit-signoff.md"
         },
         {
-          "line": 143,
+          "line": 147,
           "target": "../reports/2026-12-27-stage7-1-r7-personality-boundary.md"
         },
         {
-          "line": 150,
+          "line": 155,
           "target": "../plans/2026-12-21-stage7-1-consolidation.md"
         },
         {
-          "line": 151,
+          "line": 156,
           "target": "2026-10-31-stage7-scope-decisions.md"
         },
         {
-          "line": 152,
+          "line": 157,
           "target": "../reports/2026-12-22-7e-dynamic-linking-completion.md"
         },
         {
-          "line": 153,
+          "line": 158,
           "target": "2026-12-27-haiku-architecture-adoption.md"
         }
       ]

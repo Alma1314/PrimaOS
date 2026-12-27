@@ -2,7 +2,7 @@
 id: spec-stage7-1-r7-native-thread-fork
 kind: specification
 authority: scoped-migration-contract
-status: implementation-contract-not-exit-signoff
+status: validated-with-limits
 lifecycle: current
 updated: 2026-12-27
 ---
@@ -19,13 +19,15 @@ R7 审计清单、证据与限制见
 [人格边界审计报告](../reports/2026-12-27-stage7-1-r7-personality-boundary.md)；
 S6-X3 的限定范围见[阶段 6 出口签署](../reports/2026-12-18-stage6-exit-signoff.md)。
 
-**状态与效力**：本文件是 7.1-R 迁移契约。迁移实现与宿主检查已按 lead 授权落盘
-（`syscall.rs`、`prima-abi/src/lib.rs`、`libos/linux/c/prima_abi.h`、
-`libos/linux/c/prima_syscall.c`、`libos/linux/musl/patches/clone.s`；宿主证据见
-[人格边界审计报告](../reports/2026-12-27-stage7-1-r7-personality-boundary.md)），
-但 QEMU 与完整候选验证尚未执行；在 lead 复核并验证前，不得宣称 R7 关闭或本契约
-已签署生效。本文件不修改 D17 调用号账本、D12 白名单、S6-X3 原有限定范围、profile
-或任何阶段退出条件。
+**状态与效力**：本文件是 7.1-R 迁移契约，迁移已实施（提交 `4bca03a`；修改
+`syscall.rs`、`prima-abi/src/lib.rs`、`libos/linux/c/prima_abi.h`、
+`libos/linux/c/prima_syscall.c`、`libos/linux/musl/patches/clone.s`）并通过宿主检查
+与 lead 串行 QEMU 验证（候选 `bd3b0f6`：默认 BIOS 36 程序/72 轮含 W4 pthread、
+`test-rust` R1/R2、`test-linux`、`test-linux-proxy`、`test-linux-dyn` 均退出 0；
+证据与限制见[人格边界审计报告](../reports/2026-12-27-stage7-1-r7-personality-boundary.md)）。
+S6-X3 守卫已删除 `clone_call`/`LEGACY_CLONE_FLAGS` 例外。本文件不替代 lead 对 R7
+关闭的裁决与组织级独立复核，也不修改 D17 调用号账本、D12 白名单、S6-X3 其他限定范围、
+profile 或任何阶段退出条件。
 
 **非目标**：不新增调用号、不改变 `SYS_THREAD_CREATE`/`SYS_THREAD_EXIT` 语义、不扩大
 Linux 线程/信号/进程兼容范围、不改变被 Gate 绑定的 Linux 客户端路径（该路径使用
@@ -38,9 +40,10 @@ Linux `clone` 变体支持。
   （保留原生线程分叉能力、`SYS_CLONE=48` 不改号、Linux `CLONE_*` 解码留在用户态），
   要求先落本契约文本，待 recovery 的 R4 子片提交后串行实施；实施中确认 musl
   `patches/clone.s::__clone` 是第二个直接 trap 48 的用户态调用点，lead 授权一并修改并
-  更正调用点表述；契约正文由 lead 审阅落盘。
-- 未决项：QEMU 与完整候选验证尚未执行；验证后收紧 `xtask/src/lint.rs` 的 S6-X3 守卫，
-  删除 `clone_call` 的 `LEGACY_CLONE_FLAGS` 例外，使中性层 `CLONE_*` 一律被拒。
+  更正调用点表述；契约正文由 lead 审阅落盘。lead 复核提交 `4bca03a` 后在候选
+  `bd3b0f6` 上串行通过 R7 相关 QEMU 验证，并授权收紧 S6-X3 守卫。
+- 关闭口径：R7 是否关闭、阶段 7/7.1 与九轨/七项勾选由 lead 与后续组织级复核决定；
+  本文只记录迁移契约与已验证范围。
 - 范围外：`SERVICE_FILE_*` 用户态协议状态码与 COSIR `a64_compat` 的 7-H 冻结 errno
   命名不属本契约。
 
@@ -113,24 +116,25 @@ Linux `clone` 变体支持。
 - `SYS_CLONE` 的用户态调用点有两处：`libos/linux/c/prima_syscall.c::prima_clone`
   与 `libos/linux/musl/patches/clone.s::__clone`；Gate Linux 路径
   （`libos/linux/src/linux_thread.rs`）不经此调用。
-- 迁移验证后收紧 `xtask/src/lint.rs` 与 `scripts/stage7_r7_boundary_audit.py`：删除
-  `LEGACY_CLONE_FLAGS`/`clone_call` 例外与 `clone-adapter-scope` 分类，使中性层
-  `CLONE_*` 一律拒绝。
+- 已收紧 `xtask/src/lint.rs` 与 `scripts/stage7_r7_boundary_audit.py`：删除
+  `LEGACY_CLONE_FLAGS`/`clone_call` 例外与 `clone-adapter-scope` 分类，`personality_hits`
+  不再接受适配器参数，使中性层 `CLONE_*` 一律拒绝；守卫输出改为
+  `PASS S6-X3 personality boundary`。审计脚本 `findings=0`，`clone-adapter-scope` 归零。
 
 ## 验证与反例
 
-下表中的宿主检查已执行并记录于 R7 审计报告（隔离基线 + overlay）；QEMU 项仍为
-计划、**未执行、不得标 PASS**，由 lead 串行执行并保留失败轮次：
+宿主检查与 lead 串行 QEMU 验证已执行并记录于 R7 审计报告（候选 `bd3b0f6`）；
+未执行项保留为未覆盖范围，不标 PASS：
 
 | 范围 | 命令/输入 | 通过判据 |
 |---|---|---|
 | 宿主 workspace | `cargo test --workspace`、`cargo test --workspace --manifest-path arch/x86_64/Cargo.toml`、`python3 scripts/check_workspaces.py` | 0 failed；既有 W4/pthread 相关用例保持 |
 | 守卫与边界审计（宿主） | `cargo test -p xtask --no-default-features --lib`、`python3 scripts/test_stage7_r7_boundary_audit.py`、`python3 scripts/stage7_r7_boundary_audit.py` | 守卫测试含收紧后的 `CLONE_*` 负例；`findings=0` 且 `clone-adapter-scope=0` |
-| 原生自举（无 POSIX） | `cargo run -q -p xtask -- test-rust R1`、`test-rust R2` | 原生日志行匹配既有 `RUST|…|ok=1` |
-| 冻结 POSIX/W4 pthread | `cargo run -q -p xtask -- test`（或单项 `test-process W4`） | 36 程序/72 轮与 W4 musl clone 路由通过 |
-| D12 差分与 ENOSYS/一次性终结 | `PRIMA_LINUX_ELF=target/ci-inputs/busybox/usr/bin/busybox cargo run -q -p xtask --features linux-probe -- test-linux` | `S6REF cases=11` 与两轮 `S6LINUX … audit=1`；未支持调用仍 `-38` 且审计一次 |
-| 双人格/代理 | `cargo run -q -p xtask --features linux-proxy-lean -- test-abi-isolation`、`test-abi-whitelist`、`test-linux-proxy` | 既有白名单与七反例通过；Gate Linux 线程路径不受影响 |
-| 静态 lint | `cargo xtask lint` | fmt/clippy/裸机构建/零 unsafe/收紧后的 S6-X3 守卫通过 |
+| 原生自举（无 POSIX） | `cargo run -q -p xtask -- test-rust R1`、`test-rust R2` | 原生日志行匹配既有 `RUST|…|ok=1`（lead QEMU 候选 `bd3b0f6` 通过） |
+| 冻结 POSIX/W4 pthread | `cargo run -q -p xtask -- test`（或单项 `test-process W4`） | 36 程序/72 轮与 W4 musl clone 路由通过（lead QEMU 候选 `bd3b0f6` 通过） |
+| D12 差分与 ENOSYS/一次性终结 | `PRIMA_LINUX_ELF=target/ci-inputs/busybox/usr/bin/busybox cargo run -q -p xtask --features linux-probe -- test-linux` | `S6REF cases=11` 与两轮 `S6LINUX … audit=1`；未支持调用仍 `-38` 且审计一次（lead QEMU 候选 `bd3b0f6` 通过） |
+| 双人格/代理与动态 | `test-linux-proxy`、`test-abi-isolation`、`test-abi-whitelist`、`test-linux-dyn` | 既有白名单与反例通过；Gate Linux 线程路径不受影响（lead QEMU 候选 `bd3b0f6` 通过相关项） |
+| 静态 lint | `cargo xtask lint` | fmt/clippy/裸机构建/零 unsafe/收紧后的 S6-X3 守卫（由 lead 最终候选执行） |
 
 反例要求：未知原生属性位在无状态变更下返回 `EINVAL`；非法 FS 基址、坏 tid 指针、
 非线程 Linux flags 组合在适配器或内核预检拒绝且不创建线程；任何中性层出现
@@ -138,12 +142,13 @@ Linux `clone` 变体支持。
 
 ## 兼容偏差与后继
 
-- 迁移前 `clone_call` 仍是 S6-X3 登记的窄口径偏差（见
+- 迁移前 `clone_call` 是 S6-X3 登记的窄口径偏差（见
   [阶段 6 出口签署](../reports/2026-12-18-stage6-exit-signoff.md) 与
-  [R7 审计报告](../reports/2026-12-27-stage7-1-r7-personality-boundary.md)）；本契约
-  不改变既有偏差登记，只定义迁移目标。R7 在迁移与验证完成前保持开放。
-- 完成后更新 R7 审计报告（分类计数、验证结果与限制）并由 lead 登记文档索引；
-  不勾选阶段 7、7.1 或任何九轨/七项退出条件，不替代组织级独立复核。
+  [R7 审计报告](../reports/2026-12-27-stage7-1-r7-personality-boundary.md)）；迁移与
+  验证完成后该偏差已消除，S6-X3 守卫不再保留 `clone_call` 例外。本契约不改变既有
+  偏差登记文本，只记录迁移结果与边界。
+- R7 审计报告已更新（分类计数、宿主/QEMU 结果与限制）；阶段 7、7.1 与九轨/七项
+  退出条件与勾选不由本文决定，也不替代组织级独立复核。
 - 重审触发：本契约字段/属性位或错误语义变化；`SYS_CLONE` 调用者或 Gate Linux 线程
   路径变化；`prima-abi` 号段/错误编码或 S6-X3 守卫规则变化；出现新的 Linux flags
   传入内核或原生线程分叉调用方。

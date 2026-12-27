@@ -9,11 +9,10 @@ Scans the same neutral directories as the S6-X3 guard in `xtask/src/lint.rs`
 - POSIX-style path literals in string literals.
 
 Documented contract boundaries are classified explicitly below: the 7-H frozen
-negative-errno names (spec 2026-12-22), the registered legacy clone adapter
-scope (`arch/x86_64/kernel/src/syscall.rs::clone_call`), and namespace/protocol
-test fixtures. Every other hit is an unclassified finding and exits 1.
-`--self-test` injects cross-layer violations into synthetic sources and checks
-that each is rejected.
+negative-errno names (spec 2026-12-22) and namespace/protocol test fixtures.
+`CLONE_*` is rejected in every neutral layer after the R7 migration. Every
+other hit is an unclassified finding and exits 1. `--self-test` injects
+cross-layer violations into synthetic sources and checks that each is rejected.
 """
 from __future__ import annotations
 
@@ -45,22 +44,6 @@ NEUTRAL_DIRS = [
     "arch/aarch64/entry/src",
     "arch/aarch64/probe/src",
 ]
-
-LEGACY_CLONE_FLAGS = frozenset(
-    {
-        "CLONE_VM",
-        "CLONE_FS",
-        "CLONE_FILES",
-        "CLONE_SIGHAND",
-        "CLONE_THREAD",
-        "CLONE_SYSVSEM",
-        "CLONE_SETTLS",
-        "CLONE_PARENT_SETTID",
-        "CLONE_CHILD_CLEARTID",
-        "CLONE_CHILD_SETTID",
-        "CLONE_DETACHED",
-    }
-)
 
 # Linux syscall names used by the frozen profiles/whitelists. Native names that
 # collide with Linux spellings (SYS_CLONE, SYS_WAIT4) belong to prima-abi.
@@ -106,9 +89,6 @@ ERRNO_BOUNDARY = {
     "arch/aarch64/abi/src/lib.rs": "7-H frozen negative-errno observation encoding",
     "arch/aarch64/kernel/src/kernel.rs": "7-H frozen negative-errno observation encoding",
 }
-
-SYSCALL_RS = "arch/x86_64/kernel/src/syscall.rs"
-
 
 def strip_code(source: str) -> str:
     """Blank comments and string/char literal contents, preserving line numbers."""
@@ -255,13 +235,10 @@ def _tokens(line: str):
         yield "".join(token)
 
 
-def policy_hits(rel_path: str, source: str):
+def policy_hits(source: str):
     """S6-X3-style marker hits (Linux syscall names, errno dispatch, clones)."""
     hits = []
-    in_native_clone = False
     for index, line in enumerate(strip_code(source).splitlines(), 1):
-        if rel_path == SYSCALL_RS and line.startswith("fn clone_call("):
-            in_native_clone = True
         for token in _tokens(line):
             lower = token.lower()
             linux_mapping = "linux" in lower and any(
@@ -274,12 +251,7 @@ def policy_hits(rel_path: str, source: str):
             elif token in LINUX_CALLS or linux_mapping:
                 hits.append((index, token, "linux-syscall-marker"))
             elif token.startswith("CLONE_"):
-                if in_native_clone and token in LEGACY_CLONE_FLAGS:
-                    hits.append((index, token, "clone-adapter-scope"))
-                else:
-                    hits.append((index, token, "clone-policy"))
-        if line == "}":
-            in_native_clone = False
+                hits.append((index, token, "clone-policy"))
     return hits
 
 
@@ -324,12 +296,8 @@ def audit(root: Path):
             rel = path.relative_to(root).as_posix()
             source = path.read_text(encoding="utf-8", errors="replace")
             files += 1
-            for line, token, kind in policy_hits(rel, source):
-                entry = {"path": rel, "line": line, "value": token, "kind": kind}
-                if kind == "clone-adapter-scope":
-                    classified.append(entry)
-                else:
-                    findings.append(entry)
+            for line, token, kind in policy_hits(source):
+                findings.append({"path": rel, "line": line, "value": token, "kind": kind})
             for line, token, kind in errno_hits(source):
                 entry = {"path": rel, "line": line, "value": token, "kind": kind}
                 if rel in ERRNO_BOUNDARY:
@@ -361,8 +329,8 @@ def _path_is_fixture(rel: str) -> bool:
 def check_source(rel_path: str, source: str):
     """Classify one synthetic or real source; used by --self-test."""
     found = []
-    for line, token, kind in policy_hits(rel_path, source):
-        found.append((line, token, "ok" if kind == "clone-adapter-scope" else "reject"))
+    for line, token, kind in policy_hits(source):
+        found.append((line, token, "reject"))
     for line, token, kind in errno_hits(source):
         found.append((line, token, "ok" if rel_path in ERRNO_BOUNDARY else "reject"))
     for line, value, kind in path_hits(source):
@@ -383,8 +351,8 @@ def selftest() -> int:
         ("kernel/src/clean.rs", "pub const NEUTRAL: u64 = 1;\n", None),
         (
             "arch/x86_64/kernel/src/syscall.rs",
-            "fn clone_call(flags: u64) {\n    const CLONE_VM: u64 = 0x100;\n}\n",
-            "ok",
+            "fn clone_call(attrs: u64) {\n    const CLONE_VM: u64 = 0x100;\n}\n",
+            "reject",
         ),
         (
             "arch/x86_64/kernel/src/syscall.rs",

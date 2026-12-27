@@ -20,7 +20,7 @@ class BoundaryAuditTests(unittest.TestCase):
         self.assertEqual(result["findings"], [])
         self.assertGreater(result["files"], 100)
         kinds = {entry["kind"] for entry in result["classified"]}
-        self.assertIn("clone-adapter-scope", kinds)
+        self.assertNotIn("clone-adapter-scope", kinds)
         self.assertIn("errno-symbol", kinds)
 
     def test_injected_cross_layer_dependencies_are_rejected(self):
@@ -31,6 +31,10 @@ class BoundaryAuditTests(unittest.TestCase):
             ("arch/aarch64/kernel/src/injected.rs", "let _ = SYS_EXECVE;\n"),
             ("arch/x86_64/kernel/src/injected.rs", "const CLONE_NEWPID: u64 = 0x20000000;\n"),
             ("arch/x86_64/kernel/src/injected.rs", "const CLONE_VM: u64 = 0x100;\n"),
+            (
+                "arch/x86_64/kernel/src/syscall.rs",
+                "fn clone_call(attrs: u64) {\n    const CLONE_VM: u64 = 0x100;\n}\n",
+            ),
             ("prima-abi/src/injected.rs", "const FUTEX_WAIT: u64 = 0;\n"),
             ("prima-runtime/src/injected.rs", "let _ = SYS_GETDENTS64;\n"),
             ("cosir/src/new.rs", "const EACCES: i64 = -13;\n"),
@@ -38,13 +42,13 @@ class BoundaryAuditTests(unittest.TestCase):
         ]:
             self.assertIn("reject", verdicts(rel, source), f"missed {rel}: {source!r}")
 
-    def test_registered_boundaries_stay_classified(self):
+    def test_7h_frozen_errno_boundaries_stay_classified(self):
         self.assertEqual(
             verdicts(
                 "arch/x86_64/kernel/src/syscall.rs",
-                "fn clone_call(flags: u64) {\n    const CLONE_VM: u64 = 0x100;\n}\n",
+                "fn clone_call(attrs: u64) {\n    const CLONE_VM: u64 = 0x100;\n}\n",
             ),
-            ["ok"],
+            ["reject"],
         )
         self.assertEqual(
             verdicts("cosir/src/a64_compat.rs", "const EINVAL: i64 = -22;\n"), ["ok"]

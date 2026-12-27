@@ -120,27 +120,13 @@ pub fn lint_command(args: &[String]) -> Result<(), String> {
         scanned.files
     );
     check_personality_boundary(&root)?;
-    println!("PASS S6-X3 personality boundary (legacy native clone flags scoped)");
+    println!("PASS S6-X3 personality boundary");
     Ok(())
 }
 
 /// Narrow source guard, not a proof about arbitrary numeric dispatch tables.
-/// Stage 5's native clone adapter remains scoped to its existing function;
-/// it is not used to interpret gated clients' Linux calls.
-fn personality_hits(source: &str, native_clone_adapter: bool) -> Vec<(usize, String)> {
-    const LEGACY_CLONE_FLAGS: &[&str] = &[
-        "CLONE_VM",
-        "CLONE_FS",
-        "CLONE_FILES",
-        "CLONE_SIGHAND",
-        "CLONE_THREAD",
-        "CLONE_SYSVSEM",
-        "CLONE_SETTLS",
-        "CLONE_PARENT_SETTID",
-        "CLONE_CHILD_CLEARTID",
-        "CLONE_CHILD_SETTID",
-        "CLONE_DETACHED",
-    ];
+/// R7 迁移后中性层不再有 `clone_call` 例外：`CLONE_*` 一律拒绝。
+fn personality_hits(source: &str) -> Vec<(usize, String)> {
     // R7: Linux syscall names used by the frozen profiles/whitelists. Native
     // names that collide with Linux spellings (SYS_CLONE, SYS_WAIT4) belong to
     // the frozen prima-abi ledger and are intentionally not listed here.
@@ -251,11 +237,7 @@ fn personality_hits(source: &str, native_clone_adapter: bool) -> Vec<(usize, Str
         "SYS_RSEQ",
     ];
     let mut hits = Vec::new();
-    let mut in_native_clone = false;
     for (index, line) in strip_comments(source).lines().enumerate() {
-        if native_clone_adapter && line.starts_with("fn clone_call(") {
-            in_native_clone = true;
-        }
         for token in line
             .split(|c: char| !is_identifier_char(c))
             .filter(|s| !s.is_empty())
@@ -271,13 +253,9 @@ fn personality_hits(source: &str, native_clone_adapter: bool) -> Vec<(usize, Str
                 || LINUX_CALLS.contains(&token)
                 || linux_mapping
                 || token.starts_with("CLONE_")
-                    && !(in_native_clone && LEGACY_CLONE_FLAGS.contains(&token))
             {
                 hits.push((index + 1, token.to_owned()));
             }
-        }
-        if line == "}" {
-            in_native_clone = false;
         }
     }
     hits
@@ -291,8 +269,7 @@ fn check_personality_boundary(root: &Path) -> Result<(), String> {
         for file in files {
             let source = fs::read_to_string(&file)
                 .map_err(|error| format!("failed to read {}: {error}", file.display()))?;
-            let hits =
-                personality_hits(&source, file == root.join(MECHANISM_DIR).join("syscall.rs"));
+            let hits = personality_hits(&source);
             if !hits.is_empty() {
                 return Err(format!(
                     "S6-X3 personality policy in {}: {hits:?}",
@@ -723,21 +700,15 @@ mod tests {
             "let _ = SYS_OPENAT;",
             "fn poll() { let _ = SYS_EPOLL_WAIT; }",
         ] {
-            assert!(
-                !personality_hits(source, false).is_empty(),
-                "missed {source}"
-            );
+            assert!(!personality_hits(source).is_empty(), "missed {source}");
         }
         assert!(personality_hits(
             "// Linux __NR_read\nlet text = \"LINUX_ERRNO\";\nfn gate_reply(value: u64) {}\nconst SYS_CLONE: u64 = 48;\nconst SYS_WAIT4: u64 = 53;\nconst RANDOM: u64 = 25;",
-            false,
         ).is_empty());
+        // R7: the legacy clone adapter exception is gone; CLONE_* is rejected
+        // even inside `fn clone_call(` after the native THREAD_FORK_* migration.
         let legacy = "fn clone_call(flags: u64) {\n    const CLONE_VM: u64 = 0x100;\n}\n";
-        assert!(personality_hits(legacy, true).is_empty());
-        assert!(
-            !personality_hits(&format!("{legacy}const CLONE_VM: u64 = 0x100;"), true).is_empty()
-        );
-        assert!(!personality_hits(&legacy.replace("CLONE_VM", "CLONE_NEWPID"), true).is_empty());
+        assert!(!personality_hits(legacy).is_empty());
     }
 
     #[test]
@@ -759,8 +730,7 @@ mod tests {
 
     /// Negative witnesses: injecting a cross-layer dependency into any scanned
     /// neutral layer must be rejected by the same directory scan `xtask lint`
-    /// runs. The registered legacy clone adapter is only tolerated inside
-    /// `arch/x86_64/kernel/src/syscall.rs::clone_call`.
+    /// runs. After the R7 migration there is no `clone_call` exception.
     #[test]
     fn personality_boundary_scan_rejects_injected_cross_layer_sources() {
         let root = temp_boundary_root();
@@ -821,7 +791,7 @@ mod tests {
             "fn clone_call(flags: u64) {\n    const CLONE_VM: u64 = 0x100;\n}\n",
         )
         .unwrap();
-        check_personality_boundary(&root).expect("legacy adapter stays scoped to clone_call");
+        assert!(check_personality_boundary(&root).is_err());
         fs::write(&adapter, "const CLONE_FS: u64 = 0x200;\n").unwrap();
         assert!(check_personality_boundary(&root).is_err());
 
