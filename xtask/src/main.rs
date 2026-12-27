@@ -382,6 +382,19 @@ fn run() -> Result<(), String> {
                 image::NET_EXPECTED_STDOUT,
             )
         }
+        // 7.1-A 诊断单项选择：按名只跑 ECHO_CASES 中的正式用例，复用原构建与两轮校验。
+        "test-echo" => {
+            let name = match rest.as_slice() {
+                [name] => name.as_str(),
+                _ => return Err(usage()),
+            };
+            let case = image::ECHO_CASES
+                .iter()
+                .find(|case| case.name == name)
+                .ok_or_else(usage)?;
+            image::build_images_for_echo(case.args)
+                .and_then(|images| test_program_twice(images, case.name, case.stdout))
+        }
         "test-process" => {
             let case = match rest.as_slice() {
                 [] => None,
@@ -2373,7 +2386,7 @@ fn require_no_args(args: &[String]) -> Result<(), String> {
 }
 
 fn usage() -> String {
-    "usage: cargo xtask <build|run|test|test-domains|test-smp|test-smp-ap|test-gs|test-gs3|test-ipi|test-tlb|test-entry|test-sched|test-winpe|test-vfs|test-process|test-async|test-revoke|test-dyn|test-linux-dyn|test-aarch64|test-pci|run-storage|test-storage|test-blk|test-virtio-net|test-iommu|test-driver-death|test-driver-death-r4|test-boot-disk|test-rust|test-tty|test-net|test-musl|compat|linux-trace|lint|tcb>\n\
+    "usage: cargo xtask <build|run|test|test-domains|test-smp|test-smp-ap|test-gs|test-gs3|test-ipi|test-tlb|test-entry|test-sched|test-winpe|test-vfs|test-process|test-async|test-revoke|test-dyn|test-linux-dyn|test-aarch64|test-pci|run-storage|test-storage|test-blk|test-virtio-net|test-iommu|test-driver-death|test-driver-death-r4|test-boot-disk|test-rust|test-tty|test-net|test-echo|test-musl|compat|linux-trace|lint|tcb>\n\
      \x20      cargo run -p xtask --features smp-probe -- test-smp\n\
      \x20      cargo run -p xtask --features smp-diagnostics -- test-smp-diagnostics\n\
      \x20      PRIMA_LINUX_ELF=/path/to/pinned-busybox cargo run -p xtask --features linux-proxy-lean -- test-abi-routes\n\
@@ -2408,6 +2421,7 @@ fn usage() -> String {
      \x20      cargo run -p xtask --features gate-probe -- test-gate\n\
      \x20      PRIMA_GATE_AUDIT_SITE=<site> cargo run -p xtask --features gate-audit-probe -- test-gate-audit\n\
      \x20      cargo xtask test-process [W4|W5|W6|W7|W7b|W8|W9]\n\
+     \x20      cargo xtask test-echo [E1..E6]\n\
      \x20      cargo xtask test-rust [R1|R2|R3]\n\
      \x20      cargo xtask test-musl [--host-only]\n\
      \x20      cargo xtask compat [--baseline <path>]\n\

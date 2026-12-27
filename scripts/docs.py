@@ -43,7 +43,7 @@ STATUS_CLASSES = {
                  "native-roundtrip-locally-verified",
                  "remote-nine-green-local-evidence-verified",
                  "source-evidence-package-verified", "user-roundtrip-locally-verified",
-                 "host-tests-pass-baseline-recorded"},
+                 "host-tests-pass-baseline-recorded", "host-tests-pass-qemu-not-run"},
     "partial": {"partial-validation", "built-not-runtime-verified",
                 "implemented-not-runtime-verified", "implemented-with-limits",
                 "prepared-for-review", "reviewed-with-open-findings", "reviewed-with-limits",
