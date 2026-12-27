@@ -517,6 +517,9 @@ pub mod supervision {
     /// 与内核组容量独立）。
     pub const MAX_DRIVER_SLOTS: usize = 4;
 
+    /// R6：跨核撤销可跟踪的 CPU 上限（2/4 vCPU 联合矩阵）。
+    pub const MAX_DRIVER_CPUS: usize = 4;
+
     /// 驱动监督审计记录上限。满后新转移 fail-closed（返回 `AuditFull`），不静默
     /// 丢弃历史；默认 5 次预算的完整循环约 41 条，留有余量。
     pub const MAX_DRIVER_AUDIT: usize = 64;
@@ -553,6 +556,8 @@ pub mod supervision {
         Isolated,
         BindNotReady,
         RevocationPending,
+        /// 跨核撤销的目标 CPU 不在本次撤销目标集合内。
+        InvalidCpuTarget,
         /// 新实例复用旧实例的完整 cookie（同 id 同代次）；必须拒绝。
         DuplicateInstance,
         Stopped,
@@ -584,6 +589,7 @@ pub mod supervision {
                 | DriverRefusal::StaleCookie
                 | DriverRefusal::Dead
                 | DriverRefusal::RevocationPending
+                | DriverRefusal::InvalidCpuTarget
                 | DriverRefusal::DuplicateInstance
                 | DriverRefusal::Stopped
                 | DriverRefusal::AuditFull => DriverOutcome::Failed,
@@ -650,6 +656,78 @@ pub mod supervision {
         };
     }
 
+    /// R6：跨核撤销的每 CPU 目标与确认集合（2/4 vCPU 联合矩阵）。
+    ///
+    /// 目标集合初始为 CPU 0..`cpus`；每个目标 CPU 必须单独确认，重复确认幂等且
+    /// 不增加计数，非目标/越界 CPU 被拒绝。全部目标确认前 `reuse_allowed()` 为假，
+    /// 调用方不得复用旧映射/页或恢复旧权限。
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CpuRevocationTargets {
+        target_mask: u8,
+        confirmed_mask: u8,
+        acks: [u8; MAX_DRIVER_CPUS],
+    }
+
+    impl CpuRevocationTargets {
+        pub fn new(cpus: u8) -> Option<Self> {
+            if cpus == 0 || cpus as usize > MAX_DRIVER_CPUS {
+                return None;
+            }
+            Some(Self {
+                target_mask: ((1u16 << cpus) - 1) as u8,
+                confirmed_mask: 0,
+                acks: [0; MAX_DRIVER_CPUS],
+            })
+        }
+
+        pub const fn target_mask(self) -> u8 {
+            self.target_mask
+        }
+
+        pub const fn confirmed_mask(self) -> u8 {
+            self.confirmed_mask
+        }
+
+        pub const fn pending_mask(self) -> u8 {
+            self.target_mask & !self.confirmed_mask
+        }
+
+        pub const fn all_confirmed(self) -> bool {
+            self.confirmed_mask == self.target_mask
+        }
+
+        pub const fn reuse_allowed(self) -> bool {
+            self.all_confirmed()
+        }
+
+        pub const fn targets_cpu(self, cpu: u8) -> bool {
+            (cpu as usize) < MAX_DRIVER_CPUS && (self.target_mask & (1u8 << cpu)) != 0
+        }
+
+        pub const fn acks(self, cpu: usize) -> u8 {
+            if cpu < MAX_DRIVER_CPUS {
+                self.acks[cpu]
+            } else {
+                0
+            }
+        }
+
+        /// 记录一个目标 CPU 的失效确认；非目标/越界或重复确认返回 false 且
+        /// 不改变确认集合或计数。
+        pub fn confirm(&mut self, cpu: u8) -> bool {
+            let index = cpu as usize;
+            if index >= MAX_DRIVER_CPUS
+                || (self.target_mask & (1u8 << index)) == 0
+                || (self.confirmed_mask & (1u8 << index)) != 0
+            {
+                return false;
+            }
+            self.confirmed_mask |= 1u8 << index;
+            self.acks[index] = self.acks[index].saturating_add(1);
+            true
+        }
+    }
+
     #[derive(Clone, Copy, Debug)]
     struct DriverSlot {
         phase: DriverPhase,
@@ -668,6 +746,9 @@ pub mod supervision {
         revoke_pending: bool,
         revoke_epoch: u32,
         revoke_cookie: u64,
+        /// 跨核撤销目标确认（`begin_revocation_targets` 设置；全部确认前
+        /// `confirm_revocation` 拒绝）。
+        revoke_targets: Option<CpuRevocationTargets>,
         settle_deadline_ms: u64,
         isolated_reported: bool,
         stop_reason: Option<DriverStopReason>,
@@ -692,6 +773,7 @@ pub mod supervision {
                 revoke_pending: false,
                 revoke_epoch: 0,
                 revoke_cookie: 0,
+                revoke_targets: None,
                 settle_deadline_ms: 0,
                 isolated_reported: false,
                 stop_reason: None,
@@ -947,6 +1029,7 @@ pub mod supervision {
             entry.dma_confirmed = false;
             entry.revoked_current = false;
             entry.revoke_pending = false;
+            entry.revoke_targets = None;
             entry.isolated_reported = false;
             entry.stop_reason = None;
             entry.next_epoch = epoch;
@@ -1421,6 +1504,31 @@ pub mod supervision {
             epoch: u32,
             cookie: u64,
         ) -> Result<(), DriverRefusal> {
+            self.begin_revocation_inner(slot, epoch, cookie, None)
+        }
+
+        /// R6：带跨核目标集合的撤销。目标 CPU 必须逐个确认（`confirm_revocation_cpu`），
+        /// 全部确认前 `confirm_revocation` 与绑定/复用均被拒绝。
+        pub fn begin_revocation_targets(
+            &mut self,
+            slot: usize,
+            epoch: u32,
+            cookie: u64,
+            cpus: u8,
+        ) -> Result<(), DriverRefusal> {
+            let Some(targets) = CpuRevocationTargets::new(cpus) else {
+                return Err(DriverRefusal::InvalidCpuTarget);
+            };
+            self.begin_revocation_inner(slot, epoch, cookie, Some(targets))
+        }
+
+        fn begin_revocation_inner(
+            &mut self,
+            slot: usize,
+            epoch: u32,
+            cookie: u64,
+            targets: Option<CpuRevocationTargets>,
+        ) -> Result<(), DriverRefusal> {
             let Some(entry) = self.slot(slot) else {
                 return Err(DriverRefusal::InvalidSlot);
             };
@@ -1439,6 +1547,11 @@ pub mod supervision {
             }
             if entry.revoke_pending {
                 if entry.revoke_epoch == epoch && entry.revoke_cookie == cookie {
+                    let install = entry.revoke_targets.is_none() && targets.is_some();
+                    if install && let (Some(targets), Some(entry)) = (targets, self.slot_mut(slot))
+                    {
+                        entry.revoke_targets = Some(targets);
+                    }
                     return Ok(());
                 }
                 return Err(self.refuse(
@@ -1455,6 +1568,7 @@ pub mod supervision {
             entry.revoke_pending = true;
             entry.revoke_epoch = epoch;
             entry.revoke_cookie = cookie;
+            entry.revoke_targets = targets;
             if targets_current && entry.phase == DriverPhase::Running {
                 // 撤销运行中的当前实例：确认撤销后旧权限也不得复活，直到死亡/重绑。
                 entry.revoked_current = true;
@@ -1462,7 +1576,52 @@ pub mod supervision {
             Ok(())
         }
 
-        /// 撤销完成确认：清除在飞标记，之后才允许新实例绑定。
+        /// R6：确认一个目标 CPU 的失效完成。仅当前在飞撤销的目标 CPU 有效；重复
+        /// 确认幂等返回 `Ok(false)` 且不增加计数；非目标 CPU 返回 `InvalidCpuTarget`。
+        pub fn confirm_revocation_cpu(
+            &mut self,
+            slot: usize,
+            epoch: u32,
+            cookie: u64,
+            cpu: u8,
+        ) -> Result<bool, DriverRefusal> {
+            let Some(entry) = self.slot(slot) else {
+                return Err(DriverRefusal::InvalidSlot);
+            };
+            if !entry.revoke_pending || entry.revoke_epoch != epoch || entry.revoke_cookie != cookie
+            {
+                return Err(self.refuse(
+                    slot,
+                    epoch,
+                    DriverAuditKind::RequestRefused,
+                    DriverRefusal::StaleEpoch,
+                ));
+            }
+            let Some(mut targets) = entry.revoke_targets else {
+                return Err(self.refuse(
+                    slot,
+                    epoch,
+                    DriverAuditKind::RequestRefused,
+                    DriverRefusal::InvalidCpuTarget,
+                ));
+            };
+            if !targets.targets_cpu(cpu) {
+                return Err(self.refuse(
+                    slot,
+                    epoch,
+                    DriverAuditKind::RequestRefused,
+                    DriverRefusal::InvalidCpuTarget,
+                ));
+            }
+            let acked = targets.confirm(cpu);
+            if let Some(entry) = self.slot_mut(slot) {
+                entry.revoke_targets = Some(targets);
+            }
+            Ok(acked)
+        }
+
+        /// 撤销完成确认：清除在飞标记，之后才允许新实例绑定。带跨核目标时
+        /// 必须全部目标 CPU 均已确认，否则返回 `RevocationPending`。
         pub fn confirm_revocation(
             &mut self,
             slot: usize,
@@ -1481,6 +1640,16 @@ pub mod supervision {
                     DriverRefusal::StaleEpoch,
                 ));
             }
+            if let Some(targets) = entry.revoke_targets
+                && !targets.all_confirmed()
+            {
+                return Err(self.refuse(
+                    slot,
+                    epoch,
+                    DriverAuditKind::RequestRefused,
+                    DriverRefusal::RevocationPending,
+                ));
+            }
             if !self.record(DriverAuditKind::RevocationConfirmed, slot, epoch) {
                 return Err(DriverRefusal::AuditFull);
             }
@@ -1488,11 +1657,31 @@ pub mod supervision {
             entry.revoke_pending = false;
             entry.revoke_epoch = 0;
             entry.revoke_cookie = 0;
+            entry.revoke_targets = None;
             Ok(())
         }
 
         pub fn revocation_pending(&self, slot: usize) -> bool {
             self.slot(slot).is_some_and(|entry| entry.revoke_pending)
+        }
+
+        /// R6：当前在飞撤销的跨核目标与逐 CPU 确认集合。
+        pub fn revocation_targets(&self, slot: usize) -> Option<CpuRevocationTargets> {
+            self.slot(slot).and_then(|entry| {
+                entry
+                    .revoke_pending
+                    .then_some(entry.revoke_targets)
+                    .flatten()
+            })
+        }
+
+        /// 当前退场/隔离实例的确认结算期限（毫秒）；无待结算时 None。
+        pub fn settle_deadline_ms(&self, slot: usize) -> Option<u64> {
+            self.slot(slot).and_then(|entry| {
+                (entry.cookie != 0
+                    && matches!(entry.phase, DriverPhase::Quiescing | DriverPhase::Isolated))
+                .then_some(entry.settle_deadline_ms)
+            })
         }
     }
 
@@ -2420,6 +2609,86 @@ pub mod supervision {
         }
 
         #[test]
+        fn manager_death_before_worker_activation_blocks_epoch_two_and_keeps_pending_settlement() {
+            let mut supervisor = ManagerSupervisor::new();
+            let old = cookie(8, 1);
+            let worker = cookie(9, 1);
+            assert!(supervisor.drivers_mut().bind_instance(0, 1, old, 0).is_ok());
+            assert!(supervisor.drivers_mut().on_instance_ready(0, 1, old, 0));
+            assert_eq!(
+                supervisor.drivers_mut().on_instance_death(0, 1, old, 1),
+                Some(DriverEvent::Quiesce { slot: 0, epoch: 1 })
+            );
+            assert_eq!(supervisor.drivers_mut().confirm_device_stopped(0, 1), None);
+            assert_eq!(
+                supervisor.drivers_mut().confirm_dma_invalidated(0, 1),
+                Some(DriverEvent::Bind {
+                    slot: 0,
+                    epoch: 2,
+                    delay_ms: 10
+                })
+            );
+            // 独立 worker 已绑定 epoch 2，但激活许可尚未发出。
+            assert!(
+                supervisor
+                    .drivers_mut()
+                    .bind_instance(0, 2, worker, 2)
+                    .is_ok()
+            );
+            assert!(supervisor.accepts_driver_operation(1, 0, 2, worker));
+            assert!(supervisor.drivers().accepts_request(0, 2, worker));
+            // 激活前管理器死亡：旧 worker 被立即阻止、资源未释放、待结算保留 epoch 2。
+            assert!(matches!(
+                supervisor.on_manager_death(1, 3, DeathSignal::Notified),
+                Some(SupervisorEvent::DestroyGroup { epoch: 1 })
+            ));
+            assert!(!supervisor.accepts_driver_operation(1, 0, 2, worker));
+            assert!(!supervisor.drivers().accepts_request(0, 2, worker));
+            assert_eq!(
+                supervisor.drivers_mut().route_request(0, 2, worker),
+                Err(DriverRefusal::Dead)
+            );
+            assert_eq!(supervisor.drivers().pending_settlement(0), Some(2));
+            assert!(!supervisor.drivers().resources_reusable(0));
+            assert_eq!(
+                supervisor.drivers_mut().bind_instance(0, 2, worker, 4),
+                Err(DriverRefusal::BindNotReady)
+            );
+            // 组销毁与重新确认之后才发布下一个 epoch；旧 worker cookie 不得复用。
+            assert!(matches!(
+                supervisor.on_group_destroyed(true),
+                Some(SupervisorEvent::SpawnManager { epoch: 2, .. })
+            ));
+            assert!(supervisor.on_manager_spawned(2, 5));
+            assert_eq!(supervisor.drivers_mut().confirm_device_stopped(0, 2), None);
+            assert_eq!(
+                supervisor.drivers_mut().confirm_dma_invalidated(0, 2),
+                Some(DriverEvent::Bind {
+                    slot: 0,
+                    epoch: 3,
+                    delay_ms: 0
+                })
+            );
+            assert_eq!(
+                supervisor.drivers_mut().bind_instance(0, 3, worker, 6),
+                Err(DriverRefusal::DuplicateInstance),
+                "旧 worker 完整 cookie 不得在新 epoch 绑定"
+            );
+            let fresh = cookie(9, 2);
+            assert!(
+                supervisor
+                    .drivers_mut()
+                    .bind_instance(0, 3, fresh, 6)
+                    .is_ok()
+            );
+            assert!(supervisor.accepts_driver_operation(2, 0, 3, fresh));
+            // 旧管理器 epoch、旧 worker 身份与旧 epoch 均不能操作新实例。
+            assert!(!supervisor.accepts_driver_operation(1, 0, 3, fresh));
+            assert!(!supervisor.accepts_driver_operation(2, 0, 2, worker));
+            assert!(!supervisor.drivers().accepts_request(0, 3, worker));
+        }
+
+        #[test]
         fn driver_audit_capacity_fails_closed_without_silent_drop() {
             let mut drivers = DriverSupervisor::new();
             let live = cookie(8, 1);
@@ -2539,16 +2808,12 @@ pub mod supervision {
             assert!(!drivers.accepts_submission(0, 1, old));
             assert!(!drivers.accepts_request(0, 1, old));
             assert_eq!(drivers.route_request(0, 1, old), Err(DriverRefusal::Dead));
-            let pending_only = DmaInvalidationEvidence {
-                old_instance_dead: true,
-                binding_released: false,
-                pending_observed: true,
-            };
-            let released = DmaInvalidationEvidence {
-                old_instance_dead: true,
-                binding_released: true,
-                pending_observed: true,
-            };
+            let pending_only = DmaInvalidationEvidence::flush_incomplete(
+                crate::driver_recovery::FlushOutcome::Completed,
+                crate::driver_recovery::FlushOutcome::Pending,
+                true,
+            );
+            let released = DmaInvalidationEvidence::released(true);
             // 仅有真实 DMA 失效证据、停止读回非 0（0xff）：不产生 Bind 许可、资源不可复用。
             assert_eq!(
                 confirm_takeover(&mut drivers, 0, 1, 0xff, released),
@@ -2649,11 +2914,7 @@ pub mod supervision {
             assert_eq!(identity.task, TaskIdentity::from_cookie(worker));
             assert_eq!(identity.domain_id, 3);
             assert_eq!(identity.audit_seq, 9);
-            let released = DmaInvalidationEvidence {
-                old_instance_dead: true,
-                binding_released: true,
-                pending_observed: true,
-            };
+            let released = DmaInvalidationEvidence::released(true);
             let mut gate = ReuseGate::new(1, old);
             assert!(gate.confirm_from_evidence(0, released).is_ok());
             assert_eq!(
@@ -2896,6 +3157,364 @@ pub mod supervision {
             assert_eq!(drivers.progress(1), progress + 1);
         }
 
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+        struct SmpRoundRecord {
+            cpus: u8,
+            epoch: u32,
+            restarts: u32,
+            backoff_ms: u32,
+            settle_deadline_ms: u64,
+            stop_reason: Option<DriverStopReason>,
+        }
+
+        #[test]
+        fn smp_two_and_four_vcpu_revocation_rebind_repeated_death_matrix_is_bounded() {
+            for cpus in [2u8, 4u8] {
+                let mut drivers = DriverSupervisor::new();
+                let other = cookie(11, 1);
+                assert!(drivers.bind_instance(1, 1, other, 0).is_ok());
+                assert!(drivers.on_instance_ready(1, 1, other, 0));
+                let mut other_progress = 0u64;
+                let mut records = [SmpRoundRecord::default(); 6];
+                let mut record_count = 0usize;
+                let mut epoch = 1u32;
+                let mut current = cookie(8, 1);
+                let mut now = 100u64;
+                assert!(drivers.bind_instance(0, epoch, current, now).is_ok());
+                assert!(drivers.on_instance_ready(0, epoch, current, now));
+                for _ in 0..6 {
+                    assert_eq!(
+                        drivers.begin_revocation_targets(0, epoch, current, cpus),
+                        Ok(())
+                    );
+                    let targets = drivers.revocation_targets(0).expect("targets recorded");
+                    assert_eq!(targets.target_mask(), ((1u16 << cpus) - 1) as u8);
+                    assert!(!targets.all_confirmed() && !targets.reuse_allowed());
+                    assert!(!drivers.accepts_request(0, epoch, current));
+                    if epoch == 1 {
+                        assert_eq!(
+                            drivers.route_request(0, epoch, current),
+                            Err(DriverRefusal::RevocationPending)
+                        );
+                    }
+                    assert_eq!(
+                        drivers.on_instance_death(0, epoch, current, now),
+                        Some(DriverEvent::Quiesce { slot: 0, epoch })
+                    );
+                    let deadline = drivers.settle_deadline_ms(0).expect("deadline recorded");
+                    assert_eq!(deadline, now + DEFAULT_SETTLE_TIMEOUT_MS);
+                    assert_eq!(drivers.pending_settlement(0), Some(epoch));
+                    assert!(!drivers.resources_reusable(0));
+                    // 另一域在确认等待窗口内持续完成请求。
+                    assert_eq!(drivers.route_request(1, 1, other), Ok(()));
+                    assert_eq!(drivers.complete_request(1, 1, other), Ok(()));
+                    other_progress += 1;
+                    assert_eq!(drivers.progress(1), other_progress);
+                    // 代表性一轮覆盖确认超时隔离：只报告一次，期限保留，期间不可复用。
+                    if epoch == 2 {
+                        assert_eq!(drivers.poll(0, deadline - 1), None);
+                        assert_eq!(
+                            drivers.poll(0, deadline),
+                            Some(DriverEvent::Isolated { slot: 0, epoch })
+                        );
+                        assert_eq!(drivers.poll(0, deadline + 500), None);
+                        assert_eq!(drivers.settle_deadline_ms(0), Some(deadline));
+                        assert_eq!(drivers.pending_settlement(0), Some(epoch));
+                        assert!(!drivers.resources_reusable(0));
+                        assert_eq!(drivers.route_request(1, 1, other), Ok(()));
+                        assert_eq!(drivers.complete_request(1, 1, other), Ok(()));
+                        other_progress += 1;
+                        assert_eq!(drivers.progress(1), other_progress);
+                    }
+                    let settled = confirm_both(&mut drivers, 0, epoch);
+                    assert_eq!(drivers.settle_deadline_ms(0), None);
+                    let restarts = drivers.restarts(0);
+                    assert_eq!(restarts, epoch.min(5));
+                    if epoch <= 5 {
+                        let expected_next = epoch + 1;
+                        let backoff = 10u32 << (epoch - 1);
+                        assert_eq!(
+                            settled,
+                            Some(DriverEvent::Bind {
+                                slot: 0,
+                                epoch: expected_next,
+                                delay_ms: backoff
+                            })
+                        );
+                        let next_cookie = cookie(8, expected_next);
+                        let mut seen = 0u8;
+                        for cpu in 0..(cpus - 1) {
+                            assert_eq!(
+                                drivers.confirm_revocation_cpu(0, epoch, current, cpu),
+                                Ok(true)
+                            );
+                            // 重复确认幂等，不重复计数。
+                            assert_eq!(
+                                drivers.confirm_revocation_cpu(0, epoch, current, cpu),
+                                Ok(false)
+                            );
+                            seen |= 1 << cpu;
+                            let live = drivers.revocation_targets(0).unwrap();
+                            assert_eq!(live.confirmed_mask(), seen);
+                            assert_eq!(live.acks(cpu as usize), 1);
+                            assert!(!live.all_confirmed() && !live.reuse_allowed());
+                        }
+                        // 最后一个 CPU 确认前不得绑定新实例或服务新 epoch。
+                        assert_eq!(
+                            drivers.bind_instance(0, expected_next, next_cookie, now + 1),
+                            Err(DriverRefusal::RevocationPending)
+                        );
+                        assert!(!drivers.accepts_request(0, expected_next, next_cookie));
+                        if epoch == 1 {
+                            // 非目标/越界 CPU 被拒绝且不改变确认集合。
+                            let invalid_cpu = cpus;
+                            assert_eq!(
+                                drivers.confirm_revocation_cpu(0, epoch, current, invalid_cpu),
+                                Err(DriverRefusal::InvalidCpuTarget)
+                            );
+                            assert_eq!(
+                                drivers.revocation_targets(0).unwrap().confirmed_mask(),
+                                seen
+                            );
+                        }
+                        // 最后一个目标 CPU 确认后才允许撤销完成与绑定。
+                        assert_eq!(
+                            drivers.confirm_revocation_cpu(0, epoch, current, cpus - 1),
+                            Ok(true)
+                        );
+                        seen |= 1 << (cpus - 1);
+                        let final_targets = drivers.revocation_targets(0).unwrap();
+                        assert_eq!(final_targets.confirmed_mask(), seen);
+                        assert!(final_targets.all_confirmed() && final_targets.reuse_allowed());
+                        assert_eq!(drivers.confirm_revocation(0, epoch, current), Ok(()));
+                        assert!(!drivers.revocation_pending(0));
+                        assert_eq!(drivers.revocation_targets(0), None);
+                        assert!(
+                            drivers
+                                .bind_instance(0, expected_next, next_cookie, now + 1)
+                                .is_ok()
+                        );
+                        // 就绪前重复死亡：不调用 on_instance_ready，预算逐轮递减；
+                        // 旧权限不得经同 id 新代次槽位复用复活。
+                        assert!(!drivers.accepts_request(0, expected_next, current));
+                        assert!(!drivers.accepts_resource(0, expected_next, next_cookie, epoch));
+                        assert!(drivers.accepts_resource(
+                            0,
+                            expected_next,
+                            next_cookie,
+                            expected_next
+                        ));
+                        assert!(drivers.accepts_request(0, expected_next, next_cookie));
+                        if epoch == 1 {
+                            assert_eq!(
+                                drivers.route_request(0, expected_next, current),
+                                Err(DriverRefusal::StaleCookie)
+                            );
+                            assert_eq!(
+                                drivers.complete_request(0, expected_next, current),
+                                Err(DriverRefusal::StaleCookie)
+                            );
+                            assert_eq!(
+                                drivers.route_request(0, epoch, current),
+                                Err(DriverRefusal::StaleEpoch)
+                            );
+                            assert_eq!(
+                                drivers.confirm_revocation_cpu(0, epoch, current, 0),
+                                Err(DriverRefusal::StaleEpoch)
+                            );
+                        }
+                        records[record_count] = SmpRoundRecord {
+                            cpus,
+                            epoch,
+                            restarts,
+                            backoff_ms: backoff,
+                            settle_deadline_ms: deadline,
+                            stop_reason: None,
+                        };
+                        record_count += 1;
+                        epoch = expected_next;
+                        current = next_cookie;
+                        now += 10;
+                    } else {
+                        // 第六次死亡：5 次预算耗尽后有界停止，不产生新实例。
+                        assert_eq!(
+                            settled,
+                            Some(DriverEvent::Stopped {
+                                slot: 0,
+                                reason: DriverStopReason::RestartsExhausted
+                            })
+                        );
+                        assert_eq!(drivers.phase(0), Some(DriverPhase::Stopped));
+                        assert_eq!(
+                            drivers.stop_reason(0),
+                            Some(DriverStopReason::RestartsExhausted)
+                        );
+                        assert_eq!(drivers.restarts(0), 5);
+                        records[record_count] = SmpRoundRecord {
+                            cpus,
+                            epoch,
+                            restarts,
+                            backoff_ms: 0,
+                            settle_deadline_ms: deadline,
+                            stop_reason: Some(DriverStopReason::RestartsExhausted),
+                        };
+                        record_count += 1;
+                        // 停止后补收全部 CPU 确认与撤销确认也不得复活或绑定。
+                        for cpu in 0..cpus {
+                            assert_eq!(
+                                drivers.confirm_revocation_cpu(0, epoch, current, cpu),
+                                Ok(true)
+                            );
+                        }
+                        assert_eq!(drivers.confirm_revocation(0, epoch, current), Ok(()));
+                        assert_eq!(
+                            drivers.bind_instance(0, 7, cookie(8, 7), now + 1),
+                            Err(DriverRefusal::Stopped)
+                        );
+                        let audit_at_stop = drivers.audit_len();
+                        assert_eq!(drivers.on_instance_death(0, epoch, current, now + 2), None);
+                        assert_eq!(drivers.confirm_device_stopped(0, epoch), None);
+                        assert_eq!(drivers.confirm_dma_invalidated(0, epoch), None);
+                        assert_eq!(drivers.audit_len(), audit_at_stop);
+                        assert_eq!(drivers.route_request(1, 1, other), Ok(()));
+                        assert_eq!(drivers.complete_request(1, 1, other), Ok(()));
+                        other_progress += 1;
+                        assert_eq!(drivers.progress(1), other_progress);
+                    }
+                }
+                assert_eq!(record_count, 6);
+                for (round, record) in records.iter().enumerate().take(5) {
+                    let record = *record;
+                    assert_eq!(record.cpus, cpus);
+                    assert_eq!(record.epoch, round as u32 + 1);
+                    assert_eq!(record.restarts, round as u32 + 1);
+                    assert_eq!(record.backoff_ms, 10u32 << round);
+                    assert_eq!(record.stop_reason, None);
+                    assert!(record.settle_deadline_ms >= 100 + round as u64 * 10);
+                }
+                assert_eq!(records[5].epoch, 6);
+                assert_eq!(records[5].restarts, 5);
+                assert_eq!(
+                    records[5].stop_reason,
+                    Some(DriverStopReason::RestartsExhausted)
+                );
+                let mut scheduled = 0;
+                let mut stopped = 0;
+                for index in 0..drivers.audit_len() {
+                    match drivers.audit(index).expect("in range").kind {
+                        DriverAuditKind::RestartScheduled => scheduled += 1,
+                        DriverAuditKind::Stopped => stopped += 1,
+                        _ => {}
+                    }
+                }
+                assert_eq!(scheduled, 5, "5 restarts recorded for {cpus} vCPU");
+                assert_eq!(stopped, 1, "bounded stop recorded once for {cpus} vCPU");
+            }
+        }
+        #[test]
+        fn smp_cross_core_targets_confirm_out_of_order_and_late_revocation_is_old_only() {
+            for cpus in [2u8, 4u8] {
+                let mut targets = CpuRevocationTargets::new(cpus).unwrap();
+                assert!(!targets.all_confirmed() && !targets.reuse_allowed());
+                assert_eq!(targets.target_mask(), ((1u16 << cpus) - 1) as u8);
+                // 非法/越界 CPU 目标被拒绝且不改变状态。
+                assert!(!targets.confirm(cpus));
+                assert!(!targets.confirm(4));
+                assert!(!targets.confirm(7));
+                assert_eq!(targets.confirmed_mask(), 0);
+                // 乱序确认：从最后一个目标 CPU 开始，最后确认前不得复用。
+                for cpu in (0..cpus).rev() {
+                    assert!(targets.confirm(cpu));
+                    assert!(!targets.confirm(cpu), "duplicate ack is idempotent");
+                    assert_eq!(targets.acks(cpu as usize), 1);
+                    let last = cpu == 0;
+                    assert_eq!(targets.all_confirmed(), last);
+                    assert_eq!(targets.reuse_allowed(), last);
+                }
+                assert_eq!(
+                    targets.pending_mask(),
+                    0,
+                    "all target CPUs confirmed for {cpus} vCPU"
+                );
+                assert!(CpuRevocationTargets::new(0).is_none());
+                assert!(CpuRevocationTargets::new(5).is_none());
+                // 监督者门控：部分确认时 confirm_revocation 拒绝，最后确认后才完成。
+                let mut partial = DriverSupervisor::new();
+                let live = cookie(8, 1);
+                assert!(partial.bind_instance(0, 1, live, 0).is_ok());
+                assert!(partial.on_instance_ready(0, 1, live, 0));
+                assert!(partial.begin_revocation_targets(0, 1, live, cpus).is_ok());
+                assert_eq!(
+                    partial.confirm_revocation(0, 1, live),
+                    Err(DriverRefusal::RevocationPending)
+                );
+                for cpu in 0..(cpus - 1) {
+                    assert_eq!(partial.confirm_revocation_cpu(0, 1, live, cpu), Ok(true));
+                    assert_eq!(
+                        partial.confirm_revocation(0, 1, live),
+                        Err(DriverRefusal::RevocationPending)
+                    );
+                }
+                assert_eq!(
+                    partial.confirm_revocation_cpu(0, 1, live, cpus - 1),
+                    Ok(true)
+                );
+                assert_eq!(partial.confirm_revocation(0, 1, live), Ok(()));
+                assert_eq!(
+                    DriverRefusal::InvalidCpuTarget.outcome(),
+                    DriverOutcome::Failed
+                );
+            }
+            // 迟到撤销只作用于旧代次：新实例请求持续被接受，旧权限不复活。
+            let mut drivers = DriverSupervisor::new();
+            let old = cookie(8, 1);
+            let new = cookie(8, 2);
+            assert!(drivers.bind_instance(0, 1, old, 0).is_ok());
+            assert!(drivers.on_instance_ready(0, 1, old, 0));
+            assert_eq!(
+                drivers.begin_revocation_targets(0, 1, old, 0),
+                Err(DriverRefusal::InvalidCpuTarget)
+            );
+            assert_eq!(
+                drivers.on_instance_death(0, 1, old, 1),
+                Some(DriverEvent::Quiesce { slot: 0, epoch: 1 })
+            );
+            assert_eq!(
+                confirm_both(&mut drivers, 0, 1),
+                Some(DriverEvent::Bind {
+                    slot: 0,
+                    epoch: 2,
+                    delay_ms: 10
+                })
+            );
+            assert!(drivers.bind_instance(0, 2, new, 2).is_ok());
+            assert!(drivers.on_instance_ready(0, 2, new, 2));
+            // 对已退休旧实例发起带 4 核目标的迟到撤销：新实例请求不受影响。
+            assert_eq!(drivers.begin_revocation_targets(0, 1, old, 4), Ok(()));
+            assert_eq!(drivers.route_request(0, 2, new), Ok(()));
+            assert_eq!(drivers.complete_request(0, 2, new), Ok(()));
+            // 旧实例普通 begin_revocation 已无感知：confirm_revocation_cpu 需要目标集合。
+            assert_eq!(drivers.confirm_revocation_cpu(0, 1, old, 0), Ok(true));
+            // 同一在飞撤销期间不得登记第二个目标；迟到目标确认不触碰新实例。
+            assert_eq!(
+                drivers.begin_revocation_targets(0, 2, new, 2),
+                Err(DriverRefusal::RevocationPending)
+            );
+            assert_eq!(drivers.route_request(0, 2, new), Ok(()));
+            for cpu in 1..4 {
+                assert_eq!(drivers.confirm_revocation_cpu(0, 1, old, cpu), Ok(true));
+            }
+            assert_eq!(drivers.confirm_revocation(0, 1, old), Ok(()));
+            assert_eq!(drivers.route_request(0, 2, new), Ok(()));
+            // 普通 begin_revocation 无目标集合时 confirm_revocation_cpu 被拒绝。
+            assert_eq!(drivers.begin_revocation(0, 1, old), Ok(()));
+            assert_eq!(
+                drivers.confirm_revocation_cpu(0, 1, old, 0),
+                Err(DriverRefusal::InvalidCpuTarget)
+            );
+            assert_eq!(drivers.confirm_revocation(0, 1, old), Ok(()));
+        }
+
         #[test]
         fn audit_full_fails_closed_on_ready_and_isolation_transitions() {
             let mut drivers = DriverSupervisor::new();
@@ -2957,11 +3576,7 @@ pub mod supervision {
                 begin_takeover(&mut drivers, 0, 1, old, 1),
                 Ok(DriverEvent::Quiesce { .. })
             ));
-            let released = DmaInvalidationEvidence {
-                old_instance_dead: true,
-                binding_released: true,
-                pending_observed: true,
-            };
+            let released = DmaInvalidationEvidence::released(true);
             assert_eq!(confirm_takeover(&mut drivers, 0, 1, 0, released), Ok(2));
             let audit_before_bind = drivers.audit_len();
             assert!(drivers.bind_instance(0, 2, worker, 2).is_ok());

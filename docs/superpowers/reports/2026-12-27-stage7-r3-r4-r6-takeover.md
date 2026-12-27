@@ -12,9 +12,9 @@ updated: 2026-12-27
 ## 结论与范围
 
 本报告针对[九轨缺口审查](2026-12-26-stage7-gap-review.md) 的 R3、R4、R6 三项整改，
-基线 `205877d`。当前已完成 **R3（host 片）** 与 **R4（host 协议/状态片）**；R6 见后续
-小节（未完成前不外推）。所有新证据均为宿主（host）测试或代码核对，**未运行 QEMU、
-`cargo xtask`、完整 workspace、`docs.py build/check`、Lean 或组织级独立复核**；
+基线 `205877d`。已完成 **R3（host 片）**、**R4（host 协议/状态片）** 与 **R6（host 2/4
+vCPU 撤销/重绑/重复死亡矩阵）**。所有新证据均为宿主（host）测试或代码核对，**未运行
+QEMU、`cargo xtask`、完整 workspace、`docs.py build/check`、Lean 或组织级独立复核**；
 **不勾选 7-D/7-F/7-G**，不放宽任何配额、预算、白名单或守卫。
 
 R3 只改变 `driver-death` 特性构建的路径与共享纯逻辑类型；默认镜像不编译
@@ -123,7 +123,7 @@ R3 只改变 `driver-death` 特性构建的路径与共享纯逻辑类型；默�
 
 ### 下一步（R4/R6）
 
-见下文（随 R4、R6 完成后更新）。
+见下文 R4 与 R6 小节（均已完成 host 片；QEMU 机器证据待 lead 串行）。
 
 ## R4：动态应用同一镜像续行与请求结局（host 协议/状态片）
 
@@ -166,8 +166,8 @@ R4 的交付是 `driver_recovery.rs` 内新增的**宿主可验证协议/状态�
 
 ### 测试（host）
 
-命令：`cargo test -p prima-user --features driver-death --lib --offline`（退出 0；
-当前运行 91 passed / 0 failed，含下列 4 项新增；总数含其他轨道并存测试）。
+命令：`cargo test -p prima-user --features driver-death --lib --offline`（本片当前运行
+93 passed / 0 failed，含下列 4 项新增；总数含其他轨道并存测试）。
 
 - `driver_recovery::tests::dynamic_app_survives_driver_death_and_continues_with_replacement_service`：
   原应用 cookie、TLS 累积（5→69）、初始化计数=1、未决读 R1=(app_cookie,2) 与已提交写
@@ -247,4 +247,122 @@ R4 的交付是 `driver_recovery.rs` 内新增的**宿主可验证协议/状态�
 - 映射/租约/审计序号与另一域完成数在 host 模型中作为记录的计数/序号，未在 QEMU
   真实设备上逐项采集；QEMU 采集需上述接线。
 
-<!-- R6 小节在完成后追加 -->
+## R6：2/4 vCPU 撤销、重绑、重复死亡联合矩阵与预算耗尽（host）
+
+### 改动文件与摘要
+
+| 文件 | 摘要 |
+|---|---|
+| `prima-user/src/lib.rs`（仅 supervision 相关） | 新增 `MAX_DRIVER_CPUS = 4` 与 `CpuRevocationTargets`（目标 mask、确认 mask、逐 CPU 确认计数；`confirm` 拒绝非目标/越界/重复，`all_confirmed`/`reuse_allowed`）；`DriverSlot` 增加 `revoke_targets`；新增 `DriverSupervisor::begin_revocation_targets`、`confirm_revocation_cpu`、`revocation_targets`、`settle_deadline_ms`，`confirm_revocation` 在目标 CPU 未全部确认时返回 `RevocationPending`；`bind_instance`/`confirm_revocation` 清除目标集合；`DriverRefusal::InvalidCpuTarget` 映射为 `DriverOutcome::Failed`。既有无目标 `begin_revocation` 行为不变。 |
+| `docs/superpowers/reports/2026-12-27-stage7-r3-r4-r6-takeover.md` | 本报告（R6 小节）。 |
+
+### 测试（host，2/4 vCPU 参数矩阵）
+
+命令与结果：`cargo test -p prima-user --features driver-death --lib --offline` → 退出 0，
+**93 passed / 0 failed**（`--lib supervision` 过滤 33 passed）；`cargo test -p prima-user
+--lib --offline` → 93 passed（默认无 feature 构建同样通过）；`cargo clippy -p prima-user
+--features driver-death --all-targets --offline -- -D warnings` → 退出 0；
+`cargo check -p prima-services --features driver-death --offline` → 退出 0（仅 `prima-beta`
+既有警告）；`cargo clippy -p prima-services --features driver-death --bin prima-servicemgr
+--bin prima-supervisor --offline -- -D warnings` → 退出 0；`rustfmt --edition 2024 --check`
+四个 owned 文件 → 退出 0。
+
+- `supervision::tests::smp_two_and_four_vcpu_revocation_rebind_repeated_death_matrix_is_bounded`：
+  对 `cpus=2` 与 `cpus=4` 各跑 6 轮死亡（首轮 epoch 1 已就绪；后续绑定新代次但**不调用**
+  `on_instance_ready`，模拟成功就绪前重复终止）。每轮记录 `SmpRoundRecord { cpus, epoch,
+  restarts, backoff_ms, settle_deadline_ms, stop_reason }`：
+  - 撤销使用 `begin_revocation_targets(cpus)`；`revocation_targets` 目标 mask 为
+    `(1<<cpus)-1`，确认前 `all_confirmed()/reuse_allowed()` 为假，旧请求
+    `accepts_request` 为假且首轮显式 `route_request -> RevocationPending`。
+  - `on_instance_death` 后 `settle_deadline_ms == now + DEFAULT_SETTLE_TIMEOUT_MS`
+    （1000 ms）且 `pending_settlement == Some(epoch)`；一轮（epoch 2）验证
+    `poll(deadline-1)=None`、`poll(deadline)=Isolated` 只报一次、隔离期间不可复用、迟到
+    确认仍完成结算并清除期限；各轮 `restarts` 依次为 1..5（第 6 轮保持 5），`Bind`
+    退避依次为 `10,20,40,80,160` ms；第 6 轮 `confirm_dma_invalidated` 返回
+    `Stopped{RestartsExhausted}`，`phase==Stopped`、`stop_reason==RestartsExhausted`。
+  - 每轮先确认 `cpus-1` 个目标 CPU（含重复确认幂等 `Ok(false)`、`acks==1`、确认 mask/
+    pending mask 断言）；**最后确认前** `bind_instance(next)` 返回
+    `RevocationPending`、`accepts_request(next)` 为假；首轮验证非目标/越界 CPU 返回
+    `InvalidCpuTarget` 且确认集合不变。最后一个 CPU 确认后 `all_confirmed()/reuse_allowed()`
+    为真，`confirm_revocation` 成功，才允许 `bind_instance(next)`。
+  - 同一数值 task id、新 generation 的新实例绑定后：旧 cookie `accepts_request` 为假、
+    旧 service epoch 资源 token `accepts_resource(..., old_epoch)` 为假、新 epoch 资源
+    token 为真；首轮显式断言旧 cookie `route_request`/`complete_request` 返回
+    `StaleCookie`、旧 epoch 返回 `StaleEpoch`、旧 epoch 迟到 `confirm_revocation_cpu`
+    返回 `StaleEpoch` 且不触碰新实例。
+  - 另一域（槽 1）在确认等待窗口、隔离窗口与停止后持续 `route_request`/`complete_request`，
+    每轮 `progress(1)` 递增；预算外（`Stopped` 后）`bind_instance(7)` 返回 `Stopped`、
+    重复死亡/确认无新审计，审计统计 `RestartScheduled=5`、`Stopped=1`。
+- `supervision::tests::smp_cross_core_targets_confirm_out_of_order_and_late_revocation_is_old_only`：
+  `CpuRevocationTargets` 对 2/4 核验证乱序确认（从最后一个 CPU 开始）、重复确认幂等、
+  非目标/越界 CPU 拒绝、确认全部前 `all_confirmed()/reuse_allowed()` 为假、最后确认才为真，
+  `new(0)`/`new(5)` 返回 None；监督者侧重：部分确认时 `confirm_revocation` 返回
+  `RevocationPending`，最后确认后才成功；`begin_revocation_targets(...,0)` 返回
+  `InvalidCpuTarget`；对已退休旧实例的迟到 4 核撤销与逐 CPU 确认期间新实例请求持续被接受，
+  第二目标在飞时返回 `RevocationPending`；普通无目标撤销的 `confirm_revocation_cpu`
+  返回 `InvalidCpuTarget`；`InvalidCpuTarget.outcome()==Failed`。
+
+### 失败反例与修复
+
+1. 矩阵初版在每轮重绑后调用 `on_instance_ready`，导致预算 `on_success` 每轮清零，
+   `restarts` 始终为 1 而与预期递增 2 不符（失败点 `left 1 right 2`）；改为模拟
+   “成功就绪前重复终止替代实例”不调用 `on_instance_ready`，预算按 5 次连续失败递减到
+   `RestartsExhausted`。成功就绪清零预算仍由既有 `readiness_resets_the_driver_budget_and_deadline`
+   覆盖，未放宽预算。
+2. 矩阵中过密的拒绝断言耗尽 `MAX_DRIVER_AUDIT=64`，出现 `Err(AuditFull)`（失败点
+   `left Err(AuditFull) right Err(StaleCookie)`）；未改审计容量，改为关键拒绝（旧 cookie/
+   旧 epoch/越界 CPU/首轮 BindNotReady）只在首轮显式触发，其余轮以无审计的
+   `accepts_request`/`accepts_resource`/目标集合查询断言，保持每轮在 64 条审计内。
+3. clippy 报 `collapsible_if`（`begin_revocation_inner` 目标安装）与 `needless_range_loop`
+   （记录数组遍历）；改写为组合 `if let` 与 `iter().enumerate()` 后通过。
+
+### 未覆盖与限制（R6）
+
+- 本矩阵是对 CPU 数（2/4）的**宿主策略模型**，不是 QEMU 多核执行；未运行 QEMU/xtask，
+  未在 2/4 vCPU 机器上采集逐核 IOTLB 失效中断/确认或真实 `-smp` 配置下的驱动死亡。
+- 内核侧逐核 shootdown 目标与确认实现属 7-B（`arch/x86_64/kernel/src/tlb.rs` 等，未改）；
+  本片只在监督者/恢复模型中加入 `CpuRevocationTargets` 的逐 CPU 确认门控。真实目标 CPU
+  是否被内核逐个确认、最后确认前的页复用保护仍未由本片机器验证。
+- 另一域持续进展由 `DriverSupervisor` 槽 1 的 `route_request`/`complete_request` 计数
+  记录，非第二个真实设备/驱动任务实例。
+- 不勾选 7-B/7-D/7-G；组织级独立复核未做。
+
+### 共享文件精确补丁建议与可复核 QEMU 运行计划（交 lead 串行）
+
+1. **无需改 Cargo/protocol/kernel 即可复跑宿主矩阵**：
+   `cargo test -p prima-user --features driver-death --lib supervision --offline`
+   （期望 33 passed）。
+2. **QEMU 2/4 核联合复核（建议，未实施）**：现有 `test-driver-death` 以默认 QEMU 参数
+   （单 vCPU）运行。建议在 `xtask/src/qemu.rs` 的 `test_driver_death` 中新增可选的
+   `-smp 2` / `-smp 4` 两轮变体（或新命令 `test-driver-death-smp`），保持既有 13 条
+   `DRVDEATH|`/`DRVTAKEOVER|` 顺序与默认镜像事件不变；每轮额外断言：
+   - 驱动死亡与重绑期间逐 CPU 的 IOTLB 失效确认计数（需内核/探针新增只读诊断输出或沿用
+     7-B 的 shootdown 诊断），最后确认前不出现 `permits/bound/reclaimed`；
+   - 另一域（例如并发 IPC/文件请求）在故障窗口内完成序号增长；
+   - 第六次死亡后 `Stopped{RestartsExhausted}` 且有界退出，无第 6 次重启；
+   - 旧 cookie/旧 epoch 请求在槽位复用后仍被拒绝。
+   运行命令示例（待 lead 修改 xtask 后）：`cargo run -q -p xtask --features driver-death
+   -- test-driver-death-smp`（2 核、4 核各两轮串行）。在补丁与运行完成前，R6 的 QEMU
+   机器证据为空，只有上述 host 矩阵。
+
+### 综合验证汇总（本轮实跑，host）
+
+| 命令 | 退出码/结果 | 范围 |
+|---|---|---|
+| `cargo test -p prima-user --features driver-death --lib --offline` | 0；93 passed / 0 failed（含 R3/R4/R6 新增 + 其他轨道并存测试） | host |
+| `cargo test -p prima-user --lib --offline` | 0；93 passed / 0 failed | host |
+| `cargo test -p prima-user --features driver-death --lib supervision --offline` | 0；33 passed | host |
+| `cargo test -p prima-user --features driver-death --lib driver_recovery --offline` | 0；25 passed | host |
+| `cargo test -p prima-drivers --lib --features driver-death --offline` | 0；7 passed | host |
+| `cargo test -p prima-drivers --lib --offline` | 0；6 passed | host |
+| `cargo clippy -p prima-user --features driver-death --all-targets --offline -- -D warnings` | 0 | 静态 |
+| `cargo clippy -p prima-drivers --features driver-death --all-targets --offline -- -D warnings` | 0 | 静态 |
+| `cargo clippy -p prima-services --features driver-death --bin prima-servicemgr --bin prima-supervisor --offline -- -D warnings` | 0 | 静态 |
+| `cargo check -p prima-services --features driver-death --offline` | 0（仅 `prima-beta` 既有不可达/未使用变量警告） | 静态 |
+| `rustfmt --edition 2024 --check prima-user/src/driver_recovery.rs prima-user/src/lib.rs user/services/src/servicemgr.rs user/drivers/src/block.rs` | 0 | 格式 |
+| `cargo run -q -p xtask --features driver-death -- test-driver-death` | **未运行**（QEMU 由 lead 串行） | QEMU |
+| `docs.py self-test/build/check`、完整 workspace、Lean | **未运行**（共享树含其他轨道未提交改动；由 lead 串行） | 文档/整仓 |
+
+证据范围说明：共享工作树为 `205877d` 加其他成员未提交改动；上述 host 结果在该共享树
+取得，未用 `git archive` 隔离副本复跑。合入后须在干净候选重跑 host 与 QEMU 矩阵。
+

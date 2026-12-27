@@ -491,6 +491,27 @@ fn driver_error_code(error: Error) -> u64 {
     }
 }
 
+/// R3：接管失败/中断时登记隔离归属、占用与终态（不把保留的旧段记作已释放）。
+/// 管理器失败后保留结算记录，为同一路径的后续处置与诊断提供可查询终态。
+#[cfg(feature = "driver-death")]
+fn driver_isolate_guards(
+    runtime: &Runtime<impl SyscallTransport>,
+    settlement: &mut driver_recovery::SettlementLedger,
+    guards: &driver_recovery::GuardSettlement,
+    owner: driver_recovery::IsolationOwner,
+) {
+    let record =
+        driver_recovery::isolate_settlement(settlement, guards, DRIVER_DEATH_SLOT as u8, 1, owner);
+    driver_recovery::diag_value(runtime, b"settle_state", record.disposition.code());
+    driver_recovery::diag_value(runtime, b"settle_owner", record.owner.code());
+    driver_recovery::diag_value(runtime, b"settle_remaining", u64::from(record.remaining));
+    driver_recovery::diag_value(runtime, b"settle_destroyed", u64::from(record.destroyed));
+    driver_recovery::diag_value(runtime, b"settle_dropped", u64::from(record.dropped));
+    if let Some(step) = record.last_failed_step {
+        driver_recovery::diag_value(runtime, b"settle_step", u64::from(step));
+    }
+}
+
 #[cfg(feature = "driver-death")]
 fn driver_takeover_expired(
     state: &Option<DriverTakeover>,
@@ -548,6 +569,7 @@ fn driver_takeover_on_worker_message(
     supervisor: &mut DriverSupervisor,
     state: &mut Option<DriverTakeover>,
     guards: &mut driver_recovery::GuardSettlement,
+    settlement: &mut driver_recovery::SettlementLedger,
     source_cookie: u64,
     payload: u64,
 ) -> bool {
@@ -617,6 +639,12 @@ fn driver_takeover_on_worker_message(
                             driver_recovery::DRIVER_DEATH_ABORT_TAG,
                             &[],
                         );
+                        driver_isolate_guards(
+                            runtime,
+                            settlement,
+                            guards,
+                            driver_recovery::IsolationOwner::ManagerWithWorker(worker_cookie),
+                        );
                         let _ = supervisor.fail_takeover(DRIVER_DEATH_SLOT);
                         *state = None;
                         return true;
@@ -650,21 +678,17 @@ fn driver_takeover_on_worker_message(
                         driver_recovery::DRIVER_DEATH_ABORT_TAG,
                         &[],
                     );
+                    driver_isolate_guards(
+                        runtime,
+                        settlement,
+                        guards,
+                        driver_recovery::IsolationOwner::ManagerWithWorker(worker_cookie),
+                    );
                     let _ = supervisor.fail_takeover(DRIVER_DEATH_SLOT);
                     *state = None;
                     return true;
                 }
-                driver_recovery::witness(runtime, b"DRVDEATH|rebind=1");
-                if readback == 0 {
-                    driver_recovery::witness(runtime, b"DRVDEATH|reset=1");
-                } else {
-                    driver_recovery::diag_flag(runtime, b"reset=0");
-                }
-                let evidence = driver_recovery::DmaInvalidationEvidence {
-                    old_instance_dead: true,
-                    binding_released: true,
-                    pending_observed: pending_seen,
-                };
+                let evidence = driver_recovery::DmaInvalidationEvidence::released(pending_seen);
                 let permitted = driver_recovery::confirm_takeover(
                     supervisor,
                     DRIVER_DEATH_SLOT,
@@ -673,6 +697,9 @@ fn driver_takeover_on_worker_message(
                     evidence,
                 );
                 if let Ok(epoch) = permitted {
+                    // 仅在监督许可真正成立后输出成功见证；失败不输出 rebind/reset/permit。
+                    driver_recovery::witness(runtime, b"DRVDEATH|rebind=1");
+                    driver_recovery::witness(runtime, b"DRVDEATH|reset=1");
                     driver_recovery::witness(runtime, b"DRVTAKEOVER|permit=1");
                     let mut reuse_gate = driver_recovery::ReuseGate::new(1, old_cookie);
                     let gate_ok = reuse_gate.confirm_from_evidence(readback, evidence).is_ok()
@@ -696,6 +723,12 @@ fn driver_takeover_on_worker_message(
                             send,
                             driver_recovery::DRIVER_DEATH_ABORT_TAG,
                             &[],
+                        );
+                        driver_isolate_guards(
+                            runtime,
+                            settlement,
+                            guards,
+                            driver_recovery::IsolationOwner::ManagerWithWorker(worker_cookie),
                         );
                         let _ = supervisor.fail_takeover(DRIVER_DEATH_SLOT);
                         *state = None;
@@ -731,6 +764,12 @@ fn driver_takeover_on_worker_message(
                             b"activate_err",
                             driver_error_code(error),
                         );
+                        driver_isolate_guards(
+                            runtime,
+                            settlement,
+                            guards,
+                            driver_recovery::IsolationOwner::ManagerWithWorker(worker_cookie),
+                        );
                         let _ = supervisor.on_instance_death(
                             DRIVER_DEATH_SLOT,
                             epoch,
@@ -758,12 +797,21 @@ fn driver_takeover_on_worker_message(
                     });
                     driver_recovery::diag_value(runtime, b"activate", 1);
                 } else {
+                    if readback != 0 {
+                        driver_recovery::diag_flag(runtime, b"reset=0");
+                    }
                     driver_recovery::diag_flag(runtime, b"permit_refused");
                     let _ = runtime.send(
                         worker_id,
                         send,
                         driver_recovery::DRIVER_DEATH_ABORT_TAG,
                         &[],
+                    );
+                    driver_isolate_guards(
+                        runtime,
+                        settlement,
+                        guards,
+                        driver_recovery::IsolationOwner::ManagerWithWorker(worker_cookie),
                     );
                     let _ = supervisor.fail_takeover(DRIVER_DEATH_SLOT);
                     *state = None;
@@ -774,6 +822,12 @@ fn driver_takeover_on_worker_message(
                 if reason == 3 {
                     driver_recovery::diag_flag(runtime, b"guard_cap_missing");
                 }
+                driver_isolate_guards(
+                    runtime,
+                    settlement,
+                    guards,
+                    driver_recovery::IsolationOwner::ManagerWithWorker(worker_cookie),
+                );
                 let _ = supervisor.fail_takeover(DRIVER_DEATH_SLOT);
                 *state = None;
                 true
@@ -867,10 +921,37 @@ fn driver_takeover_on_worker_message(
             let now = driver_recovery::now_ms(runtime);
             // The worker reported reset and unregister. The kernel also
             // refuses segment destruction while any DMA mapping remains.
-            let reclaimed = done && guards.reclaim(runtime).is_ok();
-            if reclaimed {
-                driver_recovery::witness(runtime, b"DRVTAKEOVER|reclaimed=5");
-            }
+            // R3: failed/partial reclaim is retried on the same path within a
+            // bound and ends in a recorded Isolated terminal, never "released".
+            let reclaimed = if done {
+                let settled = driver_recovery::settle_guards(
+                    guards,
+                    settlement,
+                    runtime,
+                    DRIVER_DEATH_SLOT as u8,
+                    1,
+                    driver_recovery::IsolationOwner::Manager,
+                );
+                if settled {
+                    driver_recovery::witness(runtime, b"DRVTAKEOVER|reclaimed=5");
+                } else {
+                    driver_isolate_guards(
+                        runtime,
+                        settlement,
+                        guards,
+                        driver_recovery::IsolationOwner::Manager,
+                    );
+                }
+                settled
+            } else {
+                let owner = if closed {
+                    driver_recovery::IsolationOwner::Manager
+                } else {
+                    driver_recovery::IsolationOwner::ManagerWithWorker(worker_cookie)
+                };
+                driver_isolate_guards(runtime, settlement, guards, owner);
+                false
+            };
             let passed =
                 reclaimed && supervisor.on_instance_ready(DRIVER_DEATH_SLOT, 2, worker_cookie, now);
             if passed {
@@ -1270,6 +1351,8 @@ pub extern "C" fn _start(
     #[cfg(feature = "driver-death")]
     let mut guards = driver_recovery::GuardSettlement::default();
     #[cfg(feature = "driver-death")]
+    let mut settlement = driver_recovery::SettlementLedger::new();
+    #[cfg(feature = "driver-death")]
     let mut driver_takeover_polls: u32 = 0;
     // SPEC-110：每个基础服务已收到的应答条数（0..3）与**已答完 3 条**的服务数。
     let mut reply_count: [u64; SERVICES] = [0; SERVICES];
@@ -1331,7 +1414,10 @@ pub extern "C" fn _start(
             if let Some(current) = driver_takeover {
                 match current {
                     DriverTakeover::AwaitingPrepared {
-                        worker_id, send, ..
+                        worker_id,
+                        worker_cookie,
+                        send,
+                        ..
                     } => {
                         let _ = runtime.send(
                             worker_id,
@@ -1339,9 +1425,21 @@ pub extern "C" fn _start(
                             driver_recovery::DRIVER_DEATH_ABORT_TAG,
                             &[],
                         );
+                        driver_isolate_guards(
+                            &runtime,
+                            &mut settlement,
+                            &guards,
+                            driver_recovery::IsolationOwner::ManagerWithWorker(worker_cookie),
+                        );
                     }
                     DriverTakeover::AwaitingDone { worker_cookie, .. } => {
                         let now = driver_recovery::now_ms(&runtime);
+                        driver_isolate_guards(
+                            &runtime,
+                            &mut settlement,
+                            &guards,
+                            driver_recovery::IsolationOwner::ManagerWithWorker(worker_cookie),
+                        );
                         let _ = driver_supervisor.on_instance_death(
                             DRIVER_DEATH_SLOT,
                             2,
@@ -1420,16 +1518,34 @@ pub extern "C" fn _start(
             .is_err()
             {
                 driver_recovery::diag_flag(&runtime, b"begin_refused");
+                driver_isolate_guards(
+                    &runtime,
+                    &mut settlement,
+                    &guards,
+                    driver_recovery::IsolationOwner::Manager,
+                );
                 let _ = driver_supervisor.fail_takeover(DRIVER_DEATH_SLOT);
                 continue;
             }
             if !driver_death_timed || runtime.physical_ticks().is_err() {
                 driver_recovery::diag_flag(&runtime, b"clock_unavailable");
+                driver_isolate_guards(
+                    &runtime,
+                    &mut settlement,
+                    &guards,
+                    driver_recovery::IsolationOwner::Manager,
+                );
                 let _ = driver_supervisor.fail_takeover(DRIVER_DEATH_SLOT);
                 continue;
             }
             if !driver_recovery::wait_old_dead(&runtime, beta_task, old_cookie) {
                 driver_recovery::diag_flag(&runtime, b"old_alive");
+                driver_isolate_guards(
+                    &runtime,
+                    &mut settlement,
+                    &guards,
+                    driver_recovery::IsolationOwner::Manager,
+                );
                 let _ = driver_supervisor.fail_takeover(DRIVER_DEATH_SLOT);
                 continue;
             }
@@ -1441,6 +1557,12 @@ pub extern "C" fn _start(
                 .unwrap_or(0);
             let Some(parent_ns) = isolated_ns else {
                 driver_recovery::diag_flag(&runtime, b"no_namespace");
+                driver_isolate_guards(
+                    &runtime,
+                    &mut settlement,
+                    &guards,
+                    driver_recovery::IsolationOwner::Manager,
+                );
                 let _ = driver_supervisor.fail_takeover(DRIVER_DEATH_SLOT);
                 continue;
             };
@@ -1449,6 +1571,12 @@ pub extern "C" fn _start(
             });
             let Some((worker_id, worker_cookie, send)) = worker else {
                 driver_recovery::diag_flag(&runtime, b"spawn_failed");
+                driver_isolate_guards(
+                    &runtime,
+                    &mut settlement,
+                    &guards,
+                    driver_recovery::IsolationOwner::Manager,
+                );
                 let _ = driver_supervisor.fail_takeover(DRIVER_DEATH_SLOT);
                 continue;
             };
@@ -1471,11 +1599,23 @@ pub extern "C" fn _start(
                     driver_recovery::DRIVER_DEATH_ABORT_TAG,
                     &[],
                 );
+                driver_isolate_guards(
+                    &runtime,
+                    &mut settlement,
+                    &guards,
+                    driver_recovery::IsolationOwner::Manager,
+                );
                 let _ = driver_supervisor.fail_takeover(DRIVER_DEATH_SLOT);
                 continue;
             }
             if !old_dma_phys.iter().all(|phys| *phys != 0) {
                 driver_recovery::diag_flag(&runtime, b"old_dma_missing");
+                driver_isolate_guards(
+                    &runtime,
+                    &mut settlement,
+                    &guards,
+                    driver_recovery::IsolationOwner::Manager,
+                );
                 let _ = driver_supervisor.fail_takeover(DRIVER_DEATH_SLOT);
                 continue;
             }
@@ -1487,6 +1627,12 @@ pub extern "C" fn _start(
                     driver_recovery::DRIVER_DEATH_ABORT_TAG,
                     &[],
                 );
+                driver_isolate_guards(
+                    &runtime,
+                    &mut settlement,
+                    &guards,
+                    driver_recovery::IsolationOwner::Manager,
+                );
                 let _ = driver_supervisor.fail_takeover(DRIVER_DEATH_SLOT);
                 continue;
             }
@@ -1494,6 +1640,12 @@ pub extern "C" fn _start(
             // 使新 worker 绑定时拿到不同的 DID，避免 QEMU IOTLB 按 DID 残留的旧叶项。
             if guards.reserve(&runtime).is_err() {
                 driver_recovery::diag_flag(&runtime, b"domain_reserve_failed");
+                driver_isolate_guards(
+                    &runtime,
+                    &mut settlement,
+                    &guards,
+                    driver_recovery::IsolationOwner::Manager,
+                );
                 let _ = driver_supervisor.fail_takeover(DRIVER_DEATH_SLOT);
                 continue;
             }
@@ -1501,6 +1653,12 @@ pub extern "C" fn _start(
             // 载荷 = 旧实例 cookie；worker 只做证据采集，未获激活许可不得开展新实例操作。
             if send_startup(&runtime, worker_id, send, old_cookie, &[]).is_err() {
                 driver_recovery::diag_flag(&runtime, b"go_failed");
+                driver_isolate_guards(
+                    &runtime,
+                    &mut settlement,
+                    &guards,
+                    driver_recovery::IsolationOwner::Manager,
+                );
                 let _ = driver_supervisor.fail_takeover(DRIVER_DEATH_SLOT);
                 continue;
             }
@@ -1536,6 +1694,12 @@ pub extern "C" fn _start(
                     driver_recovery::DRIVER_DEATH_ABORT_TAG,
                     &[],
                 );
+                driver_isolate_guards(
+                    &runtime,
+                    &mut settlement,
+                    &guards,
+                    driver_recovery::IsolationOwner::ManagerWithWorker(worker_cookie),
+                );
                 let _ = driver_supervisor.fail_takeover(DRIVER_DEATH_SLOT);
                 continue;
             }
@@ -1566,6 +1730,7 @@ pub extern "C" fn _start(
             &mut driver_supervisor,
             &mut driver_takeover,
             &mut guards,
+            &mut settlement,
             source_cookie,
             message.payload,
         ) {

@@ -43107,18 +43107,18 @@
       "authority": "scoped-implementation-and-validation",
       "status": "host-tests-pass-limits",
       "status_class": "verified",
-      "abstract": "本报告针对九轨缺口审查 的 R3、R4、R6 三项整改， 基线 205877d。当前已完成 R3（host 片） 与 R4（host 协议/状态片）；R6 见后续 小节（未完成前不外推）。所有新证据均为宿主（host）测试或代码核对，未运行 QEMU、 cargo xtask、完整 workspace、docs.py build/check、Lean 或组织级独立复核； 不勾选 7-D/7-F/7-G，不放宽任何配额、预算、白名单或守卫。 R3 只改变 driver-death 特性构建的路径与共享纯逻辑类型；默认镜像不编译 driver_recove…",
+      "abstract": "本报告针对九轨缺口审查 的 R3、R4、R6 三项整改， 基线 205877d。已完成 R3（host 片）、R4（host 协议/状态片） 与 R6（host 2/4 vCPU 撤销/重绑/重复死亡矩阵）。所有新证据均为宿主（host）测试或代码核对，未运行 QEMU、cargo xtask、完整 workspace、docs.py build/check、Lean 或组织级独立复核； 不勾选 7-D/7-F/7-G，不放宽任何配额、预算、白名单或守卫。 R3 只改变 driver-death 特性构建的路径与共享纯逻辑类型；默认镜像不编译 driv…",
       "date": "2026-12-27",
-      "sha256": "45739b0d7021b6777f8ec55d4f4763bfaf1ed6eee0a4f17178378826362e8c35",
+      "sha256": "612c11f6e8587bce665d8a330c85a1eafd3d58f725063e8f4c759f1a6eacb99f",
       "topic_ids": [],
-      "lines": 250,
+      "lines": 368,
       "sections": [
         {
           "level": 1,
           "title": "阶段 7 缺口整改：R3 接管失败路径与结算续做、R4 动态应用续行、R6 多核联合矩阵",
           "line": 10,
           "anchor": "阶段-7-缺口整改r3-接管失败路径与结算续做r4-动态应用续行r6-多核联合矩阵",
-          "end_line": 250
+          "end_line": 368
         },
         {
           "level": 2,
@@ -43181,7 +43181,7 @@
           "title": "R4：动态应用同一镜像续行与请求结局（host 协议/状态片）",
           "line": 128,
           "anchor": "r4动态应用同一镜像续行与请求结局host-协议状态片",
-          "end_line": 250
+          "end_line": 249
         },
         {
           "level": 3,
@@ -43230,7 +43230,56 @@
           "title": "未覆盖与限制（R4）",
           "line": 240,
           "anchor": "未覆盖与限制r4",
-          "end_line": 250
+          "end_line": 249
+        },
+        {
+          "level": 2,
+          "title": "R6：2/4 vCPU 撤销、重绑、重复死亡联合矩阵与预算耗尽（host）",
+          "line": 250,
+          "anchor": "r624-vcpu-撤销重绑重复死亡联合矩阵与预算耗尽host",
+          "end_line": 368
+        },
+        {
+          "level": 3,
+          "title": "改动文件与摘要",
+          "line": 252,
+          "anchor": "改动文件与摘要-1",
+          "end_line": 258
+        },
+        {
+          "level": 3,
+          "title": "测试（host，2/4 vCPU 参数矩阵）",
+          "line": 259,
+          "anchor": "测试host24-vcpu-参数矩阵",
+          "end_line": 304
+        },
+        {
+          "level": 3,
+          "title": "失败反例与修复",
+          "line": 305,
+          "anchor": "失败反例与修复-2",
+          "end_line": 318
+        },
+        {
+          "level": 3,
+          "title": "未覆盖与限制（R6）",
+          "line": 319,
+          "anchor": "未覆盖与限制r6",
+          "end_line": 329
+        },
+        {
+          "level": 3,
+          "title": "共享文件精确补丁建议与可复核 QEMU 运行计划（交 lead 串行）",
+          "line": 330,
+          "anchor": "共享文件精确补丁建议与可复核-qemu-运行计划交-lead-串行",
+          "end_line": 347
+        },
+        {
+          "level": 3,
+          "title": "综合验证汇总（本轮实跑，host）",
+          "line": 348,
+          "anchor": "综合验证汇总本轮实跑host",
+          "end_line": 368
         }
       ],
       "mentioned_ids": [],

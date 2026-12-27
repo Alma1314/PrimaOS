@@ -20,8 +20,9 @@
 
 use prima_runtime::Error;
 use prima_runtime::device::{IoDimension, IoQuotaError};
+use prima_runtime::recovery::{ClientRequestId, RequestState};
 
-use crate::supervision::{DriverEvent, DriverSupervisor};
+use crate::supervision::{DriverEvent, DriverPhase, DriverSupervisor};
 
 /// 冻结的注入点名称。
 pub const INJECTION_POINT: &str = "after_submit_before_harvest";
@@ -270,20 +271,72 @@ const GUARD_PHYS_TAG_BASE: u64 = 0xDD13;
 /// 失效结果的 syscall，故 `context_flushed`/`iotlb_flushed` 来自同一个真实观测：
 /// 旧任务已死且 `dev_iommu_bind` 成功返回（旧绑定已释放）。期间见到的 `Again`
 /// 只作为“旧绑定仍在/销毁在途”的显式诊断，不用于替代真实完成证据。
+/// 单项内核失效（上下文表项清空 / IOTLB 全局失效）的回报结果。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FlushOutcome {
+    /// 尚未回报完成（延迟）；不得计为失效确认。
+    #[default]
+    Pending,
+    /// 明确回报完成。
+    Completed,
+    /// 明确失败/超时；内核保留旧绑定，不得复用。
+    Failed,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DmaInvalidationEvidence {
     pub old_instance_dead: bool,
     pub binding_released: bool,
     pub pending_observed: bool,
+    /// 上下文表项清空回报（与 IOTLB 分开核对）。
+    pub context: FlushOutcome,
+    /// IOTLB 全局失效回报（与上下文分开核对）。
+    pub iotlb: FlushOutcome,
 }
 
 impl DmaInvalidationEvidence {
+    /// 旧绑定已释放（`dev_iommu_bind` 成功）的唯一合法完整证据：内核只在两项
+    /// 失效分别回报完成之后释放绑定，因此两项都为 `Completed`。
+    pub const fn released(pending_observed: bool) -> Self {
+        Self {
+            old_instance_dead: true,
+            binding_released: true,
+            pending_observed,
+            context: FlushOutcome::Completed,
+            iotlb: FlushOutcome::Completed,
+        }
+    }
+
+    /// 某项失效延迟/失败：旧绑定仍在（`binding_released == false`）。
+    pub const fn flush_incomplete(
+        context: FlushOutcome,
+        iotlb: FlushOutcome,
+        pending_observed: bool,
+    ) -> Self {
+        Self {
+            old_instance_dead: true,
+            binding_released: false,
+            pending_observed,
+            context,
+            iotlb,
+        }
+    }
+
     pub const fn context_flushed(self) -> bool {
-        self.old_instance_dead && self.binding_released
+        self.old_instance_dead
+            && self.binding_released
+            && matches!(self.context, FlushOutcome::Completed)
     }
 
     pub const fn iotlb_flushed(self) -> bool {
-        self.old_instance_dead && self.binding_released
+        self.old_instance_dead
+            && self.binding_released
+            && matches!(self.iotlb, FlushOutcome::Completed)
+    }
+
+    /// 两项失效必须分别回报完成且旧绑定已释放。
+    pub const fn both_flushed(self) -> bool {
+        self.context_flushed() && self.iotlb_flushed()
     }
 }
 
@@ -407,7 +460,15 @@ pub fn confirm_takeover(
     evidence: DmaInvalidationEvidence,
 ) -> Result<u32, TakeoverRefusal> {
     let stop_ok = stop_readback == 0;
-    let flush = evidence.context_flushed() && evidence.iotlb_flushed();
+    let flush = evidence.both_flushed();
+    // 重复调用幂等：已经在等待绑定且两项确认已接受时不重复审计或重新发布事件。
+    if stop_ok
+        && flush
+        && supervisor.phase(slot) == Some(DriverPhase::AwaitingBind)
+        && supervisor.resources_reusable(slot)
+    {
+        return Ok(REBOUND_EPOCH);
+    }
     let mut event = None;
     if stop_ok && let Some(produced) = supervisor.confirm_device_stopped(slot, old_epoch) {
         event = Some(produced);
@@ -793,12 +854,438 @@ pub const fn classify_submit_error(error: Error, queue_full: bool) -> CapacityCl
     }
 }
 
+/// R4：存活动态应用的连续性状态（同一镜像内的原应用实例，不重启）。
+///
+/// 原应用在驱动死亡前后保持自己的完整 Task cookie、TLS 累积值、库初始化计数
+/// （必须仍为 1，不重新初始化）、未决请求身份与已提交状态。恢复后由应用自己
+/// 核对上述字段，再提交内容不同的新请求。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DynamicApp {
+    pub cookie: u64,
+    pub tls_value: u64,
+    pub init_count: u32,
+    pub pending_request: Option<ClientRequestId>,
+    pub committed_block: u64,
+    pub committed_value: u64,
+}
+
+/// 动态共享库初始 TLS 值（与 7-E 原生变体一致的固定夹具值）。
+pub const DYN_TLS_INITIAL: u64 = 5;
+
+impl DynamicApp {
+    pub const fn start(cookie: u64) -> Self {
+        Self {
+            cookie,
+            tls_value: DYN_TLS_INITIAL,
+            init_count: 1,
+            pending_request: None,
+            committed_block: 0,
+            committed_value: 0,
+        }
+    }
+
+    /// 调用一次共享库（累加 TLS）；返回新累积值。
+    pub fn lib_call(&mut self, delta: u64) -> u64 {
+        self.tls_value = self.tls_value.wrapping_add(delta);
+        self.tls_value
+    }
+
+    pub fn request_id(&self, sequence: u64) -> ClientRequestId {
+        ClientRequestId {
+            client_cookie: self.cookie,
+            client_seq: sequence,
+        }
+    }
+}
+
+/// 6-G 请求身份对应的操作类型。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RequestOp {
+    Read,
+    Write,
+}
+
+/// 替代服务维护的请求记录（与 DG-5 请求表状态一致，另存内容与执行计数）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RecoveredRequest {
+    pub id: ClientRequestId,
+    pub op: RequestOp,
+    pub block: u64,
+    pub value: u64,
+    pub state: RequestState,
+    pub result_value: u64,
+    /// 实际执行（读或写副作用）次数；查询/重试不得增加。
+    pub executions: u32,
+    /// 最近一次执行该请求的服务实例 epoch。
+    pub served_epoch: u32,
+}
+
+/// 请求查询/提交的协议结局。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RequestOutcome {
+    Complete { status: i32, value: u64 },
+    InProgress,
+    Unknown { status: Option<i32> },
+    NotFound,
+}
+
+/// 受理结果。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecoveredAdmit {
+    New,
+    Existing(RequestState),
+    Conflict,
+    TableFull,
+}
+
+pub const MAX_RECOVERED_REQUESTS: usize = 8;
+/// 恢复模型跟踪的块数（块号 0..7；足够区分已提交块、在途读块与新写块）。
+pub const RECOVERED_BLOCKS: u64 = 8;
+
+/// 跨服务实例保留的持久状态（块内容、请求记录、独立副作用计数）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PersistentRecoveryState {
+    pub blocks: [u64; RECOVERED_BLOCKS as usize],
+    entries: [Option<RecoveredRequest>; MAX_RECOVERED_REQUESTS],
+    /// 独立核对的目标状态变化次数：只在写副作用真正落到块存储时加一。
+    pub side_effects: u32,
+}
+
+impl PersistentRecoveryState {
+    pub const fn initial() -> Self {
+        let mut blocks = [0u64; RECOVERED_BLOCKS as usize];
+        blocks[0] = 0x0123_4567_89ab_cdef;
+        blocks[1] = 0x1111_1111_1111_1111;
+        Self {
+            blocks,
+            entries: [None; MAX_RECOVERED_REQUESTS],
+            side_effects: 0,
+        }
+    }
+
+    pub fn request(&self, id: ClientRequestId) -> Option<RecoveredRequest> {
+        self.entries
+            .iter()
+            .flatten()
+            .find(|entry| entry.id == id)
+            .copied()
+    }
+
+    fn request_mut(&mut self, id: ClientRequestId) -> Option<&mut RecoveredRequest> {
+        self.entries
+            .iter_mut()
+            .flatten()
+            .find(|entry| entry.id == id)
+    }
+
+    /// 按原身份查询已有请求状态。
+    pub fn query(&self, id: ClientRequestId) -> RequestOutcome {
+        let Some(entry) = self.request(id) else {
+            return RequestOutcome::NotFound;
+        };
+        match entry.state {
+            RequestState::Admitted => RequestOutcome::InProgress,
+            RequestState::EffectPending => RequestOutcome::Unknown { status: None },
+            RequestState::Unknown { status } => RequestOutcome::Unknown {
+                status: Some(status),
+            },
+            RequestState::Complete { status } => RequestOutcome::Complete {
+                status,
+                value: entry.result_value,
+            },
+        }
+    }
+}
+
+/// 服务/实例身份与资源序号记录：服务 epoch、驱动实例完整 cookie、映射与租约
+/// 序号、监督审计序号、另一域完成数。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ServiceIdentityRecord {
+    pub epoch: u32,
+    pub instance_cookie: u64,
+    pub mapping_seq: u64,
+    pub lease_seq: u64,
+    pub audit_seq: u64,
+    pub other_domain_completions: u64,
+}
+
+/// 替代服务实例：持有本实例身份与共享的持久请求/块状态。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecoveryService {
+    pub identity: ServiceIdentityRecord,
+    pub state: PersistentRecoveryState,
+}
+
+impl RecoveryService {
+    pub const fn new(identity: ServiceIdentityRecord, state: PersistentRecoveryState) -> Self {
+        Self { identity, state }
+    }
+
+    /// 以新服务 epoch/实例身份重启，保留持久请求与块内容（不保留旧实例运行时）。
+    pub const fn restart(&self, identity: ServiceIdentityRecord) -> Self {
+        Self {
+            identity,
+            state: self.state,
+        }
+    }
+
+    /// 受理新请求或命中同身份既有记录；同身份不同操作/内容为冲突。
+    pub fn admit(
+        &mut self,
+        id: ClientRequestId,
+        op: RequestOp,
+        block: u64,
+        value: u64,
+    ) -> RecoveredAdmit {
+        if let Some(entry) = self.state.request(id) {
+            return if entry.op == op && entry.block == block && entry.value == value {
+                RecoveredAdmit::Existing(entry.state)
+            } else {
+                RecoveredAdmit::Conflict
+            };
+        }
+        let Some(slot) = self.state.entries.iter().position(Option::is_none) else {
+            return RecoveredAdmit::TableFull;
+        };
+        self.state.entries[slot] = Some(RecoveredRequest {
+            id,
+            op,
+            block,
+            value,
+            state: RequestState::Admitted,
+            result_value: 0,
+            executions: 0,
+            served_epoch: 0,
+        });
+        RecoveredAdmit::New
+    }
+
+    /// 执行一次读（无副作用；同 id 已有结果时只返回既有结果，不重执行）。
+    pub fn execute_read(&mut self, id: ClientRequestId) -> RequestOutcome {
+        let epoch = self.identity.epoch;
+        let blocks = self.state.blocks;
+        let Some(entry) = self.state.request(id) else {
+            return RequestOutcome::NotFound;
+        };
+        if entry.op != RequestOp::Read {
+            return RequestOutcome::Unknown { status: None };
+        }
+        match entry.state {
+            RequestState::Complete { status } => RequestOutcome::Complete {
+                status,
+                value: entry.result_value,
+            },
+            RequestState::Admitted => {
+                if entry.block >= RECOVERED_BLOCKS {
+                    return RequestOutcome::Unknown { status: None };
+                }
+                let value = blocks[entry.block as usize];
+                if let Some(entry) = self.state.request_mut(id) {
+                    entry.state = RequestState::Complete { status: 0 };
+                    entry.result_value = value;
+                    entry.executions += 1;
+                    entry.served_epoch = epoch;
+                }
+                RequestOutcome::Complete { status: 0, value }
+            }
+            RequestState::EffectPending => RequestOutcome::Unknown { status: None },
+            RequestState::Unknown { status } => RequestOutcome::Unknown {
+                status: Some(status),
+            },
+        }
+    }
+
+    /// 执行一次写副作用并把记录推进到“副作用已发生、结果未落盘”。
+    /// 同一请求不得重复执行（状态非 Admitted 时返回 false）。
+    pub fn apply_write_effect(&mut self, id: ClientRequestId, block: u64, value: u64) -> bool {
+        let epoch = self.identity.epoch;
+        let Some(entry) = self.state.request(id) else {
+            return false;
+        };
+        if entry.op != RequestOp::Write
+            || entry.block != block
+            || entry.value != value
+            || entry.state != RequestState::Admitted
+            || block >= RECOVERED_BLOCKS
+        {
+            return false;
+        }
+        self.state.blocks[block as usize] = value;
+        self.state.side_effects += 1;
+        if let Some(entry) = self.state.request_mut(id) {
+            entry.state = RequestState::EffectPending;
+            entry.executions += 1;
+            entry.served_epoch = epoch;
+        }
+        true
+    }
+
+    /// 结果落盘成功：写请求从 EffectPending 推进到 Complete；重复落盘被拒绝。
+    pub fn persist_result(&mut self, id: ClientRequestId, status: i32) -> bool {
+        let Some(entry) = self.state.request(id) else {
+            return false;
+        };
+        if entry.state != RequestState::EffectPending {
+            return false;
+        }
+        if let Some(entry) = self.state.request_mut(id) {
+            entry.state = RequestState::Complete { status };
+            entry.result_value = entry.value;
+        }
+        true
+    }
+
+    /// 已生效但结果未落盘的写：按可查询事实（目标块回读）裁定。回读与效果内容
+    /// 一致则判已生效并完成记录；否则登记协议 `Unknown`，绝不重放副作用。
+    pub fn adjudicate_effect_pending(
+        &mut self,
+        id: ClientRequestId,
+        readback: Option<u64>,
+        unknown_status: i32,
+    ) -> RequestOutcome {
+        let Some(entry) = self.state.request(id) else {
+            return RequestOutcome::NotFound;
+        };
+        if entry.state != RequestState::EffectPending {
+            return self.state.query(id);
+        }
+        if readback == Some(entry.value) && entry.block < RECOVERED_BLOCKS {
+            let value = self.state.blocks[entry.block as usize];
+            if let Some(entry) = self.state.request_mut(id) {
+                entry.state = RequestState::Complete { status: 0 };
+                entry.result_value = value;
+            }
+            RequestOutcome::Complete { status: 0, value }
+        } else {
+            if let Some(entry) = self.state.request_mut(id) {
+                entry.state = RequestState::Unknown {
+                    status: unknown_status,
+                };
+            }
+            RequestOutcome::Unknown {
+                status: Some(unknown_status),
+            }
+        }
+    }
+
+    /// 同身份重试/查询：已有结果返回一次既有结果，Unknown 不重放，绝不二次执行。
+    pub fn resubmit(&mut self, id: ClientRequestId) -> RequestOutcome {
+        match self.state.query(id) {
+            RequestOutcome::InProgress => {
+                let entry = self.state.request(id);
+                if let Some(entry) = entry
+                    && entry.op == RequestOp::Read
+                {
+                    return self.execute_read(id);
+                }
+                RequestOutcome::InProgress
+            }
+            other => other,
+        }
+    }
+
+    pub fn query(&self, id: ClientRequestId) -> RequestOutcome {
+        self.state.query(id)
+    }
+}
+
+/// R4：Ready 语义裁定。`ProbeEnd` 只表示接管探针完成（读回、关闭设备、旧段
+/// 结算成功）；`ServiceReady` 还必须有一条 Ready 之后由外部客户端（非 worker
+/// 自身）经替代服务 epoch 完成的新请求证据。重复外部请求不产生第二条证据。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ServiceReadiness {
+    ProbeEnd,
+    ServiceReady,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReadinessEvidence {
+    pub request: ClientRequestId,
+    pub served_epoch: u32,
+    pub side_effects: u32,
+    pub mapping_seq: u64,
+    pub lease_seq: u64,
+    pub audit_seq: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ServiceReadyGate {
+    state: ServiceReadiness,
+    evidence: Option<ReadinessEvidence>,
+}
+
+impl Default for ServiceReadyGate {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ServiceReadyGate {
+    pub const fn new() -> Self {
+        Self {
+            state: ServiceReadiness::ProbeEnd,
+            evidence: None,
+        }
+    }
+
+    /// `on_instance_ready`/`done=1` 之后仍只是探针结束，不代表服务可用。
+    pub const fn state(&self) -> ServiceReadiness {
+        self.state
+    }
+
+    pub const fn evidence(&self) -> Option<ReadinessEvidence> {
+        self.evidence
+    }
+
+    /// 记录一条在探针结束后由外部客户端发起并完成的请求；worker 自读
+    /// （请求 cookie 等于新实例 cookie）、旧服务 epoch 或零 cookie 均不计入。
+    #[allow(clippy::too_many_arguments)]
+    pub fn on_completed_request(
+        &mut self,
+        request: ClientRequestId,
+        served_epoch: u32,
+        expected_epoch: u32,
+        side_effects: u32,
+        identity: &ServiceIdentityRecord,
+    ) -> bool {
+        if self.state == ServiceReadiness::ServiceReady
+            || request.client_cookie == 0
+            || request.client_cookie == identity.instance_cookie
+            || served_epoch != expected_epoch
+            || identity.epoch != expected_epoch
+        {
+            return false;
+        }
+        self.state = ServiceReadiness::ServiceReady;
+        self.evidence = Some(ReadinessEvidence {
+            request,
+            served_epoch,
+            side_effects,
+            mapping_seq: identity.mapping_seq,
+            lease_seq: identity.lease_seq,
+            audit_seq: identity.audit_seq,
+        });
+        true
+    }
+}
+
 #[derive(Default, PartialEq)]
 enum Reservation {
     #[default]
     Collecting,
     Registered,
     Releasing,
+}
+
+/// 单个旧段的结算状态（按不可重复的成功步骤推进）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SegmentSlotState {
+    /// Segment capability still held; destroy pending.
+    Held,
+    /// Segment destroyed; capability drop pending.
+    DestroyedPendingDrop,
+    /// Segment destroyed and capability dropped; slot released.
+    Released,
 }
 
 /// Manager-side ownership of the five inherited segments. Keep progress
@@ -808,6 +1295,181 @@ pub struct GuardSettlement {
     caps: [Option<prima_runtime::Capability>; 5],
     phase: Reservation,
     destroyed: [bool; 5],
+    failed_step: Option<u8>,
+}
+
+/// 管理器侧自动续做同一路径的结算尝试上限；耗尽后进入有终态记录的隔离，
+/// 不无界重试、不把保留的旧段记作已释放。
+pub const SETTLEMENT_RETRY_LIMIT: u16 = 3;
+
+/// 隔离资源的责任归属（谁持有销毁权、谁仍持有映射/登记）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IsolationOwner {
+    /// Manager owns the retained destroy rights; no worker holds mapped device state.
+    Manager,
+    /// Manager owns destroy rights; the worker task still holds mapped device or guard refs.
+    ManagerWithWorker(u64),
+    /// Manager died; the detached worker task holds the mapped device and derived segment refs.
+    DetachedWorker(u64),
+}
+
+impl IsolationOwner {
+    /// 诊断编码：0 Manager、1 ManagerWithWorker、2 DetachedWorker。
+    pub const fn code(self) -> u64 {
+        match self {
+            Self::Manager => 0,
+            Self::ManagerWithWorker(_) => 1,
+            Self::DetachedWorker(_) => 2,
+        }
+    }
+}
+
+/// 结算终态/进度；`Isolated` 表示协议允许保留隔离且已登记归属/占用/终态。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SettlementDisposition {
+    Pending,
+    Reclaiming,
+    Settled,
+    Isolated,
+}
+
+impl SettlementDisposition {
+    /// 诊断编码：0 Pending、1 Reclaiming、2 Settled、3 Isolated。
+    pub const fn code(self) -> u64 {
+        match self {
+            Self::Pending => 0,
+            Self::Reclaiming => 1,
+            Self::Settled => 2,
+            Self::Isolated => 3,
+        }
+    }
+}
+
+/// 可查询的接管旧段结算记录：旧 epoch、剩余占用槽、已销毁/已 drop 计数、
+/// 责任方、最后失败步骤与当前处置。`Settled` 之外的记录都不是“已释放”。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SettlementRecord {
+    pub slot: u8,
+    pub epoch: u32,
+    pub disposition: SettlementDisposition,
+    pub owner: IsolationOwner,
+    pub unregistered: bool,
+    pub remaining: u8,
+    pub destroyed: u8,
+    pub dropped: u8,
+    pub attempts: u16,
+    pub last_failed_step: Option<u8>,
+}
+
+impl SettlementRecord {
+    /// 尚有未结算旧段（包括隔离终态）。
+    pub const fn outstanding(self) -> bool {
+        self.remaining != 0 || !matches!(self.disposition, SettlementDisposition::Settled)
+    }
+}
+
+/// 管理器持有的结算记录（一次接管一个记录）；失败后保留，不以清状态代替。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SettlementLedger {
+    record: Option<SettlementRecord>,
+}
+
+impl SettlementLedger {
+    pub const fn new() -> Self {
+        Self { record: None }
+    }
+
+    pub const fn record(&self) -> Option<SettlementRecord> {
+        self.record
+    }
+
+    /// 待结算旧 epoch：终态 `Settled` 之前都存在（含隔离）。
+    pub fn outstanding_epoch(&self) -> Option<u32> {
+        self.record.and_then(|record| {
+            (record.disposition != SettlementDisposition::Settled).then_some(record.epoch)
+        })
+    }
+
+    pub fn begin(&mut self, slot: u8, epoch: u32, owner: IsolationOwner, guards: &GuardSettlement) {
+        if self.record.is_some() {
+            return;
+        }
+        self.record = Some(SettlementRecord {
+            slot,
+            epoch,
+            disposition: SettlementDisposition::Pending,
+            owner,
+            unregistered: guards.unregistered(),
+            remaining: guards.remaining(),
+            destroyed: guards.destroyed_count(),
+            dropped: guards.dropped_count(),
+            attempts: 0,
+            last_failed_step: guards.failed_step(),
+        });
+    }
+
+    fn sync(&mut self, guards: &GuardSettlement) {
+        if let Some(record) = self.record.as_mut() {
+            record.unregistered = guards.unregistered();
+            record.remaining = guards.remaining();
+            record.destroyed = guards.destroyed_count();
+            record.dropped = guards.dropped_count();
+            record.last_failed_step = guards.failed_step();
+        }
+    }
+
+    /// 记录一次有界尝试失败后的进度。
+    pub fn note_attempt(&mut self, guards: &GuardSettlement, attempts: u16) {
+        if let Some(record) = self.record.as_mut() {
+            record.disposition = SettlementDisposition::Reclaiming;
+            record.attempts = attempts;
+        }
+        self.sync(guards);
+    }
+
+    /// 全部旧段销毁且能力 drop 完成，登记为已结算。
+    pub fn settle(&mut self, guards: &GuardSettlement) {
+        self.sync(guards);
+        if let Some(record) = self.record.as_mut() {
+            record.disposition = SettlementDisposition::Settled;
+        }
+    }
+
+    /// 明确失败终态：登记归属、占用与最后失败步骤，不记作已释放。
+    pub fn isolate(
+        &mut self,
+        slot: u8,
+        epoch: u32,
+        owner: IsolationOwner,
+        guards: &GuardSettlement,
+    ) {
+        if self.record.is_none() {
+            self.begin(slot, epoch, owner, guards);
+        }
+        self.sync(guards);
+        if let Some(record) = self.record.as_mut() {
+            record.disposition = SettlementDisposition::Isolated;
+            record.owner = owner;
+        }
+    }
+}
+
+/// 结算/隔离记录入口：已有已结算记录时不降级；否则登记（或更新）为隔离终态。
+pub fn isolate_settlement(
+    ledger: &mut SettlementLedger,
+    guards: &GuardSettlement,
+    slot: u8,
+    epoch: u32,
+    owner: IsolationOwner,
+) -> SettlementRecord {
+    if ledger
+        .record()
+        .is_some_and(|record| record.disposition == SettlementDisposition::Settled)
+    {
+        return ledger.record().expect("settled record exists");
+    }
+    ledger.isolate(slot, epoch, owner, guards);
+    ledger.record().expect("isolated record exists")
 }
 
 impl GuardSettlement {
@@ -830,6 +1492,50 @@ impl GuardSettlement {
         self.caps.iter().all(Option::is_some)
     }
 
+    /// 额外登记是否已解除（注销成功）。
+    pub fn unregistered(&self) -> bool {
+        self.phase == Reservation::Releasing
+    }
+
+    /// 仍持有的旧段槽位数（包括已销毁但未 drop 的）。
+    pub fn remaining(&self) -> u8 {
+        self.caps.iter().filter(|cap| cap.is_some()).count() as u8
+    }
+
+    /// 已成功销毁的旧段数。
+    pub fn destroyed_count(&self) -> u8 {
+        self.destroyed
+            .iter()
+            .filter(|destroyed| **destroyed)
+            .count() as u8
+    }
+
+    /// 已成功 drop 的旧段数。
+    pub fn dropped_count(&self) -> u8 {
+        self.caps
+            .iter()
+            .zip(self.destroyed)
+            .filter(|(cap, destroyed)| cap.is_none() && *destroyed)
+            .count() as u8
+    }
+
+    /// 每个旧段槽位当前是持有、已销毁待 drop（仍占用句柄）还是已释放。
+    pub fn slot_state(&self, index: usize) -> Option<SegmentSlotState> {
+        let cap = self.caps.get(index)?;
+        let destroyed = *self.destroyed.get(index)?;
+        Some(match (cap, destroyed) {
+            (None, _) => SegmentSlotState::Released,
+            (Some(_), true) => SegmentSlotState::DestroyedPendingDrop,
+            (Some(_), false) => SegmentSlotState::Held,
+        })
+    }
+
+    /// 最近一次失败的操作编号：0 注销，1/3/5/7/9 段 0..4 销毁，
+    /// 2/4/6/8/10 段 0..4 能力 drop。
+    pub fn failed_step(&self) -> Option<u8> {
+        self.failed_step
+    }
+
     pub fn reserve<T: prima_runtime::SyscallTransport>(
         &mut self,
         rt: &prima_runtime::Runtime<T>,
@@ -848,27 +1554,84 @@ impl GuardSettlement {
     }
 
     /// Called only after supervisor permission, worker reset and unregister.
+    /// 每个成功步骤只执行一次；失败时返回该步骤编号并保留剩余槽位供续做。
     pub fn reclaim<T: prima_runtime::SyscallTransport>(
         &mut self,
         rt: &prima_runtime::Runtime<T>,
     ) -> Result<(), Error> {
         if self.phase == Reservation::Registered {
-            rt.dev_dma_unregister(self.caps[0].ok_or(Error::InvalidInput)?)?;
+            let cap = self.caps[0].ok_or(Error::InvalidInput)?;
+            if let Err(error) = rt.dev_dma_unregister(cap) {
+                self.failed_step = Some(0);
+                return Err(error);
+            }
             self.phase = Reservation::Releasing;
         } else if self.phase != Reservation::Releasing {
+            self.failed_step = None;
             return Err(Error::InvalidInput);
         }
-        for (slot, destroyed) in self.caps.iter_mut().zip(&mut self.destroyed) {
-            let Some(cap) = *slot else { continue };
-            if !*destroyed {
-                rt.memseg_destroy(cap)?;
-                *destroyed = true;
+        for index in 0..5 {
+            let Some(cap) = self.caps[index] else {
+                continue;
+            };
+            if !self.destroyed[index] {
+                if let Err(error) = rt.memseg_destroy(cap) {
+                    self.failed_step = Some((1 + 2 * index) as u8);
+                    return Err(error);
+                }
+                self.destroyed[index] = true;
             }
-            rt.cap_drop(cap)?;
-            *slot = None;
+            if let Err(error) = rt.cap_drop(cap) {
+                self.failed_step = Some((2 + 2 * index) as u8);
+                return Err(error);
+            }
+            self.caps[index] = None;
         }
+        self.failed_step = None;
         Ok(())
     }
+}
+
+/// 同一路径自动续做的有界结算：最多 `SETTLEMENT_RETRY_LIMIT` 次尝试。
+/// 暂时失败在界内完成则记 `Settled`；耗尽则登记终态 `Isolated`
+/// （责任方、剩余占用、已成功步骤与失败点），绝不记为已释放。
+/// 已 `Settled` 或已 `Isolated` 的重复调用不再发起系统调用。
+pub fn settle_guards<T: prima_runtime::SyscallTransport>(
+    guards: &mut GuardSettlement,
+    ledger: &mut SettlementLedger,
+    rt: &prima_runtime::Runtime<T>,
+    slot: u8,
+    epoch: u32,
+    owner: IsolationOwner,
+) -> bool {
+    if let Some(record) = ledger.record() {
+        match record.disposition {
+            SettlementDisposition::Settled => return guards.remaining() == 0,
+            SettlementDisposition::Isolated => {
+                // 后续处置完成（外部显式续做已释放全部槽位）后只登记终态，
+                // 不重复已成功的操作；否则保持隔离终态。
+                if guards.remaining() == 0 && guards.unregistered() {
+                    ledger.settle(guards);
+                    return true;
+                }
+                return false;
+            }
+            SettlementDisposition::Pending | SettlementDisposition::Reclaiming => {}
+        }
+    }
+    ledger.begin(slot, epoch, owner, guards);
+    for attempt in 1..=SETTLEMENT_RETRY_LIMIT {
+        match guards.reclaim(rt) {
+            Ok(()) => {
+                ledger.note_attempt(guards, attempt);
+                ledger.settle(guards);
+                return true;
+            }
+            Err(_) => ledger.note_attempt(guards, attempt),
+        }
+    }
+    ledger.isolate(slot, epoch, owner, guards);
+    false
 }
 
 /// Only absence or a different incarnation of the same task proves death.
@@ -891,6 +1654,59 @@ fn manager_matches(expected: u64, sender: Option<prima_runtime::TaskId>, generat
             .cookie()
                 == expected
         })
+}
+
+/// Worker 等待激活许可期间对一条消息的纯判定。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorkerDecision {
+    /// 精确固定的存活管理器给出 epoch 2 激活许可。
+    Activate {
+        old_head: u16,
+        old_queue_generation: u32,
+        epoch: u32,
+    },
+    /// 来源代次/载荷不匹配：忽略，不激活、不改状态。
+    Ignore,
+    /// 固定管理器明确 Abort：放弃激活并保留隔离。
+    Abort,
+    /// 固定管理器已死亡（消息来自旧会话或死亡后才被读取）：拒绝激活。
+    ManagerLost,
+    /// 激活许可的 epoch 不是唯一允许的重绑代次：拒绝激活。
+    RefuseEpoch(u32),
+}
+
+/// 激活前门控：只有从委托发送能力固定的**存活**管理器实例（完整 cookie 含
+/// generation）发出的 epoch 2 激活许可才能激活新队列。数值 task id 被复用但
+/// 代次不同的新任务、旧会话迟到消息或错误代次一律不激活。
+pub fn worker_activation_decision(
+    pinned_manager: u64,
+    sender: Option<prima_runtime::TaskId>,
+    sender_generation: u32,
+    payload: u64,
+    manager_alive: bool,
+) -> WorkerDecision {
+    if !manager_matches(pinned_manager, sender, sender_generation) {
+        return WorkerDecision::Ignore;
+    }
+    if payload == DRIVER_DEATH_ABORT_TAG {
+        return WorkerDecision::Abort;
+    }
+    match decode_activate(payload) {
+        None => WorkerDecision::Ignore,
+        Some((old_head, old_queue_generation, epoch)) => {
+            if !manager_alive {
+                WorkerDecision::ManagerLost
+            } else if epoch != REBOUND_EPOCH {
+                WorkerDecision::RefuseEpoch(epoch)
+            } else {
+                WorkerDecision::Activate {
+                    old_head,
+                    old_queue_generation,
+                    epoch,
+                }
+            }
+        }
+    }
 }
 
 /// Bound work even when ticks stall or unrelated messages keep arriving.
@@ -1356,19 +2172,45 @@ mod probe {
         );
         // No new-instance operation (feature negotiation, DMA page allocation,
         // queue programming, device request) runs before supervisor permission.
-        // Wait without a timeout: if the manager disappears, this task stays
-        // blocked (isolated, never activating) instead of idling on a poll count.
+        // If the pinned manager dies before sending ACTIVATE, the worker refuses
+        // activation even if the manager task slot is later reused (full cookie
+        // compare) and keeps the device/guards isolated with a terminal diag.
         let (old_head, old_queue_generation, epoch) = loop {
             match runtime.receive() {
                 Ok(message)
                     if manager_matches(manager, message.sender, message.sender_generation) =>
                 {
-                    if message.payload == DRIVER_DEATH_ABORT_TAG {
-                        core::mem::forget(device);
-                        idle(runtime);
-                    }
-                    if let Some(decoded) = decode_activate(message.payload) {
-                        break decoded;
+                    let alive = runtime
+                        .task_cookie(peer)
+                        .ok()
+                        .is_some_and(|cookie| cookie == manager);
+                    match worker_activation_decision(
+                        manager,
+                        message.sender,
+                        message.sender_generation,
+                        message.payload,
+                        alive,
+                    ) {
+                        WorkerDecision::Activate {
+                            old_head,
+                            old_queue_generation,
+                            epoch,
+                        } => break (old_head, old_queue_generation, epoch),
+                        WorkerDecision::Abort => {
+                            core::mem::forget(device);
+                            idle(runtime);
+                        }
+                        WorkerDecision::Ignore => continue,
+                        WorkerDecision::ManagerLost => {
+                            diag_value(runtime, b"manager_lost", manager);
+                            core::mem::forget(device);
+                            idle(runtime);
+                        }
+                        WorkerDecision::RefuseEpoch(refused) => {
+                            diag_value(runtime, b"epoch_refused", u64::from(refused));
+                            core::mem::forget(device);
+                            idle(runtime);
+                        }
                     }
                 }
                 Ok(_) => continue,
@@ -1491,6 +2333,7 @@ pub use probe::{
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::cell::Cell;
     use prima_runtime::TransportError;
     use prima_runtime::device::{IoQuotaLedger, IoQuotaLimits, VirtQueue};
     use prima_runtime::protocol::{
@@ -1946,12 +2789,10 @@ mod tests {
             old_instance_dead: true,
             binding_released: false,
             pending_observed: true,
+            context: FlushOutcome::Pending,
+            iotlb: FlushOutcome::Pending,
         };
-        let released = DmaInvalidationEvidence {
-            old_instance_dead: true,
-            binding_released: true,
-            pending_observed: true,
-        };
+        let released = DmaInvalidationEvidence::released(true);
         assert!(!pending.context_flushed() || !pending.iotlb_flushed());
         assert!(released.context_flushed() && released.iotlb_flushed());
         let mut gate = ReuseGate::new(1, old);
@@ -2086,5 +2927,892 @@ mod tests {
                 .task,
             TaskIdentity::from_cookie(worker)
         );
+    }
+
+    fn quiesced_supervisor(old: u64) -> crate::supervision::DriverSupervisor {
+        let mut supervisor = crate::supervision::DriverSupervisor::new();
+        assert!(supervisor.bind_instance(0, 1, old, 0).is_ok());
+        assert_eq!(
+            begin_takeover(&mut supervisor, 0, 1, old, 1),
+            Ok(DriverEvent::Quiesce { slot: 0, epoch: 1 })
+        );
+        supervisor
+    }
+
+    #[test]
+    fn non_zero_stop_readback_and_single_flush_delay_or_failure_block_permit() {
+        let old = (1u64 << 32) | 8;
+        let new = (3u64 << 32) | 8;
+        let released = DmaInvalidationEvidence::released(true);
+        // 设备停止超时/读回非零：不得许可、不得绑定、不得提前复用。
+        let mut supervisor = quiesced_supervisor(old);
+        assert_eq!(
+            confirm_takeover(&mut supervisor, 0, 1, 0xff, released),
+            Err(TakeoverRefusal::StopUnconfirmed)
+        );
+        assert_eq!(supervisor.phase(0), Some(DriverPhase::Quiescing));
+        assert_eq!(supervisor.pending_settlement(0), Some(1));
+        assert!(!supervisor.resources_reusable(0));
+        let mut gate = ReuseGate::new(1, old);
+        assert_eq!(
+            gate.confirm_from_evidence(0xff, released),
+            Err(GateError::StopUnconfirmed)
+        );
+        assert!(gate.proof().dma_invalidated);
+        assert!(!gate.proof().reusable());
+        assert_eq!(gate.bind_new(2, new), Err(GateError::StopUnconfirmed));
+        // 迟到停止确认到达后只结算一次。
+        assert_eq!(confirm_takeover(&mut supervisor, 0, 1, 0, released), Ok(2));
+        assert_eq!(supervisor.phase(0), Some(DriverPhase::AwaitingBind));
+        // 上下文与 IOTLB 失效分别延迟/失败（各只延迟一项）：
+        // 1) 真实内核证据：旧绑定未释放（dev_iommu_bind 仍 EAGAIN）。
+        let cases = [
+            (FlushOutcome::Completed, FlushOutcome::Pending),
+            (FlushOutcome::Pending, FlushOutcome::Completed),
+            (FlushOutcome::Completed, FlushOutcome::Failed),
+            (FlushOutcome::Failed, FlushOutcome::Completed),
+            (FlushOutcome::Failed, FlushOutcome::Failed),
+        ];
+        for (context, iotlb) in cases {
+            let mut supervisor = quiesced_supervisor(old);
+            let incomplete = DmaInvalidationEvidence::flush_incomplete(context, iotlb, true);
+            assert!(!incomplete.context_flushed());
+            assert!(!incomplete.iotlb_flushed());
+            assert!(!incomplete.both_flushed());
+            assert_eq!(
+                confirm_takeover(&mut supervisor, 0, 1, 0, incomplete),
+                Err(TakeoverRefusal::DmaUnconfirmed)
+            );
+            assert_eq!(supervisor.phase(0), Some(DriverPhase::Quiescing));
+            assert_eq!(supervisor.pending_settlement(0), Some(1));
+            assert!(!supervisor.resources_reusable(0));
+            assert_eq!(
+                supervisor.bind_instance(0, 2, new, 2),
+                Err(crate::supervision::DriverRefusal::BindNotReady)
+            );
+            let mut gate = ReuseGate::new(1, old);
+            assert_eq!(
+                gate.confirm_from_evidence(0, incomplete),
+                Err(GateError::StopUnconfirmed)
+            );
+            assert!(!gate.proof().dma_invalidated);
+            assert_eq!(gate.bind_new(2, new), Err(GateError::StopUnconfirmed));
+            // 两项分别回报完成且旧绑定释放后才许可（epoch 2）。
+            assert_eq!(confirm_takeover(&mut supervisor, 0, 1, 0, released), Ok(2));
+            assert_eq!(supervisor.phase(0), Some(DriverPhase::AwaitingBind));
+        }
+        // 2) 单项未完成即使绑定报告已释放也不得通过：分别判定两项。
+        for (context, iotlb) in [
+            (FlushOutcome::Completed, FlushOutcome::Pending),
+            (FlushOutcome::Pending, FlushOutcome::Completed),
+            (FlushOutcome::Completed, FlushOutcome::Failed),
+            (FlushOutcome::Failed, FlushOutcome::Completed),
+        ] {
+            let one_missing = DmaInvalidationEvidence {
+                old_instance_dead: true,
+                binding_released: true,
+                pending_observed: true,
+                context,
+                iotlb,
+            };
+            assert!(!one_missing.both_flushed());
+            let mut supervisor = quiesced_supervisor(old);
+            assert_eq!(
+                confirm_takeover(&mut supervisor, 0, 1, 0, one_missing),
+                Err(TakeoverRefusal::DmaUnconfirmed)
+            );
+            assert_eq!(supervisor.phase(0), Some(DriverPhase::Quiescing));
+            assert!(!supervisor.resources_reusable(0));
+            let mut gate = ReuseGate::new(1, old);
+            assert_eq!(
+                gate.confirm_from_evidence(0, one_missing),
+                Err(GateError::StopUnconfirmed)
+            );
+            assert!(!gate.proof().dma_invalidated);
+        }
+    }
+
+    #[test]
+    fn late_confirmation_after_isolation_settles_once_and_duplicate_calls_are_idempotent() {
+        let old = (1u64 << 32) | 8;
+        let mut supervisor = crate::supervision::DriverSupervisor::new();
+        assert!(supervisor.bind_instance(0, 1, old, 0).is_ok());
+        assert!(supervisor.on_instance_ready(0, 1, old, 0));
+        assert_eq!(
+            supervisor.on_instance_death(0, 1, old, 0),
+            Some(DriverEvent::Quiesce { slot: 0, epoch: 1 })
+        );
+        assert_eq!(supervisor.poll(0, 999), None);
+        assert_eq!(
+            supervisor.poll(0, 1_000),
+            Some(DriverEvent::Isolated { slot: 0, epoch: 1 })
+        );
+        assert_eq!(supervisor.poll(0, 5_000), None, "isolation reported once");
+        let incomplete = DmaInvalidationEvidence::flush_incomplete(
+            FlushOutcome::Completed,
+            FlushOutcome::Pending,
+            true,
+        );
+        // 停止确认先到、DMA 失效仍缺一项：仍保持隔离，不产生许可。
+        assert_eq!(
+            confirm_takeover(&mut supervisor, 0, 1, 0, incomplete),
+            Err(TakeoverRefusal::DmaUnconfirmed)
+        );
+        assert_eq!(supervisor.phase(0), Some(DriverPhase::Isolated));
+        assert_eq!(supervisor.pending_settlement(0), Some(1));
+        assert!(!supervisor.resources_reusable(0));
+        let audit_after_stop = supervisor.audit_len();
+        // 重复调用同一不完整确认：不重复审计、不产生事件。
+        assert_eq!(
+            confirm_takeover(&mut supervisor, 0, 1, 0, incomplete),
+            Err(TakeoverRefusal::DmaUnconfirmed)
+        );
+        assert_eq!(supervisor.audit_len(), audit_after_stop);
+        // 迟到完整失效确认：在隔离态完成结算一次。
+        let released = DmaInvalidationEvidence::released(true);
+        assert_eq!(confirm_takeover(&mut supervisor, 0, 1, 0, released), Ok(2));
+        assert_eq!(supervisor.phase(0), Some(DriverPhase::AwaitingBind));
+        assert_eq!(supervisor.pending_settlement(0), None);
+        assert!(supervisor.resources_reusable(0));
+        let settled_audit = supervisor.audit_len();
+        // 重复完整确认幂等：返回同一 epoch、无新审计、无新事件。
+        assert_eq!(confirm_takeover(&mut supervisor, 0, 1, 0, released), Ok(2));
+        assert_eq!(confirm_takeover(&mut supervisor, 0, 1, 0, released), Ok(2));
+        assert_eq!(supervisor.audit_len(), settled_audit);
+        assert_eq!(supervisor.confirm_device_stopped(0, 1), None);
+        assert_eq!(supervisor.confirm_dma_invalidated(0, 1), None);
+        assert_eq!(supervisor.audit_len(), settled_audit);
+    }
+
+    struct ScriptedReclaim {
+        next: Cell<usize>,
+        fail_step: usize,
+        failures_left: Cell<u32>,
+        calls: Cell<u32>,
+    }
+
+    impl ScriptedReclaim {
+        fn new(fail_step: usize, failures_left: u32) -> Self {
+            Self {
+                next: Cell::new(0),
+                fail_step,
+                failures_left: Cell::new(failures_left),
+                calls: Cell::new(0),
+            }
+        }
+    }
+
+    impl prima_runtime::SyscallTransport for ScriptedReclaim {
+        fn invoke(&self, number: u64, args: [u64; 6]) -> Result<u64, TransportError> {
+            if number == 97 {
+                return Ok(0);
+            }
+            let i = self.next.get();
+            assert!(i < 11, "syscall after settlement completed");
+            self.calls.set(self.calls.get() + 1);
+            let expected = if i == 0 {
+                98
+            } else if i % 2 == 1 {
+                16
+            } else {
+                12
+            };
+            assert_eq!(number, expected, "unexpected op at step {i}");
+            let expected_cap = if i == 0 {
+                0x100000001
+            } else {
+                0x100000001 + ((i as u64 - 1) / 2)
+            };
+            assert_eq!(args[0], expected_cap, "wrong segment at step {i}");
+            if i == self.fail_step && self.failures_left.get() > 0 {
+                self.failures_left.set(self.failures_left.get() - 1);
+                return Err(TransportError::NotUserMode);
+            }
+            self.next.set(i + 1);
+            Ok(0)
+        }
+    }
+
+    fn installed_guards() -> GuardSettlement {
+        let mut guards = GuardSettlement::default();
+        for i in 0..5 {
+            let cap = prima_runtime::Capability::from_raw(0x100000001 + i as u64).unwrap();
+            assert!(guards.install(i, cap));
+        }
+        guards
+    }
+
+    #[test]
+    fn manager_reclaim_transient_failure_resumes_within_bound_and_duplicate_call_is_noop() {
+        for fail_step in 0..11 {
+            let rt = Runtime::new(ScriptedReclaim::new(fail_step, 1));
+            let mut guards = installed_guards();
+            guards.reserve(&rt).unwrap();
+            let mut ledger = SettlementLedger::new();
+            assert!(
+                settle_guards(&mut guards, &mut ledger, &rt, 0, 1, IsolationOwner::Manager),
+                "transient failure at step {fail_step} must be resumed within bound"
+            );
+            assert_eq!(guards.remaining(), 0);
+            assert_eq!(guards.failed_step(), None);
+            assert!(guards.unregistered());
+            let record = ledger.record().unwrap();
+            assert_eq!(record.disposition, SettlementDisposition::Settled);
+            assert_eq!(record.remaining, 0);
+            assert_eq!(record.destroyed, 5);
+            assert_eq!(record.dropped, 5);
+            assert_eq!(record.attempts, 2, "one failed attempt then completion");
+            assert_eq!(record.last_failed_step, None);
+            assert!(!record.outstanding());
+            assert_eq!(ledger.outstanding_epoch(), None);
+            // 已结算后重复调用：结果仍为 true，且传输层对完成后的额外调用会 panic。
+            assert!(settle_guards(
+                &mut guards,
+                &mut ledger,
+                &rt,
+                0,
+                1,
+                IsolationOwner::Manager
+            ));
+            // 一次失败 + 11 个成功步骤；已成功的步骤不重放。
+            assert_eq!(rt.into_transport().calls.get(), 12);
+        }
+    }
+
+    #[test]
+    fn manager_reclaim_persistent_failure_isolates_with_ownership_and_follow_up_settles() {
+        for fail_step in 0..11usize {
+            // 失败次数超过自动续做上限：终态必须隔离且不记作已释放。
+            let attempts_allowed = u32::from(SETTLEMENT_RETRY_LIMIT);
+            let rt = Runtime::new(ScriptedReclaim::new(fail_step, attempts_allowed));
+            let mut guards = installed_guards();
+            guards.reserve(&rt).unwrap();
+            let mut ledger = SettlementLedger::new();
+            assert!(!settle_guards(
+                &mut guards,
+                &mut ledger,
+                &rt,
+                0,
+                1,
+                IsolationOwner::Manager
+            ));
+            let record = ledger.record().unwrap();
+            assert_eq!(record.disposition, SettlementDisposition::Isolated);
+            assert_eq!(record.epoch, 1);
+            assert_eq!(record.owner, IsolationOwner::Manager);
+            assert_eq!(record.attempts, SETTLEMENT_RETRY_LIMIT);
+            assert_eq!(record.last_failed_step, Some(fail_step as u8));
+            assert!(record.outstanding());
+            assert_eq!(ledger.outstanding_epoch(), Some(1));
+            let (unregistered, destroyed, dropped, remaining, pending_slot) = if fail_step == 0 {
+                (false, 0, 0, 5, 0)
+            } else if fail_step % 2 == 1 {
+                let i = (fail_step - 1) / 2;
+                (true, i as u8, i as u8, 5 - i as u8, i)
+            } else {
+                let i = (fail_step - 2) / 2;
+                (true, i as u8 + 1, i as u8, 5 - i as u8, i)
+            };
+            assert_eq!(record.unregistered, unregistered, "step {fail_step}");
+            assert_eq!(record.destroyed, destroyed, "step {fail_step}");
+            assert_eq!(record.dropped, dropped, "step {fail_step}");
+            assert_eq!(record.remaining, remaining, "step {fail_step}");
+            assert_eq!(guards.remaining(), remaining);
+            assert_eq!(guards.unregistered(), unregistered);
+            for index in 0..5 {
+                let expected = if fail_step == 0 || index > pending_slot {
+                    SegmentSlotState::Held
+                } else if index < pending_slot {
+                    SegmentSlotState::Released
+                } else if fail_step % 2 == 1 {
+                    SegmentSlotState::Held
+                } else {
+                    SegmentSlotState::DestroyedPendingDrop
+                };
+                assert_eq!(guards.slot_state(index), Some(expected), "step {fail_step}");
+            }
+            // 有界：重复调用不再尝试、不发起系统调用、仍不记作已释放。
+            let calls = rt.into_transport().calls.get();
+            assert_eq!(calls, fail_step as u32 + attempts_allowed);
+        }
+        // 后续处置：外部显式续做释放全部槽位后重复入口只登记终态。
+        let fail_step = 2; // 段 0 销毁成功、drop 失败
+        let rt = Runtime::new(ScriptedReclaim::new(fail_step, 3));
+        let mut guards = installed_guards();
+        guards.reserve(&rt).unwrap();
+        let mut ledger = SettlementLedger::new();
+        assert!(!settle_guards(
+            &mut guards,
+            &mut ledger,
+            &rt,
+            0,
+            1,
+            IsolationOwner::ManagerWithWorker(77)
+        ));
+        assert_eq!(
+            ledger.record().unwrap().owner,
+            IsolationOwner::ManagerWithWorker(77)
+        );
+        // 重复入口保持隔离（不自动越界重试）。
+        assert!(!settle_guards(
+            &mut guards,
+            &mut ledger,
+            &rt,
+            0,
+            1,
+            IsolationOwner::Manager
+        ));
+        // 外部显式续做（失败预算已用尽，后续调用成功）后登记已结算。
+        guards.reclaim(&rt).unwrap();
+        assert_eq!(guards.remaining(), 0);
+        assert!(settle_guards(
+            &mut guards,
+            &mut ledger,
+            &rt,
+            0,
+            1,
+            IsolationOwner::Manager
+        ));
+        assert_eq!(
+            ledger.record().unwrap().disposition,
+            SettlementDisposition::Settled
+        );
+        assert_eq!(ledger.outstanding_epoch(), None);
+    }
+
+    #[test]
+    fn worker_activation_requires_pinned_live_manager_and_rejects_reused_slot() {
+        let manager = (2u64 << 32) | 8;
+        let manager_id = prima_runtime::TaskId::from_raw(8);
+        let activate = activate_payload(5, 1, REBOUND_EPOCH);
+        assert_eq!(
+            worker_activation_decision(manager, Some(manager_id), 2, activate, true),
+            WorkerDecision::Activate {
+                old_head: 5,
+                old_queue_generation: 1,
+                epoch: REBOUND_EPOCH
+            }
+        );
+        // 管理器任务槽被复用（同数值 id、新 generation）：不得激活。
+        assert_eq!(
+            worker_activation_decision(manager, Some(manager_id), 3, activate, true),
+            WorkerDecision::Ignore
+        );
+        assert_eq!(
+            worker_activation_decision(manager, None, 2, activate, true),
+            WorkerDecision::Ignore
+        );
+        // 旧会话迟到消息：载荷相同但固定管理器已死亡，不得激活。
+        assert_eq!(
+            worker_activation_decision(manager, Some(manager_id), 2, activate, false),
+            WorkerDecision::ManagerLost
+        );
+        // 错误代次的激活许可不得激活。
+        assert_eq!(
+            worker_activation_decision(
+                manager,
+                Some(manager_id),
+                2,
+                activate_payload(5, 1, REBOUND_EPOCH + 1),
+                true
+            ),
+            WorkerDecision::RefuseEpoch(REBOUND_EPOCH + 1)
+        );
+        // 非本协议载荷与 Abort。
+        assert_eq!(
+            worker_activation_decision(manager, Some(manager_id), 2, 0x1234, true),
+            WorkerDecision::Ignore
+        );
+        assert_eq!(
+            worker_activation_decision(manager, Some(manager_id), 2, DRIVER_DEATH_ABORT_TAG, false),
+            WorkerDecision::Abort
+        );
+    }
+
+    #[test]
+    fn manager_loss_before_activation_records_detached_worker_ownership() {
+        let rt = Runtime::new(ScriptedReclaim::new(0, 0));
+        let mut guards = installed_guards();
+        guards.reserve(&rt).unwrap();
+        let worker_cookie = (3u64 << 32) | 8;
+        let mut ledger = SettlementLedger::new();
+        let record = isolate_settlement(
+            &mut ledger,
+            &guards,
+            0,
+            1,
+            IsolationOwner::DetachedWorker(worker_cookie),
+        );
+        assert_eq!(record.disposition, SettlementDisposition::Isolated);
+        assert_eq!(record.epoch, 1);
+        assert_eq!(record.owner, IsolationOwner::DetachedWorker(worker_cookie));
+        assert_eq!(record.remaining, 5);
+        assert_eq!(record.destroyed, 0);
+        assert_eq!(record.dropped, 0);
+        assert!(!record.unregistered);
+        assert!(record.outstanding());
+        assert_eq!(ledger.outstanding_epoch(), Some(1));
+        for index in 0..5 {
+            assert_eq!(guards.slot_state(index), Some(SegmentSlotState::Held));
+        }
+        // 管理权不在存活任务手中时，自动结算路径不得把隔离记作已释放或重试。
+        assert!(!settle_guards(
+            &mut guards,
+            &mut ledger,
+            &rt,
+            0,
+            1,
+            IsolationOwner::Manager
+        ));
+        assert_eq!(
+            ledger.record().unwrap().owner,
+            IsolationOwner::DetachedWorker(worker_cookie)
+        );
+        assert_eq!(
+            ledger.record().unwrap().disposition,
+            SettlementDisposition::Isolated
+        );
+        assert_eq!(rt.into_transport().calls.get(), 0);
+    }
+
+    #[test]
+    fn dynamic_app_survives_driver_death_and_continues_with_replacement_service() {
+        let app_cookie = (11u64 << 32) | 0x33;
+        let old_cookie = (8u64 << 32) | 1;
+        let worker_cookie = (9u64 << 32) | 1;
+        let manager_cookie = (5u64 << 32) | 0x20;
+        let other_domain_cookie = (12u64 << 32) | 0x44;
+
+        // 1) 原服务 epoch 1：动态应用初始化 TLS、写已提交状态 W0、提交在途读 R1。
+        let old_identity = ServiceIdentityRecord {
+            epoch: 1,
+            instance_cookie: old_cookie,
+            mapping_seq: 1,
+            lease_seq: 1,
+            audit_seq: 2,
+            other_domain_completions: 1,
+        };
+        let mut old_service =
+            RecoveryService::new(old_identity, PersistentRecoveryState::initial());
+        let mut app = DynamicApp::start(app_cookie);
+        assert_eq!(app.tls_value, DYN_TLS_INITIAL);
+        assert_eq!(app.init_count, 1);
+        assert_eq!(app.lib_call(0x40), 69);
+        let committed_id = app.request_id(1);
+        assert_eq!(
+            old_service.admit(committed_id, RequestOp::Write, 2, 0xC0FFEE),
+            RecoveredAdmit::New
+        );
+        assert!(old_service.apply_write_effect(committed_id, 2, 0xC0FFEE));
+        assert!(old_service.persist_result(committed_id, 0));
+        app.committed_block = 2;
+        app.committed_value = 0xC0FFEE;
+
+        let pending_id = app.request_id(2);
+        assert_eq!(
+            old_service.admit(pending_id, RequestOp::Read, 1, 0),
+            RecoveredAdmit::New
+        );
+        app.pending_request = Some(pending_id);
+        let before = app;
+        assert_eq!(old_service.state.side_effects, 1);
+
+        // 2) 驱动实例死亡与 R3 接管；另一域在整个故障窗口持续完成请求。
+        let mut supervisor = crate::supervision::DriverSupervisor::new();
+        assert!(supervisor.bind_instance(0, 1, old_cookie, 0).is_ok());
+        assert!(supervisor.on_instance_ready(0, 1, old_cookie, 0));
+        assert!(
+            supervisor
+                .bind_instance(1, 1, other_domain_cookie, 0)
+                .is_ok()
+        );
+        assert!(supervisor.on_instance_ready(1, 1, other_domain_cookie, 0));
+        assert_eq!(supervisor.route_request(1, 1, other_domain_cookie), Ok(()));
+        assert_eq!(
+            supervisor.complete_request(1, 1, other_domain_cookie),
+            Ok(())
+        );
+        let other_before = supervisor.progress(1);
+        assert_eq!(
+            begin_takeover(&mut supervisor, 0, 1, old_cookie, 10),
+            Ok(DriverEvent::Quiesce { slot: 0, epoch: 1 })
+        );
+        assert_eq!(supervisor.route_request(1, 1, other_domain_cookie), Ok(()));
+        assert_eq!(
+            supervisor.complete_request(1, 1, other_domain_cookie),
+            Ok(())
+        );
+        assert_eq!(supervisor.route_request(1, 1, other_domain_cookie), Ok(()));
+        assert_eq!(
+            supervisor.complete_request(1, 1, other_domain_cookie),
+            Ok(())
+        );
+        let other_during = supervisor.progress(1);
+        assert_eq!(other_during, other_before + 2);
+        let released = DmaInvalidationEvidence::released(true);
+        assert_eq!(confirm_takeover(&mut supervisor, 0, 1, 0, released), Ok(2));
+        let mut gate = ReuseGate::new(1, old_cookie);
+        assert!(gate.confirm_from_evidence(0, released).is_ok());
+        assert!(
+            bind_authorized_instance(&mut gate, 2, worker_cookie, old_cookie, manager_cookie)
+                .is_ok()
+        );
+        assert!(supervisor.bind_instance(0, 2, worker_cookie, 20).is_ok());
+        assert!(supervisor.on_instance_ready(0, 2, worker_cookie, 21));
+        // `on_instance_ready`/`done=1` 只表示探针结束，不代表服务可用。
+        let mut ready_gate = ServiceReadyGate::new();
+        assert_eq!(ready_gate.state(), ServiceReadiness::ProbeEnd);
+
+        // 3) 替代服务 epoch 2 在持久状态上重启；原应用核对自身身份与原请求。
+        let replacement_identity = ServiceIdentityRecord {
+            epoch: 2,
+            instance_cookie: worker_cookie,
+            mapping_seq: 2,
+            lease_seq: 2,
+            audit_seq: supervisor.audit_len() as u64,
+            other_domain_completions: supervisor.progress(1),
+        };
+        let mut replacement = old_service.restart(replacement_identity);
+        assert_ne!(replacement.identity.epoch, old_service.identity.epoch);
+        assert_ne!(
+            replacement.identity.instance_cookie,
+            old_service.identity.instance_cookie
+        );
+        assert_eq!(old_service.identity.epoch, 1);
+        assert_eq!(app.cookie, before.cookie);
+        assert_eq!(app.tls_value, before.tls_value);
+        assert_eq!(app.tls_value, 69);
+        assert_eq!(app.init_count, before.init_count);
+        assert_eq!(app.init_count, 1);
+        assert_eq!(app.pending_request, Some(pending_id));
+        assert_eq!(app.committed_block, before.committed_block);
+        assert_eq!(app.committed_value, before.committed_value);
+        // 原应用按原身份查询原未决请求：未收割的读没有副作用，可同 id 重试一次。
+        assert_eq!(replacement.query(pending_id), RequestOutcome::InProgress);
+        assert_eq!(
+            replacement.resubmit(pending_id),
+            RequestOutcome::Complete {
+                status: 0,
+                value: 0x1111_1111_1111_1111
+            }
+        );
+        let pending_record = replacement.state.request(pending_id).unwrap();
+        assert_eq!(pending_record.executions, 1);
+        assert_eq!(pending_record.served_epoch, 2);
+        app.pending_request = None;
+        // 已提交状态按原请求身份只读回既有结果，不重执行。
+        assert_eq!(
+            replacement.query(committed_id),
+            RequestOutcome::Complete {
+                status: 0,
+                value: 0xC0FFEE
+            }
+        );
+        assert_eq!(
+            replacement.state.request(committed_id).unwrap().executions,
+            1
+        );
+        assert_eq!(replacement.state.side_effects, 1);
+
+        // 4) 原应用提交内容不同的新请求 R2（写块 5），由替代服务 epoch 2 处理。
+        let new_id = app.request_id(3);
+        assert_ne!(new_id, pending_id);
+        assert_eq!(
+            replacement.admit(new_id, RequestOp::Write, 5, 0xBEEF_0001),
+            RecoveredAdmit::New
+        );
+        assert!(replacement.apply_write_effect(new_id, 5, 0xBEEF_0001));
+        assert!(replacement.persist_result(new_id, 0));
+        let new_record = replacement.state.request(new_id).unwrap();
+        assert_eq!(new_record.executions, 1);
+        assert_eq!(new_record.served_epoch, 2);
+        assert_eq!(replacement.state.blocks[5], 0xBEEF_0001);
+        assert_eq!(replacement.state.side_effects, 2);
+        assert_eq!(supervisor.route_request(0, 2, worker_cookie), Ok(()));
+        assert_eq!(supervisor.complete_request(0, 2, worker_cookie), Ok(()));
+        assert_eq!(replacement.identity.mapping_seq, 2);
+        assert_eq!(replacement.identity.lease_seq, 2);
+        assert!(replacement.identity.audit_seq > old_identity.audit_seq);
+        assert_eq!(replacement.identity.other_domain_completions, other_during);
+        assert!(other_during > other_before);
+
+        // 5) Ready 语义：on_instance_ready 只到探针结束；外部客户端请求完成后才可声明服务可用。
+        let worker_self_read = ClientRequestId {
+            client_cookie: worker_cookie,
+            client_seq: 1,
+        };
+        assert!(!ready_gate.on_completed_request(worker_self_read, 2, 2, 0, &replacement.identity));
+        assert!(!ready_gate.on_completed_request(pending_id, 1, 2, 0, &replacement.identity));
+        assert_eq!(ready_gate.state(), ServiceReadiness::ProbeEnd);
+        assert!(ready_gate.on_completed_request(
+            new_id,
+            2,
+            2,
+            replacement.state.side_effects,
+            &replacement.identity
+        ));
+        assert_eq!(ready_gate.state(), ServiceReadiness::ServiceReady);
+        let evidence = ready_gate.evidence().unwrap();
+        assert_eq!(evidence.request, new_id);
+        assert_eq!(evidence.served_epoch, 2);
+        assert_eq!(evidence.side_effects, 2);
+        assert_eq!(evidence.mapping_seq, 2);
+        assert_eq!(evidence.lease_seq, 2);
+        assert_eq!(evidence.audit_seq, replacement.identity.audit_seq);
+    }
+
+    #[test]
+    fn lost_reply_query_returns_existing_result_once_without_second_side_effect() {
+        let app_cookie = (11u64 << 32) | 0x33;
+        let identity = ServiceIdentityRecord {
+            epoch: 2,
+            instance_cookie: (9u64 << 32) | 1,
+            mapping_seq: 2,
+            lease_seq: 2,
+            audit_seq: 9,
+            other_domain_completions: 3,
+        };
+        let mut service = RecoveryService::new(identity, PersistentRecoveryState::initial());
+        let id = ClientRequestId {
+            client_cookie: app_cookie,
+            client_seq: 10,
+        };
+        assert_eq!(
+            service.admit(id, RequestOp::Write, 4, 0xAA55),
+            RecoveredAdmit::New
+        );
+        assert!(service.apply_write_effect(id, 4, 0xAA55));
+        assert!(service.persist_result(id, 0));
+        // 回复丢失：客户端以原身份重试/查询，只得到既有结果且不二次执行。
+        assert_eq!(
+            service.admit(id, RequestOp::Write, 4, 0xAA55),
+            RecoveredAdmit::Existing(RequestState::Complete { status: 0 })
+        );
+        assert_eq!(
+            service.resubmit(id),
+            RequestOutcome::Complete {
+                status: 0,
+                value: 0xAA55
+            }
+        );
+        assert_eq!(
+            service.query(id),
+            RequestOutcome::Complete {
+                status: 0,
+                value: 0xAA55
+            }
+        );
+        assert_eq!(
+            service.resubmit(id),
+            RequestOutcome::Complete {
+                status: 0,
+                value: 0xAA55
+            }
+        );
+        assert_eq!(service.state.request(id).unwrap().executions, 1);
+        assert_eq!(service.state.side_effects, 1);
+        assert_eq!(service.state.blocks[4], 0xAA55);
+        // 同身份不同内容不得变成第二次写。
+        assert_eq!(
+            service.admit(id, RequestOp::Write, 4, 0xBB66),
+            RecoveredAdmit::Conflict
+        );
+        assert!(!service.apply_write_effect(id, 4, 0xBB66));
+        assert_eq!(service.state.side_effects, 1);
+        // 服务换代后仍只返回既有结果，不重放。
+        let mut restarted = service.restart(ServiceIdentityRecord {
+            epoch: 3,
+            instance_cookie: (10u64 << 32) | 2,
+            mapping_seq: 3,
+            lease_seq: 3,
+            audit_seq: 12,
+            other_domain_completions: 4,
+        });
+        assert_eq!(
+            restarted.resubmit(id),
+            RequestOutcome::Complete {
+                status: 0,
+                value: 0xAA55
+            }
+        );
+        assert_eq!(restarted.state.side_effects, 1);
+        assert_eq!(restarted.state.request(id).unwrap().executions, 1);
+    }
+
+    #[test]
+    fn effect_before_result_persisted_is_adjudicated_from_facts_or_unknown_never_replayed() {
+        let app_cookie = (11u64 << 32) | 0x33;
+        let identity = ServiceIdentityRecord {
+            epoch: 2,
+            instance_cookie: (9u64 << 32) | 1,
+            mapping_seq: 2,
+            lease_seq: 2,
+            audit_seq: 9,
+            other_domain_completions: 3,
+        };
+        let next_identity = ServiceIdentityRecord {
+            epoch: 3,
+            instance_cookie: (10u64 << 32) | 2,
+            mapping_seq: 3,
+            lease_seq: 3,
+            audit_seq: 12,
+            other_domain_completions: 4,
+        };
+        // A：写已生效但结果落盘前中断；目标块回读证明生效 → 按事实裁定完成。
+        let mut service_a = RecoveryService::new(identity, PersistentRecoveryState::initial());
+        let a_id = ClientRequestId {
+            client_cookie: app_cookie,
+            client_seq: 11,
+        };
+        assert_eq!(
+            service_a.admit(a_id, RequestOp::Write, 6, 0xCC11),
+            RecoveredAdmit::New
+        );
+        assert!(service_a.apply_write_effect(a_id, 6, 0xCC11));
+        let mut restarted_a = service_a.restart(next_identity);
+        assert_eq!(
+            restarted_a.query(a_id),
+            RequestOutcome::Unknown { status: None }
+        );
+        assert_eq!(
+            restarted_a.resubmit(a_id),
+            RequestOutcome::Unknown { status: None }
+        );
+        assert_eq!(restarted_a.state.side_effects, 1);
+        assert_eq!(restarted_a.state.request(a_id).unwrap().executions, 1);
+        let readback = Some(restarted_a.state.blocks[6]);
+        assert_eq!(
+            restarted_a.adjudicate_effect_pending(a_id, readback, 5),
+            RequestOutcome::Complete {
+                status: 0,
+                value: 0xCC11
+            }
+        );
+        assert_eq!(restarted_a.state.side_effects, 1);
+        assert_eq!(restarted_a.state.request(a_id).unwrap().executions, 1);
+        assert_eq!(
+            restarted_a.query(a_id),
+            RequestOutcome::Complete {
+                status: 0,
+                value: 0xCC11
+            }
+        );
+        assert_eq!(
+            restarted_a.adjudicate_effect_pending(a_id, Some(0xCC11), 5),
+            RequestOutcome::Complete {
+                status: 0,
+                value: 0xCC11
+            }
+        );
+        assert_eq!(restarted_a.state.side_effects, 1);
+
+        // B：写已生效但结果落盘前中断且无法回读证明 → 协议 Unknown，不盲重放。
+        let mut service_b = RecoveryService::new(identity, PersistentRecoveryState::initial());
+        let b_id = ClientRequestId {
+            client_cookie: app_cookie,
+            client_seq: 12,
+        };
+        assert_eq!(
+            service_b.admit(b_id, RequestOp::Write, 7, 0xDD22),
+            RecoveredAdmit::New
+        );
+        assert!(service_b.apply_write_effect(b_id, 7, 0xDD22));
+        let mut restarted_b = service_b.restart(next_identity);
+        assert_eq!(
+            restarted_b.adjudicate_effect_pending(b_id, None, 5),
+            RequestOutcome::Unknown { status: Some(5) }
+        );
+        assert_eq!(restarted_b.state.side_effects, 1);
+        assert_eq!(restarted_b.state.request(b_id).unwrap().executions, 1);
+        assert_eq!(
+            restarted_b.query(b_id),
+            RequestOutcome::Unknown { status: Some(5) }
+        );
+        assert_eq!(
+            restarted_b.resubmit(b_id),
+            RequestOutcome::Unknown { status: Some(5) }
+        );
+        assert_eq!(restarted_b.state.side_effects, 1);
+        assert_eq!(restarted_b.state.blocks[7], 0xDD22);
+
+        // C：回读值与效果不一致同样无法判定 → Unknown，仍不重放。
+        let mut service_c = RecoveryService::new(identity, PersistentRecoveryState::initial());
+        let c_id = ClientRequestId {
+            client_cookie: app_cookie,
+            client_seq: 13,
+        };
+        assert_eq!(
+            service_c.admit(c_id, RequestOp::Write, 7, 0xEE33),
+            RecoveredAdmit::New
+        );
+        assert!(service_c.apply_write_effect(c_id, 7, 0xEE33));
+        let mut restarted_c = service_c.restart(next_identity);
+        assert_eq!(
+            restarted_c.adjudicate_effect_pending(c_id, Some(0), 6),
+            RequestOutcome::Unknown { status: Some(6) }
+        );
+        assert_eq!(restarted_c.state.side_effects, 1);
+        assert_eq!(restarted_c.state.request(c_id).unwrap().executions, 1);
+        assert_eq!(
+            restarted_c.resubmit(c_id),
+            RequestOutcome::Unknown { status: Some(6) }
+        );
+    }
+
+    #[test]
+    fn ready_after_takeover_is_probe_end_until_external_client_request_completes() {
+        let app_cookie = (11u64 << 32) | 0x33;
+        let worker_cookie = (9u64 << 32) | 1;
+        let identity = ServiceIdentityRecord {
+            epoch: 2,
+            instance_cookie: worker_cookie,
+            mapping_seq: 2,
+            lease_seq: 2,
+            audit_seq: 7,
+            other_domain_completions: 1,
+        };
+        let mut gate = ServiceReadyGate::new();
+        assert_eq!(gate.state(), ServiceReadiness::ProbeEnd);
+        assert_eq!(gate.evidence(), None);
+        // worker 自读（请求 cookie 等于替代实例 cookie）不计为外部客户端请求。
+        let worker_read = ClientRequestId {
+            client_cookie: worker_cookie,
+            client_seq: 1,
+        };
+        assert!(!gate.on_completed_request(worker_read, 2, 2, 0, &identity));
+        // 旧服务 epoch 或零 cookie 不计入。
+        let app_request = ClientRequestId {
+            client_cookie: app_cookie,
+            client_seq: 1,
+        };
+        assert!(!gate.on_completed_request(app_request, 1, 2, 0, &identity));
+        assert!(!gate.on_completed_request(
+            ClientRequestId {
+                client_cookie: 0,
+                client_seq: 1
+            },
+            2,
+            2,
+            0,
+            &identity
+        ));
+        assert_eq!(gate.state(), ServiceReadiness::ProbeEnd);
+        // 探针结束后由外部客户端发起并由 epoch 2 完成的请求才构成服务可用证据。
+        assert!(gate.on_completed_request(app_request, 2, 2, 1, &identity));
+        assert_eq!(gate.state(), ServiceReadiness::ServiceReady);
+        let evidence = gate.evidence().unwrap();
+        assert_eq!(evidence.request, app_request);
+        assert_eq!(evidence.served_epoch, 2);
+        assert_eq!(evidence.side_effects, 1);
+        assert_eq!(evidence.mapping_seq, 2);
+        assert_eq!(evidence.lease_seq, 2);
+        assert_eq!(evidence.audit_seq, 7);
+        // 后续请求不替换首条服务可用证据。
+        let next = ClientRequestId {
+            client_cookie: app_cookie,
+            client_seq: 2,
+        };
+        assert!(!gate.on_completed_request(next, 2, 2, 2, &identity));
+        assert_eq!(gate.evidence().unwrap().request, app_request);
     }
 }

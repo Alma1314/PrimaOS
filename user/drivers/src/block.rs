@@ -2,7 +2,7 @@
 use prima_runtime::device::{
     DmaDirection, PciBar, PciConfig, PortPciConfig, VirtQueue, enumerate_bus,
 };
-use prima_runtime::{Capability, Error, Result, Runtime, X86_64Transport};
+use prima_runtime::{Capability, Error, Result, Runtime, SyscallTransport, X86_64Transport};
 
 use prima_runtime::device::block::*;
 
@@ -703,13 +703,7 @@ impl Device {
         if self.guard_count != 5 {
             return Err(Error::InvalidResponse);
         }
-        for slot in self.guard_caps.iter_mut().take(5) {
-            let cap = slot.ok_or(Error::InvalidResponse)?;
-            rt.dev_dma_unregister(cap)?;
-            rt.cap_drop(cap)?;
-            *slot = None;
-        }
-        Ok(())
+        close_takeover_guards(rt, &mut self.guard_caps)
     }
 
     fn release(&mut self, rt: &Rt) -> Result<()> {
@@ -723,6 +717,26 @@ impl Drop for Device {
     }
 }
 
+/// Worker 侧接管结束后的五段隔离诱饵注销与能力 drop。每个成功的注销/drop
+/// 只执行一次；失败时返回错误并保留尚未完成的槽位（不输出成功、不提前释放），
+/// 由管理器登记隔离归属。
+#[cfg(feature = "driver-death")]
+pub(crate) fn close_takeover_guards<T: SyscallTransport>(
+    rt: &Runtime<T>,
+    guards: &mut [Option<Capability>],
+) -> Result<()> {
+    if guards.len() < 5 {
+        return Err(Error::InvalidResponse);
+    }
+    for slot in guards.iter_mut().take(5) {
+        let cap = slot.ok_or(Error::InvalidResponse)?;
+        rt.dev_dma_unregister(cap)?;
+        rt.cap_drop(cap)?;
+        *slot = None;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::dma_phys_forbidden;
@@ -734,5 +748,71 @@ mod tests {
         assert!(!dma_phys_forbidden(0x252000, &old));
         assert!(!dma_phys_forbidden(0, &old));
         assert!(!dma_phys_forbidden(0x251000, &[]));
+    }
+
+    #[cfg(feature = "driver-death")]
+    mod takeover_guards {
+        use super::super::close_takeover_guards;
+        use core::cell::Cell;
+        use prima_runtime::{Capability, Runtime, SyscallTransport, TransportError};
+
+        struct GuardTrace {
+            calls: Cell<usize>,
+            fail_at: Option<usize>,
+        }
+
+        impl SyscallTransport for GuardTrace {
+            fn invoke(&self, number: u64, args: [u64; 6]) -> Result<u64, TransportError> {
+                let index = self.calls.get();
+                // 5 segments x (unregister 98, drop 12) in order.
+                let segment = index / 2;
+                let expected = if index.is_multiple_of(2) { 98 } else { 12 };
+                assert_eq!(number, expected, "unexpected op at call {index}");
+                assert_eq!(args[0], 0x100000001 + segment as u64);
+                self.calls.set(index + 1);
+                if self.fail_at == Some(index) {
+                    return Err(TransportError::NotUserMode);
+                }
+                Ok(0)
+            }
+        }
+
+        #[test]
+        fn worker_unregister_or_drop_failure_reports_error_and_retains_remaining_guards() {
+            for fail_at in 0..10 {
+                let runtime = Runtime::new(GuardTrace {
+                    calls: Cell::new(0),
+                    fail_at: Some(fail_at),
+                });
+                let mut guards = [None; 5];
+                for (index, slot) in guards.iter_mut().enumerate() {
+                    *slot = Capability::from_raw(0x100000001 + index as u64).ok();
+                }
+                assert!(close_takeover_guards(&runtime, &mut guards).is_err());
+                // Slots before the failing step are fully released; the failing
+                // slot and every later slot stay held (no premature release).
+                let released_slots = fail_at / 2;
+                for (index, slot) in guards.iter().enumerate() {
+                    assert_eq!(
+                        slot.is_none(),
+                        index < released_slots,
+                        "fail_at={fail_at} slot={index}"
+                    );
+                }
+                assert_eq!(runtime.into_transport().calls.get(), fail_at + 1);
+            }
+            // Success path: all five unregistered and dropped exactly once.
+            let runtime = Runtime::new(GuardTrace {
+                calls: Cell::new(0),
+                fail_at: None,
+            });
+            let mut guards = [None; 5];
+            for (index, slot) in guards.iter_mut().enumerate() {
+                *slot = Capability::from_raw(0x100000001 + index as u64).ok();
+            }
+            assert!(close_takeover_guards(&runtime, &mut guards).is_ok());
+            assert!(guards.iter().all(Option::is_none));
+            assert_eq!(runtime.into_transport().calls.get(), 10);
+        }
     }
 }
