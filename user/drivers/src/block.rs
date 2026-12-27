@@ -694,6 +694,24 @@ impl Device {
         self.release(rt)
     }
 
+    /// Only after authorized activation and a successful second reset.
+    /// The manager retains destroy rights for the five inherited segments.
+    /// Do not release guards from Drop or any failed setup path.
+    #[cfg(feature = "driver-death")]
+    pub fn close_after_takeover(mut self, rt: &Rt) -> Result<()> {
+        self.release(rt)?;
+        if self.guard_count != 5 {
+            return Err(Error::InvalidResponse);
+        }
+        for slot in self.guard_caps.iter_mut().take(5) {
+            let cap = slot.ok_or(Error::InvalidResponse)?;
+            rt.dev_dma_unregister(cap)?;
+            rt.cap_drop(cap)?;
+            *slot = None;
+        }
+        Ok(())
+    }
+
     fn release(&mut self, rt: &Rt) -> Result<()> {
         crate::dma::release(rt, &mut self.window, self.mapped, MMIO, &mut self.pages)
     }

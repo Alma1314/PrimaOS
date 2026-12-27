@@ -2099,7 +2099,7 @@ pub(crate) fn test_virtio_net(image: &Path) -> Result<(), String> {
 
 /// 7-G / 7-F：q35 + intel-iommu 下终止在途读驱动任务，校验安全停止、DMA 失效与
 /// 新队列代次读回；两轮 `DRVDEATH|` 见证逐字节一致，并校验独立接管 worker 的
-/// `DRVTAKEOVER|spawn,permit,bound` 与身份区分/无失败诊断。
+/// `DRVTAKEOVER|spawn,permit,bound,reclaimed` 与身份区分/无失败诊断。
 pub(crate) fn test_driver_death(image: &Path) -> Result<(), String> {
     let disk = ensure_blk_test_disk()?;
     let expected = [
@@ -2107,18 +2107,18 @@ pub(crate) fn test_driver_death(image: &Path) -> Result<(), String> {
         "DRVDEATH|bind=1",
         "DRVDEATH|armed=1",
         "DRVDEATH|died=1",
+        "DRVTAKEOVER|spawn=1",
         "DRVDEATH|rebind=1",
         "DRVDEATH|reset=1",
-        "DRVDEATH|read=1",
-        "DRVDEATH|late=1",
-        "DRVDEATH|done=1",
-    ];
-    let expected_takeover = [
-        "DRVTAKEOVER|spawn=1",
         "DRVTAKEOVER|permit=1",
         "DRVTAKEOVER|bound=1",
+        "DRVDEATH|read=1",
+        "DRVDEATH|late=1",
+        "DRVTAKEOVER|reclaimed=5",
+        "DRVDEATH|done=1",
     ];
     let failure_diags = [
+        "clock_unavailable=1",
         "old_alive=1",
         "begin_refused=1",
         "spawn_failed=1",
@@ -2167,7 +2167,10 @@ pub(crate) fn test_driver_death(image: &Path) -> Result<(), String> {
         let lines: Vec<String> = output
             .stdout
             .lines()
-            .filter(|line| line.trim_start().starts_with("DRVDEATH|"))
+            .filter(|line| {
+                line.trim_start().starts_with("DRVDEATH|")
+                    || line.trim_start().starts_with("DRVTAKEOVER|")
+            })
             .map(str::to_owned)
             .collect();
         if lines != expected {
@@ -2191,17 +2194,6 @@ pub(crate) fn test_driver_death(image: &Path) -> Result<(), String> {
                     "7-G driver death run {run} diagnostic failure {token}: {line}"
                 ));
             }
-        }
-        let takeover: Vec<String> = output
-            .stdout
-            .lines()
-            .filter(|line| line.trim_start().starts_with("DRVTAKEOVER|"))
-            .map(|line| line.trim().to_owned())
-            .collect();
-        if takeover != expected_takeover {
-            return Err(format!(
-                "7-G driver death run {run} unexpected takeover trace {takeover:?}; expected {expected_takeover:?}"
-            ));
         }
         let diag = output
             .stdout

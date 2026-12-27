@@ -793,10 +793,115 @@ pub const fn classify_submit_error(error: Error, queue_full: bool) -> CapacityCl
     }
 }
 
+#[derive(Default, PartialEq)]
+enum Reservation {
+    #[default]
+    Collecting,
+    Registered,
+    Releasing,
+}
+
+/// Manager-side ownership of the five inherited segments. Keep progress
+/// across partial failures: a failed cap drop must never repeat destruction.
+#[derive(Default)]
+pub struct GuardSettlement {
+    caps: [Option<prima_runtime::Capability>; 5],
+    phase: Reservation,
+    destroyed: [bool; 5],
+}
+
+impl GuardSettlement {
+    pub fn install(&mut self, index: usize, cap: prima_runtime::Capability) -> bool {
+        if self.phase != Reservation::Collecting || self.caps.contains(&Some(cap)) {
+            return false;
+        }
+        let Some(slot @ None) = self.caps.get_mut(index) else {
+            return false;
+        };
+        *slot = Some(cap);
+        true
+    }
+
+    pub fn cap(&self, index: usize) -> Option<prima_runtime::Capability> {
+        self.caps.get(index).copied().flatten()
+    }
+
+    pub fn complete(&self) -> bool {
+        self.caps.iter().all(Option::is_some)
+    }
+
+    pub fn reserve<T: prima_runtime::SyscallTransport>(
+        &mut self,
+        rt: &prima_runtime::Runtime<T>,
+    ) -> Result<(), Error> {
+        if self.phase != Reservation::Collecting || !self.complete() {
+            return Err(Error::InvalidInput);
+        }
+        rt.dev_dma_register(
+            self.caps[0].ok_or(Error::InvalidInput)?,
+            0,
+            1,
+            prima_runtime::device::DmaDirection::Both,
+        )?;
+        self.phase = Reservation::Registered;
+        Ok(())
+    }
+
+    /// Called only after supervisor permission, worker reset and unregister.
+    pub fn reclaim<T: prima_runtime::SyscallTransport>(
+        &mut self,
+        rt: &prima_runtime::Runtime<T>,
+    ) -> Result<(), Error> {
+        if self.phase == Reservation::Registered {
+            rt.dev_dma_unregister(self.caps[0].ok_or(Error::InvalidInput)?)?;
+            self.phase = Reservation::Releasing;
+        } else if self.phase != Reservation::Releasing {
+            return Err(Error::InvalidInput);
+        }
+        for (slot, destroyed) in self.caps.iter_mut().zip(&mut self.destroyed) {
+            let Some(cap) = *slot else { continue };
+            if !*destroyed {
+                rt.memseg_destroy(cap)?;
+                *destroyed = true;
+            }
+            rt.cap_drop(cap)?;
+            *slot = None;
+        }
+        Ok(())
+    }
+}
+
+/// Only absence or a different incarnation of the same task proves death.
+fn old_instance_gone(old: u64, observed: Result<u64, Error>) -> bool {
+    old != 0
+        && match observed {
+            Err(Error::NotFound) => true,
+            Ok(current) => current != 0 && current as u32 == old as u32 && current != old,
+            Err(_) => false,
+        }
+}
+
+fn manager_matches(expected: u64, sender: Option<prima_runtime::TaskId>, generation: u32) -> bool {
+    expected != 0
+        && sender.is_some_and(|task| {
+            TaskIdentity {
+                task_id: task.as_raw(),
+                generation,
+            }
+            .cookie()
+                == expected
+        })
+}
+
+/// Bound work even when ticks stall or unrelated messages keep arriving.
+pub const TAKEOVER_POLL_LIMIT: u32 = 1_000_000;
+pub fn takeover_expired(now: Option<u64>, deadline: u64, polls: u32) -> bool {
+    polls >= TAKEOVER_POLL_LIMIT || now.is_none_or(|ticks| ticks >= deadline)
+}
+
 #[cfg(feature = "driver-death")]
 mod probe {
     use super::*;
-    use crate::supervision::{DEFAULT_SETTLE_TIMEOUT_MS, DriverSupervisor};
     use prima_drivers::block::Device;
     use prima_runtime::device::block::{BLOCK_BYTES, READ};
     use prima_runtime::{Capability, Rights, Runtime, SyscallTransport, TaskId, X86_64Transport};
@@ -972,7 +1077,7 @@ mod probe {
         diag.dec(old_cookie);
         diag.text(b";new_cookie=");
         diag.dec(new_cookie);
-        diag.text(b";reused=1");
+
         diag.emit(runtime);
     }
 
@@ -982,25 +1087,16 @@ mod probe {
         old_id: TaskId,
         old_cookie: u64,
     ) -> bool {
+        if old_id.as_raw() != old_cookie as u32 {
+            return false;
+        }
         for _ in 0..DEATH_POLLS {
-            match runtime.task_cookie(old_id) {
-                Ok(cookie) if cookie == old_cookie => {
-                    let _ = runtime.yield_task();
-                }
-                _ => return true,
+            if old_instance_gone(old_cookie, runtime.task_cookie(old_id)) {
+                return true;
             }
+            let _ = runtime.yield_task();
         }
         false
-    }
-
-    /// 确认超时/拒绝：进入隔离并保留待结算记录；不释放、不绑定新实例。
-    pub fn isolate<T: SyscallTransport>(
-        supervisor: &mut DriverSupervisor,
-        slot: usize,
-        runtime: &Runtime<T>,
-    ) {
-        let deadline = now_ms(runtime).saturating_add(DEFAULT_SETTLE_TIMEOUT_MS);
-        let _ = supervisor.poll(slot, deadline);
     }
 
     /// 7-G BETA 探针：在 IOMMU 域提交并通知一个读请求，通告管理器后自毁。
@@ -1028,7 +1124,9 @@ mod probe {
         if let Ok(send) = Capability::from_raw(send_cap_raw) {
             let old_phys = device.dma_phys();
             let old_caps = device.dma_caps();
-            let guard_rights = Rights::from_bits((1 << 0) | (1 << 1) | (1 << 2));
+            // Only the manager retains SegDestroy. The worker receives a
+            // further attenuated Derive + MapR/W handle for registration.
+            let guard_rights = Rights::from_bits((1 << 0) | (1 << 1) | (1 << 2) | (1 << 4));
             for (index, phys) in old_phys.iter().enumerate() {
                 if *phys == 0 {
                     continue;
@@ -1136,9 +1234,23 @@ mod probe {
         let Ok(send) = Capability::from_raw(send_cap_raw) else {
             idle(runtime)
         };
+        // Pin the manager incarnation from the delegated send capability,
+        // never from the first untrusted message or a later task-slot lookup.
+        let Ok(manager) = runtime.send_target_cookie(send) else {
+            idle(runtime)
+        };
+        if manager == 0 || manager as u32 != peer.as_raw() {
+            idle(runtime);
+        }
         let old_cookie = loop {
             match runtime.receive() {
-                Ok(message) if message.sender == Some(peer) && message.payload != 0 => {
+                Ok(message)
+                    if manager_matches(manager, message.sender, message.sender_generation)
+                        && message.payload != 0 =>
+                {
+                    if message.payload == DRIVER_DEATH_ABORT_TAG {
+                        idle(runtime);
+                    }
                     break message.payload;
                 }
                 Ok(_) => continue,
@@ -1151,7 +1263,12 @@ mod probe {
         let mut pin_polls = 0u32;
         while forbidden_mask != 0x1f {
             match runtime.try_receive() {
-                Ok(Some(message)) if message.sender == Some(peer) => {
+                Ok(Some(message))
+                    if manager_matches(manager, message.sender, message.sender_generation) =>
+                {
+                    if message.payload == DRIVER_DEATH_ABORT_TAG {
+                        idle(runtime);
+                    }
                     if let Some((index, phys)) = decode_dma_phys(message.payload)
                         && usize::from(index) < 5
                     {
@@ -1243,7 +1360,9 @@ mod probe {
         // blocked (isolated, never activating) instead of idling on a poll count.
         let (old_head, old_queue_generation, epoch) = loop {
             match runtime.receive() {
-                Ok(message) if message.sender == Some(peer) => {
+                Ok(message)
+                    if manager_matches(manager, message.sender, message.sender_generation) =>
+                {
                     if message.payload == DRIVER_DEATH_ABORT_TAG {
                         core::mem::forget(device);
                         idle(runtime);
@@ -1318,12 +1437,17 @@ mod probe {
                     old_head,
                 );
                 let mut bytes = [0u8; BLOCK_BYTES];
-                read_ok = device
-                    .execute(runtime, READ, REUSED_BLOCK, &mut bytes)
-                    .is_ok()
-                    && block_matches(REUSED_BLOCK, &bytes);
+                // Reissue the interrupted idempotent read, then alternate
+                // distinct blocks so stale buffer contents cannot pass.
+                read_ok = [IN_FLIGHT_BLOCK, REUSED_BLOCK, IN_FLIGHT_BLOCK, REUSED_BLOCK]
+                    .into_iter()
+                    .all(|block| {
+                        bytes.fill(0);
+                        device.execute(runtime, READ, block, &mut bytes).is_ok()
+                            && block_matches(block, &bytes)
+                    });
             }
-            let closed = device.close(runtime).is_ok();
+            let closed = device.close_after_takeover(runtime).is_ok();
             let _ = send_retry(
                 runtime,
                 peer,
@@ -1361,7 +1485,7 @@ mod probe {
 #[cfg(feature = "driver-death")]
 pub use probe::{
     TAKEOVER_TIMEOUT_TICKS, TakeoverResult, diag_flag, diag_pages, diag_takeover, diag_value,
-    isolate, now_ms, run, ticks_now, wait_old_dead, witness, worker,
+    now_ms, run, ticks_now, wait_old_dead, witness, worker,
 };
 
 #[cfg(test)]
@@ -1374,6 +1498,39 @@ mod tests {
         SERVICE_BLOCK_QUOTA_PER_DOMAIN_BYTES, SERVICE_BLOCK_QUOTA_PER_DOMAIN_REQUESTS,
     };
     use prima_runtime::{Error as RtError, Runtime};
+
+    #[test]
+    fn death_requires_absence_or_same_slot_successor() {
+        let old = (2u64 << 32) | 8;
+        for result in [
+            Ok(old),
+            Ok(0),
+            Ok(old + 1),
+            Err(Error::Again),
+            Err(Error::InvalidResponse),
+        ] {
+            assert!(!old_instance_gone(old, result));
+        }
+        assert!(old_instance_gone(old, Err(Error::NotFound)));
+        assert!(old_instance_gone(old, Ok(old + (1 << 32))));
+    }
+
+    #[test]
+    fn worker_rejects_recycled_manager_and_missing_sender() {
+        let manager = (2u64 << 32) | 8;
+        let peer = Some(prima_runtime::TaskId::from_raw(8));
+        assert!(manager_matches(manager, peer, 2));
+        assert!(!manager_matches(manager, peer, 3));
+        assert!(!manager_matches(manager, None, 2));
+    }
+
+    #[test]
+    fn takeover_deadline_bounds_missing_and_frozen_clocks() {
+        assert!(takeover_expired(None, 500, 0));
+        assert!(!takeover_expired(Some(499), 500, TAKEOVER_POLL_LIMIT - 1));
+        assert!(takeover_expired(Some(500), 500, 1));
+        assert!(takeover_expired(Some(0), 500, TAKEOVER_POLL_LIMIT));
+    }
 
     fn instance(epoch: u32, id: u32, generation: u32, did: u16) -> DriverInstance {
         DriverInstance {
@@ -1673,6 +1830,52 @@ mod tests {
         );
         assert_eq!(classify_admission(IoQuotaError::FailStopped).code(), 3);
         let _ = (a, b);
+    }
+
+    #[test]
+    fn guard_settlement_resumes_each_failed_step_without_replaying_successes() {
+        use core::cell::Cell;
+        struct Trace {
+            next: Cell<usize>,
+            fail_at: Cell<Option<usize>>,
+        }
+        impl prima_runtime::SyscallTransport for Trace {
+            fn invoke(&self, number: u64, args: [u64; 6]) -> Result<u64, TransportError> {
+                if number == 97 {
+                    return Ok(0);
+                }
+                let i = self.next.get();
+                // unregister the manager mapping, then destroy/drop each segment.
+                assert_eq!(number, [98, 16, 12, 16, 12, 16, 12, 16, 12, 16, 12][i]);
+                assert_eq!(args[0], 0x100000001 + i.saturating_sub(1) as u64 / 2);
+                if self.fail_at.get() == Some(i) {
+                    self.fail_at.set(None);
+                    return Err(TransportError::NotUserMode);
+                }
+                self.next.set(i + 1);
+                Ok(0)
+            }
+        }
+        for failed in 0..11 {
+            let rt = Runtime::new(Trace {
+                next: Cell::new(0),
+                fail_at: Cell::new(Some(failed)),
+            });
+            let mut guards = GuardSettlement::default();
+            for i in 0..5 {
+                let cap = prima_runtime::Capability::from_raw(0x100000001 + i as u64).unwrap();
+                assert!(guards.install(i, cap));
+                assert!(!guards.install(i, cap));
+            }
+            assert!(guards.reclaim(&rt).is_err());
+            guards.reserve(&rt).unwrap();
+            assert!(guards.reserve(&rt).is_err());
+            assert!(guards.reclaim(&rt).is_err());
+            guards.reclaim(&rt).unwrap();
+            guards.reclaim(&rt).unwrap();
+            assert!(guards.caps.iter().all(Option::is_none));
+            assert_eq!(rt.into_transport().next.get(), 11);
+        }
     }
 
     struct Never;

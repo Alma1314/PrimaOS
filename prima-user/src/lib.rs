@@ -594,6 +594,7 @@ pub mod supervision {
     /// 驱动监督停止原因；预算原因沿用 DG-5-4a 的三类，审计满为确定错误。
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum DriverStopReason {
+        TakeoverFailed,
         RestartsExhausted,
         DeadlineExceeded,
         EpochExhausted,
@@ -629,6 +630,7 @@ pub mod supervision {
         RevocationStarted,
         RevocationConfirmed,
         IsolationTimeout,
+        TakeoverFailed,
         RestartScheduled,
         Stopped,
     }
@@ -1188,6 +1190,34 @@ pub mod supervision {
             })
         }
 
+        /// Explicit failure is not a synthetic timeout. Pending hardware
+        /// confirmations remain settleable. After settlement, cancel the
+        /// outstanding bind without reopening the old epoch.
+        pub fn fail_takeover(&mut self, slot: usize) -> Option<DriverEvent> {
+            let entry = self.slot(slot)?;
+            match entry.phase {
+                DriverPhase::Quiescing => {
+                    self.enter_isolation(slot, DriverAuditKind::TakeoverFailed)
+                }
+                DriverPhase::AwaitingBind => {
+                    let epoch = entry.next_epoch;
+                    let reason = if self.record(DriverAuditKind::TakeoverFailed, slot, epoch) {
+                        DriverStopReason::TakeoverFailed
+                    } else {
+                        DriverStopReason::AuditFull
+                    };
+                    let entry = self.slot_mut(slot)?;
+                    entry.phase = DriverPhase::Stopped;
+                    entry.stop_reason = Some(reason);
+                    Some(DriverEvent::Stopped {
+                        slot: slot as u8,
+                        reason,
+                    })
+                }
+                _ => None,
+            }
+        }
+
         /// 推进到 `now_ms`：确认超时进入 `Isolated`（只报告一次），保留资源与
         /// 待结算记录；迟到确认仍可完成结算。
         pub fn poll(&mut self, slot: usize, now_ms: u64) -> Option<DriverEvent> {
@@ -1198,8 +1228,12 @@ pub mod supervision {
             {
                 return None;
             }
-            let epoch = entry.epoch;
-            if !self.record(DriverAuditKind::IsolationTimeout, slot, epoch) {
+            self.enter_isolation(slot, DriverAuditKind::IsolationTimeout)
+        }
+
+        fn enter_isolation(&mut self, slot: usize, kind: DriverAuditKind) -> Option<DriverEvent> {
+            let epoch = self.slot(slot)?.epoch;
+            if !self.record(kind, slot, epoch) {
                 let entry = self.slot_mut(slot)?;
                 entry.phase = DriverPhase::Stopped;
                 entry.stop_reason = Some(DriverStopReason::AuditFull);
@@ -2064,6 +2098,43 @@ pub mod supervision {
                 drivers.bind_instance(0, 2, cookie(8, 3), 3),
                 Err(DriverRefusal::DuplicateInstance),
                 "a running binding cannot be replaced without death"
+            );
+        }
+
+        #[test]
+        fn failed_takeover_preserves_pending_work_and_cancels_a_refused_bind() {
+            let mut drivers = DriverSupervisor::new();
+            let old = cookie(8, 1);
+            drivers.bind_instance(0, 1, old, 0).unwrap();
+            drivers.on_instance_death(0, 1, old, 0);
+            assert_eq!(
+                drivers.fail_takeover(0),
+                Some(DriverEvent::Isolated { slot: 0, epoch: 1 })
+            );
+            assert_eq!(drivers.pending_settlement(0), Some(1));
+            assert!(!drivers.resources_reusable(0));
+            assert_eq!(drivers.fail_takeover(0), None);
+            drivers.confirm_device_stopped(0, 1);
+            assert!(matches!(
+                drivers.confirm_dma_invalidated(0, 1),
+                Some(DriverEvent::Bind { epoch: 2, .. })
+            ));
+            assert!(drivers.bind_instance(0, 1, old, 1).is_err());
+            assert_eq!(
+                drivers.fail_takeover(0),
+                Some(DriverEvent::Stopped {
+                    slot: 0,
+                    reason: DriverStopReason::TakeoverFailed
+                })
+            );
+            assert_eq!(drivers.pending_settlement(0), None);
+            let count = drivers.audit_len();
+            assert_eq!(drivers.fail_takeover(0), None);
+            assert_eq!(drivers.confirm_dma_invalidated(0, 1), None);
+            assert_eq!(drivers.audit_len(), count);
+            assert_eq!(
+                drivers.bind_instance(0, 2, cookie(8, 2), 2),
+                Err(DriverRefusal::Stopped)
             );
         }
 
