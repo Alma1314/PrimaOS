@@ -44757,16 +44757,16 @@
       "status_class": "partial",
       "abstract": "本报告记录 7.1-R R4（用户态服务透明恢复）的两个子片： 子片 1（已由 lead 提交 75815d2）：落实三处验收含义裁定 的 Ready/ServiceReady 分离与预算清零时机。DriverSupervisor::on_instance_ready 仅记录接管探针 结束（Ready 审计、不表示服务可用、不清零连续失败预算）；新增 on_service_ready：仅当探针 结束后由外部非 worker 客户端（非零且不等于当前实例/worker cookie）经当前服务 epoch 完成 新请求时才清零预算。R4 管理器协调路径在…",
       "date": "2026-12-27",
-      "sha256": "139350e9838bf9cf8be7dcf148ec70b371ac737a5294e5c99264ca16d26c438a",
+      "sha256": "624cad5122fa9416e050a7b6ca7b7543bec7b4ccaef2e1e7e1a48a9028365bdf",
       "topic_ids": [],
-      "lines": 298,
+      "lines": 347,
       "sections": [
         {
           "level": 1,
           "title": "7.1-R R4 用户态服务透明恢复：Ready/ServiceReady、请求去重、默认 C 客户端与宿主负例",
           "line": 10,
           "anchor": "71-r-r4-用户态服务透明恢复readyserviceready请求去重默认-c-客户端与宿主负例",
-          "end_line": 298
+          "end_line": 347
         },
         {
           "level": 2,
@@ -44864,7 +44864,7 @@
           "title": "0705262 默认套件首跑失败：W7b 未用函数与 ipc_ready 计数（2026-12-27 后续）",
           "line": 228,
           "anchor": "0705262-默认套件首跑失败w7b-未用函数与-ipc_ready-计数2026-12-27-后续",
-          "end_line": 298
+          "end_line": 299
         },
         {
           "level": 3,
@@ -44878,7 +44878,14 @@
           "title": "2) default run=1/2：`ipc_ready` 51/135/144（期望 51/119/128）",
           "line": 253,
           "anchor": "2-default-run12ipc_ready-51135144期望-51119128",
-          "end_line": 298
+          "end_line": 299
+        },
+        {
+          "level": 2,
+          "title": "d01a560 默认套件重跑：capacity `audit_used` 1155→1235（2026-12-27 后续）",
+          "line": 300,
+          "anchor": "d01a560-默认套件重跑capacity-audit_used-115512352026-12-27-后续",
+          "end_line": 347
         }
       ],
       "mentioned_ids": [],
@@ -46578,7 +46585,7 @@
       "status_class": "maintained",
       "abstract": "文档中心 · 主题地图 · 规格 · 计划 · 兼容台账 本页按主题导航，不复制各报告的测试计数或“待完成”快照。当前状态只查阶段跟踪；报告按其版本、失败、后继关系和未覆盖项解释，新日期不自动取代旧结论。历史 P2/P3/Windows/SMP 逐片报告应连读至后继，不将中间待办当作当前状态。",
       "date": "2026-12-27",
-      "sha256": "51ab83a8c9d58d15f02750a4bb588e1b8b70e5f989ee9840faf6258ed2dd839a",
+      "sha256": "b59f632fbc67b49d77d3205f2632b61a6a553a578d9d705161a009fb5a18ae9c",
       "topic_ids": [],
       "lines": 707,
       "sections": [
@@ -61241,20 +61248,20 @@
       "status_class": "contract",
       "abstract": "作者于2026-11-10要求全部改造此前讨论的数据通路：域内语义前端、共同服务、共享缓冲、 批量/异步、背压及多核扩展。授权实施不等于所有技术契约已冻结或阶段退出。 上位为白皮书§7/性能成本映射、 阶段7范围与 VFS契约。 原生协议的旧分片协议保留； 本协议在认证会话之上新增独立版本入口，修订其单在途/共享缓冲限制的适用范围。 前序会话/OFD/fork边界及失败见后继报告， Gate与测量限制见L1。 总体结构为应用域内personality前端直接访问授权资源服务；不同personality不串联转发。 Linux原样ELF继续经过Gate，…",
       "date": "2026-11-18",
-      "sha256": "fc0f4694742712a61272a4c5eaf8ef810a272ac5fee2d16e0f59777ad215358d",
+      "sha256": "568967213a5cc0ce685c2e8312798cf9344cbf4a170007cb22a0050b961e3fd0",
       "topic_ids": [
         "runtime",
         "vfs",
         "libos"
       ],
-      "lines": 522,
+      "lines": 527,
       "sections": [
         {
           "level": 1,
           "title": "LibOS 数据通路改造与批量文件协议首片",
           "line": 10,
           "anchor": "libos-数据通路改造与批量文件协议首片",
-          "end_line": 522
+          "end_line": 527
         },
         {
           "level": 2,
@@ -61268,217 +61275,217 @@
           "title": "首片：版本1批量文件会话",
           "line": 28,
           "anchor": "首片版本1批量文件会话",
-          "end_line": 73
+          "end_line": 78
         },
         {
           "level": 2,
           "title": "启动包与验收时限",
-          "line": 74,
+          "line": 79,
           "anchor": "启动包与验收时限",
-          "end_line": 84
+          "end_line": 89
         },
         {
           "level": 2,
           "title": "完整改造的后继契约门",
-          "line": 85,
+          "line": 90,
           "anchor": "完整改造的后继契约门",
-          "end_line": 94
+          "end_line": 99
         },
         {
           "level": 2,
           "title": "P2a：代理会话与受限根视图（2026-11-16）",
-          "line": 95,
+          "line": 100,
           "anchor": "p2a代理会话与受限根视图2026-11-16",
-          "end_line": 123
+          "end_line": 128
         },
         {
           "level": 2,
           "title": "P2b-0：Linux 数据面 op 矩阵与冻结规则（2026-11-17）",
-          "line": 124,
+          "line": 129,
           "anchor": "p2b-0linux-数据面-op-矩阵与冻结规则2026-11-17",
-          "end_line": 252
+          "end_line": 257
         },
         {
           "level": 3,
           "title": "范围与 op 矩阵",
-          "line": 130,
+          "line": 135,
           "anchor": "范围与-op-矩阵",
-          "end_line": 151
+          "end_line": 156
         },
         {
           "level": 3,
           "title": "线布局",
-          "line": 152,
+          "line": 157,
           "anchor": "线布局",
-          "end_line": 184
+          "end_line": 189
         },
         {
           "level": 3,
           "title": "错误映射",
-          "line": 185,
+          "line": 190,
           "anchor": "错误映射",
-          "end_line": 206
+          "end_line": 211
         },
         {
           "level": 3,
           "title": "容量与并发",
-          "line": 207,
+          "line": 212,
           "anchor": "容量与并发",
-          "end_line": 220
+          "end_line": 225
         },
         {
           "level": 3,
           "title": "fixture 与根",
-          "line": 221,
+          "line": 226,
           "anchor": "fixture-与根",
-          "end_line": 244
+          "end_line": 249
         },
         {
           "level": 3,
           "title": "验收与边界",
-          "line": 245,
+          "line": 250,
           "anchor": "验收与边界",
-          "end_line": 252
+          "end_line": 257
         },
         {
           "level": 2,
           "title": "P2b-3：代理 fork/exit 生命周期（2026-11-17）",
-          "line": 253,
+          "line": 258,
           "anchor": "p2b-3代理-forkexit-生命周期2026-11-17",
-          "end_line": 274
+          "end_line": 279
         },
         {
           "level": 2,
           "title": "P2b-4：镜像接线与两 ABI 场景（2026-11-18）",
-          "line": 275,
+          "line": 280,
           "anchor": "p2b-4镜像接线与两-abi-场景2026-11-18",
-          "end_line": 322
+          "end_line": 327
         },
         {
           "level": 3,
           "title": "场景镜像与模式推断",
-          "line": 280,
+          "line": 285,
           "anchor": "场景镜像与模式推断",
-          "end_line": 293
+          "end_line": 298
         },
         {
           "level": 3,
           "title": "客户端传输",
-          "line": 294,
+          "line": 299,
           "anchor": "客户端传输",
-          "end_line": 314
+          "end_line": 319
         },
         {
           "level": 3,
           "title": "验收与边界",
-          "line": 315,
+          "line": 320,
           "anchor": "验收与边界-1",
-          "end_line": 322
+          "end_line": 327
         },
         {
           "level": 2,
           "title": "P2b-5：代理路径正反例矩阵（2026-11-18）",
-          "line": 323,
+          "line": 328,
           "anchor": "p2b-5代理路径正反例矩阵2026-11-18",
-          "end_line": 382
+          "end_line": 387
         },
         {
           "level": 3,
           "title": "能力绑定（取代内核父系）",
-          "line": 328,
+          "line": 333,
           "anchor": "能力绑定取代内核父系",
-          "end_line": 344
+          "end_line": 349
         },
         {
           "level": 3,
           "title": "视图隔离与负例",
-          "line": 345,
+          "line": 350,
           "anchor": "视图隔离与负例",
-          "end_line": 356
+          "end_line": 361
         },
         {
           "level": 3,
           "title": "启动预算与两次启动",
-          "line": 357,
+          "line": 362,
           "anchor": "启动预算与两次启动",
-          "end_line": 366
+          "end_line": 371
         },
         {
           "level": 3,
           "title": "验收",
-          "line": 367,
+          "line": 372,
           "anchor": "验收",
-          "end_line": 382
+          "end_line": 387
         },
         {
           "level": 2,
           "title": "P3：有界异步批量会话（2026-11-18，契约草案）",
-          "line": 383,
+          "line": 388,
           "anchor": "p3有界异步批量会话2026-11-18契约草案",
-          "end_line": 514
+          "end_line": 519
         },
         {
           "level": 3,
           "title": "会话布局与容量",
-          "line": 390,
+          "line": 395,
           "anchor": "会话布局与容量",
-          "end_line": 411
+          "end_line": 416
         },
         {
           "level": 3,
           "title": "所有权与顺序（IPC 边，不是无锁共享内存）",
-          "line": 412,
+          "line": 417,
           "anchor": "所有权与顺序ipc-边不是无锁共享内存",
-          "end_line": 432
+          "end_line": 437
         },
         {
           "level": 3,
           "title": "提交通知与完成合并",
-          "line": 433,
+          "line": 438,
           "anchor": "提交通知与完成合并",
-          "end_line": 449
+          "end_line": 454
         },
         {
           "level": 3,
           "title": "背压、取消与关闭",
-          "line": 450,
+          "line": 455,
           "anchor": "背压取消与关闭",
-          "end_line": 471
+          "end_line": 476
         },
         {
           "level": 3,
           "title": "在途 fd 与 close 完成点",
-          "line": 472,
+          "line": 477,
           "anchor": "在途-fd-与-close-完成点",
-          "end_line": 480
+          "end_line": 485
         },
         {
           "level": 3,
           "title": "公平与持续进展",
-          "line": 481,
+          "line": 486,
           "anchor": "公平与持续进展",
-          "end_line": 488
+          "end_line": 493
         },
         {
           "level": 3,
           "title": "容量与预算",
-          "line": 489,
+          "line": 494,
           "anchor": "容量与预算",
-          "end_line": 501
+          "end_line": 506
         },
         {
           "level": 3,
           "title": "验收与证据边界",
-          "line": 502,
+          "line": 507,
           "anchor": "验收与证据边界",
-          "end_line": 514
+          "end_line": 519
         },
         {
           "level": 2,
           "title": "验证与重审",
-          "line": 515,
+          "line": 520,
           "anchor": "验证与重审",
-          "end_line": 522
+          "end_line": 527
         }
       ],
       "mentioned_ids": [],

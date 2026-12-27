@@ -59,8 +59,8 @@ exec的EXE1交接继续保持2200B，session只交接原4个u64，缓冲状态�
 
 默认探针的精确通信基线随协议更换为queued/direct/blocks=51/135/144：
 write(6)、read(4)、read(8返回7)合计减少4次数据分片请求（8条消息），
-增加缓冲OPEN/CLOSE的4条消息，净减少4次直投/阻塞。容量观测为live134、peak148、
-segment_slots40、audit1144；上限192/64/16384保持。旧基线146/39/1158及旧计数失败
+增加缓冲OPEN/CLOSE的4条消息，净减少4次直投/阻塞。容量观测为live135、peak149、
+segment_slots42、audit1235；上限192/64/16384保持。旧基线146/39/1158及旧计数失败
 保留于报告；新断言仍须严格验证缺失消息、泄漏和错计数，不因通信减少放宽为范围断言。
 
 R4 默认 C 客户端恢复会话接入后，默认探针的 8 个文件批（stage5_probe.c 的
@@ -68,7 +68,12 @@ file_api_probe：write 6/1、write 只读 fd 拒绝、read 4/8/1/8/3）各发送
 ASYNC_CONFIRM 并等待 ACK；每轮新增 2 条直投与 2 次阻塞接收（CONFIRM 直投阻塞的
 Store、ACK 直投阻塞的客户端；客户端等 ACK 与 Store 回空闲各计一次），合计
 +16 direct/+16 blocks；queued 仍 51（CONFIRM 均在 Store 阻塞时到达），无 QUERY/
-重试、无重复、无残留、无越权。旧基线 51/119/128 保留于归档报告
+重试、无重复、无残留、无越权。该 8 轮确认往返同时新增 16 条零能力直投消息
+（8 CONFIRM + 8 ACK）与 16 次新进入阻塞接收：每条直投新增 MessageSent、
+MessageReceived、唤醒 TaskStateChanged(→Ready)、调度 TaskStateChanged(→Running)
+共 4 条审计（16×4=64），每次新阻塞新增 TaskStateChanged(→BlockedRecv)（16 条），
+合计 audit_used +80（1155→1235）；无 CapabilityMoved/Minted、无额外任务/镜像/
+丢弃事件，messages_queued=1/messages_peak=14 不变。旧基线 51/119/128 保留于归档报告
 2026-11-10-libos-data-path；新断言仍须严格逐值验证，不得改为范围断言。
 
 ## 启动包与验收时限

@@ -296,3 +296,52 @@ Store 发送能力且由 Store 校验活动恢复会话/slot/generation/身份�
 3. 本报告登记：在 `docs/superpowers/reports/README.md` 中 R4 报告条目摘要追加
    `；0705262 默认套件首跑 W7b 未用函数已修、ipc_ready 51/135/144 按 8 批 CONFIRM/ACK 分解登记（lead 跑 QEMU 复验）`。
    由 lead 执行 `docs.py build/check`。
+
+## d01a560 默认套件重跑：capacity `audit_used` 1155→1235（2026-12-27 后续）
+
+`d01a560ccf44b833fe0f9b64db7a1e40ef00b764` 重跑默认套件后，W7b 与 `ipc_ready 51/135/144` 已过；剩余 2 轮
+`stage5 capacity high-water mismatch`：实际 `CAPACITY|caps_live=135;caps_peak=149;caps_limit=192;
+segment_slots=42;segment_limit=64;messages_queued=1;messages_peak=14;messages_limit=32;audit_used=1235;audit_limit=16384`，
+期望 `audit_used=1155`（其余字段一致）。原始失败日志保留 `/tmp/s71-test-default-d01a560-fail-capacity.log`
+与 `target/prima-os/full-suite-errors.log`。
+
+**分解（合法协议新增，无重复/泄漏/额外消息/越权，不需要改代码）**：
+- 子片 2 的 8 个文件批各新增 `ASYNC_CONFIRM`（client→Store，零能力）与 `ACK`（Store→client，零能力）两条
+  直投消息，共 **16 条新消息**（与 `ipc_ready` direct 由 119→135 的 +16 一一对应；`queued` 仍 51，均命中
+  阻塞接收者）。每条直投消息在 `bootstrap.rs` 的发送/直投路径产生 4 条审计：
+  `MessageSent`（发送线性化）、`MessageReceived`（直投 take_pending）、
+  `TaskStateChanged(→Ready)`（`set_pending_task` 唤醒 `BlockedRecv` 接收者）、
+  `TaskStateChanged(→Running)`（被唤醒任务再次调度）；16×4=64。
+- 新增阻塞接收 16 次（与 `ipc_ready` blocks 128→144 的 +16 对应：每轮客户端等 ACK 阻塞一次 + Store 回空闲
+  阻塞一次），每次 `block_recv_task` 追加 `TaskStateChanged(→BlockedRecv)`，16×1=16。
+- 合计 64+16=**+80**（1155→1235）。与同轮 `state_audit_ready`（`total=507` 相对 R4 前增加 48 条
+  TaskStateChanged：16 Ready + 16 Running + 16 BlockedRecv；`used=1235`）一致。
+- 两向消息均零能力，无 `CapabilityMoved`/`CapabilityMinted`；无 `TaskCreated`/`TaskImageLoaded`/
+  `MessageDropped` 等额外审计；`messages_queued=1`、`messages_peak=14` 与旧基线相同（无残留/积压）；
+  CONFIRM/ACK 仅使用同一认证恢复会话的 Store 发送能力，Store 校验活动会话/slot/generation/身份；无 QUERY、
+  重试或重复 CONFIRM。`caps_live=135`、`caps_peak=149`、`segment_slots=42` 与 xtask 原期望一致，未新增
+  capability/segment。
+
+**给 lead 的精确共享更新（本成员未改共享/契约文件；隔离基线 `d01a560` 的 C 编译与 `test_adapter` 已验证）**：
+1. `xtask/src/protocol.rs`：
+   - 第 916 行 `validate_stage5_capacity` 固定串 `audit_used=1155` → `audit_used=1235`。
+   - 第 4711 行 `stage5_capacity_requires_ring3_and_kernel_evidence` 的 fixture 串
+     `audit_used=1155` → `audit_used=1235`（同函数其余断言不变，仍逐值严格比较）。
+2. `docs/superpowers/specs/2026-11-10-libos-data-path.md`：
+   - 容量句（当前第 62–63 行）同步到当前实测基线：`容量观测为live135、peak149、`
+     `segment_slots42、audit1235；上限192/64/16384保持。`
+   - 在 R4 登记段（当前第 66–72 行）末尾追加：
+     `该 8 轮确认往返同时新增 16 条零能力直投消息（8 CONFIRM + 8 ACK）与 16 次新进入阻塞接收：`
+     `每条直投新增 MessageSent、MessageReceived、唤醒 TaskStateChanged(→Ready)、调度`
+     `TaskStateChanged(→Running) 共 4 条审计（16×4=64），每次新阻塞新增 TaskStateChanged(→BlockedRecv)`
+     `（16 条），合计 audit_used +80（1155→1235）；无 CapabilityMoved/Minted、无额外任务/镜像/丢弃事件，`
+     `messages_queued=1/messages_peak=14 不变。`
+3. 报告登记：R4 报告条目摘要追加 `；d01a560 默认套件容量 audit_used 1155→1235 按 8 批 CONFIRM/ACK 的 16 条新消息(+64)与 16 次新阻塞(+16)分解登记（lead 重跑默认套件）`。
+
+**隔离验证（基线 `d01a560ccf44b833fe0f9b64db7a1e40ef00b764`，`/tmp/r4-capacity-iso` = `git archive d01a560`，无代码
+改动；均退出 0）**：`cc -O2 -Wall -Wextra -Werror libos/linux/musl/test_adapter.c -o /tmp/... && run` →
+`ISO_D01A560_ADAPTER_OK`；guest-like `clang -target x86_64-unknown-none -O2 -std=c11 -Wall -Wextra -Werror
+-ffreestanding -fno-stack-protector -DPRIMA_WITH_LIBC -fPIC -nostdlib -nostdinc -mgeneral-regs-only
+-isystem <musl-prefix>/include -I libos/linux/c -c libos/linux/c/prima_syscall.c`（无/有
+`-DPRIMA_ASYNC_PROBE`；后者附 `-Wno-unused-variable` 跳过 `prima_async_probe.h` 既有 warning）→ 0/0。
+未运行 QEMU/`cargo xtask test`（由 lead 重跑）。
