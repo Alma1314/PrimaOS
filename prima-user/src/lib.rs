@@ -624,7 +624,10 @@ pub mod supervision {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum DriverAuditKind {
         Bound,
+        /// 接管探针结束（不代表服务可用、不清零预算）。
         Ready,
+        /// 外部客户端经当前服务 epoch 完成新请求（ServiceReady，预算清零点）。
+        ServiceReady,
         DeathDetected,
         ManagerDeathBlocked,
         DeviceStopped,
@@ -752,6 +755,10 @@ pub mod supervision {
         settle_deadline_ms: u64,
         isolated_reported: bool,
         stop_reason: Option<DriverStopReason>,
+        /// 接管探针已结束（读回/关闭/旧段结算成功）；不表示服务可用。
+        probe_end: bool,
+        /// 探针结束后已有外部客户端经当前实例完成新请求；预算在此点清零。
+        service_ready: bool,
         /// 该域已成功完成的请求计数（无关域进展证据）。
         progress: u64,
         budget: Supervisor,
@@ -777,6 +784,8 @@ pub mod supervision {
                 settle_deadline_ms: 0,
                 isolated_reported: false,
                 stop_reason: None,
+                probe_end: false,
+                service_ready: false,
                 progress: 0,
                 budget: Supervisor::new(policy, initial_epoch),
             }
@@ -790,8 +799,10 @@ pub mod supervision {
     /// - 死亡后立即阻止旧实例提交/接收新请求；只有设备停止与 DMA 域失效**两项
     ///   显式确认**后资源才可复用、新实例才可绑定；确认超时进入 `Isolated` 保留
     ///   资源与待结算记录。
-    /// - 预算复用 [`Supervisor`]（默认 5 次/10 ms 起/10 s），不扩预算；成功点
-    ///   收紧到 `on_instance_ready`；耗尽后 `Stopped` 且有界审计。
+    /// - 预算复用 [`Supervisor`]（默认 5 次/10 ms 起/10 s），不扩预算；
+    ///   `on_instance_ready` 只记录探针结束（不表示服务可用、不清零预算），
+    ///   只有 `on_service_ready`（探针结束后外部非 worker 客户端经当前实例完成
+    ///   新请求）才清零连续失败；耗尽后 `Stopped` 且有界审计。
     /// - 跨核撤销与重绑重叠：撤销在飞时绑定被拒绝（显式失败），旧 epoch/cookie
     ///   请求与迟到完成始终被拒；槽位相互独立，无关域持续进展。
     /// - 并发由调用方线性化（内核对象锁串行）；本模型不声称 SMP 机器证据。
@@ -1032,6 +1043,8 @@ pub mod supervision {
             entry.revoke_targets = None;
             entry.isolated_reported = false;
             entry.stop_reason = None;
+            entry.probe_end = false;
+            entry.service_ready = false;
             entry.next_epoch = epoch;
             entry.delay_ms = 0;
             // 外部（管理器重启等）造成 epoch 前进时同步预算游标但不消耗/清零预算。
@@ -1082,6 +1095,8 @@ pub mod supervision {
                 entry.stop_confirmed = false;
                 entry.dma_confirmed = false;
                 entry.isolated_reported = false;
+                entry.probe_end = false;
+                entry.service_ready = false;
                 // 撤销在飞标记跨死亡保留：新实例绑定必须等撤销确认，旧授权不复活。
                 entry.settle_deadline_ms = deadline;
                 entry.stop_reason = None;
@@ -1157,6 +1172,8 @@ pub mod supervision {
                 entry.stop_confirmed = false;
                 entry.dma_confirmed = false;
                 entry.isolated_reported = false;
+                entry.probe_end = false;
+                entry.service_ready = false;
                 entry.settle_deadline_ms = deadline;
                 entry.stop_reason = None;
                 let _ = cookie;
@@ -1334,7 +1351,10 @@ pub mod supervision {
             })
         }
 
-        /// 新实例完成就绪（可服务）：视为成功启动，清零连续失败与期限。
+        /// 接管探针结束：只记录探针完成（读回、关闭设备、旧段结算成功）。
+        ///
+        /// **不表示服务可用，也不清零连续失败预算**：探针结束时设备已关闭、
+        /// 服务端点未注册。预算清零改为 `on_service_ready`。重复调用无新审计。
         pub fn on_instance_ready(
             &mut self,
             slot: usize,
@@ -1349,6 +1369,7 @@ pub mod supervision {
                 || entry.epoch != epoch
                 || entry.cookie != cookie
                 || cookie == 0
+                || entry.probe_end
             {
                 return false;
             }
@@ -1360,9 +1381,55 @@ pub mod supervision {
                 return false;
             }
             let entry = self.slot_mut(slot).expect("slot checked above");
+            entry.probe_end = true;
+            let _ = now_ms;
+            true
+        }
+
+        /// 服务可用（ServiceReady）：探针结束后由**外部**客户端（`client_cookie`
+        /// 非零且不等于当前实例/worker 自己的 cookie）经当前服务 epoch 完成新请求，
+        /// 这是唯一清零连续失败预算与期限的点。旧 epoch/旧 cookie、worker 自读、
+        /// 零 cookie 与重复完成均不计入且不产生新审计。
+        pub fn on_service_ready(
+            &mut self,
+            slot: usize,
+            epoch: u32,
+            cookie: u64,
+            client_cookie: u64,
+            now_ms: u64,
+        ) -> bool {
+            let Some(entry) = self.slot(slot) else {
+                return false;
+            };
+            if entry.phase != DriverPhase::Running
+                || entry.epoch != epoch
+                || entry.cookie != cookie
+                || cookie == 0
+                || !entry.probe_end
+                || client_cookie == 0
+                || client_cookie == cookie
+                || entry.service_ready
+            {
+                return false;
+            }
+            if !self.record(DriverAuditKind::ServiceReady, slot, epoch) {
+                if let Some(entry) = self.slot_mut(slot) {
+                    entry.phase = DriverPhase::Stopped;
+                    entry.stop_reason = Some(DriverStopReason::AuditFull);
+                }
+                return false;
+            }
+            let entry = self.slot_mut(slot).expect("slot checked above");
+            entry.service_ready = true;
             entry.budget.on_success(epoch);
             let _ = now_ms;
             true
+        }
+
+        /// 当前运行实例是否已有外部客户端完成新请求（ServiceReady）证据。
+        pub fn service_ready(&self, slot: usize) -> bool {
+            self.slot(slot)
+                .is_some_and(|entry| entry.phase == DriverPhase::Running && entry.service_ready)
         }
 
         /// 请求路由/接收核对：仅当前 `Running` 实例的完整 `(epoch, cookie)` 被接受；
@@ -2471,10 +2538,30 @@ pub mod supervision {
                 Some(DriverEvent::Bind { epoch: 2, .. })
             ));
             let second = cookie(8, 2);
+            let external = cookie(12, 1);
             assert!(drivers.bind_instance(0, 2, second, 1).is_ok());
             assert_eq!(drivers.restarts(0), 1, "spawn alone does not reset");
+            // 探针结束不代表服务可用：预算仍保留。
             assert!(drivers.on_instance_ready(0, 2, second, 2));
+            assert!(!drivers.service_ready(0));
+            assert_eq!(drivers.restarts(0), 1, "probe end alone does not reset");
+            // 外部请求完成前：worker 自读/零 cookie/旧实例均不计入。
+            assert!(!drivers.on_service_ready(0, 2, second, second, 2));
+            assert!(!drivers.on_service_ready(0, 2, second, 0, 2));
+            assert!(!drivers.on_service_ready(0, 1, first, external, 2));
+            assert_eq!(drivers.restarts(0), 1);
+            // 探针结束后外部非 worker 客户端经当前 epoch 完成新请求：唯一清零点。
+            assert!(drivers.on_service_ready(0, 2, second, external, 3));
+            assert!(drivers.service_ready(0));
             assert_eq!(drivers.restarts(0), 0);
+            assert!(
+                !drivers.on_service_ready(0, 2, second, external, 3),
+                "duplicate external completion does not add audit or reset again"
+            );
+            assert!(
+                !drivers.on_instance_ready(0, 2, second, 3),
+                "probe end once"
+            );
             assert!(!drivers.on_instance_ready(0, 1, first, 3));
             assert_eq!(
                 drivers.on_instance_death(0, 2, second, 500),
@@ -2487,7 +2574,56 @@ pub mod supervision {
                     epoch: 3,
                     delay_ms: 10
                 }),
-                "backoff restarts from base after readiness"
+                "backoff restarts from base after service ready"
+            );
+        }
+
+        #[test]
+        fn probe_end_without_external_request_exhausts_the_budget() {
+            let mut drivers = DriverSupervisor::new();
+            let mut now = 0u64;
+            let mut epoch = 1u32;
+            let mut current = cookie(8, 1);
+            // 每轮都“探针成功结束”但无外部客户端完成新请求（ServiceReady），
+            // 预算照常递减到 RestartsExhausted。
+            for expected in 1..=6u32 {
+                assert!(drivers.bind_instance(0, epoch, current, now).is_ok());
+                assert!(drivers.on_instance_ready(0, epoch, current, now));
+                assert!(!drivers.service_ready(0));
+                assert!(!drivers.on_service_ready(0, epoch, current, current, now));
+                assert_eq!(drivers.restarts(0), expected - 1);
+                assert_eq!(
+                    drivers.on_instance_death(0, epoch, current, now),
+                    Some(DriverEvent::Quiesce { slot: 0, epoch })
+                );
+                let next = confirm_both(&mut drivers, 0, epoch);
+                if expected < 6 {
+                    assert_eq!(
+                        next,
+                        Some(DriverEvent::Bind {
+                            slot: 0,
+                            epoch: expected + 1,
+                            delay_ms: 10u32 << (expected - 1)
+                        })
+                    );
+                    epoch = expected + 1;
+                    current = cookie(8, epoch);
+                    now += 1;
+                } else {
+                    assert_eq!(
+                        next,
+                        Some(DriverEvent::Stopped {
+                            slot: 0,
+                            reason: DriverStopReason::RestartsExhausted
+                        })
+                    );
+                }
+            }
+            assert_eq!(drivers.phase(0), Some(DriverPhase::Stopped));
+            assert_eq!(drivers.restarts(0), 5, "probe end never resets budget");
+            assert_eq!(
+                drivers.bind_instance(0, 7, cookie(8, 7), now + 1),
+                Err(DriverRefusal::Stopped)
             );
         }
 

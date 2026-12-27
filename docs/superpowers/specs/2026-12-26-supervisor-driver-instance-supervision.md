@@ -55,11 +55,18 @@ task id 复用不得命中新实例；重复故障在既有重启预算内达到
   进入 `Isolated` 并只报告一次；资源保留、`pending_settlement` 保留退场 epoch，
   不释放、不绑定；客户端对请求得到 `Unknown`（`DriverRefusal::outcome`）。
 - **预算**：复用 `RestartPolicy::defaults()`（5 次、10 ms 起翻倍、上限 1000 ms、
-  总期限 10 s），每槽独立且**不扩容**；成功点当前实现为 `on_instance_ready`
-  （绑定本身不清零）。在 `driver-death` 探针路径中 `on_instance_ready` 只表示
-  单次探针接管/读回/关闭/结算完成，**不表示服务可用**；服务可用需 Ready 后外部
-  客户端经当前服务 epoch 完成请求的证据，并应另设服务就绪事件或延后清零；
-  在此之前不得把 `DRVDEATH|done=1` 写作服务恢复或预算重置依据。
+  总期限 10 s），每槽独立且**不扩容**；绑定本身不清零。`on_instance_ready` 只记录
+  探针结束（`probe_end`，不调用 `budget.on_success`），在 `driver-death` 探针路径中
+  **不表示服务可用**。唯一预算清零点为 `on_service_ready(slot, epoch, cookie,
+  client_cookie, now_ms)`：要求 Running 且精确 `(epoch, cookie)`、已 `probe_end`、
+  `client_cookie` 非零且不等于实例/worker cookie；首次外部完成记录 `ServiceReady`
+  审计并调用 `budget.on_success`，重复调用被拒且无新审计；worker 自读、零 cookie、
+  旧 epoch 与重复完成拒绝；审计满 fail-closed 到 `Stopped{AuditFull}`。绑定、死亡
+  与管理器死亡清空 `probe_end`/`service_ready`。R4 路径在 `ServiceReadyGate` 转入
+  `ServiceReady` 时调用 `on_service_ready`，`driver_r4_finish` 要求
+  `supervisor.service_ready(slot)` 并输出 `DRVDEATHR4DIAG|ready_budget=1`；被拒时
+  记 `r4_service_ready_refused=1` 且判退。在此之前不得把 `DRVDEATH|done=1` 写作
+  服务恢复或预算重置依据。
   `RestartDecision::GiveUp` 原因映射为
   `DriverStopReason::{RestartsExhausted, DeadlineExceeded, EpochExhausted}`；
   放弃后重复死亡/确认/绑定均被拒绝。

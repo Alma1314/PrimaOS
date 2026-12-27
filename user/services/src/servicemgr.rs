@@ -1188,7 +1188,11 @@ fn driver_r4_forward_to_old(
 }
 
 #[cfg(all(feature = "driver-death", feature = "driver-death-r4"))]
-fn driver_r4_maybe_service_ready(runtime: &Runtime<impl SyscallTransport>, r4: &mut DriverR4State) {
+fn driver_r4_maybe_service_ready(
+    runtime: &Runtime<impl SyscallTransport>,
+    r4: &mut DriverR4State,
+    supervisor: &mut DriverSupervisor,
+) {
     if r4.ready_gate.state() != driver_recovery::ServiceReadiness::ProbeEnd {
         return;
     }
@@ -1204,6 +1208,16 @@ fn driver_r4_maybe_service_ready(runtime: &Runtime<impl SyscallTransport>, r4: &
         .ready_gate
         .on_completed_request(request, 2, 2, effects, &identity)
     {
+        // 服务可用（ServiceReady）是唯一清零连续失败预算的点：由探针结束后的
+        // 外部非 worker 客户端（app_cookie）经当前服务 epoch 完成新请求确认。
+        let now = driver_recovery::now_ms(runtime);
+        let budget_reset =
+            supervisor.on_service_ready(DRIVER_DEATH_SLOT, 2, r4.worker_cookie, r4.app_cookie, now);
+        if !budget_reset {
+            r4.failed = true;
+            driver_recovery::diag_flag(runtime, b"r4_service_ready_refused");
+            return;
+        }
         driver_recovery::witness(runtime, b"DRVDEATHR4|service_ready=1");
         driver_recovery::diag_r4_value(runtime, b"ready_seq", 4);
         driver_recovery::diag_r4_value(runtime, b"ready_epoch", 2);
@@ -1216,6 +1230,7 @@ fn driver_r4_on_app_event(
     runtime: &Runtime<impl SyscallTransport>,
     r4: &mut DriverR4State,
     event: u8,
+    supervisor: &mut DriverSupervisor,
 ) {
     match event {
         driver_recovery::R4_EVENT_APP_UP => {
@@ -1241,7 +1256,7 @@ fn driver_r4_on_app_event(
         driver_recovery::R4_EVENT_APP_NEW_OK => {
             r4.new_request_ok = true;
             driver_recovery::witness(runtime, b"DRVDEATHR4|new_request=1");
-            driver_r4_maybe_service_ready(runtime, r4);
+            driver_r4_maybe_service_ready(runtime, r4, supervisor);
         }
         driver_recovery::R4_EVENT_APP_EXISTING_OK => {
             r4.existing_result_ok = true;
@@ -1293,6 +1308,7 @@ fn driver_death_r4_on_message(
     r4: &mut DriverR4State,
     source_cookie: u64,
     payload: u64,
+    supervisor: &mut DriverSupervisor,
 ) -> bool {
     if source_cookie == r4.old_cookie {
         if let Some(event) = driver_recovery::decode_r4_event_tag(
@@ -1347,7 +1363,7 @@ fn driver_death_r4_on_message(
             payload,
             driver_recovery::DRIVER_DEATH_R4_EVENT_TAG,
         ) {
-            driver_r4_on_app_event(runtime, r4, event);
+            driver_r4_on_app_event(runtime, r4, event, supervisor);
             return true;
         }
         if let Some((seq, op, block, value)) = driver_recovery::decode_r4_request_like(
@@ -1435,6 +1451,7 @@ fn driver_r4_finish(
 ) {
     let identity = r4.service_identity;
     let ready = r4.ready_gate.state() == driver_recovery::ServiceReadiness::ServiceReady;
+    let budget_reset = supervisor.service_ready(DRIVER_DEATH_SLOT);
     let side_effects = r4.old_write_effects.saturating_add(r4.worker_effects);
     let ok = r4.app_up
         && r4.app_committed
@@ -1448,6 +1465,7 @@ fn driver_r4_finish(
         && r4.adjudicated_ok
         && r4.probe_done
         && ready
+        && budget_reset
         && r4.old_write_effects == 1
         && r4.worker_effects == 3
         && r4.write_effects_forwarded == 4
@@ -1466,6 +1484,7 @@ fn driver_r4_finish(
     driver_recovery::diag_r4_value(runtime, b"other_completions", r4.other_completions);
     driver_recovery::diag_r4_value(runtime, b"other_during_takeover", r4.other_during_takeover);
     driver_recovery::diag_r4_value(runtime, b"ready_state", if ready { 1 } else { 0 });
+    driver_recovery::diag_r4_value(runtime, b"ready_budget", u64::from(budget_reset));
     if let Some(identity) = identity {
         driver_recovery::diag_r4_value(runtime, b"ready_audit_seq", identity.audit_seq);
     }
@@ -2439,7 +2458,13 @@ pub extern "C" fn _start(
         }
         #[cfg(all(feature = "driver-death", feature = "driver-death-r4"))]
         if let Some(r4_state) = driver_r4.as_mut()
-            && driver_death_r4_on_message(&runtime, r4_state, source_cookie, message.payload)
+            && driver_death_r4_on_message(
+                &runtime,
+                r4_state,
+                source_cookie,
+                message.payload,
+                &mut driver_supervisor,
+            )
         {
             continue;
         }
@@ -3813,12 +3838,8 @@ pub extern "C" fn _start(
                                 .bind_instance(DRIVER_DEATH_SLOT, 1, cookie, now)
                                 .is_ok()
                         {
-                            let _ = driver_supervisor.on_instance_ready(
-                                DRIVER_DEATH_SLOT,
-                                1,
-                                cookie,
-                                now,
-                            );
+                            // 绑定本身不是探针结束，更不是服务可用；不调用
+                            // `on_instance_ready`/`on_service_ready`。
                             driver_death_beta = Some((TaskId::from_raw(cookie as u32), cookie));
                         }
                     }

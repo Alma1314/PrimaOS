@@ -66841,16 +66841,16 @@
       "status_class": "contract",
       "abstract": "本文件冻结阶段 7 九轨缺口审查「优先联合 验收场景」第一行的注入点、身份记录、通过判据与必须拒绝的结果： 设备已收到请求，驱动尚未收割完成时终止任务 → 监督者识别死亡，阻止旧实例继续 提交，确认设备停止与映射失效后再复用资源；必须拒绝：未确认停止就释放 DMA 页， 或迟到完成命中新请求。 上位契约：DG-5 恢复协议（身份、实例代次、 Unknown 出口与重启预算）、7-F 设备与持久化契约 （IOMMU 域、dev_dma_register/unregister、任务销毁清理与设备复位确认）、 DG-7-2 IRQ/DMA 契约 与 DRV-…",
       "date": "2026-12-27",
-      "sha256": "75c059b7f01ee9176c5c5113253553d35800edcd485de0f13d6a87ebbca49906",
+      "sha256": "6daf83b804beb2752993590ab17349c6904c7b291f36421f4ab6beec6880e501",
       "topic_ids": [],
-      "lines": 203,
+      "lines": 208,
       "sections": [
         {
           "level": 1,
           "title": "7-G / 7-F：驱动任务在途 I/O 死亡、安全停止与迟到完成拒绝契约",
           "line": 10,
           "anchor": "7-g--7-f驱动任务在途-io-死亡安全停止与迟到完成拒绝契约",
-          "end_line": 203
+          "end_line": 208
         },
         {
           "level": 2,
@@ -66871,35 +66871,35 @@
           "title": "完成点与复用门控（必须拒绝）",
           "line": 55,
           "anchor": "完成点与复用门控必须拒绝",
-          "end_line": 125
+          "end_line": 130
         },
         {
           "level": 2,
           "title": "盘侧容量边界（不得混淆、不得放宽）",
-          "line": 126,
+          "line": 131,
           "anchor": "盘侧容量边界不得混淆不得放宽",
-          "end_line": 147
+          "end_line": 152
         },
         {
           "level": 2,
           "title": "特性门控、见证与跨层影响",
-          "line": 148,
+          "line": 153,
           "anchor": "特性门控见证与跨层影响",
-          "end_line": 182
+          "end_line": 187
         },
         {
           "level": 2,
           "title": "验证与反例",
-          "line": 183,
+          "line": 188,
           "anchor": "验证与反例",
-          "end_line": 195
+          "end_line": 200
         },
         {
           "level": 2,
           "title": "兼容偏差、限制与后继",
-          "line": 196,
+          "line": 201,
           "anchor": "兼容偏差限制与后继",
-          "end_line": 203
+          "end_line": 208
         }
       ],
       "mentioned_ids": [],
@@ -66925,7 +66925,7 @@
           "target": "2026-12-05-drv3-matrix-contract.md"
         },
         {
-          "line": 185,
+          "line": 190,
           "target": "../reports/2026-12-27-stage7-r3-r4-r6-takeover.md"
         }
       ]
@@ -67019,16 +67019,16 @@
       "status_class": "contract",
       "abstract": "阶段 7 缺口审查 优先场景 1–5 要求： 驱动任务在设备已收到请求、尚未收割完成时死亡，监督者/管理器必须识别死亡并阻止 旧实例继续提交或接收新请求；只有设备停止与 DMA 域失效两项确认到达后才 允许资源复用与新实例绑定；新实例重新授权与绑定后旧句柄、会话与代次失效，数值 task id 复用不得命中新实例；重复故障在既有重启预算内达到有界停止并审计；跨核 撤销、重绑与恢复重叠时旧操作不得触达已复用资源，无关域持续进展。 本契约扩展 DG-5 恢复协议、 外部监督与管理器重启 与 监督者状态机 的管理器/监督者层， 不改变其身份、预算数值或阶段条…",
       "date": "2026-12-27",
-      "sha256": "687e8fe9fe26930c78b559f3efaa083dded1bfdb74412dd4a233d741732ffb5b",
+      "sha256": "46403292459227288ee2df1b69f32e58febb29a057c887abf94af78f5efa97df",
       "topic_ids": [],
-      "lines": 153,
+      "lines": 160,
       "sections": [
         {
           "level": 1,
           "title": "DG-5 / 7-G：监督者与管理器对驱动任务实例的独立监督、重绑与预算",
           "line": 10,
           "anchor": "dg-5--7-g监督者与管理器对驱动任务实例的独立监督重绑与预算",
-          "end_line": 153
+          "end_line": 160
         },
         {
           "level": 2,
@@ -67042,35 +67042,35 @@
           "title": "状态与决定",
           "line": 29,
           "anchor": "状态与决定",
-          "end_line": 85
+          "end_line": 92
         },
         {
           "level": 2,
           "title": "成功与失败契约",
-          "line": 86,
+          "line": 93,
           "anchor": "成功与失败契约",
-          "end_line": 97
+          "end_line": 104
         },
         {
           "level": 2,
           "title": "管理器与监督者接线（feature `driver-death`，默认关闭）",
-          "line": 98,
+          "line": 105,
           "anchor": "管理器与监督者接线feature-driver-death默认关闭",
-          "end_line": 127
+          "end_line": 134
         },
         {
           "level": 2,
           "title": "验证与反例",
-          "line": 128,
+          "line": 135,
           "anchor": "验证与反例",
-          "end_line": 141
+          "end_line": 148
         },
         {
           "level": 2,
           "title": "兼容偏差与后继",
-          "line": 142,
+          "line": 149,
           "anchor": "兼容偏差与后继",
-          "end_line": 153
+          "end_line": 160
         }
       ],
       "mentioned_ids": [],
@@ -67096,7 +67096,7 @@
           "target": "2026-12-26-driver-task-death-recovery.md"
         },
         {
-          "line": 121,
+          "line": 128,
           "target": "2026-12-26-driver-task-death-recovery.md"
         }
       ]

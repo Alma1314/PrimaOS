@@ -86,9 +86,14 @@ IOMMU 硬件。监督者纯策略见 `prima-user::supervision::DriverSupervisor`
 - **Ready 定义**：本契约中的 `DRVDEATH|done=1` / `on_instance_ready` 仅表示单次
   探针的接管、读回、关闭与旧段结算全部成功；设备此时已关闭、端点未注册、进程随后
   退出，**不表示服务可用**。外部客户端在 Ready 后经新实例完成请求的证据、以及据此
-  重置连续失败计数的条件，属 7-G 服务可用性验收，不在本探针见证范围内。当前
-  `on_instance_ready` 仍调用 `budget.on_success`，该点位早于服务可用性，报告不得
-  把 `done=1` 写作服务恢复。
+  重置连续失败计数的条件，属 7-G 服务可用性验收，不在本探针见证范围内。
+  `on_instance_ready` 只记录探针结束（`probe_end`），不调用 `budget.on_success`；
+  唯一预算清零点是 `on_service_ready(slot, epoch, cookie, client_cookie, now_ms)`：
+  要求当前 Running 实例精确身份且已 `probe_end`、`client_cookie` 非零且不等于实例/
+  worker cookie，首次外部完成记录 `ServiceReady` 审计并调用 `budget.on_success`；
+  worker 自读、零 cookie、旧实例与重复完成均拒绝且不产生新审计，审计满 fail-closed
+  到 `Stopped{AuditFull}`。绑定、死亡与管理器死亡清空 `probe_end`/`service_ready`。
+  报告不得把 `done=1` 写作服务恢复或预算重置依据。
 - **复用门控** `ReuseGate`：旧实例提交永远被拒（`RejectOldInstance`）；新实例只有
   在 `reset_confirmed && dma_invalidated` 均成立、epoch 严格递增、完整 cookie 不
   等于旧实例时才可绑定并接受提交（`bind_new`）；失败变体为
