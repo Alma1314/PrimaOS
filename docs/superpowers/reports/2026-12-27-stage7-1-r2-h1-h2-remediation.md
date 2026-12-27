@@ -241,3 +241,37 @@ I1（`PRIMA_GATE_CASE=I1 ... test-gate`）、`test-smp-stress` 并用
 承接 [R2 报告](2026-12-27-stage7-1-r2-smp-contention-review.md) H1/H2 与 lead 授权；
 lead 串行 QEMU 复核与文档登记后，把实测结果填入本报告并更新 R2 结论；R6 补丁待 R7
 迁移提交后按上表复测。
+
+## 2026-12-27 回归修正：锁外确认在 2 vCPU R4 超时
+
+干净候选 `bd3b0f6` 上 `driver-death-r4,smp-runtime` 与 `driver-death-revoke` 的
+2 vCPU 测试在 `DRVDEATH|bind=1` 后 `PRIMA seq=12 panic`、`tlb.rs:404`（`issue()` 的
+普通 `shootdown_range` 超时；日志 `/tmp/s71-r4-smp.log`、`/tmp/s71-r4-revoke.log`）。
+lead 二分：`dd77838`（不含 H1/H2）该组 PASS（2/4 核各两轮）；`3e79bdd`（+H1/H2）
+2 核 FAIL，确定为 H1/H2 引入。`test-boot-disk` 失败在 0fa3510 基线已存在，与本片无关。
+
+根因：H1 把确认移到释放 `BOOTSTRAP_STATE` 之后，破坏旧互斥前提——目标 CPU 要么在
+用户态收 IPI，要么自旋 bootstrap 锁由 spin hook 服务 pending；锁外等待时目标可进入
+关中断的长 bootstrap 临界区（task_create/memseg_map 等）且不轮询 pending，发起方在
+ACK 期限（1 s / 50M 自旋）超时 fail-stop。`test-smp-runtime`/`test-shootdown` 窗口小
+未触发。
+
+修正（仅 `bootstrap.rs`；H2/quota.rs 不变）：`with_state_deferred` 把
+`deferred_tlb::finish` 放回 `BOOTSTRAP_STATE.with_mut` 内（确认/表帧释放/guard drop
+均在释放锁前，恢复旧互斥与 `BOOTSTRAP_STATE → PENDING[cpu] → tlb SERIAL/帧表`
+锁序）；`begin(cpu)` 不再预取 mutation guard（懒取，同旧路径）；`unmap_leaf` 在清叶
+前先按序完成先前普通范围 shootdown，避免持 guard 重入 SERIAL；13 个包装去掉
+`pre_root`。保留合并连续确认区间、去除 `dev_mmio_unmap` 重复 shootdown、单 guard
+覆盖一个包装全部叶与确认后才释放/回收。真正的锁外确认需在 `tlb.rs` 增加“锁内发布
+/锁外等待”拆分 API，列为后续评审。
+
+修正文件 `/tmp/perf-h1fix-iso/arch/x86_64/kernel/src/bootstrap.rs`（基于 bd3b0f6）
+sha256 `ebc52ea0f9881e0a47bc29e523338a49146a95aa6ea312127ca739fd277b51dc`。
+隔离宿主：smp-curve-diag 660 passed/1 ignored；默认 642/1；smp-stress 657/1；
+smp-runtime 657/1；`x86_64-unknown-none` check 退出 0；rustfmt --check 退出 0。
+
+QEMU 复测（lead 串行，修正提交 `0b0fc42`）：`driver-death-r4,smp-runtime`
+`test-driver-death-r4` 退出 0，2/4 核各两轮 PASS（`other_during_takeover=3/3`、
+`14/15`）；`driver-death-revoke` 同命令退出 0，2/4 核各两轮 PASS
+（`other_during_takeover=4/6`、`15/15`）；日志 `/tmp/s71-r4-smp-fix.log`、
+`/tmp/s71-r4-revoke-fix.log`。修正后回归关闭；R2 风险项保持开放至曲线/阈值复核。

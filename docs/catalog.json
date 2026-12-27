@@ -44337,16 +44337,16 @@
       "status_class": "partial",
       "abstract": "本片按 lead 授权，在 abd98f8 之后对 R2 报告登记的两个共享文件热点做针对性整改： H1（持 BOOTSTRAP_STATE 锁等待跨核 TLB 确认及 dev_mmio_unmap 同区间双确认）与 H2（选任务路径经 quota::smp::eligible 反复取 bootstrap 锁）。授权范围仅 arch/x86_64/kernel/src/bootstrap.rs 与 arch/x86_64/kernel/src/quota.rs；未改 syscall.rs（该文件正按 R7 clone 迁移由他人串行处理），保持零 un…",
       "date": "2026-12-27",
-      "sha256": "6e3e87314014812ef545e631fee824ebf917b66af2e48ae8103dd6d9f4bf5c4d",
+      "sha256": "68cfbfcabc253e1888597d29a2a1863ddf36163d8e0da6789214a0a4d15e4291",
       "topic_ids": [],
-      "lines": 243,
+      "lines": 277,
       "sections": [
         {
           "level": 1,
           "title": "7.1-R R2 H1/H2 针对性整改：锁外 TLB 确认与配额快速路径（宿主验证，QEMU 待 lead）",
           "line": 10,
           "anchor": "71-r-r2-h1h2-针对性整改锁外-tlb-确认与配额快速路径宿主验证qemu-待-lead",
-          "end_line": 243
+          "end_line": 277
         },
         {
           "level": 2,
@@ -44451,7 +44451,14 @@
           "title": "后继关系",
           "line": 239,
           "anchor": "后继关系",
-          "end_line": 243
+          "end_line": 244
+        },
+        {
+          "level": 2,
+          "title": "2026-12-27 回归修正：锁外确认在 2 vCPU R4 超时",
+          "line": 245,
+          "anchor": "2026-12-27-回归修正锁外确认在-2-vcpu-r4-超时",
+          "end_line": 277
         }
       ],
       "mentioned_ids": [],
