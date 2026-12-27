@@ -111,8 +111,11 @@ R3 只改变 `driver-death` 特性构建的路径与共享纯逻辑类型；默�
 
 - 未运行 QEMU/xtask：`DRVDEATH|`/`DRVTAKEOVER|` 失败路径的串口诊断与新终态行只在
   宿主模型和 `cargo check`/`clippy` 层面核对；成功路径见证顺序与 xtask 期望列表一致
-  （`died, spawn, rebind, reset, permit, bound, read, late, reclaimed=5, done`），失败路径
-  不再输出 `rebind/reset/permit/reclaimed/done` 成功见证，但 QEMU 实跑由 lead 串行执行。
+  （`died, spawn, rebind, reset, permit, bound, read, late, reclaimed=5, done`）。
+  `confirm_takeover` 成功前的早期失败不输出 `rebind/reset/permit/reclaimed/done`；
+  若双确认已完成而随后绑定或激活失败，仍会先输出真实中间事件 `rebind/reset/permit`
+  （激活前还有 `bound`），随后以失败诊断登记隔离终态且绝不输出 `reclaimed/done`；
+  QEMU 实跑由 lead 串行执行。
 - 管理器任务被销毁后，被阻塞的 worker 与旧段在真实内核中的最终释放依赖任务销毁/
   监督者收尾；host 只登记归属 `DetachedWorker` 与终态，未在 QEMU 验证强制终止 worker
   的释放路径。
@@ -240,7 +243,10 @@ R4 的交付是 `driver_recovery.rs` 内新增的**宿主可验证协议/状态�
 ### 未覆盖与限制（R4）
 
 - 未在 QEMU 执行真实动态 ELF/TLS 装载器跨驱动死亡的续行；host 模型用 `DynamicApp`
-  字段模拟同一镜像存活应用身份，不构成 7-E 机器证据。
+  字段模拟同一镜像存活应用身份，不构成 7-E 机器证据。`DynamicApp` 字段跨死亡前后
+  相等是模型保持断言，`ServiceIdentityRecord` 的 `mapping_seq/lease_seq` 是构造输入；
+  只有请求表 Conflict/EffectPending→Unknown/不重放/served_epoch/ProbeEnd→ServiceReady
+  等协议语义断言具判别力，报告不得把它们读作真实 TLS/设备序号续行证据。
 - 未修改 `prima-runtime/src/recovery`、`libos/linux/src/linux_store.rs` 或默认 C 客户端；
   回复丢失/Unknown 的 host 协议语义模型复用 `ClientRequestId`/`RequestState` 名称，
   但不声称默认 C 客户端已接入完整 DG-5 查询/对账链路（沿用 R2 报告限制）。

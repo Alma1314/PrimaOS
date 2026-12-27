@@ -74,7 +74,7 @@ owned 文件如 `driver_recovery.rs`、`servicemgr.rs`、`lib.rs`、脚本）；
 | 命令 | 退出/结果 |
 |---|---|
 | `cargo test -p prima-runtime --lib device::quota --offline` | 0；12 passed |
-| `cargo test -p prima-runtime --test dg3_io_quota --test dg3_block_quota_adapter --test dg3_network_quota_adapter --test dg3_capacity_reconciliation --offline` | 0；11+4+11+6 passed（`dg3_capacity_reconciliation` 新增 4 项） |
+| `cargo test -p prima-runtime --test dg3_io_quota --test dg3_block_quota_adapter --test dg3_network_quota_adapter --test dg3_capacity_reconciliation --offline` | 0；11+4+6+4 passed（`dg3_capacity_reconciliation` 新增 4 项） |
 | `cargo test -p prima-user --features disk-test --lib disk_service --offline` | 0；5 passed（含 `check_block` 夹具与容量分类） |
 
 ### 未覆盖/限制（R5）
@@ -113,9 +113,10 @@ Linux 策略会话的代理 Task，先做合法 `PROXY_ADD` 注册（`Accepted{i
 
 拒绝期间与之后，Linux 视图 `/fixture.txt` 与另一域 Native 视图 `/README` 均读取成功；
 `prepare_calls` 在三个负例中不增加，证明拒绝未创建新根视图或调用策略准备。
-能力计数按入口分支核对：`Filtered` 丢弃 2 条到达能力，`Unauthorized` 丢弃
-subject 且 reply 用于 `EACCES` ACK，Store 端保留 0（实际 `cap_drop`/`send` 调用仍由
-`service.rs` 执行，宿主测试只建模分支计数）。
+能力处理按 `service.rs` 入口分支源码核对：`Filtered` 丢弃 reply+subject 两条
+到达能力并 `continue`，`Unauthorized` 丢弃 subject 且 reply 用于 `EACCES` ACK；
+宿主测试只验证 `store_proxy_add` 的状态差量，不统计实际 `cap_drop`/`send`
+调用（已在测试注释中移除空计数断言）。
 
 ### 冻结调用链逐项举证（C 默认客户端 vs Rust 代理）
 
@@ -144,7 +145,7 @@ subject 且 reply 用于 `EACCES` ACK，Store 端保留 0（实际 `cap_drop`/`s
 | `cargo check -p prima-services --offline` | 0；通过 |
 | `cargo check -p prima-services --features store-restart,manager-recovery,revoke-probe,disk-test --offline` | 0；通过 |
 | `cargo check -p prima-services --features driver-death --offline` | 0；通过（既有 `beta.rs` 未使用变量警告） |
-| `cargo test -p prima-user --lib --offline` / `--features disk-test --lib --offline` | 0；87 passed / 93 passed |
+| `cargo test -p prima-user --lib --offline` / `--features disk-test --lib --offline` | 0；93 passed / 93 passed（后续 R3/R4/R6 合入后默认与 feature 均为 93；R5 当时默认 87） |
 | `cargo test -p prima-runtime --lib --offline` | 0；109 passed |
 | `cargo clippy -p prima-runtime -p prima-user --all-targets --offline -- -D warnings` | 0；通过（修复新增测试两处 clippy：`let_unit_value`、`identity_op`） |
 | `rustfmt --edition 2024 --check <5 个 owned 源码文件>` | 0；通过 |

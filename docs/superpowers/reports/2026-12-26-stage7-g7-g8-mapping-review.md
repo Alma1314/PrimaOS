@@ -24,9 +24,10 @@ updated: 2026-12-27
 本次核对基线为 `9e5e189`（`fix(stage7-g): R3/R4/R6 接管失败续做、动态应用模型与多核撤销矩阵`），
 所有行号以 `git show 9e5e189:<path>` 核对（工作树在最终核对时干净）。自 `205877d`
 以来已提交 `072211f`（登记第二轮整改报告、契约对齐与映射快照）、`93c84c9`（R5/7-A
-实现）、`7921b85`（R7 工具）、`9f0d8c7`（R8 工具）与 `9e5e189`（R3/R4/R6 实现与
-报告）。**`docs/superpowers/specs/` 与 `docs/authority/implementation-stages.md`
-在 `205877d..9e5e189` 未变**：契约对齐建议仍待 lead 落入 spec，九轨勾选保持 `[ ]`。
+实现）、`7921b85`（R7 工具）、`9f0d8c7`（R8 工具）、`9e5e189`（R3/R4/R6 实现与
+报告）与 `e4cc9f1`（契约与阶段跟踪更新）。**在 `205877d..9e5e189` 期间 specs 与
+`docs/authority/implementation-stages.md` 未变；随后 `e4cc9f1` 已按对齐报告落契约
+补丁并补充阶段 7 证据进度**；九轨勾选保持 `[ ]`。
 本片未运行 `cargo test`、`lake build`、QEMU、`xtask` 或 `docs.py build/check`；所有
 测试/QEMU/Lean 结果均为引用并标注来源。
 
@@ -88,7 +89,8 @@ updated: 2026-12-27
   7-A 把 Store `PROXY_ADD` 分支抽为 `prima-user::proxy::store_proxy_add`
   （`prima-user/src/proxy.rs:299`，`user/services/src/service.rs:1656/1687` 调用），以
   同一已注册代理跑合法对照 + 三组单变量负例（来源/策略/同 id 过期代次）比较代理槽/
-  owner/根视图/能力计数差量；宿主 87/93 passed、`prima-runtime` 109 passed、proxy 9 passed。
+  owner/根视图差量（能力 drop 仅由 `service.rs` 入口分支源码核对）；宿主 93/93 passed
+  （R5 当时默认 87）、`prima-runtime` 109 passed、proxy 9 passed。
   **未运行 QEMU/xtask**；默认 C 客户端不进入 Store `PROXY_ADD`，既有 `S7AUTH` 仅
   管理器层，真实 ring3 内层负例缺夹具；生产 64 槽在同步块服务不可达仅 host 证明。
 - **R7**：报告 [`2026-12-27-stage7-r7-smp-results.md`](2026-12-27-stage7-r7-smp-results.md)
@@ -110,8 +112,9 @@ updated: 2026-12-27
   已提交 documented 三处差异（Ready 仅探针完成非服务可用；`DmaInvalidationEvidence`
   为同一用户态观测合取、无 CCMD/IOTLB 分别延迟 QEMU 注入；`GuardSettlement` 原为
   管理器本地进度、管理器死亡接管/终态缺口——R3 已部分补上终态账本与界内续做，但仍
-  为 host 模型且无 QEMU 强制终止/管理器死亡最终释放证据）。**两份 specs 仍为旧文字，
-  需 lead 按对齐报告/本报告补丁更新**。
+  为 host 模型且无 QEMU 强制终止/管理器死亡最终释放证据）。**`e4cc9f1` 已按对齐
+  报告更新两份 specs（并随后按 verifier 复核修正 `DmaInvalidationEvidence` 双字段
+  实际语义）；阶段 7 勾选仍未变化**。
 
 ## 基线与输入
 
@@ -138,8 +141,8 @@ updated: 2026-12-27
 - 索引状态：`docs/superpowers/reports/README.md:388-392` 与 `docs/catalog.json` /
   `docs/architecture/catalog.md` 已登记五份 2026-12-27 新报告（`contract-alignment`、
   `r3-r4-r6-takeover`、`r5-and-7a-auth`、`r7-smp-results`、`r8-candidate-execution`）；
-  `docs/authority/implementation-stages.md` 与 specs 未变。本报告本次更新后仍需 lead
-  重建 catalog 并执行 docs 检查（本片未运行）。
+  `docs/authority/implementation-stages.md` 与 specs 在 `9e5e189` 时未变，随后
+  `e4cc9f1` 已更新；catalog 已由 lead 重建并通过 docs 检查。
 - 上位依据：[阶段 7 范围裁决](../specs/2026-10-31-stage7-scope-decisions.md) G7/G8 与
   §7.1；[九轨退出条件](../../authority/implementation-stages.md#九轨退出条件)；
   [COSIR 原语规范](../../authority/cosir-primitives.md)；[Lean 映照契约](../../../lean/README.md)；
@@ -426,10 +429,9 @@ updated: 2026-12-27
     93 default、`prima-drivers --features driver-death --lib` 7、default 6；clippy/
     rustfmt/check 退出 0；**未运行 QEMU/xtask/workspace/docs.py/Lean**。
   - [R5+7-A 报告](2026-12-27-stage7-r5-and-7a-auth.md)：host quota 12、dg3
-    11+4+11+6（报告原文，注：`dg3_capacity_reconciliation.rs` 文件实际 `#[test]` 为 4，报告
-    自称“新增 4 项”，总数口径不一致待 lead 核对）、
-    `disk_service` 5、`prima-user --lib` 87（disk-test 93）、`prima-runtime --lib` 109、
-    `proxy` 9；**未运行 QEMU/xtask/workspace/docs.py**。
+    11+4+6+4（已按实测更正；`dg3_capacity_reconciliation.rs` 4 项）、
+    `disk_service` 5、`prima-user --lib` 93（disk-test 93；R5 当时默认 87）、
+    `prima-runtime --lib` 109、`proxy` 9；**未运行 QEMU/xtask/workspace/docs.py**。
   - [R7 报告](2026-12-27-stage7-r7-smp-results.md)：`test_bench_stats` 40、
     `test_smp_curve_variants` 13、`--plan` 退出 0；**60 份 A/B/C/D 日志/B/C/D 样本未运行**。
   - [R8 报告](2026-12-27-stage7-r8-candidate-execution.md)：`test_ci` 41、
@@ -444,8 +446,9 @@ updated: 2026-12-27
   41/10/7 项、R1/R2 `recovery_client` 10 项、`recovery_continuation` 3 项；QEMU
   `test-driver-death` 两轮 13 条见证（报告引用，本片未运行）；x86_64 workspace 通过
   （7-D 复测引用）。
-- **`9e5e189` 后状态**：工作树干净；docs/README 与 catalog 已登记五份 2026-12-27 新报告；
-  specs 与阶段跟踪未变（契约补丁待 lead）。本片未重跑任何构建/测试/QEMU/Lean/docs 检查。
+- **`9e5e189` 后状态**：`e4cc9f1` 已更新两份 specs 与阶段跟踪；docs/README 与 catalog
+  已登记五份 2026-12-27 新报告。本片未重跑任何构建/测试/QEMU/Lean/docs 检查；verifier
+  的只读复核反例已在后续文档修正（R3 失败见证措辞、R5 计数/能力断言）。
 
 ## 八、G8 九轨证据索引与独立评审清单
 
@@ -494,8 +497,8 @@ updated: 2026-12-27
   后另一侧进展 `S7ISOQ`；故障场景 `S7FOK`/`S7ISO`；Store 内层把
   `SERVICE_SESSION_PROXY_ADD_TAG` 分支抽为宿主可测 `store_proxy_add`（`proxy.rs:299`，
   `service.rs:1656/1687`），同一已注册代理合法对照 + 三组单变量负例（非管理器来源、
-  合法来源策略不符、同 id 过期代次）比较代理槽/owner/根视图/能力计数差量，
-  `prepare_calls` 不增；proxy 9 passed；既有 Store 独立授权 host 测试。
+  合法来源策略不符、同 id 过期代次）比较代理槽/owner/根视图差量（能力计数不由宿主
+  纯逻辑函数统计），`prepare_calls` 不增；proxy 9 passed；既有 Store 独立授权 host 测试。
 - 缺口：**绕过管理器直接向 Store 注入不匹配身份/策略**的 QEMU 反例（目前只有 host
   测试）；Store 内层负例未在真实 ring3 Store 运行，`store_proxy_add` `Filtered` 分支
   仍保留 subject 提取前能力检查，缺能力消息由入口丢弃全部能力；默认 C 客户端不进入
@@ -790,8 +793,8 @@ updated: 2026-12-27
 - **7-C**：必须逐项核对容量上限与错误分类的**代码事实**：64 租约槽 vs 4096/16384
   常量、4081 字节先于 4096 请求、`disk_service` 的 `ctl+20=1` 是否仍混同、超时终态
   归类是否裁决；Q7C/NET 见证是否真实运行且断言未放宽；R5 终态恒等式/转移调整/
-  责任域/重复退款反例是否为生产账本；报告命令表 `11+4+11+6` 与“新增 4 项”口径差
-  异是否核实；磁盘空间 QEMU 是否只覆盖模式 0 首次启动；网络接收/物理 NIC/生产转移
+  责任域/重复退款反例是否为生产账本；报告命令表已按实测更正为 `11+4+6+4`；
+  磁盘空间 QEMU 是否只覆盖模式 0 首次启动；网络接收/物理 NIC/生产转移
   是否仍未建模；模型假设与未覆盖项是否如实列出。
 - **7-D**：每类资源（能力、Namespace、会话、CPU 映射、DMA/设备、未决请求）是否
   有独立完成点与反例；死会话回收的敏感失败是否保留；重启是否可能复活旧句柄/会话；

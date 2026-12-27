@@ -61,13 +61,19 @@ IOMMU 硬件。监督者纯策略见 `prima-user::supervision::DriverSupervisor`
   因此「旧绑定可以重新绑定」是映射失效已确认的必要证据；超时期间必须保留隔离
   资源，不得释放、不得绑定新实例。
 - **用户态 DMA 失效证据**：`DmaInvalidationEvidence { old_instance_dead,
-  binding_released, pending_observed }` 的 `context_flushed()` 与 `iotlb_flushed()`
-  均读取同一合取 `old_instance_dead && binding_released`：这是对“旧任务已消失且
-  新任务同 BDF `dev_iommu_bind` 成功”的合取观测，依赖内核 `release_task` 仅在
-  CCMD 与 IOTLB 失效分别回报完成后才清除绑定。用户态无法分别读取两项硬件结果；
-  `pending_observed` 只记录重试期间是否出现过 `Error::Again`，不得作为成功前提或
-  单独失败判据。分别延迟 CCMD 或 IOTLB 的故障注入须留待可用夹具后验收；在此之前
-  不得把单次 `binding_released` 观测写作两项硬件失效分别被读取的证据。
+  binding_released, pending_observed, context: FlushOutcome, iotlb: FlushOutcome }`
+  使用 `FlushOutcome::{Pending, Completed, Failed}` 分别记录上下文表项清空与
+  IOTLB 全局失效回报。`context_flushed()` 要求 `old_instance_dead &&
+  binding_released && context == Completed`，`iotlb_flushed()` 同理要求
+  `iotlb == Completed`，`both_flushed()` 为两者合取；`confirm_takeover` 只接受
+  `both_flushed()`。真实内核只向用户态提供“旧任务已消失且新任务同 BDF
+  `dev_iommu_bind` 成功（旧绑定已释放）”这一合取观测：`released(pending_observed)`
+  据此把两项设为 `Completed`，依赖内核 `release_task` 仅在 CCMD 与 IOTLB 失效
+  分别回报完成后才清除绑定；`flush_incomplete(context, iotlb, pending_observed)`
+  用于 host 上分别延迟/失败一项的注入，不代表硬件分别读取。`pending_observed` 只
+  记录重试期间是否出现过 `Error::Again`，不得作为成功前提或单独失败判据。分别
+  延迟 CCMD 或 IOTLB 的 QEMU 故障注入仍待可用夹具；在此之前不得把单次
+  `binding_released` 观测写作两项硬件失效分别被读取的证据。
 - **失效失败**：内核 `release_device_state` 返回错误时旧任务保持存活、DMA 登记与
   MMIO 不移除；管理器不得生成终止/许可，且必须保持旧资源隔离。阶段 1 的
   `dev_iommu_bind`/停止读回发生在监督许可之前，但不进行特性协商、DMA 页分配、
@@ -151,8 +157,9 @@ IOMMU 硬件。监督者纯策略见 `prima-user::supervision::DriverSupervisor`
 - **独立接管 worker 协议**：管理器等待旧任务死亡期间先调用 `begin_takeover`，
   再以专用名字 `TAKEOVER_WORKER_NAME` 创建独立 worker；worker 以新完整 cookie
   完成阶段 1 的 `open_bound_quiesced`、复位读回与隔离诱饵登记后发送 `Prepared`；
-  管理器核对旧任务死亡、五点隔离页与发送者身份，把真实内核释放结果送入
-  `DmaInvalidationEvidence`（`context`/`iotlb` 分别 `Pending|Completed|Failed`），
+  管理器核对旧任务死亡、五点隔离页与发送者身份，把真实内核释放观测
+  （`DmaInvalidationEvidence::released`，两项 `Completed`）送入证据；host 故障
+  注入可用 `flush_incomplete` 分别延迟/失败 `context`/`iotlb`，
   经 `confirm_takeover` 双确认与监督许可后才发送 `ACTIVATE`；worker 按
   `worker_activation_decision` 只接受固定存活管理器完整 cookie + epoch 2 的激活，
   在 `activate_with_guards` 中建新队列、读回已知块，再 `close_takeover_guards`
