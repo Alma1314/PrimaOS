@@ -173,10 +173,22 @@ def parse_sbase_cases(root=ROOT):
     if cases != EXPECTED_SBASE:
         raise ValueError(f'frozen sbase cases drifted: {cases!r}')
     main = (Path(root) / 'xtask/src/main.rs').read_text()
-    for token in ('image::ECHO_CASES', 'image::CAT_CASES', 'image::LS_CASES',
-                  'test_program_twice'):
+    for token in ('image::ECHO_CASES', 'image::CAT_CASES', 'image::LS_CASES'):
         if token not in main:
             raise ValueError(f'full-suite case wiring missing: {token}')
+    if 'fn test_program_rounds(' in main:
+        start = main.index('fn test_program_rounds(')
+        segment = main[start:start + 1200]
+        for token in ('regression_rounds()?', 'PASS qemu bios {name} run={run}',
+                      'BIOS {name} run {run} failed:'):
+            if token not in segment:
+                raise ValueError(f'test_program_rounds wiring missing: {token}')
+        runner = 'test_program_rounds'
+    elif 'test_program_twice' in main:
+        runner = 'test_program_twice'
+    else:
+        raise ValueError('full-suite case wiring missing: '
+                         'test_program_rounds/test_program_twice')
     for fn in ('check_stage5_linux_echo', 'check_stage5_linux_cat_ls'):
         start = text.find(f'fn {fn}(')
         if start < 0:
@@ -187,7 +199,7 @@ def parse_sbase_cases(root=ROOT):
     return dict(cases=cases, expected_exit=0,
                 source_sha256=sha256(path),
                 notes='E6 args echo -- -n, stdout -- -n\\n; QEMU exit success '
-                      'code 33 maps to test_program_twice PASS')
+                      f'code 33 maps to {runner} PASS')
 
 
 def parse_d12(root=ROOT):

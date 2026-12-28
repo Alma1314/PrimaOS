@@ -3189,6 +3189,19 @@ impl SegmentObject {
     }
 }
 
+impl crate::arena::PoolValue for SegmentObject {
+    const EMPTY: Self = Self {
+        id: 0,
+        generation: 0,
+        creator: 0,
+        owner_space: 0,
+        pool: crate::frames::Pool::Cpu,
+        frames: SegmentFrames::Image { count: 0 },
+        allowed_access: Rights::from_rights(&[]),
+        active: false,
+    };
+}
+
 /// 每个 Task 的逻辑 vspace 视图（`memseg_map`/`unmap` 维护；`StillMapped` 与重叠判定的依据）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VspaceEntry {
@@ -10594,6 +10607,18 @@ impl BootstrapState {
         SEGMENT_POOL.get_index(&self.segments, index as u32)
     }
 
+    /// 按槽号借用投影，不把完整 `SegmentObject`（约 1.2 KiB）复制到内核栈。
+    fn segment_at_property<R>(
+        &self,
+        index: usize,
+        project: impl FnOnce(&SegmentObject) -> R,
+    ) -> Option<R> {
+        if index >= MAX_SEGMENT_OBJECTS {
+            return None;
+        }
+        SEGMENT_POOL.project_index(&self.segments, index as u32, project)
+    }
+
     /// P3：写 Segment 表的第 `index` 槽：存活槽替换值（保持身份/存储位置）；空闲/未用
     /// 槽按分页对象池激活（代次递增、按需启用页）；`None` 释放对象存储并归还空页
     /// （身份表保留代次，旧句柄不命中）。返回是否成功。
@@ -10602,14 +10627,14 @@ impl BootstrapState {
             return false;
         }
         let index = index as u32;
-        match value {
+        match value.as_ref() {
             Some(segment) => {
                 self.segment_id_watermark = self.segment_id_watermark.max(segment.id);
-                if SEGMENT_POOL.update_index(&self.segments, index, segment) {
+                if SEGMENT_POOL.update_index_ref(&self.segments, index, segment) {
                     return true;
                 }
                 SEGMENT_POOL
-                    .activate_at(&self.segments, index, segment)
+                    .activate_at_ref(&self.segments, index, segment)
                     .is_ok()
             }
             None => SEGMENT_POOL.release_index(&self.segments, index).is_ok(),
@@ -10623,9 +10648,7 @@ impl BootstrapState {
         }
         let index = index as u32;
         SEGMENT_POOL.can_activate(&self.segments, index)
-            || SEGMENT_POOL
-                .get_index(&self.segments, index)
-                .is_some_and(|s| !s.active)
+            || SEGMENT_POOL.project_index(&self.segments, index, |s| !s.active) == Some(true)
     }
 
     fn segment(&self, id: u32) -> Option<SegmentObject> {
@@ -10905,41 +10928,32 @@ impl BootstrapState {
     /// 帧仍经唯一取帧入口 `frames::allocate_for_segment(id)` 取得，故 W6 归属与守恒不变；
     /// 追加失败时释放刚取的帧，不留无归属帧。
     pub fn platform_append_frame(&mut self, id: u32) -> Result<u64, MemsegError> {
-        let mut found = None;
-        let mut index = 0;
-        while index < MAX_SEGMENT_OBJECTS {
-            if let Some(segment) = self.segment_at(index)
-                && segment.id == id
-                && segment.active
-            {
-                found = Some(index);
-                break;
-            }
-            index += 1;
-        }
-        let Some(index) = found else {
-            return Err(MemsegError::TargetDead);
-        };
-        let Some(mut segment) = self.segment_at(index) else {
-            return Err(MemsegError::TargetDead);
-        };
-        if !matches!(segment.frames, SegmentFrames::Vector { .. })
-            || segment.frame_count() >= MAX_SEGMENT_FRAMES
-        {
+        let index = self.segment_index(id).ok_or(MemsegError::TargetDead)?;
+        let can_grow = self
+            .segment_at_property(index, |segment| {
+                matches!(segment.frames, SegmentFrames::Vector { .. })
+                    && segment.frame_count() < MAX_SEGMENT_FRAMES
+            })
+            .ok_or(MemsegError::TargetDead)?;
+        if !can_grow {
             return Err(MemsegError::CapacityExceeded);
         }
         let frame = crate::frames::allocate_for_segment(id).map_err(|_| MemsegError::NoMemory)?;
-        match &mut segment.frames {
-            SegmentFrames::Vector { frames, count } => {
-                frames[*count] = frame;
-                *count += 1;
-            }
-            SegmentFrames::Image { .. } | SegmentFrames::External { .. } => {
-                let _ = crate::frames::release_frame(id, frame);
-                return Err(MemsegError::CapacityExceeded);
-            }
+        let stored =
+            SEGMENT_POOL.with_index_mut(&self.segments, index as u32, |segment| match &mut segment
+                .frames
+            {
+                SegmentFrames::Vector { frames, count } => {
+                    frames[*count] = frame;
+                    *count += 1;
+                    true
+                }
+                SegmentFrames::Image { .. } | SegmentFrames::External { .. } => false,
+            });
+        if stored != Some(true) {
+            let _ = crate::frames::release_frame(id, frame);
+            return Err(MemsegError::CapacityExceeded);
         }
-        self.set_segment_at(index, Some(segment));
         Ok(frame)
     }
 
@@ -11778,15 +11792,18 @@ impl BootstrapState {
     /// `reclaim_exec_segments` 按 staged/映射状态单独回收。
     fn orphan_segment_slot(&self) -> Option<usize> {
         (0..self.segment_count).find(|&index| {
-            let Some(segment) = self.segment_at(index) else {
+            let Some(id) = self
+                .segment_at_property(index, |segment| {
+                    (segment.active && segment.id >= USER_SEGMENT_ID_FIRST).then_some(segment.id)
+                })
+                .flatten()
+            else {
                 return false;
             };
-            segment.active
-                && segment.id >= USER_SEGMENT_ID_FIRST
-                && !self.private_exec_segments.contains(index)
-                && !self.vspace.references_segment(segment.id)
-                && !self.dma.any_for_segment(segment.id)
-                && !self.segment_has_capability(segment.id)
+            !self.private_exec_segments.contains(index)
+                && !self.vspace.references_segment(id)
+                && !self.dma.any_for_segment(id)
+                && !self.segment_has_capability(id)
         })
     }
 
@@ -11802,21 +11819,21 @@ impl BootstrapState {
 
     fn reclaim_orphaned_segments_with(&mut self, mut release: impl FnMut(u32) -> bool) {
         while let Some(index) = self.orphan_segment_slot() {
-            let Some(segment) = self.segment_at(index) else {
+            let Some(id) = self.segment_at_property(index, |segment| segment.id) else {
                 break;
             };
             if !self.audit_can_append_kernel(1) {
                 break;
             }
-            if !release(segment.id) {
+            if !release(id) {
                 break;
             }
-            segment.frames.clear_external();
+            let _ = self.segment_at_property(index, |segment| segment.frames.clear_external());
             let released = self.set_segment_at(index, None);
             debug_assert!(released, "orphaned segment slot released");
             self.clear_segment_slot_marks(index);
             self.audit_append_kernel(AuditEvent::ObjectDestroyed {
-                object_id: segment.id,
+                object_id: id,
                 kind: ObjectKind::Segment,
             });
         }
@@ -11841,24 +11858,9 @@ impl BootstrapState {
         if !self.audit_can_append(1) {
             return Err(MemsegError::AuditFull);
         }
-        let mut found = None;
-        let mut search = 0;
-        while search < MAX_SEGMENT_OBJECTS {
-            if let Some(segment) = self.segment_at(search)
-                && segment.id == seg_id
-                && segment.active
-            {
-                found = Some(search);
-                break;
-            }
-            search += 1;
-        }
-        let Some(index) = found else {
-            return Err(MemsegError::TargetDead);
-        };
-        let segment = self.segment_at(index).ok_or(MemsegError::TargetDead)?;
+        let index = self.segment_index(seg_id).ok_or(MemsegError::TargetDead)?;
         crate::frames::release_segment_frames(seg_id).map_err(|_| MemsegError::NoMemory)?;
-        segment.frames.clear_external();
+        let _ = self.segment_at_property(index, |segment| segment.frames.clear_external());
         let released = self.set_segment_at(index, None);
         debug_assert!(released, "destroyed segment slot released");
         self.clear_segment_slot_marks(index);
@@ -13171,9 +13173,12 @@ impl BootstrapState {
     /// 不维护独立计数器。内核域（`KERNEL_ACTOR`）的段不参与每域上限。
     pub fn space_segment_frames(&self, space: u32) -> usize {
         (0..self.segment_count)
-            .filter_map(|index| self.segment_at(index))
-            .filter(|segment| segment.active && segment.owner_space == space)
-            .map(|segment| segment.frame_count())
+            .filter_map(|index| {
+                self.segment_at_property(index, |segment| {
+                    (segment.active && segment.owner_space == space).then(|| segment.frame_count())
+                })
+                .flatten()
+            })
             .sum()
     }
 
@@ -13823,9 +13828,7 @@ impl BootstrapState {
             offset,
             Some((CapabilityLocation::HeldByKernel, slot)),
         )?;
-        let index = (0..self.segment_count)
-            .find(|&i| self.segment_at(i).is_some_and(|s| s.id == id))
-            .expect("new exec segment");
+        let index = self.segment_index(id).expect("new exec segment");
         self.private_exec_segments.set(index);
         self.exec_staged.set(index);
         debug_assert!(self.exec_slot_masks_consistent());
@@ -13837,11 +13840,13 @@ impl BootstrapState {
             if !self.private_exec_segments.contains(index) || self.exec_staged.contains(index) {
                 continue;
             }
-            let segment = self.segment_at(index).ok_or(MemsegError::TargetDead)?;
-            if self.vspace.references_segment(segment.id) {
+            let id = self
+                .segment_at_property(index, |segment| segment.id)
+                .ok_or(MemsegError::TargetDead)?;
+            if self.vspace.references_segment(id) {
                 continue;
             }
-            self.destroy_private_exec_segment(index, segment.id)?;
+            self.destroy_private_exec_segment(index, id)?;
         }
         Ok(())
     }
@@ -13849,9 +13854,7 @@ impl BootstrapState {
     /// Drop one staged exec Segment after its construction failed. The caller
     /// must have already released the new root and table reservations.
     pub fn discard_exec_segment(&mut self, segment: u32) -> Result<(), MemsegError> {
-        let index = (0..self.segment_count)
-            .find(|&i| self.segment_at(i).is_some_and(|s| s.id == segment))
-            .ok_or(MemsegError::TargetDead)?;
+        let index = self.segment_index(segment).ok_or(MemsegError::TargetDead)?;
         self.destroy_private_exec_segment(index, segment)
     }
 
@@ -13901,9 +13904,7 @@ impl BootstrapState {
         let Some(ObjectRef::Segment(id)) = self.target_of(cap) else {
             unreachable!()
         };
-        let index = (0..self.segment_count)
-            .find(|&i| self.segment_at(i).is_some_and(|s| s.id == id))
-            .expect("segment");
+        let index = self.segment_index(id).expect("segment");
         let position = self.positions.find_mut(cap).expect("held token");
         let from = position.location;
         position.location = CapabilityLocation::HeldByKernel;
@@ -14017,9 +14018,7 @@ impl BootstrapState {
         }
         // The caller's new image is now referenced; allow it (and only other
         // committed images) to be reclaimed by the unreferenced sweep.
-        if let Some(index) =
-            (0..self.segment_count).find(|&i| self.segment_at(i).is_some_and(|s| s.id == segment))
-        {
+        if let Some(index) = self.segment_index(segment) {
             self.exec_staged.clear(index);
         }
         self.reclaim_exec_segments()

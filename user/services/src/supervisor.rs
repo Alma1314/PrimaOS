@@ -25,7 +25,12 @@ use prima_runtime::{
 };
 
 const FRAME_SIZE: u64 = 0x1000;
-const STACK_PAGES: u64 = 8;
+// Manager `run()` reserves a large frame for its registry/tables. Under the
+// recovery feature combinations the frame reaches 32 KiB (8 pages) and a
+// manager user-stack overflow leaves the supervisor waiting forever for a
+// ready message. Keep 16 pages (64 KiB) for headroom; restart reuses the same
+// sizing via `spawn_manager_from`.
+const STACK_PAGES: u64 = 16;
 const MAX_IMAGE_ENTRIES: u64 = 16;
 const RW: Rights = Rights::from_bits((1 << 1) | (1 << 2));
 const R_ONLY: Rights = Rights::from_bits(1 << 1);

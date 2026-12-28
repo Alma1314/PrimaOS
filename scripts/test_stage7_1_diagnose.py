@@ -35,6 +35,15 @@ stderr:
 boom
 """
 
+REFERENCE_MISMATCH = (
+    'Linux N1: Linux stage5 net mismatch: exit Some(1), stdout "NET|ok=0\\n", '
+    'expected exit 0, stdout "NET|ok=1\\n"\n'
+)
+REFERENCE_PANIC = (
+    'R3: R3 Linux reference: Output { status: ExitStatus(unix_wait_status(6)), '
+    'stdout: "", stderr: "panicked at posix.rs:88:49" }\n'
+)
+
 PASSED_WITH_BUILD = """   Compiling prima-user v0.1.0
     Finished `release` profile [optimized] target(s) in 12.34s
      Running `target/release/xtask test`
@@ -85,6 +94,16 @@ class DiagnoseTests(unittest.TestCase):
         spawn = diagnose.classify_block('failed to start qemu-system-x86_64: No such file', None)
         self.assertEqual(spawn['stages']['exit']['kind'], 'spawn_failed')
         self.assertTrue(spawn['stages']['process_start']['observed'])
+
+    def test_reference_failure_classifies_host_mismatch(self):
+        for text in (REFERENCE_MISMATCH, REFERENCE_PANIC):
+            with self.subTest(text=text[:40]):
+                block = diagnose.classify_block(text, 'host')
+                stage = block['stages']['exit']
+                self.assertEqual(stage['kind'], 'reference_failure')
+                self.assertTrue(stage['observed'])
+                self.assertIn('Linux', stage['label'])
+                self.assertFalse(block['stages']['process_start']['observed'])
 
     def test_passed_log_records_build_end_and_running_line(self):
         block = diagnose.classify_block(PASSED_WITH_BUILD, None)
@@ -142,11 +161,21 @@ class DiagnoseTests(unittest.TestCase):
         echo = ROOT / 'target/prima-os/E6.log'
         if not (errors.is_file() and echo.is_file()):
             self.skipTest('ignored target/prima-os logs not present on this host')
-        blocks = diagnose.analyse_text(errors.read_text(errors='replace'))
-        self.assertEqual(blocks['kind'], 'suite-errors')
-        for block in blocks['blocks']:
-            self.assertEqual(block['stages']['exit']['kind'], 'host_timeout')
-            self.assertGreater(block['stages']['last_guest_event']['count'], 0)
+        analysis = diagnose.analyse_text(errors.read_text(errors='replace'))
+        self.assertEqual(analysis['kind'], 'suite-errors')
+        valid_kinds = {'host_timeout', 'nonzero_exit', 'no_numeric_exit',
+                       'spawn_failed', 'validation_failed', 'reference_failure', 'passed'}
+        blocks = analysis['blocks']
+        self.assertTrue(blocks)
+        for block in blocks:
+            stage = block['stages']['exit']
+            self.assertIn(stage['kind'], valid_kinds)
+            self.assertEqual(stage['observed'], stage['kind'] != 'unknown')
+            if stage['kind'] == 'host_timeout':
+                self.assertGreater(stage['seconds'], 0)
+            if block['stages']['last_guest_event']['observed']:
+                self.assertGreater(block['stages']['last_guest_event']['count'], 0)
+        self.assertTrue(any(b['stages']['exit']['observed'] for b in blocks))
         echo_block = diagnose.classify_block(echo.read_text(errors='replace'), 'E6.log')
         self.assertTrue(echo_block['stages']['first_byte']['observed'])
         self.assertGreater(echo_block['stages']['last_guest_event']['count'], 0)

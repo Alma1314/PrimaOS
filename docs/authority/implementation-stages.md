@@ -2114,6 +2114,8 @@ SDK、程序白名单与 WIN-D1–D7 仍未冻结；ring3 仅以专用 feature �
 
 2026-12-27 7.1-R R1 P5 已接入[归档语义审阅与 Lean 参考模型](../superpowers/reports/2026-12-27-stage7-1-r1-p5-lean-review.md)及 25 条定理的公理检查。模型未证明 Rust 实现细化或跨核并发。[主树复验](../superpowers/reports/2026-12-27-stage7-1-r1-master-validation.md)中 R8 剩余八组通过五组，bios、linux、domains 失败，默认套件 W7、W7b 单项复现失败。P6 未复验，R1 保持开放。
 
+2026-12-28 7.1-R R1 主树 QEMU 回归定位与修复：[PagedPool 栈占用与恢复镜像管理器栈溢出](../superpowers/reports/2026-12-28-stage7-1-r1-p3-stack-remediation.md)。P3 按值转交 `SegmentObject` 造成系统调用栈/内核栈溢出（W7/W7b、`test-linux` 首用例三重故障）；改分页池直接存储并新增按引用写入/投影，`set_segment_at` 5,064→1,352 B、`reclaim_orphaned_segments_with` 3,912→1,448 B 等。恢复特性组合下管理器 8 页用户栈溢出进入 `Faulted` 致 `test-manager-recovery`/`test-supervisor-store-restart` 挂起；管理器栈升至 16 页后通过。宿主双工作区、`cargo xtask lint`、`test-smp-stress`、W7/W7b、`test-linux`（11 用例×2 轮）、`test-manager-recovery`、`test-supervisor-store-restart`、`test-supervisor-release` 与默认全量 BIOS 套件（36 程序/72 轮）均通过；`create_segment_object`（11,192 B）等大帧未消除、峰值余量未测，R8 其余分组待复跑，P6 未复验，R1 保持开放。
+
 2026-12-27 最终候选 `b55ad02`（文档 `c35d8e8`）已验证：根/x86_64 workspace、`check_workspaces`、`cargo xtask lint`、tcb；默认 BIOS 全套 36/72、test-rust R1/R2、test-echo E6、Linux `test-linux`/`proxy`/`dyn`、IOMMU/virtio-net/revoke/dyn/async、boot-disk 两轮、SMP stress/runtime/shootdown、2-4 核驱动恢复/接管与撤销、I1 gate 两轮。已修复本轮回归：R2 H1 锁内确认互斥 `0b0fc42`、基线起 block BETA 栈溢出 `c227635`、R6 `send_call` 锁合并 `822b675`。仍开放/未跑：R1 P5 语义裁决与 P3 扩张、R2 A/B/C/D 曲线与门槛、R3 硬件级分别延迟 CCMD/IOTLB 夹具、R4 Linux 动态跨故障夹具、R5/G8 组织级独立复核、R6 扩展用例与数值门槛、7.1-C 同镜像五步组合缺口、7.1-D R8 十组 CI/证据包/Cargo 材料/G6 采集；均未勾选任何阶段或九轨。
 
 |候选工作|对应阶段|交接时需核对|

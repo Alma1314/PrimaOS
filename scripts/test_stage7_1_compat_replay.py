@@ -76,6 +76,19 @@ class FrozenInputs(unittest.TestCase):
             with self.assertRaises(ValueError):
                 replay.parse_sbase_cases(root)
 
+    def test_sbase_two_round_runner_wiring_required(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / 'xtask/src').mkdir(parents=True)
+            shutil.copy(ROOT / 'xtask/src/image.rs', root / 'xtask/src/image.rs')
+            main = (ROOT / 'xtask/src/main.rs').read_text()
+            start = main.index('fn test_program_rounds(')
+            broken = (main[:start]
+                      + main[start:].replace('regression_rounds()?', '1', 1))
+            (root / 'xtask/src/main.rs').write_text(broken)
+            with self.assertRaises(ValueError):
+                replay.parse_sbase_cases(root)
+
     def test_d12_has_eight_members_and_eleven_case_list(self):
         d12 = replay.parse_d12(ROOT)
         self.assertEqual(tuple(d12['members']), replay.D12_MEMBERS)

@@ -155,21 +155,38 @@ pub enum AllocError<E> {
     Pool(PoolError),
 }
 
+/// Paged pool slot value: `Copy` plus a const empty placeholder.
+///
+/// Storing `T` directly (instead of `Option<T>`) lets commits copy from a
+/// borrowed value straight into the pool slot without materializing
+/// `Some(value)` temporaries on the kernel stack (each `SegmentObject` is
+/// about 1.2 KiB).
+pub trait PoolValue: Copy {
+    /// Placeholder written into unused/freed storage slots.
+    const EMPTY: Self;
+}
+
+impl PoolValue for u32 {
+    const EMPTY: Self = 0;
+}
+
 /// 一个池实例的存储与元数据（放在静态区段里，不占用 `BootstrapState`）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct PoolRegion<T: Copy, const SLOTS: usize, const PAGES: usize> {
-    pages: [[Option<T>; SLOTS]; PAGES],
+struct PoolRegion<T: PoolValue, const SLOTS: usize, const PAGES: usize> {
+    pages: [[T; SLOTS]; PAGES],
     page_live: [u16; PAGES],
+    page_used: [u64; PAGES],
     used_pages: u64,
     identities: [[SlotIdentity; SLOTS]; PAGES],
     live: usize,
     in_use_pages: usize,
 }
 
-impl<T: Copy, const SLOTS: usize, const PAGES: usize> PoolRegion<T, SLOTS, PAGES> {
+impl<T: PoolValue, const SLOTS: usize, const PAGES: usize> PoolRegion<T, SLOTS, PAGES> {
     const EMPTY: Self = Self {
-        pages: [[None; SLOTS]; PAGES],
+        pages: [[T::EMPTY; SLOTS]; PAGES],
         page_live: [0; PAGES],
+        page_used: [0; PAGES],
         used_pages: 0,
         identities: [[SlotIdentity::NeverUsed; SLOTS]; PAGES],
         live: 0,
@@ -179,7 +196,7 @@ impl<T: Copy, const SLOTS: usize, const PAGES: usize> PoolRegion<T, SLOTS, PAGES
 
 /// 分页对象池的小句柄（`Copy`，可内联进 `BootstrapState`）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PagedPool<T: Copy, const SLOTS: usize, const PAGES: usize> {
+pub struct PagedPool<T: PoolValue, const SLOTS: usize, const PAGES: usize> {
     region: u32,
     marker: PhantomData<T>,
 }
@@ -191,12 +208,17 @@ pub struct PagedPool<T: Copy, const SLOTS: usize, const PAGES: usize> {
 /// 任一失败（无槽、无页、初始化失败）不改变逻辑槽代次、页占用计数或页内容。
 /// 身份 `(index, generation)` 与存储位置 `(page, offset)` 分离；槽号可通过
 /// [`Self::activate_at`]/[`Self::release_index`] 按外部索引激活/释放。
-pub struct PagedPoolStore<T: Copy, const SLOTS: usize, const PAGES: usize, const REGIONS: usize> {
+pub struct PagedPoolStore<
+    T: PoolValue,
+    const SLOTS: usize,
+    const PAGES: usize,
+    const REGIONS: usize,
+> {
     regions: StaticCell<[PoolRegion<T, SLOTS, PAGES>; REGIONS]>,
     cursor: AtomicUsize,
 }
 
-impl<T: Copy, const SLOTS: usize, const PAGES: usize, const REGIONS: usize>
+impl<T: PoolValue, const SLOTS: usize, const PAGES: usize, const REGIONS: usize>
     PagedPoolStore<T, SLOTS, PAGES, REGIONS>
 {
     /// 空存储（`const`，可用于 `static`）。
@@ -204,6 +226,7 @@ impl<T: Copy, const SLOTS: usize, const PAGES: usize, const REGIONS: usize>
         assert!(PAGES > 0 && SLOTS > 0, "pool needs at least one page slot");
         assert!(PAGES <= 64, "used-page bitmap must fit in u64");
         assert!(SLOTS <= u16::MAX as usize, "page occupancy must fit in u16");
+        assert!(SLOTS < 64, "slot occupancy bitmap must fit in u64");
         assert!(
             PAGES * SLOTS <= u32::MAX as usize,
             "logical slot index must fit in u32"
@@ -305,10 +328,9 @@ impl<T: Copy, const SLOTS: usize, const PAGES: usize, const REGIONS: usize>
         project: impl FnOnce(&T) -> R,
     ) -> Option<R> {
         self.with_region(pool, |region| match Self::identity_at(region, index)? {
-            SlotIdentity::Live { location, .. } => region.pages[location as usize / SLOTS]
-                [location as usize % SLOTS]
-                .as_ref()
-                .map(project),
+            SlotIdentity::Live { location, .. } => Some(project(
+                &region.pages[location as usize / SLOTS][location as usize % SLOTS],
+            )),
             _ => None,
         })
     }
@@ -345,11 +367,13 @@ impl<T: Copy, const SLOTS: usize, const PAGES: usize, const REGIONS: usize>
 
     /// 存储侧预检：优先填入已启用页的空格，否则启用一个新页。
     fn preflight_storage(region: &PoolRegion<T, SLOTS, PAGES>) -> Result<(u32, bool), PoolError> {
-        for (page, row) in region.pages.iter().enumerate() {
+        for page in 0..PAGES {
             if region.used_pages & (1u64 << page) == 0 || region.page_live[page] as usize >= SLOTS {
                 continue;
             }
-            if let Some(slot) = row.iter().position(Option::is_none) {
+            let free = !region.page_used[page] & ((1u64 << SLOTS) - 1);
+            if free != 0 {
+                let slot = free.trailing_zeros() as usize;
                 return Ok(((page * SLOTS + slot) as u32, false));
             }
         }
@@ -415,9 +439,22 @@ impl<T: Copy, const SLOTS: usize, const PAGES: usize, const REGIONS: usize>
         new_page: bool,
         value: T,
     ) {
+        Self::commit_ref(region, index, generation, location, new_page, &value);
+    }
+
+    fn commit_ref(
+        region: &mut PoolRegion<T, SLOTS, PAGES>,
+        index: u32,
+        generation: u32,
+        location: u32,
+        new_page: bool,
+        value: &T,
+    ) {
         let page = location as usize / SLOTS;
         let slot = location as usize % SLOTS;
-        region.pages[page][slot] = Some(value);
+        // 直接写入存储槽：不构造 `Option<T>`/`Some(value)` 临时值。
+        region.pages[page][slot] = *value;
+        region.page_used[page] |= 1u64 << slot;
         region.page_live[page] += 1;
         if new_page {
             region.used_pages |= 1u64 << page;
@@ -470,24 +507,59 @@ impl<T: Copy, const SLOTS: usize, const PAGES: usize, const REGIONS: usize>
         index: u32,
         value: T,
     ) -> Result<u32, PoolError> {
+        self.activate_at_ref(pool, index, &value)
+    }
+
+    /// 同 [`Self::activate_at`]，但按引用写入，避免把大对象复制到内核栈。
+    pub fn activate_at_ref(
+        &self,
+        pool: &PagedPool<T, SLOTS, PAGES>,
+        index: u32,
+        value: &T,
+    ) -> Result<u32, PoolError> {
         let plan = self.with_region(pool, |region| Self::preflight_activate(region, index))?;
         let (generation, location, new_page) = plan;
         self.with_region_mut(pool, |region| {
-            Self::commit(region, index, generation, location, new_page, value);
+            Self::commit_ref(region, index, generation, location, new_page, value);
         });
         Ok(generation)
     }
 
     /// 替换存活槽中的值，不改变逻辑槽身份/代次/存储位置。
     pub fn update_index(&self, pool: &PagedPool<T, SLOTS, PAGES>, index: u32, value: T) -> bool {
+        self.update_index_ref(pool, index, &value)
+    }
+
+    /// 同 [`Self::update_index`]，但按引用写入，避免把大对象复制到内核栈。
+    pub fn update_index_ref(
+        &self,
+        pool: &PagedPool<T, SLOTS, PAGES>,
+        index: u32,
+        value: &T,
+    ) -> bool {
         self.with_region_mut(pool, |region| {
             let Some(SlotIdentity::Live { location, .. }) = Self::identity_at(region, index) else {
                 return false;
             };
             let page = location as usize / SLOTS;
             let slot = location as usize % SLOTS;
-            region.pages[page][slot] = Some(value);
+            region.pages[page][slot] = *value;
             true
+        })
+    }
+
+    /// 原地修改存活槽中的对象（不复制整个对象到内核栈）。
+    pub fn with_index_mut<R>(
+        &self,
+        pool: &PagedPool<T, SLOTS, PAGES>,
+        index: u32,
+        project: impl FnOnce(&mut T) -> R,
+    ) -> Option<R> {
+        self.with_region_mut(pool, |region| match Self::identity_at(region, index)? {
+            SlotIdentity::Live { location, .. } => Some(project(
+                &mut region.pages[location as usize / SLOTS][location as usize % SLOTS],
+            )),
+            _ => None,
         })
     }
 
@@ -511,9 +583,12 @@ impl<T: Copy, const SLOTS: usize, const PAGES: usize, const REGIONS: usize>
         }
         let page = location as usize / SLOTS;
         let slot = location as usize % SLOTS;
-        let value = region.pages[page][slot]
-            .take()
-            .ok_or(PoolError::StaleHandle)?;
+        if region.page_used[page] & (1u64 << slot) == 0 {
+            return Err(PoolError::StaleHandle);
+        }
+        let value = region.pages[page][slot];
+        region.pages[page][slot] = T::EMPTY;
+        region.page_used[page] &= !(1u64 << slot);
         region.page_live[page] -= 1;
         region.live -= 1;
         if region.page_live[page] == 0 {
@@ -546,7 +621,7 @@ impl<T: Copy, const SLOTS: usize, const PAGES: usize, const REGIONS: usize>
             let location = Self::live_location(region, handle)?;
             let page = location as usize / SLOTS;
             let slot = location as usize % SLOTS;
-            region.pages[page][slot]
+            Some(region.pages[page][slot])
         })
     }
 
@@ -554,7 +629,7 @@ impl<T: Copy, const SLOTS: usize, const PAGES: usize, const REGIONS: usize>
     pub fn get_index(&self, pool: &PagedPool<T, SLOTS, PAGES>, index: u32) -> Option<T> {
         self.with_region(pool, |region| match Self::identity_at(region, index)? {
             SlotIdentity::Live { location, .. } => {
-                region.pages[location as usize / SLOTS][location as usize % SLOTS]
+                Some(region.pages[location as usize / SLOTS][location as usize % SLOTS])
             }
             _ => None,
         })
@@ -613,7 +688,7 @@ impl<T: Copy, const SLOTS: usize, const PAGES: usize, const REGIONS: usize>
     }
 }
 
-impl<T: Copy, const SLOTS: usize, const PAGES: usize, const REGIONS: usize> Default
+impl<T: PoolValue, const SLOTS: usize, const PAGES: usize, const REGIONS: usize> Default
     for PagedPoolStore<T, SLOTS, PAGES, REGIONS>
 {
     fn default() -> Self {

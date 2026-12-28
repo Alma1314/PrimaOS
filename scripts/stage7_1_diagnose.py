@@ -22,6 +22,7 @@ CI_RUN_LINE = re.compile(r'^RUN (\S+) (\d+)/(\d+):')
 TIMEOUT = re.compile(r'QEMU timed out after (\d+)s')
 UNEXPECTED_EXIT = re.compile(r'unexpected QEMU exit code: expected (\d+), got (-?\d+)')
 NO_NUMERIC_EXIT = re.compile(r'QEMU returned no numeric exit code')
+REFERENCE_FAILURE = re.compile(r'Linux stage5 \S+ mismatch|Linux reference: Output')
 SPAWN_FAILED = re.compile(r'failed to start .*qemu|qemu-system-x86_64 not found', re.I)
 FAILED_LINE = re.compile(r'^FAIL\b', re.M)
 PASS_LINE = re.compile(r'^PASS\b', re.M)
@@ -72,6 +73,9 @@ def classify_exit(text):
                     actual=int(exit_match.group(2)), label=exit_match.group(0))
     if NO_NUMERIC_EXIT.search(text):
         return dict(kind='no_numeric_exit', label='QEMU returned no numeric exit code')
+    if REFERENCE_FAILURE.search(text):
+        first = next(line for line in text.splitlines() if REFERENCE_FAILURE.search(line))
+        return dict(kind='reference_failure', label=first[:160])
     if SPAWN_FAILED.search(text):
         return dict(kind='spawn_failed', label=SPAWN_FAILED.search(text).group(0))
     if FAILED_LINE.search(text):
