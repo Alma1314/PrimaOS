@@ -296,6 +296,8 @@ pub fn service_pending() {
     if cpu >= MAX_CPUS {
         return;
     }
+    #[cfg(feature = "r1-p6-probe")]
+    crate::r1_p6::service_delay(cpu);
     let request = REQUEST[cpu].load(Ordering::Acquire);
     let seen = SEEN[cpu].load(Ordering::Acquire);
     #[cfg(feature = "shootdown-probe")]
@@ -324,8 +326,6 @@ pub fn service_pending() {
     }
     #[cfg(feature = "smp-diagnostics")]
     crate::progress::inject(3);
-    #[cfg(feature = "r1-p6-probe")]
-    crate::r1_p6::delay_tlb_ack(cpu);
     record_invalidation(&SEEN[cpu], &ACK[cpu], request);
     #[cfg(feature = "smp-diagnostics")]
     crate::progress::acknowledge(cpu, request);
@@ -518,7 +518,7 @@ fn acquire_serial() {
     }
 }
 
-fn send_one(cpu: usize) -> bool {
+pub(crate) fn send_one(cpu: usize) -> bool {
     #[cfg(feature = "smp-ap")]
     {
         crate::smp::shootdown_cpu(cpu)

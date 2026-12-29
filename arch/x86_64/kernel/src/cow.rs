@@ -284,7 +284,7 @@ pub extern "C" fn dispatch(frame: &SretFrame) -> u64 {
             if let Some(segment) = segment {
                 let map = |phys: u64| crate::mem::phys_to_virt(phys, offset);
                 let resolved = crate::vspace::resolve_cow(user_root, va, map, || {
-                    crate::frames::allocate_for_segment(segment).ok()
+                    crate::frames::allocate_cow(segment).ok()
                 });
                 if resolved.is_ok() {
                     prima_x86_64_ostd::arch::invlpg(va);

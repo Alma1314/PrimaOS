@@ -123,7 +123,14 @@ const OWNER_REGIONS: usize = 1;
 const OWNER_REGIONS: usize = 1024;
 
 /// 非 image 帧归属表的静态存储（每注册表实例一段，见 [`FrameRegistry`]）。
-static OWNER_ARENA: crate::arena::Arena<(u64, u32), MAX_FRAME_OWNERS, OWNER_REGIONS> =
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Owner {
+    frame: u64,
+    segment: u32,
+    #[cfg(feature = "r1-p6-probe")]
+    cow: bool,
+}
+static OWNER_ARENA: crate::arena::Arena<Owner, MAX_FRAME_OWNERS, OWNER_REGIONS> =
     crate::arena::Arena::new();
 // The existing owner region is the identity for both ledgers. No new handle,
 // interval shortcut, per-lookup allocation, or runtime-sized stack value.
@@ -223,12 +230,22 @@ impl FrameRegistry {
     fn owner(&self, index: usize) -> Option<(u64, u32)> {
         self.owner_slice
             .and_then(|slice| OWNER_ARENA.get(slice, index))
+            .map(|o| (o.frame, o.segment))
     }
 
     /// 写第 `index` 项归属（越界为 no-op）。
     fn set_owner(&mut self, index: usize, value: Option<(u64, u32)>) {
         if let Some(slice) = self.owner_slice {
-            OWNER_ARENA.set(slice, index, value);
+            OWNER_ARENA.set(
+                slice,
+                index,
+                value.map(|(frame, segment)| Owner {
+                    frame,
+                    segment,
+                    #[cfg(feature = "r1-p6-probe")]
+                    cow: false,
+                }),
+            );
         }
     }
 
@@ -349,6 +366,10 @@ impl FrameRegistry {
     /// 主数据帧不得使用紧急保留：剩余空闲帧低于 `reserve` 时返回 `NoFrame`；
     /// 元数据（逐帧归属条目）满时返回 `CapacityExceeded` 且不取帧。
     pub fn allocate_for_segment(&mut self, id: u32) -> Result<u64, FrameError> {
+        self.allocate_data(id, false)
+    }
+
+    fn allocate_data(&mut self, id: u32, _cow: bool) -> Result<u64, FrameError> {
         if !self.segments[..self.segment_count]
             .iter()
             .flatten()
@@ -357,13 +378,25 @@ impl FrameRegistry {
             return Err(FrameError::UnknownSegment);
         }
         if self.owner_count == MAX_FRAME_OWNERS {
+            #[cfg(feature = "r1-p6-probe")]
+            crate::r1_p6::record_owner_refusal();
             return Err(FrameError::CapacityExceeded);
         }
         if self.alloc.remaining() <= self.reserve {
             return Err(FrameError::NoFrame);
         }
         let frame = self.alloc.allocate().map_err(|_| FrameError::NoFrame)?;
-        self.set_owner(self.owner_count, Some((frame, id)));
+        let slice = self.owner_slice.expect("live owner region");
+        OWNER_ARENA.set(
+            slice,
+            self.owner_count,
+            Some(Owner {
+                frame,
+                segment: id,
+                #[cfg(feature = "r1-p6-probe")]
+                cow: _cow,
+            }),
+        );
         self.owner_count += 1;
         self.segment_frames += 1;
         Ok(frame)
@@ -479,7 +512,8 @@ impl FrameRegistry {
             .release(frame)
             .map_err(|_| FrameError::NotOwned)?;
         self.owner_count -= 1;
-        self.set_owner(index, self.owner(self.owner_count));
+        let slice = self.owner_slice.expect("live owner region");
+        OWNER_ARENA.set(slice, index, OWNER_ARENA.get(slice, self.owner_count));
         self.set_owner(self.owner_count, None);
         self.segment_frames -= 1;
         Ok(())
@@ -681,6 +715,33 @@ pub fn open_segment(id: u32, pool: Pool) -> Result<(), FrameError> {
 
 /// 为一个活动 Segment 分配帧（唯一的数据帧取帧入口）。
 pub fn allocate_for_segment(id: u32) -> Result<u64, FrameError> {
+    allocate_data(id, false)
+}
+
+/// COW uses the same quota, allocator and release path as the original
+/// segment. P6 additionally records the origin until the owner is removed.
+pub fn allocate_cow(id: u32) -> Result<u64, FrameError> {
+    allocate_data(id, true)
+}
+
+#[cfg(feature = "r1-p6-probe")]
+pub fn retained_cow(mut mapped: impl FnMut(u32) -> bool) -> Result<usize, FrameError> {
+    with_registry(|r| {
+        let slice = r.owner_slice.ok_or(FrameError::UnknownSegment)?;
+        let mut count = 0;
+        for index in 0..r.owner_count {
+            let o = OWNER_ARENA
+                .get(slice, index)
+                .ok_or(FrameError::ConservationViolation)?;
+            if o.cow && mapped(o.segment) {
+                count += 1;
+            }
+        }
+        Ok(count)
+    })
+}
+
+fn allocate_data(id: u32, _cow: bool) -> Result<u64, FrameError> {
     #[cfg(feature = "r1-p6-probe")]
     {
         let nth = TEST_ALLOC_FAIL_NTH.load(core::sync::atomic::Ordering::SeqCst);
@@ -692,7 +753,7 @@ pub fn allocate_for_segment(id: u32) -> Result<u64, FrameError> {
             }
         }
     }
-    with_registry(|registry| registry.allocate_for_segment(id))
+    with_registry(|registry| registry.allocate_data(id, _cow))
 }
 
 /// 分配一帧保留页表帧（唯一的页表帧取帧入口）。
@@ -1151,6 +1212,24 @@ mod tests {
         }
         assert_eq!(registry.allocate_for_segment(1), Err(FrameError::NoFrame));
         assert!(registry.check_conservation().is_ok());
+    }
+
+    #[cfg(feature = "r1-p6-probe")]
+    #[test]
+    fn cow_marker_moves_with_owner_and_expires_on_segment_release() {
+        let mut r = registry();
+        r.open_segment(1, Pool::Cpu).unwrap();
+        r.open_segment(2, Pool::Cpu).unwrap();
+        let first = r.allocate_for_segment(1).unwrap();
+        let frame = r.allocate_data(2, true).unwrap();
+        let slice = r.owner_slice.unwrap();
+        r.release_frame(1, first).unwrap();
+        assert!(OWNER_ARENA.get(slice, 0).unwrap().cow);
+        r.release_segment_frames(2).unwrap();
+        assert_eq!(r.owner_of(frame), FrameOwner::Free);
+        r.allocate_for_segment(1).unwrap();
+        assert!(!OWNER_ARENA.get(slice, 0).unwrap().cow);
+        assert!(r.witness().conserved);
     }
 
     #[test]

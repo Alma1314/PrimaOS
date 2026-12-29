@@ -11807,6 +11807,10 @@ impl BootstrapState {
             else {
                 return false;
             };
+            #[cfg(feature = "r1-p6-probe")]
+            if crate::r1_p6::pending_segment(id) {
+                return false;
+            }
             !self.private_exec_segments.contains(index)
                 && !self.vspace.references_segment(id)
                 && !self.dma.any_for_segment(id)
@@ -11855,6 +11859,10 @@ impl BootstrapState {
             },
             Err(error) => return Err(map_auth_error(error)),
         };
+        #[cfg(feature = "r1-p6-probe")]
+        if crate::r1_p6::pending_segment(seg_id) {
+            return Err(MemsegError::StillMapped);
+        }
         if self.vspace.references_segment(seg_id) {
             return Err(MemsegError::StillMapped);
         }
@@ -12213,22 +12221,31 @@ pub fn r1_p6_archive_refusal() -> bool {
 pub fn r1_p6_snapshot(selector: u64) -> u64 {
     BOOTSTRAP_STATE.with(|slot| {
         slot.as_ref().map_or(u64::MAX, |state| {
-            let witness = crate::frames::witness().unwrap_or(crate::frames::FrameWitness {
-                universe: 0,
-                free: 0,
-                segment_frames: 0,
-                table_frames: 0,
-                image_frames: 0,
-                conserved: false,
-                disjoint: false,
-            });
+            // The full disjointness proof is quadratic. Only run it at explicit
+            // checkpoints, never for each counter read or polling iteration.
             match selector {
-                0 => witness.free,
-                1 => crate::frames::reserved_frames().unwrap_or(0) as u64,
-                2 => crate::frames::owner_entries().unwrap_or(0) as u64,
-                3 => witness.segment_frames,
-                4 => witness.table_frames,
-                5 => witness.image_frames,
+                0 => crate::frames::free_frames().map_or(u64::MAX, |v| v as u64),
+                1 => crate::frames::reserved_frames().map_or(u64::MAX, |v| v as u64),
+                2 => crate::frames::owner_entries().map_or(u64::MAX, |v| v as u64),
+                3 => crate::frames::witness().map_or(u64::MAX, |w| w.segment_frames),
+                4 => crate::frames::table_frame_entries().map_or(u64::MAX, |v| v as u64),
+                5 => crate::frames::image_frame_count().map_or(u64::MAX, |v| v as u64),
+                20 => {
+                    let owner = state.vspace_owner(crate::sched::current());
+                    crate::frames::retained_cow(|segment| {
+                        let mut found = false;
+                        state.vspace.for_each_entry(|e| {
+                            found |= e.task_id.get() == owner && e.seg_id == segment
+                        });
+                        found
+                    })
+                    .map_or(u64::MAX, |v| v as u64)
+                }
+                21 => MAX_SEGMENT_FRAMES_PER_SPACE.saturating_sub(
+                    state.space_segment_frames(state.task_domain(crate::sched::current())),
+                ) as u64,
+                23 => crate::frames::MAX_FRAME_OWNERS as u64,
+                22 => u64::from(crate::frames::witness().is_ok_and(|w| w.conserved && w.disjoint)),
                 6 => state.audit.count as u64,
                 7 => state.audit_reserved_len() as u64,
                 8 => state.cap_history_count as u64,

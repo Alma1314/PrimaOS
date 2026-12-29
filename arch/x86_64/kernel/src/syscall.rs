@@ -1601,7 +1601,7 @@ pub(crate) fn prepare_task_output(
         ptr,
         len,
         map,
-        |page| crate::frames::allocate_for_segment(bootstrap::task_segment_at(task, page)?).ok(),
+        |page| crate::frames::allocate_cow(bootstrap::task_segment_at(task, page)?).ok(),
         |page, frame| {
             let segment = bootstrap::task_segment_at(task, page).expect("exclusive output mapping");
             crate::frames::release_frame(segment, frame).expect("uncommitted COW reservation");
@@ -3415,7 +3415,11 @@ fn memseg_unmap_call(raw_task: u64, target_base: u64, page_count: u64) -> u64 {
         root,
         offset,
     ) {
-        Ok(()) => 0,
+        Ok(()) => {
+            #[cfg(feature = "r1-p6-probe")]
+            crate::r1_p6::after_unmap(task_id, target_base);
+            0
+        }
         Err(error) => encode_errno(memseg_errno(error)),
     }
 }

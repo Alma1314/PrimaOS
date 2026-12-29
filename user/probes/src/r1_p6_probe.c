@@ -88,6 +88,11 @@ enum {
     R1P6_SNAP_STAGED_PRIVATE,
     R1P6_SNAP_DELAY_ACTIVE,
     R1P6_SNAP_DMA_OBSERVED,
+    R1P6_SNAP_COW,
+    R1P6_SNAP_HEADROOM,
+    R1P6_SNAP_CONSERVED,
+    R1P6_SNAP_OWNER_LIMIT,
+    R1P6_SNAP_OWNER_REFUSALS,
 };
 
 enum {
@@ -216,14 +221,22 @@ static void r1p6_large_child(void) {
     unsigned char *base;
     long self = prima_native(63, 5, 0, 0, 0, 0, 0);
     long caps[4] = {0};
+    /* Keep all 526 input pages mapped. The combined image also keeps the
+     * supervisor's Store roots alive. In the 2304-entry configuration the
+     * middle two input ranges initially repeat the first 149 pages read-only.
+     * They are source bytes only, never shared pressure or destination pages. */
+    long limit = r1p6_snap(R1P6_SNAP_OWNER_LIMIT);
+    int compact = limit == 2304;
+    diagnostic("P6 owner limit=", limit);
     base = (unsigned char *)UINT64_C(0x00000e0000000000);
     if (self < 0) _exit(120);
     for (unsigned i = 0; i < 4; i++) {
         unsigned pages = LARGE_PAGES - i * 149;
         if (pages > 149) pages = 149;
-        caps[i] = prima_native(13, pages, 6, 0, 0, 0, 0);
+        int repeated = compact && (i == 1 || i == 2);
+        caps[i] = repeated ? caps[0] : prima_native(13, pages, 6, 0, 0, 0, 0);
         if (caps[i] < 0 || prima_native(14, caps[i], self, 0,
-            (long)(base + i * 149UL * 4096), pages, 6) != 0) _exit(121);
+            (long)(base + i * 149UL * 4096), pages, repeated ? 2 : 6) != 0) _exit(121);
     }
     memcpy(base, tiny_elf, 120);
     put64(base + 24, LARGE_ENTRY);
@@ -232,7 +245,10 @@ static void r1p6_large_child(void) {
     put64(base + 64 + 16, LARGE_BASE);
     put64(base + 64 + 32, LARGE_LENGTH);
     put64(base + 64 + 40, LARGE_LENGTH);
-    for (unsigned long page = 0; page < LARGE_PAGES; page++) put64(base + (page + 1) * 4096 - 8, page + 1);
+    for (unsigned long page = 0; page < LARGE_PAGES; page++) {
+        if (!compact || page < 149 || page >= 447)
+            put64(base + (page + 1) * 4096 - 8, page + 1);
+    }
     put64(base + 0x180, LARGE_BASE + 0x1a0);
     put64(base + 0x188, 0);
     memcpy(base + 0x1a0, "large", 6);
@@ -246,8 +262,11 @@ static void r1p6_large_child(void) {
     };
     memcpy(code, verify, sizeof verify);
     code += sizeof verify;
+    unsigned char *cap_operands[4];
     for (unsigned i = 0; i < 4; i++) {
-        code[0] = 0x48; code[1] = 0xbf; put64(code + 2, (uint64_t)caps[i]);
+        code[0] = 0x48; code[1] = 0xbf;
+        cap_operands[i] = code + 2;
+        put64(cap_operands[i], (uint64_t)caps[i]);
         const unsigned char destroy_drop[] = {0xb8,16,0,0,0,0x0f,0x05,0xb8,12,0,0,0,0x0f,0x05};
         memcpy(code + 10, destroy_drop, sizeof destroy_drop);
         code += 24;
@@ -279,14 +298,32 @@ static void r1p6_large_child(void) {
     diagnostic("P6 pressure=", 6);
     long before = r1p6_snap(R1P6_SNAP_OWNERS);
     long free_before = r1p6_snap(R1P6_SNAP_FREE);
+    diagnostic("P6 exec capacity=", limit - before);
+    if (before < 0 || limit <= before || limit - before >= LARGE_PAGES + 8L) _exit(132);
     for (int repeat = 0; repeat < 4; repeat++) {
-        if (exec_fixture(base, LARGE_LENGTH, args, 2) != -ENOSPC ||
+        long refusals = r1p6_snap(R1P6_SNAP_OWNER_REFUSALS);
+        if (refusals < 0 || exec_fixture(base, LARGE_LENGTH, args, 2) != -ENOSPC ||
+            r1p6_snap(R1P6_SNAP_OWNER_REFUSALS) != refusals + 1 ||
             r1p6_snap(R1P6_SNAP_OWNERS) != before ||
             r1p6_snap(R1P6_SNAP_FREE) != free_before) _exit(125);
     }
     for (unsigned i = 0; i < 6; i++) {
         if (prima_native(16, pressure[i], 0, 0, 0, 0, 0) != 0 ||
             prima_native(12, pressure[i], 0, 0, 0, 0, 0) != 0) _exit(126);
+    }
+    if (compact) {
+        /* Restore distinct input and the original cap operands for the full
+         * EFAULT and successful exec/re-exec checks, including all markers. */
+        for (unsigned i = 1; i <= 2; i++) {
+            unsigned char *start = base + i * 149UL * 4096;
+            if (prima_native(15, self, (long)start, 149, 0, 0, 0) != 0) _exit(133);
+            caps[i] = prima_native(13, 149, 6, 0, 0, 0, 0);
+            if (caps[i] < 0 || prima_native(14, caps[i], self, 0, (long)start, 149, 6) != 0)
+                _exit(134);
+            for (unsigned long page = 0; page < 149; page++)
+                put64(start + (page + 1) * 4096 - 8, i * 149UL + page + 1);
+            put64(cap_operands[i], (uint64_t)caps[i]);
+        }
     }
     unsigned long missing = 149UL * 4096;
     if (prima_native(15, self, (long)(base + missing), 1, 0, 0, 0) != 0) _exit(127);
@@ -300,20 +337,33 @@ static void r1p6_large_child(void) {
     _exit(130);
 }
 
+/* A fork copy remains charged to its live mapped segment until segment
+ * destruction. Require exact raw deltas in both ledgers, including tables. */
+static int fork_balance(long free0, long owners0, long cow0) {
+    long retained = r1p6_snap(R1P6_SNAP_COW) - cow0;
+    long used = free0 - r1p6_snap(R1P6_SNAP_FREE);
+    long added = r1p6_snap(R1P6_SNAP_OWNERS) - owners0;
+    diagnostic("P6 retained=", retained);
+    diagnostic("P6 used=", used);
+    diagnostic("P6 added=", added);
+    return free0 >= 0 && owners0 >= 0 && cow0 >= 0 && retained >= 0 &&
+           used == retained && added == retained;
+}
+
 /* W7 in one joint child: four pressure failures in the same address space; owner/free frame
  * snapshots before/after catch leaked prefixes or rollback residue. */
 static int r1p6_phase_w7(int *residue) {
     long free_before = r1p6_snap(R1P6_SNAP_FREE);
     long owners_before = r1p6_snap(R1P6_SNAP_OWNERS);
     if (free_before < 0 || owners_before < 0) return 0;
+    long cow0 = r1p6_snap(R1P6_SNAP_COW);
     pid_t child = fork();
     if (child == 0) {
         r1p6_large_child();
         _exit(131);
     }
     if (!r1p6_wait_child(child, 42)) return 0;
-    int balanced = r1p6_snap(R1P6_SNAP_FREE) == free_before &&
-                   r1p6_snap(R1P6_SNAP_OWNERS) == owners_before;
+    int balanced = fork_balance(free_before, owners_before, cow0);
     diagnostic("P6 w7 free delta=", r1p6_snap(R1P6_SNAP_FREE) - free_before);
     diagnostic("P6 w7 owners delta=", r1p6_snap(R1P6_SNAP_OWNERS) - owners_before);
     if (!balanced) *residue += 1;
@@ -346,7 +396,16 @@ static int r1p6_phase_quota(int *quota_exhaust, int *alloc_fail_rollback, int *r
     /* The refusal must come while free memory is still available: it is a
      * metadata/domain limit, not physical exhaustion. */
     long free_at_limit = r1p6_snap(R1P6_SNAP_FREE);
-    *quota_exhaust = refusal == -ENOSPC && free_at_limit >= 149 + r1p6_snap(R1P6_SNAP_RESERVED);
+    long headroom = r1p6_snap(R1P6_SNAP_HEADROOM);
+    diagnostic("P6 headroom=", headroom);
+    diagnostic("P6 quota refusal=", refusal);
+    long owners = r1p6_snap(R1P6_SNAP_OWNERS);
+    long available = r1p6_snap(R1P6_SNAP_OWNER_LIMIT) - owners;
+    int domain_full = refusal == -ENOENT && headroom >= 0 && headroom < 149;
+    int owners_full = refusal == -ENOSPC && headroom >= 149 && owners >= 0 &&
+                      available >= 0 && available < 149;
+    *quota_exhaust = (domain_full || owners_full) &&
+                     free_at_limit >= 149 + r1p6_snap(R1P6_SNAP_RESERVED);
 
     /* Release one held segment, then the same 149-page create must succeed. */
     long released = held[--count];
@@ -404,6 +463,7 @@ static int r1p6_phase_tlb(int *other_during_delay, long *worker_progress, int *r
     if (self < 0) return 0;
     long free0 = r1p6_snap(R1P6_SNAP_FREE);
     long owners0 = r1p6_snap(R1P6_SNAP_OWNERS);
+    long cow0 = r1p6_snap(R1P6_SNAP_COW);
     long cap = prima_native(13, 1, 6, 0, 0, 0, 0);
     if (cap < 0) return 0;
     unsigned long va = 0x00000d0000000000UL;
@@ -417,6 +477,9 @@ static int r1p6_phase_tlb(int *other_during_delay, long *worker_progress, int *r
         unsigned long va2 = 0x00000d1000000000UL;
         long progress = 0;
         int overlap = 0;
+        for (long i=0; i<R1P6_SPINS && !r1p6_snap(R1P6_SNAP_DELAY_ACTIVE); i++)
+            (void)prima_native(8, 0, 0, 0, 0, 0, 0);
+        if (!r1p6_snap(R1P6_SNAP_DELAY_ACTIVE)) _exit(4);
         for (int i = 0; i < 16; i++) {
             long seg = prima_native(13, 1, 6, 0, 0, 0, 0);
             if (seg < 0) break;
@@ -428,20 +491,20 @@ static int r1p6_phase_tlb(int *other_during_delay, long *worker_progress, int *r
         }
         _exit(progress == 16 ? (overlap ? 42 : 43) : 1);
     }
-    (void)r1p6_ctl(R1P6_CTL_ARM_TLB_DELAY, 1, 200000, 0, 0);
+    if (r1p6_ctl(R1P6_CTL_ARM_TLB_DELAY, va, 0, 0, 0) != 0) return 0;
     long unmapped = prima_native(15, self, (long)va, 1, 0, 0, 0);
-    long delayed = r1p6_ctl(R1P6_CTL_CLEAR_TLB_DELAY, 0, 0, 0, 0);
-    diagnostic("P6 delay=", delayed);
     int status = 0;
     int waited = child > 0 && syscall(61L, child, (long)&status, 0L, 0L) == child;
     int child_ok = waited && (status == (42 << 8) || status == (43 << 8));
     *worker_progress = child_ok ? 16 : 0;
     *other_during_delay = waited && status == (42 << 8);
-    (void)destroy_and_drop(cap);
-    int balanced = r1p6_snap(R1P6_SNAP_FREE) == free0 &&
-                   r1p6_snap(R1P6_SNAP_OWNERS) == owners0;
+    int held = prima_native(16, cap, 0, 0, 0, 0, 0) == -EACCES;
+    long delayed = r1p6_ctl(R1P6_CTL_CLEAR_TLB_DELAY, 0, 0, 0, 0);
+    diagnostic("P6 delay=", delayed);
+    int released = destroy_and_drop(cap) == 0;
+    int balanced = fork_balance(free0, owners0, cow0);
     if (!balanced) *residue += 1;
-    return delayed == 1 && unmapped == 0 && child_ok && balanced;
+    return held && released && delayed == 1 && unmapped == 0 && child_ok && balanced;
 }
 
 /* Spawn a child that binds the armed probe BDF and exits cleanly after the
@@ -493,6 +556,7 @@ static int r1p6_phase_dma(int *dma_unquiesced, int *dma_retry, int *premature_re
     if (!r1p6_dma_simple_child("w", bdf, &warm_bind, &warm_exit) || !warm_bind) return 0;
     long free0 = r1p6_snap(R1P6_SNAP_FREE);
     long owners0 = r1p6_snap(R1P6_SNAP_OWNERS);
+    long cow0 = r1p6_snap(R1P6_SNAP_COW);
     long table0 = r1p6_snap(R1P6_SNAP_TABLE);
     char tid_path[48], arm_path[48], bind_path[48], exit1_path[48], clear_path[48], exit2_path[48];
     const char *retry_path = "/tmp/r1p6.retry";
@@ -565,14 +629,12 @@ static int r1p6_phase_dma(int *dma_unquiesced, int *dma_retry, int *premature_re
                    ((status >> 8) & 0xff) == 77;
     *dma_unquiesced = context_seen == 1 && iotlb_seen == 2 && did >= 0 && first_exit < 0 && iotlb_exit < 0 &&
                         held_bind == -EAGAIN && held_iotlb == -EAGAIN;
-    int balanced = r1p6_snap(R1P6_SNAP_FREE) == free0 &&
-                   r1p6_snap(R1P6_SNAP_OWNERS) == owners0 &&
+    int balanced = fork_balance(free0, owners0, cow0) &&
                    r1p6_snap(R1P6_SNAP_TABLE) == table0;
     if (!balanced) *residue += 1;
     int verify_bind = 0, verify_exit = 0;
     int verify_ok = r1p6_dma_simple_child("v", bdf, &verify_bind, &verify_exit) && verify_bind;
-    int balanced_after = r1p6_snap(R1P6_SNAP_FREE) == free0 &&
-                         r1p6_snap(R1P6_SNAP_OWNERS) == owners0 &&
+    int balanced_after = fork_balance(free0, owners0, cow0) &&
                          r1p6_snap(R1P6_SNAP_TABLE) == table0;
     if (!balanced_after) *residue += 1;
     *dma_retry = retry_ok && verify_ok && balanced && balanced_after;
@@ -729,7 +791,7 @@ int main(void) {
     /* The W7 rollback path also exercises private exec segment staging marks;
      * quotas/pool balance above prove they did not leak across repeated use. */
     int staged_private = w7 && r1p6_snap(R1P6_SNAP_STAGED_PRIVATE) == 1;
-    int balance_ok = w7 && quota && tlb && dma && restart && budget && residue == 0;
+    int balance_ok = r1p6_snap(R1P6_SNAP_CONSERVED) == 1 && w7 && quota && tlb && dma && restart && budget && residue == 0;
     int ok = (smp == 2 || smp == 4) && reserve_ok && w7 && quota_exhaust && alloc_fail_rollback &&
              release_retry && tlb && other_during_delay && dma_unquiesced && dma_retry &&
              restart && store_restart && manager_restart && audit_linear && budget &&
