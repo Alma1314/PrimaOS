@@ -190,3 +190,48 @@ python3 -B scripts/smp_curve_variants.py --compare "target/smp-curve-variants/$l
 本次无回绕异常。任务 active_tsc 包含空闲与切换，不能推导逐任务实际扣费。四核基线慢于单核，插桩额外开销未扣除。未冻结数值预算，不据此关闭 R2 或签署 7-B。
 
 本轮验证均退出 0。参考归档变更后执行 `cargo test --workspace`、`cargo test --workspace --manifest-path arch/x86_64/Cargo.toml`、`python3 scripts/check_workspaces.py`、`cargo xtask lint`。诊断变更后执行 `python3 -B -m unittest discover -s scripts -p 'test*py'`（203 项）、`cargo test --manifest-path arch/x86_64/Cargo.toml -p prima-x86_64-kernel --features smp-curve-diag`（678 通过、1 忽略）、`cargo xtask lint`、`cargo run -q -p xtask --features smp-stress -- test-smp-stress`（2/4 核各两轮）。旧候选十组 CI 和 G6 不转记到新版本。尚无签署的阶段 7 对照，未执行同配置五步联合验收。
+
+## 7.1-R2、R3、R4 联合复测
+
+本节以 `19cc630` 为改动前版本。首次候选 `957f57a` 的 60 轮曲线、P6 两种配置和三种驱动接管配置均通过。复查发现原始 SMPQ 有逐槽金额，汇总 JSON 遗漏该字段，且计时钩子与任务 0 共用计数。保留首轮，修正后在干净提交 `41e454a` 重建。
+
+### 计费核对与性能
+
+仅在 smp-curve-diag 镜像中，于 LIVE 锁内按任务槽累计每次 charge_interval 的完整 stop−start 纳秒，独立记录显式 tick。按同一锁下的快照输出 SMPQ 与 runtime charged。xtask 检查字段顺序、重复、溢出与总额，bench_stats 和 smp_curve_variants 重算并逐槽核对归档。相同金额在两个槽之间转移的篡改也会被拒绝。数值按任务编号累计，复用槽位不区分代次。计时钩子未细分给任务，不能由总额守恒推出所有计费区间无重叠。
+
+沿用上节命令，label 为 local-41e454a，执行顺序 D、A、B、C。原始记录位于 target/smp-curve-variants/local-41e454a。每种配置 5 轮，四组、compare、逐组 bench_stats 和独立中位数核对均退出 0。
+
+| 组 | 1 核 cycles 中位数 | 2 核 | 4 核 | 4 核相对单核 |
+|---|---:|---:|---:|---:|
+| A | 6881754747 | 6987470175 | 9031336650 | +31.24% |
+| B | 6693610665 | 6877198146 | 7470696891 | +11.61% |
+| C | 12510091587 | 11560442271 | 13759533438 | +9.99% |
+| D | 5899446357 | 5814249714 | 7160513388 | +21.38% |
+
+60 轮各完成 16 fork 和 16 exec，owners=1，shootdowns=confirmed。A 四核第 2 轮和 C 双核第 3 轮 parked 比 restored 多 1。D 组每轮有 24 条 SMPT，26 个任务槽连同 t0 和 ticks 的金额逐轮对平，t0 为零。双核第 3、5 轮 issued 比 matched 多 1，最近一次唤醒覆盖、逆序时间戳和观察窗口结束尚未区分。未将其判为丢唤醒或已定位根因。单、双、四核最大恢复间隔分别为 1460591265、4160381841、6606243903 TSC，锁等待累计值中位数分别为 0、25236897336、55765584504。A 四核相对单核的耗时增幅从前次 9.70% 变为 31.24%，无冻结预算，不声称可扩展性达标。
+
+### 设备失效与结算
+
+承接[撤销复核](2026-12-27-stage7-1-r3-cross-layer-revocation-and-reclaim.md)、[恢复复核](2026-12-27-stage7-1-r4-service-recovery.md)及[契约裁定](2026-12-27-stage7-contract-alignment.md)。P6 的 CCMD 与 IOTLB 注入点从读完确认后前移至真实寄存器写出后、首次读完成状态前。返回 InvalidationPending 时保留 DID 和 BDF。再次进入时先等空闲，再发新命令并校验实际失效粒度。宿主负例检查延迟路径没有读取完成、忙转空闲和错误粒度拒绝。QEMU 证明软件未收到确认时拒绝提前复用，设备模型内部可能已同步完成，未模拟真实硬件延长忙状态。
+
+驱动结算按 slot、epoch 核对身份。重复成功需要注销、五项销毁和 drop 完成，且无遗留失败。隔离调用不能覆写其他代次或降级已结算记录。宿主负例覆盖错代、错槽和空替代记录。只约束存活管理器内的单条账本，管理器死亡后的销毁权移交仍开放。
+
+各命令均退出 0。以 `cargo run --locked -q -p xtask --features "$feature" -- "$command"` 重放。
+
+| feature | command | 覆盖 |
+|---|---|---|
+| r1-p6-probe、r1-p6-pressure 分别运行 | test-r1-p6 | 每配置 2/4 核各两轮，合计 8 轮 |
+| driver-death-r4,smp-runtime | test-driver-death-r4 | 2/4 核各两轮 |
+| driver-death-revoke | test-driver-death-r4 | 2/4 核各两轮，动态 ELF |
+| driver-death-dyn | test-driver-death-r4 | 单核两轮，原生动态 ELF |
+
+`python3 -B -m unittest discover -s scripts -p 'test*py'` 204 项通过。以 `cargo test --locked -p xtask` 和 `cargo test --locked --manifest-path arch/x86_64/Cargo.toml -p prima-x86_64-kernel --features smp-curve-diag` 复测通过（后者 679 通过、1 忽略）。首轮工作树 `cargo test --locked -p prima-user --features driver-death-r4` 101 项通过，内核 r1-p6-probe、r1-p6-pressure 各 677 通过、1 忽略。三个 stage7_1 脚本 state_auth_check、compat_replay、r1_p6_joint 分别执行 --check 均退出 0，分项结果不能替代同镜像五步联合验收。
+
+### 十组 CI、G6 和未通过的交接检查
+
+本机干净候选 `41e454a9df5a6194336707365171d701b2ea9789`，files_sha256 为 `c6967be877772b40da20161ed8939787733e7fa1fc2e75158ad6c82252e15537`。沿用前文 LLVM、Lean、QEMU 和固定 Linux 输入。串行执行 `python3 -B scripts/ci.py "$group" --require-clean`，host 9 步、lint 3、docs 3、aarch64 3、formal 25、bios 4、linux 8、gate 9、gate-audit 7、domains 17 共 88 步均退出 0，另跑 smoke 2 步退出 0。默认 BIOS 36 个程序、72 轮，N1 和 R3 均两轮通过。未延长超时。本轮无真实 QEMU 超时，未据此宣称历史偶发超时已彻底修复。
+
+- 以 `d=target/ci/stage7-1/41e454a` 保存输入输出。前文清单 collect、verify 和十组证据打包验证通过，120 个 trace。执行 `python3 -B scripts/package_cargo_materials.py --output "$d/cargo.tar.gz"` 及同脚本 --verify，均退出 0。140 个包含 115 个 registry 包。bootloader-boot-config 0.11.17、bootloader_api 0.11.17、r-efi 6.0.0、range-tree 0.1.1、seahash 4.1.0 仍缺随包声明正文。两包均未包含可发布镜像。
+- `python3 -B scripts/bench_baseline.py --runs 5 --label local-41e454a --linux-elf "$PWD/target/ci-inputs/busybox/usr/bin/busybox" --require-clean` 退出 0。N1、I1、G5、C1、L1 各 5 次，每次两轮。独立调用 bench_baseline.summarize 从 50 轮归档重算，各项与 manifest 一致，artifacts 重算 80 项一致，保留失败数 0。baseline_eligible=false，不具备指定 runner 的签署或 2/4 核方法审批，不能冻结 G6。
+- 复用前文 `stage7_1_handoff.py check --complete`，候选改为上述完整提交，候选清单为 `$d/end.json`，证据和 Cargo 使用该目录同名包，G6 指向 `target/g6-baseline/local-41e454a/manifest.json`。退出 1。历史 0fa3510 清单为脏树，另有 groups.formal、inputs.aarch64、rows.linux_reference.files 三项差异，原因和限制见前文。候选 initial 与 end 的内核包、内核及两份 initramfs 哈希一致，两个原始串口日志不同。未替换历史基线，未排除变化字段。
+- 仍缺正式阶段 7 退出对照、G6–G8 所需门槛与独立评审、R1–R7 逐项关闭、Linux 动态应用同实例跨故障和原生 A/Linux B 同配置五步场景。compat_replay 明确返回 unverified_combination_gap。以上各项继续阻止交接。后续仅登记证据的文档提交不继承候选的整套机器验证。
