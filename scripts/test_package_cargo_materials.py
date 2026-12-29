@@ -22,7 +22,7 @@ class CargoMaterialTests(unittest.TestCase):
         self.addCleanup(scratch.cleanup)
         self.root = Path(scratch.name)
         for name in bundle.LICENSES:
-            target = self.root / name; target.parent.mkdir(parents=True)
+            target = self.root / name; target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes((bundle.ROOT / name).read_bytes())
         (self.root / '.gitignore').write_text('target/\n')
         (self.root / '.cargo').mkdir()
