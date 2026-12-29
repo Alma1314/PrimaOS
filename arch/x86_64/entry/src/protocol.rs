@@ -177,7 +177,10 @@ pub(crate) fn smp_runtime_ready(witness: &prima_x86_64_kernel::smp_runtime::Runt
     serial::write_bytes(b";wakes=");
     write_u64(witness.wakes);
     let (metered, timers, parked, restored) = prima_x86_64_kernel::quota::smp::stats();
+    #[cfg(not(feature = "smp-curve-diag"))]
     let (throttles, _, charged) = prima_x86_64_kernel::quota::live_stats();
+    #[cfg(feature = "smp-curve-diag")]
+    let (throttles, charged, slots) = prima_x86_64_kernel::quota::charge_snapshot();
     for (label, value) in [
         (b";metered=".as_slice(), u64::from(metered)),
         (b";timers=", u64::from(timers)),
@@ -196,6 +199,18 @@ pub(crate) fn smp_runtime_ready(witness: &prima_x86_64_kernel::smp_runtime::Runt
     serial::write_bytes(b";owners=");
     write_u32(u32::from(witness.ownership_ok));
     serial::write_bytes(b"\r\n");
+    #[cfg(feature = "smp-curve-diag")]
+    {
+        serial::write_bytes(b"SMPQ|ticks=");
+        write_u64(slots[0]);
+        for (id, ns) in slots.iter().enumerate().skip(1) {
+            serial::write_bytes(b";t");
+            write_u32(id as u32);
+            serial::write_bytes(b"=");
+            write_u64(*ns);
+        }
+        serial::write_bytes(b"\r\n");
+    }
 }
 
 /// GS-3：每 CPU GS 区的 `-smp` 见证（四个计数 + PASS）。

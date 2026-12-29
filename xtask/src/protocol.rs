@@ -7821,6 +7821,44 @@ pub(crate) fn smp_runtime_summary(output: &str, smp: u8) -> Result<String, Strin
     runtime_witness(output, smp, false)
 }
 
+fn check_smp_charges(output: &str, charged: u64) -> Result<(), String> {
+    let mut rows = output
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("SMPQ|"));
+    let Some(row) = rows.next() else {
+        if output.lines().any(|line| line.trim().starts_with("SMPD|")) {
+            return Err("missing SMPQ charge snapshot".into());
+        }
+        return Ok(());
+    };
+    if rows.next().is_some() || !output.lines().any(|line| line.trim().starts_with("SMPD|")) {
+        return Err("unexpected SMPQ charge snapshot".into());
+    }
+    let mut fields = row.split(';');
+    let mut total = 0u64;
+    for slot in 0..=26 {
+        let key = if slot == 0 {
+            "ticks".to_owned()
+        } else {
+            format!("t{slot}")
+        };
+        let (name, value) = fields
+            .next()
+            .and_then(|f| f.split_once('='))
+            .ok_or("missing SMPQ field")?;
+        if name != key {
+            return Err(format!("expected SMPQ field {key}"));
+        }
+        total = total
+            .checked_add(parse_decimal(value, name)?)
+            .ok_or("SMPQ overflow")?;
+    }
+    if fields.next().is_some() || total != charged {
+        return Err("SMPQ charges disagree with live quota ledger".into());
+    }
+    Ok(())
+}
+
 fn runtime_witness(output: &str, smp: u8, stress: bool) -> Result<String, String> {
     let records: Vec<_> = output
         .lines()
@@ -7978,6 +8016,7 @@ fn runtime_witness(output: &str, smp: u8, stress: bool) -> Result<String, String
     let wakes = wakes.ok_or("missing smp-runtime wakes count")?;
     let restored = restored.ok_or("missing CPU quota resumes")?;
     let charged = charged.ok_or("missing CPU charge")?;
+    check_smp_charges(output, charged)?;
     let parked = parked.ok_or("missing CPU quota parks")?;
     let throttles = throttles.ok_or("missing CPU throttles")?;
     if metered != Some(expected_online)
@@ -8195,6 +8234,21 @@ pub(crate) fn smp_curve_cycles(output: &str, smp: u8) -> Result<u64, String> {
 #[cfg(test)]
 mod smp_runtime_tests {
     use super::*;
+
+    #[test]
+    fn charge_rows_reject_lost_repeated_and_overflowing_slots() {
+        let mut line = "SMPD|sample\nSMPQ|ticks=3".to_owned();
+        for i in 1..=26 {
+            line.push_str(&format!(";t{i}=1"));
+        }
+        assert!(check_smp_charges(&line, 29).is_ok());
+        assert!(check_smp_charges(&line, 28).is_err());
+        assert!(check_smp_charges(&line.replace("t2=", "t1="), 29).is_err());
+        assert!(
+            check_smp_charges(&line.replace("ticks=3", "ticks=18446744073709551615"), 25).is_err()
+        );
+        assert!(check_smp_charges("SMPD|sample", 29).is_err());
+    }
 
     const VALID: &str = "SMP|begin\nSMP|rsdp=2;xsdt=1;cpus=2;bsp_apic=0;bsp_index=0;lapic=0xfee00000;lapic_id=0;x2apic=0;online=1\nSMP|aps=1;online=2;percpu=1;tss=distinct\nSMP|PASS\nSMP|runtime=cpus=2;online=3;r0=5;r1=2;r2=0;r3=0;shootdowns=3;targets=3;confirmed=3;activations=0;retired=1;forks=0;execs=0;wakes=0;metered=3;timers=3;clockmask=3;charged=60000000;throttles=1;parked=1;restored=1;owners=1\n";
 

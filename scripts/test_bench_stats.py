@@ -99,6 +99,8 @@ def smp_curve_log(cpus: int, cycles: int, *, wakes: int | None = None,
         runtime,
     ]
     if diag is not None:
+        lines.append("SMPQ|ticks=0;t1=40000000;t2=20000000" +
+                     "".join(f";t{i}=0" for i in range(3, 27)))
         lines.append("SMPD|" + ";".join(f"{key}={value}" for key, value in diag.items()))
         for entry in (full_tasks() if tasks is None else tasks):
             lines.append("SMPT|" + ";".join(
@@ -344,6 +346,10 @@ class StatsTests(unittest.TestCase):
                 ("SMPSCURVE-2-7.log", smp_curve_log(2, 1000).replace(";retired=8", "")),
                 ("SMPSCURVE-2-8.log", smp_curve_log(2, 1000, diag={
                     k: v for k, v in full_diag().items() if k != "wake_latency_max"})),
+                ("SMPSCURVE-4-23.log", smp_curve_log(4, 1000, diag=full_diag()).replace(
+                    "t1=40000000", "t1=40000001")),
+                ("SMPSCURVE-4-24.log", smp_curve_log(4, 1000, diag=full_diag()).replace(
+                    "t26=0", "t25=0")),
                 ("SMPSCURVE-4-20.log", smp_curve_log(4, 1000, diag=full_diag(
                     wake_latency_max=18446744073709538386))),
                 ("SMPSCURVE-4-21.log", smp_curve_log(4, 1000, diag=full_diag(

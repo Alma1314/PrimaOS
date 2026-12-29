@@ -22,6 +22,23 @@ use prima_x86_64_ostd::sync::StaticCell;
 pub use prima_kernel_core::quota::*;
 
 static LIVE: StaticCell<CpuQuota> = StaticCell::new(CpuQuota::new(CPU_PERIOD_NS, CPU_BUDGET_NS));
+// Diagnostic counters are updated and sampled under LIVE. Slot 0 is reserved
+// for non-task ticks. Reused numeric task IDs accumulate across incarnations.
+#[cfg(feature = "smp-curve-diag")]
+static SLOT_NS: [AtomicU64; crate::sched::MAX_TASKS + 1] =
+    [const { AtomicU64::new(0) }; crate::sched::MAX_TASKS + 1];
+
+#[cfg(feature = "smp-curve-diag")]
+pub fn charge_snapshot() -> (u64, u64, [u64; crate::sched::MAX_TASKS + 1]) {
+    LIVE.with(|ledger| {
+        (
+            ledger.throttles(),
+            ledger.charged_ns(),
+            core::array::from_fn(|i| SLOT_NS[i].load(Ordering::Relaxed)),
+        )
+    })
+}
+
 static NOW_NS: AtomicU64 = AtomicU64::new(0);
 
 /// H2 快速路径（`quota::smp::eligible`）：记录最近一次“可能节流”的配额 epoch
@@ -104,6 +121,8 @@ pub fn tick(domain: u32, delta_ns: u64) -> bool {
         .saturating_add(delta_ns);
     LIVE.with_mut(|quota| {
         let throttled = quota.charge(domain, delta_ns, now);
+        #[cfg(feature = "smp-curve-diag")]
+        SLOT_NS[0].fetch_add(delta_ns, Ordering::Relaxed);
         note_charge(domain, now, throttled);
         throttled
     })
@@ -389,7 +408,8 @@ pub mod smp {
         if start == 0 || stop <= start {
             return;
         }
-        let domain = crate::bootstrap::task_domain(crate::sched::current());
+        let task = crate::sched::current();
+        let domain = crate::bootstrap::task_domain(task);
         let start = elapsed(start);
         let stop = elapsed(stop);
         if stop <= start {
@@ -399,6 +419,8 @@ pub mod smp {
             let now = stop.max(NOW_NS.load(Ordering::Relaxed));
             NOW_NS.store(now, Ordering::Relaxed);
             let throttled = ledger.charge_interval(domain, start, stop, now);
+            #[cfg(feature = "smp-curve-diag")]
+            SLOT_NS[task as usize].fetch_add(stop - start, Ordering::Relaxed);
             note_charge(domain, now, throttled);
         });
         if domain != 0 {

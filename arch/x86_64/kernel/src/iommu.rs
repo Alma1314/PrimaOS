@@ -382,9 +382,15 @@ fn invalidate_with(
     busy: u64,
     command: u64,
     actual_shift: u32,
+    defer_ack: impl FnOnce() -> bool,
 ) -> Result<(), IommuError> {
     wait_clear(&mut read, busy)?;
     write(busy | command);
+    // The P6 probe can return pending before reading completion. A retry
+    // must observe idle before issuing a fresh, fully checked invalidation.
+    if defer_ack() {
+        return Err(IommuError::InvalidationPending);
+    }
     wait_clear(&mut read, busy)?;
     check_global_flush(read(), actual_shift)
 }
@@ -395,23 +401,38 @@ fn invalidate(
     busy: u64,
     command: u64,
     actual_shift: u32,
+    defer_ack: impl FnOnce() -> bool,
 ) -> Result<(), IommuError> {
     let addr = state.base_va + reg;
     let mut write = |value| write_u64(addr, value);
-    invalidate_with(|| read_u64(addr), &mut write, busy, command, actual_shift)
+    invalidate_with(
+        || read_u64(addr),
+        &mut write,
+        busy,
+        command,
+        actual_shift,
+        defer_ack,
+    )
 }
 
-fn invalidate_context(state: &State) -> Result<(), IommuError> {
-    invalidate(state, REG_CCMD, CCMD_ICC, CCMD_GLOBAL_INVL, 59)
+fn invalidate_context(state: &State, defer_ack: impl FnOnce() -> bool) -> Result<(), IommuError> {
+    invalidate(state, REG_CCMD, CCMD_ICC, CCMD_GLOBAL_INVL, 59, defer_ack)
 }
 
-fn invalidate_iotlb(state: &State) -> Result<(), IommuError> {
+fn invalidate_iotlb(state: &State, defer_ack: impl FnOnce() -> bool) -> Result<(), IommuError> {
     if !state.enabled {
         return Ok(());
     }
     // CAP.DRD/DWD advertise support for draining outstanding reads/writes.
     let drains = ((read_u64(state.base_va + 8) >> 54) & 3) << 48;
-    invalidate(state, REG_IOTLB, IOTLB_IVT, IOTLB_GLOBAL_FLUSH | drains, 57)
+    invalidate(
+        state,
+        REG_IOTLB,
+        IOTLB_IVT,
+        IOTLB_GLOBAL_FLUSH | drains,
+        57,
+        defer_ack,
+    )
 }
 
 fn in_scope(dmar: &DmarInfo, bdf: u16) -> bool {
@@ -490,8 +511,8 @@ impl State {
             enable_translation(self)
         };
         if let Err(error) = enabled
-            .and_then(|_| invalidate_context(self))
-            .and_then(|_| invalidate_iotlb(self))
+            .and_then(|_| invalidate_context(self, || false))
+            .and_then(|_| invalidate_iotlb(self, || false))
         {
             // Keep the binding reserved until teardown can confirm invalidation.
             write_u64(context_va + devfn * 16, 0);
@@ -502,7 +523,15 @@ impl State {
     }
 
     fn release_task(&mut self, task: u32) -> Result<bool, IommuError> {
-        self.release_task_with(task, invalidate_context, invalidate_iotlb)
+        #[cfg(feature = "r1-p6-probe")]
+        let defer = |stage| crate::r1_p6::take_dma_failure(task, stage);
+        #[cfg(not(feature = "r1-p6-probe"))]
+        let defer = |_: u32| false;
+        self.release_task_with(
+            task,
+            |state| invalidate_context(state, || defer(1)),
+            |state| invalidate_iotlb(state, || defer(2)),
+        )
     }
 
     /// Host-test injection seam: the two global invalidations are supplied
@@ -545,15 +574,7 @@ impl State {
             // Withhold one completion at a time after issuing the real command.
             // The retry must retain both the BDF and DID until both pass.
             flush_context(self)?;
-            #[cfg(feature = "r1-p6-probe")]
-            if crate::r1_p6::take_dma_failure(task, 1) {
-                return Err(IommuError::InvalidationPending);
-            }
             flush_iotlb(self)?;
-            #[cfg(feature = "r1-p6-probe")]
-            if crate::r1_p6::take_dma_failure(task, 2) {
-                return Err(IommuError::InvalidationPending);
-            }
         }
         for slot in &mut self.bindings {
             if slot.is_some_and(|b| b.task == task) {
@@ -602,11 +623,11 @@ pub fn map_dma(
                 for previous in 0..page {
                     unmap_page(state, &domain, phys + previous * IOMMU_PAGE);
                 }
-                invalidate_iotlb(state).map_err(|_| IommuError::InvalidationPending)?;
+                invalidate_iotlb(state, || false).map_err(|_| IommuError::InvalidationPending)?;
                 return Err(error);
             }
         }
-        if invalidate_iotlb(state).is_err() {
+        if invalidate_iotlb(state, || false).is_err() {
             for page in 0..u64::from(pages) {
                 unmap_page(state, &domain, phys + page * IOMMU_PAGE);
             }
@@ -634,7 +655,7 @@ pub fn unmap_dma(task: u32, phys: u64, pages: u32) -> Result<(), IommuError> {
         for page in 0..u64::from(pages) {
             unmap_page(state, &domain, phys + page * IOMMU_PAGE);
         }
-        invalidate_iotlb(state)
+        invalidate_iotlb(state, || false)
     })
 }
 
@@ -860,6 +881,54 @@ mod tests {
         for i in 0..2 {
             assert_eq!(state.domain_index_for_task(i as u32 + 1), Some(i));
             assert!(state.bindings[i].is_some());
+        }
+    }
+
+    #[test]
+    fn deferred_ack_issues_command_before_returning_and_retry_checks_status() {
+        use core::cell::Cell;
+        for (busy, command, shift) in [
+            (CCMD_ICC, CCMD_GLOBAL_INVL, 59),
+            (IOTLB_IVT, IOTLB_GLOBAL_FLUSH, 57),
+        ] {
+            let written = Cell::new(0);
+            let result = invalidate_with(
+                || {
+                    assert_eq!(written.get(), 0, "unexpected completion read");
+                    0
+                },
+                |word| written.set(word),
+                busy,
+                command,
+                shift,
+                || {
+                    assert_eq!(written.get(), busy | command);
+                    true
+                },
+            );
+            assert_eq!(result, Err(IommuError::InvalidationPending));
+            let mut reads = [busy, 0, busy, 0, 1u64 << shift].into_iter();
+            let mut retries = 0;
+            assert_eq!(
+                invalidate_with(
+                    || reads.next().unwrap(),
+                    |word| {
+                        assert_eq!(word, busy | command);
+                        retries += 1;
+                    },
+                    busy,
+                    command,
+                    shift,
+                    || false
+                ),
+                Ok(())
+            );
+            assert_eq!(reads.len(), 0);
+            assert_eq!(retries, 1);
+            assert_eq!(
+                invalidate_with(|| 0, |_| {}, busy, command, shift, || false),
+                Err(IommuError::MappingFailed)
+            );
         }
     }
 

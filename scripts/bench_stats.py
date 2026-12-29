@@ -466,6 +466,17 @@ def parse_smp_curve_log(text: str, path: str) -> dict:
                              or diag["wake_latency_max"] > diag["wake_latency_tsc"]
                              or diag["wake_latency_max"] >= 1 << 63):
         raise FormatError(f"{path}: inconsistent SMPD wake counters")
+    charge_rows = [line for line in lines if line.startswith("SMPQ|")]
+    charges = None
+    if len(charge_rows) != int(diag is not None):
+        raise FormatError(f"{path}: expected one SMPQ snapshot per diagnostic run")
+    if charge_rows:
+        charges = key_values(charge_rows[0], "SMPQ|", path)
+        if (list(charges) != ["ticks"] + [f"t{i}" for i in range(1, 27)]
+                or any(value < 0 for value in charges.values())
+                or sum(charges.values()) != runtime.get("charged")
+                or not 0 < runtime["charged"] < 1 << 64):
+            raise FormatError(f"{path}: inconsistent SMPQ task charges")
     task_diag = None
     gap_diag = None
     if diag is None:
@@ -500,7 +511,7 @@ def parse_smp_curve_log(text: str, path: str) -> dict:
         task_diag = parsed_tasks
     return {"path": path, "cpus": cpus, "cycles": witness["cycles"],
             "runtime": runtime, "diag": diag, "task_diag": task_diag,
-            "gap_diag": gap_diag}
+            "gap_diag": gap_diag, "slot_charge_ns": charges}
 
 
 def round_number(item: dict) -> int:

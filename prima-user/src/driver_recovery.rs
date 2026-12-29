@@ -1614,7 +1614,7 @@ impl SettlementLedger {
     }
 
     /// 记录一次有界尝试失败后的进度。
-    pub fn note_attempt(&mut self, guards: &GuardSettlement, attempts: u16) {
+    fn note_attempt(&mut self, guards: &GuardSettlement, attempts: u16) {
         if let Some(record) = self.record.as_mut() {
             record.disposition = SettlementDisposition::Reclaiming;
             record.attempts = attempts;
@@ -1623,7 +1623,7 @@ impl SettlementLedger {
     }
 
     /// 全部旧段销毁且能力 drop 完成，登记为已结算。
-    pub fn settle(&mut self, guards: &GuardSettlement) {
+    fn settle(&mut self, guards: &GuardSettlement) {
         self.sync(guards);
         if let Some(record) = self.record.as_mut() {
             record.disposition = SettlementDisposition::Settled;
@@ -1638,9 +1638,14 @@ impl SettlementLedger {
         owner: IsolationOwner,
         guards: &GuardSettlement,
     ) {
-        if self.record.is_none() {
-            self.begin(slot, epoch, owner, guards);
+        if self.record.is_some_and(|record| {
+            record.slot != slot
+                || record.epoch != epoch
+                || record.disposition == SettlementDisposition::Settled
+        }) {
+            return;
         }
+        self.begin(slot, epoch, owner, guards);
         self.sync(guards);
         if let Some(record) = self.record.as_mut() {
             record.disposition = SettlementDisposition::Isolated;
@@ -1800,12 +1805,19 @@ pub fn settle_guards<T: prima_runtime::SyscallTransport>(
     owner: IsolationOwner,
 ) -> bool {
     if let Some(record) = ledger.record() {
+        if record.slot != slot || record.epoch != epoch {
+            return false;
+        }
+        let released = guards.unregistered()
+            && guards.remaining() == 0
+            && guards.dropped_count() == 5
+            && guards.failed_step().is_none();
         match record.disposition {
-            SettlementDisposition::Settled => return guards.remaining() == 0,
+            SettlementDisposition::Settled => return released,
             SettlementDisposition::Isolated => {
                 // 后续处置完成（外部显式续做已释放全部槽位）后只登记终态，
                 // 不重复已成功的操作；否则保持隔离终态。
-                if guards.remaining() == 0 && guards.unregistered() {
+                if released {
                     ledger.settle(guards);
                     return true;
                 }
@@ -4142,6 +4154,38 @@ mod tests {
             assert!(guards.install(i, cap));
         }
         guards
+    }
+
+    #[test]
+    fn settlement_rejects_wrong_epoch_slot_and_empty_replacement_without_reclaim() {
+        let rt = Runtime::new(ScriptedReclaim::new(2, 0));
+        let mut guards = installed_guards();
+        guards.reserve(&rt).unwrap();
+        let mut ledger = SettlementLedger::new();
+        let owner = IsolationOwner::Manager;
+        ledger.begin(3, 7, owner, &guards);
+        let pending = ledger;
+        for (slot, epoch) in [(4, 7), (3, 8)] {
+            assert!(!settle_guards(
+                &mut guards,
+                &mut ledger,
+                &rt,
+                slot,
+                epoch,
+                owner
+            ));
+            ledger.isolate(slot, epoch, IsolationOwner::DetachedWorker(9), &guards);
+            assert_eq!(ledger, pending);
+            assert_eq!(guards.remaining(), 5);
+        }
+        assert!(settle_guards(&mut guards, &mut ledger, &rt, 3, 7, owner));
+        let settled = ledger;
+        assert!(!settle_guards(&mut guards, &mut ledger, &rt, 3, 8, owner));
+        let mut empty = GuardSettlement::default();
+        assert!(!settle_guards(&mut empty, &mut ledger, &rt, 3, 7, owner));
+        ledger.isolate(3, 7, owner, &empty);
+        assert_eq!(ledger, settled);
+        assert_eq!(rt.into_transport().calls.get(), 11);
     }
 
     #[test]
