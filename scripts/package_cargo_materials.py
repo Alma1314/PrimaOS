@@ -45,6 +45,20 @@ def package_key(package):
     return f'{name}@{version}'
 
 
+ARCH_WORKSPACE = 'arch/x86_64/Cargo.toml'
+VENDOR_MANIFEST = 'vendor/redoxfs/Cargo.toml'
+VENDOR_LICENSE = 'vendor/redoxfs/LICENSE'
+
+
+def extra_inputs(manifests):
+    names = set()
+    if any(name.startswith('arch/x86_64/') for name in manifests):
+        names.add(ARCH_WORKSPACE)
+    if VENDOR_MANIFEST in manifests:
+        names.add(VENDOR_LICENSE)
+    return names
+
+
 def normalize_graph(repo, metadata, revision):
     ids = {p['id']: package_key(p) for p in metadata['packages']}
     if len(ids) != len(metadata['packages']) or len(set(ids.values())) != len(ids):
@@ -56,8 +70,6 @@ def normalize_graph(repo, metadata, revision):
     for p in metadata['packages']:
         item = dict(id=ids[p['id']], name=p['name'], version=p['version'], source=p['source'])
         if p['source'] is None:
-            if p['id'] not in metadata['workspace_members']:
-                raise ValueError('non-workspace path input is outside this material scope')
             name = Path(p['manifest_path']).resolve().relative_to(repo.resolve()).as_posix()
             inputs.add(name)
             item['manifest'] = f'inputs/{name}'
@@ -74,6 +86,7 @@ def normalize_graph(repo, metadata, revision):
                           deps=sorted(dependencies, key=bundle.encoded)))
     graph = dict(packages=sorted(packages, key=lambda p: p['id']), nodes=sorted(nodes, key=lambda n: n['id']),
                  workspace_members=sorted(ids[p] for p in metadata['workspace_members']))
+    inputs.update(extra_inputs(inputs))
     return graph, inputs
 
 
@@ -132,6 +145,11 @@ def derive(inputs, graph, read_archive):
                     raise ValueError('invalid dependency kind/target')
     payload, records, gaps = {}, [], []
     own = set()
+    root_members = set(tomllib.loads(inputs['inputs/Cargo.toml'].decode())['workspace']['members'])
+    arch_members = set()
+    if f'inputs/{ARCH_WORKSPACE}' in inputs:
+        arch = tomllib.loads(inputs[f'inputs/{ARCH_WORKSPACE}'].decode())
+        arch_members = {f'arch/x86_64/{member}' for member in arch['workspace']['members']}
     for p in packages:
         if p['id'] != package_key(p):
             raise ValueError('Cargo package label mismatch')
@@ -142,9 +160,19 @@ def derive(inputs, graph, read_archive):
             facts = tomllib.loads(inputs[name].decode())['package']
             if (facts['name'], facts['version']) != (p['name'], p['version']):
                 raise ValueError('workspace manifest identity mismatch')
-            own.add(p['id'])
-            records.append(dict(id=p['id'], source=None, manifest=name, manifest_identity=bundle.identity(inputs[name]),
-                                declared_license=facts.get('license')))
+            directory = name.removeprefix('inputs/').removesuffix('/Cargo.toml')
+            record = dict(id=p['id'], source=None, manifest=name, manifest_identity=bundle.identity(inputs[name]),
+                          declared_license=facts.get('license'))
+            if directory in root_members:
+                own.add(p['id'])
+            elif directory in arch_members:
+                record['workspace'] = f'inputs/{ARCH_WORKSPACE}'
+            elif name == f'inputs/{VENDOR_MANIFEST}' and p['name'] == 'redoxfs':
+                license_path = f'inputs/{VENDOR_LICENSE}'
+                record['notice_texts'] = {license_path: bundle.identity(inputs[license_path])}
+            else:
+                raise ValueError('unregistered path dependency')
+            records.append(record)
         elif p['source'] == REGISTRY:
             name = f"archives/{p['name']}-{p['version']}.crate"
             if p['archive'] != name:
@@ -166,7 +194,7 @@ def derive(inputs, graph, read_archive):
               'Scope: root Cargo.lock, unfiltered cargo metadata --all-features.', '']
     for record in records:
         notice.append(f"{record['id']}: {record.get('declared_license')}")
-        if record['source']:
+        if 'notice_texts' in record:
             notice.extend(f'  {name}' for name in record['notice_texts'])
             if not record['notice_texts']:
                 notice.append('  GAP: no license/notice text candidate in published archive')
@@ -235,6 +263,8 @@ def verify(repo, path):
     expected_inputs.update(p['manifest'] for p in graph['packages'] if p['source'] is None)
     if committed_config(repo, manifest['source']['revision']):
         expected_inputs.add('inputs/.cargo/config.toml')
+    extra = extra_inputs({n.removeprefix('inputs/') for n in expected_inputs})
+    expected_inputs.update(f'inputs/{n}' for n in extra)
     if set(inputs) != expected_inputs:
         raise ValueError('unexpected/missing input manifests')
     referenced = set(derived) | set(inputs) | {'manifest.json', 'cargo-graph.json'}

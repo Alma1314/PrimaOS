@@ -22,7 +22,7 @@ class CargoMaterialTests(unittest.TestCase):
         self.addCleanup(scratch.cleanup)
         self.root = Path(scratch.name)
         for name in bundle.LICENSES:
-            target = self.root / name; target.parent.mkdir(parents=True, exist_ok=True)
+            target = self.root / name; target.parent.mkdir(parents=True)
             target.write_bytes((bundle.ROOT / name).read_bytes())
         (self.root / '.gitignore').write_text('target/\n')
         (self.root / '.cargo').mkdir()
@@ -89,6 +89,37 @@ class CargoMaterialTests(unittest.TestCase):
         graph = json.loads(files['cargo-graph.json'])
         self.assertIn(dict(kind='build', target='cfg(unix)'), next(n for n in graph['nodes'] if n['id']=='own@0.1.0')['deps'][0]['dep_kinds'])
         self.assertFalse(result['image_release_eligible'])
+
+    def test_nested_workspace_and_vendored_license_are_bound_to_commit(self):
+        arch = self.root / 'arch/x86_64'
+        arch.mkdir(parents=True, exist_ok=True)
+        (arch / 'Cargo.toml').write_text('[workspace]\nmembers=["kernel"]\n')
+        for name, path in [('kernel', arch / 'kernel'), ('redoxfs', self.root / 'vendor/redoxfs')]:
+            path.mkdir(parents=True, exist_ok=True)
+            facts = f'name="{name}"\nversion="1.0.0"\n'
+            (path / 'Cargo.toml').write_text('[package]\n' + facts)
+            with (self.root / 'Cargo.lock').open('a') as lock:
+                lock.write('[[package]]\n' + facts)
+            self.metadata['packages'].append(dict(id=name, name=name, version='1.0.0', source=None,
+                                                  manifest_path=str(path / 'Cargo.toml')))
+            self.metadata['resolve']['nodes'].append(dict(id=name, features=[], deps=[]))
+        license_file = self.root / materials.VENDOR_LICENSE
+        license_file.write_text('original notice')
+        self.commit()
+        self.source = ci.source_identity(self.root)
+        result = self.build()
+        self.assertEqual(materials.verify(self.root, self.output), result)
+        self.assertIn('inputs/vendor/redoxfs/LICENSE', result['members'])
+        license_file.write_text('changed notice')
+        with self.assertRaisesRegex(ValueError, 'committed blob'):
+            self.build()
+
+    def test_unregistered_path_is_not_a_root_member(self):
+        (self.root / 'Cargo.toml').write_text('[workspace]\nmembers=[]\n')
+        self.commit()
+        self.source = ci.source_identity(self.root)
+        with self.assertRaisesRegex(ValueError, 'unregistered path'):
+            self.build()
 
     def test_missing_notice_is_a_visible_gap_not_a_license_pass(self):
         self.install_archive(self.raw_archive(notice=False)); self.commit(); self.source = ci.source_identity(self.root)
