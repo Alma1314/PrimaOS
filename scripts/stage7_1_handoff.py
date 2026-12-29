@@ -240,9 +240,32 @@ def check_g6(path, allow_ci_runner_baseline=False):
     return summary, problems
 
 
-def check_manifest(repo, candidate_manifest, baseline_manifest, revision, skip_source=False):
+def manifest_readiness(manifest, role):
+    problems = []
+    if (manifest.get('kind'), manifest.get('schema')) != (
+            stage7_1_manifest.KIND, stage7_1_manifest.SCHEMA):
+        problems.append(f'{role} manifest kind or schema mismatch')
+    source = manifest['source']
+    if source.get('dirty') is not False or not source.get('revision') or not source.get('files_sha256'):
+        problems.append(f'{role} requires a clean identified source')
+    for group in ci.GROUPS:
+        identity = manifest['inputs'].get(group)
+        if not isinstance(identity, dict) or 'error' in identity:
+            problems.append(f'{role} unresolved inputs.{group}')
+    state = manifest['rows']['linux_reference']['state']
+    paths = {item['path'] for item in state['files'] if item.get('sha256') and item.get('size', 0) > 0}
+    for name in stage7_1_manifest.LINUX_REF_FILES:
+        if f'target/linux-ref/{name}' not in paths:
+            problems.append(f'{role} missing Linux reference {name}')
+    return problems
+
+
+def check_manifest(repo, candidate_manifest, baseline_manifest, revision, skip_source=False,
+                   complete=False):
     problems = []
     candidate = json.loads(Path(candidate_manifest).read_text())
+    if complete:
+        problems.extend(manifest_readiness(candidate, 'candidate'))
     if candidate.get('source', {}).get('revision') != revision:
         problems.append('candidate manifest revision differs from --candidate')
     try:
@@ -252,6 +275,8 @@ def check_manifest(repo, candidate_manifest, baseline_manifest, revision, skip_s
     differences = None
     if baseline_manifest:
         baseline = json.loads(Path(baseline_manifest).read_text())
+        if complete:
+            problems.extend(manifest_readiness(baseline, 'baseline'))
         drift = [problem for problem in stage7_1_manifest.compare(baseline, candidate)
                  if not problem.startswith('source.')]
         differences = dict(
@@ -301,9 +326,9 @@ def check(repo, revision, candidate_manifest=None, baseline_manifest=None, ci_ro
     if candidate_manifest:
         try:
             report['manifest'], found = check_manifest(
-                repo, candidate_manifest, baseline_manifest, revision, skip_source)
+                repo, candidate_manifest, baseline_manifest, revision, skip_source, complete)
             problems.extend(found)
-        except (OSError, ValueError) as error:
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
             problems.append(f'manifest check failed: {error}')
     if ci_root:
         matrix, found = check_ci_matrix(ci_root, revision, selections, repo if complete else None)

@@ -223,6 +223,14 @@ class ManifestTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             manifest.source_constants(broken)
 
+    def test_compare_rejects_deleted_input_and_changed_reference_elf(self):
+        first = manifest.collect(self.root, host=False)
+        second = json.loads(json.dumps(first))
+        del first['inputs']['bios']
+        second['rows']['linux_reference']['state']['busybox'] = dict(sha256='changed')
+        self.assertEqual(manifest.compare(first, second),
+                         ['inputs.bios', 'rows.linux_reference.busybox'])
+
     def test_compare_reports_only_changed_sections(self):
         first = manifest.collect(self.root, host=False)
         second = json.loads(json.dumps(first))

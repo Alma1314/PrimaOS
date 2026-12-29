@@ -178,6 +178,23 @@ class HandoffTests(unittest.TestCase):
         self.assertEqual(summary['retained_failing_runs'], 1)
         self.assertEqual(summary['passed_runs_per_case']['N1'], 4)
 
+    def test_identical_incomplete_manifests_cannot_qualify(self):
+        m = handoff.stage7_1_manifest
+        data = dict(kind=m.KIND, schema=m.SCHEMA,
+                    source=dict(revision=self.revision, files_sha256='a'*64, dirty=False),
+                    inputs={group: {} for group in ci.GROUPS},
+                    rows=dict(linux_reference=dict(state=dict(files=[
+                        dict(path='target/linux-ref/'+name, size=1, sha256='b'*64)
+                        for name in m.LINUX_REF_FILES]))))
+        self.assertEqual(handoff.manifest_readiness(data, 'baseline'), [])
+        data['source']['dirty'] = True
+        data['inputs']['bios'] = dict(error='missing')
+        del data['inputs']['linux']
+        data['rows']['linux_reference']['state']['files'].pop()
+        problems = handoff.manifest_readiness(data, 'baseline')
+        self.assertEqual(len(problems), 4)
+        self.assertIn('baseline unresolved inputs.linux', problems)
+
     def test_manifest_check_reports_bad_paths_and_cli_exit_code(self):
         report = handoff.check(self.root, self.revision, candidate_manifest=self.root / 'nope')
         # nonexistent path is raised before the check helper, so call through main

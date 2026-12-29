@@ -303,14 +303,13 @@ def compare(expected, observed):
         want, got = expected['groups'].get(group), observed['groups'].get(group)
         if want != got:
             problems.append(f'groups.{group}')
-        if group in expected['inputs']:
-            a, b = expected['inputs'][group], observed['inputs'].get(group)
-            if ('error' in a) != ('error' in b) or ('error' not in a and a != b):
-                problems.append(f'inputs.{group}')
+        a, b = expected['inputs'].get(group), observed['inputs'].get(group)
+        if not isinstance(a, dict) or not isinstance(b, dict) or a != b:
+            problems.append(f'inputs.{group}')
     for key in ('locked', 'xtask'):
         if expected.get(key) != observed.get(key):
             problems.append(key)
-    for key in ('files', 'g6'):
+    for key in ('files', 'busybox', 'g6'):
         if expected['rows']['linux_reference']['state'].get(key) != \
                 observed['rows']['linux_reference']['state'].get(key):
             problems.append(f'rows.linux_reference.{key}')

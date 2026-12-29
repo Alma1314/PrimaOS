@@ -72,26 +72,15 @@ fn reference(
         fs::create_dir_all(&unpack).map_err(|e| e.to_string())?;
         run(Command::new("dpkg-deb").arg("-x").arg(deb).arg(&unpack))?;
     }
-    let root = cache.join(format!("{name}-rootfs-{}", std::process::id()));
-    fs::create_dir_all(root.join("bin")).map_err(|e| e.to_string())?;
-    fs::copy(busybox, root.join("bin/busybox")).map_err(|e| e.to_string())?;
-    for (name, probe) in programs {
-        let path = root.join("bin").join(name);
-        fs::copy(probe, &path).map_err(|e| e.to_string())?;
-        set_executable(&path)?;
-    }
-    fs::write(root.join("init"), init).map_err(|e| e.to_string())?;
-    set_executable(&root.join("init"))?;
-    set_executable(&root.join("bin/busybox"))?;
     let initramfs = cache.join(format!("{name}-initramfs.cpio.gz"));
-    let archive = fs::File::create(&initramfs).map_err(|e| e.to_string())?;
-    run_with_stdout(
-        Command::new("sh")
-            .arg("-c")
-            .arg("find . | busybox cpio -o -H newc 2>/dev/null | gzip -9")
-            .current_dir(root),
-        archive,
-    )?;
+    let mut image = Newc::default();
+    image.directory("bin");
+    image.executable("bin/busybox", busybox)?;
+    for (name, probe) in programs {
+        image.executable(&format!("bin/{name}"), probe)?;
+    }
+    image.entry("init", 0o100755, init);
+    image.compress(&initramfs)?;
     let serial = run_guest(
         &unpack.join(KERNEL_VMLINUZ),
         &initramfs,
@@ -177,62 +166,86 @@ fn download_kernel(cache: &Path) -> Result<PathBuf, String> {
 }
 
 fn build_initramfs(cache: &Path) -> Result<PathBuf, String> {
-    let rootfs = cache.join("rootfs");
-    let _ = fs::remove_dir_all(&rootfs);
-    for directory in ["bin", "proc", "sys/kernel/tracing", "sys/kernel/debug"] {
-        fs::create_dir_all(rootfs.join(directory)).map_err(|error| {
-            format!(
-                "failed to create {}: {error}",
-                rootfs.join(directory).display()
-            )
-        })?;
-    }
-
-    let busybox = locate_tool("busybox")?;
-    fs::copy(&busybox, rootfs.join("bin/busybox"))
-        .map_err(|error| format!("failed to copy busybox: {error}"))?;
-    fs::copy(Path::new(ASSET_DIR).join("init"), rootfs.join("init"))
-        .map_err(|error| format!("failed to copy init: {error}"))?;
-
     let binary = cache.join("cow_write_fault");
     run(Command::new("gcc")
         .args(["-static", "-O0", "-no-pie", "-o"])
         .arg(&binary)
         .arg(Path::new(ASSET_DIR).join("cow_write_fault.c")))?;
-    fs::copy(&binary, rootfs.join("cow_write_fault"))
-        .map_err(|error| format!("failed to copy guest program: {error}"))?;
-
-    set_executable(&rootfs.join("init"))?;
-    set_executable(&rootfs.join("cow_write_fault"))?;
-    set_executable(&rootfs.join("bin/busybox"))?;
-
     let initramfs = cache.join("initramfs.cpio.gz");
-    let archive = fs::File::create(&initramfs)
-        .map_err(|error| format!("failed to create {}: {error}", initramfs.display()))?;
-    run_with_stdout(
-        Command::new("sh")
-            .arg("-c")
-            .arg("find . | busybox cpio -o -H newc 2>/dev/null | gzip -9")
-            .current_dir(&rootfs),
-        archive,
-    )?;
+    let mut image = Newc::default();
+    for directory in [
+        "bin",
+        "proc",
+        "sys",
+        "sys/kernel",
+        "sys/kernel/tracing",
+        "sys/kernel/debug",
+    ] {
+        image.directory(directory);
+    }
+    image.executable("bin/busybox", &locate_tool("busybox")?)?;
+    image.executable("init", &Path::new(ASSET_DIR).join("init"))?;
+    image.executable("cow_write_fault", &binary)?;
+    image.compress(&initramfs)?;
     Ok(initramfs)
 }
 
-#[cfg(unix)]
-fn set_executable(path: &Path) -> Result<(), String> {
-    use std::os::unix::fs::PermissionsExt;
-    let mut permissions = fs::metadata(path)
-        .map_err(|error| format!("failed to stat {}: {error}", path.display()))?
-        .permissions();
-    permissions.set_mode(0o755);
-    fs::set_permissions(path, permissions)
-        .map_err(|error| format!("failed to chmod {}: {error}", path.display()))
+/// Fixed guest metadata and caller order keep host inode, uid, umask, mtime
+/// and stale files from previous runs out of the reference image.
+#[derive(Default)]
+struct Newc {
+    bytes: Vec<u8>,
+    inode: u32,
 }
 
-#[cfg(not(unix))]
-fn set_executable(_path: &Path) -> Result<(), String> {
-    Err("linux-trace regenerate requires a unix host".to_owned())
+impl Newc {
+    fn directory(&mut self, name: &str) {
+        self.entry(name, 0o40755, &[]);
+    }
+
+    fn executable(&mut self, name: &str, path: &Path) -> Result<(), String> {
+        let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        u32::try_from(bytes.len()).map_err(|_| format!("newc entry too large: {name}"))?;
+        self.entry(name, 0o100755, &bytes);
+        Ok(())
+    }
+
+    fn entry(&mut self, name: &str, mode: u32, data: &[u8]) {
+        use std::io::Write;
+        self.inode += 1;
+        // newc: ino, mode, uid, gid, nlink, mtime, size, dev/rdev pairs, namesize, check.
+        let links = if mode == 0o40755 { 2 } else { 1 };
+        self.bytes.extend_from_slice(b"070701");
+        for field in [
+            self.inode,
+            mode,
+            0,
+            0,
+            links,
+            0,
+            data.len() as u32,
+            0,
+            0,
+            0,
+            0,
+            (name.len() + 1) as u32,
+            0,
+        ] {
+            write!(self.bytes, "{field:08x}").unwrap();
+        }
+        self.bytes.extend_from_slice(name.as_bytes());
+        self.bytes.push(0);
+        self.bytes.resize(self.bytes.len().next_multiple_of(4), 0);
+        self.bytes.extend_from_slice(data);
+        self.bytes.resize(self.bytes.len().next_multiple_of(4), 0);
+    }
+
+    fn compress(mut self, path: &Path) -> Result<(), String> {
+        self.entry("TRAILER!!!", 0, &[]);
+        let raw = path.with_extension("");
+        fs::write(&raw, self.bytes).map_err(|e| format!("{}: {e}", raw.display()))?;
+        run(Command::new("gzip").args(["-n", "-9", "-f"]).arg(raw)).map(|_| ())
+    }
 }
 
 fn accel_of(force_tcg: bool) -> String {
@@ -441,20 +454,23 @@ fn run(command: &mut Command) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-fn run_with_stdout(command: &mut Command, stdout: fs::File) -> Result<(), String> {
-    let status = command
-        .stdout(std::process::Stdio::from(stdout))
-        .status()
-        .map_err(|error| format!("failed to run {command:?}: {error}"))?;
-    if !status.success() {
-        return Err(format!("{command:?} failed with {status}"));
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn newc_aligns_names_and_binary_payloads_with_fixed_metadata() {
+        let mut image = Newc::default();
+        image.directory("bin");
+        image.entry("init", 0o100755, &[0, 255, 1]);
+        let bytes = image.bytes;
+        assert_eq!(&bytes[..22], b"07070100000001000041ed");
+        assert_eq!(&bytes[110..116], b"bin\0\0\0");
+        assert_eq!(&bytes[116..138], b"07070100000002000081ed");
+        assert_eq!(&bytes[116 + 46..116 + 62], b"0000000000000003");
+        assert_eq!(&bytes[226..232], b"init\0\0");
+        assert_eq!(&bytes[232..], &[0, 255, 1, 0]);
+    }
 
     const SERIAL: &str = concat!(
         "LINUX|marker=tracefs;path=/sys/kernel/tracing\n",
