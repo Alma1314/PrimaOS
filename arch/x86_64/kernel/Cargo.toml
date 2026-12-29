@@ -26,6 +26,8 @@ tlb-runtime = ["percpu-sched"]
 # 7-B：非探针 SMP 运行镜像（AP 启动 + 每 CPU 入口/GS/调度 + 运行期 shootdown）。
 smp-runtime = ["smp-ap", "percpu-gs", "percpu-entry", "percpu-sched", "tlb-runtime"]
 r1-p6-probe = ["smp-runtime"]
+# Diagnostic W7 control only. Never used by the standard P6 matrix.
+r1-p6-pressure = ["r1-p6-probe"]
 # 7-B：在非探针 SMP 运行镜像上执行并行 fork/exec + TLB 压测工作负载；仅专用测试。
 smp-stress = ["smp-runtime"]
 smp-diagnostics = ["smp-stress"]

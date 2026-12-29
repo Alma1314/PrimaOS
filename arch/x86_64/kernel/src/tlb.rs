@@ -325,9 +325,7 @@ pub fn service_pending() {
     #[cfg(feature = "smp-diagnostics")]
     crate::progress::inject(3);
     #[cfg(feature = "r1-p6-probe")]
-    if !crate::r1_p6::delay_tlb_ack(cpu) {
-        return;
-    }
+    crate::r1_p6::delay_tlb_ack(cpu);
     record_invalidation(&SEEN[cpu], &ACK[cpu], request);
     #[cfg(feature = "smp-diagnostics")]
     crate::progress::acknowledge(cpu, request);

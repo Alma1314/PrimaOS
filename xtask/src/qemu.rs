@@ -301,17 +301,43 @@ pub(crate) fn run_bios_smp_stress(image: &Path, smp: u8, round: u32) -> Result<(
 /// 7.1-R R1 P6：单镜像联合场景探针（2/4 vCPU，各两轮）。
 #[cfg(feature = "r1-p6-probe")]
 pub(crate) fn run_bios_r1_p6(image: &Path, smp: u8, round: u32) -> Result<(), String> {
-    let output = run_captured_with(qemu_args_sched(image, smp), SMP_STRESS_TIMEOUT)?;
+    let mut args = qemu_args_sched(image, smp);
+    let machine = args
+        .iter()
+        .position(|arg| arg == "-machine")
+        .ok_or("missing -machine")?;
+    args[machine + 1] = "q35".into();
+    // A disposable DMA peer, independent of the BIOS drive.
+    args.extend(
+        [
+            "-device",
+            "intel-iommu",
+            "-drive",
+            "id=p6,if=none,format=raw,file.driver=null-co,file.size=4M",
+            "-device",
+            "virtio-blk-pci,drive=p6,addr=05.0,disable-legacy=on,iommu_platform=on",
+        ]
+        .map(OsString::from),
+    );
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-    std::fs::write(
-        root.join(format!("target/prima-os/R1P6-{smp}-{round}.log")),
-        &output.stdout,
-    )
-    .map_err(|error| format!("could not preserve R1 P6 witness: {error}"))?;
+    let profile = if cfg!(feature = "r1-p6-pressure") {
+        "R1P6-pressure"
+    } else {
+        "R1P6"
+    };
+    let path = root.join(format!("target/prima-os/{profile}-{smp}-{round}.log"));
+    let result = run_captured_with(args, SMP_STRESS_TIMEOUT);
+    let capture = match &result {
+        Ok(output) => &output.stdout,
+        Err(error) => error,
+    };
+    std::fs::write(path, capture)
+        .map_err(|error| format!("could not preserve R1 P6 witness: {error}"))?;
+    let output = result?;
     validate_exit_code(output.status.code(), SUCCESS_EXIT_CODE)
         .map_err(|error| with_output(error, &output))?;
     protocol::validate_r1_p6(&output.stdout, smp).map_err(|error| with_output(error, &output))?;
-    println!("PASS R1-P6 smp={smp} round={round}");
+    println!("PASS {profile} smp={smp} round={round}");
     Ok(())
 }
 

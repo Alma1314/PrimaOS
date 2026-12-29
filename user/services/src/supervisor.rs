@@ -594,6 +594,12 @@ mod restart {
                             #[cfg(feature = "manager-recovery")]
                             {
                                 supervisor.host_mut().recovery_done = true;
+                                // Only the joint image continues after the authenticated
+                                // recovery receipt. The ordinary DG-5 gate finishes here.
+                                #[cfg(feature = "r1-p6-probe")]
+                                if test_mode == 1 && supervisor.model().epoch() >= 2 {
+                                    test_mode = 2;
+                                }
                             }
                         } else if from_manager
                             && (tag == SERVICEMGR_WAKE_TAG >> 48

@@ -18,6 +18,8 @@ percpu-sched = ["percpu-entry", "prima-x86_64-kernel/percpu-sched"]
 tlb-runtime = ["percpu-sched", "prima-x86_64-kernel/tlb-runtime"]
 smp-runtime = ["smp-ap", "percpu-gs", "percpu-entry", "percpu-sched", "tlb-runtime", "prima-x86_64-kernel/smp-runtime"]
 r1-p6-probe = ["smp-runtime", "prima-x86_64-kernel/r1-p6-probe"]
+# Diagnostic W7 control only. Never used by the standard P6 matrix.
+r1-p6-pressure = ["r1-p6-probe", "prima-x86_64-kernel/r1-p6-pressure"]
 smp-stress = ["smp-runtime", "prima-x86_64-kernel/smp-stress"]
 smp-diagnostics = ["smp-stress", "prima-x86_64-kernel/smp-diagnostics"]
 smp-curve-diag = ["smp-stress", "prima-x86_64-kernel/smp-curve-diag"]

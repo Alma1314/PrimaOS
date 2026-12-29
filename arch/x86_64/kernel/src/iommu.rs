@@ -541,13 +541,19 @@ impl State {
             write_u64(addr, 0);
             write_u64(addr + 8, 0);
         }
-        #[cfg(feature = "r1-p6-probe")]
-        if self.enabled && crate::r1_p6::take_dma_failure() {
-            return Err(IommuError::InvalidationPending);
-        }
         if self.enabled {
+            // Withhold one completion at a time after issuing the real command.
+            // The retry must retain both the BDF and DID until both pass.
             flush_context(self)?;
+            #[cfg(feature = "r1-p6-probe")]
+            if crate::r1_p6::take_dma_failure(task, 1) {
+                return Err(IommuError::InvalidationPending);
+            }
             flush_iotlb(self)?;
+            #[cfg(feature = "r1-p6-probe")]
+            if crate::r1_p6::take_dma_failure(task, 2) {
+                return Err(IommuError::InvalidationPending);
+            }
         }
         for slot in &mut self.bindings {
             if slot.is_some_and(|b| b.task == task) {

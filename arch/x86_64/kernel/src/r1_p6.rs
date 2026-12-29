@@ -17,9 +17,13 @@ const CMD_CLEAR_DMA: u64 = 6;
 const CMD_CLEAR_ALLOC: u64 = 7;
 const CMD_SET_BUDGET_STOPPED: u64 = 8;
 const CMD_BUDGET_ACK: u64 = 9;
+const CMD_ARCHIVE_REFUSAL: u64 = 11;
+const DELAY_ACTIVE: u32 = 2;
 
+static DELAY_OBSERVED: AtomicU32 = AtomicU32::new(0);
 static DELAY_CPU: AtomicU32 = AtomicU32::new(u32::MAX);
 static DELAY_REMAINING: AtomicU32 = AtomicU32::new(0);
+static DMA_OBSERVED: AtomicU32 = AtomicU32::new(0);
 static DMA_FAIL: AtomicU32 = AtomicU32::new(0);
 static BUDGET_STOPPED: AtomicU32 = AtomicU32::new(0);
 static BUDGET_ACK: AtomicU32 = AtomicU32::new(0);
@@ -28,12 +32,16 @@ static DMA_TASK_ALLOWED: AtomicU32 = AtomicU32::new(u32::MAX);
 /// Test-only control dispatch; returns `u64::MAX` for unknown commands.
 pub fn dispatch(cmd: u64, a0: u64, a1: u64, _a2: u64, _a3: u64, _a4: u64) -> u64 {
     match cmd {
+        CMD_ARCHIVE_REFUSAL => u64::from(crate::bootstrap::r1_p6_archive_refusal()),
+        CMD_SNAP if a0 == 19 => u64::from(DMA_OBSERVED.load(Ordering::Acquire)),
+        CMD_SNAP if a0 == 18 => u64::from(DELAY_OBSERVED.load(Ordering::Acquire) == DELAY_ACTIVE),
         CMD_SNAP if a0 == 12 => u64::from(crate::tlb::online_mask().count_ones()),
         CMD_SNAP if a0 == 15 => u64::from(BUDGET_STOPPED.load(Ordering::Acquire)),
         CMD_SNAP if a0 == 16 => u64::from(BUDGET_ACK.load(Ordering::Acquire)),
         CMD_SNAP => crate::bootstrap::r1_p6_snapshot(a0),
         CMD_ARM_TLB_DELAY => {
-            let cpu = a0.min(u64::from(u32::MAX)) as u32;
+            let cpu = (crate::cpu::local::current_index() ^ 1) as u32;
+            DELAY_OBSERVED.store(0, Ordering::Release);
             let spins = a1.min(10_000_000) as u32;
             DELAY_CPU.store(cpu, Ordering::Release);
             DELAY_REMAINING.store(spins, Ordering::Release);
@@ -42,7 +50,7 @@ pub fn dispatch(cmd: u64, a0: u64, a1: u64, _a2: u64, _a3: u64, _a4: u64) -> u64
         CMD_CLEAR_TLB_DELAY => {
             DELAY_CPU.store(u32::MAX, Ordering::Release);
             DELAY_REMAINING.store(0, Ordering::Release);
-            0
+            u64::from(DELAY_OBSERVED.swap(0, Ordering::AcqRel))
         }
         CMD_ARM_ALLOC_FAIL => {
             let _ = a0;
@@ -53,11 +61,12 @@ pub fn dispatch(cmd: u64, a0: u64, a1: u64, _a2: u64, _a3: u64, _a4: u64) -> u64
             crate::frames::clear_test_alloc_fail();
             0
         }
-        CMD_ARM_DMA_UNQUIESCED => {
+        CMD_ARM_DMA_UNQUIESCED if a1 <= 2 && a0 != 0 && a0 < u64::from(u32::MAX) => {
             // Feature-only diagnostic authorization for the dedicated DMA
             // child task (default guard is never relaxed outside this feature).
-            DMA_TASK_ALLOWED.store(a0.min(u64::from(u32::MAX)) as u32, Ordering::Release);
-            DMA_FAIL.store(1, Ordering::Release);
+            DMA_OBSERVED.store(0, Ordering::Release);
+            DMA_TASK_ALLOWED.store(a0 as u32, Ordering::Release);
+            DMA_FAIL.store(a1 as u32, Ordering::Release);
             0
         }
         CMD_CLEAR_DMA => {
@@ -79,19 +88,18 @@ pub fn dispatch(cmd: u64, a0: u64, a1: u64, _a2: u64, _a3: u64, _a4: u64) -> u64
     }
 }
 
-/// Called by `tlb::service_pending` before publishing SEEN/ACK. Returns false
-/// while the armed bounded delay remains, then re-enables confirmation.
-pub fn delay_tlb_ack(cpu: usize) -> bool {
-    if DELAY_CPU.load(Ordering::Acquire) != cpu as u32 {
-        return true;
+/// Delay a single real invalidation without requiring a second IPI.
+pub fn delay_tlb_ack(cpu: usize) {
+    if DELAY_CPU.load(Ordering::Acquire) == cpu as u32 {
+        let spins = DELAY_REMAINING.swap(0, Ordering::AcqRel);
+        if spins != 0 {
+            DELAY_OBSERVED.store(DELAY_ACTIVE, Ordering::Release);
+            for _ in 0..spins {
+                core::hint::spin_loop();
+            }
+            DELAY_OBSERVED.store(1, Ordering::Release);
+        }
     }
-    let remaining = DELAY_REMAINING.load(Ordering::Acquire);
-    if remaining > 0 {
-        DELAY_REMAINING.store(remaining - 1, Ordering::Release);
-        return false;
-    }
-    DELAY_CPU.store(u32::MAX, Ordering::Release);
-    true
 }
 
 /// Feature-only device-authority diagnostic grant for the joint probe child.
@@ -100,8 +108,17 @@ pub fn dma_task_allowed(task: u32) -> bool {
 }
 
 /// Called by `iommu::State::release_task_with`; consumes one armed failure.
-pub fn take_dma_failure() -> bool {
-    DMA_FAIL.swap(0, Ordering::AcqRel) == 1
+pub fn take_dma_failure(task: u32, stage: u32) -> bool {
+    if !dma_task_allowed(task)
+        || !matches!(stage, 1 | 2)
+        || DMA_FAIL
+            .compare_exchange(stage, 0, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+    {
+        return false;
+    }
+    DMA_OBSERVED.store(stage, Ordering::Release);
+    true
 }
 
 /// Feature-only direct COM1 write used by the probe after the last manager is
@@ -113,5 +130,20 @@ pub fn emit_serial(bytes: &[u8]) {
             core::hint::spin_loop();
         }
         prima_x86_64_ostd::arch::outb(0x3f8, byte);
+    }
+}
+
+#[test]
+fn dma_refusal_is_scoped_to_task_and_flush_and_consumed_once() {
+    for stage in [1, 2] {
+        assert_eq!(dispatch(CMD_ARM_DMA_UNQUIESCED, 37, stage, 0, 0, 0), 0);
+        assert!(!take_dma_failure(38, stage as u32));
+        assert!(!take_dma_failure(37, 3 - stage as u32));
+        assert_eq!(dispatch(CMD_SNAP, 19, 0, 0, 0, 0), 0);
+        assert!(take_dma_failure(37, stage as u32));
+        assert!(!take_dma_failure(37, stage as u32));
+        assert_eq!(dispatch(CMD_SNAP, 19, 0, 0, 0, 0), stage);
+        dispatch(CMD_CLEAR_DMA, 0, 0, 0, 0, 0);
+        assert!(!dma_task_allowed(37));
     }
 }

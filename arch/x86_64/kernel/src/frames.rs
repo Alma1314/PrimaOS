@@ -83,7 +83,17 @@ pub const MAX_SEGMENTS: usize = crate::bootstrap::MAX_SEGMENT_OBJECTS;
 /// （约 20 余帧），W7 在 2048 上限下于第 6 个 pressure Segment 中途触顶而
 /// 偏离预期 ENOSPC 路径。元数据容量扩到 2304（+2 KiB 静态/启动栈），物理
 /// 帧全局配额不变；W7 仍在 6×149 压力后令 large exec 部分分配失败并回滚。
-pub const MAX_FRAME_OWNERS: usize = 2304;
+const DEFAULT_FRAME_OWNERS: usize = 2304;
+#[cfg(not(feature = "r1-p6-pressure"))]
+pub const MAX_FRAME_OWNERS: usize = DEFAULT_FRAME_OWNERS;
+/// Controlled replay only. The combined image reached the owner limit two
+/// pressure segments earlier than W7. Keep the same refusal point relative
+/// to the sixth segment, without modifying the normal P6 or default budget.
+#[cfg(feature = "r1-p6-pressure")]
+const PRESSURE_FRAME_OWNERS: usize =
+    DEFAULT_FRAME_OWNERS + 2 * crate::bootstrap::MAX_SEGMENT_FRAMES;
+#[cfg(feature = "r1-p6-pressure")]
+pub const MAX_FRAME_OWNERS: usize = PRESSURE_FRAME_OWNERS;
 /// SPEC-068：image 帧向量容量（§5.1 的 `frames: Vector<FrameId>`）。
 ///
 /// image 帧数随内核镜像体积增长（实测 663→778 帧），远超任何内联进 `BootstrapState`

@@ -36,6 +36,10 @@ pub const EINVAL: i64 = -22;
 pub const ENOSPC: i64 = -28;
 pub const ENOSYS: i64 = -38;
 
+/// Expected negative results of the bounded monotonic clock witness.
+pub const MONO_NOT_ENABLED: i64 = EAGAIN;
+pub const WAIT_DEADLINE_OUT_OF_RANGE: i64 = EINVAL;
+
 pub const fn encode_errno(errno: i64) -> u64 {
     errno as u64
 }

@@ -161,7 +161,18 @@ class DiagnoseTests(unittest.TestCase):
         echo = ROOT / 'target/prima-os/E6.log'
         if not (errors.is_file() and echo.is_file()):
             self.skipTest('ignored target/prima-os logs not present on this host')
-        analysis = diagnose.analyse_text(errors.read_text(errors='replace'))
+        # xtask writes failures.join("\n\n"), including zero bytes for an
+        # empty failure list. A zero-byte file alone cannot prove suite success.
+        failure_text = errors.read_text(errors='replace')
+        if failure_text:
+            self.assert_failure_blocks(failure_text)
+        echo_block = diagnose.classify_block(echo.read_text(errors='replace'), 'E6.log')
+        self.assertTrue(echo_block['stages']['first_byte']['observed'])
+        self.assertGreater(echo_block['stages']['last_guest_event']['count'], 0)
+        self.assertIn('PRIMA:', echo_block['stages']['last_guest_event']['first'])
+
+    def assert_failure_blocks(self, text):
+        analysis = diagnose.analyse_text(text)
         self.assertEqual(analysis['kind'], 'suite-errors')
         valid_kinds = {'host_timeout', 'nonzero_exit', 'no_numeric_exit',
                        'spawn_failed', 'validation_failed', 'reference_failure', 'passed'}
@@ -176,10 +187,6 @@ class DiagnoseTests(unittest.TestCase):
             if block['stages']['last_guest_event']['observed']:
                 self.assertGreater(block['stages']['last_guest_event']['count'], 0)
         self.assertTrue(any(b['stages']['exit']['observed'] for b in blocks))
-        echo_block = diagnose.classify_block(echo.read_text(errors='replace'), 'E6.log')
-        self.assertTrue(echo_block['stages']['first_byte']['observed'])
-        self.assertGreater(echo_block['stages']['last_guest_event']['count'], 0)
-        self.assertIn('PRIMA:', echo_block['stages']['last_guest_event']['first'])
 
 
 if __name__ == '__main__':

@@ -46,6 +46,8 @@ def check_run(directory, data):
     """Validate one passed run's step/trace identities and artifact identities."""
     problems = []
     raw_logs = 0
+    if not data.get('steps'):
+        problems.append(f'{directory.name}: no recorded CI steps')
     for index, step in enumerate(data.get('steps', [])):
         if step.get('status') != 'passed' or step.get('exit_code') != 0:
             problems.append(f'{directory.name}: step {index} not passed')
@@ -71,7 +73,7 @@ def check_run(directory, data):
     return problems, raw_logs
 
 
-def check_ci_matrix(ci_root, revision, selections=None):
+def check_ci_matrix(ci_root, revision, selections=None, plan_root=None):
     """Select one passed run per group for `revision`; record missing/failed runs."""
     ci_root = Path(ci_root)
     selections = selections or {}
@@ -109,10 +111,22 @@ def check_ci_matrix(ci_root, revision, selections=None):
         entry = dict(group=group, failed_runs=failed, passed_runs=[d.name for d, _ in passed])
         if selected is not None:
             directory, data = selected
+            if data.get('group') != group or data.get('schema_version') != 1:
+                problems.append(f'{group}: result group/schema mismatch')
+            if plan_root:
+                planned = ci.commands(group, plan_root)
+                recorded = [{key: item.get(key) for key in ('argv', 'cwd', 'env')}
+                            for item in data.get('steps', [])]
+                if planned != recorded:
+                    problems.append(f'{group}: recorded steps differ from candidate CI plan')
             run_problems, logs = check_run(directory, data)
             problems.extend(run_problems)
             source = data['source']
-            file_digests.add(source.get('files_sha256'))
+            digest = source.get('files_sha256')
+            if not isinstance(digest, str) or len(digest) != 64:
+                problems.append(f'{group}: invalid source digest')
+            else:
+                file_digests.add(digest)
             entry.update(selected_run=directory.name, status=data.get('status'),
                          steps=len(data.get('steps', [])),
                          artifacts=len(data.get('artifacts', [])),
@@ -142,6 +156,7 @@ def check_evidence_package(repo, path, revision):
     if manifest.get('image_release_eligible') is not False:
         problems.append('evidence package claims image release eligibility')
     summary = dict(schema_version=manifest.get('schema_version'),
+                   files_sha256=manifest.get('source', {}).get('files_sha256'),
                    revision=manifest.get('source', {}).get('revision'),
                    groups=len(manifest.get('groups', {})),
                    traces=sum(g.get('traces', 0) for g in manifest.get('groups', {}).values()),
@@ -158,6 +173,7 @@ def check_cargo_package(repo, path, revision):
             or manifest.get('binary_images_included') is not False:
         problems.append('cargo materials package flags image eligibility')
     summary = dict(revision=manifest.get('source', {}).get('revision'),
+                   files_sha256=manifest.get('source', {}).get('files_sha256'),
                    packages=len(manifest.get('packages', [])),
                    notice_text_gaps=len(manifest.get('notice_text_gaps', [])),
                    images=0, path=str(path))
@@ -186,6 +202,15 @@ def check_g6(path, allow_ci_runner_baseline=False):
             failed.append(dict(run=record.get('run'), case=record.get('case'),
                                status=record.get('status'), error=(record.get('error') or '')[:160]))
             continue
+        index = record.get('run')
+        if type(index) is not int or not 1 <= index <= int(config.get('runs', 0)):
+            problems.append(f'g6 invalid run index {index}')
+            continue
+        if record.get('case') not in bench_baseline.CASES:
+            problems.append(f'g6 unknown case {record.get("case")}')
+            continue
+        if index in passed.get(record['case'], ()):
+            problems.append(f'g6 duplicate successful run {index} of {record["case"]}')
         rounds = sorted(entry.get('round') for entry in record.get('rounds', []))
         if rounds != [1, 2]:
             problems.append(f'g6 passed record {record.get("case")} has rounds {rounds}')
@@ -196,6 +221,8 @@ def check_g6(path, allow_ci_runner_baseline=False):
         if count < 5:
             problems.append(f'g6 case {case} has {count} passed runs (<5)')
     qualification = manifest.get('qualification', {})
+    if qualification.get('source_stable') is not True or qualification.get('checkout_clean') is not True:
+        problems.append('g6 requires a clean stable checkout')
     if qualification.get('runner_clean_claimed') is not False:
         problems.append('g6 runner_clean_claimed must remain false')
     eligible = qualification.get('baseline_eligible')
@@ -203,6 +230,7 @@ def check_g6(path, allow_ci_runner_baseline=False):
         problems.append('g6 baseline_eligible=true is a claim for manual CI-runner review, '
                         'not a local pass')
     summary = dict(status=manifest.get('status'), label=manifest.get('label'),
+                   files_sha256=manifest.get('source', {}).get('files_sha256'),
                    revision=manifest.get('source', {}).get('revision'),
                    passed_runs_per_case=per_case, retained_failing_runs=len(failed),
                    baseline_eligible=eligible,
@@ -243,16 +271,33 @@ def parse_selections(values):
         group, sep, run = value.partition('=')
         if not sep or group not in (*TEN_GROUPS, SMOKE_GROUP) or not run:
             raise ValueError(f'invalid --select {value} (expected group=run-id)')
+        if group in selections:
+            raise ValueError(f'duplicate selection for {group}')
         selections[group] = run
     return selections
 
 
 def check(repo, revision, candidate_manifest=None, baseline_manifest=None, ci_root=None,
           evidence_package=None, cargo_package=None, g6_manifest=None, selections=None,
-          skip_source=False, allow_ci_runner_baseline=False):
+          skip_source=False, allow_ci_runner_baseline=False, complete=False):
     problems = []
     repo = Path(repo).resolve()
     report = dict(schema=SCHEMA, kind=KIND, candidate=revision)
+    inputs = {'candidate-manifest': candidate_manifest, 'baseline-manifest': baseline_manifest,
+              'ci-root': ci_root, 'evidence-package': evidence_package,
+              'cargo-package': cargo_package, 'g6-manifest': g6_manifest}
+    report['missing_inputs'] = [name for name, value in inputs.items() if not value]
+    report['mode'] = 'complete' if complete else 'partial'
+    if complete:
+        problems.extend(f'missing --{name}' for name in report['missing_inputs'])
+        if skip_source:
+            problems.append('complete check requires source verification')
+    elif not any(inputs.values()):
+        problems.append('no handoff inputs supplied')
+    if baseline_manifest and not candidate_manifest:
+        problems.append('--baseline-manifest requires --candidate-manifest')
+    if selections and not ci_root:
+        problems.append('--select requires --ci-root')
     if candidate_manifest:
         try:
             report['manifest'], found = check_manifest(
@@ -261,7 +306,7 @@ def check(repo, revision, candidate_manifest=None, baseline_manifest=None, ci_ro
         except (OSError, ValueError) as error:
             problems.append(f'manifest check failed: {error}')
     if ci_root:
-        matrix, found = check_ci_matrix(ci_root, revision, selections)
+        matrix, found = check_ci_matrix(ci_root, revision, selections, repo if complete else None)
         report['ci_matrix'] = matrix
         problems.extend(found)
     if evidence_package:
@@ -280,9 +325,22 @@ def check(repo, revision, candidate_manifest=None, baseline_manifest=None, ci_ro
     if g6_manifest:
         try:
             report['g6'], found = check_g6(g6_manifest, allow_ci_runner_baseline)
+            if report['g6']['revision'] != revision:
+                problems.append('g6 revision differs from --candidate')
+            if report['g6']['status'] != 'passed':
+                problems.append('g6 run did not pass')
             problems.extend(found)
         except (OSError, ValueError, KeyError, TypeError) as error:
             problems.append(f'g6 manifest: {error}')
+    if complete:
+        current = ci.source_identity(repo)
+        if current['dirty'] or current['revision'] != revision:
+            problems.append('complete check requires a clean candidate checkout')
+        if ci_root and report['ci_matrix']['files_sha256'] != [current['files_sha256']]:
+            problems.append('CI source digest differs from candidate checkout')
+        for name in ('g6', 'evidence_package', 'cargo_package'):
+            if name in report and report[name]['files_sha256'] != current['files_sha256']:
+                problems.append(f'{name} source digest differs from candidate checkout')
     report['problems'] = problems
     report['ok'] = not problems
     report['scope_note'] = ('handoff preparation check only; does not select stages 7/7.1, '
@@ -296,6 +354,8 @@ def main(argv=None):
     run = sub.add_parser('check', help='run all provided handoff checks for a candidate')
     run.add_argument('--repo', default=str(ROOT))
     run.add_argument('--candidate', required=True)
+    run.add_argument('--complete', action='store_true',
+                     help='require both manifests, CI, evidence, Cargo, G6 and source verification')
     run.add_argument('--candidate-manifest')
     run.add_argument('--baseline-manifest')
     run.add_argument('--ci-root')
@@ -313,7 +373,7 @@ def main(argv=None):
         report = check(Path(args.repo), args.candidate, args.candidate_manifest,
                        args.baseline_manifest, args.ci_root, args.evidence_package,
                        args.cargo_package, args.g6_manifest, selections,
-                       args.skip_source, args.allow_ci_runner_baseline)
+                       args.skip_source, args.allow_ci_runner_baseline, args.complete)
     except (OSError, ValueError) as error:
         print(f'ERROR {error}')
         return 1
@@ -337,7 +397,7 @@ def main(argv=None):
         for problem in report['problems']:
             print(f'PROBLEM {problem}')
         print(f"{'PASS' if report['ok'] else 'FAIL'} handoff-check candidate={report['candidate']} "
-              f"problems={len(report['problems'])}")
+              f"mode={report['mode']} missing={len(report['missing_inputs'])} problems={len(report['problems'])}")
     return 0 if report['ok'] else 1
 
 

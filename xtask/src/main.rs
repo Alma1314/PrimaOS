@@ -323,11 +323,20 @@ fn run() -> Result<(), String> {
             require_no_args(&rest)?;
             let images = image::build_images_for_r1_p6()?;
             image::report_build_success();
+            let mut failures = Vec::new();
             for round in 1..=2 {
-                qemu::run_bios_r1_p6(&images.bios, 2, round)?;
-                qemu::run_bios_r1_p6(&images.bios, 4, round)?;
+                for smp in [2, 4] {
+                    if let Err(error) = qemu::run_bios_r1_p6(&images.bios, smp, round) {
+                        eprintln!("FAIL R1-P6 smp={smp} round={round}: {error}");
+                        failures.push((smp, round));
+                    }
+                }
             }
-            Ok(())
+            if failures.is_empty() {
+                Ok(())
+            } else {
+                Err(format!("R1-P6 failed (smp, round): {failures:?}"))
+            }
         }
         "test-smp-stress" => {
             require_no_args(&rest)?;
@@ -1491,6 +1500,34 @@ fn test_supervisor_store_restart_slice() -> Result<(), String> {
     Ok(())
 }
 
+fn manager_recovery_cases_match(output: &str) -> bool {
+    let (before_close, finish) = ASYNC_CASES.split_at(ASYNC_CASES.len() - 2);
+    let recovery = [
+        "S9ASYNC|case=recovery_restart;status=0",
+        "S9ASYNC|case=manager_restart_dynamic_tls;status=0",
+    ];
+    output
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with("S9ASYNC"))
+        .eq(before_close.iter().chain(&recovery).chain(finish).copied())
+}
+
+#[test]
+fn manager_recovery_rejects_failed_or_duplicate_fairness() {
+    let stream = ASYNC_CASES.join("\n").replace(
+        "S9ASYNC|case=close",
+        "S9ASYNC|case=recovery_restart;status=0\nS9ASYNC|case=manager_restart_dynamic_tls;status=0\nS9ASYNC|case=close",
+    );
+    assert!(manager_recovery_cases_match(&stream));
+    assert!(!manager_recovery_cases_match(
+        &stream.replace("fair;status=0", "fair;status=01")
+    ));
+    assert!(!manager_recovery_cases_match(&format!(
+        "{stream}\nS9ASYNC|case=fair;status=0"
+    )));
+}
+
 /// DG-5-4c：管理器重启后新 epoch 重建服务栈并在 Store 就绪后发布稳定名字；
 /// 幸存客户端重新解析新授权、同 Task cookie 重连、查询旧结果、重放旧 OPEN 得
 /// ESTALE、旧 fd 失效、新批成功、重复提交去重且旧文件内容保留。监督者只在
@@ -1504,22 +1541,10 @@ fn test_manager_recovery_slice() -> Result<(), String> {
     for run in 1..=2 {
         let output = qemu::run_recovery_capture(&images.bios)
             .map_err(|error| format!("DG-5 manager recovery run {run} failed: {error}"))?;
-        for expected in ASYNC_CASES {
-            if !output.contains(expected) {
-                return Err(format!(
-                    "DG-5 manager recovery run {run} missing witness {expected:?};\n{output}"
-                ));
-            }
-        }
-        for expected in [
-            "S9ASYNC|case=recovery_restart;status=0",
-            "S9ASYNC|case=manager_restart_dynamic_tls;status=0",
-        ] {
-            if !output.contains(expected) {
-                return Err(format!(
-                    "DG-5 manager recovery run {run} missing witness {expected:?};\n{output}"
-                ));
-            }
+        if !manager_recovery_cases_match(&output) {
+            return Err(format!(
+                "DG-5 manager recovery run {run} unexpected case sequence or status;\n{output}"
+            ));
         }
         let (manager_id, supervisor_id) = supervisor_hello(&output)?;
         let finish = parse_y_u64(&output, 760)?;

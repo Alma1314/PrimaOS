@@ -4,7 +4,7 @@ kind: reference
 authority: current-status
 status: maintained
 lifecycle: current
-updated: 2026-12-27
+updated: 2026-12-29
 ---
 
 # Prima OS 实现阶段
@@ -2109,6 +2109,8 @@ SDK、程序白名单与 WIN-D1–D7 仍未冻结；ring3 仅以专用 feature �
 ## 阶段 7.1 — 联合回归与交付基线
 
 **状态：进行中（未签署；阶段 7 九轨仍 0/9）。** [逐阶段补强计划](../superpowers/plans/2026-12-21-stage7-1-consolidation.md)安排在阶段 7 正式退出与阶段 8 安装接入之间。[九轨剩余缺口与 G6–G8 复验](../superpowers/plans/2026-12-21-stage7-1-consolidation.md#阶段-7-剩余缺口与联合复验)已编入 7.1-A 至 D 及 7.1-R。阶段 7 必交付仍在原轨关闭，签署范围与九轨勾选保持不变。
+
+2026-12-29 [P6 主树联合实跑与交接检查](../superpowers/reports/2026-12-29-stage7-1-joint-validation.md)：标准 P6 三轮失败、一轮超时，第五段提前 ENOSPC；受控六段复现两轮失败、两轮超时，owner 增加 7。独立管理器恢复两轮通过，联合场景仍缺延迟窗口进展与回收对平。7.1-D 完整检查缺同候选 CI 十组、smoke 和五项输入，停止交接。
 
 2026-12-27 7.1 已开展宿主与静态切片：7.1-A [固定输入清单](../superpowers/reports/2026-12-27-stage7-1-baseline-input-manifest.md)与[失败诊断](../superpowers/reports/2026-12-27-stage7-1-failure-diagnostics.md)、R1 [P0/P1/P2](../superpowers/reports/2026-12-27-stage7-1-r1-p0-capacity-inventory.md)/[P4 与 P3 掩码](../superpowers/reports/2026-12-27-stage7-1-r1-p4-domain-billing-and-p3-mask-patch.md)、R2 [多核竞争](../superpowers/reports/2026-12-27-stage7-1-r2-smp-contention-review.md)/[H1/H2 与回归修正](../superpowers/reports/2026-12-27-stage7-1-r2-h1-h2-remediation.md)、R3 [跨层撤销宿主夹具](../superpowers/reports/2026-12-27-stage7-1-r3-cross-layer-revocation-and-reclaim.md)、R4 [Ready/ServiceReady 与默认客户端](../superpowers/reports/2026-12-27-stage7-1-r4-service-recovery.md)、R5 [COSIR 映射与证明](../superpowers/reports/2026-12-27-stage7-r5-cosir-semantics.md)、R6 [IPC 性能分解](../superpowers/reports/2026-12-27-stage7-1-r6-ipc-perf-decomposition.md)、R7 [边界审计](../superpowers/reports/2026-12-27-stage7-1-r7-personality-boundary.md)与[原生线程分叉迁移](../superpowers/specs/2026-12-27-stage7-1-r7-native-thread-fork.md)、[B/C 联合判据](../superpowers/reports/2026-12-27-stage7-1-bc-state-auth-and-compat-joint.md)、[7.1-D 交接材料准备](../superpowers/reports/2026-12-27-stage7-1-handoff-package.md)及 [boot-disk 栈溢出回归修复](../superpowers/reports/2026-12-27-stage7-1-boot-disk-beta-stack-overflow.md)。
 

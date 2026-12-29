@@ -5359,6 +5359,13 @@ impl BootstrapState {
     /// 条数、H≤1280 为活动历史、L≤192 为活动记录槽、C 为活链长度；含损坏/篡改）。
     /// 成功压缩不追加审计事件；任务销毁处的机会式调用忽略其错误。
     pub fn compact_retired_history(&mut self) -> Result<HistoryCompaction, HistoryArchiveError> {
+        self.compact_retired_history_with_limit(MAX_SEALED_HISTORY)
+    }
+
+    fn compact_retired_history_with_limit(
+        &mut self,
+        limit: usize,
+    ) -> Result<HistoryCompaction, HistoryArchiveError> {
         let sealed_before = self.verify_sealed_history()?;
         let mut sealable = [0u64; MAX_CAPABILITY_HISTORY.div_ceil(64)];
         let mut seal_count = 0usize;
@@ -5379,7 +5386,7 @@ impl BootstrapState {
                 remaining: self.cap_history_count,
             });
         }
-        if sealed_before + seal_count > MAX_SEALED_HISTORY {
+        if sealed_before + seal_count > limit.min(MAX_SEALED_HISTORY) {
             return Err(HistoryArchiveError::ArchiveFull);
         }
         let mut digest = self.sealed_history_digest;
@@ -12184,6 +12191,25 @@ pub fn audit_summary(caller: u32, cap: Handle) -> Result<AuditSummary, AuditErro
 }
 
 #[cfg(feature = "r1-p6-probe")]
+pub fn r1_p6_archive_refusal() -> bool {
+    // Simulate zero remaining archive capacity for just this transaction.
+    BOOTSTRAP_STATE.with_mut(|slot| {
+        let Some(state) = slot.as_mut() else {
+            return false;
+        };
+        let sealed = state.sealed_history_len();
+        let active = state.cap_history_count;
+        let audit = state.audit.count;
+        matches!(
+            state.compact_retired_history_with_limit(sealed),
+            Err(HistoryArchiveError::ArchiveFull)
+        ) && state.verify_sealed_history() == Ok(sealed)
+            && state.cap_history_count == active
+            && state.audit.count == audit
+    })
+}
+
+#[cfg(feature = "r1-p6-probe")]
 pub fn r1_p6_snapshot(selector: u64) -> u64 {
     BOOTSTRAP_STATE.with(|slot| {
         slot.as_ref().map_or(u64::MAX, |state| {
@@ -12211,6 +12237,7 @@ pub fn r1_p6_snapshot(selector: u64) -> u64 {
                 11 => state.segment_pool_stats().2 as u64,
                 13 => state.sealed_history_len() as u64,
                 14 => u64::from(state.verify_sealed_history().is_ok()),
+                17 => u64::from(state.exec_slot_masks_consistent()),
                 _ => 0,
             }
         })

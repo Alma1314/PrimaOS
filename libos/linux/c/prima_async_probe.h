@@ -295,7 +295,15 @@ static void *prima_async_probe_fair_thread(void *arg) {
     int fd = (int)(long)arg;
     uint64_t first = 0;
     int result = prima_async_probe_publish_two(fd, 0x100, "T", &first);
-    if (!result) {
+    if (result) {
+        /* Publish failure before releasing the peer. No doorbell is valid
+         * for this session when publication failed. */
+        prima_async_probe_peer_slot = -1;
+        prima_async_probe_peer_result = result;
+        __atomic_add_fetch(&prima_async_probe_barrier, 1, __ATOMIC_ACQ_REL);
+        return 0;
+    }
+    {
         prima_async_probe_peer_slot =
             (int)prima_async_slot(prima_session_current());
         __atomic_add_fetch(&prima_async_probe_barrier, 1, __ATOMIC_ACQ_REL);
@@ -329,6 +337,10 @@ int prima_async_probe_fair(int fd) {
         return 2;
     __atomic_add_fetch(&prima_async_probe_barrier, 1, __ATOMIC_ACQ_REL);
     prima_async_probe_spin(&prima_async_probe_barrier, 2);
+    if (prima_async_probe_peer_slot < 0) {
+        pthread_join(thread, 0);
+        return prima_async_probe_peer_result;
+    }
     if (prima_async_probe_peer_slot == (int)prima_async_slot(session)) {
         pthread_join(thread, 0);
         return 60;
@@ -1172,6 +1184,13 @@ int prima_async_probe_manager_recovery(void) {
 /* Tell the new manager this surviving client finished its recovery checks;
  * the manager relays to the supervisor, which then releases init with the
  * FINISH marker. */
+#ifdef PRIMA_R1_P6_PROBE
+int prima_async_probe_recovered_budget_signal(void) {
+    return prima_raw(PRIMA_SYS_SEND, (long)prima_ctx.manager_id,
+                     (long)prima_ctx.send_cap,
+                     (long)PRIMA_RECOVERY_FINISHED_TAG, 0, 0, 0) == 0 ? 0 : 2;
+}
+#endif
 int prima_async_probe_manager_recovery_done(void) {
     (void)prima_raw(PRIMA_SYS_SEND, (long)prima_ctx.manager_id,
                     (long)prima_ctx.send_cap,

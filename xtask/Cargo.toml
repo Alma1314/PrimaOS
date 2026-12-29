@@ -61,6 +61,8 @@ disk-store = ["prima-services/disk-store", "prima-initgen/rootfs"]
 disk-test = ["disk-store", "prima-services/disk-test"]
 libos-bench = ["linux-probe", "prima-linux/libos-bench", "kernel/timestamp-probe"]
 r1-p6-probe = ["smp-runtime", "manager-recovery", "kernel/r1-p6-probe", "prima-services/r1-p6-probe"]
+# Diagnostic W7 control only. Never used by the standard P6 matrix.
+r1-p6-pressure = ["r1-p6-probe", "kernel/r1-p6-pressure"]
 
 [dependencies]
 prima-cosir = { path = "../cosir" }

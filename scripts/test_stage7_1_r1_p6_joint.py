@@ -20,6 +20,7 @@ class Anchors(unittest.TestCase):
         a = self.anchors
         self.assertEqual(a['EMERGENCY_FRAMES'], 16)
         self.assertEqual(a['MAX_FRAME_OWNERS'], 2304)
+        self.assertEqual(a['PRESSURE_FRAME_OWNERS'], 2602)
         self.assertEqual(a['MAX_TABLE_FRAMES'], 256)
         self.assertEqual(a['MAX_TABLE_FRAMES_PER_SPACE'], 128)
         self.assertEqual(a['MAX_TABLE_ROOTS'], 64)
@@ -117,6 +118,9 @@ class Witness(unittest.TestCase):
 
     def test_negative_witnesses_rejected(self):
         bad_lines = [
+            self.line + '\nPRIMA|event=panic|status=error',
+            self.line.replace('domains=3', 'domains=1'),
+            self.line.replace('dma_retry=1', 'dma_retry=2'),
             self.line.replace(';residue=0', ''),
             self.line + '\n' + self.line,
             self.line + '\nR1P6FAIL|premature_reuse',

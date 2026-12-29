@@ -94,7 +94,11 @@ def parse_anchors(root=ROOT):
         'MAX_MAPPED_PAGES_PER_SPACE', 'MAX_VSPACE_ENTRIES', 'MAX_SEGMENT_OBJECTS',
         'MAX_TASKS_PER_SPACE', 'MAX_RECYCLED_FRAMES',
     )
-    anchors = _resolve_constants((frames, bootstrap, mem), names)
+    # The optional diagnostic control must never replace the default anchors.
+    frames = re.sub(r'#\[cfg\(feature = "r1-p6-pressure"\)\]\s*'
+                    r'pub const MAX_FRAME_OWNERS:[^;]+;', '', frames)
+    anchors = _resolve_constants((frames, bootstrap, mem),
+                                 (*names, 'PRESSURE_FRAME_OWNERS'))
     anchors['slot_mask_bitmap'] = 'SlotMask' in bootstrap
     anchors['sealed_history'] = 'MAX_SEALED_HISTORY' in bootstrap
     if anchors['MAX_SEGMENT_OBJECTS'] < 64:
@@ -620,6 +624,8 @@ def check_witness(text, expected_smp=None):
     if len(witness_lines) != 1:
         problems.append(f'expected exactly one R1P6 line, got {len(witness_lines)}')
         return problems
+    if '|event=panic|' in text:
+        problems.append('kernel panic')
     if fail_lines:
         problems.append('R1P6FAIL present')
     payload = witness_lines[0][len('R1P6|'):]
@@ -645,7 +651,8 @@ def check_witness(text, expected_smp=None):
         problems.append('smp must be 2 or 4')
     for key in POSITIVE_FIELDS:
         value = fields.get(key)
-        if value is None or not value.isdigit() or int(value) <= 0:
+        if (not value or not value.isascii() or not value.isdecimal() or len(value) > 20
+                or not 0 < int(value) < 2**64 or (key != 'worker_progress' and value != '1')):
             problems.append(f'{key} not positive')
     if fields.get('w7_repeat') != '4':
         problems.append('w7_repeat must be 4')
@@ -653,7 +660,7 @@ def check_witness(text, expected_smp=None):
         problems.append('premature_reuse must be 0')
     if fields.get('residue') != '0':
         problems.append('residue must be 0')
-    if fields.get('domains') not in ('1', '2', '3', '4'):
+    if fields.get('domains') != '3':
         problems.append('domains invalid')
     return problems
 

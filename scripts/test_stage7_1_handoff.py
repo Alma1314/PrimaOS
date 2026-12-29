@@ -206,6 +206,40 @@ class HandoffTests(unittest.TestCase):
         self.assertEqual(code, 0, out.getvalue())
         self.assertIn('PASS handoff-check', out.getvalue())
 
+    def test_empty_partial_and_incomplete_full_check_fail(self):
+        self.assertFalse(handoff.check(self.root, self.revision)['ok'])
+        for name in ('rust-toolchain.toml', 'lean/refinement/toolchain.lock.json'):
+            target = self.root / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / name, target)
+        report = handoff.check(self.root, self.revision, ci_root=self.ci_root, complete=True)
+        self.assertIn('bios: recorded steps differ from candidate CI plan', report['problems'])
+        self.assertIn('complete check requires a clean candidate checkout', report['problems'])
+        self.assertFalse(report['ok'])
+        self.assertEqual(len(report['missing_inputs']), 5)
+        self.assertIn('missing --baseline-manifest', report['problems'])
+        with self.assertRaises(ValueError):
+            handoff.parse_selections(['bios=a', 'bios=b'])
+
+    def test_g6_rejects_duplicates_out_of_range_and_source_drift(self):
+        path = self.root / 'g6.json'
+        for variant in ('duplicate', 'range', 'dirty'):
+            data = self.g6_manifest()
+            if variant == 'duplicate':
+                data['runs'].append(data['runs'][0])
+            elif variant == 'range':
+                data['runs'][0]['run'] = 6
+            else:
+                data['qualification']['source_stable'] = False
+            path.write_text(json.dumps(data))
+            self.assertTrue(handoff.check_g6(path)[1], variant)
+
+    def test_g6_must_match_candidate_and_pass(self):
+        path = self.root / 'g6.json'
+        for override in (dict(source=dict(revision='other')), dict(status='failed')):
+            path.write_text(json.dumps(self.g6_manifest(**override)))
+            self.assertFalse(handoff.check(self.root, self.revision, g6_manifest=path)['ok'])
+
     def test_relative_repo_path_is_resolved(self):
         import os
         previous = os.getcwd()

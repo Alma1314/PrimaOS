@@ -4,10 +4,12 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-27
+updated: 2026-12-29
 ---
 
 # LibOS 布局、personality 边界与验证入口
+
+[P6 联合实跑](../../superpowers/reports/2026-12-29-stage7-1-joint-validation.md)沿用动态 TLS 恢复夹具。异步公平性探针在同伴发布失败时唤醒等待线程并返回失败，管理器恢复门检查完整有序的 15 项结果和结束标志。
 
 [独立日历服务](../../superpowers/reports/2026-12-27-calendar-service.md)覆盖可选 REALTIME、BOOTTIME 与受控网络授时。
 

@@ -553,7 +553,10 @@ fn assemble_manifest(
     let musl_prefix = workspace.join("target").join("musl-prefix");
     let dyn_fixture_dir = if matches!(
         &program,
-        Stage5Program::Dyn | Stage5Program::AsyncManagerRecovery | Stage5Program::AsyncCrashPoints
+        Stage5Program::Dyn
+            | Stage5Program::AsyncManagerRecovery
+            | Stage5Program::AsyncCrashPoints
+            | Stage5Program::R1P6
     ) {
         let dir = workspace.join("target").join("prima-os").join("dyn-native");
         fs::create_dir_all(&dir)
@@ -819,7 +822,11 @@ fn assemble_manifest(
         }
         Stage5Program::R1P6 => (
             path.with_file_name("r1-p6-probe.elf"),
-            vec![workspace.join("user/probes/src/r1_p6_probe.c")],
+            vec![
+                workspace.join("user/probes/src/r1_p6_probe.c"),
+                workspace.join("libos/linux/dyn/stage5_dyn.c"),
+                workspace.join("libos/linux/dyn/dyn_core.c"),
+            ],
             "R1 P6 joint probe",
         ),
         Stage5Program::Probe => (

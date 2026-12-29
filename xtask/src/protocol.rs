@@ -8082,7 +8082,7 @@ pub(crate) fn validate_r1_p6(output: &str, smp: u8) -> Result<String, String> {
             .find(|(k, _)| k == name)
             .map(|(_, v)| v.as_str())
     };
-    if get("smp") != Some(&smp.to_string()[..]) {
+    if !matches!(smp, 2 | 4) || get("smp") != Some(&smp.to_string()[..]) {
         return Err(format!("R1 P6 smp mismatch: {:?} != {smp}", get("smp")));
     }
     let positive = [
@@ -8110,8 +8110,8 @@ pub(crate) fn validate_r1_p6(output: &str, smp: u8) -> Result<String, String> {
     ];
     for name in positive {
         let value = get(name).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
-        if value == 0 {
-            return Err(format!("R1 P6 field {name} not positive"));
+        if value == 0 || (name != "worker_progress" && get(name) != Some("1")) {
+            return Err(format!("R1 P6 invalid field {name}"));
         }
     }
     if get("w7_repeat") != Some("4")
@@ -8120,10 +8120,7 @@ pub(crate) fn validate_r1_p6(output: &str, smp: u8) -> Result<String, String> {
     {
         return Err("R1 P6 fixed field mismatch".into());
     }
-    let domains = get("domains")
-        .and_then(|v| v.parse::<u64>().ok())
-        .unwrap_or(0);
-    if !(1..=4).contains(&domains) {
+    if get("domains") != Some("3") {
         return Err("R1 P6 domains invalid".into());
     }
     Ok("joint=1 reserve=1 w7=1 quota=1 tlb=1 dma=1 restart=1 budget=1".to_owned())
