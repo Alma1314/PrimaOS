@@ -302,7 +302,16 @@ pub(crate) mod curve_diag {
     pub(crate) fn note_wake(target: usize) {
         if target < MAX_CPUS {
             WAKE_ISSUED.fetch_add(1, Ordering::Relaxed);
-            WAKE_PENDING_TSC[target].store(timestamp_counter(), Ordering::Relaxed);
+            WAKE_PENDING_TSC[target].store(timestamp_counter(), Ordering::Release);
+        }
+    }
+
+    // A zero slot or an inverted cross-CPU timestamp cannot yield a matched sample.
+    pub(super) fn wake_latency(issued: u64, now: u64) -> Option<u64> {
+        if issued == 0 {
+            None
+        } else {
+            now.checked_sub(issued)
         }
     }
 
@@ -312,6 +321,8 @@ pub(crate) mod curve_diag {
         if cpu >= MAX_CPUS || task == 0 {
             return;
         }
+        // Claim before sampling. A concurrent later wake stays pending for the next resume.
+        let issued = WAKE_PENDING_TSC[cpu].swap(0, Ordering::Acquire);
         let now = timestamp_counter();
         let _ = WINDOW_FIRST.compare_exchange(0, now, Ordering::Relaxed, Ordering::Relaxed);
         WINDOW_LAST.store(now, Ordering::Relaxed);
@@ -342,9 +353,7 @@ pub(crate) mod curve_diag {
         if slot != 0 && slot < TASKS {
             TASK_RESUMES[slot].fetch_add(1, Ordering::Relaxed);
         }
-        let issued = WAKE_PENDING_TSC[cpu].swap(0, Ordering::Relaxed);
-        if issued != 0 {
-            let latency = now.wrapping_sub(issued);
+        if let Some(latency) = wake_latency(issued, now) {
             WAKE_MATCHED.fetch_add(1, Ordering::Relaxed);
             WAKE_LATENCY_TSC.fetch_add(latency, Ordering::Relaxed);
             note_max(&WAKE_LATENCY_MAX, latency);
@@ -673,6 +682,15 @@ mod tests {
             }
             .evidence_ok()
         );
+    }
+
+    #[cfg(feature = "smp-curve-diag")]
+    #[test]
+    fn wake_latency_rejects_empty_and_future_timestamps_without_wrapping() {
+        assert_eq!(curve_diag::wake_latency(0, 45), None);
+        assert_eq!(curve_diag::wake_latency(13_231, 1), None);
+        assert_eq!(curve_diag::wake_latency(45, 45), Some(0));
+        assert_eq!(curve_diag::wake_latency(45, 51), Some(6));
     }
 
     #[cfg(feature = "smp-curve-diag")]

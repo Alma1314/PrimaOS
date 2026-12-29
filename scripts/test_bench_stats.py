@@ -344,6 +344,12 @@ class StatsTests(unittest.TestCase):
                 ("SMPSCURVE-2-7.log", smp_curve_log(2, 1000).replace(";retired=8", "")),
                 ("SMPSCURVE-2-8.log", smp_curve_log(2, 1000, diag={
                     k: v for k, v in full_diag().items() if k != "wake_latency_max"})),
+                ("SMPSCURVE-4-20.log", smp_curve_log(4, 1000, diag=full_diag(
+                    wake_latency_max=18446744073709538386))),
+                ("SMPSCURVE-4-21.log", smp_curve_log(4, 1000, diag=full_diag(
+                    wake_matched=21))),
+                ("SMPSCURVE-4-22.log", smp_curve_log(4, 1000, diag=full_diag()).replace(
+                    "wake_max=12", "wake_max=99")),
                 ("SMPSCURVE-2-9.log", smp_curve_log(2, 1000, diag=full_diag(extra=1))),
                 ("SMPSCURVE-2-10.log", smp_curve_log(2, 1000, diag=full_diag()).replace(
                     "SMPD|", "SMPD|lock_spins=1;")),

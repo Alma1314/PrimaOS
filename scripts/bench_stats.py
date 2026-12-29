@@ -462,6 +462,10 @@ def parse_smp_curve_log(text: str, path: str) -> dict:
         raise FormatError(f"{path}: SMPD fields do not match the fixed diagnostic set")
     task_lines = [line for line in lines if line.startswith("SMPT|")]
     gap_lines = [line for line in lines if line.startswith("SMPG|")]
+    if diag is not None and (diag["wake_matched"] > diag["wake_issued"]
+                             or diag["wake_latency_max"] > diag["wake_latency_tsc"]
+                             or diag["wake_latency_max"] >= 1 << 63):
+        raise FormatError(f"{path}: inconsistent SMPD wake counters")
     task_diag = None
     gap_diag = None
     if diag is None:
@@ -481,6 +485,9 @@ def parse_smp_curve_log(text: str, path: str) -> dict:
                     or entry["resumes"] <= 0):
                 raise FormatError(
                     f"{path}: SMPT task ids must increase from 1 with resumes > 0")
+            if (entry["wake_max"] > entry["wake_tsc"]
+                    or entry["wake_max"] > diag["wake_latency_max"]):
+                raise FormatError(f"{path}: inconsistent SMPT wake counters")
             previous_task = entry["task"]
             parsed_tasks.append(entry)
         gap_diag = key_values(gap_lines[0], "SMPG|", path)
