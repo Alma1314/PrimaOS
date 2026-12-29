@@ -184,6 +184,16 @@ class ManifestTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             manifest.verify(path, self.root)
 
+    def test_rtc_flags_are_not_debug_log_arguments(self):
+        source = self.root / 'xtask/src/qemu.rs'
+        debug = 'if let Some(path) = env::var_os("PRIMA_QEMU_DEBUG_LOG")'
+        rtc = 'if cfg!(feature = "rtc-utc") { args.extend(["-rtc".into(), "base=utc,clock=vm".into()]); }'
+        source.write_text(QEMU_RS.replace(debug, rtc + '\n    ' + debug))
+        self.assertEqual(manifest.source_constants(self.root)['x86_64']['debug_args'],
+                         ['-d', 'int,cpu_reset', '-D'])
+        source.write_text(QEMU_RS.replace(debug, rtc + '\n    if false'))
+        self.assertEqual(manifest.source_constants(self.root)['x86_64']['debug_args'], [])
+
     def test_source_constants_come_from_xtask_sources(self):
         constants = manifest.source_constants(self.root)
         self.assertEqual(constants['x86_64']['timeouts'], {'TEST_TIMEOUT': 30, 'SMP_STRESS_TIMEOUT': 180})

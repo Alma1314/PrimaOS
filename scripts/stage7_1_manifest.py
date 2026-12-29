@@ -111,9 +111,16 @@ def source_constants(root):
                   '-smp', '1', '-m', '128M', '-no-reboot', '-drive', '-boot'):
         if token not in literals:
             raise ValueError(f'qemu_args lost frozen token: {token}')
-    debug = re.search(r'env::var_os\("([^"]+)"\)', args_body)
-    extend = re.search(r'args\.extend\(\[([^\]]*)\]', args_body, re.S)
-    debug_args = string_literals(extend.group(1)) if extend else []
+    # RTC and other feature branches also call args.extend. Only read the
+    # extension inside the debug-log environment guard.
+    debug = re.search(r'env::var_os\("(PRIMA_QEMU_DEBUG_LOG)"\)', args_body)
+    debug_args = []
+    if debug:
+        guard = function_body(args_body, debug.group(0))
+        extend = re.search(r'args\.extend\(\[([^\]]*)\]', guard, re.S)
+        if not extend:
+            raise ValueError('missing debug-log argument extension')
+        debug_args = string_literals(extend.group(1))
     sched = function_body(qemu, 'fn qemu_args_sched(')
     if '"tcg,thread=multi"' not in sched:
         raise ValueError('qemu_args_sched no longer selects tcg,thread=multi')

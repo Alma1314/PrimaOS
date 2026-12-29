@@ -13467,7 +13467,7 @@
       "status_class": "maintained",
       "abstract": "当前快照 · 证据索引 · 已知问题与当前阻塞 · 决策日志 · 晋级规则 阶段入口 0 · 1 · 2 · 3 · 4 · 5 · 6 · 7 · 7.1 提案 · 后续规划 本表维护进度、阻塞与退出勾选。2026-10-23 的文档与 Rust 回归只覆盖当时版本。 架构见白皮书，抽象语义见原语规范。 文档中心 · 主题地图 · 证据规则",
       "date": "2026-12-29",
-      "sha256": "00e189564498abeab50b4db8384948db1c75329b5ba299d770cbc9e2c791b917",
+      "sha256": "0f24aee0ca08741cb64429396526dd7e5de0bba664d446343989ea34363d72d1",
       "topic_ids": [
         "compatibility"
       ],
@@ -47544,16 +47544,16 @@
       "status_class": "partial",
       "abstract": "联合计划仍开放。承接原夹具与栈修复，本轮在主树运行 P6，记录首次失败和后续变化。未签署任何轨道。",
       "date": "2026-12-29",
-      "sha256": "c3babaabc3cd633bfac0eb06a3f44f89b3afb780646b3ea3b48ee918c604bb6f",
+      "sha256": "1cb4a9cf9107e887100d1602bfbe13c8fa8c88b6447d3babd2314ee235853e11",
       "topic_ids": [],
-      "lines": 75,
+      "lines": 132,
       "sections": [
         {
           "level": 1,
           "title": "7.1 P6 主树联合实跑与交接检查",
           "line": 10,
           "anchor": "71-p6-主树联合实跑与交接检查",
-          "end_line": 75
+          "end_line": 132
         },
         {
           "level": 2,
@@ -47609,7 +47609,35 @@
           "title": "最后一次联合复验",
           "line": 62,
           "anchor": "最后一次联合复验",
-          "end_line": 75
+          "end_line": 76
+        },
+        {
+          "level": 2,
+          "title": "后续修复与候选复验",
+          "line": 77,
+          "anchor": "后续修复与候选复验",
+          "end_line": 132
+        },
+        {
+          "level": 3,
+          "title": "失败原因与复验边界",
+          "line": 81,
+          "anchor": "失败原因与复验边界",
+          "end_line": 90
+        },
+        {
+          "level": 3,
+          "title": "同一候选的机器与宿主证据",
+          "line": 91,
+          "anchor": "同一候选的机器与宿主证据",
+          "end_line": 112
+        },
+        {
+          "level": 3,
+          "title": "交接复核",
+          "line": 113,
+          "anchor": "交接复核",
+          "end_line": 132
         }
       ],
       "mentioned_ids": [],
@@ -47629,6 +47657,10 @@
         {
           "line": 58,
           "target": "../plans/2026-12-25-kernel-resource-management.md"
+        },
+        {
+          "line": 132,
+          "target": "../plans/2026-12-21-stage7-1-consolidation.md"
         }
       ]
     },
@@ -47645,7 +47677,7 @@
       "status_class": "maintained",
       "abstract": "日历服务和跨核计时 物理时间 v2 实施与回归 文档中心 · 主题地图 · 规格 · 计划 · 兼容台账 本页按主题导航，不复制各报告的测试计数或“待完成”快照。当前状态只查阶段跟踪；报告按其版本、失败、后继关系和未覆盖项解释，新日期不自动取代旧结论。历史 P2/P3/Windows/SMP 逐片报告应连读至后继，不将中间待办当作当前状态。",
       "date": "2026-12-29",
-      "sha256": "9c3753ce5ae418d2ae2e44fbe9052b8de50dc6c71d9aacdf245a3db69f54d9f6",
+      "sha256": "620984199047eed2424e4f23858b87ceb0d03d69f74ba77c40daf2b2110e2085",
       "topic_ids": [],
       "lines": 720,
       "sections": [
