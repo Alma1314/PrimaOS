@@ -22,14 +22,14 @@ use prima_x86_64_ostd::sync::StaticCell;
 pub use prima_kernel_core::quota::*;
 
 static LIVE: StaticCell<CpuQuota> = StaticCell::new(CpuQuota::new(CPU_PERIOD_NS, CPU_BUDGET_NS));
-// Diagnostic counters are updated and sampled under LIVE. Slot 0 is reserved
-// for non-task ticks. Reused numeric task IDs accumulate across incarnations.
+// Diagnostic counters are updated and sampled under LIVE. The final slot
+// counts explicit ticks separately from task 0. Reused numeric task IDs accumulate across incarnations.
 #[cfg(feature = "smp-curve-diag")]
-static SLOT_NS: [AtomicU64; crate::sched::MAX_TASKS + 1] =
-    [const { AtomicU64::new(0) }; crate::sched::MAX_TASKS + 1];
+static SLOT_NS: [AtomicU64; crate::sched::MAX_TASKS + 2] =
+    [const { AtomicU64::new(0) }; crate::sched::MAX_TASKS + 2];
 
 #[cfg(feature = "smp-curve-diag")]
-pub fn charge_snapshot() -> (u64, u64, [u64; crate::sched::MAX_TASKS + 1]) {
+pub fn charge_snapshot() -> (u64, u64, [u64; crate::sched::MAX_TASKS + 2]) {
     LIVE.with(|ledger| {
         (
             ledger.throttles(),
@@ -122,7 +122,7 @@ pub fn tick(domain: u32, delta_ns: u64) -> bool {
     LIVE.with_mut(|quota| {
         let throttled = quota.charge(domain, delta_ns, now);
         #[cfg(feature = "smp-curve-diag")]
-        SLOT_NS[0].fetch_add(delta_ns, Ordering::Relaxed);
+        SLOT_NS[crate::sched::MAX_TASKS + 1].fetch_add(delta_ns, Ordering::Relaxed);
         note_charge(domain, now, throttled);
         throttled
     })

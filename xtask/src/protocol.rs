@@ -7836,12 +7836,7 @@ fn check_smp_charges(output: &str, charged: u64) -> Result<(), String> {
     }
     let mut fields = row.split(';');
     let mut total = 0u64;
-    for slot in 0..=26 {
-        let key = if slot == 0 {
-            "ticks".to_owned()
-        } else {
-            format!("t{slot}")
-        };
+    for key in std::iter::once("ticks".to_owned()).chain((0..=26).map(|slot| format!("t{slot}"))) {
         let (name, value) = fields
             .next()
             .and_then(|f| f.split_once('='))
@@ -8237,7 +8232,7 @@ mod smp_runtime_tests {
 
     #[test]
     fn charge_rows_reject_lost_repeated_and_overflowing_slots() {
-        let mut line = "SMPD|sample\nSMPQ|ticks=3".to_owned();
+        let mut line = "SMPD|sample\nSMPQ|ticks=3;t0=0".to_owned();
         for i in 1..=26 {
             line.push_str(&format!(";t{i}=1"));
         }

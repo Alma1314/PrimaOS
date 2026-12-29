@@ -170,6 +170,16 @@ class VariantTests(unittest.TestCase):
             self.assertEqual(smp_curve_variants.main(["--summarize", str(self.out)]), 0)
         self.assertEqual(json.loads(buffer.getvalue())["variant"], "B")
 
+    def test_changed_slot_charge_rejected_even_with_same_total(self):
+        out = self.root / "archive/D"
+        manifest = self.collect("D", out=out)
+        slots = manifest["rounds"][0]["slot_charge_ns"]
+        slots["t1"] -= 1
+        slots["t2"] += 1
+        (out / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        with self.assertRaisesRegex(smp_curve_variants.InputError, "witness differs"):
+            smp_curve_variants.summarize(out, "D")
+
     def test_collect_d_requires_diag_and_reports_breakdown(self):
         manifest = self.collect("D", out=self.root / "archive/D")
         self.assertEqual(manifest["status"], "passed")

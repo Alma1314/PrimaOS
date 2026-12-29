@@ -472,7 +472,7 @@ def parse_smp_curve_log(text: str, path: str) -> dict:
         raise FormatError(f"{path}: expected one SMPQ snapshot per diagnostic run")
     if charge_rows:
         charges = key_values(charge_rows[0], "SMPQ|", path)
-        if (list(charges) != ["ticks"] + [f"t{i}" for i in range(1, 27)]
+        if (list(charges) != ["ticks"] + [f"t{i}" for i in range(27)]
                 or any(value < 0 for value in charges.values())
                 or sum(charges.values()) != runtime.get("charged")
                 or not 0 < runtime["charged"] < 1 << 64):
@@ -636,6 +636,7 @@ def smp_curve_summary(entries: list[dict]) -> dict:
                     "diag": item["diag"],
                     "task_diag": item.get("task_diag"),
                     "gap_diag": item.get("gap_diag"),
+                    "slot_charge_ns": item.get("slot_charge_ns"),
                 }
                 for item in items
             ],

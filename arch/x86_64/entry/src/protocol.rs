@@ -202,8 +202,9 @@ pub(crate) fn smp_runtime_ready(witness: &prima_x86_64_kernel::smp_runtime::Runt
     #[cfg(feature = "smp-curve-diag")]
     {
         serial::write_bytes(b"SMPQ|ticks=");
-        write_u64(slots[0]);
-        for (id, ns) in slots.iter().enumerate().skip(1) {
+        let (ticks, tasks) = slots.split_last().expect("charge snapshot includes ticks");
+        write_u64(*ticks);
+        for (id, ns) in tasks.iter().enumerate() {
             serial::write_bytes(b";t");
             write_u32(id as u32);
             serial::write_bytes(b"=");

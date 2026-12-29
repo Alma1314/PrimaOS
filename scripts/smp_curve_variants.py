@@ -495,6 +495,7 @@ def collect(root: Path, *, variant: str, label: str, outdir: Path, runs: int = 5
                     "cycles": entry["cycles"], "runtime": entry["runtime"],
                     "diag": entry["diag"], "task_diag": entry["task_diag"],
                     "gap_diag": entry["gap_diag"],
+                    "slot_charge_ns": entry["slot_charge_ns"],
                 })
             if status == "passed":
                 images = image_identity(root)
@@ -618,6 +619,7 @@ def summarize(outdir: Path, expect_variant: str | None = None) -> dict:
         if (record.get("runtime") != entry["runtime"]
                 or record.get("diag") != entry["diag"]
                 or record.get("task_diag") != entry["task_diag"]
+                or record.get("slot_charge_ns") != entry["slot_charge_ns"]
                 or record.get("gap_diag") != entry["gap_diag"]):
             raise InputError(
                 f"{outdir}: manifest round witness differs from archived log: {name}")
