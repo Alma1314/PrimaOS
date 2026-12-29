@@ -1950,7 +1950,7 @@ D14仅单核双人格桩探索与模型，不冒充7-A完整交付。前序构�
 
 [九轨退出条件](#九轨退出条件) · [阶段 7 重点证据](#阶段-7-重点证据) · [早期工作记录](#阶段-7-早期工作记录) · [阶段 7.1 提案](#阶段-71--联合回归与交付基线)
 
-**并行质量工作**　[Rattle 证明复核试点](../superpowers/plans/2026-12-21-post-stage7-roadmap.md)已排期，尚未执行。首轮复核句柄代次细化证明、变异拒绝和证据时效。后续按[提案](../superpowers/specs/2026-12-23-rattle-design-adoption.md)逐项评审，不改变九轨退出条件。
+**并行质量工作**　[Rattle 证明复核试点](../superpowers/plans/2026-12-21-post-stage7-roadmap.md)已完成[首轮句柄代次细化重放、变异拒绝与过期检查](../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#阶段-7-句柄证明复核账本)，待独立审阅。后续按[提案](../superpowers/specs/2026-12-23-rattle-design-adoption.md)逐项评审，不改变九轨退出条件。
 
 [seL4、Genode、MINIX 3 三项独立提案](../superpowers/plans/2026-12-21-post-stage7-roadmap.md)已列入评估计划，分别对接 7-D、7-C 和 7-F/7-G，尚无新增验收结论。
 
@@ -2109,6 +2109,8 @@ SDK、程序白名单与 WIN-D1–D7 仍未冻结；ring3 仅以专用 feature �
 ## 阶段 7.1 — 联合回归与交付基线
 
 **状态：进行中（未签署；阶段 7 九轨仍 0/9）。** [逐阶段补强计划](../superpowers/plans/2026-12-21-stage7-1-consolidation.md)安排在阶段 7 正式退出与阶段 8 安装接入之间。[九轨剩余缺口与 G6–G8 复验](../superpowers/plans/2026-12-21-stage7-1-consolidation.md#阶段-7-剩余缺口与联合复验)已编入 7.1-A 至 D 及 7.1-R。阶段 7 必交付仍在原轨关闭，签署范围与九轨勾选保持不变。
+
+2026-12-29 [参考镜像复建与 R2 四组曲线](../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#7-b-与-71-r2-跨核唤醒计时)：8f38779 两次参考镜像字节相同，原始计时日志保留差异。首次 D 四核两轮发现唤醒计时回绕，3646b72 修复后 A/B/C/D 各 15 轮通过并重算。A 四核 cycles 中位数比单核高 9.70%，预算、逐任务扣费及独立复核仍开放。历史脏基线不能交接。九轨及 R1–R7 状态不变。
 
 2026-12-29 [P6 联合复验与交接检查](../superpowers/reports/2026-12-29-stage7-1-joint-validation.md)保留早期失败及超时。候选 `0d45722` 上标准与受控 P6 各四轮、独立 W7 两轮、干净 CI 十组与独立 smoke 通过，默认 BIOS 36 程序 72 轮通过。G6 单核本地 25 次双轮采样完成，未冻结门槛。清单工具修复后，历史对照仍有形式化计划、ARM 启动入口和 Linux 参考文件三项差异。附加 TLB 确认不证明生产同步等待期间的并发进展。7.1-C 同配置五步、七项风险关闭与独立复核仍缺，停止交接。
 

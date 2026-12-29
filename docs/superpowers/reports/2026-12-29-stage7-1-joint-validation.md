@@ -130,3 +130,63 @@ python3 -B scripts/stage7_1_handoff.py check --complete \
 3. rows.linux_reference.files 中 stage6 与 libos-bench 的两个 initramfs 和两份参考日志变动。候选初末清单比较同样检出该组变化。xtask/src/linux.rs 从新建目录用 busybox cpio newc 打包，归档有 mtime。Stage6 串口含关机时刻，LibOS 样本含逐次周期数。旧清单仅存身份，无法据此证明全部变化都来自时钟。功能验证通过不证明生成文件逐字节相同。
 
 [联合计划](../plans/2026-12-21-stage7-1-consolidation.md)仍要求已签署的阶段 7 配置、同配置原生与 Linux 五步联验、R1–R7 逐项关闭、冻结性能口径与独立复核。P6 和拆分 CI 无法替代这些条件。未签署阶段 7 或 7.1，未授权向阶段 8 交接。
+
+## 阶段 7 句柄证明复核账本
+
+按 [Rattle §5.1](../specs/2026-12-23-rattle-design-adoption.md) 在 `b6034d2` 的 Git 归档中重放，使用本地缓存和锁定的二进制。与 `8f38779` 的相关输入相同。未修改生产源码、定理或检查器。
+
+| 项目 | 实测及边界 |
+|---|---|
+| handle.next_generation | [Rust 方法](../../../kernel/src/handle.rs)经[提取入口](../../../lean/refinement/source.rs)返回 u32 受检加一。宿主 `cargo test --locked -p prima-kernel-core next_generation_stops_at_exhaustion` 退出 0，命中 1 项，覆盖 1、MAX−1、MAX，分别返回 Some(2)、Some(MAX)、None |
+| 新鲜度 | [源码和生成物摘要](../../../lean/refinement/source-manifest.json)及[工具链锁](../../../lean/refinement/toolchain.lock.json)。Rust nightly-2026-11-25、Aeneas nightly-2026.12.23-6aaefc2、Lean 4.36.0。隔离目录执行 `python3 scripts/check_handle_refinement.py --regenerate` 退出 0。环境的 diff 不支持 -r，改用 cmp 逐文件核对 Funs、Types 和清单，均相同 |
+| 证明 | [source_successor_refines](../../../lean/refinement/Refinement/Handle.lean) 对任意源句柄成立。source_release_generation_refines 另要求[抽象释放](../../../lean/Formal/KernelHandle.lean)成功。5 条定理审计通过，公理限 propext、Classical.choice、Quot.sound |
+| 反例 | `python3 scripts/check_handle_refinement.py --mutation-test` 退出 0。无条件重置和仅耗尽时重置为 1 均进入 Lean，Handle.lean:38 的 source_successor_refines 无法用 rfl 证明。构造器接受零代次在第 78 行 source_constructor_refines 失败 |
+| 待复验 | 只在隔离副本向 kernel/src/handle.rs 追加注释，执行 `python3 scripts/check_handle_refinement.py` 退出 1，命中 source/extraction manifest is stale。该副本标为待复验。生产输入、模型、生成物、锁或证明改变须重放，规范变化须另审 |
+| 信任边界 | 依赖 Rust 前端、Charon/Aeneas、core 模型和 Lean 内核。未证明所有调用点、真实槽表、并发回收、机器码或硬件行为。未完成独立审阅 |
+
+复现时将 `git archive b6034d2 lean kernel/src/handle.rs scripts/check_handle_refinement.py` 解到空目录，链接已按[原报告](../../../archive/reports/2026-10-31-rust-handle-source-refinement.md)准备的 target/aeneas、lean/.lake 与 lean/refinement/.lake，以本轮工具链锁为准。在该目录运行上表 Python 命令，最后才注入过期注释。宿主测试在完整仓库执行。
+
+## 7-0 与 7.1-D 参考镜像和交接输入
+
+`8f38779` 将 xtask 的参考归档改为从指定文件按调用顺序生成 newc，固定 inode、权限、属主、时间与对齐，gzip 使用 -n。运行前设置 PRIMA_LINUX_ELF 为仓库下 target/ci-inputs/busybox/usr/bin/busybox 的绝对路径。按以下顺序执行两次，第一遍从相同 xtask 代码的工作树开始，第二遍在提交后执行，四次命令均退出 0。
+
+- `cargo run -q -p xtask --features linux-probe -- test-linux` 每次参考 11 项、Prima 11 项各两轮。stage6-initramfs.cpio.gz 两次 SHA-256 均为 `6e4cf47cc711d08eea637b0b0dc11175ecb73f541c4cebc98e2dde5d8a798147`。
+- `cargo run -q -p xtask --features libos-bench -- test-libos-bench` 每次参考端 64 个样本、Prima 两轮各 64。libos-bench-initramfs.cpio.gz 两次均为 `9552b120b465e41986527fa7054cb37d3ace79b531941411a895316f615fdb4d`。
+
+两个归档分别逐字节相同。两份串口日志分别去掉关机时刻和 S7LTIME 的起止数字后相同，原始哈希仍不同。留存 target/p71-replay/{1,2}。只覆盖本机此次重建，未重生成 cow_write_fault 入库基线。交接比较保留原始差异，增加 BusyBox 身份、缺失分组与错误内容检查。完整模式另拒绝脏基线、未解析输入或缺少参考文件。历史 0fa3510 脏基线仍不能通过交接。
+
+## 7-B 与 7.1-R2 跨核唤醒计时
+
+承接[多核竞争复核](2026-12-27-stage7-1-r2-smp-contention-review.md)和[锁修正](2026-12-27-stage7-1-r2-h1-h2-remediation.md)。`8f38779` 四组共 60 轮及原比较器均退出 0。核对 D 四核第 2、3 轮，任务 17、16 的 wake_max 分别为 18446744073709538386、18446744073709528726，超过各自累计值。旧版先取 now 再交换待处理时间戳，期间发布的新值可能晚于 now，wrapping_sub 会产生此类结果。无法从旧日志唯一还原交错。保留 target/smp-curve-variants/local-8f38779，撤回其 D 组延迟作为有效数据的资格。
+
+`3646b72` 只在 smp-curve-diag 中先领取时间戳再读带 LFENCE 的 TSC，后续发布留给下一次恢复。空槽或逆序不计入匹配，计数是下界。检查器新增全局和逐任务极值一致性、匹配数和高位回绕检查，复查旧包在 D 四核第 2 轮拒绝。另行核对 parked 与 restored 时，早期自查曾假定必须相等，旧包 7 轮相差 1。现行 xtask stress 契约为 0 < restored ≤ parked，采样点并不保证全部结算。保留差额，不据此证明无遗留。
+
+按 A、B、C、D 顺序串行运行，分别取未绑定、绑定 0/2/4/6、同绑定且在 1/3/5/7 各加一个忙循环、未绑定且启用诊断。每组 1/2/4 vCPU 各 5 轮，默认超时。命令中的 label 分别为 local-8f38779 与 local-3646b72。
+
+```sh
+for v in A B C D; do
+  python3 -B scripts/smp_curve_variants.py --variant "$v" --label "$label" --runs 5 --require-clean
+done
+python3 -B scripts/smp_curve_variants.py --compare "target/smp-curve-variants/$label" --runs 5
+```
+
+修复版四组和 compare 均退出 0。各组另执行 `python3 -B scripts/bench_stats.py --smp-curve "target/smp-curve-variants/$label/$v" --json "/tmp/p71-fixed-$v.json"`，退出 0。由每轮 cycles 用 statistics.median 重算与归档、bench_stats 全部一致。
+
+| 组 | 1 核 cycles 中位数 | 2 核 | 4 核 | 4 核相对本组单核 |
+|---|---:|---:|---:|---:|
+| A | 6548982573 | 6141707943 | 7184458428 | +9.70% |
+| B | 6601293825 | 6296594556 | 6216759192 | −5.83% |
+| C | 12356733963 | 11190665934 | 11846830611 | −4.13% |
+| D | 6227563209 | 6254379936 | 7492755270 | +20.32% |
+
+60 轮均为 16 fork、16 exec、owners=1、shootdowns=confirmed。A 单核第 4 轮、B 双核第 4 轮、C 四核第 2 轮 parked 比 restored 多 1，其余相同。D 组每轮 24 条任务记录，双核第 3 轮 issued 比 matched 多 1，原因未单独定位，其余相等。以下诊断为 TSC，锁等待按各核累计，恢复间隔覆盖整轮，不等于任务饥饿时长。
+
+| D vCPU | lock_wait_tsc 中位数 | 最大恢复间隔 | 最大匹配唤醒延迟 | 域 charged 范围 |
+|---|---:|---:|---:|---:|
+| 1 | 0 | 1466099187 | 0 | 1474247328–1497073642 |
+| 2 | 25142085402 | 3874157931 | 782913936 | 1671190026–1924481110 |
+| 4 | 55300719033 | 5986070265 | 248802834 | 2052804843–2318183671 |
+
+本次无回绕异常。任务 active_tsc 包含空闲与切换，不能推导逐任务实际扣费。四核基线慢于单核，插桩额外开销未扣除。未冻结数值预算，不据此关闭 R2 或签署 7-B。
+
+本轮验证均退出 0。参考归档变更后执行 `cargo test --workspace`、`cargo test --workspace --manifest-path arch/x86_64/Cargo.toml`、`python3 scripts/check_workspaces.py`、`cargo xtask lint`。诊断变更后执行 `python3 -B -m unittest discover -s scripts -p 'test*py'`（203 项）、`cargo test --manifest-path arch/x86_64/Cargo.toml -p prima-x86_64-kernel --features smp-curve-diag`（678 通过、1 忽略）、`cargo xtask lint`、`cargo run -q -p xtask --features smp-stress -- test-smp-stress`（2/4 核各两轮）。旧候选十组 CI 和 G6 不转记到新版本。尚无签署的阶段 7 对照，未执行同配置五步联合验收。
