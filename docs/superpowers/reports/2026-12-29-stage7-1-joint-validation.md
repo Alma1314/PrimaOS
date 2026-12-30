@@ -4,7 +4,7 @@ kind: report
 authority: scoped-implementation-and-validation
 status: reviewed-with-open-findings
 lifecycle: historical
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # 7.1 P6 主树联合实跑与交接检查
@@ -250,3 +250,19 @@ python3 -B scripts/smp_curve_variants.py --compare "target/smp-curve-variants/$l
 - 在 `target/ci/stage7-1/` 下选取 `baseline-manifest-0fa3510.json` 和 `41e454a/end.json`，从仓库根运行 `python3 -B scripts/stage7_1_manifest.py compare` 加两份清单路径，退出 1。除源码与已登记三项差异，新增 `qemu_binaries.qemu-system-aarch64`，与 `inputs.aarch64` 指向同一入口变化。两份历史清单的 x86_64 入口与本机摘要一致。
 - 同脚本 `verify target/ci/stage7-1/41e454a/end.json` 退出 1，检出工作树与源码版本变化及 AArch64 两处差异。本机缺少该临时启动脚本，PATH 也找不到对应程序。未重跑 QEMU，未更换历史对照。
 - 上节 Python 全套 207 项、两套 Rust 工作区、工作区检查和 lint 均退出 0。负例覆盖同路径换摘要、缺入口和跨字段不一致。
+
+## R4 结算能力顺序校验
+
+2026-12-31 在 `362c545` 加工作树改动上复验。此前只按槽位与代次匹配，另一组已注销并释放五项的记录也能被当作原记录的重复成功。现在管理器在建账时固定五个句柄的顺序与 generation，drop 后仅保留数值用于比较。隔离和结算均核对身份。宿主用两套模拟传输验证反序替换无法更改归属、触发回收或冒充已完成，原记录仍允许幂等确认。
+
+以下命令退出 0。
+
+- `cargo test -p prima-user --features driver-death` 通过 102 项，`python3 -m unittest discover -s scripts -p 'test_stage7*.py'` 通过 85 项。
+- `cargo test --workspace`、`cargo test --workspace --manifest-path arch/x86_64/Cargo.toml`、`python3 scripts/check_workspaces.py`、`cargo xtask lint`。
+- `PRIMA_QEMU_AARCH64="$PWD/target/ci-inputs/arm-qemu/usr/bin/qemu-system-aarch64" cargo xtask test --arch aarch64` 两轮各 62 项。直接使用 8.2.2 可执行文件，历史入口差异仍保留。
+
+`python3 scripts/stage7_1_handoff.py check --complete --candidate $(git rev-parse HEAD) --ci-root target/ci` 缺项检查退出 1。未提供清单对、证据包、Cargo 包与 G6 清单，也没有匹配当前改动的干净候选 CI。管理器内存中的身份不能跨任务验证，不提供死亡移交。未复验同配置五步，未签署。
+
+### x86_64 回归进度
+
+`cargo run -p xtask --features driver-death-r4 -- test-driver-death-r4` 与 `cargo xtask test` 首轮退出 1，PATH 缺少 llvm-ar，Linux 网络参考检查也失败。加入 `/usr/lib/llvm-18/bin` 后，驱动接管单核两轮通过，退出 0。沙箱内 BIOS 套件退出 1，65 轮通过，Linux N1、R3 参考检查失败（R3 绑定回环 UDP 返回 EPERM），V2、W7、W7b 首轮均超出 30 秒。保留原时限，沙箱外完整复测在记录时尚未结束，不能据此关闭回归。

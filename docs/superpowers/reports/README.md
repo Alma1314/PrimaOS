@@ -4,7 +4,7 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # Reports 索引
@@ -413,7 +413,7 @@ POSIX std最新续做：[文件I/O与接收归账](../../../archive/reports/2026
 - [7.1-R R1 P5 可信密封归档：滚动链摘要、压缩水位与显式错误返回](2026-12-27-stage7-1-r1-p5-history-archive.md)
 - [7.1-R R1 P5 归档语义审阅与 Lean 参考模型](2026-12-27-stage7-1-r1-p5-lean-review.md)
 - [7.1-R R1 主树复验与 R8 剩余八组](2026-12-27-stage7-1-r1-master-validation.md)
-- [7.1 P6 主树联合实跑与交接检查（含双架构 QEMU 入口复核、41e454a 十组 CI、G6 归档自动复算、句柄证明账本、R2 逐槽扣费、R3 失效中断及 R4 结算身份）](2026-12-29-stage7-1-joint-validation.md)
+- [7.1 P6 主树联合实跑与交接检查（含双架构 QEMU 入口复核、41e454a 十组 CI、G6 归档自动复算、句柄证明账本、R2 逐槽扣费、R3 失效中断及 R4 结算身份与能力顺序校验）](2026-12-29-stage7-1-joint-validation.md)
 - [7.1-R R1 P3/P5 主树 QEMU 回归：PagedPool 栈占用与恢复镜像管理器栈溢出](2026-12-28-stage7-1-r1-p3-stack-remediation.md)
 - [7.1-R R1 P6 联合场景夹具：同镜像多核预算停止与迟到完成见证](2026-12-27-stage7-1-r1-p6-joint-fixture.md)
 

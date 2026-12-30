@@ -31,7 +31,7 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
-| 2026-12-30 | [Prima OS 实现阶段](../authority/implementation-stages.md) | current | maintained |
+| 2026-12-31 | [Prima OS 实现阶段](../authority/implementation-stages.md) | current | maintained |
 | 2026-12-27 | [接口、号段与版本边界](interfaces.md) | current | maintained |
 | 2026-12-27 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | maintained |
 | 2026-12-25 | [Prima OS：架构与研究白皮书](../authority/prima-os.md) | current | maintained |
@@ -362,7 +362,7 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
-| 2026-12-30 | [7.1 P6 主树联合实跑与交接检查](../superpowers/reports/2026-12-29-stage7-1-joint-validation.md) | historical | partial |
+| 2026-12-31 | [7.1 P6 主树联合实跑与交接检查](../superpowers/reports/2026-12-29-stage7-1-joint-validation.md) | historical | partial |
 | 2026-12-28 | [7.1-R R1 P3/P5 主树 QEMU 回归定位：PagedPool 栈占用与恢复镜像管理器栈溢出](../superpowers/reports/2026-12-28-stage7-1-r1-p3-stack-remediation.md) | current | verified |
 | 2026-12-27 | [7-G / 7-F：驱动任务在途 I/O 死亡、安全停止与迟到完成拒绝（宿主与 QEMU）](../superpowers/reports/2026-12-26-driver-task-death-recovery.md) | historical | verified |
 | 2026-12-27 | [R7 7-B SMP 曲线 B/C/D 变体工具、隔离归档与耗时分解清单](../superpowers/reports/2026-12-26-stage7-7b-smp-variants.md) | historical | partial |
@@ -603,7 +603,7 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
-| 2026-12-30 | [Reports 索引](../superpowers/reports/README.md) | current | maintained |
+| 2026-12-31 | [Reports 索引](../superpowers/reports/README.md) | current | maintained |
 | 2026-12-27 | [Plans 索引](../superpowers/plans/README.md) | current | maintained |
 | 2026-12-27 | [Specs 索引](../superpowers/specs/README.md) | current | maintained |
 | 2026-12-24 | [PrimaOS](../../llms.md) | current | maintained |

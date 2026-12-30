@@ -1487,6 +1487,8 @@ pub enum SegmentSlotState {
 /// across partial failures: a failed cap drop must never repeat destruction.
 #[derive(Default)]
 pub struct GuardSettlement {
+    // Keep ordered identities after drop. Never use these values for syscalls.
+    identities: [u64; 5],
     caps: [Option<prima_runtime::Capability>; 5],
     phase: Reservation,
     destroyed: [bool; 5],
@@ -1566,12 +1568,16 @@ impl SettlementRecord {
 /// 管理器持有的结算记录（一次接管一个记录）；失败后保留，不以清状态代替。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SettlementLedger {
+    identities: [u64; 5],
     record: Option<SettlementRecord>,
 }
 
 impl SettlementLedger {
     pub const fn new() -> Self {
-        Self { record: None }
+        Self {
+            record: None,
+            identities: [0; 5],
+        }
     }
 
     pub const fn record(&self) -> Option<SettlementRecord> {
@@ -1589,6 +1595,7 @@ impl SettlementLedger {
         if self.record.is_some() {
             return;
         }
+        self.identities = guards.identities;
         self.record = Some(SettlementRecord {
             slot,
             epoch,
@@ -1639,7 +1646,8 @@ impl SettlementLedger {
         guards: &GuardSettlement,
     ) {
         if self.record.is_some_and(|record| {
-            record.slot != slot
+            self.identities != guards.identities
+                || record.slot != slot
                 || record.epoch != epoch
                 || record.disposition == SettlementDisposition::Settled
         }) {
@@ -1680,6 +1688,7 @@ impl GuardSettlement {
         let Some(slot @ None) = self.caps.get_mut(index) else {
             return false;
         };
+        self.identities[index] = cap.as_raw();
         *slot = Some(cap);
         true
     }
@@ -1805,7 +1814,7 @@ pub fn settle_guards<T: prima_runtime::SyscallTransport>(
     owner: IsolationOwner,
 ) -> bool {
     if let Some(record) = ledger.record() {
-        if record.slot != slot || record.epoch != epoch {
+        if ledger.identities != guards.identities || record.slot != slot || record.epoch != epoch {
             return false;
         }
         let released = guards.unregistered()
@@ -4099,6 +4108,7 @@ mod tests {
     }
 
     struct ScriptedReclaim {
+        reversed: bool,
         next: Cell<usize>,
         fail_step: usize,
         failures_left: Cell<u32>,
@@ -4108,6 +4118,7 @@ mod tests {
     impl ScriptedReclaim {
         fn new(fail_step: usize, failures_left: u32) -> Self {
             Self {
+                reversed: false,
                 next: Cell::new(0),
                 fail_step,
                 failures_left: Cell::new(failures_left),
@@ -4137,6 +4148,11 @@ mod tests {
             } else {
                 0x100000001 + ((i as u64 - 1) / 2)
             };
+            let expected_cap = if self.reversed {
+                0x100000005 - (expected_cap - 0x100000001)
+            } else {
+                expected_cap
+            };
             assert_eq!(args[0], expected_cap, "wrong segment at step {i}");
             if i == self.fail_step && self.failures_left.get() > 0 {
                 self.failures_left.set(self.failures_left.get() - 1);
@@ -4154,6 +4170,49 @@ mod tests {
             assert!(guards.install(i, cap));
         }
         guards
+    }
+
+    #[test]
+    fn settlement_rejects_reordered_guards_before_and_after_release() {
+        let rt = Runtime::new(ScriptedReclaim::new(2, 0));
+        let mut guards = installed_guards();
+        guards.reserve(&rt).unwrap();
+        let mut other = GuardSettlement::default();
+        for index in 0..5 {
+            assert!(other.install(index, guards.cap(4 - index).unwrap()));
+        }
+        let other_rt = Runtime::new(ScriptedReclaim {
+            reversed: true,
+            ..ScriptedReclaim::new(2, 0)
+        });
+        other.reserve(&other_rt).unwrap();
+        let mut ledger = SettlementLedger::new();
+        let owner = IsolationOwner::Manager;
+        ledger.begin(3, 7, owner, &guards);
+        let pending = ledger;
+        ledger.isolate(3, 7, IsolationOwner::DetachedWorker(9), &other);
+        assert!(!settle_guards(
+            &mut other,
+            &mut ledger,
+            &other_rt,
+            3,
+            7,
+            owner
+        ));
+        assert_eq!(ledger, pending);
+        assert_eq!(other.remaining(), 5);
+        assert!(settle_guards(&mut guards, &mut ledger, &rt, 3, 7, owner));
+        other.reclaim(&other_rt).unwrap();
+        assert!(!settle_guards(
+            &mut other,
+            &mut ledger,
+            &other_rt,
+            3,
+            7,
+            owner
+        ));
+        assert!(settle_guards(&mut guards, &mut ledger, &rt, 3, 7, owner));
+        assert_eq!(other_rt.into_transport().calls.get(), 11);
     }
 
     #[test]
