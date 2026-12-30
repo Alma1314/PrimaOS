@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
+from unittest.mock import patch
 
 sys.dont_write_bytecode = True
 import stage7_1_manifest as manifest
@@ -230,6 +231,19 @@ class ManifestTests(unittest.TestCase):
         second['rows']['linux_reference']['state']['busybox'] = dict(sha256='changed')
         self.assertEqual(manifest.compare(first, second),
                          ['inputs.bios', 'rows.linux_reference.busybox'])
+
+    def test_verify_rechecks_launcher_hash_without_host_version_probes(self):
+        first = manifest.collect(self.root, host=False)
+        first['qemu_binaries'] = {name: dict(path=name, sha256='a'*64)
+                                  for name in manifest.QEMU_NAMES}
+        path = self.root / 'target/launchers.json'
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(json.dumps(first))
+        with patch.object(manifest, 'qemu_binaries', return_value=first['qemu_binaries']):
+            manifest.verify(path, self.root)
+            first['qemu_binaries']['qemu-system-x86_64']['sha256'] = 'b'*64
+            with self.assertRaisesRegex(ValueError, 'qemu_binaries.qemu-system-x86_64'):
+                manifest.verify(path, self.root)
 
     def test_compare_reports_only_changed_sections(self):
         first = manifest.collect(self.root, host=False)

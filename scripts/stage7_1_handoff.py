@@ -7,6 +7,7 @@ never marks a stage or a formal baseline as approved."""
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 import sys
 import tarfile
@@ -254,6 +255,19 @@ def manifest_readiness(manifest, role):
         identity = manifest['inputs'].get(group)
         if not isinstance(identity, dict) or 'error' in identity:
             problems.append(f'{role} unresolved inputs.{group}')
+    for name in stage7_1_manifest.QEMU_NAMES:
+        binary = manifest.get('qemu_binaries', {}).get(name)
+        if (not isinstance(binary, dict) or 'error' in binary or not isinstance(binary.get('path'), str)
+                or not binary['path']
+                or not isinstance(binary.get('sha256'), str)
+                or not re.fullmatch(r'[0-9a-f]{64}', binary['sha256'])):
+            problems.append(f'{role} unresolved qemu_binaries.{name}')
+        elif name == 'qemu-system-aarch64':
+            group = manifest['inputs'].get('aarch64')
+            arm = group.get('aarch64') if isinstance(group, dict) else None
+            if (not isinstance(arm, dict) or arm.get('qemu') != binary['path']
+                    or arm.get('qemu_sha256') != binary['sha256']):
+                problems.append(f'{role} QEMU identity differs from inputs.aarch64')
     state = manifest['rows']['linux_reference']['state']
     paths = {item['path'] for item in state['files'] if item.get('sha256') and item.get('size', 0) > 0}
     for name in stage7_1_manifest.LINUX_REF_FILES:

@@ -195,7 +195,15 @@ class HandoffTests(unittest.TestCase):
                     rows=dict(linux_reference=dict(state=dict(files=[
                         dict(path='target/linux-ref/'+name, size=1, sha256='b'*64)
                         for name in m.LINUX_REF_FILES]))))
+        data['qemu_binaries'] = {name: dict(path=name, sha256='c'*64) for name in m.QEMU_NAMES}
+        data['inputs']['aarch64'] = dict(aarch64=dict(qemu='qemu-system-aarch64', qemu_sha256='c'*64))
         self.assertEqual(handoff.manifest_readiness(data, 'baseline'), [])
+        broken = copy.deepcopy(data)
+        del broken['qemu_binaries']['qemu-system-x86_64']
+        broken['qemu_binaries']['qemu-system-aarch64']['sha256'] = 'd'*64
+        self.assertEqual(handoff.manifest_readiness(broken, 'baseline'), [
+            'baseline unresolved qemu_binaries.qemu-system-x86_64',
+            'baseline QEMU identity differs from inputs.aarch64'])
         data['source']['dirty'] = True
         data['inputs']['bios'] = dict(error='missing')
         del data['inputs']['linux']

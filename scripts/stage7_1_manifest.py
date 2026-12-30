@@ -21,6 +21,7 @@ import ci
 
 ROOT = Path(__file__).resolve().parent.parent
 SCHEMA = 1
+QEMU_NAMES = ('qemu-system-x86_64', 'qemu-system-aarch64')
 KIND = 'stage7-1-baseline-manifest'
 # Rows required by the 7.1-A plan: default BIOS, dedicated probes, Linux
 # reference and AArch64; host/static tools are kept as a separate row.
@@ -306,6 +307,9 @@ def compare(expected, observed):
         a, b = expected['inputs'].get(group), observed['inputs'].get(group)
         if not isinstance(a, dict) or not isinstance(b, dict) or a != b:
             problems.append(f'inputs.{group}')
+    for name in QEMU_NAMES:
+        if expected.get('qemu_binaries', {}).get(name) != observed.get('qemu_binaries', {}).get(name):
+            problems.append(f'qemu_binaries.{name}')
     for key in ('locked', 'xtask'):
         if expected.get(key) != observed.get(key):
             problems.append(key)
@@ -322,6 +326,9 @@ def verify(path, root=ROOT, skip_inputs=False, skip_source=False, skip_host=True
     if expected.get('schema') != SCHEMA or expected.get('kind') != KIND:
         raise ValueError(f'{path}: not a {KIND} schema-{SCHEMA} manifest')
     observed = collect(root, host=not skip_host)
+    # Recheck recorded launchers even when skipping expensive host version probes.
+    if skip_host and 'qemu_binaries' in expected:
+        observed['qemu_binaries'] = qemu_binaries()
     if skip_inputs:
         for group in expected['inputs']:
             observed['inputs'][group] = expected['inputs'][group]

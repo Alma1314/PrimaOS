@@ -242,3 +242,11 @@ python3 -B scripts/smp_curve_variants.py --compare "target/smp-curve-variants/$l
 
 - `python3 -B -m unittest discover -s scripts -p 'test*py'` 退出 0，206 项通过。负例包括文件内容改变、缺失归档、错用另一运行的路径、错误频率、命令摘要、缺轮与汇总偏差。根与 x86_64 工作区 `cargo test --workspace`、`python3 scripts/check_workspaces.py`、`cargo xtask lint` 均退出 0。
 - 复用上节 `41e454a` 全部输入执行 `python3 -B scripts/stage7_1_handoff.py check --complete` 并加 `--json`，G6 五项各五次两轮，`verified_artifacts=80`。整体退出 1，共 10 项问题。历史脏基线与三项差异仍在，另有当前源码与候选清单不符（含 AArch64 输入）、工作树非干净、CI/G6/证据包/Cargo 包四项源码摘要不符。保留全部拒绝条件。本次只复算历史归档，未重采 QEMU 或冻结门槛。
+
+### 7.1-A QEMU 入口复核
+
+2026-12-30 在 `33c45b5` 工作树补齐双架构 QEMU 入口校验。清单比较核对路径和 SHA-256，默认 verify 即使跳过宿主版本探测也重新读取已登记入口。完整交接拒绝缺少任一架构入口、摘要格式错误或 AArch64 入口与 CI 输入不一致的清单。若入口是脚本，摘要仅覆盖脚本自身，不推断下游 ELF 身份。
+
+- 在 `target/ci/stage7-1/` 下选取 `baseline-manifest-0fa3510.json` 和 `41e454a/end.json`，从仓库根运行 `python3 -B scripts/stage7_1_manifest.py compare` 加两份清单路径，退出 1。除源码与已登记三项差异，新增 `qemu_binaries.qemu-system-aarch64`，与 `inputs.aarch64` 指向同一入口变化。两份历史清单的 x86_64 入口与本机摘要一致。
+- 同脚本 `verify target/ci/stage7-1/41e454a/end.json` 退出 1，检出工作树与源码版本变化及 AArch64 两处差异。本机缺少该临时启动脚本，PATH 也找不到对应程序。未重跑 QEMU，未更换历史对照。
+- 上节 Python 全套 207 项、两套 Rust 工作区、工作区检查和 lint 均退出 0。负例覆盖同路径换摘要、缺入口和跨字段不一致。
