@@ -149,6 +149,15 @@ class HandoffTests(unittest.TestCase):
         self.assertFalse(report['ok'])
         self.assertTrue(any(p.startswith('cargo package:') for p in report['problems']))
 
+    def test_complete_requires_g6_archive_even_when_qualification_passes(self):
+        archive = self.root / 'g6'
+        archive.mkdir()
+        path = archive / 'manifest.json'
+        path.write_text(json.dumps(self.g6_manifest(artifacts=[{'path': 'missing.log'}])))
+        self.assertTrue(handoff.check(self.root, self.revision, g6_manifest=path)['ok'])
+        report = handoff.check(self.root, self.revision, g6_manifest=path, complete=True)
+        self.assertTrue(any('G6 archive inventory' in issue for issue in report['problems']))
+
     def test_g6_qualification_rules(self):
         path = self.root / 'g6.json'
         path.write_text(json.dumps(self.g6_manifest()))

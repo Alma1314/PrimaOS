@@ -543,6 +543,30 @@ class BenchBaselineTests(unittest.TestCase):
         self.assertEqual(plan[0]["argv"][-1], "test-gate")
         self.assertEqual(plan[-1]["argv"][-1], "test-libos-bench")
 
+    def test_archive_replay_checks_files_metrics_and_run_identity(self):
+        manifest = bench_baseline.collect(
+            self.root, cases=["N1"], runs=2, outdir=self.out,
+            linux_elf=None, versions=False, label="fixture", runner=self.gate_runner)
+        self.assertEqual(bench_baseline.verify_archive(self.out, manifest), 6)
+        for variant in ("hz", "summary", "reuse", "missing", "command"):
+            data = json.loads(json.dumps(manifest))
+            first, second = data["runs"]
+            if variant == "hz":
+                first["rounds"][0]["hz"] += 1
+            elif variant == "summary":
+                data["summary"]["N1"]["rounds"] += 1
+            elif variant == "reuse":
+                second["rounds"] = first["rounds"]
+            elif variant == "missing":
+                data["runs"].pop()
+            else:
+                first["command_log"]["sha256"] = "0" * 64
+            with self.subTest(variant=variant), self.assertRaises(ValueError):
+                bench_baseline.verify_archive(self.out, data)
+        (self.out / manifest["runs"][0]["command_log"]["path"]).write_text("changed")
+        with self.assertRaisesRegex(ValueError, "inventory"):
+            bench_baseline.verify_archive(self.out, manifest)
+
     def test_collect_archives_rounds_and_aggregates_ns_per_hz(self):
         manifest = bench_baseline.collect(
             self.root, cases=["N1"], runs=2, outdir=self.out,

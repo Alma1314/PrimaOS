@@ -4,7 +4,7 @@ kind: report
 authority: scoped-implementation-and-validation
 status: reviewed-with-open-findings
 lifecycle: historical
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # 7.1 P6 主树联合实跑与交接检查
@@ -235,3 +235,10 @@ python3 -B scripts/smp_curve_variants.py --compare "target/smp-curve-variants/$l
 - `python3 -B scripts/bench_baseline.py --runs 5 --label local-41e454a --linux-elf "$PWD/target/ci-inputs/busybox/usr/bin/busybox" --require-clean` 退出 0。N1、I1、G5、C1、L1 各 5 次，每次两轮。独立调用 bench_baseline.summarize 从 50 轮归档重算，各项与 manifest 一致，artifacts 重算 80 项一致，保留失败数 0。baseline_eligible=false，不具备指定 runner 的签署或 2/4 核方法审批，不能冻结 G6。
 - 复用前文 `stage7_1_handoff.py check --complete`，候选改为上述完整提交，候选清单为 `$d/end.json`，证据和 Cargo 使用该目录同名包，G6 指向 `target/g6-baseline/local-41e454a/manifest.json`。退出 1。历史 0fa3510 清单为脏树，另有 groups.formal、inputs.aarch64、rows.linux_reference.files 三项差异，原因和限制见前文。候选 initial 与 end 的内核包、内核及两份 initramfs 哈希一致，两个原始串口日志不同。未替换历史基线，未排除变化字段。
 - 仍缺正式阶段 7 退出对照、G6–G8 所需门槛与独立评审、R1–R7 逐项关闭、Linux 动态应用同实例跨故障和原生 A/Linux B 同配置五步场景。compat_replay 明确返回 unverified_combination_gap。以上各项继续阻止交接。后续仅登记证据的文档提交不继承候选的整套机器验证。
+
+### 7.1-D G6 归档自动复算
+
+2026-12-30 在 `067de29` 的工作树加入交接复算。完整模式按采集目录核对文件集合、大小与 SHA-256，拒绝符号链接，按成功运行及重试编号核对命令日志、L1 参考日志和两轮串口文件。逐轮重读串口，核对种类、样本数、Hz、cycles 和 ns，再核对各项汇总。部分模式仍只检查 G6 清单资格。文件一致性检查不能证明采集机身份或独立运行的真实性。
+
+- `python3 -B -m unittest discover -s scripts -p 'test*py'` 退出 0，206 项通过。负例包括文件内容改变、缺失归档、错用另一运行的路径、错误频率、命令摘要、缺轮与汇总偏差。根与 x86_64 工作区 `cargo test --workspace`、`python3 scripts/check_workspaces.py`、`cargo xtask lint` 均退出 0。
+- 复用上节 `41e454a` 全部输入执行 `python3 -B scripts/stage7_1_handoff.py check --complete` 并加 `--json`，G6 五项各五次两轮，`verified_artifacts=80`。整体退出 1，共 10 项问题。历史脏基线与三项差异仍在，另有当前源码与候选清单不符（含 AArch64 输入）、工作树非干净、CI/G6/证据包/Cargo 包四项源码摘要不符。保留全部拒绝条件。本次只复算历史归档，未重采 QEMU 或冻结门槛。

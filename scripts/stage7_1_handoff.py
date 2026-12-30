@@ -180,7 +180,7 @@ def check_cargo_package(repo, path, revision):
     return summary, problems
 
 
-def check_g6(path, allow_ci_runner_baseline=False):
+def check_g6(path, allow_ci_runner_baseline=False, *, verify_archive=False):
     """Check local G6 candidate qualification; never claims a formal baseline."""
     manifest = json.loads(Path(path).read_text())
     problems = []
@@ -237,6 +237,8 @@ def check_g6(path, allow_ci_runner_baseline=False):
                    runner_clean_claimed=qualification.get('runner_clean_claimed'),
                    formal_baseline_claimed=False, thresholds_frozen=False,
                    note='local baseline_eligible must stay false; numeric thresholds are unfrozen')
+    if verify_archive and not problems and summary['status'] == 'passed':
+        summary['verified_artifacts'] = bench_baseline.verify_archive(Path(path).parent, manifest)
     return summary, problems
 
 
@@ -349,7 +351,8 @@ def check(repo, revision, candidate_manifest=None, baseline_manifest=None, ci_ro
             problems.append(f'cargo package: {error}')
     if g6_manifest:
         try:
-            report['g6'], found = check_g6(g6_manifest, allow_ci_runner_baseline)
+            report['g6'], found = check_g6(
+                g6_manifest, allow_ci_runner_baseline, verify_archive=complete)
             if report['g6']['revision'] != revision:
                 problems.append('g6 revision differs from --candidate')
             if report['g6']['status'] != 'passed':
@@ -380,7 +383,7 @@ def main(argv=None):
     run.add_argument('--repo', default=str(ROOT))
     run.add_argument('--candidate', required=True)
     run.add_argument('--complete', action='store_true',
-                     help='require both manifests, CI, evidence, Cargo, G6 and source verification')
+                     help='require both manifests, CI, evidence, Cargo, G6 archive replay and source verification')
     run.add_argument('--candidate-manifest')
     run.add_argument('--baseline-manifest')
     run.add_argument('--ci-root')

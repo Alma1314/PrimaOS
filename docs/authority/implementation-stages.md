@@ -4,7 +4,7 @@ kind: reference
 authority: current-status
 status: maintained
 lifecycle: current
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # Prima OS 实现阶段
@@ -2109,6 +2109,8 @@ SDK、程序白名单与 WIN-D1–D7 仍未冻结；ring3 仅以专用 feature �
 ## 阶段 7.1 — 联合回归与交付基线
 
 **状态：进行中（未签署；阶段 7 九轨仍 0/9）。** [逐阶段补强计划](../superpowers/plans/2026-12-21-stage7-1-consolidation.md)安排在阶段 7 正式退出与阶段 8 安装接入之间。[九轨剩余缺口与 G6–G8 复验](../superpowers/plans/2026-12-21-stage7-1-consolidation.md#阶段-7-剩余缺口与联合复验)已编入 7.1-A 至 D 及 7.1-R。阶段 7 必交付仍在原轨关闭，签署范围与九轨勾选保持不变。
+
+2026-12-30 [7.1-D G6 归档自动复算](../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#71-d-g6-归档自动复算)已接入完整交接检查。历史候选 `41e454a` 的 50 轮、80 个文件复核通过，当前工作树与候选不一致且原基线问题仍在，完整检查退出 1。G6 未冻结。
 
 2026-12-29 [R2、R3、R4 联合复测与十组 CI](../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#71-r2r3r4-联合复测)：候选 `41e454a` 新增逐槽实际扣费核对、CCMD/IOTLB 写后读前中断和结算身份校验。60 轮曲线、8 轮 P6、10 轮驱动接管、十组 CI、smoke、本机 G6 及证据包验证通过。A 四核耗时中位数比单核高 31.24%。完整交接检查因历史脏基线和三项差异退出 1，原始日志保留。独立复核、正式性能基线、管理器死亡后结算和同配置联合场景等仍开放，九轨与 R1–R7 未关闭。
 

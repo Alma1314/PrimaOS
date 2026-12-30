@@ -354,8 +354,8 @@ def passed_records(runs: list[dict], run_count: int) -> dict[tuple[int, str], di
     return latest
 
 
-def summarize(outdir: Path, case: str, records: list[dict]) -> dict:
-    paths = []
+def summarize(outdir: Path, case: str, records: list[dict], *, verify_metrics=False) -> dict:
+    runs = []
     for record in records:
         if len(record["rounds"]) != 2:
             raise bench_stats.FormatError("expected two archived rounds")
@@ -363,13 +363,17 @@ def summarize(outdir: Path, case: str, records: list[dict]) -> dict:
             path = outdir / entry["path"]
             if not path.resolve().is_relative_to(outdir.resolve()) or digest(path) != entry["sha256"]:
                 raise bench_stats.FormatError("archived round identity mismatch")
-            paths.append(path)
-    runs = [bench_stats.parse_log(path.read_text(encoding="utf-8", errors="strict"), str(path))
-            for path in paths]
-    for run in runs:
-        if run.kind != KIND_BY_CASE[case]:
-            raise bench_stats.FormatError(
-                f"{case}: archived round is {run.kind}, not {KIND_BY_CASE[case]}")
+            run = bench_stats.parse_log(path.read_text(encoding="utf-8"), str(path))
+            if run.kind != KIND_BY_CASE[case]:
+                raise bench_stats.FormatError(
+                    f"{case}: archived round is {run.kind}, not {KIND_BY_CASE[case]}")
+            if verify_metrics:
+                metrics = dict(kind=run.kind, samples=run.samples, hz=run.hz,
+                               cycles=run.metrics, ns=bench_stats.ns_metrics(run))
+                for key, value in metrics.items():
+                    if entry[key] != value:
+                        raise bench_stats.FormatError(f"{entry['path']}: {key} mismatch")
+            runs.append(run)
     return {"rounds": len(runs), "aggregate": bench_stats.aggregate(runs),
             "aggregate_ns": bench_stats.aggregate_ns(runs)}
 
@@ -382,6 +386,47 @@ def artifacts(outdir: Path) -> list[dict]:
         result.append({"path": relative(path, outdir), "size": path.stat().st_size,
                        "sha256": digest(path)})
     return result
+
+
+def verify_archive(outdir: Path, manifest: dict) -> int:
+    """Replay a completed collection using only its local archive."""
+    if any(path.is_symlink() for path in outdir.rglob("*")):
+        raise ValueError("symlink in G6 archive")
+    files = artifacts(outdir)
+    if files != manifest["artifacts"]:
+        raise ValueError("G6 archive inventory or digest mismatch")
+    identities = {item["path"]: item for item in files}
+    count = manifest["config"]["runs"]
+    cases = manifest["config"]["cases"]
+    records = [record for record in manifest["runs"] if record["status"] == "passed"]
+    if len(records) != count * len(cases):
+        raise ValueError("incomplete G6 run matrix")
+    completed = passed_records(records, count)
+    if len(completed) != len(records):
+        raise ValueError("duplicate or out-of-range G6 run")
+    summaries = {}
+    for case in cases:
+        ordered = []
+        for index in range(1, count + 1):
+            record = completed[index, case]
+            attempt = record["attempt"]
+            if type(attempt) is not int or attempt < 1:
+                raise ValueError("invalid G6 attempt")
+            step = step_dir(outdir, index, case, attempt)
+            logs = [(record["command_log"], "command.log")]
+            if case == "L1":
+                logs.append((record["reference"], Path(expected_logs(case)[-1]).name))
+            for entry in record["rounds"]:
+                logs.append((entry, f"round-{entry['round']}.log"))
+            for entry, name in logs:
+                path = relative(step / name, outdir)
+                if path not in identities or any(entry[k] != v for k, v in identities[path].items()):
+                    raise ValueError(f"G6 archive identity mismatch: {path}")
+            ordered.append(record)
+        summaries[case] = summarize(outdir, case, ordered, verify_metrics=True)
+    if summaries != manifest["summary"]:
+        raise ValueError("G6 recomputed summary mismatch")
+    return len(files)
 
 
 def load_manifest(outdir: Path) -> dict:

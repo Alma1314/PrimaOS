@@ -13466,19 +13466,19 @@
       "status": "maintained",
       "status_class": "maintained",
       "abstract": "当前快照 · 证据索引 · 已知问题与当前阻塞 · 决策日志 · 晋级规则 阶段入口 0 · 1 · 2 · 3 · 4 · 5 · 6 · 7 · 7.1 提案 · 后续规划 本表维护进度、阻塞与退出勾选。2026-10-23 的文档与 Rust 回归只覆盖当时版本。 架构见白皮书，抽象语义见原语规范。 文档中心 · 主题地图 · 证据规则",
-      "date": "2026-12-29",
-      "sha256": "1d781d688a17c70d7ef2156e58272a103c4039e7a0a53317d1e4b8a8b50aa639",
+      "date": "2026-12-30",
+      "sha256": "7463a7108bf66fdf426afd4cfd8087e91a6845fb6191e0247ca3a4f180fb7893",
       "topic_ids": [
         "compatibility"
       ],
-      "lines": 2169,
+      "lines": 2171,
       "sections": [
         {
           "level": 1,
           "title": "Prima OS 实现阶段",
           "line": 10,
           "anchor": "prima-os-实现阶段",
-          "end_line": 2169
+          "end_line": 2171
         },
         {
           "level": 2,
@@ -13800,28 +13800,28 @@
           "title": "阶段 7.1 — 联合回归与交付基线",
           "line": 2109,
           "anchor": "阶段-71--联合回归与交付基线",
-          "end_line": 2148
+          "end_line": 2150
         },
         {
           "level": 3,
           "title": "合并后的完成目标",
-          "line": 2135,
+          "line": 2137,
           "anchor": "合并后的完成目标",
-          "end_line": 2148
+          "end_line": 2150
         },
         {
           "level": 2,
           "title": "阶段 7.1 之后的候选工作",
-          "line": 2149,
+          "line": 2151,
           "anchor": "阶段-71-之后的候选工作",
-          "end_line": 2162
+          "end_line": 2164
         },
         {
           "level": 2,
           "title": "阶段晋级规则",
-          "line": 2163,
+          "line": 2165,
           "anchor": "阶段晋级规则",
-          "end_line": 2169
+          "end_line": 2171
         }
       ],
       "mentioned_ids": [
@@ -16452,142 +16452,146 @@
         },
         {
           "line": 2113,
-          "target": "../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#71-r2r3r4-联合复测"
+          "target": "../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#71-d-g6-归档自动复算"
         },
         {
           "line": 2115,
-          "target": "../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#7-b-与-71-r2-跨核唤醒计时"
+          "target": "../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#71-r2r3r4-联合复测"
         },
         {
           "line": 2117,
+          "target": "../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#7-b-与-71-r2-跨核唤醒计时"
+        },
+        {
+          "line": 2119,
           "target": "../superpowers/reports/2026-12-29-stage7-1-joint-validation.md"
         },
         {
-          "line": 2119,
+          "line": 2121,
           "target": "../superpowers/reports/2026-12-27-stage7-1-baseline-input-manifest.md"
         },
         {
-          "line": 2119,
+          "line": 2121,
           "target": "../superpowers/reports/2026-12-27-stage7-1-failure-diagnostics.md"
         },
         {
-          "line": 2119,
+          "line": 2121,
           "target": "../superpowers/reports/2026-12-27-stage7-1-r1-p0-capacity-inventory.md"
         },
         {
-          "line": 2119,
+          "line": 2121,
           "target": "../superpowers/reports/2026-12-27-stage7-1-r1-p4-domain-billing-and-p3-mask-patch.md"
         },
         {
-          "line": 2119,
+          "line": 2121,
           "target": "../superpowers/reports/2026-12-27-stage7-1-r2-smp-contention-review.md"
         },
         {
-          "line": 2119,
+          "line": 2121,
           "target": "../superpowers/reports/2026-12-27-stage7-1-r2-h1-h2-remediation.md"
         },
         {
-          "line": 2119,
+          "line": 2121,
           "target": "../superpowers/reports/2026-12-27-stage7-1-r3-cross-layer-revocation-and-reclaim.md"
         },
         {
-          "line": 2119,
+          "line": 2121,
           "target": "../superpowers/reports/2026-12-27-stage7-1-r4-service-recovery.md"
         },
         {
-          "line": 2119,
+          "line": 2121,
           "target": "../superpowers/reports/2026-12-27-stage7-r5-cosir-semantics.md"
         },
         {
-          "line": 2119,
+          "line": 2121,
           "target": "../superpowers/reports/2026-12-27-stage7-1-r6-ipc-perf-decomposition.md"
         },
         {
-          "line": 2119,
+          "line": 2121,
           "target": "../superpowers/reports/2026-12-27-stage7-1-r7-personality-boundary.md"
         },
         {
-          "line": 2119,
+          "line": 2121,
           "target": "../superpowers/specs/2026-12-27-stage7-1-r7-native-thread-fork.md"
         },
         {
-          "line": 2119,
+          "line": 2121,
           "target": "../superpowers/reports/2026-12-27-stage7-1-bc-state-auth-and-compat-joint.md"
         },
         {
-          "line": 2119,
+          "line": 2121,
           "target": "../superpowers/reports/2026-12-27-stage7-1-handoff-package.md"
         },
         {
-          "line": 2119,
+          "line": 2121,
           "target": "../superpowers/reports/2026-12-27-stage7-1-boot-disk-beta-stack-overflow.md"
         },
         {
-          "line": 2121,
+          "line": 2123,
           "target": "../superpowers/reports/2026-12-27-stage7-1-r1-p5-lean-review.md"
         },
         {
-          "line": 2121,
+          "line": 2123,
           "target": "../superpowers/reports/2026-12-27-stage7-1-r1-master-validation.md"
         },
         {
-          "line": 2123,
+          "line": 2125,
           "target": "../superpowers/reports/2026-12-28-stage7-1-r1-p3-stack-remediation.md"
         },
         {
-          "line": 2130,
+          "line": 2132,
           "target": "../superpowers/plans/2026-12-21-stage7-1-consolidation.md"
         },
         {
-          "line": 2130,
+          "line": 2132,
           "target": "../superpowers/plans/2026-12-25-kernel-resource-management.md"
-        },
-        {
-          "line": 2137,
-          "target": "prima-os.md"
-        },
-        {
-          "line": 2137,
-          "target": "../superpowers/plans/2026-12-21-stage7-1-consolidation.md"
-        },
-        {
-          "line": 2137,
-          "target": "../superpowers/plans/2026-12-21-post-stage7-roadmap.md"
-        },
-        {
-          "line": 2137,
-          "target": "../superpowers/plans/2026-12-25-roadmap-execution.md"
-        },
-        {
-          "line": 2137,
-          "target": "../superpowers/plans/2026-12-25-kernel-resource-management.md"
-        },
-        {
-          "line": 2137,
-          "target": "../superpowers/plans/2026-12-25-delivery-platform.md"
         },
         {
           "line": 2139,
-          "target": "../superpowers/reports/2026-12-26-stage7-gap-review.md"
+          "target": "prima-os.md"
         },
         {
-          "line": 2144,
-          "target": "../superpowers/plans/2026-12-25-kernel-resource-management.md"
+          "line": 2139,
+          "target": "../superpowers/plans/2026-12-21-stage7-1-consolidation.md"
         },
         {
-          "line": 2145,
-          "target": "../superpowers/plans/2026-12-25-roadmap-execution.md#联合场景与失败判据"
-        },
-        {
-          "line": 2147,
-          "target": "../superpowers/reports/2026-12-27-stage7-contract-alignment.md"
-        },
-        {
-          "line": 2151,
+          "line": 2139,
           "target": "../superpowers/plans/2026-12-21-post-stage7-roadmap.md"
         },
         {
-          "line": 2159,
+          "line": 2139,
+          "target": "../superpowers/plans/2026-12-25-roadmap-execution.md"
+        },
+        {
+          "line": 2139,
+          "target": "../superpowers/plans/2026-12-25-kernel-resource-management.md"
+        },
+        {
+          "line": 2139,
+          "target": "../superpowers/plans/2026-12-25-delivery-platform.md"
+        },
+        {
+          "line": 2141,
+          "target": "../superpowers/reports/2026-12-26-stage7-gap-review.md"
+        },
+        {
+          "line": 2146,
+          "target": "../superpowers/plans/2026-12-25-kernel-resource-management.md"
+        },
+        {
+          "line": 2147,
+          "target": "../superpowers/plans/2026-12-25-roadmap-execution.md#联合场景与失败判据"
+        },
+        {
+          "line": 2149,
+          "target": "../superpowers/reports/2026-12-27-stage7-contract-alignment.md"
+        },
+        {
+          "line": 2153,
+          "target": "../superpowers/plans/2026-12-21-post-stage7-roadmap.md"
+        },
+        {
+          "line": 2161,
           "target": "../superpowers/plans/2026-12-21-post-stage7-roadmap.md"
         }
       ]
@@ -47555,17 +47559,17 @@
       "status": "reviewed-with-open-findings",
       "status_class": "partial",
       "abstract": "联合计划仍开放。承接原夹具与栈修复，本轮在主树运行 P6，记录首次失败和后续变化。未签署任何轨道。",
-      "date": "2026-12-29",
-      "sha256": "eee6f58eba5e2506b8c5709a29e21d059283962156207afa45b248005eb1a9ed",
+      "date": "2026-12-30",
+      "sha256": "c9ce2a8532e8b4d260ced9bc46aebff927657d40de6ab1632e60ffcf1f093e9f",
       "topic_ids": [],
-      "lines": 237,
+      "lines": 244,
       "sections": [
         {
           "level": 1,
           "title": "7.1 P6 主树联合实跑与交接检查",
           "line": 10,
           "anchor": "71-p6-主树联合实跑与交接检查",
-          "end_line": 237
+          "end_line": 244
         },
         {
           "level": 2,
@@ -47677,7 +47681,7 @@
           "title": "7.1-R2、R3、R4 联合复测",
           "line": 194,
           "anchor": "71-r2r3r4-联合复测",
-          "end_line": 237
+          "end_line": 244
         },
         {
           "level": 3,
@@ -47698,7 +47702,14 @@
           "title": "十组 CI、G6 和未通过的交接检查",
           "line": 230,
           "anchor": "十组-cig6-和未通过的交接检查",
-          "end_line": 237
+          "end_line": 238
+        },
+        {
+          "level": 3,
+          "title": "7.1-D G6 归档自动复算",
+          "line": 239,
+          "anchor": "71-d-g6-归档自动复算",
+          "end_line": 244
         }
       ],
       "mentioned_ids": [],
@@ -47789,8 +47800,8 @@
       "status": "maintained",
       "status_class": "maintained",
       "abstract": "日历服务和跨核计时 物理时间 v2 实施与回归 文档中心 · 主题地图 · 规格 · 计划 · 兼容台账 本页按主题导航，不复制各报告的测试计数或“待完成”快照。当前状态只查阶段跟踪；报告按其版本、失败、后继关系和未覆盖项解释，新日期不自动取代旧结论。历史 P2/P3/Windows/SMP 逐片报告应连读至后继，不将中间待办当作当前状态。",
-      "date": "2026-12-29",
-      "sha256": "1efd67ce96c2273775e6e2c80d549e75737c4a9abf152226ccbdc0a92ed728de",
+      "date": "2026-12-30",
+      "sha256": "6352c6451c23510e0e39127e806a1651942924e4f500365cf2d9b43db4817d3c",
       "topic_ids": [],
       "lines": 720,
       "sections": [
