@@ -84,6 +84,43 @@ impl<T: Copy, const SLOTS: usize, const REGIONS: usize> Arena<T, SLOTS, REGIONS>
             .with(|cells| cells[slice.region][index].as_ref().map(project))
     }
 
+    /// Search the occupied prefix under one guard. The predicate must not reenter the arena.
+    pub(crate) fn find_in_prefix(
+        &self,
+        slice: ArenaSlice,
+        count: usize,
+        matches: impl Fn(&T) -> bool,
+    ) -> Option<T> {
+        self.cells.with(|cells| {
+            cells[slice.region]
+                .get(..count)?
+                .iter()
+                .flatten()
+                .find(|item| matches(item))
+                .copied()
+        })
+    }
+
+    /// Remove the first match without changing the order of the remaining entries.
+    /// Keep the guard local to the search and move, never across a TLB shootdown.
+    pub(crate) fn remove_in_prefix(
+        &self,
+        slice: ArenaSlice,
+        count: usize,
+        matches: impl Fn(&T) -> bool,
+    ) -> Option<T> {
+        self.cells.with_mut(|cells| {
+            let entries = cells[slice.region].get_mut(..count)?;
+            let index = entries
+                .iter()
+                .position(|entry| entry.as_ref().is_some_and(&matches))?;
+            let removed = entries[index];
+            entries.copy_within(index + 1.., index);
+            entries[count - 1] = None;
+            removed
+        })
+    }
+
     /// 写第 `index` 槽；越界为 no-op（调用方以 `slot_count` 自限）。
     pub fn set(&self, slice: ArenaSlice, index: usize, value: Option<T>) {
         if index >= SLOTS {
@@ -763,6 +800,25 @@ impl<const WORDS: usize> Default for SlotMask<WORDS> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prefix_removal_preserves_order_and_leaves_other_slots_untouched() {
+        let arena: Arena<u32, 5, 1> = Arena::new();
+        let region = arena.claim();
+        for (index, value) in [1, 2, 3, 2, 5].into_iter().enumerate() {
+            arena.set(region, index, Some(value));
+        }
+        assert_eq!(arena.remove_in_prefix(region, 0, |_| true), None);
+        assert_eq!(arena.remove_in_prefix(region, 4, |v| *v == 5), None);
+        assert_eq!(arena.remove_in_prefix(region, 4, |v| *v == 2), Some(2));
+        assert_eq!(arena.find_in_prefix(region, 3, |v| *v > 1), Some(3));
+        assert_eq!(
+            [0, 1, 2, 3, 4].map(|i| arena.get(region, i)),
+            [Some(1), Some(3), Some(2), None, Some(5)]
+        );
+        assert_eq!(arena.remove_in_prefix(region, 3, |v| *v == 2), Some(2));
+        assert_eq!(arena.get(region, 2), None);
+    }
 
     #[test]
     fn claim_returns_distinct_regions() {

@@ -418,10 +418,12 @@ pub(crate) fn package_images(
         .map_err(|error| format!("failed to create {}: {error}", output.display()))?;
 
     // BIOS reads the entire ELF file before entering the kernel. Keep symbols
-    // in Cargo's original for diagnostics, package only the debug-free copy.
+    // in Cargo's original for diagnostics. Omit the non-loadable symbol and
+    // string tables from the boot copy to avoid reading them through BIOS.
     // The kernel mirrors PT_LOAD memory spans, independent of this file size.
     let boot_kernel = output.join("prima-kernel-boot.elf");
-    strip_debug(&kernel, &boot_kernel)?;
+    strip_elf(&kernel, &boot_kernel, "--strip-all")?;
+    xtask::elf::validate(&boot_kernel, xtask::elf::Machine::X86_64)?;
     let kernel = boot_kernel;
 
     let ramdisk = output.join(RAMDISK_IMAGE_NAME);
@@ -448,13 +450,17 @@ pub(crate) fn package_images(
 }
 
 pub(crate) fn strip_debug(source: &Path, destination: &Path) -> Result<(), String> {
+    strip_elf(source, destination, "--strip-debug")
+}
+
+fn strip_elf(source: &Path, destination: &Path, mode: &str) -> Result<(), String> {
     let tools = llvm_tools::LlvmTools::new()
         .map_err(|e| format!("pinned llvm-tools-preview unavailable: {e:?}"))?;
     let tool = tools
         .tool(&llvm_tools::exe("llvm-objcopy"))
         .ok_or("pinned llvm-objcopy unavailable")?;
     let result = Command::new(&tool)
-        .arg("--strip-debug")
+        .arg(mode)
         .arg(source)
         .arg(destination)
         .output()

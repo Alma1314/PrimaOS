@@ -272,7 +272,13 @@ pub fn unmap_4k(
     let mut level = 3;
     while level > 0 {
         let child = tables[level];
-        let empty = (0..512).all(|slot| read_raw(map(child) + (slot as u64) * 8) & PT_PRESENT == 0);
+        // Sequential teardown usually leaves a live neighbour just after the cleared slot.
+        // Wrap around before releasing so earlier sparse mappings still pin the table.
+        let base = map(child);
+        let cleared = idx[level];
+        let empty = (cleared + 1..512)
+            .chain(0..cleared)
+            .all(|slot| read_raw(base + (slot as u64) * 8) & PT_PRESENT == 0);
         if !empty {
             break;
         }
@@ -1957,6 +1963,43 @@ mod tests {
         let pd = pdpte & PT_ADDR_MASK;
         let pde = read_raw(pd + (idx[2] as u64) * 8);
         assert!(pde & PT_PRESENT != 0);
+    }
+
+    #[test]
+    fn unmap_wraps_to_earlier_sparse_leaf_before_releasing_tables() {
+        let mut pool = PagePool::new();
+        let root = pool.alloc().unwrap();
+        let frame = pool.alloc().unwrap();
+        for slot in [0, 127, 511] {
+            map_4k(
+                root,
+                VSPACE_VA + slot * 4096,
+                identity,
+                || pool.alloc(),
+                frame,
+                true,
+                false,
+                |_| {},
+            )
+            .unwrap();
+        }
+        for slot in [127, 511] {
+            unmap_4k(root, VSPACE_VA + slot * 4096, identity, |_| {
+                panic!("live table")
+            })
+            .unwrap();
+        }
+        assert_eq!(
+            read_leaf(root, VSPACE_VA, identity).unwrap() & PT_ADDR_MASK,
+            frame
+        );
+        let mut freed = Vec::new();
+        unmap_4k(root, VSPACE_VA, identity, |table| {
+            freed.push(table);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(freed.len(), 3);
     }
 
     #[test]

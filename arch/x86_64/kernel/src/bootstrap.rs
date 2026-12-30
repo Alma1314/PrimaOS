@@ -3317,19 +3317,9 @@ impl TaskVspaceTable {
     }
 
     fn find(&self, task_id: u32, va: u64) -> Option<VspaceEntry> {
-        let mut found = None;
-        let mut index = 0;
-        while index < self.count {
-            if let Some(entry) = self
-                .entry(index)
-                .filter(|entry| entry.task_id.get() == task_id && entry.va == va)
-            {
-                found = Some(entry);
-                break;
-            }
-            index += 1;
-        }
-        found
+        VSPACE_ARENA.find_in_prefix(self.slice, self.count, |entry| {
+            entry.task_id.get() == task_id && entry.va == va
+        })
     }
 
     /// 按序遍历条目（值拷贝，不借出 arena 内部）。
@@ -3343,8 +3333,6 @@ impl TaskVspaceTable {
         }
     }
 
-    /// SPEC-107：该任务的**首个**映射 VA（无则 `None`）。供销毁路径「找到一个、拆一个」的滚动
-    /// 循环使用——免去 `[u64; MAX_VSPACE_ENTRIES]` 栈快照随容量常量放大内核栈占用。
     /// M17b：把 `from` 的映射条目复制给 `to`（fork 子进程的模型视图）。
     fn clone_entries_for(&mut self, from: u32, to: u32) -> Result<(), MemsegError> {
         let count = self.count;
@@ -3369,14 +3357,14 @@ impl TaskVspaceTable {
         Ok(())
     }
 
+    /// SPEC-107：该任务的**首个**映射 VA（无则 `None`）。供销毁路径「找到一个、拆一个」的滚动
+    /// 循环使用——免去 `[u64; MAX_VSPACE_ENTRIES]` 栈快照随容量常量放大内核栈占用。
     fn first_mapping(&self, task_id: u32) -> Option<u64> {
-        let mut found = None;
-        self.for_each_entry(|entry| {
-            if found.is_none() && entry.task_id.get() == task_id {
-                found = Some(entry.va);
-            }
-        });
-        found
+        VSPACE_ARENA
+            .find_in_prefix(self.slice, self.count, |entry| {
+                entry.task_id.get() == task_id
+            })
+            .map(|entry| entry.va)
     }
 
     fn insert(&mut self, entry: VspaceEntry) -> Result<(), MemsegError> {
@@ -3389,36 +3377,17 @@ impl TaskVspaceTable {
     }
 
     fn remove(&mut self, task_id: u32, va: u64) -> Option<VspaceEntry> {
-        let mut index = None;
-        let mut cursor = 0;
-        while cursor < self.count {
-            if self
-                .entry(cursor)
-                .is_some_and(|entry| entry.task_id.get() == task_id && entry.va == va)
-            {
-                index = Some(cursor);
-                break;
-            }
-            cursor += 1;
-        }
-        let index = index?;
-        let entry = self.entry(index);
-        for shift in index..self.count - 1 {
-            VSPACE_ARENA.set(self.slice, shift, self.entry(shift + 1));
-        }
-        VSPACE_ARENA.set(self.slice, self.count - 1, None);
+        let entry = VSPACE_ARENA.remove_in_prefix(self.slice, self.count, |entry| {
+            entry.task_id.get() == task_id && entry.va == va
+        })?;
         self.count -= 1;
-        entry
+        Some(entry)
     }
 
     fn references_segment(&self, seg_id: u32) -> bool {
-        let mut found = false;
-        self.for_each_entry(|entry| {
-            if entry.seg_id == seg_id {
-                found = true;
-            }
-        });
-        found
+        VSPACE_ARENA
+            .find_in_prefix(self.slice, self.count, |entry| entry.seg_id == seg_id)
+            .is_some()
     }
 
     /// §7.4：把已存在条目的 `access` 原位改写（Segment 与 offset 不变）。
