@@ -70,27 +70,27 @@ use prima_runtime::{
         SERVICE_FILE_FD_SHIFT, SERVICE_FILE_OP_OPEN, SERVICE_FILE_OP_SHIFT, SERVICE_FILE_REPLY_TAG,
         SERVICE_FILE_REQUEST_TAG, SERVICE_IMAGE_DIR_HEADER, SERVICE_IMAGE_ENTRY_LEN,
         SERVICE_IMAGE_KIND_ABI_ISOLATION_FAULT, SERVICE_IMAGE_KIND_ABI_ISOLATION_QUOTA,
-        SERVICE_IMAGE_KIND_C_PROBE, SERVICE_IMAGE_KIND_ECHO_ARGS, SERVICE_IMAGE_KIND_LINUX,
-        SERVICE_IMAGE_KIND_LINUX_MATRIX, SERVICE_IMAGE_KIND_NATIVE_APP,
-        SERVICE_IMAGE_KIND_SERVICEMGR, SERVICE_IMAGE_KIND_TTY, SERVICE_IMAGE_MAGIC,
-        SERVICE_MARKER_KIND_SHIFT, SERVICE_MARKER_MASK, SERVICE_MARKER_TAG, SERVICE_NAME_ABI_FAULT,
-        SERVICE_NAME_ABI_QUOTA, SERVICE_NAME_ALPHA, SERVICE_NAME_BETA, SERVICE_NAME_DRIVER,
-        SERVICE_NAME_LINUX_MATRIX, SERVICE_NAME_LINUX_QUOTA, SERVICE_NAME_LINUX_SCENARIO,
-        SERVICE_NAME_LINUX_SHARED, SERVICE_NAME_LOG, SERVICE_NAME_MASK,
-        SERVICE_NAME_NATIVE_SCENARIO, SERVICE_NAME_NS, SERVICE_NAME_OFFSET, SERVICE_NAME_STORE,
-        SERVICE_NS_CAP_TAG, SERVICE_PROXY_DONE_TAG, SERVICE_SEG_TAG, SERVICE_SERVE_ARG_A,
-        SERVICE_SERVE_ARG_B, SERVICE_SERVE_OP_ADVANCE, SERVICE_SERVE_OP_IOPORT_OOR,
-        SERVICE_SERVE_OP_IOPORT_RW, SERVICE_SERVE_OP_QUERY, SERVICE_SERVE_OP_RESOLVE,
-        SERVICE_SERVE_PROBES, SERVICE_SERVE_TAG, SERVICE_SETUP_TAG, SERVICE_VFS_CHMOD_TAG,
-        SERVICE_VFS_COMMIT_CLIENT_SHIFT, SERVICE_VFS_COMMIT_TAG, SERVICE_VFS_LINK_CLIENT_SHIFT,
-        SERVICE_VFS_LINK_OFFSET_SHIFT, SERVICE_VFS_LINK_READ_TAG, SERVICE_VFS_LINK_REPLY_TAG,
-        SERVICE_VFS_MUTATE_TAG, SERVICE_VFS_OPEN_TAG, SERVICE_VFS_PAIR_COMMIT_TAG,
-        SERVICE_VFS_PAIR_OP_MASK, SERVICE_VFS_PAIR_OP_SHIFT, SERVICE_VFS_PAIR_REPLY_TAG,
-        SERVICE_VFS_PAIR_TAG, SERVICE_VFS_PATH_TAG, SERVICE_VFS_ROOT_PATH,
-        SERVICE_VFS_STATUS_CLIENT_SHIFT, SERVICE_VFS_STATUS_COUNT_MASK, SERVICE_VFS_STATUS_TAG,
-        SERVICE_VMA_CAP_REQUEST_TAG, SERVICE_VMA_CLIENT_SHIFT, SERVICE_WAKE_TAG,
-        SERVICEMGR_HELLO_TAG, STAGE5_C_PROBE_TAG, STAGE5_ECHO_WRITE_TAG, STAGE5_TTY_ACK_TAG,
-        STAGE5_TTY_LINE_MAX, STAGE5_TTY_MODE_TAG, STAGE5_TTY_READ_CHUNK,
+        SERVICE_IMAGE_KIND_ABI_ISOLATION_REVOKE, SERVICE_IMAGE_KIND_C_PROBE,
+        SERVICE_IMAGE_KIND_ECHO_ARGS, SERVICE_IMAGE_KIND_LINUX, SERVICE_IMAGE_KIND_LINUX_MATRIX,
+        SERVICE_IMAGE_KIND_NATIVE_APP, SERVICE_IMAGE_KIND_SERVICEMGR, SERVICE_IMAGE_KIND_TTY,
+        SERVICE_IMAGE_MAGIC, SERVICE_MARKER_KIND_SHIFT, SERVICE_MARKER_MASK, SERVICE_MARKER_TAG,
+        SERVICE_NAME_ABI_FAULT, SERVICE_NAME_ABI_QUOTA, SERVICE_NAME_ABI_REVOKE,
+        SERVICE_NAME_ALPHA, SERVICE_NAME_BETA, SERVICE_NAME_DRIVER, SERVICE_NAME_LINUX_MATRIX,
+        SERVICE_NAME_LINUX_QUOTA, SERVICE_NAME_LINUX_SCENARIO, SERVICE_NAME_LINUX_SHARED,
+        SERVICE_NAME_LOG, SERVICE_NAME_MASK, SERVICE_NAME_NATIVE_SCENARIO, SERVICE_NAME_NS,
+        SERVICE_NAME_OFFSET, SERVICE_NAME_STORE, SERVICE_NS_CAP_TAG, SERVICE_PROXY_DONE_TAG,
+        SERVICE_SEG_TAG, SERVICE_SERVE_ARG_A, SERVICE_SERVE_ARG_B, SERVICE_SERVE_OP_ADVANCE,
+        SERVICE_SERVE_OP_IOPORT_OOR, SERVICE_SERVE_OP_IOPORT_RW, SERVICE_SERVE_OP_QUERY,
+        SERVICE_SERVE_OP_RESOLVE, SERVICE_SERVE_PROBES, SERVICE_SERVE_TAG, SERVICE_SETUP_TAG,
+        SERVICE_VFS_CHMOD_TAG, SERVICE_VFS_COMMIT_CLIENT_SHIFT, SERVICE_VFS_COMMIT_TAG,
+        SERVICE_VFS_LINK_CLIENT_SHIFT, SERVICE_VFS_LINK_OFFSET_SHIFT, SERVICE_VFS_LINK_READ_TAG,
+        SERVICE_VFS_LINK_REPLY_TAG, SERVICE_VFS_MUTATE_TAG, SERVICE_VFS_OPEN_TAG,
+        SERVICE_VFS_PAIR_COMMIT_TAG, SERVICE_VFS_PAIR_OP_MASK, SERVICE_VFS_PAIR_OP_SHIFT,
+        SERVICE_VFS_PAIR_REPLY_TAG, SERVICE_VFS_PAIR_TAG, SERVICE_VFS_PATH_TAG,
+        SERVICE_VFS_ROOT_PATH, SERVICE_VFS_STATUS_CLIENT_SHIFT, SERVICE_VFS_STATUS_COUNT_MASK,
+        SERVICE_VFS_STATUS_TAG, SERVICE_VMA_CAP_REQUEST_TAG, SERVICE_VMA_CLIENT_SHIFT,
+        SERVICE_WAKE_TAG, SERVICEMGR_HELLO_TAG, STAGE5_C_PROBE_TAG, STAGE5_ECHO_WRITE_TAG,
+        STAGE5_TTY_ACK_TAG, STAGE5_TTY_LINE_MAX, STAGE5_TTY_MODE_TAG, STAGE5_TTY_READ_CHUNK,
         STAGE5_TTY_READ_COUNT_SHIFT, STAGE5_TTY_READ_MAX_SHIFT, STAGE5_TTY_READ_REPLY_TAG,
         STAGE5_TTY_READ_TAG, STAGE5_TTY_READY_TAG, STAGE5_TTY_SYNC_ACK_TAG, STAGE5_TTY_SYNC_TAG,
         STAGE5_TTY_WRITE_TAG, native_app_hash, native_app_reply, pack_file_reply,
@@ -1777,9 +1777,10 @@ struct Scenario {
     /// 第二个 Linux 场景（共享授权与 fork 限额），与 `linux` 分属不同启动镜像。
     linux_matrix: Option<Pending>,
     native: Option<Pending>,
-    /// 7-A：隔离探针（配额耗尽 / 单侧故障）与对应 Linux 场景共存。
+    /// 7-A：隔离探针（配额耗尽 / 单侧故障 / 派生授权撤销）与对应 Linux 场景共存。
     isolation_quota: Option<Pending>,
     isolation_fault: Option<Pending>,
+    isolation_revoke: Option<Pending>,
     linux_id: Option<u64>,
     native_id: Option<u64>,
     isolation_id: Option<u64>,
@@ -1804,6 +1805,7 @@ impl Scenario {
         native: None,
         isolation_quota: None,
         isolation_fault: None,
+        isolation_revoke: None,
         linux_id: None,
         native_id: None,
         isolation_id: None,
@@ -1822,12 +1824,15 @@ impl Scenario {
             || self.linux_matrix.is_some()
             || self.isolation_quota.is_some()
             || self.isolation_fault.is_some()
+            || self.isolation_revoke.is_some()
     }
     fn isolation_mode(&self) -> u8 {
         if self.isolation_quota.is_some() {
             1
         } else if self.isolation_fault.is_some() {
             2
+        } else if self.isolation_revoke.is_some() {
+            3
         } else {
             0
         }
@@ -3242,7 +3247,7 @@ pub extern "C" fn _start(
                 let stage = (message.payload & 0xff) as u8;
                 let ok = (message.payload >> 8) & 0xff != 0;
                 let mode = scenario.isolation_mode();
-                if stage == 1 && mode == 1 && scenario.isolation_stage == 0 {
+                if stage == 1 && (mode == 1 || mode == 3) && scenario.isolation_stage == 0 {
                     if let Some(cap) = message.capabilities[0]
                         && runtime.send_target_cookie(cap).ok() == Some(source_cookie)
                     {
@@ -3290,6 +3295,7 @@ pub extern "C" fn _start(
                         scenario.done |= 0x4000_0000;
                     }
                 } else if (stage == 2 && mode == 1 && scenario.isolation_stage == 2)
+                    || (stage == 2 && mode == 3 && scenario.isolation_stage == 2)
                     || (stage == 0x12 && mode == 2 && scenario.isolation_stage == 0x11)
                 {
                     scenario.isolation_stage = 3;
@@ -3304,10 +3310,14 @@ pub extern "C" fn _start(
                 if scenario.isolation_stage == 3 {
                     let ok = scenario.done == 0;
                     if let Ok(serial) = runtime.dev_ioport_create(IOPORT_BASE, IOPORT_COUNT) {
-                        let line: &[u8] = if mode == 1 {
-                            b"S7ISO|mode=quota;exhausted=native;other=linux;progress=1;status="
-                        } else {
-                            b"S7ISO|mode=fault;fault=linux;survivor=native;progress=1;status="
+                        let line: &[u8] = match mode {
+                            1 => {
+                                b"S7ISO|mode=quota;exhausted=native;other=linux;progress=1;status="
+                            }
+                            2 => b"S7ISO|mode=fault;fault=linux;survivor=native;progress=1;status=",
+                            _ => {
+                                b"S7ISO|mode=revoke;held=8;revoked=1;other=linux;progress=1;status="
+                            }
                         };
                         let _ = serial_puts(&runtime, serial, line);
                         let _ = serial_dec(&runtime, serial, if ok { 0 } else { 1 });
@@ -3379,14 +3389,17 @@ pub extern "C" fn _start(
                             let _ = runtime.dev_ioport_out(exit, 0xf4, if ok { 16 } else { 17 });
                         }
                     }
-                } else if scenario.isolation_mode() == 1
+                } else if matches!(scenario.isolation_mode(), 1 | 3)
                     && scenario.isolation_stage == 1
                     && bit == 0b01
                 {
-                    // 7-A 配额隔离：Linux 一侧在原生侧配额保持耗尽时完成真实白名单读取，
-                    // 管理器签认后用放行消息结束保持窗口。
+                    // 7-A 配额/撤销隔离：Linux 一侧在原生侧保持（配额耗尽或已建立
+                    // 的派生授权）时完成真实白名单读取，管理器签认后用放行消息
+                    // 结束保持窗口。撤销模式在放行后才撤销授权。
                     let ok = scenario.done == 0 && message.payload & 0xff == 0;
-                    if let Ok(serial) = runtime.dev_ioport_create(IOPORT_BASE, IOPORT_COUNT) {
+                    if scenario.isolation_mode() == 1
+                        && let Ok(serial) = runtime.dev_ioport_create(IOPORT_BASE, IOPORT_COUNT)
+                    {
                         let _ = serial_puts(
                             &runtime,
                             serial,
@@ -4143,8 +4156,8 @@ pub extern "C" fn _start(
                         Some((u64::from(cookie as u32), cookie, manager))
                     })
                 };
-                if scenario.isolation_mode() == 1 {
-                    if let Some(spec) = scenario.isolation_quota
+                if matches!(scenario.isolation_mode(), 1 | 3) {
+                    if let Some(spec) = scenario.isolation_quota.or(scenario.isolation_revoke)
                         && let Some((id, cookie, _task)) = create_client(spec)
                     {
                         scenario.isolation_id = Some(id);
@@ -4172,9 +4185,10 @@ pub extern "C" fn _start(
                     }
                 }
             }
-            // 7-A 配额隔离：原生侧报告自身 OFD 配额耗尽并保持后，才创建 Linux 侧；
-            // 这样另一侧在耗尽窗口内的进展是确定的，不依赖调度顺序。
-            if scenario.isolation_mode() == 1
+            // 7-A 配额/撤销隔离：原生侧就绪（配额耗尽并保持 / 派生授权建立并
+            // 保持）后才创建 Linux 侧；这样另一侧在保持窗口内的进展是确定的，
+            // 不依赖调度顺序。
+            if matches!(scenario.isolation_mode(), 1 | 3)
                 && scenario.isolation_stage == 1
                 && scenario.linux_id.is_none()
                 && let Some(spec) = scenario.linux.or(scenario.linux_matrix).map(|mut spec| {
@@ -5174,6 +5188,13 @@ fn read_image_directory(
                     offset_pages,
                     pages,
                     name: SERVICE_NAME_ABI_FAULT,
+                });
+            } else if kind == SERVICE_IMAGE_KIND_ABI_ISOLATION_REVOKE && pages != 0 {
+                scenario.isolation_revoke = Some(Pending {
+                    code: image,
+                    offset_pages,
+                    pages,
+                    name: SERVICE_NAME_ABI_REVOKE,
                 });
             } else if kind != SERVICE_IMAGE_KIND_SERVICEMGR && pages != 0 {
                 let Some(slot) = (kind as usize).checked_sub(1) else {

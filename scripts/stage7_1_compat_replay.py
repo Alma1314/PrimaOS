@@ -478,6 +478,13 @@ JOINT_STEPS = [
                           'execution; delay one invalidation confirmation',
          status='split_image_partial',
          configs=[
+             dict(feature='linux-proxy-lean', command='test-abi-isolation mode=revoke',
+                  shared='same dual-personality image: native holds 8-OFD derived '
+                         'proxy authorization while Linux cat-shared progresses '
+                         'twice; PROXY_CLOSE after Linux report, FORK_ACK=0 is '
+                         'the invalidation confirmation; stale slot submit '
+                         'returns EACCES=13 from the Store; refill 8 + fresh '
+                         'owner re-registration reads /shared/note'),
              dict(feature='shootdown-probe', command='test-shootdown',
                   shared='2/4 vCPU delayed ack, duplicate delivery, missing ack '
                          'timeout, retired root safety'),
@@ -489,13 +496,22 @@ JOINT_STEPS = [
                   shared='CpuRevocationTargets out-of-order/late confirm; '
                          'RevocationPending blocks reuse until last confirmation'),
          ],
-         observer='per-target confirmation sequence; no permits/bound/reclaimed '
+         observer='S7RBASE|slot=0;read=1, S7RHELD|side=native;errno=24;held=8, '
+                  'S7LX progress, S7RREV|slot=0;ack=0, S7ROLD|errno=13;status=0, '
+                  'S7RBAL|refill=8;errno=24;held=0, S7RNEW|slot=0;read=1;status=0, '
+                  'S7ISO|mode=revoke;held=8;revoked=1;other=linux;progress=1;status=0; '
+                  'per-target confirmation sequence; no permits/bound/reclaimed '
                   'before last confirm; old cap denied; independent domain progresses',
          reject='any old mapping reuse before last confirmation; old reference '
-                'success after revoke; new-frame delivery pre-confirm',
-         gap='no single image combines Store derived authorization or queued '
-             'IPC request revocation with dual personality/quota; host fixture '
-             'stage7_1_state_auth_check covers gating logic only'),
+                'success after revoke (Store EACCES on the revoked slot); '
+                'new-frame delivery pre-confirm; refill before release',
+         gap='bounded voluntary revocation only: the authorization holder '
+             'revokes after the other domain reported, not a third-party '
+             'revoke at enqueue-before-execution time; the request queue is '
+             'empty at close (bulk submits complete inline), so in-flight '
+             'adjudication and a delayed hardware-style confirmation stay '
+             'with shootdown/driver fixtures; driver revocation is not '
+             'combined into the dual-personality image'),
     dict(step=4, behavior='clean round: authorized request after commit before '
                           'reply meets user service exit',
          status='split_image_partial',

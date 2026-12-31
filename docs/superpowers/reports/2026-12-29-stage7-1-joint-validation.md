@@ -379,3 +379,25 @@ Gate 完成等待只改变任务状态，多核调度器从所属 CPU 队列选�
 最终两条双核命令均退出 0，各自配额和故障各两轮。每轮均校验 AP 上线和完整有序的客户端记录。组合镜像编入驱动撤销特性，但未发起驱动撤销操作。未注入排队后的授权撤销、延迟失效确认、提交后回复前服务死亡或旧回复重投。仍保留五步组合缺口。整批接管与单核结果取自此次 Gate 修复前的专项运行。
 
 最终默认回归 `cargo xtask test` 在沙箱内退出 1，70 轮通过，Linux N1 参考端返回 err=1，R3 参考端返回 EPERM。允许本机回环套接字后原命令完整重跑退出 0，36 个程序共 72 轮通过。此结果覆盖默认 BIOS 套件，未覆盖全部 CI 组。
+
+## 派生授权撤销隔离（revoke 模式）
+
+基于 `ebbc90b` 的工作区改动，非干净候选。五步联合场景步骤 3 的有界版本进入双 ABI 隔离镜像：原生探针建立派生代理授权并保持八个 OFD，Linux 一侧在该窗口内完成两次 cat-shared；管理器在 Linux 报告后放行，探针随后撤销授权并核对失效确认、旧授权拒绝、余额回填与重新授权。
+
+### 实现与判据
+
+- 新增镜像 kind `ABI_ISOLATION_REVOKE = 0x10C`（`0x10B` 已被 CALENDAR 占用，首版误用导致管理器把探针按日历条目处理、场景退化为 mode 0，已改值）与探针名 `abir`。服务管理器按 mode 3 编排：初始仅创建探针，探针 stage 1 后创建 Linux 侧（沿用 `lxqt` 两次 cat-shared 行为），Linux 报告后放行，探针 stage 2 结束并输出 `S7ISO|mode=revoke;held=8;revoked=1;other=linux;progress=1;status=`。
+- `Remote` 新增 `close_slot`（发送 `SERVICE_SESSION_PROXY_CLOSE_TAG`，等待 FORK_ACK 作为失效确认，释放本地控制页以解除 Store 侧延迟销毁，随后排空本任务队列中可能残留的过期 COMPLETE）与 `probe_unbound`（无本地绑定的原始提交，拒绝必须来自 Store）。撤销释放的 external owner 同时是 client 记录有效性的前提，撤销后以第二次 connect 重建 client 会话再执行旧授权探测与新授权注册。
+- 见证序列（xtask 逐行判定，每模式两轮逐字节一致）：`S7AUTH` → `S7RBASE|slot=0;read=1` → `S7RHELD|errno=24;held=8` → Linux 两次共享读与 `S7LX` → `S7RREV|slot=0;ack=0` → `S7ROLD|errno=13;status=0`（旧槽提交被 Store 以 EACCES 拒绝，撤销前有效的序号也不例外）→ `S7RBAL|refill=8;errno=24;held=0`（撤销释放的句柄回到全局池）→ `S7RNEW|slot=0;read=1;status=0`（新 owner 标签重授权后可读）。新注册复用槽 0；旧槽位引用不得复活旧授权，由 EACCES 拒绝见证。
+- `scripts/stage7_1_compat_replay.py` 步骤 3 登记新增该同镜像配置；status 保持 `split_image_partial`，联合五步判定仍为 `unverified_combination_gap`。
+
+### 命令与结果
+
+- `cargo test --workspace`、`cargo test --workspace --manifest-path arch/x86_64/Cargo.toml`、`cargo test -p prima-user --features driver-death`（105 项）、`python3 scripts/check_workspaces.py`、`cargo xtask lint`（fmt、clippy、零 unsafe、S6-X3 均 PASS）、`python3 -B -m unittest discover -s scripts -p 'test*py'`（OK）、`python3 scripts/stage7_1_compat_replay.py --check`（SELFTEST PASS 13）均退出 0。
+- `PRIMA_LINUX_ELF=固定 busybox cargo run --locked -p xtask --features linux-proxy-lean -- test-abi-isolation` 退出 0：quota、fault、revoke 各两轮通过；fmt 前后各复验一次，结果一致。
+- `--features linux-proxy-lean,smp-runtime`（双核）与 `--features linux-proxy-lean,driver-death-revoke` 组合在本轮未取得完整通过：见下节失败登记。revoke 模式的双核证据未取得。
+
+### 失败、反例与限制
+
+- 双核隔离套件被预存偶发缺陷阻断：Linux 代理在 `libos/linux/src/entry.rs:329` 的 `connect_v2().unwrap()` 处 panic（S6PANIC，QEMU 退出 35），阻断后续轮次。同一二进制在低负载时段双核 quota 两轮通过、fault 完整见证输出后同点失败；宿主负载升至约 13–14（8 核）后两次配置均稳定在首轮失败。干净基线 `ebbc90b` 工作树复现 3/3，与本工作区行为一致——非本轮改动引入，根因未定位。`connect_v2` 失败以 panic 终结而非受控退出，登记为健壮性缺口；保持原时限与判据，不据此宣称修复或勾选任何轨道。
+- 有界范围：撤销由授权持有者自愿发起，且发生在另一域报告之后；入队后执行前的第三方撤销、在途批量请求的裁定、延迟硬件式失效确认仍归五步联合场景与 shootdown/驱动夹具；驱动撤销未并入双 personality 镜像。撤销时请求队列为空（bulk 提交在 Store 内联完成），不能据此推断在途撤销语义。

@@ -2110,6 +2110,8 @@ SDK、程序白名单与 WIN-D1–D7 仍未冻结；ring3 仅以专用 feature �
 
 **状态：进行中（未签署；阶段 7 九轨仍 0/9）。** [逐阶段补强计划](../superpowers/plans/2026-12-21-stage7-1-consolidation.md)安排在阶段 7 正式退出与阶段 8 安装接入之间。[九轨剩余缺口与 G6–G8 复验](../superpowers/plans/2026-12-21-stage7-1-consolidation.md#阶段-7-剩余缺口与联合复验)已编入 7.1-A 至 D 及 7.1-R。阶段 7 必交付仍在原轨关闭，签署范围与九轨勾选保持不变。
 
+2026-12-31 [派生授权撤销隔离（revoke 模式）](../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#派生授权撤销隔离revoke-模式)把五步步骤 3 的有界版本编入双 ABI 隔离镜像：原生侧持有八 OFD 派生授权期间 Linux 完成两次读取，PROXY_CLOSE 失效确认后旧槽提交被 Store 以 EACCES 拒绝、余额回填、新 owner 重授权可读，单核三模式各两轮逐字节通过；`stage7_1_compat_replay` 步骤 3 登记该配置，联合判定仍为 `unverified_combination_gap`。撤销由持有者自愿发起且在另一域报告之后，入队后第三方撤销、在途裁定与延迟硬件确认仍开放。双核套件被预存偶发的 Linux 代理 `connect_v2` panic（`entry.rs:329`，退出 35）阻断，干净基线 `ebbc90b` 同点复现 3/3，根因未定位，不改变九轨勾选。
+
 2026-12-31 [注销后的整批接管与配额复测](../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#注销后的整批接管与配额复测)补充管理器注销后由接管任务释放全部五段，以及双 ABI 压力解除后重新占满八个 OFD 的证据。修复 Gate 唤醒遗漏入队后，双核隔离对照和启用驱动撤销特性的组合均通过配额与故障复测。仍缺同配置撤销、提交后服务死亡和旧回复隔离的连续验证。
 
 2026-12-31 [管理器死亡与结算移交](../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#管理器死亡与结算移交)在独立测试配置验证激活前权限保管和首段释放后的接管。普通配置、其他中断点和同配置五步仍开放。[九轨技术复核](../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#九轨技术复核与签署意见)结论为暂不通过，不计作独立签署。

@@ -17,8 +17,9 @@ use prima_runtime::{
     bulk::{self, DIRFD_ROOT},
     protocol::{
         SERVICE_ABI_ISOLATION_TAG, SERVICE_FILE_EACCES, SERVICE_NAME_ABI_FAULT,
-        SERVICE_NAME_ABI_QUOTA, SERVICE_PROXY_DONE_TAG, SERVICE_ROOT_LINUX, SERVICE_ROOT_NATIVE,
-        SERVICE_SESSION_ACK_TAG, SERVICE_SESSION_PROXY_REGISTER_TAG, SERVICEMGR_ABI_RELEASE_TAG,
+        SERVICE_NAME_ABI_QUOTA, SERVICE_NAME_ABI_REVOKE, SERVICE_PROXY_DONE_TAG,
+        SERVICE_ROOT_LINUX, SERVICE_ROOT_NATIVE, SERVICE_SESSION_ACK_TAG,
+        SERVICE_SESSION_PROXY_REGISTER_TAG, SERVICEMGR_ABI_RELEASE_TAG,
     },
 };
 
@@ -296,6 +297,190 @@ fn fault_isolation(rt: &Native, serial: Capability, manager: Capability, manager
     }
 }
 
+/// 7-A revoke isolation (bounded five-step step 3): hold eight OFDs of the
+/// derived proxy authorization while the Linux side completes its reads, then
+/// revoke it, require Store-side rejection of stale slot use after the
+/// invalidation acknowledgment, verify the global refill, and re-authorize a
+/// fresh owner tag that can still read the shared resource.
+fn revoke_isolation(
+    rt: &Native,
+    serial: Capability,
+    manager: Capability,
+    manager_cookie: u64,
+) -> ! {
+    let self_cap = rt.self_capability().ok();
+    let reply = self_cap.and_then(|cap| rt.cap_derive(cap, TASK_SEND).ok());
+    let mut remote = Remote::connect(rt, manager, SERVICE_ROOT_NATIVE).ok();
+    let mut session = Session::new();
+    session.set_owner(1);
+    let mut setup_ok = false;
+    if let (Some(remote), Some(self_cap)) = (remote.as_mut(), self_cap)
+        && denied_linux_view(rt, serial, manager, self_cap)
+        && remote.register_owner(1, self_cap).is_ok()
+    {
+        setup_ok = true;
+    }
+    let slot = remote
+        .as_ref()
+        .and_then(|remote| remote.slot(1).ok())
+        .unwrap_or(u8::MAX);
+    let base = setup_ok
+        && remote
+            .as_mut()
+            .is_some_and(|remote| read_shared(&mut session, remote));
+    emit(rt, serial, b"S7RBASE|slot=");
+    number(rt, serial, u64::from(slot));
+    emit(rt, serial, b";read=");
+    number(rt, serial, u64::from(base));
+    emit(rt, serial, b";status=");
+    number(rt, serial, u64::from(!base));
+    emit(rt, serial, b"\n");
+    let mut fds = [0u8; 9];
+    let fill = |session: &mut Session, remote: &mut Remote<'_, X86_64Transport>, fds: &mut [u8]| {
+        for (index, slot) in fds.iter_mut().enumerate() {
+            match session.open(remote, DIRFD_ROOT, b"/shared/note", 0) {
+                Ok(fd) => *slot = fd,
+                Err(error) => return (index, error),
+            }
+        }
+        (fds.len(), 0)
+    };
+    let close_all =
+        |session: &mut Session, remote: &mut Remote<'_, X86_64Transport>, fds: &[u8]| {
+            let mut ok = true;
+            for &fd in fds {
+                ok &= session.close(remote, fd).is_ok();
+            }
+            ok
+        };
+    let (held, quota_err) = if base && let Some(remote) = remote.as_mut() {
+        fill(&mut session, remote, &mut fds)
+    } else {
+        (0, 0)
+    };
+    let held_ok = base && held == 8 && quota_err == -24;
+    emit(rt, serial, b"S7RHELD|side=native;errno=");
+    number(rt, serial, (-quota_err) as u64);
+    emit(rt, serial, b";held=");
+    number(rt, serial, held as u64);
+    emit(rt, serial, b";status=");
+    number(rt, serial, u64::from(!held_ok));
+    emit(rt, serial, b"\n");
+    // Stage 1: authorization held; the manager lets the Linux side run.
+    send_stage(rt, manager, manager_cookie, 1, held_ok, reply);
+    let released = wait_manager(rt, manager_cookie, SERVICEMGR_ABI_RELEASE_TAG);
+    // Revoke after the other domain's progress: the acknowledgment is the
+    // invalidation confirmation. In-flight submission adjudication and
+    // third-party revocation stay out of scope for this bounded probe.
+    let ack = if released && let Some(remote) = remote.as_mut() {
+        remote.close_slot(1).unwrap_or(u64::MAX)
+    } else {
+        u64::MAX
+    };
+    let revoked = released && slot != u8::MAX && ack == 0;
+    emit(rt, serial, b"S7RREV|slot=");
+    number(rt, serial, u64::from(slot));
+    emit(rt, serial, b";ack=");
+    number(rt, serial, ack);
+    emit(rt, serial, b";status=");
+    number(rt, serial, u64::from(!revoked));
+    emit(rt, serial, b"\n");
+    // Stale slot use must be rejected by the Store itself (EACCES), even with
+    // a sequence that would have been valid before the revocation. The
+    // revocation released the owner the client record was bound to, so the
+    // check runs over a freshly registered client session via an unbound raw
+    // submit: no local entry may short-circuit the Store-side rejection.
+    let mut revived = if revoked {
+        Remote::connect(rt, manager, SERVICE_ROOT_NATIVE).ok()
+    } else {
+        None
+    };
+    let last = session.next().saturating_sub(1).max(1);
+    let stale_got = if let Some(revived) = revived.as_mut() {
+        match revived
+            .probe_unbound(bulk::PROXY_SUBMIT | (u64::from(slot) << bulk::PROXY_SLOT_SHIFT) | last)
+        {
+            Ok(status) => status,
+            Err(error) => 10_000u64 + (-(error)) as u64,
+        }
+    } else {
+        0
+    };
+    let stale = revoked && stale_got == SERVICE_FILE_EACCES;
+    emit(rt, serial, b"S7ROLD|errno=");
+    number(rt, serial, SERVICE_FILE_EACCES);
+    if !stale {
+        emit(rt, serial, b";got=");
+        number(rt, serial, stale_got);
+    }
+    emit(rt, serial, b";status=");
+    number(rt, serial, u64::from(!stale));
+    emit(rt, serial, b"\n");
+    // Fresh authorization under a new owner tag; the global refill proves the
+    // revoked owner's handles were returned.
+    let mut fresh = Session::new();
+    fresh.set_owner(2);
+    let reg_result = revived
+        .as_mut()
+        .filter(|_| revoked && stale)
+        .and_then(|revived| self_cap.map(|cap| revived.register_owner(2, cap)));
+    let reg_result = match reg_result {
+        Some(result) => result,
+        None => Err(0),
+    };
+    let reg_err = reg_result.as_ref().err().copied().unwrap_or(0);
+    let reborn = reg_result.is_ok();
+    let new_slot = revived
+        .as_ref()
+        .and_then(|revived| revived.slot(2).ok())
+        .unwrap_or(u8::MAX);
+    let (refill, refill_err) = if reborn && let Some(revived) = revived.as_mut() {
+        fill(&mut fresh, revived, &mut fds)
+    } else {
+        (0, 0)
+    };
+    let mut closed_ok = false;
+    if reborn
+        && refill == 8
+        && refill_err == -24
+        && let Some(revived) = revived.as_mut()
+    {
+        closed_ok = close_all(&mut fresh, revived, &fds[..refill]);
+    }
+    let balanced = reborn && refill == 8 && refill_err == -24 && closed_ok;
+    if balanced {
+        emit(rt, serial, b"S7RBAL|refill=8;errno=24;held=0\n");
+    } else {
+        emit(rt, serial, b"S7RBAL|refill=");
+        number(rt, serial, refill as u64);
+        emit(rt, serial, b";errno=");
+        number(rt, serial, (-refill_err) as u64);
+        if !reborn {
+            emit(rt, serial, b";reg=");
+            number(rt, serial, (-reg_err) as u64);
+        }
+        emit(rt, serial, b";held=");
+        number(rt, serial, refill as u64);
+        emit(rt, serial, b"\n");
+    }
+    let renewed = balanced
+        && revived
+            .as_mut()
+            .is_some_and(|revived| read_shared(&mut fresh, revived));
+    emit(rt, serial, b"S7RNEW|slot=");
+    number(rt, serial, u64::from(new_slot));
+    emit(rt, serial, b";read=");
+    number(rt, serial, u64::from(renewed));
+    emit(rt, serial, b";status=");
+    number(rt, serial, u64::from(!renewed));
+    emit(rt, serial, b"\n");
+    let ok = revoked && stale && renewed;
+    send_stage(rt, manager, manager_cookie, 2, ok, None);
+    loop {
+        let _ = rt.receive();
+    }
+}
+
 fn open_errno(session: &mut Session, remote: &mut Remote<'_, X86_64Transport>, path: &[u8]) -> i64 {
     match session.open(remote, DIRFD_ROOT, path, 0) {
         Ok(fd) => {
@@ -324,6 +509,9 @@ pub extern "C" fn _start(
     }
     if name == SERVICE_NAME_ABI_FAULT {
         fault_isolation(&rt, serial, manager, manager_cookie);
+    }
+    if name == SERVICE_NAME_ABI_REVOKE {
+        revoke_isolation(&rt, serial, manager, manager_cookie);
     }
     let mut read = 0usize;
     let mut ok = false;

@@ -10,8 +10,8 @@ use crate::{image, qemu};
 use prima_runtime::protocol::{
     SERVICE_BEHAVIOR_ALPHA, SERVICE_BEHAVIOR_LOG, SERVICE_BEHAVIOR_NS, SERVICE_BEHAVIOR_STORE,
     SERVICE_IMAGE_KIND_ABI_ISOLATION_FAULT, SERVICE_IMAGE_KIND_ABI_ISOLATION_QUOTA,
-    SERVICE_IMAGE_KIND_LINUX, SERVICE_IMAGE_KIND_LINUX_MATRIX, SERVICE_IMAGE_KIND_NATIVE_APP,
-    SERVICE_IMAGE_KIND_SERVICEMGR,
+    SERVICE_IMAGE_KIND_ABI_ISOLATION_REVOKE, SERVICE_IMAGE_KIND_LINUX,
+    SERVICE_IMAGE_KIND_LINUX_MATRIX, SERVICE_IMAGE_KIND_NATIVE_APP, SERVICE_IMAGE_KIND_SERVICEMGR,
 };
 use std::{fs, path::Path};
 
@@ -200,6 +200,26 @@ pub(crate) fn test_isolation() -> Result<(), String> {
             ]
             .as_slice(),
         ),
+        (
+            SERVICE_IMAGE_KIND_ABI_ISOLATION_REVOKE,
+            "revoke",
+            [
+                DENIED_VIEW,
+                "S7RBASE|slot=0;read=1;status=0",
+                "S7RHELD|side=native;errno=24;held=8;status=0",
+                SHARED_BYTES[0],
+                "S6EXIT|case=cat-shared;status=0",
+                SHARED_BYTES[0],
+                "S6EXIT|case=cat-shared;status=0",
+                LINUX_WITNESS,
+                "S7RREV|slot=0;ack=0;status=0",
+                "S7ROLD|errno=13;status=0",
+                "S7RBAL|refill=8;errno=24;held=0",
+                "S7RNEW|slot=0;read=1;status=0",
+                "S7ISO|mode=revoke;held=8;revoked=1;other=linux;progress=1;status=0",
+            ]
+            .as_slice(),
+        ),
     ] {
         for run in 1..=2 {
             let output = run_isolation_round(kind, run)?;
@@ -218,7 +238,7 @@ pub(crate) fn test_isolation() -> Result<(), String> {
             println!("PASS qemu bios abi-isolation mode={mode} run={run}");
         }
     }
-    println!("PASS S7ISOLATION quota=1 fault=1 runs=2");
+    println!("PASS S7ISOLATION quota=1 fault=1 revoke=1 runs=2");
     Ok(())
 }
 
@@ -347,6 +367,12 @@ fn isolation_passed(output: &str, expected: &[&str]) -> bool {
                     | "S7QOK"
                     | "S7FOK"
                     | "S7ISO"
+                    | "S7RBASE"
+                    | "S7RHELD"
+                    | "S7RREV"
+                    | "S7ROLD"
+                    | "S7RBAL"
+                    | "S7RNEW"
             )
             .then_some(line)
         })

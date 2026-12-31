@@ -1614,6 +1614,13 @@ impl<'a, T: SyscallTransport> Remote<'a, T> {
     /// unregistered slots must be rejected by the store, not by the client.
     pub fn probe(&mut self, owner: u8, payload: u64) -> Result<u64, i64> {
         self.entry(owner)?;
+        self.probe_unbound(payload)
+    }
+
+    /// Raw store round trip without a local slot binding: a revoked slot has
+    /// no local entry to consult, so the rejection (EACCES for a removed
+    /// proxy entry) must come from the Store itself.
+    pub fn probe_unbound(&mut self, payload: u64) -> Result<u64, i64> {
         let (store_cookie, store) = self.store.ok_or(STORE_DEAD)?;
         send_store(self.rt, (store_cookie, store), payload, &[])?;
         loop {
@@ -1626,6 +1633,31 @@ impl<'a, T: SyscallTransport> Remote<'a, T> {
             drop_caps(self.rt, &message);
             return Ok(status);
         }
+    }
+
+    /// Voluntarily revoke this owner's proxy authorization: retire the slot at
+    /// the Store (queued work is dropped, the OFD owner closes) and return the
+    /// invalidation acknowledgment status. The local binding is deliberately
+    /// retained: stale slot references after the revocation must be rejected by
+    /// the Store itself, never silently absorbed by the client, and a fresh
+    /// authorization must register a new owner tag instead of resurrecting the
+    /// old slot reference.
+    pub fn close_slot(&mut self, owner: u8) -> Result<u64, i64> {
+        let slot = self.slot(owner)?;
+        let status = self.send_control(SERVICE_SESSION_PROXY_CLOSE_TAG | u64::from(slot))?;
+        // Release the retired control page locally so the Store's deferred
+        // destroy can complete and a later OPEN of the freed slot succeeds.
+        if let Some(cap) = self.pages[slot as usize].take() {
+            let _ = self.rt.memseg_unmap(self.self_cap, Self::page_va(slot), 1);
+            let _ = self.rt.cap_drop(cap);
+        }
+        // Closing may flush pending completions of the retired session; drain
+        // them so a stale completion is never mistaken for the answer to a
+        // later request on this task's message queue.
+        while let Ok(Some(message)) = self.rt.try_receive() {
+            drop_caps(self.rt, &message);
+        }
+        Ok(status)
     }
 
     /// Register a forked child against its published owner. The reservation was
