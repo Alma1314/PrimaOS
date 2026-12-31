@@ -1476,10 +1476,28 @@ pub(crate) fn run_bios_capture(image: &Path) -> Result<String, String> {
 /// ordinary native-service acceptance traces checked by run_bios_capture.
 #[cfg(any(feature = "linux-probe", feature = "linux-proxy-lean"))]
 pub(crate) fn run_bios_linux_capture(image: &Path) -> Result<String, String> {
+    linux_capture(image, 1)
+}
+
+#[cfg(all(feature = "linux-proxy-lean", feature = "smp-runtime"))]
+pub(crate) fn run_isolation_smp(image: &Path) -> Result<String, String> {
+    linux_capture(image, 2)
+}
+
+#[cfg(any(feature = "linux-probe", feature = "linux-proxy-lean"))]
+fn linux_capture(image: &Path, cpus: u8) -> Result<String, String> {
     // 11 例 Linux 差分中 M3 原始 ABI 矩阵约 471 次陷门，TCG 单核下超过
     // 默认 30s 预算；该切片使用与参考 guest 同量级的更宽超时。
     const LINUX_TIMEOUT: Duration = Duration::from_secs(120);
-    let output = run_captured_with(qemu_args(image), LINUX_TIMEOUT)?;
+    let args = if cpus == 1 {
+        qemu_args(image)
+    } else {
+        qemu_args_sched(image, cpus)
+    };
+    let output = run_captured_with(args, LINUX_TIMEOUT)?;
+    if cpus > 1 {
+        protocol::validate_smp_ap(&output.stdout, cpus).map_err(|e| with_output(e, &output))?;
+    }
     validate_exit_code(output.status.code(), SUCCESS_EXIT_CODE)
         .map_err(|error| with_output(error, &output))?;
     Ok(output.stdout)
@@ -2365,8 +2383,13 @@ pub(crate) fn test_driver_death_r4(image: &Path, cpus: u8) -> Result<(), String>
         }
         if cfg!(feature = "driver-manager-loss") {
             if cfg!(feature = "driver-manager-settle") {
-                validate_manager_settle(&output.stdout).map_err(|e| with_output(e, &output))?;
-                println!("PASS manager loss after first release run={run} cpus={cpus} resumed=4");
+                let full = cfg!(feature = "driver-manager-handoff");
+                validate_manager_settle(&output.stdout, full)
+                    .map_err(|e| with_output(e, &output))?;
+                println!(
+                    "PASS manager loss after unregister run={run} cpus={cpus} resumed={}",
+                    if full { 5 } else { 4 }
+                );
                 continue;
             }
             validate_manager_loss(&output.stdout).map_err(|e| with_output(e, &output))?;
@@ -2480,15 +2503,23 @@ fn validate_takeover_dma(stderr: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn validate_manager_settle(stdout: &str) -> Result<(), String> {
+fn validate_manager_settle(stdout: &str, full: bool) -> Result<(), String> {
     let expected = [
         "DRVDEATH|died=1",
         "DRVTAKEOVER|permit=1",
         "DRVTAKEOVER|bound=1",
         "DRVDEATH|read=1",
         "DRVDEATH|late=1",
-        "DRVLOSS|released_before=1",
-        "DRVLOSS|released_after=4",
+        if full {
+            "DRVLOSS|released_before=0"
+        } else {
+            "DRVLOSS|released_before=1"
+        },
+        if full {
+            "DRVLOSS|released_after=5"
+        } else {
+            "DRVLOSS|released_after=4"
+        },
         "DRVLOSS|remaining=0",
     ];
     if stdout
@@ -2876,7 +2907,13 @@ mod tests {
             "DRVLOSS|remaining=0",
         ]
         .join("\n");
-        assert!(super::validate_manager_settle(&trace).is_ok());
+        assert!(super::validate_manager_settle(&trace, false).is_ok());
+        assert!(super::validate_manager_settle(&trace, true).is_err());
+        let full = trace
+            .replace("before=1", "before=0")
+            .replace("after=4", "after=5");
+        assert!(super::validate_manager_settle(&full, true).is_ok());
+        assert!(super::validate_manager_settle(&full, false).is_err());
         for bad in [
             trace.replace("remaining=0", "remaining=1"),
             trace.replace("released_after=4", "released_after=5"),
@@ -2884,7 +2921,7 @@ mod tests {
             format!("{trace}\nDRVLOSS|released_after=4"),
             format!("{trace}\nDRVDEATHR4|service_ready=1"),
         ] {
-            assert!(super::validate_manager_settle(&bad).is_err());
+            assert!(super::validate_manager_settle(&bad, false).is_err());
         }
     }
 

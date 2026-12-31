@@ -354,3 +354,28 @@ python3 -B scripts/stage7_1_handoff.py check --complete \
   --cargo-package "$d/cargo.tar.gz" \
   --g6-manifest target/g6-baseline/local-7e1df55/manifest.json --json
 ```
+
+## 注销后的整批接管与配额复测
+
+基于 `9de7754` 的工作树。保留前述失败记录和签署结论。本轮没有生成新候选或重用旧包作通过证据。
+
+管理器完成原有停止、失效与 worker 释放检查并注销额外登记后，发送已经销毁并关闭的连续段数。只有绑定的管理器实例可以发送检查点，接管者确认其死亡后跳过已完成的销毁，仍关闭全部本地副本。宿主逐一覆盖 0 至 5 段，在每个前缀内分别注入注销、销毁和关闭失败，失败不返回检查点，原持有者可以续做。QEMU 只注入 0 和 1 两个位置。零余额只指五个旧段句柄。未验证检查点丢失、任意指令间死亡、接管者死亡或普通服务部署。
+
+原生客户端先读取共享文件，改用同一文件占满八个 Store OFD。Linux 在压力窗口读两次后，原生关闭全部句柄，重新打开八个并确认第九次依然返回 EMFILE，逐个关闭后再读。S7QBASE 和 S7QBAL 记录的是客户端成功打开与关闭的差额，未观测全局资源表。隔离测试在 linux-proxy-lean 与 smp-runtime 同时启用时使用双核多线程 TCG，并核验 AP 轨迹。其他 Linux 命令维持单核。
+
+使用 LLVM 18 和 target/ci-inputs/busybox/usr/bin/busybox。首次启动缺少 llvm-ar，在 PATH 加入 /usr/lib/llvm-18/bin 后重跑。以下命令退出 0。
+
+- `cargo run --locked -p xtask --features driver-manager-handoff -- test-driver-manager-loss` 及追加 `,smp-runtime` 的变体，1、2、4 核各两轮，管理器释放 0，接管者释放 5，余额 0。切回 `driver-manager-settle` 单核两轮，分别为 1 和 4。
+- `cargo run --locked -p xtask --features linux-proxy-lean -- test-abi-isolation` 单核配额与故障各两轮。该故障是 Linux 客户端退出，不能证明提交后服务退出。
+- `cargo test --locked --workspace` 1021 项，追加 `--manifest-path arch/x86_64/Cargo.toml` 720 项。`cargo test --locked -p prima-user --features driver-manager-settle` 107 项，`cargo test --locked -p xtask --features linux-proxy-lean isolation_` 4 项。
+- `cargo xtask lint`、`cargo clippy -p prima-user --features driver-manager-settle --all-targets -- -D warnings`、`python3 scripts/check_workspaces.py` 和 `python3 scripts/stage7_1_compat_replay.py --check`。
+
+### 双核 Gate 唤醒回归
+
+用 `cargo run --locked -p xtask --features linux-proxy-lean,driver-death-revoke -- test-abi-isolation`，另以 `linux-proxy-lean,smp-runtime` 对照。两者均在 AP 上线、原生持有八个 OFD、Linux 首次收到 Gate 请求并输出 S6TASK 后超时，退出 1。保留每轮 120 秒时限。
+
+Gate 完成等待只改变任务状态，多核调度器从所属 CPU 队列选取任务。现在陷入唤醒服务、回复或中止唤醒客户端、门控孤儿清理唤醒等待方时都补做入队。回复路径先提交返回帧并退役请求。首次修复后组合配置配额两轮通过，故障第一轮退出 1，串口出现 `S7LXP|phaseS7AUTH|caller=native;view=linux;errno=13`。存活端现在等到管理器确认故障后另起一行，原有整行顺序判据不变。
+
+最终两条双核命令均退出 0，各自配额和故障各两轮。每轮均校验 AP 上线和完整有序的客户端记录。组合镜像编入驱动撤销特性，但未发起驱动撤销操作。未注入排队后的授权撤销、延迟失效确认、提交后回复前服务死亡或旧回复重投。仍保留五步组合缺口。整批接管与单核结果取自此次 Gate 修复前的专项运行。
+
+最终默认回归 `cargo xtask test` 在沙箱内退出 1，70 轮通过，Linux N1 参考端返回 err=1，R3 参考端返回 EPERM。允许本机回环套接字后原命令完整重跑退出 0，36 个程序共 72 轮通过。此结果覆盖默认 BIOS 套件，未覆盖全部 CI 组。

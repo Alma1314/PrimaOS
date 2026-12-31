@@ -464,11 +464,11 @@ JOINT_STEPS = [
          configs=[
              dict(feature='linux-proxy-lean', command='test-abi-isolation',
                   shared='quota window: native holds 8 OFD, 9th EMFILE=24; '
-                         'Linux cat-shared progresses twice; release and retry'),
+                         'Linux cat-shared progresses twice; close, refill 8 and retry'),
          ],
-         observer='S7QEX|side=native;errno=24;held=8;status=0, '
+         observer='S7QBASE|read=1;held=0, S7QEX|side=native;errno=24;held=8;status=0, '
                   'S7ISOQ|case=quota;exhausted=native;other=linux;progress=1, '
-                  'S7LX|read=1;proxy=1;status=0, S7QOK|read=1;status=0',
+                  'S7LX|read=1;proxy=1;status=0, S7QBAL|refill=8;errno=24;held=0, S7QOK|read=1;status=0',
          reject='native without independent budget must not bypass frozen 8 OFD '
                 'limit; Linux must not be blocked while it has budget/global slot',
          gap='frozen quota here is Store per-owner OFD (8/global 9), not block '

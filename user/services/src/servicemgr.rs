@@ -1592,14 +1592,16 @@ fn driver_takeover_on_r4_worker_message(
             #[cfg(feature = "driver-manager-settle")]
             if verified {
                 // Commit only after worker release, successful unregister and
-                // the first destroy/drop pair. Never fall back to two writers.
+                // any selected destroy/drop pairs. Never fall back to two writers.
+                let count = usize::from(!cfg!(feature = "driver-manager-handoff"));
                 if let Some((id, token)) = r4.custodian.take()
-                    && guards.checkpoint_first(runtime).is_ok()
-                    && send_startup(runtime, id, token, driver_recovery::FIRST_RELEASED, &[])
-                        .is_ok()
+                    && let Ok(payload) = guards.checkpoint(runtime, count)
+                    && send_startup(runtime, id, token, payload, &[]).is_ok()
                     && let Ok(me) = runtime.self_capability()
                 {
-                    driver_recovery::witness(runtime, b"DRVLOSS|released_before=1");
+                    let mut line = *b"DRVLOSS|released_before=0";
+                    *line.last_mut().unwrap() += count as u8;
+                    driver_recovery::witness(runtime, &line);
                     let _ = runtime.task_destroy(me);
                 }
                 r4.failed = true;

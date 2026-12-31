@@ -176,6 +176,7 @@ pub(crate) fn test_isolation() -> Result<(), String> {
             "quota",
             [
                 DENIED_VIEW,
+                "S7QBASE|read=1;held=0",
                 "S7QEX|side=native;errno=24;held=8;status=0",
                 SHARED_BYTES[0],
                 "S6EXIT|case=cat-shared;status=0",
@@ -183,6 +184,7 @@ pub(crate) fn test_isolation() -> Result<(), String> {
                 "S6EXIT|case=cat-shared;status=0",
                 LINUX_WITNESS,
                 "S7ISOQ|case=quota;exhausted=native;other=linux;progress=1;status=0",
+                "S7QBAL|refill=8;errno=24;held=0",
                 "S7QOK|read=1;status=0",
                 "S7ISO|mode=quota;exhausted=native;other=linux;progress=1;status=0",
             ]
@@ -252,6 +254,9 @@ fn run_isolation_round(isolation_kind: u64, run: usize) -> Result<String, String
     let manifest = isolation_manifest(&directory, isolation_kind)?;
     crate::routes::observe(isolation_kind, &manifest);
     let images = image::package_images(|target| image::write_manifest(target, manifest))?;
+    #[cfg(all(feature = "linux-proxy-lean", feature = "smp-runtime"))]
+    let output = qemu::run_isolation_smp(&images.bios)?;
+    #[cfg(not(all(feature = "linux-proxy-lean", feature = "smp-runtime")))]
     let output = qemu::run_bios_linux_capture(&images.bios)?;
     fs::write(
         directory.join(format!("S7ISO-{isolation_kind:#x}-{run}.log")),
@@ -332,7 +337,16 @@ fn isolation_passed(output: &str, expected: &[&str]) -> bool {
             let (tag, _) = line.split_once('|')?;
             matches!(
                 tag,
-                "S7AUTH" | "S6WRITE" | "S7QEX" | "S7LX" | "S7ISOQ" | "S7QOK" | "S7FOK" | "S7ISO"
+                "S7AUTH"
+                    | "S6WRITE"
+                    | "S7QBASE"
+                    | "S7QBAL"
+                    | "S7QEX"
+                    | "S7LX"
+                    | "S7ISOQ"
+                    | "S7QOK"
+                    | "S7FOK"
+                    | "S7ISO"
             )
             .then_some(line)
         })
@@ -408,5 +422,28 @@ fn whitelist_checks_payload_and_both_personalities() {
     assert!(!whitelist_passed(&ok.replace("native=1", "native=0")));
     assert!(!whitelist_passed(
         &ok.replace("shared\nECHO", "unshared\nECHO")
+    ));
+}
+
+#[test]
+fn isolation_requires_refill_after_pressure() {
+    let expected = [
+        "S7QBASE|read=1;held=0",
+        "S7QEX|side=native;errno=24;held=8;status=0",
+        "S7QBAL|refill=8;errno=24;held=0",
+    ];
+    let trace = expected.join("\n");
+    assert!(isolation_passed(&trace, &expected));
+    assert!(!isolation_passed(
+        &trace.replace("refill=8", "refill=7"),
+        &expected
+    ));
+    assert!(!isolation_passed(
+        &trace.replace(expected[2], ""),
+        &expected
+    ));
+    assert!(!isolation_passed(
+        &expected.into_iter().rev().collect::<Vec<_>>().join("\n"),
+        &expected
     ));
 }

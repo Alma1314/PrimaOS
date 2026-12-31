@@ -209,23 +209,33 @@ fn quota_isolation(rt: &Native, serial: Capability, manager: Capability, manager
     {
         setup_ok = true;
     }
-    let mut fds = [0u8; 16];
-    let mut held = 0usize;
-    let mut quota_err = 0i64;
-    if setup_ok && let Some(remote) = remote.as_mut() {
-        while held < fds.len() {
-            match session.open(remote, DIRFD_ROOT, b"/README", 0) {
-                Ok(fd) => {
-                    fds[held] = fd;
-                    held += 1;
-                }
-                Err(error) => {
-                    quota_err = error;
-                    break;
-                }
+    let mut fds = [0u8; 9];
+    let fill = |session: &mut Session, remote: &mut Remote<'_, X86_64Transport>, fds: &mut [u8]| {
+        for (index, slot) in fds.iter_mut().enumerate() {
+            match session.open(remote, DIRFD_ROOT, b"/shared/note", 0) {
+                Ok(fd) => *slot = fd,
+                Err(error) => return (index, error),
             }
         }
-    }
+        (fds.len(), 0)
+    };
+    let close_all =
+        |session: &mut Session, remote: &mut Remote<'_, X86_64Transport>, fds: &[u8]| {
+            let mut ok = true;
+            for &fd in fds {
+                ok &= session.close(remote, fd).is_ok();
+            }
+            ok
+        };
+    let (held, quota_err) = if setup_ok
+        && let Some(remote) = remote.as_mut()
+        && read_shared(&mut session, remote)
+    {
+        emit(rt, serial, b"S7QBASE|read=1;held=0\n");
+        fill(&mut session, remote, &mut fds)
+    } else {
+        (0, 0)
+    };
     let exhausted = setup_ok && held == 8 && quota_err == -24;
     emit(rt, serial, b"S7QEX|side=native;errno=");
     number(rt, serial, (-quota_err) as u64);
@@ -238,10 +248,15 @@ fn quota_isolation(rt: &Native, serial: Capability, manager: Capability, manager
     let released = wait_manager(rt, manager_cookie, SERVICEMGR_ABI_RELEASE_TAG);
     let read_ok = released
         && remote.as_mut().is_some_and(|remote| {
-            fds[..held]
-                .iter()
-                .all(|&fd| session.close(remote, fd).is_ok())
-                && read_shared(&mut session, remote)
+            if !close_all(&mut session, remote, &fds[..held]) || !exhausted {
+                return false;
+            }
+            let (again, error) = fill(&mut session, remote, &mut fds);
+            if !close_all(&mut session, remote, &fds[..again]) || (again, error) != (8, -24) {
+                return false;
+            }
+            emit(rt, serial, b"S7QBAL|refill=8;errno=24;held=0\n");
+            read_shared(&mut session, remote)
         });
     let ok = setup_ok && exhausted && read_ok;
     emit(rt, serial, b"S7QOK|read=");
@@ -263,8 +278,13 @@ fn fault_isolation(rt: &Native, serial: Capability, manager: Capability, manager
         .ok()
         .and_then(|cap| rt.cap_derive(cap, TASK_SEND).ok());
     send_stage(rt, manager, manager_cookie, 0x10, false, reply);
-    let read_ok = wait_manager(rt, manager_cookie, SERVICEMGR_ABI_RELEASE_TAG)
-        && connect_and_read(rt, serial, manager).unwrap_or(false);
+    let released = wait_manager(rt, manager_cookie, SERVICEMGR_ABI_RELEASE_TAG);
+    // Linux may have died halfway through a serial diagnostic on another CPU.
+    // Start a new line before the survivor emits its first authenticated result.
+    if released {
+        emit(rt, serial, b"\n");
+    }
+    let read_ok = released && connect_and_read(rt, serial, manager).unwrap_or(false);
     emit(rt, serial, b"S7FOK|side=native;reads=");
     number(rt, serial, 3 * u64::from(read_ok));
     emit(rt, serial, b";status=");

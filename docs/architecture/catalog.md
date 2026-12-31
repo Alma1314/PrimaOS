@@ -59,8 +59,8 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
+| 2026-12-31 | [LibOS 布局、personality 边界与验证入口](topics/libos.md) | current | maintained |
 | 2026-12-31 | [页帧、映射、TLB 与 COW](topics/memory.md) | current | maintained |
-| 2026-12-29 | [LibOS 布局、personality 边界与验证入口](topics/libos.md) | current | maintained |
 | 2026-12-27 | [Namespace、Timer 与 Audit](topics/namespace-time-audit.md) | current | maintained |
 | 2026-12-26 | [启动、硬件与可信边界](topics/boot.md) | current | maintained |
 | 2026-12-26 | [Capability、句柄、Task 与 IPC](topics/capability-ipc.md) | current | maintained |

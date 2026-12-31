@@ -1123,6 +1123,12 @@ impl BootstrapState {
             tables.write(gate);
         }
         self.save_gate_tables(tables);
+        // Ready alone is invisible to per-CPU selection. Publish only once
+        // the blocked service can retry against the committed queue.
+        #[cfg(all(feature = "percpu-sched", not(test)))]
+        if wake_service {
+            crate::sched::wake_enqueue(gate.service);
+        }
         Ok(TrapOutcome::Queued { request: id })
     }
 
@@ -1477,6 +1483,9 @@ impl BootstrapState {
         request.terminal = value;
         tables.set_request(slot, request);
         self.save_gate_tables(tables);
+        // Publish after both the return frame and request retirement.
+        #[cfg(all(feature = "percpu-sched", not(test)))]
+        crate::sched::wake_enqueue(request.client);
         Ok(ReplyOutcome {
             client: request.client,
             client_cookie: request.client_cookie,
@@ -1769,6 +1778,8 @@ impl BootstrapState {
             if let Some(ticket) = gate.service_ticket {
                 self.complete_completion_wait(ticket)
                     .expect("preflighted service wake");
+                #[cfg(all(feature = "percpu-sched", not(test)))]
+                crate::sched::wake_enqueue(gate.service);
             }
             if let Some(wait) = gate.service_wait {
                 self.release_completion_wait(wait)
@@ -1789,6 +1800,8 @@ impl BootstrapState {
                 crate::sched::set_frame_rax(request.client, orphan);
                 self.complete_completion_wait(ticket)
                     .expect("cleanup preflighted the client wake");
+                #[cfg(all(feature = "percpu-sched", not(test)))]
+                crate::sched::wake_enqueue(request.client);
             }
             if request.root_cap.is_some() {
                 let (revoked, count) = self.gate_request_caps(request.id);

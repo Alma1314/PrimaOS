@@ -1276,7 +1276,15 @@ pub const CUSTODIAN_NAME: u64 = 0x4444_544b_0001_0005;
 #[cfg(feature = "driver-manager-loss")]
 const ISOLATED_NOTICE: u64 = 0xdd30_0000_0000_0005;
 #[cfg(feature = "driver-manager-settle")]
-pub const FIRST_RELEASED: u64 = 0xdd31_0000_0000_0001;
+const UNREGISTERED: u64 = 0xdd31_0000_0000_0000;
+
+#[cfg(feature = "driver-manager-settle")]
+fn released_prefix(payload: u64) -> Option<usize> {
+    match payload.checked_sub(UNREGISTERED)? {
+        n @ 0..=5 => Some(n as usize),
+        _ => None,
+    }
+}
 pub const DYNAMIC_APP_NAME: u64 = 0x4444_544b_0001_0003;
 pub const OTHER_DOMAIN_NAME: u64 = 0x4444_544b_0001_0004;
 
@@ -1849,25 +1857,27 @@ impl GuardSettlement {
     }
 
     #[cfg(feature = "driver-manager-settle")]
-    pub fn checkpoint_first<T: prima_runtime::SyscallTransport>(
+    pub fn checkpoint<T: prima_runtime::SyscallTransport>(
         &mut self,
         rt: &prima_runtime::Runtime<T>,
-    ) -> Result<(), Error> {
-        if self.phase != Reservation::Registered || !self.complete() {
+        released: usize,
+    ) -> Result<u64, Error> {
+        if self.phase != Reservation::Registered || !self.complete() || released > self.caps.len() {
             return Err(Error::InvalidInput);
         }
-        self.reclaim_prefix(rt, 1)
+        self.reclaim_prefix(rt, released)?;
+        Ok(UNREGISTERED + released as u64)
     }
 
-    // Private: only the pinned, dead manager's authenticated checkpoint
-    // authorizes skipping unregister and the first destroy in the successor.
+    // Only accept a checkpoint from the pinned manager after confirming death.
+    // The successor must still drop every local copy of a destroyed segment.
     #[cfg(feature = "driver-manager-settle")]
-    fn adopt_first_release(&mut self) -> bool {
-        if self.phase != Reservation::Collecting || !self.complete() {
+    fn adopt_release(&mut self, released: usize) -> bool {
+        if self.phase != Reservation::Collecting || !self.complete() || released > self.caps.len() {
             return false;
         }
         self.phase = Reservation::Releasing;
-        self.destroyed[0] = true;
+        self.destroyed[..released].fill(true);
         true
     }
 
@@ -3171,7 +3181,7 @@ mod probe {
             };
             if manager_matches(manager, msg.sender, msg.sender_generation) {
                 #[cfg(feature = "driver-manager-settle")]
-                if msg.payload == FIRST_RELEASED
+                if let Some(released) = released_prefix(msg.payload)
                     && worker != 0
                     && guards.complete()
                     && msg.capabilities.iter().all(Option::is_none)
@@ -3179,9 +3189,7 @@ mod probe {
                     if !wait_old_dead(rt, peer, manager) {
                         break;
                     }
-                    // The old manager destroyed slot 0. This task still holds
-                    // its own handle. Drop it, never repeat memseg_destroy(0).
-                    if !guards.adopt_first_release() {
+                    if !guards.adopt_release(released) {
                         break;
                     }
                     let mut ledger = SettlementLedger::new();
@@ -3189,7 +3197,9 @@ mod probe {
                         && guards.remaining() == 0
                         && guards.dropped_count() == 5
                     {
-                        witness(rt, b"DRVLOSS|released_after=4");
+                        let mut line = *b"DRVLOSS|released_after=0";
+                        *line.last_mut().unwrap() += (5 - released) as u8;
+                        witness(rt, &line);
                         witness(rt, b"DRVLOSS|remaining=0");
                         if let Ok(exit) = rt.dev_ioport_create(0xf4, 1) {
                             let _ = rt.dev_ioport_out(exit, 0xf4, 16);
@@ -4417,6 +4427,7 @@ mod tests {
     }
 
     struct ScriptedReclaim {
+        already_destroyed: usize,
         reversed: bool,
         next: Cell<usize>,
         fail_step: usize,
@@ -4427,6 +4438,7 @@ mod tests {
     impl ScriptedReclaim {
         fn new(fail_step: usize, failures_left: u32) -> Self {
             Self {
+                already_destroyed: 0,
                 reversed: false,
                 next: Cell::new(0),
                 fail_step,
@@ -4441,7 +4453,10 @@ mod tests {
             if number == 97 {
                 return Ok(0);
             }
-            let i = self.next.get();
+            let mut i = self.next.get();
+            if i % 2 == 1 && i / 2 < self.already_destroyed {
+                i += 1;
+            }
             assert!(i < 11, "syscall after settlement completed");
             self.calls.set(self.calls.get() + 1);
             let expected = if i == 0 {
@@ -4483,20 +4498,62 @@ mod tests {
 
     #[cfg(feature = "driver-manager-settle")]
     #[test]
+    fn checkpoint_only_acknowledges_complete_prefixes() {
+        let rt = Runtime::new(ScriptedReclaim::new(0, 0));
+        let mut invalid = installed_guards();
+        invalid.reserve(&rt).unwrap();
+        assert!(invalid.checkpoint(&rt, 6).is_err());
+        assert_eq!(rt.into_transport().calls.get(), 0);
+        assert_eq!(released_prefix(UNREGISTERED - 1), None);
+        assert_eq!(released_prefix(UNREGISTERED + 6), None);
+        for count in 0..=5 {
+            let rt = Runtime::new(ScriptedReclaim::new(0, 0));
+            let mut original = installed_guards();
+            original.reserve(&rt).unwrap();
+            let payload = original.checkpoint(&rt, count).unwrap();
+            assert_eq!(released_prefix(payload), Some(count));
+            assert_eq!(original.remaining() as usize, 5 - count);
+            let mut successor = installed_guards();
+            assert!(!successor.adopt_release(6));
+            assert!(successor.adopt_release(count));
+            assert_eq!(successor.destroyed, core::array::from_fn(|i| i < count));
+            assert_eq!(successor.remaining(), 5);
+            let rt = Runtime::new(ScriptedReclaim {
+                already_destroyed: count,
+                next: Cell::new(1),
+                ..ScriptedReclaim::new(0, 0)
+            });
+            successor.reclaim(&rt).unwrap();
+            assert_eq!(successor.remaining(), 0);
+            assert_eq!(rt.into_transport().calls.get() as usize, 10 - count);
+            for step in 0..=2 * count {
+                let rt = Runtime::new(ScriptedReclaim::new(step, 1));
+                let mut failed = installed_guards();
+                failed.reserve(&rt).unwrap();
+                assert!(failed.checkpoint(&rt, count).is_err());
+                assert_eq!(failed.failed_step(), Some(step as u8));
+                failed.reclaim(&rt).unwrap();
+                assert_eq!(failed.remaining(), 0);
+            }
+        }
+    }
+
+    #[cfg(feature = "driver-manager-settle")]
+    #[test]
     fn checkpoint_does_not_replay_unregister_or_first_destroy_in_successor() {
         let mut original = installed_guards();
         let rt = Runtime::new(ScriptedReclaim::new(0, 0));
-        assert!(original.checkpoint_first(&rt).is_err());
+        assert!(original.checkpoint(&rt, 1).is_err());
         original.reserve(&rt).unwrap();
-        assert!(!original.adopt_first_release());
-        original.checkpoint_first(&rt).unwrap();
+        assert!(!original.adopt_release(1));
+        original.checkpoint(&rt, 1).unwrap();
         assert_eq!(original.remaining(), 4);
-        assert!(original.checkpoint_first(&rt).is_err());
+        assert!(original.checkpoint(&rt, 1).is_err());
         assert_eq!(rt.into_transport().calls.get(), 3);
-        assert!(!GuardSettlement::default().adopt_first_release());
+        assert!(!GuardSettlement::default().adopt_release(1));
         let mut successor = installed_guards();
-        assert!(successor.adopt_first_release());
-        assert!(!successor.adopt_first_release());
+        assert!(successor.adopt_release(1));
+        assert!(!successor.adopt_release(1));
         let rt = Runtime::new(ScriptedReclaim {
             next: Cell::new(2),
             ..ScriptedReclaim::new(2, 1)
