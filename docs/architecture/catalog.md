@@ -82,8 +82,8 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
-| 2026-12-27 | [7-G / 7-F：驱动任务在途 I/O 死亡、安全停止与迟到完成拒绝契约](../superpowers/specs/2026-12-26-driver-task-death-recovery.md) | current | contract |
-| 2026-12-27 | [DG-5 / 7-G：监督者与管理器对驱动任务实例的独立监督、重绑与预算](../superpowers/specs/2026-12-26-supervisor-driver-instance-supervision.md) | current | contract |
+| 2026-12-31 | [7-G / 7-F：驱动任务在途 I/O 死亡、安全停止与迟到完成拒绝契约](../superpowers/specs/2026-12-26-driver-task-death-recovery.md) | current | contract |
+| 2026-12-31 | [DG-5 / 7-G：监督者与管理器对驱动任务实例的独立监督、重绑与预算](../superpowers/specs/2026-12-26-supervisor-driver-instance-supervision.md) | current | contract |
 | 2026-12-27 | [Haiku 架构借鉴评估：启动与包管理、服务监督、动态链接](../superpowers/specs/2026-12-27-haiku-architecture-adoption.md) | current | proposed |
 | 2026-12-27 | [PrimaOS 物理时间、期限与 Unix 时间映射提案](../superpowers/specs/2026-12-27-physical-time-v2.md) | current | proposed |
 | 2026-12-27 | [POSIX profile v3 时间增量（待评审）](../superpowers/specs/2026-12-27-stage5-profile-v3-time.md) | current | proposed |

@@ -1271,6 +1271,12 @@ impl ServiceReadyGate {
 
 /// R4 QEMU 路径角色标记（本地常量，不进 `protocol.rs`）：独立存活应用与另一域
 /// 任务均复用 BETA 代码段但使用不同 `TaskSpec.name` 角色标记。
+#[cfg(feature = "driver-manager-loss")]
+pub const CUSTODIAN_NAME: u64 = 0x4444_544b_0001_0005;
+#[cfg(feature = "driver-manager-loss")]
+const ISOLATED_NOTICE: u64 = 0xdd30_0000_0000_0005;
+#[cfg(feature = "driver-manager-settle")]
+pub const FIRST_RELEASED: u64 = 0xdd31_0000_0000_0001;
 pub const DYNAMIC_APP_NAME: u64 = 0x4444_544b_0001_0003;
 pub const OTHER_DOMAIN_NAME: u64 = 0x4444_544b_0001_0004;
 
@@ -1839,6 +1845,37 @@ impl GuardSettlement {
         &mut self,
         rt: &prima_runtime::Runtime<T>,
     ) -> Result<(), Error> {
+        self.reclaim_prefix(rt, 5)
+    }
+
+    #[cfg(feature = "driver-manager-settle")]
+    pub fn checkpoint_first<T: prima_runtime::SyscallTransport>(
+        &mut self,
+        rt: &prima_runtime::Runtime<T>,
+    ) -> Result<(), Error> {
+        if self.phase != Reservation::Registered || !self.complete() {
+            return Err(Error::InvalidInput);
+        }
+        self.reclaim_prefix(rt, 1)
+    }
+
+    // Private: only the pinned, dead manager's authenticated checkpoint
+    // authorizes skipping unregister and the first destroy in the successor.
+    #[cfg(feature = "driver-manager-settle")]
+    fn adopt_first_release(&mut self) -> bool {
+        if self.phase != Reservation::Collecting || !self.complete() {
+            return false;
+        }
+        self.phase = Reservation::Releasing;
+        self.destroyed[0] = true;
+        true
+    }
+
+    fn reclaim_prefix<T: prima_runtime::SyscallTransport>(
+        &mut self,
+        rt: &prima_runtime::Runtime<T>,
+        count: usize,
+    ) -> Result<(), Error> {
         if self.phase == Reservation::Registered {
             let cap = self.caps[0].ok_or(Error::InvalidInput)?;
             if let Err(error) = rt.dev_dma_unregister(cap) {
@@ -1850,7 +1887,7 @@ impl GuardSettlement {
             self.failed_step = None;
             return Err(Error::InvalidInput);
         }
-        for index in 0..5 {
+        for index in 0..count {
             let Some(cap) = self.caps[index] else {
                 continue;
             };
@@ -3108,6 +3145,144 @@ mod probe {
         pub closed: bool,
     }
 
+    /// This task keeps only Derive + SegDestroy. An isolated worker is still
+    /// pinning the pages, so proving authority must not perform a destroy.
+    #[cfg(feature = "driver-manager-loss")]
+    pub fn custodian(rt: &Runtime<X86_64Transport>, send_raw: u64, peer_raw: u64) -> ! {
+        let peer = TaskId::from_raw(peer_raw as u32);
+        let Ok(send) = Capability::from_raw(send_raw) else {
+            idle(rt)
+        };
+        let Ok(manager) = rt.send_target_cookie(send) else {
+            idle(rt)
+        };
+        if manager == 0 || manager as u32 != peer.as_raw() {
+            idle(rt);
+        }
+        let mut guards = GuardSettlement::default();
+        let mut pages = [0; 5];
+        let mut worker = 0;
+        let mut confirmed = 0usize;
+        // Manager identity is pinned by the delegated send token. The worker
+        // echoes the actual five DMA registrations, in order, before its notice.
+        for _ in 0..12 {
+            let Ok(msg) = rt.receive() else {
+                break;
+            };
+            if manager_matches(manager, msg.sender, msg.sender_generation) {
+                #[cfg(feature = "driver-manager-settle")]
+                if msg.payload == FIRST_RELEASED
+                    && worker != 0
+                    && guards.complete()
+                    && msg.capabilities.iter().all(Option::is_none)
+                {
+                    if !wait_old_dead(rt, peer, manager) {
+                        break;
+                    }
+                    // The old manager destroyed slot 0. This task still holds
+                    // its own handle. Drop it, never repeat memseg_destroy(0).
+                    if !guards.adopt_first_release() {
+                        break;
+                    }
+                    let mut ledger = SettlementLedger::new();
+                    if settle_guards(&mut guards, &mut ledger, rt, 1, 1, IsolationOwner::Manager)
+                        && guards.remaining() == 0
+                        && guards.dropped_count() == 5
+                    {
+                        witness(rt, b"DRVLOSS|released_after=4");
+                        witness(rt, b"DRVLOSS|remaining=0");
+                        if let Ok(exit) = rt.dev_ioport_create(0xf4, 1) {
+                            let _ = rt.dev_ioport_out(exit, 0xf4, 16);
+                        }
+                    } else {
+                        diag_value(
+                            rt,
+                            b"custody_failed_step",
+                            u64::from(guards.failed_step().unwrap_or(255)),
+                        );
+                    }
+                    idle(rt);
+                }
+                if worker == 0 {
+                    if msg.payload >> 32 == 0
+                        || msg.payload as u32 == 0
+                        || msg.payload == manager
+                        || msg.capabilities.iter().any(Option::is_some)
+                    {
+                        break;
+                    }
+                    worker = msg.payload;
+                } else {
+                    let Some((index, phys)) = decode_dma_phys(msg.payload) else {
+                        break;
+                    };
+                    let Some(cap) = msg.capabilities[0] else {
+                        break;
+                    };
+                    if msg.capabilities[1..].iter().any(Option::is_some)
+                        || pages.contains(&phys)
+                        || !guards.install(index as usize, cap)
+                    {
+                        break;
+                    }
+                    pages[index as usize] = phys;
+                }
+                continue;
+            }
+            if !manager_matches(worker, msg.sender, msg.sender_generation)
+                || msg.capabilities.iter().any(Option::is_some)
+                || !guards.complete()
+            {
+                break;
+            }
+            if confirmed < pages.len() {
+                if decode_pins(msg.payload) != Some((confirmed as u8, pages[confirmed])) {
+                    break;
+                }
+                confirmed += 1;
+                continue;
+            }
+            if msg.payload == ISOLATED_NOTICE && old_instance_gone(manager, rt.task_cookie(peer)) {
+                let mut ledger = SettlementLedger::new();
+                let record = isolate_settlement(
+                    &mut ledger,
+                    &guards,
+                    1,
+                    1,
+                    IsolationOwner::ManagerWithWorker(worker),
+                );
+                if record.remaining != 5 || record.dropped != 0 || !record.outstanding() {
+                    break;
+                }
+                for index in 0..5 {
+                    let Some(cap) = guards.cap(index) else {
+                        idle(rt)
+                    };
+                    // The settlement manager must not be able to read these pages.
+                    if rt.cap_derive(cap, Rights::from_bits(1 << 1)) != Err(Error::Denied) {
+                        diag_flag(rt, b"custody_not_restricted");
+                        idle(rt);
+                    }
+                    let Ok(proof) = rt.cap_derive(cap, Rights::from_bits(1 << 4)) else {
+                        diag_flag(rt, b"custody_right_missing");
+                        idle(rt);
+                    };
+                    if rt.cap_drop(proof).is_err() {
+                        idle(rt);
+                    }
+                }
+                witness(rt, b"DRVLOSS|custody=5");
+                if let Ok(exit) = rt.dev_ioport_create(0xf4, 1) {
+                    let _ = rt.dev_ioport_out(exit, 0xf4, 16);
+                }
+                idle(rt);
+            }
+        }
+        diag_value(rt, b"custody_incomplete", u64::from(guards.remaining()));
+        diag_flag(rt, b"custody_invalid");
+        idle(rt)
+    }
+
     /// 独立接管驱动任务（epoch 2，由管理器创建并以新 Task cookie 授权）。
     ///
     /// 阶段 1：等待管理器 Go（载荷 = 旧实例 cookie）→ 有界重试
@@ -3135,6 +3310,11 @@ mod probe {
         if manager == 0 || manager as u32 != peer.as_raw() {
             idle(runtime);
         }
+        #[cfg(all(
+            feature = "driver-manager-loss",
+            not(feature = "driver-manager-settle")
+        ))]
+        let custody;
         let old_cookie = loop {
             match runtime.receive() {
                 Ok(message)
@@ -3143,6 +3323,19 @@ mod probe {
                 {
                     if message.payload == DRIVER_DEATH_ABORT_TAG {
                         idle(runtime);
+                    }
+                    #[cfg(all(
+                        feature = "driver-manager-loss",
+                        not(feature = "driver-manager-settle")
+                    ))]
+                    {
+                        let Some(token) = message.capabilities[0] else {
+                            idle(runtime)
+                        };
+                        let Ok(target) = runtime.send_target_cookie(token) else {
+                            idle(runtime)
+                        };
+                        custody = (TaskId::from_raw(target as u32), token);
                     }
                     break message.payload;
                 }
@@ -3252,15 +3445,57 @@ mod probe {
         // If the pinned manager dies before sending ACTIVATE, the worker refuses
         // activation even if the manager task slot is later reused (full cookie
         // compare) and keeps the device/guards isolated with a terminal diag.
+        let deadline = ticks_now(runtime).saturating_add(TAKEOVER_TIMEOUT_TICKS);
+        let mut polls = 0;
         let (old_head, old_queue_generation, epoch) = loop {
-            match runtime.receive() {
-                Ok(message)
+            // A dead manager may leave no queued message. Poll even when the
+            // inbox contains unrelated traffic, and check after dequeue.
+            let incoming = runtime.try_receive();
+            let observed = runtime.task_cookie(peer);
+            if old_instance_gone(manager, observed) {
+                diag_value(runtime, b"manager_lost", manager);
+                diag_value(runtime, b"held_guards", u64::from(device.guard_count()));
+                let pins = device.guard_phys();
+                let intact = device.guard_count() == 5
+                    && pins[..5] == forbidden
+                    && forbidden
+                        .iter()
+                        .enumerate()
+                        .all(|(i, p)| *p != 0 && !pins[..i].contains(p));
+                core::mem::forget(device);
+                if intact {
+                    witness(runtime, b"DRVLOSS|isolated=5");
+                    #[cfg(all(
+                        feature = "driver-manager-loss",
+                        not(feature = "driver-manager-settle")
+                    ))]
+                    {
+                        for (index, phys) in pins[..5].iter().enumerate() {
+                            if !send_retry(
+                                runtime,
+                                custody.0,
+                                custody.1,
+                                pins_payload(index as u8, *phys),
+                            ) {
+                                idle(runtime);
+                            }
+                        }
+                        let _ = send_retry(runtime, custody.0, custody.1, ISOLATED_NOTICE);
+                    }
+                }
+                idle(runtime);
+            }
+            polls += 1;
+            if takeover_expired(runtime.physical_ticks().ok(), deadline, polls) {
+                diag_flag(runtime, b"activation_timeout");
+                core::mem::forget(device);
+                idle(runtime);
+            }
+            match incoming {
+                Ok(Some(message))
                     if manager_matches(manager, message.sender, message.sender_generation) =>
                 {
-                    let alive = runtime
-                        .task_cookie(peer)
-                        .ok()
-                        .is_some_and(|cookie| cookie == manager);
+                    let alive = observed == Ok(manager);
                     match worker_activation_decision(
                         manager,
                         message.sender,
@@ -3290,8 +3525,9 @@ mod probe {
                         }
                     }
                 }
-                Ok(_) => continue,
-                Err(_) => core::hint::spin_loop(),
+                _ => {
+                    let _ = runtime.yield_task();
+                }
             }
         };
         if epoch != REBOUND_EPOCH {
@@ -3417,6 +3653,8 @@ mod probe {
     }
 }
 
+#[cfg(feature = "driver-manager-loss")]
+pub use probe::custodian;
 #[cfg(feature = "driver-death")]
 pub use probe::{
     TAKEOVER_TIMEOUT_TICKS, TakeoverResult, diag_flag, diag_pages, diag_r4_value, diag_takeover,
@@ -4241,6 +4479,41 @@ mod tests {
             assert!(guards.install(i, cap));
         }
         guards
+    }
+
+    #[cfg(feature = "driver-manager-settle")]
+    #[test]
+    fn checkpoint_does_not_replay_unregister_or_first_destroy_in_successor() {
+        let mut original = installed_guards();
+        let rt = Runtime::new(ScriptedReclaim::new(0, 0));
+        assert!(original.checkpoint_first(&rt).is_err());
+        original.reserve(&rt).unwrap();
+        assert!(!original.adopt_first_release());
+        original.checkpoint_first(&rt).unwrap();
+        assert_eq!(original.remaining(), 4);
+        assert!(original.checkpoint_first(&rt).is_err());
+        assert_eq!(rt.into_transport().calls.get(), 3);
+        assert!(!GuardSettlement::default().adopt_first_release());
+        let mut successor = installed_guards();
+        assert!(successor.adopt_first_release());
+        assert!(!successor.adopt_first_release());
+        let rt = Runtime::new(ScriptedReclaim {
+            next: Cell::new(2),
+            ..ScriptedReclaim::new(2, 1)
+        });
+        let mut ledger = SettlementLedger::new();
+        for _ in 0..2 {
+            assert!(settle_guards(
+                &mut successor,
+                &mut ledger,
+                &rt,
+                1,
+                1,
+                IsolationOwner::Manager
+            ));
+        }
+        assert_eq!(rt.into_transport().calls.get(), 10);
+        assert_eq!(ledger.outstanding_epoch(), None);
     }
 
     #[test]

@@ -899,9 +899,14 @@ pub mod supervision {
         /// 待结算记录：实例已死但仍等待停止/失效确认（含隔离态）时保留其 epoch。
         pub fn pending_settlement(&self, slot: usize) -> Option<u32> {
             self.slot(slot).and_then(|entry| {
-                (entry.cookie != 0
-                    && matches!(entry.phase, DriverPhase::Quiescing | DriverPhase::Isolated))
-                .then_some(entry.epoch)
+                // Audit exhaustion can stop supervision before either hardware
+                // confirmation arrives. Never discard that outstanding epoch.
+                let pending = match entry.phase {
+                    DriverPhase::Quiescing | DriverPhase::Isolated => true,
+                    DriverPhase::Stopped => !entry.stop_confirmed || !entry.dma_confirmed,
+                    _ => false,
+                };
+                (entry.cookie != 0 && pending).then_some(entry.epoch)
             })
         }
 
@@ -3650,6 +3655,31 @@ pub mod supervision {
                 Err(DriverRefusal::InvalidCpuTarget)
             );
             assert_eq!(drivers.confirm_revocation(0, 1, old), Ok(()));
+        }
+
+        #[test]
+        fn manager_death_with_full_audit_keeps_unconfirmed_epoch_across_group_destroy() {
+            let mut supervisor = ManagerSupervisor::new();
+            let drivers = supervisor.drivers_mut();
+            let live = cookie(8, 1);
+            assert!(drivers.bind_instance(0, 1, live, 0).is_ok());
+            for _ in 1..MAX_DRIVER_AUDIT {
+                let _ = drivers.route_request(0, 1, cookie(8, 77));
+            }
+            assert_eq!(drivers.audit_len(), MAX_DRIVER_AUDIT);
+            assert_eq!(
+                supervisor.on_manager_death(1, 1, DeathSignal::Notified),
+                Some(SupervisorEvent::DestroyGroup { epoch: 1 })
+            );
+            assert_eq!(supervisor.drivers().pending_settlement(0), Some(1));
+            let _ = supervisor.on_group_destroyed(true);
+            let drivers = supervisor.drivers_mut();
+            assert_eq!(drivers.stop_reason(0), Some(DriverStopReason::AuditFull));
+            assert_eq!(drivers.pending_settlement(0), Some(1));
+            assert!(!drivers.resources_reusable(0));
+            assert!(!drivers.accepts_request(0, 1, live));
+            assert!(drivers.bind_instance(0, 2, cookie(9, 2), 2).is_err());
+            assert_eq!(drivers.pending_settlement(1), None);
         }
 
         #[test]

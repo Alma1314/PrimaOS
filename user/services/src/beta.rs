@@ -109,6 +109,10 @@ pub extern "C" fn _start(
     if name_raw == prima_user::driver_recovery::OTHER_DOMAIN_NAME {
         prima_user::driver_recovery::other_domain(&runtime, self_cap_raw, send_cap_raw, peer_raw);
     }
+    #[cfg(feature = "driver-manager-loss")]
+    if name_raw == prima_user::driver_recovery::CUSTODIAN_NAME {
+        prima_user::driver_recovery::custodian(&runtime, send_cap_raw, peer_raw);
+    }
     #[cfg(feature = "driver-death")]
     if name_raw == prima_user::driver_recovery::TAKEOVER_WORKER_NAME {
         prima_user::driver_recovery::worker(&runtime, self_cap_raw, send_cap_raw, peer_raw);

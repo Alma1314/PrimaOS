@@ -745,8 +745,11 @@ fn run() -> Result<(), String> {
             let images = build_and_report()?;
             qemu::test_driver_death(&images.bios)
         }
-        "test-driver-death-r4" => {
+        "test-driver-death-r4" | "test-driver-manager-loss" => {
             require_no_args(&rest)?;
+            if (command == "test-driver-manager-loss") != cfg!(feature = "driver-manager-loss") {
+                return Err("test-driver-manager-loss and --features driver-manager-loss must be used together".into());
+            }
             if !cfg!(feature = "driver-death-r4") {
                 return Err(
                     "test-driver-death-r4 requires --features driver-death-r4 at cargo build time"
@@ -2486,7 +2489,7 @@ fn require_no_args(args: &[String]) -> Result<(), String> {
 }
 
 fn usage() -> String {
-    "usage: cargo xtask <build|run|test [--case NAME]|test-domains|test-smp|test-smp-ap|test-gs|test-gs3|test-ipi|test-tlb|test-entry|test-sched|test-winpe|test-vfs|test-wait|test-process|test-async|test-revoke|test-dyn|test-linux-dyn|test-aarch64|test-pci|run-storage|test-storage|test-blk|test-virtio-net|test-iommu|test-driver-death|test-driver-death-r4|test-boot-disk|test-rust|test-tty|test-net|test-echo|test-time|test-time-net|test-musl|compat|linux-trace|lint|tcb>\n\
+    "usage: cargo xtask <build|run|test [--case NAME]|test-domains|test-smp|test-smp-ap|test-gs|test-gs3|test-ipi|test-tlb|test-entry|test-sched|test-winpe|test-vfs|test-wait|test-process|test-async|test-revoke|test-dyn|test-linux-dyn|test-aarch64|test-pci|run-storage|test-storage|test-blk|test-virtio-net|test-iommu|test-driver-death|test-driver-death-r4|test-driver-manager-loss|test-boot-disk|test-rust|test-tty|test-net|test-echo|test-time|test-time-net|test-musl|compat|linux-trace|lint|tcb>\n\
      \x20      cargo run -p xtask --features smp-probe -- test-smp\n\
      \x20      cargo run -p xtask --features smp-diagnostics -- test-smp-diagnostics\n\
      \x20      PRIMA_LINUX_ELF=/path/to/pinned-busybox cargo run -p xtask --features linux-proxy-lean -- test-abi-routes\n\

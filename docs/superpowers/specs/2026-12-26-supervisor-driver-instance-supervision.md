@@ -4,10 +4,12 @@ kind: specification
 authority: scoped-design-contract
 status: accepted-scoped
 lifecycle: current
-updated: 2026-12-27
+updated: 2026-12-31
 ---
 
 # DG-5 / 7-G：监督者与管理器对驱动任务实例的独立监督、重绑与预算
+
+> 2026-12-31 范围说明。下文管理器本地结算限制适用于原配置。另有仅供故障注入的 `driver-manager-loss` 和 `driver-manager-settle` 实验，预先将五个段的 Derive 与 SegDestroy 副本交给独立结算任务。见[权限、死亡时点与未覆盖范围](../reports/2026-12-29-stage7-1-joint-validation.md#管理器死亡与结算移交)。实验未改变本契约既有批准范围。
 
 ## 问题与范围
 

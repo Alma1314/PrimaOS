@@ -281,3 +281,76 @@ python3 -B scripts/smp_curve_variants.py --compare "target/smp-curve-variants/$l
 - `python3 scripts/stage7_1_handoff.py check --complete --candidate $(git rev-parse HEAD) --ci-root target/ci` 退出 1，missing=5、problems=18。基线工作区含改动，缺少匹配干净候选的 CI 和交付材料，未签署。
 - 沙箱外运行 `cargo xtask test` 退出 0，36 个程序共 72 轮通过，含 N1、R3 参考检查与 V2、W7、W7b。沿用原超时，本轮未复现历史超时，根因仍未确定。
 - BIOS 运行期间另两项命令因镜像锁退出 1，未进入 QEMU。等待锁释放后串行重跑，`cargo run -p xtask --features driver-death-revoke -- test-driver-death-r4` 退出 0，2 核两轮另一域窗口内完成 14、17 次，4 核两轮 10、9 次。`cargo xtask test-r1-p6` 退出 0，2 核和 4 核各两轮通过。两种镜像的结果不能合算为同配置五步验证。
+
+## 管理器死亡与结算移交
+
+测试源为 `git archive 7e1df5544c7d95fc6b6f8b5e81aaa481a07947f5` 加本节所述工作区改动。使用单独构建目录，以免影响下文干净候选。诊断配置扩展了[驱动死亡契约](../specs/2026-12-26-driver-task-death-recovery.md)的实验范围，默认配置不启用。没有把新增角色写成已批准的生产授权。
+
+### 权限和时序
+
+旧管理器把五个旧段的 Derive 与 SegDestroy 副本交给独立结算任务。worker 仅获原有读写和派生权限。结算任务从委托的发送能力固定管理器完整 cookie，核对消息发送者代次，记录 worker 完整身份、五个本地能力及各槽物理页。两个故障窗口分别运行。
+
+- **激活前**。旧管理器绑定 worker 后自毁，未发 ACTIVATE。worker 非阻塞检查消息和管理器代次，核对仍登记的五个旧页，向结算任务逐槽回传地址。结算任务核对来源、顺序、管理器消失和未释放计数，验证派生读取权返回 Denied、派生销毁权成功。仅释放验证用副本，旧段仍隔离。
+- **部分回收后**。先验证设备停止、失效、读回、旧完成拒绝、worker 解除登记及新旧页不重叠。管理器注销额外登记，销毁并 drop 第一个段后发送检查点并自毁。结算任务验证死亡后仅 drop 自己持有的首槽副本，再按原有有界重试规则销毁其余四段并 drop。零余额仅指这五个旧段句柄。未把管理器死亡认作硬件确认，未报告 ServiceReady。
+- **监督者审计满**。原逻辑在 Stopped 时遗漏待结算代次。现在只要仍有实例且缺停止或 DMA 确认，查询保留原代次，组销毁不清除它。双确认后预算耗尽的正常停止仍无待结算项。
+
+限制包括检查点发出前的任意断点、消息缺失时结算任务的阻塞接收、结算任务再次死亡、跨重启恢复和普通服务镜像接线。没有证明任意指令处的恰好一次恢复，也不能将这两个窗口外推为五步联合验收。
+
+### 故障注入与回归
+
+初版结算任务轮询触发 `custody_invalid`、`takeover_timeout` 和 `activation_timeout`，未释放五个旧段。后改为按协议阻塞接收并限制消息条数，未增加 QEMU 时限。宿主测试覆盖首段重复销毁、后继首槽 drop 首次失败后续做、错误见证次序及审计耗尽等情形。下列最终命令均退出 0。
+
+| 命令 | 结果 |
+|---|---|
+| `cargo test --locked -p prima-user --features driver-manager-settle` | 106 项 |
+| `cargo test --locked --workspace` | 1021 项 |
+| `cargo clippy --workspace --all-targets -- -D warnings` 和 `cargo clippy -p prima-user --features driver-manager-settle --all-targets -- -D warnings` | 通过 |
+| `cargo run --locked -p xtask --features driver-manager-loss -- test-driver-manager-loss`，另加 `,smp-runtime` 复测 | 1、2、4 核各两轮，隔离五段并确认保管权 |
+| `cargo run --locked -p xtask --features driver-manager-settle -- test-driver-manager-loss`，另加 `,smp-runtime` 复测 | 1、2、4 核各两轮，先释放一段、后继释放四段、余额为零 |
+| `cargo run --locked -p xtask --features driver-death-revoke -- test-driver-death-r4` | 2、4 核各两轮正常接管 |
+
+### 五步场景的组合失败
+
+隔离副本开发期间以固定 busybox 作为 PRIMA_LINUX_ELF。首次命令因同一目录的镜像锁被占用而未运行，改为串行。以下均为诊断，退出 1。
+
+1. `cargo run --locked -p xtask --features linux-proxy-lean,shootdown-probe,driver-death-revoke -- test-abi-isolation` 默认单核在 `shootdown-cpu-count` 拒绝。
+2. 临时将 Linux 捕获入口改为双核 `qemu_args_sched(image, 2)`。出现 `SMP|PASS`，但[入口](../../../arch/x86_64/entry/src/main.rs)在失效探针完成后直接退出 QEMU，未进入用户态。已撤销该诊断改动。
+3. 去掉 `shootdown-probe` 的对照轮记录原生持有 8 个 OFD、第 9 次返回 errno 24。Linux 到达代理服务后 120 秒超时，未确认另一域进展。该轮本身不含延迟确认，不满足步骤 3。
+
+[五步联合计划](../plans/2026-12-21-stage7-1-consolidation.md)仍需在进入用户态的配置中实现可控失效延迟，串联同一服务的双域压力、在途撤销、提交后丢回复与清理对账。保留已有独立探针的退出语义。
+
+## 九轨技术复核与签署意见
+
+签署人 **OpenAI Codex（实现参与者）**，2026-12-31。签署结论为**暂不通过阶段退出及交接**。按项目方要求记录本次技术判断。未获得组织级独立签署材料，不代签 G8。依据[九轨退出条件](../../authority/implementation-stages.md#九轨退出条件)和[G7、G8 评审索引](2026-12-26-stage7-g7-g8-mapping-review.md)逐项区分已有证据和待复核范围。
+
+| 轨道 | 复核意见 |
+|---|---|
+| 7-0 | 本地基准不能冻结指定 runner 的性能门槛，源证据包不授予二进制发布资格。 |
+| 7-A | 双 ABI 白名单和隔离探针单独核查。组合轮未证实压力下 Linux 完成相同负载。 |
+| 7-B | 分开检查 SMP 运行时、压力和 TLB 专用镜像。后者直接退出，不能证明用户态失效窗口。 |
+| 7-C | 配额拒绝、退还与历史占用需要分别核对。五个旧段余额不能替代整域账本。 |
+| 7-D | 保留停止、失效和销毁三个时点。私有段撤销不覆盖服务中已排队的派生授权。 |
+| 7-E | 仅认可冻结程序与库的动态装载样本。未扩大 Linux 动态应用跨故障覆盖。 |
+| 7-F | 新测试只覆盖虚拟设备登记与旧段权限。盘启动、重启持久性、网络驱动需按原报告分别复核。 |
+| 7-G | 两个移交窗口通过。仍缺普通配置接线、其他中断点及恢复后的完整请求和余额核对。 |
+| 7-H | 仅核对 AArch64 单核机制见证，不据此推导多核、驱动或应用兼容性。 |
+
+## 干净候选 7e1df55 的交付检查
+
+本节只覆盖 `7e1df5544c7d95fc6b6f8b5e81aaa481a07947f5`，源码摘要 `50c908338db7b62058b0c12dbd95128cf5818fa38d53dfe719096bed3e95daf0`。上文新增结算管理任务及本报告在该提交之后，未计入该候选的 CI 和交付包。
+
+- 在工作区仍干净时，用 `python3 -B scripts/ci.py <group> --require-clean` 串行运行 host、lint、docs、aarch64、formal、bios、linux、gate、gate-audit、domains 和单独 smoke，全部退出 0。BIOS 36 个程序共 72 轮。使用本地缓存、LLVM 18、Lean 两线程、仓库 target/ci-inputs 内的 arm-qemu/usr/bin/qemu-system-aarch64 与 busybox/usr/bin/busybox。
+- `d=target/ci/stage7-1/7e1df55`。用 `stage7_1_manifest.py collect` 保存 initial.json 和 end.json，末次 verify 退出 0。十组通过记录复制到 `$d/runs`。用 `package_evidence.py --revision 7e1df55 --evidence-root "$d/runs" --output "$d/evidence.tar.gz"` 构建，复核通过，120 条轨迹，SHA-256 为 `dc966510a00abf21e3f91ca5dce9c76a29a1d2a4a6f0a6c17be829bf27405334`。用 `package_cargo_materials.py --output "$d/cargo.tar.gz"` 构建，复核通过，140 个包，仍缺 5 份声明正文，SHA-256 为 `f041e5c1d747264816c44154206376488a609468b70ce06ca5808e26a2a13db8`。两包均无镜像。
+- `python3 -B scripts/bench_baseline.py --runs 5 --label local-7e1df55 --linux-elf "$PRIMA_LINUX_ELF" --require-clean` 退出 0。N1、I1、G5、C1、L1 各 5 次、每次两轮，交接复算通过。保留 `baseline_eligible=false`，未冻结阈值。
+- 运行下列命令退出 1，缺失输入为零。保留原对照的五项问题。对照源码不干净，formal 步骤集合、AArch64 输入、AArch64 QEMU 可执行文件记录和 Linux 参考文件存在差异。未把本次候选替换为自身对照。
+
+```sh
+d=target/ci/stage7-1/7e1df55
+python3 -B scripts/stage7_1_handoff.py check --complete \
+  --candidate 7e1df5544c7d95fc6b6f8b5e81aaa481a07947f5 \
+  --candidate-manifest "$d/end.json" \
+  --baseline-manifest target/ci/stage7-1/baseline-manifest-0fa3510.json \
+  --ci-root target/ci --evidence-package "$d/evidence.tar.gz" \
+  --cargo-package "$d/cargo.tar.gz" \
+  --g6-manifest target/g6-baseline/local-7e1df55/manifest.json --json
+```

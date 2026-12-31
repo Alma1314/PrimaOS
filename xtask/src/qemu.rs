@@ -2363,6 +2363,16 @@ pub(crate) fn test_driver_death_r4(image: &Path, cpus: u8) -> Result<(), String>
             protocol::validate_smp_ap(&output.stdout, cpus)
                 .map_err(|error| with_output(error, &output))?;
         }
+        if cfg!(feature = "driver-manager-loss") {
+            if cfg!(feature = "driver-manager-settle") {
+                validate_manager_settle(&output.stdout).map_err(|e| with_output(e, &output))?;
+                println!("PASS manager loss after first release run={run} cpus={cpus} resumed=4");
+                continue;
+            }
+            validate_manager_loss(&output.stdout).map_err(|e| with_output(e, &output))?;
+            println!("PASS manager loss before activation run={run} cpus={cpus} isolated=5");
+            continue;
+        }
         let pick = |prefixes: &[&str]| -> Vec<String> {
             output
                 .stdout
@@ -2466,6 +2476,72 @@ fn validate_takeover_dma(stderr: &str) -> Result<(), String> {
         .find(|line| line.contains("vtd_iova_to_slpte") || line.contains("vtd_iommu_translate"))
     {
         return Err(format!("unexpected VT-d fault during takeover: {line}"));
+    }
+    Ok(())
+}
+
+fn validate_manager_settle(stdout: &str) -> Result<(), String> {
+    let expected = [
+        "DRVDEATH|died=1",
+        "DRVTAKEOVER|permit=1",
+        "DRVTAKEOVER|bound=1",
+        "DRVDEATH|read=1",
+        "DRVDEATH|late=1",
+        "DRVLOSS|released_before=1",
+        "DRVLOSS|released_after=4",
+        "DRVLOSS|remaining=0",
+    ];
+    if stdout
+        .lines()
+        .map(str::trim)
+        .filter(|line| {
+            expected.contains(line)
+                || line.starts_with("DRVLOSS|")
+                || line.contains("|reclaimed=")
+                || line.contains("|service_ready=")
+                || line.contains("|done=")
+                || line.contains("|checkpoint_failed=")
+        })
+        .eq(expected)
+    {
+        Ok(())
+    } else {
+        Err("invalid partial settlement after manager death".into())
+    }
+}
+
+fn validate_manager_loss(stdout: &str) -> Result<(), String> {
+    let expected = [
+        "DRVDEATH|died=1",
+        "DRVTAKEOVER|permit=1",
+        "DRVTAKEOVER|bound=1",
+        "DRVLOSS|before_activate=1",
+        "DRVTAKEOVERDIAG|held_guards=5",
+        "DRVLOSS|isolated=5",
+        "DRVLOSS|custody=5",
+    ];
+    let mut events = stdout.lines().map(str::trim).filter(|line| {
+        expected.contains(line) || line.starts_with("DRVTAKEOVERDIAG|manager_lost=")
+    });
+    if events.by_ref().take(4).ne(expected[..4].iter().copied())
+        || !events
+            .next()
+            .and_then(|line| line.strip_prefix("DRVTAKEOVERDIAG|manager_lost="))
+            .and_then(|raw| raw.parse::<u64>().ok())
+            .is_some_and(|cookie| cookie >> 32 != 0)
+        || events.ne(expected[4..].iter().copied())
+        || [
+            "|activate=",
+            "|reclaimed=",
+            "|service_ready=",
+            "|done=",
+            "|manager_destroy_failed=",
+            "|activation_timeout=",
+        ]
+        .iter()
+        .any(|tag| stdout.contains(tag))
+    {
+        return Err("missing manager death or unsafe progress after manager loss".into());
     }
     Ok(())
 }
@@ -2787,6 +2863,58 @@ fn run_sntp(image: &Path) -> Result<CapturedOutput, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn checkpoint_trace_requires_ordered_one_plus_four_and_zero_residue() {
+        let trace = [
+            "DRVDEATH|died=1",
+            "DRVTAKEOVER|permit=1",
+            "DRVTAKEOVER|bound=1",
+            "DRVDEATH|read=1",
+            "DRVDEATH|late=1",
+            "DRVLOSS|released_before=1",
+            "DRVLOSS|released_after=4",
+            "DRVLOSS|remaining=0",
+        ]
+        .join("\n");
+        assert!(super::validate_manager_settle(&trace).is_ok());
+        for bad in [
+            trace.replace("remaining=0", "remaining=1"),
+            trace.replace("released_after=4", "released_after=5"),
+            trace.replace("DRVLOSS|released_before=1", ""),
+            format!("{trace}\nDRVLOSS|released_after=4"),
+            format!("{trace}\nDRVDEATHR4|service_ready=1"),
+        ] {
+            assert!(super::validate_manager_settle(&bad).is_err());
+        }
+    }
+
+    #[test]
+    fn isolated_worker_requires_proven_loss_and_no_reclaim() {
+        let trace = [
+            "DRVDEATH|died=1",
+            "DRVTAKEOVER|permit=1",
+            "DRVTAKEOVER|bound=1",
+            "DRVLOSS|before_activate=1",
+            "DRVTAKEOVERDIAG|manager_lost=4294967300",
+            "DRVTAKEOVERDIAG|held_guards=5",
+            "DRVLOSS|isolated=5",
+            "DRVLOSS|custody=5",
+        ]
+        .join("\n");
+        assert!(super::validate_manager_loss(&trace).is_ok());
+        for bad in [
+            trace.replace("4294967300", "0"),
+            trace.replace("held_guards=5", "held_guards=4"),
+            trace.replace("DRVLOSS|before_activate=1", ""),
+            format!("{trace}\nDRVTAKEOVER|reclaimed=5"),
+            format!("{trace}\nDRVDEATHR4|done=1"),
+            format!("{trace}\nDRVTAKEOVERDIAG|activate=1"),
+            format!("{trace}\nDRVLOSS|isolated=5"),
+        ] {
+            assert!(super::validate_manager_loss(&bad).is_err(), "{bad}");
+        }
+    }
+
     #[test]
     fn revocation_must_complete_once_between_death_and_probe_end() {
         let death = "DRVDEATH|died=1";

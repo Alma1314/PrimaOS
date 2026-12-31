@@ -750,6 +750,17 @@ fn driver_takeover_on_worker_message(
                         return true;
                     }
                     driver_recovery::witness(runtime, b"DRVTAKEOVER|bound=1");
+                    if cfg!(feature = "driver-manager-loss")
+                        && !cfg!(feature = "driver-manager-settle")
+                    {
+                        // Fault injection: no ACTIVATE or ABORT will wake the worker.
+                        driver_recovery::witness(runtime, b"DRVLOSS|before_activate=1");
+                        if let Ok(me) = runtime.self_capability() {
+                            let _ = runtime.task_destroy(me);
+                        }
+                        driver_recovery::diag_flag(runtime, b"manager_destroy_failed");
+                        return true;
+                    }
                     let activate = driver_recovery::activate_payload(
                         old_head,
                         driver_recovery::OLD_QUEUE_GENERATION,
@@ -1023,6 +1034,8 @@ struct DriverR4State {
     armed: bool,
     other_completions: u64,
     other_during_takeover: u64,
+    #[cfg(feature = "driver-manager-settle")]
+    custodian: Option<(TaskId, Capability)>,
     other_at_arm: u64,
     #[cfg(feature = "driver-death-revoke")]
     revocation: driver_recovery::RevocationWindow,
@@ -1080,6 +1093,8 @@ impl DriverR4State {
             armed: false,
             other_completions: 0,
             other_during_takeover: 0,
+            #[cfg(feature = "driver-manager-settle")]
+            custodian: None,
             other_at_arm: 0,
             #[cfg(feature = "driver-death-revoke")]
             revocation: driver_recovery::RevocationWindow::default(),
@@ -1573,6 +1588,24 @@ fn driver_takeover_on_r4_worker_message(
                 if late_ok {
                     driver_recovery::witness(runtime, b"DRVDEATH|late=1");
                 }
+            }
+            #[cfg(feature = "driver-manager-settle")]
+            if verified {
+                // Commit only after worker release, successful unregister and
+                // the first destroy/drop pair. Never fall back to two writers.
+                if let Some((id, token)) = r4.custodian.take()
+                    && guards.checkpoint_first(runtime).is_ok()
+                    && send_startup(runtime, id, token, driver_recovery::FIRST_RELEASED, &[])
+                        .is_ok()
+                    && let Ok(me) = runtime.self_capability()
+                {
+                    driver_recovery::witness(runtime, b"DRVLOSS|released_before=1");
+                    let _ = runtime.task_destroy(me);
+                }
+                r4.failed = true;
+                driver_recovery::diag_flag(runtime, b"checkpoint_failed");
+                driver_r4_exit(runtime, false);
+                return true;
             }
             let settled = verified
                 && driver_recovery::settle_guards(
@@ -2411,8 +2444,68 @@ pub extern "C" fn _start(
                 continue;
             }
             driver_recovery::diag_pages(&runtime, b"old_dma", &old_dma_phys);
+            // Prepare a dedicated settlement manager outside the worker's group.
+            // A worker never receives SegDestroy. No authority goes to the other domain.
+            #[cfg(feature = "driver-manager-loss")]
+            let custody = {
+                let Some((id, _, token)) = pending[DRIVER_DEATH_SLOT].and_then(|spec| {
+                    driver_death_spawn_role(
+                        &runtime,
+                        &self_cap,
+                        parent_ns,
+                        spec,
+                        driver_recovery::CUSTODIAN_NAME,
+                        None,
+                    )
+                }) else {
+                    driver_recovery::diag_flag(&runtime, b"custody_spawn_failed");
+                    driver_r4_exit(&runtime, false);
+                    continue;
+                };
+                let mut sent = send_startup(&runtime, id, token, worker_cookie, &[]).is_ok();
+                for (index, phys) in old_dma_phys.iter().enumerate() {
+                    let Some(copy) = guards.cap(index).and_then(|cap| {
+                        runtime
+                            .cap_derive(cap, Rights::from_bits(1 | (1 << 4)))
+                            .ok()
+                    }) else {
+                        sent = false;
+                        break;
+                    };
+                    if send_startup(
+                        &runtime,
+                        id,
+                        token,
+                        driver_recovery::dma_phys_payload(index as u8, *phys),
+                        &[copy],
+                    )
+                    .is_err()
+                    {
+                        let _ = runtime.cap_drop(copy);
+                        sent = false;
+                        break;
+                    }
+                }
+                if !sent {
+                    driver_recovery::diag_flag(&runtime, b"custody_send_failed");
+                    driver_r4_exit(&runtime, false);
+                    continue;
+                }
+                #[cfg(feature = "driver-manager-settle")]
+                {
+                    let Some(r4) = driver_r4.as_mut() else {
+                        continue;
+                    };
+                    r4.custodian = Some((id, token));
+                    []
+                }
+                #[cfg(not(feature = "driver-manager-settle"))]
+                [token]
+            };
+            #[cfg(not(feature = "driver-manager-loss"))]
+            let custody = [];
             // 载荷 = 旧实例 cookie；worker 只做证据采集，未获激活许可不得开展新实例操作。
-            if send_startup(&runtime, worker_id, send, old_cookie, &[]).is_err() {
+            if send_startup(&runtime, worker_id, send, old_cookie, &custody).is_err() {
                 driver_recovery::diag_flag(&runtime, b"go_failed");
                 driver_isolate_guards(
                     &runtime,
