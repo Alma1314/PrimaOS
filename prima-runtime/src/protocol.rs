@@ -112,6 +112,11 @@ pub const SERVICE_IMAGE_KIND_ABI_ISOLATION_FAULT: u64 = 0x10A;
 /// 旧授权被 Store 拒绝、余额回填、重新授权可读；五步联合场景步骤 3 的有界版本）。
 /// 0x10B 已被 CALENDAR 占用，取下一个空闲值。
 pub const SERVICE_IMAGE_KIND_ABI_ISOLATION_REVOKE: u64 = 0x10C;
+/// 7-A：提交窗口死亡隔离镜像的默认 C 客户端（stage5-async 崩溃点探针）。
+/// 客户端在 Store 的 admit/effect/exec/result 各冻结窗口武装崩溃并等待替换，
+/// 五窗口完成后退出；Linux 侧随后在替换后的 Store 上完成共享读取（五步联合
+/// 场景步骤 4 的有界版本：提交后服务死亡 + 默认 C 客户端 + 双 personality）。
+pub const SERVICE_IMAGE_KIND_ABI_ISOLATION_CRASH: u64 = 0x10D;
 /// P2b-4：场景客户端运行期名（≤5 字节）。Linux personality 据此识别代理模式。
 /// `"lxsc"`/`"nasc"`/`"lxmx"` 不是 `SERVICE_TABLE` 条目，不会自报或参与既有探针。
 pub const SERVICE_NAME_LINUX_SCENARIO: u64 = pack_service_name(b"lxsc");
@@ -123,10 +128,12 @@ pub const SERVICE_NAME_LINUX_QUOTA: u64 = pack_service_name(b"lxqt");
 pub const SERVICE_NAME_LINUX_SHARED: u64 = pack_service_name(b"lxsh");
 /// 7-E：双 personality 动态链接验收场景名（5 字节内，仅专用镜像使用）。
 pub const SERVICE_NAME_LINUX_DYN: u64 = pack_service_name(b"lxdyn");
-/// 7-A 隔离探针名：`abiq` = 配额耗尽，`abif` = 单侧故障，`abir` = 派生授权撤销。
+/// 7-A 隔离探针名：`abiq` = 配额耗尽，`abif` = 单侧故障，`abir` = 派生授权撤销，
+/// `abic` = 提交窗口死亡（默认 C 客户端）。
 pub const SERVICE_NAME_ABI_QUOTA: u64 = pack_service_name(b"abiq");
 pub const SERVICE_NAME_ABI_FAULT: u64 = pack_service_name(b"abif");
 pub const SERVICE_NAME_ABI_REVOKE: u64 = pack_service_name(b"abir");
+pub const SERVICE_NAME_ABI_CRASH: u64 = pack_service_name(b"abic");
 /// P2b-4：场景客户端向管理器报告完成。低 8 位是状态（0 = 成功）。
 pub const SERVICE_PROXY_DONE_TAG: u64 = 0x5F2E_0000_0000_0000;
 /// 7-A 隔离探针 → 管理器：低 8 位阶段（1 配额耗尽并保持、2 完成、

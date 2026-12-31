@@ -42,6 +42,8 @@
 
 #[cfg(target_os = "none")]
 use core::panic::PanicInfo;
+#[cfg(feature = "store-restart")]
+use prima_runtime::protocol::SERVICE_NAME_ABI_CRASH;
 use prima_runtime::protocol::SERVICE_NET_REQUEST_TAG;
 use prima_runtime::protocol::SERVICE_SESSION_ROUTE_TAG;
 use prima_runtime::protocol::{
@@ -69,17 +71,18 @@ use prima_runtime::{
         SERVICE_ECHO_ARGS_OFFSET, SERVICE_FILE_CLIENT_SHIFT, SERVICE_FILE_ENOENT,
         SERVICE_FILE_FD_SHIFT, SERVICE_FILE_OP_OPEN, SERVICE_FILE_OP_SHIFT, SERVICE_FILE_REPLY_TAG,
         SERVICE_FILE_REQUEST_TAG, SERVICE_IMAGE_DIR_HEADER, SERVICE_IMAGE_ENTRY_LEN,
-        SERVICE_IMAGE_KIND_ABI_ISOLATION_FAULT, SERVICE_IMAGE_KIND_ABI_ISOLATION_QUOTA,
-        SERVICE_IMAGE_KIND_ABI_ISOLATION_REVOKE, SERVICE_IMAGE_KIND_C_PROBE,
-        SERVICE_IMAGE_KIND_ECHO_ARGS, SERVICE_IMAGE_KIND_LINUX, SERVICE_IMAGE_KIND_LINUX_MATRIX,
-        SERVICE_IMAGE_KIND_NATIVE_APP, SERVICE_IMAGE_KIND_SERVICEMGR, SERVICE_IMAGE_KIND_TTY,
-        SERVICE_IMAGE_MAGIC, SERVICE_MARKER_KIND_SHIFT, SERVICE_MARKER_MASK, SERVICE_MARKER_TAG,
-        SERVICE_NAME_ABI_FAULT, SERVICE_NAME_ABI_QUOTA, SERVICE_NAME_ABI_REVOKE,
-        SERVICE_NAME_ALPHA, SERVICE_NAME_BETA, SERVICE_NAME_DRIVER, SERVICE_NAME_LINUX_MATRIX,
-        SERVICE_NAME_LINUX_QUOTA, SERVICE_NAME_LINUX_SCENARIO, SERVICE_NAME_LINUX_SHARED,
-        SERVICE_NAME_LOG, SERVICE_NAME_MASK, SERVICE_NAME_NATIVE_SCENARIO, SERVICE_NAME_NS,
-        SERVICE_NAME_OFFSET, SERVICE_NAME_STORE, SERVICE_NS_CAP_TAG, SERVICE_PROXY_DONE_TAG,
-        SERVICE_SEG_TAG, SERVICE_SERVE_ARG_A, SERVICE_SERVE_ARG_B, SERVICE_SERVE_OP_ADVANCE,
+        SERVICE_IMAGE_KIND_ABI_ISOLATION_CRASH, SERVICE_IMAGE_KIND_ABI_ISOLATION_FAULT,
+        SERVICE_IMAGE_KIND_ABI_ISOLATION_QUOTA, SERVICE_IMAGE_KIND_ABI_ISOLATION_REVOKE,
+        SERVICE_IMAGE_KIND_C_PROBE, SERVICE_IMAGE_KIND_ECHO_ARGS, SERVICE_IMAGE_KIND_LINUX,
+        SERVICE_IMAGE_KIND_LINUX_MATRIX, SERVICE_IMAGE_KIND_NATIVE_APP,
+        SERVICE_IMAGE_KIND_SERVICEMGR, SERVICE_IMAGE_KIND_TTY, SERVICE_IMAGE_MAGIC,
+        SERVICE_MARKER_KIND_SHIFT, SERVICE_MARKER_MASK, SERVICE_MARKER_TAG, SERVICE_NAME_ABI_FAULT,
+        SERVICE_NAME_ABI_QUOTA, SERVICE_NAME_ABI_REVOKE, SERVICE_NAME_ALPHA, SERVICE_NAME_BETA,
+        SERVICE_NAME_DRIVER, SERVICE_NAME_LINUX_MATRIX, SERVICE_NAME_LINUX_QUOTA,
+        SERVICE_NAME_LINUX_SCENARIO, SERVICE_NAME_LINUX_SHARED, SERVICE_NAME_LOG,
+        SERVICE_NAME_MASK, SERVICE_NAME_NATIVE_SCENARIO, SERVICE_NAME_NS, SERVICE_NAME_OFFSET,
+        SERVICE_NAME_STORE, SERVICE_NS_CAP_TAG, SERVICE_PROXY_DONE_TAG, SERVICE_SEG_TAG,
+        SERVICE_SERVE_ARG_A, SERVICE_SERVE_ARG_B, SERVICE_SERVE_OP_ADVANCE,
         SERVICE_SERVE_OP_IOPORT_OOR, SERVICE_SERVE_OP_IOPORT_RW, SERVICE_SERVE_OP_QUERY,
         SERVICE_SERVE_OP_RESOLVE, SERVICE_SERVE_PROBES, SERVICE_SERVE_TAG, SERVICE_SETUP_TAG,
         SERVICE_VFS_CHMOD_TAG, SERVICE_VFS_COMMIT_CLIENT_SHIFT, SERVICE_VFS_COMMIT_TAG,
@@ -1781,6 +1784,10 @@ struct Scenario {
     isolation_quota: Option<Pending>,
     isolation_fault: Option<Pending>,
     isolation_revoke: Option<Pending>,
+    /// 7-A：提交窗口死亡的默认 C 客户端（stage5-async 崩溃点探针），仅
+    /// store-restart 验收构建；五窗口完成后退出，Linux 侧在替换后的 Store 上续行。
+    #[cfg(feature = "store-restart")]
+    isolation_crash: Option<Pending>,
     linux_id: Option<u64>,
     native_id: Option<u64>,
     isolation_id: Option<u64>,
@@ -1790,6 +1797,10 @@ struct Scenario {
     isolation_cookie: u64,
     isolation_reply: Option<Capability>,
     isolation_stage: u8,
+    /// 7-A 崩溃模式：C 客户端注册 Store 会话所用的授权 cookie（管理器在创建
+    /// 时登记，`view` 据此下发服务根策略，与普通 C 探针一致）。
+    #[cfg(feature = "store-restart")]
+    crash_cookie: u64,
     /// 7-A：Linux 代理 + 原生/POSIX C 白名单（sbase）组合镜像。
     whitelist: bool,
     done: u32,
@@ -1806,6 +1817,8 @@ impl Scenario {
         isolation_quota: None,
         isolation_fault: None,
         isolation_revoke: None,
+        #[cfg(feature = "store-restart")]
+        isolation_crash: None,
         linux_id: None,
         native_id: None,
         isolation_id: None,
@@ -1815,11 +1828,17 @@ impl Scenario {
         isolation_cookie: 0,
         isolation_reply: None,
         isolation_stage: 0,
+        #[cfg(feature = "store-restart")]
+        crash_cookie: 0,
         whitelist: false,
         done: 0,
         reported: 0,
     };
     fn enabled(&self) -> bool {
+        #[cfg(feature = "store-restart")]
+        if self.isolation_crash.is_some() {
+            return true;
+        }
         self.linux.is_some()
             || self.linux_matrix.is_some()
             || self.isolation_quota.is_some()
@@ -1827,6 +1846,10 @@ impl Scenario {
             || self.isolation_revoke.is_some()
     }
     fn isolation_mode(&self) -> u8 {
+        #[cfg(feature = "store-restart")]
+        if self.isolation_crash.is_some() {
+            return 4;
+        }
         if self.isolation_quota.is_some() {
             1
         } else if self.isolation_fault.is_some() {
@@ -1853,6 +1876,12 @@ impl Scenario {
         } else if cookie == self.native_cookie || cookie == self.isolation_cookie {
             Some(SERVICE_ROOT_NATIVE)
         } else {
+            // 7-A 崩溃模式：默认 C 客户端与普通 C 探针同权（服务根），仅在
+            // 管理器创建时登记的 cookie 上生效。
+            #[cfg(feature = "store-restart")]
+            if self.crash_cookie != 0 && cookie == self.crash_cookie {
+                return Some(SERVICE_ROOT_SERVICE);
+            }
             None
         }
     }
@@ -2015,6 +2044,10 @@ pub extern "C" fn _start(
     let mut store_data: Option<Capability> = None;
     #[cfg(feature = "store-restart")]
     let mut restart_probe_cookie: u64 = 0;
+    // 7-A 崩溃模式：C 客户端的 Process 与栈/私有数据段句柄（退出报告后终止
+    // Process 并显式销毁段，避免占用全局 Segment 对象配额与 cap 槽）。
+    #[cfg(feature = "store-restart")]
+    let mut crash_task: Option<(Capability, Capability, Option<Capability>)> = None;
     #[cfg(all(feature = "service-supervisor", feature = "store-restart"))]
     let mut supervisor_store_received = false;
     #[cfg(all(feature = "service-supervisor", feature = "store-restart"))]
@@ -3421,6 +3454,26 @@ pub extern "C" fn _start(
                         scenario.done |= 0x4000_0000;
                     }
                     scenario.isolation_stage = 2;
+                } else if scenario.isolation_mode() == 4
+                    && scenario.isolation_stage == 1
+                    && bit == 0b01
+                {
+                    // 7-A 崩溃窗口隔离：C 客户端完成五窗口并退出后，Linux 侧在
+                    // 替换后的 Store 上完成两次共享读取；管理器签认整场并结束。
+                    let ok = scenario.done == 0 && message.payload & 0xff == 0;
+                    if let Ok(serial) = runtime.dev_ioport_create(IOPORT_BASE, IOPORT_COUNT) {
+                        let _ = serial_puts(
+                            &runtime,
+                            serial,
+                            b"S7ISO|mode=crash;windows=5;client=c;other=linux;progress=1;status=",
+                        );
+                        let _ = serial_dec(&runtime, serial, if ok { 0 } else { 1 });
+                        let _ = serial_puts(&runtime, serial, b"\n");
+                        let _ = runtime.cap_drop(serial);
+                    }
+                    if let Ok(exit) = runtime.dev_ioport_create(0xf4, 1) {
+                        let _ = runtime.dev_ioport_out(exit, 0xf4, if ok { 16 } else { 17 });
+                    }
                 }
             }
             continue;
@@ -3849,6 +3902,54 @@ pub extern "C" fn _start(
                 capacity_id = message.payload & 0xff;
                 capacity_exit_status = (message.payload >> 16) & 0xff;
             }
+            // 7-A 崩溃模式：C 客户端完成五个提交窗口后退出。终止其 Process 并
+            // 以退出状态签认，随后置位 stage 1 触发 Linux 侧创建（其共享读取
+            // 因此落在最后一次替换后的 Store 上）。
+            #[cfg(feature = "store-restart")]
+            if scenario.isolation_mode() == 4
+                && scenario.crash_cookie != 0
+                && source_cookie == scenario.crash_cookie
+                && message.payload & !((0xff << 16) | 0xff) == (STAGE5_C_PROBE_TAG & !0xff)
+            {
+                if let Some((task, stack, data)) = crash_task.take() {
+                    let terminated = runtime
+                        .process_terminate(task, capacity_exit_status as u8)
+                        .is_ok();
+                    let _ = runtime.cap_drop(task);
+                    // 客户端已死：显式销毁其栈/私有数据段并回收授权通道。泄漏的
+                    // Segment 对象或 cap 槽会让后续 Linux 侧的创建越过配额
+                    // （create_service 静默返回 None，场景挂起）。
+                    let _ = runtime.memseg_destroy(stack);
+                    let _ = runtime.cap_drop(stack);
+                    if let Some(data) = data {
+                        let _ = runtime.memseg_destroy(data);
+                        let _ = runtime.cap_drop(data);
+                    }
+                    if let Some(send) = c_send.take() {
+                        let _ = runtime.cap_drop(send);
+                    }
+                    if let Ok(serial) = runtime.dev_ioport_create(IOPORT_BASE, IOPORT_COUNT) {
+                        let _ = serial_puts(
+                            &runtime,
+                            serial,
+                            b"S7ISOC|case=crash;windows=5;client=c;exit=",
+                        );
+                        let _ = serial_dec(&runtime, serial, u64::from(capacity_exit_status));
+                        let _ = serial_puts(&runtime, serial, b";status=");
+                        let _ = serial_dec(
+                            &runtime,
+                            serial,
+                            u64::from(!(terminated && capacity_exit_status == 0)),
+                        );
+                        let _ = serial_puts(&runtime, serial, b"\n");
+                        let _ = runtime.cap_drop(serial);
+                    }
+                    if !terminated {
+                        scenario.done |= 0x4000_0000;
+                    }
+                    scenario.isolation_stage = 1;
+                }
+            }
             if let Some((manager, entry_offset, stack, data)) = capacity_probe {
                 if runtime
                     .process_terminate(manager, capacity_exit_status as u8)
@@ -4163,6 +4264,66 @@ pub extern "C" fn _start(
                         scenario.isolation_id = Some(id);
                         scenario.isolation_cookie = cookie;
                     }
+                } else if scenario.isolation_mode() == 4 {
+                    // 7-A 崩溃模式：创建默认 C 客户端（stage5-async 崩溃点探针）。
+                    // 它自行武装五个冻结窗口、等待 Store 死亡并向管理器请求替换；
+                    // 退出报告（STAGE5_C_PROBE_TAG）触发 Linux 侧创建。授权与
+                    // 栈准备沿白名单 C 任务的次序：先建任务，再绑定/解析 rootfs
+                    // （创建前多占 cap 槽会让 task_create 越过上限）。
+                    #[cfg(feature = "store-restart")]
+                    if let Some(spec) = scenario.isolation_crash {
+                        let mut crash_slot = [false; SERVICES];
+                        if let Some((_token, manager, _entry, stack, data)) = create_service(
+                            &runtime,
+                            &self_cap,
+                            parent_ns,
+                            &spec,
+                            0,
+                            &mut crash_slot,
+                            true,
+                            None,
+                            None,
+                            None,
+                            service_group,
+                            false,
+                        ) {
+                            if !rootfs_bound
+                                && let Ok(copy) = runtime.cap_derive(self_cap, TASK_SEND_DERIVE)
+                            {
+                                let result =
+                                    runtime.namespace_bind(parent_ns, SERVICE_VFS_ROOT_PATH, copy);
+                                rootfs_bound = result.is_ok();
+                                if !rootfs_bound {
+                                    let _ = runtime.cap_drop(copy);
+                                } else if let Ok(resolve) =
+                                    runtime.cap_derive(parent_ns, NS_RESOLVE_RIGHTS)
+                                {
+                                    let resolved = runtime.namespace_resolve(
+                                        resolve,
+                                        SERVICE_VFS_ROOT_PATH,
+                                        TASK_SEND_RIGHTS,
+                                    );
+                                    let _ = runtime.cap_drop(resolve);
+                                    file_authorized = match resolved {
+                                        Ok(cap) => {
+                                            let _ = runtime.cap_drop(cap);
+                                            true
+                                        }
+                                        Err(_) => false,
+                                    };
+                                }
+                            }
+                            if let Ok(send) = runtime.cap_derive(manager, TASK_SEND_RIGHTS) {
+                                c_send = Some(send);
+                            }
+                            let cookie = runtime.send_target_cookie(manager).unwrap_or(0);
+                            restart_probe_cookie = cookie;
+                            scenario.crash_cookie = cookie;
+                            crash_task = Some((manager, stack, data));
+                        } else {
+                            scenario.done |= 0x4000_0000;
+                        }
+                    }
                 } else {
                     if let Some(spec) = scenario.linux.or(scenario.linux_matrix)
                         && let Some((id, cookie, task)) = create_client(spec)
@@ -4187,8 +4348,10 @@ pub extern "C" fn _start(
             }
             // 7-A 配额/撤销隔离：原生侧就绪（配额耗尽并保持 / 派生授权建立并
             // 保持）后才创建 Linux 侧；这样另一侧在保持窗口内的进展是确定的，
-            // 不依赖调度顺序。
-            if matches!(scenario.isolation_mode(), 1 | 3)
+            // 不依赖调度顺序。崩溃模式在 C 客户端退出后（stage 1 由退出处理置位）
+            // 创建 Linux 侧，使其两次共享读取落在替换后的 Store 上。
+            if (matches!(scenario.isolation_mode(), 1 | 3)
+                || (cfg!(feature = "store-restart") && scenario.isolation_mode() == 4))
                 && scenario.isolation_stage == 1
                 && scenario.linux_id.is_none()
                 && let Some(spec) = scenario.linux.or(scenario.linux_matrix).map(|mut spec| {
@@ -4207,7 +4370,10 @@ pub extern "C" fn _start(
                     Some((SCENARIO_STACK_PAGES, SCENARIO_STACK_VA)),
                     Some(SCENARIO_ROOT_RIGHTS),
                     service_group,
-                    false,
+                    // 7-A 崩溃模式：五次 Store 替换 + C 客户端退出已把 18 槽任务表
+                    // 推到 17 条（Dead 墓碑占位不复用），表外 id 因资源残留被判
+                    // busy 时 free_id 耗尽——按 DG-5-4e 复用 Dead 槽。
+                    cfg!(feature = "store-restart") && scenario.isolation_mode() == 4,
                 )
                 && let Ok(cookie) = runtime.send_target_cookie(manager)
             {
@@ -5196,6 +5362,18 @@ fn read_image_directory(
                     pages,
                     name: SERVICE_NAME_ABI_REVOKE,
                 });
+            } else if kind == SERVICE_IMAGE_KIND_ABI_ISOLATION_CRASH && pages != 0 {
+                // 7-A：提交窗口死亡的默认 C 客户端；编排仅存在于 store-restart
+                // 验收构建，其余构建不识别该 kind（镜像打包错误会被验收暴露）。
+                #[cfg(feature = "store-restart")]
+                {
+                    scenario.isolation_crash = Some(Pending {
+                        code: image,
+                        offset_pages,
+                        pages,
+                        name: SERVICE_NAME_ABI_CRASH,
+                    });
+                }
             } else if kind != SERVICE_IMAGE_KIND_SERVICEMGR && pages != 0 {
                 let Some(slot) = (kind as usize).checked_sub(1) else {
                     index += 1;

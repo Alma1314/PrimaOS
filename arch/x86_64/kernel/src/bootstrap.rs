@@ -3253,10 +3253,17 @@ pub struct VspaceEntry {
 /// **M9 扩容 320 → 384**：C 任务堆从 64 页扩到 96 页（sbase `ls` 的 64 KiB visited 表），
 /// 同一 Segment 的映射条目增加 32；VFS 探针的 130 页映像段 + 104 页栈/堆仍可容纳。
 /// 这是真实增长而非放宽检查；`memseg_map` 的容量判定保持 `>` 语义。
+///
+/// **7-A 扩容 2048 → 2560**：崩溃隔离镜像（mode 4）在五次 Store 替换（每次重建重挂
+/// 代码/数据段与监督者派生段副本）加默认 C 客户端会话后，Linux 侧 guest 装载前的
+/// 实测逻辑映射条目为 **1648**；busybox `cat` 映像 + 栈共 **534** 页，`check_exec`
+/// 的 `2048 - (1648 - 1) = 401 < 534` 触顶。五次替换是场景设计行为，计数为真实
+/// 增长而非泄漏（`teardown_vspace` 确有 `vspace.remove`）；按既有先例扩容，未放宽
+/// 任何单类容量检查。`fork_tx` 的叶快照与 `MAX_DEFERRED_FRAMES` 随常量联动。
 // Fork duplicates logical mappings while physical read-only/COW pages remain
 // shared. Include the base services, parent, child and replacement exec image.
 // S6-M2: source plus old/new large images and base services remain bounded.
-pub const MAX_VSPACE_ENTRIES: usize = 2048;
+pub const MAX_VSPACE_ENTRIES: usize = 2560;
 
 /// SPEC-091：arena 区段数。内核只构造一个 `BootstrapState`（1 段），host 单测并行构造多个 state。
 #[cfg(not(test))]

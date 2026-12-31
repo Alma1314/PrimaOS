@@ -2110,6 +2110,8 @@ SDK、程序白名单与 WIN-D1–D7 仍未冻结；ring3 仅以专用 feature �
 
 **状态：进行中（未签署；阶段 7 九轨仍 0/9）。** [逐阶段补强计划](../superpowers/plans/2026-12-21-stage7-1-consolidation.md)安排在阶段 7 正式退出与阶段 8 安装接入之间。[九轨剩余缺口与 G6–G8 复验](../superpowers/plans/2026-12-21-stage7-1-consolidation.md#阶段-7-剩余缺口与联合复验)已编入 7.1-A 至 D 及 7.1-R。阶段 7 必交付仍在原轨关闭，签署范围与九轨勾选保持不变。
 
+2026-12-31 [提交窗口死亡隔离（crash 模式）](../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#提交窗口死亡隔离crash-模式)把五步步骤 4 的有界版本编入双 ABI 隔离镜像：默认 C 客户端（stage5-async 崩溃点探针）在 Store 的五个冻结提交窗口各武装崩溃并等待替换，窗口裁定由 C 客户端 `S9ASYNC` 见证（五窗口 + `S9ASYNCDONE|fail=0` + `S7ISOC` 全部通过），Linux 侧随后应在替换后的 Store 上完成读取；`stage7_1_compat_replay` 步骤 4 登记该配置，status 保持 `split_image_partial`，联合判定仍为 `unverified_combination_gap`。配套资源修复：mode 4 的任务表 Dead 槽按 DG-5-4e 复用（仅 `free_id` 耗尽时）与 `MAX_VSPACE_ENTRIES` 2048→2560（五次 Store 替换的真实增长，按先例登记）。`test-abi-crash` 未完整通过：store-restart 构建的 Linux guest 在 exec 装载后发生用户态空指针读并因无 Ready successor fail-stop（同构建 mode 1/3 同点复现，全新 id 亦然；该构建的 Linux guest 路径此前从未被任何测试覆盖），根因未定位，命令未加入 CI，不勾选任何轨道。
+
 2026-12-31 [派生授权撤销隔离（revoke 模式）](../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#派生授权撤销隔离revoke-模式)把五步步骤 3 的有界版本编入双 ABI 隔离镜像：原生侧持有八 OFD 派生授权期间 Linux 完成两次读取，PROXY_CLOSE 失效确认后旧槽提交被 Store 以 EACCES 拒绝、余额回填、新 owner 重授权可读，单核三模式各两轮逐字节通过；`stage7_1_compat_replay` 步骤 3 登记该配置，联合判定仍为 `unverified_combination_gap`。撤销由持有者自愿发起且在另一域报告之后，入队后第三方撤销、在途裁定与延迟硬件确认仍开放。双核套件被预存偶发的 Linux 代理 `connect_v2` panic（`entry.rs:329`，退出 35）阻断，干净基线 `ebbc90b` 同点复现 3/3，根因未定位，不改变九轨勾选。
 
 2026-12-31 [注销后的整批接管与配额复测](../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#注销后的整批接管与配额复测)补充管理器注销后由接管任务释放全部五段，以及双 ABI 压力解除后重新占满八个 OFD 的证据。修复 Gate 唤醒遗漏入队后，双核隔离对照和启用驱动撤销特性的组合均通过配额与故障复测。仍缺同配置撤销、提交后服务死亡和旧回复隔离的连续验证。

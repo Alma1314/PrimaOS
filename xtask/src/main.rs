@@ -106,6 +106,18 @@ fn run() -> Result<(), String> {
                 Err("set PRIMA_LINUX_ELF and use --features linux-probe".into())
             }
         }
+        // 7-A 提交窗口死亡隔离：默认 C 客户端 + Store 崩溃窗口 + 双 personality。
+        "test-abi-crash" => {
+            require_no_args(&rest)?;
+            #[cfg(all(feature = "linux-proxy-lean", feature = "store-restart"))]
+            {
+                linux_proxy::test_abi_crash()
+            }
+            #[cfg(not(all(feature = "linux-proxy-lean", feature = "store-restart")))]
+            {
+                Err("test-abi-crash requires --features linux-proxy-lean,store-restart".into())
+            }
+        }
         #[cfg(feature = "linux-proxy-lean")]
         "test-abi-routes" => {
             require_no_args(&rest)?;
@@ -2520,6 +2532,7 @@ fn usage() -> String {
      \x20      cargo run -p xtask --features driver-death-revoke -- test-driver-death-r4\n\
      \x20      cargo run -p xtask --features pci-probe -- test-pci\n\
      \x20      PRIMA_LINUX_ELF=/path/to/pinned-busybox cargo run -p xtask --features linux-probe -- <build-linux|test-linux|test-linux-proxy|test-abi-isolation|test-abi-whitelist>\n\
+     \x20      PRIMA_LINUX_ELF=/path/to/pinned-busybox cargo run -p xtask --features linux-proxy-lean,store-restart -- test-abi-crash\n\
      \x20      PRIMA_LINUX_ELF=/path/to/pinned-busybox cargo run -p xtask --features libos-bench -- test-libos-bench\n\
      \x20      cargo run -p xtask --features gate-probe -- test-gate\n\
      \x20      PRIMA_GATE_AUDIT_SITE=<site> cargo run -p xtask --features gate-audit-probe -- test-gate-audit\n\

@@ -344,7 +344,7 @@ pub(crate) fn test_images(dir: &std::path::Path) -> Result<(), String> {
             if profile == DUAL {
                 image::dual_manifest(&dir.join("routes.img"))
             } else {
-                linux_proxy::isolation_manifest(dir, profile)
+                linux_proxy::isolation_manifest(dir, profile, &[])
             }
         };
         let off = build()?;

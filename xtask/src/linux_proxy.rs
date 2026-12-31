@@ -9,9 +9,10 @@
 use crate::{image, qemu};
 use prima_runtime::protocol::{
     SERVICE_BEHAVIOR_ALPHA, SERVICE_BEHAVIOR_LOG, SERVICE_BEHAVIOR_NS, SERVICE_BEHAVIOR_STORE,
-    SERVICE_IMAGE_KIND_ABI_ISOLATION_FAULT, SERVICE_IMAGE_KIND_ABI_ISOLATION_QUOTA,
-    SERVICE_IMAGE_KIND_ABI_ISOLATION_REVOKE, SERVICE_IMAGE_KIND_LINUX,
-    SERVICE_IMAGE_KIND_LINUX_MATRIX, SERVICE_IMAGE_KIND_NATIVE_APP, SERVICE_IMAGE_KIND_SERVICEMGR,
+    SERVICE_IMAGE_KIND_ABI_ISOLATION_CRASH, SERVICE_IMAGE_KIND_ABI_ISOLATION_FAULT,
+    SERVICE_IMAGE_KIND_ABI_ISOLATION_QUOTA, SERVICE_IMAGE_KIND_ABI_ISOLATION_REVOKE,
+    SERVICE_IMAGE_KIND_LINUX, SERVICE_IMAGE_KIND_LINUX_MATRIX, SERVICE_IMAGE_KIND_NATIVE_APP,
+    SERVICE_IMAGE_KIND_SERVICEMGR, SERVICE_IMAGE_KIND_TTY,
 };
 use std::{fs, path::Path};
 
@@ -242,6 +243,50 @@ pub(crate) fn test_isolation() -> Result<(), String> {
     Ok(())
 }
 
+/// 7-A 提交窗口死亡隔离（五步联合场景步骤 4 的有界版本）：同一双 personality
+/// 镜像中，默认 C 客户端（stage5 CRT 异步探针）在 Store 的五个冻结崩溃窗口
+/// 各武装一次崩溃并等待管理器替换 Store，随后退出；Linux 侧在替换后的 Store
+/// 上完成两次 cat-shared。回复丢失窗口的查询裁定（NOT_FOUND/IN_PROGRESS/
+/// UNKNOWN/COMPLETE）由 C 客户端自身的 `S9ASYNC` 见证承载。
+#[cfg(all(feature = "linux-proxy-lean", feature = "store-restart"))]
+pub(crate) fn test_abi_crash() -> Result<(), String> {
+    let crash_elf = image::build_crash_client_elf()?;
+    let expected = [
+        "S9ASYNC|case=crash_before_admit;status=0",
+        "S9ASYNC|case=crash_after_admit;status=0",
+        "S9ASYNC|case=crash_after_effect;status=0",
+        "S9ASYNC|case=crash_after_exec;status=0",
+        "S9ASYNC|case=crash_after_result;status=0",
+        "S9ASYNC|case=crash_points_dynamic_tls;status=0",
+        "S9ASYNCDONE|fail=0",
+        "S7ISOC|case=crash;windows=5;client=c;exit=0;status=0",
+        SHARED_BYTES[0],
+        "S6EXIT|case=cat-shared;status=0",
+        SHARED_BYTES[0],
+        "S6EXIT|case=cat-shared;status=0",
+        LINUX_WITNESS,
+        "S7ISO|mode=crash;windows=5;client=c;other=linux;progress=1;status=0",
+    ];
+    for run in 1..=2 {
+        let output = run_crash_round(&crash_elf, run)?;
+        if !isolation_passed(&output, &expected) {
+            return Err(format!(
+                "7-A crash isolation run {run} invalid witness sequence\n{}",
+                tail(&output)
+            ));
+        }
+        if output.contains("S6PANIC|") || output.contains("|event=panic|") {
+            return Err(format!(
+                "7-A crash isolation run {run} panicked\n{}",
+                tail(&output)
+            ));
+        }
+        println!("PASS qemu bios abi-crash run={run}");
+    }
+    println!("PASS S7ISOCRASH windows=5 client=c runs=2");
+    Ok(())
+}
+
 /// 7-A 白名单并存：同一镜像中 Linux D12 `cat-shared` 与原生/POSIX 冻结
 /// sbase `cat /shared/note` 各自经独立 Store 策略视图读取显式共享资源。
 pub(crate) fn test_whitelist() -> Result<(), String> {
@@ -266,12 +311,32 @@ pub(crate) fn test_whitelist() -> Result<(), String> {
 }
 
 fn run_isolation_round(isolation_kind: u64, run: usize) -> Result<String, String> {
+    run_isolation_image(isolation_kind, &[], run, "S7ISO")
+}
+
+/// 7-A 崩溃窗口隔离轮：与既有隔离轮同构，额外打包 TTY（C 客户端 stdout 的
+/// 管理器转发目标）与默认 C 客户端镜像。
+fn run_crash_round(crash_elf: &Path, run: usize) -> Result<String, String> {
+    run_isolation_image(
+        SERVICE_IMAGE_KIND_ABI_ISOLATION_CRASH,
+        &[(SERVICE_IMAGE_KIND_ABI_ISOLATION_CRASH, crash_elf)],
+        run,
+        "S7ISOC",
+    )
+}
+
+fn run_isolation_image(
+    isolation_kind: u64,
+    extras: &[(u64, &Path)],
+    run: usize,
+    witness: &str,
+) -> Result<String, String> {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap()
         .join("target/prima-os");
     fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
-    let manifest = isolation_manifest(&directory, isolation_kind)?;
+    let manifest = isolation_manifest(&directory, isolation_kind, extras)?;
     crate::routes::observe(isolation_kind, &manifest);
     let images = image::package_images(|target| image::write_manifest(target, manifest))?;
     #[cfg(all(feature = "linux-proxy-lean", feature = "smp-runtime"))]
@@ -279,7 +344,7 @@ fn run_isolation_round(isolation_kind: u64, run: usize) -> Result<String, String
     #[cfg(not(all(feature = "linux-proxy-lean", feature = "smp-runtime")))]
     let output = qemu::run_bios_linux_capture(&images.bios)?;
     fs::write(
-        directory.join(format!("S7ISO-{isolation_kind:#x}-{run}.log")),
+        directory.join(format!("{witness}-{isolation_kind:#x}-{run}.log")),
         &output,
     )
     .map_err(|error| error.to_string())?;
@@ -289,6 +354,7 @@ fn run_isolation_round(isolation_kind: u64, run: usize) -> Result<String, String
 pub(crate) fn isolation_manifest(
     directory: &Path,
     isolation_kind: u64,
+    extras: &[(u64, &Path)],
 ) -> Result<image::Manifest, String> {
     let mut manifest: Vec<(u64, Vec<u8>)> = vec![(prima_abi::boot_image::KIND_INIT, Vec::new())];
     for (kind, binary) in [
@@ -328,6 +394,16 @@ pub(crate) fn isolation_manifest(
             return Err(format!("empty isolation image for kind {kind:#x}"));
         }
         manifest.push((kind, bytes));
+    }
+    // 7-A 崩溃窗口隔离等：额外打包的镜像（TTY、默认 C 客户端；已是构建产物）。
+    for (kind, path) in extras {
+        let packaged = directory.join(format!("stage7-iso-{isolation_kind:#x}-{kind:#x}.elf"));
+        image::strip_debug(path, &packaged)?;
+        let bytes = fs::read(&packaged).map_err(|error| error.to_string())?;
+        if bytes.is_empty() {
+            return Err(format!("empty isolation image for kind {kind:#x}"));
+        }
+        manifest.push((*kind, bytes));
     }
     let index = |kind: u64| -> Result<usize, String> {
         manifest
@@ -371,6 +447,9 @@ fn isolation_passed(output: &str, expected: &[&str]) -> bool {
                     | "S7RHELD"
                     | "S7RREV"
                     | "S7ROLD"
+                    | "S9ASYNC"
+                    | "S9ASYNCDONE"
+                    | "S7ISOC"
                     | "S7RBAL"
                     | "S7RNEW"
             )

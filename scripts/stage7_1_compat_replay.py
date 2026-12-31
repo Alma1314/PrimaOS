@@ -524,16 +524,31 @@ JOINT_STEPS = [
                   shared='old single-in-flight takeover/reclaim path'),
              dict(feature='store-restart', command='test-crash-points',
                   shared='host/QEMU Store crash points; 6 cases two rounds'),
+             dict(feature='linux-proxy-lean,store-restart', command='test-abi-crash',
+                  shared='default C client (stage5-async crash-point probe) arms the '
+                         'five Store commit windows (admit/effect/exec/result) in a '
+                         'dual-personality image and waits for each replacement; '
+                         'C-side window adjudication and client exit witnessed '
+                         '(S9ASYNC x5 + S9ASYNCDONE|fail=0 + S7ISOC); Linux-side '
+                         'reads on the replaced Store pending: the store-restart '
+                         'build guest fault blocks after exec image load'),
              dict(feature='disk-test', command='test-storage',
                   shared='four commit windows, bad/read-only disk, 24 runs'),
          ],
          observer='DRVDEATH/DRVTAKEOVER/DRVDEATHR4 witnesses; side_effects=4, '
-                  'service_epoch=2, ready_state=1; four commit windows allow old/new',
+                  'service_epoch=2, ready_state=1; four commit windows allow old/new; '
+                  'S9ASYNC window adjudication + S7ISOC + S7ISO|mode=crash for the '
+                  'default C client config',
          reject='committed request re-executed; success reported without commit '
                 'evidence; unknown commit replayed; same-content-only dedup',
-         gap='R4 protocol injection (seq5/seq6) is not the default C client '
-             'path; service exit timing is probe-driven; not combined with '
-             'Linux B or dual-personality image'),
+         gap='R4 protocol injection (seq5/seq6) stays probe-driven; the default '
+             'C client dual-personality config is implemented but its Linux-side '
+             'joint reads are unverified: the store-restart build guest faults '
+             '(user read at NULL after startup probes, kernel suspends the '
+             'faulted guest and the scheduler has no Ready successor) before the '
+             'first cat-shared; the same fault reproduces in mode 1/3 of the '
+             'same build with a fresh task id, and no prior test (including CI) '
+             'ever exercised the Linux guest in a store-restart build'),
     dict(step=5, behavior='after recovery deliver old reply and reuse slot; '
                           'destroy test domains',
          status='host_only_partial',

@@ -401,3 +401,26 @@ Gate 完成等待只改变任务状态，多核调度器从所属 CPU 队列选�
 
 - 双核隔离套件被预存偶发缺陷阻断：Linux 代理在 `libos/linux/src/entry.rs:329` 的 `connect_v2().unwrap()` 处 panic（S6PANIC，QEMU 退出 35），阻断后续轮次。同一二进制在低负载时段双核 quota 两轮通过、fault 完整见证输出后同点失败；宿主负载升至约 13–14（8 核）后两次配置均稳定在首轮失败。干净基线 `ebbc90b` 工作树复现 3/3，与本工作区行为一致——非本轮改动引入，根因未定位。`connect_v2` 失败以 panic 终结而非受控退出，登记为健壮性缺口；保持原时限与判据，不据此宣称修复或勾选任何轨道。
 - 有界范围：撤销由授权持有者自愿发起，且发生在另一域报告之后；入队后执行前的第三方撤销、在途批量请求的裁定、延迟硬件式失效确认仍归五步联合场景与 shootdown/驱动夹具；驱动撤销未并入双 personality 镜像。撤销时请求队列为空（bulk 提交在 Store 内联完成），不能据此推断在途撤销语义。
+
+## 提交窗口死亡隔离（crash 模式）
+
+五步联合场景步骤 4 的有界版本进入双 ABI 隔离镜像：默认 C 客户端（stage5-async 崩溃点探针，`abic`）在同一双 personality 镜像中于 Store 的五个冻结提交窗口（受理前、受理后、Effect 后、执行后、Result 后）各武装一次崩溃并等待管理器替换 Store，五窗口完成后退出；Linux 侧随后在替换后的 Store 上完成两次 cat-shared。窗口裁定（NOT_FOUND/IN_PROGRESS/UNKNOWN/COMPLETE）由 C 客户端自身 `S9ASYNC` 见证承载。
+
+### 实现与判据
+
+- 新增镜像 kind `ABI_ISOLATION_CRASH = 0x10D` 与探针名 `abic`（xtask `test-abi-crash`，要求 `linux-proxy-lean,store-restart`）。隔离 manifest 以 extras 通道追加打包 TTY（C 客户端 stdout 的管理器转发目标）与默认 C 客户端镜像；`run_isolation_round`/crash 轮共用 `run_isolation_image`。
+- 服务管理器按 mode 4 编排：创建 C 客户端（先建任务、再绑定/解析 rootfs，创建前多占 cap 槽会越过上限）并登记授权 cookie（`view` 据此下发服务根策略，与普通 C 探针同权）；C 客户端退出报告（`STAGE5_C_PROBE_TAG`）触发 Process 终止、栈/私有数据段显式销毁与授权通道回收（泄漏 Segment 对象或 cap 槽会让后续 Linux 创建越限挂起），置位 stage 1 后创建 Linux 侧，使共享读取落在最后一次替换后的 Store 上；Linux 报告后输出 `S7ISO|mode=crash;windows=5;client=c;other=linux;progress=1;status=` 并以退出码 16/17 结束。
+- 内核资源修复一：18 槽任务表的 Dead 记录占位不复用（`find` 不筛状态），mode 4 五次 Store 替换 + C 客户端退出把表推到 17 条，唯一表外 id 因崩溃自毁残留的 Segment 帧被判 busy，`free_id` 耗尽 → `task_create` 返回 ENOSPC(28)。修复：mode-4 Linux 创建走 `reclaim_dead=true`（DG-5-4e 变体，仅在 `free_id` 耗尽时复用 Dead 槽，默认语义不变），`launch.rs` 的 held 装载路径同步改用 `task_create_reclaim`；`reclaimable_dead_task` 优先选无资源残留的干净槽，busy 槽仅为 fallback。
+- 内核资源修复二：`MAX_VSPACE_ENTRIES` 2048→2560。mode 4 五次 Store 替换（每次重建重挂代码/数据段与监督者派生段副本）加 C 客户端会话后 guest 装载前实测逻辑映射条目 1648~1729，busybox `cat` 映像+栈 534 页，2048 余量不足。五次替换是场景设计行为，计数为真实增长而非泄漏（`teardown_vspace` 确有 remove）；按既有扩容先例登记，未放宽任何单类容量检查。
+- `scripts/stage7_1_compat_replay.py` 步骤 4 登记新增该配置；status 保持 `split_image_partial`，联合五步判定仍为 `unverified_combination_gap`。
+
+### 命令与结果
+
+- 已验证部分（诊断运行中逐条观察）：五窗口 `S9ASYNC|case=crash_before_admit/…/crash_after_result;status=0` ×5 与 `crash_points_dynamic_tls;status=0`、`S9ASYNCDONE|fail=0`、`S7ISOC|case=crash;windows=5;client=c;exit=0;status=0` 全部出现；Linux 代理 `S7LXP|phase=boot/mode/task/connect/session/proxy/serve` 全链就绪，guest 任务创建与 exec 镜像装载成功。
+- `cargo test --workspace`、内核工作区测试、`python3 scripts/check_workspaces.py`、lint、`python3 scripts/stage7_1_compat_replay.py --check`（SELFTEST PASS 13）通过；`PRIMA_LINUX_ELF=固定 busybox cargo run --locked -p xtask --features linux-proxy-lean -- test-abi-isolation` 退出 0（quota/fault/revoke 各两轮逐字节通过，含 2560 扩容与 held reclaim 的单核回归）。
+
+### 失败、反例与限制
+
+- `test-abi-crash` 未取得完整通过：guest（busybox cat）在启动探测（set_robust_list/rseq/getrandom/clock_gettime 返回 ENOSYS）后、首次共享读取前发生用户态空指针读（cr2=0x0, err=0x4），fault 后调度器无 Ready successor（其余任务全部阻塞等待 guest），内核在 `cow.rs` fail-stop panic（QEMU 退出 35）。本机连续 7 轮确定性复现。
+- 同一 fault 在 `linux-proxy-lean,store-restart` 构建的 mode 1/3 隔离轮同样复现（全新任务 id 亦然），而同代码在 `linux-proxy-lean` 构建（本机与 CI 均验证）完整通过；内核不含任何 store-restart 条件编译——fault 与本模式编排及任务槽复用无关，属 store-restart 构建的 Linux guest 装载后新组合缺陷。此前没有任何测试（含 CI）覆盖 store-restart 构建的 Linux guest 路径（`test-restart`/`test-crash-points` 均为纯探针镜像），基线 `25b0ebb` 在同构建下 guest 装载即 ENOSPC（资源修复前的更早失败点）。根因未定位，如实登记；`test-abi-crash` 未加入 CI 命令清单，不据此宣称步骤 4 联合验证完成或勾选任何轨道。
+- 有界范围：崩溃由 C 客户端自行武装且窗口为冻结注入点，非真实异步死亡时序；回复丢失窗口的查询裁定由 C 客户端见证承载，未经 Linux 侧交叉验证；入队后执行前的第三方死亡、延迟硬件式确认仍归五步联合场景与 R4 夹具。

@@ -282,6 +282,22 @@ pub(crate) fn build_images_for_async_crash_points() -> Result<Images, String> {
     build_images_with_program(Stage5Program::AsyncCrashPoints)
 }
 
+/// 7-A 崩溃窗口隔离：只构建默认 C 客户端（stage5-async 崩溃点探针）并返回其
+/// ELF 路径，供隔离 manifest 以专用 kind 打包。复用完整崩溃点镜像构建流程
+/// （musl 基座与 clang 参数与其余验收完全一致），附带的 BIOS 产物由下一次
+/// `package_images` 覆盖。
+#[cfg(all(feature = "linux-proxy-lean", feature = "store-restart"))]
+pub(crate) fn build_crash_client_elf() -> Result<std::path::PathBuf, String> {
+    let images = build_images_for_async_crash_points()?;
+    let elf = images.bios.with_file_name("stage5-async-crash-points.elf");
+    let meta = std::fs::metadata(&elf)
+        .map_err(|error| format!("crash client ELF missing at {}: {error}", elf.display()))?;
+    if meta.len() == 0 {
+        return Err(format!("crash client ELF empty at {}", elf.display()));
+    }
+    Ok(elf)
+}
+
 /// 7-D：死会话槽回收探针（仅 `revoke-probe` 验收构建）。
 pub(crate) fn build_images_for_revoke() -> Result<Images, String> {
     build_images_with_program(Stage5Program::Revoke)

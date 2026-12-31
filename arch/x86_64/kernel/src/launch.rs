@@ -26,7 +26,7 @@ impl BootstrapState {
             gate_audit::Operation::Control,
         )
         .map_err(|_| TaskCreateError::AuditFull)?;
-        let made = self.task_create(caller, req, root, offset)?;
+        let made = self.task_create_reclaim(caller, req, root, offset)?;
         let task = self
             .tasks
             .find_mut(made.task_id)
