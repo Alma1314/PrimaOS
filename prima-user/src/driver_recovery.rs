@@ -1294,6 +1294,69 @@ pub const R4_REVOKE_DONE: u64 = R4_REVOKE_START | 1;
 pub const R4_REVOKE_FAILED: u64 = R4_REVOKE_START | 2;
 pub const DRIVER_DEATH_R4_OLD_EVENT_TAG: u64 = 0xDD2E_0000_0000_0000;
 
+/// One revocation per takeover. Only the manager may start the window,
+/// after observing death. A rejected transition permanently closes it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RevocationWindow {
+    #[default]
+    Idle,
+    Pending,
+    Confirmed,
+    Closed,
+    Failed,
+}
+
+impl RevocationWindow {
+    fn advance(&mut self, expected: Self, next: Self) -> bool {
+        if *self != expected {
+            *self = Self::Failed;
+            return false;
+        }
+        *self = next;
+        true
+    }
+
+    pub fn start(&mut self) -> bool {
+        self.advance(Self::Idle, Self::Pending)
+    }
+
+    /// Caller authenticates the other domain's task generation first.
+    pub fn acknowledge(&mut self, payload: u64) -> bool {
+        if payload != R4_REVOKE_DONE {
+            *self = Self::Failed;
+            return false;
+        }
+        self.advance(Self::Pending, Self::Confirmed)
+    }
+
+    pub fn close(&mut self) -> bool {
+        self.advance(Self::Confirmed, Self::Closed)
+    }
+}
+
+#[test]
+fn revocation_window_requires_exactly_one_success_between_death_and_open() {
+    let mut window = RevocationWindow::default();
+    assert!(!window.acknowledge(R4_REVOKE_DONE));
+    assert!(!window.start());
+    let mut pending = RevocationWindow::default();
+    assert!(pending.start());
+    let mut missing = pending;
+    assert!(!missing.close());
+    assert!(!missing.acknowledge(R4_REVOKE_DONE));
+    let mut failed = pending;
+    assert!(!failed.acknowledge(R4_REVOKE_FAILED));
+    assert!(!failed.acknowledge(R4_REVOKE_DONE));
+    assert!(!failed.close());
+    assert!(pending.acknowledge(R4_REVOKE_DONE));
+    let mut duplicate = pending;
+    assert!(!duplicate.acknowledge(R4_REVOKE_DONE));
+    assert!(!duplicate.close());
+    assert!(pending.close());
+    assert!(!pending.acknowledge(R4_REVOKE_DONE));
+    assert!(!pending.close());
+}
+
 /// R4 请求操作码。
 pub const R4_OP_READ: u8 = 0;
 pub const R4_OP_WRITE: u8 = 1;
@@ -1474,7 +1537,10 @@ enum Reservation {
 
 /// 单个旧段的结算状态（按不可重复的成功步骤推进）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 pub enum SegmentSlotState {
+    /// No capability was received for this slot.
+    Unreceived = 0,
     /// Segment capability still held; destroy pending.
     Held,
     /// Segment destroyed; capability drop pending.
@@ -1551,6 +1617,7 @@ pub struct SettlementRecord {
     pub disposition: SettlementDisposition,
     pub owner: IsolationOwner,
     pub unregistered: bool,
+    pub slots: [SegmentSlotState; 5],
     pub remaining: u8,
     pub destroyed: u8,
     pub dropped: u8,
@@ -1602,6 +1669,7 @@ impl SettlementLedger {
             disposition: SettlementDisposition::Pending,
             owner,
             unregistered: guards.unregistered(),
+            slots: guards.slot_states(),
             remaining: guards.remaining(),
             destroyed: guards.destroyed_count(),
             dropped: guards.dropped_count(),
@@ -1613,6 +1681,7 @@ impl SettlementLedger {
     fn sync(&mut self, guards: &GuardSettlement) {
         if let Some(record) = self.record.as_mut() {
             record.unregistered = guards.unregistered();
+            record.slots = guards.slot_states();
             record.remaining = guards.remaining();
             record.destroyed = guards.destroyed_count();
             record.dropped = guards.dropped_count();
@@ -1728,15 +1797,17 @@ impl GuardSettlement {
             .count() as u8
     }
 
-    /// 每个旧段槽位当前是持有、已销毁待 drop（仍占用句柄）还是已释放。
-    pub fn slot_state(&self, index: usize) -> Option<SegmentSlotState> {
-        let cap = self.caps.get(index)?;
-        let destroyed = *self.destroyed.get(index)?;
-        Some(match (cap, destroyed) {
-            (None, _) => SegmentSlotState::Released,
+    fn slot_states(&self) -> [SegmentSlotState; 5] {
+        core::array::from_fn(|index| match (self.caps[index], self.destroyed[index]) {
+            (None, false) => SegmentSlotState::Unreceived,
+            (None, true) => SegmentSlotState::Released,
             (Some(_), true) => SegmentSlotState::DestroyedPendingDrop,
             (Some(_), false) => SegmentSlotState::Held,
         })
+    }
+
+    pub fn slot_state(&self, index: usize) -> Option<SegmentSlotState> {
+        self.slot_states().get(index).copied()
     }
 
     /// 最近一次失败的操作编号：0 注销，1/3/5/7/9 段 0..4 销毁，
@@ -4173,6 +4244,22 @@ mod tests {
     }
 
     #[test]
+    fn partial_delivery_never_reports_missing_guards_as_released() {
+        let mut guards = GuardSettlement::default();
+        assert!(guards.install(3, installed_guards().cap(3).unwrap()));
+        let mut ledger = SettlementLedger::new();
+        ledger.isolate(0, 1, IsolationOwner::Manager, &guards);
+        let record = ledger.record().unwrap();
+        let mut expected = [SegmentSlotState::Unreceived; 5];
+        expected[3] = SegmentSlotState::Held;
+        assert_eq!(record.slots, expected);
+        assert_eq!(record.dropped, 0);
+        assert_eq!(record.remaining, 1);
+        assert!(record.outstanding());
+        assert_eq!(guards.slot_state(5), None);
+    }
+
+    #[test]
     fn settlement_rejects_reordered_guards_before_and_after_release() {
         let rt = Runtime::new(ScriptedReclaim::new(2, 0));
         let mut guards = installed_guards();
@@ -4266,6 +4353,7 @@ mod tests {
             assert_eq!(record.remaining, 0);
             assert_eq!(record.destroyed, 5);
             assert_eq!(record.dropped, 5);
+            assert_eq!(record.slots, [SegmentSlotState::Released; 5]);
             assert_eq!(record.attempts, 2, "one failed attempt then completion");
             assert_eq!(record.last_failed_step, None);
             assert!(!record.outstanding());
@@ -4324,7 +4412,7 @@ mod tests {
             assert_eq!(record.remaining, remaining, "step {fail_step}");
             assert_eq!(guards.remaining(), remaining);
             assert_eq!(guards.unregistered(), unregistered);
-            for index in 0..5 {
+            for (index, slot) in record.slots.iter().enumerate() {
                 let expected = if fail_step == 0 || index > pending_slot {
                     SegmentSlotState::Held
                 } else if index < pending_slot {
@@ -4334,6 +4422,7 @@ mod tests {
                 } else {
                     SegmentSlotState::DestroyedPendingDrop
                 };
+                assert_eq!(*slot, expected);
                 assert_eq!(guards.slot_state(index), Some(expected), "step {fail_step}");
             }
             // 有界：重复调用不再尝试、不发起系统调用、仍不记作已释放。

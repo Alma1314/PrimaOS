@@ -266,3 +266,18 @@ python3 -B scripts/smp_curve_variants.py --compare "target/smp-curve-variants/$l
 ### x86_64 回归进度
 
 `cargo run -p xtask --features driver-death-r4 -- test-driver-death-r4` 与 `cargo xtask test` 首轮退出 1，PATH 缺少 llvm-ar，Linux 网络参考检查也失败。加入 `/usr/lib/llvm-18/bin` 后，驱动接管单核两轮通过，退出 0。沙箱内 BIOS 套件退出 1，65 轮通过，Linux N1、R3 参考检查失败（R3 绑定回环 UDP 返回 EPERM），V2、W7、W7b 首轮均超出 30 秒。保留原时限，沙箱外完整复测在记录时尚未结束，不能据此关闭回归。
+
+## 撤销确认与逐槽结算
+
+基于 `a3aa0ed` 的工作区。原先只有 xtask 核对死亡、撤销、探针结束三条见证的唯一顺序。启用 `driver-death-revoke` 时，管理器现在确认旧实例死亡后开启窗口，仅接受指定另一域任务代次的一次成功回复。提前、重复、失败或打开服务时仍缺失确认，均阻止正常结算。已有失败标志时禁止经 ServiceReady 重置预算。该场景只覆盖另一域四轮私有段撤销，不证明在途请求撤销或 DMA 双失效。
+
+隔离记录新增五槽快照。`settle_slots` 从低位起每槽两位，0 未收到、1 持有、2 已销毁待 drop、3 已释放。只收到第 3 号槽时，其余四槽均不得报释放。宿主逐一注入注销、五次销毁及五次 drop 失败，核对记录与实际槽位。快照不包含可用能力，不能跨管理器续做。
+
+### 工作区验证
+
+- `cargo test --workspace` 1018 项、`cargo test --workspace --manifest-path arch/x86_64/Cargo.toml` 720 项、`cargo test -p prima-user --features driver-death` 104 项均退出 0。`python3 scripts/check_workspaces.py` 与 `python3 -m unittest discover -s scripts -p 'test_stage7*.py'`（85 项）退出 0。
+- 首次 `cargo xtask lint` 因新增测试按下标遍历触发 Clippy，改为 enumerate 后 lint 和驱动测试均通过。以下 x86 命令将 `/usr/lib/llvm-18/bin` 置于 PATH 开头。
+- `PRIMA_QEMU_AARCH64="$PWD/target/ci-inputs/arm-qemu/usr/bin/qemu-system-aarch64" cargo xtask test --arch aarch64` 两轮各 62 项通过。
+- `python3 scripts/stage7_1_handoff.py check --complete --candidate $(git rev-parse HEAD) --ci-root target/ci` 退出 1，missing=5、problems=18。基线工作区含改动，缺少匹配干净候选的 CI 和交付材料，未签署。
+- 沙箱外运行 `cargo xtask test` 退出 0，36 个程序共 72 轮通过，含 N1、R3 参考检查与 V2、W7、W7b。沿用原超时，本轮未复现历史超时，根因仍未确定。
+- BIOS 运行期间另两项命令因镜像锁退出 1，未进入 QEMU。等待锁释放后串行重跑，`cargo run -p xtask --features driver-death-revoke -- test-driver-death-r4` 退出 0，2 核两轮另一域窗口内完成 14、17 次，4 核两轮 10、9 次。`cargo xtask test-r1-p6` 退出 0，2 核和 4 核各两轮通过。两种镜像的结果不能合算为同配置五步验证。

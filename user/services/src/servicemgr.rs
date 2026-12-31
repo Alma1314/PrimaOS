@@ -511,6 +511,13 @@ fn driver_isolate_guards(
         driver_recovery::isolate_settlement(settlement, guards, DRIVER_DEATH_SLOT as u8, 1, owner);
     driver_recovery::diag_value(runtime, b"settle_state", record.disposition.code());
     driver_recovery::diag_value(runtime, b"settle_owner", record.owner.code());
+    // Two bits per slot, slot zero in the least significant bits.
+    let slots = record
+        .slots
+        .iter()
+        .rev()
+        .fold(0u64, |bits, state| (bits << 2) | *state as u64);
+    driver_recovery::diag_value(runtime, b"settle_slots", slots);
     driver_recovery::diag_value(runtime, b"settle_remaining", u64::from(record.remaining));
     driver_recovery::diag_value(runtime, b"settle_destroyed", u64::from(record.destroyed));
     driver_recovery::diag_value(runtime, b"settle_dropped", u64::from(record.dropped));
@@ -1017,6 +1024,8 @@ struct DriverR4State {
     other_completions: u64,
     other_during_takeover: u64,
     other_at_arm: u64,
+    #[cfg(feature = "driver-death-revoke")]
+    revocation: driver_recovery::RevocationWindow,
     probe_done: bool,
     ready_gate: driver_recovery::ServiceReadyGate,
     service_identity: Option<driver_recovery::ServiceIdentityRecord>,
@@ -1072,6 +1081,8 @@ impl DriverR4State {
             other_completions: 0,
             other_during_takeover: 0,
             other_at_arm: 0,
+            #[cfg(feature = "driver-death-revoke")]
+            revocation: driver_recovery::RevocationWindow::default(),
             probe_done: false,
             ready_gate: driver_recovery::ServiceReadyGate::new(),
             service_identity: None,
@@ -1193,7 +1204,7 @@ fn driver_r4_maybe_service_ready(
     r4: &mut DriverR4State,
     supervisor: &mut DriverSupervisor,
 ) {
-    if r4.ready_gate.state() != driver_recovery::ServiceReadiness::ProbeEnd {
+    if r4.failed || r4.ready_gate.state() != driver_recovery::ServiceReadiness::ProbeEnd {
         return;
     }
     let Some(identity) = r4.service_identity else {
@@ -1410,9 +1421,10 @@ fn driver_death_r4_on_message(
             driver_recovery::R4_REVOKE_DONE | driver_recovery::R4_REVOKE_FAILED
         )
     {
-        if payload == driver_recovery::R4_REVOKE_DONE && r4.armed && !r4.probe_done {
+        if r4.armed && !r4.probe_done && r4.revocation.acknowledge(payload) {
             driver_recovery::witness(runtime, b"DRVDEATHR4|revoked=4");
         } else {
+            r4.failed = true;
             driver_recovery::diag_flag(runtime, b"revoke_failed_or_late");
             driver_r4_exit(runtime, false);
         }
@@ -1533,10 +1545,16 @@ fn driver_takeover_on_r4_worker_message(
             else {
                 return false;
             };
+            #[cfg(feature = "driver-death-revoke")]
+            if !r4.revocation.close() {
+                r4.failed = true;
+                driver_recovery::diag_flag(runtime, b"revoke_unconfirmed");
+            }
             let gate_ok = reuse_gate.proof().reusable()
                 && reuse_gate.accepts_submission(2, worker_cookie)
                     == driver_recovery::SubmitVerdict::Accept;
-            let verified = activated
+            let verified = !r4.failed
+                && activated
                 && reset_confirmed
                 && read_ok
                 && late_ok
@@ -2278,17 +2296,20 @@ pub extern "C" fn _start(
             driver_recovery::witness(&runtime, b"DRVDEATH|died=1");
             #[cfg(feature = "driver-death-revoke")]
             if let Some(r4) = driver_r4.as_mut()
-                && send_startup(
-                    &runtime,
-                    r4.other_task,
-                    r4.other_send,
-                    driver_recovery::R4_REVOKE_START,
-                    &[],
-                )
-                .is_err()
+                && (!r4.revocation.start()
+                    || send_startup(
+                        &runtime,
+                        r4.other_task,
+                        r4.other_send,
+                        driver_recovery::R4_REVOKE_START,
+                        &[],
+                    )
+                    .is_err())
             {
+                r4.failed = true;
                 driver_recovery::diag_flag(&runtime, b"revoke_send_failed");
                 driver_r4_exit(&runtime, false);
+                continue;
             }
             let manager_cookie = runtime
                 .task_id()

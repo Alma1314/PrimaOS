@@ -2110,6 +2110,8 @@ SDK、程序白名单与 WIN-D1–D7 仍未冻结；ring3 仅以专用 feature �
 
 **状态：进行中（未签署；阶段 7 九轨仍 0/9）。** [逐阶段补强计划](../superpowers/plans/2026-12-21-stage7-1-consolidation.md)安排在阶段 7 正式退出与阶段 8 安装接入之间。[九轨剩余缺口与 G6–G8 复验](../superpowers/plans/2026-12-21-stage7-1-consolidation.md#阶段-7-剩余缺口与联合复验)已编入 7.1-A 至 D 及 7.1-R。阶段 7 必交付仍在原轨关闭，签署范围与九轨勾选保持不变。
 
+2026-12-31 [R3 与 R4 撤销确认及逐槽结算](../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#撤销确认与逐槽结算)将撤销确认纳入管理器的结算前置检查，区分未收到和已释放的能力。记录仍在管理器内存中，死亡移交与五步联合场景仍待验证。
+
 2026-12-31 [R4 结算能力顺序校验](../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#r4-结算能力顺序校验)覆盖同槽同代替换与释放后重复调用。管理器死亡后的权责移交、同配置五步和独立复核仍开放，九轨与 R1–R7 状态不变。
 
 2026-12-30 [7.1-A QEMU 入口复核](../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#71-a-qemu-入口复核)补齐双架构路径与摘要校验。历史 AArch64 入口差异在两处检出，本机缺少原启动脚本，交接保持开放。
