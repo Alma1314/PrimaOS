@@ -17,7 +17,7 @@ updated: 2026-12-31
 
 | 查阅范围 | 页内跳转 |
 |---|---|
-| 阶段导航 | [阶段 5](#阶段-5) · [阶段 7](#阶段-7进行中) · [阶段 6](#阶段-6有界技术退出复核通过) · [阶段 4](#阶段-4) · [阶段 3](#阶段-3) |
+| 阶段导航 | [阶段 5](#阶段-5) · [阶段 7](#阶段-7进行中) · [阶段 7.1](#阶段-71) · [阶段 6](#阶段-6有界技术退出复核通过) · [阶段 4](#阶段-4) · [阶段 3](#阶段-3) |
 |  | [阶段 2 / Framekernel](#阶段-2--framekernel) · [阶段 1](#阶段-1) · [阶段 0 / 模型](#阶段-0--模型) |
 | 专题与复核 | [按问题进入](#按问题进入) · [DG-5 WAL 形式化与监督](#dg-5-wal-形式化与监督) · [RedoxFS 全面替换](#redoxfs-全面替换) · [近期阅读链](#近期阅读链) · [OSTD / 跨项目代码复用](#ostd--跨项目代码复用) |
 |  | [跨阶段 / 文档体系](#跨阶段--文档体系) · [跨阶段 / 双人格](#跨阶段--双人格) · [跨阶段 / 架构评估](#跨阶段--架构评估) · [跨阶段 / 兼容性](#跨阶段--兼容性) · [跨阶段 / 文档治理](#跨阶段--文档治理) |
@@ -35,7 +35,7 @@ updated: 2026-12-31
 | 所有权、配额、审计与撤销 | [资源生命周期](../../architecture/topics/resources.md)：契约、首片、后继与合并口径 |
 | WAL、请求去重、查询与监督 | [组件恢复](../../architecture/topics/recovery.md)：host、会话重连与进程重启边界 |
 | PCI、DMA、驱动与存储 I/O | [设备与驱动](../../architecture/topics/devices.md)：平台冻结、解析模型与机器证据边界 |
-| 文档清理与导航维护 | [2026-11-27 合并压缩](../../../archive/reports/2026-11-27-documentation-consolidation.md) → [2026-12-04 索引与主题整理](2026-12-04-documentation-routing-cleanup.md) → [计划合并与模板清理](2026-12-20-documentation-consolidation.md) → [正文复核与恢复清单](2026-12-21-documentation-body-review.md) |
+| 文档清理与导航维护 | [2026-11-27 合并压缩](../../../archive/reports/2026-11-27-documentation-consolidation.md) → [2026-12-04 索引与主题整理](2026-12-04-documentation-routing-cleanup.md) → [计划合并与模板清理](2026-12-20-documentation-consolidation.md) → [正文复核与恢复清单](2026-12-21-documentation-body-review.md) → [早期计划合并](2026-12-31-documentation-cleanup.md) |
 
 ## 2026-12-22 7-H AArch64 机制验证
 
@@ -394,28 +394,6 @@ POSIX std最新续做：[文件I/O与接收归账](../../../archive/reports/2026
 - [R7 A/B/C/D 1/2/4 核五轮对照工具与 lead 运行矩阵](2026-12-27-stage7-r7-smp-results.md)
 - [R8 十组证据包、smoke、制品与 G6 候选执行矩阵](2026-12-27-stage7-r8-candidate-execution.md)
 - [三处验收含义差异裁定与契约对齐](2026-12-27-stage7-contract-alignment.md)
-- [7.1-A 固定输入与运行清单：基线 `0fa3510` 工作树记录](2026-12-27-stage7-1-baseline-input-manifest.md)
-- [7.1-A 整套与单项失败诊断：五段进度分类、复现矩阵与 `test-echo` 选择器](2026-12-27-stage7-1-failure-diagnostics.md)
-- [7.1-D 交接材料与复建清单：版本 0.1「开发者预览」准备](2026-12-27-stage7-1-handoff-package.md)
-- [7.1-R R1 P0 容量审计、设计评审与 P1/P2 宿主切片](2026-12-27-stage7-1-r1-p0-capacity-inventory.md)
-- [7.1-R R1 P4 域 id 复用计费与 P3 双 exec 掩码补丁](2026-12-27-stage7-1-r1-p4-domain-billing-and-p3-mask-patch.md)
-- [7.1-R R2 多核竞争审查、调度临界区缩短与 SMP 归因](2026-12-27-stage7-1-r2-smp-contention-review.md)
-- [7.1-R R2 H1/H2 针对性整改：锁外 TLB 确认与配额快速路径](2026-12-27-stage7-1-r2-h1-h2-remediation.md)
-- [7.1-R R3 跨层撤销与回收：逐类定义、宿主故障注入与 QEMU 缺口](2026-12-27-stage7-1-r3-cross-layer-revocation-and-reclaim.md)
-- [7.1-R R4 用户态服务透明恢复：Ready/ServiceReady、默认 C 客户端与宿主负例](2026-12-27-stage7-1-r4-service-recovery.md)；0705262 默认套件首跑 W7b 未用函数已修、`ipc_ready` 51/135/144 按 8 批 CONFIRM/ACK 分解登记；d01a560 默认套件容量 `audit_used` 1155→1235 按 16 条新消息(+64)与 16 次新阻塞(+16)分解登记（lead 重跑默认套件）
-- [阶段 7.1-R5 COSIR 条款、内核实现与 Lean 命题映射及偏差裁决](2026-12-27-stage7-r5-cosir-semantics.md)
-- [7.1-R R6 微内核 IPC 性能分解、独立重算与固定输入](2026-12-27-stage7-1-r6-ipc-perf-decomposition.md)
-- [7.1-R R7 人格边界审计、S6-X3 守卫加强与迁移建议](2026-12-27-stage7-1-r7-personality-boundary.md)
-- [7.1 复验：`test-boot-disk` BETA 块服务栈溢出回归诊断与修复](2026-12-27-stage7-1-boot-disk-beta-stack-overflow.md)
-- [7.1-D 最终候选与交接登记：候选 `b55ad02`](2026-12-27-stage7-1-d-clean-candidate-registration.md)
-- [7.1-B/C 状态授权复核、冻结输入重放与联合场景判据](2026-12-27-stage7-1-bc-state-auth-and-compat-joint.md)
-- [7.1-R R1 P3 分页段表：128 槽 PagedPool 接入与空页回收](2026-12-27-stage7-1-r1-p3-paged-segment-table.md)
-- [7.1-R R1 P5 可信密封归档：滚动链摘要、压缩水位与显式错误返回](2026-12-27-stage7-1-r1-p5-history-archive.md)
-- [7.1-R R1 P5 归档语义审阅与 Lean 参考模型](2026-12-27-stage7-1-r1-p5-lean-review.md)
-- [7.1-R R1 主树复验与 R8 剩余八组](2026-12-27-stage7-1-r1-master-validation.md)
-- [7.1 P6 主树联合实跑与交接检查（含双架构 QEMU 入口复核、41e454a 十组 CI、G6 归档自动复算、句柄证明账本、R2 逐槽扣费、R3 失效中断及 R4 结算身份与能力顺序校验）](2026-12-29-stage7-1-joint-validation.md)
-- [7.1-R R1 P3/P5 主树 QEMU 回归：PagedPool 栈占用与恢复镜像管理器栈溢出](2026-12-28-stage7-1-r1-p3-stack-remediation.md)
-- [7.1-R R1 P6 联合场景夹具：同镜像多核预算停止与迟到完成见证](2026-12-27-stage7-1-r1-p6-joint-fixture.md)
 
 [阶段 7 九轨缺口审查与整改顺序](2026-12-26-stage7-gap-review.md)复核至 `6d503f8`。2026-12-27 项目所有者签署已通过的技术分项，包括两工作区宿主测试、lint、工作区检查、7-H 单核 61 条观察双轮，以及 2/4 核各两轮驱动接管期间的私有段撤销、旧 DMA 段回收、原生动态应用续行与请求裁定。历史超时保留，首次 TLB 超时根因未定。G8 组织级独立复核尚缺，整轨退出 0/9。
 
@@ -479,6 +457,41 @@ G4为最终iret前的内核路径数据，不能代替五项基准、完整用�
 首片提供跨进程镜像资源互斥；验证范围与剩余冻结门见报告，不关闭任何子轨退出条件。
 后继[CI分组、锁定输入与验收身份](../../../archive/reports/2026-11-06-stage7-ci-evidence.md)记录九组工作流接线、
 本地实跑与失败链，远端CI和性能基准仍待完成。
+
+## 阶段 7.1
+
+按[联合计划](../plans/2026-12-21-stage7-1-consolidation.md)核对范围与停止条件。这里的 R1–R7 指七项架构风险。阶段 7 的 R1–R9 整改编号见[九轨审查](2026-12-26-stage7-gap-review.md)。签署与阻塞以[阶段跟踪](../../authority/implementation-stages.md)为准。
+
+### 联合实跑与交接
+
+- [7.1 P6 主树联合实跑与交接检查（含双架构 QEMU 入口复核、41e454a 十组 CI、G6 归档自动复算、句柄证明账本、R2 逐槽扣费、R3 失效中断及 R4 结算身份与能力顺序校验）](2026-12-29-stage7-1-joint-validation.md)
+- [7.1-A 固定输入与运行清单：基线 `0fa3510` 工作树记录](2026-12-27-stage7-1-baseline-input-manifest.md)
+- [7.1-A 整套与单项失败诊断：五段进度分类、复现矩阵与 `test-echo` 选择器](2026-12-27-stage7-1-failure-diagnostics.md)
+- [7.1-B/C 状态授权复核、冻结输入重放与联合场景判据](2026-12-27-stage7-1-bc-state-auth-and-compat-joint.md)
+- [7.1-D 交接材料与复建清单：版本 0.1「开发者预览」准备](2026-12-27-stage7-1-handoff-package.md)
+- [7.1-D 最终候选与交接登记：候选 `b55ad02`](2026-12-27-stage7-1-d-clean-candidate-registration.md)
+
+### R1 资源生命周期
+
+- [7.1-R R1 P0 容量审计、设计评审与 P1/P2 宿主切片](2026-12-27-stage7-1-r1-p0-capacity-inventory.md)
+- [7.1-R R1 P4 域 id 复用计费与 P3 双 exec 掩码补丁](2026-12-27-stage7-1-r1-p4-domain-billing-and-p3-mask-patch.md)
+- [7.1-R R1 P3 分页段表：128 槽 PagedPool 接入与空页回收](2026-12-27-stage7-1-r1-p3-paged-segment-table.md)
+- [7.1-R R1 P5 可信密封归档：滚动链摘要、压缩水位与显式错误返回](2026-12-27-stage7-1-r1-p5-history-archive.md)
+- [7.1-R R1 P5 归档语义审阅与 Lean 参考模型](2026-12-27-stage7-1-r1-p5-lean-review.md)
+- [7.1-R R1 主树复验与 R8 剩余八组](2026-12-27-stage7-1-r1-master-validation.md)
+- [7.1-R R1 P3/P5 主树 QEMU 回归：PagedPool 栈占用与恢复镜像管理器栈溢出](2026-12-28-stage7-1-r1-p3-stack-remediation.md)
+- [7.1-R R1 P6 联合场景夹具：同镜像多核预算停止与迟到完成见证](2026-12-27-stage7-1-r1-p6-joint-fixture.md)
+
+### R2–R7 架构风险与故障复验
+
+- [7.1-R R2 多核竞争审查、调度临界区缩短与 SMP 归因](2026-12-27-stage7-1-r2-smp-contention-review.md)
+- [7.1-R R2 H1/H2 针对性整改：锁外 TLB 确认与配额快速路径](2026-12-27-stage7-1-r2-h1-h2-remediation.md)
+- [7.1-R R3 跨层撤销与回收：逐类定义、宿主故障注入与 QEMU 缺口](2026-12-27-stage7-1-r3-cross-layer-revocation-and-reclaim.md)
+- [7.1-R R4 用户态服务透明恢复：Ready/ServiceReady、默认 C 客户端与宿主负例](2026-12-27-stage7-1-r4-service-recovery.md)；0705262 默认套件首跑 W7b 未用函数已修、`ipc_ready` 51/135/144 按 8 批 CONFIRM/ACK 分解登记；d01a560 默认套件容量 `audit_used` 1155→1235 按 16 条新消息(+64)与 16 次新阻塞(+16)分解登记（lead 重跑默认套件）
+- [阶段 7.1-R5 COSIR 条款、内核实现与 Lean 命题映射及偏差裁决](2026-12-27-stage7-r5-cosir-semantics.md)
+- [7.1-R R6 微内核 IPC 性能分解、独立重算与固定输入](2026-12-27-stage7-1-r6-ipc-perf-decomposition.md)
+- [7.1-R R7 人格边界审计、S6-X3 守卫加强与迁移建议](2026-12-27-stage7-1-r7-personality-boundary.md)
+- [7.1 复验：`test-boot-disk` BETA 块服务栈溢出回归诊断与修复](2026-12-27-stage7-1-boot-disk-beta-stack-overflow.md)
 
 ## 阶段 6（有界技术退出复核通过）
 

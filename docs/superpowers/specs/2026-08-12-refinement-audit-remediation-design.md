@@ -253,3 +253,91 @@ canonical address 与地址溢出共享输入验证边界时可合并为一个�
 - 所有阶段总验收命令通过；
 - 独立审查未发现未登记的高严重级正确性空洞；
 - 未把 host PASS 外推为真实 kernel、形式化证明、兼容性或跨架构证据。
+
+## 历史执行计划
+
+以下为当时的任务顺序与限制，按[整理记录](../reports/2026-12-31-documentation-cleanup.md)合入。原设计的批准范围不变，验收结论以对应报告为准。
+
+### MemorySegment 整改
+
+原计划日期为 2026-08-12。
+
+表中状态为立项快照。实际处置见[阶段跟踪](../../authority/implementation-stages.md)。
+
+| ISSUE ID | 问题与影响 | 当时证据 | 工作范围 | 原验收条件 | 立项状态 |
+|---|---|---|---|---|---|
+| ISSUE-MEM-001 | pagewalk 接受未对齐/非 canonical 地址，high-half 投影缺少符号扩展 | MODEL-TEST 暴露缺口 | 阶段一 | 地址别名、对齐、高低半测试通过 | Open |
+| ISSUE-MEM-002 | 地址、页数、offset、usize 转换和 SegId 递增可能溢出 | MODEL-TEST 暴露缺口 | 阶段一 | 每个溢出返回稳定错误且状态不变 | Open |
+| ISSUE-MEM-003 | α 未验证物理帧、offset 和 PTE 权限位 | REFINEMENT-DESIGN 不完整 | 阶段一 | 七项独立 mutation 均被拒绝 | Open |
+| ISSUE-MEM-004 | allocator 未实施严格有限集合语义 | MODEL-TEST 暴露缺口 | 阶段一 | 重复、外部帧、重复归还均显式失败 | Open |
+| ISSUE-MEM-005 | memseg_create 错误要求预存 Segment 映射权 | 与 POSIR §7.1 不一致 | 阶段一 | 删除 seg_cap_rights 参数 | Open |
+| ISSUE-MEM-006 | SPEC-014/PASS 可能被外推为真实页表细化 | MODEL-TEST + REFINEMENT-DESIGN | 阶段一 | 三份权威文档和 harness 文案一致 | Open |
+
+#### 内存验证重点
+
+先在 pagewalk 入口检查对齐、canonical 地址和高半区符号扩展，再检查区间、偏移及 ID 运算。用变异测试分别破坏物理帧、offset、权限和分配器集合，验证 α 能识别差异。销毁前预检，错误返回时比较完整 RefineState。创建段不能以预先持有该段映射权为前提。
+
+SPEC-014 限 host MODEL-TEST 与 REFINEMENT-DESIGN。W8 仅涉及 unmap 的入口页保护，其他遗漏见[历史一致性复核](../../../archive/reports/2026-08-13-task-6-historical-artifact-consistency.md)。原计划要求独立复核通过后再进入恢复帧整改。
+
+#### 内存原任务顺序
+
+- Task 1: 登记审查问题和证据等级
+- Task 2: 拒绝地址别名并检查全部区间运算
+- Task 3: 强化 α 的物理叶关系
+- Task 4: 实施 FrameAllocator 有限集合语义
+- Task 5: 对齐 `memseg_create` 与 POSIR
+- Task 6: 校准 SPEC-014 与研究主张
+- Task 7: 阶段一总验收与独立审查门
+
+
+### 异常恢复整改
+
+原计划日期为 2026-08-13。
+
+表中状态为立项快照。实际处置见[阶段跟踪](../../authority/implementation-stages.md)。
+
+| ISSUE ID | 问题与影响 | 当时证据 | 工作范围 | 原验收条件 | 立项状态 |
+|---|---|---|---|---|---|
+| ISSUE-EXC-001 | exc_resume 未检查 Capability、持有者、活跃状态和订阅 | MODEL-TEST 缺口 | 阶段二 | 每项授权 mutation 原子失败 | Open |
+| ISSUE-EXC-002 | 恢复帧没有实际字节编码，RIP/RSP/CS/SS/RFLAGS 未完整验证 | MODEL-TEST 缺口 | 阶段二 | wire-format 与字段 mutation tests 通过 | Open |
+| ISSUE-EXC-003 | 成功恢复未清零用户帧、保存 kernel frame 或追加 Audit | MODEL-TEST 缺口 | 阶段二 | 成功提交顺序和重复消费测试通过 | Open |
+| ISSUE-EXC-004 | §12.9/§12.10、旧设计与实现接口矛盾 | REFINEMENT-DESIGN 不一致 | 阶段二 | 三份文档与最终接口一致 | Open |
+
+#### 异常恢复验证重点
+
+前置为[内存整改](#memorysegment-整改)的独立复核。先验证 source 和 frame 两条能力、持有者、订阅与可恢复性，再按 16 字节对齐、0xA0 字节小端格式解码。旧版 0x88、裸对象 ID 和 resume_vaddr 路径仅作纠偏对照。
+
+逐项变异 RIP、RSP、CS、SS、RFLAGS、偏移、异常种类与 pending 记录。任何拒绝均比较完整 State。成功时仅清零帧区间、保存内核帧并追加审计；重复调用应返回 NoPendingException 且不再改变状态。原模型的不可恢复分配失败不属于 ResumeError。
+
+#### 异常恢复原任务顺序
+
+- Task 1: 登记阶段二 ISSUE 并建立可比较状态
+- Task 2: 定义固定 SretFrame wire format
+- Task 3: 通过 Capability 授权 `exc_resume`
+- Task 4: 解码并验证恢复帧
+- Task 5: 原子消费、kernel frame 和 Audit
+- Task 6: 同步规范和证据边界
+- Task 7: 阶段二总验收与独立审查
+
+#### 异常恢复范围限制
+
+- 不修改 `kernel/src/main.rs`，不接入 IDT/trap/`iretq`。
+- 不实现完整 Capability 派生、移动、撤销系统。
+- 不实现通用 subscription 生命周期或 Audit 查询。
+- 不增加 ARM/RISC-V frame。
+- 不让 schedule 模拟寄存器加载或清空 kernel frame。
+- 不把 host 模型测试提升为真实内核或形式化证据。
+
+## 页表模型的旧假设
+
+SPEC-014 的旧草案将 host 索引树误作真实 CR3/PTE，并高估了 memseg_alpha 对 W8 的覆盖。以下仅供追溯，不能用作内核实现或验收依据。
+
+原草案拟按 39、30、21、12 位移遍历四级索引树，使用 4 KiB 叶和独立的 vspace 视图。先构建树与帧分配器，再实现创建、映射、解除映射、销毁及投影检查，最后同步线束和 SPEC-014。递归枚举仅模拟索引结构。旧草案的测试数、预填 PASS 与提交脚本均已失效。
+
+| 原草案的假设 | 应核对的限制 |
+|---|---|
+| 树和引用视图一致即可判定投影正确 | 还要比较物理帧、offset、权限与分配器集合，检查非 canonical 地址、对齐和溢出 |
+| 创建前已持有新段的映射权 | 创建与映射的授权时点分开审查 |
+| 拒绝解除入口页映射即可覆盖 W8 | 仅检查这一条拒绝路径，完整 W8 投影仍需独立依据 |
+
+[六项整改条件](#memorysegment-整改) · [历史一致性审查](../../../archive/reports/2026-08-13-task-6-historical-artifact-consistency.md) · [原文版本与摘要](../reports/2026-12-31-documentation-cleanup.md)

@@ -347,3 +347,68 @@ git diff --check
 8. 权威文档、tracker、测试名和实现使用一致证据措辞；
 9. 全量验收通过且工作区 diff 只包含批准范围内的变更；
 10. 最终结论仍明确：没有关闭 BLK-001，也没有产生真实 `KERNEL-TRACE`、`REFINEMENT-PROOF` 或 `COMPAT-TEST`。
+
+## 历史执行计划
+
+以下为当时的任务顺序与限制，按[整理记录](../reports/2026-12-31-documentation-cleanup.md)合入。原设计的批准范围不变，验收结论以对应报告为准。
+
+### COW 组合模型
+
+原计划日期为 2026-08-14。
+
+[原设计](2026-08-14-cow-refinement-design.md)。历史实现提交 `518670e`, `43d940b`, `18aac5f`, `1357a4d`, `a65fce6`, `5827d75`, `54f932f`。
+
+1. 以 TaskId 对齐页表与异常模型，比较状态快照。原计划手工同步两套状态的假设已被[审计整改设计](#组合状态审计)纠正。
+2. 先测试 probe_write 纯查询的三种结果，再执行 write_fault，并用 cow_state_consistent 检查映射、异常与 Task 的对应关系。
+3. 主路径从共享只读映射开始，经过写故障、用户态私有化、恢复与重试。核对父子写入隔离，不能用复用原物理帧模拟真实复制的正确性。
+4. 保留四个观察边界。R1 检查两个写者分别触发故障，互斥仍需协调。R2 检查恢复子任务不改父任务。R3 检查私有化后父任务写自己的页。R4 区分用户态组合与纯内核自动复制，有限样例不能证明不可表达性。
+5. 原计划以 host 单测与 smoke 记录 SPEC-015；历史强主张和提交身份见页首。真实故障递送、数据复制及并发交错需独立证据。
+
+#### COW 范围限制
+
+- 不修改 `ops.rs`、`memseg_refine.rs`、`pagewalk.rs`、`state.rs` 的既有语义，不新增 POSIR 一等原语。
+- 不实现真实 IDT/trap/访问指令/真实内存复制；`write_fault` 是 host 近似。
+- 不实现用户态调度策略或并发仲裁原语；R1 只记录"互斥需用户态协调"这一边界。
+- 不横跨另一硬件架构；不把 host 结果提升为真实内核或形式化证据。
+
+### TLB 缓存模型
+
+原计划日期为 2026-08-15。
+
+[原设计](2026-08-15-tlb-refine-design.md)。历史实现提交 `570fc60`, `9ea01ad`, `23603ea`, `45a90e3`。
+
+1. 以每 Task 独立缓存模拟翻译与显式失效。映射变化不自动刷新缓存，先记录只读翻译，再替换映射，对照刷新前后的写入结果。
+2. 七种 host 用例覆盖首次填充、重映射后命中旧权限、失效后重新遍历、按 Task 隔离、未映射不填充、未刷新时保留旧帧和 Task 不存在。主程序 smoke 只观察其中的陈旧只读缓存场景。
+3. SPEC-016 的证据限于 MODEL-TEST。[后继整改](#组合状态审计)改用 Read、Write、Execute 三种 AccessKind，检查存活 Task，通过 CowSliceState 组合状态。硬件 TLB、跨核确认和根退休另查[内存主题](../../architecture/topics/memory.md)。原计划的 for_write 布尔区分已废弃，不能据此宣称证明 T1。
+
+### 组合状态审计
+
+原计划日期为 2026-08-16。
+
+表中状态为立项快照。实际处置见[阶段跟踪](../../authority/implementation-stages.md)。
+
+| ISSUE ID | 问题与影响 | 当时证据 | 工作范围 | 原验收条件 | 立项状态 |
+|---|---|---|---|---|---|
+| ISSUE-DOC-001 | 原语类别口径、W1–W16 义务与 SegWrite 术语不一致 | 本轮规范审计 | 本轮 | 三份权威文档口径一致；规范无 W1–W14/SegWrite 残留 | In Progress |
+| ISSUE-COW-003 | COW 默认父可写、双 Running、双模型手工同步且证据措辞过强 | 源码审查 + MODEL-TEST 边界审计 | 本轮 | 组合状态与新测试通过；无 prove/完整 COW 外推 | In Progress |
+| ISSUE-TLB-001 | 非写访问未区分 R/X，失效 API 的 Task/地址语义不一致 | 源码审查 | 本轮 | AccessKind 矩阵、幂等失效与地址测试通过 | In Progress |
+| ISSUE-DOC-002 | 已完成计划未归档且含过期帧复用断言 | 历史计划审计 | 本轮 | 两计划 Archived；错误断言不可执行 | In Progress |
+
+#### 组合状态验证重点
+
+先统一 W1–W16 的术语与不重叠权限，将底层 MemorySegment 操作放在授权检查之后。TLB 使用 AccessKind 区分读、写与执行，翻译和失效都检查地址与存活 Task。
+
+CowSliceState 组合局部模型，统一授权入口和单核运行者。按共享只读、写故障、私有化、恢复、重新调度、销毁和缓存清理的顺序观察状态。拒绝时完整组合状态不变。只有变异测试可以直接破坏子状态，正常调用不能手工同步。私有化的帧集合相离与页数相等不能证明字节已复制。
+
+历史目标限 MODEL-TEST 和已有 BOOT-PROTOCOL-TEST，不支持硬件 shootdown、真实 trap、细化证明或兼容性结论。
+
+#### 组合状态原任务顺序
+
+- Task 1: 冻结规范口径并登记修复项
+- Task 2: 建立不重叠的 Capability rights 与 verified MemorySegment 边界
+- Task 3: 修复 TLB AccessKind、地址验证和 Task 生命周期
+- Task 4: 引入 CowSliceState、Authority adapter 和单核 schedule
+- Task 5: 实现 COW 建立与 fault/current 迁移
+- Task 6: 实现私有化、恢复、显式重调度与 Task/TLB 清理
+- Task 7: 删除手工同步入口并迁移所有测试与 smoke
+- Task 8: 归档历史计划、同步证据并完成最终验证

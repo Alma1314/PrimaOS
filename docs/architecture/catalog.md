@@ -15,8 +15,8 @@
 | [架构与开发指南](#架构与开发指南) | 5 | 5 | 0 | 0 | — |
 | [子系统主题](#子系统主题) | 14 | 14 | 0 | 0 | — |
 | [规格与设计](#规格与设计) | 171 | 107 | 63 | 1 | [2026-12](#规格与设计-2026-12) · [2026-11](#规格与设计-2026-11) · [2026-10](#规格与设计-2026-10) · [2026-09](#规格与设计-2026-09) · [2026-08](#规格与设计-2026-08) |
-| [执行计划](#执行计划) | 35 | 20 | 14 | 1 | [2026-12](#执行计划-2026-12) · [2026-11](#执行计划-2026-11) · [2026-10](#执行计划-2026-10) · [2026-09](#执行计划-2026-09) · [2026-08](#执行计划-2026-08) |
-| [证据与复核](#证据与复核) | 214 | 168 | 46 | 0 | [2026-12](#证据与复核-2026-12) |
+| [执行计划](#执行计划) | 26 | 20 | 6 | 0 | [2026-12](#执行计划-2026-12) · [2026-11](#执行计划-2026-11) · [2026-10](#执行计划-2026-10) · [2026-09](#执行计划-2026-09) |
+| [证据与复核](#证据与复核) | 215 | 168 | 47 | 0 | [2026-12](#证据与复核-2026-12) |
 | [兼容性](#兼容性) | 5 | 5 | 0 | 0 | — |
 | [台账](#台账) | 1 | 1 | 0 | 0 | — |
 | [导航索引](#导航索引) | 8 | 8 | 0 | 0 | — |
@@ -59,6 +59,7 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
+| 2026-12-31 | [页帧、映射、TLB 与 COW](topics/memory.md) | current | maintained |
 | 2026-12-29 | [LibOS 布局、personality 边界与验证入口](topics/libos.md) | current | maintained |
 | 2026-12-27 | [Namespace、Timer 与 Audit](topics/namespace-time-audit.md) | current | maintained |
 | 2026-12-26 | [启动、硬件与可信边界](topics/boot.md) | current | maintained |
@@ -69,7 +70,6 @@
 | 2026-12-25 | [用户态 VFS、文件描述符与路径](topics/vfs.md) | current | maintained |
 | 2026-12-23 | [抽象语义与形式化](topics/semantics.md) | current | maintained |
 | 2026-12-21 | [POSIX/Linux 兼容与 Windows LibOS 候选](topics/compatibility.md) | current | maintained |
-| 2026-12-21 | [页帧、映射、TLB 与 COW](topics/memory.md) | current | maintained |
 | 2026-12-21 | [进程、线程、fork、exec 与信号](topics/process.md) | current | maintained |
 | 2026-12-21 | [等待、唤醒、futex、时间与 TTY](topics/synchronization.md) | current | maintained |
 | 2026-12-20 | [原生运行时、ring3 服务与用户态 I/O](topics/runtime.md) | current | maintained |
@@ -336,23 +336,7 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
-| 2026-09-16 | [Stage 1 closure: frame ownership + initial Authority Implementation Plan](../superpowers/plans/2026-09-16-stage1-closure.md) | historical | record |
 | 2026-09-15 | [Linux trace + bounded COMPAT-TEST (cow-write-fault) Implementation Plan](../superpowers/plans/2026-09-15-linux-trace-compat.md) | historical | record |
-| 2026-09-05 | [PF error-code capture + write-protect semantics (slice C continuation) Implementation Plan](../superpowers/plans/2026-09-05-pf-error-code-semantics.md) | historical | record |
-
-### 执行计划 2026-08
-
-[返回分类导航](#分类导航)
-
-| 日期 | 文档 | 生命周期 | 检索分类 |
-|---|---|---|---|
-| 2026-08-16 | [PrimaOS Audit Remediation Implementation Plan](../superpowers/plans/2026-08-16-primaos-audit-remediation.md) | historical | record |
-| 2026-08-15 | [tlb_refine Implementation Plan](../superpowers/plans/2026-08-15-tlb-refine.md) | historical | record |
-| 2026-08-14 | [COW fork 组合协议细化实现计划](../superpowers/plans/2026-08-14-cow-refinement-slice.md) | historical | record |
-| 2026-08-13 | [exc_resume Security Remediation Implementation Plan](../superpowers/plans/2026-08-13-exc-resume-security-remediation.md) | historical | record |
-| 2026-08-12 | [BLK-002 细化续：MemorySegment 页表↔vspace 细化实现计划](../superpowers/plans/2026-08-12-memseg-pagewalk-refinement-slice.md) | deprecated | record |
-| 2026-08-12 | [MemorySegment Refinement Remediation Implementation Plan](../superpowers/plans/2026-08-12-memseg-refinement-remediation.md) | historical | record |
-| 2026-08-07 | [BLK-002 x86_64 细化草案实现计划](../superpowers/plans/2026-08-07-blk002-refinement-slice.md) | historical | record |
 
 ## 证据与复核
 
@@ -363,6 +347,7 @@
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
 | 2026-12-31 | [7.1 P6 主树联合实跑与交接检查](../superpowers/reports/2026-12-29-stage7-1-joint-validation.md) | historical | partial |
+| 2026-12-31 | [早期模型与启动计划整理](../superpowers/reports/2026-12-31-documentation-cleanup.md) | historical | verified |
 | 2026-12-28 | [7.1-R R1 P3/P5 主树 QEMU 回归定位：PagedPool 栈占用与恢复镜像管理器栈溢出](../superpowers/reports/2026-12-28-stage7-1-r1-p3-stack-remediation.md) | current | verified |
 | 2026-12-27 | [7-G / 7-F：驱动任务在途 I/O 死亡、安全停止与迟到完成拒绝（宿主与 QEMU）](../superpowers/reports/2026-12-26-driver-task-death-recovery.md) | historical | verified |
 | 2026-12-27 | [R7 7-B SMP 曲线 B/C/D 变体工具、隔离归档与耗时分解清单](../superpowers/reports/2026-12-26-stage7-7b-smp-variants.md) | historical | partial |
@@ -603,12 +588,12 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
+| 2026-12-31 | [PrimaOS 文档中心](../README.md) | current | maintained |
+| 2026-12-31 | [Plans 索引](../superpowers/plans/README.md) | current | maintained |
 | 2026-12-31 | [Reports 索引](../superpowers/reports/README.md) | current | maintained |
-| 2026-12-27 | [Plans 索引](../superpowers/plans/README.md) | current | maintained |
 | 2026-12-27 | [Specs 索引](../superpowers/specs/README.md) | current | maintained |
 | 2026-12-24 | [PrimaOS](../../llms.md) | current | maintained |
 | 2026-12-23 | [Prima OS](../../README.md) | current | maintained |
-| 2026-12-23 | [PrimaOS 文档中心](../README.md) | current | maintained |
 | 2026-12-21 | [兼容性台账索引](../superpowers/compat/README.md) | current | maintained |
 | 2026-12-04 | [按子系统检索](topics/README.md) | current | maintained |
 
@@ -930,3 +915,12 @@
 - `docs/superpowers/reports/2026-11-28-p5-3b5-gate-placement-reverse-wakeup.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-28-p5-3b5-gate-placement-reverse-wakeup.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
 - `docs/superpowers/reports/2026-11-28-p5-3b6-program-fork-exec-post-wakeup.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-28-p5-3b6-program-fork-exec-post-wakeup.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
 - `docs/superpowers/reports/2026-11-28-p5-4-1-directed-ipi.md`：2026-12 之前的历史报告归档至 archive/reports/2026-11-28-p5-4-1-directed-ipi.md；正文保持可从 Git 与归档目录恢复，当前证据入口见 docs/superpowers/reports/README.md。
+- `docs/superpowers/plans/2026-08-07-blk002-refinement-slice.md`：启动模型顺序与自审要点并入初建设计，去掉工作树和模板检查说明。
+- `docs/superpowers/plans/2026-08-12-memseg-refinement-remediation.md`：内存六项问题、验证条件与执行顺序并入第一阶段纠偏设计。
+- `docs/superpowers/plans/2026-08-13-exc-resume-security-remediation.md`：恢复帧四项问题、前置复核及非目标并入同一纠偏设计。
+- `docs/superpowers/plans/2026-08-14-cow-refinement-slice.md`：模型边界、实现提交与失效假设并入组合状态审计设计。
+- `docs/superpowers/plans/2026-08-15-tlb-refine.md`：七个缓存用例与历史提交并入审计设计，保留访问种类纠偏。
+- `docs/superpowers/plans/2026-08-16-primaos-audit-remediation.md`：四项审计问题和八步整改顺序与设计合读。
+- `docs/superpowers/plans/2026-09-05-pf-error-code-semantics.md`：历史入口偏移、译码规则与写保护见证条件并入原设计。
+- `docs/superpowers/plans/2026-08-12-memseg-pagewalk-refinement-slice.md`：旧方案的索引结构、授权时点与 W8 反例并入纠偏设计。
+- `docs/superpowers/plans/2026-09-16-stage1-closure.md`：帧归属与初始权限的实施顺序、历史计数和验收边界并入原设计。

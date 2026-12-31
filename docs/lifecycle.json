@@ -79,16 +79,6 @@
       ]
     },
     {
-      "path": "docs/superpowers/plans/2026-08-12-memseg-pagewalk-refinement-slice.md",
-      "lifecycle": "deprecated",
-      "updated": "2026-10-24",
-      "reason": "正文目标与架构已标 superseded；保留错误假设与纠偏上下文，禁止照此执行。",
-      "replacements": [
-        "docs/superpowers/specs/2026-08-12-refinement-audit-remediation-design.md",
-        "docs/superpowers/plans/2026-08-12-memseg-refinement-remediation.md"
-      ]
-    },
-    {
       "path": "docs/superpowers/plans/2026-10-22-stage5-completion-roadmap.md",
       "lifecycle": "historical",
       "updated": "2026-11-25",
@@ -4037,6 +4027,114 @@
       ],
       "revision": "5ac6d8b360eb175fd91cb1401aa065a85d6546c3",
       "sha256": "d3b3ea3eaf87d46d7d734048f64b45a22c35330d5c11ffb5a2366b8a0a606d62"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-08-07-blk002-refinement-slice.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/plans/2026-08-07-blk002-refinement-slice.md",
+      "updated": "2026-12-31",
+      "reason": "启动模型顺序与自审要点并入初建设计，去掉工作树和模板检查说明。",
+      "replacements": [
+        "docs/superpowers/specs/2026-08-07-blk002-refinement-design.md"
+      ],
+      "revision": "2c51133f6c211d60f66e68ff0aeeedfc007d2525",
+      "sha256": "a9b862b5534188952420e448c51db53ef027057cdf42ca8d011509bca57edf09"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-08-12-memseg-refinement-remediation.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/plans/2026-08-12-memseg-refinement-remediation.md",
+      "updated": "2026-12-31",
+      "reason": "内存六项问题、验证条件与执行顺序并入第一阶段纠偏设计。",
+      "replacements": [
+        "docs/superpowers/specs/2026-08-12-refinement-audit-remediation-design.md"
+      ],
+      "revision": "2c51133f6c211d60f66e68ff0aeeedfc007d2525",
+      "sha256": "d651a06aa7e1071e355dc5e234a29967b96707608ae90b8b984e833a7a615f98"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-08-13-exc-resume-security-remediation.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/plans/2026-08-13-exc-resume-security-remediation.md",
+      "updated": "2026-12-31",
+      "reason": "恢复帧四项问题、前置复核及非目标并入同一纠偏设计。",
+      "replacements": [
+        "docs/superpowers/specs/2026-08-12-refinement-audit-remediation-design.md"
+      ],
+      "revision": "2c51133f6c211d60f66e68ff0aeeedfc007d2525",
+      "sha256": "81e6ba1d2f59b0bca3c42282108c401a5fda190f6f7aa69a2a374a38049e23ab"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-08-14-cow-refinement-slice.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/plans/2026-08-14-cow-refinement-slice.md",
+      "updated": "2026-12-31",
+      "reason": "模型边界、实现提交与失效假设并入组合状态审计设计。",
+      "replacements": [
+        "docs/superpowers/specs/2026-08-16-primaos-audit-remediation-design.md"
+      ],
+      "revision": "2c51133f6c211d60f66e68ff0aeeedfc007d2525",
+      "sha256": "6d87161432abaa268f88db5841d7d1c7a5b179bd689c138c9697baca9c0ca684"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-08-15-tlb-refine.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/plans/2026-08-15-tlb-refine.md",
+      "updated": "2026-12-31",
+      "reason": "七个缓存用例与历史提交并入审计设计，保留访问种类纠偏。",
+      "replacements": [
+        "docs/superpowers/specs/2026-08-16-primaos-audit-remediation-design.md"
+      ],
+      "revision": "2c51133f6c211d60f66e68ff0aeeedfc007d2525",
+      "sha256": "c34fe64d79e91f3804cae42e6a381a39e74a27ca1be190e21a707dd4cdd7069a"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-08-16-primaos-audit-remediation.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/plans/2026-08-16-primaos-audit-remediation.md",
+      "updated": "2026-12-31",
+      "reason": "四项审计问题和八步整改顺序与设计合读。",
+      "replacements": [
+        "docs/superpowers/specs/2026-08-16-primaos-audit-remediation-design.md"
+      ],
+      "revision": "2c51133f6c211d60f66e68ff0aeeedfc007d2525",
+      "sha256": "e2a8250f46905da765961523f4412d71dfcf4d8884f677276f2fa60736fe7e90"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-09-05-pf-error-code-semantics.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/plans/2026-09-05-pf-error-code-semantics.md",
+      "updated": "2026-12-31",
+      "reason": "历史入口偏移、译码规则与写保护见证条件并入原设计。",
+      "replacements": [
+        "docs/superpowers/specs/2026-09-05-pf-error-code-semantics-design.md"
+      ],
+      "revision": "2c51133f6c211d60f66e68ff0aeeedfc007d2525",
+      "sha256": "852d69b5c013936db16c1c16eeb534e6f3339c93bb7ebf5f020de18652a5b57d"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-08-12-memseg-pagewalk-refinement-slice.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/plans/2026-08-12-memseg-pagewalk-refinement-slice.md",
+      "updated": "2026-12-31",
+      "reason": "旧方案的索引结构、授权时点与 W8 反例并入纠偏设计。",
+      "replacements": [
+        "docs/superpowers/specs/2026-08-12-refinement-audit-remediation-design.md"
+      ],
+      "revision": "2c51133f6c211d60f66e68ff0aeeedfc007d2525",
+      "sha256": "d53cc51b9c8a9d8b1bebfab2a593cae7862e70cbb2dafe8543d7edb453cf8583"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-09-16-stage1-closure.md",
+      "lifecycle": "removed",
+      "id": "docs/superpowers/plans/2026-09-16-stage1-closure.md",
+      "updated": "2026-12-31",
+      "reason": "帧归属与初始权限的实施顺序、历史计数和验收边界并入原设计。",
+      "replacements": [
+        "docs/superpowers/specs/2026-09-16-stage1-closure-design.md"
+      ],
+      "revision": "2c51133f6c211d60f66e68ff0aeeedfc007d2525",
+      "sha256": "49f92d0d81924b55220e2487ca993f2be4929c32e8cc918e804ca8745cf5251b"
     }
   ]
 }

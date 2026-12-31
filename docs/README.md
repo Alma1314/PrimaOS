@@ -4,7 +4,7 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-12-23
+updated: 2026-12-31
 ---
 
 # PrimaOS 文档中心
@@ -34,7 +34,8 @@ PrimaOS 以对象能力机制承载原生运行时和可替换的 OS personality
 | 阶段 0–4 | [抽象语义](architecture/topics/semantics.md) → [启动](architecture/topics/boot.md) → [能力与 IPC](architecture/topics/capability-ipc.md) → [命名、时间与审计](architecture/topics/namespace-time-audit.md) → [原生运行时](architecture/topics/runtime.md) |
 | 阶段 5–6 | [POSIX 签署范围](../archive/reports/2026-10-27-stage5-exit-signoff.md) → [Linux 签署范围](superpowers/reports/2026-12-18-stage6-exit-signoff.md) → [逐项兼容台账](superpowers/compat/README.md) |
 | 阶段 7 | [九轨范围裁决](superpowers/specs/2026-10-31-stage7-scope-decisions.md) → [执行依赖](superpowers/plans/2026-11-06-stage7-execution.md) → [阶段跟踪](authority/implementation-stages.md) |
-| 后续提案 | [7.1 联合回归](superpowers/plans/2026-12-21-stage7-1-consolidation.md) → [阶段 8–10 与独立研究方向](superpowers/plans/2026-12-21-post-stage7-roadmap.md) |
+| 阶段 7.1 | [联合回归计划](superpowers/plans/2026-12-21-stage7-1-consolidation.md) → [分项报告](superpowers/reports/README.md#阶段-71) → [联合实跑与交接检查](superpowers/reports/2026-12-29-stage7-1-joint-validation.md) |
+| 后续提案 | [阶段 8–10 与独立研究方向](superpowers/plans/2026-12-21-post-stage7-roadmap.md) |
 
 ## 首次阅读
 

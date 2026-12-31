@@ -4,7 +4,7 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-21
+updated: 2026-12-31
 ---
 
 # 页帧、映射、TLB 与 COW
@@ -39,18 +39,16 @@ S6-M2 的[大映像帧契约](../../superpowers/specs/2026-10-31-stage6-exec-fra
 - [STAB-1q 根快照、回收槽 ABA 与空闲换根整改](../../superpowers/reports/2026-12-03-stab1q-root-snapshot-lifetime.md)
 - [COSIR 原语规范.md](../../authority/cosir-primitives.md)
 - [2026-08-12-memseg-pagewalk-refinement-design.md](../../superpowers/specs/2026-08-12-memseg-pagewalk-refinement-design.md)
-- [2026-08-12-memseg-pagewalk-refinement-slice.md](../../superpowers/plans/2026-08-12-memseg-pagewalk-refinement-slice.md)
+- [页表模型的旧假设](../../superpowers/specs/2026-08-12-refinement-audit-remediation-design.md#页表模型的旧假设)
 - [2026-08-14-cow-refinement-design.md](../../superpowers/specs/2026-08-14-cow-refinement-design.md)
-- [2026-08-14-cow-refinement-slice.md](../../superpowers/plans/2026-08-14-cow-refinement-slice.md)
+- [COW 与 TLB 模型、组合状态审计及历史步骤](../../superpowers/specs/2026-08-16-primaos-audit-remediation-design.md#历史执行计划)
 - [2026-08-15-tlb-refine-design.md](../../superpowers/specs/2026-08-15-tlb-refine-design.md)
-- [2026-08-15-tlb-refine.md](../../superpowers/plans/2026-08-15-tlb-refine.md)
 - [2026-10-21-stage5-m10-anon-memory-design.md](../../superpowers/specs/2026-10-21-stage5-m10-anon-memory-design.md)
 - [2026-10-21-stage5-m10-anon-memory.md](../../../archive/reports/2026-10-21-stage5-m10-anon-memory.md)
 - [2026-10-23-stage5-m17b2-cow-primitives.md](../../../archive/reports/2026-10-23-stage5-m17b2-cow-primitives.md)
 - [2026-10-23-stage5-m17b4-fork-wait.md](../../../archive/reports/2026-10-23-stage5-m17b4-fork-wait.md)
 
 - [2026-08-12-refinement-audit-remediation-design.md](../../superpowers/specs/2026-08-12-refinement-audit-remediation-design.md)
-- [2026-08-12-memseg-refinement-remediation.md](../../superpowers/plans/2026-08-12-memseg-refinement-remediation.md)
 - [2026-08-13-task-6-historical-artifact-consistency.md](../../../archive/reports/2026-08-13-task-6-historical-artifact-consistency.md)
 
 对齐、StaticCell 锁与调度跳转的移植范围见[启动主题](boot.md#契约计划与证据入口)。

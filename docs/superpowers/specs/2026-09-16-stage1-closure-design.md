@@ -128,3 +128,18 @@
 
 本切片产出可复查证据，但**不勾选 S1-X2/S1-X3、不宣告阶段 1 关闭**：按用户决定沿用与
 阶段 0 / S0-X1 相同的组织级独立性门槛，阶段 1 维持“进行中”，唯一剩余前置是范畴外第三方复核。
+
+## 切片 P 执行记录
+
+以下记录对应 2026-09-16 的 SPEC-061 / TEST-008。事件与不交性检查后来按文首 SPEC-150 更正。原始结果见[切片 P 报告](../../../archive/reports/2026-09-16-stage1-closure-report.md)。
+
+1. 用 20 项 Right 和 u32 位集替换权限字符串，收紧 Namespace 权限。原有 206 项内核测试基础上新增权限 9 项和类型匹配 1 项。
+2. 统一 image、Segment 与页表帧分配，迁移 vspace、COW 与用户区域，新增 13 项帧测试。保留原分配顺序与帧号。当时按构造保证不交，计数无法发现构造外的重复归属。
+3. 创建 image Segment、空 Namespace、初始 Audit 与根能力，检查入口范围和重复启动。init 从 Ready 经 activate_init 进入 Running。仍使用 bootloader CR3。
+4. 在 exc_resume_ready 与 boot_complete 之间追加 authority_ready、frames_ready，协议由 22 条增至 24 条。反例涉及初始状态、booted、W6 失衡、conserved 与页表计数。此批未勾选 S1-X2、S1-X3。
+
+当时的验证记录如下，计数只适用于该批次。
+
+- [x] `cargo test --workspace`（cosir 145、cosir_state 40、lean_backtrace 2、kernel 225、xtask 125）。
+- [x] `cargo clippy --workspace --all-targets -- -D warnings` 零告警；`cargo fmt --all --check` 无差异。
+- [x] `cargo xtask test` BIOS run=1/2 六条 PASS；`cargo xtask compat` PASS。

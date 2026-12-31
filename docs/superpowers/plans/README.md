@@ -4,7 +4,7 @@ kind: index
 authority: navigation
 status: maintained
 lifecycle: current
-updated: 2026-12-27
+updated: 2026-12-31
 ---
 
 # Plans 索引
@@ -31,7 +31,7 @@ Windows 的 [M0–M10 计划](2026-10-31-windows-libos-roadmap.md)与[后续扩�
 
 阶段 7 范围以[综合交付裁决](../specs/2026-10-31-stage7-scope-decisions.md)为准；Windows 路线需连读[计划审计](../../../archive/reports/2026-11-27-windows-plan-audit.md)及[阻塞裁决](../specs/2026-11-27-windows-blocker-decisions.md)，不能从旧索引“未启动”推断现状。阶段 5 已由 [SPEC-152](../../../archive/reports/2026-10-27-stage5-exit-signoff.md)签署，旧完成路线图不再承担当前进度。
 
-VFS 五步短计划已合入[设计的历史执行顺序](../specs/2026-10-23-vfs-libos-foundation-design.md#执行顺序历史记录)；早期大计划压缩、合并与原文恢复见[首次整理](../../../archive/reports/2026-11-27-documentation-consolidation.md)及[后续整理](../reports/2026-12-20-documentation-consolidation.md)。deprecated 计划保留纠偏关系，禁止照旧执行。
+VFS 五步短计划已合入[设计的历史执行顺序](../specs/2026-10-23-vfs-libos-foundation-design.md#执行顺序历史记录)；早期大计划压缩、合并与原文恢复见[首次整理](../../../archive/reports/2026-11-27-documentation-consolidation.md)、[后续整理](../reports/2026-12-20-documentation-consolidation.md)及[早期计划合并](../reports/2026-12-31-documentation-cleanup.md)。deprecated 计划保留纠偏关系，禁止照旧执行。
 
 ## 阶段 6–7（路线与切片）
 
@@ -62,24 +62,24 @@ VFS 五步短计划已合入[设计的历史执行顺序](../specs/2026-10-23-vf
 
 | 日期 | 文档 |
 |---|---|
-| 2026-09-16 | [Stage 1 closure: frame ownership + initial Authority Implementation Plan](2026-09-16-stage1-closure.md) |
+| 2026-09-16 | [切片 P 执行记录](../specs/2026-09-16-stage1-closure-design.md#切片-p-执行记录) |
 | 2026-08-04 | [Prima OS 阶段 1 启动闭环 Implementation Plan](2026-08-04-stage1-boot-slice.md) |
 
 ## 阶段 0–1 细化 / 审计
 
 | 日期 | 文档 |
 |---|---|
-| 2026-09-05 | [PF error-code capture + write-protect semantics (slice C continuation) Implementation Plan](2026-09-05-pf-error-code-semantics.md) |
+| 2026-09-05 | [缺页错误码捕获（历史步骤）](../specs/2026-09-05-pf-error-code-semantics-design.md#缺页错误码捕获) |
 | 2026-08-17 | [物理内存发现（S1-D3）](../specs/2026-08-17-physmem-discovery-design.md#历史计划与自审) |
 | 2026-08-17 | [页表、GDT、IDT 与 trap（S1-D4）](../specs/2026-08-17-page-gdt-idt-trap-design.md#历史计划与自审) |
-| 2026-08-16 | [PrimaOS Audit Remediation Implementation Plan](2026-08-16-primaos-audit-remediation.md) |
-| 2026-08-15 | [tlb_refine Implementation Plan](2026-08-15-tlb-refine.md) |
-| 2026-08-14 | [COW fork 组合协议细化实现计划](2026-08-14-cow-refinement-slice.md) |
-| 2026-08-13 | [exc_resume Security Remediation Implementation Plan](2026-08-13-exc-resume-security-remediation.md) |
-| 2026-08-12 | [MemorySegment Refinement Remediation Implementation Plan](2026-08-12-memseg-refinement-remediation.md) |
-| 2026-08-12 | [BLK-002 细化续：MemorySegment 页表↔vspace 细化实现计划](2026-08-12-memseg-pagewalk-refinement-slice.md)（deprecated；纠偏入口见正文） |
+| 2026-08-16 | [组合状态审计（历史步骤）](../specs/2026-08-16-primaos-audit-remediation-design.md#组合状态审计) |
+| 2026-08-15 | [TLB 缓存模型（历史步骤）](../specs/2026-08-16-primaos-audit-remediation-design.md#tlb-缓存模型) |
+| 2026-08-14 | [COW 组合模型（历史步骤）](../specs/2026-08-16-primaos-audit-remediation-design.md#cow-组合模型) |
+| 2026-08-13 | [异常恢复整改（历史步骤）](../specs/2026-08-12-refinement-audit-remediation-design.md#异常恢复整改) |
+| 2026-08-12 | [MemorySegment 整改（历史步骤）](../specs/2026-08-12-refinement-audit-remediation-design.md#memorysegment-整改) |
+| 2026-08-12 | [页表模型的旧假设](../specs/2026-08-12-refinement-audit-remediation-design.md#页表模型的旧假设) |
 | 2026-08-07 | [exc_resume 初建与纠偏（并入历史设计）](../specs/2026-08-07-exc-resume-design.md#初建计划与纠偏) |
-| 2026-08-07 | [BLK-002 x86_64 细化草案实现计划](2026-08-07-blk002-refinement-slice.md) |
+| 2026-08-07 | [Bootstrap 初建（历史步骤）](../specs/2026-08-07-blk002-refinement-design.md#bootstrap-初建) |
 
 ## 跨阶段
 

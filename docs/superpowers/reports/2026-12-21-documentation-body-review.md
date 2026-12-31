@@ -34,13 +34,13 @@ updated: 2026-12-21
 
 | 原路径 | 原行数 | 基线 SHA-256 |
 |---|---:|---|
-| [2026-08-07-blk002-refinement-slice.md](../plans/2026-08-07-blk002-refinement-slice.md) | 769 | `87e53d3f143e40ca404833535727127f7175b939712896ef715542b856e4a66e` |
-| [2026-08-14-cow-refinement-slice.md](../plans/2026-08-14-cow-refinement-slice.md) | 951 | `efa114e6a389c3ce75404608fc16b9de0fe953d405c66072755c1d4b4183bbab` |
-| [2026-08-15-tlb-refine.md](../plans/2026-08-15-tlb-refine.md) | 440 | `0e52801ffa471f0425f49249432333ee725f26ede182731298d1c6871b3ffae3` |
-| [2026-09-05-pf-error-code-semantics.md](../plans/2026-09-05-pf-error-code-semantics.md) | 581 | `9111a513b02d477829ba459f8644b8147a84764c153d1cda31274886cee82b3e` |
-| [2026-08-12-memseg-refinement-remediation.md](../plans/2026-08-12-memseg-refinement-remediation.md) | 545 | `ac44aa759142550418d4b763c040095e6955647215c25e75f5c17b3d8116648f` |
-| [2026-08-13-exc-resume-security-remediation.md](../plans/2026-08-13-exc-resume-security-remediation.md) | 474 | `fb7b29bb261a88dcfd070aa075119e2a425d9481cdb38d14b129660c243778b2` |
-| [2026-08-16-primaos-audit-remediation.md](../plans/2026-08-16-primaos-audit-remediation.md) | 1138 | `e2f446f2d3e6b56e7817770029ab360e5733d6cc1d8cadc7804ecd2cb8d75944` |
+| [2026-08-07-blk002-refinement-slice.md](../specs/2026-08-07-blk002-refinement-design.md#bootstrap-初建) | 769 | `87e53d3f143e40ca404833535727127f7175b939712896ef715542b856e4a66e` |
+| [2026-08-14-cow-refinement-slice.md](../specs/2026-08-16-primaos-audit-remediation-design.md#cow-组合模型) | 951 | `efa114e6a389c3ce75404608fc16b9de0fe953d405c66072755c1d4b4183bbab` |
+| [2026-08-15-tlb-refine.md](../specs/2026-08-16-primaos-audit-remediation-design.md#tlb-缓存模型) | 440 | `0e52801ffa471f0425f49249432333ee725f26ede182731298d1c6871b3ffae3` |
+| [2026-09-05-pf-error-code-semantics.md](../specs/2026-09-05-pf-error-code-semantics-design.md#缺页错误码捕获) | 581 | `9111a513b02d477829ba459f8644b8147a84764c153d1cda31274886cee82b3e` |
+| [2026-08-12-memseg-refinement-remediation.md](../specs/2026-08-12-refinement-audit-remediation-design.md#memorysegment-整改) | 545 | `ac44aa759142550418d4b763c040095e6955647215c25e75f5c17b3d8116648f` |
+| [2026-08-13-exc-resume-security-remediation.md](../specs/2026-08-12-refinement-audit-remediation-design.md#异常恢复整改) | 474 | `fb7b29bb261a88dcfd070aa075119e2a425d9481cdb38d14b129660c243778b2` |
+| [2026-08-16-primaos-audit-remediation.md](../specs/2026-08-16-primaos-audit-remediation-design.md#组合状态审计) | 1138 | `e2f446f2d3e6b56e7817770029ab360e5733d6cc1d8cadc7804ecd2cb8d75944` |
 
 ## 验证范围
 
