@@ -2112,6 +2112,8 @@ SDK、程序白名单与 WIN-D1–D7 仍未冻结；ring3 仅以专用 feature �
 
 2027-01-01 [7.1-C 单镜像联合试跑](../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#71-c-单镜像联合试跑)在 `abi-joint` 下完成对照、配额与通道撤销检查，清理账本归零后超时。恢复和旧回复验证仍开放，未签署。
 
+2027-01-01 [7.1-C 同配置五步联合验证](../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#同配置五步联合验证通过)在 `abi-joint` 诊断镜像一次启动内连续通过对照、配额、撤销、清理、恢复五步与旧回复隔离（`test-abi-joint` 两轮退出 0，轨迹检查 33 项；已加入 ci.py linux 组）。修复旧回复捕获被替换 Store 跳步完成消息覆盖的问题；该配置改由管理器直接回显客户端 stdout（tty 转发在该配置丢字节并停摆，机制未定位，登记为独立缺口）。abi-joint 非已签署阶段 7 配置，九轨仍 0/9，未签署。
+
 2027-01-01 [双 ABI 堆分配与代理注册复验](../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#双-abi-堆分配与代理注册复验)修正下方两条故障登记。精简镜像增加帧归属记录，Store 在会话就绪前建好文件视图，C 客户端确认已裁定请求。单核五窗口及替换后两次 Linux 读取、双核 quota/fault/revoke 分别通过两轮。两种配置仍分开运行，未完成同配置五步、七项风险关闭或独立签署。
 
 2026-12-31 [提交窗口死亡隔离（crash 模式）](../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#提交窗口死亡隔离crash-模式)把五步步骤 4 的有界版本编入双 ABI 隔离镜像：默认 C 客户端（stage5-async 崩溃点探针）在 Store 的五个冻结提交窗口各武装崩溃并等待替换，窗口裁定由 C 客户端 `S9ASYNC` 见证（五窗口 + `S9ASYNCDONE|fail=0` + `S7ISOC` 全部通过），Linux 侧随后应在替换后的 Store 上完成读取；`stage7_1_compat_replay` 步骤 4 登记该配置，status 保持 `split_image_partial`，联合判定仍为 `unverified_combination_gap`。配套资源修复：mode 4 的任务表 Dead 槽按 DG-5-4e 复用（仅 `free_id` 耗尽时）与 `MAX_VSPACE_ENTRIES` 2048→2560（五次 Store 替换的真实增长，按先例登记）。`test-abi-crash` 未完整通过：store-restart 构建的 Linux guest 在 exec 装载后发生用户态空指针读并因无 Ready successor fail-stop（同构建 mode 1/3 同点复现，全新 id 亦然；该构建的 Linux guest 路径此前从未被任何测试覆盖），根因未定位，命令未加入 CI，不勾选任何轨道。

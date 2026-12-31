@@ -95,8 +95,17 @@ static int prima_async_probe_wait(uint64_t ordinal, int *ack) {
         if (prima_bulk_get64(control + PRIMA_ASYNC_HEAD_OFFSET) > ordinal) {
 #ifdef PRIMA_JOINT_PROBE
             if (ordinal == 5 && out[2] == 0 && (uint32_t)raw == 6) {
-                joint_complete = raw;
-                joint_sender = out[3];
+                /* Retain only the pre-restart completion. After the window-5
+                 * restart the replacement Store publishes head from 0 and the
+                 * client's bounded zero-page skip re-drives ordinal 5 with the
+                 * same client sequence (6), so the Store synthesizes a skip
+                 * completion that is payload-identical to the retained old
+                 * reply. Overwriting it would make the step-5 sender check
+                 * compare the replay against the replacement Store itself. */
+                if (!joint_sender) {
+                    joint_complete = raw;
+                    joint_sender = out[3];
+                }
             }
 #endif
             return 2;

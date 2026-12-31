@@ -452,19 +452,27 @@ JOINT_STEPS = [
                          'cat /shared/note read explicit shared note'),
              dict(feature='linux-proxy-lean', command='test-linux-proxy',
                   shared='dual ABI proxy matrix including shared_store=1 negatives=7'),
+             dict(feature='abi-joint', command='test-abi-joint',
+                  shared='same-image baseline: native read (S7RBASE) and Linux '
+                         'cat-shared twice under one boot; ledger phase=0 zeroed'),
          ],
          observer='client results, Linux stdout hex, S6EXIT status=0, S7WHL; '
                   'manager checks source/session and Store checks policy/proxy '
                   'cookie/subject TaskSend target/generation',
          reject='cross-domain read must fail at Store policy view; wrong '
                 'subject/policy rejected with EACCES and no state delta',
-         gap='not combined with quota/revocation/recovery rounds in one image'),
+         gap='abi-joint is a dedicated diagnostic build, not a signed stage-7 '
+             'profile; other quota kinds still only per-image'),
     dict(step=2, behavior='A reaches frozen quota while B submits same load',
          status='covered_for_OFD_quota_only',
          configs=[
              dict(feature='linux-proxy-lean', command='test-abi-isolation',
                   shared='quota window: native holds 8 OFD, 9th EMFILE=24; '
                          'Linux cat-shared progresses twice; close, refill 8 and retry'),
+             dict(feature='abi-joint', command='test-abi-joint',
+                  shared='same-image quota window (S7RHELD errno=24 held=8) '
+                         'while Linux cat-shared reads; revoke follows in the '
+                         'same boot'),
          ],
          observer='S7QBASE|read=1;held=0, S7QEX|side=native;errno=24;held=8;status=0, '
                   'S7ISOQ|case=quota;exhausted=native;other=linux;progress=1, '
@@ -485,6 +493,12 @@ JOINT_STEPS = [
                          'the invalidation confirmation; stale slot submit '
                          'returns EACCES=13 from the Store; refill 8 + fresh '
                          'owner re-registration reads /shared/note'),
+             dict(feature='abi-joint', command='test-abi-joint',
+                  shared='same-image revocation: native holds 8-OFD derived '
+                         'authorization, Linux cat-shared progresses, delayed '
+                         'PROXY_CLOSE; stale slot EACCES=13, refill 8, fresh '
+                         'owner re-registration (S7JQUEUE/S7RREV/S7ROLD/S7RBAL/'
+                         'S7RNEW, S7ISO mode=revoke)'),
              dict(feature='shootdown-probe', command='test-shootdown',
                   shared='2/4 vCPU delayed ack, duplicate delivery, missing ack '
                          'timeout, retired root safety'),
@@ -531,6 +545,13 @@ JOINT_STEPS = [
                          'C-side window adjudication and client exit witnessed '
                          '(S9ASYNC x5 + S9ASYNCDONE|fail=0 + S7ISOC); Linux-side '
                          'cat-shared reads twice after replacement (S7ISO)'),
+             dict(feature='abi-joint', command='test-abi-joint',
+                  shared='same-image recovery: after steps 1-3 and a zeroed '
+                         'cleanup ledger (S7JLEDGER phase=1), the default C client '
+                         'runs all five Store commit windows with one replacement '
+                         'each (S9ASYNC x5 status=0, S9ASYNCDONE fail=0), exits, '
+                         'and Linux cat-shared reads twice on the replaced Store '
+                         '(S7ISO mode=crash)'),
              dict(feature='disk-test', command='test-storage',
                   shared='four commit windows, bad/read-only disk, 24 runs'),
          ],

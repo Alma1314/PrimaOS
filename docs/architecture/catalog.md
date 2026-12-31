@@ -621,7 +621,7 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
-| 2026-12-23 | [Repository Guidelines](../../AGENTS.md) | current | maintained |
+| 2027-01-01 | [Repository Guidelines](../../AGENTS.md) | current | maintained |
 
 ## 已移除文档
 

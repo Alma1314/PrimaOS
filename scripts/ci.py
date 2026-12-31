@@ -111,6 +111,7 @@ def commands(group, root=ROOT):
                 probe('linux-proxy-lean,smp-runtime', 'test-abi-isolation', env),
                 probe('linux-proxy-lean,store-restart', 'test-abi-isolation', env),
                 probe('linux-proxy-lean,store-restart', 'test-abi-crash', env),
+                probe('abi-joint', 'test-abi-joint', env),
                 probe('linux-proxy-lean', 'test-abi-whitelist', env),
                 probe('linux-proxy-lean', 'test-linux-proxy', env),
                 step(cargo('test', '--locked', '-p', 'xtask', '--features', 'libos-bench', 'libos_benchmark'), env),

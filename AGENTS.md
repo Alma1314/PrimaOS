@@ -4,10 +4,19 @@ kind: agent-instructions
 authority: operational
 status: maintained
 lifecycle: current
-updated: 2026-12-23
+updated: 2027-01-01
 ---
 
 # Repository Guidelines
+
+## Project Context and Test Scope
+
+PrimaOS is an experimental operating system developed in this repository. Its kernel, user-space services, native runtime and Linux and Windows personalities are tested together for correctness, compatibility, isolation and recovery.
+
+- Describe the observed failure, affected component, expected behavior and relevant specification. Identify the actual test target and inputs. Prefer the existing Cargo and xtask entry points.
+- The usual targets are repository code, host models and locally built PrimaOS images running in QEMU with pinned fixtures and disposable test disks. These instructions confer no permission to test unrelated systems, external services or third-party deployments.
+- In local regression tests, capability revocation checks object lifetimes, delayed replies check IPC identity after a service restart, and quota pressure checks accounting and rollback. Register traces, page faults and disassembly can help diagnose failures in the local guest. Describe the actual mechanism and its limits.
+- Keep fault injection in dedicated test configurations. Distinguish host simulations, client-side replay, guest execution and hardware observations. Preserve failed runs and original deadlines. Record which evidence supports each conclusion.
 
 ## Project Structure & Module Organization
 

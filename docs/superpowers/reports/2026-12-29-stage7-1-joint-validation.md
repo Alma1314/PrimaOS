@@ -456,3 +456,12 @@ Gate 完成等待只改变任务状态，多核调度器从所属 CPU 队列选�
 一次启动内，原生与 Linux 先分别读取，再由原生持有 8 个 OFD，第 9 个返回 EMFILE，Linux 再次读取成功。专用 Store 队列延后一个 CLOSE，关闭通道后该请求被拒绝，保留映射时重新打开返回 EAGAIN，解除映射后重新打开成功。随后旧槽拒绝、重新授权和余额复测通过。这里延迟的是客户端解除映射，未验证跨核硬件确认。
 
 首次清理后超时，改为显式销毁临时串口设备后，账本显示一个待回收页。修正代理表项移除后未重试销毁的问题，复跑得到 `S7JLEDGER|phase=1;active=0;pending=0;manager=0`，WAL 从 84 增至 17004 字节。账本只统计 Store 文件、会话、代理和缓冲区及管理器文件会话。随后 120 秒超时，未见第四步首条窗口见证。第五步设计在客户端重放保留的完成消息及来源信息，尚未执行，也不证明内核延迟投递。轨迹检查器的缺项、重复、乱序宿主测试通过。五步仍未通过，未复跑最终工作树的完整回归。
+
+### 同配置五步联合验证通过
+
+2027-01-01 续：定位并修复上节两处故障后，`cargo run --locked -p xtask --features abi-joint -- test-abi-joint`（`PRIMA_LINUX_ELF` 固定 BusyBox）两轮退出 0，`PASS S7JOINT run=1|run=2 checks=33`，串口日志 `target/prima-os/S7JOINT-{1,2}.log`。同一次启动内五步连续完成：对照（`S7RBASE` 与 Linux cat-shared 各两次读取）、配额（`S7RHELD|errno=24;held=8`，Linux 继续读）、撤销（`S7JQUEUE`/`S7RREV`/`S7ROLD|errno=13`/`S7RBAL|refill=8`/`S7RNEW`，`S7ISO|mode=revoke`）、清理（`S7JCLEAN`，账本 `phase=1` 三项归零）、恢复（五个提交窗口 `S9ASYNC` 各 status=0，每个窗口一次 Store 替换，`S9ASYNCDONE|fail=0`，`S7ISOC|exit=0`）、旧回复（`S7JLATE|old=6;new=8;same_slot=1;sender_changed=1;rejected=1;fresh=1`），Linux 在替换后 Store 上读取，账本 `phase=2` 归零。
+
+- **恢复轮停摆与 stdout 丢字节**：C 崩溃客户端 stdout 逐字节经管理器转发 tty 服务。实测第一条 case 行仅 17 字节落串口后其余丢失，且第五窗口前整场停摆（两轮复现，120 秒超时）。17 ≈ 每空间队列上限（`MAX_QUEUED_MESSAGES_PER_SPACE = 16`）加在途一条，疑似 tty 服务停摆后管理器阻塞其满队列；停摆机制未定位。修复仅限 `abi-joint` 诊断配置：管理器在自身消息循环内直接把该字节流写串口（`servicemgr.rs`），默认配置的 tty 转发不变。登记为独立健壮性缺口。
+- **第五步旧回复捕获被覆盖**：替换后的 Store 在新会话上从 head=0 重新发布序数；客户端有界零页跳步以同一客户端序号（6）驱动序数 5，替换 Store 合成的跳步完成消息 payload 与保留的旧回复完全相同，使 `joint_sender` 被覆盖为替换后 Store 的 cookie（实测两者同为 `0x1800000005`，旧回复真实发送者为 `0x1700000011`），发送者变更检查失真，probe 返回 58。修复：捕获点只保留第一条合格消息（`prima_async_probe.h`）；后续窗口的跳步完成不得覆盖重启前 Store 发出的保留回复。
+
+限制：`abi-joint` 为专用诊断构建，不是已签署的阶段 7 配置；`test-abi-joint` 已加入 `ci.py` linux 组与 `test_ci.py` 期望，compat_replay 的联合裁决保持 `unverified_combination_gap` 不变（签署配置、九轨与 R1–R7 仍开放）。第五步回放由客户端重放保留的完成消息并依赖内核盖戳的发送者 cookie（generation 在高 32 位）做拒绝判定，不证明内核延迟投递。tty 转发停摆缺口未在默认配置复现，其机制不在本报告范围内。

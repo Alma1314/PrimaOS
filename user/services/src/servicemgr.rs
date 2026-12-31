@@ -58,6 +58,9 @@ use prima_runtime::protocol::{
 use prima_runtime::protocol::{
     STAGE5_TTY_CANCEL_ACK_TAG, STAGE5_TTY_CANCEL_TAG, STAGE5_TTY_READ_ACK_TAG,
 };
+// 7.1-C：仅默认配置的 tty 转发路径使用；abi-joint 由管理器直接回显。
+#[cfg(not(feature = "abi-joint"))]
+use prima_runtime::protocol::STAGE5_ECHO_WRITE_TAG;
 use prima_runtime::{
     Capability, Error, Rights, Runtime, SyscallTransport, TaskId,
     protocol::{
@@ -92,8 +95,8 @@ use prima_runtime::{
         SERVICE_VFS_PAIR_REPLY_TAG, SERVICE_VFS_PAIR_TAG, SERVICE_VFS_PATH_TAG,
         SERVICE_VFS_ROOT_PATH, SERVICE_VFS_STATUS_CLIENT_SHIFT, SERVICE_VFS_STATUS_COUNT_MASK,
         SERVICE_VFS_STATUS_TAG, SERVICE_VMA_CAP_REQUEST_TAG, SERVICE_VMA_CLIENT_SHIFT,
-        SERVICE_WAKE_TAG, SERVICEMGR_HELLO_TAG, STAGE5_C_PROBE_TAG, STAGE5_ECHO_WRITE_TAG,
-        STAGE5_TTY_ACK_TAG, STAGE5_TTY_LINE_MAX, STAGE5_TTY_MODE_TAG, STAGE5_TTY_READ_CHUNK,
+        SERVICE_WAKE_TAG, SERVICEMGR_HELLO_TAG, STAGE5_C_PROBE_TAG, STAGE5_TTY_ACK_TAG,
+        STAGE5_TTY_LINE_MAX, STAGE5_TTY_MODE_TAG, STAGE5_TTY_READ_CHUNK,
         STAGE5_TTY_READ_COUNT_SHIFT, STAGE5_TTY_READ_MAX_SHIFT, STAGE5_TTY_READ_REPLY_TAG,
         STAGE5_TTY_READ_TAG, STAGE5_TTY_READY_TAG, STAGE5_TTY_SYNC_ACK_TAG, STAGE5_TTY_SYNC_TAG,
         STAGE5_TTY_WRITE_TAG, native_app_hash, native_app_reply, pack_file_reply,
@@ -3845,6 +3848,15 @@ pub extern "C" fn _start(
                     tty_writes[tty_write_count] = (fd, byte);
                 }
                 tty_write_count += 1;
+                // 7.1-C 联合镜像（abi-joint）：管理器直接回显 C 客户端 stdout。
+                // 逐字节经 tty 服务转发时实测先丢字节（约一条内核队列深度）后
+                // 使整场停摆；管理器在自身消息循环内同步写串口无此问题。仅限
+                // 该诊断配置；默认配置仍走 tty 转发。
+                #[cfg(feature = "abi-joint")]
+                if let Some(serial) = mgr_serial {
+                    let _ = runtime.dev_ioport_out(serial, IOPORT_BASE, byte as u8);
+                }
+                #[cfg(not(feature = "abi-joint"))]
                 if let Some(endpoint) = tty {
                     // M5：echo 走独立 tag，tty 不输出探针诊断行。
                     let payload = if echo_mode || scenario.isolation_mode() == 4 {
@@ -4484,7 +4496,7 @@ pub extern "C" fn _start(
                             None,
                             None,
                             service_group,
-                            false,
+                            cfg!(feature = "abi-joint"),
                         ) {
                             if !rootfs_bound
                                 && let Ok(copy) = runtime.cap_derive(self_cap, TASK_SEND_DERIVE)

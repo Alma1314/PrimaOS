@@ -548,6 +548,7 @@ class EvidenceTests(unittest.TestCase):
             ('linux-proxy-lean,smp-runtime', 'test-abi-isolation'),
             ('linux-proxy-lean,store-restart', 'test-abi-isolation'),
             ('linux-proxy-lean,store-restart', 'test-abi-crash'),
+            ('abi-joint', 'test-abi-joint'),
             ('linux-proxy-lean', 'test-abi-whitelist'),
             ('linux-proxy-lean', 'test-linux-proxy'),
         ])
