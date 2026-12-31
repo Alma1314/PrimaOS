@@ -22,3 +22,6 @@ prima-user = { path = "../../prima-user" }
 prima-abi = { path = "../../prima-abi" }
 prima-runtime = { path = "../../prima-runtime" }
 prima-linux = { path = "../../libos/linux", default-features = false }
+
+[features]
+abi-joint = ["prima-linux/abi-joint"]

@@ -141,6 +141,11 @@ pub const SERVICE_PROXY_DONE_TAG: u64 = 0x5F2E_0000_0000_0000;
 pub const SERVICE_ABI_ISOLATION_TAG: u64 = 0x5F52_0000_0000_0000;
 /// 7-A 管理器 → 隔离探针：配额保持期结束 / 故障已注入的放行确认。
 pub const SERVICEMGR_ABI_RELEASE_TAG: u64 = 0x5E64_0000_0000_0000;
+/// 7.1-C fixture only. Pause the next native v1 batch before dispatch.
+pub const JOINT_HOLD: u64 = 0x5F53_0000_0000_0000;
+pub const JOINT_LEDGER: u64 = 0x5F55_0000_0000_0000;
+pub const JOINT_BASE: u64 = 0x5F54_0000_0000_0000;
+pub const SERVICE_NAME_LINUX_JOINT: u64 = pack_service_name(b"lxj");
 /// M5：argv 块在参数载体页内的偏移。内核要求每个 manifest 条目都是合法 ELF，
 /// 故参数块包在一个单页 `PT_LOAD` 的 ET_DYN 头之后；读方只看这个固定偏移。
 pub const SERVICE_ECHO_ARGS_OFFSET: u64 = 0x100;

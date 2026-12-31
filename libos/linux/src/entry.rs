@@ -130,6 +130,22 @@ fn audit(rt: &Native, serial: Capability, gate: Capability, cursor: &mut u64, be
     }
 }
 
+fn finish_proxy(rt: &Native, send_cap_raw: u64, failed: bool) -> ! {
+    if let Ok(send) = Capability::from_raw(send_cap_raw)
+        && let Ok(manager) = rt.send_target_cookie(send)
+    {
+        let _ = rt.send(
+            TaskId::from_raw(manager as u32),
+            send,
+            SERVICE_PROXY_DONE_TAG | u64::from(failed),
+            &[],
+        );
+    }
+    loop {
+        let _ = rt.receive();
+    }
+}
+
 fn quit(rt: &Native, value: u8) -> ! {
     if let Ok(cap) = rt.dev_ioport_create(0xf4, 1) {
         let _ = rt.dev_ioport_out(cap, 0xf4, value);
@@ -157,6 +173,7 @@ pub fn run<const PROXY_ONLY: bool>(
     let proxy = PROXY_ONLY
         || selection == SERVICE_NAME_LINUX_SCENARIO
         || selection == SERVICE_NAME_LINUX_MATRIX
+        || selection == prima_runtime::protocol::SERVICE_NAME_LINUX_JOINT
         || selection == SERVICE_NAME_LINUX_QUOTA
         || selection == SERVICE_NAME_LINUX_SHARED;
     #[cfg(feature = "local-store")]
@@ -175,7 +192,9 @@ pub fn run<const PROXY_ONLY: bool>(
         &["cat", "M4-fork"][..]
     } else if selection == SERVICE_NAME_LINUX_MATRIX {
         &["cat-shared", "fork-limit"][..]
-    } else if selection == SERVICE_NAME_LINUX_QUOTA {
+    } else if selection == SERVICE_NAME_LINUX_QUOTA
+        || selection == prima_runtime::protocol::SERVICE_NAME_LINUX_JOINT
+    {
         &["cat-shared", "cat-shared"][..]
     } else if selection == SERVICE_NAME_LINUX_SHARED {
         &["cat-shared"][..]
@@ -324,9 +343,20 @@ pub fn run<const PROXY_ONLY: bool>(
         let mut remote = if proxy {
             emit(&rt, serial, b"S7LXP|phase=connect\n");
             let send = Capability::from_raw(send_cap_raw).unwrap();
-            let mut remote = Remote::connect_v2(&rt, send, SERVICE_ROOT_LINUX).unwrap();
+            let fail = |stage: &[u8], error: i64| -> ! {
+                emit(&rt, serial, b"S7ERR|stage=");
+                emit(&rt, serial, stage);
+                emit(&rt, serial, b";code=");
+                number(&rt, serial, error.unsigned_abs());
+                emit(&rt, serial, b"\n");
+                finish_proxy(&rt, send_cap_raw, true)
+            };
+            let mut remote = Remote::connect_v2(&rt, send, SERVICE_ROOT_LINUX)
+                .unwrap_or_else(|error| fail(b"session", error));
             emit(&rt, serial, b"S7LXP|phase=session\n");
-            remote.register_owner(root_owner, manager).unwrap();
+            if let Err(error) = remote.register_owner(root_owner, manager) {
+                fail(b"register_owner", error);
+            }
             emit(&rt, serial, b"S7LXP|phase=proxy\n");
             Some(remote)
         } else {
@@ -547,25 +577,33 @@ pub fn run<const PROXY_ONLY: bool>(
                 number(&rt, serial, u64::from(status != 0));
                 emit(&rt, serial, b"\n");
                 if !failed && case_index + 1 < cases.len() {
+                    #[cfg(feature = "abi-joint")]
+                    if selection == prima_runtime::protocol::SERVICE_NAME_LINUX_JOINT {
+                        use prima_runtime::protocol::JOINT_BASE;
+                        let send = Capability::from_raw(send_cap_raw).unwrap();
+                        let peer = rt.send_target_cookie(send).unwrap();
+                        let reply = rt
+                            .cap_derive(rt.self_capability().unwrap(), Rights::from_bits(1 << 5))
+                            .unwrap();
+                        rt.send(TaskId::from_raw(peer as u32), send, JOINT_BASE, &[reply])
+                            .unwrap();
+                        let msg = rt.receive().unwrap();
+                        if msg.sender != Some(TaskId::from_raw(peer as u32))
+                            || u64::from(msg.sender_generation) != peer >> 32
+                            || msg.payload != JOINT_BASE | 1
+                        {
+                            finish_proxy(&rt, send_cap_raw, true);
+                        }
+                    }
                     continue 'cases;
                 }
                 // The manager owns the machine verdict in the proxy scenario.
                 emit(&rt, serial, b"S7LX|read=1;proxy=1;status=");
                 number(&rt, serial, u64::from(failed));
                 emit(&rt, serial, b"\n");
-                if let Ok(send) = Capability::from_raw(send_cap_raw)
-                    && let Ok(manager) = rt.send_target_cookie(send)
-                {
-                    let _ = rt.send(
-                        TaskId::from_raw(manager as u32),
-                        send,
-                        SERVICE_PROXY_DONE_TAG | u64::from(failed),
-                        &[],
-                    );
-                }
-                loop {
-                    let _ = rt.receive();
-                }
+                #[cfg(feature = "abi-joint")]
+                rt.dev_destroy(serial).unwrap();
+                finish_proxy(&rt, send_cap_raw, failed);
             }
             if status != 0 {
                 quit(&rt, 0x11);

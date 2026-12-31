@@ -6,6 +6,7 @@ publish = false
 license = "GPL-3.0-or-later"
 
 [features]
+large-frame-registry = ["prima-x86_64-kernel/large-frame-registry"]
 gate-audit-probe = ["prima-x86_64-kernel/gate-audit-probe"]
 gate-probe = ["prima-x86_64-kernel/gate-probe"]
 gs-probe = ["prima-x86_64-kernel/gs-probe", "prima-x86_64-probe/gs-probe"]

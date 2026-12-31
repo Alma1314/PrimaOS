@@ -1635,6 +1635,64 @@ impl<'a, T: SyscallTransport> Remote<'a, T> {
         }
     }
 
+    /// Hold an actual CLOSE batch, retire its channel first and keep the
+    /// caller mapping live during the first attempt to reassign the page.
+    #[cfg(feature = "abi-joint")]
+    pub fn queued_close_probe(&mut self, owner: u8, fd: u8, seq: u64) -> Result<(), i64> {
+        use prima_runtime::protocol::JOINT_HOLD;
+        let index = self.slot(owner)?;
+        let slot = u64::from(index);
+        let store = self.store.ok_or(-13)?;
+        let expect = |payload| -> Result<(), i64> {
+            let msg = receive_store(self.rt, store.0)?;
+            drop_caps(self.rt, &msg);
+            if msg.payload == payload && msg.capabilities == [None; 2] {
+                Ok(())
+            } else {
+                Err(-5)
+            }
+        };
+        let mut page = [0; PAGE_BYTES];
+        bulk::initialize(&mut page, seq, 1);
+        bulk::encode_request(
+            &mut page,
+            0,
+            Request {
+                op: Request::CLOSE,
+                fd,
+                data: bulk::DATA_OFFSET,
+                ..Request::default()
+            },
+        );
+        let va = Self::page_va(index);
+        self.rt.write_user_bytes(va, &page).map_err(|_| -14)?;
+        send_store(self.rt, store, JOINT_HOLD | slot, &[])?;
+        expect(JOINT_HOLD | slot)?;
+        send_store(
+            self.rt,
+            store,
+            bulk::PROXY_SUBMIT | (slot << bulk::PROXY_SLOT_SHIFT) | seq,
+            &[],
+        )?;
+        expect(JOINT_HOLD | (1 << 32) | seq)?;
+        send_store(self.rt, store, bulk::PROXY_CLOSE | slot, &[])?;
+        expect(bulk::COMPLETE)?;
+        expect(bulk::COMPLETE | (SERVICE_FILE_EACCES << 32) | seq)?;
+        send_store(self.rt, store, bulk::PROXY_OPEN | slot, &[])?;
+        expect(bulk::OPEN_REPLY | (prima_runtime::protocol::SERVICE_FILE_EAGAIN << 32))?;
+        let mut retained = [0; PAGE_BYTES];
+        self.rt
+            .read_user_bytes(va, &mut retained)
+            .map_err(|_| -14)?;
+        if retained != page {
+            return Err(-5);
+        }
+        let cap = self.pages[index as usize].take().ok_or(-9)?;
+        self.rt.memseg_unmap(self.self_cap, va, 1).map_err(|_| -5)?;
+        self.rt.cap_drop(cap).map_err(|_| -5)?;
+        self.open_slot(index)
+    }
+
     /// Voluntarily revoke this owner's proxy authorization: retire the slot at
     /// the Store (queued work is dropped, the OFD owner closes) and return the
     /// invalidation acknowledgment status. The local binding is deliberately

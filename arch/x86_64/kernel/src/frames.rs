@@ -84,7 +84,15 @@ pub const MAX_SEGMENTS: usize = crate::bootstrap::MAX_SEGMENT_OBJECTS;
 /// 偏离预期 ENOSPC 路径。元数据容量扩到 2304（+2 KiB 静态/启动栈），物理
 /// 帧全局配额不变；W7 仍在 6×149 压力后令 large exec 部分分配失败并回滚。
 const DEFAULT_FRAME_OWNERS: usize = 2304;
-#[cfg(not(feature = "r1-p6-pressure"))]
+/// The dual-personality image with a persistent Store exhausted 2304 entries
+/// during guest heap growth. Budget one additional 128-page volume chunk of
+/// metadata for large images. P6 retains its two fixed comparison budgets.
+#[cfg(all(feature = "large-frame-registry", not(feature = "r1-p6-probe")))]
+pub const MAX_FRAME_OWNERS: usize = DEFAULT_FRAME_OWNERS + 128;
+#[cfg(all(
+    not(feature = "r1-p6-pressure"),
+    any(not(feature = "large-frame-registry"), feature = "r1-p6-probe")
+))]
 pub const MAX_FRAME_OWNERS: usize = DEFAULT_FRAME_OWNERS;
 /// Controlled replay only. The combined image reached the owner limit two
 /// pressure segments earlier than W7. Keep the same refusal point relative

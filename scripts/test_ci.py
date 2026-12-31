@@ -179,7 +179,7 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual([g['env'] for g in gate[-5:]],
                          [{'PRIMA_GATE_CASE': c} for c in ('G4', 'G5', 'N1', 'I1', 'C1')])
         linux = ci.commands('linux')
-        self.assertEqual(len(linux), 8)
+        self.assertEqual(len(linux), 11)
         self.assertEqual(linux[1]['argv'][-1], 'test-linux-dyn')
         self.assertEqual(linux[1]['env'], linux[0]['env'])
         self.assertEqual(linux[0]['argv'][-1], 'test-linux')
@@ -482,7 +482,8 @@ class EvidenceTests(unittest.TestCase):
             for item in ci.commands(group, ci.ROOT):
                 if '--features' in item['argv']:
                     feature = item['argv'][item['argv'].index('--features') + 1]
-                    self.assertIn(feature, features, (group, feature))
+                    for name in feature.split(","):
+                        self.assertIn(name, features, (group, name))
 
     def test_workflow_matrix_pins_permissions_and_failure_blocking(self):
         text = WORKFLOW.read_text()
@@ -539,9 +540,17 @@ class EvidenceTests(unittest.TestCase):
 
     def test_linux_group_runs_dual_personality_checks_with_pinned_elf(self):
         steps = ci.commands('linux', self.root)
-        checks = [item for item in steps if 'linux-proxy-lean' in item['argv']]
-        self.assertEqual([item['argv'][-1] for item in checks],
-                         ['test-abi-routes', 'test-abi-isolation', 'test-abi-whitelist', 'test-linux-proxy'])
+        checks = [item for item in steps if any(
+            arg.startswith('linux-proxy-lean') for arg in item['argv'])]
+        self.assertEqual([(item['argv'][-3], item['argv'][-1]) for item in checks], [
+            ('linux-proxy-lean', 'test-abi-routes'),
+            ('linux-proxy-lean', 'test-abi-isolation'),
+            ('linux-proxy-lean,smp-runtime', 'test-abi-isolation'),
+            ('linux-proxy-lean,store-restart', 'test-abi-isolation'),
+            ('linux-proxy-lean,store-restart', 'test-abi-crash'),
+            ('linux-proxy-lean', 'test-abi-whitelist'),
+            ('linux-proxy-lean', 'test-linux-proxy'),
+        ])
         for item in checks:
             self.assertEqual(item['env']['PRIMA_LINUX_ELF'],
                              str(self.root / 'target/ci-inputs/busybox/usr/bin/busybox'))

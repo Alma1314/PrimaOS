@@ -944,6 +944,9 @@ fn assemble_manifest(
         }
         if matches!(program, Stage5Program::AsyncCrashPoints) {
             clang.arg("-DPRIMA_CRASH_POINT_PROBE");
+            if cfg!(feature = "abi-joint") {
+                clang.arg("-DPRIMA_JOINT_PROBE");
+            }
         }
         if matches!(program, Stage5Program::AsyncManagerRecovery) {
             clang.arg("-DPRIMA_MANAGER_RECOVERY_PROBE");

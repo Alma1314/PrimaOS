@@ -306,6 +306,14 @@ static void prima_async_confirm(struct prima_session *session, uint64_t next_seq
             (uint64_t)(uint32_t)next_seq);
 }
 
+#ifdef PRIMA_JOINT_PROBE
+/* Save the exact capability-free completion and kernel sender metadata.
+ * A delayed duplicate enters the normal receive filter before a fresh reply. */
+static long joint_complete;
+static uint64_t joint_sender;
+static int joint_replay, joint_rejected;
+#endif
+
 /* Wait until the Store reports COMPLETE covering `target` and re-read the
  * Store-owned control head to confirm it reached `target` (a replayed or
  * duplicate message alone never completes a request).
@@ -315,11 +323,27 @@ static int prima_async_wait_head(struct prima_session *session, uint64_t target,
     volatile unsigned char *control = (volatile unsigned char *)prima_async_address(session);
     for (;;) {
         uint64_t out[5] = {0};
-        long raw = prima_receive_meta(out, 0, 0);
+        long raw;
+#ifdef PRIMA_JOINT_PROBE
+        int replay = joint_replay;
+        if (replay) {
+            joint_replay = 0;
+            raw = joint_complete;
+            out[3] = joint_sender;
+        } else
+#endif
+        {
+            raw = prima_receive_meta(out, 0, 0);
+        }
         if (raw < 0) { *detail = raw; return 2; }
         for (unsigned i = 0; i < out[2] && i < 2; i++)
             (void)prima_raw(PRIMA_SYS_CAP_DROP, out[i], 0, 0, 0, 0, 0);
-        if (out[3] != session->store_cookie) continue;
+        if (out[3] != session->store_cookie) {
+#ifdef PRIMA_JOINT_PROBE
+            if (replay) joint_rejected = 1;
+#endif
+            continue;
+        }
         uint64_t tag = (uint64_t)raw >> 48;
         if (tag == (PRIMA_ASYNC_ACK >> 48)) {
             long status = (long)((uint64_t)raw & 0xff);

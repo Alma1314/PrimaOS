@@ -92,8 +92,15 @@ static int prima_async_probe_wait(uint64_t ordinal, int *ack) {
         if (tag != (PRIMA_ASYNC_COMPLETE >> 48)) continue;
         if ((((uint64_t)raw >> PRIMA_ASYNC_SLOT_SHIFT) &
              PRIMA_ASYNC_SLOT_MASK) != slot) continue;
-        if (prima_bulk_get64(control + PRIMA_ASYNC_HEAD_OFFSET) > ordinal)
+        if (prima_bulk_get64(control + PRIMA_ASYNC_HEAD_OFFSET) > ordinal) {
+#ifdef PRIMA_JOINT_PROBE
+            if (ordinal == 5 && out[2] == 0 && (uint32_t)raw == 6) {
+                joint_complete = raw;
+                joint_sender = out[3];
+            }
+#endif
             return 2;
+        }
     }
 }
 
@@ -972,8 +979,30 @@ int prima_async_probe_crash_points(void) {
         return 54;
     if (prima_bulk_get(prima_async_probe_page(6) + 56) != PRIMA_ERRNO_ESTALE)
         return 55;
+    /* All outcomes through seq 7 have now been checked, including the two
+     * settled UNKNOWNs. Retire this client's records before leaving the
+     * persistent WAL to the next client. */
+    if (prima_async_probe_confirm(8)) return 57;
     printf("S9ASYNC|case=crash_after_result;status=0\n");
 
+#ifdef PRIMA_JOINT_PROBE
+    struct prima_session *current = prima_session_current();
+    if (!joint_sender || joint_sender == current->store_cookie ||
+        (((uint64_t)joint_complete >> PRIMA_ASYNC_SLOT_SHIFT) &
+         PRIMA_ASYNC_SLOT_MASK) != prima_async_slot(current)) return 58;
+    if (prima_async_probe_skip_to(7)) return 59;
+    prima_async_probe_open_page_at(7, "/tmp/cp-result", 14, 2);
+    prima_async_probe_set_tail(8);
+    if (prima_async_probe_doorbell(8) < 0) return 60;
+    joint_replay = 1;
+    long detail = 0;
+    if (prima_async_wait_head(current, 8, &detail) || !joint_rejected) return 61;
+    if (prima_bulk_get(prima_async_probe_page(7) + 56) != 0 ||
+        prima_bulk_get(prima_async_probe_page(7) + 60) < PRIMA_FILE_FIRST_FD)
+        return 62;
+    if (prima_async_probe_confirm(9)) return 63;
+    printf("S7JLATE|old=6;new=8;same_slot=1;sender_changed=1;rejected=1;fresh=1\n");
+#endif
     if (prima_async_close_owned() < 0) return 56;
     return 0;
 }

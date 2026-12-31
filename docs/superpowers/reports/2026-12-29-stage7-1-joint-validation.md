@@ -4,7 +4,7 @@ kind: report
 authority: scoped-implementation-and-validation
 status: reviewed-with-open-findings
 lifecycle: historical
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # 7.1 P6 主树联合实跑与交接检查
@@ -424,3 +424,35 @@ Gate 完成等待只改变任务状态，多核调度器从所属 CPU 队列选�
 - `test-abi-crash` 未取得完整通过：guest（busybox cat）在启动探测（set_robust_list/rseq/getrandom/clock_gettime 返回 ENOSYS）后、首次共享读取前发生用户态空指针读（cr2=0x0, err=0x4），fault 后调度器无 Ready successor（其余任务全部阻塞等待 guest），内核在 `cow.rs` fail-stop panic（QEMU 退出 35）。本机连续 7 轮确定性复现。
 - 同一 fault 在 `linux-proxy-lean,store-restart` 构建的 mode 1/3 隔离轮同样复现（全新任务 id 亦然），而同代码在 `linux-proxy-lean` 构建（本机与 CI 均验证）完整通过；内核不含任何 store-restart 条件编译——fault 与本模式编排及任务槽复用无关，属 store-restart 构建的 Linux guest 装载后新组合缺陷。此前没有任何测试（含 CI）覆盖 store-restart 构建的 Linux guest 路径（`test-restart`/`test-crash-points` 均为纯探针镜像），基线 `25b0ebb` 在同构建下 guest 装载即 ENOSPC（资源修复前的更早失败点）。根因未定位，如实登记；`test-abi-crash` 未加入 CI 命令清单，不据此宣称步骤 4 联合验证完成或勾选任何轨道。
 - 有界范围：崩溃由 C 客户端自行武装且窗口为冻结注入点，非真实异步死亡时序；回复丢失窗口的查询裁定由 C 客户端见证承载，未经 Linux 侧交叉验证；入队后执行前的第三方死亡、延迟硬件式确认仍归五步联合场景与 R4 夹具。
+
+## 双 ABI 堆分配与代理注册复验
+
+2027-01-01（本机时间），基于 `cd23cf5` 的工作树，沿用固定 BusyBox、QEMU 8.2.2 和原时限。以下记录修正前两节对故障位置及镜像内容的判断。初次构建缺少 llvm-ar，后续将 `/usr/lib/llvm-18/bin` 加入 PATH，设置 `PRIMA_LINUX_ELF=$PWD/target/ci-inputs/busybox/usr/bin/busybox`。镜像命令串行执行，并发尝试因产物锁退出 1 后重跑。
+
+### 复现与修复
+
+- 原 `test-abi-crash` 退出 1。QEMU 的最后一次用户页故障位于 BusyBox `0x4c6aa5`，指令读取空的 r12，寄存器所指字符串包括 `cannot create search path array` 和 `Cannot allocate memory`。修正镜像后，带 store-restart 的 quota 仍在相同启动阶段失败。临时诊断在帧注册表 `owner_count == MAX_FRAME_OWNERS` 处命中 2304 上限，随后撤掉诊断。大型镜像配置 `large-frame-registry` 由 linux-proxy-lean 打开，预留一个持久卷块大小的额外归属记录（128 项，共 2432），回收栈随之增长 1024 字节。默认构建、P6 标准与压力配置、域配额和拒绝检查保持原值。此处解决已测镜像的容量不足，未改变 BusyBox 在其他内存不足情形下的行为。
+- 原镜像同时打包两份 0x10d 且没有 TTY。现在由默认 C 客户端替代同编号的原生探针，另打包 TTY，按纯字节流转发，避免 CIO/TTY 自检插入首条见证。此时五窗口已通过，第一次 Linux 打开仍返回 EAGAIN。C 客户端原先只确认到水位 3，现核对完 UNKNOWN、ENOENT、COMPLETE 与 ESTALE 后确认水位 8，允许压实日志时回收本客户端序号 1–7 的记录。未跳过任何窗口或重试未裁定的副作用。
+- 双核原配置退出 1，`phase=session` 后在 `register_owner` 得到 -110。此前记录将该行误归于 `connect_v2`。Store 在验证管理器和策略后、发布会话就绪前建立并缓存文件视图，代理注册无需承担首次建树开销。原有策略验证、200 tick 等待预算和 QEMU 时限保留。连接或注册失败走管理器失败报告，输出 `S7ERR`，隔离判据拒绝夹带该错误的成功轨迹。未单独测量建树各操作耗时，也未证明所有宿主负载下都不会超时。
+
+### 验证范围
+
+以下命令均从仓库根目录执行。使用 `cargo run --locked -p xtask --features <特性> -- <命令>`。按配置记录，开发轮次不合并成同一候选的完整 CI 结果。
+
+|特性|命令|结果|
+|---|---|---|
+|linux-proxy-lean,store-restart|test-abi-crash|退出 0，两轮均有五窗口、S9ASYNCDONE、S7ISOC、两次 shared 读取与退出、S7ISO|
+|linux-proxy-lean,store-restart|test-abi-isolation|退出 0，quota、fault、revoke 各两轮。该轮采用 2432 条记录，随后将扩容限定到大型镜像并补充代理失败报告|
+|linux-proxy-lean,smp-runtime|test-abi-isolation|退出 0，双核 quota、fault、revoke 各两轮，校验 AP|
+
+- `cargo xtask test-process W7` 两轮通过。根及 x86_64 工作区 `cargo test --workspace`、`python3 scripts/check_workspaces.py`、`cargo xtask lint` 均退出 0。另以 `cargo test --manifest-path arch/x86_64/Cargo.toml -p prima-x86_64-kernel --features large-frame-registry` 验证扩容配置，662 项通过，1 项忽略。带 linux-proxy-lean,store-restart 的 xtask isolation 过滤测试 4 项通过。
+- Linux CI 增加上表三条命令。首次脚本测试的命令数和组合特性解析断言失败，更新后 `python3 -B -m unittest discover -s scripts -p 'test*py'` 通过 207 项。`python3 -B scripts/stage7_1_compat_replay.py --check` 退出 0，五步判定仍为 `unverified_combination_gap`。
+- C 客户端退出后才启动 Linux 读取，未验证跨替换同时在途、迟到回复或同配置五步。未把本轮局部复验计作完整 CI、正式基线或九轨签署。
+
+## 7.1-C 单镜像联合试跑
+
+2027-01-01，沿用上节固定 BusyBox。冻结输入对照 `test-linux`（linux-probe，11 例各两轮）和 `test-abi-whitelist`（linux-proxy-lean，两轮）通过。新增专用 `abi-joint` 构建，运行 `cargo run --locked -p xtask --features abi-joint -- test-abi-joint`，退出 1。该入口未加入 CI。
+
+一次启动内，原生与 Linux 先分别读取，再由原生持有 8 个 OFD，第 9 个返回 EMFILE，Linux 再次读取成功。专用 Store 队列延后一个 CLOSE，关闭通道后该请求被拒绝，保留映射时重新打开返回 EAGAIN，解除映射后重新打开成功。随后旧槽拒绝、重新授权和余额复测通过。这里延迟的是客户端解除映射，未验证跨核硬件确认。
+
+首次清理后超时，改为显式销毁临时串口设备后，账本显示一个待回收页。修正代理表项移除后未重试销毁的问题，复跑得到 `S7JLEDGER|phase=1;active=0;pending=0;manager=0`，WAL 从 84 增至 17004 字节。账本只统计 Store 文件、会话、代理和缓冲区及管理器文件会话。随后 120 秒超时，未见第四步首条窗口见证。第五步设计在客户端重放保留的完成消息及来源信息，尚未执行，也不证明内核延迟投递。轨迹检查器的缺项、重复、乱序宿主测试通过。五步仍未通过，未复跑最终工作树的完整回归。

@@ -530,8 +530,7 @@ JOINT_STEPS = [
                          'dual-personality image and waits for each replacement; '
                          'C-side window adjudication and client exit witnessed '
                          '(S9ASYNC x5 + S9ASYNCDONE|fail=0 + S7ISOC); Linux-side '
-                         'reads on the replaced Store pending: the store-restart '
-                         'build guest fault blocks after exec image load'),
+                         'cat-shared reads twice after replacement (S7ISO)'),
              dict(feature='disk-test', command='test-storage',
                   shared='four commit windows, bad/read-only disk, 24 runs'),
          ],
@@ -542,13 +541,8 @@ JOINT_STEPS = [
          reject='committed request re-executed; success reported without commit '
                 'evidence; unknown commit replayed; same-content-only dedup',
          gap='R4 protocol injection (seq5/seq6) stays probe-driven; the default '
-             'C client dual-personality config is implemented but its Linux-side '
-             'joint reads are unverified: the store-restart build guest faults '
-             '(user read at NULL after startup probes, kernel suspends the '
-             'faulted guest and the scheduler has no Ready successor) before the '
-             'first cat-shared; the same fault reproduces in mode 1/3 of the '
-             'same build with a fresh task id, and no prior test (including CI) '
-             'ever exercised the Linux guest in a store-restart build'),
+             'C client exits before Linux reads, so the two clients do not '
+             'overlap across replacement or exercise late replies together'),
     dict(step=5, behavior='after recovery deliver old reply and reuse slot; '
                           'destroy test domains',
          status='host_only_partial',

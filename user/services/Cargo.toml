@@ -55,6 +55,7 @@ test = false
 bench = false
 
 [features]
+abi-joint = ["store-restart"]
 network-time = ["rtc-utc", "prima-user/network-time"]
 rtc-utc = []
 windows-pe-probe = ["dep:prima-windows", "prima-windows/winpe-probe"]

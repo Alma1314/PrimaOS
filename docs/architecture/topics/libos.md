@@ -4,10 +4,14 @@ kind: topic
 authority: explanatory
 status: maintained
 lifecycle: current
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # LibOS 布局、personality 边界与验证入口
+
+2027-01-01 [7.1-C 单镜像联合试跑](../../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#71-c-单镜像联合试跑)在 `abi-joint` 下完成对照、配额与通道撤销检查，清理账本归零后超时。恢复和旧回复验证仍开放，未签署。
+
+[双 ABI 堆分配与代理注册复验](../../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#双-abi-堆分配与代理注册复验)记录 Linux CI 隔离回归。固定 BusyBox 后，使用 `linux-proxy-lean,store-restart` 运行 `test-abi-crash`，核对五个提交窗口、C 客户端退出与 Linux 两次共享读取。使用同一构建及 `linux-proxy-lean,smp-runtime` 分别运行 `test-abi-isolation`，核对单核与双核的配额、故障和撤销。
 
 [双 ABI 配额复测](../../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#注销后的整批接管与配额复测)在原生侧增加压力前共享读取及解除后八个 OFD 的重新分配检查。单核入口仍为 `linux-proxy-lean` 的 `test-abi-isolation`，追加 `smp-runtime` 选择双核并校验 AP。
 

@@ -9,10 +9,9 @@
 use crate::{image, qemu};
 use prima_runtime::protocol::{
     SERVICE_BEHAVIOR_ALPHA, SERVICE_BEHAVIOR_LOG, SERVICE_BEHAVIOR_NS, SERVICE_BEHAVIOR_STORE,
-    SERVICE_IMAGE_KIND_ABI_ISOLATION_CRASH, SERVICE_IMAGE_KIND_ABI_ISOLATION_FAULT,
-    SERVICE_IMAGE_KIND_ABI_ISOLATION_QUOTA, SERVICE_IMAGE_KIND_ABI_ISOLATION_REVOKE,
-    SERVICE_IMAGE_KIND_LINUX, SERVICE_IMAGE_KIND_LINUX_MATRIX, SERVICE_IMAGE_KIND_NATIVE_APP,
-    SERVICE_IMAGE_KIND_SERVICEMGR, SERVICE_IMAGE_KIND_TTY,
+    SERVICE_IMAGE_KIND_ABI_ISOLATION_FAULT, SERVICE_IMAGE_KIND_ABI_ISOLATION_QUOTA,
+    SERVICE_IMAGE_KIND_ABI_ISOLATION_REVOKE, SERVICE_IMAGE_KIND_LINUX,
+    SERVICE_IMAGE_KIND_LINUX_MATRIX, SERVICE_IMAGE_KIND_NATIVE_APP, SERVICE_IMAGE_KIND_SERVICEMGR,
 };
 use std::{fs, path::Path};
 
@@ -316,10 +315,18 @@ fn run_isolation_round(isolation_kind: u64, run: usize) -> Result<String, String
 
 /// 7-A 崩溃窗口隔离轮：与既有隔离轮同构，额外打包 TTY（C 客户端 stdout 的
 /// 管理器转发目标）与默认 C 客户端镜像。
+#[cfg(all(feature = "linux-proxy-lean", feature = "store-restart"))]
 fn run_crash_round(crash_elf: &Path, run: usize) -> Result<String, String> {
+    use prima_runtime::protocol::{SERVICE_IMAGE_KIND_ABI_ISOLATION_CRASH, SERVICE_IMAGE_KIND_TTY};
     run_isolation_image(
         SERVICE_IMAGE_KIND_ABI_ISOLATION_CRASH,
-        &[(SERVICE_IMAGE_KIND_ABI_ISOLATION_CRASH, crash_elf)],
+        &[
+            (
+                SERVICE_IMAGE_KIND_TTY,
+                Path::new(env!("CARGO_BIN_FILE_PRIMA_SERVICES_prima-tty")),
+            ),
+            (SERVICE_IMAGE_KIND_ABI_ISOLATION_CRASH, crash_elf),
+        ],
         run,
         "S7ISOC",
     )
@@ -387,6 +394,10 @@ pub(crate) fn isolation_manifest(
             env!("CARGO_BIN_FILE_PRIMA_SERVICES_prima-servicemgr"),
         ),
     ] {
+        // The crash client replaces the native probe under the same kind.
+        if kind == isolation_kind && extras.iter().any(|(extra, _)| *extra == kind) {
+            continue;
+        }
         let packaged = directory.join(format!("stage7-iso-{isolation_kind:#x}-{kind:#x}.elf"));
         image::strip_debug(Path::new(binary), &packaged)?;
         let bytes = fs::read(&packaged).map_err(|error| error.to_string())?;
@@ -397,6 +408,9 @@ pub(crate) fn isolation_manifest(
     }
     // 7-A 崩溃窗口隔离等：额外打包的镜像（TTY、默认 C 客户端；已是构建产物）。
     for (kind, path) in extras {
+        if manifest.iter().any(|(present, _)| present == kind) {
+            return Err(format!("duplicate isolation image kind {kind:#x}"));
+        }
         let packaged = directory.join(format!("stage7-iso-{isolation_kind:#x}-{kind:#x}.elf"));
         image::strip_debug(path, &packaged)?;
         let bytes = fs::read(&packaged).map_err(|error| error.to_string())?;
@@ -433,7 +447,13 @@ fn isolation_passed(output: &str, expected: &[&str]) -> bool {
             let (tag, _) = line.split_once('|')?;
             matches!(
                 tag,
-                "S7AUTH"
+                "S7JLEDGER"
+                    | "S7JQUEUE"
+                    | "S7JLATE"
+                    | "S7JCLEAN"
+                    | "S7JEND"
+                    | "S7ERR"
+                    | "S7AUTH"
                     | "S6WRITE"
                     | "S7QBASE"
                     | "S7QBAL"
@@ -480,6 +500,10 @@ fn isolation_rejects_reordered_or_conflicting_progress() {
     let expected = ["S7QEX|status=0", "S6EXIT|case=cat;status=0", LINUX_WITNESS];
     let ok = expected.join("\n");
     assert!(isolation_passed(&ok, &expected));
+    assert!(!isolation_passed(
+        &format!("S7ERR|stage=register_owner;code=110\n{ok}"),
+        &expected
+    ));
     assert!(!isolation_passed(
         &format!("S7QEX|status=1\n{ok}"),
         &expected
@@ -551,4 +575,96 @@ fn isolation_requires_refill_after_pressure() {
         &expected.into_iter().rev().collect::<Vec<_>>().join("\n"),
         &expected
     ));
+}
+
+#[cfg(feature = "abi-joint")]
+const JOINT: &[&str] = &[
+    "S7JLEDGER|phase=0;active=0;pending=0;manager=0",
+    DENIED_VIEW,
+    "S7RBASE|slot=0;read=1;status=0",
+    SHARED_BYTES[0],
+    "S6EXIT|case=cat-shared;status=0",
+    "S7RHELD|side=native;errno=24;held=8;status=0",
+    SHARED_BYTES[0],
+    "S6EXIT|case=cat-shared;status=0",
+    LINUX_WITNESS,
+    "S7JQUEUE|queued=1;denied=13;mapped_busy=11;reopen=1;held=8",
+    "S7RREV|slot=0;ack=0;status=0",
+    "S7ROLD|errno=13;status=0",
+    "S7RBAL|refill=8;errno=24;held=0",
+    "S7RNEW|slot=0;read=1;status=0",
+    "S7ISO|mode=revoke;held=8;revoked=1;other=linux;progress=1;status=0",
+    "S7JCLEAN|clients=2;active=0;status=0",
+    "S7JLEDGER|phase=1;active=0;pending=0;manager=0",
+    "S9ASYNC|case=crash_before_admit;status=0",
+    "S9ASYNC|case=crash_after_admit;status=0",
+    "S9ASYNC|case=crash_after_effect;status=0",
+    "S9ASYNC|case=crash_after_exec;status=0",
+    "S9ASYNC|case=crash_after_result;status=0",
+    "S7JLATE|old=6;new=8;same_slot=1;sender_changed=1;rejected=1;fresh=1",
+    "S9ASYNC|case=crash_points_dynamic_tls;status=0",
+    "S9ASYNCDONE|fail=0",
+    "S7ISOC|case=crash;windows=5;client=c;exit=0;status=0",
+    SHARED_BYTES[0],
+    "S6EXIT|case=cat-shared;status=0",
+    SHARED_BYTES[0],
+    "S6EXIT|case=cat-shared;status=0",
+    LINUX_WITNESS,
+    "S7ISO|mode=crash;windows=5;client=c;other=linux;progress=1;status=0",
+    "S7JLEDGER|phase=2;active=0;pending=0;manager=0",
+];
+#[cfg(feature = "abi-joint")]
+pub(crate) fn test_joint() -> Result<(), String> {
+    use prima_runtime::protocol::{SERVICE_IMAGE_KIND_ABI_ISOLATION_CRASH, SERVICE_IMAGE_KIND_TTY};
+    let crash = image::build_crash_client_elf()?;
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .join("target/prima-os");
+    let manifest = isolation_manifest(
+        &dir,
+        SERVICE_IMAGE_KIND_ABI_ISOLATION_REVOKE,
+        &[
+            (
+                SERVICE_IMAGE_KIND_TTY,
+                Path::new(env!("CARGO_BIN_FILE_PRIMA_SERVICES_prima-tty")),
+            ),
+            (SERVICE_IMAGE_KIND_ABI_ISOLATION_CRASH, &crash),
+        ],
+    )?;
+    let images = image::package_images(|target| image::write_manifest(target, manifest))?;
+    for run in 1..=2 {
+        #[cfg(feature = "smp-runtime")]
+        let output = qemu::run_isolation_smp(&images.bios)?;
+        #[cfg(not(feature = "smp-runtime"))]
+        let output = qemu::run_bios_linux_capture(&images.bios)?;
+        fs::write(dir.join(format!("S7JOINT-{run}.log")), &output).map_err(|e| e.to_string())?;
+        if output.contains("PANIC|")
+            || output.contains("|event=panic|")
+            || !isolation_passed(&output, JOINT)
+        {
+            return Err(format!(
+                "joint run {run}: unexpected trace\n{}",
+                tail(&output)
+            ));
+        }
+        println!("PASS S7JOINT run={run} checks={}", JOINT.len());
+    }
+    Ok(())
+}
+#[cfg(feature = "abi-joint")]
+#[test]
+fn joint_rejects_missing_duplicate_reordered_and_failed_events() {
+    assert!(isolation_passed(&JOINT.join("\n"), JOINT));
+    for i in 0..JOINT.len() {
+        let mut copy = JOINT.to_vec();
+        copy.remove(i);
+        assert!(!isolation_passed(&copy.join("\n"), JOINT));
+        let mut copy = JOINT.to_vec();
+        copy.insert(i, JOINT[i]);
+        assert!(!isolation_passed(&copy.join("\n"), JOINT));
+        copy.remove(i);
+        copy.swap(i, (i + 1) % JOINT.len());
+        assert!(!isolation_passed(&copy.join("\n"), JOINT));
+    }
 }

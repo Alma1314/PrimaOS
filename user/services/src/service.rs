@@ -1391,6 +1391,8 @@ pub fn run<const KIND: u64>(
     let mut bulk_channels = [BulkChannel::EMPTY; prima_user::sessions::MAX_CLIENTS];
     let mut proxies = ProxyTable::new();
     let mut proxy_channels = [BulkChannel::EMPTY; proxy::MAX_PROXIES];
+    #[cfg(feature = "abi-joint")]
+    let mut held: Option<(u64, usize, Option<u64>)> = None;
     let mut async_store = async_batch::Store::<{ proxy::MAX_PROXIES }>::new();
     let mut async_channels = [AsyncChannel::EMPTY; proxy::MAX_PROXIES];
     // Direct clients each own one v2 session keyed by their Task slot.
@@ -1538,6 +1540,15 @@ pub fn run<const KIND: u64>(
                 }
             }
             for (index, channel) in proxy_channels.iter_mut().enumerate() {
+                // CLOSE may remove the proxy before the client unmaps. Retry
+                // deferred destruction even if this slot is never opened again.
+                if !channel.active && channel.root.is_some() {
+                    channel.retire(
+                        &runtime,
+                        self_cap,
+                        prima_user::sessions::MAX_CLIENTS + index,
+                    );
+                }
                 let Some(entry) = proxies.entry(index).copied() else {
                     continue;
                 };
@@ -1572,6 +1583,35 @@ pub fn run<const KIND: u64>(
                 }
             }
         }
+        #[cfg(feature = "abi-joint")]
+        if from_manager
+            && kind == SERVICE_BEHAVIOR_STORE
+            && vfs_ready
+            && tag == prima_runtime::protocol::JOINT_LEDGER >> 48
+        {
+            let clients = sessions.clients.iter().flatten().count();
+            let owners = sessions.owners.iter().flatten().count();
+            let bound = proxies.iter().count();
+            let pending = bulk_channels
+                .iter()
+                .chain(&proxy_channels)
+                .filter(|c| c.root.is_some())
+                .count()
+                + async_direct_channels
+                    .iter()
+                    .chain(&async_channels)
+                    .filter(|c| c.root.is_some())
+                    .count()
+                + usize::from(held.is_some());
+            let used = wal.as_ref().expect("joint WAL").used();
+            let active = files.len() + clients + owners + bound;
+            let payload = message.payload
+                | ((active as u64) << 8)
+                | ((pending as u64) << 16)
+                | ((used as u64) << 24);
+            runtime.send(peer, send_cap, payload, &[]).unwrap();
+            continue;
+        }
         if tag == SERVICE_SESSION_ADD_TAG >> 48 && kind == SERVICE_BEHAVIOR_STORE {
             if !from_manager || !vfs_ready {
                 continue;
@@ -1601,6 +1641,15 @@ pub fn run<const KIND: u64>(
                 .filter(|policy| proxy::valid_session_policy(*policy))
                 .and_then(|_| runtime.task_space(task).ok())
                 .and_then(|space| {
+                    // Prepare the filesystem view before publishing session readiness.
+                    // First use creates the fixture tree, which can outlast the
+                    // bounded proxy registration wait under SMP contention.
+                    if session_policy != SERVICE_ROOT_SERVICE {
+                        let slot = policy_views.get_mut(session_policy as usize)?;
+                        if slot.is_none() {
+                            *slot = Some(prepare_policy(&runtime, session_policy).ok()?);
+                        }
+                    }
                     sessions
                         .register(cookie, process, parent, reply, message.payload as u32)
                         .map(|owner| (owner, space))
@@ -1762,6 +1811,21 @@ pub fn run<const KIND: u64>(
             reply_send = client.reply;
             staging_slot = client.cookie as u32 as usize;
             let _ = files.set_owner(client.owner);
+            #[cfg(feature = "abi-joint")]
+            if tag == prima_runtime::protocol::JOINT_HOLD >> 48 {
+                let index = (message.payload & 0xff) as usize;
+                if held.is_none()
+                    && proxies.entry(index).is_some_and(|e| {
+                        e.proxy == client.cookie
+                            && e.policy == prima_runtime::protocol::SERVICE_ROOT_NATIVE
+                    })
+                    && message.capabilities == [None; 2]
+                {
+                    held = Some((client.cookie, index, None));
+                    let _ = runtime.send(reply_peer, reply_send, message.payload, &[]);
+                }
+                continue;
+            }
             let session_policy = session_policies
                 .get(staging_slot)
                 .copied()
@@ -2070,6 +2134,28 @@ pub fn run<const KIND: u64>(
                         },
                     };
                     let mut next = entry.next;
+                    // Test-only one-element dispatch queue. A channel close takes
+                    // effect before the saved submission goes through the same
+                    // admission check as every other v1 submission.
+                    #[cfg(feature = "abi-joint")]
+                    if held == Some((client.cookie, index, None))
+                        && message.payload
+                            == bulk::PROXY_SUBMIT
+                                | ((index as u64) << bulk::PROXY_SLOT_SHIFT)
+                                | next
+                        && message.capabilities == [None; 2]
+                        && proxy_channels[index].active
+                    {
+                        held = Some((client.cookie, index, Some(message.payload)));
+                        let _ = runtime.send(
+                            reply_peer,
+                            reply_send,
+                            prima_runtime::protocol::JOINT_HOLD | (1 << 32) | next,
+                            &[],
+                        );
+                        continue;
+                    }
+
                     proxy_bulk_request(
                         &runtime,
                         self_cap,
@@ -2084,6 +2170,28 @@ pub fn run<const KIND: u64>(
                         message.capabilities,
                         &mut next,
                     );
+                    #[cfg(feature = "abi-joint")]
+                    if message.payload == bulk::PROXY_CLOSE | index as u64
+                        && let Some((cookie, slot, Some(submit))) = held
+                        && (cookie, slot) == (client.cookie, index)
+                    {
+                        held = None;
+                        proxy_bulk_request(
+                            &runtime,
+                            self_cap,
+                            &mut files,
+                            &mut proxy_channels[index],
+                            entry.owner,
+                            view,
+                            index,
+                            reply_peer,
+                            reply_send,
+                            submit,
+                            [None; 2],
+                            &mut next,
+                        );
+                    }
+
                     if let Some(entry) = proxies.entry_mut(index) {
                         entry.next = next;
                     }
@@ -3040,5 +3148,12 @@ fn idle() -> ! {
 #[cfg(target_os = "none")]
 #[panic_handler]
 fn panic(_info: &core::panic::PanicInfo<'_>) -> ! {
+    #[cfg(feature = "abi-joint")]
+    {
+        let rt = Runtime::x86_64();
+        if let Ok(exit) = rt.dev_ioport_create(0xf4, 1) {
+            let _ = rt.dev_ioport_out(exit, 0xf4, 17);
+        }
+    }
     idle()
 }

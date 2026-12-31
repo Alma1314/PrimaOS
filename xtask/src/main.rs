@@ -107,6 +107,11 @@ fn run() -> Result<(), String> {
             }
         }
         // 7-A 提交窗口死亡隔离：默认 C 客户端 + Store 崩溃窗口 + 双 personality。
+        #[cfg(feature = "abi-joint")]
+        "test-abi-joint" => {
+            require_no_args(&rest)?;
+            linux_proxy::test_joint()
+        }
         "test-abi-crash" => {
             require_no_args(&rest)?;
             #[cfg(all(feature = "linux-proxy-lean", feature = "store-restart"))]
@@ -2504,6 +2509,7 @@ fn usage() -> String {
     "usage: cargo xtask <build|run|test [--case NAME]|test-domains|test-smp|test-smp-ap|test-gs|test-gs3|test-ipi|test-tlb|test-entry|test-sched|test-winpe|test-vfs|test-wait|test-process|test-async|test-revoke|test-dyn|test-linux-dyn|test-aarch64|test-pci|run-storage|test-storage|test-blk|test-virtio-net|test-iommu|test-driver-death|test-driver-death-r4|test-driver-manager-loss|test-boot-disk|test-rust|test-tty|test-net|test-echo|test-time|test-time-net|test-musl|compat|linux-trace|lint|tcb>\n\
      \x20      cargo run -p xtask --features smp-probe -- test-smp\n\
      \x20      cargo run -p xtask --features smp-diagnostics -- test-smp-diagnostics\n\
+     \x20      PRIMA_LINUX_ELF=/path/to/pinned-busybox cargo run -p xtask --features abi-joint -- test-abi-joint\n\
      \x20      PRIMA_LINUX_ELF=/path/to/pinned-busybox cargo run -p xtask --features linux-proxy-lean -- test-abi-routes\n\
      \x20      cargo run -p xtask --features smp-ap -- test-smp-ap\n\
      \x20      cargo run -p xtask --features gs-probe -- test-gs\n\

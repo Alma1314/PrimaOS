@@ -265,6 +265,8 @@ fn quota_isolation(rt: &Native, serial: Capability, manager: Capability, manager
     emit(rt, serial, b";status=");
     number(rt, serial, u64::from(!ok));
     emit(rt, serial, b"\n");
+    #[cfg(feature = "abi-joint")]
+    rt.dev_destroy(serial).unwrap();
     send_stage(rt, manager, manager_cookie, 2, ok, None);
     loop {
         let _ = rt.receive();
@@ -335,6 +337,14 @@ fn revoke_isolation(
     emit(rt, serial, b";status=");
     number(rt, serial, u64::from(!base));
     emit(rt, serial, b"\n");
+    #[cfg(feature = "abi-joint")]
+    {
+        let ready = self_cap.and_then(|cap| rt.cap_derive(cap, TASK_SEND).ok());
+        send_stage(rt, manager, manager_cookie, 1, base, ready);
+        if !wait_manager(rt, manager_cookie, prima_runtime::protocol::JOINT_BASE) {
+            panic!("joint baseline failed");
+        }
+    }
     let mut fds = [0u8; 9];
     let fill = |session: &mut Session, remote: &mut Remote<'_, X86_64Transport>, fds: &mut [u8]| {
         for (index, slot) in fds.iter_mut().enumerate() {
@@ -367,8 +377,32 @@ fn revoke_isolation(
     number(rt, serial, u64::from(!held_ok));
     emit(rt, serial, b"\n");
     // Stage 1: authorization held; the manager lets the Linux side run.
-    send_stage(rt, manager, manager_cookie, 1, held_ok, reply);
+    send_stage(
+        rt,
+        manager,
+        manager_cookie,
+        if cfg!(feature = "abi-joint") { 3 } else { 1 },
+        held_ok,
+        reply,
+    );
     let released = wait_manager(rt, manager_cookie, SERVICEMGR_ABI_RELEASE_TAG);
+    #[cfg(feature = "abi-joint")]
+    let released = released
+        && held_ok
+        && remote.as_mut().is_some_and(|r| {
+            if r.queued_close_probe(1, fds[0], session.next()).is_err()
+                || session.open(r, DIRFD_ROOT, b"/shared/note", 0) != Err(-24)
+            {
+                emit(rt, serial, b"S7ERR|stage=queued_close\n");
+                return false;
+            }
+            emit(
+                rt,
+                serial,
+                b"S7JQUEUE|queued=1;denied=13;mapped_busy=11;reopen=1;held=8\n",
+            );
+            true
+        });
     // Revoke after the other domain's progress: the acknowledgment is the
     // invalidation confirmation. In-flight submission adjudication and
     // third-party revocation stay out of scope for this bounded probe.
@@ -475,6 +509,10 @@ fn revoke_isolation(
     number(rt, serial, u64::from(!renewed));
     emit(rt, serial, b"\n");
     let ok = revoked && stale && renewed;
+    #[cfg(feature = "abi-joint")]
+    let ok = ok && revived.as_mut().is_some_and(|r| r.close_slot(2) == Ok(0));
+    #[cfg(feature = "abi-joint")]
+    rt.dev_destroy(serial).unwrap();
     send_stage(rt, manager, manager_cookie, 2, ok, None);
     loop {
         let _ = rt.receive();

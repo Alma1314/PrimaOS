@@ -1846,6 +1846,10 @@ impl Scenario {
             || self.isolation_revoke.is_some()
     }
     fn isolation_mode(&self) -> u8 {
+        #[cfg(feature = "abi-joint")]
+        if self.isolation_revoke.is_some() {
+            return 3;
+        }
         #[cfg(feature = "store-restart")]
         if self.isolation_crash.is_some() {
             return 4;
@@ -2105,6 +2109,14 @@ pub extern "C" fn _start(
     let mut scenario = Scenario::EMPTY;
     let mut scenario_slot = [false; SERVICES];
     let mut scenario_attempted = false;
+    #[cfg(feature = "abi-joint")]
+    let mut joint_clients = [None; 2];
+    #[cfg(feature = "abi-joint")]
+    let mut ledger_waiting = None;
+    #[cfg(feature = "abi-joint")]
+    let mut ledger_ready = false;
+    #[cfg(feature = "abi-joint")]
+    let mut joint_linux_reply = None;
     // SPEC-109：从映像段首页目录一次性读出全部服务的（名字 → 段内页偏移/页数）。
     let _ = read_image_directory(
         &runtime,
@@ -2841,6 +2853,49 @@ pub extern "C" fn _start(
             &mut signal_caps,
             &mut tty_reads,
         );
+        #[cfg(feature = "abi-joint")]
+        if message.payload >> 48 == prima_runtime::protocol::JOINT_LEDGER >> 48
+            && let Some(phase) = ledger_waiting
+            && message.payload as u8 == phase
+            && registry[STORE_SLOT].is_some_and(|store| {
+                runtime.send_target_cookie(store.authority).ok() == Some(source_cookie)
+            })
+        {
+            let active = (message.payload >> 8) & 255;
+            let pending = (message.payload >> 16) & 255;
+            let bytes = (message.payload >> 24) & 0xffff;
+            let manager_sessions = file_sessions.iter().flatten().count();
+            let port = runtime
+                .dev_ioport_create(IOPORT_BASE, IOPORT_COUNT)
+                .unwrap();
+            serial_puts(&runtime, port, b"S7JWAL|bytes=").unwrap();
+            serial_dec(&runtime, port, bytes).unwrap();
+            serial_puts(&runtime, port, b"\nS7JLEDGER|phase=").unwrap();
+            serial_dec(&runtime, port, u64::from(phase)).unwrap();
+            serial_puts(&runtime, port, b";active=").unwrap();
+            serial_dec(&runtime, port, active).unwrap();
+            serial_puts(&runtime, port, b";pending=").unwrap();
+            serial_dec(&runtime, port, pending).unwrap();
+            serial_puts(&runtime, port, b";manager=").unwrap();
+            serial_dec(&runtime, port, manager_sessions as u64).unwrap();
+            serial_puts(&runtime, port, b"\n").unwrap();
+            runtime.dev_destroy(port).unwrap();
+            runtime.cap_drop(port).unwrap();
+            ledger_waiting = None;
+            ledger_ready = true;
+            let ok = active == 0 && pending == 0 && manager_sessions == 0 && bytes != 0;
+            if phase == 2 || !ok {
+                let exit = runtime.dev_ioport_create(0xf4, 1).unwrap();
+                runtime
+                    .dev_ioport_out(exit, 0xf4, if ok { 16 } else { 17 })
+                    .unwrap();
+                continue;
+            }
+        }
+        #[cfg(feature = "abi-joint")]
+        if message.payload >> 48 == prima_runtime::protocol::JOINT_LEDGER >> 48 && !ledger_ready {
+            panic!("unexpected ledger");
+        }
         let client_send = file_sessions
             .get(source_cookie as u32 as usize)
             .copied()
@@ -3274,12 +3329,61 @@ pub extern "C" fn _start(
             }
             continue;
         }
+        #[cfg(feature = "abi-joint")]
+        if message.payload == prima_runtime::protocol::JOINT_BASE
+            && source_cookie != 0
+            && source_cookie == scenario.linux_cookie
+            && scenario.isolation_stage == 1
+            && scenario.isolation_mode() == 3
+        {
+            let reply = message.capabilities[0]
+                .filter(|cap| runtime.send_target_cookie(*cap).ok() == Some(source_cookie))
+                .expect("baseline reply");
+            joint_linux_reply = Some(reply);
+            let cap = scenario.isolation_reply.take().expect("native waiting");
+            runtime
+                .send(
+                    TaskId::from_raw(scenario.isolation_cookie as u32),
+                    cap,
+                    prima_runtime::protocol::JOINT_BASE | 1,
+                    &[],
+                )
+                .unwrap();
+            runtime.cap_drop(cap).unwrap();
+            scenario.isolation_stage = 4;
+            continue;
+        }
         if scenario.enabled() && message.payload >> 48 == SERVICE_ABI_ISOLATION_TAG >> 48 {
             let id = u64::from(source_cookie as u32);
             if scenario.isolation_id == Some(id) && scenario.isolation_cookie == source_cookie {
                 let stage = (message.payload & 0xff) as u8;
                 let ok = (message.payload >> 8) & 0xff != 0;
                 let mode = scenario.isolation_mode();
+                #[cfg(feature = "abi-joint")]
+                if stage == 3 && mode == 3 && scenario.isolation_stage == 4 {
+                    if !ok {
+                        scenario.done |= 0x4000_0000;
+                    }
+                    scenario.isolation_reply = Some(
+                        message.capabilities[0]
+                            .filter(|cap| {
+                                runtime.send_target_cookie(*cap).ok() == Some(source_cookie)
+                            })
+                            .expect("native hold"),
+                    );
+                    let cap = joint_linux_reply.take().expect("linux waiting");
+                    runtime
+                        .send(
+                            TaskId::from_raw(scenario.linux_cookie as u32),
+                            cap,
+                            prima_runtime::protocol::JOINT_BASE | 1,
+                            &[],
+                        )
+                        .unwrap();
+                    runtime.cap_drop(cap).unwrap();
+                    scenario.isolation_stage = 1;
+                    continue;
+                }
                 if stage == 1 && (mode == 1 || mode == 3) && scenario.isolation_stage == 0 {
                     if let Some(cap) = message.capabilities[0]
                         && runtime.send_target_cookie(cap).ok() == Some(source_cookie)
@@ -3355,8 +3459,53 @@ pub extern "C" fn _start(
                         let _ = serial_puts(&runtime, serial, line);
                         let _ = serial_dec(&runtime, serial, if ok { 0 } else { 1 });
                         let _ = serial_puts(&runtime, serial, b"\n");
+                        #[cfg(feature = "abi-joint")]
+                        runtime.dev_destroy(serial).unwrap();
                         let _ = runtime.cap_drop(serial);
                     }
+                    #[cfg(feature = "abi-joint")]
+                    if ok && mode == 3 && scenario.isolation_crash.is_some() {
+                        for client in &mut joint_clients {
+                            let (task, stack, data): (Capability, Capability, Option<Capability>) =
+                                client.take().expect("joint client");
+                            runtime.task_destroy(task).unwrap();
+                            runtime.cap_drop(task).unwrap();
+                            for cap in [Some(stack), data].into_iter().flatten() {
+                                runtime.memseg_destroy(cap).unwrap();
+                                runtime.cap_drop(cap).unwrap();
+                            }
+                        }
+                        scenario.isolation_revoke = None;
+                        scenario.isolation_id = None;
+                        scenario.isolation_cookie = 0;
+                        scenario.linux_id = None;
+                        scenario.linux_cookie = 0;
+                        scenario.linux_task = None;
+                        scenario.reported = 0;
+                        scenario.isolation_stage = 0;
+                        scenario_attempted = false;
+                        ledger_ready = false;
+                        let store = registry[STORE_SLOT].unwrap();
+                        runtime
+                            .send(
+                                TaskId::from_raw(store.id as u32),
+                                store.authority,
+                                prima_runtime::protocol::JOINT_LEDGER | 1,
+                                &[],
+                            )
+                            .unwrap();
+                        ledger_waiting = Some(1);
+                        let port = runtime
+                            .dev_ioport_create(IOPORT_BASE, IOPORT_COUNT)
+                            .unwrap();
+                        serial_puts(&runtime, port, b"S7JCLEAN|clients=2;active=0;status=0\n")
+                            .unwrap();
+                        runtime.dev_destroy(port).unwrap();
+                        runtime.cap_drop(port).unwrap();
+                    } else if let Ok(exit) = runtime.dev_ioport_create(0xf4, 1) {
+                        let _ = runtime.dev_ioport_out(exit, 0xf4, if ok { 16 } else { 17 });
+                    }
+                    #[cfg(not(feature = "abi-joint"))]
                     if let Ok(exit) = runtime.dev_ioport_create(0xf4, 1) {
                         let _ = runtime.dev_ioport_out(exit, 0xf4, if ok { 16 } else { 17 });
                     }
@@ -3449,6 +3598,8 @@ pub extern "C" fn _start(
                             SERVICEMGR_ABI_RELEASE_TAG | u64::from(u8::from(ok)),
                             &[],
                         );
+                        #[cfg(feature = "abi-joint")]
+                        let _ = runtime.cap_drop(reply);
                     }
                     if !ok {
                         scenario.done |= 0x4000_0000;
@@ -3469,7 +3620,31 @@ pub extern "C" fn _start(
                         );
                         let _ = serial_dec(&runtime, serial, if ok { 0 } else { 1 });
                         let _ = serial_puts(&runtime, serial, b"\n");
+                        #[cfg(feature = "abi-joint")]
+                        runtime.dev_destroy(serial).unwrap();
                         let _ = runtime.cap_drop(serial);
+                    }
+                    #[cfg(feature = "abi-joint")]
+                    if ok {
+                        let (task, stack, data) =
+                            joint_clients[1].take().expect("final Linux client");
+                        runtime.task_destroy(task).unwrap();
+                        runtime.cap_drop(task).unwrap();
+                        for cap in [Some(stack), data].into_iter().flatten() {
+                            runtime.memseg_destroy(cap).unwrap();
+                            runtime.cap_drop(cap).unwrap();
+                        }
+                        let store = registry[STORE_SLOT].unwrap();
+                        runtime
+                            .send(
+                                TaskId::from_raw(store.id as u32),
+                                store.authority,
+                                prima_runtime::protocol::JOINT_LEDGER | 2,
+                                &[],
+                            )
+                            .unwrap();
+                        ledger_waiting = Some(2);
+                        continue;
                     }
                     if let Ok(exit) = runtime.dev_ioport_create(0xf4, 1) {
                         let _ = runtime.dev_ioport_out(exit, 0xf4, if ok { 16 } else { 17 });
@@ -3672,7 +3847,7 @@ pub extern "C" fn _start(
                 tty_write_count += 1;
                 if let Some(endpoint) = tty {
                     // M5：echo 走独立 tag，tty 不输出探针诊断行。
-                    let payload = if echo_mode {
+                    let payload = if echo_mode || scenario.isolation_mode() == 4 {
                         (message.payload & 0x0000_ffff_ffff_ffff) | STAGE5_ECHO_WRITE_TAG
                     } else {
                         message.payload
@@ -3685,6 +3860,7 @@ pub extern "C" fn _start(
                     );
                 }
                 if !echo_mode
+                    && scenario.isolation_mode() != 4
                     && !recovery_mode
                     && tty_write_count == 2
                     && let Some(serial) = mgr_serial
@@ -3942,6 +4118,8 @@ pub extern "C" fn _start(
                             u64::from(!(terminated && capacity_exit_status == 0)),
                         );
                         let _ = serial_puts(&runtime, serial, b"\n");
+                        #[cfg(feature = "abi-joint")]
+                        runtime.dev_destroy(serial).unwrap();
                         let _ = runtime.cap_drop(serial);
                     }
                     if !terminated {
@@ -4224,6 +4402,23 @@ pub extern "C" fn _start(
                 && !scenario_attempted
                 && reply_count[STORE_SLOT] >= probes_for(STORE_SLOT)
             {
+                #[cfg(feature = "abi-joint")]
+                if scenario.isolation_crash.is_some() && !ledger_ready {
+                    if ledger_waiting.is_none() {
+                        let phase = u8::from(scenario.isolation_revoke.is_none());
+                        let store = registry[STORE_SLOT].unwrap();
+                        runtime
+                            .send(
+                                TaskId::from_raw(store.id as u32),
+                                store.authority,
+                                prima_runtime::protocol::JOINT_LEDGER | u64::from(phase),
+                                &[],
+                            )
+                            .unwrap();
+                        ledger_waiting = Some(phase);
+                    }
+                    continue;
+                }
                 scenario_attempted = true;
                 let mut create_client = |mut spec: Pending| -> Option<(u64, u64, Capability)> {
                     if scenario.whitelist && spec.name == SERVICE_NAME_LINUX_MATRIX {
@@ -4251,6 +4446,10 @@ pub extern "C" fn _start(
                         false,
                     )
                     .and_then(|(_token, manager, _entry, _stack, _data)| {
+                        #[cfg(feature = "abi-joint")]
+                        if spec.name == SERVICE_NAME_ABI_REVOKE {
+                            joint_clients[0] = Some((manager, _stack, _data));
+                        }
                         #[cfg(feature = "service-group")]
                         let _ = supervisor.add_member(manager.as_raw());
                         let cookie = runtime.send_target_cookie(manager).ok()?;
@@ -4355,7 +4554,11 @@ pub extern "C" fn _start(
                 && scenario.isolation_stage == 1
                 && scenario.linux_id.is_none()
                 && let Some(spec) = scenario.linux.or(scenario.linux_matrix).map(|mut spec| {
-                    spec.name = SERVICE_NAME_LINUX_QUOTA;
+                    spec.name = if cfg!(feature = "abi-joint") && scenario.isolation_mode() == 3 {
+                        prima_runtime::protocol::SERVICE_NAME_LINUX_JOINT
+                    } else {
+                        SERVICE_NAME_LINUX_QUOTA
+                    };
                     spec
                 })
                 && let Some((_token, manager, _entry, _stack, _data)) = create_service(
@@ -4379,6 +4582,10 @@ pub extern "C" fn _start(
             {
                 #[cfg(feature = "service-group")]
                 let _ = supervisor.add_member(manager.as_raw());
+                #[cfg(feature = "abi-joint")]
+                {
+                    joint_clients[1] = Some((manager, _stack, _data));
+                }
                 scenario.linux_id = Some(u64::from(cookie as u32));
                 scenario.linux_cookie = cookie;
                 scenario.linux_task = Some(manager);
@@ -6439,6 +6646,20 @@ fn idle() -> ! {
 #[cfg(target_os = "none")]
 #[panic_handler]
 fn panic(_info: &PanicInfo<'_>) -> ! {
+    #[cfg(feature = "abi-joint")]
+    {
+        let rt = Runtime::x86_64();
+        if let Some(loc) = _info.location()
+            && let Ok(port) = rt.dev_ioport_create(IOPORT_BASE, IOPORT_COUNT)
+        {
+            let _ = serial_puts(&rt, port, b"S7ERR|manager_line=");
+            let _ = serial_dec(&rt, port, u64::from(loc.line()));
+            let _ = serial_puts(&rt, port, b"\n");
+        }
+        if let Ok(exit) = rt.dev_ioport_create(0xf4, 1) {
+            let _ = rt.dev_ioport_out(exit, 0xf4, 17);
+        }
+    }
     idle()
 }
 

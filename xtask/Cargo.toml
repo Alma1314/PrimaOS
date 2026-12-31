@@ -17,6 +17,7 @@ name = "prima-dispatch"
 path = "src/dispatch.rs"
 
 [features]
+abi-joint = ["linux-proxy-lean", "store-restart", "prima-services/abi-joint", "prima-linux/abi-joint", "prima-probes/abi-joint"]
 network-time = ["rtc-utc", "prima-services/network-time"]
 rtc-utc = ["prima-services/rtc-utc"]
 default = ["x86-images"]
@@ -39,7 +40,7 @@ smp-stress = ["smp-runtime", "kernel/smp-stress"]
 smp-diagnostics = ["smp-stress", "kernel/smp-diagnostics"]
 smp-curve-diag = ["smp-stress", "kernel/smp-curve-diag"]
 linux-probe = ["prima-linux/linux-probe", "prima-linux/local-store"]
-linux-proxy-lean = ["prima-linux/linux-probe"]
+linux-proxy-lean = ["prima-linux/linux-probe", "kernel/large-frame-registry"]
 windows-pe-probe = ["prima-services/windows-pe-probe"]
 service-group = ["prima-services/service-group"]
 service-supervisor = ["prima-services/service-supervisor", "kernel/service-supervisor"]

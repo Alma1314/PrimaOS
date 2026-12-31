@@ -9,6 +9,7 @@ license = "GPL-3.0-or-later"
 path = "src/lib.rs"
 
 [features]
+abi-joint = []
 default = ["local-store"]
 # Local RedoxFS-backed in-process store (main differential binary and tests).
 local-store = ["dep:prima-redoxfs"]
