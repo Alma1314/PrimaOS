@@ -1598,7 +1598,7 @@ fn driver_takeover_on_r4_worker_message(
             #[cfg(feature = "driver-manager-settle")]
             if verified {
                 // Commit only after worker release, successful unregister and
-                // any selected destroy/drop pairs. Never fall back to two writers.
+                // the selected destroy prefix. Never fall back to two writers.
                 let count = if cfg!(feature = "driver-manager-handoff") {
                     0
                 } else if cfg!(feature = "driver-manager-prefix-2") {
@@ -1612,13 +1612,23 @@ fn driver_takeover_on_r4_worker_message(
                 } else {
                     1
                 };
+                let pending = cfg!(feature = "driver-manager-pending-drop");
                 if let Some((id, token)) = r4.custodian.take()
-                    && let Ok(payload) = guards.checkpoint(runtime, count)
+                    && let Ok(payload) = (if pending {
+                        guards.checkpoint_pending_drop(runtime, count)
+                    } else {
+                        guards.checkpoint(runtime, count)
+                    })
                     && send_startup(runtime, id, token, payload, &[]).is_ok()
                     && let Ok(me) = runtime.self_capability()
                 {
+                    if pending {
+                        let mut line = *b"DRVLOSS|pending_drop_slot=0";
+                        *line.last_mut().unwrap() += guards.dropped_count();
+                        driver_recovery::witness(runtime, &line);
+                    }
                     let mut line = *b"DRVLOSS|released_before=0";
-                    *line.last_mut().unwrap() += count as u8;
+                    *line.last_mut().unwrap() += guards.destroyed_count();
                     driver_recovery::witness(runtime, &line);
                     let _ = runtime.task_destroy(me);
                 }

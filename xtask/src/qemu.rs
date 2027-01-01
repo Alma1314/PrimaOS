@@ -2293,6 +2293,10 @@ pub(crate) fn test_driver_death_r4(image: &Path, cpus: u8) -> Result<(), String>
     .into_iter()
     .filter_map(|(active, n)| active.then_some(n));
     let released = prefixes.next().unwrap_or(1);
+    let pending = cfg!(feature = "driver-manager-pending-drop");
+    if pending && released == 0 {
+        return Err("pending drop requires at least one destroyed segment".into());
+    }
     if prefixes.next().is_some() {
         return Err("select only one manager checkpoint".into());
     }
@@ -2396,10 +2400,10 @@ pub(crate) fn test_driver_death_r4(image: &Path, cpus: u8) -> Result<(), String>
         }
         if cfg!(feature = "driver-manager-loss") {
             if cfg!(feature = "driver-manager-settle") {
-                validate_manager_settle(&output.stdout, released)
+                validate_manager_settle(&output.stdout, released, pending)
                     .map_err(|e| with_output(e, &output))?;
                 println!(
-                    "PASS manager loss after unregister run={run} cpus={cpus} resumed={}",
+                    "PASS manager loss after unregister run={run} cpus={cpus} pending_drop={pending} resumed={}",
                     5 - released
                 );
                 continue;
@@ -2515,13 +2519,13 @@ fn validate_takeover_dma(stderr: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn validate_manager_settle(stdout: &str, released: usize) -> Result<(), String> {
-    if released > 5 {
+fn validate_manager_settle(stdout: &str, released: usize, pending: bool) -> Result<(), String> {
+    if released > 5 || (pending && released == 0) {
         return Err("invalid manager release count".into());
     }
     let before = format!("DRVLOSS|released_before={released}");
     let after = format!("DRVLOSS|released_after={}", 5 - released);
-    let expected = [
+    let mut expected = vec![
         "DRVDEATH|died=1",
         "DRVTAKEOVER|permit=1",
         "DRVTAKEOVER|bound=1",
@@ -2531,6 +2535,11 @@ fn validate_manager_settle(stdout: &str, released: usize) -> Result<(), String> 
         after.as_str(),
         "DRVLOSS|remaining=0",
     ];
+    let pending_slot;
+    if pending {
+        pending_slot = format!("DRVLOSS|pending_drop_slot={}", released - 1);
+        expected.insert(5, &pending_slot);
+    }
     if stdout
         .lines()
         .map(str::trim)
@@ -2542,7 +2551,7 @@ fn validate_manager_settle(stdout: &str, released: usize) -> Result<(), String> 
                 || line.contains("|done=")
                 || line.contains("|checkpoint_failed=")
         })
-        .eq(expected)
+        .eq(expected.iter().copied())
     {
         Ok(())
     } else {
@@ -2921,10 +2930,24 @@ mod tests {
             let log = trace
                 .replace("before=1", &format!("before={released}"))
                 .replace("after=4", &format!("after={}", 5 - released));
-            assert!(super::validate_manager_settle(&log, released).is_ok());
-            assert!(super::validate_manager_settle(&log, (released + 1) % 6).is_err());
+            assert!(super::validate_manager_settle(&log, released, false).is_ok());
+            assert!(super::validate_manager_settle(&log, released, true).is_err());
+            if released > 0 {
+                let pending = log.replace(
+                    "DRVLOSS|released_before",
+                    &format!(
+                        "DRVLOSS|pending_drop_slot={}\nDRVLOSS|released_before",
+                        released - 1
+                    ),
+                );
+                assert!(super::validate_manager_settle(&pending, released, true).is_ok());
+                assert!(super::validate_manager_settle(&pending, released, false).is_err());
+                let wrong = pending.replace("pending_drop_slot=", "pending_drop_slot=9");
+                assert!(super::validate_manager_settle(&wrong, released, true).is_err());
+            }
+            assert!(super::validate_manager_settle(&log, (released + 1) % 6, false).is_err());
         }
-        assert!(super::validate_manager_settle(&trace, 6).is_err());
+        assert!(super::validate_manager_settle(&trace, 6, false).is_err());
         for bad in [
             trace.replace("remaining=0", "remaining=1"),
             trace.replace("released_after=4", "released_after=5"),
@@ -2932,7 +2955,7 @@ mod tests {
             format!("{trace}\nDRVLOSS|released_after=4"),
             format!("{trace}\nDRVDEATHR4|service_ready=1"),
         ] {
-            assert!(super::validate_manager_settle(&bad, 1).is_err());
+            assert!(super::validate_manager_settle(&bad, 1, false).is_err());
         }
     }
 

@@ -1853,7 +1853,7 @@ impl GuardSettlement {
         &mut self,
         rt: &prima_runtime::Runtime<T>,
     ) -> Result<(), Error> {
-        self.reclaim_prefix(rt, 5)
+        self.reclaim_prefix(rt, 5, false)
     }
 
     #[cfg(feature = "driver-manager-settle")]
@@ -1865,8 +1865,27 @@ impl GuardSettlement {
         if self.phase != Reservation::Registered || !self.complete() || released > self.caps.len() {
             return Err(Error::InvalidInput);
         }
-        self.reclaim_prefix(rt, released)?;
+        self.reclaim_prefix(rt, released, false)?;
         Ok(UNREGISTERED + released as u64)
+    }
+
+    /// Stop after the last successful destroy, before dropping its capability.
+    /// The successor always owns separate copies. It needs the number of
+    /// destroyed objects, independent of the old manager's local drop count.
+    #[cfg(feature = "driver-manager-settle")]
+    pub fn checkpoint_pending_drop<T: prima_runtime::SyscallTransport>(
+        &mut self,
+        rt: &prima_runtime::Runtime<T>,
+        destroyed: usize,
+    ) -> Result<u64, Error> {
+        if self.phase != Reservation::Registered
+            || !self.complete()
+            || !(1..=self.caps.len()).contains(&destroyed)
+        {
+            return Err(Error::InvalidInput);
+        }
+        self.reclaim_prefix(rt, destroyed, true)?;
+        Ok(UNREGISTERED + destroyed as u64)
     }
 
     // Only accept a checkpoint from the pinned manager after confirming death.
@@ -1885,6 +1904,7 @@ impl GuardSettlement {
         &mut self,
         rt: &prima_runtime::Runtime<T>,
         count: usize,
+        stop_before_last_drop: bool,
     ) -> Result<(), Error> {
         if self.phase == Reservation::Registered {
             let cap = self.caps[0].ok_or(Error::InvalidInput)?;
@@ -1907,6 +1927,9 @@ impl GuardSettlement {
                     return Err(error);
                 }
                 self.destroyed[index] = true;
+            }
+            if stop_before_last_drop && index + 1 == count {
+                break;
             }
             if let Err(error) = rt.cap_drop(cap) {
                 self.failed_step = Some((2 + 2 * index) as u8);
@@ -4494,6 +4517,45 @@ mod tests {
             assert!(guards.install(i, cap));
         }
         guards
+    }
+
+    #[cfg(feature = "driver-manager-settle")]
+    #[test]
+    fn pending_drop_transfers_destroy_progress_but_not_local_drops() {
+        for count in 1..=5 {
+            let rt = Runtime::new(ScriptedReclaim::new(0, 0));
+            let mut original = installed_guards();
+            original.reserve(&rt).unwrap();
+            for invalid in [0, 6] {
+                assert!(original.checkpoint_pending_drop(&rt, invalid).is_err());
+            }
+            let payload = original.checkpoint_pending_drop(&rt, count).unwrap();
+            assert_eq!(
+                original.slot_state(count - 1),
+                Some(SegmentSlotState::DestroyedPendingDrop)
+            );
+            assert_eq!(original.dropped_count() as usize, count - 1);
+            assert_eq!(rt.into_transport().calls.get() as usize, 2 * count);
+            let mut successor = installed_guards();
+            assert!(successor.adopt_release(released_prefix(payload).unwrap()));
+            assert!(!successor.adopt_release(count));
+            let rt = Runtime::new(ScriptedReclaim {
+                already_destroyed: count,
+                next: Cell::new(1),
+                ..ScriptedReclaim::new(2 * count, 1)
+            });
+            assert!(successor.reclaim(&rt).is_err());
+            assert_eq!(successor.failed_step(), Some((2 * count) as u8));
+            successor.reclaim(&rt).unwrap();
+            assert_eq!(successor.dropped_count(), 5);
+            assert_eq!(successor.remaining(), 0);
+            assert_eq!(rt.into_transport().calls.get() as usize, 11 - count);
+            let rt = Runtime::new(ScriptedReclaim::new(2 * count - 1, 1));
+            let mut failed = installed_guards();
+            failed.reserve(&rt).unwrap();
+            assert!(failed.checkpoint_pending_drop(&rt, count).is_err());
+            assert_eq!(failed.slot_state(count - 1), Some(SegmentSlotState::Held));
+        }
     }
 
     #[cfg(feature = "driver-manager-settle")]
