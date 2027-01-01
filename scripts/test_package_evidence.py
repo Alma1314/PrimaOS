@@ -54,6 +54,32 @@ class PackageTests(unittest.TestCase):
             self.write(group, manifest)
         self.output = self.root / 'target/bundle.tar.gz'
 
+    def test_external_bytes_checked_across_groups_without_changing_release_scope(self):
+        cache = self.root / 'target/ci-artifacts'
+        for group, run in self.originals.items():
+            data = group.encode()
+            image = self.root / 'target/prima-os/final.img'
+            image.parent.mkdir(exist_ok=True, parents=True)
+            image.write_bytes(data)
+            run['artifacts'] = [dict(path='target/prima-os/final.img', **pack.identity(data))]
+            ci.retain_artifacts(self.root, run['artifacts'])
+            self.write(group, run)
+        self.build()
+        manifest = pack.verify(self.root, self.output)
+        self.assertEqual(pack.verify_artifacts(manifest, cache), len(pack.GROUPS))
+        self.assertFalse(manifest['image_release_eligible'])
+        saved = cache / pack.digest(b'bios')
+        saved.write_bytes(b'xxxx')
+        with self.assertRaisesRegex(ValueError, 'bios/target'):
+            pack.verify_artifacts(manifest, cache)
+        saved.unlink()
+        with self.assertRaisesRegex(ValueError, 'bios/target'):
+            pack.verify_artifacts(manifest, cache)
+        image.write_bytes(b'bios')
+        saved.symlink_to(image)
+        with self.assertRaisesRegex(ValueError, 'bios/target'):
+            pack.verify_artifacts(manifest, cache)
+
     def git(self, *args):
         return subprocess.check_output(['git', '-C', str(self.root), *args], stderr=subprocess.DEVNULL)
 

@@ -278,6 +278,27 @@ def verify(repo, path):
     return manifest
 
 
+def verify_artifacts(manifest, cache):
+    """Check every recorded group-end identity against external local bytes."""
+    if manifest['schema_version'] != 2 or cache.is_symlink():
+        raise ValueError('requires v2 evidence and a local artifact directory')
+    failures = []
+    count = 0
+    for group, summary in sorted(manifest['groups'].items()):
+        for record in summary['artifact_identities']:
+            path = cache / record['sha256']
+            if (not path.is_symlink() and path.is_file() and record['size'] > 0
+                    and path.stat().st_size == record['size']):
+                with path.open('rb') as stream:
+                    if hashlib.file_digest(stream, 'sha256').hexdigest() == record['sha256']:
+                        count += 1
+                        continue
+            failures.append(f"{group}/{record['path']}")
+    if failures:
+        raise ValueError(f'artifacts matched={count} missing-or-invalid={len(failures)}: ' + ', '.join(failures))
+    return count
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--repo', type=Path, default=ROOT)
@@ -285,7 +306,10 @@ def main():
     parser.add_argument('--evidence-root', type=Path)
     parser.add_argument('--output', type=Path)
     parser.add_argument('--verify', type=Path)
+    parser.add_argument('--artifact-cache', type=Path, help='also verify external group-end bytes by SHA-256')
     args = parser.parse_args()
+    if args.artifact_cache and not args.verify:
+        parser.error('--artifact-cache requires --verify')
     if args.verify:
         if args.evidence_root or args.output or args.revision != 'HEAD':
             parser.error('--verify cannot be combined with build options')
@@ -293,6 +317,9 @@ def main():
         parser.error('building requires --evidence-root and --output')
     try:
         result = verify(args.repo, args.verify) if args.verify else package(args.repo, args.evidence_root, args.revision, args.output)
+        if args.artifact_cache:
+            count = verify_artifacts(result, args.artifact_cache)
+            print(f'PASS external group-end artifacts={count} image_release_eligible=false')
         print(f'PASS source-evidence revision={result["source"]["revision"]} groups={len(result["groups"])} traces={sum(g["traces"] for g in result["groups"].values())} images=0')
     except (ValueError, OSError, EOFError, KeyError, TypeError, tarfile.TarError, subprocess.CalledProcessError) as error:
         parser.exit(1, f'ERROR {error}\n')

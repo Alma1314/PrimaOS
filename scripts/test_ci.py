@@ -159,6 +159,21 @@ class EvidenceTests(unittest.TestCase):
             dict(path='target/prima-os/gate-probe/new.img', size=5, sha256=hashlib.sha256(b'probe').hexdigest()),
             dict(path='target/prima-os/new.img', size=3, sha256=hashlib.sha256(b'new').hexdigest())])
 
+    def test_retained_bytes_survive_overwrite_and_capture_failure_blocks_pass(self):
+        image = self.root / 'target/prima-os/new.img'
+        image.parent.mkdir(parents=True)
+        command = 'open("target/prima-os/new.img", "wb").write(b"first")'
+        result, _ = self.execute([command], retain=True)
+        self.assertEqual(result['status'], 'passed')
+        saved = self.root / 'target/ci-artifacts' / result['artifacts'][0]['sha256']
+        image.write_bytes(b'next')
+        self.assertEqual(saved.read_bytes(), b'first')
+        with patch.object(ci.shutil, 'copyfile', side_effect=OSError('disk full')):
+            result, _ = self.execute([command.replace('first', 'failed')], retain=True)
+        self.assertEqual(result['status'], 'failed')
+        self.assertEqual(result['artifacts'], [])
+        self.assertEqual(list(saved.parent.iterdir()), [saved])
+
     def test_environment_pollution_is_removed_for_each_command(self):
         with patch.dict(os.environ, PRIMA_GATE_CASE='G4', PRIMA_STAGE6_DOMAINS='1',
                         PRIMA_LINUX_ELF='/wrong/elf', RUSTFLAGS='wrong-flags', CARGO_BUILD_JOBS='99',

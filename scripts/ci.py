@@ -238,7 +238,28 @@ def run_step(item, root, env, log, timeout):
             raise
 
 
-def run_group(group, items, root=ROOT, budget=None, require_clean=False, versions=True):
+def retain_artifacts(root, artifacts):
+    """Keep local group-end bytes outside the CI upload tree."""
+    cache = root / 'target/ci-artifacts'
+    cache.mkdir(exist_ok=True)
+    if cache.is_symlink():
+        raise ValueError('invalid artifact cache')
+    for record in artifacts:
+        source = root / record['path']
+        if source.resolve() != source.absolute() or not source.is_file():
+            raise ValueError(f'invalid artifact source: {source}')
+        dest = cache / record['sha256']
+        if dest.is_file() and not dest.is_symlink() and dest.stat().st_size == record['size'] and digest(dest) == dest.name:
+            continue
+        with tempfile.TemporaryDirectory(dir=cache) as scratch:
+            copy = Path(scratch) / 'copy'
+            shutil.copyfile(source, copy)
+            if copy.stat().st_size != record['size'] or digest(copy) != dest.name:
+                raise ValueError(f'artifact changed during capture: {source}')
+            copy.replace(dest)
+
+
+def run_group(group, items, root=ROOT, budget=None, require_clean=False, versions=True, retain=False):
     started = time.monotonic()
     directory = root / 'target/ci' / group / uuid.uuid4().hex
     directory.mkdir(parents=True)
@@ -312,10 +333,13 @@ def run_group(group, items, root=ROOT, budget=None, require_clean=False, version
             data['inputs'] = input_identity(group, root)
             if versions:
                 data['environment'] = tool_identity(env)
-            data['artifacts'] = [dict(path=str(p.relative_to(root)), size=state[0], sha256=digest(p))
-                                 for p, state in sorted(outputs(root).items()) if before.get(p) != state]
-            if group in IMAGE_GROUPS and not data['artifacts']:
+            artifacts = [dict(path=str(p.relative_to(root)), size=state[0], sha256=digest(p))
+                         for p, state in sorted(outputs(root).items()) if before.get(p) != state]
+            if group in IMAGE_GROUPS and not artifacts:
                 raise ValueError('image group passed without any artifact identity')
+            if retain and artifacts:
+                retain_artifacts(root, artifacts)
+            data['artifacts'] = artifacts
             data['status'] = 'passed'
     except KeyboardInterrupt:
         data.update(status='interrupted', error='validation interrupted')
@@ -536,8 +560,9 @@ def main():
     parser.add_argument('--prepare', action='store_true')
     parser.add_argument('--prepare-inputs', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--require-clean', action='store_true')
+    parser.add_argument('--retain-artifacts', action='store_true', help='save group-end bytes under target/ci-artifacts')
     args = parser.parse_args()
-    if args.prepare_inputs and (args.plan or args.prepare or args.require_clean):
+    if args.prepare_inputs and (args.plan or args.prepare or args.require_clean or args.retain_artifacts):
         parser.error('--prepare-inputs cannot be combined with run/plan options')
     if args.prepare_inputs:
         prepare(args.group)
@@ -553,7 +578,7 @@ def main():
     def interrupted(signum, frame):
         raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, interrupted)
-    result, _ = run_group(args.group, items, require_clean=args.require_clean)
+    result, _ = run_group(args.group, items, require_clean=args.require_clean, retain=args.retain_artifacts)
     return 0 if result['status'] == 'passed' else 1
 
 
