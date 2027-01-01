@@ -113,7 +113,15 @@ pub fn run(runtime: &Runtime<X86_64Transport>) {
     line.byte(if outcome.intact { b'1' } else { b'0' });
     line.send(runtime, serial);
     block.fill(0);
-    let progress = denied
+    let restricted = denied
+        && device
+            .read_into_restricted(runtime, SCRATCH_VA)
+            .is_ok_and(|outcome| outcome.completed && outcome.intact);
+    let mut line = Line::new();
+    line.text(b"IOMMU|rebind_readonly=");
+    line.byte(if restricted { b'1' } else { b'0' });
+    line.send(runtime, serial);
+    let progress = restricted
         && device.execute(runtime, READ, 0, &mut block).is_ok()
         && block[..8] == [0x78, 0x56, 0x34, 0x12, 0x5a, 0x5a, 0xa5, 0xa5];
     // Change the scratch disk on every boot. Lose the caller's reply after

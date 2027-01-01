@@ -318,9 +318,15 @@ fn revoke_isolation(
     let mut setup_ok = false;
     if let (Some(remote), Some(self_cap)) = (remote.as_mut(), self_cap)
         && denied_linux_view(rt, serial, manager, self_cap)
-        && remote.register_owner(1, self_cap).is_ok()
     {
-        setup_ok = true;
+        #[cfg(feature = "abi-joint")]
+        {
+            remote
+                .probe_store_denials()
+                .expect("Store authorization checks");
+            emit(rt, serial, b"S7JAUTH|subject=13;policy=13;unchanged=1\n");
+        }
+        setup_ok = remote.register_owner(1, self_cap).is_ok();
     }
     let slot = remote
         .as_ref()

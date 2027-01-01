@@ -4,7 +4,7 @@ kind: specification
 authority: scoped-design-contract
 status: accepted-scoped
 lifecycle: current
-updated: 2026-12-26
+updated: 2027-01-01
 ---
 
 # 阶段 7 子轨 7-A：双 personality profile、视图与隔离契约
@@ -65,6 +65,8 @@ QEMU 镜像中并存时的两条真实白名单、独立语义状态/根/能力�
 请求策略与固定视图一致且无保留位。错误视图经有效回信能力返回管理器 EACCES，
 成功必须由已绑定的 Store 回应。Store 再次核对代理会话策略与主体任务。
 两种隔离场景都用原生探针携真实主体和回信能力请求 Linux 视图，要求拒绝后仍能登记原生代理。
+
+[专用诊断复验](../reports/2026-12-29-stage7-1-joint-validation.md#7-a-store-主体与策略复验)在 `abi-joint` 下分别改变命名主体和请求策略，要求 Store 分项拒绝，代理、客户端及 owner 槽不变，随后合法注册并读取。诊断选择位和回执标记不纳入普通配置 ABI。
 
 ## 单侧故障与额度耗尽隔离
 

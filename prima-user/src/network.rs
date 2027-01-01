@@ -39,7 +39,6 @@ impl Socket {
         queue: [Datagram::EMPTY; SERVICE_NET_QUEUE],
     };
 }
-#[derive(Clone, Copy)]
 struct Sending {
     cookie: u64,
     handle: u8,
@@ -85,7 +84,7 @@ impl Network {
         Self {
             owners: [0; MAX_OWNERS],
             sockets: [Socket::EMPTY; SERVICE_NET_SOCKETS],
-            sending: [None; MAX_CLIENTS],
+            sending: [const { None }; MAX_CLIENTS],
             receiving: [None; MAX_CLIENTS],
             replies: [None; MAX_CLIENTS],
             next_port: SERVICE_NET_EPHEMERAL_PORT,
@@ -132,6 +131,7 @@ impl Network {
     pub fn client_cookies(&self) -> [u64; MAX_CLIENTS] {
         core::array::from_fn(|i| {
             self.sending[i]
+                .as_ref()
                 .map(|s| s.cookie)
                 .or_else(|| self.receiving[i].map(|r| r.cookie))
                 .or_else(|| self.replies[i].map(|r| r.cookie))
@@ -175,13 +175,11 @@ impl Network {
         }
         // DG-3-4：进程异常退出时只回收**启用配额**的域已预留发送。
         // 配额禁用时保持既有退出语义（sending 由 drop_client/end 处理）。
-        for i in 0..MAX_CLIENTS {
-            let Some(send) = self.sending[i] else {
-                continue;
-            };
-            if send.charge.is_active() && send.charge.domain() == cookie {
+        for slot in &mut self.sending {
+            if let Some(send) =
+                slot.take_if(|s| s.charge.is_active() && s.charge.domain() == cookie)
+            {
                 self.quota.release(send.charge);
-                self.sending[i] = None;
             }
         }
         self.reclaim();
@@ -191,9 +189,8 @@ impl Network {
         if i >= MAX_CLIENTS {
             return;
         }
-        if let Some(send) = self.sending[i].filter(|s| s.cookie == cookie) {
+        if let Some(send) = self.sending[i].take_if(|s| s.cookie == cookie) {
             self.quota.release(send.charge);
-            self.sending[i] = None;
         }
         if self.receiving[i].is_some_and(|r| r.cookie == cookie) {
             self.receiving[i] = None;
@@ -399,9 +396,8 @@ impl Network {
             }
             SERVICE_NET_OP_SENDTO_END => {
                 let send = self.sending[i]
-                    .filter(|s| s.cookie == cookie && s.handle == handle)
+                    .take_if(|s| s.cookie == cookie && s.handle == handle)
                     .ok_or(SERVICE_FILE_EBADF)?;
-                self.sending[i] = None;
                 if send.got != send.data.len {
                     self.quota.release(send.charge);
                     self.reclaim();

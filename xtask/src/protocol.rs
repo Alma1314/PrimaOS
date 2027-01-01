@@ -7821,6 +7821,75 @@ pub(crate) fn smp_runtime_summary(output: &str, smp: u8) -> Result<String, Strin
     runtime_witness(output, smp, false)
 }
 
+fn check_smp_balance(output: &str, cpus: u8, parked: u64, restored: u64) -> Result<(), String> {
+    let mut rows = output
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("SMPW|"));
+    let mut diagnostics = output
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("SMPD|"));
+    let Some(diag) = diagnostics.next() else {
+        return if rows.next().is_none() {
+            Ok(())
+        } else {
+            Err("unexpected SMPW".into())
+        };
+    };
+    let mut fields = rows.next().ok_or("missing SMPW")?.split(';');
+    let mut next = |key: &str| {
+        parse_decimal(
+            fields
+                .next()
+                .and_then(|field| field.strip_prefix(key))
+                .ok_or("invalid SMPW")?,
+            key,
+        )
+    };
+    let replaced = next("replaced=")?;
+    let inverted = next("inverted=")?;
+    let pending = next("pending=")?;
+    let forgotten = next("forgotten=")?;
+    let waiting = next("waiting=")?;
+    let counter = |key: &str| {
+        let mut values = diag.split(';').filter_map(|field| field.strip_prefix(key));
+        let value = parse_decimal(values.next().ok_or("missing wake counter")?, key)?;
+        if values.next().is_some() {
+            return Err("duplicate wake counter".to_owned());
+        }
+        Ok(value)
+    };
+    let issued = counter("wake_issued=")?;
+    let matched = counter("wake_matched=")?;
+    if diagnostics.next().is_some()
+        || pending > u64::from(cpus)
+        || rows.next().is_some()
+        || fields.next().is_some()
+        || [matched, replaced, inverted, pending]
+            .into_iter()
+            .try_fold(0u64, u64::checked_add)
+            != Some(issued)
+        || restored
+            .checked_add(forgotten)
+            .and_then(|n| n.checked_add(waiting))
+            != Some(parked)
+    {
+        return Err("unreconciled SMPW wake or quota counters".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn smp_balance_requires_every_wake_and_park_to_be_accounted_for() {
+    let log = "SMPD|wake_issued=5;wake_matched=2\nSMPW|replaced=1;inverted=1;pending=1;forgotten=1;waiting=1";
+    assert!(check_smp_balance(log, 2, 4, 2).is_ok());
+    assert!(check_smp_balance(log, 2, 5, 2).is_err());
+    let duplicate = format!("SMPD|wake_issued=5;wake_matched=2\n{log}");
+    assert!(check_smp_balance(&duplicate, 2, 4, 2).is_err());
+    assert!(check_smp_balance(&log.replace("pending=1", "pending=0"), 2, 4, 2).is_err());
+    assert!(check_smp_balance(log, 2, 4, u64::MAX).is_err());
+    assert!(check_smp_balance(&format!("{log}\n{log}"), 2, 4, 2).is_err());
+}
+
 fn check_smp_charges(output: &str, charged: u64) -> Result<(), String> {
     let mut rows = output
         .lines()
@@ -8013,6 +8082,7 @@ fn runtime_witness(output: &str, smp: u8, stress: bool) -> Result<String, String
     let charged = charged.ok_or("missing CPU charge")?;
     check_smp_charges(output, charged)?;
     let parked = parked.ok_or("missing CPU quota parks")?;
+    check_smp_balance(output, smp, parked, restored)?;
     let throttles = throttles.ok_or("missing CPU throttles")?;
     if metered != Some(expected_online)
         || timers != Some(expected_online)

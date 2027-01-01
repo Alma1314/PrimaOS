@@ -453,7 +453,8 @@ JOINT_STEPS = [
              dict(feature='linux-proxy-lean', command='test-linux-proxy',
                   shared='dual ABI proxy matrix including shared_store=1 negatives=7'),
              dict(feature='abi-joint', command='test-abi-joint',
-                  shared='same-image baseline: native read (S7RBASE) and Linux '
+                  shared='same-image baseline: Store subject and policy denials '
+                         '(S7JAUTH), native read (S7RBASE) and Linux '
                          'cat-shared twice under one boot; ledger phase=0 zeroed'),
          ],
          observer='client results, Linux stdout hex, S6EXIT status=0, S7WHL; '

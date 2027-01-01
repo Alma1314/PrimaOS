@@ -141,6 +141,9 @@ pub const SERVICE_PROXY_DONE_TAG: u64 = 0x5F2E_0000_0000_0000;
 pub const SERVICE_ABI_ISOLATION_TAG: u64 = 0x5F52_0000_0000_0000;
 /// 7-A 管理器 → 隔离探针：配额保持期结束 / 故障已注入的放行确认。
 pub const SERVICEMGR_ABI_RELEASE_TAG: u64 = 0x5E64_0000_0000_0000;
+/// Diagnostic registration selectors in otherwise reserved payload bits.
+pub const JOINT_BAD_SUBJECT: u64 = 1 << 40;
+pub const JOINT_BAD_POLICY: u64 = 2 << 40;
 /// 7.1-C fixture only. Pause the next native v1 batch before dispatch.
 pub const JOINT_HOLD: u64 = 0x5F53_0000_0000_0000;
 pub const JOINT_LEDGER: u64 = 0x5F55_0000_0000_0000;

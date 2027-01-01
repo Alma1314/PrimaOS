@@ -16981,6 +16981,75 @@ mod tests {
         state.receive_message(2).expect("unrelated receive");
     }
 
+    // Both serializations of receive vs. revocation under the bootstrap lock.
+    #[test]
+    fn third_party_revocation_fences_queued_and_delivered_children_only() {
+        for receive_first in [false, true] {
+            let mut state = fresh_state();
+            state.create_task(2).unwrap();
+            state.create_task(3).unwrap();
+            state.prepare_user_ipc_caps().unwrap();
+            let parent = state
+                .derive_capability(INIT_TASK_ID, IMAGE_CAP_HANDLE, rights("Derive,SegMapR"))
+                .unwrap();
+            let child = state
+                .derive_capability(INIT_TASK_ID, parent, rights("SegMapR"))
+                .unwrap();
+            let peer = state
+                .derive_capability(INIT_TASK_ID, IMAGE_CAP_HANDLE, rights("SegMapR"))
+                .unwrap();
+            state.move_capability(parent, INIT_TASK_ID, 3).unwrap();
+            state
+                .send_message_with_capabilities(
+                    INIT_TASK_ID,
+                    2,
+                    TASK2_SEND_CAP_HANDLE,
+                    55,
+                    &[child, peer],
+                )
+                .unwrap();
+            assert_eq!(
+                state.revoke_capability(parent, INIT_TASK_ID),
+                Err(CapabilityPositionError::HolderMismatch)
+            );
+            if receive_first {
+                state.receive_message(2).unwrap();
+                assert_eq!(state.authorize(2, child, Right::SegMapR), Ok(child));
+            }
+            state.revoke_capability(parent, 3).unwrap();
+            if !receive_first {
+                let message = state.receive_message(2).unwrap();
+                assert_eq!(
+                    &message.capabilities[..message.capability_count as usize],
+                    &[child, peer]
+                );
+            }
+            assert!(state.retired_capability(child));
+            assert_eq!(
+                state.authorize(2, child, Right::SegMapR),
+                Err(AuthError::NoSuchCapability)
+            );
+            let replacement = (0..16)
+                .map(|_| {
+                    state
+                        .derive_capability(INIT_TASK_ID, IMAGE_CAP_HANDLE, rights("SegMapR"))
+                        .unwrap()
+                })
+                .find(|cap| cap.index() == child.index())
+                .expect("reuse revoked slot");
+            assert_eq!(
+                state.authorize(INIT_TASK_ID, replacement, Right::SegMapR),
+                Ok(replacement)
+            );
+            assert_eq!(
+                state.authorize(2, child, Right::SegMapR),
+                Err(AuthError::StaleHandle)
+            );
+            assert_eq!(state.authorize(2, peer, Right::SegMapR), Ok(peer));
+            assert_eq!(state.ipc.count, 0);
+        }
+    }
+
     /// DG-2：撤销的审计容量预检先于任何记录/位置/事件改动。
     #[test]
     fn revoke_audit_full_preserves_the_subtree_positions_and_events() {

@@ -1733,6 +1733,16 @@ pub fn run<const KIND: u64>(
             // A forked child already owns the slot published by its parent's
             // reservation. Re-registration must not release that live owner.
             let reused = sessions.owner(process).is_some();
+            #[cfg(feature = "abi-joint")]
+            let snapshot = |table: &proxy::Table, sessions: &prima_user::sessions::Sessions| {
+                let mut entries = [None; prima_runtime::protocol::MAX_PROXIES];
+                for (i, entry) in table.iter() {
+                    entries[i] = Some(*entry);
+                }
+                (entries, sessions.clients, sessions.owners)
+            };
+            #[cfg(feature = "abi-joint")]
+            let before = snapshot(&proxies, &sessions);
             let outcome = proxy::store_proxy_add(
                 &proxy::StoreProxyAddInput {
                     from_manager,
@@ -1751,6 +1761,26 @@ pub fn run<const KIND: u64>(
                 &mut sessions,
                 |policy| prepare_policy(&runtime, policy).is_ok(),
             );
+            #[cfg(feature = "abi-joint")]
+            let denial = if outcome == proxy::StoreProxyAddOutcome::Unauthorized {
+                assert!(before == snapshot(&proxies, &sessions));
+                assert!(sessions.client(proxy_cookie).is_some() && target == Some(proxy_cookie));
+                assert!(app_cookie != 0 && app_cookie as u32 == app_id as u32);
+                assert!(proxy_policy == prima_runtime::protocol::SERVICE_ROOT_NATIVE);
+                // Identify the observed mismatch independently of the requested selector.
+                if policy == proxy_policy {
+                    assert!(app_cookie == manager_cookie && app_cookie != proxy_cookie);
+                    prima_runtime::protocol::JOINT_BAD_SUBJECT
+                } else {
+                    assert!(
+                        policy == prima_runtime::protocol::SERVICE_ROOT_LINUX
+                            && app_cookie == proxy_cookie
+                    );
+                    prima_runtime::protocol::JOINT_BAD_POLICY
+                }
+            } else {
+                0
+            };
             if outcome == proxy::StoreProxyAddOutcome::Filtered {
                 // Source/readiness filter: drop the reply capability too and
                 // never enter the authorization branch.
@@ -1778,6 +1808,8 @@ pub fn run<const KIND: u64>(
             let ack = SERVICE_SESSION_ACK_TAG
                 | ((index.unwrap_or(0) as u64) << SERVICE_SESSION_ACK_INDEX_SHIFT)
                 | status;
+            #[cfg(feature = "abi-joint")]
+            let ack = ack | denial;
             if runtime
                 .send(TaskId::from_raw(proxy_cookie as u32), reply, ack, &[])
                 .is_err()

@@ -9,6 +9,8 @@ updated: 2027-01-01
 
 # LibOS 布局、personality 边界与验证入口
 
+2027-01-01 [7-A Store 主体与策略复验](../../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#7-a-store-主体与策略复验)在早期试跑后补齐诊断镜像五步及 Store 内层拒绝对照。当前每轮 34 项，旧回复由客户端回放，未签署。
+
 2027-01-01 [7.1-C 单镜像联合试跑](../../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#71-c-单镜像联合试跑)在 `abi-joint` 下完成对照、配额与通道撤销检查，清理账本归零后超时。恢复和旧回复验证仍开放，未签署。
 
 [双 ABI 堆分配与代理注册复验](../../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#双-abi-堆分配与代理注册复验)记录 Linux CI 隔离回归。固定 BusyBox 后，使用 `linux-proxy-lean,store-restart` 运行 `test-abi-crash`，核对五个提交窗口、C 客户端退出与 Linux 两次共享读取。使用同一构建及 `linux-proxy-lean,smp-runtime` 分别运行 `test-abi-isolation`，核对单核与双核的配额、故障和撤销。

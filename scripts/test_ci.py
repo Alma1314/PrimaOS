@@ -179,7 +179,7 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual([g['env'] for g in gate[-5:]],
                          [{'PRIMA_GATE_CASE': c} for c in ('G4', 'G5', 'N1', 'I1', 'C1')])
         linux = ci.commands('linux')
-        self.assertEqual(len(linux), 11)
+        self.assertEqual(len(linux), 12)
         self.assertEqual(linux[1]['argv'][-1], 'test-linux-dyn')
         self.assertEqual(linux[1]['env'], linux[0]['env'])
         self.assertEqual(linux[0]['argv'][-1], 'test-linux')
@@ -541,7 +541,7 @@ class EvidenceTests(unittest.TestCase):
     def test_linux_group_runs_dual_personality_checks_with_pinned_elf(self):
         steps = ci.commands('linux', self.root)
         checks = [item for item in steps if any(
-            arg.startswith('linux-proxy-lean') for arg in item['argv'])]
+            arg == 'abi-joint' or arg.startswith('linux-proxy-lean') for arg in item['argv'])]
         self.assertEqual([(item['argv'][-3], item['argv'][-1]) for item in checks], [
             ('linux-proxy-lean', 'test-abi-routes'),
             ('linux-proxy-lean', 'test-abi-isolation'),

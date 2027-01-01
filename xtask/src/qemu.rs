@@ -2283,6 +2283,19 @@ pub(crate) fn test_driver_death(image: &Path) -> Result<(), String> {
 /// 两轮校验基础接管见证与 `DRVDEATHR4|` 顺序及诊断。
 pub(crate) fn test_driver_death_r4(image: &Path, cpus: u8) -> Result<(), String> {
     let disk = ensure_blk_test_disk()?;
+    let mut prefixes = [
+        (cfg!(feature = "driver-manager-handoff"), 0),
+        (cfg!(feature = "driver-manager-prefix-2"), 2),
+        (cfg!(feature = "driver-manager-prefix-3"), 3),
+        (cfg!(feature = "driver-manager-prefix-4"), 4),
+        (cfg!(feature = "driver-manager-prefix-5"), 5),
+    ]
+    .into_iter()
+    .filter_map(|(active, n)| active.then_some(n));
+    let released = prefixes.next().unwrap_or(1);
+    if prefixes.next().is_some() {
+        return Err("select only one manager checkpoint".into());
+    }
     let base_expected = [
         "DRVDEATH|probe=1",
         "DRVDEATH|bind=1",
@@ -2383,12 +2396,11 @@ pub(crate) fn test_driver_death_r4(image: &Path, cpus: u8) -> Result<(), String>
         }
         if cfg!(feature = "driver-manager-loss") {
             if cfg!(feature = "driver-manager-settle") {
-                let full = cfg!(feature = "driver-manager-handoff");
-                validate_manager_settle(&output.stdout, full)
+                validate_manager_settle(&output.stdout, released)
                     .map_err(|e| with_output(e, &output))?;
                 println!(
                     "PASS manager loss after unregister run={run} cpus={cpus} resumed={}",
-                    if full { 5 } else { 4 }
+                    5 - released
                 );
                 continue;
             }
@@ -2503,23 +2515,20 @@ fn validate_takeover_dma(stderr: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn validate_manager_settle(stdout: &str, full: bool) -> Result<(), String> {
+fn validate_manager_settle(stdout: &str, released: usize) -> Result<(), String> {
+    if released > 5 {
+        return Err("invalid manager release count".into());
+    }
+    let before = format!("DRVLOSS|released_before={released}");
+    let after = format!("DRVLOSS|released_after={}", 5 - released);
     let expected = [
         "DRVDEATH|died=1",
         "DRVTAKEOVER|permit=1",
         "DRVTAKEOVER|bound=1",
         "DRVDEATH|read=1",
         "DRVDEATH|late=1",
-        if full {
-            "DRVLOSS|released_before=0"
-        } else {
-            "DRVLOSS|released_before=1"
-        },
-        if full {
-            "DRVLOSS|released_after=5"
-        } else {
-            "DRVLOSS|released_after=4"
-        },
+        before.as_str(),
+        after.as_str(),
         "DRVLOSS|remaining=0",
     ];
     if stdout
@@ -2669,6 +2678,7 @@ pub(crate) fn test_iommu(image: &Path) -> Result<(), String> {
             "IOMMU|bind=1;did=2",
             "IOMMU|read=1;st=0",
             "IOMMU|deny=1;same=1",
+            "IOMMU|rebind_readonly=1",
             "IOMMU|progress=1;reset=1",
             "IOMMU|reclaimed=1",
             "IOMMU|reconcile=1",
@@ -2907,13 +2917,14 @@ mod tests {
             "DRVLOSS|remaining=0",
         ]
         .join("\n");
-        assert!(super::validate_manager_settle(&trace, false).is_ok());
-        assert!(super::validate_manager_settle(&trace, true).is_err());
-        let full = trace
-            .replace("before=1", "before=0")
-            .replace("after=4", "after=5");
-        assert!(super::validate_manager_settle(&full, true).is_ok());
-        assert!(super::validate_manager_settle(&full, false).is_err());
+        for released in 0..=5 {
+            let log = trace
+                .replace("before=1", &format!("before={released}"))
+                .replace("after=4", &format!("after={}", 5 - released));
+            assert!(super::validate_manager_settle(&log, released).is_ok());
+            assert!(super::validate_manager_settle(&log, (released + 1) % 6).is_err());
+        }
+        assert!(super::validate_manager_settle(&trace, 6).is_err());
         for bad in [
             trace.replace("remaining=0", "remaining=1"),
             trace.replace("released_after=4", "released_after=5"),
@@ -2921,7 +2932,7 @@ mod tests {
             format!("{trace}\nDRVLOSS|released_after=4"),
             format!("{trace}\nDRVDEATHR4|service_ready=1"),
         ] {
-            assert!(super::validate_manager_settle(&bad, false).is_err());
+            assert!(super::validate_manager_settle(&bad, 1).is_err());
         }
     }
 

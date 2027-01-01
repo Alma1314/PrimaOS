@@ -22,6 +22,7 @@ fn disabled_quota_is_a_noop() {
     let charge = quota.reserve(1, 64, 1).expect("disabled admits");
     assert!(!charge.is_active());
     quota.complete(charge);
+    let charge = quota.reserve(1, 64, 1).expect("disabled admits release");
     quota.release(charge);
     assert_eq!(quota.usage(1), None);
     assert_eq!(quota.global_in_flight(), (0, 0));

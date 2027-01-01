@@ -402,14 +402,16 @@ fn network_device_window_precedes_production_quota_and_identity_reconciles() {
     assert!(fixture.is_consistent());
     assert_eq!(fixture.global_admitted(), (152, 2));
 
-    // 复制同一回执后重复完成/释放：账本自身标记超退并使对账失败。
-    let charge = fixture
-        .reserve_with_payload(3, 10, 8, 1)
-        .expect("duplicate-refund probe");
-    fixture.complete(charge);
+    // 同域等额在途时，一次完成只消费自己的回执。重复使用由编译失败用例覆盖。
+    let first = fixture.reserve_with_payload(3, 10, 8, 1).unwrap();
+    let second = fixture.reserve_with_payload(3, 10, 8, 1).unwrap();
+    fixture.complete(first);
+    assert_eq!(fixture.global_in_flight(), (10, 1));
+    fixture.release(second);
+    assert_eq!(fixture.global_in_flight(), (0, 0));
+    let usage = fixture.usage(3).unwrap();
+    assert_eq!((usage.settled_packets, usage.released_packets), (1, 1));
     assert!(fixture.is_consistent());
-    fixture.release(charge);
-    assert!(!fixture.is_consistent());
 
     // 内核域不受每域限额但占全局额度（既有语义，回归确认）。
     let mut kernel = NetworkQuota::with_limits(IoQuotaLimits::new([0, 0, 10, 1], [0, 0, 20, 2]));

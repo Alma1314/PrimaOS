@@ -465,3 +465,132 @@ Gate 完成等待只改变任务状态，多核调度器从所属 CPU 队列选�
 - **第五步旧回复捕获被覆盖**：替换后的 Store 在新会话上从 head=0 重新发布序数；客户端有界零页跳步以同一客户端序号（6）驱动序数 5，替换 Store 合成的跳步完成消息 payload 与保留的旧回复完全相同，使 `joint_sender` 被覆盖为替换后 Store 的 cookie（实测两者同为 `0x1800000005`，旧回复真实发送者为 `0x1700000011`），发送者变更检查失真，probe 返回 58。修复：捕获点只保留第一条合格消息（`prima_async_probe.h`）；后续窗口的跳步完成不得覆盖重启前 Store 发出的保留回复。
 
 限制：`abi-joint` 为专用诊断构建，不是已签署的阶段 7 配置；`test-abi-joint` 已加入 `ci.py` linux 组与 `test_ci.py` 期望，compat_replay 的联合裁决保持 `unverified_combination_gap` 不变（签署配置、九轨与 R1–R7 仍开放）。第五步回放由客户端重放保留的完成消息并依赖内核盖戳的发送者 cookie（generation 在高 32 位）做拒绝判定，不证明内核延迟投递。tty 转发停摆缺口未在默认配置复现，其机制不在本报告范围内。
+
+## 双核注册超时根因与有界重发
+
+2027-01-01，定位 2026-12-31 登记的双核隔离套件阻断缺陷（撤销模式小节「失败、反例与限制」第一条）并修复。本节不改变九轨勾选与 `unverified_combination_gap` 裁决。
+
+### 症状与根因
+
+- 会话留存的历史日志（`/tmp/abi-iso-smp*.log`、`/tmp/abi-iso-combo.log`，共六份）的 `S6PANIC` 原文完全一致：`panicked at libos/linux/src/entry.rs:329:56: called \`Result::unwrap()\` on an \`Err\` value: -110`，且 panic 前串口已打印 `S7LXP|phase=session`。
+- 更正登记归属：当日布局的 `entry.rs:329` 是 `register_owner().unwrap()`，不是 `connect_v2().unwrap()`——`connect_v2`（含 `open_session`/`accept_store`，仅有 spin 上限、无墙钟死限）已成功返回；失败发生在其后的 `register_owner` 内部。
+- `-110` 即 `STORE_TIMEOUT`：`register_proxy` 与 `open_slot_v2` 经 `WaitBudget` 等待回复，死限为 `STORE_RECV_TIMEOUT_TICKS = 200`（100 Hz 物理tick，2 秒）。宿主过载（构建并跑，负载约 13–14/8 核）下 TCG guest 的物理 tick 随宿主墙钟推进，而 guest CPU 进度可被宿主调度停摆数秒——死限按墙钟到期时管理器→Store 往返仍在途，产生虚假超时。低负载时段同二进制通过、负载升高后首轮稳定失败，与该机理一致。
+
+### 修复
+
+`libos/linux/src/linux_store.rs`，复用 `open_slot_v2` 既有「EAGAIN 后 retire 重试一次」的丢失回复先例，把同样的歧义处理补到两处确认的虚假超时源头：
+
+- `register_proxy`：等待超时（`STORE_TIMEOUT`）后有界重发 `SERVICE_SESSION_PROXY_REGISTER`（新增 `STORE_REGISTER_RESENDS = 2`，每次重发重新派生 subject/reply 能力并在发送失败时丢弃，新增 `send_proxy_register` 辅助函数）。安全性：迟到的首个 ACK 仍按序被下一次等待消费（status=0 即成功）；Store 在 ACK 发送失败时已回收预留（`service.rs` 既有回滚）；重发撞上已登记会话得 EAGAIN，但首个 ACK 先被消费。死 Store 仍走 `STORE_DEAD → recover_store`；持续沉默耗尽预算后仍显式返回 `-110`。
+- `open_slot_v2`：`receive_store` 超时后有界重发 OPEN_RECOVERY（新增 `STORE_OPEN_RESENDS = 2`），重置 `retried_after_close` 让既有的 retire-and-retry 路径消化重复 OPEN 的 EAGAIN；迟到的 OPEN 回复被后续等待消费，水印/代次相同，不产生歧义。
+- 数据路径（`exchange_v2` 的门铃/COMPLETE 等待、query、confirm）与 `receive_store` 的其余调用点不改：`Unknown` 语义禁止重放，其恢复仍走既有的 query/same-id-retry 机制。
+
+### 宿主回归
+
+`libos/linux/tests/recovery_client.rs`（宿主模拟，不做 QEMU 声明）：新增三条回归并按新语义更新一条既有测试，15 项全部通过。
+
+- 新增 `stalled_registration_reply_is_recovered_by_a_bounded_re_register`：首个注册回复被扣留越过 tick 死限（stall 80 yield；预算自首个 32-spin 边界起算，首次超时在 spin 64 ≈ 512 tick），经一次重发收敛，`proxy_registers == 2`。
+- 新增 `delayed_registration_reply_is_consumed_after_a_re_register`：超长扣留（400 yield）下客户端靠新回复收敛，迟到回复不使会话失步（其后被丢弃）。
+- 新增 `persistent_registration_silence_still_fails_after_the_bounded_budget`：持续沉默时三次转发后仍显式返回 `Err(-110)`，无无限重试。
+- 既有 `lost_open_reply_is_retired_and_the_next_request_progresses` 改名为 `lost_open_reply_is_recovered_in_place_and_the_next_request_progresses`：单次丢失的 OPEN 回复现在原地恢复（重发撞上活跃会话得 EAGAIN，retire-and-retry 开新代次），不再向调用方暴露一次超时；持续性静默仍失败的断言由 silent-store 数据路径测试继续覆盖。
+- mock transport 新增 `stall_proxy_register_yields`/`silent_proxy_register` 两个注入点与 `proxy_registers` 计数。
+
+### 命令与结果
+
+- `cargo test -p prima-linux --test recovery_client`：15 项通过。
+- `cargo xtask lint`（fmt、clippy、零 unsafe、S6-X3）退出 0；`cargo test --workspace`（根，54 个二进制）与 `cargo test --workspace --manifest-path arch/x86_64/Cargo.toml`（15 个二进制）退出 0；`python3 scripts/check_workspaces.py` 退出 0。
+- 双核回归：修复后构建在宿主负载约 18–20（8 核、12 个 sha256sum hog）下运行 `PRIMA_LINUX_ELF=固定 BusyBox cargo run --locked -p xtask --features linux-proxy-lean,smp-runtime -- test-abi-isolation`，连续四轮退出 0（quota/fault/revoke 各两轮/轮）。修复前同一稳态负载下亦未在八轮内复现历史 panic——该症状需构建级突发负载，宿主模拟回归覆盖其机理；不做「已复现已修复」的等价宣称，按机理修复与负例覆盖登记。
+
+### 限制与边界
+
+- `register_proxy`/`send_proxy_register` 把 send 失败（含瞬时 `QueueFull`）一律映射为 `-13`，未区分拒绝与瞬态；本轮证据只确认 `-110`，该合并保持原状，登记为后续可收紧点。
+- 稳态 CPU 负载下未复现历史 panic；修复效果以宿主注入的机理回归和双核套件通过为依据，不宣称复现等价。
+- `abi-joint`、`test-abi-crash`、tty 转发停摆、`unverified_combination_gap` 等既有缺口与裁决不变。
+
+## 阶段 7 与 7.1 退出审计
+
+2027-01-01，结论为暂缓交接。审计对象是 `552bd98` 加工作树的 Linux Store、恢复客户端测试与文档差异。按[九轨退出条件](../../authority/implementation-stages.md#九轨退出条件)、[冻结门](../specs/2026-10-31-stage7-scope-decisions.md)和[联合计划](../plans/2026-12-21-stage7-1-consolidation.md)复核。以下列出尚需提交的证据，缺证据不推定机制失效。本次未新跑 QEMU、Lean 或全套 CI，不代签 G8。
+
+|轨道|已有证据及剩余工作|
+|---|---|
+|7-0|历史十组和 smoke 通过。按 [G6 协议](../specs/2026-12-05-stage7-g6-freeze-protocol.md)在锁定干净 runner 复测五项，冻结数值并判定回归。复核制品来源与五份缺失声明，区分源材料与可发布镜像。|
+|7-A|五步诊断已有压力下另一域读取。补核 ring3 错误主体和策略到达 Store 内层后的拒绝、状态不变与合法对照。|
+|7-B|保留 60 轮中 parked/restored、issued/matched 差一的观察。区分观测截断和唤醒遗漏，关联逐核失效确认、停核与用户态恢复。双核注册重发的宿主回归不解释这些差异。|
+|7-C|生产模型 64 租约槽先于 4096 请求额度触顶。区分槽满和额度拒绝，复验重复网络回执、他域保留及全域退出对账。|
+|7-D|已有排队拒绝和双失效分项检查。补核并发第三方撤销、远核和设备确认前禁止复用、确认后一次回收及新代重绑。|
+|7-E|冻结装载样本已有证据。核定 Linux 动态应用跨故障的协议范围，范围内追踪同一任务、TLS 和请求结局，范围外单列。|
+|7-F|同候选重验迟到写与新域数据、设备静默和失效顺序、磁盘启动及重启后文件逐字节一致性。|
+|7-G|C 客户端五窗口已有诊断证据。补普通配置管理器死亡接管与中间结算点、请求副作用次数和完整配额审计对账。TTY 转发停摆仅在诊断路径观察到。|
+|7-H|未发现新增必做机制。固定 AArch64 输入及 QEMU 身份，复核单核 61 条双轮参考对照。|
+
+[G7/G8 索引](2026-12-26-stage7-g7-g8-mapping-review.md)仍须对应最终候选逐项复核配额、撤销和恢复的证明假设、生产字段与负例，完成九轨独立评审和整体签署。九轨保持 0/9。
+
+7.1-A 尚无签署退出对照。7.1-R 需在固定对照上分别归档 R1 生命周期与 P6 压力、R2 多核差异、R3 跨层回收、R4 恢复结算、R5 COSIR 与实现映照、R6 IPC 复制排队切换和争用曲线、R7 人格边界复查。R7 的 clone 属性迁移已有实现。7.1-B 需在同候选重放授权、资源、阶段 1–6 及证明账本。7.1-C 的 33 项见证包含客户端旧回复回放，未观测内核延迟递送。7.1-D 需在干净环境重建并核对清单、镜像、磁盘、授权、失败复现与限制。
+
+本次命令与结果如下。
+
+- `python3 -m unittest discover -s scripts -p 'test_stage7_1*.py'` 退出 0，80 项。`cargo test -p prima-linux --test recovery_client` 退出 0，15 项。
+- `python3 scripts/stage7_1_state_auth_check.py --check` 和 `python3 scripts/stage7_1_compat_replay.py --check` 为宿主与静态检查，退出 0。后者在脚本中固定检查 `unverified_combination_gap`，不能自动判定 guest 联合通过。
+- 原样重放[历史候选交付命令](#干净候选-7e1df55-的交付检查)退出 1，缺失输入 0，G6 复核 80 个文件，问题共 12 条。原五项为对照不干净、formal 步骤、AArch64 输入及 QEMU、Linux 参考文件漂移。另七项为当前检出与历史清单、Linux 计划、干净状态及 CI、G6、证据包、Cargo 包摘要不符。后七项不能归为历史候选新增故障。未用候选自身替换对照。
+
+## 工作包 1 正确性整改与验证
+
+2027-01-01，以 `552bd98` 加工作树差异在本机验证。沿用既有 Linux Store 与恢复客户端改动。测试期间分项构建，各轮只覆盖当时编入的路径，不登记为同一干净候选。未放宽超时，未签署或变更阶段。
+
+### 多核计数与远端确认
+
+依据 [7-B 运行期契约](../specs/2026-12-20-stage7-7b-smp-runtime.md)，仅在 `smp-curve-diag` 增加 SMPW。发布唤醒时间戳时以原子交换辨识旧样本覆盖，领取后区分逆序和有效延迟。对账要求发出数等于匹配、被覆盖、逆序与尚未领取之和。配额暂停数等于恢复、退出清位与仍在等待之和。xtask 拒绝差额，离线汇总保留每轮分项，历史无 SMPW 不推定各项为零。采样跨多个原子量，仍在变化的快照可能被拒绝。
+
+`test-smp-stress` 双核两轮各发出 68、匹配 67、覆盖 1、逆序与待领取 0。暂停与恢复分别为 16/16、15/15。四核两轮各发出和匹配 136，暂停与恢复为 18/18、22/22。四轮各完成 16 fork、16 exec。这解释本次双核采样差额，不追认旧包原因，不证明全部 IPC 唤醒无遗漏。历史暂停差一未复现。TLB 专用镜像另外验证延迟及重复确认、停核与回收顺序。
+
+### 资源配额与排队撤销
+
+[7-C 配额规格](../specs/2026-12-20-7c-quota-full-dimensions.md)规定的生产常量不变。块账本宿主回归分别验证 64 个租约槽满与降额夹具的域拒绝。生产并发不能触达 4096 请求门槛，槽满可同时拒绝另一域，未改变磁盘线上错误归类。
+
+网络回执移除 Copy 和 Clone，读属性改借用，完成或取消消费回执，服务按身份取走在途项。修复前复制同域回执可消耗另一笔等额预留。改造首两次根测试在容量对账与禁用配额测试中先后报 E0382。把重复消费移为编译拒绝用例，补同域等额独立结算与释放，禁用路径用两张回执。影响 Rust 调用方，不改变线上 ABI。此约束不防止调用方遗弃回执或交错使用不同账本。
+
+[7-D 撤销规格](../specs/2026-12-20-7d-selective-revocation-completion.md)的排队消息不撤回。宿主用第三个任务持有父授权，在接收前后两种串行顺序撤销，检查错误主体拒绝、消息中独立授权可用、旧子授权不可用及同槽重授权。首测期待 StaleHandle 而收到 NoSuchCapability。规格摘要未区分空槽，实际 authorize 在空槽返回 NoSuchCapability，复用后返回 StaleHandle。按两时点分开验证并保留此口径差异，未改变错误语义。未模拟真并发 Store 第三方撤销。
+
+### DMA 与管理器恢复
+
+[7-F 设备契约](../specs/2026-12-22-stage7-7f-device-persistence.md)下，失效失败保留 DID 和 BDF，以前同任务仍可经 ensure_domain 取回旧域。现绑定失效失败或开始释放即标记 closing，拒绝新映射和其他 BDF 准入，保留重试释放通路。宿主分别注入 CCMD 与 IOTLB 失败，验证对端仍可用、双确认才回收一次。修正夹具第二个 BDF 与上下文数组下标不一致。
+
+q35 + intel-iommu 双盘探针保留原未映射拒绝。新增旧授权下准备请求参数，注销后同地址重新登记为设备只读，写入不同哨兵再发布旧写请求。要求设备完成、整页不变，后续合法读、复位、重开及对端 16 次读取均通过。同任务同域的延迟发布不证明已在硬件中飞行的写入或跨域物理页复用安全。
+
+[驱动恢复契约](../specs/2026-12-26-driver-task-death-recovery.md)下增加专用管理器退出点。注销后原管理器每完成 2、3、4、5 对销毁与 drop 就交接并退出，接管者分别继续 3、2、1、0 段且余额为零。每个配置独立单核双轮。与前文 0 和 1 段检查点合计覆盖六个前缀。未覆盖销毁与 drop 之间、发送检查点之前的任意死亡或普通服务配置。
+
+### 复验记录
+
+从根目录使用固定 nightly 与 LLVM 18。下表各行执行 `cargo run --locked -p xtask --features <特性> -- <命令>`，QEMU 8.2.2，使用本地测试盘。
+
+|特性|命令|结果|
+|---|---|---|
+|smp-curve-diag|test-smp-stress|退出 0，单核预跑及 2/4 核各两轮|
+|shootdown-probe|test-shootdown|退出 0，2/4 核各两轮|
+|driver-death-revoke|test-driver-death-r4|退出 0，2/4 核各两轮，接管期间另一域分别进展 12、10、9、10 次|
+|iommu-probe|test-iommu|退出 0，新增 rebind_readonly=1 两轮|
+|driver-manager-prefix-2、-3、-4、-5 分别启用|test-driver-manager-loss|四次退出 0，单核共八轮|
+|r1-p6-pressure|test-r1-p6|退出 0，2/4 核各两轮，延迟期间他域进展，提前复用 0，DMA 重试、配额耗尽、回滚和余额检查通过，残留 0|
+|revoke-probe|test-revoke|退出 0，死会话探针两轮|
+|net-probe|test-virtio-net|首次工件锁忙，随后沙箱拒绝本机对端绑定，两次均退出 1。允许本机回环后原命令退出 0，两轮通过|
+
+宿主最终回归均退出 0。运行 `cargo test --workspace`、`cargo test --workspace --manifest-path arch/x86_64/Cargo.toml`、`cargo test -p prima-user --features driver-manager-settle`（107 项）、`cargo test --manifest-path arch/x86_64/Cargo.toml -p prima-x86_64-kernel --features smp-curve-diag`（682 通过、1 忽略）、`python3 -B scripts/check_workspaces.py` 与 `cargo xtask lint`。新增检查器拒绝未对账、重复和溢出快照。首次 `python3 -B -m unittest discover -s scripts -p 'test*.py'` 两项失败，Linux 组实际 12 步，旧预期 11 步且测试筛选漏掉 abi-joint。修正测试后 207 项通过，未删 CI 任务。未执行完整默认 BIOS、全部 CI、Lean 或独立评审。
+
+## 7-A Store 主体与策略复验
+
+2027-01-01，基于 `552bd98` 与未提交的整改工作树。本节补充[退出审计](#阶段-7-与-71-退出审计)的 7-A 和 7-H 证据。未建立干净退出对照，不签署九轨。
+
+### 两层拒绝与合法对照
+
+原有 S7AUTH 验证管理器拒绝 Linux 视图，不能单独证明 Store 内层授权。新增注入仅在 `abi-joint` 的撤销场景对已登记原生探针生效。管理器保留原生 TaskSend，第一次把命名任务改为管理器自身，第二次仅把原生策略改为 Linux。Store 从真实消息及内核 cookie 独立判别不一致项，要求进入 Unauthorized 分支，逐槽比对代理、客户端与 owner 数组，再在诊断 ACK 中标识观察到的错误。客户端只接受绑定 Store 发回的对应 EACCES 且不带能力。未覆盖所有服务内存、任意第三方并发或生产镜像。
+
+固定 `PRIMA_LINUX_ELF=target/ci-inputs/busybox/usr/bin/busybox`（绝对路径，SHA-256 `dbac288c29ba568459550a2da9e7ae0ded6b1fc728ee9fad3044c44e62d6ac14`），LLVM 18。首次普通 EACCES 版及增加分项 ACK 后的 `cargo run --locked -p xtask --features abi-joint -- test-abi-joint` 各退出 0，各两轮。最终每轮 34 项，依次含 `S7JAUTH|subject=13;policy=13;unchanged=1`、`S7RBASE|slot=0;read=1;status=0`，三次账本归零，旧回复仍为客户端回放。最终两份串口输出 SHA-256 均为 `370c8636196ea5a7da4c646634fd0dbf2669fb6305f5ad2499a9b32f84fb56be`。
+
+`cargo test --locked -p xtask --features abi-joint joint_rejects` 退出 0，覆盖缺项、重复和乱序。`python3 -B -m unittest discover -s scripts -p 'test_stage7_1*.py'` 80 项通过，`python3 scripts/stage7_1_state_auth_check.py --check` 与 `python3 scripts/stage7_1_compat_replay.py --check` 通过。后者保留 `unverified_combination_gap`，诊断配置尚未签署。
+
+### CI 输入与复验
+
+首次 `python3 scripts/ci.py <组名>` 的 host、lint 退出 0。aarch64 未发现模拟器、formal 未发现 elan、bios 未发现 llvm-ar，各退出 1。指定仓库缓存的 `PRIMA_QEMU_AARCH64=target/ci-inputs/arm-qemu/usr/bin/qemu-system-aarch64`（绝对路径，8.2.2，SHA-256 `b488eab6024f00b2485256042f7d817732b8fc280f8d0a01b8728cb604699ad5`）后 aarch64 退出 0。两轮各 62 项，其中 COSIR 冻结参考 61 项，xtask 另在第四行插入平台时钟 `A64|mono_ns|status=0`。加入 ~/.elan/bin 后 formal 运行到第 25 步，期间源码变化，CI 退出 1，整组作废。
+
+固定代码并将 LLVM 18 和 elan 加入 PATH 后，依次重跑 host（9 步）、lint（3 步）、aarch64（3 步）、formal（25 步），均退出 0。formal 包括句柄实现提取、新鲜度、变异和公理审计，未证明整个 Rust 系统。bios 的 smp-runtime、smp-stress、shootdown 三步通过，第四步默认套件记录 70 轮 QEMU 通过，Linux N1 对照 err=1、R3 对照在 posix.rs:88 本机 UDP bind 返回 EPERM，组退出 1。允许本机回环后，单独运行 `cargo xtask test-net`、`cargo xtask test-rust R3` 各退出 0，Linux 对照和各自 QEMU 双轮通过。分项复跑不覆盖原整组失败。未放宽超时。
+
+G6 锁定 runner 数值冻结、G8 独立签署、干净退出版本及其交接复建仍缺。7-B 的历史暂停差额、7-D/F 真实在途跨域写及 7-G 任意中断结算等仍沿用工作包 1 的限制。未改变签署和阶段状态。

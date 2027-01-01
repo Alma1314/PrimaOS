@@ -623,6 +623,21 @@ impl Device {
     /// Submit one read whose data descriptor targets a registered-then-unregistered
     /// IOVA. With an active IOMMU domain the device must not modify the page.
     pub fn read_into_unmapped(&mut self, rt: &Rt, scratch_va: u64) -> Result<UnmappedDmaOutcome> {
+        self.probe_stale_write(rt, scratch_va, false)
+    }
+
+    /// Keep the same page but replace its writable IOVA with a read-only one.
+    #[cfg(feature = "iommu-probe")]
+    pub fn read_into_restricted(&mut self, rt: &Rt, scratch_va: u64) -> Result<UnmappedDmaOutcome> {
+        self.probe_stale_write(rt, scratch_va, true)
+    }
+
+    fn probe_stale_write(
+        &mut self,
+        rt: &Rt,
+        scratch_va: u64,
+        rebind: bool,
+    ) -> Result<UnmappedDmaOutcome> {
         if self.failed {
             return Err(Error::InvalidInput);
         }
@@ -640,13 +655,6 @@ impl Device {
             for word in 0..(BLOCK_BYTES / 4) as u64 {
                 rt.write_user_u32(scratch_va + word * 4, 0xa5a5_a5a5)?;
             }
-            // Removing the registration clears the IOMMU leaf mapping; the
-            // segment remains mapped so the CPU can still inspect it.
-            rt.dev_dma_unregister(segment)?;
-            registered = false;
-            if rt.dev_dma_unregister(segment) != Err(Error::NotFound) {
-                return Err(Error::InvalidResponse);
-            }
             let ctrl = DMA + 3 * 4096;
             rt.write_user_u32(ctrl, 0)?;
             rt.write_user_u32(ctrl + 4, 0)?;
@@ -659,6 +667,25 @@ impl Device {
                 (buffer.phys, BLOCK_BYTES as u32, true),
                 (cp + STATUS, 1, true),
             ];
+            // Prepare under the old grant, publish only after invalidation.
+            // Removing the registration clears the IOMMU leaf mapping; the
+            // segment remains mapped so the CPU can still inspect it.
+            rt.dev_dma_unregister(segment)?;
+            registered = false;
+            if rt.dev_dma_unregister(segment) != Err(Error::NotFound) {
+                return Err(Error::InvalidResponse);
+            }
+            if rebind {
+                let replacement = rt.dev_dma_register(segment, 0, 1, DmaDirection::ToDevice)?;
+                registered = true;
+                if replacement.phys != buffer.phys {
+                    return Err(Error::InvalidResponse);
+                }
+                // A distinct pattern represents the new use of this page.
+                for word in 0..(BLOCK_BYTES / 4) as u64 {
+                    rt.write_user_u32(scratch_va + word * 4, 0x3cc3_3cc3)?;
+                }
+            }
             let queue = self.queue.as_mut().ok_or(Error::InvalidResponse)?;
             let head = queue.submit_chain_mixed(rt, &parts)?;
             queue.notify(rt)?;
@@ -678,9 +705,10 @@ impl Device {
                     Err(_) => break,
                 }
             }
+            let sentinel = if rebind { 0x3cc3_3cc3 } else { 0xa5a5_a5a5 };
             let mut intact = true;
             for word in 0..(BLOCK_BYTES / 4) as u64 {
-                if rt.read_user_u32(scratch_va + word * 4)? != 0xa5a5_a5a5 {
+                if rt.read_user_u32(scratch_va + word * 4)? != sentinel {
                     intact = false;
                     break;
                 }

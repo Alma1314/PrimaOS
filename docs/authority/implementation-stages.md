@@ -2110,6 +2110,14 @@ SDK、程序白名单与 WIN-D1–D7 仍未冻结；ring3 仅以专用 feature �
 
 **状态：进行中（未签署；阶段 7 九轨仍 0/9）。** [逐阶段补强计划](../superpowers/plans/2026-12-21-stage7-1-consolidation.md)安排在阶段 7 正式退出与阶段 8 安装接入之间。[九轨剩余缺口与 G6–G8 复验](../superpowers/plans/2026-12-21-stage7-1-consolidation.md#阶段-7-剩余缺口与联合复验)已编入 7.1-A 至 D 及 7.1-R。阶段 7 必交付仍在原轨关闭，签署范围与九轨勾选保持不变。
 
+2027-01-01 [7-A Store 主体与策略复验](../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#7-a-store-主体与策略复验)在专用镜像两轮各通过 34 项。host、lint、aarch64、formal 通过。bios 组因 Linux N1 和 R3 对照失败退出 1，允许回环后两项分开复跑通过。未替代整组结果，九轨及交接状态不变。
+
+2027-01-01 [工作包 1 正确性整改与验证](../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#工作包-1-正确性整改与验证)双核两轮各确认一次唤醒时间戳覆盖，网络回执改为一次消费，失效中 DMA 域拒绝新授权。同地址只读重绑、管理器新增四个退出点、2/4 核撤销接管及 P6 压力分项通过。历史暂停差额、真实在途跨域写和任意断点恢复未关闭，保留空槽错误语义差异，九轨勾选不变。
+
+2027-01-01 [阶段 7 与 7.1 退出审计](../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#阶段-7-与-71-退出审计)暂缓交接。历史对照五项问题仍在，当前工作树与历史候选另有七项不符。宿主与静态检查通过，未新增整套运行或独立签署。
+
+2027-01-01 [双核注册超时根因与有界重发](../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#双核注册超时根因与有界重发)更正并关闭 2026-12-31 登记的双核 `entry.rs:329` panic 的根因：留存日志的 `S6PANIC` 原文一致为 `Err(-110)`，归属是 `register_owner` 内部（`connect_v2` 已成功），机理为 `register_proxy`/`open_slot_v2` 的 2 秒墙钟死限在宿主过载下随 guest tick 虚假到期。修复在两处加入有界重发（各 ≤2 次，复用 retire-and-retry 先例），宿主夹具新增三条机理回归（15 项通过），lint、双工作区、`check_workspaces` 通过，修复后双核隔离套件在稳态负载下多轮退出 0。数据路径与 UNKNOWN 语义不变，九轨与联合裁决不变。
+
 2027-01-01 [7.1-C 单镜像联合试跑](../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#71-c-单镜像联合试跑)在 `abi-joint` 下完成对照、配额与通道撤销检查，清理账本归零后超时。恢复和旧回复验证仍开放，未签署。
 
 2027-01-01 [7.1-C 同配置五步联合验证](../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#同配置五步联合验证通过)在 `abi-joint` 诊断镜像一次启动内连续通过对照、配额、撤销、清理、恢复五步与旧回复隔离（`test-abi-joint` 两轮退出 0，轨迹检查 33 项；已加入 ci.py linux 组）。修复旧回复捕获被替换 Store 跳步完成消息覆盖的问题；该配置改由管理器直接回显客户端 stdout（tty 转发在该配置丢字节并停摆，机制未定位，登记为独立缺口）。abi-joint 非已签署阶段 7 配置，九轨仍 0/9，未签署。

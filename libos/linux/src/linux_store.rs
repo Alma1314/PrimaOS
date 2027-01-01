@@ -577,6 +577,18 @@ const STORE_TIMEOUT: i64 = -110;
 const STORE_RECV_TIMEOUT_TICKS: u64 = 200;
 /// Fallback bound when the physical clock is unavailable on this platform.
 const STORE_WAIT_MAX_SPINS: u32 = 250_000;
+/// Bounded fresh re-registers after a stalled registration reply. The guest
+/// tick deadline tracks host wall time, so host oversubscription can expire
+/// the budget while the manager/Store round-trip is still in flight. The
+/// delayed reply is consumed by the next wait, the Store reclaims the
+/// reservation when its ACK send failed, and a duplicate re-register surfaces
+/// as EAGAIN only after the earlier ACK was already consumed. Persistent
+/// silence still fails explicitly once the budget is exhausted.
+const STORE_REGISTER_RESENDS: u32 = 2;
+/// Bounded fresh OPEN retries after a stalled OPEN_RECOVERY reply, mirroring
+/// the register resend bound; a duplicate OPEN surfaces as EAGAIN and the
+/// existing retire-and-retry path resolves it.
+const STORE_OPEN_RESENDS: u32 = 2;
 
 /// Outcome of waiting for one Store reply.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -690,6 +702,41 @@ fn send_store<T: SyscallTransport>(
             }
         }
     }
+}
+
+/// Derive fresh subject/reply capabilities and deliver one proxy-register
+/// request. Each send transfers the derived capabilities, so every retry
+/// derives a fresh pair and drops both on a failed delivery.
+fn send_proxy_register<T: SyscallTransport>(
+    rt: &Runtime<T>,
+    self_cap: Capability,
+    manager: Capability,
+    manager_cookie: u64,
+    registration: u64,
+    app: Capability,
+) -> Result<(), i64> {
+    let subject = rt.cap_derive(app, TASK_SEND).map_err(|_| -13)?;
+    let reply = match rt.cap_derive(self_cap, TASK_SEND) {
+        Ok(reply) => reply,
+        Err(_) => {
+            let _ = rt.cap_drop(subject);
+            return Err(-13);
+        }
+    };
+    if rt
+        .send(
+            TaskId::from_raw(manager_cookie as u32),
+            manager,
+            SERVICE_SESSION_PROXY_REGISTER_TAG | registration,
+            &[subject, reply],
+        )
+        .is_err()
+    {
+        let _ = rt.cap_drop(subject);
+        let _ = rt.cap_drop(reply);
+        return Err(-13);
+    }
+    Ok(())
 }
 
 /// Manager-issued proxy transport. Every batch goes through the Store service:
@@ -848,28 +895,34 @@ impl<'a, T: SyscallTransport> Remote<'a, T> {
     /// application's own TaskSend is the only subject authority in the message.
     fn register_proxy(&mut self, app: Capability) -> Result<u8, i64> {
         let (store_cookie, _) = self.store.ok_or(-13)?;
-        let subject = self.rt.cap_derive(app, TASK_SEND).map_err(|_| -13)?;
-        let reply = self
-            .rt
-            .cap_derive(self.self_cap, TASK_SEND)
-            .map_err(|_| -13)?;
         let (manager_cookie, manager) = self.manager;
-        self.rt
-            .send(
-                TaskId::from_raw(manager_cookie as u32),
-                manager,
-                SERVICE_SESSION_PROXY_REGISTER_TAG | u64::from(self.policy),
-                &[subject, reply],
-            )
-            .map_err(|_| -13)?;
+        let policy = u64::from(self.policy);
+        let self_cap = self.self_cap;
+        let mut resends = STORE_REGISTER_RESENDS;
+        send_proxy_register(self.rt, self_cap, manager, manager_cookie, policy, app)?;
         let mut budget = WaitBudget::new();
         loop {
             let message = match self.rt.try_receive() {
                 Ok(Some(message)) => message,
                 Ok(None) => {
-                    budget.on_empty(self.rt, || {
+                    match budget.on_empty(self.rt, || {
                         store_alive(self.rt, store_cookie) && store_alive(self.rt, manager_cookie)
-                    })?;
+                    }) {
+                        Ok(()) => {}
+                        Err(STORE_TIMEOUT) if resends > 0 => {
+                            resends -= 1;
+                            budget = WaitBudget::new();
+                            send_proxy_register(
+                                self.rt,
+                                self_cap,
+                                manager,
+                                manager_cookie,
+                                policy,
+                                app,
+                            )?;
+                        }
+                        Err(error) => return Err(error),
+                    }
                     let _ = self.rt.yield_task();
                     continue;
                 }
@@ -1006,10 +1059,23 @@ impl<'a, T: SyscallTransport> Remote<'a, T> {
         let payload = (bulk::ASYNC_OPEN_RECOVERY + bulk::ASYNC_PROXY_OFFSET)
             | (u64::from(index) << bulk::PROXY_SLOT_SHIFT);
         let mut retried_after_close = false;
-        loop {
+        let mut open_resends = STORE_OPEN_RESENDS;
+        'open: loop {
             send_store(self.rt, (store_cookie, store), payload, &[])?;
             let message = loop {
-                let message = receive_store(self.rt, store_cookie)?;
+                let message = match receive_store(self.rt, store_cookie) {
+                    Ok(message) => message,
+                    Err(STORE_TIMEOUT) if open_resends > 0 => {
+                        // The reply may still be queued (the next wait consumes
+                        // it) or a duplicate OPEN surfaces as EAGAIN, which the
+                        // retire-and-retry path below resolves. A dead Store is
+                        // reported as STORE_DEAD, not as a timeout.
+                        open_resends -= 1;
+                        retried_after_close = false;
+                        continue 'open;
+                    }
+                    Err(error) => return Err(error),
+                };
                 if message.payload & 0xffff_0000_0000_0000
                     != bulk::ASYNC_ACK + bulk::ASYNC_PROXY_OFFSET
                 {
@@ -1633,6 +1699,31 @@ impl<'a, T: SyscallTransport> Remote<'a, T> {
             drop_caps(self.rt, &message);
             return Ok(status);
         }
+    }
+
+    /// Require both denials from the authenticated Store, never the manager.
+    #[cfg(feature = "abi-joint")]
+    pub fn probe_store_denials(&self) -> Result<(), i64> {
+        use prima_runtime::protocol::{JOINT_BAD_POLICY, JOINT_BAD_SUBJECT};
+        let store = self.store.ok_or(-13)?.0;
+        for flag in [JOINT_BAD_SUBJECT, JOINT_BAD_POLICY] {
+            send_proxy_register(
+                self.rt,
+                self.self_cap,
+                self.manager.1,
+                self.manager.0,
+                flag | u64::from(self.policy),
+                self.self_cap,
+            )?;
+            let message = receive_store(self.rt, store)?;
+            drop_caps(self.rt, &message);
+            if message.payload != SERVICE_SESSION_ACK_TAG | flag | SERVICE_FILE_EACCES
+                || message.capabilities != [None; 2]
+            {
+                return Err(-5);
+            }
+        }
+        Ok(())
     }
 
     /// Hold an actual CLOSE batch, retire its channel first and keep the

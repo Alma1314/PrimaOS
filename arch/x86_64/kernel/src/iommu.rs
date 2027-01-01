@@ -56,6 +56,7 @@ struct Domain {
     task: u32,
     did: u16,
     slpt_phys: u64,
+    closing: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -448,6 +449,11 @@ impl State {
 
     fn ensure_domain(&mut self, task: u32) -> Result<usize, IommuError> {
         if let Some(index) = self.domain_index_for_task(task) {
+            // A reserved DID still owns its tables, but must never admit new
+            // mappings or another BDF while teardown awaits either flush.
+            if self.domains[index].is_some_and(|domain| domain.closing) {
+                return Err(IommuError::InvalidationPending);
+            }
             return Ok(index);
         }
         let slot = self
@@ -461,6 +467,7 @@ impl State {
         self.domains[slot] = Some(Domain {
             task,
             did,
+            closing: false,
             slpt_phys: slpt,
         });
         Ok(slot)
@@ -515,6 +522,10 @@ impl State {
             .and_then(|_| invalidate_iotlb(self, || false))
         {
             // Keep the binding reserved until teardown can confirm invalidation.
+            self.domains[domain_index] = Some(Domain {
+                closing: true,
+                ..domain
+            });
             write_u64(context_va + devfn * 16, 0);
             write_u64(context_va + devfn * 16 + 8, 0);
             return Err(error);
@@ -550,6 +561,10 @@ impl State {
         let Some(index) = self.domain_index_for_task(task) else {
             return Ok(false);
         };
+        self.domains[index]
+            .as_mut()
+            .ok_or(IommuError::MappingFailed)?
+            .closing = true;
         if !self.enabled
             && self
                 .bindings
@@ -713,10 +728,11 @@ mod tests {
                 fixture.state.domains[index] = Some(Domain {
                     task,
                     did: task as u16,
+                    closing: false,
                     slpt_phys: l3,
                 });
                 fixture.state.bindings[index] = Some(Binding {
-                    bdf: (index as u16) << 3,
+                    bdf: index as u16,
                     task,
                 });
                 fixture.context[index * 2] = context_lo(l3);
@@ -739,6 +755,7 @@ mod tests {
         state.domains[0] = Some(Domain {
             task: 1,
             did: 1,
+            closing: false,
             slpt_phys: table.0.as_mut_ptr() as u64,
         });
         registers[REG_CCMD as usize / 8] = CCMD_ICC;
@@ -750,6 +767,7 @@ mod tests {
         assert!(state.bindings[0].is_some_and(|b| b.task == 1 && b.bdf == 0x20));
         assert!(state.domain_index_for_task(1).is_some());
         assert_eq!(state.bind(2, 0x20), Err(IommuError::AlreadyBound));
+        assert_eq!(state.ensure_domain(1), Err(IommuError::InvalidationPending));
         // Teardown also retains ownership until invalidation is confirmed.
         assert_eq!(state.release_task(1), Err(IommuError::MappingFailed));
         assert!(state.bindings[0].is_some());
@@ -781,6 +799,15 @@ mod tests {
         assert!(fixture.state.bindings[0].is_some_and(|b| b.task == 1 && b.bdf == 0));
         assert_eq!(fixture.state.bind(3, 0), Err(IommuError::AlreadyBound));
         assert_eq!(fixture.tables[5].0[2], peer_leaf);
+        assert_eq!(
+            fixture.state.ensure_domain(1),
+            Err(IommuError::InvalidationPending)
+        );
+        assert_eq!(
+            fixture.state.bind(1, 2),
+            Err(IommuError::InvalidationPending)
+        );
+        assert_eq!(fixture.state.ensure_domain(2), Ok(1));
         // Attempt 2: CCMD acknowledges, IOTLB is separately delayed/fails.
         let result =
             fixture
@@ -791,6 +818,15 @@ mod tests {
         assert!(fixture.state.bindings[0].is_some());
         assert_eq!(fixture.state.bind(3, 0), Err(IommuError::AlreadyBound));
         assert_eq!(&fixture.context[2..4], &peer_context);
+        assert_eq!(
+            fixture.state.ensure_domain(1),
+            Err(IommuError::InvalidationPending)
+        );
+        assert_eq!(
+            fixture.state.bind(1, 2),
+            Err(IommuError::InvalidationPending)
+        );
+        assert_eq!(fixture.state.ensure_domain(2), Ok(1));
         // Attempt 3: both acknowledgements present -> release exactly once.
         let result = fixture.state.release_task_with(1, |_| Ok(()), |_| Ok(()));
         assert_eq!(result, Ok(true));
@@ -835,6 +871,7 @@ mod tests {
             Domain {
                 task: i as u32 + 1,
                 did: i as u16 + 1,
+                closing: false,
                 slpt_phys: tables[base].0.as_mut_ptr() as u64,
             }
         };
@@ -866,6 +903,7 @@ mod tests {
             state.domains[i] = Some(Domain {
                 task,
                 did: task as u16,
+                closing: false,
                 slpt_phys: u64::from(task) << 12,
             });
             state.bindings[i] = Some(Binding {

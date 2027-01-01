@@ -1599,7 +1599,19 @@ fn driver_takeover_on_r4_worker_message(
             if verified {
                 // Commit only after worker release, successful unregister and
                 // any selected destroy/drop pairs. Never fall back to two writers.
-                let count = usize::from(!cfg!(feature = "driver-manager-handoff"));
+                let count = if cfg!(feature = "driver-manager-handoff") {
+                    0
+                } else if cfg!(feature = "driver-manager-prefix-2") {
+                    2
+                } else if cfg!(feature = "driver-manager-prefix-3") {
+                    3
+                } else if cfg!(feature = "driver-manager-prefix-4") {
+                    4
+                } else if cfg!(feature = "driver-manager-prefix-5") {
+                    5
+                } else {
+                    1
+                };
                 if let Some((id, token)) = r4.custodian.take()
                     && let Ok(payload) = guards.checkpoint(runtime, count)
                     && send_startup(runtime, id, token, payload, &[]).is_ok()
@@ -3298,12 +3310,39 @@ pub extern "C" fn _start(
                 .filter(|client| client.cookie == source_cookie);
             // P2b-5：受管 gate fork 在内核里没有 Process 父系；主体绑定改为
             // 客户端出示的 TaskSend 能力本身（内核只允许持有者派生该能力）。
+            #[cfg(feature = "abi-joint")]
+            let injection = {
+                use prima_runtime::protocol::{JOINT_BAD_POLICY, JOINT_BAD_SUBJECT};
+                match message.payload & (JOINT_BAD_POLICY | JOINT_BAD_SUBJECT) {
+                    flag @ (JOINT_BAD_POLICY | JOINT_BAD_SUBJECT)
+                        if scenario.isolation_mode() == 3
+                            && source_cookie == scenario.isolation_cookie
+                            && subject_cookie == source_cookie
+                            && policy == SERVICE_ROOT_NATIVE =>
+                    {
+                        flag
+                    }
+                    _ => 0,
+                }
+            };
+            #[cfg(not(feature = "abi-joint"))]
+            let injection = 0;
             let valid = scenario.view(source_cookie) == Some(policy)
                 && parent.is_some()
                 && subject_cookie != 0
                 && reply_cookie == source_cookie
-                && message.payload == SERVICE_SESSION_PROXY_REGISTER_TAG | u64::from(policy);
+                && message.payload
+                    == SERVICE_SESSION_PROXY_REGISTER_TAG | injection | u64::from(policy);
             let forwarded = if valid && let Some(store) = registry[STORE_SLOT] {
+                // Keep the real transferred TaskSend, change just one claim.
+                #[cfg(feature = "abi-joint")]
+                let (policy, subject_cookie) = match injection {
+                    prima_runtime::protocol::JOINT_BAD_SUBJECT => (policy, self_id),
+                    prima_runtime::protocol::JOINT_BAD_POLICY => {
+                        (SERVICE_ROOT_LINUX, subject_cookie)
+                    }
+                    _ => (policy, subject_cookie),
+                };
                 let add = SERVICE_SESSION_PROXY_ADD_TAG
                     | ((policy as u64) << 32)
                     | (subject_cookie & 0xffff_ffff);

@@ -839,7 +839,16 @@ impl NetworkQuotaUsage {
 }
 
 /// 一次网络发送预留的回执。禁用配额时 `is_active` 为假，结算/释放为空操作。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// 回执只允许移动。即使同域另有等额发送，也不能重复结算。
+///
+/// ```compile_fail,E0382
+/// use prima_runtime::device::{NetworkCharge, NetworkQuota};
+/// fn replay(q: &mut NetworkQuota, ticket: NetworkCharge) {
+///     q.complete(ticket);
+///     q.release(ticket);
+/// }
+/// ```
+#[derive(Debug, PartialEq, Eq)]
 pub struct NetworkCharge {
     active: bool,
     domain: u64,
@@ -850,27 +859,27 @@ pub struct NetworkCharge {
 
 impl NetworkCharge {
     /// 是否实际占用配额。
-    pub const fn is_active(self) -> bool {
+    pub const fn is_active(&self) -> bool {
         self.active
     }
 
     /// 受理时快照的归属域。
-    pub const fn domain(self) -> u64 {
+    pub const fn domain(&self) -> u64 {
         self.domain
     }
 
     /// 预留的网络线字节。
-    pub const fn wire_bytes(self) -> u64 {
+    pub const fn wire_bytes(&self) -> u64 {
         self.wire_bytes
     }
 
     /// 记录的应用有效字节（不占配额）。
-    pub const fn payload_bytes(self) -> u64 {
+    pub const fn payload_bytes(&self) -> u64 {
         self.payload_bytes
     }
 
     /// 预留的报文数。
-    pub const fn packets(self) -> u64 {
+    pub const fn packets(&self) -> u64 {
         self.packets
     }
 }
@@ -884,7 +893,7 @@ impl NetworkCharge {
 /// 全局/局部；内核侧需要锁存语义时继续用 [`IoQuotaLedger`]。
 ///
 /// 内存服务的一次发送在 `SENDTO_BEGIN` 预留、`SENDTO_END` 结算，
-/// 由服务自身保证不会重复结算同一 [`NetworkCharge`]。
+/// 完成和取消均消费同一 [`NetworkCharge`]。
 #[derive(Clone, Copy, Debug)]
 pub struct NetworkQuota {
     enabled: bool,
@@ -901,7 +910,7 @@ pub struct NetworkQuota {
     global_settled_packets: u64,
     global_released_wire: u64,
     global_released_packets: u64,
-    /// 已检测到超过在途量的重复退款/结算（回执被复制后二次提交）。置位后
+    /// 已检测到超过在途量的重复退款/结算。置位后
     /// `is_consistent` 保持失败，供审计发现；调用方仍应以单次所有权防止发生。
     overdrawn: bool,
 }
@@ -1060,7 +1069,7 @@ impl NetworkQuota {
         if !charge.active {
             return;
         }
-        self.refund(charge);
+        self.refund(&charge);
         if let Some(index) = self.find_domain(charge.domain) {
             let usage = &mut self.usage[index];
             usage.settled_wire_bytes += charge.wire_bytes;
@@ -1077,7 +1086,7 @@ impl NetworkQuota {
         if !charge.active {
             return;
         }
-        self.refund(charge);
+        self.refund(&charge);
         if let Some(index) = self.find_domain(charge.domain) {
             self.usage[index].released_wire_bytes += charge.wire_bytes;
             self.usage[index].released_packets += charge.packets;
@@ -1087,8 +1096,8 @@ impl NetworkQuota {
     }
 
     /// 只退还在途余量（complete/release 共用的非累计部分）。若退费超过当前
-    /// 在途量（复制同一回执后二次结算），置 `overdrawn` 供对账发现。
-    fn refund(&mut self, charge: NetworkCharge) {
+    /// 在途量，置 `overdrawn` 供对账发现。
+    fn refund(&mut self, charge: &NetworkCharge) {
         if self.global_wire < charge.wire_bytes || self.global_packets < charge.packets {
             self.overdrawn = true;
         }
@@ -2473,8 +2482,9 @@ mod tests {
             })
         );
         quota.release(last);
-        quota.release(held[0]);
-        quota.release(held[1]);
+        for charge in held {
+            quota.release(charge);
+        }
         assert!(quota.is_consistent());
         // 审计能发现被破坏的全局守恒。
         quota.global_wire += 1;

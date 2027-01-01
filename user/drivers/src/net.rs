@@ -85,7 +85,7 @@ impl NetDevice {
             rx_posted: [false; MAX_RX_BUFFERS],
             quota: NetworkQuota::disabled(),
             quota_domain: 0,
-            tx_charge: [None; MAX_TX_BUFFERS],
+            tx_charge: [const { None }; MAX_TX_BUFFERS],
             features_low: 0,
             features_high: VERSION_1_HIGH,
             mac: [0; 6],
@@ -579,7 +579,7 @@ impl NetDevice {
         self.tx_head_slot = [0xff; MAX_TRACKED_DESCRIPTORS];
         self.rx_posted = [false; MAX_RX_BUFFERS];
         self.pending = [None; MAX_TX_BUFFERS];
-        self.tx_charge = [None; MAX_TX_BUFFERS];
+        self.tx_charge = [const { None }; MAX_TX_BUFFERS];
         self.features_low = 0;
         self.features_high = VERSION_1_HIGH;
         self.mac = [0; 6];
@@ -662,7 +662,7 @@ mod tests {
     #[test]
     fn tx_charge_is_settled_once_and_refunded_once_across_reset_and_close() {
         let mut quota = NetworkQuota::with_limits(limits(1000, 8, 4000, 32));
-        let mut charges: [Option<NetworkCharge>; MAX_TX_BUFFERS] = [None; MAX_TX_BUFFERS];
+        let mut charges: [Option<NetworkCharge>; MAX_TX_BUFFERS] = [const { None }; MAX_TX_BUFFERS];
         // 两个槽提交预留：一个正常完成结算，一个超时未收割留待拆除释放。
         charges[0] = Some(quota.reserve_with_payload(7, 76, 64, 1).expect("first"));
         charges[1] = Some(quota.reserve_with_payload(7, 76, 64, 1).expect("second"));
@@ -691,7 +691,7 @@ mod tests {
     fn quota_rejection_before_reservation_leaves_state_and_slots_untouched() {
         // 配额耗尽：预留失败导致零扣费；设备槽/队列耗尽由 send_frame 的 Again 表达。
         let mut quota = NetworkQuota::with_limits(limits(75, 8, 4000, 32));
-        let mut charges: [Option<NetworkCharge>; MAX_TX_BUFFERS] = [None; MAX_TX_BUFFERS];
+        let mut charges: [Option<NetworkCharge>; MAX_TX_BUFFERS] = [const { None }; MAX_TX_BUFFERS];
         assert_eq!(
             quota.reserve_with_payload(7, 76, 64, 1),
             Err(IoQuotaError::DomainExhausted {

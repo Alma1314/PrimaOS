@@ -198,6 +198,8 @@ pub(crate) mod curve_diag {
     static RECLAIM_TSC: AtomicU64 = AtomicU64::new(0);
     static RECLAIMED: AtomicU64 = AtomicU64::new(0);
     static WAKE_ISSUED: AtomicU64 = AtomicU64::new(0);
+    static REPLACED: AtomicU64 = AtomicU64::new(0);
+    static INVERTED: AtomicU64 = AtomicU64::new(0);
     static WAKE_MATCHED: AtomicU64 = AtomicU64::new(0);
     static WAKE_LATENCY_TSC: AtomicU64 = AtomicU64::new(0);
     static WAKE_LATENCY_MAX: AtomicU64 = AtomicU64::new(0);
@@ -302,7 +304,9 @@ pub(crate) mod curve_diag {
     pub(crate) fn note_wake(target: usize) {
         if target < MAX_CPUS {
             WAKE_ISSUED.fetch_add(1, Ordering::Relaxed);
-            WAKE_PENDING_TSC[target].store(timestamp_counter(), Ordering::Release);
+            if WAKE_PENDING_TSC[target].swap(timestamp_counter(), Ordering::Release) != 0 {
+                REPLACED.fetch_add(1, Ordering::Relaxed);
+            }
         }
     }
 
@@ -361,6 +365,8 @@ pub(crate) mod curve_diag {
                 TASK_WAKE_TSC[slot].fetch_add(latency, Ordering::Relaxed);
                 note_max(&TASK_WAKE_MAX[slot], latency);
             }
+        } else if issued != 0 {
+            INVERTED.fetch_add(1, Ordering::Relaxed);
         }
     }
 
@@ -536,6 +542,26 @@ pub(crate) mod curve_diag {
     pub(crate) fn emit() {
         let mut buffer = [0u8; 512];
         let len = render(&snapshot(), &mut buffer);
+        write_serial(&buffer[..len]);
+        // Only diagnostics. A non-quiescent sample must fail reconciliation.
+        let (forgotten, waiting) = crate::quota::smp::outstanding();
+        let pending = WAKE_PENDING_TSC
+            .iter()
+            .filter(|slot| slot.load(Ordering::Acquire) != 0)
+            .count();
+        let fields: [(&[u8], u64); 5] = [
+            (b"SMPW|replaced=", REPLACED.load(Ordering::Relaxed)),
+            (b";inverted=", INVERTED.load(Ordering::Relaxed)),
+            (b";pending=", pending as u64),
+            (b";forgotten=", forgotten),
+            (b";waiting=", waiting),
+        ];
+        let mut len = 0;
+        for (label, value) in fields {
+            push(&mut buffer, &mut len, label);
+            push_decimal(&mut buffer, &mut len, value);
+        }
+        push(&mut buffer, &mut len, b"\r\n");
         write_serial(&buffer[..len]);
         let tasks = tasks_snapshot();
         let mut line = [0u8; 160];

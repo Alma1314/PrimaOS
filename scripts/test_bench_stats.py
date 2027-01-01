@@ -99,6 +99,7 @@ def smp_curve_log(cpus: int, cycles: int, *, wakes: int | None = None,
         runtime,
     ]
     if diag is not None:
+        lines.append("SMPW|replaced=1;inverted=0;pending=1;forgotten=0;waiting=0")
         lines.append("SMPQ|ticks=0;t0=0;t1=40000000;t2=20000000" +
                      "".join(f";t{i}=0" for i in range(3, 27)))
         lines.append("SMPD|" + ";".join(f"{key}={value}" for key, value in diag.items()))
@@ -303,6 +304,7 @@ class StatsTests(unittest.TestCase):
             four = report["smp_curve"]["4"]
             self.assertEqual(four["cycles"], [1360, 1700])
             self.assertEqual(four["rounds"][0]["slot_charge_ns"]["t1"], 40000000)
+            self.assertEqual(four["rounds"][0]["smp_balance"]["replaced"], 1)
             self.assertEqual(four["diag"]["lock_spins"], [7, 9])
             self.assertEqual(four["breakdown"]["shared_lock_wait"]["lock_wait_tsc"],
                              [120, 120])
@@ -347,6 +349,10 @@ class StatsTests(unittest.TestCase):
                 ("SMPSCURVE-2-7.log", smp_curve_log(2, 1000).replace(";retired=8", "")),
                 ("SMPSCURVE-2-8.log", smp_curve_log(2, 1000, diag={
                     k: v for k, v in full_diag().items() if k != "wake_latency_max"})),
+                ("SMPSCURVE-4-25.log", smp_curve_log(4, 1000, diag=full_diag()).replace(
+                    "replaced=1", "replaced=0")),
+                ("SMPSCURVE-4-26.log", smp_curve_log(4, 1000, diag=full_diag()).replace(
+                    "forgotten=0", "forgotten=1")),
                 ("SMPSCURVE-4-23.log", smp_curve_log(4, 1000, diag=full_diag()).replace(
                     "t1=40000000", "t1=40000001")),
                 ("SMPSCURVE-4-24.log", smp_curve_log(4, 1000, diag=full_diag()).replace(

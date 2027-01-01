@@ -128,6 +128,12 @@ struct Faults {
     stale_complete_before_execute: Option<u64>,
     /// Deliver the same COMPLETE twice for the next executed doorbell.
     duplicate_complete: bool,
+    /// Hold the next PROXY_REGISTER reply for this many yields before
+    /// delivering it (a stall longer than the client's tick deadline).
+    stall_proxy_register_yields: u32,
+    /// Never reply to PROXY_REGISTER forwards (persistent registration
+    /// silence); the client must fail explicitly after its bounded budget.
+    silent_proxy_register: bool,
     /// Sequences whose executed batch is recorded as Unknown (failure page).
     unknown_seqs: HashSet<u64>,
 }
@@ -154,6 +160,10 @@ struct MockState {
     executed_order: Vec<u64>,
     open_watermark: u64,
     faults: Faults,
+    /// Yields remaining before a stalled PROXY_REGISTER reply is delivered.
+    pending_register_yields: u32,
+    /// Number of PROXY_REGISTER forwards the mock manager processed.
+    proxy_registers: usize,
 }
 
 impl MockState {
@@ -177,6 +187,8 @@ impl MockState {
             executed_order: Vec::new(),
             open_watermark: 0,
             faults: Faults::default(),
+            pending_register_yields: 0,
+            proxy_registers: 0,
         }
     }
 
@@ -206,7 +218,15 @@ impl MockState {
             let store_send = self.alloc_cap(STORE_COOKIE);
             self.enqueue(STORE_COOKIE, SERVICE_SESSION_ACK_TAG, &[store_send]);
         } else if tag == SERVICE_SESSION_PROXY_REGISTER_TAG {
-            self.enqueue(STORE_COOKIE, SERVICE_SESSION_ACK_TAG, &[]);
+            self.proxy_registers += 1;
+            if self.faults.silent_proxy_register {
+                // Forwarded to the Store and never answered.
+            } else if self.faults.stall_proxy_register_yields > 0 {
+                self.pending_register_yields = self.faults.stall_proxy_register_yields;
+                self.faults.stall_proxy_register_yields = 0;
+            } else {
+                self.enqueue(STORE_COOKIE, SERVICE_SESSION_ACK_TAG, &[]);
+            }
         }
     }
 
@@ -541,6 +561,12 @@ impl SyscallTransport for MockTransport {
             SYS_CAP_DROP | SYS_MEMSEG_MAP | SYS_MEMSEG_UNMAP | SYS_TIME_ENABLE => 0,
             SYS_YIELD => {
                 state.ticks += state.yield_step;
+                if state.pending_register_yields > 0 {
+                    state.pending_register_yields -= 1;
+                    if state.pending_register_yields == 0 {
+                        state.enqueue(STORE_COOKIE, SERVICE_SESSION_ACK_TAG, &[]);
+                    }
+                }
                 0
             }
             SYS_TIME_TICKS => state.ticks,
@@ -691,6 +717,63 @@ fn stalled_reply_uses_bounded_in_progress_polls_and_one_same_id_retry() {
 }
 
 #[test]
+fn stalled_registration_reply_is_recovered_by_a_bounded_re_register() {
+    let _guard = serial();
+    let state = Rc::new(RefCell::new(MockState::new()));
+    let _rt = Runtime::new(MockTransport {
+        state: state.clone(),
+    });
+    let manager = Capability::from_raw(MANAGER_CAP).unwrap();
+    let app = Capability::from_raw(APP_CAP).unwrap();
+    let mut remote = Remote::connect_v2(&_rt, manager, SERVICE_ROOT_LINUX).unwrap();
+    // Hold the first PROXY_REGISTER reply past the client's tick deadline: the
+    // budget starts at the first 32-spin boundary, so the deadline fires at
+    // spin 64 (64 * yield_step 8 = 512 ticks against the 200-tick budget
+    // measured from that boundary). An 80-yield stall models a manager/Store
+    // round-trip that outlives the budget under host oversubscription.
+    state.borrow_mut().faults.stall_proxy_register_yields = 80;
+    // Registration must recover via the bounded re-register instead of failing
+    // the whole session (the historical dual-core entry.rs:329 panic).
+    remote.register_owner(1, app).unwrap();
+    assert_eq!(state.borrow().proxy_registers, 2);
+}
+
+#[test]
+fn delayed_registration_reply_is_consumed_after_a_re_register() {
+    let _guard = serial();
+    let state = Rc::new(RefCell::new(MockState::new()));
+    let _rt = Runtime::new(MockTransport {
+        state: state.clone(),
+    });
+    let manager = Capability::from_raw(MANAGER_CAP).unwrap();
+    let app = Capability::from_raw(APP_CAP).unwrap();
+    let mut remote = Remote::connect_v2(&_rt, manager, SERVICE_ROOT_LINUX).unwrap();
+    // Extremely long stall: the reply only arrives long after the client
+    // already re-registered and converged on the fresh reply. The late reply
+    // must not desynchronise the session (it is consumed and dropped later).
+    state.borrow_mut().faults.stall_proxy_register_yields = 400;
+    remote.register_owner(1, app).unwrap();
+    assert_eq!(state.borrow().proxy_registers, 2);
+}
+
+#[test]
+fn persistent_registration_silence_still_fails_after_the_bounded_budget() {
+    let _guard = serial();
+    let state = Rc::new(RefCell::new(MockState::new()));
+    let _rt = Runtime::new(MockTransport {
+        state: state.clone(),
+    });
+    let manager = Capability::from_raw(MANAGER_CAP).unwrap();
+    let app = Capability::from_raw(APP_CAP).unwrap();
+    let mut remote = Remote::connect_v2(&_rt, manager, SERVICE_ROOT_LINUX).unwrap();
+    state.borrow_mut().faults.silent_proxy_register = true;
+    // A persistently silent (but alive) pair must still fail explicitly with
+    // ETIMEDOUT once the bounded re-register budget is exhausted.
+    assert_eq!(remote.register_owner(1, app), Err(-110));
+    assert_eq!(state.borrow().proxy_registers, 3);
+}
+
+#[test]
 fn live_silent_store_times_out_with_an_explicit_error_and_next_request_progresses() {
     let _guard = serial();
     let state = Rc::new(RefCell::new(MockState::new()));
@@ -791,15 +874,16 @@ fn query_timeout_is_explicit_without_replay_and_next_request_progresses() {
 }
 
 #[test]
-fn lost_open_reply_is_retired_and_the_next_request_progresses() {
+fn lost_open_reply_is_recovered_in_place_and_the_next_request_progresses() {
     let _guard = serial();
     let state = Rc::new(RefCell::new(MockState::new()));
     connect!(state, _rt, remote);
     state.borrow_mut().faults.drop_next_open_reply = true;
     // Exec fence reopen closes the old session, then the new OPEN reply is lost.
-    assert_eq!(remote.reopen(1), Err(-110));
-    // The Store-side session is still active; the retry closes it once and
-    // opens a fresh generation instead of sticking on EAGAIN.
+    // The bounded re-open consumes the still-active Store session: the duplicate
+    // OPEN returns EAGAIN, the retire-and-retry path opens a fresh generation,
+    // and the fence resolves in place instead of surfacing a timeout.
+    remote.reopen(1).unwrap();
     let mut page = request_page(1, Request::WRITE);
     remote.exchange(1, &mut page, 1).unwrap();
     assert_eq!(completion_status(&page), 0);

@@ -448,6 +448,7 @@ fn isolation_passed(output: &str, expected: &[&str]) -> bool {
             matches!(
                 tag,
                 "S7JLEDGER"
+                    | "S7JAUTH"
                     | "S7JQUEUE"
                     | "S7JLATE"
                     | "S7JCLEAN"
@@ -581,6 +582,7 @@ fn isolation_requires_refill_after_pressure() {
 const JOINT: &[&str] = &[
     "S7JLEDGER|phase=0;active=0;pending=0;manager=0",
     DENIED_VIEW,
+    "S7JAUTH|subject=13;policy=13;unchanged=1",
     "S7RBASE|slot=0;read=1;status=0",
     SHARED_BYTES[0],
     "S6EXIT|case=cat-shared;status=0",

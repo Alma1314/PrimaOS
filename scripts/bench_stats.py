@@ -466,6 +466,21 @@ def parse_smp_curve_log(text: str, path: str) -> dict:
                              or diag["wake_latency_max"] > diag["wake_latency_tsc"]
                              or diag["wake_latency_max"] >= 1 << 63):
         raise FormatError(f"{path}: inconsistent SMPD wake counters")
+    # Archives predating SMPW have no attribution. Never infer zeros for them.
+    balances = [line for line in lines if line.startswith("SMPW|")]
+    balance = None
+    if balances:
+        if len(balances) != 1 or diag is None:
+            raise FormatError(f"{path}: unexpected SMPW snapshot")
+        balance = key_values(balances[0], "SMPW|", path)
+        if (tuple(balance) != ("replaced", "inverted", "pending", "forgotten", "waiting")
+                or balance["pending"] > cpus
+                or diag["wake_issued"] != diag["wake_matched"] + balance["replaced"]
+                   + balance["inverted"] + balance["pending"]
+                or "restored" not in runtime
+                or runtime.get("parked") != runtime["restored"] + balance["forgotten"]
+                   + balance["waiting"]):
+            raise FormatError(f"{path}: inconsistent SMPW counters")
     charge_rows = [line for line in lines if line.startswith("SMPQ|")]
     charges = None
     if len(charge_rows) != int(diag is not None):
@@ -511,7 +526,7 @@ def parse_smp_curve_log(text: str, path: str) -> dict:
         task_diag = parsed_tasks
     return {"path": path, "cpus": cpus, "cycles": witness["cycles"],
             "runtime": runtime, "diag": diag, "task_diag": task_diag,
-            "gap_diag": gap_diag, "slot_charge_ns": charges}
+            "gap_diag": gap_diag, "slot_charge_ns": charges, "smp_balance": balance}
 
 
 def round_number(item: dict) -> int:
@@ -637,6 +652,7 @@ def smp_curve_summary(entries: list[dict]) -> dict:
                     "task_diag": item.get("task_diag"),
                     "gap_diag": item.get("gap_diag"),
                     "slot_charge_ns": item.get("slot_charge_ns"),
+                    "smp_balance": item.get("smp_balance"),
                 }
                 for item in items
             ],

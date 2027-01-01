@@ -384,8 +384,23 @@ pub mod smp {
         .unwrap_or(0)
     }
 
+    #[cfg(feature = "smp-curve-diag")]
+    static FORGOTTEN: AtomicU64 = AtomicU64::new(0);
+
+    #[cfg(feature = "smp-curve-diag")]
+    pub(crate) fn outstanding() -> (u64, u64) {
+        (
+            FORGOTTEN.load(Ordering::Relaxed),
+            u64::from(WAITING.load(Ordering::Relaxed).count_ones()),
+        )
+    }
+
     pub fn forget(task: u32) {
-        WAITING.fetch_and(!(1 << task), Ordering::Relaxed);
+        let _previous = WAITING.fetch_and(!(1 << task), Ordering::Relaxed);
+        #[cfg(feature = "smp-curve-diag")]
+        if _previous & (1 << task) != 0 {
+            FORGOTTEN.fetch_add(1, Ordering::Relaxed);
+        }
     }
 
     pub fn resume(task: u32) {
