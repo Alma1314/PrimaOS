@@ -4,7 +4,7 @@ kind: report
 authority: scoped-implementation-and-validation
 status: reviewed-with-open-findings
 lifecycle: historical
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # 7.1 P6 主树联合实跑与交接检查
@@ -594,3 +594,83 @@ q35 + intel-iommu 双盘探针保留原未映射拒绝。新增旧授权下准�
 固定代码并将 LLVM 18 和 elan 加入 PATH 后，依次重跑 host（9 步）、lint（3 步）、aarch64（3 步）、formal（25 步），均退出 0。formal 包括句柄实现提取、新鲜度、变异和公理审计，未证明整个 Rust 系统。bios 的 smp-runtime、smp-stress、shootdown 三步通过，第四步默认套件记录 70 轮 QEMU 通过，Linux N1 对照 err=1、R3 对照在 posix.rs:88 本机 UDP bind 返回 EPERM，组退出 1。允许本机回环后，单独运行 `cargo xtask test-net`、`cargo xtask test-rust R3` 各退出 0，Linux 对照和各自 QEMU 双轮通过。分项复跑不覆盖原整组失败。未放宽超时。
 
 G6 锁定 runner 数值冻结、G8 独立签署、干净退出版本及其交接复建仍缺。7-B 的历史暂停差额、7-D/F 真实在途跨域写及 7-G 任意中断结算等仍沿用工作包 1 的限制。未改变签署和阶段状态。
+
+## 4b8f9eb 同候选回归与管理器中断
+
+2027-01-02。候选 `4b8f9ebe739857cf77937d7d75b7e7a0f3a6470a` 包含前节整改提交 `4d7103e`，工作树干净，源码摘要 `f7bdc38808af93a9d058866dd9d04ed63c1e0a71735587089304c243ac88fd67`。以下为宿主、Lean 和本机 QEMU 证据。候选不充当自己的退出对照。
+
+### 五个销毁与释放之间的检查点
+
+按[驱动恢复契约](../specs/2026-12-26-driver-task-death-recovery.md)与[联合计划](../plans/2026-12-21-stage7-1-consolidation.md)补 7-G 和 7.1-R4。原有 0–5 对完整销毁与 drop 检查点没有覆盖二者之间。专用 `driver-manager-pending-drop` 在注销成功且第 n 段销毁成功后，保留原管理器该槽的能力，向既有接管任务发送已销毁段数，再退出。接管方核对固定管理器身份并确认死亡，跳过已完成的销毁，仍须 drop 自己的全部五份能力。`released_before` 计已销毁对象，`pending_drop_slot` 是原管理器尚未 drop 的零基槽号。
+
+- `cargo test -p prima-user --features driver-manager-settle` 退出 0，108 项。五个位置均检查销毁失败不发成功检查点、接管方 drop 失败后续做及系统调用顺序。首次 xtask 测试及 gate 第 6 步遇到 E0505，轨迹过滤闭包借用了动态期望序列，比较时又移动了它。改用借用迭代器，`cargo test -p xtask --features driver-manager-pending-drop checkpoint_trace` 退出 0，覆盖缺行、错槽及普通与中断轨迹混用。
+- `cargo run --locked -p xtask --features driver-manager-pending-drop -- test-driver-manager-loss` 及分别追加 `,driver-manager-prefix-2` 到 `,driver-manager-prefix-5` 的四个配置全部退出 0。单核每配置两轮，接管方分别续做 4、3、2、1、0 次销毁，剩余能力均为 0。要求没有提前的 ServiceReady 或普通成功见证。这里验证了明确发送检查点后管理器退出，未证明发送之前的突发死亡、普通配置接管或旧管理器全局配额对账。
+
+### 多核对账与恢复
+
+下列各项运行 `cargo run --locked -p xtask --features <特性> -- <命令>`，均退出 0。原始分项留在忽略目录 `target/ci/stage7-1/4b8f9eb/diagnostics`。
+
+| 特性和命令 | 观察 |
+|---|---|
+| `r1-p6-probe` 和 `r1-p6-pressure` 各运行 `test-r1-p6` | 2/4 核各两轮，共 8 轮。延迟确认期间他域进展，提前复用与残留均为零，DMA 重试、分配回滚、额度耗尽、Store 与管理器恢复通过 |
+| `driver-death-revoke` 运行 `test-driver-death-r4` | 2/4 核各两轮，动态 ELF 与 TLS 见证通过，接管期间另一域分别进展 17、13、9、9 次。该测试应用不是任意 Linux 动态程序 |
+| `smp-curve-diag` 运行 `test-smp-stress` | 单核预跑，2/4 核各两轮，每轮 16 fork 和 16 exec。双核发出/匹配为 70/69、66/66，前者时间戳覆盖 1。四核为 135/135、137/137。四轮均无逆序或待领取时间戳 |
+
+双核暂停与恢复为 14/14、16/16，四核为 24/24、30/29。四核第二轮 `SMPW` 显示 forgotten=1、waiting=0。核对 `sched::clear_task` 和 `quota::smp::forget`，清理任务时仅在原等待位存在时累计一次，30 次暂停可由 29 次恢复和 1 次清位对账。该轮 SMPS-4-2.log SHA-256 为 `2df25e36073140c571864339d691337df2b679c899bfce3c28e0e8de26d016ec`。离线 `bench_stats.parse_smp_curve_log` 初次拒绝 SMPS 文件名，调用时只将逻辑路径前缀传为 SMPSCURVE，保留原始字节和核数轮次，四份通过。未将压力日志当作完整性能曲线，未推断旧包差额原因。
+
+`python3 -B scripts/stage7_1_r1_p6_joint.py --check`、`stage7_1_state_auth_check.py --check`、`stage7_1_compat_replay.py --check` 各退出 0，R7 边界扫描 159 个文件未报发现。宿主和静态检查不代替 QEMU 或独立评审，签署配置的联合结论仍是 `unverified_combination_gap`。
+
+### 十组与材料复核
+
+沿用固定 nightly、LLVM 18、Lean 及上节的缓存 AArch64 模拟器与 BusyBox。执行 `python3 -B scripts/ci.py <组名> --require-clean`。linux 和 smoke 使用 `python3 scripts/ci.py <组名>`，事后同样核对结果中的提交、dirty=false 和源码摘要。首轮 gate 编译失败见上文，gate-audit 首轮跨越提交，源码变化退出 1，两组均从头复跑。bios 和 domains 使用可绑定本机回环的环境。未修改原期限。
+
+| 通过组 | 步数 | 范围 |
+|---|---:|---|
+| host / lint / docs | 9 / 3 / 3 | 工作区测试、静态检查与文档 |
+| bios / aarch64 | 4 / 3 | 多核运行、压力、失效确认及默认 BIOS 36 程序 72 轮，包括 N1 和 R3。AArch64 双轮各 61 条参考和 1 条平台时钟 |
+| linux / gate / gate-audit | 12 / 9 / 7 | 单双核隔离、五窗口、双轮各 34 项联合轨迹、白名单、Gate 与审计 |
+| domains / formal | 17 / 25 | IOMMU、网卡、磁盘启动、存储、监督恢复及驱动死亡，Lean 与句柄变异检查 |
+| smoke | 2 | 单独 W5 和 compat，不入十组包 |
+
+磁盘启动两轮均重开 8193 字节文件并核对重命名与模式，存储中断、无效盘和只读盘检查通过。结果限本地 QEMU 测试盘，不外推至物理掉电或真实在途跨域 DMA 写入。
+
+取 `d=target/ci/stage7-1/4b8f9eb`，十组各复制唯一同提交干净通过目录至 `$d/runs/<组名>`。用 `python3 -B scripts/package_evidence.py --revision 4b8f9eb --evidence-root "$d/runs" --output "$d/evidence.tar.gz"` 和 `python3 -B scripts/package_cargo_materials.py --output "$d/cargo.tar.gz"` 构建，分别以 `--verify` 复核，均退出 0。两包均不含镜像。
+
+- 证据包 138 条轨迹，SHA-256 `971c7ea7c788363db7ec2a21d6d08c71e00cff48e878c60086d7992b46e5e701`。
+- Cargo 材料包 140 个包，SHA-256 `92cc0c7dbd37ab75ad38cd75263fc02995a461f05ea910a641527912f2813d2a`。归档仍缺 bootloader-boot-config 和 bootloader_api 0.11.17、r-efi 6.0.0、range-tree 0.1.1、seahash 4.1.0 五份声明正文候选，未用其他包文本补齐。
+
+### 性能与交接停止条件
+
+运行 `python3 -B scripts/bench_baseline.py --runs 5 --label local-4b8f9eb --linux-elf "$PWD/target/ci-inputs/busybox/usr/bin/busybox" --require-clean` 退出 0。每项五次独立调用，每次双轮，25 次通过，失败 0。下表为本机单核 user_total 的每轮分位数再取中位数，单位 ns。未指定受控 runner 镜像，`baseline_eligible=false`。最高的 p50 最大值与中位数之比为 N1 的 1.67。按 [G6 协议](../specs/2026-12-05-stage7-g6-freeze-protocol.md)不据此冻结数值或外推 2/4 核。
+
+|项目|p50 中位数|p99 中位数|
+|---|---:|---:|
+|N1|37000.5|136435.5|
+|I1|2138735.5|7452831.5|
+|G5|3168823.5|4644297.5|
+|C1|309684.5|2722554|
+|L1|20356018|32477407|
+
+使用 `scripts/stage7_1_manifest.py collect --out` 保存 initial.json 和 end.json，分别在采集时 verify 通过。结束时重新 verify 初始清单退出 1，仅 `rows.linux_reference.files` 不同。逐文件比对发现本轮前后变化的是 stage6-reference.log 和 libos-bench-reference.log，deb、vmlinuz 和两个 initramfs 的摘要没变。保留两份清单，未归一化日志。
+
+```sh
+d=target/ci/stage7-1/4b8f9eb
+python3 -B scripts/stage7_1_handoff.py check --complete \
+  --candidate 4b8f9ebe739857cf77937d7d75b7e7a0f3a6470a \
+  --candidate-manifest "$d/end.json" \
+  --baseline-manifest target/ci/stage7-1/baseline-manifest-0fa3510.json \
+  --ci-root target/ci --evidence-package "$d/evidence.tar.gz" \
+  --cargo-package "$d/cargo.tar.gz" \
+  --g6-manifest target/g6-baseline/local-4b8f9eb/manifest.json --json
+```
+
+在该候选检出时退出 1，缺失输入 0，G6 复核 80 个文件。六项问题均指向原对照或其与候选的差异。
+
+1. 历史对照没有干净的源码身份。不能用本次候选替换对照。
+2. linux 组增加两种隔离配置、test-abi-crash 和 test-abi-joint。
+3. formal 组增加 AuditArchive 和 AuthoritySlot。
+4. inputs.aarch64 的模拟器从历史临时目录改为仓库缓存。
+5. qemu_binaries 同样记录入口路径变化。两处二进制的 SHA-256 均为 `b488eab6024f00b2485256042f7d817732b8fc280f8d0a01b8728cb604699ad5`。
+6. 历史 Linux 参考与本轮末次清单相比，两个 initramfs 和两个参考日志均不同。此处与本轮自身前后对比范围不同。
+
+本次十组通过没有解决历史对照、正式性能冻结、制品与镜像绑定、真实在途跨域写、未发送检查点的责任接管、生产配置联合重放和 G8 独立评审。九轨勾选不变，7.1-R 未整体关闭，不交接阶段 8。

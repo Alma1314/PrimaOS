@@ -31,7 +31,7 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
-| 2027-01-01 | [Prima OS 实现阶段](../authority/implementation-stages.md) | current | maintained |
+| 2027-01-02 | [Prima OS 实现阶段](../authority/implementation-stages.md) | current | maintained |
 | 2026-12-27 | [接口、号段与版本边界](interfaces.md) | current | maintained |
 | 2026-12-27 | [形式化模型与内核映照（Lean）](../../lean/README.md) | current | maintained |
 | 2026-12-25 | [Prima OS：架构与研究白皮书](../authority/prima-os.md) | current | maintained |
@@ -353,7 +353,7 @@
 
 | 日期 | 文档 | 生命周期 | 检索分类 |
 |---|---|---|---|
-| 2027-01-01 | [7.1 P6 主树联合实跑与交接检查](../superpowers/reports/2026-12-29-stage7-1-joint-validation.md) | historical | partial |
+| 2027-01-02 | [7.1 P6 主树联合实跑与交接检查](../superpowers/reports/2026-12-29-stage7-1-joint-validation.md) | historical | partial |
 
 ### 证据与复核 2026-12
 

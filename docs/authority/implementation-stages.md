@@ -4,7 +4,7 @@ kind: reference
 authority: current-status
 status: maintained
 lifecycle: current
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # Prima OS 实现阶段
@@ -2109,6 +2109,8 @@ SDK、程序白名单与 WIN-D1–D7 仍未冻结；ring3 仅以专用 feature �
 ## 阶段 7.1 — 联合回归与交付基线
 
 **状态：进行中（未签署；阶段 7 九轨仍 0/9）。** [逐阶段补强计划](../superpowers/plans/2026-12-21-stage7-1-consolidation.md)安排在阶段 7 正式退出与阶段 8 安装接入之间。[九轨剩余缺口与 G6–G8 复验](../superpowers/plans/2026-12-21-stage7-1-consolidation.md#阶段-7-剩余缺口与联合复验)已编入 7.1-A 至 D 及 7.1-R。阶段 7 必交付仍在原轨关闭，签署范围与九轨勾选保持不变。
+
+2027-01-02 [4b8f9eb 同候选回归与管理器中断](../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#4b8f9eb-同候选回归与管理器中断)在同一干净提交通过十组 CI、smoke、默认 BIOS 72 轮、五个销毁后 drop 前退出点、P6 双配置和驱动接管。四核一轮暂停 30 次、恢复 29 次、任务清位 1 次。G6 本机 50 轮，未冻结。完整交接退出 1，原对照不干净及五项差异，九轨未签署。仍缺普通配置恢复、真实在途跨域写及独立评审等证据。
 
 2027-01-01 [7-A Store 主体与策略复验](../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#7-a-store-主体与策略复验)在专用镜像两轮各通过 34 项。host、lint、aarch64、formal 通过。bios 组因 Linux N1 和 R3 对照失败退出 1，允许回环后两项分开复跑通过。未替代整组结果，九轨及交接状态不变。
 
