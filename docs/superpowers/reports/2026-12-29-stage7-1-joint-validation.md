@@ -674,3 +674,27 @@ python3 -B scripts/stage7_1_handoff.py check --complete \
 6. 历史 Linux 参考与本轮末次清单相比，两个 initramfs 和两个参考日志均不同。此处与本轮自身前后对比范围不同。
 
 本次十组通过没有解决历史对照、正式性能冻结、制品与镜像绑定、真实在途跨域写、未发送检查点的责任接管、生产配置联合重放和 G8 独立评审。九轨勾选不变，7.1-R 未整体关闭，不交接阶段 8。
+
+## 68c67df 组末制品字节复核
+
+2027-01-02。候选 `68c67df82a582dc82397b7a4eed5178ac1ec47b9` 仅改宿主 CI、证据包工具和测试。参照[证据包契约](../specs/2026-11-08-stage7-evidence-package.md)和[十组 CI](../specs/2026-11-06-stage7-ci-evidence.md)，保留原 v2 包格式和镜像发布限制。不同组会改写同名文件。在上轮 `4b8f9eb` 回归与采样结束后，按摘要从现存输出找回匹配字节，使用下述外部复核命令检查旧包退出 1，203 条中 177 条匹配，26 条缺失或不符。原始清单未改写。
+
+新增可选 `--retain-artifacts`。每组成功结束前将登记文件复制到本地 `target/ci-artifacts/<sha256>`，核对长度和摘要再原子替换，重用前也重算摘要。留存失败则组失败。目录位于 CI 上传树之外，不随证据包分发。两组脚本测试 `python3 -B scripts/test_ci.py`（42）和 `python3 -B scripts/test_package_evidence.py`（11）退出 0，覆盖同名改写、复制失败、同长度篡改、缺件和符号链接。
+
+在干净候选依次运行 `python3 -B scripts/ci.py <组> --require-clean --retain-artifacts`，host、lint、docs、aarch64、formal、gate、gate-audit、linux、bios、domains 均退出 0。BIOS 和 domains 在允许本机回环的环境运行。默认 BIOS 36 程序 72 轮，Linux 联合场景 34 项双轮，domains 17 步。各组结果目录按组复制至下述 runs 目录后执行，均退出 0。
+
+```sh
+d=target/ci/stage7-1/68c67df
+python3 -B scripts/package_evidence.py --revision 68c67df --evidence-root "$d/runs" --output "$d/evidence.tar.gz"
+python3 -B scripts/package_evidence.py --verify "$d/evidence.tar.gz" --artifact-cache target/ci-artifacts
+python3 -B scripts/package_cargo_materials.py --output "$d/cargo.tar.gz"
+python3 -B scripts/package_cargo_materials.py --verify "$d/cargo.tar.gz"
+```
+
+十组共 138 份跟踪记录。外部复核逐项匹配 linux 84、domains 47、bios 46、gate 13、gate-audit 13，共 203 条、137 个不同摘要。证据包 SHA-256 为 `db7232456bba3dea70c495d0f3709868006b26e948477a1ea6a0588e6c97b5cc`。Cargo 材料 140 包，仍有 5 项许可文本候选缺口。两个包均不含镜像。
+
+**范围**：只证明清单中的组末文件有匹配字节。未变化的 AArch64 缓存产物本次没有新记录。中间步骤被覆盖的镜像、每轮实际启动输入、写入前的可变磁盘和发布物完整性均未由此证明。复核不改变 `image_release_eligible=false`，不代替独立评审。
+
+独立 smoke 同参数退出 0，另对其 14 条记录逐项重算长度和 SHA-256，全部匹配。按上节性能和交接命令将候选换为本节完整提交、目录与标签换为 `68c67df` 和 `local-68c67df`，保留原 `0fa3510` 对照。G6 退出 0，五项各五次、共 50 轮，失败 0，80 个文件复核成功，`baseline_eligible=false`。末次清单 verify 通过，源码摘要 `c955953b69a6665e52706997437810fb0e14405f892e136734ddc138beb5a7d9`。
+
+完整交接检查退出 1，缺失输入 0。仍有六项问题，分别是历史对照缺干净身份、linux 与 formal 计划变化、AArch64 输入及 QEMU 身份记录差异、Linux 参考文件差异。未更换对照，未冻结数值门槛。上节记录的在途写、检查点前接管、生产联合重放与 G8 仍开放。
