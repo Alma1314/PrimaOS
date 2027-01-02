@@ -84,6 +84,25 @@ impl<T: Copy, const SLOTS: usize, const REGIONS: usize> Arena<T, SLOTS, REGIONS>
             .with(|cells| cells[slice.region][index].as_ref().map(project))
     }
 
+    /// Return the physical slot, including holes in the index space. The
+    /// predicate only inspects a record and must not reenter the arena.
+    pub(crate) fn position(
+        &self,
+        slice: ArenaSlice,
+        matches: impl Fn(&T) -> bool,
+    ) -> Option<usize> {
+        self.cells.with(|cells| {
+            for (index, entry) in cells[slice.region].iter().enumerate() {
+                if let Some(record) = entry
+                    && matches(record)
+                {
+                    return Some(index);
+                }
+            }
+            None
+        })
+    }
+
     /// Search the occupied prefix under one guard. The predicate must not reenter the arena.
     pub(crate) fn find_in_prefix(
         &self,
@@ -850,6 +869,21 @@ mod tests {
         arena.set(slice, 5, Some(1));
         assert_eq!(arena.get(slice, 5), None);
         assert_eq!(arena.get(slice, 1), None);
+    }
+
+    #[test]
+    fn position_preserves_holes_first_match_and_region() {
+        let arena: Arena<u32, 64, 2> = Arena::new();
+        let a = arena.claim();
+        let b = arena.claim();
+        arena.set(b, 0, Some(7));
+        arena.set(a, 63, Some(7));
+        arena.set(a, 3, Some(7));
+        assert_eq!(arena.position(a, |v| *v == 7), Some(3));
+        arena.set(a, 3, None);
+        assert_eq!(arena.position(a, |v| *v == 7), Some(63));
+        assert_eq!(arena.position(a, |v| *v == 8), None);
+        assert_eq!(arena.position(b, |v| *v == 7), Some(0));
     }
 
     #[test]

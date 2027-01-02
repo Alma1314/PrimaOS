@@ -819,6 +819,14 @@ fn release_cow_tables(
     }
 }
 
+// A shared COW source is read-only ordinary RAM. The reserved frame is
+// disjoint and exclusively owned until the caller publishes its PTE.
+// Only data is copied in bulk; page table accesses remain volatile.
+fn copy_cow_page(src: u64, dst: u64) {
+    use prima_x86_64_ostd::mm;
+    mm::write_bytes(dst, mm::bytes_at(src, 4096));
+}
+
 /// M17b：解析一次 COW 写故障——复制叶帧并把 PTE 恢复为可写。
 ///
 /// 要求目标页 present + user + `PT_COW`。返回新帧物理地址；调用方负责
@@ -855,11 +863,7 @@ pub fn resolve_cow<F: Fn(u64) -> u64 + Copy>(
     let Some(new) = alloc() else {
         return Err(VspaceError::NoFrame);
     };
-    let src = map(old);
-    let dst = map(new);
-    for word in 0..512u64 {
-        write_raw(dst + word * 8, read_raw(src + word * 8));
-    }
+    copy_cow_page(map(old), map(new));
     let flags = (pte | PT_WRITABLE) & !(PT_COW | PT_SHARED);
     write_raw(
         pt + idx[3] as u64 * 8,
@@ -1005,9 +1009,7 @@ pub fn prepare_user_write(
         if let Some(frame) = reserved[index] {
             let old = map(slots[index].1 & PT_ADDR_MASK);
             let new = map(frame);
-            for word in 0..512u64 {
-                write_raw(new + word * 8, read_raw(old + word * 8));
-            }
+            copy_cow_page(old, new);
         }
     }
     for index in 0..2 {
@@ -1830,6 +1832,16 @@ mod tests {
             registry.borrow_mut().allocate_for_segment(3).unwrap(),
             spare
         );
+    }
+
+    #[test]
+    fn cow_page_copy_preserves_every_byte_and_both_guards() {
+        let source = core::array::from_fn::<_, 4096, _>(|i| (i % 251) as u8);
+        let mut target = [0xa5u8; 4112];
+        copy_cow_page(source.as_ptr() as u64, target.as_mut_ptr() as u64 + 8);
+        assert_eq!(&target[8..4104], &source);
+        assert_eq!(&target[..8], &[0xa5; 8]);
+        assert_eq!(&target[4104..], &[0xa5; 8]);
     }
 
     #[test]

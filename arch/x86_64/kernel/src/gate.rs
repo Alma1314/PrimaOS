@@ -170,17 +170,17 @@ impl Tables {
 
     /// 按单调请求 id 查找；终结后 id 已清零，旧 id 不再命中。
     pub fn request(&self, id: u32) -> Option<RequestRecord> {
-        (0..MAX_BINDINGS as u32).find_map(|slot| {
-            self.slot_request(slot)
-                .filter(|request| request.phase != Phase::Idle && request.id == id)
+        REQUESTS.find_in_prefix(self.requests, MAX_BINDINGS, |request| {
+            request.phase != Phase::Idle && request.id == id
         })
     }
 
     fn request_slot_of(&self, id: u32) -> Option<u32> {
-        (0..MAX_BINDINGS as u32).find(|slot| {
-            self.slot_request(*slot)
-                .is_some_and(|request| request.phase != Phase::Idle && request.id == id)
-        })
+        REQUESTS
+            .position(self.requests, |request| {
+                request.phase != Phase::Idle && request.id == id
+            })
+            .map(|index| index as u32)
     }
 
     fn free_binding_slot(&self) -> Option<u32> {
@@ -411,11 +411,11 @@ impl BootstrapState {
     // ------------------------------------------------------------------
 
     fn gate_binding_slot(&self, tables: &Tables, task: u32) -> Option<u32> {
-        (0..MAX_BINDINGS as u32).find(|slot| {
-            tables
-                .binding(*slot)
-                .is_some_and(|binding| binding.active && binding.task == task)
-        })
+        BINDINGS
+            .position(tables.bindings, |binding| {
+                binding.active && binding.task == task
+            })
+            .map(|index| index as u32)
     }
 
     pub fn task_is_gated(&self, task: u32) -> bool {

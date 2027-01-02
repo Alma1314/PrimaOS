@@ -205,12 +205,18 @@ pub extern "C" fn dispatch(raw_line: u64, _cs: u64) {
     prima_x86_64_ostd::arch::outb(0x20, 0x20);
     retry_pending();
 }
+
+fn take_line(bits: &mut u16) -> u8 {
+    let line = bits.trailing_zeros() as u8;
+    *bits &= *bits - 1;
+    line
+}
+
 pub fn retry_pending() {
-    let pending = PENDING.load(Ordering::Relaxed);
-    for line in 1..16 {
-        if pending & (1 << line) == 0 {
-            continue;
-        }
+    // Keep the original ascending snapshot order. IRQ0 belongs to the timer.
+    let mut pending = PENDING.load(Ordering::Relaxed) & !1;
+    while pending != 0 {
+        let line = take_line(&mut pending);
         let Some(source) = bootstrap::irq_source(line) else {
             PENDING.fetch_and(!(1 << line), Ordering::Relaxed);
             continue;
@@ -225,6 +231,15 @@ pub fn retry_pending() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sparse_pending_lines_are_visited_once_in_order() {
+        let mut bits = (1 << 15) | (1 << 1) | (1 << 6);
+        for line in [1, 6, 15] {
+            assert_eq!(take_line(&mut bits), line);
+        }
+        assert_eq!(bits, 0);
+    }
 
     #[test]
     fn budget_window_suppresses_past_the_limit_and_resets_on_the_next_window() {

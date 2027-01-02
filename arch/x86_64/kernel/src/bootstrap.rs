@@ -1518,6 +1518,9 @@ impl IpcQueue {
 
     /// Preflight view of the next queued message for `receiver` without dequeuing it.
     fn peek(&self, receiver: u32) -> Option<IpcMessage> {
+        if self.count == 0 {
+            return None;
+        }
         self.entries[..self.count]
             .iter()
             .flatten()
@@ -1526,6 +1529,9 @@ impl IpcQueue {
     }
 
     fn receive(&mut self, receiver: u32) -> Result<IpcMessage, IpcError> {
+        if self.count == 0 {
+            return Err(IpcError::QueueEmpty);
+        }
         let index = self.entries[..self.count]
             .iter()
             .position(|entry| entry.is_some_and(|message| message.receiver == receiver))
@@ -13156,13 +13162,14 @@ impl BootstrapState {
     /// STAB-4d：Task 的资源域。有 Process 时取 `cap_space`；没有 Process 的
     /// 用户创建 Task 记到创建者域；内核创建路径以自身 id 成域。
     pub fn task_domain(&self, task_id: u32) -> u32 {
-        if let Some(process) = self
-            .process_of(task_id)
+        let task = self.tasks.find(task_id);
+        if let Some(process) = task
+            .and_then(|t| t.process)
             .and_then(|id| self.processes.find(id))
         {
             return process.cap_space;
         }
-        match self.tasks.find(task_id) {
+        match task {
             Some(task)
                 if task.creator != KERNEL_ACTOR && self.tasks.find(task.creator).is_some() =>
             {
