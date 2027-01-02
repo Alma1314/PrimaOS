@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 sys.dont_write_bytecode = True
 import ci
+import record_boot
 import package_evidence as pack
 
 
@@ -79,6 +80,48 @@ class PackageTests(unittest.TestCase):
         saved.symlink_to(image)
         with self.assertRaisesRegex(ValueError, 'bios/target'):
             pack.verify_artifacts(manifest, cache)
+
+    def test_boot_cache_preserves_prewrite_disks_and_checks_cached_kernels(self):
+        cache = self.root / 'target/ci-artifacts'
+        disk = self.root / 'target/prima-os/disk.img'
+        disk.parent.mkdir(parents=True)
+        disk.write_bytes(b'before')
+        kernel = disk.with_name('kernel')
+        kernel.write_bytes(b'kernel')
+        initrd = disk.with_name('initrd')
+        initrd.write_bytes(b'initrd')
+        drives = ['-drive', f'id=data0,format=raw,file={disk}', '-drive', f'format=raw,file={kernel}']
+        first = record_boot.capture(self.root, drives)
+        disk.write_bytes(b'after')
+        second = record_boot.capture(self.root, drives)
+        self.assertNotEqual(first[0], second[0])
+        self.assertEqual(first[1], second[1])
+        for group in pack.IMAGE_GROUPS | {'aarch64'}:
+            argv = ['-kernel', str(kernel)]
+            if group == 'linux':
+                argv.extend(['-initrd', str(initrd)])
+            boots = ([record_boot.capture(self.root, argv)] if group in ('linux', 'aarch64')
+                     else [first, second])
+            data = ''.join(f'PRIMA_BOOT_INPUTS {pid} {json.dumps(items)}\n'
+                           for pid, items in enumerate(boots, 1)).encode()
+            (self.evidence / group / '00.log').write_bytes(data)
+            run = self.originals[group]
+            run['steps'][0]['log_identity'] = pack.identity(data)
+            self.write(group, run)
+        self.build()
+        pack.verify(self.root, self.output, boot_cache=cache)
+        (cache / pack.digest(b'before')).write_bytes(b'broken')
+        with self.assertRaisesRegex(ValueError, 'boot input mismatch'):
+            pack.verify(self.root, self.output, boot_cache=cache)
+
+    def test_missing_boot_records_and_unsupported_drive_are_rejected(self):
+        self.build()
+        with self.assertRaisesRegex(ValueError, 'missing boot inputs'):
+            pack.verify(self.root, self.output, boot_cache=self.root / 'target/ci-artifacts')
+        for argv in ([], ['-drive', 'format=raw'], ['-drive', 'format=raw,file=x,other=y'],
+                     ['-kernel', str(self.root / 'source.txt')]):
+            with self.assertRaises(ValueError):
+                record_boot.capture(self.root, argv)
 
     def git(self, *args):
         return subprocess.check_output(['git', '-C', str(self.root), *args], stderr=subprocess.DEVNULL)

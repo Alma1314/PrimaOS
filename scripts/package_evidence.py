@@ -241,7 +241,7 @@ def publish(payload, output):
             name.unlink()
 
 
-def verify(repo, path):
+def verify(repo, path, *, boot_cache=None):
     path = Path(path)
     if not path.is_file() or path.stat().st_size > MAX_TOTAL:
         raise ValueError('missing or oversized package')
@@ -275,7 +275,76 @@ def verify(repo, path):
         referenced.update(prefix + name for name in evidence)
     if referenced != files.keys():
         raise ValueError('unreferenced package members')
+    if boot_cache is not None:
+        if legacy:
+            raise ValueError('boot verification requires v2 evidence')
+        launches, inputs = verify_boots(files, boot_cache)
+        print(f'PASS pre-spawn launches={launches} inputs={inputs} image_release_eligible=false')
     return manifest
+
+
+def matches_cache(cache, record):
+    path = cache / record['sha256']
+    if (path.is_symlink() or not path.is_file() or record['size'] <= 0
+            or path.stat().st_size != record['size']):
+        return False
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest() == record['sha256']
+
+
+def verify_boots(files, cache):
+    """Read only logs already verified against the package and step identities."""
+    if cache.is_symlink():
+        raise ValueError('invalid boot cache')
+    launches = inputs = 0
+    for group in sorted(IMAGE_GROUPS | {'aarch64'}):
+        prefix = f'evidence/{group}/'
+        run = json.loads(files[prefix + 'result.json'])
+        start = launches
+        for step in run['steps']:
+            log = prefix + step['log']
+            before = launches
+            for line in files[log].splitlines():
+                if not line.startswith(b'PRIMA_BOOT_INPUTS '):
+                    continue
+                _, pid, raw = line.split(b' ', 2)
+                if not pid.isdigit() or int(pid) <= 0:
+                    raise ValueError(f'invalid QEMU pid in {log}')
+                records = json.loads(raw)
+                if not isinstance(records, list) or not records:
+                    raise ValueError(f'empty boot inputs in {log}')
+                options = []
+                for record in records:
+                    check_record(record)
+                    option = record['option']
+                    if (option not in ('-kernel', '-initrd', '-drive')
+                            or not relative(record['path']).as_posix().startswith('target/')
+                            or not matches_cache(cache, record)):
+                        raise ValueError(f'boot input mismatch in {log}: {record["path"]}')
+                    options.append(option)
+                    inputs += 1
+                if group == 'aarch64':
+                    valid = options == ['-kernel']
+                else:
+                    valid = all(key == '-drive' for key in options) or (
+                        group == 'linux' and options == ['-kernel', '-initrd'])
+                if not valid:
+                    raise ValueError(f'unexpected boot input layout in {log}')
+                launches += 1
+            # Image-only routes and host unit tests do not run the guest.
+            argv = step['argv']
+            args = argv[argv.index('--') + 1:] if '--' in argv else []
+            guest = 'xtask' in argv and args and args[0].startswith('test') and args[0] != 'test-abi-routes'
+            minimum = 2 if guest else 0
+            if group == 'bios' and args == ['test']:
+                minimum = max(minimum, files[log].count(b'PASS qemu bios '))
+            if group == 'aarch64' and 'test' in argv and 'xtask' in argv:
+                minimum = 2
+            if launches - before < minimum:
+                raise ValueError(f'missing boot inputs in {log}')
+        if launches == start:
+            raise ValueError(f'missing boot inputs for {group}')
+    return launches, inputs
 
 
 def verify_artifacts(manifest, cache):
@@ -286,13 +355,9 @@ def verify_artifacts(manifest, cache):
     count = 0
     for group, summary in sorted(manifest['groups'].items()):
         for record in summary['artifact_identities']:
-            path = cache / record['sha256']
-            if (not path.is_symlink() and path.is_file() and record['size'] > 0
-                    and path.stat().st_size == record['size']):
-                with path.open('rb') as stream:
-                    if hashlib.file_digest(stream, 'sha256').hexdigest() == record['sha256']:
-                        count += 1
-                        continue
+            if matches_cache(cache, record):
+                count += 1
+                continue
             failures.append(f"{group}/{record['path']}")
     if failures:
         raise ValueError(f'artifacts matched={count} missing-or-invalid={len(failures)}: ' + ', '.join(failures))
@@ -307,7 +372,10 @@ def main():
     parser.add_argument('--output', type=Path)
     parser.add_argument('--verify', type=Path)
     parser.add_argument('--artifact-cache', type=Path, help='also verify external group-end bytes by SHA-256')
+    parser.add_argument('--boot-cache', type=Path, help='verify captured pre-spawn QEMU inputs in v2 command logs')
     args = parser.parse_args()
+    if args.boot_cache and not args.verify:
+        parser.error('--boot-cache requires --verify')
     if args.artifact_cache and not args.verify:
         parser.error('--artifact-cache requires --verify')
     if args.verify:
@@ -316,7 +384,7 @@ def main():
     elif not args.evidence_root or not args.output:
         parser.error('building requires --evidence-root and --output')
     try:
-        result = verify(args.repo, args.verify) if args.verify else package(args.repo, args.evidence_root, args.revision, args.output)
+        result = verify(args.repo, args.verify, boot_cache=args.boot_cache) if args.verify else package(args.repo, args.evidence_root, args.revision, args.output)
         if args.artifact_cache:
             count = verify_artifacts(result, args.artifact_cache)
             print(f'PASS external group-end artifacts={count} image_release_eligible=false')

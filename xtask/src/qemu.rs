@@ -1293,13 +1293,13 @@ fn run_captured_input(
 ) -> Result<CapturedOutput, String> {
     let timeout = bios_timeout()?;
     let qemu = locate_qemu()?;
-    let mut child = Command::new(&qemu)
-        .args(qemu_args(image))
+    let mut command = Command::new(&qemu);
+    command.args(qemu_args(image));
+    command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| format!("failed to start {}: {error}", qemu.display()))?;
+        .stderr(Stdio::piped());
+    let mut child = xtask::spawn_qemu(&mut command)?;
     let mut stdin = child.stdin.take().expect("stdin is piped");
     let stdout = child.stdout.take().expect("stdout is piped");
     let stderr = child.stderr.take().expect("stderr is piped");
@@ -1603,12 +1603,10 @@ pub(crate) fn run_captured_with(
     timeout: Duration,
 ) -> Result<CapturedOutput, String> {
     let qemu = locate_qemu()?;
-    let mut child = Command::new(&qemu)
-        .args(args)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| format!("failed to start {}: {error}", qemu.display()))?;
+    let mut command = Command::new(&qemu);
+    command.args(args);
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = xtask::spawn_qemu(&mut command)?;
 
     let stdout = child
         .stdout

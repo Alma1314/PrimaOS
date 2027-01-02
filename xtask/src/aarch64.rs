@@ -151,7 +151,8 @@ fn run_qemu_once(
     kernel: &Path,
     round: u32,
 ) -> Result<Vec<String>, String> {
-    let mut child = Command::new(qemu)
+    let mut command = Command::new(qemu);
+    command
         .current_dir(root)
         .args([
             "-machine",
@@ -176,12 +177,12 @@ fn run_qemu_once(
             "enable=on,target=native",
             "-kernel",
         ])
-        .arg(kernel)
+        .arg(kernel);
+    command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| format!("failed to start {}: {error}", qemu.display()))?;
+        .stderr(Stdio::piped());
+    let mut child = crate::spawn_qemu(&mut command)?;
 
     let deadline = Instant::now() + TIMEOUT;
     let status = loop {

@@ -30,7 +30,7 @@ IMAGE_GROUPS = {'bios', 'linux', 'gate', 'gate-audit', 'domains', 'smoke'}
 # builds and 16 QEMU boots, so it doubles to 3600s and stays under the 90-minute job cap.
 BUDGETS = dict(aarch64=900, host=900, lint=900, docs=300, bios=2400, linux=1800, gate=1200,
                **{'gate-audit': 1200}, domains=3600, formal=3600, smoke=600)
-SELECTORS = ('PRIMA_GATE_CASE', 'PRIMA_GATE_AUDIT_SITE', 'PRIMA_STAGE6_DOMAINS',
+SELECTORS = ('PRIMA_CI_BOOT_RECEIPT', 'PRIMA_GATE_CASE', 'PRIMA_GATE_AUDIT_SITE', 'PRIMA_STAGE6_DOMAINS',
              'PRIMA_LINUX_ELF', 'PRIMA_QEMU_DEBUG_LOG', 'RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS',
              'RUSTC', 'RUSTC_WRAPPER', 'RUSTC_WORKSPACE_WRAPPER', 'PRIMA_REAL_RUSTC', 'PRIMA_RUST_SYSROOT')
 
@@ -290,7 +290,9 @@ def run_group(group, items, root=ROOT, budget=None, require_clean=False, version
                 try:
                     remaining = data['budget_seconds'] - (elapsed - started)
                     record['remaining_seconds_at_start'] = round(remaining, 3)
-                    code = run_step(item, root, env, directory / record['log'], remaining)
+                    capture = retain and group in IMAGE_GROUPS | {'aarch64'} and not item.get('prepare')
+                    step_env = dict(env, PRIMA_CI_BOOT_RECEIPT='1') if capture else env
+                    code = run_step(item, root, step_env, directory / record['log'], remaining)
                     record.update(exit_code=code, status='passed' if code == 0 else 'failed')
                 except subprocess.TimeoutExpired:
                     record.update(status='timed_out', exit_code=124)
@@ -560,7 +562,7 @@ def main():
     parser.add_argument('--prepare', action='store_true')
     parser.add_argument('--prepare-inputs', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--require-clean', action='store_true')
-    parser.add_argument('--retain-artifacts', action='store_true', help='save group-end bytes under target/ci-artifacts')
+    parser.add_argument('--retain-artifacts', action='store_true', help='save captured QEMU inputs and group-end bytes under target/ci-artifacts')
     args = parser.parse_args()
     if args.prepare_inputs and (args.plan or args.prepare or args.require_clean or args.retain_artifacts):
         parser.error('--prepare-inputs cannot be combined with run/plan options')
