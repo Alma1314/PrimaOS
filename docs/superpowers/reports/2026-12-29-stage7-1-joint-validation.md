@@ -698,3 +698,54 @@ python3 -B scripts/package_cargo_materials.py --verify "$d/cargo.tar.gz"
 独立 smoke 同参数退出 0，另对其 14 条记录逐项重算长度和 SHA-256，全部匹配。按上节性能和交接命令将候选换为本节完整提交、目录与标签换为 `68c67df` 和 `local-68c67df`，保留原 `0fa3510` 对照。G6 退出 0，五项各五次、共 50 轮，失败 0，80 个文件复核成功，`baseline_eligible=false`。末次清单 verify 通过，源码摘要 `c955953b69a6665e52706997437810fb0e14405f892e136734ddc138beb5a7d9`。
 
 完整交接检查退出 1，缺失输入 0。仍有六项问题，分别是历史对照缺干净身份、linux 与 formal 计划变化、AArch64 输入及 QEMU 身份记录差异、Linux 参考文件差异。未更换对照，未冻结数值门槛。上节记录的在途写、检查点前接管、生产联合重放与 G8 仍开放。
+
+## 37f43a7 逐次启动输入复核
+
+2027-01-02。干净候选 `37f43a7fde2b64fab910a64765e86cf23e72d9eb`，源码摘要 `90806dfb45debe9ec475e0608e575fd5eeb8eff6bbff061134e0858672071324`。承接[上一轮组末核对](#68c67df-组末制品字节复核)。同名镜像在组内会改写，缓存内核也可能完全不改写。此次保持原命令、轮数和超时，在 xtask 持有制品锁时，按实际 QEMU 参数顺序留存文件，在成功创建子进程后将 PID 与输入身份写入该步骤的命令日志。通过日志中的顺序区分同一步的多次启动，PID 只在本次宿主运行范围内有意义。
+
+### 验收和负例
+
+开发树第一次 AArch64 lint 因新函数未格式化而退出 1。执行 `cargo fmt --all` 后复跑通过。宿主 `cargo test --locked -p xtask` 通过 272 项，`python3 -B scripts/test_ci.py` 与 `python3 -B scripts/test_package_evidence.py` 分别通过 42、13 项。测试覆盖同名可写盘改写前后的独立副本、缓存内核、双盘、参考内核与 initrd、缺失记录、越界路径、未知盘格式及等长字节篡改。对旧候选 68c67df 的 v2 包新增 `--boot-cache target/ci-artifacts` 复核退出 1，首个缺失位置为 aarch64/02.log。旧包的组末结果保持有效。
+
+在新候选依次对 aarch64、host、lint、docs、formal、gate、gate-audit、linux、bios、domains 执行 `python3 -B scripts/ci.py <组> --require-clean --retain-artifacts`，全部退出 0。BIOS 与 domains 允许运行本机回环通信。各组原始结果按组复制至 runs 后执行下列命令，均退出 0。
+
+```sh
+d=target/ci/stage7-1/37f43a7
+python3 -B scripts/package_evidence.py --revision 37f43a7 --evidence-root "$d/runs" --output "$d/evidence.tar.gz"
+python3 -B scripts/package_evidence.py --verify "$d/evidence.tar.gz" --artifact-cache target/ci-artifacts --boot-cache target/ci-artifacts
+python3 -B scripts/package_cargo_materials.py --output "$d/cargo.tar.gz"
+python3 -B scripts/package_cargo_materials.py --verify "$d/cargo.tar.gz"
+```
+
+|组|启动次数|文件输入条数|本轮观察|
+|---|---:|---:|---|
+|aarch64|2|2|缓存内核双轮各 62 项，内核摘要相同|
+|bios|85|85|默认 72 次，另有 runtime 4、单核曲线 1、压力 4、shootdown 4|
+|domains|62|92|含附加磁盘和多次重启|
+|gate|18|18|九步双轮|
+|gate-audit|14|14|七站点双轮|
+|linux|54|56|两次参考 Linux 使用内核加 initrd，双 ABI 联合测试每轮 34 项|
+|合计|235|267|134 个不同的文件摘要|
+
+十组 v2 包 SHA-256 为 `09653c0bba55de4a359980ab0193e4ff2d8cfa95b7ea0eb7acf046c6c82785b4`。138 份跟踪记录、203 条组末制品记录与表中全部输入均复核成功。Cargo 材料 140 包，仍缺 5 项许可文本候选。
+
+对 bios/03.log 另行按日志顺序配对，每个 PASS qemu bios 前恰有一条未消费启动记录，结束无剩余。首次按第四字段取程序名把无名称默认项的 run=1 和 run=2 拆开。改按最后的 ` run=` 分隔，得到 36 对，每对记录的路径、大小和摘要一致。对 domains/07.log 检查两轮系统盘，每轮首次启动写入并同步 8193 字节，二次启动重新打开、改名和检查模式均通过。两轮写前与重启时 SHA-256 前缀分别为 `55a4be776308 → 54d0e62f651c`、`f1e144b5c04e → 71c462c9494d`。
+
+**范围**：复核的是本地捕获路径启动前的文件副本。不能据此证明 QEMU 实际读取的每一字节，也未覆盖固件、交互启动、其他进程在采集与打开文件间改写或缺失整套日志后的独立重建。逐次检查只核实已有记录、输入布局和指定步骤最低次数。完整的 72 轮配对是本轮附加检查。两包均不分发镜像，发布物对应关系和独立评审仍开放。
+
+### 同候选交接检查
+
+独立 smoke 同参数退出 0，单独重算三次启动的三个输入及 14 条组末身份均匹配。运行 `python3 -B scripts/test_<名称>.py` 的 stage7_1_handoff、stage7_1_manifest、stage7_1_diagnose、stage7_1_state_auth_check、stage7_1_compat_replay、stage7_1_r1_p6_joint 和 stage7_r7_boundary_audit 七套宿主测试全部退出 0，共 85 项。
+
+```sh
+python3 -B scripts/bench_baseline.py --runs 5 --label local-37f43a7 --linux-elf "$PWD/target/ci-inputs/busybox/usr/bin/busybox" --require-clean
+python3 -B scripts/stage7_1_manifest.py collect --out "$d/end.json"
+python3 -B scripts/stage7_1_manifest.py verify "$d/end.json"
+python3 -B scripts/stage7_1_handoff.py check --complete \
+  --candidate 37f43a7fde2b64fab910a64765e86cf23e72d9eb --candidate-manifest "$d/end.json" \
+  --baseline-manifest target/ci/stage7-1/baseline-manifest-0fa3510.json \
+  --ci-root target/ci --evidence-package "$d/evidence.tar.gz" --cargo-package "$d/cargo.tar.gz" \
+  --g6-manifest target/g6-baseline/local-37f43a7/manifest.json --json
+```
+
+前三条退出 0。G6 本机五项各五次通过，80 个文件复核通过，`baseline_eligible=false`。交接检查退出 1，缺失输入 0。历史对照缺少干净源码身份，另有 groups.linux、groups.formal、inputs.aarch64、qemu_binaries.qemu-system-aarch64 和 rows.linux_reference.files 五处差异。未替换历史对照或跳过检查。正式 G6、G8、在途跨域写、检查点前接管和生产联合重放仍开放。
