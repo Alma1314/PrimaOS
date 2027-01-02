@@ -158,6 +158,22 @@ class HandoffTests(unittest.TestCase):
         report = handoff.check(self.root, self.revision, g6_manifest=path, complete=True)
         self.assertTrue(any('G6 archive inventory' in issue for issue in report['problems']))
 
+    def test_local_profile_accepts_only_pinned_environment(self):
+        profile = handoff.bench_baseline.LOCAL_PROFILE.copy()
+        data = self.g6_manifest()
+        data['qualification']['baseline_eligible'] = True
+        env = {k: profile[k] for k in ('cpu_count', 'cpu_model', 'platform')}
+        env['tools'] = {k: dict(exit_code=0) for k in ('cargo', 'rustc', 'qemu-system-x86_64')}
+        data['environment'] = dict(env, local_profile=profile)
+        path = self.root / 'g6.json'
+        path.write_text(json.dumps(data))
+        summary, problems = handoff.check_g6(path)
+        self.assertEqual(problems, [])
+        self.assertFalse(summary['formal_baseline_claimed'])
+        profile['emulator'] = '0' * 64
+        path.write_text(json.dumps(data))
+        self.assertTrue(handoff.check_g6(path, allow_ci_runner_baseline=True)[1])
+
     def test_g6_qualification_rules(self):
         path = self.root / 'g6.json'
         path.write_text(json.dumps(self.g6_manifest()))

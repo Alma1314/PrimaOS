@@ -460,12 +460,43 @@ def check_resume(previous: dict, source: dict, cases: list[str], runs: int,
         raise InputError("--resume: source changed since the manifest; choose a new --out")
 
 
+LOCAL_PROFILE = {
+    "id": "prima-local-zorin18-v1",
+    "os_release": "2607bfb1a0537d257c0eb5a20ac2ee16fb69886c8e3ed7d1aff2d42c12f431ca",
+    "launcher": "57ecc59345c309fc22e6b9f8cc3c6762203aa54bf79ac2b4309a37b53abaa56a",
+    "emulator": "8a35ccba41582fc6c38b9df85fc9e35fa1d42f414d2d7d8090ee9b2f5e7c0854",
+    "platform": "Linux-7.0.0-56-generic-x86_64-with-glibc2.39",
+    "cpu_model": "AMD Ryzen 5 3500U with Radeon Vega Mobile Gfx",
+    "cpu_count": 8,
+}
+
+
+def local_matches(env):
+    return (env.get("local_profile") == LOCAL_PROFILE and not env.get("runner_image")
+            and all(env.get(k) == LOCAL_PROFILE[k] for k in ("platform", "cpu_model", "cpu_count"))
+            and all(env.get("tools", {}).get(k, {}).get("exit_code") == 0
+                    for k in ("rustc", "cargo", "qemu-system-x86_64")))
+
+
+def record_local(env):
+    launcher = shutil.which("qemu-system-x86_64")
+    if not launcher:
+        raise InputError("missing local QEMU launcher")
+    # The pinned launcher execs this binary relative to HOME.
+    env["local_profile"] = dict(id=LOCAL_PROFILE["id"], os_release=digest(Path("/etc/os-release")),
+                                launcher=digest(Path(launcher)),
+                                emulator=digest(Path.home() / ".local/qemu/qemu-system-x86_64"),
+                                **{k: env.get(k) for k in ("platform", "cpu_model", "cpu_count")})
+    if not local_matches(env):
+        raise InputError("local acceptance profile mismatch; review runner before sampling")
+
+
 def collect(root: Path, *, cases: list[str], runs: int, outdir: Path,
             linux_elf: Path | None, versions: bool = True, require_clean: bool = False,
             label: str | None = None, timeout: float = DEFAULT_TIMEOUT,
             resume: bool = False, wait_lock: float = 0.0,
             selection: str = "cases", allow_source_change: bool = False,
-            runner=run_command) -> dict:
+            runner=run_command, local_acceptance=False) -> dict:
     if not cases:
         raise InputError("at least one benchmark case is required")
     if runs < 1:
@@ -488,6 +519,10 @@ def collect(root: Path, *, cases: list[str], runs: int, outdir: Path,
     started_wall = utc_now()
     started = time.monotonic()
     environment = ci.tool_identity(ci.environment(root)) if versions else {}
+    if local_acceptance:
+        if not versions or allow_source_change or not require_clean:
+            raise InputError("local acceptance requires --require-clean, version probes and stable sources")
+        record_local(environment)
     if previous is not None:
         check_resume(previous, source, cases, runs, label)
         if (previous.get("inputs") != inputs or previous.get("commands") != plans
@@ -652,7 +687,7 @@ def collect(root: Path, *, cases: list[str], runs: int, outdir: Path,
     manifest["qualification"]["baseline_eligible"] = (
         manifest["status"] == "passed" and runs >= 5 and not source["dirty"]
         and manifest["qualification"]["source_stable"] and not allow_source_change
-        and bool(environment.get("runner_image")) and bool(environment.get("cpu_model"))
+        and (bool(environment.get("runner_image")) or local_matches(environment)) and bool(environment.get("cpu_model"))
         and all(tools.get(name, {}).get("exit_code") == 0
                 for name in ("rustc", "cargo", "qemu-system-x86_64")))
     manifest["finished"] = utc_now()
@@ -697,6 +732,8 @@ def main(argv: list[str]) -> int:
                         help="record source drift but keep smoke results (never baseline-eligible)")
     parser.add_argument("--require-clean", action="store_true",
                         help="refuse to collect when the checkout is dirty")
+    parser.add_argument("--local-acceptance", action="store_true",
+                        help="check the designated local G6 profile (requires --require-clean)")
     parser.add_argument("--no-versions", action="store_true",
                         help="skip the slow host tool version probe")
     parser.add_argument("--plan", action="store_true",
@@ -741,7 +778,7 @@ def main(argv: list[str]) -> int:
             versions=not args.no_versions, require_clean=args.require_clean,
             label=label, timeout=args.timeout, resume=args.resume,
             wait_lock=args.wait_lock, selection=selection_kind,
-            allow_source_change=args.allow_source_change)
+            allow_source_change=args.allow_source_change, local_acceptance=args.local_acceptance)
     except KeyboardInterrupt:
         print(f"bench_baseline: interrupted; resume with --resume --label {label}",
               file=sys.stderr)

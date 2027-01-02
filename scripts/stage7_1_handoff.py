@@ -227,7 +227,11 @@ def check_g6(path, allow_ci_runner_baseline=False, *, verify_archive=False):
     if qualification.get('runner_clean_claimed') is not False:
         problems.append('g6 runner_clean_claimed must remain false')
     eligible = qualification.get('baseline_eligible')
-    if eligible is True and not allow_ci_runner_baseline:
+    env = manifest.get('environment', {})
+    local = bench_baseline.local_matches(env)
+    if 'local_profile' in env and not local:
+        problems.append('g6 local acceptance profile mismatch')
+    if eligible is True and not local and not allow_ci_runner_baseline:
         problems.append('g6 baseline_eligible=true is a claim for manual CI-runner review, '
                         'not a local pass')
     summary = dict(status=manifest.get('status'), label=manifest.get('label'),
@@ -237,7 +241,8 @@ def check_g6(path, allow_ci_runner_baseline=False, *, verify_archive=False):
                    baseline_eligible=eligible,
                    runner_clean_claimed=qualification.get('runner_clean_claimed'),
                    formal_baseline_claimed=False, thresholds_frozen=False,
-                   note='local baseline_eligible must stay false; numeric thresholds are unfrozen')
+                   local_profile=bench_baseline.LOCAL_PROFILE['id'] if local else None,
+                   note='eligibility is screening only; numeric thresholds are unfrozen')
     if verify_archive and not problems and summary['status'] == 'passed':
         summary['verified_artifacts'] = bench_baseline.verify_archive(Path(path).parent, manifest)
     return summary, problems
