@@ -41,9 +41,17 @@ def review(directory, cpus):
     if (config["vcp_us"] != cpus or config["cases"] != list(baseline.CASES)
             or config["rounds_per_command"] != 2 or config["runs"] < 5):
         raise ValueError("incomplete or wrong CPU group")
+    placed = "placement" in env
+    if placed:
+        delta = m["scope_delta"]
+        profile = env["placement"]
+        if (delta["usage_usec"] <= 0 or delta["nr_throttled"] or delta["throttled_usec"]
+                or profile["cores"] != baseline.g6_placement.CORES or profile["seccomp"] != 0
+                or profile["scope"] != "prima-g6.scope" or env["tools"]["rustup"]["exit_code"] != 0):
+            raise ValueError("invalid placement or throttling evidence")
     elf = Path(m["inputs"]["linux_elf"]["path"])
     if (elf != ROOT / baseline.DEFAULT_LINUX_ELF or m["inputs"] != baseline.input_identity(ROOT, elf)
-            or m["commands"] != baseline.planned_commands(ROOT, baseline.CASES, elf, cpus, True)):
+            or m["commands"] != baseline.planned_commands(ROOT, baseline.CASES, elf, cpus, True, placed)):
         raise ValueError("G6 inputs or commands changed")
     baseline.verify_archive(directory, m)
     planned = {item["case"]: item["env"] for item in m["commands"]}
@@ -121,7 +129,11 @@ def main():
     mode.add_argument("--limits", type=Path)
     parser.add_argument("--verify-origin", action="store_true",
                         help="also require exact baseline manifests and reproduced maxima")
+    parser.add_argument("--historical", action="store_true",
+                        help="diagnostic comparison of placed runs with earlier unplaced ceilings")
     args = parser.parse_args()
+    if args.historical and (not args.limits or args.verify_origin):
+        parser.error("--historical requires --limits without origin verification")
     if args.verify_origin and not args.limits:
         parser.error("--verify-origin requires --limits")
     try:
@@ -132,6 +144,8 @@ def main():
                         ci_lock_sha256=first["inputs"]["ci_lock_sha256"],
                         tools={k: first["environment"]["tools"][k]["version"]
                                for k in ("rustc", "cargo", "qemu-system-x86_64")})
+        if "placement" in first["environment"]:
+            identity["placement"] = first["environment"]["placement"]
         if args.candidate or args.verify_origin:
             origin = dict(
                 **identity, source=first["source"],
@@ -144,6 +158,12 @@ def main():
                 file.write("\n")
             return 0
         data = json.loads(args.limits.read_text())
+        if args.historical:
+            if "placement" not in identity or "placement" in data:
+                raise ValueError("expected placed trials and historical ceilings")
+            del identity["placement"]
+        elif data.get("placement") != identity.get("placement"):
+            raise ValueError("different placement profiles")
         if args.verify_origin and origin != data:
             raise ValueError("candidate does not reproduce the archived baseline")
         if (any(data[k] != v for k, v in identity.items()) or set(data["limits"]) != {"1", "2", "4"}
@@ -155,7 +175,7 @@ def main():
             raise ValueError("invalid G6 limit identity")
         checks = [dict(cpus=n, **check) for n in CPUS
                   for check in compare(groups[n], data["limits"][str(n)])]
-        print(json.dumps(dict(checks=checks, thresholds_frozen=False), indent=2))
+        print(json.dumps(dict(checks=checks, historical=args.historical, thresholds_frozen=False), indent=2))
         return 0 if all(c["passed"] for c in checks) else 1
     except (ValueError, KeyError, TypeError, AttributeError, OSError) as error:
         print(f"G6: {error}", file=sys.stderr)

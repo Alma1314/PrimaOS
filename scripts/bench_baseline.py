@@ -49,11 +49,13 @@ import signal
 import subprocess
 import sys
 import time
+import tempfile
 import tomllib
 from pathlib import Path
 
 sys.dont_write_bytecode = True
 import bench_stats
+import g6_placement
 import package_evidence
 import ci
 
@@ -84,7 +86,7 @@ def toolchain(root: Path) -> str:
     return tomllib.loads((root / "rust-toolchain.toml").read_text())["toolchain"]["channel"]
 
 
-def planned_commands(root: Path, cases: list[str], linux_elf: Path, cpus=1, local=False) -> list[dict]:
+def planned_commands(root: Path, cases: list[str], linux_elf: Path, cpus=1, local=False, placed=False) -> list[dict]:
     """Build the frozen sequential command plan without running anything."""
     cargo = ["rustup", "run", toolchain(root), "cargo"]
     plan = []
@@ -104,6 +106,8 @@ def planned_commands(root: Path, cases: list[str], linux_elf: Path, cpus=1, loca
             env["PRIMA_G6_CPUS"] = str(cpus)
         if local:
             env["PRIMA_CI_BOOT_RECEIPT"] = "1"
+        if placed:
+            env["PRIMA_G6_PLACED"] = "1"
         plan.append({"case": case, "argv": argv, "env": env,
                      "expected_logs": expected_logs(case)})
     return plan
@@ -271,7 +275,12 @@ def run_case(root: Path, outdir: Path, run_index: int, item: dict,
     env = dict(base_env, **item["env"])
     started = time.monotonic()
     try:
-        code = runner(item["argv"], env, root, command_log, timeout)
+        if env.get("PRIMA_G6_PLACED"):
+            with tempfile.TemporaryDirectory(prefix="prima-g6-", dir="/tmp") as tmp:
+                env["PRIMA_G6_QMP"] = str(Path(tmp) / "qmp")
+                code = runner(item["argv"], env, root, command_log, timeout)
+        else:
+            code = runner(item["argv"], env, root, command_log, timeout)
         error = None
     except OSError as failure:
         code = 127
@@ -308,6 +317,8 @@ def run_case(root: Path, outdir: Path, run_index: int, item: dict,
         if "PRIMA_CI_BOOT_RECEIPT" in env:
             try:
                 verify_boot_inputs(command_log.read_text(), case, root / "target/ci-artifacts")
+                if env.get("PRIMA_G6_PLACED"):
+                    verify_placement(command_log.read_text(), case, int(env.get("PRIMA_G6_CPUS", 1)))
             except (OSError, ValueError, KeyError, TypeError) as error:
                 failure = f"{case}: invalid boot evidence: {error}"
         for source in item["expected_logs"]:
@@ -364,6 +375,23 @@ def passed_records(runs: list[dict], run_count: int) -> dict[tuple[int, str], di
                 f"got {[entry.get('round') for entry in rounds]}")
         latest[(record["run"], record["case"])] = record
     return latest
+
+
+def verify_placement(log, case, cpus):
+    expected = ([1] if case == "L1" else []) + [cpus, cpus]
+    actual = []
+    for line in log.splitlines():
+        if line.startswith(("PRIMA_BOOT_INPUTS ", "PRIMA_G6_PLACEMENT ")):
+            tag, pid, raw = line.split(" ", 2)
+            actual.append((tag, pid, raw))
+    if len(actual) != 2 * len(expected):
+        raise ValueError("missing G6 placement receipts")
+    for i, count in enumerate(expected):
+        boot, pid, _ = actual[2*i]
+        tag, owner, mask = actual[2*i+1]
+        if (boot != "PRIMA_BOOT_INPUTS" or tag != "PRIMA_G6_PLACEMENT"
+                or pid != owner or json.loads(mask) != g6_placement.CORES[:count]):
+            raise ValueError("G6 placement does not match boot")
 
 
 def verify_boot_inputs(log, case, cache):
@@ -466,7 +494,10 @@ def verify_archive(outdir: Path, manifest: dict) -> int:
                 if path not in identities or any(entry[k] != v for k, v in identities[path].items()):
                     raise ValueError(f"G6 archive identity mismatch: {path}")
             if "affinity" in manifest.get("environment", {}):
-                verify_boot_inputs((step / "command.log").read_text(), case, ROOT / "target/ci-artifacts")
+                text = (step / "command.log").read_text()
+                verify_boot_inputs(text, case, ROOT / "target/ci-artifacts")
+                if "placement" in manifest["environment"]:
+                    verify_placement(text, case, manifest["config"]["vcp_us"])
             ordered.append(record)
         summaries[case] = summarize(outdir, case, ordered, verify_metrics=True, cpus=manifest["config"]["vcp_us"])
     if summaries != manifest["summary"]:
@@ -548,12 +579,34 @@ def affinity_profile():
                 cpu_max=quota.read_text().strip() if quota.is_file() else None)
 
 
+def placement_profile():
+    group = Path("/sys/fs/cgroup") / Path("/proc/self/cgroup").read_text().strip().removeprefix("0::/")
+    status = dict(line.split(":", 1) for line in Path("/proc/self/status").read_text().splitlines() if ":" in line)
+    policies = []
+    for cpu in g6_placement.CORES:
+        base = Path(f"/sys/devices/system/cpu/cpu{cpu}/cpufreq")
+        policies.append({key: (base / key).read_text().strip() for key in
+                         ("scaling_driver", "scaling_governor", "scaling_min_freq", "scaling_max_freq")})
+    if group.name != "prima-g6.scope" or status["Seccomp"].strip() != "0":
+        raise InputError("expected native prima-g6.scope without sandbox filtering")
+    return dict(scope=group.name, seccomp=0, policies=policies, cores=g6_placement.CORES,
+                weight=(group / "cpu.weight").read_text().strip())
+
+
+def scope_counters():
+    group = Path("/sys/fs/cgroup") / Path("/proc/self/cgroup").read_text().strip().removeprefix("0::/")
+    return {k: int(v) for k, v in (line.split() for line in (group / "cpu.stat").read_text().splitlines())
+            if k in ("usage_usec", "nr_throttled", "throttled_usec")}
+
+
 def collect(root: Path, *, cases: list[str], runs: int, outdir: Path,
             linux_elf: Path | None, versions: bool = True, require_clean: bool = False,
             label: str | None = None, timeout: float = DEFAULT_TIMEOUT,
             resume: bool = False, wait_lock: float = 0.0,
             selection: str = "cases", allow_source_change: bool = False,
-            runner=run_command, local_acceptance=False, cpus=1) -> dict:
+            runner=run_command, local_acceptance=False, cpus=1, placed=False) -> dict:
+    if placed and (not local_acceptance or resume):
+        raise InputError("placed runs require fresh local acceptance")
     if cpus not in (1, 2, 4) or (cpus != 1 and not local_acceptance):
         raise InputError("2/4 vCPU requires --local-acceptance")
     if not cases:
@@ -572,7 +625,7 @@ def collect(root: Path, *, cases: list[str], runs: int, outdir: Path,
     elif outdir.exists() and any(outdir.iterdir()):
         raise InputError(f"{outdir}: output directory is not empty; choose a fresh --out")
     outdir.mkdir(parents=True, exist_ok=True)
-    plans = planned_commands(root, cases, linux_elf or Path(DEFAULT_LINUX_ELF), cpus, local_acceptance)
+    plans = planned_commands(root, cases, linux_elf or Path(DEFAULT_LINUX_ELF), cpus, local_acceptance, placed)
     inputs = input_identity(root, linux_elf)
     source = ci.source_identity(root)
     started_wall = utc_now()
@@ -583,6 +636,11 @@ def collect(root: Path, *, cases: list[str], runs: int, outdir: Path,
             raise InputError("local acceptance requires --require-clean, version probes and stable sources")
         record_local(environment)
         environment["affinity"] = affinity_profile()
+        if placed:
+            if environment["tools"]["rustup"].get("exit_code") != 0:
+                raise InputError("rustup version probe failed")
+            environment["placement"] = placement_profile()
+            counters = scope_counters()
     if previous is not None:
         check_resume(previous, source, cases, runs, label, cpus)
         if (previous.get("inputs") != inputs or previous.get("commands") != plans
@@ -737,6 +795,12 @@ def collect(root: Path, *, cases: list[str], runs: int, outdir: Path,
                     break
     if local_acceptance and not failure and affinity_profile() != environment["affinity"]:
         failure = "host affinity or quota changed during sampling"
+    if placed:
+        end = scope_counters()
+        manifest["scope_delta"] = {k: end[k] - v for k, v in counters.items()}
+        if not failure and (placement_profile() != environment["placement"]
+                            or manifest["scope_delta"]["nr_throttled"] != 0):
+            failure = "placement profile changed or CPU throttled"
     if interrupted:
         manifest["status"] = "interrupted"
     elif failure:
@@ -795,6 +859,8 @@ def main(argv: list[str]) -> int:
                         help="record source drift but keep smoke results (never baseline-eligible)")
     parser.add_argument("--require-clean", action="store_true",
                         help="refuse to collect when the checkout is dirty")
+    parser.add_argument("--placed", action="store_true",
+                        help="pin TCG threads in a dedicated native prima-g6.scope")
     parser.add_argument("--cpus", type=int, choices=(1, 2, 4), default=1)
     parser.add_argument("--local-acceptance", action="store_true",
                         help="check local G6 profile (taskset -c 0,2,4,6 and --require-clean)")
@@ -834,7 +900,7 @@ def main(argv: list[str]) -> int:
         print(json.dumps({"root": str(ROOT), "cases": cases, "outdir": str(outdir),
                           "runs": args.runs, "selection": selection_kind,
                           "resume": args.resume, "wait_lock": args.wait_lock,
-                          "commands": planned_commands(ROOT, cases, linux_elf, args.cpus, args.local_acceptance)},
+                          "commands": planned_commands(ROOT, cases, linux_elf, args.cpus, args.local_acceptance, args.placed)},
                          indent=2, sort_keys=True))
         return 0
     try:
@@ -844,7 +910,7 @@ def main(argv: list[str]) -> int:
             versions=not args.no_versions, require_clean=args.require_clean,
             label=label, timeout=args.timeout, resume=args.resume,
             wait_lock=args.wait_lock, selection=selection_kind,
-            allow_source_change=args.allow_source_change, local_acceptance=args.local_acceptance, cpus=args.cpus)
+            allow_source_change=args.allow_source_change, local_acceptance=args.local_acceptance, cpus=args.cpus, placed=args.placed)
     except KeyboardInterrupt:
         print(f"bench_baseline: interrupted; resume with --resume --label {label}",
               file=sys.stderr)

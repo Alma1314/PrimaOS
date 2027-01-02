@@ -30,7 +30,7 @@ IMAGE_GROUPS = {'bios', 'linux', 'gate', 'gate-audit', 'domains', 'smoke'}
 # builds and 16 QEMU boots, so it doubles to 3600s and stays under the 90-minute job cap.
 BUDGETS = dict(aarch64=900, host=900, lint=900, docs=300, bios=2400, linux=1800, gate=1200,
                **{'gate-audit': 1200}, domains=3600, formal=3600, smoke=600)
-SELECTORS = ('PRIMA_G6_CPUS', 'PRIMA_CI_BOOT_RECEIPT', 'PRIMA_GATE_CASE', 'PRIMA_GATE_AUDIT_SITE', 'PRIMA_STAGE6_DOMAINS',
+SELECTORS = ('PRIMA_G6_QMP', 'PRIMA_G6_PLACED', 'PRIMA_G6_CPUS', 'PRIMA_CI_BOOT_RECEIPT', 'PRIMA_GATE_CASE', 'PRIMA_GATE_AUDIT_SITE', 'PRIMA_STAGE6_DOMAINS',
              'PRIMA_LINUX_ELF', 'PRIMA_QEMU_DEBUG_LOG', 'RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS',
              'RUSTC', 'RUSTC_WRAPPER', 'RUSTC_WORKSPACE_WRAPPER', 'PRIMA_REAL_RUSTC', 'PRIMA_RUST_SYSROOT')
 

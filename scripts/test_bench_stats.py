@@ -898,6 +898,28 @@ def ci_digest(path):
 
 
 class LocalMatrixTests(unittest.TestCase):
+    def test_placement_matches_each_guest_and_reference_in_order(self):
+        def pair(pid, cores):
+            return f"PRIMA_BOOT_INPUTS {pid} []\nPRIMA_G6_PLACEMENT {pid} {cores}\n"
+
+        pair2 = pair(2, [2, 4]) + pair(3, [2, 4])
+        good = pair(1, [2]) + pair2
+        bench_baseline.verify_placement(good, "L1", 2)
+        bench_baseline.verify_placement(pair2, "I1", 2)
+        for bad in (pair2, good + pair2, good.replace("[2, 4]", "[4, 2]"),
+                    good.replace("PLACEMENT 2", "PLACEMENT 1")):
+            with self.assertRaises(ValueError):
+                bench_baseline.verify_placement(bad, "L1", 2)
+
+    def test_qmp_placement_requires_unique_complete_vcpu_map(self):
+        from g6_placement import placement
+        a = {"cpu-index": 0, "thread-id": 10}
+        b = {"cpu-index": 1, "thread-id": 20}
+        self.assertEqual(placement([b, a]), [(10, 2), (20, 4)])
+        for bad in ([], [b], [a, a], [a, {**b, "thread-id": 10}]):
+            with self.assertRaises(ValueError):
+                placement(bad)
+
     def test_reference_requires_linux_status_and_matching_cycles(self):
         import g6_limits
         text = libos_log() + "S7LREF|status=0\n"

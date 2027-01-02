@@ -1633,8 +1633,29 @@ pub(crate) fn run_captured_with(
     let mut command = Command::new(&qemu);
     command.args(args);
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    // Only the opt-in local G6 runner provides a private QMP socket.
+    let placement = env::var("PRIMA_G6_QMP").ok();
+    if let Some(path) = &placement {
+        command.args(["-S", "-qmp", &format!("unix:{path},server=on,wait=off")]);
+    }
     let mut child = xtask::spawn_qemu(&mut command)?;
 
+    let placement_started = Instant::now();
+    if let Some(path) = &placement {
+        let helper = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/g6_placement.py");
+        let result = Command::new("python3")
+            .arg("-B")
+            .arg(helper)
+            .arg(child.id().to_string())
+            .arg(path)
+            .status();
+        if !matches!(&result, Ok(status) if status.success()) {
+            let cleanup = terminate_child_with(&mut child);
+            return Err(format!(
+                "G6 placement failed: {result:?}, cleanup: {cleanup:?}"
+            ));
+        }
+    }
     let stdout = child
         .stdout
         .take()
@@ -1645,7 +1666,11 @@ pub(crate) fn run_captured_with(
         .expect("stderr is piped when the child is created");
     let (stdout_reader, stderr_reader) =
         start_readers_with(&mut child, stdout, stderr, spawn_reader)?;
-    let started = Instant::now();
+    let started = if placement.is_some() {
+        placement_started
+    } else {
+        Instant::now()
+    };
 
     let status = loop {
         match child.try_wait() {
