@@ -749,3 +749,21 @@ python3 -B scripts/stage7_1_handoff.py check --complete \
 ```
 
 前三条退出 0。G6 本机五项各五次通过，80 个文件复核通过，`baseline_eligible=false`。交接检查退出 1，缺失输入 0。历史对照缺少干净源码身份，另有 groups.linux、groups.formal、inputs.aarch64、qemu_binaries.qemu-system-aarch64 和 rows.linux_reference.files 五处差异。未替换历史对照或跳过检查。正式 G6、G8、在途跨域写、检查点前接管和生产联合重放仍开放。
+
+## 7-0 发布材料补证
+
+沿用上节干净候选 37f43a7 的原包与本机缓存。依照 [Cargo 材料契约](../specs/2026-11-08-stage7-cargo-materials.md)保留原包五处归档缺口，另用当前工作树工具生成独立复核包。以下三条命令均退出 0。
+
+```sh
+python3 -B scripts/release_review.py target/ci/stage7-1/37f43a7 --output target/review737.tar.gz
+python3 -B scripts/release_review.py target/ci/stage7-1/37f43a7 --verify target/review737.tar.gz
+PYTHONPATH=scripts python3 -B -m unittest test_release_review test_package_cargo_materials test_package_evidence
+```
+
+复核包 SHA-256 为 `29251e378549165e5798154db1b011dc9b8114bad9c8af06eb917d7f3994cee7`。review.json 绑定两个输入包的大小、摘要、同一干净源身份和补充文本来源。逐项重验 203 条组末记录及 235 次启动的 267 条输入，范围沿用上节。25 项测试通过，包括不同候选、错误路径或提交、仅同名 AUTHORS 的拒绝用例。
+
+- bootloader_api 和 bootloader-boot-config 0.11.17 的候选正文取自同版本 bootloader 归档的 LICENSE-MIT 和 LICENSE-APACHE。核对仓库、声明、提交 ec8a8b4b59bd94f3c0280adc1bcdae530251b003 及各自子目录。仍需复核根许可对子目录的适用性。
+- r-efi 6.0.0 原归档 AUTHORS 包含许可正文和作者信息，按已核对摘要提取全文。
+- range-tree 0.1.1 的归档未声明上游仓库，crates.io API 返回 403。seahash 4.1.0 的上游提交 94b632aeac099031c373599313d5b5f0acbbaec0 根目录无 LICENSE，直接读取返回 404。两项仅有 MIT 声明，未推测版权人。
+
+工具只输出本机复核材料。仍缺最终镜像逐组件清单及完整 NOTICE、外部对应源码和构建材料、实际分发镜像与验收字节的对应关系。无签名或发布授权，image_release_eligible=false。
