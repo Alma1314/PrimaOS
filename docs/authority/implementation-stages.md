@@ -2110,6 +2110,8 @@ SDK、程序白名单与 WIN-D1–D7 仍未冻结；ring3 仅以专用 feature �
 
 **状态：进行中（未签署；阶段 7 九轨仍 0/9）。** [逐阶段补强计划](../superpowers/plans/2026-12-21-stage7-1-consolidation.md)安排在阶段 7 正式退出与阶段 8 安装接入之间。[九轨剩余缺口与 G6–G8 复验](../superpowers/plans/2026-12-21-stage7-1-consolidation.md#阶段-7-剩余缺口与联合复验)已编入 7.1-A 至 D 及 7.1-R。阶段 7 必交付仍在原轨关闭，签署范围与九轨勾选保持不变。
 
+2027-01-02 [本机三组基准复核](../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#本机三组基准复核)在 9c702dd 完成固定亲和性单、双、四核各 25 次，150 轮、240 文件复算，72 项候选及超限反例可复核。宿主仍共享，隔离未确认，数值未冻结，7-0 保持开放。
+
 2027-01-02 [本机暂定正式环境首次采样](../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#本机暂定正式环境首次采样)按项目方指定采用本机。c3d11e9 五类单核 25 次通过，50 轮、80 文件复算通过，baseline_eligible=true。原有历史判定保留。仍待隔离和镜像复核、2/4 核方法及数值门槛，7-0 未退出。
 
 2027-01-02 [7-0 发布材料补证](../superpowers/reports/2026-12-29-stage7-1-joint-validation.md#7-0-发布材料补证)复核 37f43a7 的两个输入包及缓存。五处 Cargo 缺口中三处有补充候选正文，range-tree 和 seahash 仍缺。最终镜像清单、外部源码构建材料及分发字节绑定待验，7-0 保持开放。

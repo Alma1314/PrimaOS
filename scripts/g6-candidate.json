@@ -1,0 +1,265 @@
+{
+  "ci_lock_sha256": "01b8d59b94c5e8b47223f855b6dc2133a2455e6db3dd5131afe0d6b6ff671284",
+  "limits": {
+    "1": {
+      "C1": {
+        "kind": "cow",
+        "metrics": {
+          "user_total": {
+            "p50_max": 711102,
+            "p99_max": 6213690
+          }
+        },
+        "schema": 1
+      },
+      "G5": {
+        "kind": "gate",
+        "metrics": {
+          "kernel_0": {
+            "p50_max": 456246,
+            "p99_max": 1034649
+          },
+          "kernel_1": {
+            "p50_max": 2683569,
+            "p99_max": 5601036
+          },
+          "kernel_2": {
+            "p50_max": 1413594,
+            "p99_max": 2786091
+          },
+          "kernel_3": {
+            "p50_max": 896133,
+            "p99_max": 1742895
+          },
+          "kernel_total": {
+            "p50_max": 5501097,
+            "p99_max": 10583832
+          },
+          "user_entry": {
+            "p50_max": 213486,
+            "p99_max": 471828
+          },
+          "user_return": {
+            "p50_max": 21063,
+            "p99_max": 85806
+          },
+          "user_total": {
+            "p50_max": 5761686,
+            "p99_max": 11000115
+          }
+        },
+        "schema": 1
+      },
+      "I1": {
+        "kind": "ipc",
+        "metrics": {
+          "user_total": {
+            "p50_max": 2903901,
+            "p99_max": 16686936
+          }
+        },
+        "schema": 1
+      },
+      "L1": {
+        "kind": "libos",
+        "metrics": {
+          "user_total": {
+            "p50_max": 36961575,
+            "p99_max": 53452161
+          }
+        },
+        "schema": 1
+      },
+      "N1": {
+        "kind": "native",
+        "metrics": {
+          "user_total": {
+            "p50_max": 85344,
+            "p99_max": 303681
+          }
+        },
+        "schema": 1
+      }
+    },
+    "2": {
+      "C1": {
+        "kind": "cow",
+        "metrics": {
+          "user_total": {
+            "p50_max": 899892,
+            "p99_max": 8889762
+          }
+        },
+        "schema": 1
+      },
+      "G5": {
+        "kind": "gate",
+        "metrics": {
+          "kernel_0": {
+            "p50_max": 466242,
+            "p99_max": 1892247
+          },
+          "kernel_1": {
+            "p50_max": 3078411,
+            "p99_max": 6276606
+          },
+          "kernel_2": {
+            "p50_max": 1877484,
+            "p99_max": 4050312
+          },
+          "kernel_3": {
+            "p50_max": 1186731,
+            "p99_max": 2232027
+          },
+          "kernel_total": {
+            "p50_max": 6695850,
+            "p99_max": 11235021
+          },
+          "user_entry": {
+            "p50_max": 323421,
+            "p99_max": 1043763
+          },
+          "user_return": {
+            "p50_max": 23079,
+            "p99_max": 137466
+          },
+          "user_total": {
+            "p50_max": 7067403,
+            "p99_max": 12311019
+          }
+        },
+        "schema": 1
+      },
+      "I1": {
+        "kind": "ipc",
+        "metrics": {
+          "user_total": {
+            "p50_max": 4183221,
+            "p99_max": 21444738
+          }
+        },
+        "schema": 1
+      },
+      "L1": {
+        "kind": "libos",
+        "metrics": {
+          "user_total": {
+            "p50_max": 43063734,
+            "p99_max": 77844333
+          }
+        },
+        "schema": 1
+      },
+      "N1": {
+        "kind": "native",
+        "metrics": {
+          "user_total": {
+            "p50_max": 182007,
+            "p99_max": 2374239
+          }
+        },
+        "schema": 1
+      }
+    },
+    "4": {
+      "C1": {
+        "kind": "cow",
+        "metrics": {
+          "user_total": {
+            "p50_max": 944706,
+            "p99_max": 7753809
+          }
+        },
+        "schema": 1
+      },
+      "G5": {
+        "kind": "gate",
+        "metrics": {
+          "kernel_0": {
+            "p50_max": 556689,
+            "p99_max": 2478651
+          },
+          "kernel_1": {
+            "p50_max": 3938760,
+            "p99_max": 7347270
+          },
+          "kernel_2": {
+            "p50_max": 2457399,
+            "p99_max": 7670607
+          },
+          "kernel_3": {
+            "p50_max": 1445598,
+            "p99_max": 3273396
+          },
+          "kernel_total": {
+            "p50_max": 8444415,
+            "p99_max": 15625764
+          },
+          "user_entry": {
+            "p50_max": 389907,
+            "p99_max": 946911
+          },
+          "user_return": {
+            "p50_max": 28392,
+            "p99_max": 148407
+          },
+          "user_total": {
+            "p50_max": 8886843,
+            "p99_max": 16328865
+          }
+        },
+        "schema": 1
+      },
+      "I1": {
+        "kind": "ipc",
+        "metrics": {
+          "user_total": {
+            "p50_max": 5437845,
+            "p99_max": 24931473
+          }
+        },
+        "schema": 1
+      },
+      "L1": {
+        "kind": "libos",
+        "metrics": {
+          "user_total": {
+            "p50_max": 46626321,
+            "p99_max": 114929808
+          }
+        },
+        "schema": 1
+      },
+      "N1": {
+        "kind": "native",
+        "metrics": {
+          "user_total": {
+            "p50_max": 197736,
+            "p99_max": 3723300
+          }
+        },
+        "schema": 1
+      }
+    }
+  },
+  "manifests": {
+    "1": "246a3065b0e1c1ee3f22de9f60d75872d234395370245eff49f9c2c5e86e0795",
+    "2": "efe71f99572a0f78b43d1e0409cffcdace9ab6414ca1aa4cab1b0c87312d2817",
+    "4": "bc31d6226ffc4372063b752f0f21690705c56f825ed1b1e1736b1601a9393bdc"
+  },
+  "profile": "prima-local-zorin18-v1",
+  "report": "docs/superpowers/reports/2026-12-29-stage7-1-joint-validation.md#本机三组基准复核",
+  "schema": 1,
+  "source": {
+    "dirty": false,
+    "files_sha256": "cdc89da3c2e2c37b696d21b987107882233f2eec1855b0adf3accf1d47116981",
+    "revision": "9c702dd7d03650f4a18e37fd6e8071c500f56f22"
+  },
+  "status": "candidate",
+  "tools": {
+    "cargo": "cargo 1.100.0-nightly (495c385d0 2026-09-16)",
+    "qemu-system-x86_64": "QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.18)\nCopyright (c) 2003-2023 Fabrice Bellard and the QEMU Project developers",
+    "rustc": "rustc 1.100.0-nightly (923c95cdf 2026-09-16)\nbinary: rustc\ncommit-hash: 923c95cdf5ba65cea505aa2ea829f578e1506ed8\ncommit-date: 2026-09-16\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.0-nightly\nLLVM version: 23.1.1"
+  },
+  "unit": "cycles"
+}

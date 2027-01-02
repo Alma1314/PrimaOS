@@ -896,5 +896,71 @@ def ci_digest(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+
+class LocalMatrixTests(unittest.TestCase):
+    def test_reference_requires_linux_status_and_matching_cycles(self):
+        import g6_limits
+        text = libos_log() + "S7LREF|status=0\n"
+        log = "PASS S7LIBOS reference=linux samples=64 same_elf=1 user-total_cycles=10/10"
+        g6_limits.check_reference(text, log)
+        for bad in (libos_log(), text.replace("status=0", "status=1"), "S7CLOCK|hz=10\n" + text):
+            with self.assertRaises(ValueError):
+                g6_limits.check_reference(bad, log)
+        with self.assertRaises(ValueError):
+            g6_limits.check_reference(text, log.replace("10/10", "10/11"))
+
+    def test_limits_require_all_cases_metrics_and_quantiles(self):
+        import g6_limits
+        data = {"summary": {case: {"aggregate": {"user_total": {"p50_max": 20, "p99_max": 30}}}
+                            for case in bench_baseline.CASES}}
+        limits = g6_limits.ceilings(data)
+        self.assertTrue(all(item["passed"] for item in g6_limits.compare(data, limits)))
+        data["summary"]["G5"]["aggregate"]["user_total"]["p99_max"] += 1
+        bad = [item for item in g6_limits.compare(data, limits) if not item["passed"]]
+        self.assertEqual([(item["case"], item["stat"]) for item in bad], [("G5", "p99_max")])
+        for key in ("p50_max", "p99_max"):
+            limits = g6_limits.ceilings(data)
+            del limits["N1"]["metrics"]["user_total"][key]
+            with self.assertRaises(ValueError):
+                g6_limits.compare(data, limits)
+        del limits["L1"]
+        with self.assertRaises(ValueError):
+            g6_limits.compare(data, limits)
+
+    def test_versioned_local_candidates_detect_delayed_native_round(self):
+        import g6_limits
+        candidate = json.loads((bench_baseline.ROOT / "scripts/g6-candidate.json").read_text())
+        self.assertEqual(candidate["status"], "candidate")
+        self.assertEqual(set(candidate["limits"]), {"1", "2", "4"})
+        gate_names = {"kernel_total", "user_entry", "user_return", "user_total",
+                      "kernel_0", "kernel_1", "kernel_2", "kernel_3"}
+        for n, limits in candidate["limits"].items():
+            data = {"summary": {}}
+            for case, spec in limits.items():
+                self.assertEqual(set(spec["metrics"]), gate_names if case == "G5" else {"user_total"})
+                data["summary"][case] = {"aggregate": spec["metrics"]}
+            self.assertTrue(all(row["passed"] for row in g6_limits.compare(data, limits)))
+            delay = limits["N1"]["metrics"]["user_total"]["p99_max"]
+            logs = [bench_stats.parse_log(native_log(1000, extra=delay if i == 9 else 0),
+                                          f"synthetic-{n}-{i}") for i in range(10)]
+            data["summary"]["N1"]["aggregate"] = bench_stats.aggregate(logs)
+            self.assertTrue(any(row["case"] == "N1" and row["stat"] == "p99_max" and not row["passed"]
+                                for row in g6_limits.compare(data, limits)))
+
+    def test_failed_probe_keeps_version_and_failure(self):
+        import g6_limits
+        def environment(pid, address, version):
+            log = (f"rustup {version}\nthread 'main' ({pid}) panicked at test\n"
+                   f"Operation not permitted (os error 1)\n  0:  0x{address} - frame")
+            return {"environment": {"tools": {"rustup": {"exit_code": -6, "version": log}}}}
+
+        original = environment(2, "a01", "1.29")
+        normalized = g6_limits.comparable_environment(original)
+        self.assertEqual(normalized, g6_limits.comparable_environment(environment(7, "b04", "1.29")))
+        self.assertNotEqual(normalized, g6_limits.comparable_environment(environment(7, "b04", "1.30")))
+        self.assertEqual(normalized["tools"]["rustup"]["exit_code"], -6)
+        self.assertIn("0xa01", original["environment"]["tools"]["rustup"]["version"])
+
+
 if __name__ == "__main__":
     unittest.main()
