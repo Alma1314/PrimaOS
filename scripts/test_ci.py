@@ -792,6 +792,36 @@ class G6EligibilityTests(unittest.TestCase):
                 self.root, cases=['N1'], runs=runs, outdir=outdir, linux_elf=None,
                 versions=versioned, label=name, runner=runner, allow_source_change=allow_source_change)
 
+    def test_multicore_plans_and_witnesses_do_not_mix(self):
+        for cpus in (2, 4):
+            plans = bench_baseline.planned_commands(self.root, bench_baseline.CASES, Path('elf'), cpus)
+            for item in plans:
+                self.assertEqual(item["env"]["PRIMA_G6_CPUS"], str(cpus))
+                self.assertIn(",smp-runtime", " ".join(item["argv"]))
+            line = f"SMP|aps={cpus-1};online={cpus};percpu={cpus-1};tss=distinct"
+            bench_baseline.check_topology(line, cpus)
+            for bad in ("", line + "\n" + line, line.replace("distinct", "shared")):
+                with self.assertRaises(ValueError):
+                    bench_baseline.check_topology(bad, cpus)
+            with self.assertRaises(ValueError):
+                bench_baseline.check_topology(line, 1)
+
+    def test_local_receipts_require_matching_pair_and_cache(self):
+        image = self.root / 'source.txt'
+        key = ci.digest(image)
+        (self.root / key).write_bytes(image.read_bytes())
+        record = dict(path='target/bios', sha256=key, size=image.stat().st_size, option='-drive')
+        line = "PRIMA_BOOT_INPUTS 17 " + json.dumps([record]) + "\n"
+        bench_baseline.verify_boot_inputs(line * 2, 'N1', self.root)
+        for log in (line, line + line.replace('bios', 'other'), line * 3):
+            with self.assertRaises(ValueError):
+                bench_baseline.verify_boot_inputs(log, 'N1', self.root)
+        with self.assertRaises(ValueError):
+            bench_baseline.verify_boot_inputs(line * 2, 'L1', self.root)
+        (self.root / key).write_bytes(b'changed')
+        with self.assertRaises(ValueError):
+            bench_baseline.verify_boot_inputs(line * 2, 'N1', self.root)
+
     def test_baseline_eligibility_requires_five_clean_versioned_stable_runs(self):
         eligible = self.collect('eligible')
         self.assertEqual(eligible['status'], 'passed')

@@ -443,8 +443,25 @@ fn fs_write_domain_log(root: &Path, round: u32, text: &str) -> Result<(), String
     .map_err(|e| format!("could not preserve domain witness: {e}"))
 }
 
+fn benchmark_cpus() -> Result<u8, String> {
+    match (
+        cfg!(feature = "smp-runtime"),
+        std::env::var("PRIMA_G6_CPUS").as_deref(),
+    ) {
+        (false, Err(std::env::VarError::NotPresent) | Ok("1")) => Ok(1),
+        (true, Ok("2")) => Ok(2),
+        (true, Ok("4")) => Ok(4),
+        _ => Err("G6 requires smp-runtime exactly for PRIMA_G6_CPUS=2 or 4".into()),
+    }
+}
+
 pub(crate) fn run_bios_gate(image: &Path, round: u32) -> Result<(), String> {
-    let output = run_captured(image)?;
+    let cpus = benchmark_cpus()?;
+    let output = if cpus == 1 {
+        run_captured(image)?
+    } else {
+        run_captured_with(qemu_args_sched(image, cpus), bios_timeout()?)?
+    };
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     std::fs::write(
         root.join(format!("target/prima-os/S6GATE-{round}.log")),
@@ -453,6 +470,9 @@ pub(crate) fn run_bios_gate(image: &Path, round: u32) -> Result<(), String> {
     .map_err(|e| format!("could not preserve gate witness: {e}"))?;
     validate_exit_code(output.status.code(), SUCCESS_EXIT_CODE)
         .map_err(|e| with_output(e, &output))?;
+    if cpus > 1 {
+        protocol::validate_smp_ap(&output.stdout, cpus).map_err(|e| with_output(e, &output))?;
+    }
     if option_env!("PRIMA_GATE_CASE") == Some("C1") {
         let summary = validate_cow_bench(&output.stdout).map_err(|e| with_output(e, &output))?;
         println!("PASS S7COW round={round} {summary}");
@@ -1476,7 +1496,14 @@ pub(crate) fn run_bios_capture(image: &Path) -> Result<String, String> {
 /// ordinary native-service acceptance traces checked by run_bios_capture.
 #[cfg(any(feature = "linux-probe", feature = "linux-proxy-lean"))]
 pub(crate) fn run_bios_linux_capture(image: &Path) -> Result<String, String> {
-    linux_capture(image, 1)
+    linux_capture(
+        image,
+        if cfg!(feature = "libos-bench") {
+            benchmark_cpus()?
+        } else {
+            1
+        },
+    )
 }
 
 #[cfg(all(feature = "linux-proxy-lean", feature = "smp-runtime"))]

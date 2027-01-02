@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Collect the five S7/G6 1 vCPU benchmark baselines reproducibly.
+"""Collect the five S7/G6 1/2/4 vCPU benchmark baselines reproducibly.
 
 Runs the existing acceptance commands sequentially, in the frozen order
 N1, I1, G5, C1, L1, and for every invocation captures the raw serial archives
@@ -22,6 +22,7 @@ Usage:
                                       [--linux-elf PATH] [--require-clean] [--plan]
     python3 scripts/bench_baseline.py --class N1 --runs 5 --label LABEL [--wait-lock 60]
     python3 scripts/bench_baseline.py --class N1 --label LABEL --resume
+    taskset -c 0,2,4,6 python3 scripts/bench_baseline.py --require-clean --local-acceptance --cpus 2
 
 `--class` writes one manifest per class under `target/g6-baseline/<label>/<class>/`.
 `--resume` reloads that manifest, refuses a changed source, keeps failed attempts,
@@ -53,6 +54,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 import bench_stats
+import package_evidence
 import ci
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -82,7 +84,7 @@ def toolchain(root: Path) -> str:
     return tomllib.loads((root / "rust-toolchain.toml").read_text())["toolchain"]["channel"]
 
 
-def planned_commands(root: Path, cases: list[str], linux_elf: Path) -> list[dict]:
+def planned_commands(root: Path, cases: list[str], linux_elf: Path, cpus=1, local=False) -> list[dict]:
     """Build the frozen sequential command plan without running anything."""
     cargo = ["rustup", "run", toolchain(root), "cargo"]
     plan = []
@@ -97,6 +99,11 @@ def planned_commands(root: Path, cases: list[str], linux_elf: Path) -> list[dict
             env = {"PRIMA_LINUX_ELF": str(linux_elf)}
         else:
             raise InputError(f"unknown benchmark case: {case}")
+        if cpus != 1:
+            argv[argv.index("--features") + 1] += ",smp-runtime"
+            env["PRIMA_G6_CPUS"] = str(cpus)
+        if local:
+            env["PRIMA_CI_BOOT_RECEIPT"] = "1"
         plan.append({"case": case, "argv": argv, "env": env,
                      "expected_logs": expected_logs(case)})
     return plan
@@ -298,6 +305,11 @@ def run_case(root: Path, outdir: Path, run_index: int, item: dict,
         collect_diagnostics()
     else:
         failure = None
+        if "PRIMA_CI_BOOT_RECEIPT" in env:
+            try:
+                verify_boot_inputs(command_log.read_text(), case, root / "target/ci-artifacts")
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                failure = f"{case}: invalid boot evidence: {error}"
         for source in item["expected_logs"]:
             state = log_state(root, source)
             if state is None:
@@ -354,7 +366,36 @@ def passed_records(runs: list[dict], run_count: int) -> dict[tuple[int, str], di
     return latest
 
 
-def summarize(outdir: Path, case: str, records: list[dict], *, verify_metrics=False) -> dict:
+def verify_boot_inputs(log, case, cache):
+    launches = []
+    for line in log.splitlines():
+        if not line.startswith("PRIMA_BOOT_INPUTS "):
+            continue
+        _, pid, raw = line.split(" ", 2)
+        items = json.loads(raw)
+        if not pid.isdigit() or int(pid) <= 0 or not isinstance(items, list):
+            raise ValueError("invalid G6 boot receipt")
+        for item in items:
+            package_evidence.check_record(item)
+            if (not package_evidence.relative(item["path"]).as_posix().startswith("target/")
+                    or cache.is_symlink() or not package_evidence.matches_cache(cache, item)):
+                raise ValueError("G6 boot cache mismatch")
+        launches.append(items)
+    expected = [["-drive"], ["-drive"]]
+    if case == "L1":
+        expected.insert(0, ["-kernel", "-initrd"])
+    if [[item["option"] for item in inputs] for inputs in launches] != expected or launches[-1] != launches[-2]:
+        raise ValueError("expected identical Prima inputs in two boots and separate L1 reference")
+
+
+def check_topology(text, cpus):
+    aps = [line.strip() for line in text.splitlines() if line.strip().startswith("SMP|aps=")]
+    expected = [] if cpus == 1 else [f"SMP|aps={cpus-1};online={cpus};percpu={cpus-1};tss=distinct"]
+    if cpus not in (1, 2, 4) or aps != expected:
+        raise bench_stats.FormatError("archived vCPU witness mismatch")
+
+
+def summarize(outdir: Path, case: str, records: list[dict], *, verify_metrics=False, cpus=1) -> dict:
     runs = []
     for record in records:
         if len(record["rounds"]) != 2:
@@ -363,7 +404,9 @@ def summarize(outdir: Path, case: str, records: list[dict], *, verify_metrics=Fa
             path = outdir / entry["path"]
             if not path.resolve().is_relative_to(outdir.resolve()) or digest(path) != entry["sha256"]:
                 raise bench_stats.FormatError("archived round identity mismatch")
-            run = bench_stats.parse_log(path.read_text(encoding="utf-8"), str(path))
+            text = path.read_text(encoding="utf-8")
+            check_topology(text, cpus)
+            run = bench_stats.parse_log(text, str(path))
             if run.kind != KIND_BY_CASE[case]:
                 raise bench_stats.FormatError(
                     f"{case}: archived round is {run.kind}, not {KIND_BY_CASE[case]}")
@@ -422,8 +465,10 @@ def verify_archive(outdir: Path, manifest: dict) -> int:
                 path = relative(step / name, outdir)
                 if path not in identities or any(entry[k] != v for k, v in identities[path].items()):
                     raise ValueError(f"G6 archive identity mismatch: {path}")
+            if "affinity" in manifest.get("environment", {}):
+                verify_boot_inputs((step / "command.log").read_text(), case, ROOT / "target/ci-artifacts")
             ordered.append(record)
-        summaries[case] = summarize(outdir, case, ordered, verify_metrics=True)
+        summaries[case] = summarize(outdir, case, ordered, verify_metrics=True, cpus=manifest["config"]["vcp_us"])
     if summaries != manifest["summary"]:
         raise ValueError("G6 recomputed summary mismatch")
     return len(files)
@@ -443,7 +488,7 @@ def load_manifest(outdir: Path) -> dict:
 
 
 def check_resume(previous: dict, source: dict, cases: list[str], runs: int,
-                 label: str | None = None) -> None:
+                 label: str | None = None, cpus=1) -> None:
     if label is not None and previous.get("label") != label:
         raise InputError(
             "--resume: label differs from the existing manifest; refusing to relabel evidence")
@@ -452,8 +497,8 @@ def check_resume(previous: dict, source: dict, cases: list[str], runs: int,
         raise InputError("--resume: case selection differs from the existing manifest")
     if config.get("runs") != runs:
         raise InputError("--resume: --runs differs from the existing manifest")
-    if config.get("vcp_us") != 1:
-        raise InputError("--resume: existing manifest is not a 1 vCPU baseline")
+    if config.get("vcp_us") != cpus:
+        raise InputError("--resume: vCPU count differs from existing manifest")
     prior = previous.get("source", {})
     if (prior.get("revision") != source["revision"]
             or prior.get("files_sha256") != source["files_sha256"]):
@@ -491,12 +536,26 @@ def record_local(env):
         raise InputError("local acceptance profile mismatch; review runner before sampling")
 
 
+def affinity_profile():
+    cpus = sorted(os.sched_getaffinity(0))
+    syscpu = Path("/sys/devices/system/cpu")
+    siblings = [(syscpu / f"cpu{cpu}/topology/thread_siblings_list").read_text().strip() for cpu in cpus]
+    if cpus != [0, 2, 4, 6] or siblings != ["0-1", "2-3", "4-5", "6-7"]:
+        raise InputError("expected taskset -c 0,2,4,6 on four distinct local cores")
+    group = Path("/proc/self/cgroup").read_text().strip().removeprefix("0::/")
+    quota = Path("/sys/fs/cgroup") / group / "cpu.max"
+    return dict(cpus=cpus, siblings=siblings, isolated=(syscpu / "isolated").read_text().strip(),
+                cpu_max=quota.read_text().strip() if quota.is_file() else None)
+
+
 def collect(root: Path, *, cases: list[str], runs: int, outdir: Path,
             linux_elf: Path | None, versions: bool = True, require_clean: bool = False,
             label: str | None = None, timeout: float = DEFAULT_TIMEOUT,
             resume: bool = False, wait_lock: float = 0.0,
             selection: str = "cases", allow_source_change: bool = False,
-            runner=run_command, local_acceptance=False) -> dict:
+            runner=run_command, local_acceptance=False, cpus=1) -> dict:
+    if cpus not in (1, 2, 4) or (cpus != 1 and not local_acceptance):
+        raise InputError("2/4 vCPU requires --local-acceptance")
     if not cases:
         raise InputError("at least one benchmark case is required")
     if runs < 1:
@@ -513,7 +572,7 @@ def collect(root: Path, *, cases: list[str], runs: int, outdir: Path,
     elif outdir.exists() and any(outdir.iterdir()):
         raise InputError(f"{outdir}: output directory is not empty; choose a fresh --out")
     outdir.mkdir(parents=True, exist_ok=True)
-    plans = planned_commands(root, cases, linux_elf or Path(DEFAULT_LINUX_ELF))
+    plans = planned_commands(root, cases, linux_elf or Path(DEFAULT_LINUX_ELF), cpus, local_acceptance)
     inputs = input_identity(root, linux_elf)
     source = ci.source_identity(root)
     started_wall = utc_now()
@@ -523,8 +582,9 @@ def collect(root: Path, *, cases: list[str], runs: int, outdir: Path,
         if not versions or allow_source_change or not require_clean:
             raise InputError("local acceptance requires --require-clean, version probes and stable sources")
         record_local(environment)
+        environment["affinity"] = affinity_profile()
     if previous is not None:
-        check_resume(previous, source, cases, runs, label)
+        check_resume(previous, source, cases, runs, label, cpus)
         if (previous.get("inputs") != inputs or previous.get("commands") != plans
                 or previous.get("environment", {}) != environment):
             raise InputError("--resume: inputs, commands or environment changed")
@@ -551,9 +611,10 @@ def collect(root: Path, *, cases: list[str], runs: int, outdir: Path,
                 "cases": cases,
                 "runs": runs,
                 "rounds_per_command": 2,
-                "vcp_us": 1,
+                "vcp_us": cpus,
                 "selection": selection,
-                "qemu": "xtask default: pc-i440fx-8.2, tcg,thread=single, qemu64, -smp 1",
+                "qemu": ("xtask default: pc-i440fx-8.2, tcg,thread=single, qemu64, -smp 1"
+                         if cpus == 1 else f"Prima MTTCG -smp {cpus}; Linux reference single"),
                 "order": "sequential frozen order N1, I1, G5, C1, L1",
             },
             "source": source,
@@ -670,10 +731,12 @@ def collect(root: Path, *, cases: list[str], runs: int, outdir: Path,
                 if failure is not None:
                     break
                 try:
-                    manifest["summary"][case] = summarize(outdir, case, records)
+                    manifest["summary"][case] = summarize(outdir, case, records, cpus=cpus)
                 except (OSError, UnicodeError, bench_stats.FormatError) as error:
                     failure = f"{case}: cannot recompute summary from archived logs: {error}"
                     break
+    if local_acceptance and not failure and affinity_profile() != environment["affinity"]:
+        failure = "host affinity or quota changed during sampling"
     if interrupted:
         manifest["status"] = "interrupted"
     elif failure:
@@ -732,13 +795,16 @@ def main(argv: list[str]) -> int:
                         help="record source drift but keep smoke results (never baseline-eligible)")
     parser.add_argument("--require-clean", action="store_true",
                         help="refuse to collect when the checkout is dirty")
+    parser.add_argument("--cpus", type=int, choices=(1, 2, 4), default=1)
     parser.add_argument("--local-acceptance", action="store_true",
-                        help="check the designated local G6 profile (requires --require-clean)")
+                        help="check local G6 profile (taskset -c 0,2,4,6 and --require-clean)")
     parser.add_argument("--no-versions", action="store_true",
                         help="skip the slow host tool version probe")
     parser.add_argument("--plan", action="store_true",
                         help="print the command plan as JSON without running anything")
     args = parser.parse_args(argv)
+    if args.cpus != 1 and not args.local_acceptance:
+        parser.error("--cpus 2/4 requires --local-acceptance")
     if args.one_class:
         cases = [args.one_class]
         selection_kind = "class"
@@ -768,7 +834,7 @@ def main(argv: list[str]) -> int:
         print(json.dumps({"root": str(ROOT), "cases": cases, "outdir": str(outdir),
                           "runs": args.runs, "selection": selection_kind,
                           "resume": args.resume, "wait_lock": args.wait_lock,
-                          "commands": planned_commands(ROOT, cases, linux_elf)},
+                          "commands": planned_commands(ROOT, cases, linux_elf, args.cpus, args.local_acceptance)},
                          indent=2, sort_keys=True))
         return 0
     try:
@@ -778,7 +844,7 @@ def main(argv: list[str]) -> int:
             versions=not args.no_versions, require_clean=args.require_clean,
             label=label, timeout=args.timeout, resume=args.resume,
             wait_lock=args.wait_lock, selection=selection_kind,
-            allow_source_change=args.allow_source_change, local_acceptance=args.local_acceptance)
+            allow_source_change=args.allow_source_change, local_acceptance=args.local_acceptance, cpus=args.cpus)
     except KeyboardInterrupt:
         print(f"bench_baseline: interrupted; resume with --resume --label {label}",
               file=sys.stderr)

@@ -2048,20 +2048,23 @@ pub fn enter() -> ! {
     crate::sched::init();
     crate::sched::set_frame(crate::bootstrap::INIT_TASK_ID, task1_frame());
     crate::sched::set_frame(TASK2_ID, task2_frame());
+    #[cfg(feature = "percpu-sched")]
+    place_boot_tasks();
+    crate::sched::resume(crate::bootstrap::INIT_TASK_ID)
+}
+
+#[cfg(feature = "percpu-sched")]
+pub(crate) fn place_boot_tasks() {
     // 7-B：每 CPU 队列调度下先按 owner 发布两个启动任务；两者同驻 BSP 队列以保持
     // 既有协作式见证次序，服务子任务再由创建路径按在线 CPU 放置。
-    #[cfg(feature = "percpu-sched")]
-    {
-        crate::sched::publish_placed(crate::bootstrap::INIT_TASK_ID, crate::cpu::local::BSP)
-            .expect("initial task placement");
-        crate::sched::publish_placed(TASK2_ID, crate::cpu::local::BSP)
-            .expect("second boot task placement");
-        assert!(
-            crate::sched::take_placed(crate::bootstrap::INIT_TASK_ID, crate::cpu::local::BSP),
-            "initial task must be queued for the BSP"
-        );
-    }
-    crate::sched::resume(crate::bootstrap::INIT_TASK_ID)
+    crate::sched::publish_placed(crate::bootstrap::INIT_TASK_ID, crate::cpu::local::BSP)
+        .expect("initial task placement");
+    crate::sched::publish_placed(TASK2_ID, crate::cpu::local::BSP)
+        .expect("second boot task placement");
+    assert!(
+        crate::sched::take_placed(crate::bootstrap::INIT_TASK_ID, crate::cpu::local::BSP),
+        "initial task must be queued for the BSP"
+    );
 }
 
 /// 收集用户态 COW 见证（在 `int3` 回调中调用）。

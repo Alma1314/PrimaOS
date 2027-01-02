@@ -1671,6 +1671,8 @@ pub fn resume(task_id: u32) -> ! {
 #[cfg(feature = "percpu-sched")]
 pub fn resume(task_id: u32) -> ! {
     bootstrap::gate_audit::enforce_stop("resume");
+    #[cfg(feature = "gate-probe")]
+    bootstrap::gate_probe::bench::stamp(if task_id == 1 { 5 } else { 7 }, task_id);
     let cpu = crate::cpu::local::current_index();
     #[cfg(feature = "smp-curve-diag")]
     crate::smp_runtime::curve_diag::note_resume(cpu, task_id);
@@ -1711,6 +1713,8 @@ pub fn resume(task_id: u32) -> ! {
     crate::progress::mark(cpu, crate::progress::RESUMED);
     #[cfg(feature = "smp-runtime")]
     crate::quota::smp::resume(task_id);
+    #[cfg(feature = "gate-probe")]
+    bootstrap::gate_probe::bench::stamp(4, task_id);
     prima_x86_64_ostd::entry::resume_percpu_user(cpu, &frame, user_gs)
 }
 

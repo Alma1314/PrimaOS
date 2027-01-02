@@ -120,6 +120,8 @@ fn user_timestamp(code: &mut Code, at: u32) {
 }
 
 pub fn enter(offset: u64, terminal: extern "C" fn() -> !) -> ! {
+    #[cfg(feature = "percpu-sched")]
+    crate::user::place_boot_tasks();
     if cow_mode() {
         cow::enter(offset, terminal)
     }
