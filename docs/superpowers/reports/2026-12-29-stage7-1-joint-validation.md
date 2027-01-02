@@ -830,3 +830,54 @@ python3 -B scripts/g6_limits.py target/g6-baseline/pinned-9c702dd-{1,2,4} --limi
 | 4 | L1 | 45333792 / 45671157.0 / 46626321 | 69261717 / 96763873.5 / 114929808 | 1.02、1.19 |
 
 以每项实测最大值为候选下界，未加裕量。来源复算退出 0，72 项一致。临时副本中四核 G5 user_total p99 上限由 16328865 减至 16328864，普通比较退出 1 且仅该项超限。删除同一指标 p50 时退出 2。三组各在十轮合成 N1 的最后一轮注入延迟，门槛均检出，未混入正常采样。PYTHONPATH=scripts python3 -B -m unittest test_ci test_bench_stats test_stage7_1_handoff 共 103 项通过。cargo test --workspace、x86_64 workspace 测试、python3 scripts/check_workspaces.py 和 cargo xtask lint 均退出 0。来源复算不证明新样本会通过，数值尚未正式冻结。
+
+## G6 独立复测与未冻结裁决
+
+首批候选值已随 0c88512 提交，以下复测使用干净 0c885124f96048b2f32b5397c9549b152c6b1c58，未修改候选。默认 cargo xtask test 首次在沙箱内退出 1，完成 70 轮，Linux N1 网络参考 err=1，R3 Linux 参考在 posix.rs:88 报 EPERM。保留错误记录，在沙箱外用原时限重跑退出 0，36 程序 72 轮通过。该网络参考与 G6 N1 不同。
+
+为复核上节 rustup 探测错误，独立采样也在沙箱外执行。三组 rustup 探测正常，首批与复测的沙箱条件有差异。三组采集各退出 0，最后的候选门禁退出 1。
+
+```sh
+for c in 4 2 1; do
+  taskset -c 0,2,4,6 python3 -B scripts/bench_baseline.py --local-acceptance --require-clean --runs 5 --cpus "$c" --label "repeat-0c88512-$c" --linux-elf "$PWD/target/ci-inputs/busybox/usr/bin/busybox"
+done
+python3 -B scripts/g6_limits.py target/g6-baseline/repeat-0c88512-{1,2,4} --limits scripts/g6-candidate.json
+```
+
+复测每配置 25 次均完成，共 150 轮 Prima、15 次 Linux 参考启动、240 个归档文件。按 CPU 数、相对命令日志路径、启动序号和输入顺序对齐两批 PRIMA_BOOT_INPUTS，比较 option、path、size 和完整 SHA-256。150 条 drive、15 条 kernel、15 条 initrd 全部相同。复测后抽查宿主控制组 nr_throttled 与 throttled_usec 仍为零。未观测独占或全部后台负载，不能由启动输入一致推定波动原因。
+
+| vCPU | 复测 manifest.json SHA-256 | 通过 | 超限 |
+|---|---|---|---|
+| 1 | `4803551412950327175f8204b400ae3ed3e7f2d7aa3a52916ec873bf091b0b37` | 17 | 7 |
+| 2 | `bf7b12541b6611783e46321405587031f72e13a8294eed12494f73b3fcfa9838` | 19 | 5 |
+| 4 | `9717eb4087793041f27c393e4cbbcfe42ab5470dc0605a8476e6873b447a7fef` | 13 | 11 |
+
+以下只列超限项，比较每组十轮各分位数的最大值，单位 cycles。
+
+| vCPU | 基准 | 指标 | 分位数 | 候选上限 | 复测 | 超出 |
+|---|---|---|---|---|---|---|
+| 1 | C1 | user_total | p50 | 711102 | 868896 | 22.19% |
+| 1 | C1 | user_total | p99 | 6213690 | 6748056 | 8.60% |
+| 1 | G5 | kernel_0 | p99 | 1034649 | 1091328 | 5.48% |
+| 1 | G5 | user_return | p99 | 85806 | 108129 | 26.02% |
+| 1 | I1 | user_total | p50 | 2903901 | 3047688 | 4.95% |
+| 1 | L1 | user_total | p99 | 53452161 | 67150125 | 25.63% |
+| 1 | N1 | user_total | p99 | 303681 | 307167 | 1.15% |
+| 2 | G5 | kernel_1 | p99 | 6276606 | 6378498 | 1.62% |
+| 2 | G5 | kernel_total | p99 | 11235021 | 11808510 | 5.10% |
+| 2 | I1 | user_total | p50 | 4183221 | 5177298 | 23.76% |
+| 2 | L1 | user_total | p99 | 77844333 | 125209770 | 60.85% |
+| 2 | N1 | user_total | p99 | 2374239 | 3419661 | 44.03% |
+| 4 | C1 | user_total | p50 | 944706 | 1493142 | 58.05% |
+| 4 | C1 | user_total | p99 | 7753809 | 10174752 | 31.22% |
+| 4 | G5 | kernel_0 | p99 | 2478651 | 2950563 | 19.04% |
+| 4 | G5 | kernel_1 | p99 | 7347270 | 9002532 | 22.53% |
+| 4 | G5 | kernel_total | p99 | 15625764 | 18927216 | 21.13% |
+| 4 | G5 | user_return | p99 | 148407 | 155190 | 4.57% |
+| 4 | G5 | user_total | p99 | 16328865 | 19310403 | 18.26% |
+| 4 | I1 | user_total | p99 | 24931473 | 29645427 | 18.91% |
+| 4 | L1 | user_total | p50 | 46626321 | 47828403 | 2.58% |
+| 4 | L1 | user_total | p99 | 114929808 | 122900379 | 6.94% |
+| 4 | N1 | user_total | p50 | 197736 | 260967 | 31.98% |
+
+**裁决**：49/72 项通过，23 项超限。两批程序输入相同仍发生超限，现有最差值无法稳定覆盖重复测量。保留首次候选及失败样本，不以复测峰值反向放宽上限，不宣布性能回退或正式冻结。后续应先在相同沙箱条件及可核实的宿主隔离条件下复核离散度，再单独评审裕量和独立验证集。7-0 保持开放。
