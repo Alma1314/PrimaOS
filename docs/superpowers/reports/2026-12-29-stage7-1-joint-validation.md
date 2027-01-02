@@ -767,3 +767,25 @@ PYTHONPATH=scripts python3 -B -m unittest test_release_review test_package_cargo
 - range-tree 0.1.1 的归档未声明上游仓库，crates.io API 返回 403。seahash 4.1.0 的上游提交 94b632aeac099031c373599313d5b5f0acbbaec0 根目录无 LICENSE，直接读取返回 404。两项仅有 MIT 声明，未推测版权人。
 
 工具只输出本机复核材料。仍缺最终镜像逐组件清单及完整 NOTICE、外部对应源码和构建材料、实际分发镜像与验收字节的对应关系。无签名或发布授权，image_release_eligible=false。
+
+## 本机暂定正式环境首次采样
+
+依据 [G6 本机配置](../specs/2026-12-05-stage7-g6-freeze-protocol.md#暂定正式环境采用本机)，干净提交 c3d11e9bc30731aec711128634fb3767e49a6e72 在 prima-local-zorin18-v1 执行以下命令，均退出 0。56 项宿主测试含变更模拟器摘要后拒绝交接的反例。
+
+```sh
+PYTHONPATH=scripts python3 -B -m unittest test_ci test_stage7_1_handoff
+python3 -B scripts/bench_baseline.py --local-acceptance --require-clean --runs 5 --label local-c3d11e9 --linux-elf "$PWD/target/ci-inputs/busybox/usr/bin/busybox"
+PYTHONPATH=scripts python3 -B -c 'import stage7_1_handoff as h; s,p=h.check_g6("target/g6-baseline/local-c3d11e9/manifest.json",verify_archive=True); print(s,p); assert not p and s["baseline_eligible"] and s["verified_artifacts"] == 80'
+```
+
+manifest.json SHA-256 为 `6d07ab3f37f8eac076f6bf2308e4db25257af3149f86b7e7f5c711c78685183b`。五类各五次，单核 TCG 共 50 轮，失败 0 次，归档复算 80 文件通过。以下为每类十轮 user_total 分位数的跨轮统计，单位 cycles，L1 仅列 Prima 侧。
+
+| 类别 | p50 最小 / 中位 / 最大 | p99 最小 / 中位 / 最大 | p99 最大与中位之比 |
+|---|---|---|---|
+| N1 | 66444 / 80598.0 / 133077 | 165522 / 234990.0 / 523131 | 2.23 |
+| I1 | 2731491 / 3671010.0 / 4677057 | 13383657 / 14333455.5 / 19075203 | 1.33 |
+| G5 | 5385555 / 6329557.5 / 8794254 | 9454515 / 10404366.0 / 15631518 | 1.50 |
+| C1 | 585375 / 651987.0 / 694134 | 4751082 / 5478154.5 / 11751747 | 2.15 |
+| L1 | 39016635 / 41725372.5 / 51054003 | 49065450 / 64384750.5 / 83120436 | 1.29 |
+
+本轮 baseline_eligible=true，交接检查未使用 CI 例外。宿主隔离与镜像覆盖仍需复核，未签署正式基线，未冻结数值或多核方法，未重新执行十组 CI。

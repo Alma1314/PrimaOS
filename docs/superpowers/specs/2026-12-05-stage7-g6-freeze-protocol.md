@@ -4,7 +4,7 @@ kind: specification
 authority: scoped-measurement-contract
 status: design-proposal
 lifecycle: current
-updated: 2026-12-26
+updated: 2027-01-02
 ---
 
 # 7-0 G6 门槛冻结协议（数值待定）
@@ -128,3 +128,9 @@ CPU 数和调度路径变化；必须先提交方法修订，再采集，不得�
 聚合前复核每轮归档哈希。baseline_eligible 只表示候选通过自动筛查，要求所选类各至少五次、
 成功且源码干净稳定、未放宽漂移检查、记录 runner 镜像和 CPU 型号及 Rust/Cargo/QEMU 版本探测成功。
 仍须复核 runner 隔离、镜像身份和方法适用范围，不自动冻结阈值。
+
+## 暂定正式环境采用本机
+
+按项目方决定，G6 暂定正式验收环境为本机 Zorin OS 18.2、Ryzen 5 3500U、QEMU 8.2.2。自 c3d11e9 起，显式指定 `--local-acceptance --require-clean` 时，以 [采集器](../../../scripts/bench_baseline.py) 的 `prima-local-zorin18-v1` 配置替代上节托管 runner 的镜像标识要求。核对系统发行文件、内核与平台、CPU 型号与逻辑核数、QEMU 启动脚本和实际程序摘要。保留工具版本探测、干净稳定源码、采样次数和归档复核要求。配置变化须复审，历史采样不追认。
+
+该配置识别本地测量环境，未证明独占 CPU、动态库与固件一致或宿主无干扰。单核 TCG 与多核方法仍分别验收，正式环境指定不自动签署基线或冻结门槛。
